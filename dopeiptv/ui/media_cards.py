@@ -2648,6 +2648,11 @@ class PlacePage(QWidget):
     scrolls itself."""
 
     MARGIN_X, MARGIN_TOP, MARGIN_BOTTOM, SPACING = 24, 20, 24, 20
+    #: Between the header and the rows that stay with it (a narrow pane's
+    #: controls, a search field): one block, kept close (#39).
+    HEAD_SPACING = 10
+    #: Under it, over the hairline: what scrolls under never touches it.
+    HEAD_BOTTOM = 6
 
     def __init__(self, title: str = "", scroll_whole: bool = True, parent=None) -> None:
         super().__init__(parent)
@@ -2662,13 +2667,16 @@ class PlacePage(QWidget):
         self._head = QWidget()
         self._head.setObjectName("MediaPlaceHead")
         self._head_lay = QVBoxLayout(self._head)
-        self._head_lay.setContentsMargins(self.MARGIN_X, self.MARGIN_TOP, self.MARGIN_X, 0)
-        self._head_lay.setSpacing(self.SPACING)
+        self._head_lay.setContentsMargins(self.MARGIN_X, self.MARGIN_TOP, self.MARGIN_X,
+                                          self.HEAD_BOTTOM)
+        self._head_lay.setSpacing(self.HEAD_SPACING)
         self._head_lay.addWidget(self.header)
         # No wider than the pane makes it, as when it scrolled with the page:
         # its least width never holds the middle pane (or the window) open.
         self._head_lay.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
-        self._head.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        # Its own height, no more: the room left is the page's to scroll
+        # (it got a share of it - wide gaps between its rows).
+        self._head.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self._head.setMinimumWidth(0)
         outer.addWidget(self._head)
         # Always there (no shift when it shows): clear at the top, a hairline
@@ -2687,15 +2695,15 @@ class PlacePage(QWidget):
             self.area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             self.body: QWidget = _Body()
             self.area.setWidget(self.body)
-            outer.addWidget(self.area)
+            outer.addWidget(self.area, 1)
             self.area.verticalScrollBar().valueChanged.connect(self._scrolled)
         else:
             self.area = None
             self.body = _Body()
-            outer.addWidget(self.body)
+            outer.addWidget(self.body, 1)
         self.body.setObjectName("MediaPlaceBody")
         self._lay = QVBoxLayout(self.body)
-        self._lay.setContentsMargins(self.MARGIN_X, self.SPACING - 1, self.MARGIN_X,
+        self._lay.setContentsMargins(self.MARGIN_X, self.SPACING - self.HEAD_BOTTOM - 1, self.MARGIN_X,
                                      self.MARGIN_BOTTOM)
         self._lay.setSpacing(self.SPACING)
         self._rows_at = 0
@@ -2727,9 +2735,10 @@ class PlacePage(QWidget):
         room over it and between its parts."""
         top = min(self.MARGIN_TOP, self.COMPACT_TOP) if on else self.MARGIN_TOP
         gap = self.COMPACT_SPACING if on else self.SPACING
-        self._head_lay.setContentsMargins(self.MARGIN_X, top, self.MARGIN_X, 0)
-        self._head_lay.setSpacing(gap)
-        self._lay.setContentsMargins(self.MARGIN_X, gap - 1, self.MARGIN_X, self.MARGIN_BOTTOM)
+        self._head_lay.setContentsMargins(self.MARGIN_X, top, self.MARGIN_X, self.HEAD_BOTTOM)
+        self._head_lay.setSpacing(min(gap, self.HEAD_SPACING))
+        self._lay.setContentsMargins(self.MARGIN_X, max(0, gap - self.HEAD_BOTTOM - 1), self.MARGIN_X,
+                                     self.MARGIN_BOTTOM)
         self._lay.setSpacing(gap)
         self.header.set_compact(on)
 

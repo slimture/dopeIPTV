@@ -509,3 +509,24 @@ def test_the_header_stays_while_the_page_scrolls(app):
     assert "transparent" in page._edge.styleSheet()
     assert page.minimumSizeHint().width() < 300 and page._head.minimumWidth() == 0
     page.close()
+
+
+def test_the_fixed_header_is_as_tall_as_its_rows_no_more(app):
+    """#39, as it was first tried: the header that stays took a share of the
+    room left, and its rows stood far apart on a narrow pane. It is its own
+    height; the page has the rest."""
+    from dopeiptv.ui import media_cards as mc
+    from dopeiptv.ui.local_place import LocalPlace
+    p = LocalPlace("Local files")
+    p.header.set_views([("folders", "Folders"), ("library", "Library")], "folders")
+    p.back.show()
+    p.view.set_items(_cards(300, image=False))
+    for width in (409, 900):
+        p.resize(width, 695)
+        p.show()
+        _spin(app)
+        assert p._head.height() == p._head.sizeHint().height(), width
+        assert p._head.height() < 160, (width, p._head.height())
+        assert p.area.height() >= 695 - p._head.height() - 2
+    assert p._head_lay.spacing() == mc.PlacePage.HEAD_SPACING
+    p.close()
