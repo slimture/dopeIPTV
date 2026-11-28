@@ -154,7 +154,8 @@ def section_of(cat: sa.Catalogue, here: bool) -> Section:
 def arrange(sections: Sequence[Section],
             keep: Callable[[Section, list[dict]], list[dict]],
             heading_text: Callable[[Section, int], str],
-            headings: bool = True, filtered: bool = False
+            headings: bool = True, filtered: bool = False,
+            together: Callable[[list[dict]], list[dict]] | None = None
             ) -> tuple[list[dict], dict[str, tuple[int, int]], int]:
     """The list's rows of *sections* (in the sources' order): each
     section's rows as *keep* leaves them (the filter typed, the order),
@@ -162,7 +163,15 @@ def arrange(sections: Sequence[Section],
     *headings* is off (a grid of tiles). A section with nothing to show is
     left out - unless, with nothing typed (*filtered*), it has something to
     say: a source read only in part, or not at all. (rows, per source id
-    where its block starts and how long it is, how many channels.)"""
+    where its block starts and how long it is, how many channels.)
+
+    *together*: one list across every source (#47) - every section's rows
+    as *keep* leaves them, in the sources' order, put in order by it (a
+    channel's copies in each source one after another); no heading and no
+    block of its own for any source."""
+    if together is not None:
+        rows = together([r for sec in sections for r in keep(sec, sec.rows)])
+        return rows, {}, len(rows)
     out: list[dict] = []
     blocks: dict[str, tuple[int, int]] = {}
     total = 0

@@ -248,6 +248,17 @@ def test_sections_under_their_headings_in_the_sources_order():
     # A grid of tiles: no headings.
     rows, _b, total = es.arrange(secs, lambda s, r: r, words, headings=False)
     assert not any(r.get("_header") for r in rows) and total == len(rows) == 4
+    # All together (#47): every source's rows in one list, put in order by
+    # the caller - no heading, no block; what keep leaves out stays out.
+    def by_name(rows):
+        return sorted(rows, key=lambda r: r["name"].casefold())
+    rows, blocks, total = es.arrange(secs, lambda s, r: r, words, together=by_name)
+    assert [r["name"] for r in rows] == ["SVT 2 HD", "SVT1", "TV4", "Vegas"]
+    assert rows[1] is mine.channels[0]                      # the source in use's own row
+    assert not any(r.get("_header") for r in rows) and blocks == {} and total == 4
+    rows, _b, total = es.arrange(secs, lambda s, r: [x for x in r if "svt" in x["name"].lower()],
+                                 words, filtered=True, together=by_name)
+    assert [r["name"] for r in rows] == ["SVT 2 HD", "SVT1"] and total == 2
 
 
 # -- another source's guide around now ----------------------------------------------------

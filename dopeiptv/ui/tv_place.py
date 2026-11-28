@@ -132,7 +132,9 @@ class TvRow:
     stream health's colour (None: no dot), *tuner* a box's quiet ring,
     *info* the technical line, *tint_fg* / *tint_bg* the row's own colours,
     *heading* the provider's section heading this "channel" is - *strong*
-    for a source's own heading in Every source (its name and count)."""
+    for a source's own heading in Every source (its name and count);
+    *source* the source it is of, after its name, where every source's
+    channels are one list (Every source, all together: #47)."""
     name: str = ""
     number: str = ""
     logo: QPixmap | None = None
@@ -148,6 +150,7 @@ class TvRow:
     tint_bg: str = ""
     heading: str | None = None
     strong: bool = False
+    source: str = ""
 
 
 _fonts: dict[tuple[int, int], QFont] = {}
@@ -248,17 +251,26 @@ def _marks_after(r: TvRow) -> list[str]:
     return [m for m, on in ((STAR, r.favourite), (ARCHIVE, r.archive)) if on]
 
 
-def name_need(names: Iterable[str], marks: bool = True) -> int:
+#: The most of a name's line a source's name after it may take.
+SOURCE_SHARE = 0.4
+
+
+def name_need(names: Iterable[str], marks: bool = True,
+              sources: Iterable[str] = ()) -> int:
     """The width a name column needs for *names* (the list's, as shown):
     the widest in the row's name font, the room a dot and a ring take
     before it and, with *marks*, the favourite's and catch-up's after it,
-    and the slack a scaled screen needs (issue #35)."""
+    the widest of *sources* - the source each row names after it - and the
+    slack a scaled screen needs (issue #35)."""
     nfm = QFontMetrics(_font(TITLE_PX, BOLD))
     widest = max((nfm.horizontalAdvance(n) for n in names if n), default=0)
     if widest <= 0:
         return 0
     mfm = QFontMetrics(_font(SMALL_PX, BOLD))
     after = sum(mfm.horizontalAdvance(m) + MARK_GAP for m in (STAR, ARCHIVE)) if marks else 0
+    sfm = QFontMetrics(_font(SMALL_PX))
+    src = max((sfm.horizontalAdvance(t) for t in sources if t), default=0)
+    after += src + 2 * MARK_GAP if src else 0
     return widest + 2 * (DOT + MARK_GAP) + after + 2 * NAME_SLACK
 
 
@@ -376,7 +388,14 @@ def _paint_name(p: QPainter, name_r: QRect, r: TvRow, rtl: bool, selected: bool,
     mark_f = _font(SMALL_PX, BOLD)
     mfm = QFontMetrics(mark_f)
     marks_w = sum(mfm.horizontalAdvance(m) + MARK_GAP for m in marks) + (NAME_SLACK if marks else 0)
-    room = max(10, line.width() - lead_w - marks_w)
+    # The source it is of, last (Every source, all together): its name cut
+    # first to a share of the line, the channel's name keeps the rest.
+    src_f = _font(SMALL_PX)
+    sfm = QFontMetrics(src_f)
+    src = sfm.elidedText(r.source, Qt.TextElideMode.ElideRight,
+                         int(line.width() * SOURCE_SHARE)) if r.source else ""
+    src_w = sfm.horizontalAdvance(src) + 2 * MARK_GAP if src else 0
+    room = max(10, line.width() - lead_w - marks_w - src_w)
     # A little slack: with the screen scaled (Windows at 125 or 150 %) the
     # drawn text comes out a pixel or two wider than its measure (issue #35).
     text = nfm.elidedText(r.name, Qt.TextElideMode.ElideRight, max(10, room - NAME_SLACK))
@@ -402,6 +421,14 @@ def _paint_name(p: QPainter, name_r: QRect, r: TvRow, rtl: bool, selected: bool,
             box = QRect(mx - mw if rtl else mx, line.y(), mw + 1, line.height())
             p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), m)
             mx += -(mw + MARK_GAP) if rtl else mw + MARK_GAP
+    if src:
+        sw = sfm.horizontalAdvance(src)
+        after = tw + lead_w + marks_w + 2 * MARK_GAP
+        sx = line.right() + 1 - after - sw if rtl else line.x() + after
+        p.setFont(src_f)
+        p.setPen(colour("muted"))
+        p.drawText(QRect(sx, line.y(), sw + 1, line.height()),
+                   int(_aligned(rtl)) | int(Qt.TextFlag.TextDontClip), src)
     if pills:
         paint_pills(p, pills, QRect(name_r.x(), y + nfm.height() + 4, name_r.width(), ph), rtl)
     return name_box

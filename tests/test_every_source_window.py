@@ -45,6 +45,7 @@ from dopeiptv.providers import epg as epgmod
 from dopeiptv.providers.client import DemoClient
 from dopeiptv.services import search_sources as ss
 from dopeiptv.ui import main_window as mw, theme
+from dopeiptv.ui import mw_every_source as mw_every
 
 i18n.set_language("en")
 mw.launch_player = lambda *a, **k: None                    # never a real mpv window
@@ -298,6 +299,36 @@ s.setValue("view_grid", "false")
 w._apply_list_layout()
 w._apply_filter()
 assert len(shown()) == 9
+
+# -- all together (#47): Group by source, at the foot of the sort's menu, off --------------
+w._place_tv_header()
+group = [a for a in top.header._sort_menu.actions() if a.text() == tr("xs_group_by_source")]
+assert len(group) == 1 and group[0].isCheckable() and group[0].isChecked(), group
+group[0].setChecked(False)
+settle(lambda: not any(r.get("_header") for r in w.list_model.items()), what="all together")
+assert shown() == ["Adult row", "Late", "Nordic Nine", "Nordic Renamed", "Pirat Two",
+                   "Vegas Nordic", "Vegas Sport"], shown()
+assert s.value(mw_every.TOGETHER_KEY) in (True, "true"), s.value(mw_every.TOGETHER_KEY)
+items = w.list_model.items()
+assert w.row_source_name(items[row_of("Vegas Nordic")]) == "Nordic"
+assert w.row_source_name(items[row_of("Vegas Sport")]) == "Pirat"
+# A screen reader hears the source with the name; the sort's button says
+# the order it is in - by name, the sources' own orders mean nothing here.
+words = w.list_model.data(w.list_model.index(row_of("Vegas Nordic")), Qt.ItemDataRole.AccessibleTextRole)
+assert "Nordic" in words.split("Vegas Nordic", 1)[1], words
+w._place_tv_header()
+assert top.header.sort_btn.text() == tr("sort_az"), top.header.sort_btn.text()
+# The filter works across them as before.
+w.search.setText("vegas")
+settle(lambda: shown() == ["Vegas Nordic", "Vegas Sport"], what="the filter, all together")
+w.search.setText("")
+settle(lambda: len(shown()) == 7, what="the filter emptied, all together")
+# Back on: each source under its heading again.
+group = [a for a in top.header._sort_menu.actions() if a.text() == tr("xs_group_by_source")]
+group[0].setChecked(True)
+settle(lambda: len(shown()) == 9, what="grouped again")
+assert shown()[0] == tr("status_list_source", source="Pirat", text=tr("count_channels", n=3))
+assert w.row_source_name(w.list_model.items()[row_of("Vegas Nordic")]) == ""
 
 # -- the keys: the arrows step over a heading, Enter plays ----------------------------------
 from PyQt6.QtTest import QTest

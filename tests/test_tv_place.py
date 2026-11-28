@@ -181,6 +181,28 @@ def test_airy_row_has_the_next_programme_under_the_bar_and_a_bigger_logo(app):
     assert parts["logo"].height() == 52
 
 
+def test_a_row_of_every_source_together_names_its_source_after_its_name(app):
+    # Every source, all together (#47): the source each row is of, muted,
+    # after the name and its marks - both ways, the name never over it.
+    from PyQt6.QtCore import QRect
+    from dopeiptv.ui.tv_place import name_need, paint_tv_row
+    for rtl in (False, True):
+        rec = Recorder(900, 56)
+        try:
+            parts = paint_tv_row(rec.painter, QRect(0, 0, 900, 56), 0, 3,
+                                 _row(source="Nordic", favourite=True), "compact", rtl,
+                                 name_w=name_need(["Kanal Ett"], sources=["Nordic"]))
+        finally:
+            rec.end()
+        name, src = rec.at("Kanal Ett"), rec.at("Nordic")
+        assert abs(src.center().y() - name.center().y()) <= 2          # the same line
+        assert (src.right() < name.left()) if rtl else (src.left() > name.right())
+        assert parts["name"].contains(src.center())                   # in the name's column
+    # The column makes room for the widest source too.
+    assert name_need(["Kanal Ett"], sources=["Nordic"]) > name_need(["Kanal Ett"])
+    assert name_need(["Kanal Ett"], sources=[]) == name_need(["Kanal Ett"])
+
+
 def test_a_narrow_compact_row_drops_the_next_column(app):
     from PyQt6.QtCore import QRect
     from dopeiptv.ui.tv_place import paint_tv_row

@@ -39,6 +39,11 @@ under the source's name and how many it has, the sources in their order:
   tiles (no headings there), the arrows, Enter, numbers typed and channel
   up and down work as on any channel list; the Guide over it covers the
   source in use's channels.
+- Group by source, at the foot of the sort's menu (on by default): off,
+  every source's channels are one list (#47) - in the category's order,
+  its Provider's order by name, so a channel's copies in each source are
+  one after another - each row naming its source after its name
+  (``row_source_name``). ``every_source_together``, the household's.
 
 Nothing is read or opened until the view is picked, and nothing streams
 until a row is played.
@@ -67,6 +72,8 @@ from .notices import hub_of
 _PARTLY = {sa.PAGED: "sa_partly_paged", sa.FAILED: "sa_partly_failed"}
 #: The category row's mark before its name (as Recently added has one).
 _MARK = "📺"
+#: Every source's channels as one list, not under each source (#47).
+TOGETHER_KEY = "every_source_together"
 
 
 def _sources_group(n: int) -> str:
@@ -93,6 +100,10 @@ class _EverySourceMixin:
     _xs_favs: dict | None = None
     #: The sources as the view was laid out for (_xs_sources_sig).
     _xs_laid_for: tuple | None = None
+    #: All together as the rows were laid out (``row_source_name`` reads it
+    #: for each row it paints), and the sources' names by id.
+    _xs_together_on = False
+    _xs_names: dict | None = None
 
     # -- where it is ------------------------------------------------------------------
 
@@ -269,6 +280,9 @@ class _EverySourceMixin:
                     table.delay_minutes = self._xs_delay(plan.playlist)
                     tables[plan.source.id] = table
         self._xs_made_for = self._sa_made_key()
+        self._xs_names = {plan.source.id: plan.source.name or "?" for plan in self._xs_plans()}
+        together = self._xs_together()
+        self._xs_together_on = together
         text = self.search.text().lower().strip()
         name = self._display_name_fn()
         hidden = self.channel_ov.anything_hidden()
@@ -279,10 +293,11 @@ class _EverySourceMixin:
                 rows = [r for r in rows if not self._channel_hidden(r, "live")]
             if text:
                 rows = [r for r in rows if text in name(r).lower()]
-            return self._sorted(rows)
+            return rows if together else self._sorted(rows)
 
-        rows, blocks, total = es.arrange(sections, keep, self._xs_heading_text,
-                                         headings=not self._grid_on(), filtered=bool(text))
+        rows, blocks, total = es.arrange(
+            sections, keep, self._xs_heading_text, headings=not self._grid_on(),
+            filtered=bool(text), together=partial(self._xs_in_order, name) if together else None)
         self.all_items = [r for sec in sections for r in sec.rows]
         model = self.list_model
         prev, before = self._xs_shown, self._xs_blocks or {}
@@ -310,6 +325,70 @@ class _EverySourceMixin:
         follow = getattr(self, "_guide_follow_list", None)
         if follow is not None:
             follow()
+
+    # -- all together (#47) --------------------------------------------------------------
+
+    def _xs_together(self) -> bool:
+        """Every source's channels as one list - Group by source turned off."""
+        try:
+            v = self.settings.value(TOGETHER_KEY, False)
+        except Exception:
+            return False
+        return str(v).strip().lower() in ("1", "true", "yes")
+
+    def _xs_in_order(self, name, rows: list[dict]) -> list[dict]:
+        """All together's order: the category's, its Provider's order by the
+        names the lists show - the sources' own orders mean nothing side by
+        side - so a channel's copies in each source come one after another,
+        in the sources' order."""
+        if self._current_sort_order() != "default":
+            return self._sorted(rows)
+
+        def key(r: dict) -> str:
+            try:
+                return str(name(r) or "").casefold()
+            except Exception:
+                return str(r.get("name") or "").casefold()
+        return sorted(rows, key=key)
+
+    def _xs_sort_words(self) -> str:
+        """What the sort's button says while Every source shows all
+        together in Provider's order: by name, as it is."""
+        from .mw_sort import order_words
+        if self._xs_showing() and self._xs_together_on and self._current_sort_order() == "default":
+            return order_words("alpha_asc")
+        return ""
+
+    def _xs_group_toggled(self, grouped: bool) -> None:
+        """Group by source switched (the sort's menu): kept, the list laid
+        out again - its selection with it where the row is still there."""
+        if not self._xs_showing():
+            return
+        try:
+            self.settings.setValue(TOGETHER_KEY, not grouped)
+        except Exception:
+            log.debug("every source: all together not kept", exc_info=True)
+        cur = self.listw.currentIndex()
+        it = self.list_model.item_at(cur.row()) if cur.isValid() else None
+        key = self._item_key(it) if it and not it.get("_header") else None
+        self._xs_shown = None
+        try:
+            self._xs_render()
+        except Exception:
+            log.exception("every source: the list not laid out")
+            return
+        if key is not None:
+            self._try_select_key(key)
+
+    def row_source_name(self, it: Any) -> str:
+        """The source a row names after its name (channel_list paints it,
+        and a screen reader says it): only while Every source shows all
+        together - under a source's heading, the heading says it."""
+        if not self._xs_together_on or not isinstance(it, dict) or it.get("_header") \
+                or not self._xs_showing():
+            return ""
+        pid = it.get("_xs") or self._xs_active_id()
+        return str((self._xs_names or {}).get(pid, ""))
 
     def _xs_filter_hook(self) -> bool:
         """_apply_filter: the filter typed, the order picked, a grid or rows

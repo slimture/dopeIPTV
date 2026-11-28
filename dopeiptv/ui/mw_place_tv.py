@@ -68,6 +68,10 @@ class _PlaceTvMixin:
         top = TvPlaceTop(self.logos)
         top.hide()
         top.sort_changed.connect(self._place_tv_sort)
+        # Every source's Group by source, at the foot of the sort's menu.
+        grouped = getattr(self, "_xs_group_toggled", None)
+        if grouped is not None:
+            top.header.sort_toggled.connect(grouped)
         top.density_changed.connect(self._place_tv_density)
         # Recently watched plays a channel: one click only with autoplay on
         # (Settings > Playback), as in the list - else a click picks.
@@ -269,8 +273,14 @@ class _PlaceTvMixin:
             # The count alone: the sort's button names the order.
             top.set_count(self._count_text("live", n))
         box = self.sort_box
+        xs_words = getattr(self, "_xs_sort_words", lambda: "")()
         top.set_sort([(box.itemData(i), box.itemText(i)) for i in range(box.count())],
-                     self._current_sort_raw(), self._sort_button_words())
+                     self._current_sort_raw(), xs_words or self._sort_button_words())
+        # Every source: Group by source under its orders (#47), else none.
+        showing = getattr(self, "_xs_showing", lambda: False)()
+        together = getattr(self, "_xs_together", lambda: False)()
+        top.header.set_sort_toggle(tr("xs_group_by_source") if showing else "",
+                                   not together)
 
     def _place_tv_sort(self, key: str) -> None:
         """The header's sort: the list's own per-category order, through the

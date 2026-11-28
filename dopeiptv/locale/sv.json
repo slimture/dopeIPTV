@@ -573,6 +573,7 @@
   "cat_continue": "Fortsätt titta",
   "cat_recent": "Senast tillagt",
   "cat_every_source": "Alla källor",
+  "xs_group_by_source": "Gruppera per källa",
   "xs_switch_source": "Byt till den här källan",
   "cat_following": "Följer",
   "pill_new_episode": "Nytt avsnitt",

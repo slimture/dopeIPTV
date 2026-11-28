@@ -1329,6 +1329,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "cat_continue": {"en": "Continue watching"},
     "cat_recent": {"en": "Recently added"},
     "cat_every_source": {"en": "Every source"},
+    "xs_group_by_source": {"en": "Group by source"},
     "xs_switch_source": {"en": "Switch to this source"},
     "cat_following": {"en": "Following"},
     "pill_new_episode": {"en": "New episode"},

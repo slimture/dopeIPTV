@@ -28,6 +28,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   or only when you ask - with Refresh now beside it. Only the source in use
   is refreshed; another one's page says so. A source put in use counts its
   next refresh from then, not from the last source's (#46).
+- Every source can show all your sources' channels in one list: turn off
+  Group by source at the foot of the sort's menu and they are sorted by
+  name - or the order picked - each row naming its source after the
+  channel's name, so a channel's copies in each source come one after
+  another and the next is right there when one does not play. On again,
+  each source under its heading as before (#47).
 
 ### Fixed
 

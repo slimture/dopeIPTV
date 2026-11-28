@@ -706,6 +706,7 @@ class ChannelDelegate(QStyledItemDelegate):
             return self._name_w[1]
         name_of = getattr(self.window, "channel_display_name", None)
         names = []
+        sources: set[str] = set()
         for it in items[:self.NAME_ROWS]:
             if it.get("_header"):
                 continue
@@ -715,7 +716,10 @@ class ChannelDelegate(QStyledItemDelegate):
                 name = str(it.get("name") or "")
             if name and heading_of(name) is None:
                 names.append(name)
-        width = name_need(names)
+                src = self._source_of(it)
+                if src:
+                    sources.add(src)
+        width = name_need(names, sources=sources)
         self._name_w = (key, width)
         return width
 
@@ -734,6 +738,17 @@ class ChannelDelegate(QStyledItemDelegate):
                     QToolTip.showText(event.globalPos(), plain_text(name), view)
                     return True
         return super().helpEvent(event, view, option, index)
+
+    def _source_of(self, it: dict) -> str:
+        """The source a row names after its name: Every source's all
+        together (#47), else none."""
+        get = getattr(self.window, "row_source_name", None)
+        if get is None:
+            return ""
+        try:
+            return str(get(it) or "")
+        except Exception:
+            return ""
 
     def words_for(self, it: dict, kind: str) -> str:
         """What a screen reader says for a row: the words it paints - its
@@ -756,6 +771,9 @@ class ChannelDelegate(QStyledItemDelegate):
         else:
             num = ""
         parts.append(f"{num} {name}".strip() if num else name)
+        src = self._source_of(it) if tv else ""
+        if src:
+            parts.append(src)
         if tv:
             nn = self._now_next(it)[0]
             if nn is not None and nn.title:
@@ -849,6 +867,7 @@ class ChannelDelegate(QStyledItemDelegate):
             info_get = getattr(w, "channel_stream_info", None)
             if self._tv_info and info_get is not None:
                 row.info = info_get(it, kind) or ""
+            row.source = self._source_of(it)
             row.now, row.now_at = self._now_next(it)
         if self._tv_pics is None:
             self._tv_pics = Pictures(16 * 1024 * 1024)
