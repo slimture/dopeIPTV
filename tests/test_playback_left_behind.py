@@ -90,10 +90,12 @@ def _tv_host(watching: bool) -> tuple[SimpleNamespace, list]:
     h.player = SimpleNamespace(current_url=None, stop_btn=SimpleNamespace(click=click))
     h._playing_key, h._playing_group, h._playing_item = 7, "live", item
     h._tv_on, h._tv_watching, h._tv_page, h._tv_digits = True, watching, None, ""
+    h._tv_pad, h._tv_info = "", None     # what TV mode was run from last (#44)
     h._tv_browse = lambda screen=None: calls.append("page")
     h._multiview_active = h._mpris_refresh_soon = lambda: None
     for name in ("_stoppable", "_tv_action", "_tv_watch_action", "_tv_stop", "_tv_off_key",
-                 "_remote_media", "mpris_command", "_media_active", "_media_cast", "tv_command"):
+                 "_remote_media", "mpris_command", "_media_active", "_media_cast", "tv_command",
+                 "_tv_pad_seen"):
         setattr(h, name, getattr(MainWindow, name).__get__(h))
     h._media_press_key = MainWindow._media_press_key       # a staticmethod
     h._tv_input = h._tv_action           # no dialog over the window (mw_tv._tv_input)
