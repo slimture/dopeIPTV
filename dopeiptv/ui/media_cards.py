@@ -50,7 +50,7 @@ from PyQt6.QtGui import (
     QPainterPath, QPen, QPixmap,
 )
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QListView,
+    QAbstractItemView, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLayout, QLineEdit, QListView,
     QMenu, QPushButton, QScrollArea, QSizePolicy, QStyle, QStyledItemDelegate,
     QToolButton, QVBoxLayout, QWidget,
 )
@@ -2639,9 +2639,13 @@ class _Body(QWidget):
 class PlacePage(QWidget):
     """A place's one form: the header, its rows (Continue, Popular right
     now, ...), then the content - a ``CardView``, a ``ChannelView`` or any
-    widget. *scroll_whole*: all of it in one scroll area, the content as
-    tall as it is (the page scrolls and the header goes with it); else the
-    header and rows stay and the content scrolls itself."""
+    widget. The header stays where it is, with the rows that go with it
+    (``add_fixed_row``: a narrow pane's controls, a search field), so Back,
+    the filter and the switches are at hand however far the page is
+    scrolled (#39); a hairline under them once something has scrolled
+    under. *scroll_whole*: the rows and the content in one scroll area, the
+    content as tall as it is; else the rows stay too and the content
+    scrolls itself."""
 
     MARGIN_X, MARGIN_TOP, MARGIN_BOTTOM, SPACING = 24, 20, 24, 20
 
@@ -2655,6 +2659,25 @@ class PlacePage(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
+        self._head = QWidget()
+        self._head.setObjectName("MediaPlaceHead")
+        self._head_lay = QVBoxLayout(self._head)
+        self._head_lay.setContentsMargins(self.MARGIN_X, self.MARGIN_TOP, self.MARGIN_X, 0)
+        self._head_lay.setSpacing(self.SPACING)
+        self._head_lay.addWidget(self.header)
+        # No wider than the pane makes it, as when it scrolled with the page:
+        # its least width never holds the middle pane (or the window) open.
+        self._head_lay.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+        self._head.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._head.setMinimumWidth(0)
+        outer.addWidget(self._head)
+        # Always there (no shift when it shows): clear at the top, a hairline
+        # once something has scrolled under the header.
+        self._edge = QFrame()
+        self._edge.setObjectName("MediaPlaceEdge")
+        self._edge.setFixedHeight(1)
+        outer.addWidget(self._edge)
+        self._under = False
         if scroll_whole:
             self.area: QScrollArea | None = QScrollArea()
             self.area.setObjectName("MediaPlaceScroll")
@@ -2665,17 +2688,17 @@ class PlacePage(QWidget):
             self.body: QWidget = _Body()
             self.area.setWidget(self.body)
             outer.addWidget(self.area)
+            self.area.verticalScrollBar().valueChanged.connect(self._scrolled)
         else:
             self.area = None
             self.body = _Body()
             outer.addWidget(self.body)
         self.body.setObjectName("MediaPlaceBody")
         self._lay = QVBoxLayout(self.body)
-        self._lay.setContentsMargins(self.MARGIN_X, self.MARGIN_TOP, self.MARGIN_X,
+        self._lay.setContentsMargins(self.MARGIN_X, self.SPACING - 1, self.MARGIN_X,
                                      self.MARGIN_BOTTOM)
         self._lay.setSpacing(self.SPACING)
-        self._lay.addWidget(self.header)
-        self._rows_at = 1
+        self._rows_at = 0
         self._tail = None
         if scroll_whole:
             self._tail = self._lay.addStretch(1)
@@ -2684,6 +2707,7 @@ class PlacePage(QWidget):
     def restyle(self) -> None:
         self.setStyleSheet(f"QWidget#MediaPlacePage {{ background:{P['bg']}; }}"
                            "QScrollArea#MediaPlaceScroll { background:transparent; border:none; }")
+        self._paint_edge()
         self.header.restyle()
         for r in self.rows:
             fn = getattr(r, "restyle", None)
@@ -2702,12 +2726,31 @@ class PlacePage(QWidget):
         """The page compact (Just the list) or as ever: its header, and the
         room over it and between its parts."""
         top = min(self.MARGIN_TOP, self.COMPACT_TOP) if on else self.MARGIN_TOP
-        self._lay.setContentsMargins(self.MARGIN_X, top, self.MARGIN_X, self.MARGIN_BOTTOM)
-        self._lay.setSpacing(self.COMPACT_SPACING if on else self.SPACING)
+        gap = self.COMPACT_SPACING if on else self.SPACING
+        self._head_lay.setContentsMargins(self.MARGIN_X, top, self.MARGIN_X, 0)
+        self._head_lay.setSpacing(gap)
+        self._lay.setContentsMargins(self.MARGIN_X, gap - 1, self.MARGIN_X, self.MARGIN_BOTTOM)
+        self._lay.setSpacing(gap)
         self.header.set_compact(on)
 
     def is_compact(self) -> bool:
         return self.header.is_compact()
+
+    def _scrolled(self, value: int) -> None:
+        under = value > 0
+        if under != self._under:
+            self._under = under
+            self._paint_edge()
+
+    def _paint_edge(self) -> None:
+        self._edge.setStyleSheet(
+            f"QFrame#MediaPlaceEdge {{ background:{P['border'] if self._under else 'transparent'};"
+            " border:none; }")
+
+    def add_fixed_row(self, row: QWidget) -> None:
+        """A row that stays with the header, under it and those added
+        before it - the page scrolls beneath."""
+        self._head_lay.addWidget(row)
 
     def add_row(self, row: QWidget) -> None:
         """A row between the header and the content, after those added

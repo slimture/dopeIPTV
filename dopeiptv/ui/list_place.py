@@ -301,7 +301,7 @@ class ListPlace(PlacePage):
         self._filter_lay = QHBoxLayout()
         tv.addLayout(self._tools_row)
         tv.addLayout(self._filter_lay)
-        self.add_row(self._tools)
+        self.add_fixed_row(self._tools)     # with the header: it stays (#39)
         self._tools.hide()
         self._narrow = False
         self._tight = False

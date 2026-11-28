@@ -14,6 +14,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   language (Hem, Start, Accueil, Inicio...). Its settings page and
   "Always on Home" under Settings → General follow; nothing else changes,
   and every setting stays where it was.
+- Every place's header stays at the top while the place scrolls - Back,
+  the filter, the sort and the switches at hand in a folder of a thousand
+  files, with Home's search and a narrow pane's controls (#39).
 
 ### Fixed
 

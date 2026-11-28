@@ -471,3 +471,41 @@ def test_a_heading_among_cards_is_a_line_of_its_own_never_picked(app):
     _spin(app)
     assert not v._headed and v.uniformItemSizes() and v.gridSize().width() == v.metrics.slot_w
     v.deleteLater()
+
+
+def test_the_header_stays_while_the_page_scrolls(app):
+    """#39: in a folder of many files the header - Back, the filter, the
+    switches - and the rows that go with it stay at the top while the cards
+    scroll beneath; a hairline under them once something is under. The
+    header never makes the pane wider than it was."""
+    from PyQt6.QtWidgets import QLabel
+    from dopeiptv.ui import media_cards as mc
+    page = mc.PlacePage("Local files")
+    fixed = QLabel("search")
+    page.add_fixed_row(fixed)
+    row = QLabel("Continue")
+    page.add_row(row)
+    view = mc.CardView(None, "list")
+    page.set_content(view)
+    view.set_items(_cards(300, image=False))
+    page.resize(700, 500)
+    page.show()
+    _spin(app)
+    assert not page.area.isAncestorOf(page.header) and not page.area.isAncestorOf(fixed)
+    assert page.area.isAncestorOf(row) and page.area.isAncestorOf(view)
+    head_at = page.header.mapTo(page, page.header.rect().topLeft())
+    fixed_at = fixed.mapTo(page, fixed.rect().topLeft())
+    assert "transparent" in page._edge.styleSheet()
+    bar = page.area.verticalScrollBar()
+    assert bar.maximum() > 0
+    bar.setValue(bar.maximum())
+    _spin(app)
+    assert page.header.mapTo(page, page.header.rect().topLeft()) == head_at
+    assert fixed.mapTo(page, fixed.rect().topLeft()) == fixed_at
+    assert page.header.isVisible() and fixed.isVisible()
+    assert "transparent" not in page._edge.styleSheet()
+    bar.setValue(0)
+    _spin(app)
+    assert "transparent" in page._edge.styleSheet()
+    assert page.minimumSizeHint().width() < 300 and page._head.minimumWidth() == 0
+    page.close()

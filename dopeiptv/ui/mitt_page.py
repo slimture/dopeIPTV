@@ -1462,7 +1462,7 @@ class MittPage(QWidget):
         self.chips.setAccessibleName(tr("mitt_filter_a11y"))
         self.chips.changed.connect(lambda _k: self.filter_changed.emit())
         bl.addWidget(self.chips)
-        self.place.add_row(bar)
+        self.place.add_fixed_row(bar)       # with the header: it stays (#39)
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
         self._search_timer.setInterval(self.SEARCH_MS)
