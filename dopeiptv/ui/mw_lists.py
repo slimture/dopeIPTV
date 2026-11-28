@@ -1310,6 +1310,7 @@ class _ListsMixin:
             # episodes landing arms the SERIES row, which isn't what's playing).
             if self._try_select_key(self._pending_jump_key):
                 self._pending_jump_key = None
+        getattr(self, "_refresh_place_back", lambda: None)()   # the row a refresh kept (#40)
         # The list is populated now, so clear any loading strip/overlay - a
         # gen-discarded async load (e.g. rapid Home<->TV toggling) could leave
         # the "Loading channels…" overlay stuck on until the next selection.

@@ -301,6 +301,7 @@ class _EverySourceMixin:
         if getattr(self, "_pending_jump_key", None) is not None \
                 and self._try_select_key(self._pending_jump_key):
             self._pending_jump_key = None
+        getattr(self, "_refresh_place_back", lambda: None)()   # the row a refresh kept (#40)
         if not self._xs_loading:
             self._hide_busy()
         shown = getattr(self, "_place_tv_list_shown", None)

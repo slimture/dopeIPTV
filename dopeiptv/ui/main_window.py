@@ -365,6 +365,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # category ids mean nothing here).
         self._last_cat: dict = {}
         self._pending_jump_key = None
+        self._refresh_place = None      # the row a source's refresh keeps (#40)
         self._pending_jump_cat = None
         self._stream_retries = 0
         self._last_stream_error_ts = 0.0
@@ -1179,17 +1180,20 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
     #: recordings): the source's refresh leaves them as they are.
     SOURCELESS_MODES = ("local", "radio", "rec")
 
+    #: How long after a refresh the row it kept is picked again in the
+    #: lists that come in (the list may be read more than once meanwhile).
+    REFRESH_PLACE_S = 10.0
+
     def _refresh_keep_place(self) -> None:
-        """The source read again (#40): the category on screen kept and the
-        row picked - what plays, as a rule - picked again once the new list is
-        in, so a refresh every few hours never sends the list, nor the next
-        channel, back to the top. Nothing in a series' episodes (a list of
-        their own) nor while another jump waits."""
-        if self.series_ctx or getattr(self, "_pending_jump_key", None) is not None:
+        """The source read again (#40): the row picked - what plays, as a
+        rule - noted with its list, and picked again in that list once it is
+        in (_refresh_place_back); the category on screen is the one the
+        lists come back to by themselves (_remembered_cat_row). A refresh
+        every few hours so never sends the list, nor the next channel, back
+        to the top. Nothing for a series' episodes (a list of their own)."""
+        self._refresh_place = None
+        if self.series_ctx:
             return
-        cat = getattr(self, "_current_cat", None)
-        if self.cat_list.currentItem() is not None:
-            self._pending_cat_select = cat
         key = None
         idx = self.listw.currentIndex()
         if idx.isValid():
@@ -1198,11 +1202,25 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 key = self._item_key(it)
         if key is None and self.mode == "live" and self._playing_group == "live":
             key = self._playing_key
-        if key is None:
+        if key is not None:
+            self._refresh_place = (self.mode, getattr(self, "_current_cat", None), key,
+                                   time.monotonic() + self.REFRESH_PLACE_S)
+
+    def _refresh_place_back(self) -> None:
+        """A list put in: the row a refresh kept picked again while nothing
+        is picked in it - the same mode and category, within a few seconds
+        of the refresh. A row the person picks since stays theirs."""
+        got = getattr(self, "_refresh_place", None)
+        if not got:
             return
-        self._pending_jump_key = key
-        self._pending_jump_cat = None
-        QTimer.singleShot(8000, self._clear_pending_jump)
+        mode, cat, key, until = got
+        if time.monotonic() > until:
+            self._refresh_place = None
+            return
+        if self.mode != mode or str(getattr(self, "_current_cat", None)) != str(cat):
+            return
+        if not self.listw.currentIndex().isValid():
+            self._try_select_key(key)
 
     def _maybe_auto_refresh(self) -> None:
         if self._offline():
@@ -1252,6 +1270,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         else:
             if force:
                 self._refresh_keep_place()
+            else:
+                self._refresh_place = None      # another source: nothing of the last
             self._load_categories()
         # New/refreshed provider: re-learn which Browse modes it has and hide
         # the empty ones (Browse nav is shown by default until this resolves).

@@ -78,12 +78,15 @@ assert pump(lambda: current_cat() is not None and listed(cat) and picked_key() i
 assert current_cat() == cat, (current_cat(), cat)
 assert str(picked_key()) == str(key), (picked_key(), key)
 assert w.listw.currentIndex().row() == n
-assert w._pending_jump_key is None
+# The list read again meanwhile (the guide, the modes): the row comes back
+# in it too.
+w._load_items(cat)
+assert pump(lambda: listed(cat) and picked_key() is not None)
+assert str(picked_key()) == str(key)
 
 # A source switched to keeps nothing of the one before (force=False).
-w.listw.setCurrentIndex(w.list_model.index(1))
 w.refresh_playlist(force=False)
-assert w._pending_jump_key is None
+assert w._refresh_place is None
 
 # Local files, Radio and Recordings hold nothing of the source.
 calls = []
