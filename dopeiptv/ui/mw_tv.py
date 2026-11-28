@@ -209,6 +209,7 @@ class _TvMixin:
     _tv_digits = ""
     _tv_wired = False
     _tv_leave_until = 0.0
+    _tv_pad = ""                    # the pad TV mode was last run from ("" none)
     _tv_reveal_timer: QTimer | None = None
     _tv_reveal_by = 0.0
     _tv_shown = False               # its page drawn at least once since it was asked
@@ -556,7 +557,7 @@ class _TvMixin:
             return
         if self._tv_bridge is None:
             self._tv_bridge = _TvBridge(self)
-            self._tv_bridge.action.connect(self._tv_input)
+            self._tv_bridge.action.connect(self._tv_from_reader)
         if self._tv_hub is None:
             self._tv_hub = tv_input.InputHub(self._tv_bridge.action.emit)
         try:
@@ -569,6 +570,30 @@ class _TvMixin:
     def _tv_inputs_stop(self) -> None:
         if self._tv_hub is not None:
             self._tv_hub.stop()
+
+    def _tv_from_reader(self, action: str) -> None:
+        """An action from a reader's thread: the pad it came from noted - the
+        legend names that pad's buttons (#44) - then as any other."""
+        hub = self._tv_hub
+        self._tv_pad_seen(str(getattr(hub, "last", "") or "") if hub is not None else "")
+        self._tv_input(action)
+
+    def _tv_pad_seen(self, family: str) -> None:
+        """What TV mode was run from last: a pad of *family* names its own
+        buttons for the colour keys on the page's legend and the info bar;
+        a remote, the keyboard or the phone ("") the colour dots again."""
+        if family not in tv_input.PADS:
+            family = ""
+        if family == self._tv_pad:
+            return
+        self._tv_pad = family
+        page = self._tv_page
+        legend = getattr(page, "legend", None) if page is not None else None
+        if legend is not None and not sip.isdeleted(legend):
+            legend.set_pad(tv_input.pad_labels(family))
+        bar = self._tv_info
+        if bar is not None and not sip.isdeleted(bar) and bar.isVisible():
+            self._tv_fill_info()
 
     def _tv_input(self, action: str) -> None:
         """An action from a game controller or LIRC: TV mode's - or, while
@@ -643,6 +668,7 @@ class _TvMixin:
             raise ValueError('"action" is one of TV mode\'s keys: up, down, left, right, ok, '
                              'back, menu, red, green, yellow, blue, digit_0 to digit_9, ...')
         if self._tv_on:
+            self._tv_pad_seen("")       # the phone's remote: the colour keys
             self._tv_input(action)
             return {"ok": True, "tv_mode": True}
         return {"ok": self._tv_off_key(action), "tv_mode": False}
@@ -698,6 +724,7 @@ class _TvMixin:
         if override:
             event.accept()
             return True
+        self._tv_pad_seen("")           # a keyboard, or a remote that is one
         search = (self._tv_page.search_screen()
                   if not self._tv_watching and self._tv_page is not None else None)
         if search is not None:
@@ -1075,7 +1102,7 @@ class _TvMixin:
             return
         page = self._tv_page
         legend = page.legend_labels() if page is not None else {}
-        bar.set_info(self.tv_info(), legend)
+        bar.set_info(self.tv_info(), legend, tv_input.pad_labels(self._tv_pad))
         if self.player is not None:
             bar.place(self.player.rect())
 

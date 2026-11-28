@@ -496,3 +496,38 @@ def test_started_in_tv_mode_back_never_leaves_it():
     w._tv_back_at_home()
     w._tv_back_at_home()
     assert w.left == 1
+
+
+def test_the_legend_names_the_pads_buttons_while_one_is_used():
+    """#44: run from a game controller, the colour keys' legend shows the
+    pad's own buttons (LS, View, RS, Menu - L3, Share... on a PlayStation
+    pad); the keyboard, a remote or the phone bring the colour dots back."""
+    from PyQt6.QtGui import QImage, QPainter
+    from dopeiptv.core import tv_input
+    from dopeiptv.ui import mw_tv
+
+    class Win(mw_tv._TvMixin):
+        def __init__(self):
+            self._tv_on = True
+            self._tv_page, _scr = _page(_BackWin())
+
+    w = Win()
+    legend = w._tv_page.legend
+    assert legend._pad == {}
+    w._tv_pad_seen(tv_input.PLAYSTATION)
+    assert legend._pad == tv_input.pad_labels(tv_input.PLAYSTATION)
+    img = QImage(1200, legend.height(), QImage.Format.Format_ARGB32)
+    p = QPainter(img)
+    legend.render(p)                               # the key caps paint
+    p.end()
+    w._tv_pad_seen("not a pad")
+    assert legend._pad == {} and w._tv_pad == ""
+
+    class Hub:
+        last = tv_input.XBOX
+
+    heard = []
+    w._tv_hub = Hub()
+    w._tv_input = heard.append
+    w._tv_from_reader("red")
+    assert heard == ["red"] and legend._pad["red"] == "LS"

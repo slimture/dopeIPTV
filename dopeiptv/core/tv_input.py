@@ -372,6 +372,50 @@ SDL_BUTTONS: dict[int, str] = {
 SDL_AXIS_LEFTX, SDL_AXIS_LEFTY, SDL_TRIGGER_LEFT, SDL_TRIGGER_RIGHT = 0, 1, 4, 5
 
 
+#: A pad's family, for the buttons TV mode names on screen in place of the
+#: remote's colour keys (#44); "" no pad - a remote, LIRC, the keyboard.
+XBOX, PLAYSTATION, NINTENDO = "xbox", "playstation", "nintendo"
+PADS: tuple[str, ...] = (XBOX, PLAYSTATION, NINTENDO)
+#: SDL_GameControllerType (SDL 2.0.12 on) to a family; others by their name.
+SDL_TYPES: dict[int, str] = {1: XBOX, 2: XBOX, 3: PLAYSTATION, 4: PLAYSTATION,
+                             5: NINTENDO, 7: PLAYSTATION}
+_NAMES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (PLAYSTATION, ("playstation", "dualshock", "dualsense", "sony", "ps3", "ps4",
+                   "ps5", "wireless controller")),
+    (NINTENDO, ("nintendo", "switch", "joy-con", "pro controller")),
+)
+#: What the colour actions are on each family's pad - as printed on it:
+#: the stick clicks for red and yellow, the guide's button (View, Share,
+#: minus), the options' (Menu, Options, plus).
+PAD_LABELS: dict[str, dict[str, str]] = {
+    XBOX: {"red": "LS", "green": "View", "yellow": "RS", "blue": "Menu"},
+    PLAYSTATION: {"red": "L3", "green": "Share", "yellow": "R3", "blue": "Options"},
+    NINTENDO: {"red": "LS", "green": "\u2212", "yellow": "RS", "blue": "+"},
+}
+
+
+def pad_family(name: str = "", sdl_type: Any = None) -> str:
+    """Which family a game controller is: SDL's own word for it first, else
+    its name; a pad neither tells is laid out as an Xbox pad - as most are,
+    and as Steam Input presents every pad it maps."""
+    try:
+        fam = SDL_TYPES.get(int(sdl_type)) if sdl_type is not None else None
+    except (TypeError, ValueError):
+        fam = None
+    if fam:
+        return fam
+    low = (name or "").lower()
+    for fam, words in _NAMES:
+        if any(w in low for w in words):
+            return fam
+    return XBOX
+
+
+def pad_labels(family: str) -> dict[str, str]:
+    """The colour actions' buttons on a pad of *family*; {} for none."""
+    return dict(PAD_LABELS.get(family, {}))
+
+
 def sdl_button(button: int) -> str | None:
     return SDL_BUTTONS.get(int(button))
 
@@ -413,6 +457,9 @@ class _Reader(threading.Thread):
         super().__init__(name=name, daemon=True)
         self._emit = emit
         self._halt = threading.Event()
+        #: The family of the pad the actions being sent come from; "" for a
+        #: remote (InputHub.last).
+        self.family = ""
 
     def halt(self) -> None:
         self._halt.set()
@@ -512,10 +559,10 @@ class EvdevReader(_Reader):
         super().__init__(emit, "tv-evdev")
         self.proc = proc
         self.dev_dir = dev_dir
-        self._fds: dict[int, tuple[str, PadState, dict[int, tuple[int, int]]]] = {}
+        self._fds: dict[int, tuple[str, PadState, dict[int, tuple[int, int]], str]] = {}
 
     def _open_new(self) -> None:
-        have = {path for path, _p, _r in self._fds.values()}
+        have = {path for path, _p, _r, _f in self._fds.values()}
         for name, path, readable in find_gamepads(self.proc, self.dev_dir):
             if not readable or path in have:
                 continue
@@ -525,7 +572,7 @@ class EvdevReader(_Reader):
                 log.debug("tv input: %s not opened: %s", path, e)
                 continue
             ranges = {c: r for c in (ABS_X, ABS_Y) if (r := _abs_range(fd, c))}
-            self._fds[fd] = (path, PadState(), ranges)
+            self._fds[fd] = (path, PadState(), ranges, pad_family(name))
             log.info("tv input: game controller %s (%s)", name, path)
 
     def run(self) -> None:
@@ -563,7 +610,7 @@ class EvdevReader(_Reader):
         except OSError:             # unplugged
             self._close(fd)
             return
-        _path, pad, ranges = self._fds.get(fd, ("", PadState(), {}))
+        _path, pad, ranges, self.family = self._fds.get(fd, ("", PadState(), {}, XBOX))
         for off in range(0, len(data) - _EVENT.size + 1, _EVENT.size):
             _s, _us, etype, code, value = _EVENT.unpack_from(data, off)
             self._send(evdev_event(etype, code, value, pad, ranges))
@@ -588,7 +635,7 @@ class SdlReader(_Reader):
             log.info("tv input: SDL did not start: %s", e)
             return
         log.info("tv input: game controllers through SDL2")
-        pads: dict[int, tuple[Any, PadState]] = {}
+        pads: dict[int, tuple[Any, PadState, str]] = {}
         ev = sdl.SDL_Event()
         try:
             while not self._halt.is_set():
@@ -600,10 +647,10 @@ class SdlReader(_Reader):
                     if c:
                         jid = sdl.SDL_JoystickInstanceID(
                             sdl.SDL_GameControllerGetJoystick(c))
-                        pads[int(jid)] = (c, PadState())
                         name = sdl.SDL_GameControllerName(c) or b"?"
-                        log.info("tv input: game controller %s",
-                                 name.decode("utf-8", "replace"))
+                        text = name.decode("utf-8", "replace")
+                        pads[int(jid)] = (c, PadState(), pad_family(text, _sdl_type(sdl, c)))
+                        log.info("tv input: game controller %s", text)
                 elif t == sdl.SDL_CONTROLLERDEVICEREMOVED:
                     got = pads.pop(int(ev.cdevice.which), None)
                     if got is not None:
@@ -611,12 +658,13 @@ class SdlReader(_Reader):
                 elif t == sdl.SDL_CONTROLLERBUTTONDOWN:
                     action = sdl_button(ev.cbutton.button)
                     if action:
+                        self.family = pads.get(int(ev.cbutton.which), (None, None, XBOX))[2]
                         self._send([action])
                 elif t == sdl.SDL_CONTROLLERAXISMOTION:
-                    pad = pads.get(int(ev.caxis.which), (None, PadState()))[1]
+                    _c, pad, self.family = pads.get(int(ev.caxis.which), (None, PadState(), XBOX))
                     self._send(sdl_axis(ev.caxis.axis, ev.caxis.value, pad))
         finally:
-            for c, _pad in pads.values():
+            for c, _pad, _fam in pads.values():
                 try:
                     sdl.SDL_GameControllerClose(c)
                 except Exception:
@@ -625,6 +673,17 @@ class SdlReader(_Reader):
                 sdl.SDL_QuitSubSystem(sdl.SDL_INIT_GAMECONTROLLER)
             except Exception:
                 pass
+
+
+def _sdl_type(sdl: Any, controller: Any) -> Any:
+    """SDL's word for a controller's family, where its SDL has the call."""
+    get = getattr(sdl, "SDL_GameControllerGetType", None)
+    if get is None:
+        return None
+    try:
+        return get(controller)
+    except Exception:
+        return None
 
 
 # -- all of them ----------------------------------------------------------------------
@@ -644,6 +703,9 @@ class InputHub:
         self._emit = emit
         self._proc = proc
         self._readers: list[_Reader] = []
+        #: The family of the pad the last action came from; "" when it came
+        #: from a remote (LIRC). The window reads it as the action arrives.
+        self.last = ""
 
     @property
     def running(self) -> list[str]:
@@ -662,8 +724,17 @@ class InputHub:
         elif os.path.exists(self._proc):
             self._readers.append(EvdevReader(self._emit, self._proc))
         for r in self._readers:
+            r._emit = self._from(r)
             r.start()
         return self.running
+
+    def _from(self, reader: _Reader) -> Emit:
+        emit = self._emit
+
+        def took(action: str) -> None:
+            self.last = reader.family
+            emit(action)
+        return took
 
     def stop(self) -> None:
         for r in self._readers:

@@ -375,34 +375,66 @@ class TvKeyboard(QWidget):
             self.pressed.emit(key.payload)
 
 
+def paint_keys(p: QPainter, x: float, top: float, h: float,
+               labels: dict[str, str], pad: dict[str, str] | None = None) -> None:
+    """What the four colour keys do, along a line from *x*: a dot in the
+    key's colour and its word - or, while a game controller is in use, the
+    pad's own button as it is printed on it (*pad*: core/tv_input.pad_labels,
+    #44), a key cap with its name, and the word."""
+    p.setFont(font(24))
+    fm = p.fontMetrics()
+    d = px(20)
+    cap_font = font(20, bold=True)
+    for key, col in COLOUR_KEYS:
+        text = labels.get(key, "")
+        if not text:
+            continue
+        button = (pad or {}).get(key, "")
+        if button:
+            p.setFont(cap_font)
+            cw = p.fontMetrics().horizontalAdvance(button) + px(18)
+            ch = px(30)
+            cap = QRectF(x, top + (h - ch) / 2, max(cw, ch), ch)
+            pen = QPen(colour("text2"))
+            pen.setWidthF(max(1.0, px(2)))
+            p.setPen(pen)
+            p.setBrush(colour("text", 0.08))
+            p.drawRoundedRect(cap, ch / 2, ch / 2)
+            p.setPen(colour("text"))
+            p.drawText(cap, Qt.AlignmentFlag.AlignCenter, button)
+            x += cap.width() + px(10)
+            p.setFont(font(24))
+        else:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(col))
+            p.drawEllipse(QRectF(x, top + (h - d) / 2, d, d))
+            x += d + px(10)
+        p.setPen(colour("text2"))
+        p.drawText(QRectF(x, top, fm.horizontalAdvance(text) + 2, h),
+                   Qt.AlignmentFlag.AlignVCenter, text)
+        x += fm.horizontalAdvance(text) + px(36)
+
+
 class ColourLegend(QWidget):
-    """What the remote's four colour keys do here: a dot and a word each."""
+    """What the remote's four colour keys do here: a dot and a word each -
+    a game controller's own buttons while one is in use (set_pad)."""
 
     def __init__(self, labels: dict[str, str], parent=None) -> None:
         super().__init__(parent)
         self._labels = labels
+        self._pad: dict[str, str] = {}
         self.setFixedHeight(px(40))
+
+    def set_pad(self, pad: dict[str, str]) -> None:
+        """The pad's buttons for the colour keys ({}: the colour dots)."""
+        if pad != self._pad:
+            self._pad = dict(pad)
+            self.update()
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setFont(font(24))
-        fm = p.fontMetrics()
-        x = 0.0
-        d = px(20)
-        y = (self.height() - d) / 2
-        for key, col in COLOUR_KEYS:
-            text = self._labels.get(key, "")
-            if not text:
-                continue
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(col))
-            p.drawEllipse(QRectF(x, y, d, d))
-            x += d + px(10)
-            p.setPen(colour("text2"))
-            p.drawText(QRectF(x, 0, fm.horizontalAdvance(text) + 2, self.height()),
-                       Qt.AlignmentFlag.AlignVCenter, text)
-            x += fm.horizontalAdvance(text) + px(36)
+        paint_keys(p, 0.0, 0.0, float(self.height()), self._labels, self._pad)
         p.end()
 
 
@@ -706,11 +738,14 @@ class TvInfoBar(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.info: dict = {}
         self.legend: dict[str, str] = {}
+        self.pad: dict[str, str] = {}
         self.hide()
 
-    def set_info(self, info: dict, legend: dict[str, str]) -> None:
+    def set_info(self, info: dict, legend: dict[str, str],
+                 pad: dict[str, str] | None = None) -> None:
         self.info = dict(info)
         self.legend = dict(legend)
+        self.pad = dict(pad or {})
         self.update()
 
     def place(self, area: QRect) -> None:
@@ -777,23 +812,8 @@ class TvInfoBar(QWidget):
             p.drawText(QRectF(x, y, right - x, px(38)), Qt.AlignmentFlag.AlignVCenter,
                        fm.elidedText(nxt, Qt.TextElideMode.ElideRight, int(right - x)))
         # The colour keys along the bottom edge.
-        p.setFont(font(24))
-        fm = p.fontMetrics()
-        lx = r.x() + pad
-        d = px(20)
-        ly = r.bottom() - pad - px(34)
-        for key, col in COLOUR_KEYS:
-            text = self.legend.get(key, "")
-            if not text:
-                continue
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(col))
-            p.drawEllipse(QRectF(lx, ly + (px(34) - d) / 2, d, d))
-            lx += d + px(10)
-            p.setPen(colour("text2"))
-            p.drawText(QRectF(lx, ly, fm.horizontalAdvance(text) + 2, px(34)),
-                       Qt.AlignmentFlag.AlignVCenter, text)
-            lx += fm.horizontalAdvance(text) + px(36)
+        paint_keys(p, r.x() + pad, r.bottom() - pad - px(34), float(px(34)),
+                   self.legend, self.pad)
         p.end()
 
 

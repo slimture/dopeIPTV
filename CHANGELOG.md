@@ -28,7 +28,11 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   from a controller stays in it - and says where the way out is: Options →
   Leave TV mode, as ever, with its key and the View menu (#45).
 - A game controller reaches favorites and search in TV mode: the left
-  stick's click is the red key, the right one's the yellow (#44).
+  stick's click is the red key, the right one's the yellow - and while a
+  controller is in use, the legend at the foot of TV mode and over the
+  picture names its own buttons (LS, View, RS, Menu; L3, Share, R3, Options
+  on a PlayStation pad) instead of colour dots. A remote, the keyboard or
+  the phone bring the colour keys back (#44).
 - The scrollbar's handle is twice as wide and plainly visible on every
   theme, brighter under the pointer and in the accent while it is held - it
   was hard to see on a TV and hard to grab (#43).

@@ -436,3 +436,52 @@ def test_a_pad_reaches_favorite_and_search_without_a_keyboard():
         assert {"rewind", "fast_forward"} <= got, name
     pad = ti.PadState()
     assert ti.sdl_axis(ti.SDL_TRIGGER_LEFT, 32767, pad) == ["rewind"]
+
+
+def test_a_pads_family_by_sdl_or_by_its_name():
+    """#44: which pad's buttons TV mode names - SDL's own word first, else
+    the name; one that tells neither laid out as an Xbox pad (Steam Input's
+    pads are)."""
+    from dopeiptv.core import tv_input as ti
+    assert ti.pad_family("whatever", 4) == ti.PLAYSTATION
+    assert ti.pad_family("Xbox pad", 5) == ti.NINTENDO        # SDL's word wins
+    assert ti.pad_family("Sony Interactive Entertainment DualSense Wireless Controller") == ti.PLAYSTATION
+    assert ti.pad_family("Wireless Controller") == ti.PLAYSTATION   # a DualShock 4's name
+    assert ti.pad_family("Nintendo Switch Pro Controller") == ti.NINTENDO
+    assert ti.pad_family("Microsoft X-Box 360 pad") == ti.XBOX
+    assert ti.pad_family("Steam Virtual Gamepad") == ti.XBOX
+    assert ti.pad_family("", "nonsense") == ti.XBOX
+    for fam in ti.PADS:
+        labels = ti.pad_labels(fam)
+        assert set(labels) == {"red", "green", "yellow", "blue"} and all(labels.values())
+    assert ti.pad_labels("") == {} and ti.pad_labels("keyboard") == {}
+    assert ti.pad_labels(ti.PLAYSTATION)["red"] == "L3"
+
+
+def test_the_hub_says_which_pad_an_action_came_from(monkeypatch):
+    from dopeiptv.core import tv_input as ti
+
+    class Sony(FakeSdl):
+        def SDL_GameControllerGetType(self, _c):  # noqa: N802 - SDL's name
+            return 7                                    # a PS5 pad
+
+    s = Sony
+    sdl = Sony([
+        ("cdevice", {"type": s.SDL_CONTROLLERDEVICEADDED, "which": 0}),
+        ("cbutton", {"type": s.SDL_CONTROLLERBUTTONDOWN, "which": 0, "button": 7}),
+    ])
+    monkeypatch.setattr(ti, "lirc_socket", lambda env=None: None)
+    monkeypatch.setattr(ti, "sdl_module", lambda: sdl)
+    got: list[tuple[str, str]] = []
+    hub: ti.InputHub
+
+    def emit(action):
+        got.append((action, hub.last))
+
+    hub = ti.InputHub(emit, "/nonexistent")
+    assert hub.last == ""
+    assert hub.start() == ["tv-sdl"]
+    try:
+        assert _until(lambda: got == [("red", ti.PLAYSTATION)]), got
+    finally:
+        hub.stop()
