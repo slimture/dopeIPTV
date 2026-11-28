@@ -50,6 +50,47 @@ STREAM_SWITCHES = {("enigma2", "stream_login"), ("enigma2", "iptv_direct"),
 GUIDE_SWITCHES = {("enigma2", "picons"), ("hdhomerun", "cloud_guide")}
 #: The latest connection test of each source this session, by its id.
 LAST_TEST: dict[str, dict[str, Any]] = {}
+#: How long each Auto-refresh choice waits (the window's REFRESH_SECONDS).
+REFRESH_EVERY = {"2h": 2 * 3600, "6h": 6 * 3600, "12h": 12 * 3600,
+                 "24h": 24 * 3600, "1w": 7 * 24 * 3600}
+#: How often the window looks whether a refresh is due (its timer).
+REFRESH_LOOK_S = 5 * 60
+#: How often the line under Refresh now is said again while the page shows.
+REFRESH_LINE_MS = 30_000
+
+
+def clock_text(at: float, now: float) -> str:
+    """A moment as the refresh line says it: its time today, else its day
+    and time - in the app's language."""
+    import time as _time
+    from PyQt6.QtCore import QDateTime
+    dt = QDateTime.fromSecsSinceEpoch(int(at))
+    loc = QLocale()
+    clock = loc.toString(dt.time(), QLocale.FormatType.ShortFormat)
+    if _time.localtime(at)[:3] == _time.localtime(now)[:3]:
+        return clock
+    return loc.toString(dt.date(), QLocale.FormatType.ShortFormat) + " " + clock
+
+
+def refresh_line(state: dict, choice: str, now: float) -> str:
+    """What the source's page says of its refresh (#46): when its lists
+    were last read and when they are read again by themselves - for the
+    source in use alone, since only it is refreshed."""
+    if state.get("offline"):
+        return tr("src_refresh_offline")
+    last = state.get("last")
+    if not state.get("active") or not last:
+        return tr("src_refresh_not_active")
+    when = clock_text(float(last), now)
+    every = REFRESH_EVERY.get(choice)
+    if every:
+        due = float(last) + every
+        if due <= now:
+            return tr("src_refresh_last_soon", last=when)
+        return tr("src_refresh_last_next", last=when, next=clock_text(due, now))
+    if choice == "startup":
+        return tr("src_refresh_last_startup", last=when)
+    return tr("src_refresh_last_never", last=when)
 
 
 def _arrow() -> str:
@@ -205,13 +246,17 @@ class SourcePage(SourceFields, QScrollArea):
                  account: Callable[[dict, Callable[[str], None]], None] | None = None,
                  saved: Callable[[str], None] | None = None,
                  left: Callable[[str, bool], None] | None = None,
-                 settings: Any = None, parent: QWidget | None = None) -> None:
+                 settings: Any = None,
+                 refresh_state: Callable[[], dict] | None = None,
+                 refresh_now: Callable[[], None] | None = None,
+                 parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("SourcePage")
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self._store, self._nerd_on, self._settings = store, nerd_on, settings
         self._back, self._open_page, self._saved, self._left_cb = back, open_page, saved, left
+        self._refresh_state, self._refresh_now = refresh_state, refresh_now
         self._building = True
         self._left = False
         self._changed = False
@@ -669,6 +714,7 @@ class SourcePage(SourceFields, QScrollArea):
     def _build_advanced(self) -> None:
         c = self._card("adv")
         c.row(tr("playlist_auto_refresh"), self.refresh)
+        self._build_refresh_now(c)
         # Asked once, when one of its streams' certificates did not check
         # out (the window's _tls_offer): here it is taken back, or given.
         self.tls_box = ToggleSwitch(nerd.tls_unchecked(self._options))
@@ -680,6 +726,51 @@ class SourcePage(SourceFields, QScrollArea):
             self._switch_rows(nc, None)
             nc.row(tr("nerd_src_home"), self.nerd_panel.home_box, tr("nerd_src_home_hint"),
                    search="home network LAN private address box picon internet playlist")
+
+    def _build_refresh_now(self, c: SettingsCard) -> None:
+        """Refresh now, and when the lists were last read and are read
+        again (#46) - only the source in use is refreshed, so another one's
+        button waits until it is used."""
+        self.refresh_btn: QPushButton | None = None
+        self.refresh_hint: QLabel | None = None
+        if self._refresh_state is None:
+            return
+        self.refresh_btn = QPushButton(tr("src_refresh_now"))
+        self.refresh_btn.setToolTip(tr("tooltip_reload_channels_epg"))
+        row = c.row(tr("src_refresh_row"), self.refresh_btn, " ",
+                    search="refresh reload update now last next time")
+        self.refresh_hint = row.hint_label
+        if self.refresh_hint is not None:
+            self.refresh_hint.setTextFormat(Qt.TextFormat.PlainText)
+            self.refresh_hint.setWordWrap(True)
+        self.refresh_btn.clicked.connect(self._refresh_clicked)
+        self.refresh.currentIndexChanged.connect(lambda *_a: self._say_refresh())
+        self._refresh_tick = QTimer(self)
+        self._refresh_tick.setInterval(REFRESH_LINE_MS)
+        self._refresh_tick.timeout.connect(self._say_refresh)
+        self._refresh_tick.start()
+        self._say_refresh()
+
+    def _say_refresh(self) -> None:
+        if self.refresh_btn is None or self._refresh_state is None:
+            return
+        import time as _time
+        try:
+            state = dict(self._refresh_state() or {})
+        except Exception:
+            state = {}
+        self.refresh_btn.setEnabled(bool(state.get("active")) and not state.get("offline")
+                                    and self._refresh_now is not None)
+        line = refresh_line(state, str(self.refresh.currentData() or ""), _time.time())
+        if self.refresh_hint is not None:
+            self.refresh_hint.setText(line)
+        self.refresh_btn.setAccessibleDescription(line)
+
+    def _refresh_clicked(self) -> None:
+        if self._refresh_now is None:
+            return
+        self._refresh_now()
+        self._say_refresh()
 
     # -- the kind ---------------------------------------------------------------------------
 

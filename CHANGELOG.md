@@ -23,6 +23,11 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   all others keeps only what is picked and says first how many it hides,
   those the filter or a folded group keeps out of sight too; a hidden
   category that is also locked says so (#48; thanks to jcalado).
+- A source's page says, under Auto-refresh, when the source in use was
+  last refreshed and when it is next - "about 16:02", "at the next start",
+  or only when you ask - with Refresh now beside it. Only the source in use
+  is refreshed; another one's page says so. A source put in use counts its
+  next refresh from then, not from the last source's (#46).
 
 ### Fixed
 

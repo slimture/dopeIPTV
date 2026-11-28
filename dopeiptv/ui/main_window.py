@@ -1222,6 +1222,17 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not self.listw.currentIndex().isValid():
             self._try_select_key(key)
 
+    def _source_refresh_state(self, pid) -> dict:
+        """For a source's own page (#46): whether *pid* is the source in use
+        - the one refreshed, by itself or with Refresh now - when its lists
+        were last read, and whether offline mode holds every refresh."""
+        store = self.playlist_store
+        own = not getattr(self, "_no_own_source", lambda: False)()
+        active = bool(store and pid and pid == store.active_id and own)
+        return {"active": active,
+                "last": self._last_playlist_refresh if active else None,
+                "offline": bool(self._offline())}
+
     def _maybe_auto_refresh(self) -> None:
         if self._offline():
             return                      # offline mode: the lists are the downloads'
@@ -1391,7 +1402,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._refresh_places("source")  # the places' own pages
         # Switching rebuilds the list but loads the guide from cache when
         # fresh - no forced network reload. A manual Refresh or the auto-
-        # refresh time setting still drives a real re-fetch.
+        # refresh time setting still drives a real re-fetch. Its lists come
+        # from a client of its own just logged in: read now, so its next
+        # refresh by itself counts from here, not from the last source's.
+        self._last_playlist_refresh = time.time()
         self.refresh_playlist(force=False)
         # Its account running out: said from this login's answer.
         self._expiry_check(pl, auth)

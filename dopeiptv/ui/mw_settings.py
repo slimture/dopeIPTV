@@ -292,7 +292,9 @@ class _SettingsSources:
         src_page = SourcePage(pl, store=store, nerd_on=self.nerd_on(), crumb=title,
                               back=shell.leave_sub, open_page=shell.show_page,
                               account=self.account, saved=self.saved,
-                              left=self.left, settings=self.win.settings)
+                              left=self.left, settings=self.win.settings,
+                              refresh_state=lambda: self.win._source_refresh_state(pid),
+                              refresh_now=self.win.refresh_playlist)
         self.win._install_wheel_guard(src_page)
         shell.open_sub(src_page, under)
 

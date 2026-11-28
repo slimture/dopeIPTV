@@ -1046,6 +1046,14 @@ _STRINGS: dict[str, dict[str, str]] = {
     "refresh_every_12h": {"en": "Every 12 hours"},
     "refresh_daily": {"en": "Daily"},
     "refresh_weekly": {"en": "Weekly"},
+    "src_refresh_row": {"en": "Refresh"},
+    "src_refresh_now": {"en": "Refresh now"},
+    "src_refresh_last_next": {"en": "Last refreshed: {last} · next: about {next}"},
+    "src_refresh_last_soon": {"en": "Last refreshed: {last} · next: within a few minutes"},
+    "src_refresh_last_startup": {"en": "Last refreshed: {last} · next: when dopeIPTV starts again"},
+    "src_refresh_last_never": {"en": "Last refreshed: {last} · not by itself, only when you ask"},
+    "src_refresh_not_active": {"en": "Only the source in use is refreshed, by itself or with Refresh now. Use this source to refresh it."},
+    "src_refresh_offline": {"en": "Offline mode is on: nothing is refreshed until you go online."},
 
     # ── Misc / various ────────────────────────────────────────────────────
 

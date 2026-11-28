@@ -141,7 +141,8 @@ or "Shared" and where the shared one lives. Nerd's rows only while it is on.
   `epg_delay_min`), `picons` (Enigma2), `cloud_guide` (HDHomeRun); picons →
   Nerd › Boxes and lists (shared: `nerd_picon_dir`); channel numbers
   (`nerd_chno_<source id>`) → Nerd › Boxes and lists; a channel's guide by hand
-- Advanced: `refresh`; `tls_unchecked` (its streams play without their
+- Advanced: `refresh`, with Refresh now and when the lists were last read and are read
+  again - the source in use alone, in memory, nothing stored; `tls_unchecked` (its streams play without their
   certificate checked - the answer when one did not check out, asked once;
   off); Nerd: `radio`, `recordings` (Enigma2, Tvheadend),
   `show_drm`, `hd_group` (HDHomeRun), `radio`, `recordings` (VDR, NextPVR),
