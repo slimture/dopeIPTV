@@ -501,22 +501,32 @@
   }
   // A row each, its bar drawn behind it: as long as its share of the top one.
   // The first dozen show; the rest are a click away, never cut off unseen.
+  // "other" - each day's names fewer than five visitors brought, counted
+  // together and never by name (stats_collect.fold_day) - comes last and
+  // sets no bar's length: over many days it adds up past any one name.
   const SHOWN = 12;
+  const OTHER_TIP = "Each day, a name fewer than five visitors brought is counted here, never by name " +
+    "- so many small ones add up over the days.";
   function rankList(rows, name, by, title) {
     if (!rows || !rows.length) { return mk("p", "empty", "Nothing yet."); }
-    const top = rows[0][1] || 1, ul = mk("ul", "rank");
+    const nameOf = (k) => name ? name(k) : (k === "other" ? "Other" : k);
+    rows = rows.filter(([k]) => k !== "other").concat(rows.filter(([k]) => k === "other"));
+    const named = rows.filter(([k]) => k !== "other");
+    const top = (named.length ? named[0][1] : rows[0][1]) || 1, ul = mk("ul", "rank");
     rows.forEach(([k, v], i) => {
-      const li = mk("li", i === 0 ? "first" : ""), fill = mk("i", "fill");
-      fill.style.width = Math.max(2, v / top * 100) + "%";
-      li.append(fill, mk("span", "k", name ? name(k) : k), mk("span", "v", num.format(v)));
-      li.title = (name ? name(k) : k) + ": " + num.format(v);
-      li.hidden = i >= SHOWN;
+      const other = k === "other";
+      const li = mk("li", other ? "other" : i === 0 ? "first" : ""), fill = mk("i", "fill");
+      li.dataset.k = k;
+      fill.style.width = Math.max(2, Math.min(1, v / top) * 100) + "%";
+      li.append(fill, mk("span", "k", nameOf(k)), mk("span", "v", num.format(v)));
+      li.title = nameOf(k) + ": " + num.format(v) + (other ? " - " + OTHER_TIP : "");
+      li.hidden = i >= SHOWN && !other;
       if (by && k !== "other") {
         li.classList.add("pick");
         li.tabIndex = 0;
         li.setAttribute("role", "button");
         li.title += " - show these visits";
-        const go = () => { navStep(); showFiltered(by, k, title + " \u00b7 " + (name ? name(k) : k)); };
+        const go = () => { navStep(); showFiltered(by, k, title + " \u00b7 " + nameOf(k)); };
         li.addEventListener("click", go);
         li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
       }
@@ -529,7 +539,9 @@
     const label = () => { more.textContent = open ? "Show the top " + SHOWN : "Show all " + num.format(rows.length); };
     more.addEventListener("click", () => {
       open = !open;
-      ul.querySelectorAll("li").forEach((li, i) => { if (i >= SHOWN) { li.hidden = !open; } });
+      ul.querySelectorAll("li").forEach((li, i) => {
+        if (i >= SHOWN && li.dataset.k !== "other") { li.hidden = !open; }
+      });
       label();
     });
     label();
@@ -546,8 +558,15 @@
   }
   function lists() {
     const L = data.top;
-    const lang = (k) => { try { return langNames ? langNames.of(k) : k; } catch (e) { return k; } };
-    const countries = listCard("Countries", L.countries, (k) => flag(k) + countryName(k), null, "country");
+    const lang = (k) => {
+      if (k === "other") { return "Other languages"; }
+      try { return langNames ? langNames.of(k) : k; } catch (e) { return k; }
+    };
+    const countries = listCard("Countries", L.countries,
+                               (k) => k === "other" ? "Other countries" : flag(k) + countryName(k), null, "country");
+    if ((L.countries || []).some(([k]) => k === "other")) {
+      countries.append(mk("p", "muted", "Other countries: " + OTHER_TIP));
+    }
     if (!data.geo) {
       countries.append(mk("p", "muted", "The country database is fetched by the quarter-hour run (DB-IP, once a month)."));
     }
@@ -558,9 +577,9 @@
     if ((L.ref_pages || []).length) {
       // Counted per day only: a visit kept never says which page brought it.
       const pages = rankList(L.ref_pages, (k) => k === "other" ? "Other pages" : k, null, "Page that linked");
-      pages.querySelectorAll("li").forEach((li, i) => {
-        const k = L.ref_pages[i][0];
-        if (k !== "other") { li.append(outLink(k)); }
+      pages.querySelectorAll("li").forEach((li) => {
+        const k = li.dataset.k;
+        if (k && k !== "other") { li.append(outLink(k)); }
       });
       const tagged = sites.querySelector("h3.subhead");
       sites.insertBefore(pages, tagged);

@@ -366,6 +366,8 @@ tr:last-child td { border-bottom: 0; }
 .rank li .fill { position: absolute; inset: 0 auto 0 0; z-index: -1; border-radius: 9px;
   background: color-mix(in srgb, var(--s1) 11%, transparent); }
 .rank li.first .fill { background: color-mix(in srgb, var(--s1) 19%, transparent); }
+.rank li.other .k, .rank li.other .v { color: var(--muted); font-weight: 500; }
+.rank li.other .fill { background: color-mix(in srgb, var(--muted) 12%, transparent); }
 .rank .v { font-weight: 650; color: var(--text); }
 .subhead { margin: 14px 0 2px; }
 
