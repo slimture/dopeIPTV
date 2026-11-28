@@ -1175,6 +1175,34 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         "2h": 2 * 3600, "6h": 6 * 3600, "12h": 12 * 3600,
         "24h": 24 * 3600, "1w": 7 * 24 * 3600,
     }
+    #: The lists that hold nothing of a source (one's own files, radio,
+    #: recordings): the source's refresh leaves them as they are.
+    SOURCELESS_MODES = ("local", "radio", "rec")
+
+    def _refresh_keep_place(self) -> None:
+        """The source read again (#40): the category on screen kept and the
+        row picked - what plays, as a rule - picked again once the new list is
+        in, so a refresh every few hours never sends the list, nor the next
+        channel, back to the top. Nothing in a series' episodes (a list of
+        their own) nor while another jump waits."""
+        if self.series_ctx or getattr(self, "_pending_jump_key", None) is not None:
+            return
+        cat = getattr(self, "_current_cat", None)
+        if self.cat_list.currentItem() is not None:
+            self._pending_cat_select = cat
+        key = None
+        idx = self.listw.currentIndex()
+        if idx.isValid():
+            it = self.list_model.item_at(idx.row())
+            if it and not it.get("_header"):
+                key = self._item_key(it)
+        if key is None and self.mode == "live" and self._playing_group == "live":
+            key = self._playing_key
+        if key is None:
+            return
+        self._pending_jump_key = key
+        self._pending_jump_cat = None
+        QTimer.singleShot(8000, self._clear_pending_jump)
 
     def _maybe_auto_refresh(self) -> None:
         if self._offline():
@@ -1219,7 +1247,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # guide reload that happens to be the slow part of it. Shown in the top
         # loading strip only (the bottom line stays the channel count).
         self._show_busy(tr("status_refreshing_playlist"))
-        self._load_categories()
+        if force and self.mode in self.SOURCELESS_MODES:
+            pass        # the same source again: nothing of it in these lists
+        else:
+            if force:
+                self._refresh_keep_place()
+            self._load_categories()
         # New/refreshed provider: re-learn which Browse modes it has and hide
         # the empty ones (Browse nav is shown by default until this resolves).
         self._refresh_mode_availability()

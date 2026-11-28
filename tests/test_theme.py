@@ -225,3 +225,24 @@ def test_history_filter_chip_reads_when_on(key):
         assert f"background: {wash};\n    color: {ink};" in build_style(), key
     finally:
         theme.apply_theme(_Settings())
+
+
+def test_the_scrollbar_handle_shows_on_every_theme():
+    """#43: the handle was 4 px of the surface's own shade - hard to see on
+    a TV, hard to grab. It is 8 px now, drawn near the muted text: plainly
+    there at rest on every theme and at least 3:1 under the pointer."""
+    from dopeiptv.ui.theme import THEMES, contrast, scrollbar_colours
+    for key, pal in THEMES.items():
+        rest, hover = scrollbar_colours(pal)
+        for surface in ("pane", "bg", "side"):
+            assert contrast(rest, pal[surface]) >= 2.0, (key, surface, rest)
+            assert contrast(hover, pal[surface]) >= 3.0, (key, surface, hover)
+            assert contrast(rest, pal[surface]) > contrast(pal["scroll"], pal[surface]), key
+
+
+def test_the_scrollbar_is_wide_enough_to_grab():
+    from dopeiptv.ui import theme
+    qss = theme.build_style()
+    block = qss[qss.index("QScrollBar:vertical {"):qss.index("QScrollBar::add-line")]
+    assert "width: 12px; margin: 2px" in block
+    assert ":pressed" in block and theme.ACCENT in block

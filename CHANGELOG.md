@@ -17,6 +17,21 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- A source that refreshes by itself (every two hours, say) no longer sends
+  the channel list back to its top while a channel plays on: the category
+  on screen and the channel picked stay, so the next channel is the one
+  after it, not the first (#40). Local files, Radio and Recordings - nothing
+  of the source in them - are not read again at all.
+- TV mode's first stream after the start fills the screen instead of a strip
+  at its top (#41; thanks to janvitos for the fix, #42).
+- With Start in TV mode on, Back on Home never leaves TV mode - a TV box run
+  from a controller stays in it - and says where the way out is: Options →
+  Leave TV mode, as ever, with its key and the View menu (#45).
+- A game controller reaches favorites and search in TV mode: the left
+  stick's click is the red key, the right one's the yellow (#44).
+- The scrollbar's handle is twice as wide and plainly visible on every
+  theme, brighter under the pointer and in the accent while it is held - it
+  was hard to see on a TV and hard to grab (#43).
 - On a Mac the app icon you pick under Settings → Appearance stays when
   dopeIPTV is closed: it is kept on the app itself, as Finder's Get Info
   does it, so the Dock and Finder show it too. Picking the blue one again

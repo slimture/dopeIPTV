@@ -419,3 +419,20 @@ def test_grid_steps_and_edges():
     assert tv_nav.grid_step(9, 10, 4, "down") is None
     assert tv_nav.grid_step(9, 10, 4, "right") is None
     assert tv_nav.grid_step(0, 0, 4, "down") is None
+
+
+def test_a_pad_reaches_favorite_and_search_without_a_keyboard():
+    """#44: a pad has no red or yellow key - the stick clicks are them, on
+    SDL and evdev alike, and the triggers wind on both."""
+    from dopeiptv.core import tv_input as ti
+    assert ti.sdl_button(7) == "red" and ti.sdl_button(8) == "yellow"
+    assert ti.EVDEV_BUTTONS[0x13d] == "red" and ti.EVDEV_BUTTONS[0x13e] == "yellow"
+    colours = {"red", "green", "yellow", "blue"}
+    sdl = set(ti.SDL_BUTTONS.values()) | {"fast_forward", "rewind"}
+    for name, got in (("sdl", sdl), ("evdev", set(ti.EVDEV_BUTTONS.values()))):
+        # Green is the guide, blue the options: every colour has a button.
+        reach = got | ({"green"} if "guide" in got else set()) | ({"blue"} if "menu" in got else set())
+        assert colours <= reach, name
+        assert {"rewind", "fast_forward"} <= got, name
+    pad = ti.PadState()
+    assert ti.sdl_axis(ti.SDL_TRIGGER_LEFT, 32767, pad) == ["rewind"]

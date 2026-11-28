@@ -290,6 +290,9 @@ EVDEV_BUTTONS: dict[int, str] = {
     0x13a: "guide",         # BTN_SELECT
     0x13b: "menu",          # BTN_START
     0x13c: "home",          # BTN_MODE
+    # The stick clicks: the red and yellow keys a pad has none of (#44).
+    0x13d: "red",           # BTN_THUMBL (favorite)
+    0x13e: "yellow",        # BTN_THUMBR (search)
     0x220: "up", 0x221: "down", 0x222: "left", 0x223: "right",   # BTN_DPAD_*
 }
 _EVENT = struct.Struct("llHHi")      # struct input_event, this machine's
@@ -362,6 +365,7 @@ def find_gamepads(proc: str = "/proc/bus/input/devices",
 SDL_BUTTONS: dict[int, str] = {
     0: "ok", 1: "back", 2: "play_pause", 3: "menu",   # A, B, X, Y
     4: "guide", 5: "home", 6: "menu",                 # Back, Guide, Start
+    7: "red", 8: "yellow",                            # stick clicks (#44)
     9: "ch_down", 10: "ch_up",                        # shoulders
     11: "up", 12: "down", 13: "left", 14: "right",    # D-pad
 }

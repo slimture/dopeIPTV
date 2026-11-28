@@ -1182,7 +1182,14 @@ class _TvMixin:
     def _tv_back_at_home(self) -> None:
         """Back on Home, with nothing further back: the first asks, a second
         within a few seconds leaves TV mode - so Back always leads out, and
-        never by one press too many."""
+        never by one press too many. Started in TV mode, TV mode is the app
+        (a TV box run from a controller, #45): Back never leaves it, it only
+        says where the way out is (_tv_stays)."""
+        if self._tv_stays():
+            page = self._tv_page
+            if page is not None:
+                page.flash(self._tv_way_out(), LEAVE_MS)
+            return
         now = time.monotonic()
         if self._tv_leave_until and now < self._tv_leave_until:
             self.exit_tv_mode()
@@ -1191,6 +1198,22 @@ class _TvMixin:
         page = self._tv_page
         if page is not None:
             page.flash(tr("tv_leave_again"), LEAVE_MS)
+
+    def _tv_stays(self) -> bool:
+        """Whether Back leaves TV mode alone: with Start in TV mode on, it is
+        left only on purpose - Options' Leave TV mode, its key, the View
+        menu."""
+        s = getattr(self, "settings", None)
+        try:
+            return s is not None and str(s.value("tv_mode_start", "false")) == "true"
+        except Exception:
+            return False
+
+    @staticmethod
+    def _tv_way_out() -> str:
+        """"Options → Leave TV mode", in the page's own words and direction."""
+        from ..i18n import is_rtl
+        return f" {'←' if is_rtl() else '→'} ".join((tr("tv_options"), tr("tv_exit")))
 
     def _tv_leave_disarm(self) -> None:
         self._tv_leave_until = 0.0

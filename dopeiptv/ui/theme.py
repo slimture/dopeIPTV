@@ -700,6 +700,15 @@ def ui_font_rule(platform: str | None = None) -> str:
     return f"font-family: {UI_FAMILIES};"
 
 
+def scrollbar_colours(p: dict) -> tuple[str, str]:
+    """A scrollbar handle's colour at rest and under the pointer, from the
+    palette *p*: near its muted text over its own scroll shade, so it reads
+    on every theme - a 4K TV across the room included - and brighter still
+    under the pointer (#43)."""
+    return (_mix(p["muted3"], p["scroll"], 0.9),
+            _mix(p["muted"], p["scroll"], 0.85))
+
+
 def build_style() -> str:
     """Generate the full application QSS from the active palette."""
     p = dict(P)
@@ -713,6 +722,7 @@ def build_style() -> str:
     # clearly visible even on the near-black OLED palette (its border_in is
     # almost invisible against pure black).
     chk_border = _mix(p['text'], p['input'], 0.45)
+    sb_rest, sb_hover = scrollbar_colours(p)
     # Fields, dropdowns and buttons are filled, not outlined: an outline on
     # every control inside a framed panel read as boxes inside boxes. On a
     # dark theme the fill is worked out from the page, since the palettes'
@@ -912,25 +922,30 @@ QSplitter::handle:hover {{ background: {p['border_in']}; }}
 QScrollArea {{ background: transparent; border: none; }}
 QScrollArea > QWidget > QWidget {{ background: transparent; }}
 
-/* Thin themed scrollbars in both orientations. Without an explicit
+/* Themed scrollbars in both orientations. Without an explicit
    horizontal style Qt falls back to the platform theme (a fat white bar on
-   macOS / GTK+), which reads as ugly against the dark UI. */
+   macOS / GTK+), which reads as ugly against the dark UI. The handle is
+   8 px wide and drawn near the muted text, brighter under the pointer and
+   the accent while it is held (#43: the old 4 px one in the surface's own
+   shade was hard to see on a TV and hard to grab) - scrollbar_colours. */
 QScrollBar:vertical {{
-    background: transparent; width: 8px; margin: 2px;
+    background: transparent; width: 12px; margin: 2px;
     border: none;
 }}
 QScrollBar:horizontal {{
-    background: transparent; height: 8px; margin: 2px;
+    background: transparent; height: 12px; margin: 2px;
     border: none;
 }}
 QScrollBar::handle:vertical {{
-    background: {p['scroll']}; border-radius: 4px; min-height: 30px;
+    background: {sb_rest}; border-radius: 4px; min-height: 36px;
 }}
 QScrollBar::handle:horizontal {{
-    background: {p['scroll']}; border-radius: 4px; min-width: 30px;
+    background: {sb_rest}; border-radius: 4px; min-width: 36px;
 }}
 QScrollBar::handle:vertical:hover,
-QScrollBar::handle:horizontal:hover {{ background: {p['scroll_hover']}; }}
+QScrollBar::handle:horizontal:hover {{ background: {sb_hover}; }}
+QScrollBar::handle:vertical:pressed,
+QScrollBar::handle:horizontal:pressed {{ background: {ACCENT}; }}
 QScrollBar::add-line, QScrollBar::sub-line {{
     width: 0; height: 0; background: none; border: none;
 }}

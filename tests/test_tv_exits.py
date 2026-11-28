@@ -463,3 +463,36 @@ def test_every_way_out_restores_the_window_and_tv_mode_stays_off():
     if "TV_SKIP" in text:
         return
     assert "TV_EXITS_OK" in text, text[-4000:]
+
+
+def test_started_in_tv_mode_back_never_leaves_it():
+    """A TV box run from a controller (#45): with Start in TV mode on, Back
+    on Home - however many times - only says where the way out is; Options'
+    Leave TV mode and the rest still end it."""
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui import mw_tv
+
+    class Settings(dict):
+        def value(self, key, default=None):
+            return self.get(key, default)
+
+    class Win(mw_tv._TvMixin):
+        def __init__(self, start):
+            self._tv_on = True
+            self.left = 0
+            self.settings = Settings(tv_mode_start=start)
+            self._tv_page, _scr = _page(_BackWin())
+
+        def exit_tv_mode(self):
+            self.left += 1
+
+    w = Win("true")
+    for _ in range(4):
+        w._tv_back_at_home()
+    assert w.left == 0
+    said = w._tv_page.flash_lbl.text()
+    assert tr("tv_options") in said and tr("tv_exit") in said
+    w = Win("false")
+    w._tv_back_at_home()
+    w._tv_back_at_home()
+    assert w.left == 1
