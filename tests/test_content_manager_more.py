@@ -44,6 +44,12 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
+@pytest.fixture(autouse=True)
+def _hide_answered(monkeypatch):
+    from dopeiptv.ui import message_box
+    monkeypatch.setattr(message_box, "confirm", lambda *a, **k: True)
+
+
 # --- the store: one save for a batch -----------------------------------
 
 def test_update_many_saves_once_and_applies_every_change(monkeypatch):
@@ -170,7 +176,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QListWidget
 
 from dopeiptv.providers.client import DemoClient
-from dopeiptv.ui import mw_context
+from dopeiptv.ui import message_box, mw_context
 from dopeiptv.ui.dialogs import ContentManagerDialog
 from dopeiptv.ui.main_window import MainWindow
 
@@ -183,6 +189,8 @@ w.switch_mode("live")
 app.processEvents()
 
 seen = {}
+# Hide all others asks first: answered Hide, as a person would.
+message_box.confirm = lambda *a, **k: True
 
 
 class Driven(ContentManagerDialog):
@@ -202,7 +210,15 @@ class Driven(ContentManagerDialog):
         return 0
 
 
+# The demo's categories come in on the window's workers: wait for them, or
+# the dialog opens on an empty list now and then.
+import time
+deadline = time.monotonic() + 20
+while not w._managed_categories() and time.monotonic() < deadline:
+    app.processEvents()
+    time.sleep(0.02)
 seen["cids"] = [str(c.get("category_id")) for c in w._managed_categories()]
+assert seen["cids"], "no categories"
 mw_context.ContentManagerDialog = Driven
 w._open_content_manager()
 app.processEvents()

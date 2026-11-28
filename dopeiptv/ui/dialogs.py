@@ -6,7 +6,8 @@ import re
 from typing import Any
 
 from PyQt6.QtCore import (
-    QEvent, QItemSelection, QItemSelectionModel, QSize, Qt, QTimer, pyqtSignal,
+    QEvent, QItemSelection, QItemSelectionModel, QLocale, QSize, Qt, QTimer,
+    pyqtSignal,
 )
 from PyQt6.QtWidgets import (
     QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
@@ -753,6 +754,10 @@ class ContentManagerDialog(QDialog):
                 if folded:
                     continue
                 for cid, name in rows:
+                    # Hidden goes before locked in the groups, so a hidden
+                    # one that is also locked says so on its row.
+                    if g == "hidden" and self.overrides.is_locked(self.mode, cid):
+                        name = f"{name}  {tr('cat_locked_suffix')}"
                     item = QListWidgetItem(name)
                     item.setData(self.ROLE_CID, cid)
                     self.list.addItem(item)
@@ -878,11 +883,24 @@ class ContentManagerDialog(QDialog):
         to_hide = [c for c in ids if c not in keep
                    and not self.overrides.is_hidden(self.mode, c)]
         to_show = [c for c in keep if self.overrides.is_hidden(self.mode, c)]
+        if to_hide and not self._others_asked(len(to_hide)):
+            return
         if to_hide:
             self.overrides.update_many(self.mode, to_hide, hidden=True)
         if to_show:
             self.overrides.update_many(self.mode, to_show, hidden=False)
         self._populate()
+
+    def _others_asked(self, n: int) -> bool:
+        """Hide all others hides what is not on screen too - a filtered-out
+        or folded group - so it says how many first. Hide is what Enter
+        answers; Escape keeps everything as it is."""
+        count = QLocale().toString(int(n))
+        body = tr("cm_hide_others_body_one" if n == 1 else "cm_hide_others_body",
+                  n=count)
+        return message_box.confirm(self, tr("cm_hide_others_title"), body,
+                                   yes=tr("cm_hide_others_yes", n=count),
+                                   no=tr("common_cancel"))
 
 
 class UpdateDialog(QDialog):

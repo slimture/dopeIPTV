@@ -25,6 +25,21 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
+@pytest.fixture(autouse=True)
+def _answers(monkeypatch):
+    """Hide all others asks first; here it is answered Hide, and what it was
+    asked is kept (title, words, the two buttons)."""
+    asked: list = []
+
+    def confirm(parent, title, text, **kw):
+        asked.append((title, text, kw))
+        return confirm.answer
+
+    confirm.answer = True
+    monkeypatch.setattr(message_box, "confirm", confirm)
+    return confirm, asked
+
+
 class Settings:
     def __init__(self) -> None:
         self.d: dict = {}
@@ -297,3 +312,67 @@ def _key(key):
     from PyQt6.QtCore import QEvent
     from PyQt6.QtGui import QKeyEvent
     return QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
+
+
+def test_hide_others_asks_first_with_how_many_also_out_of_sight(app, _answers):
+    confirm, asked = _answers
+    dlg, lw, _, ov = _dialog()
+    _select(lw, "News")
+    dlg.filter.setText("news")          # Sport and Movies are filtered out
+    dlg._rebuild()
+    dlg.others_btn.click()
+    assert len(asked) == 1
+    title, text, kw = asked[0]
+    assert "2" in text and "2" in kw["yes"]
+    assert ov.is_hidden("live", "2") and ov.is_hidden("live", "3")
+    dlg.close()
+
+
+def test_hide_others_answered_no_changes_nothing(app, _answers):
+    confirm, asked = _answers
+    confirm.answer = False
+    dlg, lw, _, ov = _dialog()
+    ov.update("live", "1", hidden=True)
+    dlg._populate()
+    _select(lw, "News")
+    dlg.others_btn.click()
+    assert asked
+    assert ov.is_hidden("live", "1")                 # the selected one not shown either
+    assert not ov.is_hidden("live", "2") and not ov.is_hidden("live", "3")
+    dlg.close()
+
+
+def test_hide_others_with_one_to_hide_says_it_in_the_singular(app, _answers):
+    confirm, asked = _answers
+    dlg, lw, _, ov = _dialog()
+    _select(lw, "News", "Sport")
+    dlg.others_btn.click()
+    assert "1 category" in asked[0][1]
+    assert ov.is_hidden("live", "3")
+    dlg.close()
+
+
+def test_hide_others_with_nothing_else_to_hide_asks_nothing(app, _answers):
+    confirm, asked = _answers
+    dlg, lw, _, ov = _dialog()
+    ov.update("live", "2", hidden=True)
+    ov.update("live", "3", hidden=True)
+    ov.update("live", "1", hidden=True)
+    dlg._populate()
+    _select(lw, "News")
+    dlg.others_btn.click()
+    assert asked == []
+    assert not ov.is_hidden("live", "1")             # shown again, no question
+    dlg.close()
+
+
+def test_a_hidden_category_that_is_locked_says_so(app):
+    from dopeiptv.i18n import tr
+    dlg, lw, _, ov = _dialog()
+    ov.update("live", "2", hidden=True, locked=True)
+    ov.update("live", "3", hidden=True)
+    dlg._populate()
+    texts = [lw.item(i).text() for i in range(lw.count())]
+    assert any("Sport" in t and tr("cat_locked_suffix") in t for t in texts)
+    assert not any("Movies" in t and tr("cat_locked_suffix") in t for t in texts)
+    dlg.close()

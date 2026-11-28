@@ -17,6 +17,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - Every place's header stays at the top while the place scrolls - Back,
   the filter, the sort and the switches at hand in a folder of a thousand
   files, with Home's search and a narrow pane's controls (#39).
+- Manage categories… works on many at once: pick several (Ctrl or Shift
+  click, Ctrl+A) and hide, lock or unlock them together, in groups -
+  Hidden, Locked, Visible - that fold, with a filter for a long list. Hide
+  all others keeps only what is picked and says first how many it hides,
+  those the filter or a folded group keeps out of sight too; a hidden
+  category that is also locked says so (#48; thanks to jcalado).
 
 ### Fixed
 
