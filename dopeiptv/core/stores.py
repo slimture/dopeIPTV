@@ -642,10 +642,16 @@ class CategoryOverrides:
         return self.data.get(mode, {}).get(str(cid), {})
 
     def update(self, mode: str, cid: str | int, **fields: Any) -> None:
-        entry = self.data.setdefault(mode, {}).setdefault(str(cid), {})
-        entry.update(fields)
-        if not any(entry.values()):
-            del self.data[mode][str(cid)]
+        self.update_many(mode, [cid], **fields)
+
+    def update_many(self, mode: str, cids: Iterable[str | int],
+                    **fields: Any) -> None:
+        """The same change to many categories, saved once."""
+        for cid in cids:
+            entry = self.data.setdefault(mode, {}).setdefault(str(cid), {})
+            entry.update(fields)
+            if not any(entry.values()):
+                del self.data[mode][str(cid)]
         self._save()
 
     def display_name(self, mode: str, cid: str | int,

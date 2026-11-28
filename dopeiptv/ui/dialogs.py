@@ -5,9 +5,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from PyQt6.QtCore import QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import (
+    QEvent, QItemSelection, QItemSelectionModel, QSize, Qt, QTimer, pyqtSignal,
+)
 from PyQt6.QtWidgets import (
-    QApplication, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
+    QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
     QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QProgressBar, QPushButton, QScrollArea,
     QSpinBox, QVBoxLayout, QWidget,
@@ -597,7 +599,18 @@ class PlaylistDialog(SourceFields, QDialog):
 
 
 class ContentManagerDialog(QDialog):
-    """Hide, rename, or lock categories across all lists."""
+    """Hide, rename, or lock categories across all lists.
+
+    Built for very many categories: the list is rebuilt in one pass with
+    updates off, the filter is debounced, the groups fold, and a change to
+    many categories is saved once (CategoryOverrides.update_many). Actions
+    act on the selected rows that are showing - a row the filter or a folded
+    group hides is never acted on."""
+
+    GROUPS = ("hidden", "locked", "visible")
+    ROLE_CID = Qt.ItemDataRole.UserRole
+    ROLE_GROUP = Qt.ItemDataRole.UserRole + 1
+    FILTER_MS = 150
 
     def __init__(self, window, mode, categories, overrides) -> None:
         super().__init__(window)
@@ -605,6 +618,8 @@ class ContentManagerDialog(QDialog):
         self.mode = mode
         self.categories = categories
         self.overrides = overrides
+        self._collapsed: set[str] = set()
+        self._rows: list[tuple[Any, str, str]] = []   # (id, name, folded name)
         self.setWindowTitle(tr("cm_title"))
         self.resize(460, 520)
         lay = QVBoxLayout(self)
@@ -616,15 +631,31 @@ class ContentManagerDialog(QDialog):
         hint.setWordWrap(True)
         lay.addWidget(hint)
 
+        self.filter = QLineEdit()
+        self.filter.setPlaceholderText(tr("cm_filter"))
+        self.filter.setAccessibleName(tr("cm_filter"))
+        self.filter.setClearButtonEnabled(True)
+        lay.addWidget(self.filter)
+
+        self.none_label = QLabel(tr("cm_none_match"))
+        self.none_label.setStyleSheet(f"color:{P['muted2']}; font-size:11px;")
+        self.none_label.setVisible(False)
+        lay.addWidget(self.none_label)
+
         self.list = QListWidget()
         self.list.setAccessibleName(tr("cm_title"))
+        # Several rows at once (Ctrl / Shift click, Ctrl+A): actions act on all.
+        self.list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.list.setUniformItemSizes(True)
+        self.list.installEventFilter(self)
         lay.addWidget(self.list, 1)
 
         btns = QHBoxLayout()
-        rename_btn = QPushButton(tr("cm_rename"))
+        self.rename_btn = QPushButton(tr("cm_rename"))
         self.hide_btn = QPushButton(tr("cm_hide"))
         self.lock_btn = QPushButton(tr("cm_lock"))
-        for b in (rename_btn, self.hide_btn, self.lock_btn):
+        self.others_btn = QPushButton(tr("cm_hide_others"))
+        for b in (self.rename_btn, self.hide_btn, self.lock_btn, self.others_btn):
             btns.addWidget(b)
         lay.addLayout(btns)
 
@@ -633,58 +664,171 @@ class ContentManagerDialog(QDialog):
         buttons.accepted.connect(self.accept)
         lay.addWidget(buttons)
 
-        rename_btn.clicked.connect(self._rename)
+        self.rename_btn.clicked.connect(self._rename)
         self.hide_btn.clicked.connect(self._toggle_hidden)
         self.lock_btn.clicked.connect(self._toggle_locked)
-        self.list.currentItemChanged.connect(
-            lambda *_: self._update_buttons())
+        self.others_btn.clicked.connect(self._hide_others)
+
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(self.FILTER_MS)
+        self._timer.timeout.connect(self._rebuild)
+        self.filter.textChanged.connect(lambda *_: self._timer.start())
+        self.list.itemClicked.connect(self._clicked)
+        self.list.itemSelectionChanged.connect(self._update_buttons)
         self._populate()
 
-    def _selected_cid(self):
-        item = self.list.currentItem()
-        return item.data(Qt.ItemDataRole.UserRole) if item else None
+    # --- what is selected and what it is -------------------------------
+
+    def _selected_cids(self) -> list:
+        """The category ids of the selected rows that are showing."""
+        return [it.data(self.ROLE_CID) for it in self.list.selectedItems()
+                if it.data(self.ROLE_CID) is not None]
+
+    def _status(self, cid) -> str:
+        if self.overrides.is_hidden(self.mode, cid):
+            return "hidden"
+        if self.overrides.is_locked(self.mode, cid):
+            return "locked"
+        return "visible"
+
+    def _hide_all(self) -> bool:
+        """Hide the selection, unless every selected one is hidden already."""
+        return not all(self.overrides.is_hidden(self.mode, c)
+                       for c in self._selected_cids())
+
+    def _lock_all(self) -> bool:
+        """Lock the selection, unless every selected one is locked already."""
+        return not all(self.overrides.is_locked(self.mode, c)
+                       for c in self._selected_cids())
+
+    # --- building the list ---------------------------------------------
 
     def _populate(self) -> None:
-        selected = self._selected_cid()
-        self.list.clear()
-        # Sort by the (possibly renamed) display name, case-insensitively, so
-        # the manager list is alphabetical and easy to scan - the provider's
-        # own order is arbitrary. This is display only; it doesn't change the
-        # sidebar's category order.
+        """The categories changed (rename, hide, lock): re-sort the names,
+        then rebuild the list. Filter and folding only rebuild."""
         def _disp(c):
             return self.overrides.display_name(
                 self.mode, c.get("category_id"),
                 c.get("category_name", "?"))
-        for c in sorted(self.categories, key=lambda c: _disp(c).lower()):
-            cid = c.get("category_id")
-            name = self.overrides.display_name(
-                self.mode, cid, c.get("category_name", "?"))
-            flags = []
-            if self.overrides.is_hidden(self.mode, cid):
-                flags.append(tr("cm_flag_hidden"))
-            if self.overrides.is_locked(self.mode, cid):
-                flags.append(tr("cm_flag_locked"))
-            label = name + (f"   [{', '.join(flags)}]" if flags else "")
-            item = QListWidgetItem(label)
-            item.setData(Qt.ItemDataRole.UserRole, cid)
-            self.list.addItem(item)
-            if cid == selected:
-                self.list.setCurrentItem(item)
+        names = [(c.get("category_id"), _disp(c)) for c in self.categories]
+        names.sort(key=lambda t: t[1].casefold())
+        self._rows = [(cid, name, name.casefold()) for cid, name in names]
+        self._rebuild()
+
+    def _rebuild(self) -> None:
+        sel = set(self._selected_cids())
+        query = self.filter.text().strip().casefold()
+        buckets: dict[str, list] = {g: [] for g in self.GROUPS}
+        for cid, name, low in self._rows:
+            if query and query not in low:
+                continue
+            buckets[self._status(cid)].append((cid, name))
+        picked: list[int] = []
+        focus_group = None
+        cur = self.list.currentItem()
+        if cur is not None:
+            focus_group = cur.data(self.ROLE_GROUP)
+        self.list.setUpdatesEnabled(False)
+        self.list.blockSignals(True)
+        try:
+            self.list.clear()
+            current = None
+            for g in self.GROUPS:
+                rows = buckets[g]
+                if not rows:
+                    continue
+                folded = g in self._collapsed
+                head = QListWidgetItem(
+                    f"{'▸' if folded else '▾'}  {tr('cm_group_' + g)} ({len(rows)})")
+                # A heading is shown, not selected; Enter or a click folds it.
+                head.setFlags(Qt.ItemFlag.ItemIsEnabled)
+                font = head.font()
+                font.setBold(True)
+                head.setFont(font)
+                head.setData(self.ROLE_GROUP, g)
+                self.list.addItem(head)
+                if g == focus_group:
+                    current = head
+                if folded:
+                    continue
+                for cid, name in rows:
+                    item = QListWidgetItem(name)
+                    item.setData(self.ROLE_CID, cid)
+                    self.list.addItem(item)
+                    if cid in sel:
+                        picked.append(self.list.count() - 1)
+            if current is not None:
+                self.list.setCurrentItem(current)
+            self._select_rows(picked)
+        finally:
+            self.list.blockSignals(False)
+            self.list.setUpdatesEnabled(True)
+        self.none_label.setVisible(
+            bool(query) and not any(buckets.values()))
         self._update_buttons()
 
+    def _select_rows(self, rows: list[int]) -> None:
+        """Select these rows in as few calls as possible: one per run of
+        neighbouring rows, so a large selection is not set row by row."""
+        if not rows:
+            return
+        model = self.list.model()
+        sel_model = self.list.selectionModel()
+        rows = sorted(rows)
+        start = prev = rows[0]
+        runs = []
+        for r in rows[1:]:
+            if r == prev + 1:
+                prev = r
+                continue
+            runs.append((start, prev))
+            start = prev = r
+        runs.append((start, prev))
+        chosen = QItemSelection()
+        for a, b in runs:
+            chosen.select(model.index(a, 0), model.index(b, 0))
+        sel_model.select(chosen, QItemSelectionModel.SelectionFlag.Select)
+
+    def _clicked(self, item: QListWidgetItem) -> None:
+        group = item.data(self.ROLE_GROUP)
+        if group:
+            self._toggle_group(group)
+
+    def _toggle_group(self, group: str) -> None:
+        if group in self._collapsed:
+            self._collapsed.discard(group)
+        else:
+            self._collapsed.add(group)
+        self._rebuild()
+
+    def eventFilter(self, obj, event) -> bool:
+        if (obj is self.list and event.type() == QEvent.Type.KeyPress
+                and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter,
+                                    Qt.Key.Key_Space)):
+            item = self.list.currentItem()
+            group = item.data(self.ROLE_GROUP) if item is not None else None
+            if group:
+                self._toggle_group(group)
+                return True
+        return super().eventFilter(obj, event)
+
     def _update_buttons(self) -> None:
-        cid = self._selected_cid()
-        hidden = (cid is not None
-                  and self.overrides.is_hidden(self.mode, cid))
-        locked = (cid is not None
-                  and self.overrides.is_locked(self.mode, cid))
-        self.hide_btn.setText(tr("cm_unhide") if hidden else tr("cm_hide"))
-        self.lock_btn.setText(tr("cm_unlock") if locked else tr("cm_lock"))
+        cids = self._selected_cids()
+        self.hide_btn.setEnabled(bool(cids))
+        self.lock_btn.setEnabled(bool(cids))
+        self.rename_btn.setEnabled(len(cids) == 1)
+        self.others_btn.setEnabled(bool(cids))
+        self.hide_btn.setText(tr("cm_hide") if self._hide_all() else tr("cm_unhide"))
+        self.lock_btn.setText(tr("cm_lock") if self._lock_all() else tr("cm_unlock"))
+
+    # --- actions -------------------------------------------------------
 
     def _rename(self) -> None:
-        cid = self._selected_cid()
-        if cid is None:
+        cids = self._selected_cids()
+        if len(cids) != 1:
             return
+        cid = cids[0]
         current = self.overrides.display_name(
             self.mode, cid,
             next((c.get("category_name", "") for c in self.categories
@@ -696,25 +840,48 @@ class ContentManagerDialog(QDialog):
             self._populate()
 
     def _toggle_hidden(self) -> None:
-        cid = self._selected_cid()
-        if cid is None:
+        cids = self._selected_cids()
+        if not cids:
             return
-        hidden = not self.overrides.is_hidden(self.mode, cid)
-        self.overrides.update(self.mode, cid, hidden=hidden)
+        hidden = self._hide_all()
+        changing = [c for c in cids if self.overrides.is_hidden(self.mode, c) != hidden]
+        if changing:
+            self.overrides.update_many(self.mode, changing, hidden=hidden)
         self._populate()
 
     def _toggle_locked(self) -> None:
-        cid = self._selected_cid()
-        if cid is None:
+        cids = self._selected_cids()
+        if not cids:
             return
-        locked = not self.overrides.is_locked(self.mode, cid)
+        locked = self._lock_all()
+        # Only the categories that change need the PIN, asked once for all.
+        changing = [c for c in cids if self.overrides.is_locked(self.mode, c) != locked]
+        if not changing:
+            return
         if locked and not self.window._ensure_pin_configured():
             return
         if not locked and not self.window._request_unlock():
             return
         if locked:
             self.window.parental.lock_session()
-        self.overrides.update(self.mode, cid, locked=locked)
+        self.overrides.update_many(self.mode, changing, locked=locked)
+        self._populate()
+
+    def _hide_others(self) -> None:
+        """Hide every category that is not selected, and show the selected
+        ones - so afterwards only the selection is shown. Covers every
+        category, filtered out or folded away too."""
+        keep = set(self._selected_cids())
+        if not keep:
+            return
+        ids = [c.get("category_id") for c in self.categories]
+        to_hide = [c for c in ids if c not in keep
+                   and not self.overrides.is_hidden(self.mode, c)]
+        to_show = [c for c in keep if self.overrides.is_hidden(self.mode, c)]
+        if to_hide:
+            self.overrides.update_many(self.mode, to_hide, hidden=True)
+        if to_show:
+            self.overrides.update_many(self.mode, to_show, hidden=False)
         self._populate()
 
 
