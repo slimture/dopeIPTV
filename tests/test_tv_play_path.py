@@ -67,9 +67,20 @@ def test_tv_mode_shows_the_player_before_its_first_stream():
     w = _Win(True)
     w._tv_before_play()
     assert w._center_stack.index == 0 and w.player.shown and w.player.video.shown
-    # In the picture's own layout first: the window's lists never come up
-    # behind TV mode for the moment the player is shown.
-    assert w.log == ["fullscreen", "stack 0", "player"], w.log
+    # The player's page first, then the picture's own layout: the full
+    # screen hides only what is visible, and behind TV mode's page nothing
+    # on it was - the first stream played in a strip at the top. Nothing is
+    # drawn in between, so the window's lists never come up behind TV mode.
+    assert w.log == ["stack 0", "fullscreen", "player"], w.log
+
+
+def test_the_full_screen_sees_the_players_page_on_its_first_stream():
+    w = _Win(True)
+    seen = []
+    w._enter_docked_fullscreen = lambda: (
+        seen.append(w._center_stack.index), setattr(w, "_player_fs", True))
+    w._tv_before_play()
+    assert seen == [0]
 
 
 def test_nothing_changes_outside_tv_mode_or_once_the_core_is_made():

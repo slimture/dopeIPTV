@@ -886,10 +886,15 @@ class _TvMixin:
         if p is None or getattr(p.video, "mpv", None) is not None:
             return
         self._tv_release_paint()
-        if not self._player_fs:
-            self._enter_docked_fullscreen()
+        # The player's page first, then its full screen, as _tv_picture
+        # does: behind TV mode's page nothing on it is visible, so the full
+        # screen hid none of what sits under the picture, and the first
+        # stream played in a strip at the top. Nothing is drawn between the
+        # two (no event loop turn before processEvents below).
         if self._center_stack.currentIndex() != 0:
             self._center_stack.setCurrentIndex(0)
+        if not self._player_fs:
+            self._enter_docked_fullscreen()
         p.show()
         p.video.show()
         QApplication.processEvents()
