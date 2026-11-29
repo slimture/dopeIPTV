@@ -155,8 +155,11 @@ class _LocalLibraryMixin:
                 self._apply_library(cached.get("series") or {},
                                     cached.get("movies") or [],
                                     cached.get("collections") or {})
-            last = getattr(self, "_local_scan_done", {}).get(root, 0.0)
-            if time.monotonic() - last < 120.0:
+            # None for a root never walked: the monotonic clock starts near
+            # zero at boot, so "0.0" read as "walked moments ago" on a
+            # machine up less than two minutes (a CI runner) and skipped it.
+            last = (getattr(self, "_local_scan_done", None) or {}).get(root)
+            if last is not None and time.monotonic() - last < 120.0:
                 return   # scanned moments ago: the cache render is current
         self._local_scan_active = True
         self._local_scan_quiet = quiet

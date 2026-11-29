@@ -248,3 +248,46 @@ def test_a_walk_never_lays_its_library_over_another_view(tmp_path, monkeypatch):
     w._local_toggle_view()                      # the library again: walked
     _drain(jobs)
     assert walked and walked[-1][0] == str(root) and len(walked[-1][1]) == 4
+
+
+def test_a_library_never_walked_is_walked_on_a_machine_just_started(tmp_path, monkeypatch):
+    """The monotonic clock starts near zero at boot: a root with no walk
+    of its own yet counted as walked at 0.0, so on a machine up less than
+    two minutes - a fresh CI runner - its cached library was never walked
+    again (the test above failed there now and then)."""
+    import types
+
+    import dopeiptv.providers.cast_bridge as cb
+    import dopeiptv.ui.mw_local as ml
+    import dopeiptv.ui.mw_local_library as mll
+    from dopeiptv.core._lazy_requests import requests as rq
+    from tests.test_local_responsive import _drain, _Window
+    jobs: list = []
+    monkeypatch.setattr(ml, "run_async", lambda pool, fn, done, err=None: jobs.append(
+        (pool, fn, done, err)))
+    monkeypatch.setattr(mll, "run_async", ml.run_async)
+    monkeypatch.setattr(cb, "ffmpeg_path", lambda: None)
+
+    def offline(*_a, **_k):
+        raise OSError("offline in the tests")
+    monkeypatch.setattr(rq, "get", offline, raising=False)
+    root = tmp_path / "Lib"
+    film = root / "Film (2001)"
+    film.mkdir(parents=True)
+    (film / "Film (2001).mkv").write_bytes(b"x")
+    w = _Window()
+    w._current_cat = str(root)
+    w.settings.setValue("local_view", "series")
+    w._load_local_library(str(root), show_cache=False, quiet=True)
+    _drain(jobs)
+    assert w._library_cache().get(str(root)), "the first walk leaves a cache"
+    monkeypatch.setattr(mll, "time", types.SimpleNamespace(monotonic=lambda: 5.0))
+    walked = []
+    w._local_walk_done = lambda r, dirs, cost: walked.append(r)
+    w._local_scan_done = {}                     # this root never walked
+    w._load_local_library(str(root), show_cache=False, quiet=True)
+    _drain(jobs)
+    assert walked == [str(root)]
+    w._load_local_library(str(root), show_cache=False, quiet=True)
+    _drain(jobs)
+    assert walked == [str(root)], "walked moments ago: the cache stands"
