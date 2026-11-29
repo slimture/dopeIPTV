@@ -21,7 +21,8 @@ pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="no jq")
 
 KEYS = ["apple_soon", "apple_h", "apple_short",
         "apple_meta_title", "apple_desc", "apple_lede", "apple_iphone_p", "apple_ipad_p",
-        "apple_tv_p", "apple_until_h", "apple_until_p", "apple_until_btn", "apple_store_note"]
+        "apple_tv_p", "apple_until_h", "apple_until_p", "apple_until_btn", "apple_store_note",
+        "apple_news_tag", "apple_news_go", "apple_privacy_link"]
 
 
 def _f(*p):
@@ -80,14 +81,25 @@ def test_coming_soon_on_the_front_page_its_page_and_the_menu(release, tmp_path):
     for apple in (None, {"app_store": ""}):
         front = _render(release, "index", apple=apple, tmp=str(tmp_path))
         news = re.search(r'<a class="hero-news" href="/apple/">.*?</a>', front, re.S).group(0)
-        assert f'<span class="hn-tag">{en["apple_soon"]}</span>' in news
+        # "New app" and what to do, never "Coming soon": over the computer
+        # app's headline that read as if the computer app were not out yet.
+        assert f'<span class="hn-tag">{en["apple_news_tag"]}</span>' in news
+        assert f'<span class="hn-go">{en["apple_news_go"]}</span>' in news
+        assert en["apple_soon"] not in news
         assert en["apple_short"].replace("&", "&amp;") in news
-        # High up: over the headline, not down by the downloads.
-        assert front.index('class="hero-news"') < front.index("<h1>") < front.index('id="download"')
+        # Under the computer app's download, so it is never read as its own;
+        # still in the hero, well before the downloads.
+        hero = front.index('class="hero-news"')
+        assert front.index("<h1>") < front.index('id="heroDownload"') < front.index('class="platnote"') < hero
+        assert hero < front.index('class="mock"') < front.index('id="download"')
         assert 'class="navmenu-item" href="/apple/"' in front
         page = _render(release, "apple", apple=apple, tmp=str(tmp_path))
         assert f"<h1>{en['apple_h']}</h1>" in page
         assert 'class="ap-soon"' in page and 'class="ap-note"' in page
+        # The app's own privacy policy, findable at the page's end.
+        legal = re.search(r'<p class="ap-legal"><a href="/apple/privacy/">(.*?)</a></p>', page)
+        assert legal and legal.group(1) == en["apple_privacy_link"]
+        assert page.index('class="ap-note"') < legal.start() < page.index("</main>")
         # The waiting list in sight under the headline: a button down to the
         # form, before the picture (the form is below it).
         cta = re.search(r'<div class="cta-row"><a class="btn primary" href="#waitlist">.*?</a></div>', page, re.S)
@@ -101,10 +113,11 @@ def test_with_its_store_address_the_same_places_point_there(release, tmp_path):
     store = "https://apps.apple.com/app/dopeiptv/id1234567890"
     front = _render(release, "index", apple={"app_store": store}, tmp=str(tmp_path))
     news = re.search(r'<a class="hero-news".*?</a>', front, re.S).group(0)
-    assert '<span class="hn-tag">App Store</span>' in news
+    assert '<span class="hn-tag">App Store</span>' in news and 'class="hn-go"' not in news
     page = _render(release, "apple", apple={"app_store": store}, tmp=str(tmp_path))
     assert f'href="{store}"' in page and "ap-soon" not in page and "ap-note" not in page
     assert 'href="#waitlist"' not in page
+    assert '<p class="ap-legal"><a href="/apple/privacy/">' in page
 
 
 @pytest.mark.parametrize("bad", ["javascript:alert(1)", "http://apps.apple.com/app/x",

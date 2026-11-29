@@ -226,14 +226,17 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   # store's own button instead (its name, the same in every language).
   def apple_soon:
     if $APPLE_STORE == "" then "<span class=\"ap-soon\">\(t("apple_soon") | h)</span>" else "" end;
-  # The front page's line over the headline: "Coming soon" - or, once it
-  # is there, "App Store" - and the devices' names, to the Apple app's page.
-  # Small, one line, high up: a phone shows it too.
+  # The front page's line under the computer app's download: "New app" -
+  # or, once it is there, "App Store" - the devices' names and, while the
+  # test is open, "Join the test", to the Apple app's page. Never "Coming
+  # soon": over the headline that read as the computer app's own. Small,
+  # one line: a phone shows it too, without the action's words.
   def apple_news:
     "        <a class=\"hero-news\" href=\"/apple/\">"
-    + "<span class=\"hn-tag\">\(if $APPLE_STORE == "" then t("apple_soon") else "App Store" end | h)</span>"
+    + "<span class=\"hn-tag\">\(if $APPLE_STORE == "" then t("apple_news_tag") else "App Store" end | h)</span>"
     + "<span class=\"hn-t\">\(apple_svg("devices"; "hn-ico")) \(t("apple_short") | h)</span>"
-    + "<svg class=\"hn-arr\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 12h13M13 7l5 5-5 5\"/></svg></a>\n";
+    + (if $APPLE_STORE == "" then "<span class=\"hn-go\">\(t("apple_news_go") | h)</span>" else "" end)
+    + "<span class=\"hn-arr\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 12h13M13 7l5 5-5 5\"/></svg></span></a>\n";
   def nav($current):
     ($current == "home") as $home
     | (if $home then "" else "/" end) as $base
@@ -867,7 +870,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
            "      <div class=\"cta-row\"><a class=\"btn primary\" href=\"#waitlist\"><svg class=\"btn-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 5v13m0 0-5-5m5 5 5-5\"/></svg>\(t("wl_join") | h)</a></div>\n"
            else
            "      <div class=\"cta-row\"><a class=\"btn primary\" href=\"\($APPLE_STORE | h)\" rel=\"noopener\">App Store</a></div>\n" end),
-         note: (if $APPLE_STORE == "" then "      <p class=\"ap-note\">\(t("apple_store_note") | h)</p>\n" else "" end)});
+         note: (if $APPLE_STORE == "" then "      <p class=\"ap-note\">\(t("apple_store_note") | h)</p>\n" else "" end),
+         privacy: "      <p class=\"ap-legal\"><a href=\"/apple/privacy/\">\(t("apple_privacy_link") | h)</a></p>\n"});
 
 # -- 404.php --------------------------------------------------------------------
 

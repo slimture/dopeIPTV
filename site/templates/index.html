@@ -39,15 +39,16 @@
   <section class="hero">
     <div class="wrap hero-grid">
       <div>
-        <!-- dopeIPTV for iPhone, iPad and Apple TV, an app of its own: a
-             small line over the headline to its page (render.jq apple_news). -->
-{{b:apple}}        <h1><span class="h1-brand">dopeIPTV</span> <span id="heroH1" data-linux="{{h:hero_h1_linux}}" data-macos="{{h:hero_h1_macos}}" data-windows="{{h:hero_h1_windows}}">{{t:hero_h1}}</span></h1>
+        <h1><span class="h1-brand">dopeIPTV</span> <span id="heroH1" data-linux="{{h:hero_h1_linux}}" data-macos="{{h:hero_h1_macos}}" data-windows="{{h:hero_h1_windows}}">{{t:hero_h1}}</span></h1>
         <p class="lede">{{t:hero_lede}}</p>
         <div class="cta-row">
           <a class="btn primary" id="heroDownload" href="#download" data-os-label="{{h:hero_cta_os}}">{{h:hero_cta}}</a>
         </div>
         <p class="platnote"><span class="oses" id="osLabel"><b data-os="linux">Linux</b> · <b data-os="macos">macOS</b> · <b data-os="windows">Windows</b><span class="oses-sep"> — </span></span>{{t:hero_free}}</p>
-      </div>
+        <!-- dopeIPTV for iPhone, iPad and Apple TV, an app of its own: a
+             small line to its page under the computer app's download, so it
+             is never read as the computer app's own (render.jq apple_news). -->
+{{b:apple}}      </div>
 {{b:heroshow}}      <div class="mock" aria-hidden="true">
         <div class="titlebar"><span class="tl-dot"></span><span class="tl-dot"></span><span class="tl-dot"></span></div>
         <div class="body">
