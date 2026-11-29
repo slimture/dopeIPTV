@@ -141,6 +141,7 @@ def test_a_reconnect_that_repeats_the_end_goes_on_in_the_same_run(
     numbers = [int.from_bytes(data[i + 1:i + 5], "big")
                for i in range(0, len(data) - 187, 188)]
     assert numbers == list(range(len(numbers))), "a packet twice or missing"
+    assert ing.renumbered == 0, "found byte for byte, as before"
 
 
 def test_small_pieces_go_into_the_store_in_blocks(tmp_path):
@@ -204,3 +205,161 @@ def test_one_drop_is_not_a_tug_of_war(provider, tmp_path):
     assert wait_until(lambda: s.newest() is not None, 20)
     assert not ing.contested
     ing.stop(wait=5)
+
+
+# -- a panel that renumbers its packets' counters on a reconnect --------------------------
+
+def _ts(n: int, seed: int = 1, nulls_every: int = 0) -> list[bytes]:
+    """*n* packets as a channel sends them: picture and sound with payloads
+    of their own, PAT repeated alike, each PID's counter running; null
+    packets every *nulls_every*."""
+    import random as _r
+    rng = _r.Random(seed)
+    out, cc = [], {}
+    for k in range(n):
+        pid = 0 if k % 40 == 0 else (0x101 if k % 7 == 0 else 0x100)
+        c = cc.get(pid, 0)
+        cc[pid] = (c + 1) & 0x0F
+        body = (b"\x00\x00\xb0\x0d" + b"\xff" * 180) if pid == 0 else \
+            k.to_bytes(4, "big") + bytes(rng.randrange(256) for _ in range(180))
+        out.append(bytes([0x47, pid >> 8, pid & 0xFF, 0x10 | c]) + body)
+        if nulls_every and k % nulls_every == 0:
+            out.append(bytes([0x47, 0x1F, 0xFF, 0x10]) + b"\xff" * 184)
+    return out
+
+
+def _renumbered(pkts: list[bytes], seed: int = 3) -> list[bytes]:
+    """The same packets with each PID's counters from a start of their own."""
+    import random as _r
+    rng = _r.Random(seed)
+    shift: dict[int, int] = {}
+    out = []
+    for p in pkts:
+        pid = ((p[1] & 0x1F) << 8) | p[2]
+        s = shift.setdefault(pid, rng.randrange(1, 16))
+        out.append(p[:3] + bytes([(p[3] & 0xF0) | ((p[3] + s) & 0x0F)]) + p[4:])
+    return out
+
+
+def _payloads(data: bytes) -> list[bytes]:
+    """Every packet but the null ones, without its counter."""
+    return [data[i:i + 3] + bytes([data[i + 3] & 0xF0]) + data[i + 4:i + 188]
+            for i in range(0, len(data) - 187, 188)
+            if ((data[i + 1] & 0x1F) << 8 | data[i + 2]) != 0x1FFF]
+
+
+def test_a_reconnect_with_its_counters_renumbered_is_found_where_the_cut_packet_goes_on():
+    from dopeiptv.core.dvr_ingest import Rejoin
+    pkts = _ts(3000)
+    first = b"".join(pkts[:2000]) + pkts[2000][:124]        # cut 124 bytes into a packet
+    again = b"".join(_renumbered(pkts[1300:]))               # from well before, renumbered
+    r = Rejoin(first[-Ingest.NEEDLE:])
+    assert r.usable and len(r.partial) == 124
+    end = r.find(again)
+    assert end == 700 * 188 + 124
+    joined = first + again[end:]
+    assert len(joined) == 3000 * 188
+    assert _payloads(joined) == _payloads(b"".join(pkts)), "a packet twice or missing"
+
+
+def test_null_packets_placed_otherwise_and_a_start_that_comes_in_pieces():
+    from dopeiptv.core.dvr_ingest import Rejoin
+    pkts = _ts(2000, nulls_every=5)
+    first = b"".join(pkts[:1500]) + pkts[1500][:60]
+    # The same stream padded with nulls elsewhere: its own packets in order.
+    own = [p for p in pkts if p[1:3] != b"\x1f\xff"]
+    padded = []
+    for k, p in enumerate(own):
+        padded.append(p)
+        if k % 3 == 0:
+            padded.append(bytes([0x47, 0x1F, 0xFF, 0x10]) + b"\xff" * 184)
+    again = b"".join(_renumbered(padded[600:]))
+    r = Rejoin(first[-Ingest.NEEDLE:])
+    head = bytearray()
+    found = None
+    for i in range(0, len(again), 997):                       # as a socket hands it over
+        head += again[i:i + 997]
+        found = r.find(head)
+        if found is not None:
+            break
+    assert found is not None
+    joined = first + bytes(head[found:]) + again[len(head):]
+    assert _payloads(joined) == _payloads(b"".join(own))
+
+
+def test_another_stream_is_not_taken_for_the_join():
+    from dopeiptv.core.dvr_ingest import Rejoin
+    first = b"".join(_ts(1000, seed=1)[:900])
+    other = b"".join(_renumbered(_ts(1000, seed=2)))         # the same tables, other pictures
+    r = Rejoin(first[-Ingest.NEEDLE:])
+    assert r.usable and r.find(other) is None
+    assert not Rejoin(b"no stream at all " * 200).usable
+    assert not Rejoin(first[-3 * 188:]).usable                # too little to tell
+
+
+def test_a_panel_that_renumbers_goes_on_in_the_same_run(tmp_path):
+    """Measured on a provider: a reconnect started ~7 s back with the same
+    payloads and the counters started anew, after a connection that ended
+    mid-packet. The run went on in a new run each time - a stall of
+    MERGE_SECONDS, then those seconds played again."""
+    pkts = _ts(6000)
+    conns = [b"".join(pkts[:4000]) + pkts[4000][:124],
+             b"".join(_renumbered(pkts[2600:]))]
+
+    class Resp:
+        def __init__(self, data, cut):
+            self.data, self.cut = data, cut
+
+        def raise_for_status(self):
+            pass
+
+        def iter_content(self, _n):
+            for i in range(0, len(self.data), 4096):
+                yield self.data[i:i + 4096]
+            if self.cut:
+                raise ConnectionResetError("cut mid-packet")
+
+        def close(self):
+            pass
+
+    opened = []
+
+    def opener(**_kw):
+        opened.append(1)
+        if len(opened) <= 2:
+            return Resp(conns[len(opened) - 1], cut=len(opened) == 1)
+        time.sleep(5)
+        raise ConnectionError("no more")
+
+    s = SegmentStore(tmp_path / "s", 600, 10**9, min_free=0)
+    ing = Fast("http://x/live.ts", s, opener=opener)
+    ing.start()
+    assert wait_until(lambda: len(opened) >= 3, 20)
+    ing.stop(wait=5)
+    assert ing.merged == 1 and ing.renumbered == 1
+    assert len(s.runs()) == 1
+    data = stored(s)
+    assert _payloads(data) == _payloads(b"".join(pkts)), "a packet twice or missing"
+
+
+def test_a_cut_one_byte_in_waits_for_the_packet_past_a_null_one():
+    """A drop one byte into a packet, a null packet in the reconnect right
+    where it goes on, and the bytes there coming one at a time: the null one
+    is stepped over once it can be told, never taken for the cut packet."""
+    from dopeiptv.core.dvr_ingest import Rejoin
+    pkts = _ts(1200)
+    first = b"".join(pkts[:1000]) + pkts[1000][:1]
+    null = bytes([0x47, 0x1F, 0xFF, 0x10]) + b"\xff" * 184
+    again = b"".join(_renumbered(pkts[700:1000])) + null + b"".join(_renumbered(pkts[1000:]))
+    r = Rejoin(first[-Ingest.NEEDLE:])
+    after = 300 * 188
+    head = bytearray(again[:after])
+    found = r.find(head)
+    for b in again[after:after + 200]:
+        if found is not None:
+            break
+        head.append(b)
+        found = r.find(head)
+    assert found == after + 188 + 1
+    joined = first + again[found:]
+    assert _payloads(joined) == _payloads(b"".join(pkts))

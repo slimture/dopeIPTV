@@ -37,6 +37,13 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- dopeIPTV's own rewind buffer no longer stalls for a few seconds and then
+  jumps back some seconds when the provider drops the connection: some
+  panels send the last seconds again on a reconnect with every packet's
+  continuity counter renumbered, so the buffer never recognised them and
+  played them a second time. It now finds them without that counter,
+  carries on the packet the drop cut in two, and goes on seamlessly;
+  providers that resend the same bytes are joined as before.
 - A source that refreshes by itself (every two hours, say) no longer sends
   the channel list back to its top while a channel plays on: the category
   on screen and the channel picked stay, so the next channel is the one

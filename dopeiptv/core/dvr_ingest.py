@@ -9,9 +9,16 @@ own reconnect to take over.
 A reconnect goes on in the same run when it can: providers start a new
 connection with the last seconds they hold, so the bytes the dropped one
 ended on come again, byte for byte. Found there, what came before them is
-skipped and the run carries on - the player never sees the drop. Not found
-(a gap, or a provider that sends no such start), what follows is a run of
-its own, which playback does not cross.
+skipped and the run carries on - the player never sees the drop. Some
+panels send those seconds again with each packet's continuity counter
+renumbered (it starts anew on every connection): then the dropped run's
+last whole packets are looked for without it, null packets left out, and
+the packet the drop cut in two is carried on from its copy (``Rejoin``).
+Not found (a gap, or a provider that sends no such start), what follows is
+a run of its own, which playback does not cross - after a wait of up to
+MERGE_SECONDS, and with those seconds played again: on a panel that
+renumbers, every reconnect did that before ``Rejoin`` (a stall, then a
+jump back of some seconds).
 
 Bytes are moved in large blocks - socket reads and file writes, which leave
 the interpreter lock free while they wait - so the window does not feel it.
@@ -85,6 +92,111 @@ def ts_synced(head: bytes) -> bool:
                 and (i + 2 * TS_PACKET >= n or head[i + 2 * TS_PACKET] == 0x47)):
             return True
     return False
+
+
+NULL_PID = 0x1FFF
+
+
+def ts_offset(buf: bytes | bytearray) -> int | None:
+    """Where whole packets start in *buf*: the first offset from which every
+    188th byte is a sync byte to its end (a packet cut short there counts),
+    with at least four of them - or None."""
+    n = len(buf)
+    for o in range(min(TS_PACKET, n)):
+        starts = range(o, n, TS_PACKET)
+        if len(starts) >= 4 and all(buf[i] == 0x47 for i in starts):
+            return o
+    return None
+
+
+def _pid(buf: bytes | bytearray, at: int) -> int:
+    return ((buf[at + 1] & 0x1F) << 8) | buf[at + 2]
+
+
+def _alike(a: bytes | bytearray, ai: int, b: bytes | bytearray, bi: int, n: int) -> bool:
+    """*n* bytes of two packets the same but for the continuity counter
+    (the low four bits of byte 3)."""
+    if n <= 3:
+        return a[ai:ai + n] == b[bi:bi + n]
+    return (a[ai:ai + 3] == b[bi:bi + 3]
+            and (a[ai + 3] ^ b[bi + 3]) & 0xF0 == 0
+            and a[ai + 4:ai + n] == b[bi + 4:bi + n])
+
+
+class Rejoin:
+    """The dropped connection's end, looked for in the next one's start
+    without the continuity counters: some panels send the last seconds
+    again with each packet's counter renumbered, so the byte-for-byte search
+    never found them, and every reconnect stalled for MERGE_SECONDS and then
+    played those seconds again as a run of their own.
+
+    *tail* is the run's last bytes. Its last whole packets, null packets left
+    out (a panel may pad differently), are what is looked for; the piece of
+    the packet the drop cut in two is carried on from that packet's copy, so
+    the store holds whole packets across the join. ``find`` searches each
+    part of the start once - linear in what it is given."""
+
+    MOST = 10       # packets compared
+    LEAST = 4       # fewer than this and nothing is tried
+
+    def __init__(self, tail: bytes) -> None:
+        self.packets: list[bytes] = []
+        self.partial = b""
+        self._from = 0
+        o = ts_offset(tail)
+        if o is None:
+            return
+        whole = (len(tail) - o) // TS_PACKET
+        self.partial = bytes(tail[o + whole * TS_PACKET:])
+        pkts = [bytes(tail[o + k * TS_PACKET:o + (k + 1) * TS_PACKET]) for k in range(whole)]
+        pkts = [p for p in pkts if _pid(p, 0) != NULL_PID]
+        if len(pkts) >= self.LEAST:
+            self.packets = pkts[-self.MOST:]
+
+    @property
+    def usable(self) -> bool:
+        return bool(self.packets)
+
+    def find(self, head: bytes | bytearray) -> int | None:
+        """Where *head* goes on from the dropped run's end - past its last
+        packets and the part of the cut one the run already holds - or None
+        while that is not (yet) there."""
+        if not self.packets:
+            return None
+        last = self.packets[-1]
+        key = last[4:]          # a packet's bytes after its header: as good as unique
+        at = head.find(key, self._from)
+        while at >= 0:
+            ps = at - 4
+            if ps >= 0 and _alike(head, ps, last, 0, 4) and self._before(head, ps):
+                after = ps + TS_PACKET
+                if not self.partial:
+                    return after
+                nxt = after
+                while nxt + 3 <= len(head) and _pid(head, nxt) == NULL_PID:
+                    nxt += TS_PACKET
+                if nxt + max(3, len(self.partial)) > len(head):
+                    self._from = at         # its continuation still on its way
+                    return None
+                if head[nxt] == 0x47 and _alike(head, nxt, self.partial, 0, len(self.partial)):
+                    return nxt + len(self.partial)
+                # The cut packet not sent again: go on at the next whole one
+                # (that one packet is lost; a demuxer finds its sync again).
+                return after
+            at = head.find(key, at + 1)
+        self._from = max(self._from, len(head) - len(key) + 1)
+        return None
+
+    def _before(self, head: bytes | bytearray, ps: int) -> bool:
+        """The run's other packets right before *ps*, null packets skipped."""
+        q = ps
+        for p in reversed(self.packets[:-1]):
+            q -= TS_PACKET
+            while q >= 0 and head[q] == 0x47 and _pid(head, q) == NULL_PID:
+                q -= TS_PACKET
+            if q < 0 or not _alike(head, q, p, 0, TS_PACKET):
+                return False
+        return True
 
 
 def _texty(head: bytes) -> bool:
@@ -172,7 +284,10 @@ class Ingest:
         self.refused: str | None = None
         self.connections = 0
         self.merged = 0             # reconnects that went on in the same run
+        self.renumbered = 0         # ... of them found without the counters
         self._tail = b""            # the current run's last bytes
+        self._rejoin: Rejoin | None = None
+        self._joined_by = ""
         self._drops: list[float] = []
         self._thread = threading.Thread(target=self._run, name="dvr-ingest",
                                         daemon=True)
@@ -216,12 +331,21 @@ class Ingest:
 
     def _overlap_end(self, head: bytearray, start: int) -> int | None:
         """Where the dropped connection's bytes end in *head* (searched from
-        *start* on), or None while they are not there."""
+        *start* on), or None while they are not there: byte for byte first,
+        else without the packets' continuity counters (``Rejoin``)."""
         needle = self._tail
         if len(needle) < 188:
             return None
         at = head.find(needle, max(0, start - len(needle)))
-        return None if at < 0 else at + len(needle)
+        if at >= 0:
+            self._joined_by = ""
+            return at + len(needle)
+        rejoin = self._rejoin
+        end = rejoin.find(head) if rejoin is not None else None
+        if end is not None:
+            self.renumbered += 1
+            self._joined_by = " (its packets renumbered)"
+        return end
 
     def _end_run(self) -> None:
         self.store.new_run()
@@ -279,6 +403,7 @@ class Ingest:
                 self.state = "streaming"
                 if resume:
                     head = bytearray()
+                    self._rejoin = Rejoin(self._tail)
                 block = bytearray()
                 flushed = time.monotonic()
                 for chunk in self._checked(resp):
@@ -302,10 +427,11 @@ class Ingest:
                     if end is not None:
                         self.merged += 1
                         log.info("DVR ingest: reconnected in %.1f s - %.1f MB "
-                                 "sent again skipped, the same run",
-                                 time.monotonic() - began, end / 1e6)
+                                 "sent again skipped%s, the same run",
+                                 time.monotonic() - began, end / 1e6, self._joined_by)
                         rest = bytes(head[end:])
                         head = None
+                        self._rejoin = None
                         resume = False
                         self._append(rest)
                     elif (len(head) >= self.MERGE_BYTES

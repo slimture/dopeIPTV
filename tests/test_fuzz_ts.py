@@ -14,6 +14,7 @@ from dopeiptv.core import teletext as ttx
 from dopeiptv.core import teletext_subs as subs
 from dopeiptv.core import ts_analysis as ta
 from dopeiptv.core import ts_scramble
+from dopeiptv.core.dvr_ingest import Rejoin
 from tests import fuzz_util as fz
 from tests import ts_gen
 from tests import ttx_stream as g
@@ -146,6 +147,39 @@ def test_fuzz_ts_analysis():
     fz.fuzz("ts-analysis", target, make, seeds=[(d, 3) for d in GEN], min_runs=15)
 
 
+def test_fuzz_rejoin():
+    """A reconnect's start searched for the dropped run's end without the
+    counters (core/dvr_ingest.Rejoin), both from a provider: either may be
+    any damage, fed in any pieces - an offset inside what was given or None,
+    never an exception."""
+    def make(rng: random.Random) -> tuple[bytes, bytes, int]:
+        data = rng.choice(GEN)
+        cut = rng.randrange(188 * 4, len(data))
+        tail = fz.mutate_ts(rng, data[:cut]) if rng.random() < 0.5 else data[:cut]
+        back = rng.randrange(0, cut)
+        head = data[back:]
+        if rng.random() < 0.7:
+            head = fz.mutate_ts(rng, head, pids=(0x100, 0x101, 0x1FFF))
+        if rng.random() < 0.1:
+            head = bytes(rng.randrange(256) for _ in range(rng.randrange(4000)))
+        return tail[-rng.choice((188 * 3, 1880, 1880 + 60, 4000)):], head, rng.randrange(1 << 30)
+
+    def target(arg: tuple[bytes, bytes, int]) -> int | None:
+        tail, head, n = arg
+        r = Rejoin(tail)
+        got = bytearray()
+        end = None
+        for chunk in _chunks(random.Random(n), head):
+            got += chunk
+            end = r.find(got)
+            if end is not None:
+                assert 0 <= end <= len(got)
+                break
+        return end
+    seeds = [(GEN[0][:188 * 900 + 124][-1880:], GEN[0][188 * 500:], 1)]
+    fz.fuzz("rejoin", target, make, seeds=seeds, min_runs=15)
+
+
 def test_fuzz_dvb_text_and_scramble():
     texts = [b"\x05Kan\xe4l", b"\x10\x00\x05abc", b"\x11\x00S\x00V", b"\x15\xc3\xa5", b"plain", b"\x1fx"]
     fz.fuzz("dvb-text", lambda raw: ta.dvb_text(raw), lambda rng: fz.mutate_bytes(rng, rng.choice(texts)),
@@ -220,3 +254,16 @@ def test_streams_take_linear_time():
     # Sync never found: every byte a sync byte one place off.
     fz.linear(analyse, lambda n: (b"\x47" + bytes(186)) * n, 400)
     fz.linear(lambda d: ttx.TsDemux().feed(d), lambda n: b"\x47\x00" * (94 * n), 400)
+    # The rejoin's search: its key at every place, never the packets before it.
+    tail = data[:188 * 20]
+    key = tail[-184:]
+
+    def rejoin(d: bytes) -> object:
+        r = Rejoin(tail)
+        got = bytearray()
+        for i in range(0, len(d), 4096):
+            got += d[i:i + 4096]
+            r.find(got)
+        return r
+    fz.linear(rejoin, lambda n: (b"\x47\x00\x00\x10" + key) * n, 300)
+    fz.linear(rejoin, lambda n: b"\xff" * (188 * n), 300)
