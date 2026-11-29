@@ -80,3 +80,16 @@ def test_the_release_is_signed_only_once_the_audit_passed():
     with open(os.path.join(ROOT, "tools", "audit_deps.py"), encoding="utf-8") as fh:
         src = fh.read()
     assert "nothing is known, nothing failed" not in src
+
+
+def test_what_builds_a_release_installs_nothing_unpinned():
+    """Every pip install in the release workflow - whose jobs attach to the
+    release - takes its packages by hash or as the release pins them; the
+    python-dist job's smoke test took pip and the wheel's dependencies from
+    PyPI as they came (an outside review of 1.7.1)."""
+    with open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as fh:
+        lines = [ln.strip() for ln in fh if "pip install" in ln and not ln.lstrip().startswith("#")]
+    assert lines
+    loose = [ln for ln in lines
+             if "--require-hashes" not in ln and "-c packaging/requirements-release.txt" not in ln]
+    assert not loose, loose

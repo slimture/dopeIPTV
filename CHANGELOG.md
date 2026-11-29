@@ -101,6 +101,17 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   channel through server mode no longer shows a card whose Stop stops
   nothing: that buffer is the device's viewing, and it moves off the disk
   once the device lets go (said in the log).
+- The check that keeps your logins from dopeiptv.org fails closed from the
+  app's very start: before the sources are read - nothing to check a
+  request against - nothing goes to the site (`site_out.require_settings`,
+  asked by the window and `dopeiptv --server` first thing).
+- TMDB's debug trace (`DOPEIPTV_LOG=debug`) names no title that plays
+  privately, nor any while private viewing is on.
+- A web page's answer through yt-dlp is read as it comes, no further than
+  16 MB; past it yt-dlp is stopped and the answer refused.
+- The release's own build no longer takes pip and the wheel's dependencies
+  from PyPI unpinned for its smoke test. These four from the independent
+  review of 1.7.1 (docs/SECURITY_REVIEWS.md).
 
 ## [1.7.0]
 

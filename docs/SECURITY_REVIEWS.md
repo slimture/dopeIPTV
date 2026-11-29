@@ -543,3 +543,37 @@ install an unsigned update. Fixed on testing; the rest answered:
 | Website | Old marks without a tag are still read | low | Answered: read only until the visits sealed before the tag are gone (7 days), then removed |
 | Website | A deletion that fails keeps a record longer | low | Answered: logged and tried again, shown on the admin page |
 
+
+## November 2026 - an independent AI review of 1.7.1 (testing at 2312c0b)
+
+Before 1.7.1 the review kit (`tools/review_kit.py`, 22 parts) went to an
+independent AI assistant: a static review, parts 1-10 from their excerpts,
+11-22 partly from the linked files (its scores for those marked
+preliminary). It scored the whole 8/10 and found no critical weakness, no
+way a provider's login reaches dopeiptv.org, no way for the developer to
+read a synced copy, no update-signature bypass and no remote code
+execution; the plain http of the home network's servers it named its most
+significant concern. Fixed on testing; the rest answered:
+
+| Area | Finding | Severity (theirs) | Done |
+|------|---------|-------------------|------|
+| Logins | With no settings handed to the check yet - before the sources are read at the start - or theirs gone, a request to dopeiptv.org was checked against what had been learnt, which could be nothing (F03) | low | Fixed: the window's start and `dopeiptv --server` switch the check to fail closed first thing (`site_out.require_settings`); with no settings to read nothing is sent (`UNCHECKED`). Nothing of the app reached the site that early, so nothing changes for a person. tests/test_site_out.py |
+| Logins | A login of five characters or fewer is not looked for in an address's path; the app's own headers are not inspected (F01, F02) | low | Answered: the paths to dopeiptv.org are the app's own words and hashes (a sync slot, a room id), never a person's text - a short login matched there as a word would refuse the app's own paths; a longer one is looked for anywhere; the app's headers carry its fixed words, as the third review of 1.7.0 was answered |
+| Logins | Settings are plain files kept by permissions; Windows' are not checked; a file that cannot be made private can be accepted (F04, F05) | low / medium, conditional | Answered as before: another account is kept out by 0600 in 0700 (the registry and the profile on Windows); accepting is asked file by file, by name, and the default is to close (docs/SECURITY.md) |
+| TMDB | Its debug trace wrote the title and query looked up, whatever played privately (F08) | low, conditional | Fixed: "<private>" for a title played privately and while private viewing is on, the request's words with it (`metadata._tmdb_trace`; AGENTS.md rule 4). tests/test_privacy_playback.py |
+| TMDB | What a lookup tells TMDB; a request already sent when private viewing begins (F06, F07) | low | Answered as before: asked before each request; TMDB off, or the provider's artwork, asks nothing; a request sent cannot be called back, written down |
+| Updates | The update request says the version, system and build; a site can withhold updates; no overall deadline; a file changed between check and start (F09, F10, F11) | low / medium, conditional | Answered as before: no id of any kind, written down; GitHub asked when the site does not answer; the download stops past the file's size, each read under a timeout; checked again right before it runs, and no AppImage update in a folder another account may change |
+| Private viewing | A disk buffer a recording or a cast holds; memory against hibernation and crash dumps; a private cast's room checked once a second (F12, F13, F14) | low | Answered as before: the card asks, nothing stopped by itself; written down beside swap; the room is half of what is free, so a second's writing past it cannot fill it |
+| Reports | Unknown secrets can survive the scrub; the reply code links a conversation (F15, F16) | low | Answered as before: the whole report is shown, editable, before Send; the code's hash only fetches answers the site holds, forgotten after 120 quiet days (the privacy policy) |
+| Sync | A computer new to the slot cannot know the newest copy; the server sees sizes and times; the app's own cipher (F17, F18, F19) | low / medium, conditional | Answered as before: a copy over a month old is asked about before it is taken (`sync.STALE_DAYS`); written down; RFC 8439's vectors in the tests, fuzzed |
+| Watch together | About 50 bits in a room code; the relay can delay or drop messages (F20, F21) | low | Answered as before: 600 000 PBKDF2 rounds before a guess can be tested, rooms in the relay's memory alone; every message signed and judged by its own time (`JOIN_SLACK_MS`, `STALE_MS`, `AHEAD_MS`), a delay at most a stutter |
+| Website | A month's visits linked while its key lives; unknown swap still counts; old marks without a tag (F22, F23, F24) | low / medium, conditional | Answered as before: the key goes with its month; the server's swap is a one-time-key `.eli` device; the old marks are read until their visits are gone (7 days) - their reading comes out in the website's next round |
+| Home servers | Plain http: someone who can change the home network's traffic can change the phone remote's page; tokens in the clear (F25, F26) | high, conditional | Answered: written down in full (docs/SECURITY.md, "The home network's servers speak plain http") - such a person can drive the remote until New address, never reach a login or a file; nothing of it is on until the person turns it on |
+| Home servers | A web page's requests use up the shared budget before the cross-site check (F27) | low | Planned: refusing a cross-site request before it is counted, in the next version - the gate's order is the three servers' (`home_gate.front`); a page meanwhile slows the remote for a moment, it cannot use it |
+| Home servers | The tuner's routes without a token (F28) | low | Answered: off by default (`OPEN_OFF`), then only the devices the person names (`open_to`) |
+| Programs | yt-dlp's answer was read whole, under a timeout alone (F29) | low, conditional | Fixed: read as it comes, no further than 16 MB - past it yt-dlp is stopped and the answer refused (`ytdlp.capped_run`, `OUTPUT_MAX`; AGENTS.md rule 5). tests/test_ytdlp.py |
+| Offline mode | A check before a program starts does not hold what the program then opens (F32) | low, conditional | Answered: offline mode starts no yt-dlp for a page on the internet at all, and the player's and the recorder's streams go through the bridge, which refuses the internet while offline; it is no firewall, written down |
+| Backups, PINs | A weak password or a short PIN (F30) | low, conditional | Answered as before (docs/SECURITY.md) |
+| Casting | Kodi's and DLNA's http (F31) | medium, conditional | Answered as before: Kodi over https where it answers (`use_https`), a login over plain http asked first; DLNA has no TLS of its own |
+| First run | A stop between the connect step's requests, not during one (F33) | low | Answered: each request has its timeout, and nothing of a stopped try is kept |
+| Builds | The python-dist job, which may attach to the release, took pip and the wheel's dependencies from PyPI unpinned for its smoke test (F34) | medium, conditional | Fixed: pip by its hash, the dependencies as the release pins them; every pip install in release.yml is checked so (tests/test_audit_deps.py). Planned: the smoke test in a job of its own without write access |

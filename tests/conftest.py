@@ -83,6 +83,17 @@ def _online_again():
 
 
 @pytest.fixture(autouse=True)
+def _site_guard_as_a_tool():
+    """The app's start makes the dopeiptv.org check fail closed with no
+    settings to read (core/site_out.require_settings): a test that started
+    app.main or headless.main in this process must not leave it so for the
+    next test's site on loopback."""
+    yield
+    from dopeiptv.core import site_out
+    site_out._required = False
+
+
+@pytest.fixture(autouse=True)
 def _build_from_source():
     """Each test runs as a copy from source (core/build_check.py): the
     verdict is kept for the session, and a test that pretends to be a

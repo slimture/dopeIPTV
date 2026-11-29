@@ -181,8 +181,11 @@ jobs:
             libxkbcommon0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
             libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xkb1
           python -m venv /tmp/smoke
-          /tmp/smoke/bin/pip install --upgrade pip
-          /tmp/smoke/bin/pip install dist/*.whl
+          # pip by its hash, the wheel's dependencies as the release pins
+          # them - this job may attach to the release, so nothing it runs
+          # comes from PyPI unpinned (an outside review of 1.7.1).
+          /tmp/smoke/bin/pip install --require-hashes -r packaging/requirements-pip.txt
+          /tmp/smoke/bin/pip install -c packaging/requirements-release.txt dist/*.whl
           /tmp/smoke/bin/python -c 'import dopeiptv, dopeiptv.app, dopeiptv.i18n, dopeiptv.ui.main_window; print("wheel imports OK, VERSION =", dopeiptv.VERSION)'
           # Every shipped language must load from the installed wheel - a
           # packaging slip here silently collapses the picker to English.

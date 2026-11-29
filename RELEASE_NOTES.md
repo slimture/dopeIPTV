@@ -20,5 +20,5 @@
 - Under Steam's Gaming Mode (gamescope) Steam's menu shows over TV mode at once instead of minutes later (#50).
 - The scrollbar's handle is wider and easy to see on every theme (#43).
 - On a Mac the app icon you pick under Settings → Appearance stays when dopeIPTV is closed, in the Dock and in Finder.
-- Privacy and security: nothing that could hold a login of yours goes to dopeiptv.org even when the settings are damaged; TMDB is asked nothing more about a title that began to play privately, and its pictures for it come only from the copy on your computer; and on Python 3.14 the app refuses a file nested deeper than any real one, as it does on earlier Pythons.
+- Privacy and security: nothing that could hold a login of yours goes to dopeiptv.org even when the settings are damaged; TMDB is asked nothing more about a title that began to play privately, and its pictures for it come only from the copy on your computer; on Python 3.14 the app refuses a file nested deeper than any real one, as it does on earlier Pythons; and a web page's answer through yt-dlp is read no further than 16 MB.
 - Turning on private viewing while only a device at home watches through server mode no longer shows a Stop that stops nothing.

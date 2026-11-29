@@ -10,8 +10,10 @@ from __future__ import annotations
 import hashlib
 import os
 import stat
+import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -523,3 +525,29 @@ def test_a_web_page_offline_asks_nothing_and_says_it_needs_the_network(offline_o
         mw_webstreams._WebStreamsMixin._play_web(
             host, "https://www.youtube.com/watch?v=x", player=player, external=external)
     assert len(said) == 3
+
+
+@posix
+def test_an_answer_past_its_ceiling_is_not_read(tmp_path, monkeypatch):
+    """yt-dlp's answer is read no further than OUTPUT_MAX: past it the
+    program is stopped and the answer refused, never read whole into
+    memory (an outside review of 1.7.1). Within it, as before."""
+    fake = tmp_path / "yt-dlp"
+    fake.write_bytes(_script(
+        "head -c 300000 /dev/zero | tr '\\0' 'x'; echo; sleep 30"))
+    fake.chmod(0o755)
+    monkeypatch.setattr(ytdlp, "OUTPUT_MAX", 100_000)
+    start = time.monotonic()
+    with pytest.raises(YtdlpError) as e:
+        ytdlp.resolve(str(fake), "https://www.twitch.tv/somechannel",
+                      run=lambda cmd, **kw: ytdlp.capped_run(cmd, cap=ytdlp.OUTPUT_MAX, **kw))
+    assert e.value.reason == "failed" and "too large" in e.value.detail
+    assert time.monotonic() - start < 20          # stopped, not waited for
+
+    done = ytdlp.capped_run([sys.executable, "-c", "import sys; print('a' * 1000); "
+                             "print('ERROR: last words', file=sys.stderr); sys.exit(3)"],
+                            timeout=30, cap=5000, text=True)
+    assert done.returncode == 3 and done.stdout.strip() == "a" * 1000
+    assert "last words" in done.stderr
+    with pytest.raises(subprocess.TimeoutExpired):
+        ytdlp.capped_run([sys.executable, "-c", "import time; time.sleep(30)"], timeout=1)

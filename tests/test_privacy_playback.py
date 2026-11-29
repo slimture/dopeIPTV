@@ -762,3 +762,22 @@ def test_pictures_are_held_only_for_what_plays_privately_and_go_with_it():
     privacy.hold_pictures("https://image.tmdb.org/a.jpg")
     privacy.playback_stopped()
     assert not privacy.picture_held("https://image.tmdb.org/a.jpg")
+
+
+def test_tmdbs_trace_names_no_title_played_privately(caplog):
+    """The debug trace of TMDB's lookups says "<private>" for a title that
+    plays privately and while private viewing is on - its query and an
+    error's words with it (an outside review of 1.7.1)."""
+    from dopeiptv.providers import metadata
+    caplog.set_level(logging.DEBUG, logger=log.name)
+    metadata._tmdb_trace("MATCH ", "the bridge", "The Bridge", " poster=True")
+    assert "The Bridge" in caplog.text
+    caplog.clear()
+    _began_private("vod", "1", "The Bridge")
+    metadata._tmdb_trace("ERROR ", "the bridge", "The Bridge (2011)", " search?query=the+bridge")
+    assert "bridge" not in caplog.text.lower() and "<private>" in caplog.text
+    caplog.clear()
+    privacy.playback_stopped()
+    privacy.set_private(True)
+    metadata._tmdb_trace("NOMATCH", "another film", "Another Film")
+    assert "Another Film" not in caplog.text and "<private>" in caplog.text

@@ -38,6 +38,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -367,7 +368,70 @@ def _last_error(text: str) -> str:
     return lines[-1][:300] if lines else ""
 
 
-def resolve(path: str, url: str, run: Callable[..., Any] = subprocess.run,
+#: The most yt-dlp may answer ``resolve`` with, read as it comes: a page's
+#: answer is a few hundred kilobytes; past this the program is stopped and
+#: the answer refused (AGENTS.md rule 5; an outside review of 1.7.1).
+OUTPUT_MAX = 16 * 1024 * 1024
+#: What is kept of what yt-dlp says on stderr: its last words, its error.
+_ERR_KEEP = 64 * 1024
+
+
+class TooLarge(subprocess.SubprocessError):
+    """yt-dlp answered with more than ``OUTPUT_MAX``: stopped, not read."""
+
+
+def capped_run(cmd: list[str], timeout: float, cap: int = OUTPUT_MAX,
+               **kw: Any) -> subprocess.CompletedProcess:
+    """``subprocess.run`` as ``resolve`` asks it, its output read no further
+    than *cap* bytes - past it the program is killed and ``TooLarge``
+    raised - and of stderr only the last ``_ERR_KEEP``. *kw* as
+    ``_run_kwargs`` gives them (capture_output, text: what this does)."""
+    kw.pop("capture_output", None)
+    text = bool(kw.pop("text", False))
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
+    out, err = bytearray(), bytearray()
+    over = threading.Event()
+
+    def take_out() -> None:
+        assert proc.stdout is not None
+        while chunk := proc.stdout.read(65536):
+            if len(out) + len(chunk) > cap:
+                over.set()
+                proc.kill()
+                return
+            out.extend(chunk)
+
+    def take_err() -> None:
+        assert proc.stderr is not None
+        while chunk := proc.stderr.read(65536):
+            err.extend(chunk)
+            if len(err) > _ERR_KEEP:
+                del err[:len(err) - _ERR_KEEP]
+
+    readers = [threading.Thread(target=f, daemon=True) for f in (take_out, take_err)]
+    for t in readers:
+        t.start()
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        raise
+    finally:
+        for t in readers:
+            t.join(5)
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe is not None:
+                pipe.close()
+    if over.is_set():
+        raise TooLarge(f"more than {cap} bytes")
+    if text:
+        return subprocess.CompletedProcess(cmd, proc.returncode, out.decode("utf-8", "replace"),
+                                           err.decode("utf-8", "replace"))
+    return subprocess.CompletedProcess(cmd, proc.returncode, bytes(out), bytes(err))
+
+
+def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
             timeout: float = 60.0) -> dict[str, Any]:
     """Ask yt-dlp for the stream behind *url* (one stream with picture and
     sound): {"url", "title", "live", "headers"}. For a libmpv without the
@@ -383,6 +447,8 @@ def resolve(path: str, url: str, run: Callable[..., Any] = subprocess.run,
         done = run(cmd, timeout=timeout, **_run_kwargs())
     except subprocess.TimeoutExpired as e:
         raise YtdlpError("failed", "timeout") from e
+    except TooLarge as e:
+        raise YtdlpError("failed", "an answer too large") from e
     except (OSError, subprocess.SubprocessError, ValueError) as e:
         raise YtdlpError("missing", type(e).__name__) from e
     if getattr(done, "returncode", 1) != 0:

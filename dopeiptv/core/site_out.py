@@ -80,6 +80,8 @@ _long: frozenset[str] = frozenset()
 _short_re: re.Pattern[str] | None = None
 _settings: Any = None
 _seen_raw: str | None = None
+#: The app itself runs: a check with no settings to read sends nothing.
+_required = False
 _sealed: list[tuple[float, bytes]] = []
 
 
@@ -250,7 +252,9 @@ def _fresh() -> bool:
     ref = _settings
     s = ref() if ref is not None else None
     if s is None:
-        return True
+        # None handed to learn yet, or theirs gone: in the app nothing is
+        # known to check against, so nothing goes (require_settings).
+        return not _required
     try:
         raw = str(s.value("playlists", "") or "")
         accounts = account_logins(s)
@@ -405,11 +409,23 @@ def check(url: str, headers: Mapping[str, Any] | None = None,
     raise LoginRefused(f"it held a login of a source in {why} - not sent")
 
 
+def require_settings() -> None:
+    """From now on a check with no settings to read sends nothing
+    (``UNCHECKED``): before the sources are read at the start - none handed
+    to ``learn`` yet - and once the settings handed to it are gone, there is
+    nothing a request could be checked against. The window's start and
+    ``dopeiptv --server`` ask it first thing (app.py, headless.py), so the
+    check fails closed whatever reaches the site early (an outside review of
+    1.7.1)."""
+    global _required
+    _required = True
+
+
 def forget_for_tests() -> None:
     """Tests: nothing learnt."""
-    global _learnt, _never, _settings, _seen_raw
+    global _learnt, _never, _settings, _seen_raw, _required
     with _lock:
-        _learnt, _settings, _seen_raw = frozenset(), None, None
+        _learnt, _settings, _seen_raw, _required = frozenset(), None, None, False
         _never = set()
         _sealed.clear()
         _told.clear()

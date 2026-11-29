@@ -213,6 +213,9 @@ def main(argv: list[str] | None = None) -> int:
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w")
     configure_logging()
+    # Nothing to dopeiptv.org until the sources are known to check it against.
+    from .core import site_out
+    site_out.require_settings()
     log.info("%s starting as a server, without a window", BUILD_VERSION)
     from PyQt6.QtCore import QCoreApplication, QSettings, QTimer
     # The names the app's folders are made from (its cache: the guides, the

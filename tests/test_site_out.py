@@ -221,6 +221,46 @@ def test_settings_read_only_in_part_send_nothing_to_the_site():
     assert site_out.refusal("https://dopeiptv.org/api/report", {}, b"kodi-secret-77")
 
 
+def test_in_the_app_no_settings_to_read_sends_nothing():
+    """Before the sources are read at the start, or once their settings are
+    gone, there is nothing to check a request against: in the app it is not
+    sent (an outside review of 1.7.1). A tool or a test that never asks for
+    it is checked against what it handed in, as before."""
+    url = "https://dopeiptv.org/api/report"
+    assert site_out.refusal(url, {}, b"{}") is None
+    site_out.require_settings()
+    assert site_out.refusal(url, {}, b"{}") == site_out.UNCHECKED
+    with pytest.raises(site_out.LoginRefused, match="could not be read"):
+        site_out.check(url, {}, b"{}")
+
+    class Settings:
+        def __init__(self):
+            self.values = {"playlists": json.dumps([_playlist()])}
+
+        def value(self, key, default=""):
+            return self.values.get(key, default)
+
+        def allKeys(self):
+            return list(self.values)
+
+    keep = Settings()
+    site_out.learn([_playlist()], settings=keep)
+    assert site_out.refusal(url, {}, b"{}") is None
+    assert site_out.refusal(url, {}, PASSWORD.encode())
+    del keep
+    import gc
+    gc.collect()
+    assert site_out.refusal(url, {}, b"{}") == site_out.UNCHECKED
+    assert site_out.refusal("https://api.themoviedb.org/3/search/movie") is None
+
+
+def test_the_window_and_the_server_ask_for_it_first_thing():
+    for name in ("app.py", "headless.py"):
+        src = (Path(site_out.__file__).parents[1] / name).read_text(encoding="utf-8")
+        start = src.index("configure_logging()\n")
+        assert "site_out.require_settings()" in src[start:start + 300], name
+
+
 def test_the_codes_that_open_a_copy_or_a_room_never_go():
     site_out.never("ABCD-EFGH-JKLM")
     assert site_out.refusal("https://dopeiptv.org/x", {}, b"code ABCD-EFGH-JKLM")

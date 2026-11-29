@@ -43,6 +43,17 @@ def _tmdb_dbg(msg: str) -> None:
     log.debug("[tmdb] %s", msg)
 
 
+def _tmdb_trace(kind: str, q: Any, raw: Any, rest: str = "") -> None:
+    """One line of the trace, its title left out while private viewing is on
+    or for a title played privately (AGENTS.md rule 4: a title in a log goes
+    through privacy.for_log) - and the rest with it, which may quote the
+    request (an outside review of 1.7.1)."""
+    if privacy.title_private(raw) or privacy.for_log(raw) is not raw:
+        _tmdb_dbg(f"{kind} <private>")
+    else:
+        _tmdb_dbg(f"{kind} q={q!r} raw={raw!r}{rest}")
+
+
 def bundled_tmdb_key() -> str:
     """The built-in TMDB key that makes posters work out of the box, so a
     user never has to create their own account.
@@ -785,10 +796,10 @@ class PosterResolver(QObject):
                 self._on_resolved(key, raw)
                 return
             if details:
-                _tmdb_dbg(f"MATCH  q={q!r} raw={raw!r} "
-                          f"poster={bool(details.get('poster_url'))}")
+                _tmdb_trace("MATCH ", q, raw,
+                            f" poster={bool(details.get('poster_url'))}")
             else:
-                _tmdb_dbg(f"NOMATCH q={q!r} raw={raw!r}")
+                _tmdb_trace("NOMATCH", q, raw)
             self._cache[key] = details or {}
             self._failed.discard(key)
             self._save()
@@ -802,7 +813,7 @@ class PosterResolver(QObject):
             # painting the placeholder letter. Notify waiting
             # callbacks the same way done() does so the row actually
             # gets a repaint instead of freezing on the placeholder.
-            _tmdb_dbg(f"ERROR  q={q!r} raw={raw!r} {str(msg)[:80]}")
+            _tmdb_trace("ERROR ", q, raw, f" {str(msg)[:80]}")
             self._failed.add(key)
             self._pending.discard(key)
             self._on_resolved(key)

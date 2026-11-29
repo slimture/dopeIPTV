@@ -477,6 +477,9 @@ def main() -> int:
     from .core.commands import is_link, own_arguments
     sys.argv[1:] = own_arguments(sys.argv[1:])
     configure_logging()
+    # Nothing to dopeiptv.org until the sources are known to check it against.
+    from .core import site_out
+    site_out.require_settings()
     # One unconditional startup line so packaging smoke tests can prove
     # Python + our package imported cleanly before any GL/Qt init runs.
     log.info("%s starting", BUILD_VERSION)
