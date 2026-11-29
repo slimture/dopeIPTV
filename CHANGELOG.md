@@ -5,7 +5,7 @@ All notable changes to dopeIPTV, newest first. This project loosely follows
 [Semantic Versioning](https://semver.org/). Each release is also published, with
 downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/releases).
 
-## [Unreleased]
+## [1.7.1]
 
 ### Changed
 
@@ -75,7 +75,6 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   gives the app its own icon back, and an icon you gave the app in Finder
   is left alone. Before, the Dock went back to the blue icon the moment the
   app quit.
-
 - The demo plays all six channels again: Akamai's live test stream and
   Bitmovin's copy of Sintel stopped answering. The first live channel is now
   Unified Streaming's second live demo, and Sintel comes from the Shaka

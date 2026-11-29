@@ -70,6 +70,20 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.7.1" date="2026-11-29">
+      <description>
+        <p>Mine is now Home, a header that stays put, many categories managed at once, all your sources' channels sorted by name, and TV mode fixes for game controllers.</p>
+        <ul>
+          <li>Home, with Continue, your favourites, Watch later and History</li>
+          <li>Every place's header stays at the top while it scrolls</li>
+          <li>Hide, lock or unlock many categories at once</li>
+          <li>A source's page says when it was last refreshed and when it is next</li>
+          <li>All your sources' channels in one list, sorted by name</li>
+          <li>A source that refreshes keeps your place in the channel list</li>
+          <li>TV mode on a game controller: the shoulders move between tabs, and the pad's own button names</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.7.0" date="2026-11-24">
       <description>
         <p>Download films and episodes to watch without the network, offline mode, every source's channels in one list, a new first-run guide with a demo, and every message in the app's own look.</p>
