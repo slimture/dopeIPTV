@@ -816,12 +816,50 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     + "<path class=\"ap-play\" d=\"M517 191v16l13-8z\"/>"
     + ([range(4) as $i | "<rect class=\"ap-row\" x=\"486\" y=\"\(236 + $i * 22)\" width=\"\([64, 52, 58, 46][$i])\" height=\"8\" rx=\"4\"/>"] | add)
     + "</svg>";
+  # The waiting list for the test (TestFlight), while the app is not in
+  # the App Store: a form that works without JavaScript, posted to the
+  # service (donate/waitlist.py), which answers with this same page - the
+  # form again with what was typed and each error beside its field, or
+  # what happened in its place. It finds the form between <!--wl--> and
+  # <!--/wl--> and fills in the value="" of the address, the checked of a
+  # device and the two error lines by their exact words: change them here
+  # and there together (donate/test_waitlist.py holds both). Once the app
+  # is in the store the devices are shown as before, and no form.
+  def apple_device($value; $icon; $name):
+    "            <label><input type=\"checkbox\" name=\"device\" value=\"\($value)\">\(apple_svg($icon; ""))<b>\($name)</b><i aria-hidden=\"true\"></i></label>\n";
+  def apple_waitlist:
+    if $APPLE_STORE != "" then
+      "      <ul class=\"ap-devices\">\n"
+      + "        <li><span class=\"ap-ic\" aria-hidden=\"true\">\(apple_svg("phone"; ""))</span><h2>iPhone</h2><p>\(t("apple_iphone_p") | h)</p></li>\n"
+      + "        <li><span class=\"ap-ic\" aria-hidden=\"true\">\(apple_svg("tablet"; ""))</span><h2>iPad</h2><p>\(t("apple_ipad_p") | h)</p></li>\n"
+      + "        <li><span class=\"ap-ic\" aria-hidden=\"true\">\(apple_svg("tv"; ""))</span><h2>Apple TV</h2><p>\(t("apple_tv_p") | h)</p></li>\n"
+      + "      </ul>\n"
+    else
+      "      <!--wl--><div class=\"wl\" id=\"waitlist\">\n"
+      + "        <h2 class=\"wl-h\">\(t("wl_h") | h)</h2>\n"
+      + "        <p class=\"wl-sub\">\(t("wl_sub") | h)</p>\n"
+      + "        <form class=\"wl-form\" method=\"post\" action=\"/apple/waitlist#waitlist\" accept-charset=\"utf-8\">\n"
+      + "          <input type=\"hidden\" name=\"lang\" value=\"\($lang | h)\">\n"
+      + "          <fieldset aria-describedby=\"wl-err-dev\"><legend>\(t("wl_legend") | h)</legend>\n"
+      + "          <div class=\"wl-dev\">\n"
+      + apple_device("iphone"; "phone"; "iPhone") + apple_device("ipad"; "tablet"; "iPad")
+      + apple_device("appletv"; "tv"; "Apple TV")
+      + "          </div></fieldset>\n"
+      + "          <p class=\"wl-err\" id=\"wl-err-dev\" hidden></p>\n"
+      # A robot fills in every field; a person never sees this one.
+      + "          <div class=\"wl-hp\" aria-hidden=\"true\"><label>\(t("wl_hp") | h) <input type=\"text\" name=\"hp\" value=\"\" tabindex=\"-1\" autocomplete=\"off\"></label></div>\n"
+      + "          <div class=\"wl-row\"><input id=\"wl-email\" name=\"email\" type=\"email\" required maxlength=\"254\" autocomplete=\"email\" inputmode=\"email\" spellcheck=\"false\" autocapitalize=\"off\" placeholder=\"\(t("wl_email") | h)\" aria-label=\"\(t("wl_email") | h)\" aria-describedby=\"wl-err-email\" value=\"\"><button class=\"btn primary\" type=\"submit\">\(t("wl_join") | h)</button></div>\n"
+      + "          <p class=\"wl-err\" id=\"wl-err-email\" hidden></p>\n"
+      + "        </form>\n"
+      + "        <p class=\"wl-fine\">\(t("wl_fine") | h) <a href=\"/privacy/#\(if $lang == "sv" then "vantelistan" else "waitlist" end)\">\(t("wl_privacy") | h)</a></p>\n"
+      + "      </div><!--/wl-->\n"
+    end;
   def page_apple:
     "/apple/" as $path
     | $tpl
     | expand(common + {canonical: (url($path; $lang) | h)};
         {hreflang: hreflang($path), nav: nav("apple"), soon: apple_soon, art: apple_art,
-         icon_phone: apple_svg("phone"; ""), icon_tablet: apple_svg("tablet"; ""), icon_tv: apple_svg("tv"; ""),
+         waitlist: apple_waitlist,
          store: (if $APPLE_STORE == "" then "" else
            "      <div class=\"cta-row\"><a class=\"btn primary\" href=\"\($APPLE_STORE | h)\" rel=\"noopener\">App Store</a></div>\n" end),
          note: (if $APPLE_STORE == "" then "      <p class=\"ap-note\">\(t("apple_store_note") | h)</p>\n" else "" end)});

@@ -2890,6 +2890,72 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
 .ap-until .btn-ico { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor;
   stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ap-note { margin: 22px 0 0; color: var(--faint); font-size: 14px; text-align: center; }
+/* The waiting list for the test (render.jq apple_waitlist): a form that
+   works without JavaScript - the service answers with this same page, the
+   form again with each error beside its field (.wl-err), or what happened
+   in its place (.wl-said). */
+.wl { position: relative; max-width: 760px; margin: 0 auto; text-align: center; scroll-margin-top: 96px; }
+.wl h2.wl-h { margin: 0; font-family: var(--display); font-size: clamp(1.6rem, 3.4vw, 2.2rem); font-weight: 600;
+  letter-spacing: -.03em; text-wrap: balance; }
+.wl-sub { margin: 10px auto 0; max-width: 34em; color: var(--muted); font-size: 17px; line-height: 1.5; }
+.wl fieldset { border: 0; margin: 30px 0 0; padding: 0; min-width: 0; }
+.wl legend { width: 100%; padding: 0; margin: 0 0 12px; font-size: 15px; color: var(--muted); }
+.wl-dev { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.wl-dev label { position: relative; display: block; cursor: pointer; padding: 24px 14px 20px;
+  border-radius: var(--radius); background: var(--surface); box-shadow: inset 0 0 0 2px transparent;
+  transition: box-shadow .15s; }
+.wl-dev input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.wl-dev label:has(:checked) { box-shadow: inset 0 0 0 2px var(--btn); }
+.wl-dev label:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 3px; }
+.wl-dev svg { width: 30px; height: 30px; fill: none; stroke: var(--accent); stroke-width: 1.6;
+  stroke-linecap: round; stroke-linejoin: round; }
+.wl-dev b { display: block; margin-top: 8px; font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
+.wl-dev i { position: absolute; top: 12px; inset-inline-end: 12px; width: 22px; height: 22px; border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.wl-dev :checked ~ i { background: var(--btn); box-shadow: none; }
+.wl-dev :checked ~ i::after { content: ""; position: absolute; left: 8px; top: 4px; width: 5px; height: 10px;
+  border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.wl-row { display: flex; gap: 10px; margin-top: 22px; }
+.wl-row input { flex: 1; min-width: 0; padding: 0 20px; min-height: 52px; border: 1px solid var(--line-2);
+  border-radius: 26px; background: var(--surface-2); color: var(--text); font: 17px var(--sans); }
+.wl-row input:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.wl-row input[aria-invalid="true"] { border-color: var(--live); }
+.wl-row .btn { min-height: 52px; padding: 0 28px; font-size: 17px; justify-content: center; border-radius: 26px; }
+/* Beside the field it is about, in a red that reads on either theme. */
+.wl-err { margin: 10px 0 0; padding-inline-start: 20px; color: color-mix(in srgb, var(--live) 72%, var(--text));
+  font-size: 15px; line-height: 1.45; text-align: start; }
+.wl-err[hidden] { display: none; }
+/* For robots alone: out of sight, out of the tab order, out of what a screen reader says. */
+.wl-hp { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; border: 0; }
+.wl-fine { margin: 16px auto 0; max-width: 46em; color: var(--faint); font-size: 13.5px; line-height: 1.55; }
+.wl-fine a { color: var(--accent); }
+.wl-said { padding: 36px 26px 32px; border-radius: var(--radius); background: var(--surface); }
+.wl-said:focus { outline: none; }
+.wl-mark { display: inline-grid; place-items: center; width: 52px; height: 52px; margin-bottom: 14px;
+  border-radius: 50%; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.wl-mark svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.2;
+  stroke-linecap: round; stroke-linejoin: round; }
+.wl-keep { margin: 24px auto 0; max-width: 36em; padding: 16px 18px; border-radius: 16px;
+  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+.wl-keep p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.5; }
+/* The link that removes the address: whole and readable, left to right in any language. */
+.wl-keep .wl-link { margin-top: 8px; font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere;
+  direction: ltr; unicode-bidi: isolate; }
+.wl-link a { color: var(--accent); }
+.wl-leave, .wl-back { margin: 22px 0 0; }
+.wl-said .btn { min-height: 48px; padding: 0 26px; justify-content: center; }
+.ap-more .ap-until { margin-top: 64px; }
+@media (max-width: 640px) {
+  .wl-dev { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .wl-dev label { display: flex; align-items: center; gap: 14px; padding: 16px 18px; text-align: start; }
+  .wl-dev b { margin: 0; }
+  .wl-dev i { top: 50%; margin-top: -11px; inset-inline-end: 18px; }
+  .wl-row { flex-direction: column; }
+  .wl-row input { flex: none; }
+  .wl-said { padding: 28px 18px 24px; }
+  .wl { scroll-margin-top: 84px; }
+}
 @media (max-width: 760px) {
   .ap-hero { padding-top: 56px; }
   .ap-art { margin-top: 30px; }

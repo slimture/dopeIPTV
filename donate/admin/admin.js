@@ -1372,6 +1372,7 @@
     $("tab-account").hidden = name !== "account";
     $("tab-builds").hidden = name !== "builds";
     $("tab-feedback").hidden = name !== "feedback";
+    $("tab-waitlist").hidden = name !== "waitlist";
     if (name === "feedback") {
       if (window.AdminFeedback) { window.AdminFeedback.show(); } else {
         $("fb-status").textContent = "The Feedback tab's script did not load. The service on the server serves it " +
@@ -1379,6 +1380,12 @@
       }
     }
     if (name === "account" && window.AdminAccount) { window.AdminAccount.show(); }
+    if (name === "waitlist") {
+      if (window.AdminWaitlist) { window.AdminWaitlist.show(); } else {
+        $("waitlist").replaceChildren(mk("p", "error", "The Waiting list tab's script did not load. The service on the " +
+          "server serves it once restarted: service iptv_donate restart - then reload this page."));
+      }
+    }
     if (name === "builds") {
       if (window.AdminBuilds) { window.AdminBuilds.show(); } else {
         $("builds").replaceChildren(mk("p", "error", "The Builds tab's script did not load. The service on the " +
@@ -1397,7 +1404,8 @@
     }
     // The visitor log writes the address once its visits are in, the
     // Analysis tab once drawn: a step back then scrolls to where it was.
-    if (name === "overview" || name === "account" || name === "builds" || name === "feedback") { writeHash(); }
+    if (name === "overview" || name === "account" || name === "builds" || name === "feedback" ||
+        name === "waitlist") { writeHash(); }
     // Drawn while the tab was hidden (data arriving, a resize), a chart
     // measured its box as 0 wide, fell back to its narrowest size and was
     // then stretched to the full width - tall as a wall. Drawn again now
@@ -1434,7 +1442,7 @@
       h = "visitors?" + p.toString();
     } else if (tab === "analysis") {
       h = "analysis" + (window.AdminAnalysis ? window.AdminAnalysis.toHash() : "");
-    } else if (tab === "account" || tab === "builds" || tab === "feedback") {
+    } else if (tab === "account" || tab === "builds" || tab === "feedback" || tab === "waitlist") {
       h = tab;
     }
     const url = h ? "#" + h : location.pathname + location.search;
@@ -1480,7 +1488,7 @@
       window.AdminAnalysis.fromHash(h.slice("analysis".length));
       return setTab("analysis");
     }
-    if (name === "account" || name === "builds") { return setTab(name); }
+    if (name === "account" || name === "builds" || name === "waitlist") { return setTab(name); }
     // The section by its name: the view last used in it.
     if (name === "statistics" && lastStats !== "overview") {
       if (lastStats === "visitors") { return setTab("visitors"); }

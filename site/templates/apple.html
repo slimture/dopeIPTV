@@ -38,12 +38,10 @@
 
   <section class="ap-more">
     <div class="wrap">
-      <ul class="ap-devices">
-        <li><span class="ap-ic" aria-hidden="true">{{b:icon_phone}}</span><h2>iPhone</h2><p>{{h:apple_iphone_p}}</p></li>
-        <li><span class="ap-ic" aria-hidden="true">{{b:icon_tablet}}</span><h2>iPad</h2><p>{{h:apple_ipad_p}}</p></li>
-        <li><span class="ap-ic" aria-hidden="true">{{b:icon_tv}}</span><h2>Apple TV</h2><p>{{h:apple_tv_p}}</p></li>
-      </ul>
-      <!-- The computer app meanwhile: one way to it. -->
+      <!-- The waiting list for the test while the app is not in the App
+           Store (render.jq apple_waitlist, donate/waitlist.py); the devices
+           once it is. -->
+{{b:waitlist}}      <!-- The computer app meanwhile: one way to it. -->
       <div class="ap-until">
         <div>
           <h2>{{h:apple_until_h}}</h2>

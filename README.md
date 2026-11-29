@@ -133,6 +133,18 @@ a browser stays signed in (a cookie signed by the service), and a new
 tip comes as a notification on the devices that turned them on (the
 browser's own Web Push) and as a note on the site's own pages there.
 
+The waiting list for testing the Apple app (`/apple/`, `donate/waitlist.py`,
+`donate/mx.py`) is the service's too: a form that works without JavaScript
+(render.jq `apple_waitlist`) posted to `/apple/waitlist`, and answered with
+the same page - the link that removes the address, shown once, or the form
+again with each error beside its field; the same answer whether the address
+was on the list or not. The list is kept beside the statistics
+(`<STATS_DIR>/waitlist.json`), never in git, and shown on the admin page's
+Waiting list tab (`donate/admin/waitlist.js`). Nothing is mailed from here:
+TestFlight sends the invitations. The privacy policy's section on it
+(`site/legal/*/privacy.html`, `#vantelistan` / `#waitlist`) says what the
+code does.
+
 ## Before a change goes out
 
 `python3 -m pytest donate` checks, among the rest, the stylesheet against
@@ -185,7 +197,8 @@ content (`foot_nocontent`).
   `site/legal.json`; change the date (`updated` and both `text.*.updated`)
   whenever the content changes.
 - What the privacy policy says is what the code does: the statistics
-  (`donate/stats_collect.py`), the reports (`donate/feedback.py`), sync,
+  (`donate/stats_collect.py`), the reports (`donate/feedback.py`), the
+  waiting list (`donate/waitlist.py`), sync,
   the server's logs, and in the app `core/report.py`, `core/updates.py`
   and the services it calls. Change one, change the other.
 - Yellow `<mark class="todo">` boxes are details still to be filled in

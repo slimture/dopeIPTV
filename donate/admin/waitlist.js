@@ -1,0 +1,209 @@
+/* The admin page's Waiting list tab: who asked to test the Apple app
+ * (iPhone, iPad, Apple TV) - /admin/waitlist in donate.py (waitlist.py).
+ * How many in all, per device and invited; the list newest first, filtered
+ * by device and by whether invited; the addresses picked marked invited (or
+ * not), removed, or copied - one per line, for TestFlight's "Add testers".
+ * Nothing is sent from here: no mail, no notice. An external file for the
+ * CSP.
+ */
+(function () {
+  "use strict";
+  const K = window.AdminKit;
+  if (!K) { return; }
+  const { $, mk, num } = K;
+  const when = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const day = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+  const DEVICES = [["iphone", "iPhone"], ["ipad", "iPad"], ["appletv", "Apple TV"]];
+  const NAME = Object.fromEntries(DEVICES);
+  let res = null, loading = null, device = "", state = "", picked = new Set(), said = "";
+
+  function post(path, body) {
+    return fetch(path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body) }).then((r) => r.json().then((j) => [r.ok, j]));
+  }
+  function shown() {
+    return (res ? res.entries : []).filter((e) => (!device || e.devices.indexOf(device) >= 0) &&
+      (!state || (state === "invited" ? !!e.invited : !e.invited)));
+  }
+  function tile(label, value, note) {
+    const t = mk("div", "kpi");
+    t.append(mk("div", "label", label), mk("div", "value", num.format(value)));
+    if (note) { t.append(mk("div", "note", note)); }
+    return t;
+  }
+  function seg(label, options, current, pick) {
+    const box = mk("div", "wl-seg");
+    box.setAttribute("role", "radiogroup");
+    box.setAttribute("aria-label", label);
+    options.forEach(([value, text]) => {
+      const b = mk("button", "", text);
+      b.type = "button";
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", value === current ? "true" : "false");
+      b.addEventListener("click", () => pick(value));
+      box.append(b);
+    });
+    return box;
+  }
+  function stamp(iso) {
+    const d = new Date(iso);
+    return isNaN(d) ? "" : when.format(d);
+  }
+
+  function row(e) {
+    const r = mk("tr", picked.has(e.id) ? "on" : "");
+    const pickCell = mk("td", "wl-pick");
+    const box = mk("input");
+    box.type = "checkbox";
+    box.checked = picked.has(e.id);
+    box.setAttribute("aria-label", "Pick " + e.email);
+    box.addEventListener("change", () => {
+      if (box.checked) { picked.add(e.id); } else { picked.delete(e.id); }
+      r.classList.toggle("on", box.checked);
+      drawBar();
+    });
+    pickCell.append(box);
+    const devs = mk("td", "wl-devs");
+    e.devices.forEach((d) => devs.append(mk("span", "chip", NAME[d] || d)));
+    const inv = mk("td", "wl-inv");
+    if (e.invited) { inv.append(mk("span", "chip up", "Invited " + day.format(new Date(e.invited)))); }
+    else { inv.append(mk("span", "muted", "Waiting")); }
+    r.append(pickCell, mk("td", "wl-mail", e.email), devs, mk("td", "wl-lang", e.lang),
+      mk("td", "wl-when muted", stamp(e.at)), inv);
+    return r;
+  }
+
+  function drawBar() {
+    const bar = $("wl-bar");
+    if (!bar) { return; }
+    const list = shown();
+    const n = list.filter((e) => picked.has(e.id)).length;
+    const all = mk("button", "btn btn-small", n === list.length && n ? "Pick none" : "Pick all shown (" + num.format(list.length) + ")");
+    all.type = "button";
+    all.disabled = !list.length;
+    all.addEventListener("click", () => {
+      const every = n === list.length;
+      list.forEach((e) => (every ? picked.delete(e.id) : picked.add(e.id)));
+      draw();
+    });
+    const chosen = () => list.filter((e) => picked.has(e.id));
+    const copy = mk("button", "btn btn-small", "Copy addresses");
+    copy.type = "button";
+    copy.disabled = !n;
+    copy.addEventListener("click", () => {
+      const text = chosen().map((e) => e.email).join("\n");
+      const done = () => { said = "Copied " + num.format(n) + (n === 1 ? " address." : " addresses."); drawSaid(); };
+      if (!navigator.clipboard) { window.prompt("The addresses:", text); return; }
+      navigator.clipboard.writeText(text).then(done, () => window.prompt("The addresses:", text));
+    });
+    const mark = (invited) => {
+      const b = mk("button", "btn btn-small", invited ? "Mark invited" : "Mark not invited");
+      b.type = "button";
+      b.disabled = !n;
+      b.addEventListener("click", () => change("/admin/waitlist-mark", { ids: chosen().map((e) => e.id), invited: invited },
+        (c) => (invited ? "Marked " : "Unmarked ") + num.format(c) + (c === 1 ? " address." : " addresses.")));
+      return b;
+    };
+    const remove = mk("button", "btn btn-small danger", "Remove");
+    remove.type = "button";
+    remove.disabled = !n;
+    remove.addEventListener("click", () => {
+      if (!window.confirm("Remove " + num.format(n) + (n === 1 ? " address" : " addresses") +
+        " from the waiting list? This cannot be undone.")) { return; }
+      const ids = chosen().map((e) => e.id);
+      change("/admin/waitlist-remove", { ids: ids }, (c) => {
+        ids.forEach((i) => picked.delete(i));
+        return "Removed " + num.format(c) + (c === 1 ? " address." : " addresses.");
+      });
+    });
+    const count = mk("span", "muted wl-picked", n ? num.format(n) + " picked" : "None picked");
+    bar.replaceChildren(all, count, copy, mark(true), mark(false), remove);
+  }
+  function drawSaid() {
+    const p = $("wl-said");
+    if (p) { p.textContent = said; }
+  }
+  function change(path, body, words) {
+    post(path, body).then(([ok, j]) => {
+      said = ok ? words(j.changed || 0) : "Not changed: " + ((j && j.error) || "no answer") + ".";
+      return load(true);
+    }).catch(() => { said = "Not changed: the service did not answer."; drawSaid(); });
+  }
+
+  function draw() {
+    const box = $("waitlist");
+    if (!res) { return; }
+    const T = res.totals;
+    const kpis = mk("section", "kpis wl-kpis");
+    kpis.setAttribute("aria-label", "The waiting list in numbers");
+    kpis.append(tile("On the list", T.all), ...DEVICES.map(([k, n]) => tile(n, T[k] || 0)),
+      tile("Invited", T.invited, T.all ? num.format(T.all - T.invited) + " waiting" : ""));
+    const filters = mk("div", "wl-filters");
+    filters.append(
+      seg("Device", [["", "All devices"], ...DEVICES], device, (v) => { device = v; draw(); }),
+      seg("Invited", [["", "Everyone"], ["waiting", "Waiting"], ["invited", "Invited"]], state, (v) => { state = v; draw(); }));
+    const bar = mk("div", "wl-bar");
+    bar.id = "wl-bar";
+    const saidLine = mk("p", "muted wl-saidline");
+    saidLine.id = "wl-said";
+    saidLine.setAttribute("role", "status");
+    saidLine.textContent = said;
+    const list = shown();
+    const card = mk("section", "card wl-card");
+    const head = mk("div", "card-head");
+    head.append(mk("h2", "", "Addresses"), mk("span", "muted", list.length === res.entries.length
+      ? "the newest first" : num.format(list.length) + " of " + num.format(res.entries.length) + " shown, the newest first"));
+    card.append(head);
+    if (!list.length) {
+      card.append(mk("p", "muted", res.entries.length ? "None matches these filters." : "Nobody has joined yet."));
+    } else {
+      const wrap = mk("div", "wl-scroll");
+      const table = mk("table", "wl-table");
+      const thead = mk("thead");
+      const hr = mk("tr");
+      ["", "Address", "Devices", "Language", "Joined", "Invited"].forEach((h) => {
+        const th = mk("th", "", h);
+        th.scope = "col";
+        hr.append(th);
+      });
+      thead.append(hr);
+      const tbody = mk("tbody");
+      list.forEach((e) => tbody.append(row(e)));
+      table.append(thead, tbody);
+      wrap.append(table);
+      card.append(wrap);
+    }
+    const foot = mk("p", "muted wl-note",
+      "Kept per address: the address, the devices, the page's language, when it was sent and the line agreed to - " +
+      "no IP address, no name. An address leaves with its own link, or when removed here. Nothing is sent from this page: " +
+      "TestFlight sends the invitation once an address is added there (Copy addresses, then App Store Connect's " +
+      "Add testers); mark it invited here after." +
+      (res.released ? " The app is in the App Store since " + day.format(new Date(res.released + "T12:00:00")) +
+        ": the whole list is deleted on " + day.format(new Date(res.deleted_on + "T12:00:00")) + "."
+        : " Once the app is in the App Store, the whole list is deleted 183 days later."));
+    box.replaceChildren(kpis, filters, bar, saidLine, card, foot);
+    drawBar();
+  }
+  function load(quiet) {
+    if (loading) { return loading; }
+    if (!res && !quiet) { $("waitlist").replaceChildren(mk("p", "muted", "Loading…")); }
+    loading = fetch("/admin/waitlist", { credentials: "same-origin", cache: "no-store" })
+      .then((r) => r.json().then((j) => {
+        if (!r.ok) { throw new Error(j.error || ("the service answered " + r.status)); }
+        return j;
+      }))
+      .then((j) => {
+        res = j;
+        const ids = new Set(j.entries.map((e) => e.id));
+        picked = new Set([...picked].filter((i) => ids.has(i)));
+        draw();
+      })
+      .catch((e) => {
+        if (!res) { $("waitlist").replaceChildren(mk("p", "error", "Could not load the waiting list: " + e.message)); }
+        else { said = "Could not load the waiting list again: " + e.message; drawSaid(); }
+      })
+      .then(() => { loading = null; });
+    return loading;
+  }
+  window.AdminWaitlist = { show: () => load(false) };
+})();

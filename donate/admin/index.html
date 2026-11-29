@@ -18,6 +18,7 @@
 <script src="/admin/account.js" defer></script>
 <script src="/admin/builds.js" defer></script>
 <script src="/admin/feedback.js" defer></script>
+<script src="/admin/waitlist.js" defer></script>
 </head>
 <body>
 <header class="top">
@@ -32,6 +33,7 @@
     <a href="#statistics" data-section="statistics" aria-current="true">Statistics</a>
     <a href="#builds" data-tab="builds">Builds</a>
     <a href="#feedback" data-tab="feedback">Feedback<span class="tab-count" id="fb-count" hidden></span></a>
+    <a href="#waitlist" data-tab="waitlist">Waiting list</a>
     <a href="#account" data-tab="account">Account</a>
   </nav>
   <div class="subbar" id="subbar">
@@ -195,6 +197,10 @@
     <p class="muted fb-note">Sent from the app only when someone presses Send, after reading the whole report.
       The app takes out addresses, IP and MAC addresses, logins, source and channel names and titles watched
       first; the service takes out addresses again and keeps no IP address.</p>
+  </div>
+
+  <div id="tab-waitlist" class="tab" hidden>
+    <div class="waitlist" id="waitlist"></div>
   </div>
 
   <div id="tab-builds" class="tab" hidden>
