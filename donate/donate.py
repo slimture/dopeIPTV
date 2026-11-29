@@ -905,35 +905,62 @@ FEEDBACK_PUSH_GAP = 300
 _FB_PUSH: dict = {"last": -1e18, "waiting": 0, "lock": threading.Lock()}
 
 
-def feedback_notice(title: str, body: str) -> bool:
-    """A report to the devices, never a stream of them: told at once when
-    none was told within FEEDBACK_PUSH_GAP, else counted into the one notice
-    that comes when the gap is over. Whether this one went at once."""
-    st = _FB_PUSH
+def _paced(st: dict, gap: float, title: str, body: str, url: str, tag: str, more) -> bool:
+    """A notice to the devices, never a stream of them: told at once when
+    none of its kind was told within *gap* seconds, else counted into the one
+    notice that comes when the gap is over - ``more(n)`` gives its title and
+    words. Whether this one went at once."""
     with st["lock"]:
         now = time.monotonic()
-        if not st["waiting"] and now - st["last"] >= FEEDBACK_PUSH_GAP:
+        if not st["waiting"] and now - st["last"] >= gap:
             st["last"] = now
             now_one = True
         else:
             st["waiting"] += 1
             if st["waiting"] == 1:
-                later = threading.Timer(max(1.0, st["last"] + FEEDBACK_PUSH_GAP - now), _feedback_more)
+                later = threading.Timer(max(1.0, st["last"] + gap - now),
+                                        _paced_more, args=(st, url, tag, more))
                 later.daemon = True
                 later.start()
             now_one = False
     if now_one:
-        threading.Thread(target=push, args=(title, body, "/admin/#feedback", "feedback"), daemon=True).start()
+        threading.Thread(target=push, args=(title, body, url, tag), daemon=True).start()
     return now_one
 
 
-def _feedback_more() -> None:
-    st = _FB_PUSH
+def _paced_more(st: dict, url: str, tag: str, more) -> None:
     with st["lock"]:
         n, st["waiting"], st["last"] = st["waiting"], 0, time.monotonic()
     if n:
-        push(f"{n} more report{'s' if n != 1 else ''}", "Feedback, error reports and replies",
-             "/admin/#feedback", "feedback")
+        title, body = more(n)
+        push(title, body, url, tag)
+
+
+def feedback_notice(title: str, body: str) -> bool:
+    """A report to the devices, never a stream of them: told at once when
+    none was told within FEEDBACK_PUSH_GAP, else counted into the one notice
+    that comes when the gap is over. Whether this one went at once."""
+    return _paced(_FB_PUSH, FEEDBACK_PUSH_GAP, title, body, "/admin/#feedback", "feedback",
+                  lambda n: (f"{n} more report{'s' if n != 1 else ''}",
+                             "Feedback, error reports and replies"))
+
+
+#: Sign-ups to the waiting list reach the admins' devices as reports do:
+#: the first at once, those within this many seconds after it as one notice.
+WAITLIST_PUSH_GAP = 600
+_WL_PUSH: dict = {"last": -1e18, "waiting": 0, "lock": threading.Lock()}
+_DEVICE_NAMES = {"iphone": "iPhone", "ipad": "iPad", "appletv": "Apple TV"}
+
+
+def waitlist_notice(picked: list, total: int | None) -> bool:
+    """Someone new on the waiting list, to the devices: the devices ticked
+    and how many are on it now - never the address (a notice can show on a
+    locked screen). Paced as reports are. Whether this one went at once."""
+    names = ", ".join(_DEVICE_NAMES.get(d, d) for d in picked) or "no device"
+    body = names + (f" · {total} on the list" if isinstance(total, int) else "")
+    return _paced(_WL_PUSH, WAITLIST_PUSH_GAP, "New on the waiting list", body,
+                  "/admin/#waitlist", "waitlist",
+                  lambda n: (f"{n} more on the waiting list", "The Apple app's test"))
 
 
 def _watch_donations() -> None:
@@ -1789,11 +1816,17 @@ class Handler(BaseHTTPRequestHandler):
         if mx.takes_mail(ascii_domain) is False:
             return again("email", "wl_err_domain")
         try:
-            code, _new = _waitlist().add(email, picked, lang, w.get("wl_fine", ""), time.time(),
-                                         waitlist.in_store(site))
+            code, new = _waitlist().add(email, picked, lang, w.get("wl_fine", ""), time.time(),
+                                        waitlist.in_store(site))
         except (waitlist.Broken, waitlist.Full, OSError) as e:
             _fault(e, "the waiting list could not keep an address")
             return again("email", "wl_err_failed", 500)
+        if new:
+            try:
+                total = _waitlist().view(time.time(), waitlist.in_store(site))["totals"]["all"]
+            except (waitlist.Broken, OSError, KeyError, TypeError):
+                total = None
+            waitlist_notice(picked, total)
         link = waitlist.leave_link(ORIGIN, code, lang)
         return self._html(200, waitlist.page(public, lang, waitlist.done(w, link)))
 

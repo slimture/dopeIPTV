@@ -452,6 +452,48 @@ def test_the_service_answers_with_the_page_the_same_for_a_known_address():
         srv.shutdown()
 
 
+def test_the_admins_are_told_of_a_new_sign_up_never_its_address():
+    if not _have_jq():
+        return
+    root = _site()
+    srv, stats, donate = _service(root)
+    mx.takes_mail = lambda d, *a, **k: True
+    sent: list = []
+    donate.push = lambda *a, **k: sent.append(a) or (1, "")
+    try:
+        _join(srv, "anna.k@example.org", ("iphone", "appletv"), ip="192.0.2.21")
+        _join(srv, "Anna.K@Example.org", ("ipad",), ip="192.0.2.22")    # there already
+        deadline = time.time() + 5
+        while not sent and time.time() < deadline:
+            time.sleep(0.05)
+        time.sleep(0.2)
+        assert len(sent) == 1, sent                                     # the new one alone
+        title, body, url, tag = sent[0][:4]
+        assert title == "New on the waiting list"
+        assert body == "iPhone, Apple TV · 1 on the list"
+        assert url == "/admin/#waitlist" and tag == "waitlist"
+        assert "anna" not in json.dumps(sent).lower()                   # never the address
+    finally:
+        srv.shutdown()
+
+
+def test_many_sign_ups_come_as_one_notice():
+    import importlib
+    donate = importlib.import_module("donate")
+    sent: list = []
+    donate.push = lambda *a, **k: sent.append(a) or (1, "")
+    donate.WAITLIST_PUSH_GAP = 0.4
+    donate._WL_PUSH.update(last=-1e18, waiting=0)
+    assert donate.waitlist_notice(["ipad"], 3) is True
+    for _ in range(4):
+        assert donate.waitlist_notice(["iphone"], 4) is False
+    deadline = time.time() + 5
+    while len(sent) < 2 and time.time() < deadline:
+        time.sleep(0.05)
+    assert [s[0] for s in sent] == ["New on the waiting list", "4 more on the waiting list"]
+    assert sent[0][1] == "iPad · 3 on the list"
+
+
 def test_each_error_is_said_beside_its_field_with_what_was_typed_kept():
     if not _have_jq():
         return
