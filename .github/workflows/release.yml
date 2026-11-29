@@ -183,9 +183,13 @@ jobs:
           python -m venv /tmp/smoke
           # pip by its hash, the wheel's dependencies as the release pins
           # them - this job may attach to the release, so nothing it runs
-          # comes from PyPI unpinned (an outside review of 1.7.1).
+          # comes from PyPI unpinned (an outside review of 1.7.1). The pins
+          # carry hashes, which turns hash checking on for everything, so
+          # the wheel just built goes in by its own hash too.
           /tmp/smoke/bin/pip install --require-hashes -r packaging/requirements-pip.txt
-          /tmp/smoke/bin/pip install -c packaging/requirements-release.txt dist/*.whl
+          WHL=$(ls dist/*.whl)
+          echo "$WHL --hash=sha256:$(sha256sum "$WHL" | cut -d' ' -f1)" > /tmp/smoke-wheel.txt
+          /tmp/smoke/bin/pip install --require-hashes -c packaging/requirements-release.txt -r /tmp/smoke-wheel.txt
           /tmp/smoke/bin/python -c 'import dopeiptv, dopeiptv.app, dopeiptv.i18n, dopeiptv.ui.main_window; print("wheel imports OK, VERSION =", dopeiptv.VERSION)'
           # Every shipped language must load from the installed wheel - a
           # packaging slip here silently collapses the picker to English.

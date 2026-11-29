@@ -93,3 +93,9 @@ def test_what_builds_a_release_installs_nothing_unpinned():
     loose = [ln for ln in lines
              if "--require-hashes" not in ln and "-c packaging/requirements-release.txt" not in ln]
     assert not loose, loose
+    # The release's pins carry hashes, which turns hash checking on for
+    # every requirement: a wheel named bare beside them was refused by pip
+    # ("Hashes are required in --require-hashes mode") - the test build's
+    # python-dist job failed so. It goes in by its own hash, from -r.
+    bare = [ln for ln in lines if "requirements-release.txt" in ln and ".whl" in ln]
+    assert not bare, bare
