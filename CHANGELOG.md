@@ -49,6 +49,13 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   really cannot be joined, the picture no longer stands still for good at
   its end: a channel started live knows which stretch it plays, goes on
   with the next, and after five seconds without one goes on at live.
+- On Linux the window goes the moment you close it. What the app lets go
+  of after that - recordings, servers, the player, its workers - can take a
+  few seconds, and meanwhile the desktop heard nothing from the window: KDE
+  took it for hung and offered to end it, which aborted dopeIPTV in the
+  middle of closing and left a crash report. The window is now hidden first
+  (and on Wayland the compositor told at once), so there is nothing left to
+  wait for; the log says how long a slow close took, and in which part.
 - A source that refreshes by itself (every two hours, say) no longer sends
   the channel list back to its top while a channel plays on: the category
   on screen and the channel picked stay, so the next channel is the one

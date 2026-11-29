@@ -350,6 +350,21 @@ log.info("…"); log.warning("…"); log.error("…"); log.debug("…")
 - `DOPEIPTV_LOG_FILE=/path/to.log` also tees everything to a small rotating
   file - the easiest thing to attach to a bug report.
 
+### Reading a crash report: "Fatal Python error: Aborted"
+
+Look at the current thread's C stack before blaming the code it stopped
+in. When it runs through `abort` (`abort+0x..`, `gsignal`, a
+`QMessageLogger::fatal`), that thread aborted itself. When it shows the
+thread asleep instead - `pthread_cond_timedwait` or a futex wait under
+`PyEval_RestoreThread`, nothing of `abort` - the signal came from outside
+the process: KDE's "not responding" dialog ends an application with SIGABRT
+when *Terminate* is pressed (for a crash report of the hang). That was
+1.6.12's crash in `video_thread.py`'s `finish` at close: the close took
+long enough for KDE to ask, not a fault in the render thread. Since 1.7.1
+the window leaves the screen as closing starts (`MainWindow._close_out_of_sight`)
+and a close over two seconds is logged with its slow parts (`close: 6.3 s
+(player 4.1 s, workers 1.5 s)`).
+
 ## Quality gate (CI)
 
 `.github/workflows/ci.yml` runs on every push and PR. Reproduce it locally

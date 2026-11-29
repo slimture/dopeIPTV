@@ -8,10 +8,11 @@ import os
 import sys
 import threading
 import time
+from collections.abc import Callable
 
 from PyQt6.QtCore import (
-    QEvent, QPoint, QPointF, QSettings, QSize, Qt, QThreadPool,
-    QTimer, pyqtSignal,
+    QAbstractEventDispatcher, QEvent, QPoint, QPointF, QSettings, QSize, Qt,
+    QThreadPool, QTimer, pyqtSignal,
 )
 from PyQt6.QtGui import (
     QColor, QGuiApplication, QIcon, QPainter, QPixmap,
@@ -127,6 +128,33 @@ from .mw_queue import _QueueMixin
 from .mw_build import _BuildMixin
 from ..core.workers import (
     LogoLoader, default_image_cache_dir, run_async)
+
+
+class _CloseClock:
+    """How long the window's close took, and in which part: said in the
+    log when it took long, so a report shows where the time went."""
+
+    LONG_S = 2.0        # said at info from here, at debug below it
+    PART_S = 0.3        # a part named only from here
+
+    def __init__(self, now: Callable[[], float] = time.monotonic) -> None:
+        self._now = now
+        self._start = self._last = now()
+        self.parts: list[tuple[str, float]] = []
+
+    def mark(self, name: str) -> None:
+        t = self._now()
+        self.parts.append((name, t - self._last))
+        self._last = t
+
+    def words(self) -> str:
+        total = self._last - self._start
+        slow = ", ".join(f"{n} {s:.1f} s" for n, s in self.parts if s >= self.PART_S)
+        return f"close: {total:.1f} s" + (f" ({slow})" if slow else "")
+
+    def say(self) -> None:
+        total = self._last - self._start
+        (log.info if total >= self.LONG_S else log.debug)("%s", self.words())
 
 
 class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
@@ -3886,6 +3914,29 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
 
     # -- first-run onboarding ------------------------------------------------
 
+    def _close_out_of_sight(self) -> None:
+        """Linux: the window leaves the screen once its close is decided.
+        What is let go after it - recordings, servers, the player, the
+        workers - can take seconds, and a compositor that hears nothing from
+        a window meanwhile takes it for hung: KDE then offers to end it, and
+        doing so aborts the app in the middle of its teardown (a crash
+        report of 1.6.12). Hidden, the compositor has no window left to
+        wait for. On Wayland Qt sends what a window asks only once its event
+        loop runs again - after closeEvent - so the hide is sent now: the
+        loop's own wake-up does it (QtWayland's flushRequests), with no
+        event of the app's handled meanwhile. X11 sends a hide at once.
+        Not on macOS (a window change there waits on the picture's thread,
+        media/video_thread.py) nor Windows."""
+        if not sys.platform.startswith("linux"):
+            return
+        try:
+            self.hide()
+            dispatcher = QAbstractEventDispatcher.instance()
+            if dispatcher is not None:
+                dispatcher.awake.emit()
+        except Exception as e:
+            log.debug("close: the window not hidden first (%s)", e)
+
     def closeEvent(self, event) -> None:
         # Recordings that closing would stop or miss, with no server to take
         # them: asked first, before anything is let go - "Keep dopeIPTV
@@ -3905,14 +3956,20 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._exit_popout_if_active()
         # Tear down any multiview cells (each owns its own mpv render context).
         self._close_multiview_if_active()
+        clock = _CloseClock()
         # All persistence must land BEFORE we skip the interpreter
         # teardown below. Layout, resume position, TMDB cache flush,
         # recording state, mpv teardown, cast disconnect - each of
         # these is itself flush-and-return, no pending threads.
-        if not getattr(self, "_resetting", False):
+        resetting = getattr(self, "_resetting", False)
+        if not resetting:
             # Skipped after Settings -> Reset all: these writes would seed the
             # freshly cleared config with layout/resume/watched keys again.
             self._save_layout()
+        # Off the screen now, its size kept above: what is let go below can
+        # take seconds, which a compositor took for a hung window.
+        self._close_out_of_sight()
+        if not resetting:
             self._save_resume_position()
             self._maybe_auto_mark_watched()
             self._ms_close()
@@ -3921,6 +3978,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._wizard_closing()
             self._sync_on_close()
             self._stats_close()
+        clock.mark("saving")
         self.wake.release()
         self._stop_media_session()
         self._together_close()
@@ -3939,6 +3997,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                     active["payload"], progress),
                 daemon=True).start()
         self._simkl_stop_current()
+        clock.mark("services")
         # A `dopeiptv --server` that runs carries on what records here: each
         # one's connection ends now, its claim is let go last of all below
         # (mw_rec_close) - else every recording ends, as before.
@@ -3948,10 +4007,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         else:
             self.rec.shutdown()
         self._dl_shutdown()             # the download carries on at the next start
+        clock.mark("recordings")
         if self.player:
             self.player.shutdown()
         # Now that the player has let go of an in-player recording's file.
         self.rec.after_shutdown()
+        clock.mark("player")
         # The app exits via os._exit (here on stuck workers, and always after
         # the event loop - see app.main), which skips QSettings' auto-sync on
         # destruction. Flush every settings file explicitly so this session's
@@ -3992,6 +4053,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 pool.waitForDone(1500)
             except Exception:
                 pass
+        clock.mark("workers")
         # Only wait when something is actually casting: on an idle manager
         # this same call disconnects every discovered device, and nobody
         # should sit through that just to close the window.
@@ -4010,6 +4072,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 app_reset.wipe(keep=keep)
             except Exception as e:
                 log.warning("reset: folders not emptied: %s", e)
+        clock.mark("the rest")
+        clock.say()
         super().closeEvent(event)
         # Only fall back to os._exit if workers are still active - at
         # that point the interpreter would segfault emitting Qt
