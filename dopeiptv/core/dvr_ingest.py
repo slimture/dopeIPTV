@@ -247,8 +247,11 @@ class Ingest:
     # The dropped connection's last bytes, looked for in the next one's start.
     NEEDLE = 10 * 188
     # How long the next connection's start is held back while they are looked
-    # for: the repeat comes at the provider's full speed, so it is quick.
-    MERGE_BYTES = 24 * 1024 * 1024
+    # for: the repeat comes at the provider's full speed, so it is quick -
+    # counted from its first bytes, not from the connect: a provider that
+    # took two seconds to answer left a second for 15 MB, and the run broke.
+    # A panel resends up to half a minute (14-17 MB measured at 5 Mbit/s).
+    MERGE_BYTES = 64 * 1024 * 1024
     MERGE_SECONDS = 3.0
     # Into the store in blocks: a provider may send the stream in pieces of
     # a few packets, and each append takes the store's lock, writes, and
@@ -387,6 +390,7 @@ class Ingest:
             # the first may only arrive when the connection ends).
             answered: float | None = None
             head: bytearray | None = None
+            held_since = began
             block = bytearray()
             try:
                 self.connections += 1
@@ -422,6 +426,8 @@ class Ingest:
                             flushed = now
                         continue
                     start = len(head)
+                    if not head:
+                        held_since = time.monotonic()
                     head += chunk
                     end = self._overlap_end(head, start)
                     if end is not None:
@@ -435,7 +441,7 @@ class Ingest:
                         resume = False
                         self._append(rest)
                     elif (len(head) >= self.MERGE_BYTES
-                          or time.monotonic() - began >= self.MERGE_SECONDS):
+                          or time.monotonic() - held_since >= self.MERGE_SECONDS):
                         log.info("DVR ingest: reconnected in %.1f s - not "
                                  "where it left off, a new run",
                                  time.monotonic() - began)

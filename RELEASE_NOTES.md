@@ -12,7 +12,7 @@
 
 ### Fixed
 
-- **dopeIPTV's own rewind buffer** no longer stalls for a few seconds and jumps back when the provider drops the connection - some providers send the last seconds again with their packets renumbered, and the buffer now recognises them and goes on seamlessly.
+- **dopeIPTV's own rewind buffer** no longer stalls for a few seconds and jumps back when the provider drops the connection - some providers send the last seconds again with their packets renumbered, and the buffer now recognises them and goes on seamlessly. Where a stretch really cannot be joined, the picture no longer stands still until you start the channel again.
 - A source that refreshes by itself no longer sends the channel list back to its top while a channel plays: the category and the channel picked stay, and the next channel is the one after it. *Refresh* under Settings → Sources and File → *Refresh playlist* now really read the source again (#40).
 - The demo plays all six channels again - two of its test streams had stopped answering.
 - TV mode's first stream after the start fills the screen instead of a strip at its top (#41 - thanks to janvitos for the fix, #42).

@@ -109,6 +109,13 @@ class DvrSession:
                        ) -> Segment | None:
         return self.store.next_run_after(t, seq)
 
+    def run_of(self, seq: int | None) -> int | None:
+        """The run segment *seq* is in, while it is held."""
+        if seq is None:
+            return None
+        seg = self.store.first_from(seq)
+        return seg.run if seg is not None and seg.seq == seq else None
+
     def span(self) -> tuple[float, float] | None:
         return self.store.span()
 

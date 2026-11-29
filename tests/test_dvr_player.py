@@ -60,6 +60,9 @@ class Session:
     def live_segment(self):
         return self.segs[-2]
 
+    def run_of(self, seq):
+        return next((s.run for s in self.segs if s.seq == seq), None)
+
 
 class Player(DvrPlayerMixin):
     def __init__(self, mpv, session=None, settings=None) -> None:
@@ -126,6 +129,58 @@ def test_an_end_of_file_goes_on_from_the_next_run():
     p._dvr_open_wall = 1020.0
     assert p._dvr_on_eof() is True
     assert m.played == ["local:15"]               # the next run's first
+
+
+def test_after_a_live_start_the_end_of_its_run_goes_on_to_the_next():
+    """Measured on 1.7.1.375: a channel started live (the server picked the
+    segment, so the player knew no segment of its own), a reconnect that
+    began a new run, and the picture stood still at the run's end for good:
+    the run was found from a time - where it was opened plus mpv's position
+    - and the provider's bursts had carried that past the next run's start,
+    so no run came after it."""
+    m = Mpv(playback_time=60.0)                   # 1006 + 60: inside run 1
+    s = Session()
+    for seg in s.segs[15:]:
+        seg.run = 1                               # the new run from seq 15
+    s.server = SimpleNamespace(last_opened_t0=1006.0, last_opened=3)
+    p = Player(m, s)
+    assert p._dvr_on_eof() is True
+    assert m.played == ["local:15"]               # run 0's end, on to run 1
+
+
+def test_no_next_run_for_long_goes_on_at_live_never_stands_still(monkeypatch):
+    import dopeiptv.media.dvr_player as dp
+    clock = [100.0]
+    monkeypatch.setattr(dp.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(dp, "QTimer", SimpleNamespace(singleShot=lambda *a: None))
+    m = Mpv(playback_time=5.0)
+    s = Session()
+    for seg in s.segs[40:]:
+        seg.run = 1
+    s.next_run_after = lambda t, seq=None: None   # whatever goes wrong there
+    p = Player(m, s)
+    p._dvr_open_wall, p._dvr_open_seq = 1006.0, 3
+    assert p._dvr_on_eof() is True and m.played == []
+    clock[0] += 4.0
+    assert p._dvr_on_eof() is True and m.played == []      # still waiting
+    clock[0] += 2.0
+    assert p._dvr_on_eof() is True
+    assert m.played == ["local:48"]               # live, in the newer run
+
+
+def test_going_on_at_live_never_plays_the_same_runs_end_again(monkeypatch):
+    import dopeiptv.media.dvr_player as dp
+    clock = [100.0]
+    monkeypatch.setattr(dp.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(dp, "QTimer", SimpleNamespace(singleShot=lambda *a: None))
+    m = Mpv(playback_time=5.0)
+    s = Session()                                 # one run: the next not begun
+    p = Player(m, s)
+    p._dvr_open_wall, p._dvr_open_seq = 1006.0, 3
+    for _ in range(5):
+        assert p._dvr_on_eof() is True
+        clock[0] += 3.0
+    assert m.played == []                         # waits for the next run
 
 
 def test_the_end_of_a_short_run_does_not_reopen_it():

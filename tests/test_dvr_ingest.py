@@ -363,3 +363,50 @@ def test_a_cut_one_byte_in_waits_for_the_packet_past_a_null_one():
     assert found == after + 188 + 1
     joined = first + again[found:]
     assert _payloads(joined) == _payloads(b"".join(pkts))
+
+
+def test_a_provider_that_answers_late_is_still_joined(tmp_path):
+    """The start of a reconnect is looked through for MERGE_SECONDS from its
+    first bytes: counted from the connect, a provider that took longer than
+    that to answer left no time for its resent seconds, and the run broke
+    (1.7.1.375: "reconnected in 3.1 s - not where it left off")."""
+    pkts = _ts(5000)
+    first = b"".join(pkts[:3000]) + pkts[3000][:50]
+    again = b"".join(_renumbered(pkts[2000:]))
+
+    class Resp:
+        def __init__(self, data, cut, late):
+            self.data, self.cut, self.late = data, cut, late
+
+        def raise_for_status(self):
+            pass
+
+        def iter_content(self, _n):
+            if self.late:
+                time.sleep(Fast.MERGE_SECONDS * 2)        # the answer comes late
+            for i in range(0, len(self.data), 4096):
+                yield self.data[i:i + 4096]
+            if self.cut:
+                raise ConnectionResetError("cut")
+
+        def close(self):
+            pass
+
+    opened = []
+
+    def opener(**_kw):
+        opened.append(1)
+        if len(opened) == 1:
+            return Resp(first, True, False)
+        if len(opened) == 2:
+            return Resp(again, False, True)
+        time.sleep(5)
+        raise ConnectionError("no more")
+
+    s = SegmentStore(tmp_path / "s", 600, 10**9, min_free=0)
+    ing = Fast("http://x/live.ts", s, opener=opener)
+    ing.start()
+    assert wait_until(lambda: len(opened) >= 3, 20)
+    ing.stop(wait=5)
+    assert ing.merged == 1 and len(s.runs()) == 1
+    assert _payloads(stored(s)) == _payloads(b"".join(pkts))

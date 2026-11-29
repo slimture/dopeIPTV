@@ -81,7 +81,12 @@ class DvrPlayerMixin:
     _buffer_rec: "BufferRecorder | None" = None
     _dvr_origin = 0.0
     _dvr_open_wall: float | None = None
+    _dvr_open_seq: int | None = None
     _dvr_reopened = 0.0
+    # An end of file with no run after it found: since when, and after how
+    # long the player goes on at live instead of waiting on.
+    _dvr_eof_since: float | None = None
+    EOF_LIVE_AFTER = 5.0
     #: Server mode (ui/mw_server.py) while it runs: asked before a stream
     #: opens, with (url, a live channel's buffer key or None) - the session
     #: the server streams that channel from, to play without a connection of
@@ -306,7 +311,17 @@ class DvrPlayerMixin:
 
     def _dvr_resolve_open(self) -> float | None:
         if self._dvr_open_wall is None and self._dvr is not None:
-            self._dvr_open_wall = self._dvr.server.last_opened_t0
+            server = self._dvr.server
+            if server is None:
+                return None
+            self._dvr_open_wall = server.last_opened_t0
+            # A live start: the server picked the segment, and the run it is
+            # in is what an end of file goes on from. Without it the run was
+            # found from a time - where it was opened plus mpv's position -
+            # which a provider's bursts carry past the next run's start: no
+            # run came after that one, and the picture stood still for good.
+            if self._dvr_open_seq is None:
+                self._dvr_open_seq = getattr(server, "last_opened", None)
         return self._dvr_open_wall
 
     def _dvr_pos(self, pos: float | None) -> float | None:
@@ -395,6 +410,7 @@ class DvrPlayerMixin:
         self._dvr_open_wall = seg.t0
         self._dvr_open_seq = seg.seq
         self._dvr_reopened = time.monotonic()
+        self._dvr_eof_since = None
         self._eof_seen = False
         self._stall_since = 0.0
         try:
@@ -427,11 +443,28 @@ class DvrPlayerMixin:
         if state in ("failed", "stopped"):
             return False            # the app's own reconnect takes over
         at = self._dvr_wall_now()
-        seq = getattr(self, "_dvr_open_seq", None)
+        seq = self._dvr_open_seq
         seg = session.next_run_after(at if at is not None else 0.0, seq) \
             if (at is not None or seq is not None) else None
         if seg is None:
-            # The next run has not begun yet: look again shortly.
+            # The next run has not begun yet: look again shortly - and never
+            # for good: a picture that stood still at the end of a run
+            # waited there until the person started the channel again.
+            now = time.monotonic()
+            if self._dvr_eof_since is None:
+                self._dvr_eof_since = now
+                log.info("DVR: at the end of a run - the next not there yet, "
+                         "looking again")
+            elif now - self._dvr_eof_since >= self.EOF_LIVE_AFTER:
+                live = session.live_segment()
+                played = session.run_of(seq)
+                # Only a run after the one played: its own end again would
+                # be played over and over while the next is on its way.
+                if live is not None and (played is None or live.run != played):
+                    log.info("DVR: no run after the one played - on at live "
+                             "from segment %d", live.seq)
+                    self._dvr_open(live)
+                    return True
             QTimer.singleShot(1000, self._dvr_on_eof)
             return True
         log.info("DVR: on from segment %d after the end of a run", seg.seq)
