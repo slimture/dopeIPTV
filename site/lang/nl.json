@@ -709,7 +709,7 @@
     "wl_legend": "Waarop wil je testen?",
     "wl_email": "E-mailadres",
     "wl_join": "Zet me op de wachtlijst",
-    "wl_fine": "We gebruiken je adres alleen om je voor de test uit te nodigen, en je krijgt hooguit één uitnodiging. Je kunt je altijd afmelden.",
+    "wl_fine": "We gebruiken je adres alleen om je voor de test uit te nodigen, en je krijgt hooguit één uitnodiging. Je kunt je altijd afmelden. Als we je uitnodigen, krijgt Apple je adres om de uitnodiging te sturen, en tijdens de test deelt Apple crash- en gebruiksgegevens met ons.",
     "wl_privacy": "Privacy",
     "wl_hp": "Laat dit veld leeg",
     "wl_err_email": "Dat lijkt geen e-mailadres. Controleer het en probeer het opnieuw.",

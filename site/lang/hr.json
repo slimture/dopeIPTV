@@ -709,7 +709,7 @@
     "wl_legend": "Na čemu želiš testirati?",
     "wl_email": "Adresa e-pošte",
     "wl_join": "Upiši me na listu čekanja",
-    "wl_fine": "Tvoju adresu koristimo samo da te pozovemo na test, i dobit ćeš najviše jednu pozivnicu. Možeš se ispisati kad god želiš.",
+    "wl_fine": "Tvoju adresu koristimo samo da te pozovemo na test, i dobit ćeš najviše jednu pozivnicu. Možeš se ispisati kad god želiš. Kad te pozovemo, Apple dobiva tvoju adresu kako bi poslao pozivnicu, a tijekom testa Apple s nama dijeli podatke o rušenjima i korištenju.",
     "wl_privacy": "Privatnost",
     "wl_hp": "Ostavi ovo polje prazno",
     "wl_err_email": "To ne izgleda kao adresa e-pošte. Provjeri je i pokušaj ponovno.",

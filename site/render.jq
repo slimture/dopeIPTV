@@ -929,11 +929,15 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
       + " · \(t("foot_vat") | h) <bdi>\($VAT | h)</bdi> · \($mail) · <a href=\"/about/#\(if $lang == "sv" then "foretaget" else "company" end)\">\(t("support_company_all") | h)</a></p>\n"
       + "        </div>\n"
       + "      </div>\n";
+  # A page of the legal set at an address of its own (legal.json's paths:
+  # the privacy policy of the app for iPhone, iPad and Apple TV at
+  # /apple/privacy/), else at /<page>/.
+  def legal_path($p): $L.paths[$p] // "/\($p)/";
   def page_legal:
     (if ($L.text | has($lang)) then $lang else "en" end) as $cl
     | $L.page[$page][$cl] as $P
     | $L.text[$cl] as $X
-    | "/\($page)/" as $path
+    | legal_path($page) as $path
     | (if $page == "support" then {toc: "", body: $body, grid: ""}
        else ($body | if $page == "payments" then as_terms($X.toc // "Contents") else . end
              | legal_numbers | legal_toc($X.toc // "Contents")) end) as $parts
@@ -949,7 +953,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
            | add),
          note: (if $cl == $lang then "" else
            "      <p class=\"legal-note\">\(t("legal_only_en") | h)</p>\n" end),
-         meta: ("<time datetime=\"\($L.updated | h)\">\($X.updated | h)</time> · \($X.governing | h)"
+         # A page changed on a day of its own says that day (legal.json).
+         meta: ("<time datetime=\"\($L.page[$page].updated // $L.updated | h)\">\($P.updated // $X.updated | h)</time> · \($X.governing | h)"
            + " <a href=\"\($path + "?lang=" + $X.link | h)\" hreflang=\"\($X.link | h)\" lang=\"\($X.link | h)\">\($X.other | h)</a>"),
          lede: (if ($P.lede // "") != "" then "        <p class=\"legal-lede\">\($P.lede | h)</p>\n" else "" end),
          toc: $parts.toc,
@@ -1046,11 +1051,11 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
             + "    <xhtml:link rel=\"alternate\" hreflang=\"x-default\" href=\"\($SITE + $path | h)\"/>\n"
             + "  </url>\n"] | add)
       # The legal pages, in the languages they are written in.
-      + ([$L.pages[] as $p | legal_langs[] as $code
-          | "/\($p)/" as $path
+      + ([($L.pages + ($L.apps // []))[] as $p | legal_langs[] as $code
+          | legal_path($p) as $path
           | "  <url>\n"
             + "    <loc>\(url($path; $code) | h)</loc>\n"
-            + "    <lastmod>\($L.updated | h)</lastmod>\n"
+            + "    <lastmod>\($L.page[$p].updated // $L.updated | h)</lastmod>\n"
             + ([legal_langs[] as $alt
                 | "    <xhtml:link rel=\"alternate\" hreflang=\"\($alt | h)\" href=\"\(url($path; $alt) | h)\"/>\n"] | add)
             + "    <xhtml:link rel=\"alternate\" hreflang=\"x-default\" href=\"\($SITE + $path | h)\"/>\n"
@@ -1075,5 +1080,5 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   elif $page == "sitemap" then page_sitemap
   elif $page == "transparency" then page_transparency
   elif $page == "apple" then page_apple
-  elif ($L.pages | index($page)) != null then page_legal
+  elif (($L.pages + ($L.apps // [])) | index($page)) != null then page_legal
   else error("render.jq: unknown page \($page)") end

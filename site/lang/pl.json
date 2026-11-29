@@ -709,7 +709,7 @@
     "wl_legend": "Na czym chcesz testować?",
     "wl_email": "Adres e-mail",
     "wl_join": "Zapisz mnie na listę oczekujących",
-    "wl_fine": "Używamy twojego adresu tylko po to, żeby zaprosić cię do testu, i dostaniesz najwyżej jedno zaproszenie. Możesz zrezygnować w każdej chwili.",
+    "wl_fine": "Używamy twojego adresu tylko po to, żeby zaprosić cię do testu, i dostaniesz najwyżej jedno zaproszenie. Możesz zrezygnować w każdej chwili. Gdy cię zaprosimy, Apple otrzyma twój adres, żeby wysłać zaproszenie, a w trakcie testu Apple udostępnia nam dane o awariach i użyciu.",
     "wl_privacy": "Prywatność",
     "wl_hp": "Zostaw to pole puste",
     "wl_err_email": "To nie wygląda na adres e-mail. Sprawdź go i spróbuj ponownie.",

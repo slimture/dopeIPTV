@@ -709,7 +709,7 @@
     "wl_legend": "Worauf möchtest du testen?",
     "wl_email": "E-Mail-Adresse",
     "wl_join": "Auf die Warteliste setzen",
-    "wl_fine": "Wir nutzen deine Adresse nur, um dich zum Test einzuladen, und du bekommst höchstens eine Einladung. Du kannst dich jederzeit austragen.",
+    "wl_fine": "Wir nutzen deine Adresse nur, um dich zum Test einzuladen, und du bekommst höchstens eine Einladung. Du kannst dich jederzeit austragen. Wenn wir dich einladen, bekommt Apple deine Adresse, um die Einladung zu schicken, und während des Tests teilt Apple Absturz- und Nutzungsdaten mit uns.",
     "wl_privacy": "Datenschutz",
     "wl_hp": "Dieses Feld leer lassen",
     "wl_err_email": "Das sieht nicht nach einer E-Mail-Adresse aus. Prüf sie und versuch es noch einmal.",

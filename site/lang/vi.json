@@ -709,7 +709,7 @@
     "wl_legend": "Bạn muốn thử trên thiết bị nào?",
     "wl_email": "Địa chỉ email",
     "wl_join": "Tham gia danh sách chờ",
-    "wl_fine": "Chúng tôi chỉ dùng địa chỉ của bạn để mời bạn tham gia thử nghiệm, và bạn nhận tối đa một lời mời. Bạn có thể rời danh sách bất cứ lúc nào.",
+    "wl_fine": "Chúng tôi chỉ dùng địa chỉ của bạn để mời bạn tham gia thử nghiệm, và bạn nhận tối đa một lời mời. Bạn có thể rời danh sách bất cứ lúc nào. Khi chúng tôi mời bạn, Apple sẽ nhận địa chỉ của bạn để gửi lời mời, và trong thời gian thử nghiệm, Apple chia sẻ với chúng tôi dữ liệu sự cố và sử dụng.",
     "wl_privacy": "Quyền riêng tư",
     "wl_hp": "Để trống ô này",
     "wl_err_email": "Đó có vẻ không phải là địa chỉ email. Hãy kiểm tra rồi thử lại.",

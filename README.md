@@ -196,6 +196,12 @@ content (`foot_nocontent`).
 - Titles, descriptions and the "last updated" date are in
   `site/legal.json`; change the date (`updated` and both `text.*.updated`)
   whenever the content changes.
+- The privacy policy of dopeIPTV on iPhone, iPad and Apple TV
+  (`site/legal/*/apple-privacy.html`) is a page of the same set at an
+  address of its own, `/apple/privacy/` - the address App Store Connect is
+  given: `apps` and `paths` in `site/legal.json`, its own date there
+  (`page.apple-privacy.updated` and its `sv`/`en` `updated`), nginx's
+  `location = /apple/privacy/` in the server's configuration.
 - What the privacy policy says is what the code does: the statistics
   (`donate/stats_collect.py`), the reports (`donate/feedback.py`), the
   waiting list (`donate/waitlist.py`), sync,

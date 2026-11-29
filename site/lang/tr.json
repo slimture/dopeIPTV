@@ -709,7 +709,7 @@
     "wl_legend": "Neyde test etmek istersin?",
     "wl_email": "E-posta adresi",
     "wl_join": "Bekleme listesine katıl",
-    "wl_fine": "Adresini yalnızca seni teste davet etmek için kullanırız ve en fazla bir davet alırsın. Listeden istediğin zaman çıkabilirsin.",
+    "wl_fine": "Adresini yalnızca seni teste davet etmek için kullanırız ve en fazla bir davet alırsın. Listeden istediğin zaman çıkabilirsin. Seni davet ettiğimizde Apple, daveti göndermek için adresini alır ve test sırasında Apple çökme ve kullanım verilerini bizimle paylaşır.",
     "wl_privacy": "Gizlilik",
     "wl_hp": "Bu alanı boş bırak",
     "wl_err_email": "Bu bir e-posta adresine benzemiyor. Kontrol edip yeniden dene.",

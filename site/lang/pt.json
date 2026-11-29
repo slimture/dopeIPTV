@@ -709,7 +709,7 @@
     "wl_legend": "Em que você quer testar?",
     "wl_email": "Endereço de e-mail",
     "wl_join": "Entrar na lista de espera",
-    "wl_fine": "Usamos seu endereço só para convidar você para o teste, e você recebe no máximo um convite. Você pode sair quando quiser.",
+    "wl_fine": "Usamos seu endereço só para convidar você para o teste, e você recebe no máximo um convite. Você pode sair quando quiser. Quando convidarmos você, a Apple recebe seu endereço para enviar o convite e, durante o teste, a Apple compartilha conosco dados de falhas e de uso.",
     "wl_privacy": "Privacidade",
     "wl_hp": "Deixe este campo vazio",
     "wl_err_email": "Isso não parece um endereço de e-mail. Confira e tente de novo.",

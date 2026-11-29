@@ -602,6 +602,9 @@ render() {  # render PAGE LANG TEMPLATE OUTFILE [BODY [BODY_LANG]]
 # English; every other language gets the English text in its own header and
 # footer (render.jq page_legal, which picks the language by the same rule).
 legal_pages=$(jq -r '.pages[]' "$SITE/legal.json")
+# The legal set's pages at an address of their own (legal.json's apps and
+# paths): the privacy policy of the app for Apple's devices, /apple/privacy/.
+legal_apps=$(jq -r '(.apps // [])[]' "$SITE/legal.json")
 legal_langs=$(jq -r '.text | keys[]' "$SITE/legal.json")
 for c in $codes; do
     render index "$c" "$SITE/templates/index.html" "$OUT/i18n/$c/index.html"
@@ -630,6 +633,11 @@ for c in $codes; do
         src=$(jq -r --arg p "$p" '.source[$p] // $p' "$SITE/legal.json")
         render "$p" "$c" "$tpl" "$OUT/i18n/$c/$p/index.html" \
             "$SITE/legal/$written/$src.html"
+    done
+    for p in $legal_apps; do
+        path=$(jq -r --arg p "$p" '.paths[$p]' "$SITE/legal.json")
+        render "$p" "$c" "$SITE/templates/legal.html" "$OUT/i18n/$c${path}index.html" \
+            "$SITE/legal/$written/$p.html"
     done
 done
 render sitemap en /dev/null "$OUT/i18n/sitemap.xml"

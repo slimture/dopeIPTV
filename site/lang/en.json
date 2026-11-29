@@ -720,7 +720,7 @@
     "wl_legend": "What do you want to test on?",
     "wl_email": "E-mail address",
     "wl_join": "Join the waiting list",
-    "wl_fine": "We use your address only to invite you to the test, and you get at most one invitation. You can leave at any time.",
+    "wl_fine": "We use your address only to invite you to the test, and you get at most one invitation. You can leave at any time. When we invite you, Apple gets your address to send the invitation, and during the test Apple shares crash and usage data with us.",
     "wl_privacy": "Privacy",
     "wl_hp": "Leave this field empty",
     "wl_err_email": "That doesn't look like an e-mail address. Check it and try again.",

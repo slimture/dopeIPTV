@@ -720,7 +720,7 @@
     "wl_legend": "Vad vill du testa på?",
     "wl_email": "E-postadress",
     "wl_join": "Ställ mig på väntelistan",
-    "wl_fine": "Vi använder din adress bara för att bjuda in dig till testet, och du får högst en inbjudan. Du kan lämna listan när du vill.",
+    "wl_fine": "Vi använder din adress bara för att bjuda in dig till testet, och du får högst en inbjudan. Du kan lämna listan när du vill. När vi bjuder in dig får Apple din adress för att skicka inbjudan, och under testet delar Apple krasch- och användningsdata med oss.",
     "wl_privacy": "Integritet",
     "wl_hp": "Lämna det här fältet tomt",
     "wl_err_email": "Det ser inte ut som en e-postadress. Kontrollera den och försök igen.",

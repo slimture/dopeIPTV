@@ -709,7 +709,7 @@
     "wl_legend": "Anda ingin menguji di perangkat apa?",
     "wl_email": "Alamat email",
     "wl_join": "Masuk daftar tunggu",
-    "wl_fine": "Kami memakai alamat Anda hanya untuk mengundang Anda ke pengujian, dan Anda menerima paling banyak satu undangan. Anda bisa keluar kapan saja.",
+    "wl_fine": "Kami memakai alamat Anda hanya untuk mengundang Anda ke pengujian, dan Anda menerima paling banyak satu undangan. Anda bisa keluar kapan saja. Saat kami mengundang Anda, Apple menerima alamat Anda untuk mengirim undangan, dan selama pengujian Apple membagikan data crash dan penggunaan kepada kami.",
     "wl_privacy": "Privasi",
     "wl_hp": "Biarkan kolom ini kosong",
     "wl_err_email": "Itu tidak tampak seperti alamat email. Periksa lalu coba lagi.",

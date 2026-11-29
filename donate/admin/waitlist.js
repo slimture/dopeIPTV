@@ -2,9 +2,10 @@
  * (iPhone, iPad, Apple TV) - /admin/waitlist in donate.py (waitlist.py).
  * How many in all, per device and invited; the list newest first, filtered
  * by device and by whether invited; the addresses picked marked invited (or
- * not), removed, or copied - one per line, for TestFlight's "Add testers".
- * Nothing is sent from here: no mail, no notice. An external file for the
- * CSP.
+ * not), removed, copied - one per line, for TestFlight's "Add testers" - or
+ * saved as a CSV file for TestFlight's import (testflightCsv: first name,
+ * last name, e-mail; the names empty, the form asks for none). Nothing is
+ * sent from here: no mail, no notice. An external file for the CSP.
  */
 (function () {
   "use strict";
@@ -44,6 +45,33 @@
       box.append(b);
     });
     return box;
+  }
+  // TestFlight's import: one tester a line - first name, last name, e-mail -
+  // no header, every field quoted, CRLF. The domain in its ASCII form (the
+  // URL parser's punycode). An address that begins with = + - would be read
+  // as a formula by a spreadsheet the file is opened in: left out of the
+  // file and said, never changed (Copy addresses still has it).
+  function testflightCsv(list) {
+    const quote = (v) => '"' + String(v).replace(/"/g, '""') + '"';
+    const lines = [], left = [];
+    list.forEach((e) => {
+      const at = e.email.lastIndexOf("@");
+      let mail = e.email;
+      try { mail = e.email.slice(0, at + 1) + new URL("http://" + e.email.slice(at + 1)).hostname; } catch (_) { /* as kept */ }
+      if (/^[=+\-@\t\r]/.test(mail)) { left.push(e.email); return; }
+      lines.push([quote(""), quote(""), quote(mail)].join(","));
+    });
+    return { text: lines.length ? lines.join("\r\n") + "\r\n" : "", count: lines.length, left: left };
+  }
+  function save(name, text) {
+    const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+    const a = mk("a");
+    a.href = url;
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   function stamp(iso) {
     const d = new Date(iso);
@@ -96,6 +124,18 @@
       if (!navigator.clipboard) { window.prompt("The addresses:", text); return; }
       navigator.clipboard.writeText(text).then(done, () => window.prompt("The addresses:", text));
     });
+    const csv = mk("button", "btn btn-small", "Download CSV for TestFlight");
+    csv.type = "button";
+    csv.disabled = !n;
+    csv.title = "First name, last name, e-mail - for App Store Connect's Import testers";
+    csv.addEventListener("click", () => {
+      const got = testflightCsv(chosen());
+      if (got.count) { save("testflight-testers-" + new Date().toISOString().slice(0, 10) + ".csv", got.text); }
+      said = "Saved " + num.format(got.count) + (got.count === 1 ? " address" : " addresses") + " for TestFlight." +
+        (got.left.length ? " Left out, as a spreadsheet would read them as formulas - add them by hand: " +
+          got.left.join(", ") + "." : "");
+      drawSaid();
+    });
     const mark = (invited) => {
       const b = mk("button", "btn btn-small", invited ? "Mark invited" : "Mark not invited");
       b.type = "button";
@@ -117,7 +157,7 @@
       });
     });
     const count = mk("span", "muted wl-picked", n ? num.format(n) + " picked" : "None picked");
-    bar.replaceChildren(all, count, copy, mark(true), mark(false), remove);
+    bar.replaceChildren(all, count, copy, csv, mark(true), mark(false), remove);
   }
   function drawSaid() {
     const p = $("wl-said");
@@ -176,8 +216,9 @@
     const foot = mk("p", "muted wl-note",
       "Kept per address: the address, the devices, the page's language, when it was sent and the line agreed to - " +
       "no IP address, no name. An address leaves with its own link, or when removed here. Nothing is sent from this page: " +
-      "TestFlight sends the invitation once an address is added there (Copy addresses, then App Store Connect's " +
-      "Add testers); mark it invited here after." +
+      "TestFlight sends the invitation once an address is added there - Copy addresses for App Store Connect's " +
+      "Add testers, or Download CSV for TestFlight for its Import testers (first name, last name, e-mail; no names " +
+      "are kept, so they stay empty) - and Apple then has the address; mark it invited here after." +
       (res.released ? " The app is in the App Store since " + day.format(new Date(res.released + "T12:00:00")) +
         ": the whole list is deleted on " + day.format(new Date(res.deleted_on + "T12:00:00")) + "."
         : " Once the app is in the App Store, the whole list is deleted 183 days later."));
