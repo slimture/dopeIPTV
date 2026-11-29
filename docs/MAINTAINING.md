@@ -76,8 +76,12 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
   types"), pytest on Linux in six parts at once ("Tests 1/6" to "6/6",
   each on a runner of its own: `DOPEIPTV_SHARD=k/6`, `tests/shard.py`),
   "Lint + tests" green only when all of those are - the one check to look
-  at -, and - a job of its own - the audit of the Python packages the
-  builds ship ("What the build downloads" below). (The packaging checks -
+  at -, the same suite on Python 3.13, 3.14 and 3.15 in three parts each
+  ("Tests on Python 3.15 (a look ahead) 1/3"...: the Pythons a
+  distribution runs a pipx or source install on; it blocks nothing, a red
+  one is a warning to look at before a distribution ships that Python),
+  and - a job of its own - the audit of the Python packages the builds
+  ship ("What the build downloads" below). (The packaging checks -
   versions, icons, paths workflows name - are tests in the suite.) A test
   file stays whole in one part; the parts are made even by
   `tests/shard_times.json`. When one part takes much longer than the
