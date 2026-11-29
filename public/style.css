@@ -2857,6 +2857,11 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
   font-weight: 700; letter-spacing: -.035em; line-height: 1.06; text-wrap: balance; }
 .ap-hero .lede { max-width: 34em; }
 .ap-hero .cta-row { justify-content: center; margin-top: 26px; }
+/* The waiting list's button under the headline: its arrow the size of the
+   other buttons' icons, the button as wide as its words (never the row). */
+.ap-hero .cta-row .btn { flex: none; gap: 8px; }
+.ap-hero .btn-ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ap-art { max-width: 760px; margin: 40px auto 0; }
 .ap-art-svg { display: block; width: 100%; height: auto; }
 .ap-art .ap-body { fill: var(--surface); stroke: var(--line-2); stroke-width: 1.5; }

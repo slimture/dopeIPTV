@@ -88,6 +88,11 @@ def test_coming_soon_on_the_front_page_its_page_and_the_menu(release, tmp_path):
         page = _render(release, "apple", apple=apple, tmp=str(tmp_path))
         assert f"<h1>{en['apple_h']}</h1>" in page
         assert 'class="ap-soon"' in page and 'class="ap-note"' in page
+        # The waiting list in sight under the headline: a button down to the
+        # form, before the picture (the form is below it).
+        cta = re.search(r'<div class="cta-row"><a class="btn primary" href="#waitlist">.*?</a></div>', page, re.S)
+        assert cta and en["wl_join"] in cta.group(0)
+        assert page.index("<h1>") < cta.start() < page.index('class="ap-art"') < page.index('id="waitlist"')
         assert '<link rel="canonical" href="https://dopeiptv.org/apple/">' in page
         assert 'aria-current="page"' in re.search(r'href="/apple/"[^>]*>', page).group(0)
 
@@ -99,6 +104,7 @@ def test_with_its_store_address_the_same_places_point_there(release, tmp_path):
     assert '<span class="hn-tag">App Store</span>' in news
     page = _render(release, "apple", apple={"app_store": store}, tmp=str(tmp_path))
     assert f'href="{store}"' in page and "ap-soon" not in page and "ap-note" not in page
+    assert 'href="#waitlist"' not in page
 
 
 @pytest.mark.parametrize("bad", ["javascript:alert(1)", "http://apps.apple.com/app/x",

@@ -860,7 +860,12 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | expand(common + {canonical: (url($path; $lang) | h)};
         {hreflang: hreflang($path), nav: nav("apple"), soon: apple_soon, art: apple_art,
          waitlist: apple_waitlist,
-         store: (if $APPLE_STORE == "" then "" else
+         # In the App Store: the way there. Until then the waiting list,
+         # under the headline - the form itself is below the picture, where
+         # nobody saw it; the button goes down to it (#waitlist, no script).
+         store: (if $APPLE_STORE == "" then
+           "      <div class=\"cta-row\"><a class=\"btn primary\" href=\"#waitlist\"><svg class=\"btn-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 5v13m0 0-5-5m5 5 5-5\"/></svg>\(t("wl_join") | h)</a></div>\n"
+           else
            "      <div class=\"cta-row\"><a class=\"btn primary\" href=\"\($APPLE_STORE | h)\" rel=\"noopener\">App Store</a></div>\n" end),
          note: (if $APPLE_STORE == "" then "      <p class=\"ap-note\">\(t("apple_store_note") | h)</p>\n" else "" end)});
 
