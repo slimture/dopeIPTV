@@ -215,6 +215,12 @@ def test_a_broker_that_never_stops_sending_holds_nothing():
         heard: list[tuple[str, object]] = []
         sink = events.MqttSink(_cfg(1), on_command=lambda name, value: heard.append((name, value)))
         sink.client = cl
+        # Every command the bucket turned away, counted here: the sink's own
+        # count starts again at each one let through, and the loop may end
+        # right after one was.
+        refused: list[int] = []
+        paced = sink._paced
+        sink._paced = lambda: paced() or refused.append(1) or False
         try:
             t0 = time.monotonic()
             while time.monotonic() - t0 < 1.0:
@@ -223,7 +229,7 @@ def test_a_broker_that_never_stops_sending_holds_nothing():
             assert heard and heard[0] == ("volume", 40)
             most = sink.COMMANDS_BURST + sink.COMMANDS_PER_S * spent + 1
             assert len(heard) <= most, (len(heard), most)
-            assert sink._dropped > 0
+            assert refused
         finally:
             sink.client = None
             sink.close(0)
