@@ -67,7 +67,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   only when the app draws one, so TV mode's page draws its clock again once
   a second there, and nowhere else (#50). Over a paused picture too: there
   the picture's last frame is drawn again once a second while it is paused,
-  under gamescope alone (#51).
+  under gamescope alone (#51). And whatever stands still - a dialog, the
+  normal window - while Steam's menu is open: the menu takes the pointer
+  from the window as it opens and gives it back as it closes, and in
+  between the window draws again about thirty times a second, so moving
+  around in the menu follows each step; for five minutes at most, and
+  nothing while no menu is open (#53).
 - The scrollbar's handle is twice as wide and plainly visible on every
   theme, brighter under the pointer and in the accent while it is held - it
   was hard to see on a TV and hard to grab (#43).

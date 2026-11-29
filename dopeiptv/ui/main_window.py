@@ -447,6 +447,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
 
         # "Start in TV mode" (mw_tv), once the window is up.
         QTimer.singleShot(300, self._maybe_start_tv_mode)
+        # Under gamescope: drawn while Steam's menu is up (mw_tv, #53).
+        self._gamescope_arm()
         # "Who's watching?" over it all when there are several profiles
         # (mw_profiles) - TV mode shows it as a screen of its own.
         self._maybe_pick_profile_at_start()

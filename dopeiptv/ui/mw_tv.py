@@ -214,6 +214,7 @@ class _TvMixin:
     _tv_reveal_by = 0.0
     _tv_shown = False               # its page drawn at least once since it was asked
     _pause_wake: QTimer | None = None   # gamescope: a paused picture drawn again (#51)
+    _overlay_wake = None                # gamescope: drawn while Steam's menu is up (#53)
     _tv_restoring: _Before | None = None    # left, the window still on its way back
     _tv_sizes_later: list | None = None
 
@@ -1509,11 +1510,27 @@ class _TvMixin:
         """The paused picture drawn again - its last frame, by the surface that
         draws it (its own thread or the window's); the wake stops once nothing
         is paused any more."""
-        p = getattr(self, "player", None)
-        if p is None or not getattr(p, "_paused", False) or getattr(p, "current_url", None) is None:
+        video = self._gamescope_paused_video()
+        if video is None:
             if self._pause_wake is not None:
                 self._pause_wake.stop()
             return
-        video = getattr(p, "video", None)
-        if video is not None:
-            video.update()
+        video.update()
+
+    def _gamescope_paused_video(self):
+        """The player's picture while it is paused on a stream, else None."""
+        p = getattr(self, "player", None)
+        if p is None or not getattr(p, "_paused", False) or getattr(p, "current_url", None) is None:
+            return None
+        return getattr(p, "video", None)
+
+    def _gamescope_arm(self) -> None:
+        """Under gamescope the window draws while Steam's menu is up - from
+        the pointer leaving the window to its coming back (#53,
+        ui/gamescope_wake.py). Nowhere else."""
+        from .tv_mode import under_gamescope
+        if not under_gamescope() or self._overlay_wake is not None:
+            return
+        from .gamescope_wake import OverlayWake
+        self._overlay_wake = OverlayWake(self, paused_video=self._gamescope_paused_video)
+        self._overlay_wake.watch(self)
