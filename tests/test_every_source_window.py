@@ -330,6 +330,23 @@ settle(lambda: len(shown()) == 9, what="grouped again")
 assert shown()[0] == tr("status_list_source", source="Pirat", text=tr("count_channels", n=3))
 assert w.row_source_name(w.list_model.items()[row_of("Vegas Nordic")]) == ""
 
+# -- a refresh by hand keeps the row picked: the source in use's and another's (#40) ------
+from PyQt6.QtWidgets import QPushButton
+refresh_button = QPushButton()
+refresh_button.clicked.connect(w.refresh_playlist)       # as Settings > Sources' Refresh
+for name in ("Pirat Two", "Vegas Nordic"):
+    pick(name)
+    pump()
+    refresh_button.click()
+
+    def back(name=name):
+        idx = w.listw.currentIndex()
+        return (len(shown()) == 9 and idx.isValid()
+                and w.list_model.items()[idx.row()].get("name") == name)
+    settle(back, what=f"{name} picked again after a refresh")
+    assert back(), (name, shown())
+    assert w._current_cat == es.CATEGORY
+
 # -- the keys: the arrows step over a heading, Enter plays ----------------------------------
 from PyQt6.QtTest import QTest
 w.listw.setFocus()

@@ -1241,13 +1241,18 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if secs and time.time() - self._last_playlist_refresh >= secs:
             self.refresh_playlist()
 
-    def refresh_playlist(self, force: bool = True) -> None:
+    def refresh_playlist(self, *, force: bool = True) -> None:
         """Reload the active playlist. With *force* (the Refresh button / auto-
         refresh timer) the guide is re-fetched from the network; with
         force=False (a playlist switch) the channel list is rebuilt but the
         guide loads from cache when it's still fresh - no forced network reload,
         so switching stays snappy and the auto-refresh time setting still
-        governs when a real re-fetch happens."""
+        governs when a real re-fetch happens.
+
+        *force* is a keyword alone: a button's clicked and an action's
+        triggered hand their slot False (not checked), which as *force* made
+        Settings > Sources' Refresh and the File menu's no refresh at all -
+        nothing read anew, the list back at its top (#40)."""
         if force:
             self._last_playlist_refresh = time.time()
             # A manual refresh must be a real re-fetch: drop the client's
@@ -3716,6 +3721,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if count == 0:
             return
         row = self.listw.currentIndex().row()
+        if row < 0:
+            # Nothing picked - the list laid out anew (a refresh, a filter):
+            # from the row that plays, not from the top (#40).
+            row = self._playing_row()
         new_row = (row + direction) % count if row >= 0 else 0
         # Skip section-header rows in the grouped views.
         for _ in range(count):
@@ -3727,6 +3736,22 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.listw.setCurrentIndex(idx)
         self.listw.scrollTo(idx)
         self.play()
+
+    def _playing_row(self) -> int:
+        """The list's row of what plays here (the row painted playing), -1
+        for none."""
+        key, group = getattr(self, "_playing_key", None), getattr(self, "_playing_group", None)
+        if key is None:
+            return -1
+        kind = {"live": ("live", "fav"), "vod": ("vod",), "episode": ("series",),
+                "rec": ("rec",), "local": ("local",)}.get(group or "", ())
+        if self.mode not in kind:
+            return -1
+        for i in range(self.list_model.rowCount()):
+            it = self.list_model.item_at(i)
+            if it and not it.get("_header") and self._item_key(it) == key:
+                return i
+        return -1
 
     # -- context menu --------------------------------------------------------------
 

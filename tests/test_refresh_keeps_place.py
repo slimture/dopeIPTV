@@ -84,6 +84,38 @@ w._load_items(cat)
 assert pump(lambda: listed(cat) and picked_key() is not None)
 assert str(picked_key()) == str(key)
 
+# Settings > Sources' Refresh and the File menu's Refresh playlist: a
+# button's clicked and an action's triggered hand their slot False - a real
+# refresh all the same, the place kept (#40: they were no refresh at all).
+from PyQt6.QtWidgets import QPushButton
+from dopeiptv.i18n import tr
+kept = []
+real_keep = w._refresh_keep_place
+w._refresh_keep_place = lambda: (kept.append(w.mode), real_keep())[1]
+button = QPushButton()
+button.clicked.connect(w.refresh_playlist)
+menu_refresh = next(a for a in w.findChildren(type(w.menuBar().actions()[0]))
+                    if a.text() == tr("menu_refresh_playlist"))
+for go in (button.click, menu_refresh.trigger):
+    w.listw.setCurrentIndex(w.list_model.index(n))
+    go()
+    assert kept and kept[-1] == "live", kept
+    assert pump(lambda: listed(cat) and picked_key() is not None)
+    assert str(picked_key()) == str(key), (picked_key(), key)
+assert len(kept) == 2, kept
+w._refresh_keep_place = real_keep
+
+# Nothing picked in the list laid out anew, a channel playing in it: the
+# next channel is the one after what plays, never the first (#40).
+from PyQt6.QtCore import QModelIndex
+w._playing_key, w._playing_group = key, "live"
+w.listw.setCurrentIndex(QModelIndex())
+played = []
+w.play = lambda *a, **k: played.append(picked_key())
+w._zap(-1)
+assert w.listw.currentIndex().row() == n - 1, (w.listw.currentIndex().row(), n)
+assert played == [picked_key()]
+
 # A source switched to keeps nothing of the one before (force=False).
 w.refresh_playlist(force=False)
 assert w._refresh_place is None

@@ -41,7 +41,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   the channel list back to its top while a channel plays on: the category
   on screen and the channel picked stay, so the next channel is the one
   after it, not the first (#40). Local files, Radio and Recordings - nothing
-  of the source in them - are not read again at all.
+  of the source in them - are not read again at all. Refresh under
+  Settings → Sources and the File menu's Refresh playlist were no refresh at
+  all - nothing read anew, the list back at its top - and are one now; with
+  nothing picked, the next channel is the one after what plays.
 - TV mode's first stream after the start fills the screen instead of a strip
   at its top (#41; thanks to janvitos for the fix, #42).
 - With Start in TV mode on, Back on Home never leaves TV mode - a TV box run
