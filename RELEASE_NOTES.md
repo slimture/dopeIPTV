@@ -17,7 +17,7 @@
 - TV mode's first stream after the start fills the screen instead of a strip at its top (#41 - thanks to janvitos for the fix, #42).
 - With *Start in TV mode* on, Back on Home never leaves TV mode; Options → Leave TV mode is the way out, as before (#45).
 - A game controller in TV mode: the left stick's click is favourite, the right one's search, and the legend names the pad's own buttons (#44); LB and RB move between the tabs, as in console apps (#49).
-- Under Steam's Gaming Mode (gamescope) Steam's menu shows over TV mode at once instead of minutes later (#50).
+- Under Steam's Gaming Mode (gamescope) Steam's menu shows over TV mode at once instead of minutes later - over a paused picture too (#50, #51).
 - The scrollbar's handle is wider and easy to see on every theme (#43).
 - On a Mac the app icon you pick under Settings → Appearance stays when dopeIPTV is closed, in the Dock and in Finder.
 - Privacy and security: nothing that could hold a login of yours goes to dopeiptv.org even when the settings are damaged; TMDB is asked nothing more about a title that began to play privately, and its pictures for it come only from the copy on your computer; on Python 3.14 the app refuses a file nested deeper than any real one, as it does on earlier Pythons; and a web page's answer through yt-dlp is read no further than 16 MB.

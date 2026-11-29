@@ -164,6 +164,9 @@ class _BuildDetailMixin:
             self.player.paused_changed.connect(self._simkl_paused)
             self.player.vol.valueChanged.connect(self._events_volume)
             self.player.paused_changed.connect(self._ms_paused)
+            # Under gamescope a paused picture is drawn again once a second,
+            # or Steam's menu never reaches the screen over it (#51).
+            self.player.paused_changed.connect(self._gamescope_paused)
             self.player.stopped.connect(self._apply_play_icon)
             self.player.finished.connect(self._apply_play_icon)
             self.player.timeshift_seek.connect(self._on_timeshift_seek)

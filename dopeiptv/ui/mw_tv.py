@@ -213,6 +213,7 @@ class _TvMixin:
     _tv_reveal_timer: QTimer | None = None
     _tv_reveal_by = 0.0
     _tv_shown = False               # its page drawn at least once since it was asked
+    _pause_wake: QTimer | None = None   # gamescope: a paused picture drawn again (#51)
     _tv_restoring: _Before | None = None    # left, the window still on its way back
     _tv_sizes_later: list | None = None
 
@@ -1481,3 +1482,38 @@ class _TvMixin:
         elif not pads:
             parts.append(tr("tv_input_no_pad"))
         return " · ".join(parts)
+
+    def _gamescope_paused(self, paused: bool) -> None:
+        """Under gamescope a paused picture is drawn again once a second (#51),
+        as TV mode's page draws its clock (#50): gamescope hands Steam's menu
+        to the screen only with a frame the app draws, and a paused picture
+        draws none - the Xbox button's menu waited until something changed.
+        Nowhere else, and only while it is paused."""
+        timer = self._pause_wake
+        if not paused:
+            if timer is not None:
+                timer.stop()
+            return
+        from .tv_mode import WAKE_MS, under_gamescope
+        if not under_gamescope():
+            return
+        if timer is None:
+            timer = QTimer(self)
+            timer.setInterval(WAKE_MS)
+            timer.timeout.connect(self._gamescope_wake)
+            self._pause_wake = timer
+        timer.start()
+
+
+    def _gamescope_wake(self) -> None:
+        """The paused picture drawn again - its last frame, by the surface that
+        draws it (its own thread or the window's); the wake stops once nothing
+        is paused any more."""
+        p = getattr(self, "player", None)
+        if p is None or not getattr(p, "_paused", False) or getattr(p, "current_url", None) is None:
+            if self._pause_wake is not None:
+                self._pause_wake.stop()
+            return
+        video = getattr(p, "video", None)
+        if video is not None:
+            video.update()

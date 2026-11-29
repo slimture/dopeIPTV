@@ -175,3 +175,54 @@ def test_the_clock_is_drawn_again_each_second_under_gamescope(monkeypatch):
     assert painted
     page.hide()
     assert not timer.isActive()
+
+
+def test_a_paused_picture_is_drawn_again_each_second_under_gamescope(monkeypatch):
+    """Over a paused picture nothing was drawn, so Steam's menu never reached
+    the screen (#51): under gamescope the picture's last frame is drawn
+    again once a second while it is paused - nowhere else, never while it
+    plays, and the wake stops with the pause or the stream."""
+    from pathlib import Path
+
+    from PyQt6.QtCore import QObject
+
+    from dopeiptv.ui import mw_tv, tv_mode
+    _app()
+
+    class Video:
+        drawn = 0
+
+        def update(self, *a):
+            Video.drawn += 1
+
+    class Player:
+        _paused, current_url, video = True, "http://x/1.ts", Video()
+
+    class Host(QObject, mw_tv._TvMixin):
+        player = Player()
+
+    monkeypatch.delenv("GAMESCOPE_WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
+    host = Host()
+    host._gamescope_paused(True)
+    assert host._pause_wake is None                              # nowhere else
+
+    monkeypatch.setenv("GAMESCOPE_WAYLAND_DISPLAY", "gamescope-0")
+    host._gamescope_paused(True)
+    timer = host._pause_wake
+    assert timer is not None and timer.isActive() and timer.interval() == tv_mode.WAKE_MS
+    timer.timeout.emit()                                         # a second on: drawn again
+    assert Video.drawn == 1
+    host._gamescope_paused(False)                                # playing: it draws itself
+    assert not timer.isActive()
+
+    host._gamescope_paused(True)
+    Player._paused = False                                       # the pause ended unsaid
+    timer.timeout.emit()
+    assert Video.drawn == 1 and not timer.isActive()
+    Player._paused, Player.current_url = True, None              # stopped
+    host._gamescope_paused(True)
+    timer.timeout.emit()
+    assert Video.drawn == 1 and not timer.isActive()
+    src = (Path(mw_tv.__file__).parent / "mw_build_detail.py").read_text(encoding="utf-8")
+    assert "self.player.paused_changed.connect(self._gamescope_paused)" in src
