@@ -24,6 +24,7 @@ Movies/Series and Search are in ui/tv_screens.py.
 
 from __future__ import annotations
 
+import os
 import time
 
 from PyQt6 import sip
@@ -705,6 +706,21 @@ def _art(w, it: dict, kind: str):
 
 # -- the page ----------------------------------------------------------------------------
 
+#: How often the page draws its clock again under gamescope (#50).
+WAKE_MS = 1000
+
+
+def under_gamescope(env=None) -> bool:
+    """Whether the app runs under gamescope - Steam's Gaming Mode, or
+    gamescope started by hand: its own Wayland display named, or the desktop
+    it says it is."""
+    env = os.environ if env is None else env
+    if env.get("GAMESCOPE_WAYLAND_DISPLAY"):
+        return True
+    desk = str(env.get("XDG_CURRENT_DESKTOP") or "")
+    return any(part.strip().lower() == "gamescope" for part in desk.split(":"))
+
+
 class TvPage(QWidget):
     """TV mode's whole window: the tabs, the screen under them, what the
     colour keys do. ``handle`` takes an action while no picture shows."""
@@ -763,7 +779,10 @@ class TvPage(QWidget):
         self.stack = QStackedWidget()
         outer.addWidget(self.stack, 1)
         foot = QHBoxLayout()
-        self.legend = ColourLegend(self.legend_labels())
+        # A pad's shoulders switch the tabs here (#49): said beside the
+        # colour keys while one is in use (over the picture they are the
+        # channel, and the info bar leaves them out).
+        self.legend = ColourLegend({**self.legend_labels(), "tabs": tr("tv_key_tabs")})
         foot.addWidget(self.legend, 1)
         self.hint = QLabel(tr("tv_hint"))
         self.hint.setFont(font(22))
@@ -785,6 +804,17 @@ class TvPage(QWidget):
         # While TV mode shows only (the clock put right as it shows): the
         # page stays made once TV mode is left (docs/PERFORMANCE.md).
         WhileShown(self, self._clock_timer, self._tick)
+        # Under gamescope (Steam's Gaming Mode) a still page is never sent
+        # to the stream again, nor Steam's menu over it, until the app draws
+        # something new (gamescope's paint_pipewire, ValveSoftware/gamescope
+        # #2125): the clock drawn again, as it is, once a second while the
+        # page shows (#50). Nowhere else.
+        self._wake_timer: QTimer | None = None
+        if under_gamescope():
+            self._wake_timer = QTimer(self)
+            self._wake_timer.setInterval(WAKE_MS)
+            self._wake_timer.timeout.connect(self.clock.update)
+            WhileShown(self, self._wake_timer)
         self.screens: dict[str, TvScreen] = {}
         self.current = ""
         self._focus: QWidget | None = None
@@ -947,6 +977,25 @@ class TvPage(QWidget):
     def tab(self, key: str) -> TvTile | None:
         return next((t for t in self.tabs if t.payload == ("tab", key)), None)
 
+    def step_tab(self, by: int) -> None:
+        """The tab before (-1) or after (1) the one shown - a game
+        controller's shoulders, as console apps have them (#49); none past
+        the first or the last. The focus stays on the tabs when it was there,
+        else goes into the screen."""
+        keys = [key for key, _label in self.TABS]
+        if self.current in keys:
+            i = keys.index(self.current) + by
+        else:
+            i = 0 if by > 0 else len(keys) - 1
+        if not 0 <= i < len(keys) or keys[i] == self.current:
+            return
+        on_tabs = self.focus_widget() in self.tabs
+        self.show_screen(keys[i], focus=not on_tabs)
+        if on_tabs:
+            tab = self.tab(keys[i])
+            if tab is not None:
+                self.set_focus(tab)
+
     def _tab_clicked(self) -> None:
         tab = self.sender()
         if getattr(self.window, "_profile_locked", lambda: False)():
@@ -1091,9 +1140,14 @@ class TvPage(QWidget):
         if action == "home":
             self.show_screen("home")
             return True
-        if action in ("ch_up", "ch_down"):
+        if action in ("ch_up", "ch_down", "rewind", "fast_forward"):
+            # A list by a page: a remote's Ch+/- and Page Up/Down, and a
+            # pad's triggers - rewind and fast forward over the picture (#49).
             if scr is not None:
-                scr.page_step(cur, "up" if action == "ch_up" else "down")
+                scr.page_step(cur, "up" if action in ("ch_up", "rewind") else "down")
+            return True
+        if action in ("tab_prev", "tab_next"):
+            self.step_tab(-1 if action == "tab_prev" else 1)
             return True
         if action in ("red", "fav"):
             it = scr.focused_item(cur) if scr is not None else None

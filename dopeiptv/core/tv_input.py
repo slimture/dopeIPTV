@@ -41,19 +41,23 @@ from typing import Any
 from .log import log
 
 #: Every action TV mode knows, besides the digits ("picture": what plays
-#: behind the page, full screen again - the phone remote's Now playing).
+#: behind the page, full screen again - the phone remote's Now playing;
+#: "tab_prev" / "tab_next": a game controller's shoulders, the tab before or
+#: after on the page and channel down / up over the picture, #49).
 ACTIONS: tuple[str, ...] = (
     "up", "down", "left", "right", "ok", "back", "menu", "info", "guide",
     "home", "search", "play_pause", "play", "pause", "stop", "ch_up",
     "ch_down", "vol_up", "vol_down", "mute", "red", "green", "yellow",
     "blue", "fav", "subtitles", "audio", "fast_forward", "rewind", "last",
-    "picture")
+    "picture", "tab_prev", "tab_next")
 DIGITS: tuple[str, ...] = tuple(f"digit_{n}" for n in range(10))
 ALL: frozenset[str] = frozenset(ACTIONS + DIGITS)
 #: Actions a held button repeats; the rest act once per press.
 REPEATABLE: frozenset[str] = frozenset({
     "up", "down", "left", "right", "vol_up", "vol_down", "ch_up",
-    "ch_down", "fast_forward", "rewind"})
+    "ch_down", "fast_forward", "rewind", "tab_prev", "tab_next"})
+#: What a pad's shoulder stands for over the picture: the channel.
+OVER_PICTURE: dict[str, str] = {"tab_prev": "ch_down", "tab_next": "ch_up"}
 
 Emit = Callable[[str], None]
 
@@ -283,8 +287,8 @@ EVDEV_BUTTONS: dict[int, str] = {
     0x131: "back",          # BTN_EAST (B)
     0x133: "menu",          # BTN_NORTH (Y)
     0x134: "play_pause",    # BTN_WEST (X)
-    0x136: "ch_down",       # BTN_TL
-    0x137: "ch_up",         # BTN_TR
+    0x136: "tab_prev",      # BTN_TL (#49: channel over the picture)
+    0x137: "tab_next",      # BTN_TR
     0x138: "rewind",        # BTN_TL2
     0x139: "fast_forward",  # BTN_TR2
     0x13a: "guide",         # BTN_SELECT
@@ -366,7 +370,7 @@ SDL_BUTTONS: dict[int, str] = {
     0: "ok", 1: "back", 2: "play_pause", 3: "menu",   # A, B, X, Y
     4: "guide", 5: "home", 6: "menu",                 # Back, Guide, Start
     7: "red", 8: "yellow",                            # stick clicks (#44)
-    9: "ch_down", 10: "ch_up",                        # shoulders
+    9: "tab_prev", 10: "tab_next",                    # shoulders (#49)
     11: "up", 12: "down", 13: "left", 14: "right",    # D-pad
 }
 SDL_AXIS_LEFTX, SDL_AXIS_LEFTY, SDL_TRIGGER_LEFT, SDL_TRIGGER_RIGHT = 0, 1, 4, 5
@@ -386,11 +390,14 @@ _NAMES: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 #: What the colour actions are on each family's pad - as printed on it:
 #: the stick clicks for red and yellow, the guide's button (View, Share,
-#: minus), the options' (Menu, Options, plus).
+#: minus), the options' (Menu, Options, plus) - and its shoulders, the tabs.
 PAD_LABELS: dict[str, dict[str, str]] = {
-    XBOX: {"red": "LS", "green": "View", "yellow": "RS", "blue": "Menu"},
-    PLAYSTATION: {"red": "L3", "green": "Share", "yellow": "R3", "blue": "Options"},
-    NINTENDO: {"red": "LS", "green": "\u2212", "yellow": "RS", "blue": "+"},
+    XBOX: {"red": "LS", "green": "View", "yellow": "RS", "blue": "Menu",
+           "tab_prev": "LB", "tab_next": "RB"},
+    PLAYSTATION: {"red": "L3", "green": "Share", "yellow": "R3", "blue": "Options",
+                  "tab_prev": "L1", "tab_next": "R1"},
+    NINTENDO: {"red": "LS", "green": "\u2212", "yellow": "RS", "blue": "+",
+               "tab_prev": "L", "tab_next": "R"},
 }
 
 

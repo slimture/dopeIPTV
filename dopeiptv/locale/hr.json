@@ -2390,6 +2390,7 @@
   "tv_nothing_playing": "Zvuk i titlovi kad nešto svira.",
   "tv_rec_live_only": "Samo kanali uživo",
   "tv_key_fav": "Favorit",
+  "tv_key_tabs": "Kartice",
   "tv_hint": "OK otvara · Natrag vraća",
   "tv_fav_added": "{name} dodan u favorite",
   "tv_fav_removed": "{name} uklonjen iz favorita",

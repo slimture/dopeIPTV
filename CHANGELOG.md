@@ -56,6 +56,16 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   picture names its own buttons (LS, View, RS, Menu; L3, Share, R3, Options
   on a PlayStation pad) instead of colour dots. A remote, the keyboard or
   the phone bring the colour keys back (#44).
+- On a game controller LB and RB move between TV mode's tabs (Home,
+  Channels, Guide...), as in console apps, and the legend says so with the
+  pad's own shoulders; over the picture they stay channel down and up. The
+  triggers step a list by a page on the page - rewind and fast forward over
+  the picture, as before. A remote's Ch+/− and Page Up/Down still page a
+  list (#49).
+- Under Steam's Gaming Mode (gamescope) Steam's menu shows up over TV mode
+  at once instead of minutes later: gamescope sends the stream a new frame
+  only when the app draws one, so TV mode's page draws its clock again once
+  a second there, and nowhere else (#50).
 - The scrollbar's handle is twice as wide and plainly visible on every
   theme, brighter under the pointer and in the accent while it is held - it
   was hard to see on a TV and hard to grab (#43).

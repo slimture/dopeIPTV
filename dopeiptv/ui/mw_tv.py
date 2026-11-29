@@ -811,6 +811,7 @@ class _TvMixin:
         p = self.player
         if p is None:
             return
+        action = tv_input.OVER_PICTURE.get(action, action)     # a pad's shoulders (#49)
         live = (getattr(self, "_last_playback", None) or {}).get("kind") == "live"
         n = tv_input.digit(action)
         if n is not None:

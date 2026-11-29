@@ -2390,6 +2390,7 @@
   "tv_nothing_playing": "播放时可选择音频和字幕。",
   "tv_rec_live_only": "仅限直播频道",
   "tv_key_fav": "收藏",
+  "tv_key_tabs": "标签页",
   "tv_hint": "OK 打开 · 返回 后退",
   "tv_fav_added": "已将 {name} 加入收藏",
   "tv_fav_removed": "已将 {name} 移出收藏",

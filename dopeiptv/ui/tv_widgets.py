@@ -380,30 +380,42 @@ def paint_keys(p: QPainter, x: float, top: float, h: float,
     """What the four colour keys do, along a line from *x*: a dot in the
     key's colour and its word - or, while a game controller is in use, the
     pad's own button as it is printed on it (*pad*: core/tv_input.pad_labels,
-    #44), a key cap with its name, and the word."""
+    #44), a key cap with its name, and the word. With a pad, *labels*'
+    "tabs" is said last with the pad's shoulders (#49)."""
     p.setFont(font(24))
     fm = p.fontMetrics()
     d = px(20)
     cap_font = font(20, bold=True)
-    for key, col in COLOUR_KEYS:
+    pad = pad or {}
+
+    def cap(button: str) -> None:
+        nonlocal x
+        p.setFont(cap_font)
+        cw = p.fontMetrics().horizontalAdvance(button) + px(18)
+        ch = px(30)
+        box = QRectF(x, top + (h - ch) / 2, max(cw, ch), ch)
+        pen = QPen(colour("text2"))
+        pen.setWidthF(max(1.0, px(2)))
+        p.setPen(pen)
+        p.setBrush(colour("text", 0.08))
+        p.drawRoundedRect(box, ch / 2, ch / 2)
+        p.setPen(colour("text"))
+        p.drawText(box, Qt.AlignmentFlag.AlignCenter, button)
+        x += box.width() + px(10)
+        p.setFont(font(24))
+
+    keys: list[tuple[str, str | None]] = list(COLOUR_KEYS)
+    if pad.get("tab_prev") and pad.get("tab_next") and labels.get("tabs"):
+        keys.append(("tabs", None))
+    for key, col in keys:
         text = labels.get(key, "")
         if not text:
             continue
-        button = (pad or {}).get(key, "")
-        if button:
-            p.setFont(cap_font)
-            cw = p.fontMetrics().horizontalAdvance(button) + px(18)
-            ch = px(30)
-            cap = QRectF(x, top + (h - ch) / 2, max(cw, ch), ch)
-            pen = QPen(colour("text2"))
-            pen.setWidthF(max(1.0, px(2)))
-            p.setPen(pen)
-            p.setBrush(colour("text", 0.08))
-            p.drawRoundedRect(cap, ch / 2, ch / 2)
-            p.setPen(colour("text"))
-            p.drawText(cap, Qt.AlignmentFlag.AlignCenter, button)
-            x += cap.width() + px(10)
-            p.setFont(font(24))
+        if col is None:
+            cap(pad["tab_prev"])
+            cap(pad["tab_next"])
+        elif pad.get(key):
+            cap(pad[key])
         else:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(col))

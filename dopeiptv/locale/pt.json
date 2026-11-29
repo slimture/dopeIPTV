@@ -2390,6 +2390,7 @@
   "tv_nothing_playing": "Áudio e legendas quando algo estiver tocando.",
   "tv_rec_live_only": "Apenas canais ao vivo",
   "tv_key_fav": "Favorito",
+  "tv_key_tabs": "Abas",
   "tv_hint": "OK abre · Voltar volta",
   "tv_fav_added": "{name} adicionado aos favoritos",
   "tv_fav_removed": "{name} removido dos favoritos",

@@ -3186,6 +3186,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "tv_nothing_playing": {"en": "Sound and subtitles once something plays."},
     "tv_rec_live_only": {"en": "Live channels only"},
     "tv_key_fav": {"en": "Favorite"},
+    "tv_key_tabs": {"en": "Tabs"},
     "tv_hint": {"en": "OK opens · Back goes back"},
     "tv_hint_playing": {"en": "OK opens · Play or Back: back to the picture"},
     "tv_hint_now": {"en": "OK opens · Play: back to the picture"},

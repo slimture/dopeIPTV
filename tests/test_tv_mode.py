@@ -330,6 +330,39 @@ assert until(lambda: not w._tv_watching) and w._tv_has_picture()
 w._tv_input("stop")
 assert until(lambda: not w._tv_has_picture())
 
+# A pad's shoulders (#49): the tabs on the page, the channel over the picture;
+# its triggers a page of a list there.
+page.show_screen("channels")
+page.set_focus(ch.chans)
+ch.chans.set_row(0)
+w._tv_input("fast_forward")
+assert ch.chans.row() > 0
+w._tv_input("rewind")
+assert ch.chans.row() == 0
+w._tv_input("tab_next")
+assert page.current == "guide"
+w._tv_input("tab_prev")
+assert page.current == "channels"
+w._tv_pad_seen("xbox")
+assert page.legend._pad["tab_prev"] == "LB" and page.legend._labels["tabs"] == tr("tv_key_tabs")
+page.set_focus(ch.chans)
+ch.chans.set_row(0)
+w._tv_input("ok")
+assert until(lambda: w._tv_watching)
+here = played[-1]
+w._tv_input("tab_next")                         # RB over the picture: channel up
+assert until(lambda: played[-1] != here)
+assert played[-1].endswith(f"/{ch.chans.items()[1]['stream_id']}.ts"), played
+w._tv_input("tab_prev")
+assert until(lambda: played[-1] == here), played
+assert w._tv_watching and page.current == "channels"
+w._tv_input("back")
+w._tv_input("back")
+assert until(lambda: not w._tv_watching)
+w._tv_input("stop")
+assert until(lambda: not w._tv_has_picture())
+w._tv_pad_seen("")
+
 # The phone, the remote API and Home Assistant: the same way in (tv_command).
 page.show_screen("channels")
 page.set_focus(ch.chans)

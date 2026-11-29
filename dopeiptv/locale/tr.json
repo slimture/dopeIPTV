@@ -2390,6 +2390,7 @@
   "tv_nothing_playing": "Ses ve altyazı, bir şey oynarken.",
   "tv_rec_live_only": "Yalnızca canlı kanallar",
   "tv_key_fav": "Favori",
+  "tv_key_tabs": "Sekmeler",
   "tv_hint": "OK açar · Geri döner",
   "tv_fav_added": "{name} favorilere eklendi",
   "tv_fav_removed": "{name} favorilerden çıkarıldı",

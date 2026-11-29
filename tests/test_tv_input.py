@@ -203,7 +203,7 @@ def test_evdev_buttons_hat_and_stick():
     assert ti.evdev_event(ti.EV_KEY, 0x130, 1, pad) == ["ok"]          # A
     assert ti.evdev_event(ti.EV_KEY, 0x130, 0, pad) == []              # released
     assert ti.evdev_event(ti.EV_KEY, 0x131, 1, pad) == ["back"]        # B
-    assert ti.evdev_event(ti.EV_KEY, 0x137, 1, pad) == ["ch_up"]       # right shoulder
+    assert ti.evdev_event(ti.EV_KEY, 0x137, 1, pad) == ["tab_next"]    # right shoulder (#49)
     assert ti.evdev_event(ti.EV_KEY, 0x220, 2, pad) == ["up"]          # D-pad held repeats
     assert ti.evdev_event(ti.EV_KEY, 0x130, 2, pad) == []              # A held does not
     # The hat: once per push, again after it came back.
@@ -275,7 +275,7 @@ def test_sdl_buttons_and_axes():
     assert ti.sdl_button(0) == "ok"
     assert ti.sdl_button(1) == "back"
     assert ti.sdl_button(11) == "up" and ti.sdl_button(14) == "right"
-    assert ti.sdl_button(10) == "ch_up"
+    assert ti.sdl_button(10) == "tab_next" and ti.sdl_button(9) == "tab_prev"   # #49
     assert ti.sdl_button(99) is None
     pad = ti.PadState()
     assert ti.sdl_axis(ti.SDL_AXIS_LEFTY, 32000, pad) == ["down"]
@@ -453,7 +453,8 @@ def test_a_pads_family_by_sdl_or_by_its_name():
     assert ti.pad_family("", "nonsense") == ti.XBOX
     for fam in ti.PADS:
         labels = ti.pad_labels(fam)
-        assert set(labels) == {"red", "green", "yellow", "blue"} and all(labels.values())
+        assert set(labels) == {"red", "green", "yellow", "blue", "tab_prev", "tab_next"}
+        assert all(labels.values())
     assert ti.pad_labels("") == {} and ti.pad_labels("keyboard") == {}
     assert ti.pad_labels(ti.PLAYSTATION)["red"] == "L3"
 
@@ -485,3 +486,18 @@ def test_the_hub_says_which_pad_an_action_came_from(monkeypatch):
         assert _until(lambda: got == [("red", ti.PLAYSTATION)]), got
     finally:
         hub.stop()
+
+
+def test_a_pads_shoulders_are_the_tabs_and_the_channel_over_the_picture():
+    """#49: LB/RB are a pad's own actions - the tabs on the page, channel
+    down and up over the picture; a remote's Ch+/- and Page Up/Down stay
+    the channel's, and the triggers wind as before."""
+    from dopeiptv.core import tv_input as ti
+    assert ti.EVDEV_BUTTONS[0x136] == "tab_prev" and ti.EVDEV_BUTTONS[0x137] == "tab_next"
+    assert ti.SDL_BUTTONS[9] == "tab_prev" and ti.SDL_BUTTONS[10] == "tab_next"
+    assert {"tab_prev", "tab_next"} <= ti.ALL and {"tab_prev", "tab_next"} <= ti.REPEATABLE
+    assert ti.OVER_PICTURE == {"tab_prev": "ch_down", "tab_next": "ch_up"}
+    assert ti.lirc_action("KEY_CHANNELUP") == "ch_up" and ti.lirc_action("KEY_PAGEDOWN") == "ch_down"
+    assert ti.EVDEV_BUTTONS[0x138] == "rewind" and ti.EVDEV_BUTTONS[0x139] == "fast_forward"
+    assert ti.remote_action("tab_next") == "tab_next"
+    assert ti.pad_labels(ti.XBOX)["tab_prev"] == "LB" and ti.pad_labels(ti.PLAYSTATION)["tab_next"] == "R1"
