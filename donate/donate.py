@@ -1708,13 +1708,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _html(self, status: int, data: bytes) -> None:
         """A page of the site, answered by the service: never kept, never
-        indexed, and no referrer sent on from it (a removal link's code is
-        in its address)."""
+        indexed, and only the site's origin sent on from it as referrer (a
+        removal link's code is in its address)."""
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Robots-Tag", "noindex, nofollow")
-        self.send_header("Referrer-Policy", "no-referrer")
+        # Not no-referrer: a browser then names its form's Origin "null".
+        self.send_header("Referrer-Policy", "strict-origin")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self._write(data)

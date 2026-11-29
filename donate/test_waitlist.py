@@ -368,7 +368,7 @@ def test_the_form_works_without_javascript_and_the_service_finds_its_parts():
         assert "<script>x" not in sly and "&quot;&gt;&lt;script&gt;" in sly
         out = waitlist.page(pub, lang, waitlist.done(w, "https://dopeiptv.org/apple/leave?c=" + "a" * 24)).decode()
         assert '<meta name="robots" content="noindex,nofollow">' in out
-        assert '<meta name="referrer" content="no-referrer">' in out and 'content="index,follow"' not in out
+        assert '<meta name="referrer" content="strict-origin">' in out and 'content="index,follow"' not in out
         assert f'dir="{"rtl" if lang == "ar" else "ltr"}"' in out
 
 
@@ -439,7 +439,7 @@ def test_the_service_answers_with_the_page_the_same_for_a_known_address():
             s2, h2, p2 = _join(srv, "Anna.K@Example.org", ("ipad",), ip="192.0.2.12")
         assert s1 == s2 == 200
         assert h1["Content-Type"] == "text/html; charset=utf-8" and h1["Cache-Control"] == "no-store"
-        assert h1["X-Robots-Tag"] == "noindex, nofollow" and h1["Referrer-Policy"] == "no-referrer"
+        assert h1["X-Robots-Tag"] == "noindex, nofollow" and h1["Referrer-Policy"] == "strict-origin"
         assert "Location" not in h1
         code = re.compile(r"c=[A-Za-z0-9_-]{24}")
         assert code.search(p1) and code.sub("c=X", p1) == code.sub("c=X", p2)    # the same page
@@ -519,7 +519,7 @@ def test_the_removal_link_asks_first_and_answers_the_same_for_any_code():
         # Opened: a question, nothing removed (a mail scanner follows links too).
         s, h, ask = _call(srv, "GET", "/apple/leave?c=" + code)
         assert s == 200 and f'name="c" value="{code}"' in ask and 'action="/apple/leave#waitlist"' in ask
-        assert h["Referrer-Policy"] == "no-referrer" and len(json.load(open(path))["entries"]) == 1
+        assert h["Referrer-Policy"] == "strict-origin" and len(json.load(open(path))["entries"]) == 1
         # Confirmed with the dud: the same answer, nothing removed.
         s1, _, gone_dud = _call(srv, "POST", "/apple/leave", {"lang": "en", "c": dud}, {"Origin": ORIGIN}, "192.0.2.43")
         assert s1 == 200 and len(json.load(open(path))["entries"]) == 1

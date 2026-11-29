@@ -394,7 +394,10 @@ def _page_of(public: str, lang: str) -> str | None:
 
 def page(public: str, lang: str, block: str) -> bytes:
     """The Apple app's page in *lang* with *block* where the form was -
-    marked not to be indexed and to send no referrer (a removal link's code
+    marked not to be indexed and to send on as referrer only the site's
+    origin, never the address with a removal link's code in it (and not
+    "no-referrer": with it a browser sends Origin: null on the form, and
+    the service refuses what it cannot tell came from the site)
     is in its address). Without the page on disk, a plain one."""
     shell = _page_of(public, lang)
     if isinstance(shell, str) and START in shell and END in shell:
@@ -402,13 +405,13 @@ def page(public: str, lang: str, block: str) -> bytes:
         _, _, tail = rest.partition(END)
         out = head + START + block + END + tail
         out = out.replace('<meta name="robots" content="index,follow">',
-                          '<meta name="robots" content="noindex,nofollow">\n<meta name="referrer" content="no-referrer">', 1)
+                          '<meta name="robots" content="noindex,nofollow">\n<meta name="referrer" content="strict-origin">', 1)
         return out.encode("utf-8")
     side = "rtl" if lang in RTL else "ltr"
     return ("<!DOCTYPE html>\n"
             f'<html lang="{_h(lang)}" dir="{side}">\n<head>\n<meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-            '<meta name="robots" content="noindex,nofollow">\n<meta name="referrer" content="no-referrer">\n'
+            '<meta name="robots" content="noindex,nofollow">\n<meta name="referrer" content="strict-origin">\n'
             '<title>dopeIPTV</title>\n<link rel="stylesheet" href="/style.css">\n</head>\n<body>\n'
             f'<main id="top"><section class="ap-more"><div class="wrap">{START}{block}{END}</div></section></main>\n'
             "</body>\n</html>\n").encode("utf-8")
@@ -460,7 +463,7 @@ def said(w: dict, head_key: str, text_key: str, back: bool = True) -> str:
            + f'<h2 class="wl-h">{_h(w.get(head_key, ""))}</h2>'
            + f'<p class="wl-sub">{_with_contact(w.get(text_key, ""))}</p>')
     if back:
-        out += f'<p class="wl-back"><a class="btn" href="/apple/#waitlist">{_h(w.get("wl_back", ""))}</a></p>'
+        out += f'<p class="wl-back"><a class="btn ghost" href="/apple/#waitlist">{_h(w.get("wl_back", ""))}</a></p>'
     return out + "</div>"
 
 
