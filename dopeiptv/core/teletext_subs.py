@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Protocol
 
 from . import channel_prefs
+from . import safe_json
 from .teletext import (TYPE_HOH, TYPE_SUBTITLE, Stream, is_decimal, page_from_text,
                        page_text)
 
@@ -198,7 +199,7 @@ class PageStore:
             return {}
         raw = self.settings.value(self.key, "")
         try:
-            data = json.loads(raw) if isinstance(raw, str) and raw else {}
+            data = safe_json.loads(raw) if isinstance(raw, str) and raw else {}
         except (ValueError, RecursionError):        # a backup's, nested past Python's limit
             return {}
         return data if isinstance(data, dict) else {}

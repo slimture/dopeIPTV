@@ -50,3 +50,45 @@ def test_a_plex_tune_answer_thousands_deep_is_read_without_recursion():
     # The answer's own order: the first session in it.
     two = {"x": [{"key": "/livetv/sessions/one"}], "y": {"key": "/livetv/sessions/two"}}
     assert plex._find_session(two) == "/livetv/sessions/one"
+
+
+# -- loads: json.loads held to one depth on every Python ---------------------------
+
+def _nested(depth):
+    doc = []
+    for _ in range(depth - 1):
+        doc = [doc]
+    return doc
+
+
+def test_loads_reads_what_json_reads():
+    assert safe_json.loads('{"a": [1, {"b": 2}]}') == {"a": [1, {"b": 2}]}
+    assert safe_json.loads(b'[1, 2]') == [1, 2]
+
+
+def test_loads_refuses_one_nested_too_deep_whatever_json_does(monkeypatch):
+    # 3.11-3.13: json gives up with a RecursionError; 3.14 reads it all.
+    deep = "[" * 100_000 + "]" * 100_000
+    with pytest.raises(ValueError):
+        safe_json.loads(deep)
+    with pytest.raises(safe_json.TooDeep):
+        safe_json.loads(deep)
+    # A json that reads it all, as 3.14's does: refused all the same.
+    monkeypatch.setattr(safe_json.json, "loads", lambda _t: _nested(safe_json.MAX_DEPTH + 1))
+    with pytest.raises(safe_json.TooDeep):
+        safe_json.loads("[]")
+    monkeypatch.setattr(safe_json.json, "loads", lambda _t: _nested(safe_json.MAX_DEPTH))
+    assert safe_json.loads("[]") == _nested(safe_json.MAX_DEPTH)
+
+
+def test_the_readers_of_outside_json_take_it_through_loads():
+    # Each reader that refused "[[[[..." by Python's RecursionError alone:
+    # 3.14 lets it through, so they read through safe_json.loads.
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parent.parent / "dopeiptv"
+    for rel in ("providers/jellyfin.py", "core/sync.py", "core/rec_claims.py", "core/backup.py",
+                "core/downloads.py", "core/instance.py", "core/url_rewrite.py", "core/mitt.py",
+                "core/series_view.py", "core/together.py", "core/teletext_subs.py",
+                "core/site_out.py"):
+        text = (root / rel).read_text(encoding="utf-8")
+        assert "safe_json.loads(" in text, rel

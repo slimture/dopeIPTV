@@ -18,6 +18,7 @@ from typing import Callable
 from PyQt6.QtCore import QObject
 
 from .log import log
+from . import safe_json
 
 try:
     from PyQt6.QtNetwork import QLocalServer, QLocalSocket
@@ -229,7 +230,7 @@ class CommandServer(QObject):
                         over = True
                         break
                     try:
-                        cmd = json.loads(line.decode("utf-8"))
+                        cmd = safe_json.loads(line.decode("utf-8"))
                     except (ValueError, RecursionError):
                         continue
                     if isinstance(cmd, dict):

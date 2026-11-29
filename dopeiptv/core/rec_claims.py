@@ -56,6 +56,7 @@ from typing import Any, Iterator
 
 from .log import log
 from .num import number, whole
+from . import safe_json
 
 #: The folder beside the settings, and the files in it.
 FOLDER = "recording-claims"
@@ -295,7 +296,7 @@ def parse(key: str, data: bytes, beat: float = 0.0) -> Claim:
     """A claim file's *data* - nobody's when it is damaged or not one."""
     c = Claim(key, beat=beat)
     try:
-        raw = json.loads(data.decode("utf-8")) if data else None
+        raw = safe_json.loads(data.decode("utf-8")) if data else None
     except (ValueError, UnicodeDecodeError, RecursionError):
         # RecursionError: nesting deeper than Python reads - a claim's size
         # (MAX_FILE) holds far more than that.

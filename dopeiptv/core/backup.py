@@ -88,6 +88,7 @@ from typing import Any, Protocol
 from . import chacha20poly1305 as _aead
 from . import profiles as _profiles
 from .log import log
+from . import safe_json
 
 FORMAT = 1
 MAGIC = "dopeiptv_backup"
@@ -767,7 +768,7 @@ def _decoded(raw: bytes, said: bool = True) -> Any:
     """*raw* as JSON. *said*: the parser's words in the error (not for what
     a password opened - they can quote a byte of it)."""
     try:
-        return json.loads(raw.decode("utf-8-sig"))
+        return safe_json.loads(raw.decode("utf-8-sig"))
     except (UnicodeDecodeError, ValueError, RecursionError) as e:
         raise BackupError("invalid", str(e) if said else type(e).__name__) from None
 
@@ -795,7 +796,7 @@ def _sources(raw: Any) -> list[dict]:
     if not isinstance(raw, str):
         raise BackupError("invalid", "playlists")
     try:
-        rows = json.loads(raw)
+        rows = safe_json.loads(raw)
     except (ValueError, RecursionError) as e:       # "[[[[..." past Python's limit
         raise BackupError("invalid", "playlists") from e
     if not isinstance(rows, list):

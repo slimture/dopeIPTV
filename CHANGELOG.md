@@ -82,6 +82,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   what plays privately are shown only from the copy on disk while it plays;
   one not there is not fetched from image.tmdb.org until the playback is
   over.
+- On Python 3.14 and later - what a pipx or source install runs on in a
+  newer distribution - a backup, a synced copy, a source's rewrite rules
+  and the app's other readers of outside JSON refuse a document nested
+  deeper than any real one, as they do on 3.12: Python's json stopped such
+  a document by itself up to 3.13 and reads it all from 3.14. Found by the
+  new CI job on 3.13-3.15.
 - Private viewing turned on while only a device at home watches the same
   channel through server mode no longer shows a card whose Stop stops
   nothing: that buffer is the device's viewing, and it moves off the disk

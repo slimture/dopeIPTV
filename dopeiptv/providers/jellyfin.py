@@ -20,7 +20,6 @@ watched mark. Servers on the home network answer a broadcast on UDP 7359.
 
 from __future__ import annotations
 
-import json
 import re
 import select
 import socket
@@ -40,6 +39,7 @@ from .boxes import USER_AGENT, build_xmltv, items, normalize_server, rows_of
 from .mediaserver import (
     PRODUCT, MediaServerClient, as_dict, device_id, iso_time, ticks, to_int,
 )
+from ..core import safe_json
 
 DEFAULT_PORT = 8096
 DISCOVERY_PORT = 7359
@@ -621,7 +621,7 @@ def parse_discovery(data: bytes, ip: str, flavor: str) -> dict | None:
     {"kind", "server", "name", "id"}, or None. A server in a container names
     an address of its own: the one that answered is the one to use then."""
     try:
-        js = json.loads(data.decode("utf-8", "replace"))
+        js = safe_json.loads(data.decode("utf-8", "replace"))
     except (ValueError, RecursionError):    # a datagram of "[[[[..." from anyone on the network
         return None
     if not isinstance(js, dict) or not (js.get("Address") or js.get("Id")):

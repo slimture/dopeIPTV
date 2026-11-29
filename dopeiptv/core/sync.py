@@ -117,6 +117,7 @@ from .cert_pin import KEY as _PIN
 from .cert_pin import KEY_FOR as _PIN_FOR
 from .log import log, register_secrets
 from .stores import FavoriteStore, HistoryStore
+from . import safe_json
 
 ENDPOINT = "https://dopeiptv.org/sync/"
 #: The most the site keeps for one slot (the ciphertext).
@@ -339,7 +340,7 @@ def unseal(key: bytes, blob: bytes) -> dict[str, Any]:
         text = inflate.decompress(plain, _MAX_PLAIN)
         if inflate.unconsumed_tail:
             raise ValueError("too big")
-        doc = json.loads(text.decode("utf-8"))
+        doc = safe_json.loads(text.decode("utf-8"))
     except (ValueError, RecursionError, zlib.error, UnicodeDecodeError) as e:
         raise SyncError("read") from e
     if not isinstance(doc, dict) or not isinstance(doc.get("c"), dict):

@@ -43,6 +43,7 @@ from typing import Any
 
 from .num import digits, number
 from .palette_match import fold, words
+from . import safe_json
 
 __all__ = [
     "ALL", "CHANNEL", "EPISODE", "FAV_SECTIONS", "FILM", "FILTERS", "FOLDER_ORDER_KEY", "LOCAL",
@@ -528,7 +529,7 @@ def parse_folder_orders(raw: Any) -> dict[str, list[str]]:
         if len(raw) > FOLDER_ORDER_TEXT_MAX:
             return {}
         try:
-            raw = json.loads(raw) if raw else {}
+            raw = safe_json.loads(raw) if raw else {}
         except (ValueError, RecursionError):
             return {}
     if not isinstance(raw, dict):

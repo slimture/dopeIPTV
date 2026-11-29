@@ -60,6 +60,7 @@ from typing import Any
 from . import nerd
 from .log import log
 from .nerd_check import FAIL, INFO, OK, WARN, Check, redact_url, scrub
+from . import safe_json
 
 KEY = "rewrite"
 # More is not a rule set any more but a program; a pattern that long is
@@ -148,7 +149,7 @@ def parse(value: Any) -> list[Rule]:
         if not value.strip():
             return []
         try:
-            data = json.loads(value)
+            data = safe_json.loads(value)
         except (ValueError, RecursionError):
             # RecursionError: "[[[[..." nested past Python's limit (a backup
             # or another computer's sync carries the options).

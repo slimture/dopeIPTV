@@ -50,6 +50,7 @@ from typing import Any
 from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit
 
 from .log import basic_forms, encoded_forms, log, register_secrets
+from . import safe_json
 
 #: dopeiptv.org and its names. Tests add this computer (``HOSTS``).
 SERVICE_HOST = "dopeiptv.org"
@@ -350,7 +351,7 @@ def refusal(url: str, headers: Mapping[str, Any] | None = None,
         text = raw.decode("utf-8", "replace")
         anywhere.append(("its body", text))
         try:
-            doc = json.loads(text)
+            doc = safe_json.loads(text)
         except (ValueError, RecursionError):
             worded.append(("its body", text))
         else:

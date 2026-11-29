@@ -132,6 +132,7 @@ from . import chacha20poly1305 as aead
 from . import ed25519, site_out
 from .log import log, register_secrets
 from .sync import hkdf
+from . import safe_json
 
 ENDPOINT = "https://dopeiptv.org/together/"
 MEMBER_HEADER = "X-Together-Member"
@@ -378,7 +379,7 @@ def _loads(text: bytes | None) -> dict[str, Any] | None:
     if text is None:
         return None
     try:
-        msg = json.loads(text.decode("utf-8"))
+        msg = safe_json.loads(text.decode("utf-8"))
     except (ValueError, RecursionError):
         return None
     return msg if isinstance(msg, dict) else None

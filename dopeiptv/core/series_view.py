@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .num import digits, number
+from . import safe_json
 
 #: The season number providers give their specials.
 SPECIALS = 0
@@ -221,7 +222,7 @@ def find_number(all_seasons: list[Season], number: int | None) -> int | None:
 
 def _load(raw: Any) -> dict:
     try:
-        data = json.loads(str(raw or "") or "{}")
+        data = safe_json.loads(str(raw or "") or "{}")
     except (TypeError, ValueError, RecursionError):
         return {}
     return data if isinstance(data, dict) else {}

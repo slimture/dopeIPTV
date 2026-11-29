@@ -92,6 +92,7 @@ from . import privacy
 from .log import log
 from .num import number
 from .privacy import for_log
+from . import safe_json
 
 KINDS = ("movie", "episode")
 
@@ -689,7 +690,7 @@ def _sidecar_data(path: str) -> dict | None:
     if len(raw) > SIDECAR_MAX:
         return None
     try:
-        data = json.loads(raw.decode("utf-8"))
+        data = safe_json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError, RecursionError):
         return None
     if not isinstance(data, dict) or data.get("kind") not in KINDS:
@@ -802,7 +803,7 @@ def known_episodes(folder: str, source: Any, series_id: Any) -> list[dict]:
     if len(raw) > EPISODES_FILE_MAX:
         return []
     try:
-        data = json.loads(raw.decode("utf-8"))
+        data = safe_json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError, RecursionError):
         return []
     if not isinstance(data, dict) or data.get("source") != str(source)[:200] \
@@ -938,7 +939,7 @@ class Downloads:
 
     def _load(self) -> list[Job]:
         try:
-            raw = json.loads(str(self.settings.value(QUEUE_KEY, "") or "[]"))
+            raw = safe_json.loads(str(self.settings.value(QUEUE_KEY, "") or "[]"))
         except (ValueError, TypeError, RecursionError):
             raw = []
         jobs: list[Job] = []
