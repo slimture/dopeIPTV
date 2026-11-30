@@ -9,6 +9,15 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- Posters and channel logos went blank and stayed so: scrolled to the
+  bottom of a long category, every picture scrolled past was still
+  fetched first, and each one that came in pushed a picture on screen out
+  of memory - the posters at the top, and the logos of every list, then
+  waited behind all the others. What shows now comes first and stays: the
+  newest ask is answered first, a picture wanted again moves up, asks for
+  what was scrolled past long ago are let go, and a picture on screen is
+  never let go to make room.
+
 - Casting an episode from the player's cast button opened nothing: the
   episode's address is built with its series, which a series' page sets
   only for the moment it starts the episode. The series it plays with now

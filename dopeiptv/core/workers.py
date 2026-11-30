@@ -393,7 +393,13 @@ def run_async(pool: QThreadPool, fn: Callable, on_done: Callable,
     DirectConnection and dispatch on the worker thread, so a
     QPixmap/QWidget touched in on_done/on_fail then trips a
     thread-affinity qFatal and aborts the process."""
-    w = Worker(fn, *args, **kwargs)
+    return _start(pool, Worker(fn, *args, **kwargs), on_done, on_fail)
+
+
+def _start(pool: QThreadPool, w: Worker, on_done: Callable,
+           on_fail: Callable | None = None, priority: int = 0) -> Worker:
+    """run_async's work: *w*'s callbacks wired and *w* started on *pool*
+    at *priority* (the higher, the sooner)."""
     ct = Qt.ConnectionType.QueuedConnection
     w.signals.done.connect(on_done, ct)
     if on_fail:
@@ -401,7 +407,7 @@ def run_async(pool: QThreadPool, fn: Callable, on_done: Callable,
     _ACTIVE_WORKERS.add(w)
     w.signals.finished.connect(
         lambda: _ACTIVE_WORKERS.discard(w), ct)
-    pool.start(w)
+    pool.start(w, priority)
     return w
 
 
@@ -479,6 +485,21 @@ def _offline_skips(url: str) -> bool:
 _PRUNED: set[str] = set()
 
 
+class _Recent(OrderedDict):
+    """A loader's pictures in memory, the least recently used first. A
+    picture read - painted - counts as used: one on screen is never the
+    first to go because it was loaded long ago (the window's lists read
+    them with ``get`` on every paint)."""
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        try:
+            value = self[key]
+        except KeyError:
+            return default
+        self.move_to_end(key)
+        return value
+
+
 class LogoLoader(QObject):
     """Asynchronous image downloader with in-memory cache.
 
@@ -490,7 +511,21 @@ class LogoLoader(QObject):
     A picture is decoded once, on the loader's pool, already at that size
     (``decode_image``: the GIL let go while it decodes); the GUI thread only
     makes the pixmap of it, never a decode or a scale.
+
+    What is on screen comes first and stays (#58's posters): the newest ask
+    is answered first (``get``: a rising priority on the pool), one asked
+    for again while it waits moves up (``bump``), asks for what was left
+    behind long ago are let go once more than ``MAX_QUEUED`` wait
+    (``dropped`` says which, so a page asks again for what it still shows),
+    a picture painted counts as used (``_Recent``) and the pictures a page
+    says it shows (``keep``) are never let go to make room.
     """
+
+    #: The asks that may wait for the pool; older ones beyond are let go.
+    MAX_QUEUED = 160
+    #: The addresses of asks let go unanswered (MAX_QUEUED): a page that
+    #: still shows one asks for it again.
+    dropped = pyqtSignal(list)
 
     def __init__(self, pool: QThreadPool, max_size: int = 96,
                  max_entries: int = 2000,
@@ -509,8 +544,18 @@ class LogoLoader(QObject):
         # in a few ms, so a tight budget costs nothing visible.
         self.max_bytes = max_bytes
         self._cache_bytes = 0
-        self.cache: OrderedDict[str, QPixmap] = OrderedDict()
+        self.cache: OrderedDict[str, QPixmap] = _Recent()
         self.waiting: dict[str, list[Callable]] = {}
+        # Asks on the pool not begun yet, the oldest first (bump, the trim
+        # past MAX_QUEUED); a fetch takes its own out as it begins, on the
+        # pool's thread - hence the lock.
+        self._queued: OrderedDict[str, Worker] = OrderedDict()
+        self._queue_lock = threading.Lock()
+        self._seq = 0
+        # Per page (an ImageSource), the pictures it shows now: never let go
+        # to make room (keep). Weak: a page gone keeps nothing.
+        import weakref
+        self._kept: weakref.WeakKeyDictionary[Any, frozenset[str]] = weakref.WeakKeyDictionary()
         # Failed URLs get a per-URL expiry timestamp. 404/410/451 get
         # a long TTL because the endpoint is genuinely gone; any other
         # failure (timeout, 500, connection reset) gets a much shorter
@@ -783,10 +828,69 @@ class LogoLoader(QObject):
         # and so is its host.
         self.dead.pop(url, None)
         self._clear_host(url)
-        while self.cache and (len(self.cache) > self.max_entries
-                              or self._cache_bytes > self.max_bytes):
-            _, evicted = self.cache.popitem(last=False)
+        # The least recently used first - but never a picture a page shows
+        # (keep): past those the budget may stand over, by what is on screen.
+        shown = self._shown()
+        passed = 0
+        while self.cache and passed < len(self.cache) and (
+                len(self.cache) > self.max_entries or self._cache_bytes > self.max_bytes):
+            first = next(iter(self.cache))
+            if first in shown:
+                self.cache.move_to_end(first)
+                passed += 1
+                continue
+            evicted = self.cache.pop(first)
             self._cache_bytes -= self._pm_bytes(evicted)
+
+    # -- what is on screen first ---------------------------------------------------
+
+    def keep(self, owner: Any, urls: Any) -> None:
+        """*owner* (a page) shows *urls* now: never let go to make room until
+        it says otherwise - or is gone. None or nothing keeps nothing."""
+        got = frozenset(u for u in (urls or ()) if u)
+        if got:
+            self._kept[owner] = got
+        else:
+            self._kept.pop(owner, None)
+
+    def _shown(self) -> set[str]:
+        out: set[str] = set()
+        for urls in list(self._kept.values()):
+            out |= urls
+        return out
+
+    def _next_priority(self) -> int:
+        """A priority above every ask before it: the newest first."""
+        self._seq = (self._seq + 1) & 0x3FFFFFFF
+        return self._seq
+
+    def bump(self, url: str | None) -> None:
+        """*url*, still waiting for the pool, asked for again: it goes next."""
+        if not url:
+            return
+        with self._queue_lock:
+            w = self._queued.get(url)
+            if w is None or not self.pool.tryTake(w):
+                return
+            self._queued.move_to_end(url)
+        self.pool.start(w, self._next_priority())
+
+    def _trim_queue(self) -> None:
+        """The oldest asks still waiting let go once more than MAX_QUEUED
+        wait: pictures of what was scrolled past long ago, which a page asks
+        for again if it shows them (dropped)."""
+        gone: list[tuple[str, Worker]] = []
+        with self._queue_lock:
+            while len(self._queued) > self.MAX_QUEUED:
+                url, w = self._queued.popitem(last=False)
+                if self.pool.tryTake(w):
+                    gone.append((url, w))
+        if not gone:
+            return
+        for url, w in gone:
+            self.waiting.pop(url, None)
+            _ACTIVE_WORKERS.discard(w)
+        self.dropped.emit([url for url, _w in gone])
 
     def get(self, url: str | None, callback: Callable[[QPixmap], None]) -> None:
         if not url:
@@ -797,6 +901,7 @@ class LogoLoader(QObject):
             return
         if url in self.waiting:
             self.waiting[url].append(callback)
+            self.bump(url)
             return
         self.waiting[url] = [callback]
         disk_path = self._disk_path(url)
@@ -984,4 +1089,14 @@ class LogoLoader(QObject):
                 except RuntimeError:
                     pass
 
-        run_async(self.pool, fetch, done, on_fail)
+        def begun(u: str = src) -> tuple[str, QImage | None]:
+            # No longer waiting for the pool: neither moved up nor let go.
+            with self._queue_lock:
+                self._queued.pop(u, None)
+            return fetch()
+
+        w = Worker(begun)
+        with self._queue_lock:
+            self._queued[src] = w
+        _start(self.pool, w, done, on_fail, self._next_priority())
+        self._trim_queue()

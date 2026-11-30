@@ -129,7 +129,12 @@ class ImageSource:
     milliseconds. (Asked once per page, a poster let go stayed blank until
     the app was started again: the top of a long list first.) One that
     failed and is resting (the loader's cooldown) is asked for again when
-    the rest is over: the page is painted again then."""
+    the rest is over: the page is painted again then.
+
+    What the page shows comes first (core/workers.LogoLoader): an ask still
+    waiting moves up when the picture is wanted again, the pictures the
+    page says it shows (``keep``) are never let go to make room, and an ask
+    the loader let go unanswered is made again as the page is painted."""
 
     def __init__(self, loader, repaint, arrived: Callable[[str], None] | None = None) -> None:
         self.loader = loader
@@ -138,6 +143,9 @@ class ImageSource:
         #: The pictures this page asked for and has no answer to yet.
         self._asked: set[str] = set()
         self._retry: QTimer | None = None
+        dropped = getattr(loader, "dropped", None)
+        if dropped is not None:
+            dropped.connect(self._let_go)
 
     def get(self, url: str | None) -> QPixmap | None:
         if not url or self.loader is None:
@@ -158,6 +166,9 @@ class ImageSource:
             # host resting when its turn came): then asked again below.
             waiting = getattr(self.loader, "waiting", None)
             if waiting is None or url in waiting:
+                bump = getattr(self.loader, "bump", None)
+                if bump is not None:
+                    bump(url)           # wanted again: it goes next
                 return
         rest = self._rest(url)
         if rest > 0:
@@ -168,6 +179,22 @@ class ImageSource:
 
     def forget(self) -> None:
         self._asked.clear()
+
+    def keep(self, urls) -> None:
+        """The pictures the page shows now (and those about to come): the
+        loader never lets them go to make room. Nothing: none kept."""
+        keep = getattr(self.loader, "keep", None)
+        if keep is not None:
+            keep(self, urls)
+
+    def _let_go(self, urls: list) -> None:
+        """The loader let these asks go unanswered: the page painted again,
+        so what it still shows is asked for anew."""
+        mine = self._asked.intersection(urls)
+        if not mine:
+            return
+        self._asked -= mine
+        self._repaint_now()
 
     def _rest(self, url: str) -> float:
         """How long the loader rests *url* (a loader without cooldown_left:

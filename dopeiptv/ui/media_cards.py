@@ -1156,12 +1156,19 @@ class _PaintedView(QListView):
         if key == self._ahead:
             return
         self._ahead = key
+        shown: list[str] = []
         for row in rows:
             it = self.model_.item_at(row)
             if it is None:
                 continue
-            for url in self.wanted_urls(it)[:1]:
+            urls = self.wanted_urls(it)
+            shown += urls
+            if isinstance(it, Card) and it.shown:
+                shown.append(it.shown)
+            for url in urls[:1]:
                 self.images.want(url)
+        # What shows, and what is about to: never let go to make room.
+        self.images.keep(shown)
 
     def _repaint(self) -> None:
         if not sip.isdeleted(self):
@@ -1273,6 +1280,12 @@ class _PaintedView(QListView):
         super().showEvent(e)
         self._ahead = None
         QTimer.singleShot(0, self._ask_ahead)
+
+    def hideEvent(self, e) -> None:
+        super().hideEvent(e)
+        # Out of sight: its pictures may make room for the place shown.
+        self._ahead = None
+        self.images.keep(())
 
     def scrollContentsBy(self, dx: int, dy: int) -> None:
         super().scrollContentsBy(dx, dy)

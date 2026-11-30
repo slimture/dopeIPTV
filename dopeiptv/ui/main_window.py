@@ -259,6 +259,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # fallback logic isn't inconsistent between list and detail
         # panel for the same movie.
         self.poster_art.dead = self.logos.dead
+        # An ask the logo loader let go unanswered (core/workers.LogoLoader:
+        # what was scrolled past long ago): the list painted again, so a
+        # logo it still shows is asked for anew.
+        self.logos.dropped.connect(self._logos_let_go)
         # The pictures the app draws itself (the demo's logos and posters,
         # core/drawn_art.py) in the theme's accents.
         from ..core import drawn_art
@@ -3941,6 +3945,14 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 dispatcher.awake.emit()
         except Exception as e:
             log.debug("close: the window not hidden first (%s)", e)
+
+    def _logos_let_go(self, _urls: list) -> None:
+        """The logo loader let asks go unanswered: the middle list painted
+        again, so a logo or poster it still shows is asked for anew."""
+        from PyQt6 import sip
+        lw = getattr(self, "listw", None)
+        if lw is not None and not sip.isdeleted(lw) and lw.isVisible():
+            lw.viewport().update()
 
     def closeEvent(self, event) -> None:
         # Recordings that closing would stop or miss, with no server to take

@@ -419,13 +419,13 @@ def test_logo_loader_decodes_once_off_the_gui_thread_at_its_size(qapp, tmp_path,
         return real_decode(data, fit, **kw)
 
     handed: list = []
-    real_run = workers.run_async
+    real_start = workers._start
 
-    def run(pool, fn, on_done, on_fail=None, *a, **k):
+    def start(pool, w, on_done, on_fail=None, priority=0):
         def done(result, _cb=on_done):
             handed.append(result)
             _cb(result)
-        return real_run(pool, fn, done, on_fail, *a, **k)
+        return real_start(pool, w, done, on_fail, priority)
 
     class FakeResp(_Body):
         status_code = 200
@@ -433,7 +433,7 @@ def test_logo_loader_decodes_once_off_the_gui_thread_at_its_size(qapp, tmp_path,
         def raise_for_status(self): pass
 
     monkeypatch.setattr(workers, "decode_image", decode)
-    monkeypatch.setattr(workers, "run_async", run)
+    monkeypatch.setattr(workers, "_start", start)
     monkeypatch.setattr("dopeiptv.core.workers.requests.get",
                         lambda u, headers=None, timeout=None, stream=False: FakeResp())
     pool = _pool()
