@@ -145,6 +145,13 @@ def test_zero_copy_is_built_in_and_takes_no_libdrm_of_its_own():
     assert "-Dvaapi-drm=enabled" in src
     assert "for sym in VAAPI VAAPI_DRM DMABUF_INTEROP_GL VDPAU CUDA_HWACCEL CUDA_INTEROP; do" in src
     assert 'has "$needed" "libdrm"' in src and 'ls "$PREFIX"/lib/libdrm*.so*' in src
+    # No libdisplay-info on either build host: with it mpv builds its whole
+    # DRM output and links libdrm (the aarch64 build, on 24.04, did once).
+    deps = _read(DEPS)
+    assert "libdisplay-info" not in deps
+    job = _linux_job()
+    step = job.split("- name: System deps (", 1)[1].split("- name: ", 1)[0]
+    assert "libdisplay-info-dev" not in step
     # The headers are built after FFmpeg and libplacebo, which link this
     # system's libdrm as before.
     assert src.index('say "libdrm') > src.index('say "libplacebo"') > src.index('say "FFmpeg"')

@@ -325,12 +325,9 @@ jobs:
           # releases of both (packaging/linux-media/build.sh). What they build
           # against is listed in packaging/linux-media/deps.txt.
           media=$(grep -vE '^[[:space:]]*(#|$)' packaging/linux-media/deps.txt | tr '\n' ' ')
-          # Where the system has it (24.04, the aarch64 build), libdisplay-info
-          # lets mpv open the GPU itself for VA-API's zero-copy mode; 22.04
-          # has none (packaging/linux-media/build.sh).
-          if apt-cache show libdisplay-info-dev >/dev/null 2>&1; then
-            media="$media libdisplay-info-dev"
-          fi
+          # Never libdisplay-info: with it mpv builds its whole DRM output and
+          # links libdrm, which build.sh refuses - zero-copy takes libdrm's
+          # headers alone, the same on 22.04 and 24.04 (mpv-vaapi-drm.patch).
           tools="ruby ruby-dev build-essential
             libgl1 libegl1 libxcb-cursor0 libpulse0 desktop-file-utils
             libfuse2 appstream $media"
