@@ -115,7 +115,7 @@ _LEFT_OUT = frozenset({
     "guide_channel_col", "settings_side_w",
     # This computer's graphics and desktop: on another one X11 or a decoder
     # chosen here can cost the picture.
-    "force_x11", "hwdec_mode", "desktop_entry", "desktop_entry_asked",
+    "force_x11", "hwdec_mode", "hwdec_suggested", "desktop_entry", "desktop_entry_asked",
     # The copy an update replaced (deleted at start).
     "selfupdate_old_path",
     # The reply codes of this computer's feedback reports.

@@ -117,6 +117,7 @@ from .mw_palette import _PaletteMixin
 from .mw_sidebar import _SidebarMixin
 from .mw_sort import _SortMixin
 from .mw_start_channel import _StartChannelMixin
+from .mw_hwdec_hint import _HwdecHintMixin
 from .mw_subtitles import _SubtitlesMixin
 from .mw_updates import _UpdatesMixin
 from .mw_radio import _RadioMixin
@@ -177,7 +178,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _PortalArchiveMixin, _SeriesMixin, _SyncMixin,
                  _ConnectionsMixin, _MirrorsMixin, _TogetherMixin, _StatsMixin,
                  _SimklMixin, _DiscordMixin, _MediaServerMixin, _TvMixin,
-                 _TeletextMixin, _ProfilesMixin, _StartChannelMixin, _RecCloseMixin, _BuildMixin,
+                 _TeletextMixin, _ProfilesMixin, _StartChannelMixin, _RecCloseMixin, _HwdecHintMixin,
+                 _BuildMixin,
                  QMainWindow):
     """Primary application window with sidebar, channel list, and detail panel."""
 
@@ -483,6 +485,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # "Start on the last channel" (mw_start_channel): once who is watching
         # is said, and only when nothing else was asked for.
         self._start_channel_arm()
+        # Hardware decoding suggested once where the processor does not
+        # keep up (mw_hwdec_hint).
+        self._hwdec_hint_arm()
 
     # -- UI construction -------------------------------------------------------
 

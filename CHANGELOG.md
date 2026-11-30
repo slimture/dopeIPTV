@@ -43,6 +43,20 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   once the app starts again. Where zero-copy cannot start, direct falls
   back to "On - safe", never to the CPU - on every system. "On - safe"
   finds VA-API on Wayland with older drivers too.
+- Settings → Picture and sound says what decodes the picture now, under
+  the hardware decoding choice: the processor, the graphics card copying
+  each picture back (`vaapi-copy`, `nvdec-copy`...) or the graphics card
+  directly (`vaapi`, `nvdec`...) - so a choice is seen to take without
+  Stats for nerds. Its section comes before Video, "Off" is no longer
+  called recommended, and its explanation says what each choice does,
+  plainly, in every language.
+- Where the processor does not keep up - frames dropped for half a minute
+  while the app keeps a processor core or more busy, with software
+  decoding of a codec the graphics card could decode - the app suggests
+  hardware decoding once: Turn on chooses "On - safe" from the next
+  stream. Never said again on that computer, never to a kids profile, and
+  nothing about what plays is in it. Frames dropped while the processor
+  idles (a window nobody draws, a slow screen) say nothing.
 - "Draw the picture on its own thread" moved from Settings → Picture and
   sound to Nerd → Player: it is on by default everywhere and the app falls
   back by itself when it cannot start, so it is a way out for

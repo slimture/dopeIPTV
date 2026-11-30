@@ -28,6 +28,13 @@ hands mpv:
   already. ``egl_wanted`` reads it before QApplication.
 
 NVIDIA's zero-copy (NVDEC with CUDA's GL interop) needs neither.
+
+What decodes the picture now, as Settings says it under the choice
+(``in_use``: the processor, the GPU copying back, the GPU directly), and a
+processor that does not keep up with what plays (``Struggle``: frames
+dropped while the app keeps a core or more busy, both for half a minute) -
+ui/mw_hwdec_hint.py suggests hardware decoding then, once
+(``suggest_wanted``, ``SUGGESTED_KEY``).
 """
 from __future__ import annotations
 
@@ -207,3 +214,114 @@ class RenderDevice:
                 closer(fd)
             except OSError:
                 pass
+
+
+# -- what decodes now, and a processor that does not keep up ---------------------
+
+#: What Settings says decodes the picture now (``in_use``).
+IDLE, CPU, COPY, ZERO_COPY = "idle", "cpu", "copy", "direct"
+
+
+def in_use(current: Any, has_picture: bool) -> tuple[str, str]:
+    """(what decodes the picture now, mpv's name for it) from mpv's
+    ``hwdec-current``: ``IDLE`` with no picture playing or before mpv
+    says, ``CPU`` for software, ``COPY`` for a GPU that copies back
+    (``vaapi-copy``, ``nvdec-copy``...), ``ZERO_COPY`` for one that keeps
+    the frame where it decoded it (``vaapi``, ``nvdec``, ``videotoolbox``,
+    ``d3d11va``...)."""
+    if not has_picture or current is None:
+        return IDLE, ""
+    name = str(current).strip()
+    if name in ("", "no"):
+        return CPU, ""
+    name = name[:40]
+    return (COPY if name.endswith("-copy") else ZERO_COPY), name
+
+
+#: Kept once the person has been told the processor did not keep up: told
+#: once, whatever they answered. This computer's (never synced or backed up,
+#: like ``hwdec_mode`` itself).
+SUGGESTED_KEY = "hwdec_suggested"
+#: Codecs a GPU of the last decade decodes; anything else (a codec no GPU
+#: has, an image) is never a reason to suggest it.
+GPU_CODECS = frozenset({"h264", "hevc", "h265", "vp9", "av1", "mpeg2video", "vc1"})
+
+
+def suggest_wanted(mode: Any, environ: MutableMapping[str, str] | dict, suggested: Any) -> bool:
+    """Whether to watch for a processor that does not keep up: hardware
+    decoding off (``mode``, unset is off), not chosen by the environment
+    (``DOPEIPTV_HWDEC``), and not told before (``suggested``)."""
+    if environ.get("DOPEIPTV_HWDEC"):
+        return False
+    if str(mode or OFF).strip() != OFF:
+        return False
+    return str(suggested or "").strip().lower() not in ("1", "true", "yes")
+
+
+class Struggle:
+    """Whether the processor keeps up with what plays, from the player's
+    numbers once every few seconds (``feed``): True once per stream when,
+    for ``WINDOW_S`` of steady playing after ``GRACE_S`` (a start, a seek,
+    a pause, a buffering), software decoding of a codec a GPU decodes
+    dropped at least ``SHARE`` of its frames (and ``MIN_DROPS``) while the
+    app kept at least ``MIN_CORES`` of the processor busy. Both, because
+    frames are dropped for other reasons too - a window the compositor
+    stopped drawing, a slow screen - and those leave the processor idle;
+    a processor that cannot decode fast enough is busy."""
+
+    GRACE_S = 15.0
+    WINDOW_S = 30.0
+    SHARE = 0.10
+    MIN_DROPS = 30
+    MIN_CORES = 1.0
+    FPS = 25.0          # when the stream says none
+
+    def __init__(self) -> None:
+        self.told = False
+        self.reset()
+
+    def reset(self) -> None:
+        """Another stream: start over (and say it again for that one only
+        if ``told`` is cleared - the window tells it once ever)."""
+        self._since: float | None = None
+        self._samples: list[tuple[float, int, float]] = []
+
+    def feed(self, now: float, drops: Any, cpu_s: float, *, playing: bool,
+             software: bool, codec: Any, fps: Any = None) -> bool:
+        if self.told:
+            return False
+        try:
+            n = int(drops)
+        except (TypeError, ValueError):
+            n = -1
+        name = str(codec or "").strip().lower()
+        if not (playing and software and name in GPU_CODECS) or n < 0:
+            self.reset()
+            return False
+        if self._since is None:
+            self._since = now
+        if now - self._since < self.GRACE_S:
+            self._samples.clear()
+            return False
+        if self._samples and (n < self._samples[-1][1] or cpu_s < self._samples[-1][2]):
+            self._samples.clear()               # a counter started over
+        self._samples.append((now, n, cpu_s))
+        while len(self._samples) > 1 and now - self._samples[0][0] > self.WINDOW_S:
+            self._samples.pop(0)
+        t0, n0, c0 = self._samples[0]
+        span = now - t0
+        if span < self.WINDOW_S * 0.9:
+            return False
+        try:
+            rate = float(fps)
+        except (TypeError, ValueError):
+            rate = 0.0
+        if not 1.0 <= rate <= 240.0:
+            rate = self.FPS
+        dropped = n - n0
+        if dropped < max(self.MIN_DROPS, self.SHARE * rate * span):
+            return False
+        if (cpu_s - c0) / span < self.MIN_CORES:
+            return False
+        self.told = True
+        return True

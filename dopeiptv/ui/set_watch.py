@@ -284,21 +284,40 @@ def build_audio(ctx: SettingsContext) -> None:
          ("auto-copy-safe", tr("option_hwdec_safe")),
          ("auto-safe", tr("option_hwdec_direct"))],
         str(win.settings.value("hwdec_mode", "") or "no"))
+    # Decoding before Video: what decides whether 4K plays smoothly at all
+    # comes before the picture's finer points.
+    c = audio.card(tr("set_card_decoding"))
+    # What decodes now, under the choice (mw_hwdec_hint): read once a
+    # second while the page shows, so a choice is seen to take.
+    from .mw_hwdec_hint import decoder_words
+    hwdec_now = QLabel()
+    hwdec_now.setObjectName("SettingsHint")
+    hwdec_now.setTextFormat(Qt.TextFormat.PlainText)
+    hwdec_now.setWordWrap(True)
+
+    def show_hwdec_now() -> None:
+        if not sip.isdeleted(hwdec_now):
+            hwdec_now.setText(decoder_words(*win._decoder_now()))
+    show_hwdec_now()
+    hwdec_tick = QTimer(hwdec_now)
+    hwdec_tick.setInterval(1000)
+    hwdec_tick.timeout.connect(lambda: show_hwdec_now() if hwdec_now.isVisible() else None)
+    hwdec_tick.start()
+    c.row(tr("setting_hwdec"), hwdec_box, tr("setting_hwdec_hint"), below=hwdec_now)
+    c.note(tr("set_next_stream_note"))
+    if sys.platform.startswith("linux"):
+        # Direct's zero-copy needs the GPU's render node handed to a new
+        # render context, and EGL on X11, both at a start (core/hwdec.py).
+        c.note(tr("setting_hwdec_linux_note").format(direct=tr("option_hwdec_direct")))
     c = audio.card(tr("sec_video"))
     c.row(tr("setting_aspect_ratio"), aspect_box)
     deint_box = c.toggle(tr("setting_deinterlace"),
                          is_on("video_deinterlace", "false"))
     c.row(tr("setting_sharpen"), sharpen_box)
     c.row(tr("setting_tonemapping"), tonemap_box)
-    c = audio.card(tr("set_card_decoding"))
-    c.row(tr("setting_hwdec"), hwdec_box, tr("setting_hwdec_hint"))
-    c.note(tr("set_next_stream_note"))
-    if sys.platform.startswith("linux"):
-        # Direct's zero-copy needs the GPU's render node handed to a new
-        # render context, and EGL on X11, both at a start (core/hwdec.py).
-        c.note(tr("setting_hwdec_linux_note").format(direct=tr("option_hwdec_direct")))
     # How the picture is drawn is Nerd > Player's (a way out when it
-    # misbehaves, not an everyday choice): named in the link.
+    # misbehaves, not an everyday choice): named in the link, at the
+    # page's foot with the player's other knobs.
     nerd_link(c, "set_link_picture",
               [tr("nerd_spdif"), tr("nerd_sync"), tr("nerd_interpolation"),
                tr("nerd_adelay"), tr("setting_video_thread"), tr("nerd_card_mpv")], "player")

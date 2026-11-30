@@ -37,9 +37,15 @@ has two profiles or more.
 - Audio & subtitles: `audio_lang`, `night_mode` (night mode for the sound;
   it was on Playback), `sub_mode`, `sub_lang`, `sub_lang2`, `sub_live` (subtitles on live channels too, or films and series alone) (this profile's; the language picks a teletext subtitle page too; the page chosen per channel in the player's menu is `teletext_pages`, no row)
 - How subtitles look: `sub_scale`, `sub_color`, `sub_background`
-- Video: `aspect_mode`, `video_deinterlace`, `video_sharpen`, `video_tonemapping`
-- Decoding: `hwdec_mode`; link → Nerd › Player (passthrough, video sync,
-  interpolation, audio delay per channel, the picture on its own thread, mpv)
+- Decoding (before Video): `hwdec_mode` - Off (the processor), On - safe,
+  On - direct; under it what decodes the picture now (the processor, the
+  graphics card copying back, or directly, with mpv's name; no row of its
+  own). `hwdec_suggested` (no row): the one-time suggestion to turn it on
+  where the processor did not keep up was made (ui/mw_hwdec_hint.py; this
+  computer's, never synced or backed up)
+- Video: `aspect_mode`, `video_deinterlace`, `video_sharpen`, `video_tonemapping`;
+  link → Nerd › Player (passthrough, video sync, interpolation, audio delay
+  per channel, the picture on its own thread, mpv)
 
 **Guide** (`guide`)
 - (untitled): `epg_upcoming_count`, `guide_now_line`
