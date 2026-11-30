@@ -433,3 +433,13 @@ def test_picture_and_sound_leaves_the_own_thread_to_nerd():
     src = inspect.getsource(set_watch.build_audio)
     assert "video_mode.SETTING" not in src and "c.toggle(\n        tr(\"setting_video_thread\")" not in src
     assert 'tr("setting_video_thread")' in src           # named in the link row to Nerd > Player
+
+
+def test_diagnostics_say_where_the_memory_goes(app, settings):
+    from dopeiptv.ui import nerd_settings
+    text = nerd_settings.diagnostics(settings)
+    assert "\nMemory:\n" in text
+    tail = text[text.index("Memory:"):]
+    if __import__("sys").platform.startswith("linux"):
+        assert "resident:" in tail and "largest:" in tail
+    assert "/home/" not in tail and "/usr/" not in tail     # names, never paths

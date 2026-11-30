@@ -1771,4 +1771,43 @@ def diagnostics(settings: Any) -> str:
     lines.append(f"VPN interfaces up: {', '.join(up) if up else 'none'}")
     if n.on and n.flag("nerd_log_file"):
         lines.append("Log file: on (rotating, in the app's log folder)")
+    # Where the memory goes (core/mem_report.py): the process, the window's
+    # caches, the largest libraries, what malloc only held.
+    from ..core import mem_report
+    lines += mem_report.lines(_window_memory())
     return "\n".join(lines)
+
+
+def _mib(value: Any) -> str:
+    try:
+        return f"{int(value) / (1024 * 1024):.0f} MB"
+    except (TypeError, ValueError):
+        return "?"
+
+
+def _window_memory() -> list[tuple[str, str]]:
+    """What the window holds of its memory: mpv's cache now and the most it
+    may hold, the pictures its loaders keep, Python's blocks."""
+    try:
+        from PyQt6.QtWidgets import QApplication
+        win = next((w for w in QApplication.topLevelWidgets()
+                    if hasattr(w, "logos") and hasattr(w, "player")), None)
+    except Exception:
+        win = None
+    if win is None:
+        return []
+    out: list[tuple[str, str]] = []
+    m = getattr(getattr(getattr(win, "player", None), "video", None), "mpv", None)
+    if m is not None:
+        try:
+            state = m.demuxer_cache_state or {}
+            out.append(("mpv's cache", f"{_mib(state.get('total-bytes'))} held "
+                        f"({_mib(state.get('fw-bytes'))} ahead), at most "
+                        f"{_mib(m.demuxer_max_bytes)} ahead and {_mib(m.demuxer_max_back_bytes)} behind"))
+        except Exception:
+            pass
+    held = [int(getattr(getattr(win, name, None), "_cache_bytes", 0) or 0)
+            for name in ("logos", "poster_art", "_sp_art_loader")]
+    out.append(("pictures held", _mib(sum(held))))
+    out.append(("Python's blocks", f"{sys.getallocatedblocks():,}"))
+    return out

@@ -57,6 +57,11 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   stream. Never said again on that computer, never to a kids profile, and
   nothing about what plays is in it. Frames dropped while the processor
   idles (a window nobody draws, a slow screen) say nothing.
+- Nerd → Diagnostics → Show diagnostics says where the memory goes: the
+  app's resident memory split into its own, the libraries and what is
+  shared, its threads, mpv's cache and the most it may hold, the pictures
+  held, the largest libraries by name (never a path), and on Linux what
+  glibc's malloc only held and handed back.
 - "Draw the picture on its own thread" moved from Settings → Picture and
   sound to Nerd → Player: it is on by default everywhere and the app falls
   back by itself when it cannot start, so it is a way out for
