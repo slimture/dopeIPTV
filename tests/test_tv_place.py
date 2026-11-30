@@ -657,3 +657,32 @@ def test_recently_watched_heading_is_the_size_of_the_lines_around_it(app):
     recent.restyle()
     assert px(recent.heading) == media_cards.PageHeader.TITLE_PX
     assert px(media_cards.CardRow("Continue").heading) == 15
+
+
+def test_a_row_with_nothing_on_the_guide_has_the_row_for_its_name(app):
+    """A channel the guide says nothing of: its name is not cut at the
+    name's column beside empty space - a long name ("01:05 Pittsburgh -
+    Carolina") shows whole; a row with a programme keeps its columns."""
+    from PyQt6.QtCore import QRect
+    from dopeiptv.ui.tv_place import name_need, paint_tv_row
+    long = "01:05 Pittsburgh Penguins - Carolina Hurricanes, NHL"
+    for density, rtl in (("compact", False), ("compact", True), ("airy", False)):
+        w = 900
+        need = name_need(["Kanal Ett"])
+        rec = Recorder(w, 56)
+        try:
+            bare = paint_tv_row(rec.painter, QRect(0, 0, w, 56), 0, 3,
+                                _row(name=long, now=None), density, rtl, name_w=need)
+        finally:
+            rec.end()
+        drawn = next(t for _r, t in rec.texts if t.startswith("01:05"))
+        assert drawn == long, (density, drawn)
+        assert bare["name"].width() > w // 2, density
+        rec = Recorder(w, 56)
+        try:
+            with_guide = paint_tv_row(rec.painter, QRect(0, 0, w, 56), 0, 3,
+                                      _row(name=long), density, rtl, name_w=need)
+        finally:
+            rec.end()
+        assert with_guide["name"].width() < bare["name"].width(), density
+        assert rec.at("Kvällsnytt").isValid()

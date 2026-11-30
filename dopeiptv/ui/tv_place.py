@@ -319,6 +319,13 @@ def paint_tv_row(p: QPainter, rect: QRect, row: int, count: int, r: TvRow, densi
             parts["name_text"] = _paint_name(p, parts["name"], r, rtl, selected,
                                              beside=True)
         else:
+            if not _now_block(nn, r, airy)[3] and not then_text(nn):
+                # Nothing on the guide for it: the name has the row, not
+                # only its column - cut at the column, beside empty space,
+                # a long name ("01:05 Pittsburgh - Ca...") was read in part.
+                parts["name"] = parts["name"].united(parts["now"])
+                if parts["next"].isValid():
+                    parts["name"] = parts["name"].united(parts["next"])
             parts["name_text"] = _paint_name(p, parts["name"], r, rtl, selected)
         _paint_now(p, parts["now"], nn, r, rtl, airy)
         nxt = parts["next"]

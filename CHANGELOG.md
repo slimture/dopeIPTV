@@ -17,6 +17,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   newest ask is answered first, a picture wanted again moves up, asks for
   what was scrolled past long ago are let go, and a picture on screen is
   never let go to make room.
+- A channel the guide says nothing of had its name cut at the name's
+  column in a wide TV list, beside empty space ("01:05 Pittsburgh - C...");
+  it now has the whole row for its name. A channel with a programme keeps
+  its columns.
 
 - Casting an episode from the player's cast button opened nothing: the
   episode's address is built with its series, which a series' page sets
