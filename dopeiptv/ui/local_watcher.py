@@ -46,6 +46,9 @@ class _Worker(QObject):
     def __init__(self) -> None:
         super().__init__()
         self._fs: QFileSystemWatcher | None = None
+        #: Folders said gone and still wanted: said once, not again until
+        #: one is there again - a read that finds it gone asks no new read.
+        self._told_gone: set[str] = set()
 
     @pyqtSlot(object)
     def apply(self, paths) -> None:
@@ -65,18 +68,28 @@ class _Worker(QObject):
             if gone:
                 fs.removePaths(gone)
             # A folder gone since it was listed is left out, without the
-            # warning Qt would print for it.
+            # warning Qt would print for it - and said as a change: it went
+            # before its watch could see it go (between the listing and
+            # this thread's turn), so nothing else would ever tell.
             new = [p for p in want if p not in have and os.path.isdir(p)]
+            gone_already = [p for p in want if p not in have and p not in new]
             if new:
                 failed = fs.addPaths(new)
                 if failed:
                     log.debug("local watch: %d folders not watched", len(failed))
+                    gone_already += [p for p in failed if not os.path.isdir(p)]
             self.applied.emit(len(fs.directories()))
+            self._told_gone &= set(gone_already)
+            for p in gone_already:
+                if p not in self._told_gone:
+                    self._told_gone.add(p)
+                    self.changed.emit(p)
         except Exception as e:      # noqa: BLE001 - a watch is a nicety
             log.debug("local watch: %s", e)
 
     @pyqtSlot()
     def clear(self) -> None:
+        self._told_gone.clear()
         fs = self._fs
         if fs is not None:
             dirs, files = fs.directories(), fs.files()

@@ -282,11 +282,17 @@ def test_commands_turned_off_take_the_controls_away_and_listen_no_more(broker):
         send.publish(f"{P}/command/stop", b"PRESS")
         time.sleep(0.5)
         assert heard == []
-        # The connection after that has nothing left to take away.
+        # The connection after that has nothing left to take away. Found by
+        # its client id, its state sent: counting connections counted the
+        # sender's too, and passed or failed by which came first.
         d.configure(_cfg(b.port, commands=False, client_id="dopeiptv-test2"))
-        assert until(lambda: len(b.connects) == 3 and b.topics(f"{P}/state"))
+
+        def third():
+            return next((c["conn"] for c in b.connects if c["client"] == "dopeiptv-test2"), None)
+        assert until(lambda: third() is not None and any(
+            n == third() for t, _p, _r, n in b.publishes if t == f"{P}/state"))
         time.sleep(0.3)
-        assert not [t for t, p, r, n in b.publishes if n == b.connects[2]["conn"] and p == b""]
+        assert not [t for t, p, r, n in b.publishes if n == third() and p == b""]
     finally:
         if send is not None:
             send.close()

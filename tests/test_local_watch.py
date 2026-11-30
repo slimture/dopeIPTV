@@ -189,8 +189,16 @@ def test_the_watcher_reports_a_change_from_its_own_thread(app, tmp_path):
     w.changed.connect(lambda p: seen.append(
         (p, threading.current_thread() is threading.main_thread())))
     assert w.running()
-    w.watch([str(tmp_path), str(tmp_path / "not-there")])     # one gone: left out, quietly
+    # One gone before its watch could be put on it: left out, without Qt's
+    # warning, and said as a change - nothing else would ever tell that it
+    # went (it went between the listing and the watcher's turn).
+    w.watch([str(tmp_path), str(tmp_path / "not-there")])
     assert _until(app, lambda: w.count == 1)
+    assert _until(app, lambda: bool(seen))
+    assert seen == [(str(tmp_path / "not-there"), True)]
+    seen.clear()
+    w.watch([str(tmp_path), str(tmp_path / "not-there")])     # the same again: not said again
+    assert not _until(app, lambda: bool(seen), 0.4)
     (tmp_path / "new.mkv").write_bytes(b"x")
     assert _until(app, lambda: bool(seen))
     assert seen[0] == (str(tmp_path), True)                    # said on the window's thread

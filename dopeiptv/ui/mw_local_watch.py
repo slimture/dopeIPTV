@@ -61,7 +61,9 @@ def _remote_drives() -> list[str]:
 
 def plan_job(dirs: list[str], kind: str = "folder") -> lw.Plan:
     """On the pool: what to watch of *dirs* (a "folder" or a "library") -
-    the mount table read here, a folder gone since left out."""
+    the mount table read here. A folder gone since stays in: the watcher
+    leaves it out and says it went (ui/local_watcher.py), which a plan
+    that dropped it here would never have told."""
     mounts: list[tuple[str, str]] = []
     if sys.platform.startswith("linux"):
         try:
@@ -70,10 +72,8 @@ def plan_job(dirs: list[str], kind: str = "folder") -> lw.Plan:
         except OSError:
             mounts = []
     drives = _remote_drives()
-    got = lw.plan(dirs, lambda p: lw.on_network(p, mounts, remote_drives=drives),
-                  cap=lw.cap_for(kind))
-    watch = tuple(d for d in got.watch if os.path.isdir(d))
-    return lw.Plan(watch, got.poll, got.why)
+    return lw.plan(dirs, lambda p: lw.on_network(p, mounts, remote_drives=drives),
+                   cap=lw.cap_for(kind))
 
 
 class _LocalWatchMixin:
