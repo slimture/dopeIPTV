@@ -2,7 +2,7 @@
  "ref": "v1.7.1",
  "commit": "9fbf4a1e792aae66ab7757671a13045727115283",
  "version": "1.7.1",
- "site_ref": "60916d70df473728fd28922d0588893336bb59b2",
+ "site_ref": "dd431de2b49045cb871fccd317457f5751269c80",
  "made": "2026-11-30",
  "code": {
   "logins": [
@@ -334,7 +334,7 @@
       "path": "donate/feedback.py",
       "start": 105,
       "end": 125,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/feedback.py#L105-L125",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/feedback.py#L105-L125",
       "code": "_URL = re.compile(r\"\\b([a-zA-Z][a-zA-Z0-9+.-]{1,15})://[^\\s'\\\"<>()\\[\\]]+\")\n_IPV4 = re.compile(r\"(?<![\\d.])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\d.])\")\n# IPv6 as the app's core/report.py finds it: in full (six groups or more, so\n# a time like 21:05:03 is left alone) or shortened with \"::\" (fe80::1, ::1,\n# 2001:db8:: and fe80:: too), an IPv4 at its end with it (::ffff:192.0.2.7).\n_IPV6 = re.compile(r\"(?<![\\w:])(?:(?:(?:[0-9A-Fa-f]{1,4}:){5,7}[0-9A-Fa-f]{1,4}\"\n                   r\"|[0-9A-Fa-f:]{0,30}::[0-9A-Fa-f:]{0,30}[0-9A-Fa-f])(?:(?:\\.\\d{1,3}){3})?\"\n                   r\"|[0-9A-Fa-f:]{0,30}[0-9A-Fa-f]::)(?![\\w:])\")\n_EMAIL = re.compile(r\"[\\w.+-]{1,64}@[\\w-]{1,63}(?:\\.[\\w-]{1,63})+\")\n_MAC = re.compile(r\"(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])\")\n# As the app's core/report.py: a login written name=value or name: value, a\n# quoted name or value too (JSON's \"password\": \"x y\"; the quotes stay), a\n# header that carries one to the end of its line, a bearer token, and a\n# server written without its scheme (iptv.example.com/live/...).\n_KEYVAL = re.compile(r\"(?i)\\b(user(?:name)?|pass(?:word)?|pwd|token|key|api_key|apikey|secret|\"\n                     r\"auth|sid|session|mac|play_token|login|host)([\\\"']?\\s*[=:]\\s*)\"\n                     r\"(\\\"[^\\\"\\n]{0,200}\\\"|'[^'\\n]{0,200}'|[^\\s&'\\\",;]+)\")\n_AUTH_LINE = re.compile(r\"(?i)\\b((?:proxy-)?authorization|(?:set-)?cookie)([\\\"']?\\s*[:=]\\s*)[^\\r\\n]*\")\n_BEARER = re.compile(r\"(?i)\\b(bearer)\\s+[A-Za-z0-9._~+/=-]{8,}\")\n_HOST_PATH = re.compile(r\"(?<![\\w@/.:-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,24}\"\n                        r\"(?::\\d{1,5})?/[^\\s'\\\"<>()\\[\\]]*\", re.IGNORECASE)",
       "repo": "site"
      },
@@ -342,7 +342,7 @@
       "path": "donate/feedback.py",
       "start": 136,
       "end": 152,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/feedback.py#L136-L152",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/feedback.py#L136-L152",
       "code": "def _hide_value(m: re.Match) -> str:\n    value = m.group(3)\n    quote = value[0] if value[:1] in (\"'\", '\"') else \"\"\n    return f\"{m.group(1)}{m.group(2)}{quote}<hidden>{quote}\"\n\n\ndef scrub(text: str) -> str:\n    out = _URL.sub(lambda m: f\"{m.group(1)}://<address>\", text or \"\")\n    out = _HOME.sub(lambda m: f\"{m.group(1)}<user>\", out)\n    out = _EMAIL.sub(\"<email>\", out)\n    out = _HOST_PATH.sub(\"<address>\", out)\n    out = _MAC.sub(\"<mac>\", out)\n    out = _IPV6.sub(\"<ip>\", out)\n    out = _IPV4.sub(lambda m: m.group(0) if m.group(0).startswith(\"127.\") else \"<ip>\", out)\n    out = _AUTH_LINE.sub(lambda m: f\"{m.group(1)}{m.group(2)}<hidden>\", out)\n    out = _BEARER.sub(lambda m: f\"{m.group(1)} <hidden>\", out)\n    return _KEYVAL.sub(_hide_value, out)",
       "repo": "site"
      },
@@ -350,7 +350,7 @@
       "path": "donate/feedback.py",
       "start": 252,
       "end": 336,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/feedback.py#L252-L336",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/feedback.py#L252-L336",
       "code": "def accept(stats_dir: str, body: dict, build: str = \"unknown\") -> tuple[int, dict]:\n    \"\"\"One report from the app; (status, answer). *build*: what its\n    X-dopeIPTV-Build header said (official.kind), never the body's word. A\n    report already taken answers ok with \"duplicate\" (the app need not try\n    again), and is not kept twice.\n\n    With \"thread\" (a report's code hash) it is a follow-up to that report's\n    latest answer: taken only while that answer lets them reply and they\n    have not yet (409 \"closed\" otherwise, nothing kept); kept as a row of\n    its own, tied to the report by its id, never by the hash.\"\"\"\n    thread = str(body.get(\"thread\") or \"\")\n    if thread and not _HASH.match(thread):\n        return 400, {\"error\": \"thread\"}\n    kind = \"feedback\" if thread else str(body.get(\"kind\") or \"feedback\")\n    if kind not in KINDS:\n        kind = \"feedback\"\n    version = str(body.get(\"version\") or \"\")\n    if not _VERSION.match(version):\n        version = \"?\"\n    system = re.sub(r\"[^A-Za-z0-9 ._-]\", \"\", str(body.get(\"os\") or \"\"))[:24] or \"?\"\n    site = kind == \"feedback\" and not thread and body.get(\"from\") == \"site\"\n    most = THREAD_TEXT if thread else MAX_TEXT\n    # Cut before it is cleaned, with room for what the cleaning shortens\n    # (an address to <address>), then again to what is kept.\n    text = _cut(scrub(_head(str(body.get(\"text\") or \"\").lstrip(), 2 * most)).strip()[:most],\n                THREAD_BYTES if thread else SITE_BYTES if site else MAX_BYTES)\n    if not text:\n        return 400, {\"error\": \"empty\"}\n    now = time.time()\n    row = {\"id\": uuid.uuid4().hex[:12], \"t\": int(now), \"kind\": kind,\n           \"version\": version, \"os\": system, \"build\": build if build in BUILDS else \"unknown\",\n           \"sig\": \"\" if thread else signature(kind, text), \"text\": text}\n    if not thread and _HASH.match(str(body.get(\"reply\") or \"\")):\n        row[\"reply\"] = str(body[\"reply\"])\n    if kind == \"feedback\" and not thread:\n        row.update({k: str(body.get(k)) for k, allowed in CHOICES.items() if body.get(k) in allowed})\n        if site:\n            row[\"from\"] = \"site\"\n    os.makedirs(stats_dir, exist_ok=True)\n    path, _state = _paths(stats_dir)\n    make_room(stats_dir)\n    with _LOCK:\n        try:\n            if os.path.getsize(path) >= MAX_FILE:\n                # Nothing could go (no report in it can be read): never past it.\n                return 503, {\"error\": \"full\"}\n        except OSError:\n            pass\n        mem = _memory(stats_dir, now)\n        rid = to = None\n        if thread:\n            rid, to = _thread_of(stats_dir, thread)\n            if rid is None:\n                return 409, {\"error\": \"closed\"}\n        same = _same(kind, text, rid or \"\")\n        if same in mem[\"hashes\"]:\n            return 200, {\"ok\": True, \"duplicate\": True}\n        if thread:\n            if to is None:\n                return 409, {\"error\": \"closed\"}\n            row.update(thread_of=rid, to=to)\n        if mem[\"n\"] >= DAY_MOST:\n            return 429, {\"error\": \"enough for today\"}\n        sig = row[\"sig\"]\n        if kind != \"feedback\" and mem[\"sigs\"].get(sig, 0) >= SAME_SIG_DAY:\n            # Counted, so the problem's number stays right; its text is\n            # already here many times over today.\n            row[\"text\"], row[\"counted\"] = \"\", True\n        elif mem[\"bytes\"] + _bytes(row[\"text\"]) > DAY_BYTES:\n            # The day's room is used up (many long reports, or someone\n            # filling it): this one keeps its start, enough to read it by.\n            short = _cut(row[\"text\"], LATE_BYTES)\n            if short != row[\"text\"]:\n                row[\"text\"], row[\"cut\"] = short.rstrip() + \" …\", True\n        mem[\"hashes\"][same] = now\n        mem[\"n\"] += 1\n        mem[\"sigs\"][sig] = mem[\"sigs\"].get(sig, 0) + 1\n        mem[\"bytes\"] += _bytes(row[\"text\"])\n        with open(path, \"a\", encoding=\"utf-8\") as fh:\n            fh.write(json.dumps(row, ensure_ascii=False) + \"\\n\")\n    if rid:\n        # A reply waits to be read: out of the archive, unread (its own id\n        # has no mark yet).\n        archive(stats_dir, rid, False)\n    return 200, {\"ok\": True, \"id\": row[\"id\"]}",
       "repo": "site"
      }
@@ -363,7 +363,7 @@
       "path": "donate/donate.py",
       "start": 310,
       "end": 359,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/donate.py#L310-L359",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/donate.py#L310-L359",
       "code": "def _forget_quiet(now: float) -> int:\n    \"\"\"The addresses whose last request is older than their limit's window,\n    forgotten: an address is held only as long as its limit needs it - ten\n    minutes, a day for the daily ones - and a minute more at the most.\n    Under _LOCK. How many went.\"\"\"\n    _SWEPT[0] = now\n    gone = [k for k, v in _SEEN.items() if not v or now - v[-1] > _SPAN.get(k, WINDOW)]\n    for key in gone:\n        _SEEN.pop(key, None)\n        _SPAN.pop(key, None)\n    return len(gone)\n\n\ndef _forget_loop() -> None:\n    \"\"\"Every FORGET_EVERY: the quiet addresses forgotten, requests or none -\n    the limits' here, and the failed sign-in tries' (admin_auth).\"\"\"\n    while True:\n        time.sleep(FORGET_EVERY)\n        with _LOCK:\n            _forget_quiet(time.monotonic())\n        try:\n            import admin_auth\n            admin_auth.forget()\n        except Exception as e:  # noqa: BLE001 - the loop keeps its minute\n            _fault(e, \"forgetting\")\n        # The waiting list deleted when its time is up, asked or not - looked\n        # at once an hour.\n        if time.time() - _WAITLIST_LOOKED[0] >= 3600:\n            _WAITLIST_LOOKED[0] = time.time()\n            try:\n                import waitlist\n                _waitlist().closed(time.time(), waitlist.in_store(_site_root()))\n            except Exception as e:  # noqa: BLE001 - the loop keeps its minute\n                _fault(e, \"the waiting list's end\")\n\n\ndef _allowed(addr: str, most: int = PER_WINDOW, window: float = WINDOW) -> bool:\n    now = time.monotonic()\n    with _LOCK:\n        hits = [t for t in _SEEN.get(addr, []) if now - t < window]\n        if window != WINDOW:\n            _SPAN[addr] = window\n        if len(hits) >= most:\n            _SEEN[addr] = hits\n            return False\n        hits.append(now)\n        _SEEN[addr] = hits\n        if len(_SEEN) > 5000 or now - _SWEPT[0] >= FORGET_EVERY:\n            _forget_quiet(now)\n        return True",
       "repo": "site"
      },
@@ -371,7 +371,7 @@
       "path": "donate/donate.py",
       "start": 284,
       "end": 285,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/donate.py#L284-L285",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/donate.py#L284-L285",
       "code": "WINDOW, PER_WINDOW = 600.0, 12\nFEEDBACK_PER_WINDOW = 20          # reports from one address in WINDOW (many can share one)",
       "repo": "site"
      },
@@ -379,7 +379,7 @@
       "path": "donate/donate.py",
       "start": 1566,
       "end": 1568,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/donate.py#L1566-L1568",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/donate.py#L1566-L1568",
       "code": "        # Many people can share one address; a report is one press of Send.\n        if not _allowed(\"fb:\" + addr, FEEDBACK_PER_WINDOW):\n            return self._send(429, {\"error\": \"slow down\"})",
       "repo": "site"
      },
@@ -387,7 +387,7 @@
       "path": "donate/donate.py",
       "start": 1604,
       "end": 1605,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/donate.py#L1604-L1605",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/donate.py#L1604-L1605",
       "code": "        if not _allowed(\"rp:\" + addr, 60):\n            return self._send(429, {\"error\": \"slow down\"})",
       "repo": "site"
      }
@@ -563,7 +563,7 @@
       "path": "donate/sync.py",
       "start": 61,
       "end": 62,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/sync.py#L61-L62",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/sync.py#L61-L62",
       "code": "#: A slot's credential as a request carries it (X-Sync-Auth).\nAUTH = re.compile(r\"^[0-9a-f]{64}$\")",
       "repo": "site"
      },
@@ -571,7 +571,7 @@
       "path": "donate/sync.py",
       "start": 194,
       "end": 207,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/sync.py#L194-L207",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/sync.py#L194-L207",
       "code": "class Refused(Exception):\n    \"\"\"The slot is bound to a credential and the request did not carry it.\"\"\"\n\n\ndef _seal(auth: str) -> str:\n    \"\"\"What is kept of a credential: its SHA-256.\"\"\"\n    return hashlib.sha256(auth.encode(\"ascii\")).hexdigest()\n\n\ndef _check(data: dict | None, auth: str) -> None:\n    \"\"\"Refused unless the slot is unbound or *auth* is its credential.\"\"\"\n    kept = data.get(\"auth\") if data else None\n    if kept and not (auth and hmac.compare_digest(_seal(auth), str(kept))):\n        raise Refused()",
       "repo": "site"
      },
@@ -579,7 +579,7 @@
       "path": "donate/sync.py",
       "start": 214,
       "end": 290,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/sync.py#L214-L290",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/sync.py#L214-L290",
       "code": "def get(stats_dir: str, slot: str, auth: str = \"\") -> dict | None:\n    \"\"\"{\"version\", \"t\", \"blob\"} kept under *slot*, or None. Refused when\n    the slot is bound and *auth* is not its credential.\"\"\"\n    path = _path(stats_dir, slot)\n    with _lock(slot):\n        data = _read(path)\n        if data is None:\n            return None\n        _check(data, auth)\n        try:\n            if time.time() - os.path.getmtime(path) > TOUCH_SECS:\n                os.utime(path)\n        except OSError:\n            pass\n    return {\"version\": data[\"version\"], \"t\": int(data.get(\"t\") or 0), \"blob\": data[\"blob\"]}\n\n\ndef put(stats_dir: str, slot: str, version_seen: object, blob: object,\n        auth: str = \"\") -> tuple[int, dict]:\n    \"\"\"Keep *blob* as the next version of *slot* - if *version_seen* is the\n    version kept now (0: none yet). A new slot is refused while all the\n    slots keep MAX_TOTAL; one there already can still be written. A bound\n    slot takes only its credential (403, before anything of it is said);\n    an unbound one is bound to *auth* when one comes. (status, body to\n    answer).\"\"\"\n    path = _path(stats_dir, slot)\n    if not isinstance(version_seen, int) or isinstance(version_seen, bool) or version_seen < 0:\n        return 400, {\"error\": \"version_seen\"}\n    size = blob_size(blob)\n    if size > MAX_BLOB:\n        return 413, {\"error\": \"too big\", \"most\": MAX_BLOB}\n    if size < MIN_BLOB:\n        return 400, {\"error\": \"blob\"}\n    with _lock(slot):\n        cur = _read(path)\n        try:\n            _check(cur, auth)\n        except Refused:\n            return 403, {\"error\": \"refused\"}\n        version = cur[\"version\"] if cur else 0\n        if version_seen != version:\n            body: dict = {\"error\": \"conflict\", \"version\": version,\n                          \"t\": int(cur.get(\"t\") or 0) if cur else 0}\n            if cur:\n                body[\"blob\"] = cur[\"blob\"]\n            return 409, body\n        if cur is None and usage(stats_dir)[\"bytes\"] + size > MAX_TOTAL:\n            return 507, {\"error\": \"full\"}\n        before = _size(path) if cur else 0\n        grows = len(str(blob)) - len(cur[\"blob\"]) if cur else 0\n        if grows > 0 and usage(stats_dir)[\"bytes\"] + grows > MAX_TOTAL * GROW_SHARE:\n            # Rewritten no larger it would still be taken: a household that\n            # syncs goes on syncing while the space is full.\n            return 507, {\"error\": \"full\"}\n        now = int(time.time())\n        kept = {\"version\": version + 1, \"t\": now, \"blob\": blob}\n        bound = (cur or {}).get(\"auth\") or (_seal(auth) if auth else \"\")\n        if bound:\n            kept[\"auth\"] = bound\n        _write(path, kept)\n        _changed(stats_dir, _size(path) - before, 0 if cur else 1)\n    return 200, {\"version\": version + 1, \"t\": now}\n\n\ndef delete(stats_dir: str, slot: str, auth: str = \"\") -> bool:\n    \"\"\"Remove *slot*. Refused when it is bound and *auth* is not its\n    credential.\"\"\"\n    path = _path(stats_dir, slot)\n    with _lock(slot):\n        _check(_read(path), auth)\n        size = _size(path)\n        try:\n            os.unlink(path)\n        except FileNotFoundError:\n            return False\n        _changed(stats_dir, -size, -1)\n        return True",
       "repo": "site"
      },
@@ -587,7 +587,7 @@
       "path": "donate/donate.py",
       "start": 1632,
       "end": 1686,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/donate.py#L1632-L1686",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/donate.py#L1632-L1686",
       "code": "    def _sync(self) -> None:\n        \"\"\"Someone's encrypted copy under a slot (sync.py), for anyone: no\n        account. The address is never kept, logged or tied to the slot: the\n        limits hold it in memory only.\"\"\"\n        if self._refused(\"sync\"):\n            return\n        import sync\n        slot = self.path.split(\"?\", 1)[0][len(SYNC):]\n        if not sync.SLOT.match(slot):\n            return self._send(404, {\"error\": \"not found\"})\n        addr = self.headers.get(\"X-Real-IP\") or \"local\"\n        if not _allowed(\"sync:\" + addr, SYNC_PER_WINDOW):\n            return self._send(429, {\"error\": \"slow down\"})\n        if self.command != \"GET\" and not _allowed(\"sync-w:\" + addr, SYNC_WRITES_PER_WINDOW):\n            return self._send(429, {\"error\": \"slow down\"})\n        where = _stats_dir()\n        auth = self.headers.get(\"X-Sync-Auth\") or \"\"\n        if auth and not sync.AUTH.match(auth):\n            return self._send(400, {\"error\": \"auth\"})\n        try:\n            if self.command == \"GET\":\n                got = sync.get(where, slot, auth)\n                return self._send(200, got) if got else self._send(404, {\"error\": \"none\"})\n            if self.command == \"DELETE\":\n                return self._send(200, {\"deleted\": sync.delete(where, slot, auth)})\n        except sync.Refused:\n            return self._send(403, {\"error\": \"refused\"})\n        try:\n            length = int(self.headers.get(\"Content-Length\") or 0)\n        except ValueError:\n            length = -1\n        if length > sync.MAX_BODY:\n            self.close_connection = True\n            return self._send(413, {\"error\": \"too big\", \"most\": sync.MAX_BLOB})\n        if length <= 0:\n            return self._send(400, {\"error\": \"body\"})\n        try:\n            data = json.loads(self.rfile.read(length))\n        except (ValueError, TypeError, RecursionError):\n            return self._send(400, {\"error\": \"body\"})\n        if not isinstance(data, dict):\n            return self._send(400, {\"error\": \"body\"})\n        if not sync.exists(where, slot) and not _allowed(\"sync-new:\" + addr, SYNC_NEW_PER_DAY, DAY):\n            return self._send(429, {\"error\": \"slow down\"})\n        try:\n            status, body = sync.put(where, slot, data.get(\"version_seen\"), data.get(\"blob\"), auth)\n        except OSError as e:\n            print(f\"[donate] sync: not stored ({type(e).__name__})\", file=sys.stderr, flush=True)\n            return self._send(503, {\"error\": \"not stored\"})\n        if status == 200:\n            try:\n                sync_watch(where)\n            except Exception as e:  # noqa: BLE001 - a warning never stops a write\n                print(f\"[donate] sync space: {type(e).__name__}\", file=sys.stderr, flush=True)\n        return self._send(status, body)",
       "repo": "site"
      }
@@ -750,7 +750,7 @@
       "path": "donate/together.py",
       "start": 69,
       "end": 70,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/together.py#L69-L70",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/together.py#L69-L70",
       "code": "#: The room's credential as a request carries it.\nAUTH = re.compile(r\"^[0-9a-f]{64}$\")",
       "repo": "site"
      },
@@ -758,7 +758,7 @@
       "path": "donate/together.py",
       "start": 102,
       "end": 104,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/together.py#L102-L104",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/together.py#L102-L104",
       "code": "def _seal(auth: str) -> str:\n    \"\"\"What is kept of a room's credential: its SHA-256.\"\"\"\n    return hashlib.sha256(auth.encode(\"ascii\")).hexdigest()",
       "repo": "site"
      },
@@ -766,7 +766,7 @@
       "path": "donate/together.py",
       "start": 222,
       "end": 238,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/together.py#L222-L238",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/together.py#L222-L238",
       "code": "    def _admit(self, room: _Room, member: str, auth: str, now: float, bind: bool = True) -> bool:\n        \"\"\"Whether *member* may use *room*: an unbound room takes anyone, and\n        the first credential binds it (*bind*); a bound one takes its own\n        credential, or a member seated without one before it was bound, for\n        as long as it keeps its seat. Compared in constant time.\"\"\"\n        self._expire(room, now)\n        if not room.auth:\n            if auth and bind:\n                room.auth = _seal(auth)\n                room.open = set(room.members) - {member}\n            return True\n        if auth:\n            return hmac.compare_digest(_seal(auth), room.auth)\n        if member in room.open:\n            return True\n        room.refused = now\n        return False",
       "repo": "site"
      },
@@ -774,7 +774,7 @@
       "path": "donate/together.py",
       "start": 247,
       "end": 256,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/together.py#L247-L256",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/together.py#L247-L256",
       "code": "    @staticmethod\n    def _paced(room: _Room, member: str, now: float) -> bool:\n        \"\"\"Whether *member* may post now: MAX_PER_MINUTE in a minute.\"\"\"\n        times = room.sent.setdefault(member, deque())\n        while times and now - times[0] >= 60.0:\n            times.popleft()\n        if len(times) >= MAX_PER_MINUTE:\n            return False\n        times.append(now)\n        return True",
       "repo": "site"
      },
@@ -782,7 +782,7 @@
       "path": "donate/together.py",
       "start": 273,
       "end": 301,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/together.py#L273-L301",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/together.py#L273-L301",
       "code": "    # -- the requests\n    def post(self, rid: str, member: str, blob: bytes, auth: str = \"\",\n             addr: str = \"\") -> tuple[int, dict]:\n        bad = self._checked(rid, member, auth)\n        if bad:\n            return bad\n        if not isinstance(blob, (bytes, bytearray)) or len(blob) > MAX_MESSAGE:\n            return 413, {\"error\": \"too big\", \"most\": MAX_MESSAGE}\n        if len(blob) < MIN_MESSAGE:\n            return 400, {\"error\": \"message\"}\n        now = self._clock()\n        with self._lock:\n            room, status = self._room(rid, now, addr)\n            if room is None:\n                return status, {\"error\": \"busy\" if status == 503 else \"slow down\"}\n            if not self._admit(room, member, auth, now):\n                return 403, {\"error\": \"refused\"}\n            room.touched = now\n            if not self._seat(room, member, now):\n                return 403, {\"error\": \"full\", \"most\": MAX_MEMBERS}\n            if not self._paced(room, member, now):\n                return 429, {\"error\": \"slow down\"}\n            room.seq += 1\n            room.msgs.append((room.seq, member, bytes(blob)))\n            room.size += len(blob)\n            while room.msgs and (len(room.msgs) > KEEP_MESSAGES or room.size > ROOM_BYTES):\n                room.size -= len(room.msgs.popleft()[2])\n            room.cond.notify_all()\n            return 200, self._answer(room, auth)",
       "repo": "site"
      },
@@ -790,7 +790,7 @@
       "path": "donate/donate.py",
       "start": 1688,
       "end": 1738,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/donate.py#L1688-L1738",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/donate.py#L1688-L1738",
       "code": "    def _together(self) -> None:\n        \"\"\"Watch together's relay (together.py): a room's sealed messages,\n        in memory only. Neither the room, the member, the room's credential\n        nor the address is kept beyond memory or logged (the rate limit\n        holds the address; the room, its credential's hash). An IPv6\n        address counts by its /64.\"\"\"\n        if self._refused(\"together\"):\n            return\n        import together\n        path, _, query = self.path.partition(\"?\")\n        room = path[len(TOGETHER):]\n        if not together.ROOM.match(room):\n            return self._send_quiet(404, {\"error\": \"not found\"})\n        member = (self.headers.get(together.MEMBER_HEADER) or \"\").strip().lower()\n        if not together.MEMBER.match(member):\n            return self._send_quiet(400, {\"error\": \"member\"})\n        # From 1.6.11; an older app sends none (together.py says what then).\n        auth = (self.headers.get(together.AUTH_HEADER) or \"\").strip().lower()\n        if auth and not together.AUTH.match(auth):\n            return self._send_quiet(400, {\"error\": \"auth\"})\n        addr = together.where(self.headers.get(\"X-Real-IP\") or \"local\")\n        if not _allowed(\"tg:\" + addr, TOGETHER_PER_WINDOW):\n            return self._send_quiet(429, {\"error\": \"slow down\"})\n        # Asking for a room that is not there makes it: without a limit of\n        # its own one address filled every room there is (leaving is no room).\n        if self.command != \"DELETE\" and not together.RELAY.has(room) \\\n                and not _allowed(\"tg-new:\" + addr, TOGETHER_NEW_PER_WINDOW):\n            return self._send_quiet(429, {\"error\": \"slow down\"})\n        if self.command == \"GET\":\n            args = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}\n            try:\n                after = int(args.get(\"after\", \"0\"))\n                wait = float(args.get(\"wait\", \"0\"))\n            except ValueError:\n                return self._send_quiet(400, {\"error\": \"after or wait\"})\n            if wait != wait:                     # NaN\n                return self._send_quiet(400, {\"error\": \"after or wait\"})\n            return self._send_quiet(*together.RELAY.poll(room, member, after, wait, addr, auth))\n        if self.command == \"DELETE\":\n            return self._send_quiet(*together.RELAY.leave(room, member, auth))\n        try:\n            length = int(self.headers.get(\"Content-Length\") or 0)\n        except ValueError:\n            length = -1\n        if length > together.MAX_MESSAGE:\n            self.close_connection = True\n            return self._send_quiet(413, {\"error\": \"too big\", \"most\": together.MAX_MESSAGE})\n        if length <= 0:\n            return self._send_quiet(400, {\"error\": \"body\"})\n        blob = self.rfile.read(length)\n        return self._send_quiet(*together.RELAY.post(room, member, blob, auth, addr))",
       "repo": "site"
      }
@@ -1127,7 +1127,7 @@
       "path": "sync-releases.sh",
       "start": 314,
       "end": 324,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/sync-releases.sh#L314-L324",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/sync-releases.sh#L314-L324",
       "code": "    # ---- The signed checksum list ------------------------------------------------\n    # SHA256SUMS signed with dopeIPTV's release key (release.yml, the key in\n    # donate/release_sums.py as in the app's core/update_keys.py), checked\n    # before anything is fetched: only a file on that list, with that\n    # checksum, goes out - so a release published by someone without the key\n    # never reaches the site, as the app never installs one.\n    fetch_signed \"$API\" \"$TMP/gh-sums\"\n    if ! why=$(\"$PY\" -I \"$BASE/donate/release_sums.py\" \"$TMP/gh-sums\" \"$TMP/gh-sums.sig\" 2>&1); then\n        say \"v$version: ${why:-the checksum list could not be checked} - keeping the site as it is\"\n        exit 1\n    fi",
       "repo": "site"
      },
@@ -1135,7 +1135,7 @@
       "path": "donate/release_sums.py",
       "start": 36,
       "end": 53,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/release_sums.py#L36-L53",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/release_sums.py#L36-L53",
       "code": "def why_not(sums: bytes, sig: bytes, keys: tuple[str, ...] = KEYS) -> str:\n    \"\"\"\"\" when *sums* is signed by one of *keys* and well formed, else why not.\"\"\"\n    if not sums.strip():\n        return \"the release has no SHA256SUMS\"\n    try:\n        raw = base64.b64decode(sig.strip(), validate=True)\n    except (binascii.Error, ValueError):\n        return \"SHA256SUMS.sig is not base64\"\n    if not any(ed25519.verify(base64.b64decode(k), sums, raw) for k in keys):\n        return \"SHA256SUMS is not signed with dopeIPTV's release key\"\n    try:\n        lines = sums.decode(\"utf-8\").splitlines()\n    except UnicodeDecodeError:\n        return \"SHA256SUMS is not text\"\n    bad = [ln for ln in lines if ln and not _LINE.fullmatch(ln)]\n    if bad:\n        return f\"SHA256SUMS has a line that is not a checksum and a file name: {bad[0][:80]!r}\"\n    return \"\"",
       "repo": "site"
      }
@@ -1150,7 +1150,7 @@
       "path": "donate/stats_collect.py",
       "start": 657,
       "end": 711,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L657-L711",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L657-L711",
       "code": "class MonthKeys:\n    \"\"\"The keys every mark of a visitor is made with: one per month, random,\n    in this service's memory alone - never in a file on a disk, so never in\n    a backup or a copy of one, and gone when the service stops. With\n    STATS_KEYS_DIR naming a folder on a file system kept in memory (tmpfs)\n    they wait there through a restart too; anywhere else that folder is not\n    used. A month's key is kept for KEPT_MONTHS months, then forgotten -\n    and with it any way from what is kept back to an address. A line of an\n    older month gets a key for this run alone.\"\"\"\n\n    def __init__(self, today: date, folder: str = \"\", keys: dict | None = None) -> None:\n        self.folder = folder if folder and os.path.isdir(folder) and in_memory(folder) else \"\"\n        got = keys if keys is not None else self._read()\n        self.keys: dict = {m: bytes.fromhex(k) for m, k in got.items()\n                           if isinstance(k, str) and re.fullmatch(r\"[0-9a-f]{64}\", k)}\n        self._passing: dict = {}\n        self.roll(today)\n\n    def _read(self) -> dict:\n        if not self.folder:\n            return {}\n        return _load(os.path.join(self.folder, \"keys.json\"), {})\n\n    def _write(self) -> None:\n        if not self.folder:\n            return\n        with contextlib.suppress(OSError):\n            _save(os.path.join(self.folder, \"keys.json\"), {m: k.hex() for m, k in self.keys.items()})\n\n    def roll(self, today: date) -> None:\n        \"\"\"Today's months kept, the older keys forgotten.\"\"\"\n        self.month = today.strftime(\"%Y-%m\")\n        self.kept = tuple(_months_back(self.month, KEPT_MONTHS))\n        gone = [m for m in self.keys if m not in self.kept]\n        for m in gone:\n            del self.keys[m]\n        if gone:\n            self._write()\n\n    def key(self, month: str) -> bytes:\n        if month in self.keys:\n            return self.keys[month]\n        if month in self.kept:\n            self.keys[month] = secrets.token_bytes(32)\n            self._write()\n            return self.keys[month]\n        return self._passing.setdefault(month, secrets.token_bytes(32))\n\n    def known(self, month: str) -> bytes | None:\n        \"\"\"The month's key if one is kept - never one made for the asking.\"\"\"\n        return self.keys.get(month)\n\n    def kid(self, month: str) -> str:\n        \"\"\"A name for the month's key: which kept marks it can open.\"\"\"\n        return hmac.new(self.key(month), b\"id\", hashlib.sha256).hexdigest()[:8]",
       "repo": "site"
      },
@@ -1158,39 +1158,39 @@
       "path": "donate/stats_collect.py",
       "start": 789,
       "end": 858,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L789-L858",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L789-L858",
       "code": "def _hash(state: dict, day: str, *parts: str) -> str:\n    \"\"\"A visitor, a download or an update as a mark: HMAC-SHA256 of *parts*\n    with the key of *day*'s month (state[\"_keys\"], in memory alone), cut to\n    twelve characters. Never written down as it is: a visit kept carries a\n    name of its own for its month (month_id) and the mark sealed (seal).\"\"\"\n    key = _keys(state, day).key(_month(day))\n    return hmac.new(key, \"|\".join(parts).encode(), hashlib.sha256).hexdigest()[:12]\n\n\ndef month_id(state: dict, day: str, vid: str) -> str:\n    \"\"\"The visitor as a kept visit names it: the same for its visits of one\n    calendar month, so the visitor log can follow a visitor through the\n    month - another in every other month: nothing kept ties two months\n    together. (Until December 2026 a visit named its visitor for its day\n    alone; those visits keep the name they were written with.)\"\"\"\n    key = _keys(state, day).key(_month(day))\n    return hmac.new(key, f\"month|{_month(day)}|{vid}\".encode(), hashlib.sha256).hexdigest()[:12]\n\n\n#: A sealed mark: a 12-byte nonce, the 6-byte mark under a pad from\n#: HMAC-SHA256 of the month's key, and a 10-byte tag over both (encrypt then\n#: MAC, the two kept apart by their labels). An older seal - a 6-byte nonce\n#: and no tag, written before 1.7.0's review - is still read until its visits\n#: go (VISITS_DAYS).\nSEAL_NONCE = 12\nSEAL_TAG = 10\n\n\ndef _pad(key: bytes, nonce: bytes) -> bytes:\n    return hmac.new(key, b\"w|\" + nonce, hashlib.sha256).digest()[:6]\n\n\ndef _tag(key: bytes, nonce: bytes, body: bytes) -> bytes:\n    return hmac.new(key, b\"t|\" + nonce + body, hashlib.sha256).digest()[:SEAL_TAG]\n\n\ndef seal(state: dict, day: str, vid: str) -> tuple:\n    \"\"\"The visitor's mark, sealed with its month's key for the visit kept:\n    (\"w\", \"e\") - random to anyone without the key (a new nonce each time,\n    so two visits of one visitor look nothing alike), the mark again to\n    this service while the key is kept (unseal), and a tag that a seal\n    changed on the disk fails. \"e\" names the key.\"\"\"\n    keys = _keys(state, day)\n    month = _month(day)\n    key = keys.key(month)\n    if not re.fullmatch(r\"[0-9a-f]{12}\", vid or \"\"):\n        vid = hashlib.sha256((vid or \"\").encode()).hexdigest()[:12]     # a mark of long before\n    nonce = secrets.token_bytes(SEAL_NONCE)\n    body = bytes(a ^ b for a, b in zip(bytes.fromhex(vid), _pad(key, nonce), strict=True))\n    return (nonce + body + _tag(key, nonce, body)).hex(), keys.kid(month)\n\n\ndef unseal(keys: MonthKeys, day: str, w, e) -> str:\n    \"\"\"The mark a visit kept was sealed with, or \"\" once its key is gone -\n    or when its tag does not match (a seal changed on the disk).\"\"\"\n    month = _month(day)\n    key = keys.known(month)\n    if not key or not isinstance(w, str) or keys.kid(month) != e:\n        return \"\"\n    if re.fullmatch(r\"[0-9a-f]{%d}\" % (2 * (SEAL_NONCE + 6 + SEAL_TAG)), w):\n        raw = bytes.fromhex(w)\n        nonce, body, tag = raw[:SEAL_NONCE], raw[SEAL_NONCE:SEAL_NONCE + 6], raw[SEAL_NONCE + 6:]\n        if not hmac.compare_digest(tag, _tag(key, nonce, body)):\n            return \"\"\n    elif re.fullmatch(r\"[0-9a-f]{24}\", w):\n        raw = bytes.fromhex(w)\n        nonce, body = raw[:6], raw[6:]\n    else:\n        return \"\"\n    return bytes(a ^ b for a, b in zip(body, _pad(key, nonce), strict=True)).hex()",
       "repo": "site"
      },
      {
       "path": "donate/stats_collect.py",
-      "start": 1237,
-      "end": 1292,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L1237-L1292",
+      "start": 1246,
+      "end": 1301,
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L1246-L1301",
       "code": "def at_rest(v: dict, day: str, state: dict) -> dict:\n    \"\"\"A visit as it is written down. Its visitor named for this month\n    (month_id: the same through the month, another in the next) beside the\n    mark sealed (seal: nothing to anyone without the month's key, which is\n    in memory alone), its times to the second, a screen by its kind, the\n    browser's language without its country, a link's site and tag as\n    site_of and source_of keep them - and nothing else: no address, no page\n    that linked, no mark of the device.\"\"\"\n    vid = v.get(\"id\") or \"\"\n    if vid and not v.get(\"_lost\"):\n        v[\"did\"] = month_id(state, day, vid)\n    elif \"did\" not in v:\n        v[\"did\"] = vid\n    if \"w\" not in v and vid and not v.get(\"_lost\"):\n        v[\"w\"], v[\"e\"] = seal(state, day, vid)\n    try:\n        start = int(v.get(\"start\") or 0)\n    except (TypeError, ValueError):\n        start = 0\n    s0 = start - start % COARSE\n\n    def t(x) -> int:\n        try:\n            x = int(x)\n        except (TypeError, ValueError):\n            return s0\n        return s0 + max(0, int(round((x - start) / STEP)) * STEP)\n\n    def secs(x) -> int:\n        try:\n            return max(0, int(round(int(x) / STEP)) * STEP)\n        except (TypeError, ValueError):\n            return 0\n    out = {\"id\": v[\"did\"], \"start\": s0, \"end\": t(v.get(\"end\", start)),\n           \"browser\": v.get(\"browser\") or \"Other\", \"bv\": str(v.get(\"bv\") or \"\")[:4],\n           \"os\": _plain_os(v.get(\"os\") or \"\"), \"device\": v.get(\"device\") or \"\",\n           \"country\": v.get(\"country\") or \"\",\n           \"returning\": _small(v.get(\"returning\"), 5),\n           \"pages\": [[t(p[0]), p[1], secs(p[2])] for p in v.get(\"pages\") or ()\n                     if isinstance(p, list) and len(p) >= 3],\n           \"time\": secs(v.get(\"time\") or 0),\n           \"downloads\": [[t(d[0]), d[1]] for d in v.get(\"downloads\") or () if isinstance(d, list) and len(d) >= 2],\n           \"events\": [[t(e[0]), *e[1:]] for e in v.get(\"events\") or () if isinstance(e, list) and e]}\n    if v.get(\"acts\"):\n        out[\"acts\"] = [[t(a[0]), *a[1:]] for a in v[\"acts\"] if isinstance(a, list) and a]\n    for k in (\"channel\", \"lang\", \"hl\", \"acted\", \"kind\", \"why\", \"set\", \"behind\", \"w\", \"e\"):\n        if k in v:\n            out[k] = v[k]\n    if \"channel\" in v:\n        out[\"ref\"] = site_of(v.get(\"ref\") or \"\")[:80]\n        if v.get(\"ref_page\"):\n            out[\"ref_page\"] = str(v[\"ref_page\"])[:200]\n        out[\"source\"] = source_of(v.get(\"source\") or \"\")\n        out[\"blang\"] = _base_lang(v.get(\"blang\") or \"\")\n        out[\"screen\"] = _screen_kind(v.get(\"screen\") or \"\")\n    return out",
       "repo": "site"
      },
      {
       "path": "donate/stats_collect.py",
-      "start": 2439,
-      "end": 2461,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L2439-L2461",
+      "start": 2448,
+      "end": 2470,
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L2448-L2470",
       "code": "def swap_state(now: float | None = None) -> dict:\n    \"\"\"Whether what this service keeps in memory - the month keys, the\n    sketches, a folder in memory (STATS_KEYS_DIR) - could reach a disk\n    through the system's swap: {\"state\": ..., \"plain\": [devices]}.\n    \"none\": no swap. \"encrypted\": every swap device keeps nothing readable\n    once the computer restarts (FreeBSD's .eli with a one-time key, Linux's\n    dm-crypt or zram). \"plain\": a swap device that keeps what it is given -\n    said on the admin page and in the log (the server's runbook: encrypted swap).\n    \"unknown\": the system could not be asked.\"\"\"\n    now = time.time() if now is None else now\n    if _SWAP and now - _SWAP.get(\"at\", 0) < SWAP_TTL:\n        return dict(_SWAP[\"answer\"])\n    devices = _swap_devices()\n    if devices is None:\n        answer: dict = {\"state\": \"unknown\", \"plain\": []}\n    elif not devices:\n        answer = {\"state\": \"none\", \"plain\": []}\n    else:\n        plain = [d for d in devices if not (d.endswith(\".eli\") or _linux_encrypted(d))]\n        answer = {\"state\": \"plain\" if plain else \"encrypted\", \"plain\": plain}\n    _SWAP.clear()\n    _SWAP.update(at=now, answer=answer)\n    return dict(answer)",
       "repo": "site"
      },
      {
       "path": "donate/stats_collect.py",
-      "start": 1776,
-      "end": 1787,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L1776-L1787",
+      "start": 1785,
+      "end": 1796,
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L1785-L1796",
       "code": "#: Lines dropped uncounted because swap kept what it was given (swap_state).\nSWAP_HELD = {\"lines\": 0, \"said\": False}\n\n\ndef _swap_holds() -> bool:\n    \"\"\"Swap that keeps what it is given (\"plain\"): the run stops before a\n    month key is made or read, or a line - each an address - is looked at;\n    the lines waiting are dropped, uncounted, and said as a number. Swap\n    that could not be asked (\"unknown\") is warned about on the admin page,\n    as before - a jail that cannot ask its host would otherwise count\n    nothing ever.\"\"\"\n    return swap_state()[\"state\"] == \"plain\"",
       "repo": "site"
      },
      {
       "path": "donate/stats_collect.py",
-      "start": 1790,
-      "end": 1807,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L1790-L1807",
+      "start": 1799,
+      "end": 1816,
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L1799-L1816",
       "code": "def collect(with_fetch: bool = False, lines: list | None = None) -> None:\n    \"\"\"One run: the lines waiting in memory (INBOX, or *lines*: [(tag, line)])\n    counted, the touched days' visits judged and written as they are kept,\n    and what has aged made counts alone (_forget_old). Not while swap keeps\n    what it is given (_swap_holds): then nothing is counted.\"\"\"\n    stats_path = os.path.join(STATS_DIR, \"stats.json\")\n    state_path = os.path.join(STATS_DIR, \"state.json\")\n    if _swap_holds():\n        if lines is None:\n            lines, _dropped = INBOX.take()\n        SWAP_HELD[\"lines\"] += len(lines)\n        del lines\n        if not SWAP_HELD[\"said\"]:\n            SWAP_HELD[\"said\"] = True\n            print(\"[stats] swap keeps what it is given - nothing is counted until it is \"\n                  \"encrypted (the server's runbook); the lines that come are dropped\", flush=True)\n        return\n    SWAP_HELD[\"said\"] = False",
       "repo": "site"
      }
@@ -1203,7 +1203,7 @@
       "path": "donate/sketch.py",
       "start": 25,
       "end": 25,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/sketch.py#L25-L25",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/sketch.py#L25-L25",
       "code": "BITS = 1 << 17                 # 16 KiB a sketch: a month of 20 000 visitors within 1 %",
       "repo": "site"
      },
@@ -1211,7 +1211,7 @@
       "path": "donate/sketch.py",
       "start": 30,
       "end": 44,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/sketch.py#L30-L44",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/sketch.py#L30-L44",
       "code": "def spots(mark: str) -> tuple:\n    \"\"\"The two bits a mark sets: from its own hex (stats_collect's marks are\n    HMAC-SHA256 cut short), else from a hash of it.\"\"\"\n    h = mark if HEX.fullmatch(mark or \"\") else hashlib.sha256((mark or \"\").encode()).hexdigest()\n    return int(h[0:6], 16) % BITS, int(h[6:12], 16) % BITS\n\n\ndef add(field: int, mark: str) -> int:\n    a, b = spots(mark)\n    return field | (1 << a) | (1 << b)\n\n\ndef has(field: int, mark: str) -> bool:\n    a, b = spots(mark)\n    return bool((field >> a) & 1 and (field >> b) & 1)",
       "repo": "site"
      },
@@ -1219,7 +1219,7 @@
       "path": "donate/sketch.py",
       "start": 54,
       "end": 62,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/sketch.py#L54-L62",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/sketch.py#L54-L62",
       "code": "def count(field: int) -> int:\n    \"\"\"How many different marks set the field (two bits each), estimated as\n    a Bloom filter's: -(m/2) ln(1 - set/m).\"\"\"\n    on = bin(field).count(\"1\")\n    if not on:\n        return 0\n    if on >= BITS:\n        return BITS\n    return int(round(-(BITS / 2) * math.log(1 - on / BITS)))",
       "repo": "site"
      }
@@ -1232,15 +1232,15 @@
       "path": "donate/stats_collect.py",
       "start": 214,
       "end": 230,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L214-L230",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L214-L230",
       "code": "KEEP_PER_DAY = 40         # a day's longest lists (sites, files): the top 40, the rest summed\nVISITS_DIR = os.path.join(STATS_DIR, \"visits\")\n#: The anonymous visits of before (until November 2026): read once into the\n#: days' counts and deleted (_old_rows_off).\nANON_DIR = os.path.join(STATS_DIR, \"visits-anon\")\nUPDATES_DIR = os.path.join(STATS_DIR, \"updates\")\n#: A day's visits in detail are kept this many days at most, whatever\n#: STATS_VISITS_DAYS says: the privacy policy promises 30, so a larger value\n#: is cut to it (said at the start, donate.start_statistics).\nVISITS_DAYS_MAX = 30\ntry:\n    VISITS_DAYS = min(VISITS_DAYS_MAX, max(1, int(CONF.get(\"STATS_VISITS_DAYS\", \"30\"))))\nexcept ValueError:\n    VISITS_DAYS = VISITS_DAYS_MAX\n#: The app's updates one by one, each at its hour, for the visitor log; the\n#: counts per day stay.\nUPDATES_DAYS = 30",
       "repo": "site"
      },
      {
       "path": "donate/stats_collect.py",
-      "start": 1496,
-      "end": 1504,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L1496-L1504",
+      "start": 1505,
+      "end": 1513,
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L1505-L1513",
       "code": "    if ev in (\"donate\", \"donated\"):\n        _bump(d.setdefault(\"events\", {}), ev)\n        # A payment is counted per day only, never on a visit: the visit's\n        # time, country and browser beside Stripe's own record of who paid\n        # would tie the two together. Opening the dialog is the visit's.\n        if visit is not None and ev == \"donate\" and len(visit[\"events\"]) < MAX_VISIT_EVENTS:\n            visit[\"events\"].append([t, ev])\n            visit[\"end\"] = max(visit[\"end\"], t)\n        return",
       "repo": "site"
      }
@@ -1253,71 +1253,71 @@
       "path": "donate/stats_collect.py",
       "start": 723,
       "end": 733,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L723-L733",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L723-L733",
       "code": "def sketches_file() -> str:\n    \"\"\"Where the days' sketches wait through a restart: beside the month\n    keys, in STATS_KEYS_DIR on a file system kept in memory (MonthKeys) -\n    or \"\" for this service's memory alone. Never STATS_DIR, a disk: a\n    visitor sets the same two bits on every day of its month, so two days'\n    sketches side by side could tell that someone came on both. They are\n    kept only where the key they are made with is.\"\"\"\n    folder = keys_now().folder\n    if not folder or _SKETCHES_HERE[\"full\"]:\n        return \"\"\n    return os.path.join(folder, \"sketches.json\")",
       "repo": "site"
      },
      {
       "path": "donate/stats_collect.py",
-      "start": 2045,
-      "end": 2048,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L2045-L2048",
+      "start": 2054,
+      "end": 2057,
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L2054-L2057",
       "code": "#: A day's visits per way in, kept for good once they are gone: visits,\n#: those that read more than one page, seconds looked at (of those timed),\n#: timed, downloaded, opened the support dialog (funnel_of).\nFUNNEL = (\"visits\", \"more\", \"time\", \"timed\", \"downloaded\", \"donate\")",
       "repo": "site"
      },
      {
       "path": "donate/stats_collect.py",
-      "start": 2062,
-      "end": 2074,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L2062-L2074",
+      "start": 2071,
+      "end": 2083,
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L2071-L2083",
       "code": "def funnel_of(visits: list) -> dict:\n    \"\"\"A day's visits as counts per way in ({channel: FUNNEL}) - what the\n    admin page's \"by way in\" reads of a day whose visits are gone. Likely\n    robots left out, as everywhere.\"\"\"\n    out: dict = {}\n    for v in visits:\n        if not isinstance(v, dict) or not v.get(\"pages\") or v.get(\"kind\") == \"robot\":\n            continue\n        secs = v.get(\"time\") or 0\n        _funnel_add(out, v.get(\"channel\") or \"\", len(v[\"pages\"]), secs, secs > 0,\n                    bool(v.get(\"downloads\")),\n                    any(isinstance(e, list) and e[1:2] == [\"donate\"] for e in v.get(\"events\") or ()))\n    return out",
       "repo": "site"
      },
      {
       "path": "donate/stats_collect.py",
-      "start": 2133,
-      "end": 2176,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L2133-L2176",
+      "start": 2142,
+      "end": 2185,
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L2142-L2185",
       "code": "def freeze_months(sketches: dict, frozen: dict, today: date) -> int:\n    \"\"\"The months before the one before this: counted into *frozen* -\n    {\"days\", \"unique\", \"weeks\", \"judged\", \"people\", \"robots\", and the apps:\n    \"app_days\", \"apps\", \"app_weeks\"}, as the admin page counts them from the\n    sketches - and their sketches deleted. A month\n    counted before keeps its numbers. Returns how many months went.\"\"\"\n    keep_from = _month_before(today.strftime(\"%Y-%m\"))\n    months = sorted({d[:7] for d in sketches if d[:7] < keep_from})\n    for m in months:\n        days = sorted(d for d in sketches if d[:7] == m)\n        if m not in frozen:\n            entries = {d: sketches[d] if isinstance(sketches[d], dict) else {} for d in days}\n            weeks: dict = {}\n            app_weeks: dict = {}\n            for d in days:\n                weeks[week_of(d)] = weeks.get(week_of(d), 0) | _net_field(entries[d])\n                if \"a\" in entries[d]:\n                    app_weeks[week_of(d)] = app_weeks.get(week_of(d), 0) | sketch.decode(entries[d][\"a\"])\n            systems = sorted({k[2:] for d in days for k in entries[d] if k.startswith(\"a:\")})\n            judged = [d for d in days if \"p\" in entries[d]]\n            seen = sketch.union(_net_field(entries[d]) for d in days)\n            all_judged = sketch.union(sketch.decode(entries[d].get(\"u\")) for d in judged)\n            net_judged = sketch.union(_net_field(entries[d]) for d in judged)\n            frozen[m] = {\"days\": [d for d in days if \"u\" in entries[d]], \"unique\": sketch.count(seen),\n                         \"weeks\": {w: sketch.count(f) for w, f in sorted(weeks.items())},\n                         \"judged\": judged,\n                         \"people\": sketch.count(sketch.union(sketch.decode(entries[d].get(\"p\")) for d in judged)),\n                         \"robots\": max(0, sketch.count(all_judged) - sketch.count(net_judged)),\n                         \"app_days\": [d for d in days if \"a\" in entries[d]],\n                         \"apps\": sketch.count(sketch.union(app_weeks.values())),\n                         \"app_weeks\": {w: sketch.count(f) for w, f in sorted(app_weeks.items())},\n                         \"app_systems\": {x: sketch.count(sketch.union(sketch.decode(entries[d].get(\"a:\" + x))\n                                                                      for d in days)) for x in systems}}\n        for d in days:\n            sketches.pop(d, None)\n    return len(months)\n\n\n#: The lists of a day that could tell who visited (system and browser\n#: versions, linking sites, tags): kept with no name fewer than K_DAY\n#: different visitors brought in the day's month once its visits are gone and\n#: the month has ended - the rest is \"other\" (fold_day). Countries and\n#: languages are kept by name (since December 2026).\nFOLD = (\"os_versions\", \"browser_versions\", \"refs\", \"sources\")",
       "repo": "site"
      },
      {
       "path": "donate/stats_collect.py",
-      "start": 2187,
-      "end": 2202,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L2187-L2202",
+      "start": 2196,
+      "end": 2211,
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L2196-L2211",
       "code": "def month_names(month: str) -> dict:\n    \"\"\"The FOLD names that K_DAY different visitors brought in *month*, from\n    the month's visits still kept - likely robots left out, a visitor counted\n    once however many days it came (its month_id). {list: [names]}.\"\"\"\n    seen: dict = {}\n    for f in sorted(glob.glob(os.path.join(VISITS_DIR, month + \"-*.json\"))):\n        for v in _load_list(f):\n            if not isinstance(v, dict) or not v.get(\"pages\") or v.get(\"kind\") == \"robot\" or \"channel\" not in v:\n                continue\n            who = str(v.get(\"id\") or \"\")\n            if not who:\n                continue\n            for k, name in _visit_names(v).items():\n                if name:\n                    seen.setdefault(k, {}).setdefault(name, set()).add(who)\n    return {k: sorted(n for n, ids in names.items() if len(ids) >= K_DAY) for k, names in seen.items()}",
       "repo": "site"
      },
      {
       "path": "donate/stats_collect.py",
-      "start": 2219,
-      "end": 2291,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L2219-L2291",
+      "start": 2228,
+      "end": 2300,
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L2228-L2300",
       "code": "def fold_day(stats: dict, day: str, kept: dict | None = None) -> None:\n    \"\"\"A day's lists in FOLD, kept for good: the likely robots' part taken\n    out first (as the admin page takes it), then a name that fewer than\n    K_DAY different visitors brought in the day's month (*kept*: the\n    month's noted names) - and fewer than K_DAY that day - said as \"other\";\n    a Linux's name (\"Linux (Fedora)\") said as \"Linux\" first. It is never\n    added up with other days under its name. Once.\"\"\"\n    d = stats[\"days\"].get(day)\n    if not isinstance(d, dict) or d.get(\"folded\"):\n        return\n    kept = kept if kept is not None else (stats.get(\"month_names\") or {}).get(day[:7]) or {}\n    robot_lists = (d.get(\"robots\") or {}).get(\"lists\") or {}\n    for k in FOLD:\n        if k not in d and k not in robot_lists:\n            continue\n        lst = dict(d.get(k) or {})\n        for name, n in (robot_lists.pop(k, None) or {}).items():\n            if lst.get(name, 0) > n:\n                lst[name] -= n\n            else:\n                lst.pop(name, None)\n        known = set(kept.get(k) or ())\n        out: dict = {}\n        moved = 0\n        for name, n in lst.items():\n            if name == \"other\" or n >= K_DAY or name in known:\n                out[name] = out.get(name, 0) + n\n            elif k == \"os_versions\" and _linux(name) and \"Linux\" in known:\n                out[\"Linux\"] = out.get(\"Linux\", 0) + n\n            else:\n                moved += n\n        if moved:\n            out[\"other\"] = out.get(\"other\", 0) + moved\n        d[k] = out\n    d[\"folded\"] = 1\n\n\ndef _forget_old(stats: dict | None = None, today: date | None = None) -> None:\n    \"\"\"Visits of STATS_VISITS_DAYS days ago and older: the month's names\n    noted while the rest of its visits are kept (_note_month_names), their\n    day's counts per way in kept (funnel_of), then the day's file deleted -\n    no row of a visit stays. Today and the 29 days before it are the 30\n    kept, so a visit is gone 30 days after its day began, at the first run\n    then. A day whose visits are gone is folded once its month has ended\n    (fold_day), its month's noted names then let go.\"\"\"\n    today = today or datetime.now(timezone.utc).date()\n    cutoff = (today - timedelta(days=VISITS_DAYS)).isoformat()\n    noted: set = set()\n    for f in sorted(glob.glob(os.path.join(VISITS_DIR, \"*.json\"))):\n        day = os.path.basename(f)[:10]\n        if day > cutoff:\n            continue\n        if stats is not None and _is_day(day):\n            if day[:7] not in noted:\n                _note_month_names(stats, day[:7])\n                noted.add(day[:7])\n            if day in (stats.get(\"days\") or {}):\n                stats[\"days\"][day][\"funnel\"] = funnel_of(_load_list(f))\n        _gone(f)\n    if stats is not None:\n        this_month = today.strftime(\"%Y-%m\")\n        for day in sorted(stats.get(\"days\") or {}):\n            if day <= cutoff and day[:7] < this_month:\n                fold_day(stats, day)\n        names = stats.get(\"month_names\") or {}\n        for month in [m for m in names if m < this_month and not any(\n                d[:7] == m and not (stats[\"days\"][d] or {}).get(\"folded\") for d in stats.get(\"days\") or {})]:\n            names.pop(month, None)\n    # The app's updates of then: counted in stats.json already, so they go.\n    gone_updates = (today - timedelta(days=UPDATES_DAYS)).isoformat()\n    for f in glob.glob(os.path.join(UPDATES_DIR, \"*.json\")):\n        if os.path.basename(f)[:10] <= gone_updates:\n            _gone(f)",
       "repo": "site"
      },
      {
       "path": "donate/stats_collect.py",
-      "start": 2300,
-      "end": 2315,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L2300-L2315",
+      "start": 2309,
+      "end": 2324,
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L2309-L2324",
       "code": "def _gone(path: str) -> bool:\n    \"\"\"*path* deleted - or, where that fails, noted in TROUBLE, said once\n    in the log and tried again on the next run (sweep_left). A file that is\n    not there is gone.\"\"\"\n    try:\n        os.unlink(path)\n    except FileNotFoundError:\n        pass\n    except OSError as e:\n        if path not in TROUBLE:\n            print(f\"[stats] could not delete {path} ({e.strerror or type(e).__name__}) - \"\n                  \"tried again on every run until it is gone\", flush=True)\n        TROUBLE[path] = e.strerror or type(e).__name__\n        return False\n    TROUBLE.pop(path, None)\n    return True",
       "repo": "site"
      },
      {
       "path": "donate/stats_collect.py",
-      "start": 2329,
-      "end": 2346,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L2329-L2346",
+      "start": 2338,
+      "end": 2355,
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L2338-L2355",
       "code": "def left_behind(today: date | None = None) -> list:\n    \"\"\"Every file that should no longer exist and still does: the keys,\n    marks and sketches kept on the disk before (visitor-keys.json,\n    uniques.json, kinds.json, sketches.json), the anonymous visits of before\n    (visits-anon), a day's visits past VISITS_DAYS and an update past\n    UPDATES_DAYS. Asked after every run, never assumed.\"\"\"\n    today = today or datetime.now(timezone.utc).date()\n    out = [p for p in (os.path.join(STATS_DIR, n) for n in\n                       (\"visitor-keys.json\", \"uniques.json\", \"kinds.json\", \"sketches.json\"))\n           if os.path.lexists(p)]\n    out += sorted(glob.glob(os.path.join(ANON_DIR, \"*\")))\n    cutoff = (today - timedelta(days=VISITS_DAYS)).isoformat()\n    out += [f for f in sorted(glob.glob(os.path.join(VISITS_DIR, \"*.json\")))\n            if _is_day(os.path.basename(f)[:10]) and os.path.basename(f)[:10] <= cutoff]\n    updates = (today - timedelta(days=UPDATES_DAYS)).isoformat()\n    out += [f for f in sorted(glob.glob(os.path.join(UPDATES_DIR, \"*.json\")))\n            if _is_day(os.path.basename(f)[:10]) and os.path.basename(f)[:10] <= updates]\n    return out",
       "repo": "site"
      },
      {
       "path": "donate/stats_collect.py",
-      "start": 2357,
-      "end": 2365,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L2357-L2365",
+      "start": 2366,
+      "end": 2374,
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L2366-L2374",
       "code": "def sweep_left(today: date | None = None) -> list:\n    \"\"\"What left_behind finds deleted once more; what still stays is\n    returned (and in TROUBLE). What is no longer there is forgotten.\"\"\"\n    for path in list(TROUBLE):\n        if not os.path.lexists(path):\n            TROUBLE.pop(path, None)\n    stays = [p for p in left_behind(today) if not _gone(p)]\n    _gone_folder(ANON_DIR)\n    return stays",
       "repo": "site"
      }
@@ -1330,7 +1330,7 @@
       "path": "donate/stats_collect.py",
       "start": 953,
       "end": 954,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L953-L954",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L953-L954",
       "code": "#: The app's own requests the statistics read, and the channel each says.\nAPP_CHECKS = {\"/releases.json\": \"release\", \"/nightly.json\": \"test\"}",
       "repo": "site"
      },
@@ -1338,16 +1338,16 @@
       "path": "donate/stats_collect.py",
       "start": 961,
       "end": 973,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L961-L973",
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L961-L973",
       "code": "def app_of(ua: str):\n    \"\"\"(version, system, processor) from the app's user agent, or None for\n    anything else: \"dopeIPTV/1.7.1 (Linux; x86_64)\" -> (\"1.7.1\", \"Linux\",\n    \"x86-64\"). A system or processor it does not know is \"Other\".\"\"\"\n    m = APP_UA.match(ua or \"\")\n    if not m:\n        return None\n    s = APP_SYSTEM.search(ua)\n    system = APP_SYSTEMS.get(s.group(1).strip().lower(), \"Other\") if s else \"Other\"\n    cpu = (s.group(2).strip().lower() if s else \"\")\n    cpu = (\"x86-64\" if cpu in (\"x86_64\", \"amd64\", \"x64\") else \"ARM64\" if cpu in (\"arm64\", \"aarch64\")\n           else \"x86\" if cpu in (\"x86\", \"i386\", \"i686\") else \"Other\")\n    return m.group(1)[:20], system, cpu",
       "repo": "site"
      },
      {
       "path": "donate/stats_collect.py",
       "start": 985,
-      "end": 1052,
-      "url": "https://github.com/slimture/dopeIPTV/blob/60916d70df473728fd28922d0588893336bb59b2/donate/stats_collect.py#L985-L1052",
-      "code": "def app_seen(stats: dict, sketches: dict, keys: MonthKeys, day: str, mark: str, before: str,\n             system: str, country: str) -> None:\n    \"\"\"An app's first check of a day, for new apps and those still in use.\n    Its record is found under this month's mark, or under the month before's\n    (*before*: its mark with that month's key) and carried over - so an app\n    used every month keeps the day it was first seen. None found: a new app,\n    counted on its day and in the week of that day (\"app_cohorts\"). One seen\n    again APP_BACK days or more after that day counts once as still in use,\n    in the week it was new - numbers only; the records stay beside the keys\n    and go with the month's key (KEPT_MONTHS).\"\"\"\n    apps = _apps_of(sketches)\n    for m in [m for m in apps if m not in keys.kept]:\n        del apps[m]\n    month = _month(day)\n    here = apps.setdefault(month, {})\n    rec = here.get(mark)\n    if rec is None and before:\n        rec = (apps.get(_month_before(month)) or {}).get(before)\n        if rec is not None:\n            here[mark] = rec\n    cohorts = stats.setdefault(\"app_cohorts\", {})\n    if not (isinstance(rec, list) and len(rec) == 4 and isinstance(rec[0], str) and _is_day(rec[0])):\n        here[mark] = [day, 0, 0, system]\n        d = _day(stats, day)\n        d[\"apps_new\"] = d.get(\"apps_new\", 0) + 1\n        _bump(d.setdefault(\"apps_new_os\", {}), system)\n        _bump(d.setdefault(\"apps_new_countries\", {}), country or \"unknown\")\n        row = cohorts.setdefault(week_of(day), {})\n        _bump(row.setdefault(\"new\", {}), system)\n        return\n    age = (date.fromisoformat(day) - date.fromisoformat(rec[0])).days\n    for i, after in enumerate(APP_BACK, 1):\n        if age >= after and not rec[i]:\n            rec[i] = 1\n            row = cohorts.setdefault(week_of(rec[0]), {})\n            _bump(row.setdefault(f\"back{after}\", {}), str(rec[3]))\n\n\ndef _app_check(stats: dict, state: dict, day: str, ua: str, ip: str, db, visits: Visits,\n               channel: str) -> None:\n    \"\"\"The app asking for the newest version: counted once a day per app -\n    an app is its address, system and processor under the month's key, so\n    an update to a new version is the same app, and two computers of one\n    system behind one address are one - by system, version, channel and\n    country, and in the day's sketch \"a\" (several days' different apps,\n    as for visitors; \"a:<system>\" each system's). Never a visit.\"\"\"\n    got = app_of(ua)\n    if not got or not ip or ip == \"-\":\n        return\n    version, system, cpu = got\n    mark = _hash(state, day, \"app\", ip, system, cpu)\n    field = visits.field(day, \"a\")\n    if sketch.has(field, mark):\n        return\n    visits.put_field(day, \"a\", sketch.add(field, mark))\n    own = \"a:\" + system                         # the different apps of each system, as of all\n    visits.put_field(day, own, sketch.add(visits.field(day, own), mark))\n    country = (db.country(ip) if db is not None else \"\") or \"\"\n    d = _day(stats, day)\n    d[\"apps\"] = d.get(\"apps\", 0) + 1\n    _bump(d.setdefault(\"app_os\", {}), system)\n    _bump(d.setdefault(\"app_cpu\", {}), f\"{system} {cpu}\")\n    _bump(d.setdefault(\"app_versions\", {}), version)\n    _bump(d.setdefault(\"app_channels\", {}), channel)\n    _bump(d.setdefault(\"app_countries\", {}), country or \"unknown\")\n    stats.setdefault(\"apps_since\", day)\n    app_seen(stats, visits.sketches, _keys(state, day), day, mark,\n             _hash_before(state, day, \"app\", ip, system, cpu), system, country)",
+      "end": 1061,
+      "url": "https://github.com/slimture/dopeIPTV/blob/dd431de2b49045cb871fccd317457f5751269c80/donate/stats_collect.py#L985-L1061",
+      "code": "def app_seen(stats: dict, sketches: dict, keys: MonthKeys, day: str, mark: str, before: str,\n             system: str, country: str) -> None:\n    \"\"\"An app's first check of a day, for new apps and those still in use.\n    Its record is found under this month's mark, or under the month before's\n    (*before*: its mark with that month's key) and carried over - so an app\n    used every month keeps the day it was first seen. None found: a new app,\n    counted on its day and in the week of that day (\"app_cohorts\"). One seen\n    again APP_BACK days or more after that day counts once as still in use,\n    in the week it was new - numbers only; the records stay beside the keys\n    and go with the month's key (KEPT_MONTHS).\"\"\"\n    apps = _apps_of(sketches)\n    for m in [m for m in apps if m not in keys.kept]:\n        del apps[m]\n    month = _month(day)\n    here = apps.setdefault(month, {})\n    rec = here.get(mark)\n    if rec is None and before:\n        rec = (apps.get(_month_before(month)) or {}).get(before)\n        if rec is not None:\n            here[mark] = rec\n    cohorts = stats.setdefault(\"app_cohorts\", {})\n    if not (isinstance(rec, list) and len(rec) == 4 and isinstance(rec[0], str) and _is_day(rec[0])):\n        here[mark] = [day, 0, 0, system]\n        d = _day(stats, day)\n        d[\"apps_new\"] = d.get(\"apps_new\", 0) + 1\n        _bump(d.setdefault(\"apps_new_os\", {}), system)\n        _bump(d.setdefault(\"apps_new_countries\", {}), country or \"unknown\")\n        row = cohorts.setdefault(week_of(day), {})\n        _bump(row.setdefault(\"new\", {}), system)\n        return\n    age = (date.fromisoformat(day) - date.fromisoformat(rec[0])).days\n    for i, after in enumerate(APP_BACK, 1):\n        if age >= after and not rec[i]:\n            rec[i] = 1\n            row = cohorts.setdefault(week_of(rec[0]), {})\n            _bump(row.setdefault(f\"back{after}\", {}), str(rec[3]))\n\n\ndef _app_check(stats: dict, state: dict, day: str, ua: str, ip: str, db, visits: Visits,\n               channel: str, own: bool = False) -> None:\n    \"\"\"The app asking for the newest version: counted once a day per app -\n    an app is its address, system and processor under the month's key, so\n    an update to a new version is the same app, and two computers of one\n    system behind one address are one - by system, version, channel and\n    country, and in the day's sketch \"a\" (several days' different apps,\n    as for visitors; \"a:<system>\" each system's). Never a visit. One from your\n    own network (*own*: an address that is not counted) is only told apart,\n    once a day per copy and by channel (\"apps_own\"), so a test shows without\n    being counted.\"\"\"\n    got = app_of(ua)\n    if not got or not ip or ip == \"-\":\n        return\n    version, system, cpu = got\n    mark = _hash(state, day, \"app\", ip, system, cpu)\n    if own:\n        field = visits.field(day, \"ao\")\n        if not sketch.has(field, mark):\n            visits.put_field(day, \"ao\", sketch.add(field, mark))\n            _bump(_day(stats, day).setdefault(\"apps_own\", {}), channel)\n        return\n    field = visits.field(day, \"a\")\n    if sketch.has(field, mark):\n        return\n    visits.put_field(day, \"a\", sketch.add(field, mark))\n    own = \"a:\" + system                         # the different apps of each system, as of all\n    visits.put_field(day, own, sketch.add(visits.field(day, own), mark))\n    country = (db.country(ip) if db is not None else \"\") or \"\"\n    d = _day(stats, day)\n    d[\"apps\"] = d.get(\"apps\", 0) + 1\n    _bump(d.setdefault(\"app_os\", {}), system)\n    _bump(d.setdefault(\"app_cpu\", {}), f\"{system} {cpu}\")\n    _bump(d.setdefault(\"app_versions\", {}), version)\n    _bump(d.setdefault(\"app_channels\", {}), channel)\n    _bump(d.setdefault(\"app_countries\", {}), country or \"unknown\")\n    stats.setdefault(\"apps_since\", day)\n    app_seen(stats, visits.sketches, _keys(state, day), day, mark,\n             _hash_before(state, day, \"app\", ip, system, cpu), system, country)",
       "repo": "site"
      }
     ]
@@ -2228,11 +2228,11 @@
   },
   "sync": {
    "inside": "{\n \"v\": 1,\n \"c\": {\n  \"favorites\": {\n   \"chan|SVT1 HD\": {\n    \"t\": 1763550000,\n    \"v\": {\n     \"name\": \"SVT1 HD\"\n    }\n   }\n  },\n  \"settings\": {\n   \"theme\": {\n    \"t\": 1763550000,\n    \"v\": \"midnight\"\n   }\n  },\n  \"~\": {\n   \"n\": {\n    \"t\": 3,\n    \"v\": 3\n   }\n  }\n }\n}",
-   "request": "PUT https://dopeiptv.org/sync/f07472cea355dfe4cbc5d4e483366fabd2203855784d7d3d1694d099f64230c3\n{\"version_seen\": 0, \"blob\": \"Ad1y/OpMJdUXBHlYCDDzo/AgaGg1dMwdueITX/wl7KJ1\\u2026QrIuntNsKdSfsRljamzg==\"}"
+   "request": "PUT https://dopeiptv.org/sync/901896539fb5b2fdf69ac2fff5c8f48852c3d8c92cfe99d5255f7e33594c7d9d\n{\"version_seen\": 0, \"blob\": \"AW7ABsYBSw4phwV96QdjWMVVTM0/rLtXPEpx/BNOCPW1\\u2026666aiwjHsVydBGtsF3mQ==\"}"
   },
   "together": {
-   "inside": "{\"k\":\"st\",\"f\":\"00726698965a3845bd3bcb3eeb484fb70acc26fe\",\"n\":1,\"t\":1795998881512,\"p\":2,\"st\":{\"m\":{\"k\":\"episode\",\"n\":\"The Bridge S02E03\",\"q\":\"the bridge\",\"y\":2011,\"s\":2,\"e\":3},\"p\":true,\"x\":1880.0,\"t\":1795998881512,\"v\":1,\"b\":\"00726698965a3845bd3bcb3eeb484fb70acc26fe\"},\"pk\":\"D5XwIGFb+KO9lmPurad+20Lhe8zfiEUXEs9KEV0LYRo=\",\"sg\":\"uUH1XrmKFimer8VIDCQQRs5Y1Avwtk6xTAPICgxpw0wDHwcEW2NYEO+IO0LXq9rV+PCFTRkG/7sCHCK1dyZEBQ==\"}",
-   "request": "POST https://dopeiptv.org/together/f3319ab42d864b82d735687265fe29217bc9d10fc15b05092813d14d53a49823\nX-Together-Member: 00726698965a3845bd3bcb3eeb484fb70acc26fe\nX-Together-Auth: 56f857e9e8c27511f12707b2ac15cb94eaf0114e2fb265cb003ecb24e1776d39\n\nAQrAr8kvf2oWm0YcgKDyDJ6AYLZQQAF4z53DuKEyS8sB…wt83Kbref5uk9nMwwAHVc="
+   "inside": "{\"k\":\"st\",\"f\":\"091dca5331dc7b08f732b008c522318370a4369b\",\"n\":1,\"t\":1795999099337,\"p\":2,\"st\":{\"m\":{\"k\":\"episode\",\"n\":\"The Bridge S02E03\",\"q\":\"the bridge\",\"y\":2011,\"s\":2,\"e\":3},\"p\":true,\"x\":1880.0,\"t\":1795999099337,\"v\":1,\"b\":\"091dca5331dc7b08f732b008c522318370a4369b\"},\"pk\":\"uoy+4UIsvk94rTYCeMMRPnZVQAut7YbIhcpEE3GKU2o=\",\"sg\":\"2R/wN1A22t8ivvL5XcThleGrxmXoH+nIqA0ebXDu+JqP43FFZMEUb2yVKwk9X+Ek1kUVwRK/Ne9IeUJFE2l5Ag==\"}",
+   "request": "POST https://dopeiptv.org/together/f3319ab42d864b82d735687265fe29217bc9d10fc15b05092813d14d53a49823\nX-Together-Member: 091dca5331dc7b08f732b008c522318370a4369b\nX-Together-Auth: 56f857e9e8c27511f12707b2ac15cb94eaf0114e2fb265cb003ecb24e1776d39\n\nAaCSifxe7f5Jf4Gsbh2kyjUTGcCSfgKN6Bd58J6cO4nQ…WNg3tGJNvc3+AsUWhqUUI="
   },
   "private": {
    "lines": "playing: The Bridge S02E03\nplaying: <private>"
