@@ -384,7 +384,6 @@ class WelcomeOverlay(QWidget):
             f"#OnbSub {{ font-size: 12px; color: {P['muted']}; }}"
             f"#OnbErr {{ font-size: 12px; color: {P['error']}; }}"
             f"#OnbOk {{ font-size: 12px; font-weight: 700; color: {P['ok']}; }}"
-            f"#OnbWarn {{ font-size: 12px; color: {P['warn']}; }}"
             # A tinted "tip" band so the paste-a-link hint is the first thing
             # read on the form, clearly set apart from the fields.
             f"#OnbTip {{ font-size: 12px; color: {P['text']};"
@@ -697,8 +696,6 @@ class WelcomeOverlay(QWidget):
         # What came, or why not: the app's own words (connect_check).
         self._k_text = self._label("", "OnbSub")
         self._k_text.setTextFormat(Qt.TextFormat.PlainText)
-        self._k_warn = self._label("", "OnbWarn")
-        self._k_warn.setTextFormat(Qt.TextFormat.PlainText)
         self._k_go = a11y.words_later(QPushButton("", objectName="Primary"))
         self._k_go.setMinimumHeight(36)
         self._k_go.clicked.connect(self._work_go)
@@ -711,7 +708,6 @@ class WelcomeOverlay(QWidget):
         lay.addWidget(self._k_bar)
         lay.addWidget(self._k_step)
         lay.addWidget(self._k_text)
-        lay.addWidget(self._k_warn)
         lay.addSpacing(4)
         lay.addWidget(self._k_go)
         lay.addLayout(row)
@@ -1125,7 +1121,6 @@ class WelcomeOverlay(QWidget):
         self._k_step.setText(tr("ms_signing_in"))
         self._k_step.setVisible(True)
         self._k_text.setVisible(False)
-        self._k_warn.setVisible(False)
         self._k_go.setVisible(False)
         self._k_back.setText(tr("onb_back"))
         self._k_back.setVisible(True)
@@ -1140,7 +1135,7 @@ class WelcomeOverlay(QWidget):
             self._k_bar.setAccessibleName(self._k_step.text())
 
     def connect_done(self, channels: int, movies: int | None = None,
-                     series: int | None = None, warning: str = "") -> None:
+                     series: int | None = None) -> None:
         """The window: the source worked and is kept - what came."""
         self._trying, self._done = False, True
         loc = QLocale()
@@ -1160,8 +1155,6 @@ class WelcomeOverlay(QWidget):
         self._k_text.setObjectName("OnbOk")
         self._restyle(self._k_text)
         self._k_text.setVisible(True)
-        self._k_warn.setText(warning)
-        self._k_warn.setVisible(bool(warning))
         self._k_go.setText(tr("onb_start_watching"))
         self._k_go.setVisible(True)
         self._k_back.setVisible(False)
@@ -1181,7 +1174,6 @@ class WelcomeOverlay(QWidget):
         self._k_text.setObjectName("OnbErr")
         self._restyle(self._k_text)
         self._k_text.setVisible(True)
-        self._k_warn.setVisible(False)
         self._k_go.setText(tr("sp_retry"))
         self._k_go.setVisible(True)
         self._k_back.setText(tr("onb_back"))

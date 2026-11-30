@@ -28,8 +28,11 @@ STEPS = ("login", "live", "vod", "series")
 class Outcome:
     """How a try went: *ok* with the login's answer and how many channels,
     films and series came (None: not counted - a portal's are read page by
-    page as they are opened), else *reason*. *warning*: said beside a good
-    outcome (every connection of the account in use right now)."""
+    page as they are opened), else *reason*. How many of the account's
+    connections the provider counts in use is not said here: adding a source
+    and reading its lists takes none of them, and the count is often a
+    stream just closed elsewhere - a channel that cannot start says why when
+    it is played (providers/diagnostics.py)."""
 
     ok: bool
     auth: Any = None
@@ -37,7 +40,6 @@ class Outcome:
     movies: int | None = None
     series: int | None = None
     reason: str = ""
-    warning: str = ""
     stopped: bool = False
 
 
@@ -67,18 +69,6 @@ def account_refusal(info: Any, now: float | None = None) -> str:
     exp = whole(info.get("exp_date"), 0)
     if exp > 0 and exp < (time.time() if now is None else now):
         return tr("diag_expired")
-    return ""
-
-
-def connections_warning(info: Any) -> str:
-    """Every connection the account has in use right now - it works, but a
-    channel will not play until one is free."""
-    if not isinstance(info, dict):
-        return ""
-    active = whole(info.get("active_cons"), 0)
-    most = whole(info.get("max_connections"), 0)
-    if most > 0 and active >= most:
-        return tr("diag_conn_limit", active=active, maxc=most)
     return ""
 
 
@@ -117,8 +107,7 @@ def check(client: Any, say: Callable[[str], None] | None = None,
             return Outcome(False, stopped=True)
         if not (channels or movies or series):
             return Outcome(False, auth, reason=tr("onb_err_nothing"))
-        return Outcome(True, auth, channels, movies, series,
-                       warning=connections_warning(info))
+        return Outcome(True, auth, channels, movies, series)
     except Exception as e:      # noqa: BLE001 - every failure said in words
         log.info("first look: the source did not answer as hoped - %s", type(e).__name__)
         return Outcome(False, reason=reason(e, kind))

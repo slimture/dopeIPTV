@@ -376,7 +376,7 @@ class _OnboardingMixin:
         store.set_active(pl["id"])
         log.info("welcome: a %s source added - %d channels", row.get("kind"), got.channels)
         if ov is not None:
-            ov.connect_done(got.channels, got.movies, got.series, got.warning)
+            ov.connect_done(got.channels, got.movies, got.series)
         self.settings.remove(FILES_ONLY_KEY)
         self._use_source(pl["id"], attempt["client"], got.auth)
 

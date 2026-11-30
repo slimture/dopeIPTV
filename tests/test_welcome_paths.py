@@ -328,7 +328,11 @@ def test_a_wrong_login_is_said_and_the_next_try_works(app, tmp_path, serve):
     _kept(w, ov, 12, "xtream")
 
 
-def test_every_connection_in_use_connects_and_says_so(app, tmp_path, serve):
+def test_every_connection_in_use_connects_and_says_nothing_of_it(app, tmp_path, serve):
+    """The provider counts every connection in use: the source is added and
+    its lists read all the same (they take none), and the guide says
+    nothing of the count - it read as the app refusing the source (#56);
+    a channel that cannot start says why when it is played."""
     s = serve(xtream_panel(mode="full"))
     w, ov = _window(tmp_path)
     _to_form(ov)
@@ -337,7 +341,13 @@ def test_every_connection_in_use_connects_and_says_so(app, tmp_path, serve):
     ov._pw.setText("s3cret pw")
     _connect(w, ov)
     _kept(w, ov, 12, "xtream")
-    assert ov._k_warn.text() == tr("diag_conn_limit", active=1, maxc=1)
+    from PyQt6.QtWidgets import QLabel
+
+    from dopeiptv.ui.welcome import PAGE_WORK
+    page = ov._stack.widget(PAGE_WORK)
+    shown = " ".join(lb.text() for lb in page.findChildren(QLabel) if lb.isVisibleTo(page))
+    assert "1/1" not in shown and tr("diag_conn_limit", active=1, maxc=1) not in shown
+    assert ov._k_go.text() == tr("onb_start_watching")
 
 
 def test_connect_twice_is_one_try_and_one_source(app, tmp_path, serve):

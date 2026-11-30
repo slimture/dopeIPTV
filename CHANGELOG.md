@@ -55,6 +55,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Changed
 
+- Adding a source no longer shows how many of your account's connections
+  your provider counts in use. The first-run guide said "All 1/1
+  connections are in use" in a warning's colour, which read as the app
+  refusing the source - it never stopped anything, and reading the lists
+  takes no connection. A channel that cannot start because the account's
+  connection is busy still says so when you play it.
 - Rewinding live TV is dopeIPTV's own buffer on disk for everyone - no
   longer an experiment to turn on. It goes on downloading through a pause,
   LIVE never reconnects, a recording records on while you pause, and

@@ -289,13 +289,13 @@ def test_the_connect_step_says_what_came_or_why_not(app):
     assert ov._stack.currentIndex() == PAGE_FORM and not ov.trying()
     assert (ov._server.text(), ov._user.text(), ov._pw.text()) == ("http://s:80", "u", "p")
     ov._c_connect.click()
-    ov.connect_done(1234, 56, 0, tr("diag_conn_limit", active=1, maxc=1))
+    ov.connect_done(1234, 56, 0)
     assert ov._k_title.text() == tr("onb_done_title")
     from PyQt6.QtCore import QLocale
     assert tr("count_channels", n=QLocale().toString(1234)) in ov._k_text.text()
     assert tr("count_movies", n="56") in ov._k_text.text()
     assert "series" not in ov._k_text.text()           # none came: not said
-    assert ov._k_warn.isVisibleTo(page) and not ov._k_back.isVisibleTo(page)
+    assert not ov._k_back.isVisibleTo(page)
     ov._k_go.click()                                   # Start watching
     assert not ov.isVisible()
 
