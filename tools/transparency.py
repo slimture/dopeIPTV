@@ -176,9 +176,13 @@ CODE: dict[str, list[dict]] = {
                    "CastBridge._watch"]},
     ],
     "updates": [
+        # The count line (core/usage_count.py) is the app's since the release
+        # after 1.7.1: run this at that tag or a later one.
         {"id": "headers", "repo": "app", "path": "dopeiptv/core/updates.py",
-         "names": ["user_agent", "site_headers"],
-         "with": [{"repo": "app", "path": "dopeiptv/core/build_check.py", "names": ["HEADER", "OFFICIAL", "headers"]}]},
+         "names": ["user_agent", "site_headers", "_site_get"],
+         "with": [{"repo": "app", "path": "dopeiptv/core/build_check.py", "names": ["HEADER", "OFFICIAL", "headers"]},
+                  {"repo": "app", "path": "dopeiptv/core/usage_count.py",
+                   "names": ["KEY", "HEADER", "PERIODS", "Count", "due"]}]},
         {"id": "signed", "repo": "app", "path": "dopeiptv/core/selfupdate.py",
          "names": ["signed_asset", "_expected_sha256", "download", "_HOPS", "DOWNLOAD_MAX",
                    "_get_https", "_VERIFIED", "verify_again", "_others_in_group", "shared_folder"]},
@@ -565,10 +569,21 @@ print(json.dumps({"off": off, "on": on}))
 
 _UPDATES = r'''
 import json
+from datetime import datetime, timezone
 from dopeiptv.core import updates, build_check
-print(json.dumps({"agent": "User-Agent: " + updates.user_agent(),
-                  "build": build_check.HEADER + ": " + " | ".join(
-                      (build_check.OFFICIAL, build_check.SOURCE, build_check.MODIFIED))}))
+out = {"agent": "User-Agent: " + updates.user_agent(),
+       "build": build_check.HEADER + ": " + " | ".join(
+           (build_check.OFFICIAL, build_check.SOURCE, build_check.MODIFIED))}
+try:                                    # since the release after 1.7.1
+    from dopeiptv.core import usage_count
+except ImportError:
+    usage_count = None
+if usage_count is not None:
+    # A copy's first check ever, first started in June 2026.
+    at = datetime(2026, 11, 30, 20, tzinfo=timezone.utc).timestamp()
+    first = datetime(2026, 6, 14, 9, tzinfo=timezone.utc).timestamp()
+    out["count"] = usage_count.HEADER + ": " + usage_count.due("", at, first).header
+print(json.dumps(out))
 '''
 
 _SITE = r'''
@@ -633,7 +648,7 @@ def examples_of(app: str, site: str) -> dict:
                      "request": "\n".join(x for x in (tog["request"], tog["member"], tog["auth"]) if x)
                      + "\n\n" + shorten(tog["body"])},
         "private": {"lines": pri["off"] + "\n" + pri["on"]},
-        "updates": {"lines": upd["agent"] + "\n" + upd["build"]},
+        "updates": {"lines": "\n".join(x for x in (upd["agent"], upd["build"], upd.get("count")) if x)},
         "website": {"log": web["log"], "visit": pretty(web["visit"]), "anon": pretty(web["anon"])},
     }
 

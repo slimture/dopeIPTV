@@ -31,6 +31,8 @@
   const longDay = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
   const stamp = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const monthFmt = new Intl.DateTimeFormat(undefined, { month: "short", year: "2-digit" });
+  // A month beside days, not to be read as one ("Nov 2026", never "Nov 26").
+  const monthYear = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric" });
   const longMonth = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
   const dateFmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
   const RANGES = [7, 30, 90, 365, 0];          // 0: everything kept
@@ -574,6 +576,146 @@
     });
     return box;
   }
+  // Columns of one series - one axis, one colour, a period still under way
+  // lighter - drawn once the card has its width, and again as it changes.
+  function columnsChart(points, label, aria) {
+    const box = mk("div", "chart");
+    const draw = () => {
+      const max = Math.max(0, ...points.map((p) => p.v));
+      if (!max) { box.replaceChildren(mk("p", "empty", "Nothing yet.")); return; }
+      const f = frame(box, box.clientWidth < 520 ? 170 : 200, max, 12);
+      const n = points.length, step = (f.W - f.m.l - f.m.r) / n;
+      const bw = Math.max(2, Math.min(24, step - 2));
+      const x = (i) => f.m.l + step * (i + .5);
+      const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((f.W - f.m.l - f.m.r) / 76))));
+      for (let i = 0; i < n; i += every) {
+        svg("text", { x: x(i), y: f.H - 6, "text-anchor": "middle", class: "tick" }, f.s).textContent = points[i].tick;
+      }
+      const base = f.y(0);
+      const bars = points.map((p, i) => {
+        if (!p.v) { return null; }
+        const top = f.y(p.v), h = base - top, r = Math.min(4, bw / 2, h);
+        const l = x(i) - bw / 2, rr = l + bw;
+        return svg("path", { class: p.partial ? "bar partial" : "bar",
+          d: `M${l} ${base}V${top + r}Q${l} ${top} ${l + r} ${top}H${rr - r}Q${rr} ${top} ${rr} ${top + r}V${base}Z` }, f.s);
+      });
+      points.forEach((p, i) => {
+        const hit = svg("rect", { x: f.m.l + step * i, y: f.m.t, width: step, height: base - f.m.t, class: "hit" }, f.s);
+        const on = (ev) => {
+          bars.forEach((b, j) => b && b.classList.toggle("on", j === i));
+          showTip(ev, [mk("b", "", p.label), tipRow("", label, num.format(p.v) + (p.partial ? " so far" : ""))]);
+        };
+        hit.addEventListener("pointermove", on);
+        hit.addEventListener("pointerdown", on);
+        hit.addEventListener("pointerleave", () => { bars.forEach((b) => b && b.classList.remove("on")); hideTip(); });
+      });
+      f.s.setAttribute("aria-label", aria);
+      box.replaceChildren(f.s);
+    };
+    let width = 0;
+    const again = () => {
+      if (box.isConnected && box.clientWidth && box.clientWidth !== width) { width = box.clientWidth; draw(); }
+    };
+    requestAnimationFrame(again);
+    if (window.ResizeObserver) { new ResizeObserver(again).observe(box); }
+    return box;
+  }
+  // A small table under a chart: the same numbers, for reading and copying.
+  function smallTable(head, body) {
+    const wrap = mk("div", "table-wrap"), t = mk("table"), hr = mk("tr");
+    head.forEach(([h, cl]) => hr.append(mk("th", cl, h)));
+    const thead = mk("thead"); thead.append(hr);
+    const tb = mk("tbody");
+    body.forEach((cells) => {
+      const tr = mk("tr");
+      cells.forEach(([v, cl, title]) => { const td = mk("td", cl, v); if (title) { td.title = title; } tr.append(td); });
+      tb.append(tr);
+    });
+    t.append(thead, tb);
+    wrap.append(t);
+    return wrap;
+  }
+  // admin.py installs(): copies of the app in use, from the words each
+  // check says (its first check of the day, week, month, year, ever) - exact
+  // sums, no id, nothing of an address.
+  function installsGroup() {
+    const I = data.installs;
+    if (!I) { return null; }
+    const mon = (m) => monthYear.format(new Date(m + "-15T12:00:00"));
+    const thisMonth = (I.months.length ? I.months[I.months.length - 1].month : "");
+    const now = mk("section", "card");
+    const head = mk("div", "card-head");
+    head.append(mk("h2", "", "Copies in use"),
+                mk("span", "muted", I.since ? "counted since " + dayFmt.format(new Date(I.since + "T12:00:00"))
+                                            : "not counted yet"));
+    now.append(head, statLine([
+      ["all copies ever", num.format(I.ever || 0), "Every copy once, from its first check with this count"],
+      ["this year", num.format(I.year || 0), "Different copies that checked this year (UTC)"],
+      ["this month", num.format(I.month || 0), "Different copies that checked this month (UTC)"],
+      ["this week", num.format(I.week || 0), "Different copies this week, Monday to Sunday (UTC)"],
+      ["today", num.format(I.today || 0), "Different copies today (UTC)"],
+      ["new this month", num.format(I.new_month || 0), "First started and first counted this month"]]));
+    now.append(mk("h3", "subhead", "By system, this month"), rankList(rows(I.systems), null, null, "System"));
+    if (I.own_today) {
+      now.append(mk("p", "own-apps", "From your own network today: " + num.format(I.own_today) + " - not counted above."));
+    }
+    if (I.capped) {
+      now.append(mk("p", "own-apps", num.format(I.capped) + " checks in the period past ten from one address in a " +
+        "day - not counted."));
+    }
+    now.append(mk("p", "muted", "Each copy's update check says which periods it is its first of - its first ever, " +
+      "the year, the month, the week, the day, in UTC - and the month it was first started: the same words from " +
+      "every copy, so these are sums, with no id and nothing of an address. A copy with the update check off is " +
+      "not counted; on Windows a copy installed again after uninstalling counts as new. Counting began with the " +
+      "version that says these words, so its first weeks count the copies from before as they update."));
+    const versions = listCard("Versions this month", I.versions, null);
+    versions.append(mk("p", "muted", "Each copy once in the month, by the version it checked with first."));
+    const where = listCard("Countries this month", I.countries,
+                           (k) => k === "other" || k === "unknown" ? "Not known" : flag(k) + countryName(k));
+    const growth = mk("section", "card wide");
+    const gh = mk("div", "card-head");
+    gh.append(mk("h2", "", "Over time"));
+    growth.append(gh);
+    const months = I.months || [];
+    growth.append(mk("h3", "subhead", "All copies ever, at each month's end"),
+                  columnsChart(months.map((m) => ({ v: m.ever, tick: mon(m.month), label: mon(m.month),
+                                                    partial: m.month === thisMonth })),
+                               "All copies ever", "All copies ever, month by month"));
+    growth.append(mk("h3", "subhead", "In use each month"),
+                  columnsChart(months.map((m) => ({ v: m.active, tick: mon(m.month), label: mon(m.month),
+                                                    partial: m.month === thisMonth })),
+                               "Copies in use", "Copies in use, month by month"));
+    growth.append(mk("h3", "subhead", "In use each day"),
+                  columnsChart((I.days || []).map((d) => ({ v: d.active, tick: dayFmt.format(new Date(d.date + "T12:00:00")),
+                                                            label: dayFmt.format(new Date(d.date + "T12:00:00")) })),
+                               "Copies in use", "Copies in use, day by day, " + spanWords()));
+    if (months.length) {
+      growth.append(smallTable([["Month", ""], ["In use", "num"], ["New", "num"], ["Counted first", "num"], ["All ever", "num"]],
+        months.slice().reverse().map((m) => [[mon(m.month), ""], [num.format(m.active), "num"], [num.format(m.new), "num"],
+          [num.format(m.first), "num", "Copies counted for the first time - new ones and, in the first weeks, those from before"],
+          [num.format(m.ever), "num"]])));
+    }
+    const kept = mk("section", "card wide");
+    const kh = mk("div", "card-head");
+    kh.append(mk("h2", "", "How many stay, by the month they started"));
+    kept.append(kh);
+    const after = [1, 2, 3, 6, 12];
+    const cohorts = (I.cohorts || []).slice().reverse();
+    if (!cohorts.length) {
+      kept.append(mk("p", "empty", "Nothing yet - the first month's group shows once counting has run a month."));
+    } else {
+      kept.append(smallTable([["Started", ""], ["Copies", "num"]].concat(after.map((n) => [n === 1 ? "After 1 month" : "After " + n, "num"])),
+        cohorts.map((c) => [[mon(c.month), ""], [num.format(c.started), "num"]].concat(after.map((n) => {
+          const got = c.kept[String(n)];
+          if (got === undefined) { return ["–", "num", "Not yet " + n + (n === 1 ? " month" : " months") + " on"]; }
+          return [num.format(got) + " · " + pct(got, c.started), "num", num.format(got) + " of " + num.format(c.started) + " still in use"];
+        })))));
+    }
+    kept.append(mk("p", "muted", "A copy belongs to the month it was first started, and counts as in use a month " +
+      "on when it checks that month. Groups that started before counting began are left out - only their copies " +
+      "still in use were ever counted."));
+    return group("Copies in use", [now, versions, where, growth, kept]);
+  }
   function appsGroup() {
     const A = data.apps;
     if (!A) { return null; }
@@ -709,7 +851,7 @@
     // In three groups, by the question each answers.
     $("lists").replaceChildren(...[
       group("Where they come from", [listCard("How they found the site", L.channels, null, null, "channel"), sites, countries]),
-      appsGroup(), tipsGroup(),
+      installsGroup(), appsGroup(), tipsGroup(),
       group("What they read and get", [listCard("Pages", L.pages, (k) => PAGE_NAMES[k] || k, null, "page"),
         listCard("Languages", L.langs, lang, null, "lang"),
         listCard("Downloads", L.downloads, null,

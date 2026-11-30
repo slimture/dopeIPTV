@@ -345,6 +345,98 @@ def _apps_union(fields, days: list, per_day: dict, frozen: dict, system: str = "
 APP_SYSTEMS = ("Windows", "macOS", "Linux", "Other")
 
 
+def _month_add(month: str, n: int) -> str:
+    y, m = int(month[:4]), int(month[5:7]) - 1 + n
+    return f"{y + m // 12:04d}-{m % 12 + 1:02d}"
+
+
+#: Months after a group's own whose copies in use the page shows.
+KEPT_AFTER = (1, 2, 3, 6, 12)
+
+
+def installs(per_day: dict, range_days: list, stats: dict, today: str) -> dict:
+    """Copies of the app in use, from the words each check says
+    (stats_collect.py _app_count): exact sums, no estimate. A day's "day"
+    words are that day's copies in use, a week's "week" words that week's,
+    a month's "month" words that month's, a year's "year" words that
+    year's; every "first" ever is every copy ever counted. The months,
+    weeks and years from the first day counted, the days asked, this
+    month's systems, versions and countries, and each month's group - the
+    copies first started that month - with how many were in use months
+    on (KEPT_AFTER)."""
+    since = stats.get("count_since") or ""
+    days = sorted(d for d, row in per_day.items() if since and d >= since and isinstance(row, dict))
+
+    def count(d: str) -> dict:
+        c = (per_day.get(d) or {}).get("count")
+        return c if isinstance(c, dict) else {}
+
+    months: dict = {}
+    weeks: dict = {}
+    years: dict = {}
+    for d in days:
+        c = count(d)
+        mo = months.setdefault(d[:7], {"active": 0, "first": 0, "new": 0})
+        mo["active"] += int(c.get("month", 0))
+        mo["first"] += int(c.get("first", 0))
+        mo["new"] += int(c.get("new", 0))
+        wk = weeks.setdefault(_week(d), 0)
+        weeks[_week(d)] = wk + int(c.get("week", 0))
+        yr = years.setdefault(d[:4], {"active": 0, "first": 0})
+        yr["active"] += int(c.get("year", 0))
+        yr["first"] += int(c.get("first", 0))
+    ever = 0
+    month_rows = []
+    for m in sorted(months):
+        ever += months[m]["first"]
+        month_rows.append({"month": m, **months[m], "ever": ever})
+    this_month, this_year, this_week = today[:7], today[:4], _week(today)
+    systems: dict = {}
+    systems_new: dict = {}
+    versions: dict = {}
+    countries: dict = {}
+    for d in days:
+        if d[:7] != this_month:
+            continue
+        row = per_day.get(d) or {}
+        for system, c in (row.get("count_os") or {}).items():
+            if isinstance(c, dict):
+                systems[system] = systems.get(system, 0) + int(c.get("month", 0))
+                systems_new[system] = systems_new.get(system, 0) + int(c.get("new", 0))
+        _sum_into(versions, row.get("count_month_versions"))
+        _sum_into(countries, row.get("count_month_countries"))
+    cohorts = []
+    first_month = since[:7]
+    for start, g in sorted((stats.get("count_cohorts") or {}).items()):
+        if not isinstance(g, dict) or not first_month or start < first_month:
+            continue                    # started before counting began: not a whole group
+        used = g.get("months") if isinstance(g.get("months"), dict) else {}
+        kept = {str(k): int(used.get(_month_add(start, k), 0))
+                for k in KEPT_AFTER if _month_add(start, k) <= this_month}
+        cohorts.append({"month": start, "started": int(g.get("started", 0)), "kept": kept})
+    return {
+        "since": since,
+        "ever": ever,
+        "today": int(count(today).get("day", 0)),
+        "week": int(weeks.get(this_week, 0)),
+        "month": int((months.get(this_month) or {}).get("active", 0)),
+        "year": int((years.get(this_year) or {}).get("active", 0)),
+        "new_month": int((months.get(this_month) or {}).get("new", 0)),
+        "own_today": int((per_day.get(today) or {}).get("count_own", 0)),
+        "capped": sum(int((per_day.get(d) or {}).get("count_capped", 0)) for d in range_days),
+        "days": [{"date": d, "active": int(count(d).get("day", 0)), "new": int(count(d).get("new", 0))}
+                 for d in range_days],
+        "months": month_rows,
+        "weeks": [{"week": w, "active": n} for w, n in sorted(weeks.items())][-26:],
+        "years": [{"year": y, **v} for y, v in sorted(years.items())],
+        "systems": {k: v for k, v in systems.items() if v},
+        "systems_new": {k: v for k, v in systems_new.items() if v},
+        "versions": _top(versions),
+        "countries": _top(countries),
+        "cohorts": cohorts[-12:],
+    }
+
+
 def apps(fields, per_day: dict, frozen: dict, range_days: list, bucket_days: dict, stats: dict) -> dict:
     """The apps in use over the days asked (stats_collect.py _app_check): the
     different apps, in all and per system, per day, week or month as the
@@ -568,6 +660,7 @@ def data(days: int, stats_dir: str, downloads_json: str, key: str, api_version: 
     sums["ref_pages"] = ref_pages
     return {
         "apps": apps(fields, per_day, frozen, range_days, bucket_days, stats),
+        "installs": installs(per_day, range_days, stats, today.isoformat()),
         "tips": tips(per_day, range_days, kept_visits),
         "by_channel": by_channel(stats_dir, first.isoformat(), today.isoformat()),
         "days": days,

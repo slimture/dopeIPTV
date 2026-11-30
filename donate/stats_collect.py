@@ -1023,6 +1023,98 @@ def app_seen(stats: dict, sketches: dict, keys: MonthKeys, day: str, mark: str, 
             _bump(row.setdefault(f"back{after}", {}), str(rec[3]))
 
 
+# -- copies in use, counted without an id -------------------------------------------
+# With its check the app says which periods this is its first check of -
+# first ever, year, month, ISO week, day, in UTC - and the month the copy
+# was first started (dopeiptv/core/usage_count.py: the header
+# X-dopeIPTV-Count, which the content server keeps as "c" in the shape
+# alone). Every copy in the same situation says the very same words, so a
+# day's sums are copies: in use that day, that week, that month, that
+# year, ever. Nothing of an address is kept for it; a day's checks from
+# one address count COUNT_PER_ADDRESS times at most - a household's
+# copies, never a script's flood - the marks for that in memory alone.
+
+#: The words as the app sends them, and the periods among them.
+COUNT_WORDS = re.compile(r"((?:first,)?(?:year,)?(?:month,)?(?:week,)?day);since=(\d{4})-(\d{2})")
+COUNT_PERIODS = ("first", "year", "month", "week", "day")
+#: A day's counted checks from one address at most.
+COUNT_PER_ADDRESS = 10
+_COUNT_SEEN: dict = {}
+
+
+def count_words(value) -> tuple | None:
+    """(the periods said, the month the copy was first started) from a
+    line's "c", or None for anything else - nothing is counted then."""
+    m = COUNT_WORDS.fullmatch(str(value or ""))
+    if not m:
+        return None
+    year, month = int(m.group(2)), int(m.group(3))
+    if not (2000 <= year <= 9999 and 1 <= month <= 12):
+        return None
+    return frozenset(m.group(1).split(",")), f"{m.group(2)}-{m.group(3)}"
+
+
+def _count_room(state: dict, day: str, ip: str) -> bool:
+    """Whether a check from *ip* on *day* still counts (COUNT_PER_ADDRESS),
+    and then counts it. The marks: the address under the month's key, in
+    memory for today and yesterday alone."""
+    for d in [d for d in _COUNT_SEEN if d < (date.fromisoformat(day) - timedelta(days=1)).isoformat()]:
+        del _COUNT_SEEN[d]
+    marks = _COUNT_SEEN.setdefault(day, {})
+    h = _hash(state, day, "count", ip or "-")
+    if marks.get(h, 0) >= COUNT_PER_ADDRESS:
+        return False
+    marks[h] = marks.get(h, 0) + 1
+    return True
+
+
+def _app_count(stats: dict, state: dict, day: str, ua: str, ip: str, value, db,
+               own: bool = False) -> None:
+    """A check's words counted on its day: each period's copies
+    ("count"), a month's new ones - first counted and first started that
+    month ("new") -, by system, and for each copy's month its version and
+    country; the month a copy was first started takes it into its group
+    ("count_cohorts": started, and in use each month). From your own
+    network only told apart ("count_own"), so a test shows."""
+    got = count_words(value)
+    if got is None:
+        return
+    words, since = got
+    since = min(since, day[:7])
+    d = _day(stats, day)
+    if own:
+        d["count_own"] = d.get("count_own", 0) + 1
+        return
+    if not _count_room(state, day, ip):
+        d["count_capped"] = d.get("count_capped", 0) + 1
+        return
+    app = app_of(ua)
+    version, system = (app[0], app[1]) if app else ("", "Other")
+    c = d.setdefault("count", {})
+    for w in COUNT_PERIODS:
+        if w in words:
+            _bump(c, w)
+    new = "first" in words and since == day[:7]
+    if new:
+        _bump(c, "new")
+    by = d.setdefault("count_os", {}).setdefault(system, {})
+    for w in COUNT_PERIODS:
+        if w in words:
+            _bump(by, w)
+    if new:
+        _bump(by, "new")
+    cohorts = stats.setdefault("count_cohorts", {})
+    if "first" in words:
+        _bump(cohorts.setdefault(since, {}), "started")
+    if "month" in words:
+        _bump(cohorts.setdefault(since, {}).setdefault("months", {}), day[:7])
+        if version:
+            _bump(d.setdefault("count_month_versions", {}), version)
+        country = (db.country(ip) if db is not None and ip and ip != "-" else "") or ""
+        _bump(d.setdefault("count_month_countries", {}), country or "unknown")
+    stats["count_since"] = min(stats.get("count_since") or day, day)
+
+
 def _app_check(stats: dict, state: dict, day: str, ua: str, ip: str, db, visits: Visits,
                channel: str, own: bool = False) -> None:
     """The app asking for the newest version: counted once a day per app -
@@ -1472,6 +1564,13 @@ def _page_line(stats: dict, state: dict, r: dict, db, visits: Visits) -> None:
     if url.path in APP_CHECKS:                  # the app asking for the newest version
         if r.get("m") == "GET" and status in ("200", "304"):
             _app_check(stats, state, day, ua, ip, db, visits, APP_CHECKS[url.path], own=not counted(ip))
+        if r.get("m") == "GET" and app_of(ua) is not None and r.get("c"):
+            # Its words count whatever the answer - the copy took it as
+            # heard once the site answered - on the day in UTC, the day the
+            # copy counts by (core/usage_count.py).
+            t = _epoch(r.get("t") or "")
+            utc = datetime.fromtimestamp(t, tz=timezone.utc).date().isoformat() if t else day
+            _app_count(stats, state, utc, ua, ip, r.get("c"), db, own=not counted(ip))
         return
     if not counted(ip):
         return

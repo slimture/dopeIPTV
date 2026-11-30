@@ -113,23 +113,24 @@
 <details class="tp-read">
 <summary>Read more</summary>
 <div class="tp-read-body">
-<p class="tp-promise">The app has no account and no ID of its own: when it looks for an update it says which app and version it is, on which system and processor, and whether it is an official build – and nothing else.</p>
-<p class="tp-know"><b>What we can know:</b> that a copy of dopeIPTV of this version, on this kind of system, looked for an update. Your address reaches the server, as with any website, but is never kept – and nothing in the check says who you are.</p>
-<p>Once a day the app asks dopeiptv.org which version is the newest (GitHub, if we do not answer). The request carries a user agent and one more line saying whether this is an official build. That is all: no ID, no settings, nothing about what you watch.</p>
+<p class="tp-promise">The app has no account and no ID of its own: when it looks for an update it says which app and version it is, on which system and processor, whether it is an official build, and which periods this is its first check of – words every copy says alike – and nothing else.</p>
+<p class="tp-know"><b>What we can know:</b> that a copy of dopeIPTV of this version, on this kind of system, looked for an update – and whether it is that copy's first check today, this week, this month, this year or ever, and the month it was first started. That is how we count the copies in use, without telling one from another. Your address reaches the server, as with any website, but is never kept – and nothing in the check says who you are.</p>
+<p>Once a day the app asks dopeiptv.org which version is the newest (GitHub, if we do not answer). The request carries a user agent, one more line saying whether this is an official build and – from the version after 1.7.1, and the test builds before it – a line of words: which periods this check is the copy's first of, and the month it was first started (<code>first,year,month,week,day;since=2026-06</code> for a copy's very first check, <code>day;since=2026-06</code> on a later day). Every copy in the same situation sends the very same words, so they can be added up, never told apart. That is all: no ID, no settings, nothing about what you watch.</p>
 <h3 id="updates-limits">What it does not protect against</h3>
 <ul class="tp-limits">
 <li>The check arrives from your IP address, which the servers write down nowhere (<a href="#webservers">part 11</a>). We count an update you download – the version it came from, the system and processor, the country, at its hour and for 30 days – never with the address.</li>
 <li>If dopeiptv.org does not answer, the app asks GitHub instead, and an update may be downloaded from there: GitHub sees your address like any service, and keeps what it keeps.</li>
-<li>You can turn the check off in the app: <em>Check for updates on startup</em>.</li>
+<li>The count line's month says when a copy was first started. Every copy started that month says the same, so it puts a copy in a month's group, never alone; we keep only each day's sums of these words, and the address is not used for them.</li>
+<li>You can turn the check off in the app: <em>Check for updates on startup</em>. Then nothing is sent, and your copy is not counted.</li>
 </ul>
 <details class="tp-proof">
 <summary><span class="tp-fold-t">The code behind it, and how to check it yourself</span></summary>
 <div class="tp-proof-body">
 <h3>What it looks like</h3>
-<p class="tp-ex-h">Every line the update check sends about the app (the last line is one of three words):</p>
+<p class="tp-ex-h">Every line the update check sends about the app (the build line is one of three words; the count line, from the version after 1.7.1, is a copy's very first check here):</p>
 <!--tp:ex updates lines-->
 <h3>The code</h3>
-<p>The user agent and the build line, and where they are put on the request:</p>
+<p>The user agent, the build line and the count line, and where they are put on the request – the count line on dopeiptv.org's own request alone, never GitHub's:</p>
 <!--tp:code updates headers-->
 <h3>Check it yourself</h3>
 <blockquote class="tp-ask" data-for="updates"><p>Below is code from dopeIPTV, an open-source TV player – the part that looks for updates. Explain in plain English, step by step, what it sends. Then review it critically: what does the request reveal about the person or their computer? Point out weaknesses and what the code does not protect against. Do not guess: say so if something depends on code that is not included here.</p></blockquote>

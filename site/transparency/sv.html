@@ -113,23 +113,24 @@
 <details class="tp-read">
 <summary>Läs mer</summary>
 <div class="tp-read-body">
-<p class="tp-promise">Appen har inget konto och inget eget id: när den letar efter en uppdatering säger den vilken app och version den är, på vilket system och vilken processor, och om det är en officiell version – och inget annat.</p>
-<p class="tp-know"><b>Det här kan vi veta:</b> att en kopia av dopeIPTV i den här versionen, på den här sortens system, letade efter en uppdatering. Din adress når servern, som med vilken webbplats som helst, men sparas aldrig – och inget i kontrollen säger vem du är.</p>
-<p>En gång om dagen frågar appen dopeiptv.org vilken version som är den senaste (GitHub, om vi inte svarar). Anropet innehåller en user agent och en rad till som säger om det är en officiell version. Det är allt: inget id, inga inställningar, inget om vad du tittar på.</p>
+<p class="tp-promise">Appen har inget konto och inget eget id: när den letar efter en uppdatering säger den vilken app och version den är, på vilket system och vilken processor, om det är en officiell version, och vilka perioder detta är dess första kontroll i – ord som varje kopia säger likadant – och inget annat.</p>
+<p class="tp-know"><b>Det här kan vi veta:</b> att en kopia av dopeIPTV i den här versionen, på den här sortens system, letade efter en uppdatering – och om det är kopians första kontroll i dag, den här veckan, den här månaden, det här året eller någonsin, och månaden den startades första gången. Så räknar vi kopiorna som används, utan att kunna skilja en från en annan. Din adress når servern, som med vilken webbplats som helst, men sparas aldrig – och inget i kontrollen säger vem du är.</p>
+<p>En gång om dagen frågar appen dopeiptv.org vilken version som är den senaste (GitHub, om vi inte svarar). Anropet innehåller en user agent, en rad till som säger om det är en officiell version och – från versionen efter 1.7.1, och testversionerna före den – en rad med ord: vilka perioder kontrollen är kopians första i, och månaden den startades första gången (<code>first,year,month,week,day;since=2026-06</code> vid en kopias allra första kontroll, <code>day;since=2026-06</code> en senare dag). Varje kopia i samma läge skickar exakt samma ord, så de kan läggas ihop men aldrig hållas isär. Det är allt: inget id, inga inställningar, inget om vad du tittar på.</p>
 <h3 id="updates-limits">Det här skyddar det inte mot</h3>
 <ul class="tp-limits">
 <li>Kontrollen kommer från din IP-adress, som servrarna inte skriver ned någonstans (<a href="#webservers">del 11</a>). Vi räknar en uppdatering du laddar ner – versionen den kom från, system och processor, land, på timmen och i 30 dagar – aldrig med adressen.</li>
 <li>Om dopeiptv.org inte svarar frågar appen GitHub i stället, och en uppdatering kan laddas ner därifrån: GitHub ser din adress som vilken tjänst som helst, och sparar det GitHub sparar.</li>
-<li>Du kan stänga av kontrollen i appen: <em>Sök efter uppdateringar vid start</em>.</li>
+<li>Räkneradens månad säger när en kopia startades första gången. Varje kopia som startades den månaden säger detsamma, så den placerar en kopia i en månads grupp, aldrig ensam; vi sparar bara varje dags summor av orden, och adressen används inte till dem.</li>
+<li>Du kan stänga av kontrollen i appen: <em>Sök efter uppdateringar vid start</em>. Då skickas ingenting, och din kopia räknas inte.</li>
 </ul>
 <details class="tp-proof">
 <summary><span class="tp-fold-t">Koden bakom, och hur du kontrollerar det</span></summary>
 <div class="tp-proof-body">
 <h3>Så ser det ut</h3>
-<p class="tp-ex-h">Varje rad som uppdateringskontrollen skickar om appen (den sista raden är ett av tre ord):</p>
+<p class="tp-ex-h">Varje rad som uppdateringskontrollen skickar om appen (versionsraden är ett av tre ord; räkneraden, från versionen efter 1.7.1, är här en kopias allra första kontroll):</p>
 <!--tp:ex updates lines-->
 <h3>Koden</h3>
-<p>User agent och raden om versionen, och var de läggs på anropet:</p>
+<p>User agent, raden om versionen och räkneraden, och var de läggs på anropet – räkneraden bara på dopeiptv.orgs eget anrop, aldrig GitHubs:</p>
 <!--tp:code updates headers-->
 <h3>Kontrollera det själv</h3>
 <blockquote class="tp-ask" data-for="updates"><p>Här nedan finns kod från dopeIPTV, en tv-spelare med öppen källkod – den del som letar efter uppdateringar. Förklara på enkel svenska, steg för steg, vad den skickar. Granska den sedan kritiskt: vad avslöjar anropet om personen eller hens dator? Peka ut svagheter och vad koden inte skyddar mot. Gissa inte: säg till om något beror på kod som inte finns med här.</p></blockquote>
