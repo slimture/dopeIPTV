@@ -391,3 +391,45 @@ def test_the_nerd_page_lists_its_parts_and_what_is_changed(app, settings):
     switch.setChecked(False)
     assert all(not r.isVisibleTo(page) for r in rows)
     page.hide()
+
+
+def test_the_picture_on_its_own_thread_is_nerd_players_and_holds_without_nerd(app, settings, monkeypatch):
+    """Draw the picture on its own thread: on Nerd > Player (Picture & sound
+    held it up to 1.7.1), stored only once switched, and a choice made holds
+    with Nerd off - core/video_mode reads it whatever Nerd says, so a way
+    out once taken stays taken."""
+    from dopeiptv.core import video_mode
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui import nerd_settings
+    from dopeiptv.ui.settings_ui import SettingsPage, ToggleSwitch
+    monkeypatch.delenv(video_mode.ENV, raising=False)
+    page = SettingsPage("nerd", "Nerd", "")
+    blank = lambda k, sz, c: QPixmap(sz, sz)  # noqa: E731
+    pages = {}
+    for key in ("net", "boxes", "player", "serve", "diag"):
+        sp = SettingsPage(f"nerd_{key}", key.title(), "")
+        sp.icon_kind, sp.icon_base = "knobs", blank
+        pages[key] = sp
+    commit = nerd_settings.build(page, settings, QDialog(), pages=pages, open_page=lambda k: None)
+    sw = [s for p in pages.values() for s in p.findChildren(ToggleSwitch)
+          if s.accessibleName() == tr("setting_video_thread")]
+    assert len(sw) == 1 and sw[0] in pages["player"].findChildren(ToggleSwitch)
+    assert sw[0].isChecked() == video_mode.default_on_here()
+    stored: dict = {}
+    commit(lambda k, v: stored.__setitem__(k, v))
+    assert video_mode.SETTING not in stored            # untouched: the default stays this copy's
+    sw[0].setChecked(False)
+    commit(lambda k, v: stored.__setitem__(k, v))
+    assert stored[video_mode.SETTING] == "false"
+    settings.setValue(video_mode.SETTING, "false")
+    settings.setValue("nerd_enabled", "false")
+    assert video_mode.wanted(settings) == (False, "switched off in Settings")
+
+
+def test_picture_and_sound_leaves_the_own_thread_to_nerd():
+    import inspect
+
+    from dopeiptv.ui import set_watch
+    src = inspect.getsource(set_watch.build_audio)
+    assert "video_mode.SETTING" not in src and "c.toggle(\n        tr(\"setting_video_thread\")" not in src
+    assert 'tr("setting_video_thread")' in src           # named in the link row to Nerd > Player

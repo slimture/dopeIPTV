@@ -297,19 +297,11 @@ def build_audio(ctx: SettingsContext) -> None:
         # Direct's zero-copy needs the GPU's render node handed to a new
         # render context, and EGL on X11, both at a start (core/hwdec.py).
         c.note(tr("setting_hwdec_linux_note").format(direct=tr("option_hwdec_direct")))
-    # How the picture is drawn (media/video_thread.py): this copy's
-    # default (off in a release on macOS) until the person chooses;
-    # read when the player is made.
-    from ..core import video_mode
-    chose = video_mode.choice(win.settings)
-    video_thread_default = video_mode.default_on_here()
-    video_thread_box = c.toggle(
-        tr("setting_video_thread"),
-        chose == "on" if chose else video_thread_default,
-        tr("setting_video_thread_hint"))
+    # How the picture is drawn is Nerd > Player's (a way out when it
+    # misbehaves, not an everyday choice): named in the link.
     nerd_link(c, "set_link_picture",
               [tr("nerd_spdif"), tr("nerd_sync"), tr("nerd_interpolation"),
-               tr("nerd_adelay"), tr("nerd_card_mpv")], "player")
+               tr("nerd_adelay"), tr("setting_video_thread"), tr("nerd_card_mpv")], "player")
 
     def commit_audio(put, changed: set, final: bool) -> None:
         put("audio_lang", alang_box.currentData())
@@ -326,11 +318,6 @@ def build_audio(ctx: SettingsContext) -> None:
         put("sub_color", sub_color_box.currentData())
         put("sub_background", flag(sub_box_box))
         put("aspect_mode", aspect_box.currentData())
-        # Stored once it is chosen: OK with nothing touched writes
-        # nothing, and the default stays this copy's.
-        if (video_thread_box.isChecked() != video_thread_default
-                or win.settings.value(video_mode.SETTING) is not None):
-            put(video_mode.SETTING, flag(video_thread_box))
         put("hwdec_mode", hwdec_box.currentData())
         if "hwdec_mode" in changed and win.player:
             # Stage it for the next mpv build (a fresh core reads the

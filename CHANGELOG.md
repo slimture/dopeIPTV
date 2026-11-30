@@ -43,6 +43,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   once the app starts again. Where zero-copy cannot start, direct falls
   back to "On - safe", never to the CPU - on every system. "On - safe"
   finds VA-API on Wayland with older drivers too.
+- "Draw the picture on its own thread" moved from Settings → Picture and
+  sound to Nerd → Player: it is on by default everywhere and the app falls
+  back by itself when it cannot start, so it is a way out for
+  troubleshooting rather than an everyday choice. A choice already made
+  still holds, with Nerd on or off, and `DOPEIPTV_VIDEO_THREAD=0` still
+  turns it off.
 
 ### Added
 

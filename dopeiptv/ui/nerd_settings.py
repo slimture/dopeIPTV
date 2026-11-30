@@ -745,6 +745,16 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     sync.currentIndexChanged.connect(pic_line.changed)
     interp.toggled.connect(pic_line.changed)
     c.note(tr("nerd_applies_now"))
+    # How the picture is drawn (media/video_thread.py, core/video_mode.py):
+    # this copy's default until the person chooses, then theirs whether
+    # Nerd is on or not - a way out that stays taken. Read as the player is
+    # made; Diagnostics shows which way it draws now.
+    from ..core import video_mode
+    chose = video_mode.choice(ctx.settings)
+    own_thread = ToggleSwitch(chose == "on" if chose else video_mode.default_on_here())
+    own_thread.setAccessibleName(tr("setting_video_thread"))
+    c.row(tr("setting_video_thread"), own_thread, tr("setting_video_thread_hint"),
+          search="video thread drawing render OpenGL troubleshoot")
 
     # -- the player: channel start and buffer --------------------------------------------------
     c = at("player").card(tr("nerd_card_start"))
@@ -853,6 +863,9 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
         put("nerd_spdif", ",".join(k for (k, _l), chip in zip(SPDIF_LABELS, spdif, strict=True) if chip.isChecked()))
         put("nerd_video_sync", sync.currentData())
         put("nerd_interpolation", "true" if interp.isChecked() else "false")
+        # Stored once chosen (commit writes a key nobody stored only when it
+        # differs from what the page showed).
+        put(video_mode.SETTING, "true" if own_thread.isChecked() else "false")
         put("nerd_probe", probe.currentData())
         put("nerd_demux_max_mb", cache.currentData())
         put("nerd_mpv_config_dir", conf_dir.text().strip())

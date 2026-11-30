@@ -38,11 +38,8 @@ has two profiles or more.
   it was on Playback), `sub_mode`, `sub_lang`, `sub_lang2`, `sub_live` (subtitles on live channels too, or films and series alone) (this profile's; the language picks a teletext subtitle page too; the page chosen per channel in the player's menu is `teletext_pages`, no row)
 - How subtitles look: `sub_scale`, `sub_color`, `sub_background`
 - Video: `aspect_mode`, `video_deinterlace`, `video_sharpen`, `video_tonemapping`
-- Decoding: `hwdec_mode`; `video_own_thread` (the picture drawn on a thread
-  of its own; off falls back to the window's thread, also
-  `DOPEIPTV_VIDEO_THREAD=0`; stored only once chosen - on by default
-  everywhere, a release on macOS too since 1.6.3); link → Nerd › Player (passthrough, video sync,
-  interpolation, audio delay per channel, mpv)
+- Decoding: `hwdec_mode`; link → Nerd › Player (passthrough, video sync,
+  interpolation, audio delay per channel, the picture on its own thread, mpv)
 
 **Guide** (`guide`)
 - (untitled): `epg_upcoming_count`, `guide_now_line`
@@ -287,7 +284,11 @@ while Nerd is on, and so are the link rows that lead to them.
 - Channel numbers: `nerd_numbers_keep`; number all, clear (`nerd_chno_<source id>`)
 
 **Player** (`nerd_player`)
-- Picture and sound: `nerd_spdif`, `nerd_video_sync`, `nerd_interpolation`
+- Picture and sound: `nerd_spdif`, `nerd_video_sync`, `nerd_interpolation`;
+  `video_own_thread` (the picture drawn on a thread of its own - on by
+  default everywhere; off draws on the window's thread, also
+  `DOPEIPTV_VIDEO_THREAD=0`; stored only once chosen, and a choice made
+  holds whether Nerd is on or not; it was on Picture & sound up to 1.7.1)
 - Channel start and buffer: `nerd_probe`, `nerd_demux_max_mb`, `nerd_adelay_per_channel`
 - Low latency: `nerd_low_latency`
 - Adaptive streams (HLS): `nerd_hls_quality`, `nerd_hls_max_kbps`
