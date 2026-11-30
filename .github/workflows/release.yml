@@ -545,7 +545,16 @@ jobs:
             docker run --rm -v "$PWD:/work:ro" "$img" bash -c '
               set -e
               export DEBIAN_FRONTEND=noninteractive
-              apt-get update -qq
+              # A mirror that does not answer leaves apt-get update with a
+              # warning and no lists at all, and the install below finding
+              # nothing: archive.ubuntu.com timed out on both Ubuntu images
+              # once (30 Nov 2026). Asked again, with growing waits, until a
+              # package it needs is listed.
+              for try in 1 2 3 4 5; do
+                apt-get update -qq -o Acquire::Retries=3 || true
+                apt-cache show libgl1 >/dev/null 2>&1 && break
+                if [ "$try" -lt 5 ]; then sleep $((try * 20)); fi
+              done
               apt-get install -y -qq --no-install-recommends \
                 libgl1 libegl1 libglib2.0-0 libfontconfig1 libfreetype6 \
                 libharfbuzz0b libexpat1 \
