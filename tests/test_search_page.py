@@ -270,6 +270,8 @@ def test_the_guide_weeks_go_a_while_after_the_page_is_left(monkeypatch):
     w._sa_page_shown(False)
     timer.fire()
     assert released == [1]
+    # The films and series with them, on the page's own worker (#57).
+    assert any(fn == w._sa_sources.release_lists for fn, _ok in _jobs)
     w._search_profile_changed()                      # another profile: at once
     assert released == [1, 1]
     w.playlist_store.items.pop("b")                  # a source removed (or edited)

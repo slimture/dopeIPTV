@@ -547,3 +547,101 @@ def test_which_sources_are_searched():
     assert [p["id"] for p in ss.searchable(pls)] == ["a", "b"]
     assert ss.signature({"server": "x"}) != ss.signature({"server": "y"})
     assert ss.source_of({"id": "b", "server": "http://s"}).name == "http://s"
+
+
+# -- the films and series let go once the page is left (#57) ---------------------
+
+
+class _Holding(_Client):
+    """A client that holds its films and series already (memory or disk)."""
+
+    def __init__(self, *a, held=True, held_cats=(), **k):
+        super().__init__(*a, **k)
+        self._held, self._held_cats = held, list(held_cats)
+
+    def held_vod(self):
+        self.asked.append("held_vod")
+        return (self._vod, self._held_cats) if self._held else None
+
+    def held_series(self):
+        self.asked.append("held_series")
+        return (self._series, self._held_cats) if self._held else None
+
+    def vod_categories(self):
+        self.asked.append("vod_cats")
+        return []
+
+
+def _three(client):
+    store = ss.Sources(make_client=lambda pl: client)
+    return store, _plan(key=("k",))
+
+
+def test_films_and_series_are_let_go_and_read_back_from_what_the_source_holds():
+    client = _Holding(live=[{"stream_id": 1, "name": "Kanal"}],
+                      vod=[{"stream_id": 7, "name": "Film"}],
+                      series=[{"series_id": 9, "name": "Serie"}])
+    store, plan = _three(client)
+    cat = store.catalogue(plan)
+    assert len(cat.channels) == len(cat.movies) == len(cat.series) == 1
+    assert [a for a in client.asked if a in ("live", "vod", "series")] == ["live", "vod", "series"]
+    assert store.release_lists() == 2
+    assert store.ready(plan) is None
+    # Every source keeps its channels: a catalogue of their own.
+    chans = store.channels_ready(plan)
+    assert chans is not None and [r["name"] for r in chans.channels] == ["Kanal"]
+    assert chans.movies == [] and chans.series == []
+    client.asked.clear()
+    again = store.catalogue(plan)
+    assert [r["name"] for r in again.movies] == ["Film"]
+    assert [r["name"] for r in again.series] == ["Serie"]
+    # Nothing asked of the source but what it holds (and its categories,
+    # none being held); the channels as read before.
+    assert "vod" not in client.asked and "series" not in client.asked
+    assert "live" not in client.asked
+    assert client.asked.count("held_vod") == 1 and client.asked.count("held_series") == 1
+
+
+def test_a_source_that_holds_none_is_asked_as_before():
+    client = _Holding(vod=[{"stream_id": 7, "name": "Film"}], held=False)
+    store, plan = _three(client)
+    store.catalogue(plan)
+    store.release_lists()
+    client.asked.clear()
+    store.catalogue(plan)
+    assert "held_vod" in client.asked and "vod" in client.asked
+
+
+def test_a_refresh_asks_the_source_not_what_it_holds():
+    client = _Holding(vod=[{"stream_id": 7, "name": "Film"}])
+    store, plan = _three(client)
+    store.catalogue(plan)
+    store.release_lists()
+    store.drop(plan.source.id)
+    client.asked.clear()
+    store.catalogue(plan)
+    assert "vod" in client.asked and "held_vod" not in client.asked
+
+
+def test_held_categories_are_used_as_held():
+    client = _Holding(vod=[{"stream_id": 7, "name": "Film", "category_id": "5"}],
+                      held_cats=[{"category_id": "5", "category_name": "Drama"}])
+    store, plan = _three(client)
+    store.catalogue(plan)
+    store.release_lists()
+    client.asked.clear()
+    cat = store.catalogue(plan)
+    assert cat.category("movies", cat.movies[0]) == "Drama"
+    assert "vod_cats" not in client.asked
+
+
+def test_what_a_worker_reads_while_they_are_let_go_is_not_kept():
+    client = _Holding(vod=[{"stream_id": 7, "name": "Film"}])
+    store, plan = _three(client)
+    old = store._lists_gen
+    store.release_lists()
+    store._read_kept(plan, 0, client, "vod", "vod_streams", "vod_categories", lists_gen=old)
+    assert "vod" not in (store._rows.get(plan.source.id) or ("", {}))[1]
+    # The channels are no films or series: kept whatever the generation.
+    store._read_kept(plan, 0, client, "live", "live_streams", "live_categories", lists_gen=old)
+    assert "live" in store._rows[plan.source.id][1]

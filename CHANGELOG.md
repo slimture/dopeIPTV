@@ -70,7 +70,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   its catalogue five minutes after the last lookup, and TV mode's search of
   its index five minutes after the last search while it is not on screen;
   each reads it back from the copy on disk when it is wanted again - about a
-  second for 200,000 titles, on a worker - not from the provider (#57).
+  second for 200,000 titles, on a worker - not from the provider. The
+  Search page does the same with every source's films and series five
+  minutes after you leave it, as it already did with the guide; the
+  channels stay, for Every source (#57).
 - The AppImage and the .deb play with mpv 0.42 and FFmpeg 9.0, built for
   them from the projects' own sources, instead of Ubuntu 22.04's mpv 0.34
   and FFmpeg 4.4. They still run on Ubuntu 22.04, Debian 12 and everything

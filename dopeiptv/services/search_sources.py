@@ -129,6 +129,36 @@ def _read(client: Any, mode: str, list_fn: str, cats_fn: str
     return rows, cats, ""
 
 
+#: What a client holds of each kind let go here without asking it
+#: (Sources.release_lists): its films and series - the channels stay, Every
+#: source reads them.
+_HELD = {"vod": "held_vod", "series": "held_series"}
+
+
+def _read_held(client: Any, mode: str, cats_fn: str) -> tuple[list, list | None, str] | None:
+    """(rows, categories, "") of *mode* as *client* holds them already -
+    in memory or its copy on disk -, None when it holds none: the rows never
+    asked of the source; its categories only where none are held."""
+    fn = getattr(client, _HELD.get(mode, ""), None)
+    if not callable(fn):
+        return None
+    try:
+        got = fn()
+    except Exception:
+        return None
+    if not got:
+        return None
+    rows, cats = got
+    held: list | None = list(cats or [])
+    if not held:
+        try:
+            cfn = getattr(client, cats_fn, None)
+            held = list(cfn() or []) if callable(cfn) else []
+        except Exception:
+            held = None
+    return list(rows or []), held, ""
+
+
 #: Every group of rows a catalogue has.
 _GROUPS = tuple(g for g, *_rest in _LISTS)
 
@@ -259,6 +289,12 @@ class Sources:
         # a worker read under an older one is not kept: it uses it, once.
         self._gen: dict[str, int] = {}
         self._weeks_gen = 0
+        # A source's films and series let go since they were read
+        # (release_lists): read back from what it holds, not asked of it -
+        # and the generation of that, so what a worker reads meanwhile is
+        # not kept.
+        self._gone: dict[str, set[str]] = {}
+        self._lists_gen = 0
 
     # -- clients --------------------------------------------------------------------
 
@@ -299,15 +335,16 @@ class Sources:
             if have is not None:
                 return have
             with self._lock:
-                gen = self._gen.get(pid, 0)
+                gen, lists_gen = self._gen.get(pid, 0), self._lists_gen
             try:
                 client = plan.client if plan.client is not None else self.client(plan.playlist)
-                cat = build_catalogue(plan, client, partial(self._read_kept, plan, gen))
+                cat = build_catalogue(plan, client, partial(self._read_kept, plan, gen,
+                                                            lists_gen=lists_gen))
             except Exception as e:
                 log.info("search: a source could not be read (%s)", type(e).__name__)
                 cat = sa.Catalogue(plan.source, partial=sa.FAILED)
             with self._lock:
-                if gen == self._gen.get(pid, 0):
+                if gen == self._gen.get(pid, 0) and lists_gen == self._lists_gen:
                     self._cats[pid] = (plan.key, cat)
                     self._sigs[pid] = signature(plan.playlist)
             log.info("search: %s - %d channels, %d films, %d series%s", plan.source.kind,
@@ -316,25 +353,32 @@ class Sources:
             return cat
 
     def _read_kept(self, plan: Plan, gen: int, client: Any, mode: str, list_fn: str,
-                   cats_fn: str) -> tuple[list, list | None, str]:
+                   cats_fn: str, lists_gen: int | None = None
+                   ) -> tuple[list, list | None, str]:
         """(worker) One kind of the source's lists: asked of it once while
         the source is as it was (its client's list cache lasts minutes - asked
-        again, a big catalogue came down once more). A portal's is read anew
-        each time: only what it holds, nothing asked. A read that failed is
-        not kept."""
+        again, a big catalogue came down once more). Let go since
+        (release_lists): read back from what the client holds - its copy on
+        disk -, asked of the source only when it holds none. A portal's is
+        read anew each time: only what it holds, nothing asked. A read that
+        failed is not kept."""
         if getattr(client, "paged_lists", False):
             return _read(client, mode, list_fn, cats_fn)
         pid, sig = plan.source.id, signature(plan.playlist)
         with self._lock:
             have = self._rows.get(pid)
             kept = have[1].get(mode) if have is not None and have[0] == sig else None
+            again = mode in self._gone.get(pid, ())
         if kept is not None:
             return kept
-        got = _read(client, mode, list_fn, cats_fn)
+        got = (_read_held(client, mode, cats_fn) if again else None) \
+            or _read(client, mode, list_fn, cats_fn)
         if got[2] != sa.FAILED:
             with self._lock:
                 if gen != self._gen.get(pid, 0):
                     return got              # the source was let go meanwhile
+                if mode in _HELD and lists_gen is not None and lists_gen != self._lists_gen:
+                    return got              # its films and series let go meanwhile
                 have = self._rows.get(pid)
                 if have is None or have[0] != sig:
                     have = self._rows[pid] = (sig, {})
@@ -720,7 +764,7 @@ class Sources:
     def _stores(self) -> tuple[dict, ...]:
         """Everything kept per source."""
         return (self._clients, self._cats, self._chans, self._guides, self._now,
-                self._rows, self._sigs, self._texts, self._tx)
+                self._rows, self._sigs, self._texts, self._tx, self._gone)
 
     def forget(self, keep: Iterable[str] = ()) -> None:
         """Everything of the sources not in *keep* let go (removed ones)."""
@@ -763,8 +807,48 @@ class Sources:
 
     def drop(self, pid: str) -> None:
         """One source's catalogue and guide week made anew next time (its
-        lists were refreshed)."""
+        lists were refreshed): asked of it, not read back."""
         with self._lock:
             for store in (self._cats, self._chans, self._guides, self._now, self._rows,
-                          self._texts):
+                          self._texts, self._gone):
                 store.pop(pid, None)
+
+    def release_lists(self) -> int:
+        """(a worker) Every source's films and series let go - its
+        catalogue, and its lists as read - the channels kept, as a catalogue
+        of their own where none is (Every source reads them). Read back from
+        what each source holds when next asked for (_read_kept), not asked of
+        it; what a worker reads meanwhile is not kept. Freed here, on the
+        caller's thread. How many rows went (#57)."""
+        gone: list[Any] = []
+        rows = 0
+        read: set[str] = set()                  # sources whose lists as read went
+        with self._lock:
+            self._lists_gen += 1
+            cats = list(self._cats.items())
+            self._cats.clear()
+            for pid, (_sig, kinds) in self._rows.items():
+                for mode in _HELD:
+                    got = kinds.pop(mode, None)
+                    if got is not None:
+                        gone.append(got)
+                        rows += len(got[0])
+                        read.add(pid)
+                        self._gone.setdefault(pid, set()).add(mode)
+        for pid, (key, cat) in cats:
+            if pid not in read:                 # a portal's: its catalogue alone
+                rows += len(cat.movies) + len(cat.series)
+            if not cat.channels:
+                continue
+            own = sa.Catalogue(cat.source, list(cat.channels),
+                               categories={sa.MODES["channels"]:
+                                           cat.categories.get(sa.MODES["channels"]) or {}},
+                               renamed={sa.MODES["channels"]:
+                                        cat.renamed.get(sa.MODES["channels"]) or {}},
+                               partial=cat.partial)
+            with self._lock:
+                have = self._chans.get(pid)
+                if (have is None or have[0] != key) and pid in self._sigs:
+                    self._chans[pid] = (key, own)
+        del cats, gone
+        return rows

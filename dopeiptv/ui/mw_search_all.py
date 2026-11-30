@@ -149,12 +149,23 @@ class _SearchAllMixin:
             timer.start()
 
     def _sa_release_guides(self) -> None:
-        """Every guide week let go now (one a worker reads is not kept)."""
+        """Every guide week let go now (one a worker reads is not kept), and
+        every source's films and series - its catalogue and its lists as
+        read - on the page's own worker, where they are freed: read back from
+        what each source holds when the page is next used, not asked of it
+        (services/search_sources.Sources.release_lists, #57)."""
         store = self._sa_sources
         if store is not None:
             gone = store.release_guides()
             if gone:
                 log.info("search: %d guide weeks let go", gone)
+            run_async(self._sa_pool(0), store.release_lists, self._sa_lists_let_go,
+                      lambda _e: None)
+
+    @staticmethod
+    def _sa_lists_let_go(rows: int) -> None:
+        if rows:
+            log.info("search: %d films and series let go", rows)
 
     def _search_sources_changed(self) -> None:
         """A source added, removed or edited (the avatar shows it): what was
