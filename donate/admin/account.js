@@ -45,13 +45,35 @@
     msgBox.className = "msg" + (ok && !err ? " ok" : "");
     msgBox.hidden = !msgBox.textContent;
   }
-  function card(title, lede) {
+  function card(title, lede, aside) {
     const c = mk("section", "card acct");
     const head = mk("div", "card-head");
     head.append(mk("h2", "", title));
+    if (aside) { head.append(aside); }
     c.append(head);
     if (lede) { c.append(mk("p", "muted lede", lede)); }
     return c;
+  }
+  // One way in, or one person: its name and a line about it, the actions on
+  // the right of the same line, what it opens under it.
+  function section(title, line, state) {
+    const sec = mk("div", "acct-sec");
+    const head = mk("div", "acct-sec-head");
+    const text = mk("div", "a-main");
+    const name = mk("strong", "", title);
+    if (state) { name.append(" ", mk("span", "pill" + (state.on ? "" : " off"), state.text)); }
+    text.append(name);
+    if (line) { text.append(mk("span", "muted", line)); }
+    const acts = mk("div", "a-acts");
+    head.append(text, acts);
+    const body = mk("div", "acct-sec-body");
+    sec.append(head, body);
+    return { sec: sec, acts: acts, body: body };
+  }
+  function initials(name, user) {
+    const words = String(name || user || "?").trim().split(/\s+/).filter(Boolean);
+    const two = words.length > 1 ? words[0][0] + words[words.length - 1][0] : (words[0] || "?")[0];
+    return two.toUpperCase();
   }
 
   // -- before the first admin: still on nginx's password ---------------------------
@@ -85,41 +107,46 @@
 
   // -- your own sign-in ----------------------------------------------------------------
   function drawMe(me) {
-    const c = card("How you sign in", "Signed in as " + me.name + " (" + me.user + ").");
+    const c = card("How you sign in", null, mk("span", "muted", "Signed in as " + me.name + " (" + me.user + ")"));
+    const n = me.passkeys.length;
+
     // Passkeys
-    c.append(mk("h3", "subhead", "Passkeys"));
-    const list = mk("ul", "acct-list");
-    me.passkeys.forEach((pk) => {
-      const li = mk("li");
-      const text = mk("div", "a-main");
-      text.append(mk("strong", "", pk.name), mk("span", "muted", "Added " + when(pk.added) + " · last used " + when(pk.used)));
-      const acts = mk("div", "a-acts");
-      acts.append(
-        button("Rename", "link", () => {
-          const label = window.prompt("A name for this passkey", pk.name);
-          return label === null ? null : api("passkey-rename", { id: pk.id, label: label }).then(draw);
-        }),
-        button("Remove", "link danger", () => {
-          if (!window.confirm("Remove the passkey “" + pk.name + "”? It also stays on the device until you delete it there.")) { return null; }
-          return api("passkey-remove", { id: pk.id }).then(draw);
-        }));
-      li.append(text, acts);
-      list.append(li);
-    });
-    if (!me.passkeys.length) { list.append(mk("li", "muted", "None yet.")); }
-    c.append(list);
+    const pk = section("Passkeys", n ? (n === 1 ? "One device" : n + " devices") + " can sign you in with a fingerprint, face or PIN."
+      : "None yet. A passkey is the safest way in: nothing to type, nothing to steal.");
     if (P.supported()) {
-      c.append(button("Add a passkey on this device", "btn-primary", () => api("passkey-options")
+      pk.acts.append(button("Add a passkey", n ? "btn btn-small" : "btn-primary btn-small", () => api("passkey-options")
         .then((opts) => P.create(opts))
         .then((cred) => api("passkey-add", { credential: cred, label: P.label() }))
         .then(() => { draw(); note(null, "Passkey added."); })));
     } else {
-      c.append(mk("p", "muted", "This browser cannot make passkeys."));
+      pk.acts.append(mk("span", "muted", "Not in this browser"));
     }
+    if (n) {
+      const list = mk("ul", "acct-list keys");
+      me.passkeys.forEach((key) => {
+        const li = mk("li");
+        const text = mk("div", "a-main");
+        text.append(mk("span", "", key.name), mk("span", "muted", "Added " + when(key.added) + " · last used " + when(key.used)));
+        const acts = mk("div", "a-acts");
+        acts.append(
+          button("Rename", "link", () => {
+            const label = window.prompt("A name for this passkey", key.name);
+            return label === null ? null : api("passkey-rename", { id: key.id, label: label }).then(draw);
+          }),
+          button("Remove", "link danger", () => {
+            if (!window.confirm("Remove the passkey “" + key.name + "”? It also stays on the device until you delete it there.")) { return null; }
+            return api("passkey-remove", { id: key.id }).then(draw);
+          }));
+        li.append(text, acts);
+        list.append(li);
+      });
+      pk.body.append(list);
+    }
+    c.append(pk.sec);
 
     // Password
-    c.append(mk("h3", "subhead", "Password"));
-    c.append(mk("p", "muted", me.password ? "Set. Your password manager can keep it." : "None: you sign in with a passkey."));
+    const pw = section("Password", me.password ? "Your password manager can keep it." : "You sign in with a passkey.",
+      me.password ? { on: true, text: "Set" } : { on: false, text: "None" });
     const pwForm = mk("form", "acct-form");
     const user = input("text", "username", { value: me.user, readOnly: true });
     user.hidden = true;                       // for the password manager, which pairs it with the new password
@@ -129,15 +156,17 @@
     pwForm.append(user);
     if (me.password) { pwForm.append(field("Current password", cur)); }
     pwForm.append(field(me.password ? "New password" : "Password", nw), field("The same again", nw2));
+    const pwRow = mk("div", "acct-inline");
     const pwGo = mk("button", "btn-primary", "Save the password");
     pwGo.type = "submit";
-    pwForm.append(pwGo);
-    pwForm.hidden = true;
-    const pwOpen = button(me.password ? "Change the password" : "Set a password", "btn", () => {
+    const pwOpen = button(me.password ? "Change" : "Set a password", "btn btn-small", () => {
       pwForm.hidden = false;
       pwOpen.hidden = true;
       (me.password ? cur : nw).focus();
     });
+    pwRow.append(pwGo, button("Cancel", "btn quiet", () => { pwForm.reset(); pwForm.hidden = true; pwOpen.hidden = false; }));
+    pwForm.append(pwRow);
+    pwForm.hidden = true;
     pwForm.addEventListener("submit", (e) => {
       e.preventDefault();
       if (nw.value !== nw2.value) { note("The two passwords are not the same."); return; }
@@ -146,29 +175,38 @@
         .then(() => { draw(); note(null, "Password saved."); })
         .catch((err) => note(err)).then(() => { pwGo.disabled = false; });
     });
-    c.append(pwOpen, pwForm);
+    pw.acts.append(pwOpen);
+    pw.body.append(pwForm);
     if (me.password && me.passkeys.length) {
-      c.append(button("Remove the password (passkeys only)", "link danger", () => {
+      pw.body.append(button("Use passkeys only (remove the password)", "link danger quiet-link", () => {
         if (!window.confirm("Sign in with passkeys only? The password and its authenticator codes go.")) { return null; }
         return api("password-remove").then(draw);
       }));
     }
+    c.append(pw.sec);
 
     // Authenticator
-    c.append(mk("h3", "subhead", "Authenticator app"));
-    if (!me.password) {
-      c.append(mk("p", "muted", "Codes go with a password; a passkey needs none."));
-    } else if (me.totp) {
-      c.append(mk("p", "muted", "On: after the password, a sign-in asks for a code."));
-      const code = input("text", "one-time-code", { inputMode: "numeric", maxLength: 7, placeholder: "Code" });
+    const ta = section("Authenticator app",
+      !me.password ? "Codes go with a password; a passkey needs none."
+        : me.totp ? "After the password, a sign-in asks for a six-digit code."
+          : "Turn it on, and a sign-in with the password also asks for a code from your phone.",
+      me.password ? (me.totp ? { on: true, text: "On" } : { on: false, text: "Off" }) : null);
+    if (me.password && me.totp) {
       const row = mk("div", "acct-inline");
-      row.append(code, button("Turn off", "btn", () => api("totp-remove", { code: code.value }).then(() => { draw(); note(null, "Codes turned off."); })));
-      c.append(row);
-    } else {
-      c.append(mk("p", "muted", "Off. Turn it on, and a sign-in with the password also asks for a six-digit code from your phone."));
+      const code = input("text", "one-time-code", { inputMode: "numeric", maxLength: 7, placeholder: "Code from the app" });
+      row.append(code, button("Turn off", "btn danger", () => api("totp-remove", { code: code.value })
+        .then(() => { draw(); note(null, "Codes turned off."); })));
+      row.hidden = true;
+      const off = button("Turn off…", "btn btn-small", () => { row.hidden = false; off.hidden = true; code.focus(); });
+      ta.acts.append(off);
+      ta.body.append(row);
+    } else if (me.password) {
       const box = mk("div", "totp-setup");
-      c.append(button("Turn on", "btn", () => api("totp-begin").then((t) => totpSetup(box, t))), box);
+      const on = button("Turn on", "btn btn-small", () => api("totp-begin").then((t) => { on.hidden = true; totpSetup(box, t); }));
+      ta.acts.append(on);
+      ta.body.append(box);
     }
+    c.append(ta.sec);
     return c;
   }
   function totpSetup(box, t) {
@@ -197,16 +235,21 @@
 
   // -- the other admins ---------------------------------------------------------------------
   function drawAdmins(res) {
-    const c = card("Admins", "Everyone here sees the same statistics and support payments, and can invite or remove an admin.");
-    const list = mk("ul", "acct-list");
+    const form = mk("form", "acct-form two invite-form");
+    const open = button("Invite an admin", "btn btn-small", () => { form.hidden = false; open.hidden = true; user.focus(); });
+    const c = card("Admins", "Everyone here sees the same statistics and support payments, and can invite or remove an admin.", open);
+    const list = mk("ul", "acct-list people");
     res.admins.forEach((a) => {
       const li = mk("li");
+      const who = mk("div", "a-who");
       const text = mk("div", "a-main");
       const ways = [a.passkeys ? a.passkeys + (a.passkeys === 1 ? " passkey" : " passkeys") : "", a.password ? "password" : "",
                     a.totp ? "authenticator" : ""].filter(Boolean).join(", ");
-      text.append(mk("strong", "", a.name + (a.me ? " (you)" : "")),
-                  mk("span", "muted", a.user + " · " + (ways || "no way in yet") + " · since " + when(a.created)));
-      li.append(text);
+      const name = mk("strong", "", a.name);
+      if (a.me) { name.append(" ", mk("span", "pill off", "You")); }
+      text.append(name, mk("span", "muted", a.user + " · " + (ways || "no way in yet") + " · since " + when(a.created)));
+      who.append(mk("span", "avatar", initials(a.name, a.user)), text);
+      li.append(who);
       if (!a.me) {
         const acts = mk("div", "a-acts");
         acts.append(button("Remove", "link danger", () => {
@@ -219,24 +262,28 @@
     });
     res.invites.forEach((inv) => {
       const li = mk("li", "pending");
+      const who = mk("div", "a-who");
       const text = mk("div", "a-main");
-      text.append(mk("strong", "", (inv.name || inv.user) + " · invited"),
-                  mk("span", "muted", inv.user + " · the link works until " + when(inv.until)));
+      const name = mk("strong", "", inv.name || inv.user);
+      name.append(" ", mk("span", "pill wait", "Invited"));
+      text.append(name, mk("span", "muted", inv.user + " · the link works until " + when(inv.until)));
+      who.append(mk("span", "avatar", initials(inv.name, inv.user)), text);
       const acts = mk("div", "a-acts");
       acts.append(button("Cancel", "link danger", () => api("invite-cancel", { user: inv.user }).then(draw)));
-      li.append(text, acts);
+      li.append(who, acts);
       list.append(li);
     });
     c.append(list);
 
-    c.append(mk("h3", "subhead", "Invite an admin"));
-    const form = mk("form", "acct-form two");
     const user = input("text", "off", { required: true, placeholder: "e.g. anna", autocapitalize: "none", spellcheck: false });
     const name = input("text", "off", { placeholder: "Anna Andersson" });
     form.append(field("Sign-in name", user), field("Name, as shown", name));
+    const row = mk("div", "acct-inline");
     const go = mk("button", "btn-primary", "Make an invite link");
     go.type = "submit";
-    form.append(go);
+    row.append(go, button("Cancel", "btn quiet", () => { form.reset(); form.hidden = true; open.hidden = false; }));
+    form.append(row);
+    form.hidden = true;
     const out = mk("div", "invite-out");
     form.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -246,13 +293,13 @@
           const link = input("text", "off", { value: r.link, readOnly: true });
           link.className = "link-box";
           const copy = button("Copy", "btn", () => navigator.clipboard.writeText(r.link).then(() => note(null, "Copied.")));
-          const row = mk("div", "acct-inline");
-          row.append(link, copy);
+          const box = mk("div", "acct-inline");
+          box.append(link, copy);
           if (navigator.share) {
-            row.append(button("Share", "btn", () => navigator.share({ title: "dopeIPTV admin", url: r.link }).catch(() => null)));
+            box.append(button("Share", "btn", () => navigator.share({ title: "dopeIPTV admin", url: r.link }).catch(() => null)));
           }
           out.replaceChildren(mk("p", "", "Send this link to " + (name.value || user.value) +
-            " in a private message. It works once, until " + when(r.until) + "; it is shown only now."), row);
+            " in a private message. It works once, until " + when(r.until) + "; it is shown only now."), box);
           user.value = ""; name.value = "";
           drawList();
         })
@@ -265,15 +312,17 @@
 
   // -- signing out --------------------------------------------------------------------------
   function drawSessions() {
-    const c = card("Signing out", "This browser stays signed in for 400 days from your last visit.");
-    const row = mk("div", "acct-inline");
-    row.append(
-      button("Sign out here", "btn", () => P.post("/admin/auth/signout").then(() => location.replace("/admin/login"))),
-      button("Sign out everywhere", "btn danger", () => {
+    const c = mk("section", "card acct-out");
+    const text = mk("div", "a-main");
+    text.append(mk("h2", "", "Signing out"), mk("span", "muted", "This browser stays signed in for 400 days from your last visit."));
+    const acts = mk("div", "a-acts");
+    acts.append(
+      button("Sign out here", "btn btn-small", () => P.post("/admin/auth/signout").then(() => location.replace("/admin/login"))),
+      button("Sign out everywhere", "btn btn-small quiet danger", () => {
         if (!window.confirm("Sign out on all your devices, this one too?")) { return null; }
         return api("signout-all").then(() => location.replace("/admin/login"));
       }));
-    c.append(row);
+    c.append(text, acts);
     return c;
   }
 

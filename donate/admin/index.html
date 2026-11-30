@@ -211,7 +211,10 @@
     <div class="account" id="account"></div>
   </div>
 
-  <p class="foot">A page view counts when the page has opened in a real browser: it tells the
+  <footer class="foot">
+    <p><span id="updated"></span> Countries: IP Geolocation by <a href="https://db-ip.com">DB-IP</a>.</p>
+    <details class="foot-more"><summary>How it is counted</summary>
+    <p>A page view counts when the page has opened in a real browser: it tells the
     server so itself, without a cookie or an id - robots that never run it, and scripts, are
     left out. Likely robots that do run pages - a browser without a screen, or a Chrome, Edge
     or Firefox more than two years out of date, unless a pointer, touch or key said a person
@@ -225,9 +228,9 @@
     The app updating itself shows in the visitor log too, marked, but is never a visit: when,
     the file, the version it came from, the system and the country - no address. One from your
     own network is shown and marked, and not counted.
-    Countries: IP Geolocation by <a href="https://db-ip.com">DB-IP</a>. Tips and monthly support
-    come from Stripe. While it is open, this page keeps itself up to date: it looks for new visits every
-    15 seconds and redraws what changed. <span id="updated"></span></p>
+    Tips and monthly support come from Stripe. While it is open, this page keeps itself up to date: it
+    looks for new visits every 15 seconds and redraws what changed.</p></details>
+  </footer>
 </main>
 <div class="tip" id="tip" hidden></div>
 </body>
