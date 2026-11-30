@@ -5,6 +5,16 @@ All notable changes to dopeIPTV, newest first. This project loosely follows
 [Semantic Versioning](https://semver.org/). Each release is also published, with
 downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/releases).
 
+## [Unreleased]
+
+### Fixed
+
+- Casting an episode from the player's cast button opened nothing: the
+  episode's address is built with its series, which a series' page sets
+  only for the moment it starts the episode. The series it plays with now
+  comes along, and an episode with nothing to build from (History's) goes
+  by the address it plays from.
+
 ## [1.7.1]
 
 ### Changed

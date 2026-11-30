@@ -192,6 +192,33 @@ assert w.can_cast_playing() is True
 w.cast_playing()
 assert cast.get("url") == "http://p/live/u/pw/9851.ts", cast
 
+# An episode playing from a series' page: the page sets its series only for
+# the moment it starts the episode, and the address is built with it - the
+# cast button found none afterwards and the window never opened (macOS
+# report, any system). The series it plays with comes along.
+FakeClient.episode_url = lambda self, eid, ext=None: "http://p/series/u/pw/%s.%s" % (eid, ext or "mp4")
+episode = {"id": "77", "title": "S01E02 - Pilot", "container_extension": "mkv", "episode_num": 2}
+w.player = FakePlayer()
+w.player.current_url = "/home/kalle/Videos/Show/S01E02.mkv"      # its download, played here
+w._playing_item = None
+w.series_ctx = None
+w._last_playback = {"kind": "episode", "item": episode, "url": "/home/kalle/Videos/Show/S01E02.mkv",
+                    "series_ctx": {"series_id": 12, "name": "Show"}}
+w.mode = "series"
+cast.clear()
+w.cast_playing()
+assert cast.get("url") == "http://p/series/u/pw/77.mkv", "built with its series: " + repr(cast)
+assert w.series_ctx is None, "the series only for the moment, as the page does"
+# One with no id to build from (History's): the address it plays from.
+w._last_playback = {"kind": "episode", "item": {"title": "S01E03"}, "url": "http://p/series/u/pw/78.mkv",
+                    "series_ctx": None}
+w.player.current_url = "http://p/series/u/pw/78.mkv"
+cast.clear()
+w.cast_playing()
+assert cast.get("url") == "http://p/series/u/pw/78.mkv", cast
+w.player.current_url = "http://p/live/u/pw/9851.ts"
+w._last_playback = None
+
 # The cast strip lives in the right-hand column, and that column is
 # draggable - so its width is not ours to assume. Pull it in and a plain row
 # does not stop at its contents' minimum: it goes on until the buttons are

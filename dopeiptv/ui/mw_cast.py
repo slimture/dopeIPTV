@@ -381,8 +381,13 @@ class _CastMixin(_CastMomentMixin):
         if p is None or not getattr(p, "current_url", None):
             return
         it = getattr(self, "_playing_item", None)
+        last = getattr(self, "_last_playback", None) or {}
+        # An episode's address is built with its series, which a series'
+        # page sets only for the moment it starts the episode: the series
+        # it plays with comes along here, or the cast window never opened.
+        series = last.get("series_ctx") if last.get("kind") == "episode" else None
         if not it:
-            it = (getattr(self, "_last_playback", None) or {}).get("item")
+            it = last.get("item")
         # The source it plays from - not the one in use when it was started
         # before a switch, by failover or from the Search page.
         mine = getattr(self, "_conn_player_source", None)
@@ -401,9 +406,21 @@ class _CastMixin(_CastMomentMixin):
                   "_url": p.current_url, "_cast_url": p.current_url}
             # An address opened by hand, from outside the source: on the TV
             # with none of its Nerd settings either, as in the player.
-            last = getattr(self, "_last_playback", None) or {}
             if not last.get("own_buffer", True) and last.get("url") == p.current_url:
                 it["_outside"] = self._from_outside(p.current_url)
+        elif last.get("kind") == "episode" and not (series and it.get("id") is not None) \
+                and not it.get("_url") and not it.get("_cast_url"):
+            # An episode with no id to build its address from (History's,
+            # a resumed one): the address it plays from, as above.
+            it = dict(it, _url=last.get("url") or p.current_url)
+        if series and not self.series_ctx:
+            saved = self.series_ctx
+            self.series_ctx = series
+            try:
+                self._open_cast_dialog(it, src or None)
+            finally:
+                self.series_ctx = saved
+            return
         self._open_cast_dialog(it, src or None)
 
     def can_cast_playing(self) -> bool:
