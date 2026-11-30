@@ -15,6 +15,7 @@ from collections import OrderedDict
 from typing import Any
 
 from ..core import teletext as ttx
+from ..core.local_buffer import own_buffer, rewind_off
 from ..core.log import log
 from ..i18n import tr
 
@@ -104,9 +105,9 @@ class _TeletextMixin:
     # -- the source the viewer asks -------------------------------------------------
 
     def teletext_state(self) -> tuple[str, ttx.Decoder | None, str]:
-        """("ok" / "no_teletext" / "error" / "no_buffer" / "not_live", the
-        channel's pages, its name) - and the buffer read for the channel
-        playing now, the one before let go."""
+        """("ok" / "no_teletext" / "error" / "no_buffer" / "rewind_off" /
+        "not_live", the channel's pages, its name) - and the buffer read for
+        the channel playing now, the one before let go."""
         p = getattr(self, "player", None)
         if not self._ttx_live_playing() or p is None:
             self._ttx_stop_feed()
@@ -116,7 +117,8 @@ class _TeletextMixin:
         session = getattr(p, "_dvr", None)
         if session is None:
             self._ttx_stop_feed()
-            return "no_buffer", None, title
+            off = rewind_off(getattr(self, "settings", None))
+            return ("rewind_off" if off else "no_buffer"), None, title
         decoders = self._ttx_decoders()
         decoder = decoders.get(key)
         if decoder is None:
@@ -159,8 +161,14 @@ class _TeletextMixin:
     def teletext_closed(self) -> None:
         self._ttx_stop_feed()
 
-    def teletext_open_settings(self) -> None:
+    def teletext_open_settings(self, state: str = "") -> None:
+        """Where the teletext viewer's button leads: Playback, where
+        rewinding live channels is turned on - or Nerd > Player while Nerd
+        keeps live channels in the player's memory."""
+        page = "playback"
+        if state == "no_buffer" and not own_buffer(getattr(self, "settings", None)):
+            page = "nerd_player"
         try:
-            self.open_settings(at_page="playback")
+            self.open_settings(at_page=page)
         except Exception as e:
             log.debug("teletext: settings not opened: %s", e)

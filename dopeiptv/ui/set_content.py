@@ -163,7 +163,7 @@ def build_sources(ctx: SettingsContext) -> None:
             # Ignore a stale answer if the selection moved on
             # meanwhile.
             if selected_pid() == pid:
-                account_lbl.setText(win._format_account(info))
+                account_lbl.setText(win._format_account(info, pid))
 
         account_of(pl, done)
 

@@ -117,7 +117,8 @@ def test_the_test_window_shows_each_step_and_copies_no_login(nerd_on):
         marks = {name: row.mark.text() for name, row in d.rows.items()}
         assert marks == {"dns": "✓", "tcp": "✓", "tls": "–", "login": "✓", "stream": "✓",
                          "speed": "✓"}
-        assert tr("conn_in_use", n=1, max=2) in d.rows["login"].more.text()
+        assert (tr("conn_count", n=1, max=2, own=0, others=1)
+                in d.rows["login"].more.text())
         assert d.again_btn.isEnabled() and d.close_btn.text() == tr("common_close")
         d.copy()
         text = QApplication.clipboard().text()
@@ -239,7 +240,7 @@ def test_a_multiview_cell_over_the_limit_is_asked_about():
     w.answer = 1                                   # Cancel
     assert not w._conn_ok_multiview(None, "http://h.example.com/b.ts")
     assert len(w.asked) == 1 and tr("conn_what_multiview") in w.asked[0]
-    assert tr("conn_over", max=2, n=2) in w.asked[0]
+    assert tr("conn_count_own", own=2, max=2) in w.asked[0]
     assert tr("conn_k_player") in w.asked[0] and tr("conn_k_multiview") in w.asked[0]
     w.answer = 0                                   # Go ahead anyway
     assert w._conn_ok_multiview(None, "http://h.example.com/b.ts")
@@ -260,9 +261,17 @@ def test_another_device_counts_while_the_providers_answer_is_fresh():
     w = _window(limit=None, player=_Player("http://h.example.com/live/u/p/1.ts"))
     w._conn_seen("pl1", {"user_info": {"max_connections": "3", "active_cons": "3"}}, own=1)
     v = w._conn_verdict(w._conn_uses())
-    assert v is not None and (v.limit, v.own, v.others, v.after) == (3, 1, 2, 4)
-    assert tr("conn_k_other") in w._conn_words(v)
-    assert tr("conn_times", what=tr("conn_k_other"), n=2) in w._conn_words(v)
+    assert v is not None and (v.limit, v.own, v.others, v.after) == (3, 1, 2, 4) and v.told
+    # The one sentence: the app's own and another device's apart.
+    said = w._conn_warning(v)
+    assert tr("conn_count", n=3, max=3, own=1, others=2) in said
+    assert tr("conn_used_by", who=tr("conn_k_player")) in said
+    # Not told lately: no other device claimed, the app's own said alone.
+    w._conns._seen.clear()
+    w._conn_seen("pl1", {"user_info": {"max_connections": "1"}}, own=1)
+    v = w._conn_verdict(w._conn_uses())
+    assert v is not None and not v.told and v.others == 0
+    assert tr("conn_count_own", own=1, max=1) in w._conn_warning(v)
 
 
 def test_the_recording_questions_carry_the_warning_when_over():
@@ -297,7 +306,7 @@ def test_a_tests_stream_beside_what_plays_is_asked_about_first():
     full = _window(limit=1, player=_Player("http://h.example.com/live/u/p/1.ts"))
     full.answer = 1
     assert not full._conn_ok_test("pl1")
-    assert tr("conn_over", max=1, n=1) in full.asked[0] and tr("conn_k_player") in full.asked[0]
+    assert tr("conn_count_own", own=1, max=1) in full.asked[0] and tr("conn_k_player") in full.asked[0]
     # What plays is another source's: this account has nothing of the app's.
     other = _window(player=_Player("http://h.example.com/live/u/p/1.ts"))
     assert other._conn_ok_test("pl2") and not other.asked
@@ -383,9 +392,16 @@ def test_account_details_say_how_many_are_in_use():
     from dopeiptv.ui.mw_settings import _SettingsMixin
     text = _SettingsMixin._format_account(None, {"user_info": {
         "status": "Active", "exp_date": None, "max_connections": "2", "active_cons": "1"}})
-    assert tr("conn_in_use", n=1, max=2) in text
+    assert tr("conn_count", n=1, max=2, own=0, others=1) in text
     only = _SettingsMixin._format_account(None, {"user_info": {"status": "Active", "active_cons": "1"}})
-    assert tr("conn_in_use_only", n=1) in only
+    assert tr("conn_count_open", n=1, own=0, others=1) in only
+    # In the window: the same sentence Nerd > Diagnostics says, the app's
+    # own told from another device's (the ledger, fed as it was asked).
+    w = _window(limit=None, player=_Player("http://h.example.com/live/u/p/1.ts"))
+    w._conn_seen("pl1", {"user_info": {"max_connections": "2", "active_cons": "2"}}, own=1)
+    shown = _SettingsMixin._format_account(w, {"user_info": {
+        "status": "Active", "max_connections": "2", "active_cons": "2"}}, "pl1")
+    assert tr("conn_count", n=2, max=2, own=1, others=1) in shown
 
 
 # -- a stream's server down: the next address ------------------------------------------------

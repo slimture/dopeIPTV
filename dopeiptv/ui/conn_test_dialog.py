@@ -217,12 +217,14 @@ class ConnTestDialog(QDialog):
         self.copied.hide()
         # The stream steps take one of the account's connections: beside
         # what plays from it, the window asks first (ui/mw_connections.py).
-        from .mw_connections import may_read_stream
-        stream = may_read_stream(self, str(self._source.get("id") or ""))
+        from .mw_connections import may_read_stream, own_connections
+        pid = str(self._source.get("id") or "")
+        stream = may_read_stream(self, pid)
         if sip.isdeleted(self):
             return
         self.test = ct.ConnTest(self._source, self._make_client, self._settings,
-                                speed_secs=self._speed_secs, stream=stream)
+                                speed_secs=self._speed_secs, stream=stream,
+                                own=own_connections(self, pid))
         for name, row in self.rows.items():
             row.show_step(ct.Step(name))
         self._show_needs(None)

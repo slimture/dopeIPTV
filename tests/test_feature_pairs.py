@@ -106,7 +106,7 @@ def test_a_cast_over_the_limit_is_asked_about_and_said_by_whom():
     w = _counting(limit=1, player=_Player(None, kept))
     assert not w._conn_ok_cast("http://h.example.com/live/u/p/2.m3u8")
     assert tr("conn_what_cast") in w.asked[0]
-    assert tr("conn_over", max=1, n=1) in w.asked[0] and tr("conn_k_buffer") in w.asked[0]
+    assert tr("conn_count_own", own=1, max=1) in w.asked[0] and tr("conn_k_buffer") in w.asked[0]
     w.answer = 0                                          # Go ahead anyway
     assert w._conn_ok_cast("http://h.example.com/live/u/p/2.m3u8")
     # Another cast in its place gives way; a file asks nothing.
@@ -135,7 +135,7 @@ def test_the_rewind_buffer_beside_a_cast_is_asked_about_unless_there_is_room():
     w.answer = 1
     w.client.max_connections = 1                          # the TV takes the one
     assert not w._conn_ok_cast_buffer(cast)
-    assert tr("conn_over", max=1, n=1) in w.asked[-1]
+    assert tr("conn_count_own", own=1, max=1) in w.asked[-1]
     assert tr("conn_k_cast") in w.asked[-1]
     w.asked.clear()
     w.client.max_connections = 2            # the player's own one handed over
@@ -487,7 +487,7 @@ w.client.max_connections = 1
 job = {"id": 999, "status": "recording", "url": "https://rec.example.com/live/9.ts",
        "title": "Rec", "stop": None}
 w.rec.jobs.append(job)
-over = tr("conn_over", max=1, n=1)
+over = tr("conn_count_own", own=1, max=1)
 # The phone's own request: the window's question is the phone's - the same
 # words and choices there, nothing left on this screen, nothing played
 # until it is answered there (Cancel: nothing).
@@ -787,7 +787,7 @@ w.rec.jobs.append(job)
 w._multi_stream_ok = True          # the recording's own question answered
 w.play_live_channel(a)
 assert asked and tr("conn_what_cast") in asked[-1], asked
-assert tr("conn_over", max=1, n=1) in asked[-1], asked
+assert tr("conn_count_own", own=1, max=1) in asked[-1], asked
 w.rec.jobs.remove(job)
 w._multi_stream_ok = False
 w.client.max_connections = None
@@ -1561,7 +1561,7 @@ def test_a_cast_is_counted_against_the_source_it_is_from(monkeypatch):
 
     w.cast_playing()                                    # A's second connection
     assert len(w.asked) == 1 and tr("conn_what_cast") in w.asked[0], w.asked
-    assert tr("conn_over", max=1, n=1) in w.asked[0] and not opened
+    assert tr("conn_count_own", own=1, max=1) in w.asked[0] and not opened
     w.answer = 0                                        # Go ahead anyway
     w.cast_playing()
     assert opened == [url], "A's own address - not B's channel 7"
@@ -1880,7 +1880,9 @@ def test_two_sources_of_one_account_count_against_its_one_limit():
     w.playlist_store.active_id = "b"
     assert [(u.kind, u.source) for u in w._conn_uses()] == [("player", "a")]
     assert not w._conn_ok_multiview(None, "http://p.example.com:8080/live/u/p/9.ts", "b")
-    assert len(w.asked) == 1 and tr("conn_over", max=1, n=1) in w.asked[0]
+    # The provider's answer is fresh: the one sentence with both counts.
+    said = tr("conn_count", n=1, max=1, own=1, others=0)
+    assert len(w.asked) == 1 and said in w.asked[0]
     assert tr("conn_k_player") in w.asked[0]
     assert not w._conn_ok_test("b") and len(w.asked) == 2
     assert w._conn_verdict(w._conn_uses(), source="b").limit == 1
@@ -1888,7 +1890,7 @@ def test_two_sources_of_one_account_count_against_its_one_limit():
     assert w._conn_ok_multiview(None, "http://p.example.com:8080/live/other/p/1.ts", "c")
     assert w._conn_ok_test("c") and len(w.asked) == 2
     heads = [text for kind, text in w._in_use_lines(ask=False) if kind == "head"]
-    assert heads == [tr("inuse_source", name="A / B", count=tr("conn_in_use", n=1, max=1))
+    assert heads == [tr("inuse_source", name="A / B", count=said)
                      + " " + tr("conn_used_by", who=tr("conn_k_player"))], heads
     # Each its own account (another user on b): B's first connection.
     w.playlist_store._SERVERS = dict(_OneAccountTwice._SERVERS, b=("http://p.example.com:8080", "v"))

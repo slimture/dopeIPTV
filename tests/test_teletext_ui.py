@@ -66,8 +66,9 @@ class Source:
     def teletext_closed(self):
         self.closed += 1
 
-    def teletext_open_settings(self):
+    def teletext_open_settings(self, state=""):
         self.settings += 1
+        self.opened_for = state
 
 
 def _key(w, key, text=""):
@@ -160,7 +161,16 @@ def test_a_page_not_received_yet_and_the_buffer_off(app):
     assert "{" not in d.note.text()
     assert not d.settings_btn.isHidden()
     d.settings_btn.click()
-    assert src.settings == 1
+    assert src.settings == 1 and src.opened_for == "no_buffer"
+    # Rewinding live channels off (Settings > Playback): said so, its button
+    # to that page.
+    src.state = "rewind_off"
+    d.refresh()
+    assert d.note.text() == tr("ttx_rewind_off", settings=tr("settings_title"),
+                               page=tr("tab_playback"), setting=tr("setting_live_rewind"))
+    assert "{" not in d.note.text() and not d.settings_btn.isHidden()
+    d.settings_btn.click()
+    assert src.settings == 2 and src.opened_for == "rewind_off"
     src.state = "not_live"
     d.refresh()
     assert d.note.text() == tr("ttx_not_live") and d.settings_btn.isHidden()

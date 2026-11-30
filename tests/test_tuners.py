@@ -493,7 +493,7 @@ def test_the_in_use_cards_text(no_async):
     w._tuner_cache().put("box1", BoxState(2, Tune("tv", "SVT1 HD", "3FB:1:C00000"), (rec,)))
     lines = w._in_use_lines()
     texts = [t for _k, t in lines]
-    assert (tr("inuse_source", name="Living room", count=tr("conn_in_use_only", n=1))
+    assert (tr("inuse_source", name="Living room", count=tr("conn_count_own_open", own=1))
             + " " + tr("conn_used_by", who=tr("conn_k_player"))) in texts
     assert tr("inuse_box_tuners", name="Living room", n=2, total=2) in texts
     assert "• " + tr("tuner_w_tv", name="SVT1 HD") + ", " + tr("tuner_w_rec", name="Rapport") in texts
@@ -505,8 +505,9 @@ def test_the_in_use_cards_text(no_async):
     assert isinstance(led, Ledger)
     led.report("box1", 2, 2, 1)
     texts = [t for _k, t in xw._in_use_lines()]
-    assert texts == [tr("inuse_source", name="Living room", count=tr("conn_in_use", n=2, max=2))
-                     + " " + tr("conn_used_by", who=tr("conn_k_player") + ", " + tr("conn_k_other"))]
+    assert texts == [tr("inuse_source", name="Living room",
+                        count=tr("conn_count", n=2, max=2, own=1, others=1))
+                     + " " + tr("conn_used_by", who=tr("conn_k_player"))]
     # A box that did not answer, or does not say its tuners.
     w._tuner_cache().failed("box1")
     w._tuner_cache().forget("box1")

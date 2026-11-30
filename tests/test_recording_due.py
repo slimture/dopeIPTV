@@ -210,7 +210,7 @@ def test_a_known_limit_with_room_opens_it_and_a_full_one_holds_it(app, tmp_path)
     _start_now(rec, late)
     assert spawned == ["Film"] and late["_held"]
     w._rec_go_ahead(late["id"])
-    assert tr("conn_over", max=2, n=2) in w.asked[-1]
+    assert tr("conn_count_own", own=2, max=2) in w.asked[-1]
     assert tr("conn_k_player") in w.asked[-1] and tr("conn_k_recording") in w.asked[-1]
 
 

@@ -112,12 +112,16 @@ def met(mbps: float | None) -> list[bool]:
 class ConnTest:
     """One run of the test. *make_client* builds the source's client as the
     app does; *settings*: the app's (the source's history, its stream
-    format and the backup address in use)."""
+    format and the backup address in use); *own*: how many of the account's
+    connections the app holds as the test starts (the login step's count
+    tells them from another device's)."""
 
     def __init__(self, source: dict, make_client: Callable[[dict], Any] | None = None,
                  settings: Any = None, speed_secs: float = SPEED_SECS,
-                 profile: nerd.Nerd | None = None, stream: bool = True) -> None:
+                 profile: nerd.Nerd | None = None, stream: bool = True,
+                 own: int = 0) -> None:
         self.source = dict(source or {})
+        self.own = max(0, int(own or 0))
         # The stream and speed steps open a connection to the account: False
         # when the window was told not to (one more beside what plays).
         self.stream = stream
@@ -474,7 +478,7 @@ class ConnTest:
             self._set("login", FAIL, "ct_login_wrong", {"code": code}, ms, head + "; auth refused")
             raise _Stop()
         self._set("login", OK, "ct_login_ok", {"code": code}, ms, head,
-                  more=account_lines(ui))
+                  more=account_lines(ui, self.own))
 
     # -- the stream ------------------------------------------------------------------
 
@@ -692,10 +696,11 @@ def _variants(text: str, base: str) -> list[str]:
     return [u for _b, u in sorted(out, key=lambda t: -t[0])]
 
 
-def account_lines(ui: dict) -> list[tuple[str, dict[str, Any]]]:
+def account_lines(ui: dict, own: int = 0) -> list[tuple[str, dict[str, Any]]]:
     """What an Xtream user_info says of the account, as lines: when it
-    ends, and how many of its connections are in use."""
-    from .connections import numbers
+    ends, and its connections in the one sentence every place says
+    (connections.count_key) - *own* of them the app's as it was asked."""
+    from .connections import count_key, numbers
     out: list[tuple[str, dict[str, Any]]] = []
     exp = ui.get("exp_date")
     if exp in (None, "", "null", "0", 0):
@@ -712,10 +717,9 @@ def account_lines(ui: dict) -> list[tuple[str, dict[str, Any]]]:
         except (TypeError, ValueError, OSError, OverflowError):
             pass
     limit, active = numbers(ui)
-    if limit is not None and active is not None:
-        out.append(("conn_in_use", {"n": active, "max": limit}))
-    elif active is not None:
-        out.append(("conn_in_use_only", {"n": active}))
+    if limit is not None or active is not None:
+        others = None if active is None else max(0, active - max(0, own))
+        out.append(count_key(own, others, limit))
     return out
 
 

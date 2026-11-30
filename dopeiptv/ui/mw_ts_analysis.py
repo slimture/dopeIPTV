@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 from PyQt6 import sip
 
 from ..core import nerd
-from ..core.local_buffer import own_buffer
+from ..core.local_buffer import own_buffer, rewind_off
 from ..core.log import log
 from ..i18n import tr
 
@@ -114,6 +114,8 @@ class _TsAnalysisMixin:
         if session is None or getattr(session, "closed", True):
             if urlparse(url).path.lower().endswith((".m3u8", ".m3u")) or ".m3u8" in url.lower():
                 return "hls", None
+            if rewind_off(getattr(self, "settings", None)):
+                return "rewind_off", None
             kept = own_buffer(getattr(self, "settings", None))
             return ("not_buffered" if kept else "need_buffer"), None
         return "running", session.store

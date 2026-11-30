@@ -250,8 +250,7 @@ class _SettingsSources:
         win = self.win
         pid = pl.get("id")
         seen = getattr(win, "_conn_seen", None)
-        own = (win._conn_own(win._conn_uses(), str(pid))
-               if seen is not None else 0)
+        own = win._conn_own_now(str(pid)) if seen is not None else 0
 
         def fetch(pl=pl):
             try:
@@ -278,7 +277,8 @@ class _SettingsSources:
         if (pl.get("kind") or "xtream") == "m3u":
             return
         self.account_of(pl, lambda info: done(
-            self.win._format_account(info) if (info or {}).get("user_info") else ""))
+            self.win._format_account(info, str(pl.get("id") or ""))
+            if (info or {}).get("user_info") else ""))
 
     def edit(self, pid, under=None):
         """The source's own page, in place of the page it is opened
@@ -1005,9 +1005,11 @@ class _SettingsMixin:
             box.setMinimumContentsLength(longest + 2)
         return box
 
-    def _format_account(self, info: dict) -> str:
+    def _format_account(self, info: dict, source: str = "") -> str:
         """Turn Xtream user_info into a one-line account summary (status,
-        expiry + days left, active/max connections)."""
+        expiry + days left, and the account's connections in the one
+        sentence Nerd > Diagnostics says too - its answer is in the ledger
+        by now, with the app's own count as it was asked: *source*'s)."""
         ui = (info or {}).get("user_info") or {}
         if not ui:
             return tr("account_unavailable")
@@ -1026,14 +1028,13 @@ class _SettingsMixin:
                             if days >= 0 else f" ({tr('account_expired')})")
             except (TypeError, ValueError, OSError):
                 exp_txt = str(exp)
-        limit, active = connections.numbers(ui)
-        if limit is not None and active is not None:
-            conns = tr("conn_in_use", n=active, max=limit)
-        elif active is not None:
-            conns = tr("conn_in_use_only", n=active)
+        count = getattr(self, "_conn_count_text", None)
+        if source and callable(count):
+            conns = count(source)
         else:
-            conns = (f"{tr('account_connections')}: {ui.get('active_cons', '?')}"
-                     f" / {ui.get('max_connections', '?')}")
+            limit, active = connections.numbers(ui)
+            word, values = connections.count_key(0, active, limit)
+            conns = tr(word, **values)
         return "     ·     ".join([
             f"{tr('account_status')}: {status or '—'}",
             f"{tr('account_expiry')}: {exp_txt}",

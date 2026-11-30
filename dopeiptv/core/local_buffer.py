@@ -55,6 +55,19 @@ def own_buffer(settings: Any) -> bool:
     return not (_flag(settings, "nerd_enabled") and _flag(settings, PLAYER_KEY))
 
 
+def rewind_off(settings: Any) -> bool:
+    """Settings > Playback > Rewind live channels is Off: no rewind buffer
+    of either kind - a live channel plays straight from the provider
+    (media/embedded.py's _play_arm), and what reads the buffer (teletext,
+    stream analysis) says why there is none."""
+    if settings is None:
+        return False
+    try:
+        return int(str(settings.value("live_rewind_minutes", "2")).strip()) <= 0
+    except (TypeError, ValueError, AttributeError):
+        return False
+
+
 def rewind_bytes(minutes: int) -> int:
     """demuxer-max-back-bytes for a live channel the player rewinds itself,
     in its memory: at most MEMORY_MAX_MINUTES."""

@@ -94,6 +94,9 @@ def status_text(status: str, idle: float = 0.0) -> str:
     if status == "need_buffer":
         return tr("tsa_need_buffer", settings=tr("settings_title"), nerd=tr("nerd_page"),
                   page=tr("nerd_pg_player"), setting=tr("nerd_rewind_player"))
+    if status == "rewind_off":
+        return tr("tsa_rewind_off", settings=tr("settings_title"), page=tr("tab_playback"),
+                  setting=tr("setting_live_rewind"))
     if status == "stalled":
         return tr("tsa_stalled", n=int(idle))
     if status == "waiting":

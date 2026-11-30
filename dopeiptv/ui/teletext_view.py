@@ -39,7 +39,7 @@ class TeletextSource(Protocol):
 
     def teletext_closed(self) -> None: ...
 
-    def teletext_open_settings(self) -> None: ...
+    def teletext_open_settings(self, state: str = "") -> None: ...
 
 
 class TeletextPage(QWidget):
@@ -413,7 +413,7 @@ class TeletextDialog(QDialog):
         self.reveal_btn.setChecked(self.view.reveal)
 
     def _open_settings(self) -> None:
-        self.source.teletext_open_settings()
+        self.source.teletext_open_settings(self._state)
 
     # -- what is shown ----------------------------------------------------------
 
@@ -426,13 +426,18 @@ class TeletextDialog(QDialog):
             state, decoder, title = "error", None, ""
         self._decoder = decoder
         self.setWindowTitle(f"{tr('ttx_title')} - {title}" if title else tr("ttx_title"))
-        if state in ("no_buffer", "not_live"):
+        if state in ("no_buffer", "rewind_off", "not_live"):
             self._state = state
-            self.note.setText(tr("ttx_needs_buffer", settings=tr("settings_title"), nerd=tr("nerd_page"),
-                                 page=tr("nerd_pg_player"), setting=tr("nerd_rewind_player"))
-                              if state == "no_buffer"
-                              else tr("ttx_not_live"))
-            self.settings_btn.setVisible(state == "no_buffer")
+            if state == "no_buffer":
+                said = tr("ttx_needs_buffer", settings=tr("settings_title"), nerd=tr("nerd_page"),
+                          page=tr("nerd_pg_player"), setting=tr("nerd_rewind_player"))
+            elif state == "rewind_off":
+                said = tr("ttx_rewind_off", settings=tr("settings_title"), page=tr("tab_playback"),
+                          setting=tr("setting_live_rewind"))
+            else:
+                said = tr("ttx_not_live")
+            self.note.setText(said)
+            self.settings_btn.setVisible(state != "not_live")
             self.stack.setCurrentIndex(1)
             return
         self.stack.setCurrentIndex(0)

@@ -8,7 +8,9 @@ over its own connection, each multiview cell, a cast (the TV, Kodi or the
 converter here fetches the stream), a download let run beside them
 (core/downloads.py) - and counts them as they are now (``Use``). What the provider counted besides them (another device on
 the account) is taken from its last answer while it is fresh, less the
-app's own at the time it was given.
+app's own at the time it was given. The window asks for that answer
+fresh exactly when it matters (ui/mw_connections.py): just before the app
+opens one more connection of its own, and when the account is looked at.
 
 It only counts and says: nothing here stops a stream. Unknown numbers
 (no limit given, a source of another kind) say nothing at all.
@@ -52,7 +54,8 @@ class Use:
 class Verdict:
     """One more connection would go over the limit: *limit* allowed,
     *in_use* now (*own* of them the app's, *others* another device's), and
-    *after* with the new one."""
+    *after* with the new one. *told*: the provider's count of the others is
+    known (a fresh answer) - else *others* is 0 for want of one."""
 
     limit: int
     in_use: int
@@ -60,6 +63,7 @@ class Verdict:
     own: int
     others: int
     kinds: tuple[str, ...] = ()
+    told: bool = True
 
 
 def _int(value: Any) -> int | None:
@@ -73,6 +77,27 @@ def numbers(user_info: dict | None) -> tuple[int | None, int | None]:
     ui = user_info or {}
     limit = _int(ui.get("max_connections"))
     return (limit or None), _int(ui.get("active_cons"))
+
+
+def count_key(own: int, others: int | None,
+              limit: int | None) -> tuple[str, dict[str, int]]:
+    """The one sentence about an account's connections, said the same
+    wherever it is shown (Settings > Sources, Nerd > Diagnostics, Test
+    connection, the question before one more): its i18n key and values -
+    the app's own (*own*), what the provider counted besides them
+    (*others*; None when it did not say, or not lately), against *limit*
+    (None: not given). "1 of 1 connections in use: dopeIPTV 0, other
+    devices 1"."""
+    own = max(0, int(own))
+    if others is not None:
+        others = max(0, int(others))
+        n = own + others
+        if limit:
+            return "conn_count", {"n": n, "max": limit, "own": own, "others": others}
+        return "conn_count_open", {"n": n, "own": own, "others": others}
+    if limit:
+        return "conn_count_own", {"own": own, "max": limit}
+    return "conn_count_own_open", {"own": own}
 
 
 def counted(kinds: Iterable[str]) -> list[tuple[str, int]]:
@@ -197,6 +222,18 @@ class Ledger:
             return 0
         return max(0, got[1] - got[2])
 
+    def told(self, source: str) -> bool:
+        """The provider said how many are in use, and it is fresh: what
+        others() says is its count, not 0 for want of one."""
+        got = self._seen.get(source)
+        return got is not None and got[1] is not None and self._clock() - got[3] <= FRESH_SECS
+
+    def age(self, source: str) -> float | None:
+        """Seconds since the provider last answered for *source* (whatever
+        it said), None when it never did."""
+        got = self._seen.get(source)
+        return None if got is None else max(0.0, self._clock() - got[3])
+
     def forget(self, source: str) -> None:
         self._seen.pop(source, None)
 
@@ -215,4 +252,5 @@ class Ledger:
         after = own + others + adding
         if after <= cap:
             return None
-        return Verdict(cap, own + others, after, own, others, kinds_of(listed, source))
+        return Verdict(cap, own + others, after, own, others, kinds_of(listed, source),
+                       self.told(source))
