@@ -24,6 +24,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - On a narrow TV list the channel that plays says Playing again, beside
   its name: only the bar at the row's edge said so, and it was easy to
   miss (#54).
+- Home's History lines up row under row: every button (Play, Continue,
+  Play again) is as wide as the widest of them in your language, and every
+  kind (Channel, Movie, Radio, Episode) as wide as the widest of those -
+  they were each as wide as their own word.
 
 ### Changed
 

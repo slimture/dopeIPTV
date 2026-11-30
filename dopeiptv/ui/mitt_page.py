@@ -745,10 +745,9 @@ class TimelineDelegate(_RowDelegate):
             mc.paint_ring(p, QRectF(rect).adjusted(1, 1, -1, -1), corner_radius(10), 1.6)
         chip_f = mc.px_font(mc.LINE_PX, QFont.Weight.DemiBold)
         act_f = mc.px_font(mc.SMALL_PX, QFont.Weight.DemiBold)
-        cfm, afm = QFontMetrics(chip_f), QFontMetrics(act_f)
+        cfm = QFontMetrics(chip_f)
         kind, action, when = v.words(item)
-        kind_w = cfm.horizontalAdvance(kind) + 20 if kind else 0
-        action_w = max(72, afm.horizontalAdvance(action) + 26)
+        kind_w, action_w = v.plate_widths(kind, action, chip_f, act_f, rect.width())
         parts = timeline_parts(rect, action_w, kind_w, rtl)
         if playing and mc.on_tv():
             _text(p, parts["when"], tr("pill_on_tv"), mc.px_font(mc.SMALL_PX, mc.BOLD),
@@ -779,11 +778,44 @@ class TimelineView(_RowList):
     #: The rows picked to go from History (Delete); ui/mw_mitt removes them.
     remove_rows = pyqtSignal(list)
 
+    #: A plate is as wide as the widest of ``even_words`` at most this share
+    #: of a row: a longer word (a long language's) keeps its own width.
+    EVEN_SHARE = 4
+
     def __init__(self, loader=None, parent=None) -> None:
         self.words_for: Callable[[Card], tuple[str, str, str]] | None = None
         self.hover_action = ""
+        #: (kinds, buttons): every kind plate and every button as wide as the
+        #: widest of its words, so they line up row under row (ui/mw_mitt
+        #: sets the kinds the list shows and every button's word).
+        self.even_words: tuple[tuple[str, ...], tuple[str, ...]] = ((), ())
+        self._even: tuple[tuple, tuple[int, int]] | None = None
         super().__init__(loader, parent)
         self.setItemDelegate(TimelineDelegate(self))
+
+    @staticmethod
+    def kind_width(fm: QFontMetrics, word: str) -> int:
+        return fm.horizontalAdvance(word) + 20 if word else 0
+
+    @staticmethod
+    def action_width(fm: QFontMetrics, word: str) -> int:
+        return max(72, fm.horizontalAdvance(word) + 34)
+
+    def plate_widths(self, kind: str, action: str, kind_font: QFont, action_font: QFont,
+                     row_w: int) -> tuple[int, int]:
+        """A row's kind plate and button widths: the widest of
+        ``even_words`` - no wider than a share of the row -, or the row's
+        own words where they need more (a source's name after the kind)."""
+        kfm, afm = QFontMetrics(kind_font), QFontMetrics(action_font)
+        key = (self.even_words, kind_font.key(), action_font.key())
+        if self._even is None or self._even[0] != key:
+            kinds, actions = self.even_words
+            self._even = (key, (max((self.kind_width(kfm, w) for w in kinds), default=0),
+                                max((self.action_width(afm, w) for w in actions), default=0)))
+        even_kind, even_action = self._even[1]
+        cap = max(72, row_w // self.EVEN_SHARE)
+        kind_w = max(min(even_kind, cap), self.kind_width(kfm, kind)) if kind else 0
+        return kind_w, max(min(even_action, cap), self.action_width(afm, action))
         # Several rows picked with Ctrl / Shift, to take them out at once.
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
 

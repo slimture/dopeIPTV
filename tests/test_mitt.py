@@ -596,6 +596,44 @@ def test_timeline_headings_are_stepped_over(app):
         page.close()
 
 
+def test_historys_kind_plates_and_buttons_are_one_width_row_under_row(app):
+    """Play, Continue and Play again on buttons of one width, Channel, Movie
+    and Radio on plates of one width - as wide as the widest word; a long
+    language's word past a share of the row, or a source's name after the
+    kind, keeps its own width rather than being cut."""
+    from dopeiptv.ui import media_cards as mc
+    from dopeiptv.ui.media_cards import Card
+    from dopeiptv.ui.mitt_page import Heading
+    from PyQt6.QtGui import QFont, QFontMetrics
+    page = _page(app)
+    try:
+        words = {"a": ("Channel", "Play", "20:12"), "b": ("Movie", "Play again", "19:40"),
+                 "c": ("Radio", "Play", "18:02"), "d": ("Episode", "Continue", "17:30"),
+                 "e": ("Movie · Other source", "Continue", "17:00")}
+        rows = [Heading(key="h", title="Today")] + [Card(key=k, title=f"Title {k}") for k in words]
+        tl = page.timeline
+        tl.words_for = lambda c: words[c.key]
+        tl.even_words = (("Channel", "Episode", "Movie", "Radio"), ("Play", "Continue", "Play again"))
+        page.set_section("history", rows)
+        _spin(app)
+        kf = mc.px_font(mc.LINE_PX, QFont.Weight.DemiBold)
+        af = mc.px_font(mc.SMALL_PX, QFont.Weight.DemiBold)
+        widths = {k: tl.plate_widths(*words[k][:2], kf, af, 700) for k in words}
+        assert len({widths[k][1] for k in words}) == 1           # every button alike
+        assert len({widths[k][0] for k in "abcd"}) == 1          # every plain kind alike
+        assert widths["e"][0] > widths["a"][0]                   # a source's name: its own
+        # A row too narrow for the widest word: the share caps the evenness,
+        # never a word's own room.
+        narrow = tl.plate_widths("Radio", "Play", kf, af, 200)
+        assert narrow[1] >= tl.action_width(QFontMetrics(af), "Play")
+        tl.even_words = (("Radio",), ("Noch einmal abspielen " * 4,))
+        long_ = tl.plate_widths("Radio", "Play", kf, af, 700)
+        assert long_[1] == max(72, 700 // tl.EVEN_SHARE)
+        tl.grab()
+    finally:
+        page.close()
+
+
 def test_the_parts_are_mirrored_right_to_left(app):
     from PyQt6.QtCore import QRect
     from dopeiptv.ui import mitt_page as mp

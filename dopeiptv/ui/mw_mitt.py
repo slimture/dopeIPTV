@@ -954,6 +954,7 @@ class _MittMixin:
         page.set_section("new", [self._mitt_card_new(e, many) for e in new])
         hist = shown(data.history)
         rows = self._mitt_timeline(hist[:self._mitt_history_n], many)
+        page.timeline.even_words = self._mitt_even_words(hist[:self._mitt_history_n])
         more = tr("card_scroll_on") if len(hist) > self._mitt_history_n else ""
         page.set_section("history", rows, "", more)
         anything = any((cont, live, favs, queue, new, hist))
@@ -1207,6 +1208,14 @@ class _MittMixin:
         if what == mitt.MONTH:
             return format_month(date(group[1], group[2], 1))
         return tr("rec_earlier")
+
+    @staticmethod
+    def _mitt_even_words(entries: list) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """The words History's kind plates and buttons are all made as wide
+        as the widest of: the kinds these rows are of, and every button's."""
+        kinds = sorted({tr(_KIND_WORD.get(e.kind, "mitt_kind_web")) for e in entries})
+        return (tuple(kinds),
+                (tr("btn_play"), tr("card_continue"), tr("mitt_play_again")))
 
     def _mitt_row_words(self, card: Card) -> tuple[str, str, str]:
         return (self._mitt_words or {}).get(card.key, ("", tr("btn_play"), ""))
