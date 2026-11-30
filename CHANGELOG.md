@@ -34,6 +34,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   meet, so your system's own library and GPU driver always load under it:
   hardware decoding (Settings → Picture and sound, "On - safe") through
   VA-API, NVDEC or VDPAU (#56).
+- The Flatpak plays with mpv 0.42 too (from 0.41), with the libplacebo it
+  asks.
 
 ### Added
 

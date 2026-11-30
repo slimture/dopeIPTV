@@ -346,6 +346,10 @@ Nothing a build runs or ships is "whatever is newest that day":
   mpv asks for a newer libplacebo now and then (`meson.build`); its tag and
   commit go in `libplacebo`. Run the script in an Ubuntu 22.04 root
   (`debootstrap jammy`) before pushing: a test build takes it on every run.
+  The Flatpak builds the same mpv and libplacebo in its manifest
+  (`packaging/flatpak/`, by tag and commit) on the freedesktop runtime's
+  FFmpeg: move them there in the same change -
+  `tests/test_flatpak_manifest.py` fails while they differ.
   *To take a newer libmpv:* pick a release of zhongfly/mpv-winbuild
   (`tools/pick_mpv_asset.py` names the baseline archive), put its two
   archives' addresses and SHA-256 and the DLLs' SHA-256 in the two

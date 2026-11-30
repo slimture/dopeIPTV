@@ -74,7 +74,8 @@ modules:
         url: https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz
         sha256: 2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc
 
-  # --- libplacebo (required by mpv's GPU/GL render path) ---
+  # --- libplacebo (required by mpv's GPU/GL render path; mpv 0.42 asks
+  #     7.387.0 or newer) ---
   - name: libplacebo
     buildsystem: meson
     cleanup:
@@ -83,10 +84,11 @@ modules:
     sources:
       - type: git
         url: https://github.com/haasn/libplacebo.git
-        tag: v7.360.1
-        commit: cee9b076f2c63104ccfd497fa79c39a867293ec4
+        tag: v7.387.0
+        commit: 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
 
-  # --- libmpv ---
+  # --- libmpv: the release the AppImage and the .deb build too
+  #     (packaging/build-inputs.json names its tag's commit) ---
   - name: mpv
     buildsystem: meson
     cleanup:
@@ -106,9 +108,10 @@ modules:
       - -Dlua=disabled
       - -Djavascript=disabled
     sources:
-      - type: archive
-        url: https://github.com/mpv-player/mpv/archive/v0.41.0.tar.gz
-        sha256: ee21092a5ee427353392360929dc64645c54479aefdb5babc5cfbb5fad626209
+      - type: git
+        url: https://github.com/mpv-player/mpv.git
+        tag: v0.42.0
+        commit: b0841e8c4d156b8403dc1876c4cbd9011eb583f3
 
   # --- Kerberos' GSSAPI library: Qt's network library (QtNetwork - the
   #     socket a second start hands its command over) links

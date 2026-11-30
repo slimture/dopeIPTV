@@ -103,3 +103,32 @@ def test_the_app_starts_without_qts_network_library():
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                           cwd=ROOT, env=env, timeout=60)
     assert "STARTS_OK" in proc.stdout, proc.stderr[-2000:]
+
+
+def _module(name: str) -> str:
+    return _manifest().split(f"  - name: {name}\n", 1)[1].split("\n  - name: ", 1)[0]
+
+
+def test_the_flatpak_plays_with_the_mpv_the_other_linux_packages_build():
+    # The same mpv release as packaging/linux-media/build.sh (the newest tag
+    # packaging/build-inputs.json names), and the libplacebo it asks - each
+    # by its tag's commit, so flatpak-builder refuses a tag moved since.
+    import json
+    with open(os.path.join(ROOT, "packaging", "build-inputs.json"), encoding="utf-8") as fh:
+        pins = json.load(fh)["git"]
+
+    def newest(tags: dict[str, str]) -> str:
+        return max(tags, key=lambda t: tuple(int(p) for p in re.findall(r"\d+", t)))
+
+    mpv_tag = newest(pins["mpv"]["tags"])
+    for name, tag, commit in (
+            ("mpv", mpv_tag, pins["mpv"]["tags"][mpv_tag]),
+            ("libplacebo", pins["libplacebo"]["tag"], pins["libplacebo"]["commit"])):
+        block = _module(name)
+        assert "type: git\n" in block, name
+        assert re.search(rf"\n\s+tag: {re.escape(tag)}\n", block), (name, tag)
+        assert re.search(rf"\n\s+commit: {commit}\b", block), (name, commit)
+        assert re.search(r"url: https://github\.com/", block), name
+    # libplacebo is built before the mpv that links it.
+    text = _manifest()
+    assert text.index("  - name: libplacebo\n") < text.index("  - name: mpv\n")
