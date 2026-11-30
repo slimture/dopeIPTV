@@ -190,10 +190,10 @@ def test_no_address_and_no_key_is_ever_written():
     keys = sc.keys_now()
     vid = sc._hash({"_keys": keys}, now.date().isoformat(), IP, UA)
     assert vid not in everything, "the visitor's mark is never written as it is"
-    assert visit["id"] == sc.day_id({"_keys": keys}, now.date().isoformat(), vid)
+    assert visit["id"] == sc.month_id({"_keys": keys}, now.date().isoformat(), vid)
     assert sc.unseal(keys, now.date().isoformat(), visit["w"], visit["e"]) == vid
-    assert visit["start"] % sc.COARSE == 0 and visit["screen"] == "Large screen" and visit["blang"] == "sv"
-    assert visit["ref"] == "example.net" and "ref_page" not in visit
+    assert visit["screen"] == "Large screen" and visit["blang"] == "sv"
+    assert visit["ref"] == "example.net" and visit["ref_page"] == "example.net/p", "under its registered name"
     assert visit["downloads"][0][1] == "dopeIPTV-1.6.8-x86_64.AppImage"
     # The sketches: where the key is (here, no folder in memory: the
     # service's memory alone), never beside the statistics on the disk.
@@ -230,25 +230,29 @@ def test_a_sealed_mark_has_a_long_nonce_and_a_tag_and_an_older_seal_still_opens(
     assert sc.unseal(state["_keys"], "2026-11-19", old + "00", e) == ""
 
 
-def test_a_visit_kept_names_its_visitor_for_its_day_alone():
+def test_a_visit_kept_names_its_visitor_for_its_month_alone():
     from datetime import date
     sc, _dir = _module()
     state = {"_keys": sc.MonthKeys(date(2026, 11, 19))}
     vid = sc._hash(state, "2026-11-19", IP, UA)
     one = sc.at_rest({"id": vid, "start": 1763550123, "end": 1763550203, "pages": [[1763550123, "/", 47]],
                       "time": 47, "channel": "Search", "ref": "forum.example.net", "source": "alice-2026",
-                      "screen": "390×844", "blang": "sv-SE", "ref_page": "forum.example.net/t/1",
+                      "screen": "390×844", "blang": "sv-SE", "ref_page": "example.net/t/1",
                       "os": "Linux (Arch)"}, "2026-11-19", state)
     two = sc.at_rest({"id": vid, "start": 1763636523, "end": 1763636523, "pages": []}, "2026-11-20", state)
     again = sc.at_rest({"id": vid, "start": 1763550900, "end": 1763550900, "pages": []}, "2026-11-19", state)
-    assert one["id"] == again["id"] != two["id"], "the same name within a day, another the next"
+    december = sc.at_rest({"id": sc._hash(state, "2026-12-01", IP, UA), "start": 1764543600, "end": 1764543600,
+                           "pages": []}, "2026-12-01", state)
+    assert one["id"] == again["id"] == two["id"], "the same name through the month"
+    assert december["id"] not in (one["id"], vid), "another in the next month, and never the mark itself"
     assert one["w"] != again["w"], "a new nonce each time: two visits' seals look nothing alike"
-    # The start to the half hour; what came after it, to ten seconds from there.
-    assert sc.COARSE == 1800
-    assert one["start"] == 1763550123 - 1763550123 % 1800 and one["end"] - one["start"] == 80
-    assert one["pages"] == [[one["start"], "/", 50]] and one["time"] == 50
+    # Its times to the second (since December 2026).
+    assert sc.COARSE == 1 and sc.STEP == 1
+    assert one["start"] == 1763550123 and one["end"] - one["start"] == 80
+    assert one["pages"] == [[1763550123, "/", 47]] and one["time"] == 47
     assert one["source"] == "other" and one["ref"] == "example.net" and one["screen"] == "Phone"
-    assert one["blang"] == "sv" and one["os"] == "Linux" and "ref_page" not in one
+    assert one["blang"] == "sv" and one["os"] == "Linux"
+    assert one["ref_page"] == "example.net/t/1", "the page that linked, kept with the visit for its days"
     assert sc.at_rest(one, "2026-11-19", state)["start"] == one["start"], "kept as it was, again"
     assert sc.source_of("app-about") == "app-about" and sc.source_of("github-issues") == "github-issues"
     assert sc.source_of("chatgpt.com") == "chatgpt.com" and sc.source_of("newsletter-bob") == "other"
@@ -369,27 +373,58 @@ def test_the_old_keys_and_lists_are_made_sketches_once_and_deleted():
     assert sc._load_list(os.path.join(sc.VISITS_DIR, "2026-11-18.json")) == [v]
 
 
-def test_a_quiet_days_lists_keep_no_name_fewer_than_five_and_never_add_days_up():
-    """A name fewer than five visitors brought on a day is "other" once its
-    visits are gone - and stays so: no month sums the days again, so one
-    person on five days is never five."""
+def test_a_days_lists_keep_no_name_fewer_than_five_brought_in_its_month():
+    """Systems, browser versions, linking sites and tags keep, for good, no
+    name that fewer than five different visitors brought in the day's month
+    (or that day) - the rest is "other"; one person on five days is one.
+    Countries and languages are kept by name."""
+    from datetime import date
     sc, _dir = _module()
     stats = {"days": {
         "2026-09-01": {"countries": {"SE": 7, "IS": 1}, "langs": {"sv": 6, "is": 1}, "views": 8,
-                       "robots": {"lists": {"countries": {"SE": 1}, "pages": {"/": 1}}}},
-        "2026-09-02": {"countries": {"SE": 6, "IS": 2}, "langs": {"sv": 8}, "views": 8},
-        "2026-09-03": {"countries": {"NO": 3}, "views": 3}}}
-    for i in range(4, 9):                       # one person from Iceland, five days running
-        stats["days"]["2026-09-%02d" % i] = {"countries": {"SE": 5, "IS": 1}}
-    for d in list(stats["days"]):
-        sc.fold_day(stats, d)
-        sc.fold_day(stats, d)                   # once
+                       "browser_versions": {"Firefox 140": 7, "Lynx 2": 1, "Opera 9": 1},
+                       "os_versions": {"Linux (Arch)": 2, "Windows 10/11": 6},
+                       "refs": {"forum.example.net": 1},
+                       "robots": {"lists": {"browser_versions": {"Firefox 140": 1}, "pages": {"/": 1}}}},
+        "2026-09-02": {"browser_versions": {"Lynx 2": 1}}}}
+    kept = {"browser_versions": ["Lynx 2"], "os_versions": ["Linux"]}
+    sc.fold_day(stats, "2026-09-01", kept)
+    sc.fold_day(stats, "2026-09-01", {})        # once
     d1 = stats["days"]["2026-09-01"]
-    assert d1["countries"] == {"SE": 6, "other": 1} and d1["langs"] == {"sv": 6, "other": 1}
-    assert "countries" not in d1["robots"]["lists"] and d1["robots"]["lists"]["pages"] == {"/": 1}
-    assert stats["days"]["2026-09-03"]["countries"] == {"other": 3}
+    assert d1["countries"] == {"SE": 7, "IS": 1} and d1["langs"] == {"sv": 6, "is": 1}, "by name"
+    assert d1["browser_versions"] == {"Firefox 140": 6, "Lynx 2": 1, "other": 1}
+    assert d1["os_versions"] == {"Linux": 2, "Windows 10/11": 6}, "a Linux's name said as Linux"
+    assert d1["refs"] == {"other": 1}
+    assert "browser_versions" not in d1["robots"]["lists"] and d1["robots"]["lists"]["pages"] == {"/": 1}
+    sc.fold_day(stats, "2026-09-02", {})
+    assert stats["days"]["2026-09-02"]["browser_versions"] == {"other": 1}
+
+    # The month's names from its visits kept: five visitors - one person on
+    # five days is one.
+    os.makedirs(sc.VISITS_DIR)
+
+    def visit(who, bv):
+        return {"id": who, "start": 0, "pages": [[0, "/", 9]], "channel": "Search", "browser": "Lynx",
+                "bv": bv, "os": "Linux", "ref": "", "source": "", "kind": "unknown"}
+    for i in range(1, 6):
+        with open(os.path.join(sc.VISITS_DIR, "2026-09-%02d.json" % i), "w") as fh:
+            json.dump([visit("a%011d" % i, "2"), visit("b" * 12, "3"),
+                       dict(visit("r%011d" % i, "4"), kind="robot")], fh)
+    names = sc.month_names("2026-09")
+    assert "Lynx 2" in names["browser_versions"] and "Linux" in names["os_versions"]
+    assert "Lynx 3" not in names["browser_versions"], "one person on five days is one"
+    assert "Lynx 4" not in names["browser_versions"], "likely robots never count"
+    # Folded once its visits are gone and its month has ended - not before.
+    stats = {"days": {"2026-09-01": {"browser_versions": {"Lynx 2": 1, "Lynx 3": 1}}}}
+    sc.VISITS_DAYS = 2
+    sc._forget_old(stats, today=date(2026, 9, 5))
+    assert not os.path.exists(os.path.join(sc.VISITS_DIR, "2026-09-01.json"))
+    assert "folded" not in stats["days"]["2026-09-01"], "its month goes on"
+    assert stats["month_names"]["2026-09"]["browser_versions"] == ["Lynx 2"]
+    sc._forget_old(stats, today=date(2026, 10, 3))
+    assert stats["days"]["2026-09-01"]["browser_versions"] == {"Lynx 2": 1, "other": 1}
+    assert "2026-09" not in stats["month_names"], "let go once every day of it is folded"
     assert "rest" not in stats, "no list of a month gathers the rarer names"
-    assert "IS" not in json.dumps(stats), "one person on five days is never kept under a name"
     import admin
     assert not hasattr(admin, "_add_rest")
     # The month's list of before: dropped (its days count those in "other").
@@ -405,8 +440,8 @@ def test_no_row_of_a_visit_is_kept_past_its_days():
     the support dialog."""
     from datetime import date, timedelta
     sc, stats = _module()
-    assert sc.VISITS_DAYS == 7
-    old = (date.today() - timedelta(days=10)).isoformat()
+    assert sc.VISITS_DAYS == 30
+    old = (date.today() - timedelta(days=33)).isoformat()
     recent = (date.today() - timedelta(days=2)).isoformat()
     os.makedirs(sc.VISITS_DIR)
     rows = [{"id": "a", "start": 0, "pages": [[0, "/", 20], [30, "/help/", 40]], "time": 60,
@@ -502,20 +537,12 @@ def test_the_socket_hands_nginxs_lines_to_memory():
     assert not os.path.exists(path)
 
 
-def test_an_update_is_kept_at_its_hour_and_for_thirty_days():
+def test_an_update_is_kept_at_its_second_and_for_thirty_days():
     sc, _dir = _module()
     row = sc._update_row(1763582671, "dopeIPTV-1.6.8-x86_64.AppImage", "1.6.7", "SE", False,
                          "dopeIPTV/1.6.7 (Linux; x86_64)")
-    assert row["t"] == 1763582671 - 1763582671 % 3600
-    os.makedirs(sc.UPDATES_DIR)
-    day = os.path.join(sc.UPDATES_DIR, "2026-11-19.json")
-    with open(day, "w") as fh:
-        json.dump([{"t": 1763582671, "file": "x"}], fh)
-    state = {"recent_updates": [[1763582671, "x", "1.6.7", "SE", 0]]}
-    sc._updates_to_the_hour(state)
-    with open(day) as fh:
-        assert json.load(fh)[0]["t"] % 3600 == 0
-    assert state["recent_updates"][0][0] % 3600 == 0 and state["updates_hourly"] == 1
+    assert row["t"] == 1763582671 and row["os"] == "Linux" and row["cpu"] == "x86_64"
+    assert "ip" not in row and not hasattr(sc, "_updates_to_the_hour")
     assert sc.UPDATES_DAYS == 30
 
 

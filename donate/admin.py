@@ -13,8 +13,8 @@ service's socket (X-Admin-User) proves nothing once the first admin exists.
                                        and the app's own updates among them
                                        (type "update" - never a visit)
     GET /admin/visitor?id=...          every visit kept of one visitor - of
-                                       one day: nothing kept ties two days
-                                       of a visitor together
+                                       one calendar month: nothing kept ties
+                                       two months of a visitor together
     GET /admin/find?by=country&value=SE&days=30   the kept visits one row of
                                        the overview's lists counted
 
@@ -316,6 +316,132 @@ def _judged(sketches, days: list, per_day: dict, frozen: dict | None = None) -> 
             "all": all(d in judged_set for d in days if (per_day.get(d) or {}).get("visitors"))}
 
 
+def _apps_union(fields, days: list, per_day: dict, frozen: dict, system: str = "") -> int:
+    """Different apps that asked for the newest version on these days (all,
+    or one *system*'s) - per month from the days' sketches ("a", "a:<system>"),
+    a month whose sketches are gone from its numbers when the days hold all
+    of it, else its days' counts summed. Months are summed: an app is its
+    month's own mark, as a visitor is."""
+    kind = "a:" + system if system else "a"
+    by_month: dict = {}
+    for d in days:
+        by_month.setdefault(d[:7], []).append(d)
+    total = 0
+    for m, ds in by_month.items():
+        f = frozen.get(m) or {}
+        have = set(f.get("app_days") or [])
+        if have and have <= set(ds):
+            total += int((f.get("app_systems") or {}).get(system, 0) if system else f.get("apps") or 0)
+            continue
+        known = [d for d in ds if d in fields and kind in (fields.sketches.get(d) or {})]
+        total += fields.count(known, kind) if known else 0
+        for d in ds:
+            if d not in known:
+                row = per_day.get(d) or {}
+                total += (row.get("app_os") or {}).get(system, 0) if system else row.get("apps", 0)
+    return total
+
+
+APP_SYSTEMS = ("Windows", "macOS", "Linux", "Other")
+
+
+def apps(fields, per_day: dict, frozen: dict, range_days: list, bucket_days: dict, stats: dict) -> dict:
+    """The apps in use over the days asked (stats_collect.py _app_check): the
+    different apps, in all and per system, per day, week or month as the
+    series' buckets; the new ones; app-days by version, channel, processor
+    and country (each app once a day: shares, not people); and the weeks'
+    new apps with how many were still in use 7 and 30 days later."""
+    series = {}
+    for key_b, ds in bucket_days.items():
+        series[key_b] = {"apps": _apps_union(fields, ds, per_day, frozen),
+                         "new": sum((per_day.get(d) or {}).get("apps_new", 0) for d in ds)}
+    lists: dict = {k: {} for k in ("app_os", "app_versions", "app_channels", "app_cpu", "app_countries",
+                                   "apps_new_os", "apps_new_countries")}
+    for d in range_days:
+        row = per_day.get(d) or {}
+        for k, total in lists.items():
+            _sum_into(total, row.get(k))
+    systems = {x: _apps_union(fields, range_days, per_day, frozen, x) for x in APP_SYSTEMS}
+    cohorts = stats.get("app_cohorts") or {}
+    first = _week(range_days[0]) if range_days else ""
+    # The way to the app, a week at a time: different visitors, downloads by
+    # system, new apps by system and how many of those were still in use 7
+    # and 30 days on - the weeks of the days asked, the newest 26 at most.
+    by_week: dict = {}
+    for d in range_days:
+        by_week.setdefault(_week(d), []).append(d)
+    weeks = []
+    for w in sorted(by_week)[-26:]:
+        ds = by_week[w]
+        row = cohorts.get(w) if isinstance(cohorts.get(w), dict) else {}
+        dl: dict = {}
+        for d in ds:
+            _sum_into(dl, (per_day.get(d) or {}).get("downloads"))
+        u = _union(fields, ds, per_day, frozen)
+        weeks.append({"week": w, "days": len(ds),
+                      "visitors": u if u is not None else sum((per_day.get(d) or {}).get("visitors", 0) for d in ds),
+                      "downloads": dl,
+                      **{k: {x: int(n) for x, n in (row.get(k) or {}).items() if isinstance(n, (int, float))}
+                         for k in ("new", "back7", "back30")}})
+    weeks = [x for x in weeks if x["week"] >= first]
+    return {"since": stats.get("apps_since"),
+            "total": _apps_union(fields, range_days, per_day, frozen),
+            "new": sum((per_day.get(d) or {}).get("apps_new", 0) for d in range_days),
+            "systems": {x: n for x, n in systems.items() if n},
+            "series": [dict(date=k, **v) for k, v in sorted(series.items())],
+            "top": {k: _top(v) for k, v in lists.items()},
+            "cohorts": weeks}
+
+
+#: Where a tip leaves the site: a monthly support's Payment Link, GitHub's
+#: sponsors (an "out" a page tells: its host alone).
+TIP_HOSTS = ("buy.stripe.com", "checkout.stripe.com", "github.com")
+
+
+def _kept_visits(stats_dir: str, days: list) -> list:
+    """The visits still kept (STATS_VISITS_DAYS) of these days that had a
+    page, likely robots left out."""
+    kept = set(visit_days(stats_dir))
+    return [v for d in days if d in kept for v in _visits_file(stats_dir, d)
+            if isinstance(v, dict) and v.get("pages") and v.get("kind") != "robot"]
+
+
+def tips(per_day: dict, days: list, visits_kept: list) -> dict:
+    """The way to a tip over these days: the support page's views, the tip
+    dialog opened and tips paid (the days' counts), and - from the visits
+    still kept - those that came to the support page, by how they came (our
+    own link's tag such as app-heart, else the way in), what they did there,
+    and links to a monthly support or sponsors followed."""
+    out = {"support_views": 0, "opened": 0, "paid": 0}
+    for d in days:
+        row = per_day.get(d) or {}
+        out["support_views"] += (row.get("pages") or {}).get("/support/", 0)
+        out["opened"] += (row.get("events") or {}).get("donate", 0)
+        out["paid"] += (row.get("events") or {}).get("donated", 0)
+    came: dict = {}
+    first_page: dict = {}
+    went: dict = {}
+    reached = opened = 0
+    for v in visits_kept:
+        pages = [p[1] for p in v.get("pages") or () if isinstance(p, list) and len(p) > 1]
+        dialog = any(isinstance(e, list) and e[1:2] == ["donate"] for e in v.get("events") or ())
+        outs = [a[2] for a in v.get("acts") or () if isinstance(a, list) and len(a) > 2 and a[1] == "out"
+                and a[2] in TIP_HOSTS]
+        if "/support/" not in pages and not dialog and not outs:
+            continue
+        reached += 1
+        opened += dialog
+        how = v.get("source") or (v.get("ref") and v.get("channel", "") + " · " + v["ref"]) or v.get("channel") \
+            or "Direct or unknown"
+        came[how] = came.get(how, 0) + 1
+        start = pages[0] if pages else ""
+        first_page[start] = first_page.get(start, 0) + 1
+        for h in set(outs):
+            went[h] = went.get(h, 0) + 1
+    out.update(visits=reached, visits_opened=opened, came=_top(came), started_on=_top(first_page), went=_top(went))
+    return out
+
+
 SUMMED = ("views", "visitors", "requests", "visits", "engaged", "bounces", "returning", "timed")
 
 
@@ -426,7 +552,18 @@ def data(days: int, stats_dir: str, downloads_json: str, key: str, api_version: 
         y["unique"] = _union(fields, y.pop("days"), per_day, frozen)
 
     dl_all = _load(downloads_json, {})
+    kept_visits = _kept_visits(stats_dir, range_days)
+    # The exact pages that linked here: kept with each visit for its days
+    # (stats_collect.at_rest), never in the days' counts - so of the visits
+    # still kept alone.
+    ref_pages: dict = {}
+    for v in kept_visits:
+        if v.get("ref_page"):
+            ref_pages[v["ref_page"]] = ref_pages.get(v["ref_page"], 0) + 1
+    sums["ref_pages"] = ref_pages
     return {
+        "apps": apps(fields, per_day, frozen, range_days, bucket_days, stats),
+        "tips": tips(per_day, range_days, kept_visits),
         "by_channel": by_channel(stats_dir, first.isoformat(), today.isoformat()),
         "days": days,
         "first": first.isoformat(),
@@ -648,7 +785,8 @@ def visits(stats_dir: str, day: str, span: str = "day") -> dict:
 
 
 def visitor(stats_dir: str, vid: str) -> dict:
-    """Every visit kept of one visitor, newest first."""
+    """Every visit kept of one visitor - its name holds for one calendar
+    month (stats_collect.month_id) - newest first."""
     vid = "".join(c for c in vid if c in "0123456789abcdef")[:12]
     out = []
     for day in visit_days(stats_dir):

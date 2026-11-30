@@ -182,7 +182,9 @@ def test_a_day_keeps_no_more_visits_than_a_day_may():
     assert len(_json(root, "visits", TODAY + ".json")) == 1000
     import sketch
     assert abs(sketch.count(sketch.decode(sc.sketches_now()[TODAY]["u"])) - 1000) <= 5
-    assert day["views"] == 1300 and day["visitors"] == 1000 and day["capped"] == 300
+    # A day's different visitors are told by its sketch: two of a thousand
+    # may share their two bits now and then.
+    assert day["views"] == 1300 and 997 <= day["visitors"] <= 1000 and day["capped"] == 300
     # A visitor already there goes on being counted; a download past the
     # limit is the day's, with no visit of its own.
     _write(root, "stats.log", [_line("/hit?p=%2Fhelp%2F&ev=view&l=en", f"{UA} made-up/5", "81.2.0.6")])

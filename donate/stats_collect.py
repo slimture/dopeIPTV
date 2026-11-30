@@ -54,40 +54,54 @@ page's visitor log, as at_rest writes it: country, browser and its major
 version, system, device and the kind of screen (a phone, a laptop - never
 its size), the page's language and the browser's (without its country),
 how the visitor came (the site that linked by the name its owner
-registered, our own links' tag), the pages and how long each was looked
-at, downloads, the donate dialog, what was done on the page (stats_events)
-- and on how many earlier days the visitor came. Its start is kept to the
-half hour and what happened in it to ten seconds from there. Its visitor
-is named for that day alone (day_id): nothing kept ties a visit to the
-visitor's visits of another day. Beside it the visitor's mark is sealed
-(seal: random to anyone without the month's key), which only this service
-can open while the key is in its memory - so that a visit can go on after a
-restart. A payment is never on a visit, only in the day's count: the
-visit's time, country and browser beside the payment service's record of
-who paid would tie the two together. A visit ends after 30 minutes without
-a page. After STATS_VISITS_DAYS days (7, and never more: VISITS_DAYS_MAX)
-a day's visits are deleted, every one: no row of a visit is kept past them,
-in detail or made anonymous. Every run then looks for what should be gone
-(left_behind) and deletes it again; what cannot be deleted is said in the
-log and on the admin page until it is gone (TROUBLE, trouble).
+registered and the page on it without its query, our own links' tag), the
+pages and how long each was looked at, downloads, the tip dialog, what was
+done on the page (stats_events) - and on how many earlier days the visitor
+came, and an admin's own word on the visit (person or robot: "set",
+set_judgement). Its times are kept to the second. Its visitor is named for
+its calendar month (month_id): the admin page can follow a visitor through
+the month, and nothing kept ties two months together. Beside it the
+visitor's mark is sealed (seal: random to anyone without the month's key),
+which only this service can open while the key is in its memory - so that
+a visit can go on after a restart. A payment is never on a visit, only in
+the day's count: the visit's time, country and browser beside the payment
+service's record of who paid would tie the two together. A visit ends after
+30 minutes without a page. After STATS_VISITS_DAYS days (30, and never
+more: VISITS_DAYS_MAX) a day's visits are deleted, every one: no row of a
+visit is kept past them, in detail or made anonymous. Every run then looks
+for what should be gone (left_behind) and deletes it again; what cannot be
+deleted is said in the log and on the admin page until it is gone
+(TROUBLE, trouble).
 What stays of them for good is counts: the day's totals and lists, and per
 way in (search, social...) how many visits read more than one page, how
 long they looked, downloaded, opened the support dialog (funnel_of, the
-day's "funnel"). The day's lists of who came (countries, languages,
-browser and system versions, sites, tags) then keep no name counted fewer
-than K_DAY (5) times that day - the rest is "other" - and nothing adds
-those days up again under a name (fold_day): a name is kept only from a day
-when five different visitors brought it. Those counts per day are kept for
-good. (Until November 2026 the visits went on as anonymous rows and the
-month kept its own list of the rarer names; both go at the first run -
-_old_rows_off.)
+day's "funnel"). Countries and languages are kept by name. The day's other
+lists of who came (browser and system versions, sites, tags) keep, once
+the day's visits are gone and its month has ended, no name that fewer than
+K_DAY (5) different visitors brought in that month - or that day - the rest
+is "other" (fold_day; the month's names noted while its visits are kept,
+month_names: names only, no mark). The page that linked is never among the
+counts kept. Those counts per day are kept for good. (Until November 2026
+the visits went on as anonymous rows and the month kept its own list of the
+rarer names; both go at the first run - _old_rows_off. Until December 2026
+a visit was kept 7 days, named its visitor for its day alone, its start to
+the half hour, and no linking page.)
 
 Each update the app fetched for itself goes to STATS_DIR/updates/<day>.json
-for the same log: the hour it came in, the file, the version it came from,
-the system and processor the app named, the country, and whether from your
-own network - no address, never the second. Never a visit, never counted
-as one; after UPDATES_DAYS (30) the day's file goes (the counts per day
-stay).
+for the same log: when it came, the file, the version it came from, the
+system and processor the app named, the country, and whether from your own
+network - no address. Never a visit, never counted as one; after
+UPDATES_DAYS (30) the day's file goes (the counts per day stay).
+
+The copies of the app in use come from its own question for the newest
+version (APP_CHECKS: the content server hands /releases.json and
+/nightly.json asked by the app to the same socket): a copy is a keyed hash
+of address, system and processor under the month's key, counted once a day
+by system, version, channel and country, and in the day's sketches ("a",
+"a:<system>"). Each copy's first day waits beside the keys with the
+sketches (app_seen, "~apps": marks and days, for this month and the one
+before) to tell new copies and how many are still in use 7 and 30 days on;
+stats.json keeps only numbers ("app_cohorts", the days' counts).
 
 A visitor is a keyed hash (HMAC-SHA256) of address and browser, made in
 memory: the key is the month's own (MonthKeys) and in this service's
@@ -204,29 +218,30 @@ VISITS_DIR = os.path.join(STATS_DIR, "visits")
 ANON_DIR = os.path.join(STATS_DIR, "visits-anon")
 UPDATES_DIR = os.path.join(STATS_DIR, "updates")
 #: A day's visits in detail are kept this many days at most, whatever
-#: STATS_VISITS_DAYS says: the privacy policy promises 7, so a larger value
+#: STATS_VISITS_DAYS says: the privacy policy promises 30, so a larger value
 #: is cut to it (said at the start, donate.start_statistics).
-VISITS_DAYS_MAX = 7
+VISITS_DAYS_MAX = 30
 try:
-    VISITS_DAYS = min(VISITS_DAYS_MAX, max(1, int(CONF.get("STATS_VISITS_DAYS", "7"))))
+    VISITS_DAYS = min(VISITS_DAYS_MAX, max(1, int(CONF.get("STATS_VISITS_DAYS", "30"))))
 except ValueError:
     VISITS_DAYS = VISITS_DAYS_MAX
 #: The app's updates one by one, each at its hour, for the visitor log; the
 #: counts per day stay.
 UPDATES_DAYS = 30
 VISIT_GAP = 30 * 60       # a visit ends after half an hour without a page
-#: A kept visit's start, to the half hour; what happened in it, to ten
-#: seconds from that start (at_rest). Exact only in memory, for the run.
-COARSE = 1800
-STEP = 10
+#: A kept visit's times, to the second (at_rest): its start and what happened
+#: in it. (Until December 2026 the start was kept to the half hour and the
+#: rest to ten seconds; those visits keep the times they were written with.)
+COARSE = 1
+STEP = 1
 #: A folder on a file system kept in memory (tmpfs) where the month keys may
 #: wait through a restart of the service; "" keeps them in its memory alone.
 KEYS_DIR = CONF.get("STATS_KEYS_DIR", "")
 #: Where nginx hands the statistics' lines (stats_inbox, donate.py).
 SOCKET = CONF.get("STATS_SOCKET", "unix:/var/run/iptv_donate/stats.sock")
-#: A day's lists kept for good tell no name fewer than this many visitors
-#: brought that day, once its visits are gone (fold_day): the rest is
-#: "other", and nothing adds days up again under a name.
+#: A day's lists kept for good (FOLD) tell no name fewer than this many
+#: different visitors brought in its month, once its visits are gone and its
+#: month has ended (fold_day, month_names): the rest is "other".
 K_DAY = 5
 
 # Anyone can send the page's signal, with any browser name and any address
@@ -261,7 +276,12 @@ MAX_VISIT_EVENTS = 200
 SUPPORT_EVENTS = {"support": "donate", "supported": "donated"}
 MAX_VISIT_DOWNLOADS = 200
 
-PAGES = {"/": "/", "/help/": "/help/"}
+#: The pages counted: what /hit's p says, as kept. Only / and /help/ are
+#: also counted as page requests (the content server logs those alone); every
+#: page tells its view itself (nav.js). The support page's tip dialog and a
+#: tip paid count there as on the front page (SUPPORT_EVENTS).
+PAGES = {p: p for p in ("/", "/help/", "/features/", "/support/", "/transparency/", "/apple/",
+                        "/apple/privacy/", "/privacy/", "/terms/", "/payments/", "/about/")}
 BOTS = re.compile(r"bot|crawl|spider|slurp|curl|wget|python|httpclient|go-http|java/|okhttp|"
                   r"facebookexternalhit|embedly|preview|monitor|uptime|headless|scrapy|"
                   r"lighthouse|pingdom|feedfetcher|validator|scanner|semrush|ahrefs|"
@@ -770,16 +790,19 @@ def _hash(state: dict, day: str, *parts: str) -> str:
     """A visitor, a download or an update as a mark: HMAC-SHA256 of *parts*
     with the key of *day*'s month (state["_keys"], in memory alone), cut to
     twelve characters. Never written down as it is: a visit kept carries a
-    name of its own for its day (day_id) and the mark sealed (seal)."""
+    name of its own for its month (month_id) and the mark sealed (seal)."""
     key = _keys(state, day).key(_month(day))
     return hmac.new(key, "|".join(parts).encode(), hashlib.sha256).hexdigest()[:12]
 
 
-def day_id(state: dict, day: str, vid: str) -> str:
+def month_id(state: dict, day: str, vid: str) -> str:
     """The visitor as a kept visit names it: the same for its visits of one
-    day, another on every other day - nothing kept ties two days together."""
+    calendar month, so the visitor log can follow a visitor through the
+    month - another in every other month: nothing kept ties two months
+    together. (Until December 2026 a visit named its visitor for its day
+    alone; those visits keep the name they were written with.)"""
     key = _keys(state, day).key(_month(day))
-    return hmac.new(key, f"day|{day}|{vid}".encode(), hashlib.sha256).hexdigest()[:12]
+    return hmac.new(key, f"month|{_month(day)}|{vid}".encode(), hashlib.sha256).hexdigest()[:12]
 
 
 #: A sealed mark: a 12-byte nonce, the 6-byte mark under a pad from
@@ -882,15 +905,11 @@ RECENT_UPDATES = 30
 APP_SYSTEM = re.compile(r"\(([^;()]{1,40});\s*([^;()]{0,40})\)")
 
 
-def _to_hour(t: int) -> int:
-    """A moment as its hour: an update kept is never the second it came."""
-    return int(t) - int(t) % 3600 if t else 0
-
-
 def _update_row(t: int, name: str, from_version: str, country: str, own: bool, ua: str = "") -> dict:
-    """An update as the visitor log shows it (admin.py visits)."""
+    """An update as the visitor log shows it (admin.py visits), at the
+    second it came."""
     m = APP_SYSTEM.search(ua or "")
-    return {"t": _to_hour(t), "file": name[:120], "from": from_version[:20], "os": platform_of(name),
+    return {"t": int(t or 0), "file": name[:120], "from": from_version[:20], "os": platform_of(name),
             "cpu": (m.group(2).strip()[:20] if m else ""), "country": country, "own": 1 if own else 0}
 
 
@@ -911,7 +930,7 @@ def _app_update(stats: dict, day: str, name: str, ua: str, ip: str, state: dict,
             return
     country = (db.country(ip) if db is not None and ip and ip != "-" else "") or ""
     recent = state.setdefault("recent_updates", [])
-    recent.append([_to_hour(t), name[:120], m.group(1)[:20], country, 1 if own else 0])
+    recent.append([int(t or 0), name[:120], m.group(1)[:20], country, 1 if own else 0])
     del recent[:-RECENT_UPDATES]
     if visits is not None:
         visits.updates(day).append(_update_row(t, name, m.group(1), country, own, ua))
@@ -922,6 +941,115 @@ def _app_update(stats: dict, day: str, name: str, ua: str, ip: str, state: dict,
     _bump(d.setdefault("updates", {}), platform_of(name))
     _bump(d.setdefault("update_files", {}), name[:120])
     _bump(d.setdefault("update_from", {}), m.group(1)[:20])
+
+
+# -- apps in use ---------------------------------------------------------------------
+# The app asks dopeiptv.org which version is newest (dopeiptv/core/updates.py):
+# once a day for a release, every six hours for test builds, at its start -
+# never a second request of its own for the statistics. The content server
+# hands those requests to this service as it hands a page's (the iptv_stats
+# lines of /releases.json and /nightly.json, when the app asks).
+
+#: The app's own requests the statistics read, and the channel each says.
+APP_CHECKS = {"/releases.json": "release", "/nightly.json": "test"}
+#: platform.system() as the app's user agent says it, as the site says it.
+APP_SYSTEMS = {"linux": "Linux", "windows": "Windows", "darwin": "macOS"}
+#: A new app's record kept this many days for "still in use" (app_seen).
+APP_BACK = (7, 30)
+
+
+def app_of(ua: str):
+    """(version, system, processor) from the app's user agent, or None for
+    anything else: "dopeIPTV/1.7.1 (Linux; x86_64)" -> ("1.7.1", "Linux",
+    "x86-64"). A system or processor it does not know is "Other"."""
+    m = APP_UA.match(ua or "")
+    if not m:
+        return None
+    s = APP_SYSTEM.search(ua)
+    system = APP_SYSTEMS.get(s.group(1).strip().lower(), "Other") if s else "Other"
+    cpu = (s.group(2).strip().lower() if s else "")
+    cpu = ("x86-64" if cpu in ("x86_64", "amd64", "x64") else "ARM64" if cpu in ("arm64", "aarch64")
+           else "x86" if cpu in ("x86", "i386", "i686") else "Other")
+    return m.group(1)[:20], system, cpu
+
+
+def _apps_of(sketches: dict) -> dict:
+    """The apps' first days, beside the keys with the sketches ("~apps" in
+    them, never a day): {month: {mark: [first day, back 7, back 30, system]}}."""
+    got = sketches.get("~apps")
+    if not isinstance(got, dict):
+        got = sketches["~apps"] = {}
+    return got
+
+
+def app_seen(stats: dict, sketches: dict, keys: MonthKeys, day: str, mark: str, before: str,
+             system: str, country: str) -> None:
+    """An app's first check of a day, for new apps and those still in use.
+    Its record is found under this month's mark, or under the month before's
+    (*before*: its mark with that month's key) and carried over - so an app
+    used every month keeps the day it was first seen. None found: a new app,
+    counted on its day and in the week of that day ("app_cohorts"). One seen
+    again APP_BACK days or more after that day counts once as still in use,
+    in the week it was new - numbers only; the records stay beside the keys
+    and go with the month's key (KEPT_MONTHS)."""
+    apps = _apps_of(sketches)
+    for m in [m for m in apps if m not in keys.kept]:
+        del apps[m]
+    month = _month(day)
+    here = apps.setdefault(month, {})
+    rec = here.get(mark)
+    if rec is None and before:
+        rec = (apps.get(_month_before(month)) or {}).get(before)
+        if rec is not None:
+            here[mark] = rec
+    cohorts = stats.setdefault("app_cohorts", {})
+    if not (isinstance(rec, list) and len(rec) == 4 and isinstance(rec[0], str) and _is_day(rec[0])):
+        here[mark] = [day, 0, 0, system]
+        d = _day(stats, day)
+        d["apps_new"] = d.get("apps_new", 0) + 1
+        _bump(d.setdefault("apps_new_os", {}), system)
+        _bump(d.setdefault("apps_new_countries", {}), country or "unknown")
+        row = cohorts.setdefault(week_of(day), {})
+        _bump(row.setdefault("new", {}), system)
+        return
+    age = (date.fromisoformat(day) - date.fromisoformat(rec[0])).days
+    for i, after in enumerate(APP_BACK, 1):
+        if age >= after and not rec[i]:
+            rec[i] = 1
+            row = cohorts.setdefault(week_of(rec[0]), {})
+            _bump(row.setdefault(f"back{after}", {}), str(rec[3]))
+
+
+def _app_check(stats: dict, state: dict, day: str, ua: str, ip: str, db, visits: Visits,
+               channel: str) -> None:
+    """The app asking for the newest version: counted once a day per app -
+    an app is its address, system and processor under the month's key, so
+    an update to a new version is the same app, and two computers of one
+    system behind one address are one - by system, version, channel and
+    country, and in the day's sketch "a" (several days' different apps,
+    as for visitors; "a:<system>" each system's). Never a visit."""
+    got = app_of(ua)
+    if not got or not ip or ip == "-":
+        return
+    version, system, cpu = got
+    mark = _hash(state, day, "app", ip, system, cpu)
+    field = visits.field(day, "a")
+    if sketch.has(field, mark):
+        return
+    visits.put_field(day, "a", sketch.add(field, mark))
+    own = "a:" + system                         # the different apps of each system, as of all
+    visits.put_field(day, own, sketch.add(visits.field(day, own), mark))
+    country = (db.country(ip) if db is not None else "") or ""
+    d = _day(stats, day)
+    d["apps"] = d.get("apps", 0) + 1
+    _bump(d.setdefault("app_os", {}), system)
+    _bump(d.setdefault("app_cpu", {}), f"{system} {cpu}")
+    _bump(d.setdefault("app_versions", {}), version)
+    _bump(d.setdefault("app_channels", {}), channel)
+    _bump(d.setdefault("app_countries", {}), country or "unknown")
+    stats.setdefault("apps_since", day)
+    app_seen(stats, visits.sketches, _keys(state, day), day, mark,
+             _hash_before(state, day, "app", ip, system, cpu), system, country)
 
 
 def _download(stats: dict, line: str, state: dict, visits: Visits | None = None, db=None) -> None:
@@ -1107,17 +1235,18 @@ def _screen_kind(screen: str) -> str:
 
 
 def at_rest(v: dict, day: str, state: dict) -> dict:
-    """A visit as it is written down. Its visitor named for this day alone
-    (day_id: no two days of one visitor alike) beside the mark sealed
-    (seal: nothing to anyone without the month's key, which is in memory
-    alone), its start to the half hour and what happened in it to ten
-    seconds from there, a screen by its kind, the browser's language without
-    its country, a link's site and tag as site_of and source_of keep them -
-    and nothing else: no address, no page that linked, no exact time, no
-    mark of the device."""
+    """A visit as it is written down. Its visitor named for this month
+    (month_id: the same through the month, another in the next) beside the
+    mark sealed (seal: nothing to anyone without the month's key, which is
+    in memory alone), its times to the second, a screen by its kind, the
+    browser's language without its country, a link's site and tag as
+    site_of and source_of keep them - and nothing else: no address, no page
+    that linked, no mark of the device."""
     vid = v.get("id") or ""
-    if "did" not in v:
-        v["did"] = day_id(state, day, vid) if vid and not v.get("_lost") else vid
+    if vid and not v.get("_lost"):
+        v["did"] = month_id(state, day, vid)
+    elif "did" not in v:
+        v["did"] = vid
     if "w" not in v and vid and not v.get("_lost"):
         v["w"], v["e"] = seal(state, day, vid)
     try:
@@ -1150,11 +1279,13 @@ def at_rest(v: dict, day: str, state: dict) -> dict:
            "events": [[t(e[0]), *e[1:]] for e in v.get("events") or () if isinstance(e, list) and e]}
     if v.get("acts"):
         out["acts"] = [[t(a[0]), *a[1:]] for a in v["acts"] if isinstance(a, list) and a]
-    for k in ("channel", "lang", "hl", "acted", "kind", "why", "w", "e"):
+    for k in ("channel", "lang", "hl", "acted", "kind", "why", "set", "behind", "w", "e"):
         if k in v:
             out[k] = v[k]
     if "channel" in v:
         out["ref"] = site_of(v.get("ref") or "")[:80]
+        if v.get("ref_page"):
+            out["ref_page"] = str(v["ref_page"])[:200]
         out["source"] = source_of(v.get("source") or "")
         out["blang"] = _base_lang(v.get("blang") or "")
         out["screen"] = _screen_kind(v.get("screen") or "")
@@ -1328,6 +1459,10 @@ def _page_line(stats: dict, state: dict, r: dict, db, visits: Visits) -> None:
         return
     url = _split(r.get("u") or "")
     status = str(r.get("s"))
+    if url.path in APP_CHECKS:                  # the app asking for the newest version
+        if r.get("m") == "GET" and status in ("200", "304"):
+            _app_check(stats, state, day, ua, ip, db, visits, APP_CHECKS[url.path])
+        return
     if url.path in PAGES:                       # the page itself: every request, robots too
         if r.get("m") == "GET" and status in ("200", "304"):
             _day(stats, day)["requests"] += 1
@@ -1398,7 +1533,7 @@ def _page_line(stats: dict, state: dict, r: dict, db, visits: Visits) -> None:
         visit.update(channel=channel_of(host, src), ref=site, source=source,
                      lang=q.get("l", "")[:5], blang=_base_lang(q.get("bl", "")))
         if ref_page:
-            visit["ref_page"] = ref_page        # in memory, for robot_share; never kept
+            visit["ref_page"] = ref_page        # kept with the visit (at_rest), never in the day's lists
         visit["screen"] = screen_of(q.get("w", ""), q.get("h", ""))[1]
         _bump(d.setdefault("visit_channels", {}), visit["channel"])
         if visit["screen"]:
@@ -1497,14 +1632,26 @@ def stale(v: dict, newest: dict) -> bool:
     return n < newest[family] - STALE_BEHIND
 
 
+#: What an admin may say a visit was (set_judgement): a person, a robot -
+#: or "" to leave it to the rules again.
+JUDGEMENTS = ("person", "robot", "")
+
+
 def judge(v: dict, newest: dict) -> tuple:
-    """("person" | "unknown" | "robot", why): only a move outweighs a robot's
-    signs - robots can stay a while and open two pages too."""
+    """("person" | "unknown" | "robot", why): an admin's own word on the
+    visit first ("set": why "admin"), then the rules - only a move outweighs
+    a robot's signs, since robots can stay a while and open two pages too.
+    How far behind an old browser is goes on the visit ("behind")."""
+    if v.get("set") in ("person", "robot"):
+        return v["set"], "admin"
+    v.pop("behind", None)
     if v.get("hl"):
         return "robot", "headless"
     if v.get("acted"):
         return "person", "acted"
     if stale(v, newest):
+        family = FAMILY.get(v.get("browser") or "")
+        v["behind"] = max(0, newest.get(family, 0) - _major(v)) if family else 0
         return "robot", "old"
     if len(v.get("pages") or ()) > 1:
         return "person", "pages"
@@ -1579,14 +1726,16 @@ def robot_share(lst: list) -> tuple:
     return rb, sorted(people), sorted(robots)
 
 
-def _visit_totals(stats: dict, visits: Visits, newest: dict) -> None:
+def _visit_totals(stats: dict, visits: Visits, newest: dict, rebuild=()) -> None:
     """A touched day's visits judged, then its visits, bounces (one page,
     under ten seconds) and time looked at, without the robots - counted again
     as visits grow. Time and bounces only from the visits whose time is known
     (timed): a page that never said how long it was looked at - closed
     without a word, as phones do, or its message blocked - is not a visit of
     no seconds. What the robots added is kept apart in "robots"; who was a
-    person and who not goes into the day's sketches ("n", "p")."""
+    person and who not goes into the day's sketches ("n", "p") - added to
+    them, or for a day in *rebuild* (an admin's judgement changed) made anew
+    where every visitor of the day is known by its mark."""
     for day, lst in visits.days.items():
         for v in lst:
             v["kind"], v["why"] = judge(v, newest)
@@ -1595,8 +1744,11 @@ def _visit_totals(stats: dict, visits: Visits, newest: dict) -> None:
         # went (a restart) is in the day's sketches already, as it was.
         known = {v["id"] for v in lst if v.get("pages") and not v.get("_lost")}
         not_robots = known - set(robots)
-        visits.put_field(day, "n", visits.field(day, "n") | sketch.of(not_robots))
-        visits.put_field(day, "p", visits.field(day, "p") | sketch.of(p for p in people if p in known))
+        anew = day in rebuild and not any(v.get("_lost") for v in lst)
+        n_was = 0 if anew else visits.field(day, "n")
+        p_was = 0 if anew else visits.field(day, "p")
+        visits.put_field(day, "n", n_was | sketch.of(not_robots))
+        visits.put_field(day, "p", p_was | sketch.of(p for p in people if p in known))
         if day not in stats["days"]:
             continue
         d = stats["days"][day]
@@ -1671,6 +1823,13 @@ def collect(with_fetch: bool = False, lines: list | None = None) -> None:
         _migrate(state, sketches)
         _old_rows_off(stats)
         visits = Visits(sketches, state)
+        if state.get("month_ids") != 1:
+            # Once: every visit kept written again under its month's name
+            # for its visitor (month_id), where its seal still opens.
+            for f in glob.glob(os.path.join(VISITS_DIR, "*.json")):
+                if _is_day(os.path.basename(f)[:10]):
+                    visits.day(os.path.basename(f)[:10])
+            state["month_ids"] = 1
         if with_fetch:
             fetch_geo(state)
         db = geo()
@@ -1738,15 +1897,15 @@ def collect(with_fetch: bool = False, lines: list | None = None) -> None:
             (d.get("robots") or {}).get("lists", {}).pop("ref_pages", None)
             for k in ("refs", "files", "sources", "update_files", "update_from"):
                 _keep_top(d, k, KEEP_PER_DAY)
-            # Languages, systems and browser versions are few in the world;
-            # only made-up ones could make these long.
-            for k in ("langs", "os_versions", "browser_versions"):
+            # Languages, systems, browser and app versions and countries are
+            # few in the world; only made-up ones could make these long.
+            for k in ("langs", "os_versions", "browser_versions", "app_versions", "app_countries",
+                      "apps_new_countries", "countries"):
                 _keep_top(d, k, KEEP_WIDE)
         stats["updated"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         stats["geo"] = db is not None
         visits.save(today)
         _drop_payments(state)
-        _updates_to_the_hour(state)
         _forget_old_updates(state)
         _forget_old(stats)
         sweep_left(today)
@@ -1757,6 +1916,51 @@ def collect(with_fetch: bool = False, lines: list | None = None) -> None:
         for k in [k for k in state if k.startswith("_")]:
             state.pop(k)                        # the keys and marks: memory's alone
         _save(state_path, state)
+
+
+def set_judgement(day: str, who: str, start: int, kind: str) -> bool:
+    """An admin's own word on one kept visit - "person", "robot", or "" to
+    leave it to the rules again - found by its day, its visitor's name as
+    kept and its start; the day's counts and sketches follow at once
+    (_visit_totals). False for a visit not kept (gone, or never there)."""
+    if kind not in JUDGEMENTS or not _is_day(day) or not re.fullmatch(r"[0-9a-f]{12}", who or ""):
+        return False
+    try:
+        start = int(start)
+    except (TypeError, ValueError):
+        return False
+    with _RUN, _locked():
+        today = datetime.now().astimezone().date()
+        if day <= (today - timedelta(days=VISITS_DAYS)).isoformat() or day > today.isoformat():
+            return False
+        stats_path = os.path.join(STATS_DIR, "stats.json")
+        state_path = os.path.join(STATS_DIR, "state.json")
+        stats = _load(stats_path, {"days": {}})
+        state = _load(state_path, {"logs": {}})
+        state["_keys"] = keys_now(today)
+        sketches_path = sketches_file()
+        sketches = _load(sketches_path, {}) if sketches_path else _SKETCHES
+        visits = Visits(sketches, state)
+        for near in (today.isoformat(), (today - timedelta(days=1)).isoformat()):
+            visits.day(near)                    # kept in memory as they are (Visits.save)
+        hit = [v for v in visits.day(day)
+               if (v.get("did") or v.get("id")) == who and int(v.get("start") or 0) == start]
+        if not hit:
+            return False
+        for v in hit:
+            if kind:
+                v["set"] = kind
+            else:
+                v.pop("set", None)
+        _visit_totals(stats, visits, state.setdefault("newest", {}), rebuild={day})
+        visits.save(today)
+        if sketches_path:
+            _keep_sketches(sketches_path, sketches)
+        _save(stats_path, stats)
+        for k in [k for k in state if k.startswith("_")]:
+            state.pop(k)
+        _save(state_path, state)
+    return True
 
 
 def _migrate(state: dict, sketches: dict) -> None:
@@ -1914,24 +2118,6 @@ def _drop_payments(state: dict) -> None:
     state["payments_off_visits"] = 1
 
 
-def _updates_to_the_hour(state: dict) -> None:
-    """Once: the updates kept from before at the second they came, put at
-    their hour (the newer ones are kept so from the start)."""
-    if state.get("updates_hourly"):
-        return
-    for f in glob.glob(os.path.join(UPDATES_DIR, "*.json")):
-        rows = _load_list(f)
-        if any(isinstance(u, dict) and u.get("t") and u["t"] % 3600 for u in rows):
-            for u in rows:
-                if isinstance(u, dict) and u.get("t"):
-                    u["t"] = _to_hour(u["t"])
-            _save(f, rows)
-    for r in state.get("recent_updates") or []:
-        if isinstance(r, list) and r and isinstance(r[0], int):
-            r[0] = _to_hour(r[0])
-    state["updates_hourly"] = 1
-
-
 def week_of(day: str) -> str:
     """The Monday a day's week starts on (the admin page's weeks)."""
     d = date.fromisoformat(day)
@@ -1946,8 +2132,9 @@ def _net_field(entry: dict) -> int:
 
 def freeze_months(sketches: dict, frozen: dict, today: date) -> int:
     """The months before the one before this: counted into *frozen* -
-    {"days", "unique", "weeks", "judged", "people", "robots"}, as the admin
-    page counts them from the sketches - and their sketches deleted. A month
+    {"days", "unique", "weeks", "judged", "people", "robots", and the apps:
+    "app_days", "apps", "app_weeks"}, as the admin page counts them from the
+    sketches - and their sketches deleted. A month
     counted before keeps its numbers. Returns how many months went."""
     keep_from = _month_before(today.strftime("%Y-%m"))
     months = sorted({d[:7] for d in sketches if d[:7] < keep_from})
@@ -1956,8 +2143,12 @@ def freeze_months(sketches: dict, frozen: dict, today: date) -> int:
         if m not in frozen:
             entries = {d: sketches[d] if isinstance(sketches[d], dict) else {} for d in days}
             weeks: dict = {}
+            app_weeks: dict = {}
             for d in days:
                 weeks[week_of(d)] = weeks.get(week_of(d), 0) | _net_field(entries[d])
+                if "a" in entries[d]:
+                    app_weeks[week_of(d)] = app_weeks.get(week_of(d), 0) | sketch.decode(entries[d]["a"])
+            systems = sorted({k[2:] for d in days for k in entries[d] if k.startswith("a:")})
             judged = [d for d in days if "p" in entries[d]]
             seen = sketch.union(_net_field(entries[d]) for d in days)
             all_judged = sketch.union(sketch.decode(entries[d].get("u")) for d in judged)
@@ -1966,29 +2157,76 @@ def freeze_months(sketches: dict, frozen: dict, today: date) -> int:
                          "weeks": {w: sketch.count(f) for w, f in sorted(weeks.items())},
                          "judged": judged,
                          "people": sketch.count(sketch.union(sketch.decode(entries[d].get("p")) for d in judged)),
-                         "robots": max(0, sketch.count(all_judged) - sketch.count(net_judged))}
+                         "robots": max(0, sketch.count(all_judged) - sketch.count(net_judged)),
+                         "app_days": [d for d in days if "a" in entries[d]],
+                         "apps": sketch.count(sketch.union(app_weeks.values())),
+                         "app_weeks": {w: sketch.count(f) for w, f in sorted(app_weeks.items())},
+                         "app_systems": {x: sketch.count(sketch.union(sketch.decode(entries[d].get("a:" + x))
+                                                                      for d in days)) for x in systems}}
         for d in days:
             sketches.pop(d, None)
     return len(months)
 
 
-#: The lists of a day that tell who visited (countries, languages, versions,
-#: sites, tags): kept with no name fewer than K_DAY once the day's visits are
-#: gone - the rest is "other" (fold_day).
-FOLD = ("countries", "langs", "os_versions", "browser_versions", "refs", "sources")
+#: The lists of a day that could tell who visited (system and browser
+#: versions, linking sites, tags): kept with no name fewer than K_DAY
+#: different visitors brought in the day's month once its visits are gone and
+#: the month has ended - the rest is "other" (fold_day). Countries and
+#: languages are kept by name (since December 2026).
+FOLD = ("os_versions", "browser_versions", "refs", "sources")
 
 
-def fold_day(stats: dict, day: str) -> None:
+def _visit_names(v: dict) -> dict:
+    """What of a kept visit each FOLD list counted, as _page_line counted it.
+    A system's version is the visit's own (a Linux without its name)."""
+    return {"os_versions": v.get("os") or "",
+            "browser_versions": f"{v.get('browser') or ''} {v.get('bv') or ''}".strip(),
+            "refs": v.get("ref") or "", "sources": v.get("source") or ""}
+
+
+def month_names(month: str) -> dict:
+    """The FOLD names that K_DAY different visitors brought in *month*, from
+    the month's visits still kept - likely robots left out, a visitor counted
+    once however many days it came (its month_id). {list: [names]}."""
+    seen: dict = {}
+    for f in sorted(glob.glob(os.path.join(VISITS_DIR, month + "-*.json"))):
+        for v in _load_list(f):
+            if not isinstance(v, dict) or not v.get("pages") or v.get("kind") == "robot" or "channel" not in v:
+                continue
+            who = str(v.get("id") or "")
+            if not who:
+                continue
+            for k, name in _visit_names(v).items():
+                if name:
+                    seen.setdefault(k, {}).setdefault(name, set()).add(who)
+    return {k: sorted(n for n, ids in names.items() if len(ids) >= K_DAY) for k, names in seen.items()}
+
+
+def _note_month_names(stats: dict, month: str) -> None:
+    """The names K_DAY visitors brought in *month* added to those noted
+    before (stats.json's "month_names": names only, no mark) - asked each
+    time one of the month's days is about to go, while the rest of its
+    visits are still kept, so a name noted once stays noted."""
+    noted = stats.setdefault("month_names", {}).setdefault(month, {})
+    for k, names in month_names(month).items():
+        noted[k] = sorted(set(noted.get(k) or ()) | set(names))
+
+
+def _linux(name: str) -> bool:
+    return name.startswith("Linux (")
+
+
+def fold_day(stats: dict, day: str, kept: dict | None = None) -> None:
     """A day's lists in FOLD, kept for good: the likely robots' part taken
-    out first (as the admin page takes it), then a name counted fewer than
-    K_DAY times - fewer than five different visitors brought it that day -
-    said as "other". It is never added up with other days under its name:
-    one person on five days is not five people. A quiet day's few visitors
-    are then no longer a country, a language and a browser version side by
-    side. Once."""
+    out first (as the admin page takes it), then a name that fewer than
+    K_DAY different visitors brought in the day's month (*kept*: the
+    month's noted names) - and fewer than K_DAY that day - said as "other";
+    a Linux's name ("Linux (Fedora)") said as "Linux" first. It is never
+    added up with other days under its name. Once."""
     d = stats["days"].get(day)
     if not isinstance(d, dict) or d.get("folded"):
         return
+    kept = kept if kept is not None else (stats.get("month_names") or {}).get(day[:7]) or {}
     robot_lists = (d.get("robots") or {}).get("lists") or {}
     for k in FOLD:
         if k not in d and k not in robot_lists:
@@ -1999,39 +2237,55 @@ def fold_day(stats: dict, day: str) -> None:
                 lst[name] -= n
             else:
                 lst.pop(name, None)
-        kept: dict = {}
+        known = set(kept.get(k) or ())
+        out: dict = {}
         moved = 0
         for name, n in lst.items():
-            if name == "other" or n >= K_DAY:
-                kept[name] = n
+            if name == "other" or n >= K_DAY or name in known:
+                out[name] = out.get(name, 0) + n
+            elif k == "os_versions" and _linux(name) and "Linux" in known:
+                out["Linux"] = out.get("Linux", 0) + n
             else:
                 moved += n
         if moved:
-            kept["other"] = kept.get("other", 0) + moved
-        d[k] = kept
+            out["other"] = out.get("other", 0) + moved
+        d[k] = out
     d["folded"] = 1
 
 
-def _forget_old(stats: dict | None = None) -> None:
-    """Visits of STATS_VISITS_DAYS days ago and older: their day's counts
-    per way in kept (funnel_of), then the day's file deleted - no row of a
-    visit stays. Today and the 6 days before it are the 7 kept, so a
-    visit is gone 7 days after its day began, at the first run then. The
-    day's lists of who came are folded with it (fold_day)."""
-    cutoff = (datetime.now(timezone.utc).date() - timedelta(days=VISITS_DAYS)).isoformat()
+def _forget_old(stats: dict | None = None, today: date | None = None) -> None:
+    """Visits of STATS_VISITS_DAYS days ago and older: the month's names
+    noted while the rest of its visits are kept (_note_month_names), their
+    day's counts per way in kept (funnel_of), then the day's file deleted -
+    no row of a visit stays. Today and the 29 days before it are the 30
+    kept, so a visit is gone 30 days after its day began, at the first run
+    then. A day whose visits are gone is folded once its month has ended
+    (fold_day), its month's noted names then let go."""
+    today = today or datetime.now(timezone.utc).date()
+    cutoff = (today - timedelta(days=VISITS_DAYS)).isoformat()
+    noted: set = set()
     for f in sorted(glob.glob(os.path.join(VISITS_DIR, "*.json"))):
         day = os.path.basename(f)[:10]
         if day > cutoff:
             continue
-        if stats is not None and day in (stats.get("days") or {}):
-            stats["days"][day]["funnel"] = funnel_of(_load_list(f))
+        if stats is not None and _is_day(day):
+            if day[:7] not in noted:
+                _note_month_names(stats, day[:7])
+                noted.add(day[:7])
+            if day in (stats.get("days") or {}):
+                stats["days"][day]["funnel"] = funnel_of(_load_list(f))
         _gone(f)
     if stats is not None:
+        this_month = today.strftime("%Y-%m")
         for day in sorted(stats.get("days") or {}):
-            if day <= cutoff:
+            if day <= cutoff and day[:7] < this_month:
                 fold_day(stats, day)
+        names = stats.get("month_names") or {}
+        for month in [m for m in names if m < this_month and not any(
+                d[:7] == m and not (stats["days"][d] or {}).get("folded") for d in stats.get("days") or {})]:
+            names.pop(month, None)
     # The app's updates of then: counted in stats.json already, so they go.
-    gone_updates = (datetime.now(timezone.utc).date() - timedelta(days=UPDATES_DAYS)).isoformat()
+    gone_updates = (today - timedelta(days=UPDATES_DAYS)).isoformat()
     for f in glob.glob(os.path.join(UPDATES_DIR, "*.json")):
         if os.path.basename(f)[:10] <= gone_updates:
             _gone(f)

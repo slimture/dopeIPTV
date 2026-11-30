@@ -35,6 +35,9 @@ OBSOLETE = {
         "After 14 days",
         "after 14 days",
         "– 14 days, then deleted",
+        "For 7 days in detail",                      # visits are kept 30 days since December 2026
+        "to the half hour",
+        "holds for that day alone",
     ],
     "sv": [
         "statistikens två serverloggar",
@@ -49,6 +52,9 @@ OBSOLETE = {
         "Efter 14 dagar",
         "efter 14 dagar",
         "– 14 dagar, sedan raderat",
+        "I 7 dagar i detalj",
+        "på en halvtimme när",
+        "gäller bara den dagen",
     ],
 }
 
@@ -71,10 +77,10 @@ def test_no_sentence_of_before_is_left():
 def test_the_numbers_are_the_codes():
     with open(os.path.join(HERE, "stats_collect.py"), encoding="utf-8") as fh:
         src = fh.read()
-    assert re.search(r"^VISITS_DAYS_MAX = 7$", src, re.M)
+    assert re.search(r"^VISITS_DAYS_MAX = 30$", src, re.M)
     assert re.search(r"^KEPT_MONTHS = 2\b", src, re.M)
-    say = {"en": ("7 days", "two months", "a week at the most"),
-           "sv": ("7 dagar", "två månader", "högst en vecka")}
+    say = {"en": ("For 30 days in detail", "two months", "a week at the most"),
+           "sv": ("I 30 dagar i detalj", "två månader", "högst en vecka")}
     for lang, words in say.items():
         policy = _pages(lang)["legal/" + lang + "/privacy.html"]
         for w in words:

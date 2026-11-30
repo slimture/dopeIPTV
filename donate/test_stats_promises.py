@@ -45,30 +45,30 @@ def _module(extra: str = ""):
     return stats_collect, stats
 
 
-def test_visits_are_never_kept_past_seven_days():
+def test_visits_are_never_kept_past_thirty_days():
     sc, _dir = _module("STATS_VISITS_DAYS=60\n")
-    assert sc.VISITS_DAYS_MAX == 7 and sc.VISITS_DAYS == 7
-    sc, _dir = _module("STATS_VISITS_DAYS=14\n")
-    assert sc.VISITS_DAYS == 7, "the two weeks of before are cut to it"
-    sc, _dir = _module("STATS_VISITS_DAYS=3\n")
-    assert sc.VISITS_DAYS == 3, "shorter is allowed"
+    assert sc.VISITS_DAYS_MAX == 30 and sc.VISITS_DAYS == 30
+    sc, _dir = _module("STATS_VISITS_DAYS=31\n")
+    assert sc.VISITS_DAYS == 30, "a longer one is cut to it"
+    sc, _dir = _module("STATS_VISITS_DAYS=7\n")
+    assert sc.VISITS_DAYS == 7, "shorter is allowed"
     sc, _dir = _module("STATS_VISITS_DAYS=0\n")
     assert sc.VISITS_DAYS == 1
     sc, _dir = _module("STATS_VISITS_DAYS=forever\n")
-    assert sc.VISITS_DAYS == 7
+    assert sc.VISITS_DAYS == 30
     sc, _dir = _module()
-    assert sc.VISITS_DAYS == 7, "without the setting"
+    assert sc.VISITS_DAYS == 30, "without the setting"
     # The admin page and the start line take the cut value, not the file's.
     src = open(os.path.join(HERE, "donate.py"), encoding="utf-8").read()
-    assert 'body["visits_days"] = int(getattr(stats_collect, "VISITS_DAYS", 7))' in src
-    assert 'CONF.get("STATS_VISITS_DAYS", "7") or 7' not in src
+    assert 'body["visits_days"] = int(getattr(stats_collect, "VISITS_DAYS", 30))' in src
+    assert 'CONF.get("STATS_VISITS_DAYS", "7")' not in src
     assert '"14"' not in src.split("def start_statistics", 1)[-1].split("\ndef ", 1)[0]
     # The admin page says how long single visits are kept from what it is
     # told, and its own word before that is the same.
     js = open(os.path.join(HERE, "admin", "admin.js"), encoding="utf-8").read()
-    assert "data.visits_days) || 7" in js and "data.visits_days) || 14" not in js
+    assert "data.visits_days) || 30" in js and "data.visits_days) || 7" not in js
     page = open(os.path.join(HERE, "admin", "index.html"), encoding="utf-8").read()
-    assert '<span id="kept">7 days</span>' in page
+    assert '<span id="kept">30 days</span>' in page
     assert "visits kept {stats_collect.VISITS_DAYS} days" in src
 
 
@@ -228,9 +228,9 @@ def test_swap_is_asked_of_the_system():
     sc._SWAP.update(at=1e18, answer={"state": "none", "plain": []})
 
 
-def test_seven_days_means_seven_dates():
-    # Today and the 6 days before it are kept; the 7th day back is gone at
-    # the first run that day - a visit is never kept past 7 days.
+def test_thirty_days_means_thirty_dates():
+    # Today and the 29 days before it are kept; the 30th day back is gone at
+    # the first run that day - a visit is never kept past 30 days.
     sc, _dir = _module()
     os.makedirs(sc.VISITS_DIR)
     today = date.today()
@@ -244,7 +244,9 @@ def test_seven_days_means_seven_dates():
     sc._forget_old(data)
     assert os.path.exists(os.path.join(sc.VISITS_DIR, kept + ".json"))
     assert not os.path.exists(os.path.join(sc.VISITS_DIR, gone + ".json"))
-    assert data["days"][gone].get("folded") == 1 and "folded" not in data["days"][kept]
+    # Its lists folded once its month has ended too.
+    assert data["days"][gone].get("folded") == (1 if gone[:7] < today.strftime("%Y-%m") else None)
+    assert "folded" not in data["days"][kept]
     os.makedirs(sc.UPDATES_DIR)
     old_update = (today - timedelta(days=sc.UPDATES_DAYS)).isoformat()
     with open(os.path.join(sc.UPDATES_DIR, old_update + ".json"), "w") as fh:

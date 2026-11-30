@@ -53,7 +53,9 @@
     if (m < 60) { return m + " min" + (r ? " " + r + " s" : ""); }
     return Math.floor(m / 60) + " h " + (m % 60) + " min";
   }
-  const PAGE_NAMES = { "/": "Home", "/help/": "Help" };
+  const PAGE_NAMES = { "/": "Home", "/help/": "Help", "/features/": "Features", "/support/": "Support (tips)",
+    "/transparency/": "Behind the scenes", "/apple/": "Apple apps", "/apple/privacy/": "Apple apps' privacy",
+    "/privacy/": "Privacy", "/terms/": "Terms", "/payments/": "Payment terms", "/about/": "About" };
 
   let days = 30, data = null, tab = "overview";
   try {
@@ -505,8 +507,8 @@
   // together and never by name (stats_collect.fold_day) - comes last and
   // sets no bar's length: over many days it adds up past any one name.
   const SHOWN = 12;
-  const OTHER_TIP = "Each day, a name fewer than five visitors brought is counted here, never by name " +
-    "- so many small ones add up over the days.";
+  const OTHER_TIP = "Once a month has ended, a version, site or tag fewer than five different visitors brought " +
+    "that month is counted here, never by name - so many small ones add up over the days.";
   function rankList(rows, name, by, title) {
     if (!rows || !rows.length) { return mk("p", "empty", "Nothing yet."); }
     const nameOf = (k) => name ? name(k) : (k === "other" ? "Other" : k);
@@ -556,6 +558,117 @@
     g.append(grid);
     return g;
   }
+  // -- the app in use and the way to a tip ------------------------------------------
+  // admin.py apps(): the app asking for the newest version, once a day per
+  // copy (an address, a system and a processor under the month's key).
+  const rows = (o) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]);
+  const pct = (a, b) => (b ? Math.round((100 * a) / b) + " %" : "–");
+  const sumOf = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
+  function statLine(pairs) {
+    const box = mk("div", "statline");
+    pairs.forEach(([label, value, note]) => {
+      const one = mk("div", "stat");
+      one.append(mk("span", "stat-v", value), mk("span", "stat-l", label));
+      if (note) { one.title = note; }
+      box.append(one);
+    });
+    return box;
+  }
+  function appsGroup() {
+    const A = data.apps;
+    if (!A) { return null; }
+    const inUse = mk("section", "card");
+    const head = mk("div", "card-head");
+    head.append(mk("h2", "", "Apps in use"), mk("span", "muted", spanWords()));
+    inUse.append(head, statLine([
+      ["different copies", num.format(A.total || 0), "Each copy once, however many days it asked - a month at a time"],
+      ["new copies", num.format(A.new || 0), "Not seen this month or the one before"]]));
+    inUse.append(mk("h3", "subhead", "By system"), rankList(rows(A.systems), null, null, "System"));
+    inUse.append(mk("p", "muted", "The app asks dopeiptv.org for the newest version when it starts - once a day for " +
+      "releases, every six hours for test builds - unless the update check is off. One copy is an address, a system " +
+      "and a processor: two computers alike behind one address are one, a laptop on several networks can be several."));
+    const T = A.top || {};
+    const versions = listCard("Versions in use", T.app_versions, null,
+                              ["Channel", T.app_channels, (k) => ({ release: "Releases", test: "Test builds" }[k] || k)]);
+    versions.append(mk("h3", "subhead", "Processor"), rankList(T.app_cpu));
+    versions.append(mk("p", "muted", "App-days: each copy once a day it asked - a share of use, not a count of people."));
+    const where = listCard("Where the apps are", T.app_countries,
+                           (k) => k === "other" ? "Other countries" : flag(k) + countryName(k));
+    where.append(mk("h3", "subhead", "New copies by country"),
+                 rankList(T.apps_new_countries, (k) => k === "other" ? "Other countries" : flag(k) + countryName(k)));
+    where.append(mk("p", "muted", "App-days, as versions."));
+    const g = group("The app in use", [inUse, versions, where]);
+    g.querySelector(".lists").append(wayToApp(A));
+    return g;
+  }
+  // Week by week: visitors, downloads, new copies of the app and how many of
+  // those were still in use 7 and 30 days on (admin.py apps()'s "cohorts").
+  function wayToApp(A) {
+    const c = mk("section", "card wide");
+    const head = mk("div", "card-head");
+    head.append(mk("h2", "", "The way to the app, week by week"));
+    c.append(head);
+    const weeks = (A.cohorts || []).slice().reverse();
+    if (!weeks.length) { c.append(mk("p", "empty", "Nothing yet.")); return c; }
+    const wrap = mk("div", "table-wrap"), t = mk("table"), hr = mk("tr");
+    [["Week", ""], ["Visitors", "num"], ["Downloads", "num"], ["New copies", "num"], ["In use after 7 days", "num"],
+     ["After 30 days", "num"]].forEach(([h, cl]) => hr.append(mk("th", cl, h)));
+    const thead = mk("thead"); thead.append(hr);
+    const tb = mk("tbody");
+    const split = (o) => rows(o).map(([k, v]) => k + " " + num.format(v)).join(" · ");
+    const today = new Date();
+    weeks.forEach((w) => {
+      const tr = mk("tr");
+      const fresh = sumOf(w.new), b7 = sumOf(w.back7), b30 = sumOf(w.back30), dl = sumOf(w.downloads);
+      const cell = (v, title, cl) => { const td = mk("td", cl === undefined ? "num" : cl, v); if (title) { td.title = title; } return td; };
+      // A week's copies can be back after N days only once N days have gone
+      // since the week ended: before that the share would only look low.
+      const back = (n, got, parts) => {
+        const due = new Date(w.week + "T12:00:00");
+        due.setDate(due.getDate() + 6 + n);
+        if (!fresh) { return cell("–"); }
+        if (due > today) { return cell(num.format(got) + " so far", "Not yet " + n + " days since every copy of this week"); }
+        return cell(num.format(got) + " · " + pct(got, fresh), split(parts));
+      };
+      tr.append(cell(dayFmt.format(new Date(w.week + "T12:00:00")) + (w.days < 7 ? " (" + w.days + " d)" : ""), "", ""),
+                cell(num.format(w.visitors || 0)),
+                cell(num.format(dl), split(w.downloads)),
+                cell(num.format(fresh), split(w.new)),
+                back(7, b7, w.back7), back(30, b30, w.back30));
+      tb.append(tr);
+    });
+    t.append(thead, tb);
+    wrap.append(t);
+    c.append(wrap, mk("p", "muted", "Point at a number for its systems. A copy counts as new in the week it was first " +
+      "seen, and as still in use once it asks again 7 or 30 days later - shown in the week it was new." +
+      (A.since ? " Counting began " + dayFmt.format(new Date(A.since + "T12:00:00")) + ": copies first seen in the " +
+        "month after that include those that were there before." : "")));
+    return c;
+  }
+  // admin.py tips(): the support page, the tip dialog and where it came from.
+  function tipsGroup() {
+    const T = data.tips;
+    if (!T) { return null; }
+    const way = mk("section", "card");
+    const head = mk("div", "card-head");
+    head.append(mk("h2", "", "The way to a tip"), mk("span", "muted", spanWords()));
+    way.append(head, statLine([
+      ["support page views", num.format(T.support_views || 0)],
+      ["tip dialog opened", num.format(T.opened || 0), "On the front page's band or the support page"],
+      ["tips paid", num.format(T.paid || 0), "Counted per day only, never on a visit"]]));
+    way.append(mk("h3", "subhead", "How they came to it"),
+               rankList(T.came, (k) => (k === "app-heart" ? "The app's heart (app-heart)" : k)));
+    way.append(mk("p", "muted", "Of the visits still kept (" + keptFor() + "): " + num.format(T.visits || 0) +
+      " reached the support page or the tip dialog, " + num.format(T.visits_opened || 0) + " opened the dialog."));
+    const started = listCard("Where those visits began", T.started_on, (k) => PAGE_NAMES[k] || k || "A download");
+    started.append(mk("h3", "subhead", "Went on to"),
+                   rankList(T.went, (k) => ({ "buy.stripe.com": "Stripe (monthly support)",
+                     "checkout.stripe.com": "Stripe checkout", "github.com": "GitHub (sponsors and more)" }[k] || k)));
+    return group("On the way to a tip", [way, started]);
+  }
+  function spanWords() {
+    return (window.AdminKit && AdminKit.spanText) ? AdminKit.spanText() : "";
+  }
   function lists() {
     const L = data.top;
     const lang = (k) => {
@@ -589,8 +702,9 @@
       "address (Google, Facebook and X always do). Tagged links carry ?ref=name, e.g. dopeiptv.org/?ref=github: " +
       "add one to a link you post yourself."));
     // In three groups, by the question each answers.
-    $("lists").replaceChildren(
+    $("lists").replaceChildren(...[
       group("Where they come from", [listCard("How they found the site", L.channels, null, null, "channel"), sites, countries]),
+      appsGroup(), tipsGroup(),
       group("What they read and get", [listCard("Pages", L.pages, (k) => PAGE_NAMES[k] || k, null, "page"),
         listCard("Languages", L.langs, lang, null, "lang"),
         listCard("Downloads", L.downloads, null,
@@ -599,7 +713,7 @@
       group("What they use", [listCard("Systems", L.os_versions, null, null, "os_version"),
         listCard("Browsers", L.browsers, null, ["Versions", L.browser_versions, null, "browser_version"], "browser"),
         listCard("Devices", L.devices, null, ["Screens", L.screens, null, "screen"], "device")])
-    );
+    ].filter(Boolean));
   }
 
   // -- support ---------------------------------------------------------------------
@@ -869,7 +983,7 @@
   function badge(text, cls) { return mk("span", "badge" + (cls ? " " + cls : ""), text); }
   // How long single visits are kept (donate.py: STATS_VISITS_DAYS), in words.
   function keptFor() {
-    const n = (data && data.visits_days) || 7;
+    const n = (data && data.visits_days) || 30;
     return n < 60 ? n + " days" : Math.round(n / 30.44) + " months";
   }
   // From iOS 26 Safari says iOS 18 for every newer system; its own version is
@@ -887,8 +1001,50 @@
     headless: "likely a robot: a browser without a screen",
   };
   function judgedText(v) {
-    if (v.why === "old") { return "likely a robot: " + v.browser + " " + v.bv + " is over two years out of date"; }
-    return WHY[v.why] || (v.kind ? "not sure: a short visit without a move" : "");
+    if (v.why === "admin") { return (v.kind === "robot" ? "a robot" : "a person") + " - you said so"; }
+    if (v.why === "old") {
+      return "likely a robot: " + v.browser + " " + v.bv + " is " + (v.behind ? v.behind + " versions" : "over two years") +
+        " behind the newest people bring, on a system that could run it";
+    }
+    if (WHY[v.why]) { return WHY[v.why]; }
+    if (!v.kind) { return ""; }
+    const pages = (v.pages || []).length;
+    return "not sure: " + (pages === 1 ? "one page" : pages + " pages") + ", " +
+      (v.time ? duration(v.time) : "time unknown") + ", no pointer, touch or key, not seen on another day";
+  }
+  // Your own word on a visit (stats_collect.set_judgement): a person, a
+  // robot, or back to the rules - the day's counts follow at once.
+  function judgeButtons(v, row) {
+    const box = mk("div", "judge");
+    box.append(mk("span", "muted", "Is this right?"));
+    const choices = [["person", "A person"], ["robot", "A robot"]];
+    if (v.set) { choices.push(["", "Back to the rules"]); }
+    choices.forEach(([kind, label]) => {
+      if (kind && v.kind === kind && v.set === kind) { return; }
+      const b = mk("button", "btn btn-small" + (kind === "robot" ? " quiet" : ""), label);
+      b.type = "button";
+      b.addEventListener("click", () => {
+        box.querySelectorAll("button").forEach((x) => { x.disabled = true; });
+        fetch("/admin/judge", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ day: v.day, id: v.id, start: v.start, kind: kind }) })
+          .then((r) => r.json().then((j) => [r.ok, j]))
+          .then(([ok, j]) => {
+            if (!ok || !j.ok) { throw new Error("not kept any more"); }
+            v.set = kind || undefined;
+            v.kind = kind || v.kind;
+            v.why = kind ? "admin" : v.why;
+            box.replaceChildren(mk("span", "muted", kind ? "Saved: counted as " + (kind === "robot" ? "a robot" : "a person") +
+              " from now on." : "Saved: the rules judge it again."));
+            row.classList.toggle("robot", kind === "robot");
+          })
+          .catch((e) => {
+            box.querySelectorAll("button").forEach((x) => { x.disabled = false; });
+            box.append(mk("span", "error", " Could not save (" + e.message + ")."));
+          });
+      });
+      box.append(b);
+    });
+    return box;
   }
   // The time of a visit; from several days, its date on a line above.
   function timeCell(when, showDay) {
@@ -930,16 +1086,15 @@
     (v.acts || []).forEach((a) => { const t = actText(a); if (t) { steps.push([a[0], t]); } });
     steps.sort((a, b) => a[0] - b[0]);
     const ol = mk("ol", "steps");
-    // A visit is kept to the ten minutes, and what happened in it to ten
-    // seconds from its start: the steps say how long after.
+    // Each step as how long after the visit began (kept to the second).
     steps.forEach(([t, text]) => {
       const li = mk("li");
       li.append(mk("span", "t", t > v.start ? "+" + duration(t - v.start) : clock.format(when)), mk("span", "", text));
       ol.append(li);
     });
     body.append(ol);
-    body.append(mk("p", "muted", "Kept to the ten minutes, without the visitor's address or anything that ties " +
-                   "it to another day."));
+    body.append(mk("p", "muted", "Kept " + keptFor() + ", to the second, without the visitor's address; the " +
+                   "visitor's name holds for this calendar month."));
     const facts = mk("dl", "facts");
     if (v.ref_page) {
       const dd = mk("dd", "", "");
@@ -952,13 +1107,14 @@
     }
     [["Screen", v.screen], ["Page language", v.lang && (langNames ? langNames.of(v.lang) : v.lang)],
      ["Browser language", v.blang], ["Tagged link", v.source], ["Judged", judgedText(v)],
-     ["Visitor (this day)", v.id]].forEach(([k, val]) => {
+     ["Visitor (this month)", v.id]].forEach(([k, val]) => {
       if (!val) { return; }
       facts.append(mk("dt", "", k), mk("dd", "", val));
     });
     body.append(facts);
+    if (v.day && v.id && v.pages && v.pages.length) { body.append(judgeButtons(v, row)); }
     if (!fromVisitor) {
-      const all = mk("button", "link", "Every visit by this visitor");
+      const all = mk("button", "link", "This visitor's visits this month");
       all.type = "button";
       all.addEventListener("click", () => { navStep(); showVisitor(v.id); });
       body.append(all);
@@ -1253,7 +1409,7 @@
     const people = new Set(counted.map((v) => v.id)).size;
     let span = "";
     if (f) {
-      const kept = (data && data.visits_days) || 7;
+      const kept = (data && data.visits_days) || 30;
       span = !days || days > kept ? " in the last " + keptFor() + " (single visits are kept that long)"
                                   : " in the last " + days + " days";
     }

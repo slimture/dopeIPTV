@@ -1008,7 +1008,7 @@ ADMIN_GET = ("/admin/admin.js", "/admin/analysis.js", "/admin/logtools.js", "/ad
              ADMIN_WAITLIST)
 ADMIN_POST = ("/admin/notify-test", "/admin/push-subscribe", "/admin/push-unsubscribe", "/admin/pick",
               "/admin/feedback-mark", "/admin/feedback-reply", "/admin/feedback-archive",
-              "/admin/feedback-delete", "/admin/waitlist-mark", "/admin/waitlist-remove")
+              "/admin/feedback-delete", "/admin/waitlist-mark", "/admin/waitlist-remove", "/admin/judge")
 # From the app: an error report or feedback, sent when its user pressed Send.
 FEEDBACK_POST = "/feedback/report"
 # The app asking whether its reports have answers (with the hashes of its codes).
@@ -1275,9 +1275,9 @@ class Handler(BaseHTTPRequestHandler):
             body["dl"] = admin.download_counts(stats_dir, downloads_json)
             try:
                 import stats_collect
-                body["visits_days"] = int(getattr(stats_collect, "VISITS_DAYS", 7))
+                body["visits_days"] = int(getattr(stats_collect, "VISITS_DAYS", 30))
             except ImportError:
-                body["visits_days"] = 7
+                body["visits_days"] = 30
             try:
                 import analysis
                 body["help"] = analysis.help_questions(admin.SITE)
@@ -1454,9 +1454,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _admin_post(self, path: str) -> None:
         """Turning a device's notifications on or off, a test, a group of the
-        Analysis tab's visits in full, the Account tab, and the Feedback
-        tab's marks, answers, archive and delete - the signed-in admin only,
-        from the site's own page."""
+        Analysis tab's visits in full, the Account tab, the Feedback tab's
+        marks, answers, archive and delete, and an admin's own word on a
+        visit (person or robot) - the signed-in admin only, from the site's
+        own page."""
         user = self._user()
         if not user:
             return self._send(401, {"error": "signed out"})
@@ -1472,6 +1473,11 @@ class Handler(BaseHTTPRequestHandler):
             import analysis
             stats_dir = CONF.get("STATS_DIR", os.path.join(admin.SITE, "stats"))
             return self._send(200, analysis.pick(stats_dir, data.get("keys") or []))
+        if path == "/admin/judge":
+            import stats_collect
+            ok = stats_collect.set_judgement(str(data.get("day") or ""), str(data.get("id") or ""),
+                                             data.get("start"), str(data.get("kind") or ""))
+            return self._send(200 if ok else 400, {"ok": ok})
         if path == "/admin/feedback-mark":
             import admin
             import feedback
@@ -2234,7 +2240,7 @@ def start_statistics() -> str:
     swap_said = {"none": "no swap", "encrypted": "swap encrypted",
                  "plain": "SWAP NOT ENCRYPTED (" + ", ".join(swap["plain"]) + ") - see the server's runbook",
                  "unknown": "swap could not be asked"}[swap["state"]]
-    asked = CONF.get("STATS_VISITS_DAYS", "7")
+    asked = CONF.get("STATS_VISITS_DAYS", "30")
     cut = f" (STATS_VISITS_DAYS {asked} cut to {stats_collect.VISITS_DAYS_MAX})" \
         if asked.strip().isdigit() and int(asked) > stats_collect.VISITS_DAYS_MAX else ""
     print(f"[donate] statistics: lines from nginx at {path} ({how}), counted every {STATS_EVERY} s, "

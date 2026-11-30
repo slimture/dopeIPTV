@@ -197,7 +197,7 @@ CODE: dict[str, list[dict]] = {
     ],
     "website": [
         {"id": "visitor", "repo": "site", "path": "donate/stats_collect.py",
-         "names": ["MonthKeys", "_hash", "day_id", "SEAL_NONCE", "SEAL_TAG", "_pad", "_tag", "seal", "unseal", "at_rest", "swap_state"],
+         "names": ["MonthKeys", "_hash", "month_id", "SEAL_NONCE", "SEAL_TAG", "_pad", "_tag", "seal", "unseal", "at_rest", "swap_state"],
          # Nothing counted while swap keeps what it is given: the stop, and
          # where a run makes it before any key or line is touched.
          "with": [{"repo": "site", "path": "donate/stats_collect.py", "names": ["SWAP_HELD", "_swap_holds"]},
@@ -210,8 +210,10 @@ CODE: dict[str, list[dict]] = {
          "with": [{"repo": "site", "path": "donate/stats_collect.py",
                    "from": r"^    if ev in \(\"donate\", \"donated\"\):", "to": r"^        return$"}]},
         {"id": "anon", "repo": "site", "path": "donate/stats_collect.py",
-         "names": ["sketches_file", "freeze_months", "FUNNEL", "funnel_of", "FOLD", "fold_day", "_forget_old",
-                   "_gone", "left_behind", "sweep_left"]},
+         "names": ["sketches_file", "freeze_months", "FUNNEL", "funnel_of", "FOLD", "month_names", "fold_day",
+                   "_forget_old", "_gone", "left_behind", "sweep_left"]},
+        {"id": "apps", "repo": "site", "path": "donate/stats_collect.py",
+         "names": ["APP_CHECKS", "app_of", "app_seen", "_app_check"]},
     ],
 }
 

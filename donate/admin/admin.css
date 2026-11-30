@@ -1022,3 +1022,15 @@ tr:last-child td { border-bottom: 0; }
   .wl-table .wl-when { grid-column: 2; font-size: 12.5px; }
   .wl-table .wl-inv { grid-column: 3; text-align: end; }
 }
+
+/* -- the app in use, the way to a tip (admin.js appsGroup, tipsGroup) -------- */
+.statline { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 2px 0 6px; }
+.stat { display: flex; flex-direction: column; min-width: 0; }
+.stat-v { font-size: 24px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
+.stat-l { font-size: 12.5px; color: var(--muted); }
+.lists > .card.wide { grid-column: 1 / -1; }
+.card.wide .table-wrap { overflow-x: auto; }
+.card.wide td[title] { cursor: help; }
+/* A visit's own judgement: a person, a robot, or back to the rules. */
+.judge { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 4px; font-size: 13px; }
+.judge .error { color: var(--down); }
