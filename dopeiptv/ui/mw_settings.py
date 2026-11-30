@@ -637,6 +637,12 @@ class _SettingsMixin:
         # the user to restart. Watched and Watch Later live in the cache
         # file, resume positions in the resume file and followed series in
         # the follow file: clear all four or those survive a "reset all".
+        # One line stays: the copy's own count (core/usage_count.py), so a
+        # reset is not a new copy of dopeIPTV in the site's numbers.
+        from ..core import usage_count
+        raw = getattr(self.settings, "raw", None)
+        home = raw() if callable(raw) else self.settings
+        counted = home.value(usage_count.KEY, "")
         for st in (self.settings,
                    getattr(self, "_resume_settings", None),
                    getattr(self, "_follow_settings", None),
@@ -644,6 +650,9 @@ class _SettingsMixin:
             if st is not None:
                 st.clear()
                 st.sync()
+        if usage_count.parse(counted) is not None:
+            home.setValue(usage_count.KEY, counted)
+            home.sync()
         # The TMDB caches have files of their own beside the cache settings.
         resolver = getattr(getattr(self, "cover", None), "resolver", None)
         if resolver is not None:

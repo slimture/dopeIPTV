@@ -63,7 +63,7 @@ ADDRESS_LEAST = 12
 #: Headers whose values are the app's own words, never the person's.
 OWN_HEADERS = frozenset((
     "user-agent", "content-type", "content-length", "accept", "accept-encoding",
-    "connection", "x-dopeiptv-build", "x-dopeiptv-report"))
+    "connection", "x-dopeiptv-build", "x-dopeiptv-report", "x-dopeiptv-count"))
 #: Sealed pieces kept for a request at most this long, this many at once.
 SEALED_FOR_S = 120.0
 SEALED_MAX = 32

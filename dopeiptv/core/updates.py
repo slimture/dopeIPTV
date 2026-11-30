@@ -25,7 +25,7 @@ from typing import Any
 from urllib.parse import quote
 
 from .. import VERSION
-from . import build_check
+from . import build_check, usage_count
 from ._lazy_requests import requests
 from .log import log
 
@@ -109,13 +109,21 @@ def _from_site(d: dict, nightly: bool = False) -> dict:
             "sums": str(d.get("sha256sums") or ""), "sums_sig": str(d.get("sha256sums_sig") or "")}
 
 
-def _site_get(name: str) -> Any:
+def _site_get(name: str, count: usage_count.Count | None = None) -> Any:
     """dopeiptv.org's *name*: https to the site itself (build_check.secure)
-    and no redirect followed - one is an error, and GitHub is asked."""
+    and no redirect followed - one is an error, and GitHub is asked. With
+    *count*, its words go along (core/usage_count.py: which periods this is
+    the first check of, never an id) and it is marked answered once the
+    site sent any answer - the site has seen the request then."""
     url = f"{SITE}/{name}"
     if not build_check.secure(url):
         raise ValueError(f"{name}: not dopeiptv.org over https")
-    r = requests.get(url, headers=site_headers(url), timeout=15, allow_redirects=False)
+    headers = site_headers(url)
+    if count is not None and count.header:
+        headers[usage_count.HEADER] = count.header
+    r = requests.get(url, headers=headers, timeout=15, allow_redirects=False)
+    if count is not None:
+        count.answered = True
     if getattr(r, "is_redirect", False):
         raise ValueError(f"{name}: dopeiptv.org sent it elsewhere")
     r.raise_for_status()
@@ -131,11 +139,12 @@ def _github_get(url: str, **kw: Any) -> Any:
     return r
 
 
-def fetch_site_release() -> dict:
+def fetch_site_release(count: usage_count.Count | None = None) -> dict:
     """The release dopeiptv.org offers. Raises on network/HTTP error, and
     when it names a test build: those are signed with the same key, so only
-    the version keeps one off Releases (GitHub is asked then)."""
-    r = _site_get("releases.json")
+    the version keeps one off Releases (GitHub is asked then). *count*: the
+    automatic check's words (core/usage_count.py), to this request alone."""
+    r = _site_get("releases.json", count)
     rel = _from_site(r.json() or {})
     if is_nightly(rel["tag"]):
         raise ValueError(f"releases.json names a test build ({rel['tag']}), not a release")
@@ -149,15 +158,16 @@ def fetch_github_release(repo: str = GITHUB_REPO) -> dict:
     return _release(r.json() or {})
 
 
-def fetch_latest_release(repo: str = GITHUB_REPO) -> dict:
+def fetch_latest_release(repo: str = GITHUB_REPO, count: usage_count.Count | None = None) -> dict:
     """Return the newest published release as
     ``{"tag", "name", "body", "url", "nightly", "assets"}``, each asset as
     ``{"name", "url", "size", "digest"}`` (digest ``sha256:<hex>``, absent
     on old releases): dopeiptv.org's, or GitHub's when the site cannot be
     asked. Pre-releases - the nightly builds - never come back from this.
-    Raises on network/HTTP error."""
+    Raises on network/HTTP error. *count* goes to dopeiptv.org alone, never
+    to GitHub."""
     try:
-        return fetch_site_release()
+        return fetch_site_release(count)
     except Exception as e:
         log.info("update: dopeiptv.org did not answer (%s); asking GitHub", e)
     return fetch_github_release(repo)
@@ -201,12 +211,15 @@ def fetch_github_nightly(repo: str = GITHUB_REPO) -> dict | None:
     return best
 
 
-def fetch_update(repo: str = GITHUB_REPO, channel: str = "stable") -> dict:
+def fetch_update(repo: str = GITHUB_REPO, channel: str = "stable",
+                 count: usage_count.Count | None = None) -> dict:
     """What *channel* offers: the newest release - or, on nightly, the
     newest nightly build when that is newer still. A modified build asks
-    nobody (build_check.NotOfficial): updates come from the official app."""
+    nobody (build_check.NotOfficial): updates come from the official app.
+    *count*: the automatic check's words, on releases.json alone (once a
+    check, whatever the channel)."""
     build_check.refuse("updates")
-    stable = fetch_latest_release(repo)
+    stable = fetch_latest_release(repo, count)
     if channel != "nightly":
         if is_nightly(stable.get("tag", "")):
             # Releases never install a test build (and a Mac's would skip

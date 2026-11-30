@@ -249,6 +249,11 @@ is.
 - See the address each request comes from and when, the app's version and
   system (`core/updates.user_agent`) and the build's kind
   (`X-dopeIPTV-Build`, `core/build_check.py`).
+- See which periods an update check is a copy's first of - its first ever,
+  the year, the month, the week, the day - and the month the copy was
+  first started (`X-dopeIPTV-Count`, `core/usage_count.py`): words every
+  copy in the same situation sends alike, so it can count copies in use
+  and how many stay, never follow one.
 - Offer no update, or a late one.
 - Hand back an earlier sync copy, keep one back or lose it
   ([below](#the-sync-server-can-hold-a-copy-back)); drop or delay Watch

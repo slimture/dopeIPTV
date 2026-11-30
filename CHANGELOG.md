@@ -141,6 +141,16 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Added
 
+- dopeiptv.org can count how many copies of dopeIPTV are in use - all
+  copies ever, today, this week, this month and this year, and how many of
+  a month's new ones are still in use months on - without an id: the
+  update check says which periods it is this copy's first check of and the
+  month it was first started, the same words from every copy alike (a
+  header of its own, to dopeiptv.org alone, never GitHub). The copy keeps
+  one line for it, which stays on the computer and through Reset all. The
+  check also comes on each new day while the window stays open, so a copy
+  used every day counts every day. With the update check off nothing is
+  sent.
 - `DOPEIPTV_LIBMPV=system` (or a path to a `libmpv.so.2`) plays with your
   system's libmpv in the AppImage and the .deb instead of the bundled one;
   one that will not load leaves the bundled one, and the log says why

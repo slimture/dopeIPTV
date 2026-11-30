@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import VERSION
-from ..core import build_check, macupdate, offline, selfupdate, winupdate
+from ..core import build_check, macupdate, offline, selfupdate, usage_count, winupdate
 from ..core.log import log
 from ..core.updates import GITHUB_REPO, fetch_update, is_nightly, leave_nightly, offered
 from ..core.xdg import link_ok, open_url
@@ -160,25 +160,28 @@ class _UpdatesMixin:
         if os.environ.get("DOPEIPTV_FAKE_UPDATE") == "1":
             self._apply_update_state("v99.0.0")
             return
-        try:
-            last = float(self.settings.value("update_check_ts", 0) or 0)
-        except (TypeError, ValueError):
-            last = 0.0
         channel = self._update_channel()
-        # Once a day for releases; test builds come with every change.
-        every = 6 * 3600 if channel == "nightly" else 86400
-        if (time.time() - last < every and
-                self.settings.value("update_check_channel", "stable")
-                == channel):
+        if not self._update_check_due(channel):
             self._apply_update_state(
                 self.settings.value("update_latest_tag", "") or "")
             return
 
         job = hub_of(self).start(tr("about_checking"), key="update_check", kind="update",
                                  timeout_ms=120_000)
+        # Which periods this check is the first of (core/usage_count.py):
+        # words every copy alike sends, never an id.
+        count = usage_count.due(self.settings.value(usage_count.KEY, ""), time.time(),
+                                self.settings.value(usage_count.FIRST_RUN_KEY, 0))
+
+        def counted() -> None:
+            # Only once the site has seen it: a check that never reached
+            # dopeiptv.org counts the next time.
+            if count.answered:
+                self.settings.setValue(usage_count.KEY, count.after)
 
         def done(rel):
             hub_of(self).finish(job)
+            counted()
             rel = rel or {}
             tag = rel.get("tag", "") or ""
             self.settings.setValue("update_check_ts", str(int(time.time())))
@@ -188,9 +191,36 @@ class _UpdatesMixin:
 
         def failed(_e) -> None:
             hub_of(self).finish(job)
+            counted()
 
-        run_async(self.pool, lambda: fetch_update(GITHUB_REPO, channel),
+        run_async(self.pool, lambda: fetch_update(GITHUB_REPO, channel, count),
                   done, failed)
+
+    def _update_check_due(self, channel: str) -> bool:
+        """Once a day for releases, every six hours for test builds - and
+        on a new day in UTC, so a copy used every day is counted on each
+        (core/usage_count.check_due) - or as the channel changed."""
+        try:
+            last = float(self.settings.value("update_check_ts", 0) or 0)
+        except (TypeError, ValueError):
+            last = 0.0
+        every = 6 * 3600 if channel == "nightly" else 86400
+        if self.settings.value("update_check_channel", "stable") != channel:
+            return True
+        return usage_count.check_due(last, time.time(), every)
+
+    def _update_tick(self) -> None:
+        """The window's hourly look: the update check, only when it is due
+        - a window left open for days still checks once a day. Nothing else
+        (the badge stays as it is)."""
+        if self.settings.value("check_updates", "true") != "true" or offline.on():
+            return
+        try:
+            due = self._update_check_due(self._update_channel())
+        except Exception:
+            return
+        if due:
+            self._maybe_check_updates()
 
     def _apply_cached_update(self) -> None:
         """Light the badge from the last cached result at startup so it appears

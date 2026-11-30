@@ -472,6 +472,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # check later so it doesn't compete with the initial load.
         QTimer.singleShot(400, self._apply_cached_update)
         QTimer.singleShot(4000, self._maybe_check_updates)
+        # A window left open for days still checks once a day (mw_updates).
+        self._update_timer = QTimer(self)
+        self._update_timer.setInterval(3600_000)
+        self._update_timer.timeout.connect(self._update_tick)
+        self._update_timer.start()
         QTimer.singleShot(5000, self._finish_self_update)
         # Offered once the window is up and doing something; a link in the
         # status row, never a dialog over the window.
