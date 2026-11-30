@@ -428,7 +428,9 @@ class TeletextDialog(QDialog):
         self.setWindowTitle(f"{tr('ttx_title')} - {title}" if title else tr("ttx_title"))
         if state in ("no_buffer", "not_live"):
             self._state = state
-            self.note.setText(tr("ttx_needs_buffer") if state == "no_buffer"
+            self.note.setText(tr("ttx_needs_buffer", settings=tr("settings_title"), nerd=tr("nerd_page"),
+                                 page=tr("nerd_pg_player"), setting=tr("nerd_rewind_player"))
+                              if state == "no_buffer"
                               else tr("ttx_not_live"))
             self.settings_btn.setVisible(state == "no_buffer")
             self.stack.setCurrentIndex(1)

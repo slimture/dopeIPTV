@@ -232,15 +232,11 @@ both views.
 
 ## Rewind and dopeIPTV's own buffer (DVR)
 
-Two ways to rewind a live channel:
+Two ways to rewind a live channel; `core/local_buffer.own_buffer` says
+which:
 
-1. **mpv's own cache** (the default): "Rewind live channels" sets how many
-   minutes mpv's demuxer keeps, in memory or - with "Keep the rewind
-   buffer on disk" - in a cache file (`core/local_buffer.py` maps the
-   seekable window).  Pausing for long pauses the download too, so LIVE
-   may have to reopen the channel.
-2. **The app's own buffer** (experimental, `setting_dvr_kept`): the
-   `core/dvr_*` modules.  `DvrIngest` keeps one connection to the provider
+1. **The app's own buffer** (everyone's, on disk; "Rewind live channels"
+   sets how far back): the `core/dvr_*` modules.  `DvrIngest` keeps one connection to the provider
    and reconnects in runs, `DvrStore` writes rolling MPEG-TS segments under
    a space budget (oldest first, also when the disk runs low), `DvrServer`
    serves them to mpv on 127.0.0.1 behind a random token, `DvrSession` ties
@@ -250,6 +246,13 @@ Two ways to rewind a live channel:
    second connection nor stops while the player is paused.  The player side
    is `media/dvr_player.py`; the bar (DVR | TIMESHIFT) is
    `media/rewind_bar.py`.
+2. **mpv's own cache**, in its memory only and at most
+   `MEMORY_MAX_MINUTES` (`rewind_bytes`; `core/local_buffer.py` maps the
+   seekable window): a channel in the HLS format, a private channel without
+   memory out of a disk's reach, and every channel where Nerd > Player >
+   Rewind in the player's memory (`nerd_rewind_player`) is on.  Pausing for
+   long pauses the download too, so LIVE may have to reopen the channel.
+   mpv's disk cache is never used: it only grew, 1-4 GB an hour.
 
 ## A source's own network (Nerd: own DNS, IP version, pinned certificate)
 

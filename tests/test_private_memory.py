@@ -254,12 +254,14 @@ def test_the_player_plays_a_private_channel_without_a_buffer_and_never_mpvs_on_d
     # play()'s step that sets mpv's cache and rewind for each stream.
     src = inspect.getsource(embedded.EmbeddedPlayer._play_base_options)
     assert "self._play_base_options(" in inspect.getsource(embedded.EmbeddedPlayer.play)
-    assert "not self._dvr_playing_private()" in src
-    assert 'm["cache-on-disk"] = "yes" if on_disk else "no"' in src
-    assert "self._mpv_cache_on_disk = on_disk" in src
+    # mpv's own rewind is in its memory for every stream, private or not.
+    assert 'm["cache-on-disk"] = "no"' in src and "on_disk" not in src
     p = SimpleNamespace(_dvr=None, _dvr_pool=None, _mpv_cache_on_disk=True)
+    assert not dvr_player.DvrPlayerMixin.private_reopen_needed(p)
+    pool = SimpleNamespace(on_disk_private=lambda: True)
+    p = SimpleNamespace(_dvr=object(), _dvr_pool=pool)
     assert dvr_player.DvrPlayerMixin.private_reopen_needed(p)
-    p._mpv_cache_on_disk = False
+    pool.on_disk_private = lambda: False
     assert not dvr_player.DvrPlayerMixin.private_reopen_needed(p)
 
 

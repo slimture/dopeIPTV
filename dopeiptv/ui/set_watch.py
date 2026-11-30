@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..core import night_mode, rec_mp4
-from ..core.local_buffer import MEMORY_MAX_MINUTES
+from ..core.local_buffer import own_buffer
 from ..core.recording import format_size
 from ..core.workers import dir_size_bytes, run_async
 from ..core.xdg import open_folder
@@ -107,26 +107,23 @@ def build_playback(ctx: SettingsContext) -> None:
     # YouTube, Twitch and the like: which yt-dlp opens them
     # (mw_webstreams).
     win._build_ytdlp_card(play, d)
-    # Rewinding live TV has a card of its own: its five settings sat
-    # in "Stream" between the stream format and the network buffer.
-    c = rw = play.card(tr("set_card_rewind"))
+    # Rewinding live TV has a card of its own: how far back, the space,
+    # where it is. The app's own buffer (core/dvr_session.py) for everyone: on disk
+    # within the space below, downloading on through a pause. The
+    # player's own memory instead only under Nerd > Player
+    # (core/local_buffer.own_buffer).
+    c = play.card(tr("set_card_rewind"))
     c.row(tr("setting_live_rewind"), rewind_box,
           tr("setting_live_rewind_hint"))
-    rewind_disk_box = c.toggle(
-        tr("setting_live_rewind_disk"),
-        is_on("live_rewind_disk", "false"),
-        tr("setting_live_rewind_disk_hint"))
-    # The app's own buffer (core/dvr_session.py): on disk within a
-    # cap, downloading on through a pause. Opt-in while it is new.
-    kept_box = c.toggle(
-        tr("setting_dvr_kept"), is_on("live_rewind_kept", "false"),
-        tr("setting_dvr_kept_hint"))
+
+    def kept() -> bool:
+        return own_buffer(win.settings)
     space_box = win._combo(
         [(v, tr("opt_gigabytes", n=v)) for v in DVR_SPACE_GB],
         str(win.settings.value("live_rewind_space_gb", "2")))
     space_row = c.row(tr("setting_dvr_space"), space_box,
                       tr("setting_dvr_space_hint"))
-    c.shown_if(space_row, kept_box.isChecked)
+    c.shown_if(space_row, kept)
     # Where it is, what it takes now, and that it is only for now.
     dvr_dir = dvr_base()
     where_btn = QPushButton(tr("btn_open_folder"))
@@ -141,7 +138,7 @@ def build_playback(ctx: SettingsContext) -> None:
         return tr("setting_dvr_where") + " · " + tr("dvr_where_now", size=size)
     where_row = c.row(where_text("…"), where_btn,
                       tr("setting_dvr_where_hint") + "\n" + str(dvr_dir))
-    c.shown_if(where_row, kept_box.isChecked)
+    c.shown_if(where_row, kept)
 
     def show_dvr_size(total: int) -> None:
         if not sip.isdeleted(where_row.label):
@@ -152,31 +149,6 @@ def build_playback(ctx: SettingsContext) -> None:
     # Counted off the window's thread once it is up: a buffer kept on
     # disk is thousands of segments, one stat each.
     after_shown(d, count_dvr)
-    # mpv's disk cache is beside the point with the app's own buffer.
-    c.shown_if(rewind_disk_box.parentWidget(),
-               lambda: not kept_box.isChecked())
-
-    def rewind_room(on_disk: bool) -> None:
-        # Longer than MEMORY_MAX_MINUTES only on disk: in memory an
-        # HD channel takes about 60 MB a minute.
-        model = rewind_box.model()
-        for i in range(rewind_box.count()):
-            if int(rewind_box.itemData(i)) > MEMORY_MAX_MINUTES:
-                model.item(i).setEnabled(on_disk)
-        if not on_disk and int(rewind_box.currentData()) > \
-                MEMORY_MAX_MINUTES:
-            rewind_box.setCurrentIndex(
-                rewind_box.findData(str(MEMORY_MAX_MINUTES)))
-
-    def rewind_room_now(_on: bool = False) -> None:
-        # rw, not c: c is the next card by the time a switch is
-        # flipped.
-        rw.refresh()
-        rewind_room(rewind_disk_box.isChecked() or kept_box.isChecked())
-
-    rewind_disk_box.toggled.connect(rewind_room_now)
-    kept_box.toggled.connect(rewind_room_now)
-    rewind_room_now()
     if not win.player:
         c = play.card()
         c.note(tr("set_embedded_unavailable",
@@ -196,8 +168,6 @@ def build_playback(ctx: SettingsContext) -> None:
         put("auto_reconnect_live", flag(autorecon_box))
         put("cache_secs", buf_box.currentData())
         put("live_rewind_minutes", rewind_box.currentData())
-        put("live_rewind_disk", flag(rewind_disk_box))
-        put("live_rewind_kept", flag(kept_box))
         put("live_rewind_space_gb", space_box.currentData())
     ctx.page_commits["playback"] = commit_playback
 

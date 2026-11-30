@@ -55,6 +55,18 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Changed
 
+- Rewinding live TV is dopeIPTV's own buffer on disk for everyone - no
+  longer an experiment to turn on. It goes on downloading through a pause,
+  LIVE never reconnects, a recording records on while you pause, and
+  teletext, stream analysis and going back while casting read from it.
+  The switch for it, and the one that kept the player's buffer on disk,
+  are gone from Settings > Playback; the card says in plain words how it
+  works, and how far back is set there as before. A channel in the HLS
+  format is kept in the player's memory, at most 10 minutes. For a
+  provider whose streams the app's own buffer does not suit, Nerd >
+  Player > Rewind in the player's memory goes back to the player's way;
+  the player's own rewind is in memory whatever is chosen, never in a
+  file on disk.
 - Less memory for a large source, and not one request more to its
   provider. The rows of a category you hid are left out of memory as the
   lists arrive (the copy on disk keeps them, so showing the category again

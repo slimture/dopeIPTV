@@ -628,7 +628,8 @@ def _player(monkeypatch, tmp_path):
 
     class Player(dvr_player.DvrPlayerMixin):
         def __init__(self) -> None:
-            self._settings = Settings(live_rewind_kept="false")
+            # The player's own way (Nerd > Player): no buffer of the app's.
+            self._settings = Settings(nerd_enabled="true", nerd_rewind_player="true")
 
         def _live_rewind_minutes(self) -> int:
             return 0

@@ -27,7 +27,7 @@ from PyQt6.QtCore import QStandardPaths, QTimer
 
 from typing import TYPE_CHECKING
 
-from ..core.local_buffer import BufferWindow, buffer_window
+from ..core.local_buffer import BufferWindow, buffer_window, own_buffer
 from ..core.log import log
 from ..core.privacy import url_for_log
 from ..i18n import tr
@@ -110,8 +110,7 @@ class DvrPlayerMixin:
     # -- settings --------------------------------------------------------------
 
     def _dvr_wanted(self, url: str) -> bool:
-        s = self._settings
-        if s is None or s.value("live_rewind_kept", "false") != "true":
+        if not own_buffer(self._settings):
             return False
         parts = urlparse(url or "")
         return (parts.scheme in ("http", "https")
@@ -223,13 +222,11 @@ class DvrPlayerMixin:
 
     def private_reopen_needed(self) -> bool:
         """Private viewing was turned on while a stream plays whose rewind
-        buffer is on the disk - the app's (core/dvr_pool.on_disk_private)
-        or mpv's own disk cache: it must be opened again, so what follows
-        is kept in memory or not at all."""
+        buffer is on the disk (core/dvr_pool.on_disk_private): it must be
+        opened again, so what follows is kept in memory or not at all. The
+        player's own rewind is always in its memory."""
         pool = self._dvr_pool
-        if self._dvr is not None and pool is not None and pool.on_disk_private():
-            return True
-        return bool(getattr(self, "_mpv_cache_on_disk", False))
+        return self._dvr is not None and pool is not None and pool.on_disk_private()
 
     def dvr_forget_private(self) -> None:
         """Private viewing ended: the buffers of the channels left in it go."""
@@ -270,8 +267,7 @@ class DvrPlayerMixin:
             session.close()
 
     def _settings_dvr_on(self) -> bool:
-        s = self._settings
-        return s is not None and s.value("live_rewind_kept", "false") == "true"
+        return own_buffer(self._settings)
 
     def dvr_shutdown(self) -> None:
         """The app ends: every buffer goes, recordings write what they hold

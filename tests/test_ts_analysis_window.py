@@ -107,8 +107,9 @@ def test_each_status_said_plainly(app):
         finally:
             d.close()
     d = dialog(app, lambda: ("need_buffer", None, 0.0))
-    assert tr("setting_dvr_kept") in d.message.text()
-    assert tr("set_card_rewind") in d.message.text()
+    for word in ("settings_title", "nerd_page", "nerd_pg_player", "nerd_rewind_player"):
+        assert tr(word) in d.message.text(), word
+    assert "{" not in d.message.text()
     d.close()
     # A stall keeps what was found on screen and says so.
     snap = faulty_snapshot()
@@ -155,13 +156,14 @@ def test_the_sparkline_keeps_its_history_bounded(app):
 class Host:
     """The window's side, without the window: what the mixin reads."""
 
-    def __init__(self, url="", kind="live", session=None, kept="false"):
+    def __init__(self, url="", kind="live", session=None, player_way=False):
         from dopeiptv.ui.mw_ts_analysis import _TsAnalysisMixin
         self.__class__ = type("H", (Host, _TsAnalysisMixin), {})
         self.player = SimpleNamespace(current_url=url, _dvr=session)
         self._last_playback = {"kind": kind}
         self._playing_catchup = False
-        self.settings = _S(live_rewind_kept=kept)
+        on = "true" if player_way else "false"
+        self.settings = _S(nerd_enabled=on, nerd_rewind_player=on)
         self._playing_group = "live"
         self._playing_key = 7
 
@@ -177,8 +179,9 @@ def test_without_the_buffer_the_window_says_why():
     assert Host()._tsa_poll()[0] == "idle"
     assert Host("http://x/live/1.ts", kind="movie")._tsa_poll()[0] == "not_live"
     assert Host("http://x/live/a/b/1.m3u8")._tsa_poll()[0] == "hls"
-    assert Host("http://x/live/a/b/1.ts")._tsa_poll()[0] == "need_buffer"
-    assert Host("udp://@239.1.1.1:1234", kept="true")._tsa_poll()[0] == "not_buffered"
+    assert Host("http://x/live/a/b/1.ts", player_way=True)._tsa_poll()[0] == "need_buffer"
+    assert Host("http://x/live/a/b/1.ts")._tsa_poll()[0] == "not_buffered"
+    assert Host("udp://@239.1.1.1:1234")._tsa_poll()[0] == "not_buffered"
     h = Host("http://x/live/a/b/1.ts")
     h._playing_catchup = True
     assert h._tsa_poll()[0] == "not_live"
@@ -193,7 +196,7 @@ def test_the_reader_follows_the_channel_and_stops_with_the_window(tmp_path):
     s1.append(g.seconds(3.0))
     s2.append(Gen(bitrate=4e6).seconds(3.0))
     session = SimpleNamespace(closed=False, store=s1)
-    h = Host("http://x/live/a/b/1.ts", session=session, kept="true")
+    h = Host("http://x/live/a/b/1.ts", session=session)
     try:
         assert h._tsa_poll()[0] in ("waiting", "running")
         first = h._tsa_runner

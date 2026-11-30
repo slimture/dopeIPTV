@@ -154,7 +154,10 @@ def test_a_page_not_received_yet_and_the_buffer_off(app):
     assert d.status.text() == tr("ttx_waiting", page="777")
     src.state, src.decoder = "no_buffer", None
     d.refresh()
-    assert d.stack.currentIndex() == 1 and d.note.text() == tr("ttx_needs_buffer")
+    assert d.stack.currentIndex() == 1
+    assert d.note.text() == tr("ttx_needs_buffer", settings=tr("settings_title"), nerd=tr("nerd_page"),
+                               page=tr("nerd_pg_player"), setting=tr("nerd_rewind_player"))
+    assert "{" not in d.note.text()
     assert not d.settings_btn.isHidden()
     d.settings_btn.click()
     assert src.settings == 1

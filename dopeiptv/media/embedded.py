@@ -1824,18 +1824,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         except Exception:
             pass
         try:
-            # The rewind buffer is in memory unless Settings put it on
-            # disk. mpv's disk cache is append-only - its hidden file grows
-            # 1-4 GB an hour for as long as a channel plays - so that is
-            # the user's choice, for a long rewind without the memory.
+            # What the player rewinds itself stays in its memory: a long
+            # rewind is dopeIPTV's own buffer on disk (media/dvr_player.py),
+            # and nothing of a private playback reaches a disk (core/privacy).
             mpv_rewind = local_buffer and self._dvr is None
-            # Never on a disk for a private playback (core/privacy): its
-            # rewind stays in mpv's memory, at the memory's size.
-            on_disk = bool(mpv_rewind and self._live_rewind_disk()
-                           and not self._dvr_playing_private())
-            m["cache-on-disk"] = "yes" if on_disk else "no"
-            self._mpv_cache_on_disk = on_disk
-            m["demuxer-max-back-bytes"] = self._back_buffer(mpv_rewind, on_disk)
+            m["cache-on-disk"] = "no"
+            m["demuxer-max-back-bytes"] = self._back_buffer(mpv_rewind)
         except Exception as e:
             log.warning("live rewind buffer unavailable: %s", e)
         # Decode mode, set per stream (not in apply_default_options - that
@@ -2424,10 +2418,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         except (TypeError, ValueError):
             return 10
 
-    def _live_rewind_disk(self) -> bool:
-        return bool(self._settings) and \
-            self._settings.value("live_rewind_disk", "false") == "true"
-
     def _live_rewind_minutes(self) -> int:
         try:
             return max(0, int(self._settings.value("live_rewind_minutes", 2))) \
@@ -2435,13 +2425,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         except (TypeError, ValueError):
             return 2
 
-    def _back_buffer(self, local_buffer: bool, on_disk: bool | None = None) -> int | str:
-        """demuxer-max-back-bytes for the stream about to play: the live
-        rewind buffer (on the disk or in memory, *on_disk*: as Settings say
-        when not given), or what every other stream had before it."""
+    def _back_buffer(self, local_buffer: bool) -> int | str:
+        """demuxer-max-back-bytes for the stream about to play: a live
+        channel the player rewinds itself, in its memory, or what every
+        other stream had before it."""
         if local_buffer:
-            return rewind_bytes(self._live_rewind_minutes(),
-                                self._live_rewind_disk() if on_disk is None else on_disk)
+            return rewind_bytes(self._live_rewind_minutes())
         return os.environ.get("DOPEIPTV_DEMUX_MAX_BACK") or "50MiB"
 
     def _set_cache_secs(self, secs: int) -> None:

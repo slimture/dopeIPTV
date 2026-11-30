@@ -27,15 +27,38 @@ class BufferWindow:
 # the setting's minutes hold for HD and a lighter channel gets more - the
 # DVR row shows the time that actually fits.
 BYTES_PER_MINUTE = 60 * 1024 * 1024
-# In memory up to this; longer only with the buffer on disk.
+# The player keeps it in memory, up to this; dopeIPTV's own buffer on disk
+# (core/dvr_session.py) goes further.
 MEMORY_MAX_MINUTES = 10
 
+#: Nerd > Player: live channels rewound in the player's own memory, as before
+#: dopeIPTV kept them itself on disk - for a provider whose streams the app's
+#: own buffer does not suit. Read only while Nerd is on.
+PLAYER_KEY = "nerd_rewind_player"
+_TRUE = ("1", "true", "yes", "on")
 
-def rewind_bytes(minutes: int, on_disk: bool) -> int:
-    """demuxer-max-back-bytes for a live channel's rewind buffer."""
-    if not on_disk:
-        minutes = min(minutes, MEMORY_MAX_MINUTES)
-    return max(0, minutes) * BYTES_PER_MINUTE
+
+def _flag(settings: Any, key: str) -> bool:
+    try:
+        return str(settings.value(key, "false")).strip().lower() in _TRUE
+    except Exception:
+        return False
+
+
+def own_buffer(settings: Any) -> bool:
+    """Whether live channels rewind in dopeIPTV's own buffer on disk
+    (core/dvr_session.py) - everyone's way, unless Nerd says the player's
+    memory (PLAYER_KEY, only while Nerd is on). A channel in the HLS format
+    is the player's whatever this says (media/dvr_player.py)."""
+    if settings is None:
+        return False
+    return not (_flag(settings, "nerd_enabled") and _flag(settings, PLAYER_KEY))
+
+
+def rewind_bytes(minutes: int) -> int:
+    """demuxer-max-back-bytes for a live channel the player rewinds itself,
+    in its memory: at most MEMORY_MAX_MINUTES."""
+    return max(0, min(minutes, MEMORY_MAX_MINUTES)) * BYTES_PER_MINUTE
 
 
 # mpv's seekable range ends at the last keyframe it holds, so at the live

@@ -92,8 +92,8 @@ def summary(snap: ta.Snapshot | None) -> tuple[str, str]:
 def status_text(status: str, idle: float = 0.0) -> str:
     """A status that is not an analysis under way, said plainly."""
     if status == "need_buffer":
-        return tr("tsa_need_buffer", page=tr("tab_playback"), card=tr("set_card_rewind"),
-                  setting=tr("setting_dvr_kept"))
+        return tr("tsa_need_buffer", settings=tr("settings_title"), nerd=tr("nerd_page"),
+                  page=tr("nerd_pg_player"), setting=tr("nerd_rewind_player"))
     if status == "stalled":
         return tr("tsa_stalled", n=int(idle))
     if status == "waiting":

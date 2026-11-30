@@ -1,7 +1,8 @@
 """Paused while the player itself records (no app-kept buffer): mpv stops
 reading the channel shortly into the pause, and the recording with it - so
-the window says so, once a recording, and where the buffer that records
-through a pause is turned on. A recording from the buffer says nothing."""
+the window says so, once a recording. dopeIPTV's own buffer, which records
+through a pause, is everyone's: nothing to turn on is named. A recording
+from the buffer says nothing."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -30,9 +31,7 @@ class _Host:
 def test_a_pause_during_a_player_recording_is_named_once():
     h = _Host("/rec/svt1.ts")
     h._warn_pause_while_recording()
-    assert len(h.toasts) == 1
-    assert tr("setting_dvr_kept") in h.toasts[0]
-    assert tr("tab_playback") in h.toasts[0]
+    assert h.toasts == [tr("rec_pause_not_recorded")]
     h._warn_pause_while_recording()             # paused again, same file
     assert len(h.toasts) == 1
     h.mpv["stream-record"] = "/rec/svt2.ts"     # a new recording
@@ -62,12 +61,14 @@ def test_no_player_no_warning():
     assert h.toasts == []
 
 
-def test_every_language_names_the_setting_and_the_page():
+def test_every_language_says_why_without_a_setting_to_turn_on():
+    """dopeIPTV's own buffer is everyone's: a recording stands still in a
+    pause only for a channel without it (HLS, or the player's way under
+    Nerd) - nothing on Playback to turn on, so no setting is named."""
     import json
     from pathlib import Path
 
     import dopeiptv
     for f in sorted((Path(dopeiptv.__file__).parent / "locale").glob("*.json")):
         text = json.loads(f.read_text(encoding="utf-8"))["rec_pause_not_recorded"]
-        for ph in ("{setting}", "{settings}", "{page}"):
-            assert ph in text, (f.stem, ph)
+        assert "{" not in text and "dopeIPTV" in text, f.stem

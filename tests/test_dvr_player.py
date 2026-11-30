@@ -82,14 +82,18 @@ class Player(DvrPlayerMixin):
         return self.video.mpv.playback_time
 
 
-def test_used_only_when_asked_and_not_for_hls():
+def test_everyone_s_unless_nerd_chose_the_player_s_way_and_not_for_hls():
     p = Player(Mpv())
-    assert not p._dvr_wanted("http://p.invalid/live/u/p/1.ts")
-    p._settings["live_rewind_kept"] = "true"
     assert p._dvr_wanted("http://p.invalid/live/u/p/1.ts")
     assert p._dvr_wanted("https://p.invalid/live/u/p/1")
     assert not p._dvr_wanted("http://p.invalid/live/u/p/1.m3u8")
     assert not p._dvr_wanted("file:///tmp/x.ts")
+    p._settings["nerd_rewind_player"] = "true"
+    assert p._dvr_wanted("http://p.invalid/live/u/p/1.ts"), "read only while Nerd is on"
+    p._settings["nerd_enabled"] = "true"
+    assert not p._dvr_wanted("http://p.invalid/live/u/p/1.ts")
+    p._settings["nerd_rewind_player"] = "false"
+    assert p._dvr_wanted("http://p.invalid/live/u/p/1.ts")
 
 
 def test_the_position_is_the_opened_segment_plus_mpvs():

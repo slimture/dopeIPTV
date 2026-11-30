@@ -1044,8 +1044,8 @@ is not made at all (`core/memory_safe.py`):
   that cannot be asked: not memory, said once in the log.
 - **Else nothing.** A private channel then plays with no rewind buffer of
   the app's (`dvr_pool.NoPrivateBuffer`: no connection opened for the try,
-  the player opens the provider's address), mpv's own rewind stays in its
-  memory even where Settings put it on the disk (`cache-on-disk`), a cast
+  the player opens the provider's address), mpv's own rewind is in its
+  memory for every stream (`cache-on-disk` no), a cast
   that needs converting is refused with the reason (`cast_err_private_memory`
   - the converter of the stream before goes first), a subtitle reaches mpv
   as bytes in its address (`hex://`), no file. A copy of a subtitle without

@@ -1717,7 +1717,7 @@ def test_a_buffer_a_recording_or_a_cast_keeps_is_its_own_source_s(tmp_path):
 
     class P(DvrPlayerMixin):
         def __init__(self):
-            self._settings = _S(live_rewind_kept="true")
+            self._settings = _S()
             self._dvr_pool, self._dvr, self.current_url = pool, None, None
 
         def _live_rewind_minutes(self):

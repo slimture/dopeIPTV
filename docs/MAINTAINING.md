@@ -619,8 +619,10 @@ tests check that placeholders line up and that every `tr("…")` key exists.
   plays by programme (`archive_link`, `archive_table`,
   `ui/mw_portal_archive.py`), checked against a fake portal only - it needs
   a real portal with archive to confirm.
-- **dopeIPTV's own rewind buffer is experimental** (Settings → Playback).
-  When it has had a release or two without trouble, drop the label.
+- **dopeIPTV's own rewind buffer is everyone's** since the release after
+  1.7.1 - no longer experimental. Nerd > Player > Rewind in the player's
+  memory is the way back for a provider whose streams it does not suit;
+  a report that needs it is a bug in the buffer to look at.
 - **Flatpak** is built but not on Flathub (`packaging/flatpak/FLATHUB.md`
   has what a submission needs). Its CI container comes with the SDK
   installed; `/var/lib/flatpak` is a volume of its own so a newer SDK can

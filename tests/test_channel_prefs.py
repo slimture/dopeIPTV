@@ -481,7 +481,8 @@ assert toasts[-1] == tr("chanprefs_saved", name="TV4 HD")
 
 # It starts: the channel's own. The next channel: the app's again.
 w._start_playback("http://127.0.0.1:9/7.ts", "TV4 HD", None, 7, "live", item=tv4)
-assert m.url == "http://127.0.0.1:9/7.ts"
+# Through dopeIPTV's own rewind buffer, everyone's: its loopback server.
+assert m.url.startswith("http://127.0.0.1:") and m.url.endswith("/live.ts"), m.url
 assert (m["alang"], m["deinterlace"], m["video-aspect-override"], m["audio-delay"]) == (
     "ger,de,deu,swe,sv", True, "21:9", 0.25), dict(m)
 w._start_playback("http://127.0.0.1:9/8.ts", "Kanal 8", None, 8, "live", item=k8)

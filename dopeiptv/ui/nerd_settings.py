@@ -84,7 +84,7 @@ PART_KEYS = {
     "boxes": ("nerd_picon_dir", "nerd_picon_override", "nerd_udpxy", "nerd_failover", "nerd_numbers_keep"),
     "player": ("nerd_spdif", "nerd_video_sync", "nerd_interpolation", "nerd_probe", "nerd_demux_max_mb",
                "nerd_mpv_config_dir", "nerd_shaders", "nerd_mpv_options", "nerd_adelay_per_channel",
-               "nerd_hls_quality", "nerd_hls_max_kbps", "nerd_low_latency"),
+               "nerd_hls_quality", "nerd_hls_max_kbps", "nerd_low_latency", "nerd_rewind_player"),
     "serve": ("nerd_remote", "nerd_share", "nerd_remote_lan", "nerd_remote_port", "nerd_hooks",
               "nerd_hooks_urls", "nerd_mqtt", "nerd_mqtt_host", "nerd_mqtt_port", "nerd_mqtt_tls",
               "nerd_mqtt_client", "nerd_mqtt_prefix", "nerd_mqtt_ha", "nerd_mqtt_commands",
@@ -765,6 +765,12 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
                   str(n.num("nerd_demux_max_mb", 0)))
     c.row(tr("nerd_cache"), cache, tr("nerd_cache_hint"), search="demuxer-max-bytes")
     adelay = c.toggle(tr("nerd_adelay"), n.flag("nerd_adelay_per_channel", True), tr("nerd_adelay_hint"))
+    # The way back to the player's own memory for rewinding live channels
+    # (core/local_buffer.own_buffer): dopeIPTV's own buffer on disk is
+    # everyone's, this is for a provider whose streams it does not suit.
+    from ..core import local_buffer
+    rewind_player = c.toggle(tr("nerd_rewind_player"), n.flag(local_buffer.PLAYER_KEY),
+                             tr("nerd_rewind_player_hint"))
     c.note(tr("nerd_applies_stream"))
 
     # -- the player: low latency for live (ui/net_advanced.py) ------------------------------------
@@ -872,6 +878,7 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
         put("nerd_shaders", shaders.toPlainText().strip())
         put("nerd_mpv_options", raw.toPlainText().strip())
         put("nerd_adelay_per_channel", "true" if adelay.isChecked() else "false")
+        put(local_buffer.PLAYER_KEY, "true" if rewind_player.isChecked() else "false")
         put("nerd_hls_quality", hls_q.currentData())
         put("nerd_hls_max_kbps", str(hls_spin.value()))
         out.update(latency_values())

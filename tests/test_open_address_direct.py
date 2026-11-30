@@ -75,7 +75,6 @@ from dopeiptv.ui import main_window as mw
 
 mw.launch_player = lambda *a, **k: (_ for _ in ()).throw(AssertionError("external player"))
 s = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
-s.setValue("live_rewind_kept", "true")
 w = mw.MainWindow(DemoClient(), s, PlaylistStore(s))
 if w.player is None:
     print("SKIP: no embedded player here")

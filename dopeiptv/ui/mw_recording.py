@@ -453,9 +453,9 @@ class _RecordingMixin(_TimeshiftMixin):
 
     def _warn_pause_while_recording(self) -> None:
         """Paused while the player itself records (stream-record, without
-        dopeIPTV's own buffer): mpv stops reading the channel shortly into a
-        pause, and the recording stands still with it. Said once a
-        recording, with where to turn on the buffer that records through."""
+        dopeIPTV's own buffer - an HLS channel, or the player's way under
+        Nerd): mpv stops reading the channel shortly into a pause, and the
+        recording stands still with it. Said once a recording."""
         p = self.player
         if p is None or not getattr(p, "_paused", False):
             return
@@ -466,10 +466,7 @@ class _RecordingMixin(_TimeshiftMixin):
         if not path or path == getattr(self, "_pause_warned_rec", ""):
             return
         self._pause_warned_rec = path
-        self._show_toast(tr("rec_pause_not_recorded",
-                            setting=tr("setting_dvr_kept"),
-                            settings=tr("settings_title"),
-                            page=tr("tab_playback")), 10000)
+        self._show_toast(tr("rec_pause_not_recorded"), 10000)
 
     def _one_more_over(self, free_player: bool = False):
         """core/connections.py's Verdict when one more connection would go

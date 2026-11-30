@@ -29,8 +29,11 @@ has two profiles or more.
   (channel start, buffer memory, HLS, low latency)
 - YouTube, Twitch and similar sites: `ytdlp_managed`; which yt-dlp is used,
   Download / Update now (`ytdlp_checked`: the last look for a newer one)
-- Rewind live TV: `live_rewind_minutes`, `live_rewind_disk`,
-  `live_rewind_kept`, `live_rewind_space_gb`; where the buffer is (Open folder)
+- Rewind live TV: `live_rewind_minutes`, `live_rewind_space_gb`; where the
+  buffer is (Open folder) - dopeIPTV's own buffer on disk is everyone's (its
+  switch `live_rewind_kept` and mpv's disk cache `live_rewind_disk` were here
+  up to 1.7.1); the space and the folder hidden while Nerd › Player keeps
+  live channels in the player's memory
 - (only without the embedded player) why playback opens in mpv
 
 **Picture & sound** (`audio`)
@@ -298,7 +301,10 @@ while Nerd is on, and so are the link rows that lead to them.
   default everywhere; off draws on the window's thread, also
   `DOPEIPTV_VIDEO_THREAD=0`; stored only once chosen, and a choice made
   holds whether Nerd is on or not; it was on Picture & sound up to 1.7.1)
-- Channel start and buffer: `nerd_probe`, `nerd_demux_max_mb`, `nerd_adelay_per_channel`
+- Channel start and buffer: `nerd_probe`, `nerd_demux_max_mb`, `nerd_adelay_per_channel`,
+  `nerd_rewind_player` (live channels rewound in the player's memory, at most
+  10 minutes, instead of dopeIPTV's own buffer on disk - for a provider whose
+  streams that buffer does not suit; `core/local_buffer.own_buffer`)
 - Low latency: `nerd_low_latency`
 - Adaptive streams (HLS): `nerd_hls_quality`, `nerd_hls_max_kbps`
 - mpv: `nerd_mpv_config_dir`, `nerd_shaders`, `nerd_mpv_options`
