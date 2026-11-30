@@ -480,6 +480,10 @@ def main() -> int:
     # Nothing to dopeiptv.org until the sources are known to check it against.
     from .core import site_out
     site_out.require_settings()
+    # What the player's libraries were taken from, said now the log is up
+    # (dopeiptv.py and media/players.py chose them before it was).
+    from .core import host_libs
+    host_libs.report()
     # One unconditional startup line so packaging smoke tests can prove
     # Python + our package imported cleanly before any GL/Qt init runs.
     log.info("%s starting", BUILD_VERSION)
@@ -503,7 +507,9 @@ def main() -> int:
         if reason:
             log.error("self-check: embedded playback DISABLED: %s", reason)
             return 1
-        log.info("self-check: embedded playback OK (bundled libmpv loaded)")
+        from .core import host_libs
+        log.info("self-check: embedded playback OK (%s libmpv loaded)",
+                 "the system's" if host_libs.CHOSEN[0] else "bundled")
         if sys.platform == "win32" and getattr(sys, "frozen", False):
             # libmpv hard-links vulkan-1.dll, which Windows does not ship:
             # graphics drivers do. The build machine has one, so the load

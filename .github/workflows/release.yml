@@ -534,8 +534,20 @@ jobs:
               cd /tmp
               ./app.AppImage --appimage-extract >/dev/null
               INT=/tmp/squashfs-root/usr/dopeiptv/_internal
+              # VA-API comes from the host (#56): our libva only in its
+              # fallback folder, never beside libmpv, where it would win
+              # over the host's and miss the host's GPU driver.
+              if ls "$INT"/libva*.so* "$INT"/libvdpau*.so* >/dev/null 2>&1; then
+                echo "::error::libva is bundled beside libmpv on '"$img"'"
+                exit 1
+              fi
+              test -f "$INT/libva-fallback/libva.so.2" \
+                || { echo "::error::no fallback libva in the bundle"; exit 1; }
               echo "--- libmpv unresolved deps (ldd) ---"
-              if LD_LIBRARY_PATH="$INT" ldd "$INT/libmpv.so.2" 2>&1 \
+              # This container has no libva, so the fallback folder is on
+              # the path as the app puts it there (core/host_libs.py) - and
+              # the self-check below loads libmpv through it.
+              if LD_LIBRARY_PATH="$INT:$INT/libva-fallback" ldd "$INT/libmpv.so.2" 2>&1 \
                    | grep -i "not found"; then
                 echo "::error::libmpv has unresolved deps on '"$img"'"
                 exit 1

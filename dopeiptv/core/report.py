@@ -221,8 +221,10 @@ def system_lines() -> list[str]:
         lines.append(f"python-mpv {getattr(mpv, '__version__', '?')}")
     except Exception:
         lines.append("libmpv: not loaded")
-    from . import video_mode
+    from . import host_libs, video_mode
     lines.append(video_mode.line())
+    if host_libs.line():
+        lines.append(host_libs.line())
     return lines
 
 

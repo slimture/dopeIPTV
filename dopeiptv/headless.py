@@ -216,6 +216,8 @@ def main(argv: list[str] | None = None) -> int:
     # Nothing to dopeiptv.org until the sources are known to check it against.
     from .core import site_out
     site_out.require_settings()
+    from .core import host_libs
+    host_libs.report()
     log.info("%s starting as a server, without a window", BUILD_VERSION)
     from PyQt6.QtCore import QCoreApplication, QSettings, QTimer
     # The names the app's folders are made from (its cache: the guides, the

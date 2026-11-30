@@ -1733,8 +1733,10 @@ def diagnostics(settings: Any) -> str:
         lines.append(f"libmpv: {getattr(mpv, '__version__', '?')} (python-mpv)")
     except Exception as e:
         lines.append(f"libmpv: not loaded ({type(e).__name__})")
-    from ..core import video_mode
+    from ..core import host_libs, video_mode
     lines.append(video_mode.line())
+    if host_libs.line():
+        lines.append(host_libs.line())
     n = nerd.Nerd(settings)
     lines.append(f"Nerd: {'on' if n.on else 'off'}")
     safe = {"nerd_ip_family", "nerd_net_timeout", "nerd_reconnect_max", "nerd_spdif", "nerd_video_sync",

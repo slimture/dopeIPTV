@@ -587,6 +587,16 @@ class ChannelCardRow(CardRow):
         self.strip.setItemDelegate(ChannelCardDelegate(self.strip))
         self.strip.setFixedHeight(CARD_H)
 
+    #: Its heading's size: the place's own line (the category, "Every
+    #: source") and Every source's headings are this size, so it is too -
+    #: not the poster pages' bigger row headings (#55).
+    HEADING_PX = PageHeader.TITLE_PX
+
+    def restyle(self) -> None:
+        super().restyle()
+        self.heading.setStyleSheet(f"color:{P['text']}; font-size:{self.HEADING_PX}px;"
+                                   " font-weight:600; background:transparent;")
+
     def set_line_of(self, fn: Callable[[Card], str] | None) -> None:
         self.strip.line_of = fn
         self.strip.viewport().update()

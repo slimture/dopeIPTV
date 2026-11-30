@@ -330,6 +330,7 @@ keys stay the app's).
 
 ## Troubleshooting
 
+- **Hardware decoding (Linux)** — it is off by default: **Settings → Picture and sound → Hardware decoding**. The AppImage and .deb use your system's VA-API (`libva`) and its GPU driver. To play with your system's own libmpv instead of the bundled one, start with `DOPEIPTV_LIBMPV=system` (or the path to a `libmpv.so.2`); if it will not load, the bundled one plays and the log says why. Nerd → Diagnostics says which are in use.
 - **Embedded playback disabled** — install `mpv`/`libmpv` and `python-mpv` (see Dependencies). Not needed for the packaged AppImage/.deb/Flatpak, which bundle the embedded player.
 - **"Open externally" does nothing** — the external-player options launch a standalone `mpv` or `vlc` from your system; install one (`sudo apt install mpv vlc`). The embedded player does not need them.
 - **Recording does nothing** — install `ffmpeg`; it is the recording backend.

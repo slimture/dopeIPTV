@@ -231,6 +231,7 @@ files = [
     "dopeiptv/core/build_check.py",
     "dopeiptv/core/log.py",
     "dopeiptv/core/player_exec.py",
+    "dopeiptv/core/host_libs.py",
     "dopeiptv/core/wakelock.py",
     "dopeiptv/core/gcguard.py",
     "dopeiptv/core/settings_files.py",

@@ -50,6 +50,12 @@ def _prepare_bundled_libmpv() -> None:
                   os.path.dirname(sys.executable)]
     bundled = next((os.path.join(d, soname) for d in candidates
                     if d and os.path.exists(os.path.join(d, soname))), None)
+    if sys.platform.startswith("linux"):
+        # VA-API from the host (its GPU driver), and another libmpv where
+        # DOPEIPTV_LIBMPV picks one (core/host_libs.py; issue #56).
+        from ..core import host_libs
+        host_libs.settle()
+        bundled = host_libs.prepare_libmpv() or bundled
     if not bundled:
         return
     _orig = ctypes.util.find_library

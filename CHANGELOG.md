@@ -14,6 +14,20 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   only for the moment it starts the episode. The series it plays with now
   comes along, and an episode with nothing to build from (History's) goes
   by the address it plays from.
+- Hardware decoding never started from the AppImage or the .deb on many
+  distributions: they carried the build machine's VA-API library, which
+  looks for the GPU driver only where Ubuntu keeps it and is older than
+  current drivers. They now use your system's, with their own copy only
+  for a system that has none (#56).
+- Recently watched's heading over the TV list is the size of the line
+  above it and of Every source's headings (#55).
+
+### Added
+
+- `DOPEIPTV_LIBMPV=system` (or a path to a `libmpv.so.2`) plays with your
+  system's libmpv in the AppImage and the .deb instead of the bundled one;
+  one that will not load leaves the bundled one, and the log says why
+  (#56).
 
 ## [1.7.1]
 

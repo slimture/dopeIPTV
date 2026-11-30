@@ -613,3 +613,20 @@ def test_the_channel_numbers_switch_is_off_until_turned_on(tmp_path):
     assert channel_numbers_shown(None) is False and channel_numbers_shown(s) is False
     s.setValue(CHANNEL_NUMBERS_KEY, "true")
     assert channel_numbers_shown(s) is True
+
+
+def test_recently_watched_heading_is_the_size_of_the_lines_around_it(app):
+    # The place's own line ("Every source · 1,234 channels") and Every
+    # source's headings are TITLE_PX; Recently watched's heading the same,
+    # not the poster pages' bigger row headings (#55) - through a theme
+    # change too.
+    import re
+    from dopeiptv.ui import media_cards, tv_place
+
+    def px(w):
+        return int(re.search(r"font-size:(\d+)px", w.styleSheet()).group(1))
+    recent = tv_place.ChannelCardRow("Recently watched")
+    assert px(recent.heading) == media_cards.PageHeader.TITLE_PX == media_cards.TITLE_PX
+    recent.restyle()
+    assert px(recent.heading) == media_cards.PageHeader.TITLE_PX
+    assert px(media_cards.CardRow("Continue").heading) == 15

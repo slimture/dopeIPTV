@@ -16,6 +16,18 @@ import tempfile
 
 from PyInstaller.utils.hooks import collect_all, collect_data_files
 
+# VA-API's and VDPAU's libraries come from the host: libva loads the GPU's
+# driver from a folder it was built to know (/usr/lib64/dri on Fedora,
+# /usr/lib/x86_64-linux-gnu/dri on Debian), and an older libva cannot start
+# a driver built for a newer one - ours, the build host's, sent hardware
+# decoding back to the CPU everywhere but the build's own distribution
+# (issue #56). Our copies go to VA_FALLBACK_DIR, off the loader's path;
+# dopeiptv/core/host_libs.py loads one only where the host has none, so
+# libmpv - whose FFmpeg links them - still loads on a system without libva.
+HOST_VA = ("libva.so", "libva-drm.so", "libva-x11.so", "libva-wayland.so",
+           "libva-glx.so", "libvdpau.so")
+VA_FALLBACK_DIR = "libva-fallback"
+
 
 def _find_ffmpeg():
     """Bundle the ffmpeg binary so recording works without a system install."""
@@ -163,7 +175,7 @@ def _libmpv_dep_binaries(libmpv_path):
         # after the soname so the lookup resolves.
         staged = os.path.join(stage_dir, base)
         shutil.copy2(os.path.realpath(path), staged)
-        deps.append((staged, "."))
+        deps.append((staged, VA_FALLBACK_DIR if base.startswith(HOST_VA) else "."))
     if deps:
         print(f"Bundling {len(deps)} libmpv dependencies: "
               + ", ".join(sorted(os.path.basename(s) for s, _ in deps)))
@@ -258,6 +270,12 @@ if sys.platform.startswith("linux"):
     a.binaries = [b for b in a.binaries
                   if not os.path.basename(b[0]).startswith(
                       _HOST_WAYLAND + _HOST_FONTS_GBM)]
+    # Analysis finds libva again as a dependency of FFmpeg's libraries and
+    # of ffmpeg itself, and puts it beside them: only the fallback folder's
+    # copies stay (HOST_VA, above).
+    a.binaries = [b for b in a.binaries
+                  if not (os.path.basename(b[0]).startswith(HOST_VA)
+                          and os.path.dirname(b[0]) != VA_FALLBACK_DIR)]
 pyz = PYZ(a.pure)
 
 exe = EXE(
