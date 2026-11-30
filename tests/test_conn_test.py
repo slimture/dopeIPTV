@@ -147,7 +147,7 @@ def test_every_step_of_a_good_source(xtream):
     assert st["tls"].key == "ct_tls_plain"
     assert st["login"].params["code"] == 200
     more = dict(st["login"].more)
-    assert more["conn_count"] == {"n": 1, "max": 2, "own": 0, "others": 1}
+    assert more["conn_count_own"] == {"own": 0, "max": 2}
     assert more["ct_acct_ends"]["days"] in (39, 40)
     assert st["stream"].params["channel"] == "First" and st["stream"].ms is not None
     assert t.mbps is not None and t.mbps > 25 and st["speed"].key == "ct_speed_uhd"
@@ -370,14 +370,13 @@ def test_the_copy_carries_no_login_address_or_mac():
 
 def test_account_lines():
     assert ct.account_lines({"exp_date": None, "max_connections": "1", "active_cons": "0"}) == [
-        ("ct_acct_open", {}), ("conn_count", {"n": 0, "max": 1, "own": 0, "others": 0})]
+        ("ct_acct_open", {}), ("conn_count_own", {"own": 0, "max": 1})]
     gone = ct.account_lines({"exp_date": str(int(time.time()) - 86400 * 3)})
-    assert gone[0][0] == "ct_acct_ended" and len(gone) == 1      # no count: nothing said
-    assert ct.account_lines({"active_cons": "2"})[-1] == (
-        "conn_count_open", {"n": 2, "own": 0, "others": 2})
-    # The app's own told apart from another device's, as the window counts them.
+    assert gone[0][0] == "ct_acct_ended" and len(gone) == 1      # no limit: nothing said
+    # What the provider says is in use is never said: no limit, no line.
+    assert ct.account_lines({"active_cons": "2"}) == [("ct_acct_open", {})]
     assert ct.account_lines({"max_connections": "2", "active_cons": "2"}, own=1)[-1] == (
-        "conn_count", {"n": 2, "max": 2, "own": 1, "others": 1})
+        "conn_count_own", {"own": 1, "max": 2})
     # A limit alone (a portal): the app's own against it.
     assert ct.account_lines({"max_connections": "3"}, own=1)[-1] == (
         "conn_count_own", {"own": 1, "max": 3})

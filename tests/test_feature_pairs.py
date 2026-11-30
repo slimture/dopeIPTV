@@ -1434,7 +1434,7 @@ def test_what_plays_stays_its_own_sources_after_the_source_in_use_changes():
     assert [(u.kind, u.source) for u in w._conn_uses()] == [("buffer", "a")]
     host = _WindowHost(w, None)
     assert host.app_session("a", "7") is dvr
-    w._conn_ledger().report("a", 1, None, 1)        # A's provider said: one connection
+    w._conn_ledger().report("a", 1)                 # A's provider said: one connection
 
     w.playlist_store.active_id = "b"                # switch_playlist: nothing stops
     uses = w._conn_uses()
@@ -1556,7 +1556,7 @@ def test_a_cast_is_counted_against_the_source_it_is_from(monkeypatch):
     w._note_playing_source(url, 7, "live")              # as _start_playback does
     w._last_playback = {"url": url, "title": "News", "kind": "live", "item": row}
     w._playing_key, w._playing_item = 7, row
-    w._conn_ledger().report("a", 1, None, 2)            # A's provider said: one
+    w._conn_ledger().report("a", 1)                     # A's provider said: one
     w.playlist_store.active_id = "b"                    # the stream goes on
 
     w.cast_playing()                                    # A's second connection
@@ -1880,8 +1880,8 @@ def test_two_sources_of_one_account_count_against_its_one_limit():
     w.playlist_store.active_id = "b"
     assert [(u.kind, u.source) for u in w._conn_uses()] == [("player", "a")]
     assert not w._conn_ok_multiview(None, "http://p.example.com:8080/live/u/p/9.ts", "b")
-    # The provider's answer is fresh: the one sentence with both counts.
-    said = tr("conn_count", n=1, max=1, own=1, others=0)
+    # The one sentence: the app's own against the account's limit.
+    said = tr("conn_count_own", own=1, max=1)
     assert len(w.asked) == 1 and said in w.asked[0]
     assert tr("conn_k_player") in w.asked[0]
     assert not w._conn_ok_test("b") and len(w.asked) == 2

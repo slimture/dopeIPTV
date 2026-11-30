@@ -3402,11 +3402,8 @@
   "count_series_one": "시리즈 {n}개",
   "onb_leave_demo": "데모 나가기",
   "conn_k_server": "서버 모드로 시청 중인 기기",
-  "conn_count": "{max}개 중 {n}개 연결 사용 중: dopeIPTV {own}, 다른 기기 {others}",
-  "conn_count_open": "{n}개 연결 사용 중: dopeIPTV {own}, 다른 기기 {others}",
   "conn_count_own": "dopeIPTV가 {max}개 중 {own}개 연결 사용 중",
   "conn_count_own_open": "dopeIPTV가 {own}개 연결 사용 중",
-  "conn_asking": "공급자에게 묻는 중…",
   "tsa_rewind_off": "분석은 dopeIPTV 자체 되감기 버퍼에서 채널을 읽는데, 라이브 채널 되감기가 꺼져 있습니다. {settings} › {page} › {setting}에서 시간을 고른 다음 채널을 다시 시작하세요.",
   "ttx_rewind_off": "텔레텍스트는 dopeIPTV 자체 되감기 버퍼에서 읽는데, 라이브 채널 되감기가 꺼져 있습니다. {settings} › {page} › {setting}에서 시간을 고른 다음 채널을 다시 시작하세요."
 }

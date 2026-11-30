@@ -3402,11 +3402,8 @@
   "count_series_one": "{n} Serie",
   "onb_leave_demo": "Demo verlassen",
   "conn_k_server": "ein Gerät, das über den Servermodus schaut",
-  "conn_count": "{n} von {max} Verbindungen belegt: dopeIPTV {own}, andere Geräte {others}",
-  "conn_count_open": "{n} Verbindungen belegt: dopeIPTV {own}, andere Geräte {others}",
   "conn_count_own": "dopeIPTV belegt {own} von {max} Verbindungen",
   "conn_count_own_open": "dopeIPTV belegt {own} Verbindungen",
-  "conn_asking": "Anbieter wird gefragt …",
   "tsa_rewind_off": "Die Analyse liest den Sender aus dopeIPTVs eigenem Rückspulpuffer, und das Zurückspulen von Live-Sendern ist ausgeschaltet. Wähle eine Zeit unter {settings} › {page} › {setting} und starte den Sender dann neu.",
   "ttx_rewind_off": "Der Videotext wird aus dopeIPTVs eigenem Rückspulpuffer gelesen, und das Zurückspulen von Live-Sendern ist ausgeschaltet. Wähle eine Zeit unter {settings} › {page} › {setting} und starte den Sender dann neu."
 }

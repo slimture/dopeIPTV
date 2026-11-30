@@ -7,16 +7,11 @@ what the account allows, with the choice to go ahead anyway.
 For everyone, not only Nerd. Nothing is said while the account gives no
 limit, and nothing is ever stopped: the warning is a question.
 
-How many of the account's connections are in use is asked of the provider
-exactly when it matters, never in the background: just before the app opens
-one more of its own (a multiview cell, a cast, the rewind buffer kept beside
-a cast, a test's stream, a recording over its own connection - the person's
-own action waits for the answer a moment, ASK_WAIT_MS at most; a recording
-that comes due asks without holding anything), and when the account is
-looked at (Settings > Sources, Nerd > Diagnostics). An answer younger than
-ASK_AGAIN_S stands as it is. Every place says it in one sentence
-(core/connections.count_key): "1 of 1 connections in use: dopeIPTV 0, other
-devices 1" - for any limit.
+Only the app's own connections are counted, against the limit the account
+gives: what a provider says is in use is too often wrong to go by (0 while
+another device plays). Nothing is asked of the provider for it. Every place
+says it in one sentence (core/connections.count_key): "dopeIPTV uses 1 of 1
+connections" - for any limit.
 
 Two sources of one provider account (the same server and user name, added
 twice) are one account here: their connections are counted together
@@ -41,23 +36,15 @@ second - the same question says so.
 
 from __future__ import annotations
 
-import time
 from typing import Any, Callable
 
-from ..core import connections, offline, tuners
+from ..core import connections, tuners
 from ..core.connections import Use
 from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import tr
 from .mw_source_label import NO_SOURCE_KINDS
 
-#: An answer of the provider's this young stands as it is; an older one is
-#: asked again when a count is needed.
-ASK_AGAIN_S = 10.0
-#: How long the person's own action (a cast, a multiview cell, a test,
-#: Record anyway) waits for that answer: a provider that has not answered by
-#: then is counted with what is known.
-ASK_WAIT_MS = 3000
 KIND_WORDS = {"player": "conn_k_player", "buffer": "conn_k_buffer",
               "recording": "conn_k_recording", "multiview": "conn_k_multiview",
               "cast": "conn_k_cast", "download": "conn_k_download",
@@ -86,8 +73,8 @@ def may_read_stream(widget: Any, source_id: str = "") -> bool:
 
 def own_connections(widget: Any, source_id: str = "") -> int:
     """From a dialog: how many of *source_id*'s account's connections the
-    window above *widget* holds now (Test connection's login step tells them
-    from another device's); 0 where there is no such window."""
+    window above *widget* holds now (Test connection's login step says
+    them); 0 where there is no such window."""
     w = widget
     while w is not None:
         count = getattr(w, "_conn_own_now", None)
@@ -286,28 +273,17 @@ class _ConnectionsMixin:
         ctx = getattr(self, "_cast_ctx", None) or {}
         return connections.is_network(ctx.get("row_source") or ctx.get("row_url"))
 
-    def _conn_seen(self, source: str | None = None, info: dict | None = None,
-                   own: int | None = None) -> None:
-        """What the provider said of the connections into the ledger: *info*
-        (an account_info answer for *source*, the app holding *own* of them
-        when it was asked), else what the active source's client last heard
-        - its count in use only while it is fresh."""
+    def _conn_seen(self, source: str | None = None, info: dict | None = None) -> None:
+        """The account's limit into the ledger, for when its source is not
+        the one in use: *info* (an account_info answer for *source*), else
+        the active source's client's."""
         led = self._conn_ledger()
         src = self._conn_source() if source is None else source
         key = self._conn_account(src)
         if info is not None:
-            limit, active = connections.numbers((info or {}).get("user_info"))
-            if own is None:
-                own = self._conn_own_now(src)
-            led.report(key, limit, active, own)
-            return
-        seen = getattr(getattr(self, "client", None), "account_seen", None)
-        if not isinstance(seen, dict) or source not in (None, self._conn_source()):
-            return
-        at = float(seen.get("at") or 0.0)
-        fresh = time.monotonic() - at <= ASK_AGAIN_S
-        led.report(key, seen.get("max"), seen.get("active") if fresh else None,
-                   self._conn_own_now(src), at=at)
+            led.report(key, connections.limit_of((info or {}).get("user_info")))
+        elif src == self._conn_source():
+            led.report(key, self._conn_limit())
 
     def _conn_served(self, source: str) -> int:
         """Connections server mode holds to *source*'s account (every source
@@ -330,151 +306,11 @@ class _ConnectionsMixin:
         devices."""
         return self._conn_own(self._conn_uses(), source) + self._conn_served(source)
 
-    # -- the provider asked, when it matters -------------------------------------------
-
-    def _conn_tells(self, source: str) -> dict | None:
-        """*source*'s playlist when its provider says how many of the
-        account's connections are in use (an Xtream account's active_cons)
-        and it can be asked now; None for any other (a portal says its
-        limit alone, a playlist or a box nothing), offline, or with no
-        worker to ask on."""
-        if not source or getattr(self, "pool", None) is None or offline.on():
-            return None
-        get = getattr(getattr(self, "playlist_store", None), "get", None)
-        try:
-            pl = get(source) if callable(get) else None
-        except Exception:
-            pl = None
-        if not isinstance(pl, dict) or (pl.get("kind") or "xtream") != "xtream":
-            return None
-        if source == self._conn_source() and not hasattr(getattr(self, "client", None),
-                                                         "account_seen"):
-            return None                 # the source in use is no Xtream account after all
-        return pl
-
-    def _conn_ask_due(self, source: str) -> bool:
-        """Whether *source*'s provider is to be asked now: it says how many
-        are in use, and it has not answered within ASK_AGAIN_S."""
-        if self._conn_tells(source) is None:
-            return False
-        age = self._conn_ledger().age(self._conn_account(source))
-        return age is None or age > ASK_AGAIN_S
-
-    def _conn_ask_provider(self, source: str, then: Callable[[], None] | None = None) -> bool:
-        """Ask *source*'s provider, off the window's thread, how many of the
-        account's connections are in use (its account_info, one request to
-        its API - no stream); the answer goes into the ledger with the app's
-        own count as it was asked. *then()* once it came or failed, or
-        ASK_WAIT_MS went by - whichever is first. False, and *then* not
-        called, when there is nothing to ask (_conn_ask_due); an ask for the
-        same account under way is joined, never sent twice."""
-        if not self._conn_ask_due(source):
-            return False
-        pl = self._conn_tells(source)
-        if pl is None:
-            return False
-        key = self._conn_account(source)
-        asking = getattr(self, "_conn_asking", None)
-        if asking is None:
-            asking = self._conn_asking = {}
-        entry = asking.get(key)
-        if entry is not None:
-            if then is not None:
-                entry.append(then)
-            return True
-        entry = asking[key] = [then] if then is not None else []
-        own = self._conn_own_now(source)
-        asked_at = time.monotonic()
-
-        def release() -> None:
-            if asking.get(key) is entry:
-                del asking[key]
-            waiting = list(entry)
-            entry.clear()
-            for fn in waiting:
-                try:
-                    fn()
-                except Exception as e:
-                    log.debug("connections: after the provider's answer: %s", e)
-
-        playlist = dict(pl)
-
-        def fetch() -> dict:
-            from ..providers.client import make_client
-            return make_client(playlist).account_info()
-
-        def answered(info: Any) -> None:
-            info = info if isinstance(info, dict) else {}
-            # An answer that says nothing is one too: not asked again at once.
-            self._conn_seen(source, info, own)
-            limit, active = connections.numbers(info.get("user_info"))
-            log.info("connections: the provider asked - %s of %s in use, dopeIPTV %d (%d ms)",
-                     "?" if active is None else active, limit or "?", own,
-                     int((time.monotonic() - asked_at) * 1000))
-            release()
-            self._in_use_refill()
-
-        try:
-            run_async(self.pool, fetch, answered, lambda _e: answered({}))
-        except Exception as e:
-            log.debug("connections: the provider not asked: %s", e)
-            asking.pop(key, None)
-            return False
-        try:
-            from PyQt6.QtCore import QTimer
-            QTimer.singleShot(ASK_WAIT_MS, release)
-        except Exception:
-            pass
-        return True
-
-    def _conn_fresh(self, source: str = "") -> None:
-        """Just before the app opens one more connection at the person's
-        word (a multiview cell, a cast, the buffer beside a cast, a test,
-        Record anyway): *source*'s provider asked how many are in use, and
-        waited for - ASK_WAIT_MS at most, the window drawing on meanwhile,
-        a click waiting. Nothing when there is nothing to ask."""
-        src = str(source or self._conn_source())
-        if getattr(self, "_conn_waiting", False):
-            return
-        try:
-            from PyQt6.QtCore import QEventLoop, Qt
-            from PyQt6.QtGui import QCursor
-            from PyQt6.QtWidgets import QApplication
-        except Exception:
-            return
-        if QApplication.instance() is None:
-            return
-        came = [False]
-        loop: list[Any] = [None]
-
-        def done() -> None:
-            came[0] = True
-            if loop[0] is not None:
-                loop[0].quit()
-
-        if not self._conn_ask_provider(src, done) or came[0]:
-            return
-        loop[0] = QEventLoop()
-        self._conn_waiting = True
-        QApplication.setOverrideCursor(QCursor(Qt.CursorShape.BusyCursor))
-        try:
-            if not came[0]:
-                loop[0].exec(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
-        except Exception as e:
-            log.debug("connections: not waited for the provider: %s", e)
-        finally:
-            QApplication.restoreOverrideCursor()
-            self._conn_waiting = False
-            loop[0] = None
-
     def _conn_count_text(self, source: str) -> str:
         """The one sentence for *source*'s account (core/connections.
-        count_key) as the ledger and the app's own count have it now."""
-        key = self._conn_account(source)
-        led = self._conn_ledger()
-        own = self._conn_own_now(source)
-        word, values = connections.count_key(
-            own, led.others(key) if led.told(key) else None, self._conn_cap(key))
+        count_key): the app's own connections now against its limit."""
+        word, values = connections.count_key(self._conn_own_now(source),
+                                             self._conn_cap(self._conn_account(source)))
         return tr(word, **values)
 
     def _conn_limit(self) -> int | None:
@@ -515,7 +351,7 @@ class _ConnectionsMixin:
         """One plain paragraph: the account's connections in the one
         sentence every place says, what the app's own are for, and what one
         more may do."""
-        word, values = connections.count_key(v.own, v.others if v.told else None, v.limit)
+        word, values = connections.count_key(v.own, v.limit)
         text = tr(word, **values) + "."
         used = self._conn_who(v.kinds)
         if used:
@@ -558,7 +394,7 @@ class _ConnectionsMixin:
             [(tr("conn_anyway"), "normal"), (tr("common_cancel"), "primary")])
         go = idx == 0
         if v is not None:
-            log.info("connections: %d of %d in use - one more %s", v.in_use, v.limit,
+            log.info("connections: dopeIPTV %d of %d - one more %s", v.own, v.limit,
                      "anyway" if go else "not opened")
         if tuner is not None:
             log.info("tuners: %d of %d in use on the box - one more %s", tuner.in_use,
@@ -589,7 +425,6 @@ class _ConnectionsMixin:
         started before a switch or from the Search page)."""
         if not connections.is_network(url):
             return True
-        self._conn_fresh(source)
         free_player = self.settings.value("mv_stop_docked", "true") == "true"
         win = getattr(self, "_multiview_win", None)
         target = None
@@ -617,7 +452,6 @@ class _ConnectionsMixin:
         if not connections.is_network(url):
             return True
         src = str(source_id or self._conn_source())
-        self._conn_fresh(src)
         uses = [u for u in self._conn_uses(free_player=True) if u.kind != "cast"]
         v = self._conn_verdict(uses, source=src)
         t = self._tuner_verdict(url, uses)
@@ -637,7 +471,6 @@ class _ConnectionsMixin:
         active = self._conn_source()
         src, cap, v = str(source_id or active), None, None
         uses: list[Use] | None = None
-        self._conn_fresh(src)
         try:
             self._conn_seen()
             cap = self._conn_cap(self._conn_account(src))
@@ -659,7 +492,7 @@ class _ConnectionsMixin:
             [(tr("conn_anyway"), "normal"), (tr("cast_buffer_without"), "primary")])
         go = idx == 0
         log.info("connections: the rewind buffer beside the cast (%s) - %s",
-                 f"{v.in_use} of {v.limit} in use" if v is not None else "limit unknown",
+                 f"dopeIPTV {v.own} of {v.limit}" if v is not None else "limit unknown",
                  "kept anyway" if go else "not kept")
         if go and uses is not None:
             self._conn_server_room(uses, src)    # only once the person said so
@@ -676,7 +509,6 @@ class _ConnectionsMixin:
         src = str(source_id or active)
         own, cap, v = 1, None, None
         uses: list[Use] | None = None
-        self._conn_fresh(src)
         try:
             self._conn_seen()
             uses = self._conn_uses()
@@ -697,7 +529,7 @@ class _ConnectionsMixin:
             [(tr("conn_anyway"), "normal"), (tr("common_cancel"), "primary")])
         go = idx == 0
         log.info("connections: a test's stream (%s) - %s",
-                 f"{v.in_use} of {v.limit} in use" if v is not None else "limit unknown",
+                 f"dopeIPTV {v.own} of {v.limit}" if v is not None else "limit unknown",
                  "read anyway" if go else "not read")
         if go:
             self._conn_server_room(uses, src)     # only once the person said so
@@ -977,42 +809,31 @@ class _ConnectionsMixin:
 
     def _in_use_lines(self, ask: bool = True) -> list[tuple[str, str]]:
         """The card's lines, ("head" | "item" | "note", text): the
-        connections the app holds to each source (and another device's, as
-        the provider last said), then each box's tuners and what each is
-        used for. *ask*: a box not asked a moment ago is asked again."""
+        connections the app holds to each source against its limit, then
+        each box's tuners and what each is used for. *ask*: a box not asked
+        a moment ago is asked again."""
         lines: list[tuple[str, str]] = []
         uses = self._conn_uses()
-        led = self._conn_ledger()
         acc = self._conn_accounts()
         active = self._conn_account(self._conn_source(), acc)
         try:
             self._conn_seen()
         except Exception as e:
-            log.debug("in use: the provider's count not read: %s", e)
+            log.debug("in use: the account's limit not read: %s", e)
         # One line per account: two sources of one account share it.
         by_source: dict[str, list[Use]] = {}
         for u in connections.on_accounts(uses, acc):
             by_source.setdefault(u.source or active, []).append(u)
-        if active not in by_source and (self._conn_limit() or self._conn_tells(active)):
+        if active not in by_source and self._conn_limit():
             by_source[active] = []
-        for pid in by_source:
-            if ask:
-                # Looked at: its provider asked now - the card shows its
-                # answer as it comes (_in_use_refill).
-                self._conn_ask_provider(pid)
-        asking = getattr(self, "_conn_asking", None) or {}
         for pid, used in by_source.items():
             served = self._conn_served(pid)
-            word, values = connections.count_key(
-                len(used) + served, led.others(pid) if led.told(pid) else None,
-                self._conn_cap(pid))
+            word, values = connections.count_key(len(used) + served, self._conn_cap(pid))
             names = [self._tuner_source_name(p) for p, k in acc.items() if k == pid] or [
                 self._tuner_source_name(pid)]
             line = tr("inuse_source", name=" / ".join(dict.fromkeys(names)), count=tr(word, **values))
             who = self._conn_who(connections.kinds_of(used, pid) + ("server",) * served)
             line += " " + tr("conn_used_by", who=who) if who else ""
-            if pid in asking:
-                line += " " + tr("conn_asking")
             lines.append(("head", line))
         served = getattr(self, "_server_in_use_lines", None)
         lines += served() if callable(served) else []

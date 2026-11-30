@@ -73,7 +73,7 @@ from .theme import P, THEMES, apply_theme, build_style, effective_theme
 from .settings_ui import Chip, SettingsPage, SettingsShell, page_icon, settings_style
 from . import message_box
 from .message_box import confirm
-from .widgets import as_label, file_dialog_options
+from .widgets import as_label, file_dialog_options, parts_line
 from .notices import hub_of
 from ..core.workers import run_async
 
@@ -244,13 +244,11 @@ class _SettingsSources:
 
     def account_of(self, pl, done) -> None:
         """The account behind source *pl* (looked up off the window's
-        thread), handed to *done(info)*; the app's own connections to
-        it as it is asked: what the provider counts besides them is
-        another device's."""
+        thread), handed to *done(info)*; the limit it gives kept for
+        when the source is not the one in use."""
         win = self.win
         pid = pl.get("id")
         seen = getattr(win, "_conn_seen", None)
-        own = win._conn_own_now(str(pid)) if seen is not None else 0
 
         def fetch(pl=pl):
             try:
@@ -260,7 +258,7 @@ class _SettingsSources:
 
         def got(info):
             if seen is not None and info:
-                seen(str(pid), info, own)
+                seen(str(pid), info)
             done(info)
 
         run_async(win.pool, fetch, got, lambda _e: done({}))
@@ -1008,14 +1006,14 @@ class _SettingsMixin:
     def _format_account(self, info: dict, source: str = "") -> str:
         """Turn Xtream user_info into a one-line account summary (status,
         expiry + days left, and the account's connections in the one
-        sentence Nerd > Diagnostics says too - its answer is in the ledger
-        by now, with the app's own count as it was asked: *source*'s)."""
+        sentence Nerd > Diagnostics says too: the app's own to *source*'s
+        account against its limit), the facts kept whole where it wraps."""
         ui = (info or {}).get("user_info") or {}
         if not ui:
             return tr("account_unavailable")
         status = str(ui.get("status") or "").strip().capitalize()
         if str(ui.get("is_trial")) in ("1", "true", "True"):
-            status = f"{status} · {tr('account_trial')}".strip(" ·")
+            status = f"{status} ({tr('account_trial')})" if status else tr("account_trial")
         exp = ui.get("exp_date")
         if exp in (None, "", "null", "0", 0):
             exp_txt = tr("account_unlimited")
@@ -1032,10 +1030,9 @@ class _SettingsMixin:
         if source and callable(count):
             conns = count(source)
         else:
-            limit, active = connections.numbers(ui)
-            word, values = connections.count_key(0, active, limit)
+            word, values = connections.count_key(0, connections.limit_of(ui))
             conns = tr(word, **values)
-        return "     ·     ".join([
+        return parts_line([
             f"{tr('account_status')}: {status or '—'}",
             f"{tr('account_expiry')}: {exp_txt}",
             conns,

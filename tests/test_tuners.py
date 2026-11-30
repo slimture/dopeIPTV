@@ -499,14 +499,14 @@ def test_the_in_use_cards_text(no_async):
     assert "• " + tr("tuner_w_tv", name="SVT1 HD") + ", " + tr("tuner_w_rec", name="Rapport") in texts
     assert "• " + tr("tuner_w_own", what=tr("conn_k_player")) in texts
     assert lines[-1] == ("note", tr("inuse_mark_note"))
-    # An Xtream account's limit and another device on it.
+    # An Xtream account's limit: the app's own against it.
     xw = window(SimpleNamespace(max_connections=2), player_url="http://h.example.com/live/u/p/1.ts")
     led = xw._conn_ledger()
     assert isinstance(led, Ledger)
-    led.report("box1", 2, 2, 1)
+    led.report("box1", 2)
     texts = [t for _k, t in xw._in_use_lines()]
     assert texts == [tr("inuse_source", name="Living room",
-                        count=tr("conn_count", n=2, max=2, own=1, others=1))
+                        count=tr("conn_count_own", own=1, max=2))
                      + " " + tr("conn_used_by", who=tr("conn_k_player"))]
     # A box that did not answer, or does not say its tuners.
     w._tuner_cache().failed("box1")

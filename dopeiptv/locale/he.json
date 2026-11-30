@@ -3402,11 +3402,8 @@
   "count_series_one": "סדרות: {n}",
   "onb_leave_demo": "יציאה מההדגמה",
   "conn_k_server": "מכשיר שצופה דרך מצב השרת",
-  "conn_count": "{n} מתוך {max} חיבורים בשימוש: dopeIPTV {own}, מכשירים אחרים {others}",
-  "conn_count_open": "{n} חיבורים בשימוש: dopeIPTV {own}, מכשירים אחרים {others}",
   "conn_count_own": "dopeIPTV משתמש ב-{own} מתוך {max} חיבורים",
   "conn_count_own_open": "dopeIPTV משתמש ב-{own} חיבורים",
-  "conn_asking": "שואל את הספק…",
   "tsa_rewind_off": "הניתוח קורא את הערוץ מהמאגר של dopeIPTV עצמו, והחזרה לאחור בערוצים חיים כבויה. בחרו זמן ב-{settings} › {page} › {setting} ואז הפעילו את הערוץ מחדש.",
   "ttx_rewind_off": "הטלטקסט נקרא מהמאגר של dopeIPTV עצמו, והחזרה לאחור בערוצים חיים כבויה. בחרו זמן ב-{settings} › {page} › {setting} ואז הפעילו את הערוץ מחדש."
 }

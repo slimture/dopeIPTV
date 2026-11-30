@@ -330,11 +330,8 @@ class RecordingManager(QObject):
     #: plays already (ride_player), no connection of its own; HOLD - one
     #: more connection would go over the account's limit, or one not known
     #: while the app holds one to it: it waits, nothing opened, until there
-    #: is room or the person says go ahead; WAIT - the window is asking the
-    #: provider how many of the account's connections are in use: nothing
-    #: opened or said, looked at again as the answer comes (a tick) or at
-    #: the next tick.
-    OPEN, RIDE, HOLD, WAIT = "open", "ride", "hold", "wait"
+    #: is room or the person says go ahead.
+    OPEN, RIDE, HOLD = "open", "ride", "hold"
     NO_ROOM = "no free connection to the account"
 
     VIDEO_EXTS: set[str] = {".ts", ".mp4", ".mkv", ".avi", ".mov",
@@ -1486,8 +1483,8 @@ class RecordingManager(QObject):
             self._remux(ts, str(e.get("title") or ""), str(e.get("channel") or ""))
 
     def _way_in(self, j: dict) -> str:
-        """How recording *j*, due now, starts (may_open): OPEN, RIDE, HOLD
-        or WAIT - OPEN with no window to ask, or when asking failed (as
+        """How recording *j*, due now, starts (may_open): OPEN, RIDE or
+        HOLD - OPEN with no window to ask, or when asking failed (as
         before: counting never stands in a recording's way)."""
         if self.may_open is None:
             return self.OPEN
@@ -1498,7 +1495,7 @@ class RecordingManager(QObject):
             return self.OPEN
         if way == self.RIDE and j.get("status") != "recording":
             return self.HOLD                # said so, but not made one: never a second
-        return way if way in (self.RIDE, self.HOLD, self.WAIT) else self.OPEN
+        return way if way in (self.RIDE, self.HOLD) else self.OPEN
 
     @classmethod
     def address_later(cls, j: dict) -> bool:
@@ -2009,8 +2006,6 @@ class RecordingManager(QObject):
                         j["error"] = "stop time passed before the app could start it"
                 else:
                     way = self._way_in(j)
-                    if way == self.WAIT:
-                        continue            # the provider asked: its answer ticks
                     if way == self.HOLD:
                         if j.get("_held"):
                             continue        # still waiting: nothing new

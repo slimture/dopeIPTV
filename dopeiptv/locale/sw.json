@@ -3402,11 +3402,8 @@
   "count_series_one": "Msururu {n}",
   "onb_leave_demo": "Ondoka kwenye toleo la majaribio",
   "conn_k_server": "kifaa kinachotazama kupitia hali ya seva",
-  "conn_count": "Miunganisho {n} kati ya {max} inatumika: dopeIPTV {own}, vifaa vingine {others}",
-  "conn_count_open": "Miunganisho {n} inatumika: dopeIPTV {own}, vifaa vingine {others}",
   "conn_count_own": "dopeIPTV inatumia miunganisho {own} kati ya {max}",
   "conn_count_own_open": "dopeIPTV inatumia miunganisho {own}",
-  "conn_asking": "Inamuuliza mtoa huduma…",
   "tsa_rewind_off": "Uchambuzi husoma chaneli kutoka kwenye bafa ya kurudisha nyuma ya dopeIPTV yenyewe, na kurudisha nyuma chaneli za moja kwa moja kumezimwa. Chagua muda kwenye {settings} › {page} › {setting}, kisha anzisha chaneli tena.",
   "ttx_rewind_off": "Teletext husomwa kutoka kwenye bafa ya kurudisha nyuma ya dopeIPTV yenyewe, na kurudisha nyuma chaneli za moja kwa moja kumezimwa. Chagua muda kwenye {settings} › {page} › {setting}, kisha anzisha chaneli tena."
 }

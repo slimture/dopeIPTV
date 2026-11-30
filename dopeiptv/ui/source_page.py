@@ -38,6 +38,7 @@ from .settings_ui import (
     PAGE_MAX_WIDTH, Chip, ChipGroups, SettingsCard, Stepper, ToggleSwitch, align_controls,
 )
 from .theme import P, _mix, ink_on
+from .widgets import PARTS_SEP, parts_line
 
 #: Each kind as the page and the list of sources name it.
 KIND_NAMES = {"xtream": "Xtream", "m3u": "M3U", "stalker": "Stalker", "enigma2": "Enigma2",
@@ -378,12 +379,14 @@ class SourcePage(SourceFields, QScrollArea):
         self.avatar.set_name(name)
         kind = str(self.kind.currentData() or "")
         server = self.server.text().strip()
-        parts = [KIND_NAMES.get(kind, kind)]
+        # The account's line comes whole (mw_settings._format_account, its
+        # facts already kept whole where it wraps).
+        parts = [parts_line([KIND_NAMES.get(kind, kind)])]
         if self._account:
             parts.append(self._account)
         elif server and kind not in MEDIA_KINDS:
-            parts.append(mirrors.shown(server) if "://" in server else server)
-        self.subtitle.setText("  ·  ".join(p for p in parts if p))
+            parts.append(parts_line([mirrors.shown(server) if "://" in server else server]))
+        self.subtitle.setText(PARTS_SEP.join(p for p in parts if p))
 
     def _account_came(self, text: str) -> None:
         if sip.isdeleted(self):

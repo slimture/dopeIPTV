@@ -3402,11 +3402,8 @@
   "count_series_one": "سیریز: {n}",
   "onb_leave_demo": "ڈیمو چھوڑیں",
   "conn_k_server": "سرور موڈ کے ذریعے دیکھنے والا ایک آلہ",
-  "conn_count": "{max} میں سے {n} کنکشن زیرِ استعمال: dopeIPTV {own}، دوسرے آلات {others}",
-  "conn_count_open": "{n} کنکشن زیرِ استعمال: dopeIPTV {own}، دوسرے آلات {others}",
   "conn_count_own": "dopeIPTV {max} میں سے {own} کنکشن استعمال کر رہا ہے",
   "conn_count_own_open": "dopeIPTV {own} کنکشن استعمال کر رہا ہے",
-  "conn_asking": "فراہم کنندہ سے پوچھا جا رہا ہے…",
   "tsa_rewind_off": "تجزیہ چینل کو dopeIPTV کے اپنے ریوائنڈ بفر سے پڑھتا ہے، اور لائیو چینلز کو پیچھے کرنا بند ہے۔ {settings} › {page} › {setting} میں کوئی وقت چنیں، پھر چینل دوبارہ شروع کریں۔",
   "ttx_rewind_off": "ٹیلی ٹیکسٹ dopeIPTV کے اپنے ریوائنڈ بفر سے پڑھا جاتا ہے، اور لائیو چینلز کو پیچھے کرنا بند ہے۔ {settings} › {page} › {setting} میں کوئی وقت چنیں، پھر چینل دوبارہ شروع کریں۔"
 }

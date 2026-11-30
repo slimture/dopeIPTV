@@ -3402,11 +3402,8 @@
   "count_series_one": "{n}シリーズ",
   "onb_leave_demo": "デモを終了",
   "conn_k_server": "サーバーモード経由で視聴しているデバイス",
-  "conn_count": "{max} 件中 {n} 件の接続を使用中：dopeIPTV {own}、ほかのデバイス {others}",
-  "conn_count_open": "{n} 件の接続を使用中：dopeIPTV {own}、ほかのデバイス {others}",
   "conn_count_own": "dopeIPTV は {max} 件中 {own} 件の接続を使用中",
   "conn_count_own_open": "dopeIPTV は {own} 件の接続を使用中",
-  "conn_asking": "プロバイダーに問い合わせ中…",
   "tsa_rewind_off": "分析は dopeIPTV 独自の巻き戻しバッファーからチャンネルを読み取りますが、ライブチャンネルの巻き戻しがオフになっています。{settings} › {page} › {setting} で時間を選んでから、チャンネルを再生し直してください。",
   "ttx_rewind_off": "文字放送は dopeIPTV 独自の巻き戻しバッファーから読み取りますが、ライブチャンネルの巻き戻しがオフになっています。{settings} › {page} › {setting} で時間を選んでから、チャンネルを再生し直してください。"
 }

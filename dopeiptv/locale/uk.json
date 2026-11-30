@@ -3402,11 +3402,8 @@
   "count_series_one": "Серіалів: {n}",
   "onb_leave_demo": "Вийти з демо",
   "conn_k_server": "пристрій, що дивиться через режим сервера",
-  "conn_count": "Зайнято підключень: {n} з {max} — dopeIPTV {own}, інші пристрої {others}",
-  "conn_count_open": "Зайнято підключень: {n} — dopeIPTV {own}, інші пристрої {others}",
   "conn_count_own": "dopeIPTV займає {own} з {max} підключень",
   "conn_count_own_open": "dopeIPTV займає підключень: {own}",
-  "conn_asking": "Запит до провайдера…",
   "tsa_rewind_off": "Аналіз читає канал із власного буфера перемотування dopeIPTV, а перемотування прямого ефіру вимкнено. Виберіть час у {settings} › {page} › {setting} і запустіть канал знову.",
   "ttx_rewind_off": "Телетекст читається з власного буфера перемотування dopeIPTV, а перемотування прямого ефіру вимкнено. Виберіть час у {settings} › {page} › {setting} і запустіть канал знову."
 }

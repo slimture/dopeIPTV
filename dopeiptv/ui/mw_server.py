@@ -54,9 +54,6 @@ class _WindowHost:
     goes over the bridge; what the restream asks under its lock (the pool)
     never waits for it."""
 
-    #: The app's own use as the window counts it holds another device's too
-    #: (mw_connections' ledger).
-    counts_others = True
     #: What the server's answers say it is (home_server.MARK).
     kind = "window"
 
@@ -408,13 +405,9 @@ class _ServerMixin:
         if action == "filters":
             return self._server_filters(pid)
         if action == "app_use":
-            try:
-                self._conn_seen()       # what the provider last said, into the ledger
-            except Exception as e:
-                log.debug("server: the provider's count not read: %s", e)
             # By account: another source on the same account counts too.
             uses, key = self._conn_by_account(self._conn_uses(), pid)
-            own = connections.own_count(uses, key) + self._conn_ledger().others(key)
+            own = connections.own_count(uses, key)
             return own, [u.url for u in uses if u.url and (not u.source or u.source == key)]
         if action == "save":
             from ..services.home_server import read_config
@@ -477,7 +470,7 @@ class _ServerMixin:
         try:
             src = self._conn_source() if source is None else source
             listed, key = self._conn_by_account(self._conn_uses() if uses is None else uses, src)
-            own = connections.own_count(listed, key) + self._conn_ledger().others(key) + 1
+            own = connections.own_count(listed, key) + 1
             gone = srv.restream.make_room(src, own, idle_only=idle_only)
             if gone:
                 log.info("server: %d channel(s) let go for the app's own %s", gone,

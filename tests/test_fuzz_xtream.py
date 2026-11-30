@@ -92,7 +92,7 @@ def test_fuzz_xtream_client():
             pass
         info = c.account_info()
         assert isinstance(info, dict)
-        connections.numbers(info.get("user_info") if isinstance(info.get("user_info"), dict) else {})
+        connections.limit_of(info.get("user_info") if isinstance(info.get("user_info"), dict) else {})
         for call in (c.live_categories, c.live_streams, c.vod_categories, c.vod_streams,
                      c.series_categories, c.series_list):
             try:

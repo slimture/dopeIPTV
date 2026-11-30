@@ -3402,11 +3402,8 @@
   "count_series_one": "المسلسلات: {n}",
   "onb_leave_demo": "مغادرة العرض التجريبي",
   "conn_k_server": "جهاز يشاهد عبر وضع الخادم",
-  "conn_count": "{n} من {max} اتصالات قيد الاستخدام: dopeIPTV {own}، أجهزة أخرى {others}",
-  "conn_count_open": "{n} اتصالات قيد الاستخدام: dopeIPTV {own}، أجهزة أخرى {others}",
   "conn_count_own": "يستخدم dopeIPTV {own} من {max} اتصالات",
   "conn_count_own_open": "يستخدم dopeIPTV {own} اتصالات",
-  "conn_asking": "جارٍ سؤال المزوّد…",
   "tsa_rewind_off": "يقرأ التحليل القناة من مخزن dopeIPTV المؤقت الخاص بالرجوع، وإرجاع القنوات المباشرة متوقف. اختر مدة في {settings} › {page} › {setting} ثم شغّل القناة من جديد.",
   "ttx_rewind_off": "يُقرأ النص المتلفز من مخزن dopeIPTV المؤقت الخاص بالرجوع، وإرجاع القنوات المباشرة متوقف. اختر مدة في {settings} › {page} › {setting} ثم شغّل القناة من جديد."
 }

@@ -117,7 +117,7 @@ def test_the_test_window_shows_each_step_and_copies_no_login(nerd_on):
         marks = {name: row.mark.text() for name, row in d.rows.items()}
         assert marks == {"dns": "✓", "tcp": "✓", "tls": "–", "login": "✓", "stream": "✓",
                          "speed": "✓"}
-        assert (tr("conn_count", n=1, max=2, own=0, others=1)
+        assert (tr("conn_count_own", own=0, max=2)
                 in d.rows["login"].more.text())
         assert d.again_btn.isEnabled() and d.close_btn.text() == tr("common_close")
         d.copy()
@@ -253,25 +253,23 @@ def test_a_multiview_cell_over_the_limit_is_asked_about():
     assert w._conn_ok_multiview(0, "http://h.example.com/b.ts") and not w.asked
     # A file takes no connection; no limit known: nothing said.
     assert w._conn_ok_multiview(None, "/home/me/film.mkv") and not w.asked
-    w.client.max_connections = None
-    assert w._conn_ok_multiview(None, "http://h.example.com/b.ts") and not w.asked
+    unknown = _window(limit=None, player=playing, mv_stop="false",
+                      cells=[_Cell("http://h.example.com/a.ts", "pl1"), _Cell()])
+    assert unknown._conn_ok_multiview(None, "http://h.example.com/b.ts") and not unknown.asked
 
 
-def test_another_device_counts_while_the_providers_answer_is_fresh():
+def test_another_device_is_never_counted():
+    """What a provider says is in use is not counted: only the app's own
+    against the account's limit (core/connections.py)."""
     w = _window(limit=None, player=_Player("http://h.example.com/live/u/p/1.ts"))
-    w._conn_seen("pl1", {"user_info": {"max_connections": "3", "active_cons": "3"}}, own=1)
+    w._conn_seen("pl1", {"user_info": {"max_connections": "3", "active_cons": "3"}})
+    assert w._conn_verdict(w._conn_uses()) is None          # 1 of 3: room
+    w._conn_seen("pl1", {"user_info": {"max_connections": "1", "active_cons": "0"}})
     v = w._conn_verdict(w._conn_uses())
-    assert v is not None and (v.limit, v.own, v.others, v.after) == (3, 1, 2, 4) and v.told
-    # The one sentence: the app's own and another device's apart.
+    assert v is not None and (v.limit, v.own, v.after) == (1, 1, 2)
     said = w._conn_warning(v)
-    assert tr("conn_count", n=3, max=3, own=1, others=2) in said
+    assert tr("conn_count_own", own=1, max=1) in said
     assert tr("conn_used_by", who=tr("conn_k_player")) in said
-    # Not told lately: no other device claimed, the app's own said alone.
-    w._conns._seen.clear()
-    w._conn_seen("pl1", {"user_info": {"max_connections": "1"}}, own=1)
-    v = w._conn_verdict(w._conn_uses())
-    assert v is not None and not v.told and v.others == 0
-    assert tr("conn_count_own", own=1, max=1) in w._conn_warning(v)
 
 
 def test_the_recording_questions_carry_the_warning_when_over():
@@ -388,20 +386,24 @@ def test_the_test_window_leaves_the_stream_out_when_not_wanted(nerd_on):
         srv.close()
 
 
-def test_account_details_say_how_many_are_in_use():
+def test_account_details_say_the_apps_own_against_the_limit():
     from dopeiptv.ui.mw_settings import _SettingsMixin
-    text = _SettingsMixin._format_account(None, {"user_info": {
-        "status": "Active", "exp_date": None, "max_connections": "2", "active_cons": "1"}})
-    assert tr("conn_count", n=1, max=2, own=0, others=1) in text
-    only = _SettingsMixin._format_account(None, {"user_info": {"status": "Active", "active_cons": "1"}})
-    assert tr("conn_count_open", n=1, own=0, others=1) in only
-    # In the window: the same sentence Nerd > Diagnostics says, the app's
-    # own told from another device's (the ledger, fed as it was asked).
+
+    def words(text):
+        return text.replace("\u00a0", " ")
+    text = words(_SettingsMixin._format_account(None, {"user_info": {
+        "status": "Active", "exp_date": None, "max_connections": "2", "active_cons": "1"}}))
+    assert tr("conn_count_own", own=0, max=2) in text
+    only = words(_SettingsMixin._format_account(None, {"user_info": {
+        "status": "Active", "active_cons": "1"}}))
+    assert tr("conn_count_own_open", own=0) in only
+    # In the window: the same sentence Nerd > Diagnostics says - the app's
+    # own; what the provider says is in use is not counted.
     w = _window(limit=None, player=_Player("http://h.example.com/live/u/p/1.ts"))
-    w._conn_seen("pl1", {"user_info": {"max_connections": "2", "active_cons": "2"}}, own=1)
-    shown = _SettingsMixin._format_account(w, {"user_info": {
-        "status": "Active", "max_connections": "2", "active_cons": "2"}}, "pl1")
-    assert tr("conn_count", n=2, max=2, own=1, others=1) in shown
+    w._conn_seen("pl1", {"user_info": {"max_connections": "2", "active_cons": "2"}})
+    shown = words(_SettingsMixin._format_account(w, {"user_info": {
+        "status": "Active", "max_connections": "2", "active_cons": "2"}}, "pl1"))
+    assert tr("conn_count_own", own=1, max=2) in shown
 
 
 # -- a stream's server down: the next address ------------------------------------------------

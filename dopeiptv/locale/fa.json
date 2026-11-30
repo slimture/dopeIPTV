@@ -3402,11 +3402,8 @@
   "count_series_one": "{n} سریال",
   "onb_leave_demo": "خروج از نسخهٔ نمایشی",
   "conn_k_server": "دستگاهی که از طریق حالت سرور تماشا می‌کند",
-  "conn_count": "{n} از {max} اتصال در حال استفاده: dopeIPTV {own}، دستگاه‌های دیگر {others}",
-  "conn_count_open": "{n} اتصال در حال استفاده: dopeIPTV {own}، دستگاه‌های دیگر {others}",
   "conn_count_own": "dopeIPTV از {max} اتصال، {own} تا را استفاده می‌کند",
   "conn_count_own_open": "dopeIPTV {own} اتصال را استفاده می‌کند",
-  "conn_asking": "در حال پرسیدن از ارائه‌دهنده…",
   "tsa_rewind_off": "تحلیل، کانال را از بافر عقب‌بردن خود dopeIPTV می‌خواند و عقب بردن کانال‌های زنده خاموش است. زمانی را در {settings} › {page} › {setting} انتخاب کنید و سپس کانال را دوباره شروع کنید.",
   "ttx_rewind_off": "تله‌تکست از بافر عقب‌بردن خود dopeIPTV خوانده می‌شود و عقب بردن کانال‌های زنده خاموش است. زمانی را در {settings} › {page} › {setting} انتخاب کنید و سپس کانال را دوباره شروع کنید."
 }

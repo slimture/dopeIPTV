@@ -3402,11 +3402,8 @@
   "count_series_one": "Seriale: {n}",
   "onb_leave_demo": "Opuść demo",
   "conn_k_server": "urządzenie oglądające przez tryb serwera",
-  "conn_count": "W użyciu {n} z {max} połączeń: dopeIPTV {own}, inne urządzenia {others}",
-  "conn_count_open": "W użyciu {n} połączeń: dopeIPTV {own}, inne urządzenia {others}",
   "conn_count_own": "dopeIPTV używa {own} z {max} połączeń",
   "conn_count_own_open": "dopeIPTV używa {own} połączeń",
-  "conn_asking": "Pytanie dostawcy…",
   "tsa_rewind_off": "Analiza czyta kanał z własnego bufora przewijania dopeIPTV, a przewijanie kanałów na żywo jest wyłączone. Wybierz czas w {settings} › {page} › {setting}, a potem uruchom kanał ponownie.",
   "ttx_rewind_off": "Telegazeta jest czytana z własnego bufora przewijania dopeIPTV, a przewijanie kanałów na żywo jest wyłączone. Wybierz czas w {settings} › {page} › {setting}, a potem uruchom kanał ponownie."
 }

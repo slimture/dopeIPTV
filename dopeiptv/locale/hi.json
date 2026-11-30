@@ -3402,11 +3402,8 @@
   "count_series_one": "{n} सीरीज़",
   "onb_leave_demo": "डेमो छोड़ें",
   "conn_k_server": "सर्वर मोड से देख रहा एक डिवाइस",
-  "conn_count": "{max} में से {n} कनेक्शन इस्तेमाल में: dopeIPTV {own}, दूसरे डिवाइस {others}",
-  "conn_count_open": "{n} कनेक्शन इस्तेमाल में: dopeIPTV {own}, दूसरे डिवाइस {others}",
   "conn_count_own": "dopeIPTV {max} में से {own} कनेक्शन इस्तेमाल कर रहा है",
   "conn_count_own_open": "dopeIPTV {own} कनेक्शन इस्तेमाल कर रहा है",
-  "conn_asking": "प्रोवाइडर से पूछ रहे हैं…",
   "tsa_rewind_off": "विश्लेषण चैनल को dopeIPTV के अपने रिवाइंड बफ़र से पढ़ता है, और लाइव चैनल पीछे करना बंद है। {settings} › {page} › {setting} में कोई समय चुनें, फिर चैनल दोबारा शुरू करें।",
   "ttx_rewind_off": "टेलीटेक्स्ट dopeIPTV के अपने रिवाइंड बफ़र से पढ़ा जाता है, और लाइव चैनल पीछे करना बंद है। {settings} › {page} › {setting} में कोई समय चुनें, फिर चैनल दोबारा शुरू करें।"
 }

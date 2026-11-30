@@ -808,13 +808,13 @@ a copy of each through the app's process.
 connection to the provider by itself - the one the person scheduled, with
 the source's own route, user agent and certificate check as the window's
 recording has them. It counts it with the channels it streams to devices
-and, while fresh, what the provider last said of other devices, and never
-goes over the account's limit: the recording waits, said in the log, and
-fails at its stop time when no room came (`NO_ROOM`); a channel nobody
-watches gives way, a device watching never does. What it cannot see is a
-window on another computer, or another app on the account the provider did
-not count lately: a recording it opens then can be one too many, as one the
-window opens beside another device's. It sends nothing anywhere new: the
+and the window's own connections, and never goes over the account's limit
+by its own count: the recording waits, said in the log, and fails at its
+stop time when no room came (`NO_ROOM`); a channel nobody watches gives way,
+a device watching never does. What it cannot see is a window on another
+computer, or another app on the account - what a provider says is in use is
+not counted, it is too often wrong: a recording it opens then can be one too
+many, as one the window opens beside another device's. It sends nothing anywhere new: the
 provider's own address and the guide's, as the window would.
 
 Each job is recorded by one recorder (`core/rec_claims.py`): on one

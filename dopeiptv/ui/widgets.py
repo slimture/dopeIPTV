@@ -171,6 +171,20 @@ def as_label(text: str) -> str:
     return str(text or "").replace("&", "&&")
 
 
+#: Between the facts of one line ("Xtream Codes · Status: Active"): where the
+#: line wraps, the dot stays with the fact before it.
+PARTS_SEP = "\u00a0· "
+
+
+def parts_line(parts) -> str:
+    """Facts on one line, a dot between them, each kept whole where the line
+    wraps (its own spaces non-breaking) - a wrapped line breaks only between
+    facts, never inside one: "Status: Active · Expires: 2027-01-31 (61 days
+    left) · dopeIPTV uses 1 of 1 connections". Empty facts left out."""
+    kept = (str(p).strip() for p in parts if p is not None)
+    return PARTS_SEP.join(p.replace(" ", "\u00a0") for p in kept if p)
+
+
 def heart_path(size: float) -> QPainterPath:
     """A heart filling a *size* square - the website's (public/heart.svg)."""
     k = size / 24.0

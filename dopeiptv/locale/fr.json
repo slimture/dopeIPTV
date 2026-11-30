@@ -3402,11 +3402,8 @@
   "count_series_one": "{n} série",
   "onb_leave_demo": "Quitter la démo",
   "conn_k_server": "un appareil qui regarde via le mode serveur",
-  "conn_count": "{n} connexions utilisées sur {max} : dopeIPTV {own}, autres appareils {others}",
-  "conn_count_open": "{n} connexions utilisées : dopeIPTV {own}, autres appareils {others}",
   "conn_count_own": "dopeIPTV utilise {own} connexions sur {max}",
   "conn_count_own_open": "dopeIPTV utilise {own} connexions",
-  "conn_asking": "Question au fournisseur…",
   "tsa_rewind_off": "L'analyse lit la chaîne dans la mémoire tampon de dopeIPTV, et le retour en arrière sur le direct est désactivé. Choisissez une durée dans {settings} › {page} › {setting}, puis relancez la chaîne.",
   "ttx_rewind_off": "Le télétexte est lu depuis la mémoire tampon de dopeIPTV, et le retour en arrière sur le direct est désactivé. Choisissez une durée dans {settings} › {page} › {setting}, puis relancez la chaîne."
 }

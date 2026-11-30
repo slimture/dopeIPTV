@@ -3402,11 +3402,8 @@
   "count_series_one": "{n} serie",
   "onb_leave_demo": "Salir de la demo",
   "conn_k_server": "un dispositivo que mira a través del modo servidor",
-  "conn_count": "{n} de {max} conexiones en uso: dopeIPTV {own}, otros dispositivos {others}",
-  "conn_count_open": "{n} conexiones en uso: dopeIPTV {own}, otros dispositivos {others}",
   "conn_count_own": "dopeIPTV usa {own} de {max} conexiones",
   "conn_count_own_open": "dopeIPTV usa {own} conexiones",
-  "conn_asking": "Preguntando al proveedor…",
   "tsa_rewind_off": "El análisis lee el canal del búfer propio de dopeIPTV, y retroceder en canales en directo está desactivado. Elige un tiempo en {settings} › {page} › {setting} y vuelve a iniciar el canal.",
   "ttx_rewind_off": "El teletexto se lee del búfer propio de dopeIPTV, y retroceder en canales en directo está desactivado. Elige un tiempo en {settings} › {page} › {setting} y vuelve a iniciar el canal."
 }

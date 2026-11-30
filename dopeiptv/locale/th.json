@@ -3402,11 +3402,8 @@
   "count_series_one": "ซีรีส์ {n} เรื่อง",
   "onb_leave_demo": "ออกจากเดโม",
   "conn_k_server": "อุปกรณ์ที่กำลังดูผ่านโหมดเซิร์ฟเวอร์",
-  "conn_count": "ใช้อยู่ {n} จาก {max} การเชื่อมต่อ: dopeIPTV {own}, อุปกรณ์อื่น {others}",
-  "conn_count_open": "ใช้อยู่ {n} การเชื่อมต่อ: dopeIPTV {own}, อุปกรณ์อื่น {others}",
   "conn_count_own": "dopeIPTV ใช้ {own} จาก {max} การเชื่อมต่อ",
   "conn_count_own_open": "dopeIPTV ใช้ {own} การเชื่อมต่อ",
-  "conn_asking": "กำลังถามผู้ให้บริการ…",
   "tsa_rewind_off": "การวิเคราะห์อ่านช่องจากบัฟเฟอร์ย้อนกลับของ dopeIPTV เอง และการย้อนกลับช่องสดปิดอยู่ เลือกเวลาใน {settings} › {page} › {setting} แล้วเริ่มช่องใหม่อีกครั้ง",
   "ttx_rewind_off": "เทเลเท็กซ์อ่านจากบัฟเฟอร์ย้อนกลับของ dopeIPTV เอง และการย้อนกลับช่องสดปิดอยู่ เลือกเวลาใน {settings} › {page} › {setting} แล้วเริ่มช่องใหม่อีกครั้ง"
 }

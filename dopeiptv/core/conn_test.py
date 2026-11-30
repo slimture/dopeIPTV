@@ -113,8 +113,8 @@ class ConnTest:
     """One run of the test. *make_client* builds the source's client as the
     app does; *settings*: the app's (the source's history, its stream
     format and the backup address in use); *own*: how many of the account's
-    connections the app holds as the test starts (the login step's count
-    tells them from another device's)."""
+    connections the app holds as the test starts (the login step says
+    them against the account's limit)."""
 
     def __init__(self, source: dict, make_client: Callable[[dict], Any] | None = None,
                  settings: Any = None, speed_secs: float = SPEED_SECS,
@@ -698,9 +698,11 @@ def _variants(text: str, base: str) -> list[str]:
 
 def account_lines(ui: dict, own: int = 0) -> list[tuple[str, dict[str, Any]]]:
     """What an Xtream user_info says of the account, as lines: when it
-    ends, and its connections in the one sentence every place says
-    (connections.count_key) - *own* of them the app's as it was asked."""
-    from .connections import count_key, numbers
+    ends, and - when it gives a limit - the app's own connections (*own*, as
+    the test starts) against it in the one sentence every place says
+    (connections.count_key). What it says is in use is not said: providers
+    say it wrong too often."""
+    from .connections import count_key, limit_of
     out: list[tuple[str, dict[str, Any]]] = []
     exp = ui.get("exp_date")
     if exp in (None, "", "null", "0", 0):
@@ -716,10 +718,9 @@ def account_lines(ui: dict, own: int = 0) -> list[tuple[str, dict[str, Any]]]:
                        else ("ct_acct_ended", {"date": date}))
         except (TypeError, ValueError, OSError, OverflowError):
             pass
-    limit, active = numbers(ui)
-    if limit is not None or active is not None:
-        others = None if active is None else max(0, active - max(0, own))
-        out.append(count_key(own, others, limit))
+    limit = limit_of(ui)
+    if limit:
+        out.append(count_key(own, limit))
     return out
 
 

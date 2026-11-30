@@ -683,8 +683,6 @@ class _RecordingMixin(_TimeshiftMixin):
         if j.get("_go_ahead"):
             self._rec_dl_room(j)
             return RecordingManager.OPEN
-        if self._rec_ask_first(j):
-            return RecordingManager.WAIT
         why = self._rec_held_why(j)
         if why is None:
             self._rec_dl_room(j)
@@ -692,45 +690,6 @@ class _RecordingMixin(_TimeshiftMixin):
         if not j.get("_held"):
             self._rec_note_held(j)
         return RecordingManager.HOLD
-
-    def _rec_ask_first(self, j: dict) -> bool:
-        """Recording *j* is due and would open a connection of its own: its
-        provider is asked first how many of the account's connections are
-        in use (mw_connections' _conn_ask_provider: once per recording, off
-        the window's thread, nothing held meanwhile). True while that
-        answer is awaited - it ticks the recorder as it comes, or after
-        ASK_WAIT_MS with what is known."""
-        url = str(j.get("url") or "")
-        if url and not connections.is_network(url):
-            return False                # a file of this computer's
-        jid = str(j.get("id") or "")
-        asked = getattr(self, "_rec_asked", None)
-        if asked is None:
-            asked = self._rec_asked = {}
-        if jid in asked:
-            return bool(asked[jid])
-        ask = getattr(self, "_conn_ask_provider", None)
-        if not callable(ask) or not jid:
-            return False
-        asked[jid] = True
-        while len(asked) > 200:         # ids of recordings long gone
-            asked.pop(next(iter(asked)))
-
-        def came(jid=jid) -> None:
-            if jid in asked:
-                asked[jid] = False
-            rec = getattr(self, "rec", None)
-            if rec is not None:
-                rec.tick()
-
-        src = str(j.get("source") or "") or self._conn_source()
-        try:
-            started = bool(ask(src, came))
-        except Exception as e:          # counting must never stand in the way
-            log.debug("record: the provider not asked: %s", e)
-            started = False
-        asked[jid] = started
-        return started
 
     def _rec_dl_room(self, j: dict) -> None:
         """A recording about to open its own connection: a download on its
@@ -870,11 +829,6 @@ class _RecordingMixin(_TimeshiftMixin):
         j = next((k for k in self.rec.jobs if k.get("id") == job_id), None)
         if j is None or j.get("status") != "scheduled" or not j.get("_held"):
             return                      # started, cancelled or over meanwhile
-        fresh = getattr(self, "_conn_fresh", None)
-        if callable(fresh):
-            fresh(str(j.get("source") or "") or self._conn_source())
-        if j.get("status") != "scheduled" or not j.get("_held"):
-            return                      # started meanwhile, as the answer came
         why = self._rec_held_why(j)
         if why is None:
             self.rec.tick()             # room now: it starts as it is

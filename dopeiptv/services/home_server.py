@@ -383,8 +383,7 @@ class Host(Protocol):
         hand, the channel numbers of the app's own) of source *pid*."""
     def app_use(self, pid: str) -> tuple[int, list[str]]:
         """The app's own connections to *pid* now (player, recordings,
-        multiview, casts - and another device's as the provider last said,
-        for a host with ``counts_others``) and the addresses they play."""
+        multiview, casts) and the addresses they play."""
     def app_session(self, pid: str, sid: str) -> DvrSession | None:
         """The app's own buffer session of a channel, while it plays it."""
     def pool(self) -> DvrPool:
@@ -394,7 +393,7 @@ class Host(Protocol):
     def page(self) -> tuple[bytes, str]:
         """The browser page and its Content-Security-Policy."""
     # And, where a host has them: ``kind`` (HOLDER_WINDOW, HOLDER_HEADLESS:
-    # what MARK says), ``counts_others``, ``guides_kept``.
+    # what MARK says), ``guides_kept``.
 
 
 @dataclass(frozen=True)
@@ -432,7 +431,6 @@ class HomeServer:
         self.tuner_rate = RateLimiter(rate=TUNER_RATE, burst=TUNER_BURST)
         #: Who may use the endpoints that need no token.
         self.local = home_net.LocalNetworks()
-        self.ledger = connections.Ledger()
         self._lineup: tuple[float, list[LineupChannel]] | None = None
         self._lineup_lock = threading.Lock()
         self._authed: set[str] = set()
@@ -650,7 +648,6 @@ class HomeServer:
         n = getattr(client, "max_connections", None)
         if not n:
             n = (getattr(client, "box_info", None) or {}).get("tuners") if client is not None else None
-        n = n or self.ledger.limit(pid)
         try:
             return int(n) if n else None
         except (TypeError, ValueError):
@@ -682,13 +679,8 @@ class HomeServer:
                 elif hasattr(client, "account_info"):
                     info = client.account_info()
                     if getattr(client, "max_connections", None) is None and info:
-                        limit, _active = connections.numbers((info or {}).get("user_info"))
-                        client.max_connections = limit
-                seen = getattr(client, "account_seen", None)
-                if isinstance(seen, dict) and not getattr(self.host, "counts_others", False):
-                    own = self.host.app_use(pid)[0] + self.restream.in_use(pid)
-                    self.ledger.report(pid, seen.get("max"), seen.get("active"), own,
-                                       at=float(seen.get("at") or time.monotonic()))
+                        client.max_connections = connections.limit_of(
+                            (info or {}).get("user_info"))
             except Exception as e:
                 log.debug("server: %s's limit not known (%s)", pl.get("name"), e)
             self._authed.add(pid)
@@ -696,11 +688,10 @@ class HomeServer:
                  ", ".join(f"{p.get('name')}: {self.limit(str(p['id']))}" for p in self.served()) or "-")
 
     def _others(self, pid: str) -> int:
-        """Connections to *pid* that are not the server's: the app's own and
-        (as the provider last said) another device's - the window counts
-        those itself (``counts_others``), the headless server here."""
-        own = self.host.app_use(pid)[0]
-        return own if getattr(self.host, "counts_others", False) else own + self.ledger.others(pid)
+        """Connections to *pid* that are not the server's: the app's own.
+        What a provider says is in use is not counted (core/connections.py:
+        it is too often wrong)."""
+        return self.host.app_use(pid)[0]
 
     def _ingest_for(self, pid: str) -> Any:
         """Each channel opened with its own source's options (user agent,

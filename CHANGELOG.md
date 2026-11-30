@@ -61,15 +61,17 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Changed
 
-- How many of your account's connections are in use is asked of your
-  provider exactly when it matters: just before dopeIPTV opens one more of
-  its own (a multiview cell, a cast, the rewind buffer kept beside a cast,
-  a test's stream, a recording over a connection of its own), and when you
-  look at the account in Settings > Sources or Nerd > Diagnostics. Never in
-  the background. Every place says it in the same words, for any limit:
-  "1 of 1 connections in use: dopeIPTV 0, other devices 1". Diagnostics
-  said "0 of 1" while another app played, because the provider had not
-  been asked since the app started.
+- dopeIPTV no longer goes by what your provider says is in use on your
+  account: providers say it wrong too often - 0 while another device plays,
+  a stream closed long ago still counted (#56). It counts only its own
+  connections against the account's limit and says it in the same words
+  everywhere (Settings > Sources, Nerd > Diagnostics, Test connection):
+  "dopeIPTV uses 1 of 1 connections". Nothing is asked of the provider for
+  it. A channel that cannot start because the account's connection is
+  busy still says so when you play it.
+- A source's account line in Settings reads calmly: one dot between its
+  facts, and a line that wraps does so between them, never in the middle
+  of one.
 - TV mode: LB and RB go round the tabs - RB on the last tab to the first,
   LB on the first to the last (#58).
 - Teletext and stream analysis say so when rewinding live channels is off

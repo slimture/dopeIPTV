@@ -1158,7 +1158,7 @@ def _asking(answer: bool):
     from dopeiptv.core import connections
     from dopeiptv.ui.mw_connections import _ConnectionsMixin
 
-    full = connections.Verdict(1, 1, 2, 1, 0)
+    full = connections.Verdict(1, 1, 2)
 
     class Ledger:
         def check(self, *_a, **_k):
@@ -1166,9 +1166,6 @@ def _asking(answer: bool):
 
         def limit(self, _src):
             return 1
-
-        def others(self, _src):
-            return 0
 
     class Window(_ConnectionsMixin):
         settings = type("S", (), {"value": staticmethod(lambda _k, d=None: d)})()

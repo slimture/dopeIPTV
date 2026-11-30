@@ -3402,11 +3402,8 @@
   "count_series_one": "Serije: {n}",
   "onb_leave_demo": "Izađi iz dema",
   "conn_k_server": "uređaj koji gleda preko režima servera",
-  "conn_count": "U upotrebi {n} od {max} veza: dopeIPTV {own}, drugi uređaji {others}",
-  "conn_count_open": "U upotrebi {n} veza: dopeIPTV {own}, drugi uređaji {others}",
   "conn_count_own": "dopeIPTV koristi {own} od {max} veza",
   "conn_count_own_open": "dopeIPTV koristi {own} veza",
-  "conn_asking": "Pitam provajdera…",
   "tsa_rewind_off": "Analiza čita kanal iz dopeIPTV-ovog sopstvenog bafera za premotavanje, a premotavanje kanala uživo je isključeno. Izaberite vreme u {settings} › {page} › {setting}, pa ponovo pokrenite kanal.",
   "ttx_rewind_off": "Teletekst se čita iz dopeIPTV-ovog sopstvenog bafera za premotavanje, a premotavanje kanala uživo je isključeno. Izaberite vreme u {settings} › {page} › {setting}, pa ponovo pokrenite kanal."
 }

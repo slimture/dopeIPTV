@@ -3402,11 +3402,8 @@
   "count_series_one": "{n} serie",
   "onb_leave_demo": "Demo verlaten",
   "conn_k_server": "een apparaat dat via de servermodus kijkt",
-  "conn_count": "{n} van {max} verbindingen in gebruik: dopeIPTV {own}, andere apparaten {others}",
-  "conn_count_open": "{n} verbindingen in gebruik: dopeIPTV {own}, andere apparaten {others}",
   "conn_count_own": "dopeIPTV gebruikt {own} van {max} verbindingen",
   "conn_count_own_open": "dopeIPTV gebruikt {own} verbindingen",
-  "conn_asking": "Aanbieder wordt gevraagd…",
   "tsa_rewind_off": "De analyse leest de zender uit de eigen terugspoelbuffer van dopeIPTV, en terugspoelen van live-zenders staat uit. Kies een tijd bij {settings} › {page} › {setting} en start de zender daarna opnieuw.",
   "ttx_rewind_off": "Teletekst wordt gelezen uit de eigen terugspoelbuffer van dopeIPTV, en terugspoelen van live-zenders staat uit. Kies een tijd bij {settings} › {page} › {setting} en start de zender daarna opnieuw."
 }

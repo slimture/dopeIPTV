@@ -39,7 +39,7 @@ def test_what_the_app_reads_from_outside_takes_them(monkeypatch):
             return self.get(key, default)
 
     for v in BAD:
-        assert connections.numbers({"max_connections": v, "active_cons": v}) == (None, None)
+        assert connections.limit_of({"max_connections": v, "active_cons": v}) is None
         assert film_view.added_at({"added": v}) == 0
         assert film_view.rating_of({"rating": v, "rating_5based": v}) is None
         assert isinstance(film_view.minutes_of({"runtime": v}, dur_secs=v), int)

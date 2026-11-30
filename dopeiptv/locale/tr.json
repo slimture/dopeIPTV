@@ -3402,11 +3402,8 @@
   "count_series_one": "{n} dizi",
   "onb_leave_demo": "Demodan çık",
   "conn_k_server": "sunucu modu üzerinden izleyen bir cihaz",
-  "conn_count": "{max} bağlantının {n} tanesi kullanımda: dopeIPTV {own}, diğer cihazlar {others}",
-  "conn_count_open": "{n} bağlantı kullanımda: dopeIPTV {own}, diğer cihazlar {others}",
   "conn_count_own": "dopeIPTV {max} bağlantının {own} tanesini kullanıyor",
   "conn_count_own_open": "dopeIPTV {own} bağlantı kullanıyor",
-  "conn_asking": "Sağlayıcıya soruluyor…",
   "tsa_rewind_off": "Analiz kanalı dopeIPTV'nin kendi geri sarma arabelleğinden okur ve canlı kanalları geri sarma kapalı. {settings} › {page} › {setting} altında bir süre seçin, ardından kanalı yeniden başlatın.",
   "ttx_rewind_off": "Teletekst dopeIPTV'nin kendi geri sarma arabelleğinden okunur ve canlı kanalları geri sarma kapalı. {settings} › {page} › {setting} altında bir süre seçin, ardından kanalı yeniden başlatın."
 }

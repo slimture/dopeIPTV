@@ -696,9 +696,6 @@ class XtreamClient(Mirrored, ListCache):
         self.username = username
         self.password = password
         self.max_connections: int | None = None
-        # What the provider last said of the account's connections: limit,
-        # in use, and when (time.monotonic) - core/connections.py.
-        self.account_seen: dict[str, Any] | None = None
         # From here on these two strings are masked out of every log record,
         # wherever they turn up - a stream URL, a requests exception, a line
         # written long after this call.
@@ -801,11 +798,8 @@ class XtreamClient(Mirrored, ListCache):
             raise LocalizedError("err_wrong_login")
         # How many streams the account allows at once, when it says: a
         # recording that would need a second one is not offered with one.
-        try:
-            self.max_connections = int(ui.get("max_connections") or 0) or None
-        except (TypeError, ValueError, OverflowError):     # 1e400 is infinity
-            self.max_connections = None
-        self._saw_account(ui)
+        from ..core import connections
+        self.max_connections = connections.limit_of(ui)
         log.info(
             "xtream auth @ %s: ok - status=%s exp=%s connections=%s/%s trial=%s",
             self.server, ui.get("status"), ui.get("exp_date"),
@@ -828,16 +822,10 @@ class XtreamClient(Mirrored, ListCache):
             return {}
         ui = data.get("user_info") or {}
         if isinstance(ui, dict):
-            self._saw_account(ui)
+            from ..core import connections
+            self.max_connections = connections.limit_of(ui) or self.max_connections
         return {"user_info": ui,
                 "server_info": data.get("server_info") or {}}
-
-    def _saw_account(self, ui: dict) -> None:
-        """What user_info says of the connections, kept with when."""
-        from ..core import connections
-        limit, active = connections.numbers(ui)
-        if limit is not None or active is not None:
-            self.account_seen = {"max": limit, "active": active, "at": time.monotonic()}
 
     #: The list actions whose rows are of categories, and their catalogue.
     _MODES = {"get_live_streams": "live", "get_vod_streams": "vod", "get_series": "series"}

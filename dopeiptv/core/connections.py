@@ -1,16 +1,18 @@
-"""Connections to the account: how many the app holds itself, what the
-provider said, and whether one more would go over the account's limit.
+"""Connections to the account: how many the app holds itself, and whether
+one more would go over the account's limit.
 
-An Xtream account allows so many streams at once (``max_connections``) and
-says how many are open (``active_cons``). The app opens connections of its
-own - the player, the rewind buffer's (core/dvr_*.py), a recording made
-over its own connection, each multiview cell, a cast (the TV, Kodi or the
-converter here fetches the stream), a download let run beside them
-(core/downloads.py) - and counts them as they are now (``Use``). What the provider counted besides them (another device on
-the account) is taken from its last answer while it is fresh, less the
-app's own at the time it was given. The window asks for that answer
-fresh exactly when it matters (ui/mw_connections.py): just before the app
-opens one more connection of its own, and when the account is looked at.
+An Xtream account allows so many streams at once (``max_connections``). The
+app opens connections of its own - the player, the rewind buffer's
+(core/dvr_*.py), a recording made over its own connection, each multiview
+cell, a cast (the TV, Kodi or the converter here fetches the stream), a
+download let run beside them (core/downloads.py) - and counts them as they
+are now (``Use``), against that limit.
+
+What a provider says is in use (``active_cons``) is not used: providers say
+it wrong too often - 0 while another device plays, a stream closed long ago
+still counted (#56). Where it matters, a channel that cannot start because
+the account's connection is busy, the player says so from the provider's own
+answer (providers/diagnostics.py).
 
 It only counts and says: nothing here stops a stream. Unknown numbers
 (no limit given, a source of another kind) say nothing at all.
@@ -23,9 +25,8 @@ M3U - share that account's connections: counted and checked as one
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any, Iterable, Mapping
 from urllib.parse import parse_qs, urlsplit
 
 from .num import whole
@@ -33,9 +34,6 @@ from .num import whole
 #: The app's kinds of connection, in the order a sentence names them ("server":
 #: one server mode holds for a device watching through it).
 KINDS = ("player", "buffer", "recording", "multiview", "cast", "download", "server")
-#: How long what the provider said of other devices stands (its count
-#: changes as soon as they stop or start).
-FRESH_SECS = 180.0
 
 
 @dataclass(frozen=True)
@@ -52,18 +50,14 @@ class Use:
 
 @dataclass(frozen=True)
 class Verdict:
-    """One more connection would go over the limit: *limit* allowed,
-    *in_use* now (*own* of them the app's, *others* another device's), and
-    *after* with the new one. *told*: the provider's count of the others is
-    known (a fresh answer) - else *others* is 0 for want of one."""
+    """One more connection would go over the limit: *limit* allowed, *own*
+    the app's now, and *after* with the new one; *kinds*, what the app's
+    own are for."""
 
     limit: int
-    in_use: int
-    after: int
     own: int
-    others: int
+    after: int
     kinds: tuple[str, ...] = ()
-    told: bool = True
 
 
 def _int(value: Any) -> int | None:
@@ -71,30 +65,19 @@ def _int(value: Any) -> int | None:
     return n if n is not None and n >= 0 else None
 
 
-def numbers(user_info: dict | None) -> tuple[int | None, int | None]:
-    """(limit, in use) as an Xtream user_info gives them. A limit of 0 is
-    none given (some panels write 0 for unlimited)."""
-    ui = user_info or {}
-    limit = _int(ui.get("max_connections"))
-    return (limit or None), _int(ui.get("active_cons"))
+def limit_of(user_info: dict | None) -> int | None:
+    """The limit an Xtream user_info gives. A limit of 0 is none given
+    (some panels write 0 for unlimited)."""
+    return _int((user_info or {}).get("max_connections")) or None
 
 
-def count_key(own: int, others: int | None,
-              limit: int | None) -> tuple[str, dict[str, int]]:
+def count_key(own: int, limit: int | None) -> tuple[str, dict[str, int]]:
     """The one sentence about an account's connections, said the same
     wherever it is shown (Settings > Sources, Nerd > Diagnostics, Test
     connection, the question before one more): its i18n key and values -
-    the app's own (*own*), what the provider counted besides them
-    (*others*; None when it did not say, or not lately), against *limit*
-    (None: not given). "1 of 1 connections in use: dopeIPTV 0, other
-    devices 1"."""
+    the app's own (*own*) against *limit* (None: not given). "dopeIPTV uses
+    1 of 1 connections"."""
     own = max(0, int(own))
-    if others is not None:
-        others = max(0, int(others))
-        n = own + others
-        if limit:
-            return "conn_count", {"n": n, "max": limit, "own": own, "others": others}
-        return "conn_count_open", {"n": n, "own": own, "others": others}
     if limit:
         return "conn_count_own", {"own": own, "max": limit}
     return "conn_count_own_open", {"own": own}
@@ -188,54 +171,24 @@ def kinds_of(uses: Iterable[Use], source: str) -> tuple[str, ...]:
 
 
 class Ledger:
-    """What each source's provider last said, kept with the app's own count
-    at that moment - so that what it counted besides the app (another
-    device) can be told from the app's own connections later. Keyed by the
-    id that stands for the source's account (accounts()), so two sources of
-    one account are one entry."""
+    """The limit each source's provider last gave, kept for when that source
+    is not the one in use. Keyed by the id that stands for the source's
+    account (accounts()), so two sources of one account are one entry."""
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
-        self._clock = clock
-        self._seen: dict[str, tuple[int | None, int | None, int, float]] = {}
+    def __init__(self) -> None:
+        self._limits: dict[str, int] = {}
 
-    def report(self, source: str, limit: int | None, active: int | None,
-               own: int, at: float | None = None) -> None:
-        """The provider said *limit* and *active* (at *at*, monotonic; now
-        when None) while the app held *own* connections to it."""
-        when = self._clock() if at is None else at
-        old = self._seen.get(source)
-        if old is not None and old[3] >= when:
-            return                      # this answer, or an older one, is kept
-        if limit is None and old is not None:
-            limit = old[0]              # a later answer that gives none
-        self._seen[source] = (limit, active, own, when)
+    def report(self, source: str, limit: int | None) -> None:
+        """The provider gave *limit*; an answer that gives none keeps the
+        one known."""
+        if limit:
+            self._limits[source] = int(limit)
 
     def limit(self, source: str) -> int | None:
-        got = self._seen.get(source)
-        return got[0] if got else None
-
-    def others(self, source: str) -> int:
-        """Connections the provider counted that were not the app's, while
-        that answer is fresh."""
-        got = self._seen.get(source)
-        if got is None or got[1] is None or self._clock() - got[3] > FRESH_SECS:
-            return 0
-        return max(0, got[1] - got[2])
-
-    def told(self, source: str) -> bool:
-        """The provider said how many are in use, and it is fresh: what
-        others() says is its count, not 0 for want of one."""
-        got = self._seen.get(source)
-        return got is not None and got[1] is not None and self._clock() - got[3] <= FRESH_SECS
-
-    def age(self, source: str) -> float | None:
-        """Seconds since the provider last answered for *source* (whatever
-        it said), None when it never did."""
-        got = self._seen.get(source)
-        return None if got is None else max(0.0, self._clock() - got[3])
+        return self._limits.get(source)
 
     def forget(self, source: str) -> None:
-        self._seen.pop(source, None)
+        self._limits.pop(source, None)
 
     def check(self, source: str, uses: Iterable[Use], adding: int = 1,
               limit: int | None = None) -> Verdict | None:
@@ -248,9 +201,7 @@ class Ledger:
             return None
         listed = list(uses)
         own = own_count(listed, source)
-        others = self.others(source)
-        after = own + others + adding
+        after = own + adding
         if after <= cap:
             return None
-        return Verdict(cap, own + others, after, own, others, kinds_of(listed, source),
-                       self.told(source))
+        return Verdict(cap, own, after, kinds_of(listed, source))

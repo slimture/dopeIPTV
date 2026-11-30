@@ -3402,11 +3402,8 @@
   "count_series_one": "{n} 部剧集",
   "onb_leave_demo": "退出演示",
   "conn_k_server": "通过服务器模式观看的设备",
-  "conn_count": "已使用 {n}/{max} 个连接：dopeIPTV {own}，其他设备 {others}",
-  "conn_count_open": "已使用 {n} 个连接：dopeIPTV {own}，其他设备 {others}",
   "conn_count_own": "dopeIPTV 使用了 {own}/{max} 个连接",
   "conn_count_own_open": "dopeIPTV 使用了 {own} 个连接",
-  "conn_asking": "正在询问服务商…",
   "tsa_rewind_off": "分析从 dopeIPTV 自己的回退缓冲读取频道，而直播频道回看已关闭。请在 {settings} › {page} › {setting} 中选择一个时长，然后重新播放该频道。",
   "ttx_rewind_off": "图文电视从 dopeIPTV 自己的回退缓冲中读取，而直播频道回看已关闭。请在 {settings} › {page} › {setting} 中选择一个时长，然后重新播放该频道。"
 }

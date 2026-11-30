@@ -3402,11 +3402,8 @@
   "count_series_one": "{n} serie",
   "onb_leave_demo": "Lämna demon",
   "conn_k_server": "en enhet som tittar via servern",
-  "conn_count": "{n} av {max} anslutningar används: dopeIPTV {own}, andra enheter {others}",
-  "conn_count_open": "{n} anslutningar används: dopeIPTV {own}, andra enheter {others}",
   "conn_count_own": "dopeIPTV använder {own} av {max} anslutningar",
   "conn_count_own_open": "dopeIPTV använder {own} anslutningar",
-  "conn_asking": "Frågar leverantören …",
   "tsa_rewind_off": "Analysen läser kanalen från dopeIPTV:s egen bakåtspolningsbuffert, och bakåtspolning av livekanaler är avstängd. Välj en tid under {settings} › {page} › {setting} och starta sedan kanalen igen.",
   "ttx_rewind_off": "Text-TV läses från dopeIPTV:s egen bakåtspolningsbuffert, och bakåtspolning av livekanaler är avstängd. Välj en tid under {settings} › {page} › {setting} och starta sedan kanalen igen."
 }

@@ -3402,11 +3402,8 @@
   "count_series_one": "{n} serial",
   "onb_leave_demo": "Keluar dari demo",
   "conn_k_server": "perangkat yang menonton melalui mode server",
-  "conn_count": "{n} dari {max} koneksi dipakai: dopeIPTV {own}, perangkat lain {others}",
-  "conn_count_open": "{n} koneksi dipakai: dopeIPTV {own}, perangkat lain {others}",
   "conn_count_own": "dopeIPTV memakai {own} dari {max} koneksi",
   "conn_count_own_open": "dopeIPTV memakai {own} koneksi",
-  "conn_asking": "Menanyakan penyedia…",
   "tsa_rewind_off": "Analisis membaca saluran dari buffer putar mundur milik dopeIPTV, dan putar mundur saluran langsung sedang mati. Pilih waktu di {settings} › {page} › {setting}, lalu mulai saluran lagi.",
   "ttx_rewind_off": "Teleteks dibaca dari buffer putar mundur milik dopeIPTV, dan putar mundur saluran langsung sedang mati. Pilih waktu di {settings} › {page} › {setting}, lalu mulai saluran lagi."
 }

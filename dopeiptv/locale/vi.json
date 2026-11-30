@@ -3402,11 +3402,8 @@
   "count_series_one": "{n} loạt phim",
   "onb_leave_demo": "Rời bản demo",
   "conn_k_server": "một thiết bị đang xem qua chế độ máy chủ",
-  "conn_count": "Đang dùng {n} trên {max} kết nối: dopeIPTV {own}, thiết bị khác {others}",
-  "conn_count_open": "Đang dùng {n} kết nối: dopeIPTV {own}, thiết bị khác {others}",
   "conn_count_own": "dopeIPTV đang dùng {own} trên {max} kết nối",
   "conn_count_own_open": "dopeIPTV đang dùng {own} kết nối",
-  "conn_asking": "Đang hỏi nhà cung cấp…",
   "tsa_rewind_off": "Phân tích đọc kênh từ bộ đệm tua lại riêng của dopeIPTV, và tua lại kênh trực tiếp đang tắt. Chọn một thời lượng trong {settings} › {page} › {setting}, rồi mở lại kênh.",
   "ttx_rewind_off": "Teletext được đọc từ bộ đệm tua lại riêng của dopeIPTV, và tua lại kênh trực tiếp đang tắt. Chọn một thời lượng trong {settings} › {page} › {setting}, rồi mở lại kênh."
 }

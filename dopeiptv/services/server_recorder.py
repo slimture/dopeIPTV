@@ -320,7 +320,7 @@ class ServerRecorder(QObject):
         # Counted as opening from here: a device that asks meanwhile counts it.
         j["_opening"] = True
         limit = max(0, int(self.server.limit(pid)))
-        need = self.connections(pid)[0] + self.server.ledger.others(pid)
+        need = self.connections(pid)[0]
         self.server.restream.make_room(pid, need, idle_only=True)
         if need + self.server.restream.in_use(pid) <= limit:
             return RecordingManager.OPEN
