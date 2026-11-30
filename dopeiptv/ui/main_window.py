@@ -1717,8 +1717,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # 'fav' meaning live - only the Channels section plays live. In the
         # grouped "All favorites" view each row carries its own _kind, so a
         # channel row (_kind == "live") plays live regardless of section.
-        if (self.mode == "live" or it.get("_kind") == "live" or (
-                self.mode == "fav" and self._fav_section == "chan")):
+        # A row that says what it is goes by that, whatever place is shown:
+        # a film's row (what the player plays, cast from TV) was given a
+        # channel's address built from its id.
+        kind = it.get("_kind")
+        if kind == "live" or (not kind and (self.mode == "live" or (
+                self.mode == "fav" and self._fav_section == "chan"))):
             fmt = self.settings.value("stream_format", "ts")
             return self._live_stream_address(it.get("stream_id"), fmt), title
         # Watch Later snapshots carry `_kind` set to "vod" or "series"
@@ -1726,10 +1730,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # even though self.mode is 'watchlist'.
         eff_mode = self.mode
         if self.mode in ("watchlist", "watched"):
-            eff_mode = it.get("_kind") or "vod"
+            eff_mode = kind or "vod"
         elif self.mode == "fav":
-            eff_mode = it.get("_kind") or (
+            eff_mode = kind or (
                 "vod" if self._fav_section == "movie" else "series")
+        elif kind in ("vod", "movie"):
+            eff_mode = "vod"
         if eff_mode == "vod" and it.get("stream_id") is not None:
             return self.client.vod_url(
                 it.get("stream_id"), it.get("container_extension")), title

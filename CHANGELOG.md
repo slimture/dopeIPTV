@@ -27,6 +27,11 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   only for the moment it starts the episode. The series it plays with now
   comes along, and an episode with nothing to build from (History's) goes
   by the address it plays from.
+- Casting what plays opened nothing when another place was open: a TV
+  channel playing on while Series was shown was taken for an episode, no
+  address came of it, and the cast window never appeared. A film playing
+  while TV was shown was given a channel's address. What plays now decides
+  how it goes to the TV, whatever place is shown.
 - Hardware decoding never started from the AppImage or the .deb on many
   distributions: they carried the build machine's VA-API library, which
   looks for the GPU driver only where Ubuntu keeps it and is older than

@@ -219,6 +219,36 @@ assert cast.get("url") == "http://p/series/u/pw/78.mkv", cast
 w.player.current_url = "http://p/live/u/pw/9851.ts"
 w._last_playback = None
 
+# What plays is cast, whatever place is shown: a channel playing on while
+# Series is open went as an episode - no address - and the cast window never
+# opened (macOS report: TV playing, Series opened, Cast).
+w.player = FakePlayer()
+w._playing_item = chan
+w._last_playback = {"kind": "live", "item": chan, "url": "http://p/live/u/pw/9851.ts"}
+w.series_ctx = None
+for place in ("series", "vod", "history", "fav"):
+    w.mode = place
+    cast.clear()
+    w.cast_playing()
+    assert cast.get("url") == "http://p/live/u/pw/9851.m3u8", (place, cast)
+    assert cast.get("live") is True, (place, cast)
+# And a film playing on while TV is open went with a channel's address built
+# from its id.
+film = {"name": "Film", "stream_id": 61155, "container_extension": "mkv"}
+w.player.current_url = "http://p/movie/u/pw/61155.mkv"
+w._playing_item = film
+w._last_playback = {"kind": "movie", "item": film, "url": "http://p/movie/u/pw/61155.mkv"}
+for place in ("live", "series"):
+    w.mode = place
+    cast.clear()
+    w.cast_playing()
+    assert cast.get("url") == "http://p/movie/u/pw/61155.mkv", (place, cast)
+    assert cast.get("live") is False, (place, cast)
+w.player.current_url = "http://p/live/u/pw/9851.ts"
+w._last_playback = None
+w._playing_item = None
+w.mode = "live"
+
 # The cast strip lives in the right-hand column, and that column is
 # draggable - so its width is not ours to assume. Pull it in and a plain row
 # does not stop at its contents' minimum: it goes on until the buttons are

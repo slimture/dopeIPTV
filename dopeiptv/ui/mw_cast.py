@@ -59,6 +59,11 @@ from .mw_privacy import note_titles
 from .cast_add_dialogs import _AddressDialog, _KodiAddDialog
 from .theme import P
 
+#: What plays (the last playback's kind) as the row kind the cast window goes
+#: by (cast_playing): what plays, not the place shown.
+_CAST_ROW_KIND = {"live": "live", "movie": "vod", "vod": "vod", "episode": "episode",
+                  "recording": "recording", "rec": "recording", "local": "local"}
+
 
 def _live_cast_address(win, sid) -> str:
     """A live channel's address for a cast: its HLS, or what a box that
@@ -413,6 +418,13 @@ class _CastMixin(_CastMomentMixin):
             # An episode with no id to build its address from (History's,
             # a resumed one): the address it plays from, as above.
             it = dict(it, _url=last.get("url") or p.current_url)
+        # What plays decides how it goes to the TV, never the place the
+        # window shows: a channel played on while Series was open went as
+        # an episode - no address - and the cast window never opened; a film
+        # playing while TV was open was given a channel's address.
+        row_kind = _CAST_ROW_KIND.get(str(last.get("kind") or ""))
+        if row_kind and not it.get("_kind"):
+            it = dict(it, _kind=row_kind)
         if series and not self.series_ctx:
             saved = self.series_ctx
             self.series_ctx = series
