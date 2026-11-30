@@ -634,9 +634,15 @@ class CategoryOverrides:
             self.data = {}
         if not isinstance(self.data, dict):
             self.data = {}
+        # The source's hidden categories for its clients (core/source_load.py):
+        # their rows are kept nowhere.
+        from . import source_load
+        source_load.note_overrides(key, self.data)
 
     def _save(self) -> None:
         self.settings.setValue(self.key, json.dumps(self.data))
+        from . import source_load
+        source_load.note_overrides(self.key, self.data)
 
     def get(self, mode: str, cid: str | int) -> dict:
         return self.data.get(mode, {}).get(str(cid), {})

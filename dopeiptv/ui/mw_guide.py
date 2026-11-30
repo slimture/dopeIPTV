@@ -494,6 +494,16 @@ class _GuideMixin:
             return
         self._load_guide()
 
+    def _guide_keep_channels(self) -> None:
+        """The guide kept to the source's own channels (XmltvGuide.keep_
+        channels), on the pool: its channel list read again, a guide channel
+        chosen by hand. Nothing while the guide is not in or loading."""
+        x = getattr(self, "xmltv", None)
+        if (x is None or not getattr(x, "trim", False) or not x.is_loaded()
+                or getattr(self, "_guide_loading", None) is x):
+            return
+        run_async(self.pool, x.keep_channels, lambda _ok: None, lambda _e: None)
+
     def _check_guide_age(self) -> None:
         """Refresh the guide when it is old or running out (XmltvGuide.stale
         allows one try an hour). Not while it loads, nor before it has."""

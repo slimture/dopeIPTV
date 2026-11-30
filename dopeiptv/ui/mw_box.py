@@ -85,7 +85,8 @@ class _BoxMixin:
         pid = (pl or {}).get("id")
         if not pid:
             return
-        ids = sorted(getattr(self.xmltv, "_by_id", {}) or {})
+        # Every channel the guide holds, not only the source's own it keeps.
+        ids = self.xmltv.channel_ids()
         auto = tr("nerd_epg_auto")
         current = str(it.get("epg_channel_id") or "")
         items = [auto, *ids]
@@ -102,6 +103,8 @@ class _BoxMixin:
             it["epg_channel_id"] = epg_id
         else:
             it["epg_channel_id"] = it.pop("_epg_own", it.get("epg_channel_id") or "")
+        # A guide channel chosen by hand that was let go: read back.
+        self._guide_keep_channels()
         cur = self.listw.currentIndex()
         if cur.isValid():
             self._on_current_changed(cur)

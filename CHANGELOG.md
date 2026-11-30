@@ -50,6 +50,15 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Changed
 
+- Less memory for a large source, and not one request more to its
+  provider. The rows of a category you hid are left out of memory as the
+  lists arrive (the copy on disk keeps them, so showing the category again
+  reads it from there); a locked category's stay, for the lock. The window's
+  guide keeps only the programmes of the source's own channels - those of
+  hidden categories and the ones you chose by hand (Nerd) included - not
+  every channel in the provider's guide; one wanted later is read back from
+  the guide on disk. The provider is asked exactly as before: one list per
+  kind, one guide (#57).
 - The AppImage and the .deb play with mpv 0.42 and FFmpeg 9.0, built for
   them from the projects' own sources, instead of Ubuntu 22.04's mpv 0.34
   and FFmpeg 4.4. They still run on Ubuntu 22.04, Debian 12 and everything

@@ -680,8 +680,14 @@ class XmltvGuide:
     def __init__(self, client: XtreamClient,
                  custom_url: str | None = None,
                  cache_path: str | None = None,
-                 progress_cb: Callable[[int], None] | None = None) -> None:
+                 progress_cb: Callable[[int], None] | None = None,
+                 trim: bool = False) -> None:
         self.client = client
+        #: Keep in memory only the programmes of the source's own channels
+        #: (keep_channels) - the window's guide; the copy on disk stays whole.
+        self.trim = trim
+        # Every channel the guide holds, kept or not (channel_ids).
+        self._all_ids: frozenset[str] = frozenset()
         self.custom_url = custom_url
         self.cache_path = Path(cache_path) if cache_path else None
         self.progress_cb = progress_cb
@@ -815,6 +821,7 @@ class XmltvGuide:
         with self._lock:
             self._by_id = {}
             self._by_name = {}
+            self._all_ids = frozenset()
             self._loaded = False
             self._failed = False
             self._ends_at = None
@@ -1005,6 +1012,7 @@ class XmltvGuide:
                 self._parse_and_index(data, keep=True)
                 self._loaded = True
                 self._failed = False
+                self._settle()
                 self._note_coverage()
                 log.info("EPG loaded from download (%d KB)", len(data) // 1024)
             except Exception:
@@ -1039,8 +1047,90 @@ class XmltvGuide:
             return False
         self._loaded = True
         self._failed = False
+        self._settle()
         self._note_coverage()
         return True
+
+    # -- the source's own channels -------------------------------------------------
+
+    def channel_ids(self) -> list[str]:
+        """Every channel the guide holds, the source's or not - what Nerd's
+        guide channel chosen by hand is picked from."""
+        return sorted(self._all_ids or self._by_id)
+
+    def _wanted(self) -> frozenset[str] | None:
+        """The guide's channels the source lists - by its rows' guide ids,
+        else their names (channel_key's rule), hidden categories' too, and
+        Nerd's chosen by hand - or None: the source's whole list was never
+        read, every channel is kept."""
+        keys = getattr(self.client, "guide_keys", None)
+        try:
+            got = keys() if callable(keys) else None
+        except Exception:
+            return None
+        if got is None:
+            return None
+        ids, names = self._all_ids or frozenset(self._by_id), self._by_name
+        out = set()
+        for cid, name in got:
+            if cid and cid in ids:
+                out.add(cid)
+                continue
+            named = names.get(normalize_name(name)) if name else None
+            if named is not None and named in ids:
+                out.add(named)
+        return frozenset(out)
+
+    def _settle(self) -> None:
+        """(under the lock) A guide just read: every channel it holds noted,
+        then only the source's own kept in memory (trim)."""
+        self._all_ids = frozenset(self._by_id)
+        self._trim_now()
+
+    def _trim_now(self) -> None:
+        """(under the lock) The programmes of channels the source does not
+        list let go - only for the window's guide (trim), only with a copy on
+        disk to read them back from, never before the source's list is known."""
+        if not self.trim or self.cache_path is None:
+            return
+        wanted = self._wanted()
+        if wanted is None:
+            return
+        by_id = self._by_id
+        if all(cid in wanted for cid in by_id):
+            return
+        kept = {cid: sched for cid, sched in by_id.items() if cid in wanted}
+        self._by_id = kept
+        log.info("EPG: kept the programmes of %d of %d channels - the source's own",
+                 len(kept), len(by_id))
+
+    def keep_channels(self) -> bool:
+        """(a worker) The guide kept to the source's own channels again: its
+        list read since, or a guide channel chosen by hand - one the source
+        lists now that was let go is read back from the copy on disk first.
+        False when nothing was done."""
+        if not self.trim or not self._loaded or self.cache_path is None:
+            return False
+        with self._lock:
+            if not self._loaded:
+                return False
+            wanted = self._wanted()
+            if wanted is None:
+                return False
+            if wanted - set(self._by_id):
+                # One let go is wanted now: the whole guide back, then kept.
+                try:
+                    if not self._load_index():
+                        data = self._read_cache()
+                        if data is None:
+                            return False
+                        self._parse_and_index(data)
+                except Exception:
+                    return False
+                self._all_ids = frozenset(self._by_id)
+            self._trim_now()
+            self._note_coverage()
+            return True
 
     # -- the index on disk ---------------------------------------------------
 

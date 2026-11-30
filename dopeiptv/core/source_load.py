@@ -15,9 +15,19 @@ remote, server mode - and without Live TV no guide is downloaded
 watching, favourites - is left out while it is off (``row_shown``,
 core/mitt's ``loaded``) and back as it is turned on again: nothing is
 deleted.
+
+The rows of a hidden category are kept nowhere either (``hidden``): the
+lists are asked for as before - one request per kind, never one per
+category - and the rows of every category hidden, and not locked, are left
+out of memory as they arrive (providers/client.py ListCache, M3UClient).
+The disk keeps the provider's reply as it came, so a category shown again
+is read from it, or with the next refresh; a locked category's rows stay,
+since the lock checks what the stores kept against them and opening it
+shows them at once.
 """
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -71,3 +81,65 @@ def row_shown(row: Any, unloaded: frozenset[str]) -> bool:
     from .stores import kept_place
     place = kept_place(row)
     return place is None or place[0] not in unloaded
+
+
+# -- the rows of hidden categories ---------------------------------------------------
+
+#: Where a source's category settings are kept (core/stores.CategoryOverrides).
+OVERRIDES_PREFIX = "category_overrides_"
+#: Per source, per kind: its categories hidden and not locked, as the
+#: window's category settings last read or saved them (on its thread); read
+#: by the clients on any thread. A source not in it keeps every row.
+_HIDDEN: dict[str, dict[str, frozenset[str]]] = {}
+_HIDDEN_LOCK = threading.Lock()
+
+
+def note_overrides(key: str, data: Any) -> None:
+    """Category settings *key* (``category_overrides_<source>``) read or
+    saved as *data*: its categories hidden and not locked, per kind, kept for
+    ``hidden``. Any other key - the one of no source - is passed over."""
+    if not isinstance(key, str) or not key.startswith(OVERRIDES_PREFIX):
+        return
+    pid = key[len(OVERRIDES_PREFIX):]
+    if not pid:
+        return
+    out: dict[str, frozenset[str]] = {}
+    for mode in KINDS:
+        given = data.get(mode) if isinstance(data, Mapping) else None
+        out[mode] = frozenset(
+            str(cid) for cid, entry in (given.items() if isinstance(given, Mapping) else ())
+            if isinstance(entry, Mapping) and entry.get("hidden") and not entry.get("locked"))
+    with _HIDDEN_LOCK:
+        _HIDDEN[pid] = out
+
+
+def hidden(pid: str, mode: str) -> frozenset[str] | None:
+    """The categories of *mode* whose rows source *pid* keeps nowhere -
+    hidden and not locked - or None while its settings were never read:
+    every row is kept then."""
+    with _HIDDEN_LOCK:
+        got = _HIDDEN.get(str(pid))
+    return None if got is None else got.get(mode, frozenset())
+
+
+def forget() -> None:
+    """Every source's hidden categories forgotten (the tests)."""
+    with _HIDDEN_LOCK:
+        _HIDDEN.clear()
+
+
+def without_hidden(data: Any, drop: frozenset[str]) -> Any:
+    """A list's rows (a list, or an object of rows keyed by id as some
+    panels answer) without those of the categories *drop* names - *data* as
+    it is when it holds no rows or *drop* nothing."""
+    if not drop:
+        return data
+    if isinstance(data, list):
+        rows: Iterable[Any] = data
+    elif isinstance(data, Mapping) and "user_info" not in data \
+            and all(isinstance(v, Mapping) for v in data.values()):
+        rows = data.values()
+    else:
+        return data
+    return [r for r in rows
+            if not (isinstance(r, Mapping) and str(r.get("category_id")) in drop)]

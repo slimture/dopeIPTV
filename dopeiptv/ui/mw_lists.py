@@ -849,6 +849,8 @@ class _ListsMixin:
             self._apply_filter()
             if self.mode == "live":
                 self._ensure_xmltv_loaded()
+                # The source's channels read again: the guide kept to them.
+                self._guide_keep_channels()
 
         def fail(msg):
             if gen != self._load_gen:

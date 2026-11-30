@@ -8,11 +8,12 @@ import re
 import threading
 import time
 from datetime import datetime, timezone
+from collections.abc import Callable
 from typing import Any
 
 from ..core._lazy_requests import requests
 
-from ..core import dest_guard, m3u_ids, mirrors, stream_address, tagless
+from ..core import dest_guard, m3u_ids, mirrors, source_load, stream_address, tagless
 from ..core.log import log, register_secrets
 from ..i18n import LocalizedError, tr
 
@@ -58,6 +59,17 @@ def list_rows(data: Any) -> list | None:
     return None
 
 
+def guide_keys_of(rows: Any) -> frozenset[tuple[str, str]]:
+    """The channels *rows* hold as the guide finds them: (guide id in
+    lower case, name) per row - providers/epg.channel_key's rule."""
+    out = set()
+    for r in rows:
+        if isinstance(r, dict):
+            out.add((str(r.get("epg_channel_id") or "").strip().lower(),
+                     str(r.get("name") or "")))
+    return frozenset(out)
+
+
 def json_object(pairs: list[tuple[str, Any]]) -> dict:
     """object_pairs_hook for the big lists. json.loads() is one C call that
     holds the interpreter (the GIL) to the end: a 30 MB movie list stopped
@@ -82,12 +94,22 @@ class ListCache:
     LIST_CACHE_SECS = 300
     # What this client's log lines start with.
     LOG_NAME = "list"
+    #: The categories whose rows a list of *mode* keeps nowhere - hidden, not
+    #: locked (core/source_load.hidden) - or None, every row kept: make_client
+    #: sets it, from the source's category settings.
+    hidden_of: Callable[[str], frozenset[str] | None] | None = None
 
     server: str
 
     def __init__(self, cache_path: str | None = None) -> None:
         self._list_cache: dict[tuple, tuple[float, list]] = {}
         self._list_lock = threading.Lock()
+        # Per list in memory, the categories its rows were left out of
+        # (hidden_of): a copy read whole - fetched, or from the disk - none.
+        self._dropped: dict[tuple, frozenset[str]] = {}
+        # The whole channel list's (guide id, name) pairs as the provider
+        # sent it - hidden categories' too (guide_keys).
+        self._guide_keys: dict[tuple, frozenset[tuple[str, str]]] = {}
         # Optional on-disk copy of the list cache (per playlist): lets the app
         # start with the last session's channel lineup when the provider is
         # down/overloaded, instead of empty lists and timeouts. One file per
@@ -142,10 +164,11 @@ class ListCache:
         return os.path.join(base + ".d", hashlib.sha1(
             name.encode("utf-8")).hexdigest()[:24] + ".json")
 
-    def _disk_hit(self, key: tuple, fresh_after: float | None = None
-                  ) -> tuple[float, Any] | None:
-        """*key*'s disk copy as a cache entry, read only when it will be
-        used: written after *fresh_after* (None: whatever its age)."""
+    def _disk_copy(self, key: tuple, fresh_after: float | None = None
+                   ) -> tuple[float, Any] | None:
+        """*key*'s disk copy - the provider's reply as it came, every row -
+        written after *fresh_after* (None: whatever its age); memory left as
+        it is."""
         import json
         import os
         path = self._list_file(key)
@@ -164,11 +187,91 @@ class ListCache:
             log.warning("%s list cache: could not read %s: %s",
                         self.LOG_NAME, path, e)
             return None
+        self._note_guide_keys(key, data)
+        return t, data
+
+    def _disk_hit(self, key: tuple, fresh_after: float | None = None
+                  ) -> tuple[float, Any] | None:
+        """*key*'s disk copy as a cache entry, read only when it will be
+        used: written after *fresh_after* (None: whatever its age)."""
+        got = self._disk_copy(key, fresh_after)
+        if got is None:
+            return None
         with self._list_lock:
             hit = self._list_cache.get(key)
-            if hit is None or hit[0] < t:
-                hit = self._list_cache[key] = (t, data)
+            if hit is None or hit[0] < got[0]:
+                hit = self._list_cache[key] = got
+                self._dropped.pop(key, None)        # read whole
         return hit
+
+    # -- what the guide keeps ------------------------------------------------------
+
+    def _whole_live_key(self) -> tuple | None:
+        """The key of the list of every channel - None for a client that
+        has none."""
+        return None
+
+    def _note_guide_keys(self, key: tuple, data: Any) -> None:
+        """The whole channel list *data* - every row, as the provider sent
+        it - noted as the channels the guide keeps (guide_keys)."""
+        if key != self._whole_live_key():
+            return
+        keys = guide_keys_of(list_rows(data) or [])
+        with self._list_lock:
+            self._guide_keys[key] = keys
+
+    def guide_keys(self) -> frozenset[tuple[str, str]] | None:
+        """Every channel the source lists as the guide finds it - (guide
+        id, name) - hidden categories' too, as last read; None while the
+        whole list was never read (providers/epg.py keeps every channel)."""
+        key = self._whole_live_key()
+        if key is None:
+            return None
+        with self._list_lock:
+            return self._guide_keys.get(key)
+
+    # -- the rows of hidden categories, kept nowhere -----------------------------------
+
+    def _list_mode(self, key: tuple) -> str | None:
+        """The kind of catalogue *key*'s list is of, when its rows are of
+        categories (live, vod, series) - None for any other list."""
+        return None
+
+    def _drop_for(self, key: tuple) -> frozenset[str] | None:
+        """The categories whose rows *key*'s list keeps nowhere, or None:
+        no word on them, every row kept as it is."""
+        mode = self._list_mode(key)
+        fn = self.hidden_of
+        if mode is None or fn is None:
+            return None
+        try:
+            got = fn(mode)
+        except Exception:
+            log.debug("%s list cache: hidden categories not read", self.LOG_NAME,
+                      exc_info=True)
+            return None
+        return got if isinstance(got, frozenset) else None
+
+    def _as_kept(self, key: tuple, hit: tuple[float, Any], drop: frozenset[str] | None,
+                 whole: bool = False) -> Any:
+        """*hit*'s rows without those of the categories *drop* names, kept so
+        in memory - None when *hit* left out rows of a category shown again
+        since (its rows are not in it). *whole*: *hit* is a whole copy (the
+        disk's), never in memory as it is."""
+        if drop is None:
+            return hit[1]
+        with self._list_lock:
+            had = frozenset() if whole else self._dropped.get(key, frozenset())
+        if had - drop:
+            return None
+        data = source_load.without_hidden(hit[1], drop) if drop - had else hit[1]
+        if whole or data is not hit[1]:
+            with self._list_lock:
+                now = self._list_cache.get(key)
+                if whole or now is hit or now is None:
+                    self._list_cache[key] = (hit[0], data)
+                    self._dropped[key] = drop
+        return data
 
     def _save_list(self, key: tuple, t: float, body: bytes) -> None:
         """(worker thread) Keep one list's reply on disk, as it came: bytes
@@ -243,12 +346,20 @@ class ListCache:
         # A hit counts as fresh only if it is under the TTL AND was fetched
         # since the last Refresh - otherwise Refresh would never re-fetch.
         fresh_after = max(now - self.LIST_CACHE_SECS, self._refetch_after)
+        drop = self._drop_for(key)
         with self._list_lock:
             hit = self._list_cache.get(key)
         if hit is None:
             hit = self._disk_hit(key, fresh_after)
         if hit and hit[0] > fresh_after:
-            return hit[1]
+            kept = self._as_kept(key, hit, drop)
+            if kept is not None:
+                return kept
+            # A category shown again whose rows this copy left out: the
+            # disk's whole copy while it is fresh, else the provider's.
+            disk = self._disk_copy(key, fresh_after)
+            if disk is not None:
+                return self._as_kept(key, disk, drop, whole=True)
         self._tls.want_reply = True
         self._tls.reply = None
         try:
@@ -268,14 +379,26 @@ class ListCache:
                     "%s %s @ %s: network failure - serving the cached "
                     "list from %.0f min ago instead", self.LOG_NAME, key[0],
                     self.server, (now - hit[0]) / 60)
-                return hit[1]
+                kept = self._as_kept(key, hit, drop)
+                if kept is None:
+                    disk = self._disk_copy(key)
+                    kept = (self._as_kept(key, disk, drop, whole=True)
+                            if disk is not None else hit[1])
+                return kept
             raise
         finally:
             self._tls.want_reply = False
         got, self._tls.reply = self._tls.reply, None
+        # The disk keeps the reply whole, as it came; memory keeps no row of
+        # a hidden category (core/source_load.py).
+        body = self._reply_body(data, got)
+        self._note_guide_keys(key, data)
+        if drop:
+            data = source_load.without_hidden(data, drop)
         with self._list_lock:
             self._list_cache[key] = (now, data)
-        self._save_list(key, now, self._reply_body(data, got))
+            self._dropped[key] = drop or frozenset()
+        self._save_list(key, now, body)
         return data
 
     def held(self, key: tuple) -> Any:
@@ -601,6 +724,15 @@ class XtreamClient(Mirrored, ListCache):
         if limit is not None or active is not None:
             self.account_seen = {"max": limit, "active": active, "at": time.monotonic()}
 
+    #: The list actions whose rows are of categories, and their catalogue.
+    _MODES = {"get_live_streams": "live", "get_vod_streams": "vod", "get_series": "series"}
+
+    def _list_mode(self, key: tuple) -> str | None:
+        return self._MODES.get(key[0]) if key else None
+
+    def _whole_live_key(self) -> tuple | None:
+        return ("get_live_streams", None)
+
     def _rows(self, key: tuple, **params: Any) -> list[dict]:
         """A list action through the list cache, as rows (list_rows): what
         the panel answered, or the copy kept from before - an old copy that
@@ -795,6 +927,11 @@ class OfflineClient(Mirrored):
         palette asks series_list as before (not a slow source)."""
         return None
 
+    def guide_keys(self) -> frozenset[tuple[str, str]] | None:
+        """Interface parity: no channel list read here, so none said - the
+        guide keeps every channel (providers/epg.py)."""
+        return None
+
     def live_categories(self) -> list[dict]:
         return []
 
@@ -864,6 +1001,14 @@ class M3UClient(OfflineClient):
     # An attribute begins where a word begins: findall never starts again
     # inside a long word that is no attribute.
     _ATTR = re.compile(r'(?<![\w-])([\w-]++)="([^"]*)"')
+    #: The groups whose channels the list keeps nowhere - hidden, not locked
+    #: (core/source_load.hidden) - or None, every channel kept: make_client
+    #: sets it. Such a channel keeps what plays, records and goes back in
+    #: time (_slim), by its id: a favourite of it still plays.
+    hidden_of: Callable[[str], frozenset[str] | None] | None = None
+    #: What a channel of a hidden group keeps (live_url, timeshift_urls).
+    _SLIM_KEYS = ("stream_id", "num", "category_id", "_url", "catchup",
+                  "catchup_source", "catchup_id")
 
     def _guide_ok(self, url: str) -> bool:
         """The playlist's own guide address (url-tvg) as the app may fetch
@@ -897,6 +1042,11 @@ class M3UClient(OfflineClient):
         self._channels: list[dict] = []
         self._by_stream_id: dict[int, dict] = {}
         self._by_line: dict[int, dict] = {}
+        # Every group in list order, hidden ones too (live_categories), and
+        # the hidden groups whose channels _channels left out.
+        self._groups: list[str] = []
+        self._groups_dropped: frozenset[str] = frozenset()
+        self._guide_keys: frozenset[tuple[str, str]] = frozenset()
         self._loaded = False
         self._stale = False
         self._failed_at = 0.0
@@ -971,7 +1121,7 @@ class M3UClient(OfflineClient):
             raise PlaylistTooLarge("err_m3u_too_large", mb=LIST_MAX >> 20)
         return out
 
-    def _parse(self, text: str) -> None:
+    def _parse(self, text: str) -> int:
         channels: list[dict] = []
         pending: dict | None = None
         sid = 0
@@ -1053,17 +1203,69 @@ class M3UClient(OfflineClient):
             m3u_ids.save_map(self.map_path, [
                 (c["num"], new_id, c["name"], c["_url"])
                 for c, new_id in zip(channels, stable, strict=True)])
-        self._channels = channels
+        groups = list(dict.fromkeys(c["category_id"] for c in channels))
+        self._guide_keys = guide_keys_of(channels)
+        # A hidden group's channels kept nowhere but by their id, with what
+        # plays them (core/source_load.py); every one of them indexed.
+        drop = self._drop_now() or frozenset()
+        records = [self._slim(c) if c["category_id"] in drop else c for c in channels]
+        self._channels = [c for c in channels if c["category_id"] not in drop]
+        self._groups = groups
+        self._groups_dropped = drop
         # Index by stream_id for O(1) lookup - _channel() (and thus stream_url,
         # hit on every zap) would otherwise linear-scan the whole list. Rebuilt
         # here, the only place _channels is (re)assigned, so it can't go stale.
-        self._by_stream_id = {c["stream_id"]: c for c in channels}
+        self._by_stream_id = {c["stream_id"]: c for c in records}
         # The other kind of id still plays its channel: read with stable
         # ids, one by place (kept by an older version on another computer, a
         # tuner's old lineup) the channel at that place; read by place, a
         # stable one that sync brought from a computer that moved already.
-        self._by_line = ({c["num"]: c for c in channels} if self.stable else
-                         dict(zip(stable, channels, strict=True)))
+        self._by_line = ({c["num"]: c for c in records} if self.stable else
+                         dict(zip(stable, records, strict=True)))
+        return len(channels)
+
+    def guide_keys(self) -> frozenset[tuple[str, str]] | None:
+        """Every channel the playlist lists as the guide finds it, hidden
+        groups' too (ListCache.guide_keys) - None before it was read."""
+        return self._guide_keys if self._loaded else None
+
+    def _drop_now(self) -> frozenset[str] | None:
+        """The groups whose channels the list keeps nowhere now, or None."""
+        fn = self.hidden_of
+        if fn is None:
+            return None
+        try:
+            got = fn("live")
+        except Exception:
+            log.debug("m3u: hidden groups not read", exc_info=True)
+            return None
+        return got if isinstance(got, frozenset) else None
+
+    @classmethod
+    def _slim(cls, channel: dict) -> dict:
+        """What a channel of a hidden group keeps: what plays it."""
+        return {k: channel[k] for k in cls._SLIM_KEYS if k in channel}
+
+    def _keep_shown(self) -> None:
+        """The list as the hidden groups are now: a group hidden since let
+        go of; one shown again - its channels let go - read once more."""
+        drop = self._drop_now()
+        if drop is None or not self._loaded:
+            return
+        if self._groups_dropped - drop:
+            self._stale = True
+            self._ensure()
+            return
+        more = drop - self._groups_dropped
+        if not more:
+            return
+        with self._load_lock:
+            gone = {id(c): self._slim(c) for c in self._channels if c["category_id"] in more}
+            if gone:
+                self._channels = [c for c in self._channels if id(c) not in gone]
+                self._by_stream_id = {k: gone.get(id(c), c) for k, c in self._by_stream_id.items()}
+                self._by_line = {k: gone.get(id(c), c) for k, c in self._by_line.items()}
+            self._groups_dropped = self._groups_dropped | more
 
     @staticmethod
     def _bare(line: str) -> dict:
@@ -1084,12 +1286,13 @@ class M3UClient(OfflineClient):
     def authenticate(self) -> dict:
         # Fetching + parsing the list is this provider's "auth": it proves the
         # URL is reachable and yields at least one channel.
-        old = (self._channels, self._by_stream_id, self._by_line, self.epg_url)
+        old = (self._channels, self._by_stream_id, self._by_line, self.epg_url,
+               self._groups, self._groups_dropped, self._guide_keys)
         text = self._fetch()
-        self._parse(text)
-        if not self._channels:
+        if not self._parse(text):
             # A refresh that comes back empty keeps the lineup it had.
-            self._channels, self._by_stream_id, self._by_line, self.epg_url = old
+            (self._channels, self._by_stream_id, self._by_line, self.epg_url,
+             self._groups, self._groups_dropped, self._guide_keys) = old
             raise LocalizedError(self.why_empty(text))
         self._loaded = True
         self._stale = False
@@ -1142,14 +1345,15 @@ class M3UClient(OfflineClient):
 
     def live_categories(self) -> list[dict]:
         self._ensure()
-        # Each group once, in list order - kept by a dict: looked for in a
+        # Each group once, in list order - hidden ones too (Manage categories
+        # shows them again), kept as the list was read: looked for in a
         # list, a playlist with a group per channel took time with the
         # square of its length (tests/test_fuzz_m3u.py).
-        seen = dict.fromkeys(c["category_id"] for c in self._channels)
-        return [{"category_id": g, "category_name": g} for g in seen]
+        return [{"category_id": g, "category_name": g} for g in self._groups]
 
     def live_streams(self, category_id: str | None = None) -> list[dict]:
         self._ensure()
+        self._keep_shown()
         return [c for c in self._channels
                 if category_id is None or c["category_id"] == category_id]
 
@@ -1341,7 +1545,38 @@ def make_client(playlist: dict):
     _use_mirrors(client, playlist or {})
     _nerd_lists(client, source, (playlist or {}).get("id"))
     _load_spar(client, playlist or {})
+    _keep_shown(client, playlist or {})
+    _guide_by_hand(client, str((playlist or {}).get("id") or ""))
     return client
+
+
+def _guide_by_hand(client, pid: str) -> None:
+    """The guide channels Nerd's guide mapping chose by hand counted among
+    the source's own (core/nerd_lists.epg_map): the guide keeps them."""
+    from ..core import nerd_lists
+    keys = getattr(client, "guide_keys", None)
+    if not pid or not callable(keys):
+        return
+
+    def with_mapped() -> frozenset[tuple[str, str]] | None:
+        got = keys()
+        if got is None:
+            return None
+        mapped = nerd_lists.epg_map(pid)
+        if mapped:
+            got = got | frozenset((str(v).strip().lower(), "") for v in mapped.values() if v)
+        return got
+    client.guide_keys = with_mapped
+
+
+def _keep_shown(client, playlist: dict) -> None:
+    """The rows of the source's hidden categories kept nowhere by *client*
+    (core/source_load.hidden): its lists read as before, those rows left out
+    of memory as they arrive."""
+    from functools import partial
+    pid = str(playlist.get("id") or "")
+    if pid and hasattr(client, "hidden_of"):
+        client.hidden_of = partial(source_load.hidden, pid)
 
 
 #: What a client answers for each kind of list (core/source_load.py): the

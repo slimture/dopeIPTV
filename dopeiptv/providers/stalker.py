@@ -956,6 +956,9 @@ class StalkerClient(Mirrored, ListCache):
         return self._cached_list(
             ("itv_genres",), lambda: self._categories("itv", "get_genres"))
 
+    def _whole_live_key(self) -> tuple | None:
+        return ("itv_all",)
+
     def live_streams(self, category_id: str | None = None) -> list[dict]:
         rows = self._cached_list(("itv_all",), self._all_channels)
         if rows:

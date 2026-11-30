@@ -74,6 +74,16 @@ def _collect_between_tests():
 
 
 @pytest.fixture(autouse=True)
+def _no_hidden_categories_kept():
+    """Which categories a source hides is the process's word to its clients
+    (core/source_load.hidden): one a test's settings named never hides rows
+    from the next test's client of a source with the same id."""
+    yield
+    from dopeiptv.core import source_load
+    source_load.forget()
+
+
+@pytest.fixture(autouse=True)
 def _online_again():
     """Offline mode is a process's state (core/offline.py): one a test
     turned on never stays on for the next."""
