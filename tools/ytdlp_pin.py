@@ -24,6 +24,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,12 @@ from dopeiptv.core import ytdlp, ytdlp_pin  # noqa: E402
 KEY_FILE = ROOT / "packaging" / "yt-dlp-signing-key.asc"
 OUT = ROOT / "dopeiptv" / "core" / "ytdlp_pin.py"
 LATEST = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
+#: The same answer from the web, where the API's limit for a runner's shared
+#: address has run out: a redirect to the release's own page.
+LATEST_PAGE = "https://github.com/yt-dlp/yt-dlp/releases/latest"
+_TAG_PAGE = "https://github.com/yt-dlp/yt-dlp/releases/tag/"
+#: Only the API is handed the job's token, and never on a redirect.
+API_HOST = "api.github.com"
 DOWNLOAD = "https://github.com/yt-dlp/yt-dlp/releases/download/{tag}/{name}"
 #: Every release file the app may download (core/ytdlp.asset_name).
 ASSETS = ("yt-dlp_linux", "yt-dlp_linux_aarch64", "yt-dlp_linux_armv7l",
@@ -58,22 +65,74 @@ class _HttpsOnly(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def fetch(url: str, limit: int = _MAX) -> bytes:
+class _Redirected(Exception):
+    def __init__(self, url: str) -> None:
+        super().__init__(url)
+        self.url = url
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any,
+                         newurl: str) -> Any:
+        raise _Redirected(newurl)
+
+
+def request(url: str, token: str = "") -> urllib.request.Request:
+    """*url*'s request; with *token* the job's GITHUB_TOKEN for the API's
+    host alone, as a header no redirect carries on (unredirected)."""
+    req = urllib.request.Request(url, headers={"User-Agent": "dopeIPTV-build"})
+    if token and urllib.parse.urlsplit(url).hostname == API_HOST:
+        req.add_unredirected_header("Authorization", f"Bearer {token}")
+    return req
+
+
+def fetch(url: str, limit: int = _MAX, token: str = "") -> bytes:
     if not url.startswith("https://"):
         raise PinError(f"not https: {url}")
     opener = urllib.request.build_opener(_HttpsOnly)
-    req = urllib.request.Request(url, headers={"User-Agent": "dopeIPTV-build"})
-    with opener.open(req, timeout=60) as r:
+    with opener.open(request(url, token), timeout=60) as r:
         data = r.read(limit + 1)
     if len(data) > limit:
         raise PinError(f"larger than {limit} bytes: {url}")
     return data
 
 
-def latest_tag() -> str:
-    tag = str(json.loads(fetch(LATEST)).get("tag_name") or "")
+def tag_of_page(location: str) -> str:
+    """The tag in the release page *location* the web's latest redirects
+    to - "" for any other address."""
+    if not location.startswith(_TAG_PAGE):
+        return ""
+    tag = urllib.parse.unquote(location[len(_TAG_PAGE):].split("?")[0].split("#")[0])
+    return tag if ytdlp._TAG_RE.fullmatch(tag) else ""
+
+
+def _page_tag() -> str:
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        opener.open(request(LATEST_PAGE), timeout=60).close()
+    except _Redirected as e:
+        return tag_of_page(e.url)
+    return ""
+
+
+def latest_tag(token: str | None = None) -> str:
+    """The newest release's tag: the API's answer (with the job's token
+    where there is one), else the web's redirect - the API turns a runner's
+    shared address away once its hourly limit is spent."""
+    if token is None:
+        token = os.environ.get("GITHUB_TOKEN", "")
+    try:
+        tag = str(json.loads(fetch(LATEST, token=token)).get("tag_name") or "")
+        why = f"no release tag in {LATEST}"
+    except (OSError, ValueError, AttributeError, PinError) as e:
+        tag, why = "", f"{LATEST}: {e}"
     if not ytdlp._TAG_RE.fullmatch(tag):
-        raise PinError(f"no release tag in {LATEST}")
+        try:
+            tag = _page_tag()
+        except (OSError, PinError) as e:
+            raise PinError(f"{why}; {LATEST_PAGE}: {e}") from e
+        if not tag:
+            raise PinError(f"{why}; no release tag at {LATEST_PAGE}")
     return tag
 
 

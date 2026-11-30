@@ -64,3 +64,72 @@ def test_the_key_in_the_repository_is_the_key_the_app_names():
     # Any other key: refused before anything is checked.
     with pytest.raises(tool.PinError, match="is not the key"):
         tool.verify(b"x", b"x", key, "AB" * 20)
+
+
+def test_only_the_api_is_handed_the_token_and_never_on_a_redirect():
+    api = tool.request(tool.LATEST, "tok123")
+    assert api.unredirected_hdrs.get("Authorization") == "Bearer tok123"
+    assert "Authorization" not in api.headers           # what a redirect copies
+    for url in (tool.LATEST_PAGE, tool.DOWNLOAD.format(tag="2026.11.10", name="SHA2-256SUMS"),
+                "https://api.github.com.example/x", "https://example.invalid/api.github.com"):
+        req = tool.request(url, "tok123")
+        assert not req.has_header("Authorization"), url
+    assert not tool.request(tool.LATEST, "").has_header("Authorization")
+
+
+def test_the_release_page_the_web_redirects_to_names_the_tag():
+    page = tool._TAG_PAGE
+    assert tool.tag_of_page(page + "2026.11.20") == "2026.11.20"
+    assert tool.tag_of_page(page + "2026.11.20?x=1#y") == "2026.11.20"
+    for bad in ("", page, page + "../../evil", page + "a b", "https://github.com/someone/else/releases/tag/1",
+                "http://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.20"):
+        assert tool.tag_of_page(bad) == "", bad
+
+
+def test_the_web_answers_when_the_api_turns_the_runner_away(monkeypatch):
+    def refused(url, limit=tool._MAX, token=""):
+        raise OSError("HTTP Error 403: rate limit exceeded")
+    monkeypatch.setattr(tool, "fetch", refused)
+    monkeypatch.setattr(tool, "_page_tag", lambda: "2026.11.20")
+    assert tool.latest_tag("") == "2026.11.20"
+    monkeypatch.setattr(tool, "fetch", lambda url, limit=tool._MAX, token="": b'{"tag_name": "2026.11.21"}')
+    monkeypatch.setattr(tool, "_page_tag", lambda: pytest.fail("the API answered"))
+    assert tool.latest_tag("") == "2026.11.21"
+    monkeypatch.setattr(tool, "fetch", lambda url, limit=tool._MAX, token="": b"[1]")
+    monkeypatch.setattr(tool, "_page_tag", lambda: "")
+    with pytest.raises(tool.PinError):
+        tool.latest_tag("")
+
+
+def test_the_job_token_comes_from_the_environment(monkeypatch):
+    seen = {}
+
+    def answer(url, limit=tool._MAX, token=""):
+        seen["token"] = token
+        return b'{"tag_name": "2026.11.21"}'
+    monkeypatch.setattr(tool, "fetch", answer)
+    monkeypatch.setenv("GITHUB_TOKEN", "from-env")
+    assert tool.latest_tag() == "2026.11.21" and seen["token"] == "from-env"
+
+
+def test_the_web_redirect_is_read_not_followed(monkeypatch):
+    import http.server
+    import threading
+
+    class Redirect(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", tool._TAG_PAGE + "2026.11.22")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Redirect)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setattr(tool, "LATEST_PAGE", f"http://127.0.0.1:{srv.server_port}/latest")
+        assert tool._page_tag() == "2026.11.22"
+    finally:
+        srv.shutdown()
+        srv.server_close()

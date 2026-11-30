@@ -59,8 +59,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Pin the newest yt-dlp release whose signature checks out
+        # The job's own read-only token, for the API's host alone: a
+        # runner's shared address soon spends the API's hourly limit for
+        # callers without one (the web's redirect is asked after it).
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 tools/ytdlp_pin.py --or-none
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: ytdlp-pin
           path: dopeiptv/core/ytdlp_pin.py
@@ -83,7 +88,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The yt-dlp release this build names (the ytdlp-pin job)
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
         with:
           name: ytdlp-pin
           path: dopeiptv/core
@@ -149,10 +154,14 @@ jobs:
           DOPEIPTV_SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
         run: |
           printf 'SIMKL_CLIENT_ID = "%s"\n' "${DOPEIPTV_SIMKL_CLIENT_ID}" > dopeiptv/_simkl_key.py
-          if [ -n "${DOPEIPTV_SIMKL_CLIENT_ID}" ]; then
+          # The app's public client id (providers/simkl.py PUBLIC_CLIENT_ID)
+          # comes first; the secret matters only while the code names none.
+          if grep -Eq '^PUBLIC_CLIENT_ID = "[0-9A-Za-z]{16,}"' dopeiptv/providers/simkl.py; then
+            echo "Simkl: the app's public client id is used."
+          elif [ -n "${DOPEIPTV_SIMKL_CLIENT_ID}" ]; then
             echo "Built-in Simkl client id baked in (${#DOPEIPTV_SIMKL_CLIENT_ID} chars)."
           else
-            echo "::warning::SIMKL_CLIENT_ID secret is empty - Simkl will NOT be offered in this build."
+            echo "::warning::No Simkl client id (none in the code, SIMKL_CLIENT_ID empty) - Simkl will NOT be offered in this build."
           fi
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6.3.0
         with:
@@ -196,11 +205,11 @@ jobs:
           /tmp/smoke/bin/python -c 'from dopeiptv.i18n import LANGUAGES, _NATIVE_NAMES; missing=[c for c in _NATIVE_NAMES if c not in LANGUAGES]; assert not missing, f"languages missing from wheel: {missing}"; print(f"wheel languages OK: {len(LANGUAGES)} loaded")'
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65   # v2.6.2
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60   # v3.0.5
         with:
           files: dist/*
           body_path: RELEASE_NOTES.md
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: python-dist
           path: dist/*
@@ -242,7 +251,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The yt-dlp release this build names (the ytdlp-pin job)
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
         with:
           name: ytdlp-pin
           path: dopeiptv/core
@@ -308,10 +317,14 @@ jobs:
           DOPEIPTV_SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
         run: |
           printf 'SIMKL_CLIENT_ID = "%s"\n' "${DOPEIPTV_SIMKL_CLIENT_ID}" > dopeiptv/_simkl_key.py
-          if [ -n "${DOPEIPTV_SIMKL_CLIENT_ID}" ]; then
+          # The app's public client id (providers/simkl.py PUBLIC_CLIENT_ID)
+          # comes first; the secret matters only while the code names none.
+          if grep -Eq '^PUBLIC_CLIENT_ID = "[0-9A-Za-z]{16,}"' dopeiptv/providers/simkl.py; then
+            echo "Simkl: the app's public client id is used."
+          elif [ -n "${DOPEIPTV_SIMKL_CLIENT_ID}" ]; then
             echo "Built-in Simkl client id baked in (${#DOPEIPTV_SIMKL_CLIENT_ID} chars)."
           else
-            echo "::warning::SIMKL_CLIENT_ID secret is empty - Simkl will NOT be offered in this build."
+            echo "::warning::No Simkl client id (none in the code, SIMKL_CLIENT_ID empty) - Simkl will NOT be offered in this build."
           fi
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6.3.0
         with:
@@ -826,13 +839,13 @@ jobs:
           launch_and_check "$(command -v dopeiptv)" deb
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65   # v2.6.2
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60   # v3.0.5
         with:
           files: |
             *.AppImage
             *.deb
           body_path: RELEASE_NOTES.md
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: linux-bundle-${{ matrix.arch }}
           path: |
@@ -914,7 +927,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The yt-dlp release this build names (the ytdlp-pin job)
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
         with:
           name: ytdlp-pin
           path: dopeiptv/core
@@ -994,10 +1007,14 @@ jobs:
           DOPEIPTV_SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
         run: |
           printf 'SIMKL_CLIENT_ID = "%s"\n' "${DOPEIPTV_SIMKL_CLIENT_ID}" > dopeiptv/_simkl_key.py
-          if [ -n "${DOPEIPTV_SIMKL_CLIENT_ID}" ]; then
+          # The app's public client id (providers/simkl.py PUBLIC_CLIENT_ID)
+          # comes first; the secret matters only while the code names none.
+          if grep -Eq '^PUBLIC_CLIENT_ID = "[0-9A-Za-z]{16,}"' dopeiptv/providers/simkl.py; then
+            echo "Simkl: the app's public client id is used."
+          elif [ -n "${DOPEIPTV_SIMKL_CLIENT_ID}" ]; then
             echo "Built-in Simkl client id baked in (${#DOPEIPTV_SIMKL_CLIENT_ID} chars)."
           else
-            echo "::warning::SIMKL_CLIENT_ID secret is empty - Simkl will NOT be offered in this build."
+            echo "::warning::No Simkl client id (none in the code, SIMKL_CLIENT_ID empty) - Simkl will NOT be offered in this build."
           fi
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6.3.0
         with:
@@ -1502,11 +1519,11 @@ jobs:
           echo "::endgroup::"
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65   # v2.6.2
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60   # v3.0.5
         with:
           files: '*.dmg'
           body_path: RELEASE_NOTES.md
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: macos-dmg-${{ matrix.arch }}
           path: '*.dmg'
@@ -1566,7 +1583,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The yt-dlp release this build names (the ytdlp-pin job)
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
         with:
           name: ytdlp-pin
           path: dopeiptv/core
@@ -1632,8 +1649,14 @@ jobs:
           DOPEIPTV_SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
         run: |
           printf 'SIMKL_CLIENT_ID = "%s"\n' "${DOPEIPTV_SIMKL_CLIENT_ID}" > dopeiptv/_simkl_key.py
-          if [ -z "${DOPEIPTV_SIMKL_CLIENT_ID}" ]; then
-            echo "::warning::SIMKL_CLIENT_ID secret is empty - Simkl will NOT be offered in this build."
+          # The app's public client id (providers/simkl.py PUBLIC_CLIENT_ID)
+          # comes first; the secret matters only while the code names none.
+          if grep -Eq '^PUBLIC_CLIENT_ID = "[0-9A-Za-z]{16,}"' dopeiptv/providers/simkl.py; then
+            echo "Simkl: the app's public client id is used."
+          elif [ -n "${DOPEIPTV_SIMKL_CLIENT_ID}" ]; then
+            echo "Built-in Simkl client id baked in (${#DOPEIPTV_SIMKL_CLIENT_ID} chars)."
+          else
+            echo "::warning::No Simkl client id (none in the code, SIMKL_CLIENT_ID empty) - Simkl will NOT be offered in this build."
           fi
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6.3.0
         with:
@@ -1793,7 +1816,7 @@ jobs:
           Stop-Process -Id $p.Id -Force
       - name: Keep the picture of the started app
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: windows-start-${{ matrix.arch }}
           path: windows-start-*.png
@@ -1803,21 +1826,32 @@ jobs:
         run: |
           # Per user, no administrator (packaging/windows/dopeiptv.nsi): a
           # Start menu entry, an entry under Settings -> Apps, and what the
-          # app's own update runs silently. NSIS (zlib licence) is on the
-          # x64 image; elsewhere it comes from Chocolatey.
+          # app's own update runs silently. NSIS (zlib licence) comes from
+          # Chocolatey - the images carry none any more - at the version
+          # named here, whose package checks the installer's checksum. The
+          # community feed now and then answers 504 for minutes, so it is
+          # asked again after a pause, a few times, before the build fails.
+          NSIS_VERSION=3.13.0
           V=${{ steps.v.outputs.version }}
           A=${{ matrix.arch }}
-          MAKENSIS=$(command -v makensis || true)
-          for c in "/c/Program Files (x86)/NSIS/makensis.exe" "/c/Program Files/NSIS/makensis.exe"; do
-            [ -z "$MAKENSIS" ] && [ -x "$c" ] && MAKENSIS="$c"
-          done
-          if [ -z "$MAKENSIS" ]; then
-            choco install nsis -y --no-progress
+          find_makensis() {
+            MAKENSIS=$(command -v makensis || true)
             for c in "/c/Program Files (x86)/NSIS/makensis.exe" "/c/Program Files/NSIS/makensis.exe"; do
               [ -z "$MAKENSIS" ] && [ -x "$c" ] && MAKENSIS="$c"
             done
-          fi
-          [ -n "$MAKENSIS" ] || { echo "::error::makensis not found"; exit 1; }
+            return 0
+          }
+          find_makensis
+          for wait in 30 60 120 240 -; do
+            [ -n "$MAKENSIS" ] && break
+            choco install nsis.install --version "$NSIS_VERSION" -y --no-progress && find_makensis
+            [ -n "$MAKENSIS" ] && break
+            [ "$wait" = - ] && break
+            echo "Chocolatey did not install NSIS; asking again in ${wait} s"
+            sleep "$wait"
+          done
+          find_makensis
+          [ -n "$MAKENSIS" ] || { echo "::error::makensis not found (Chocolatey did not answer)"; exit 1; }
           "$MAKENSIS" -VERSION
           V4=$(python -c "import sys; p = sys.argv[1].split('.'); print('.'.join((p + ['0'] * 4)[:4]))" "$V")
           "$MAKENSIS" -V3 -DVERSION="$V" -DVERSION4="$V4" -DARCH="$A" \
@@ -1903,13 +1937,13 @@ jobs:
       # the run red without removing those.
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65   # v2.6.2
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60   # v3.0.5
         with:
           files: |
             *.zip
             *-setup.exe
           body_path: RELEASE_NOTES.md
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: dopeIPTV-windows-setup-${{ matrix.arch }}
           path: '*-setup.exe'
@@ -1917,7 +1951,7 @@ jobs:
       # the Actions artifact download UI always re-zips whatever you give it, so
       # uploading our .zip produced a zip-in-a-zip. Uploading the folder means
       # one unzip yields the runnable dopeiptv\ directory.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: dopeIPTV-windows-${{ matrix.arch }}
           path: dist/dopeiptv
@@ -1952,7 +1986,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The yt-dlp release this build names (the ytdlp-pin job)
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
         with:
           name: ytdlp-pin
           path: dopeiptv/core
@@ -2018,10 +2052,14 @@ jobs:
           DOPEIPTV_SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
         run: |
           printf 'SIMKL_CLIENT_ID = "%s"\n' "${DOPEIPTV_SIMKL_CLIENT_ID}" > dopeiptv/_simkl_key.py
-          if [ -n "${DOPEIPTV_SIMKL_CLIENT_ID}" ]; then
+          # The app's public client id (providers/simkl.py PUBLIC_CLIENT_ID)
+          # comes first; the secret matters only while the code names none.
+          if grep -Eq '^PUBLIC_CLIENT_ID = "[0-9A-Za-z]{16,}"' dopeiptv/providers/simkl.py; then
+            echo "Simkl: the app's public client id is used."
+          elif [ -n "${DOPEIPTV_SIMKL_CLIENT_ID}" ]; then
             echo "Built-in Simkl client id baked in (${#DOPEIPTV_SIMKL_CLIENT_ID} chars)."
           else
-            echo "::warning::SIMKL_CLIENT_ID secret is empty - Simkl will NOT be offered in this build."
+            echo "::warning::No Simkl client id (none in the code, SIMKL_CLIENT_ID empty) - Simkl will NOT be offered in this build."
           fi
       - name: Build manifest - the package's own files, signed
         # The Flatpak installs the package with pip, not frozen: the list
@@ -2128,7 +2166,7 @@ jobs:
           echo "BUNDLE=dopeIPTV-${V}.flatpak" >> "$GITHUB_ENV"
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65   # v2.6.2
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60   # v3.0.5
         with:
           files: ${{ env.BUNDLE }}
           body_path: RELEASE_NOTES.md

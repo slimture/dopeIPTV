@@ -396,13 +396,20 @@ Nothing a build runs or ships is "whatever is newest that day":
   and runs only a copy it marked itself. A new yt-dlp reaches the users
   with the next release or nightly. If the check fails the build pins
   nothing (a warning in the job; the app then downloads no yt-dlp and uses
-  the system's). Should yt-dlp change its key: check the new one by its
-  own announcement, replace the `.asc` and `KEY` in one commit.
+  the system's). The newest release's tag is asked of GitHub's API with
+  the job's own read-only token (a runner's shared address soon spends the
+  API's limit for callers without one), and of the web's
+  `releases/latest` redirect if the API still says no; the token goes to
+  `api.github.com` alone, never on a redirect. Should yt-dlp change its
+  key: check the new one by its own announcement, replace the `.asc` and
+  `KEY` in one commit.
 - **Still as the package manager gives them** (their own signatures or
   checksums, not pinned here): apt's packages on Linux (libmpv and FFmpeg in
   the AppImage and .deb are Ubuntu's, with Ubuntu's security updates at
   build time), Homebrew's mpv and ffmpeg (Apple Silicon), conda-forge's
-  libraries (Intel Mac), NSIS from Chocolatey on the ARM runner, the Flatpak
+  libraries (Intel Mac), NSIS from Chocolatey (its version named in the
+  Windows job, `NSIS_VERSION`; the feed asked again after a pause when it
+  answers 504 - the runner images carry no NSIS any more), the Flatpak
   runtime and SDK from Flathub, and the container image of the Flatpak job.
 
 ### Official builds (the build manifest)
