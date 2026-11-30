@@ -316,14 +316,24 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6.3.0
         with:
           python-version: '3.12'
-      - name: System deps (libmpv, ffmpeg, Qt runtime, fpm, appimagetool)
+      - name: System deps (Qt runtime, fpm, appimagetool, what mpv and FFmpeg build on)
         env:
           ARCH: ${{ matrix.arch }}
         run: |
           sudo apt-get update
-          tools="mpv libmpv-dev ffmpeg ruby ruby-dev build-essential
+          # mpv and FFmpeg are not this system's: the next steps build current
+          # releases of both (packaging/linux-media/build.sh). What they build
+          # against is listed in packaging/linux-media/deps.txt.
+          media=$(grep -vE '^[[:space:]]*(#|$)' packaging/linux-media/deps.txt | tr '\n' ' ')
+          # Where the system has it (24.04, the aarch64 build), libdisplay-info
+          # lets mpv open the GPU itself for VA-API's zero-copy mode; 22.04
+          # has none (packaging/linux-media/build.sh).
+          if apt-cache show libdisplay-info-dev >/dev/null 2>&1; then
+            media="$media libdisplay-info-dev"
+          fi
+          tools="ruby ruby-dev build-essential
             libgl1 libegl1 libxcb-cursor0 libpulse0 desktop-file-utils
-            libfuse2 appstream"
+            libfuse2 appstream $media"
           # Everything Qt's X11 platform plugin links, so PyInstaller finds
           # and bundles it. A library missing here is silently left out, and
           # the AppImage then dies at start on any X11 box that lacks it too
@@ -359,6 +369,29 @@ jobs:
           # every AppImage runs first: when upstream's rolling build has moved
           # on, the tool takes the listed one from a release of our own.
           python tools/build_inputs.py fetch "appimage-runtime-${ARCH}" /usr/local/bin/appimage-runtime
+      # mpv and FFmpeg: current releases built here, on the oldest system the
+      # packages run on, against its libva - so they start on Ubuntu 22.04
+      # and Debian 12 and take every host's own libva and GPU driver (issue
+      # #56). From source every time, never from a cache: what goes into a
+      # package is only what this run built from the pinned sources.
+      - name: Build mpv and FFmpeg (packaging/linux-media/build.sh)
+        run: |
+          rm -rf "$RUNNER_TEMP/media-prefix"
+          bash packaging/linux-media/build.sh "$RUNNER_TEMP/media-prefix" "$RUNNER_TEMP/media-work"
+          rm -rf "$RUNNER_TEMP/media-work"
+      - name: The bundle takes that mpv and FFmpeg
+        run: |
+          P="$RUNNER_TEMP/media-prefix"
+          for b in "$P/lib/libmpv.so.2" "$P/bin/ffmpeg"; do
+            test -f "$b" || { echo "::error::$b was not built"; exit 1; }
+            if ldd "$b" | grep "not found"; then
+              echo "::error::$(basename "$b") needs a library this system lacks"
+              exit 1
+            fi
+          done
+          "$P/bin/ffmpeg" -hide_banner -version | head -1
+          echo "DOPEIPTV_LIBMPV_DIR=$P/lib" >> "$GITHUB_ENV"
+          echo "DOPEIPTV_FFMPEG=$P/bin/ffmpeg" >> "$GITHUB_ENV"
       - name: Python build deps
         run: |
           # pip first, then everything through it: exact versions, and each

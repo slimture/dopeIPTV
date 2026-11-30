@@ -117,7 +117,7 @@ def test_both_workflows_fetch_what_they_install_into_the_folder_apt_installs_fro
     # The Linux release build: every package it installs fetched first, into
     # the folder each install then reads (tools/apt_fetch.py).
     release = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
-    step = release.split("      - name: System deps (libmpv, ffmpeg, Qt runtime, fpm, appimagetool)\n", 1)[1]
+    step = release.split("      - name: System deps (Qt runtime, fpm, appimagetool, what mpv and FFmpeg build on)\n", 1)[1]
     step = step.split("      - name: ", 1)[0]
     fetch = step.index('python3 -I tools/apt_fetch.py "$debs" $tools $x11')
     installs = [m.start() for m in re.finditer(r"sudo apt-get install", step)]

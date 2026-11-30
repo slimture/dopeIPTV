@@ -1,0 +1,56 @@
+# What packaging/linux-media/build.sh builds mpv and FFmpeg against, on the
+# oldest system the AppImage and the .deb run on (Ubuntu 22.04 for x86_64,
+# 24.04 for aarch64 - release.yml says why). One package a line; # comments.
+# The packages carry these libraries, so a library added here is bundled
+# unless dopeiptv.spec leaves it to the host (libmpv's deny list).
+#
+# Tools
+build-essential
+pkg-config
+nasm
+patchelf
+git
+curl
+ca-certificates
+python3-venv
+# Hardware decoding: VA-API (Intel, AMD), VDPAU; NVIDIA's through
+# nv-codec-headers, built here. libva is this system's - the oldest the
+# packages meet - so FFmpeg asks nothing of a host's libva it lacks.
+libva-dev
+libvdpau-dev
+libdrm-dev
+# Streams: https (TLS through GnuTLS, as Ubuntu's FFmpeg), DASH, SRT
+libgnutls28-dev
+libxml2-dev
+libsrt-gnutls-dev
+zlib1g-dev
+# Teletext and subtitles
+libzvbi-dev
+libass-dev
+libfreetype-dev
+libfribidi-dev
+libharfbuzz-dev
+libfontconfig-dev
+libuchardet-dev
+# H.264 for a cast the TV cannot take as it is (providers/airplay_bridge.py,
+# cast_bridge.py)
+libx264-dev
+# mpv: colour management, discs, scaling, its ytdl hook (Lua)
+liblcms2-dev
+libbluray-dev
+libdvdnav-dev
+libcdio-paranoia-dev
+libzimg-dev
+liblua5.2-dev
+# mpv: the picture through OpenGL/EGL (the app's render API), X11 for
+# VA-API's display, sound
+libegl-dev
+libgl-dev
+libgbm-dev
+libx11-dev
+libxext-dev
+libxpresent-dev
+libxrandr-dev
+libxss-dev
+libpulse-dev
+libasound2-dev

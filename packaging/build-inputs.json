@@ -70,6 +70,20 @@
       "sources": [
         {"url": "https://conda.anaconda.org/conda-forge/osx-64/micromamba-2.10.0-0.tar.bz2"}
       ]
+    },
+    "ffmpeg-source": {
+      "what": "FFmpeg 9.0.3's source, built into the Linux packages' libav* libraries and their ffmpeg (packaging/linux-media/build.sh). The release tarball; its PGP signature was checked against FFmpeg's release key FCF986EA15E6E293A5644F10B4322F04D67658D8 when it was pinned.",
+      "sha256": "ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da",
+      "sources": [
+        {"url": "https://ffmpeg.org/releases/ffmpeg-9.0.3.tar.xz"}
+      ]
+    },
+    "dav1d-source": {
+      "what": "dav1d 1.5.5's source, VideoLAN's AV1 decoder, built into the Linux packages (packaging/linux-media/build.sh). The SHA-256 VideoLAN publishes beside the tarball.",
+      "sha256": "ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e",
+      "sources": [
+        {"url": "https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz"}
+      ]
     }
   },
   "git": {
@@ -80,13 +94,25 @@
       "commit": "b8b96a2862bff1eed468e602d43f706beae89cf1"
     },
     "mpv": {
-      "what": "mpv's source, built into libmpv for the Intel Mac build at the version conda-forge's mpv package has.",
+      "what": "mpv's source, built into libmpv for the Linux packages (the tag packaging/linux-media/build.sh names) and for the Intel Mac build at the version conda-forge's mpv package has.",
       "url": "https://github.com/mpv-player/mpv.git",
       "tags": {
         "v0.40.0": "e48ac7ce08462f5e33af6ef9deeac6fa87eef01e",
         "v0.41.0": "41f6a645068483470267271e1d09966ca3b9f413",
         "v0.42.0": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3"
       }
+    },
+    "libplacebo": {
+      "what": "libplacebo's source, mpv's renderer, with its submodules (glad, jinja, markupsafe, fast_float, Vulkan-Headers - at the commits the tag names), built into the Linux packages (packaging/linux-media/build.sh).",
+      "url": "https://code.videolan.org/videolan/libplacebo.git",
+      "tag": "v7.387.0",
+      "commit": "275f7dea27924cdd34ab2e6c20e448b6bc4fab65"
+    },
+    "nv-codec-headers": {
+      "what": "FFmpeg's headers for NVIDIA's decoder (NVDEC), headers alone, for the Linux packages (packaging/linux-media/build.sh). 11.1.5.3, the oldest FFmpeg takes: it asks the least of the driver (470.57 and later).",
+      "url": "https://github.com/FFmpeg/nv-codec-headers.git",
+      "tag": "n11.1.5.3",
+      "commit": "43d91706e097565f57b311e567f0219838bcc2f6"
     }
   }
 }

@@ -324,6 +324,28 @@ Nothing a build runs or ships is "whatever is newest that day":
   now and then; our releases stay). The same file names the commit each
   source tree cloned by tag must be (`verify-git`: the Vulkan loader, mpv
   for the Intel Mac build).
+- **The Linux packages' mpv and FFmpeg** are built in the release job by
+  `packaging/linux-media/build.sh`, from source every time (never a cache):
+  FFmpeg and dav1d from tarballs `build-inputs.json` names by SHA-256,
+  libplacebo (with its submodules), mpv and nv-codec-headers from tags it
+  names by commit; meson and ninja from `packaging/requirements-media.txt`
+  by hash. They build on the oldest system the packages run on (Ubuntu 22.04
+  for x86_64) and link its libraries, listed in
+  `packaging/linux-media/deps.txt` - its **libva** above all: FFmpeg built
+  against the oldest libva the packages meet asks nothing more of a host's,
+  and the host's libva is what finds its GPU driver (`core/host_libs.py`,
+  issue #56). The script checks what the app relies on - VA-API, VDPAU and
+  NVDEC built in, teletext, AV1, H.264 for a cast, https and SRT - and
+  `tests/test_linux_media.py` holds it to its pins.
+  *To take a newer mpv or FFmpeg:* add the tag and its commit to `mpv`'s
+  `tags` (the newest is built), or put the new tarball's address and SHA-256
+  in `ffmpeg-source` - checked against FFmpeg's PGP signature
+  (`https://ffmpeg.org/ffmpeg-devel.asc`, key
+  FCF986EA15E6E293A5644F10B4322F04D67658D8) - and take an FFmpeg that mpv's
+  release already knows (mpv 0.42 came before FFmpeg 9.1: 9.0.3 then).
+  mpv asks for a newer libplacebo now and then (`meson.build`); its tag and
+  commit go in `libplacebo`. Run the script in an Ubuntu 22.04 root
+  (`debootstrap jammy`) before pushing: a test build takes it on every run.
   *To take a newer libmpv:* pick a release of zhongfly/mpv-winbuild
   (`tools/pick_mpv_asset.py` names the baseline archive), put its two
   archives' addresses and SHA-256 and the DLLs' SHA-256 in the two

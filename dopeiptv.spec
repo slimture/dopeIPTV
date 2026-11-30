@@ -30,8 +30,12 @@ VA_FALLBACK_DIR = "libva-fallback"
 
 
 def _find_ffmpeg():
-    """Bundle the ffmpeg binary so recording works without a system install."""
-    exe = shutil.which("ffmpeg")
+    """Bundle the ffmpeg binary so recording works without a system install.
+    DOPEIPTV_FFMPEG names the one to take: the Linux packages' own build
+    (packaging/linux-media/build.sh), never the build host's."""
+    exe = os.environ.get("DOPEIPTV_FFMPEG") or shutil.which("ffmpeg")
+    if os.environ.get("DOPEIPTV_FFMPEG") and not os.path.isfile(exe):
+        raise SystemExit(f"DOPEIPTV_FFMPEG={exe}: no such file")
     if exe:
         return [(exe, ".")]
     print("WARNING: ffmpeg not found; recording will need a system ffmpeg.")
@@ -66,6 +70,14 @@ def _find_libmpv():
             "/usr/local/Cellar/mpv/*/lib/libmpv*.dylib",
             "/opt/local/lib/libmpv*.dylib",
         ]
+    elif os.environ.get("DOPEIPTV_LIBMPV_DIR"):
+        # The Linux packages' own libmpv (packaging/linux-media/build.sh):
+        # that one alone - never a build host's that happens to be there.
+        primary = "libmpv.so.2"
+        prefer = ("libmpv.so.2",)
+        patterns = [os.path.join(os.environ["DOPEIPTV_LIBMPV_DIR"], "libmpv.so.2")]
+        if not os.path.isfile(patterns[0]):
+            raise SystemExit(f"DOPEIPTV_LIBMPV_DIR: no libmpv.so.2 in {patterns[0]}")
     else:
         primary = "libmpv.so.2"
         prefer = ("libmpv.so.2", "libmpv.so.1", "libmpv.so")

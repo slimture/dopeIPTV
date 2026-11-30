@@ -25,6 +25,16 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   its name: only the bar at the row's edge said so, and it was easy to
   miss (#54).
 
+### Changed
+
+- The AppImage and the .deb play with mpv 0.42 and FFmpeg 9.0, built for
+  them from the projects' own sources, instead of Ubuntu 22.04's mpv 0.34
+  and FFmpeg 4.4. They still run on Ubuntu 22.04, Debian 12 and everything
+  newer, and their FFmpeg is built against the oldest VA-API library they
+  meet, so your system's own library and GPU driver always load under it:
+  hardware decoding (Settings → Picture and sound, "On - safe") through
+  VA-API, NVDEC or VDPAU (#56).
+
 ### Added
 
 - `DOPEIPTV_LIBMPV=system` (or a path to a `libmpv.so.2`) plays with your
