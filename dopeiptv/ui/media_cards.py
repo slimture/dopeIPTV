@@ -523,6 +523,22 @@ class Pictures:
         return len(self._kept)
 
 
+#: Every painted view's scaled pictures share this one budget: one place
+#: shows at a time, and a budget of its own per view (24 MB each, tens of
+#: views - every row, grid and page) only kept pictures of views out of
+#: sight, filling as a person clicked round the app.
+SHARED_PICTURES_MAX = 48 * 1024 * 1024
+_SHARED: list[Pictures] = []
+
+
+def shared_pictures() -> Pictures:
+    """The painted views' one cache of scaled pictures (``Pictures``: keyed
+    by the picture, size and ratio, so views never mix one up)."""
+    if not _SHARED:
+        _SHARED.append(Pictures(SHARED_PICTURES_MAX))
+    return _SHARED[0]
+
+
 def _dpr(p: QPainter) -> float:
     dev = p.device()
     try:
@@ -960,7 +976,7 @@ class _PaintedView(QListView):
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.DefaultContextMenu)
         self.model_ = CardModel(self)
         self.setModel(self.model_)
-        self.pictures = Pictures()
+        self.pictures = shared_pictures()
         self.images = ImageSource(loader, self._repaint, self._arrived)
         self.playing_key = ""
         self.click_plays: Callable[[], bool] | None = None
@@ -986,7 +1002,6 @@ class _PaintedView(QListView):
         pal = self.viewport().palette()
         pal.setColor(self.viewport().backgroundRole(), QColor(P["bg"]))
         self.viewport().setPalette(pal)
-        self.pictures.clear()
         self.viewport().update()
 
     # -- what it shows -----------------------------------------------------------

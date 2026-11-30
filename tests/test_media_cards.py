@@ -195,6 +195,35 @@ def test_pictures_scaled_once_per_size_at_the_screens_ratio(app):
     assert len(pics) == 2
 
 
+
+def test_every_painted_view_shares_one_budget_of_scaled_pictures(app):
+    """One place shows at a time: the views' scaled pictures share one
+    budget rather than each keeping its own while out of sight - and the
+    TV list's logos with them. A theme change keeps what is kept (a drawn
+    picture of the new theme is a new picture, never mixed up)."""
+    from PyQt6.QtGui import QPixmap
+    from dopeiptv.ui import media_cards as mc
+    from dopeiptv.ui.channel_list import ChannelDelegate
+    a, b = mc.CardView(None, "poster"), mc.CardView(None, "list")
+    try:
+        assert a.pictures is b.pictures is mc.shared_pictures()
+        assert mc.shared_pictures().max_bytes == mc.SHARED_PICTURES_MAX
+        assert mc.SHARED_PICTURES_MAX <= 64 * 1024 * 1024
+        pm = QPixmap(300, 450)
+        kept = a.pictures.get(pm, 100, 150, 1.0)
+        assert b.pictures.get(pm, 100, 150, 1.0) is kept      # scaled once for both
+        a.restyle()
+        assert a.pictures.get(pm, 100, 150, 1.0) is kept      # a theme change keeps it
+        assert "self._tv_pics = shared_pictures()" in __import__("inspect").getsource(ChannelDelegate)
+    finally:
+        a.deleteLater()
+        b.deleteLater()
+
+
+def test_the_global_pixmap_cache_is_kept_small():
+    from dopeiptv import app as app_module
+    assert app_module.PIXMAP_CACHE_KB <= 32 * 1024
+
 # -- the views ---------------------------------------------------------------------------
 
 def _cards(n, image=True):

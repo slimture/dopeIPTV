@@ -62,6 +62,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   shared, its threads, mpv's cache and the most it may hold, the pictures
   held, the largest libraries by name (never a path), and on Linux what
   glibc's malloc only held and handed back.
+- Less memory for pictures: the lists, rows, grids and pages share one
+  budget of scaled pictures (48 MB) instead of 24 MB each - one place
+  shows at a time, and each kept the pictures of places out of sight,
+  filling as you clicked from category to category - and Qt's cache of
+  scaled logos holds 32 MB (from 64). What is on screen is scaled once, as
+  before.
 - "Draw the picture on its own thread" moved from Settings → Picture and
   sound to Nerd → Player: it is on by default everywhere and the app falls
   back by itself when it cannot start, so it is a way out for

@@ -64,6 +64,8 @@ _QT_LAST_KEPT = 6
 QT_MODULES = ("QtCore", "QtGui", "QtWidgets", "QtNetwork", "QtOpenGL",
               "QtOpenGLWidgets")
 QT_MODULES_LINUX = ("QtDBus",)
+#: The global QPixmapCache's limit, in KB: the lists' scaled logos.
+PIXMAP_CACHE_KB = 32 * 1024
 
 
 def _qt_modules_missing() -> list[str]:
@@ -762,9 +764,11 @@ def main() -> int:
     # Roomier global pixmap cache: the list/grid delegates memoise their
     # smooth-scaled logos and posters here (see ChannelDelegate._scaled_logo),
     # and the default 10 MB evicts them constantly with thousands of channels.
-    # 64 MB keeps a large visible working set scaled exactly once.
+    # 32 MB holds several hundred of a row's small logos - far more than a
+    # screen shows - without the 64 MB it once kept filling as a person
+    # clicked from category to category.
     from PyQt6.QtGui import QPixmapCache
-    QPixmapCache.setCacheLimit(64 * 1024)   # KB
+    QPixmapCache.setCacheLimit(PIXMAP_CACHE_KB)
     # The app's icon - the one picked on Settings > Appearance - drawn as
     # this system wants it (ui/app_icon.platform_icon: Apple's and GNOME's
     # margin, a retina Dock's size) and set for every window; on Linux also

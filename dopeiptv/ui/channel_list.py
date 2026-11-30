@@ -23,7 +23,7 @@ from .a11y import keyboard_ring
 from .theme import P, corner_radius, on_accent
 from .widgets import plain_text
 from .category_flags import category_flag, flag_icon
-from .media_cards import Pictures, then_text
+from .media_cards import Pictures, shared_pictures, then_text
 from .tv_place import (
     DENSITIES as TV_DENSITIES, TvRow, guide_now, guide_now_next, heading_of, name_need, paint_tv_row,
     tv_row_height,
@@ -870,7 +870,7 @@ class ChannelDelegate(QStyledItemDelegate):
             row.source = self._source_of(it)
             row.now, row.now_at = self._now_next(it)
         if self._tv_pics is None:
-            self._tv_pics = Pictures(16 * 1024 * 1024)
+            self._tv_pics = shared_pictures()
         paint_tv_row(
             painter, option.rect, index.row(), index.model().rowCount(), row,
             self.tv_density, option.direction == Qt.LayoutDirection.RightToLeft,
