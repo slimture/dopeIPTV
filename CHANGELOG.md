@@ -21,6 +21,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   for a system that has none (#56).
 - Recently watched's heading over the TV list is the size of the line
   above it and of Every source's headings (#55).
+- On a narrow TV list the channel that plays says Playing again, beside
+  its name: only the bar at the row's edge said so, and it was easy to
+  miss (#54).
 
 ### Added
 

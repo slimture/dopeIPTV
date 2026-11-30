@@ -129,7 +129,14 @@ class Recorder:
                     texts.append((QRect(a[0].toRect() if isinstance(a[0], QRectF) else a[0]),
                                   str(a[2])))
                 elif len(a) == 2:
-                    texts.append((None, str(a[1])))
+                    # At a point (a pill's words): the box they take from it.
+                    at, text = a[0], str(a[1])
+                    if hasattr(at, "x") and not isinstance(at, (int, float)):
+                        fm = self.fontMetrics()
+                        texts.append((QRect(int(at.x()), int(at.y()) - fm.ascent(),
+                                            fm.horizontalAdvance(text), fm.height()), text))
+                    else:
+                        texts.append((None, text))
                 super().drawText(*a)
         self.painter = P(self.pix)
 
@@ -231,7 +238,27 @@ def test_a_narrow_pane_stacks_the_name_over_what_is_on(app):
         assert title.top() > name.bottom(), density
         assert parts["now"].width() == parts["name"].width() > w // 2
         assert 0 <= name.top() and title.bottom() < h
-        assert not any(t == "Playing" for _r, t in rec.texts)     # the wash and bar say it
+        # Playing on the name's line, after the name (issue #54: the wash
+        # and bar alone were missed).
+        pill = rec.at("Playing")
+        assert abs(pill.center().y() - name.center().y()) <= 3, density
+        assert (pill.right() < name.left()) if rtl else (pill.left() > name.right()), density
+        assert 0 <= pill.left() and pill.right() < w
+
+
+def test_a_narrow_pane_cuts_a_long_name_for_playing(app):
+    from PyQt6.QtCore import QRect
+    from dopeiptv.ui.tv_place import NARROW_FROM, paint_tv_row, tv_row_height
+    w, h = NARROW_FROM - 140, tv_row_height("compact")
+    row = _row(playing=True, name="A channel with a very long name indeed that cannot fit")
+    rec = Recorder(w, h)
+    try:
+        paint_tv_row(rec.painter, QRect(0, 0, w, h), 1, 3, row, "compact", False)
+    finally:
+        rec.end()
+    pill = rec.at("Playing")
+    name = next(r for r, t in rec.texts if t.startswith("A channel"))
+    assert pill.left() > name.right() and pill.right() < w
 
 
 def test_the_playing_row_is_marked(app):

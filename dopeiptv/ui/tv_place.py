@@ -12,7 +12,8 @@ in the window; the shared ones are ui/media_cards.py's):
   of its own, airy with a bigger logo and the next programme under the bar,
   on a narrow pane the name over what is on.
   The one playing (here or on a TV) on the accent's wash with its bar and
-  Playing under its name; a "channel" that is only a heading in the
+  Playing under its name - on a narrow pane beside it (issue #54: the bar
+  alone was missed); a "channel" that is only a heading in the
   provider's list ("-= Sweden =-", core/guide_rows) painted as a heading;
   Nerd's technical line under what is on; mirrored right to left;
 * ``ChannelCardRow``: Recently watched - a heading over small cards (the
@@ -42,7 +43,7 @@ from .media_cards import (
     BOLD, CH_PAD_X, CHANNEL_DENSITY, LINE_PX, SMALL_PX, STRIP_CARD_W, STRIP_GAP, TITLE_PX, Card, CardRow,
     NowNext, PageHeader, Pictures, _aligned, begin_paint, card_pills, channel_parts, clock,
     colour, initials_of, paint_bar, paint_picture, paint_pills, paint_ring, pill_height,
-    playing_fill, playing_ink, px_font, surface, then_text,
+    pill_metrics, pills_width, playing_fill, playing_ink, px_font, surface, then_text,
 )
 from .theme import P, corner_radius
 
@@ -305,8 +306,9 @@ def paint_tv_row(p: QPainter, rect: QRect, row: int, count: int, r: TvRow, densi
         nn = r.now
         airy = density == "airy"
         if rect.width() < NARROW_FROM:
-            # A narrow pane: the name over what is on, in one column (the
-            # row's wash and bar say it plays).
+            # A narrow pane: the name over what is on, in one column, and
+            # Playing on the name's line - the wash and bar alone were
+            # missed (issue #54).
             text = parts["name"].united(parts["now"])
             name_h = QFontMetrics(_font(TITLE_PX, BOLD)).height()
             now_h = _now_block(nn, r, airy)[3]
@@ -315,7 +317,7 @@ def paint_tv_row(p: QPainter, rect: QRect, row: int, count: int, r: TvRow, densi
             parts["name"] = QRect(text.x(), y, text.width(), name_h)
             parts["now"] = QRect(text.x(), y + name_h + gap, text.width(), max(1, now_h))
             parts["name_text"] = _paint_name(p, parts["name"], r, rtl, selected,
-                                             with_pill=False)
+                                             beside=True)
         else:
             parts["name_text"] = _paint_name(p, parts["name"], r, rtl, selected)
         _paint_now(p, parts["now"], nn, r, rtl, airy)
@@ -353,13 +355,15 @@ def _paint_heading(p: QPainter, rect: QRect, text: str, rtl: bool,
 
 
 def _paint_name(p: QPainter, name_r: QRect, r: TvRow, rtl: bool, selected: bool,
-                with_pill: bool = True) -> QRect:
-    """The name with its marks, and Playing under it; where the name went."""
+                beside: bool = False) -> QRect:
+    """The name with its marks, and Playing under it - or *beside* it, last
+    on its line, the name cut to leave it room; where the name went."""
     name_f = _font(TITLE_PX, BOLD)
     nfm = QFontMetrics(name_f)
-    pills = card_pills(Card(), r.playing) if with_pill else []
+    pills = card_pills(Card(), r.playing)
     ph = pill_height()
-    block = nfm.height() + (4 + ph if pills else 0)
+    pills_w = pills_width(pills, pill_metrics()) if pills and beside else 0
+    block = nfm.height() + (4 + ph if pills and not beside else 0)
     y = name_r.y() + (name_r.height() - block) // 2
     line = QRect(name_r.x(), y, name_r.width(), nfm.height())
     # Before the name: stream health's dot, a box's ring (core/tuners.py).
@@ -395,7 +399,7 @@ def _paint_name(p: QPainter, name_r: QRect, r: TvRow, rtl: bool, selected: bool,
     src = sfm.elidedText(r.source, Qt.TextElideMode.ElideRight,
                          int(line.width() * SOURCE_SHARE)) if r.source else ""
     src_w = sfm.horizontalAdvance(src) + 2 * MARK_GAP if src else 0
-    room = max(10, line.width() - lead_w - marks_w - src_w)
+    room = max(10, line.width() - lead_w - marks_w - src_w - (pills_w + 2 * MARK_GAP if pills_w else 0))
     # A little slack: with the screen scaled (Windows at 125 or 150 %) the
     # drawn text comes out a pixel or two wider than its measure (issue #35).
     text = nfm.elidedText(r.name, Qt.TextElideMode.ElideRight, max(10, room - NAME_SLACK))
@@ -429,7 +433,11 @@ def _paint_name(p: QPainter, name_r: QRect, r: TvRow, rtl: bool, selected: bool,
         p.setPen(colour("muted"))
         p.drawText(QRect(sx, line.y(), sw + 1, line.height()),
                    int(_aligned(rtl)) | int(Qt.TextFlag.TextDontClip), src)
-    if pills:
+    if pills_w:
+        after = tw + lead_w + marks_w + src_w + 2 * MARK_GAP
+        px = line.right() + 1 - after - pills_w if rtl else line.x() + after
+        paint_pills(p, pills, QRect(px, line.y(), pills_w, line.height()), rtl)
+    elif pills:
         paint_pills(p, pills, QRect(name_r.x(), y + nfm.height() + 4, name_r.width(), ph), rtl)
     return name_box
 
