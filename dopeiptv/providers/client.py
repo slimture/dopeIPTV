@@ -5,8 +5,10 @@ from __future__ import annotations
 import base64
 import os
 import re
+import sys
 import threading
 import time
+import weakref
 from datetime import datetime, timezone
 from collections.abc import Callable
 from typing import Any
@@ -80,6 +82,64 @@ def json_object(pairs: list[tuple[str, Any]]) -> dict:
     return dict(pairs)
 
 
+class Rows(list):
+    """A list cache's list: one a weak reference can follow, so what only
+    remembers having looked at it (_picture_call) never keeps it alive once
+    the cache let it go (ListCache.let_go)."""
+    __slots__ = ("__weakref__",)
+
+
+def _rows_of(data: Any) -> Any:
+    """*data* as the list cache keeps it: a plain list as Rows."""
+    return Rows(data) if type(data) is list else data
+
+
+#: Every list cache this run made, for let_go_lists.
+_CACHES: weakref.WeakSet[ListCache] = weakref.WeakSet()
+_CACHES_LOCK = threading.Lock()
+#: How many of a list's rows are looked at for another holder (_refs).
+_SAMPLES = 16
+
+
+def _refs(cache: dict, key: Any) -> tuple[int, int, int]:
+    """The references to *cache[key]* - a (time, list) entry -, to its
+    list and to the most held of a few of its rows. Measured the same way
+    for a probe that nothing else holds (_alone), so whatever the Python
+    counts of its own is in both."""
+    entry = cache[key]
+    data = entry[1]
+    most = 0
+    if isinstance(data, list) and data:
+        n = len(data)
+        for i in {0, n - 1, *range(0, n, max(1, n // _SAMPLES))}:
+            most = max(most, sys.getrefcount(data[i]))
+    return sys.getrefcount(entry), sys.getrefcount(data), most
+
+
+def _alone(cache: dict, key: Any) -> bool:
+    """Whether nothing but *cache* holds *cache[key]*, its list or a row
+    of it looked at - a window's list, a search's index. Letting it go then
+    frees it; letting go of a list something holds would free nothing, and
+    read its rows in a second time when it is wanted again."""
+    probe: dict[int, tuple[float, list[dict]]] = {0: (0.0, [{}, {}])}
+    mine, theirs = _refs(cache, key), _refs(probe, 0)
+    return all(a <= b for a, b in zip(mine, theirs, strict=True))
+
+
+def let_go_lists() -> int:
+    """(a worker) What every client's list cache holds for nothing let go
+    (ListCache.let_go): the rows let go."""
+    with _CACHES_LOCK:
+        caches = list(_CACHES)
+    gone = 0
+    for cache in caches:
+        try:
+            gone += cache.let_go()
+        except Exception:
+            log.debug("%s list cache: nothing let go", cache.LOG_NAME, exc_info=True)
+    return gone
+
+
 class ListCache:
     """The short list cache a provider client keeps, with its on-disk copy
     per playlist: shared by the clients whose lists come from a provider's
@@ -94,6 +154,11 @@ class ListCache:
     LIST_CACHE_SECS = 300
     # What this client's log lines start with.
     LOG_NAME = "list"
+    #: Whether a list only a provider that does not answer would be served
+    #: is let go from memory while its copy on disk serves that as well
+    #: (let_go). A client whose plays look their rows up in memory - a
+    #: portal's create_link - keeps every list.
+    LETS_GO = False
     #: The categories whose rows a list of *mode* keeps nowhere - hidden, not
     #: locked (core/source_load.hidden) - or None, every row kept: make_client
     #: sets it, from the source's category settings.
@@ -125,6 +190,8 @@ class ListCache:
         # Refresh forces a real re-fetch while the disk copy stays as a
         # network-failure fallback.
         self._refetch_after = 0.0
+        with _CACHES_LOCK:
+            _CACHES.add(self)
 
     def _load_disk_lists(self) -> None:
         """(under _list_lock) The single file of every list that older
@@ -139,7 +206,7 @@ class ListCache:
                 raw = json.load(fh, object_pairs_hook=json_object)
             for k, (t, data) in raw.items():
                 key = tuple(None if p == "" else p for p in k.split("\x1f"))
-                self._list_cache.setdefault(key, (float(t), data))
+                self._list_cache.setdefault(key, (float(t), _rows_of(data)))
             log.info("%s list cache: loaded %d lists from disk",
                      self.LOG_NAME, len(raw))
         except FileNotFoundError:
@@ -180,7 +247,7 @@ class ListCache:
                 return None
             with open(path, "rb") as fh:
                 body = fh.read()
-            data = json.loads(body, object_pairs_hook=json_object) or []
+            data = _rows_of(json.loads(body, object_pairs_hook=json_object) or [])
         except FileNotFoundError:
             return None
         except (OSError, ValueError) as e:
@@ -264,7 +331,7 @@ class ListCache:
             had = frozenset() if whole else self._dropped.get(key, frozenset())
         if had - drop:
             return None
-        data = source_load.without_hidden(hit[1], drop) if drop - had else hit[1]
+        data = _rows_of(source_load.without_hidden(hit[1], drop)) if drop - had else hit[1]
         if whole or data is not hit[1]:
             with self._list_lock:
                 now = self._list_cache.get(key)
@@ -379,12 +446,7 @@ class ListCache:
                     "%s %s @ %s: network failure - serving the cached "
                     "list from %.0f min ago instead", self.LOG_NAME, key[0],
                     self.server, (now - hit[0]) / 60)
-                kept = self._as_kept(key, hit, drop)
-                if kept is None:
-                    disk = self._disk_copy(key)
-                    kept = (self._as_kept(key, disk, drop, whole=True)
-                            if disk is not None else hit[1])
-                return kept
+                return self._served(key, hit, drop)
             raise
         finally:
             self._tls.want_reply = False
@@ -395,6 +457,7 @@ class ListCache:
         self._note_guide_keys(key, data)
         if drop:
             data = source_load.without_hidden(data, drop)
+        data = _rows_of(data)
         with self._list_lock:
             self._list_cache[key] = (now, data)
             self._dropped[key] = drop or frozenset()
@@ -409,7 +472,57 @@ class ListCache:
             hit = self._list_cache.get(key)
         if hit is None:
             hit = self._disk_hit(key)
-        return hit[1] if hit is not None else None
+        return self._served(key, hit, self._drop_for(key)) if hit is not None else None
+
+    def _served(self, key: tuple, hit: tuple[float, Any], drop: frozenset[str] | None) -> Any:
+        """*hit* as memory keeps it (_as_kept) - or, when it left out the
+        rows of a category shown again since, the disk's whole copy so, else
+        *hit* as it is."""
+        kept = self._as_kept(key, hit, drop)
+        if kept is None:
+            disk = self._disk_copy(key)
+            kept = self._as_kept(key, disk, drop, whole=True) if disk is not None else hit[1]
+        return kept
+
+    def let_go(self, now: float | None = None) -> int:
+        """(a worker) The lists in memory that only a provider that does not
+        answer would be served - fetched more than LIST_CACHE_SECS ago or
+        before the last Refresh, so the next call fetches them again anyway
+        - let go while their copy on disk is as new and holds the same, and
+        nothing else holds them (_alone): read back from the disk if it
+        comes to that (_disk_hit). The rows let go.
+
+        Before, every list fetched stayed in memory for the session: a
+        film list of 200,000 titles, read once for an actor's other films,
+        held a quarter of a gigabyte to the end (#57)."""
+        if not self.LETS_GO or self._cache_path is None:
+            return 0
+        now = time.time() if now is None else now
+        stale = max(now - self.LIST_CACHE_SECS, self._refetch_after)
+        with self._list_lock:
+            old = [(k, t) for k, (t, _d) in self._list_cache.items() if t <= stale]
+        gone: list[Any] = []
+        for key, t in old:
+            path = self._list_file(key)
+            try:
+                # The disk's copy is written with the fetch's time; an older
+                # one (a write that failed) is not the same list.
+                if path is None or os.stat(path).st_mtime < t - 2:
+                    continue
+            except OSError:
+                continue
+            with self._list_lock:
+                # No name here holds the entry: _alone counts what does.
+                if (key not in self._list_cache or self._list_cache[key][0] > stale
+                        or not _alone(self._list_cache, key)):
+                    continue
+                gone.append(self._list_cache.pop(key)[1])
+                self._dropped.pop(key, None)
+        rows = sum(len(d) for d in gone if isinstance(d, list))
+        if gone:
+            log.debug("%s list cache: let go of %d lists, %d rows (on disk)",
+                      self.LOG_NAME, len(gone), rows)
+        return rows
 
     def clear_list_cache(self) -> None:
         """Make the next call of every list re-fetch it (Refresh). The lists
@@ -572,6 +685,8 @@ class XtreamClient(Mirrored, ListCache):
     """HTTP client for the Xtream Codes player_api.php endpoint."""
 
     LOG_NAME = "xtream"
+    # Its plays need no list: a stream's address is made of its id.
+    LETS_GO = True
 
     def __init__(self, server: str, username: str, password: str,
                  cache_path: str | None = None) -> None:
@@ -791,6 +906,14 @@ class XtreamClient(Mirrored, ListCache):
             return None
         return rows, list_rows(self.held(("get_series_categories",))) or []
 
+    def held_vod(self) -> tuple[list[dict], list[dict]] | None:
+        """Every film and their categories as held already (memory or the
+        disk copy), or None - never a request (the actor lookup)."""
+        rows = list_rows(self.held(("get_vod_streams", None)))
+        if rows is None:
+            return None
+        return rows, list_rows(self.held(("get_vod_categories",))) or []
+
     def series_info(self, series_id: int | str) -> dict:
         return self._info(self._api(action="get_series_info", series_id=series_id))
 
@@ -931,6 +1054,14 @@ class OfflineClient(Mirrored):
         """Interface parity: no channel list read here, so none said - the
         guide keeps every channel (providers/epg.py)."""
         return None
+
+    def held_vod(self) -> tuple[list[dict], list[dict]] | None:
+        """Interface parity: no list held ahead of a request."""
+        return None
+
+    def let_go(self, now: float | None = None) -> int:
+        """Interface parity: no list kept, none to let go."""
+        return 0
 
     def live_categories(self) -> list[dict]:
         return []
@@ -1584,7 +1715,8 @@ def _keep_shown(client, playlist: dict) -> None:
 _UNLOADED: dict[str, tuple[tuple[str, Any], ...]] = {
     "live": (("live_categories", list), ("live_streams", list),
              ("short_epg", list), ("epg_table", list), ("archive_table", list)),
-    "vod": (("vod_categories", list), ("vod_streams", list), ("vod_info", dict)),
+    "vod": (("vod_categories", list), ("vod_streams", list), ("vod_info", dict),
+            ("held_vod", type(None))),
     "series": (("series_categories", list), ("series_list", list), ("series_info", dict),
                ("held_series", type(None))),
 }
@@ -1775,7 +1907,7 @@ PICTURE_KEYS = frozenset((
     "thumb", "image", "still", "still_path", "profile_path"))
 #: The calls whose answers carry a source's pictures.
 _PICTURE_CALLS = ("live_streams", "vod_streams", "series_list", "series_info", "vod_info",
-                  "held_series", "resume_items")
+                  "held_series", "held_vod", "resume_items")
 #: How deep an info answer is looked through (a series: its episodes by
 #: season, each with its info).
 _PICTURE_DEPTH = 6
@@ -1848,24 +1980,36 @@ def _pictures_kept(found: Any, home: bool = False) -> Any:
 
 def _picture_call(call: Any, home: bool = False) -> Any:
     """*call* with what it answers through _pictures_kept - a list the
-    source's cache hands out again as it was looked at once."""
-    last: dict[Any, Any] = {}
+    source's cache hands out again as it was looked at once. A list the
+    cache keeps (Rows) is remembered weakly: it goes once the cache let it
+    go, and the next one - read back from the disk, unlooked at - is looked
+    at again."""
+    last: dict[Any, Callable[[], Any]] = {}
 
     def kept(*args: Any, **kwargs: Any) -> Any:
         got = call(*args, **kwargs)
         key: Any = (args, tuple(sorted(kwargs.items())))
         try:
-            if last.get(key) is got:
-                return got
+            seen = last.get(key)
         except TypeError:
-            key = None
+            key = seen = None
+        if got is not None and seen is not None and seen() is got:
+            return got
         _pictures_kept(got, home)
         if key is not None:
             if len(last) >= 64:
                 last.clear()
-            last[key] = got
+            try:
+                last[key] = weakref.ref(got)
+            except TypeError:
+                last[key] = _strongly(got)
         return got
     return kept
+
+
+def _strongly(value: Any) -> Callable[[], Any]:
+    """*value* behind a call, as a weak reference to it would be."""
+    return lambda: value
 
 
 def _keep_pictures(client: Any, home: bool = False) -> None:

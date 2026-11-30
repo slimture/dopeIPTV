@@ -59,6 +59,18 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   every channel in the provider's guide; one wanted later is read back from
   the guide on disk. The provider is asked exactly as before: one list per
   kind, one guide (#57).
+- Big lists are let go from memory when nothing uses them. A list the app
+  fetched used to stay in memory for the rest of the session: one actor
+  looked up in the detail pane fetched the whole film and series catalogue
+  and kept it, about 390 MB on a provider of 216,000 films. Now a list only a
+  provider that does not answer would be served (fetched more than five
+  minutes ago, so the next look fetches it again anyway) is let go while its
+  copy on disk holds the same and nothing else in the app holds it; if the
+  provider is down, the copy on disk serves it. The actor lookup lets go of
+  its catalogue five minutes after the last lookup, and TV mode's search of
+  its index five minutes after the last search while it is not on screen;
+  each reads it back from the copy on disk when it is wanted again - about a
+  second for 200,000 titles, on a worker - not from the provider (#57).
 - The AppImage and the .deb play with mpv 0.42 and FFmpeg 9.0, built for
   them from the projects' own sources, instead of Ubuntu 22.04's mpv 0.34
   and FFmpeg 4.4. They still run on Ubuntu 22.04, Debian 12 and everything

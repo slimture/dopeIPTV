@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import html
 import re
+import time
+import weakref
 from ..providers.client import b64, epg_times
 from ..i18n import tr
 from .theme import ACCENT, P
 from .widgets import _ClickableWidget, plain_text
 from ..core import film_view as fv
-from ..core import drawn_art, tagless
+from ..core import drawn_art, mem_report, tagless
 from ..core.log import log, redact_url
 from ..core.privacy import for_log
 from ..core.workers import run_async, tmdb_url_from_provider
@@ -21,6 +23,21 @@ from PyQt6.QtGui import QIcon, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import QApplication, QDialog,QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QVBoxLayout, QWidget
 from datetime import datetime, timedelta
 
+
+
+#: Rows let go at once past which what malloc holds free is handed back.
+TRIM_ROWS = 20_000
+
+
+def _let_go_work() -> int:
+    """(the pool) Every client's lists held for nothing let go
+    (providers/client.let_go_lists) and, once many rows went, what malloc
+    held of them handed back to the system (core/mem_report.trim)."""
+    from ..providers.client import let_go_lists
+    rows = let_go_lists()
+    if rows >= TRIM_ROWS:
+        mem_report.trim()
+    return rows
 
 class _DetailMixin:
     """MainWindow mixin: the detail panel (poster, metadata, cast) and the EPG now/next panel."""
@@ -566,16 +583,38 @@ class _DetailMixin:
         s = "".join(c if c.isalnum() else " " for c in s)
         return " ".join(s.split())
 
+    #: How long the actor lookup keeps the whole catalogue after it was last
+    #: asked; then it is let go (_let_go_lists) - #57: 200,000 films held a
+    #: quarter of a gigabyte to the end of the session.
+    CATALOG_KEEP_S = 300.0
+
     def _ensure_full_catalog(self, callback) -> None:
         if self._full_catalog is not None:
+            self._full_catalog_used = time.monotonic()
             callback(self._full_catalog)
             return
 
         norm = self._normalize_title
+        client = self.client
+        # Let go for nothing asking (_let_go_lists): read back from what the
+        # source holds - its copy on disk, at least as new as the one let
+        # go - not the whole catalogue asked of the provider again. A
+        # Refresh or another source forgets it (_full_catalog_gone None).
+        gone = getattr(self, "_full_catalog_gone", None)
+        again = gone is not None and gone() is client
+
+        def held(name: str) -> list | None:
+            fn = getattr(client, name, None)
+            got = fn() if again and callable(fn) else None
+            return got[0] if got else None
 
         def fetch():
-            vod = self.client.vod_streams(None) or []
-            series = self.client.series_list(None) or []
+            vod = held("held_vod")
+            if vod is None:
+                vod = client.vod_streams(None) or []
+            series = held("held_series")
+            if series is None:
+                series = client.series_list(None) or []
             # Each title normalised once, here, for every cast member asked
             # about after: on the GUI thread, a big catalogue took a second.
             return [(it, kind, norm(it.get("name") or it.get("title") or ""))
@@ -583,10 +622,39 @@ class _DetailMixin:
                     for it in rows]
 
         def done(items):
-            self._full_catalog = items
+            if getattr(self, "client", None) is client:
+                self._full_catalog = items
+                self._full_catalog_used = time.monotonic()
+                self._full_catalog_gone = None
             callback(items)
 
         run_async(self.pool, fetch, done, lambda _e: callback([]))
+
+    def _let_go_lists(self) -> None:
+        """(the minute's tick) The actor lookup's catalogue let go once it
+        was not asked for CATALOG_KEEP_S - only where the source reads it
+        back from its copy on disk (a client that LETS_GO; a portal's would
+        be paged through again) - then, on the pool, every list the clients
+        hold for nothing (providers/client.let_go_lists), and what malloc
+        held of them handed back. TV mode's search index the same way
+        (tv_screens.SearchScreen.let_go)."""
+        catalog, client = self._full_catalog, getattr(self, "client", None)
+        if (catalog is not None
+                and getattr(client, "LETS_GO", False)
+                and time.monotonic() - getattr(self, "_full_catalog_used", 0.0)
+                >= self.CATALOG_KEEP_S):
+            # Freed on the pool, not here: a quarter of a million tuples.
+            box = [catalog]
+            self._full_catalog = None
+            self._full_catalog_gone = weakref.ref(client)
+            del catalog
+            run_async(self.pool, box.clear, lambda _r: None, lambda _e: None)
+        # TV mode's search holds every channel, film and series whole.
+        page = getattr(self, "_tv_page", None)
+        search = page.screens.get("search") if page is not None else None
+        if search is not None:
+            search.let_go(self.CATALOG_KEEP_S)
+        run_async(self.pool, _let_go_work, lambda _r: None, lambda _e: None)
 
     def _title_matches(self, cnorm: str, norm_titles: set,
                        long_titles: list) -> bool:

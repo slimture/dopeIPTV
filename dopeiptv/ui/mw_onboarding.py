@@ -475,7 +475,7 @@ class _OnboardingMixin:
         self.setWindowTitle(self._base_title)
         self._last_cat = {}
         self._recent_cache = {}
-        self._full_catalog = None
+        self._full_catalog = self._full_catalog_gone = None
         self._search_index_cache = {}
         self.xmltv = XmltvGuide(self.client, None, cache_path=None)
         for name in ("_guide_source_changed", "_sp_source_changed", "_pf_source_changed",

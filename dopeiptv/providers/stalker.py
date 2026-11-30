@@ -1047,6 +1047,16 @@ class StalkerClient(Mirrored, ListCache):
         return ([r for r in rows if isinstance(r, dict) and "series_id" in r],
                 cats if isinstance(cats, list) else [])
 
+    def held_vod(self) -> tuple[list[dict], list[dict]] | None:
+        """Every film and their categories when the whole list was read
+        already (memory or the disk copy), else None - never a request."""
+        rows = self.held(("vod", "list", "*"))
+        if not isinstance(rows, list):
+            return None
+        cats = self.held(("vod_categories",))
+        return ([r for r in rows if isinstance(r, dict) and "stream_id" in r],
+                cats if isinstance(cats, list) else [])
+
     def _series_module(self) -> str:
         """Where the portal keeps series: a module of their own
         (type=series), or among the films with is_series=1 (type=vod)."""

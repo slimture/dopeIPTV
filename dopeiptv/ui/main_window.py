@@ -330,6 +330,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Settings sync between a person's computers (off until started).
         self._init_sync()
         self._full_catalog: list | None = None
+        # The source whose actor catalogue was let go (mw_detail._let_go_lists),
+        # read back from what it holds when asked again.
+        self._full_catalog_gone = None
         self._poster_refresh_timer = QTimer(self)
         self._poster_refresh_timer.setSingleShot(True)
         self._poster_refresh_timer.timeout.connect(self._flush_poster_refresh)
@@ -1303,7 +1306,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             if clear is not None:
                 clear()
         # Whole-catalogue copies built from the previous fetch (or provider).
-        self._full_catalog = None
+        self._full_catalog = self._full_catalog_gone = None
         self._search_index_cache = {}
         if force:
             self._search_source_refreshed()   # the Search page reads it anew
@@ -1354,7 +1357,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # all of them.
         self._last_cat = {"live": None}
         self._recent_cache = {}
-        self._full_catalog = None
+        self._full_catalog = self._full_catalog_gone = None
         self._search_index_cache = {}
         # Its own guide, made here: nothing downloaded, nothing on disk.
         self.xmltv = XmltvGuide(self.client, None, cache_path=None,

@@ -312,6 +312,54 @@ def test_search_in_tv_mode_forgets_the_profile_before():
     page.deleteLater()
 
 
+def test_tv_search_lets_its_index_go_and_reads_it_back():
+    """TV mode's search holds every channel, film and series whole: let go
+    once it was not searched for a while and the screen is not shown (#57),
+    and searched again, the films and series read back from what the source
+    holds - not asked of the provider again."""
+    from dopeiptv.ui import tv_mode
+    _app()
+    win = _Win()
+    asked: list[str] = []
+
+    class Kept(_Client):
+        LETS_GO = True
+
+        def vod_streams(self, cid=None):
+            asked.append("vod_streams")
+            return super().vod_streams(cid)
+
+        def held_vod(self):
+            asked.append("held_vod")
+            return super().vod_streams(None), []
+
+        def held_series(self):
+            asked.append("held_series")
+            return [], []
+    win.client = Kept()
+    page = tv_mode.TvPage(win)
+    search = page.screen("search")
+    search.type("film")
+    search.search()
+    assert _wait(win, lambda: search._index is not None)
+    assert asked == ["vod_streams"]
+    search.let_go(300)
+    assert search._index is not None                 # searched a moment ago
+    search._index_used -= 300
+    search.let_go(300)
+    assert search._index is None
+    search.search()
+    assert _wait(win, lambda: search._index is not None)
+    assert asked == ["vod_streams", "held_vod", "held_series"]
+    assert [r["name"] for r in search._index["vod"]] == ["Film", "Film adult"]
+    # A source that cannot read it back keeps it.
+    Kept.LETS_GO = False
+    search._index_used -= 300
+    search.let_go(300)
+    assert search._index is not None
+    page.deleteLater()
+
+
 class _Prof:
     def __init__(self, pid, name, pin=""):
         self.id, self.name, self._pin, self.kids = pid, name, pin, False

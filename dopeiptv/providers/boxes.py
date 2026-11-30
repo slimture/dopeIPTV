@@ -531,6 +531,13 @@ class BoxClient(OfflineClient):
             return None
         return self.series_list(None), self.series_categories()
 
+    def held_vod(self) -> tuple[list[dict], list[dict]] | None:
+        """The films and their categories as loaded already, or None while
+        the catalogue is not in (or due again) - never a request."""
+        if not self._loaded or self._stale:
+            return None
+        return self.vod_streams(None), self.vod_categories()
+
     def link_ready(self, method: str, ident: int | str) -> bool:
         """Whether a play address answers at once: the channels are in, or
         the last try to load them failed a moment ago (no new try yet)."""

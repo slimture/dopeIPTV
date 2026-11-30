@@ -443,7 +443,7 @@ class _OfflineMixin:
 
     def _off_reload(self) -> None:
         """The lists, the places and the guide as the client in use has them."""
-        self._full_catalog = None
+        self._full_catalog = self._full_catalog_gone = None
         self._search_index_cache = {}
         try:
             self.refresh_playlist(force=False)
@@ -485,7 +485,7 @@ class _OfflineMixin:
         if d is not None and listed is not None and listed == frozenset(
                 i.ident for i in d.items() if i.source == getattr(client, "source", "")):
             return                      # what the lists show already: nothing reset
-        self._full_catalog = None
+        self._full_catalog = self._full_catalog_gone = None
         self._search_index_cache = {}
         try:
             if getattr(self, "mode", "") in ("vod", "series") \

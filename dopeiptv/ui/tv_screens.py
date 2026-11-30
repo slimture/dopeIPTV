@@ -13,6 +13,9 @@ Right in the list go to the season before or after, Up to the row.
 
 from __future__ import annotations
 
+import time
+import weakref
+
 from PyQt6 import sip
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QPen
@@ -611,6 +614,10 @@ class SearchScreen(TvScreen):
         self._index: dict[str, list] | None = None
         self._index_gen = 0
         self._loading = False
+        # When the index was last searched, and the source whose index was
+        # let go for nothing searching (let_go): read back from what it holds.
+        self._index_used = 0.0
+        self._index_gone: weakref.ref | None = None
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(350)
@@ -667,14 +674,26 @@ class SearchScreen(TvScreen):
         w, client = self.w, self.w.client
         keeps = {k: w._catalog_filter(k) for k in ("live", "vod", "series")}
         kids, gen = _kids(w), self._index_gen
+        # Let go for nothing searching: the films and series read back from
+        # what the source holds (its copy on disk), not asked of it again.
+        gone = self._index_gone
+        again = gone is not None and gone() is client
+
+        def held(name: str) -> list | None:
+            fn = getattr(client, name, None)
+            got = fn() if again and callable(fn) else None
+            return got[0] if got else None
 
         def work():
             out: dict[str, list] = {}
-            for kind, fn, id_key in (("live", client.live_streams, "stream_id"),
-                                     ("vod", client.vod_streams, "stream_id"),
-                                     ("series", client.series_list, "series_id")):
+            for kind, fn, id_key, kept in (
+                    ("live", client.live_streams, "stream_id", None),
+                    ("vod", client.vod_streams, "stream_id", "held_vod"),
+                    ("series", client.series_list, "series_id", "held_series")):
                 try:
-                    rows = fn(None) or []
+                    rows = (held(kept) if kept else None)
+                    if rows is None:
+                        rows = fn(None) or []
                 except Exception:
                     rows = []
                 out[kind] = [r for r in rows if r.get(id_key) is not None and keeps[kind](r)
@@ -692,8 +711,26 @@ class SearchScreen(TvScreen):
             return              # made for the profile before (rebuild)
         self._loading = False
         self._index = dict(index or {})
+        self._index_used = time.monotonic()
+        self._index_gone = None
         if self.query:
             self.search()
+
+    def let_go(self, keep_s: float) -> None:
+        """(the window's minute) The index - every channel, film and series
+        the search looks through, held whole - let go once it was not
+        searched for *keep_s* while the screen is not shown; read back from
+        what the source holds when it is searched again (#57). Only for a
+        source that reads its lists back from its copy on disk (LETS_GO)."""
+        client = getattr(self.w, "client", None)
+        if (self._index is None or self.isVisible() or self._loading
+                or not getattr(client, "LETS_GO", False)
+                or time.monotonic() - self._index_used < keep_s):
+            return
+        box = [self._index]                 # freed on the pool, not here
+        self._index = None
+        self._index_gone = weakref.ref(client)
+        run_async(self.w.pool, box.clear, lambda _r: None, lambda _e: None)
 
     def rebuild(self) -> None:
         """Another profile (mw_profiles): what it searches is read again -
@@ -715,6 +752,7 @@ class SearchScreen(TvScreen):
         if self._index is None:
             self._load_index()
             return
+        self._index_used = time.monotonic()
         found = []
         for kind, title in (("live", tr("fav_channels")), ("vod", tr("nav_movies")),
                             ("series", tr("nav_series"))):
