@@ -407,7 +407,10 @@ def _start(pool: QThreadPool, w: Worker, on_done: Callable,
     _ACTIVE_WORKERS.add(w)
     w.signals.finished.connect(
         lambda: _ACTIVE_WORKERS.discard(w), ct)
-    pool.start(w, priority)
+    if priority:
+        pool.start(w, priority)
+    else:
+        pool.start(w)               # run_async's work: started as it always was
     return w
 
 
