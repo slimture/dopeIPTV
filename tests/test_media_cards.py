@@ -220,6 +220,52 @@ def test_every_painted_view_shares_one_budget_of_scaled_pictures(app):
         b.deleteLater()
 
 
+
+def test_a_first_click_on_a_page_scrolled_down_picks_the_card_clicked(app):
+    """A click gives the list its focus before the press is read: a first
+    row chosen then scrolled the page, and the card clicked moved from under
+    the pointer (Home's History, a place's grid). The page stays, the card
+    clicked is the one chosen and played; Tab still starts at the first."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from dopeiptv.ui import media_cards as mc
+    for layout in ("list", "poster"):
+        page = mc.PlacePage("Movies")
+        view = mc.CardView(None, layout)
+        page.set_content(view)
+        view.set_items(_cards(120, image=False))
+        page.resize(760, 520)
+        page.show()
+        page.activateWindow()
+        _spin(app, 20)
+        played = []
+        view.activated.connect(lambda c, out=played: out.append(c.key))
+        bar = page.area.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        _spin(app)
+        held = bar.value()
+        assert held > 0, layout
+        row = 110
+        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton,
+                         pos=view.visualRect(view.model_.index(row, 0)).center())
+        _spin(app)
+        assert view.hasFocus(), layout
+        assert bar.value() == held, layout              # the page did not move
+        assert view.currentIndex().row() == row, layout
+        assert played == [f"k{row}"], layout            # the card clicked plays
+        # Tab into an untouched list still starts at its first card, shown.
+        other = mc.CardView(None, layout)
+        page.set_content(other)
+        other.set_items(_cards(120, image=False))
+        _spin(app, 20)
+        bar.setValue(bar.maximum())
+        _spin(app)
+        other.setFocus(Qt.FocusReason.TabFocusReason)
+        _spin(app)
+        assert other.currentIndex().row() == 0, layout
+        assert bar.value() < bar.maximum(), layout      # brought into view
+        page.close()
+
 def test_the_global_pixmap_cache_is_kept_small():
     from dopeiptv import app as app_module
     assert app_module.PIXMAP_CACHE_KB <= 32 * 1024

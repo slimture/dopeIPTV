@@ -981,6 +981,7 @@ class _PaintedView(QListView):
         self.playing_key = ""
         self.click_plays: Callable[[], bool] | None = None
         self._host: QScrollArea | None = None
+        self._pressing = False
         self._ahead: tuple | None = None
         self._fit_h = -1
         self.clicked.connect(self._clicked)
@@ -1195,7 +1196,7 @@ class _PaintedView(QListView):
     def _current_moved(self, cur, _prev) -> None:
         it = self.model_.item_at(cur.row()) if cur.isValid() else None
         self.current_item_changed.emit(it)
-        if cur.isValid() and self._host is not None:
+        if cur.isValid() and self._host is not None and not self._pressing:
             self.moved.emit(self.visualRect(cur))
 
     def keyPressEvent(self, e) -> None:
@@ -1222,7 +1223,13 @@ class _PaintedView(QListView):
             self.back.emit()
             e.accept()
             return
-        super().mousePressEvent(e)
+        # The row pressed is where the pointer is: the page is not scrolled
+        # to it, or the release would land on another row.
+        self._pressing = True
+        try:
+            super().mousePressEvent(e)
+        finally:
+            self._pressing = False
 
     def mouseDoubleClickEvent(self, e) -> None:
         e.accept()
@@ -1248,7 +1255,13 @@ class _PaintedView(QListView):
 
     def focusInEvent(self, e) -> None:
         super().focusInEvent(e)
-        if not self.currentIndex().isValid() and self.model_.rowCount():
+        # A click gives the focus before its press is read: a first row
+        # chosen here scrolled the page (a hosted view reveals its current
+        # row) and moved the row clicked from under the pointer. The press
+        # chooses; only the keyboard's focus starts at the first row, as
+        # Qt's own focus-in does.
+        if e.reason() != Qt.FocusReason.MouseFocusReason \
+                and not self.currentIndex().isValid() and self.model_.rowCount():
             self.setCurrentIndex(self.model_.index(0, 0))
         self.viewport().update()
 

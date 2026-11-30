@@ -859,6 +859,8 @@ class TimelineView(_RowList):
 
     def focusInEvent(self, e) -> None:
         super().focusInEvent(e)
+        if e.reason() == Qt.FocusReason.MouseFocusReason:
+            return                      # the click chooses its own row
         cur = self.currentIndex()
         if cur.isValid() and isinstance(self.model_.item_at(cur.row()), Heading):
             nxt = self.model_.index(cur.row() + 1, 0)

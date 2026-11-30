@@ -634,6 +634,44 @@ def test_historys_kind_plates_and_buttons_are_one_width_row_under_row(app):
         page.close()
 
 
+
+def test_a_first_click_in_history_on_a_scrolled_page_picks_the_row_clicked(app):
+    """History's first click: the list's focus came first, chose the row
+    under "Today" and scrolled the page to it, so the row clicked moved away
+    and the click went to another. The page stays and the row clicked is
+    the one chosen; Tab still steps over the heading to the first title."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from dopeiptv.ui.media_cards import Card
+    from dopeiptv.ui.mitt_page import Heading
+    page = _page(app, size=(760, 600))
+    try:
+        page.activateWindow()
+        rows = [Heading(key="h", title="Today")] + [Card(key=f"k{i}", title=f"T{i}") for i in range(40)]
+        page.set_section("history", rows)
+        _spin(app, 0.4)
+        tl = page.timeline
+        played = []
+        page.activated.connect(lambda s, c: played.append(c.key))
+        bar = page.place.area.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        _spin(app)
+        held = bar.value()
+        assert held > 0
+        QTest.mouseClick(tl.viewport(), Qt.MouseButton.LeftButton,
+                         pos=tl.visualRect(tl.model_.index(30, 0)).center())
+        _spin(app)
+        assert bar.value() == held
+        assert tl.currentIndex().row() == 30
+        assert played == ["k29"]                        # row 30 is the 30th title
+        tl.clearFocus()
+        tl.setCurrentIndex(tl.model_.index(-1, 0))
+        tl.setFocus(Qt.FocusReason.TabFocusReason)
+        _spin(app)
+        assert tl.current_item().key == "k0"            # never the heading
+    finally:
+        page.close()
+
 def test_the_parts_are_mirrored_right_to_left(app):
     from PyQt6.QtCore import QRect
     from dopeiptv.ui import mitt_page as mp

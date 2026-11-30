@@ -28,6 +28,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   Play again) is as wide as the widest of them in your language, and every
   kind (Channel, Movie, Radio, Episode) as wide as the widest of those -
   they were each as wide as their own word.
+- The first click in Home's History - and in a place's grid of posters,
+  Local files, Recordings and Radio - picked another row than the one
+  clicked when the page was scrolled down: the list's focus came first,
+  chose its first row and scrolled the page to it, moving the row clicked
+  from under the pointer. The page now stays put and the row clicked is
+  the one chosen; Tab still starts at the first row.
 
 ### Changed
 
