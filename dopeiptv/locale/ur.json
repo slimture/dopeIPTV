@@ -872,6 +872,7 @@
   "set_page_av": "تصویر اور آواز",
   "set_page_av_sub": "زبانیں، سب ٹائٹلز اور تصویر کیسی دکھتی ہے۔",
   "set_next_stream_note": "اگلی اسٹریم شروع کرنے سے لاگو ہوتا ہے۔",
+  "setting_hwdec_linux_note": "Linux پر {direct} پوری طرح صرف dopeIPTV کے دوبارہ شروع ہونے کے بعد لاگو ہوتا ہے۔",
   "set_card_decoding": "ڈیکوڈنگ",
   "set_page_guide_sub": "پروگرام گائیڈ کیسی دکھتی ہے، اور اس کا وقت۔",
   "delay_later": "{time} بعد",

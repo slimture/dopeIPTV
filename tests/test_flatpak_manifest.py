@@ -132,3 +132,12 @@ def test_the_flatpak_plays_with_the_mpv_the_other_linux_packages_build():
     # libplacebo is built before the mpv that links it.
     text = _manifest()
     assert text.index("  - name: libplacebo\n") < text.index("  - name: mpv\n")
+
+
+def test_the_flatpak_takes_the_same_vaapi_patch():
+    block = _module("mpv")
+    assert "type: patch\n" in block
+    assert "path: ../linux-media/mpv-vaapi-drm.patch" in block
+    assert os.path.isfile(os.path.join(ROOT, "packaging", "linux-media", "mpv-vaapi-drm.patch"))
+    # After the source it patches.
+    assert block.index("type: git") < block.index("type: patch")

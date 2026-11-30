@@ -112,6 +112,16 @@ modules:
         url: https://github.com/mpv-player/mpv.git
         tag: v0.42.0
         commit: b0841e8c4d156b8403dc1876c4cbd9011eb583f3
+      # VA-API on the GPU's render node (zero-copy's device, which the app
+      # hands mpv) without the whole DRM output upstream ties it to - the
+      # same one line the AppImage and the .deb build with.
+      - type: patch
+        path: ../linux-media/mpv-vaapi-drm.patch
+      # A build rule, no code: mpv still names itself by its tag, not
+      # "-dirty" (nothing to do where the tree carries no git).
+      - type: shell
+        commands:
+          - git update-index --assume-unchanged meson.build 2>/dev/null || true
 
   # --- Kerberos' GSSAPI library: Qt's network library (QtNetwork - the
   #     socket a second start hands its command over) links

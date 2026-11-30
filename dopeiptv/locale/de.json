@@ -872,6 +872,7 @@
   "set_page_av": "Bild & Ton",
   "set_page_av_sub": "Sprachen, Untertitel und wie das Bild aussieht.",
   "set_next_stream_note": "Gilt ab dem nächsten Stream, den Sie starten.",
+  "setting_hwdec_linux_note": "Unter Linux wirkt {direct} vollständig erst nach einem Neustart von dopeIPTV.",
   "set_card_decoding": "Dekodierung",
   "set_page_guide_sub": "Wie die Programmübersicht aussieht und ihre Zeiten.",
   "delay_later": "{time} später",

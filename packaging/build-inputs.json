@@ -84,6 +84,13 @@
       "sources": [
         {"url": "https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz"}
       ]
+    },
+    "libdrm-source": {
+      "what": "libdrm 2.4.134's source: its headers alone, which mpv's zero-copy VA-API path builds against in the Linux packages (packaging/linux-media/build.sh deletes the library; the host's runs). The release tarball; its signature was checked against Simon Ser's release key (34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48, from gitlab.freedesktop.org/emersion.gpg).",
+      "sha256": "ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95",
+      "sources": [
+        {"url": "https://dri.freedesktop.org/libdrm/libdrm-2.4.134.tar.xz"}
+      ]
     }
   },
   "git": {

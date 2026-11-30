@@ -31,7 +31,7 @@ def _linux_job() -> str:
 def test_every_source_is_a_pinned_one():
     pins = json.loads(_read(PINS))
     src = _read(BUILD)
-    for name in ("ffmpeg-source", "dav1d-source"):
+    for name in ("ffmpeg-source", "dav1d-source", "libdrm-source"):
         entry = pins["inputs"][name]
         assert re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]), name
         assert all(s["url"].startswith("https://") for s in entry["sources"]), name
@@ -132,3 +132,24 @@ def test_the_spec_takes_that_libmpv_and_ffmpeg_alone(tmp_path, monkeypatch):
         pass
     else:
         raise AssertionError("a missing libmpv was not refused")
+
+
+def test_zero_copy_is_built_in_and_takes_no_libdrm_of_its_own():
+    """VA-API's zero-copy (DMA-BUF interop) and VA-API on the GPU's render
+    node: libdrm's headers alone, the library deleted, mpv's one-line patch
+    applied (the Flatpak takes the same), each checked in the build."""
+    src = _read(BUILD)
+    assert 'rm -f "$DRM_HEADERS"/lib/libdrm*.so*' in src
+    assert 'PKG_CONFIG_PATH="$PKG_CONFIG_PATH:$DRM_HEADERS/lib/pkgconfig"' in src
+    assert 'git -C "$WORK/mpv" apply "$ROOT/packaging/linux-media/mpv-vaapi-drm.patch"' in src
+    assert "-Dvaapi-drm=enabled" in src
+    assert "for sym in VAAPI VAAPI_DRM DMABUF_INTEROP_GL VDPAU CUDA_HWACCEL CUDA_INTEROP; do" in src
+    assert 'has "$needed" "libdrm"' in src and 'ls "$PREFIX"/lib/libdrm*.so*' in src
+    # The headers are built after FFmpeg and libplacebo, which link this
+    # system's libdrm as before.
+    assert src.index('say "libdrm') > src.index('say "libplacebo"') > src.index('say "FFmpeg"')
+    patch = _read(os.path.join(ROOT, "packaging", "linux-media", "mpv-vaapi-drm.patch"))
+    removed = [ln for ln in patch.splitlines() if ln.startswith("-") and not ln.startswith("---")]
+    added = [ln for ln in patch.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    assert removed == ["-    get_option('vaapi-drm').require(libva.found() and features['drm']))"]
+    assert added == ["+    get_option('vaapi-drm').require(libva.found() and drm.found()))"]

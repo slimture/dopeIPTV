@@ -872,6 +872,7 @@
   "set_page_av": "Picha na sauti",
   "set_page_av_sub": "Lugha, manukuu na jinsi picha inavyoonekana.",
   "set_next_stream_note": "Hutumika kuanzia mtiririko unaofuata utakaouanzisha.",
+  "setting_hwdec_linux_note": "Kwenye Linux, {direct} hufanya kazi kikamilifu baada ya dopeIPTV kuanzishwa upya.",
   "set_card_decoding": "Usimbuaji",
   "set_page_guide_sub": "Jinsi mwongozo wa vipindi unavyoonekana, na muda wake.",
   "delay_later": "baadaye kwa {time}",

@@ -872,6 +872,7 @@
   "set_page_av": "Slika i zvuk",
   "set_page_av_sub": "Jezici, titlovi i izgled slike.",
   "set_next_stream_note": "Vrijedi od sljedećeg prijenosa koji pokrenete.",
+  "setting_hwdec_linux_note": "Na Linuxu {direct} u potpunosti vrijedi tek nakon ponovnog pokretanja dopeIPTV-a.",
   "set_card_decoding": "Dekodiranje",
   "set_page_guide_sub": "Izgled TV vodiča i njegovo vrijeme.",
   "delay_later": "{time} kasnije",

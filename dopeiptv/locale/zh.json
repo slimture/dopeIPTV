@@ -872,6 +872,7 @@
   "set_page_av": "画面与声音",
   "set_page_av_sub": "语言、字幕以及画面的显示效果。",
   "set_next_stream_note": "从下一个开始播放的流起生效。",
+  "setting_hwdec_linux_note": "在 Linux 上，{direct} 需在 dopeIPTV 重新启动后才会完全生效。",
   "set_card_decoding": "解码",
   "set_page_guide_sub": "节目指南的外观及其时间。",
   "delay_later": "推迟 {time}",

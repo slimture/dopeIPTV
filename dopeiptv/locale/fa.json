@@ -872,6 +872,7 @@
   "set_page_av": "تصویر و صدا",
   "set_page_av_sub": "زبان‌ها، زیرنویس‌ها و ظاهر تصویر.",
   "set_next_stream_note": "از پخش بعدی که اجرا می‌کنید اعمال می‌شود.",
+  "setting_hwdec_linux_note": "در لینوکس، {direct} تنها پس از راه‌اندازی دوبارهٔ dopeIPTV به‌طور کامل اعمال می‌شود.",
   "set_card_decoding": "رمزگشایی",
   "set_page_guide_sub": "ظاهر راهنمای برنامه‌ها و زمان‌بندی آن.",
   "delay_later": "{time} دیرتر",

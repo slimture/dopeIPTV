@@ -12,9 +12,42 @@ from PyQt6.QtGui import QColor, QImage, QOpenGLContext, QPainter
 from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
+from ..core import hwdec
 from ..core.log import log
 from ..i18n import tr
 from .players import _libmpv, _register_error_callback, numeric_c
+
+
+def hwdec_choice(owner) -> str:
+    """The decode mode a surface plays with: DOPEIPTV_HWDEC, else the
+    setting staged on it (``hwdec_pref``), else the CPU."""
+    return (os.environ.get("DOPEIPTV_HWDEC")
+            or getattr(owner, "hwdec_pref", None)
+            or hwdec.OFF)
+
+
+def make_render_context(core, proc_fn, choice: str, open_device=None, lib=None):
+    """mpv's OpenGL render context against the GL context current now, and
+    the GPU's render node it was handed (core/hwdec.RenderDevice: none
+    unless hardware decoding is chosen on Linux) - closed by the caller once
+    the context is freed. A context that will not be made with the node is
+    made without it: zero-copy is a nicety, the picture is not. *lib*: the
+    python-mpv module the caller plays with (its own, so a caller's is the
+    one used)."""
+    mpv_lib = lib if lib is not None else _libmpv
+    device = (open_device or hwdec.RenderDevice.open)(choice)
+    params = device.params()
+    try:
+        return device, mpv_lib.MpvRenderContext(
+            core, "opengl", opengl_init_params={"get_proc_address": proc_fn}, **params)
+    except Exception as e:
+        device.close()
+        if not params:
+            raise
+        log.warning("mpv render context: not with the GPU's render node (%s): "
+                    "made without it - VA-API's zero-copy is off", e)
+    return hwdec.RenderDevice(), mpv_lib.MpvRenderContext(
+        core, "opengl", opengl_init_params={"get_proc_address": proc_fn})
 
 
 def gui_render_tuned() -> bool:
@@ -117,9 +150,10 @@ def build_core(owner, tuned: bool = False):
             # to RAM for upload as a normal texture, which works with any GL
             # context and any GPU that has a decoder.
             # Priority: env override > user setting > software default.
-            "hwdec": (os.environ.get("DOPEIPTV_HWDEC")
-                      or getattr(owner, "hwdec_pref", None)
-                      or "no"),
+            # Direct (zero-copy) tries copy-back after it where this libmpv
+            # takes a list (core/hwdec.py).
+            "hwdec": hwdec.mpv_value(hwdec_choice(owner),
+                                     getattr(_libmpv, "MPV_VERSION", None)),
             # Safety net for those who opt into hardware decoding: if the
             # hardware DECODER fails (unsupported codec on this GPU, a
             # corrupt stream, a driver hiccup), drop to software after a
@@ -457,10 +491,14 @@ class _MpvGLWidget(QOpenGLWidget):
         recreating the mpv instance - the stream and audio never stop."""
         self._proc_address_fn = _libmpv.MpvGlGetProcAddressFn(
             self._get_proc_address)
-        self._ctx = _libmpv.MpvRenderContext(
-            self.mpv, "opengl",
-            opengl_init_params={
-                "get_proc_address": self._proc_address_fn})
+        # VA-API's zero-copy on Linux: the GPU's render node, named by the
+        # EGL context current here (core/hwdec.py) - opened only while
+        # hardware decoding is chosen, closed with this context.
+        old = getattr(self, "_hw_device", None)
+        if old is not None:
+            old.close()
+        self._hw_device, self._ctx = make_render_context(
+            self.mpv, self._proc_address_fn, hwdec_choice(self))
         # mpv fires this render-update callback from its OWN render thread.
         # On Linux/macOS emitting a Qt signal from there is fine (Qt posts a
         # queued repaint). On Windows that cross-thread signal emit access-
@@ -495,6 +533,12 @@ class _MpvGLWidget(QOpenGLWidget):
             except Exception as e:
                 log.info("VID render context free (%s): ctx.free failed: %s",
                          reason, e)
+        # The GPU's render node goes with the context that held it, never
+        # before: VA-API decodes through it until free() returned.
+        device = getattr(self, "_hw_device", None)
+        self._hw_device = None
+        if device is not None:
+            device.close()
 
     def _paint_mirror(self) -> None:
         """Render the OWNER's mpv render context into this mirror's own FBO

@@ -872,6 +872,7 @@
   "set_page_av": "चित्र और ध्वनि",
   "set_page_av_sub": "भाषाएँ, उपशीर्षक और चित्र कैसा दिखता है।",
   "set_next_stream_note": "अगली स्ट्रीम शुरू करने से लागू होता है।",
+  "setting_hwdec_linux_note": "Linux पर {direct} पूरी तरह तभी लागू होता है जब dopeIPTV दोबारा शुरू होता है।",
   "set_card_decoding": "डिकोडिंग",
   "set_page_guide_sub": "कार्यक्रम गाइड कैसी दिखती है, और उसका समय।",
   "delay_later": "{time} बाद",

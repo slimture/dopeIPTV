@@ -872,6 +872,7 @@
   "set_page_av": "תמונה וצליל",
   "set_page_av_sub": "שפות, כתוביות ואיך התמונה נראית.",
   "set_next_stream_note": "חל מהשידור הבא שתפעילו.",
+  "setting_hwdec_linux_note": "ב-Linux, {direct} נכנס לתוקף מלא רק לאחר הפעלה מחדש של dopeIPTV.",
   "set_card_decoding": "פענוח",
   "set_page_guide_sub": "איך מדריך התוכניות נראה, והתזמון שלו.",
   "delay_later": "{time} מאוחר יותר",

@@ -872,6 +872,7 @@
   "set_page_av": "화면 및 소리",
   "set_page_av_sub": "언어, 자막, 화면 표시 방식.",
   "set_next_stream_note": "다음에 시작하는 스트림부터 적용됩니다.",
+  "setting_hwdec_linux_note": "Linux에서는 dopeIPTV를 다시 시작한 후에 {direct} 설정이 완전히 적용됩니다.",
   "set_card_decoding": "디코딩",
   "set_page_guide_sub": "프로그램 가이드의 모양과 시간 조정.",
   "delay_later": "{time} 늦게",

@@ -872,6 +872,7 @@
   "set_page_av": "Изображение и звук",
   "set_page_av_sub": "Языки, субтитры и вид изображения.",
   "set_next_stream_note": "Действует со следующей запущенной трансляции.",
+  "setting_hwdec_linux_note": "В Linux {direct} полностью действует только после перезапуска dopeIPTV.",
   "set_card_decoding": "Декодирование",
   "set_page_guide_sub": "Вид телепрограммы и её время.",
   "delay_later": "на {time} позже",

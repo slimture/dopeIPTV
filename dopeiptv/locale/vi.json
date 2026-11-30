@@ -872,6 +872,7 @@
   "set_page_av": "Hình ảnh & âm thanh",
   "set_page_av_sub": "Ngôn ngữ, phụ đề và cách hình ảnh hiển thị.",
   "set_next_stream_note": "Áp dụng từ luồng tiếp theo bạn mở.",
+  "setting_hwdec_linux_note": "Trên Linux, {direct} chỉ có hiệu lực đầy đủ sau khi khởi động lại dopeIPTV.",
   "set_card_decoding": "Giải mã",
   "set_page_guide_sub": "Cách hiển thị lịch phát sóng và thời gian của nó.",
   "delay_later": "muộn hơn {time}",

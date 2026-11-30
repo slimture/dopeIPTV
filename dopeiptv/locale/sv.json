@@ -872,6 +872,7 @@
   "set_page_av": "Bild & ljud",
   "set_page_av_sub": "Språk, undertexter och hur bilden ser ut.",
   "set_next_stream_note": "Gäller från nästa ström du startar.",
+  "setting_hwdec_linux_note": "På Linux gäller {direct} helt först när dopeIPTV har startats om.",
   "set_card_decoding": "Avkodning",
   "set_page_guide_sub": "Hur programguiden ser ut, och dess tider.",
   "delay_later": "{time} senare",

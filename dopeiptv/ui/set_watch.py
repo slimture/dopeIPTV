@@ -11,6 +11,7 @@ Settings window's SettingsContext (ui/mw_settings.py).
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
 
 from PyQt6 import sip
@@ -292,6 +293,10 @@ def build_audio(ctx: SettingsContext) -> None:
     c = audio.card(tr("set_card_decoding"))
     c.row(tr("setting_hwdec"), hwdec_box, tr("setting_hwdec_hint"))
     c.note(tr("set_next_stream_note"))
+    if sys.platform.startswith("linux"):
+        # Direct's zero-copy needs the GPU's render node handed to a new
+        # render context, and EGL on X11, both at a start (core/hwdec.py).
+        c.note(tr("setting_hwdec_linux_note").format(direct=tr("option_hwdec_direct")))
     # How the picture is drawn (media/video_thread.py): this copy's
     # default (off in a release on macOS) until the person chooses;
     # read when the player is made.

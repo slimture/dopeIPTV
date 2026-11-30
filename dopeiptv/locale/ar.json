@@ -872,6 +872,7 @@
   "set_page_av": "الصورة والصوت",
   "set_page_av_sub": "اللغات والترجمات وشكل الصورة.",
   "set_next_stream_note": "يُطبَّق بدءًا من البث التالي الذي تشغّله.",
+  "setting_hwdec_linux_note": "على Linux، لا يسري {direct} بالكامل إلا بعد إعادة تشغيل dopeIPTV.",
   "set_card_decoding": "فكّ التشفير",
   "set_page_guide_sub": "شكل دليل البرامج وتوقيته.",
   "delay_later": "متأخر بـ {time}",

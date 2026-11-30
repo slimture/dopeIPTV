@@ -346,6 +346,13 @@ Nothing a build runs or ships is "whatever is newest that day":
   mpv asks for a newer libplacebo now and then (`meson.build`); its tag and
   commit go in `libplacebo`. Run the script in an Ubuntu 22.04 root
   (`debootstrap jammy`) before pushing: a test build takes it on every run.
+  Zero-copy (VA-API's frames to OpenGL as DMA-BUFs) needs libdrm 2.4.114's
+  headers, newer than Ubuntu 22.04's: `libdrm-source` is built into a folder
+  of its own and its library deleted (the host's libdrm runs), and mpv's
+  `packaging/linux-media/mpv-vaapi-drm.patch` - one line - lets VA-API on a
+  render node ask for those headers alone, not the whole DRM output. A new
+  mpv release: check the patch still applies (the build stops if not); a
+  newer libdrm: its signature against Simon Ser's key, as the entry says.
   The Flatpak builds the same mpv and libplacebo in its manifest
   (`packaging/flatpak/`, by tag and commit) on the freedesktop runtime's
   FFmpeg: move them there in the same change -

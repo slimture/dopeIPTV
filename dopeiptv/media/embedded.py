@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget, QPushButton,
 )
 
-from ..core import channel_prefs, night_mode, stream_address
+from ..core import channel_prefs, hwdec, night_mode, stream_address
 from ..core.log import log
 from ..core.nerd import CertificateUnchecked
 from ..core.privacy import for_log, url_for_log
@@ -42,6 +42,12 @@ from .tracks import TracksMixin, _delay_key, _set_forced_only, _subtitle_to_load
 from .video_surface import _MpvGLWidget  # noqa: F401
 from .video_thread import make_video_surface, swap_for_fallback
 from ..ui.theme import P
+
+
+def _mpv_api() -> tuple[int, int] | None:
+    """libmpv's client API version (core/hwdec.mpv_value reads it)."""
+    from .players import _libmpv
+    return getattr(_libmpv, "MPV_VERSION", None)
 
 
 def _is_bare_arrow(modifiers) -> bool:
@@ -1839,7 +1845,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # default is software ('no'); hardware is opt-in for those who want
         # it, and DOPEIPTV_HWDEC still wins over the setting.
         try:
-            m["hwdec"] = self._hwdec_base()
+            m["hwdec"] = hwdec.mpv_value(self._hwdec_base(), _mpv_api())
         except Exception:
             pass
 

@@ -68,7 +68,7 @@ from PyQt6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 from ..core import video_mode
 from ..core.log import log
 from .players import _libmpv, _register_error_callback
-from .video_surface import _MpvGLWidget, build_core
+from .video_surface import _MpvGLWidget, build_core, hwdec_choice, make_render_context
 
 #: How long the window's thread waits for the render thread's GL context and
 #: mpv render context at the first show, before it gives up on them.
@@ -755,10 +755,15 @@ class _Renderer(QThread):
     *release* and *stop* are called from other threads."""
 
     def __init__(self, core, offscreen: QOffscreenSurface | None, fmt: QSurfaceFormat | None,
-                 name: str, told: "_Told", gl: Any = None) -> None:
+                 name: str, told: "_Told", gl: Any = None, hwdec: str = "no") -> None:
         super().__init__()
         self.setObjectName(name)
         self._core = core
+        # The decode mode the render context is made for: with hardware
+        # decoding on Linux it gets the GPU's render node (core/hwdec.py),
+        # held until the context is freed.
+        self._hwdec = hwdec
+        self._device: Any = None
         self._gl = gl if gl is not None else _QtGL(offscreen, fmt)
         self._told = told
         self._wake = threading.Event()
@@ -864,8 +869,8 @@ class _Renderer(QThread):
         try:
             self._proc_fn = _libmpv.MpvGlGetProcAddressFn(self._get_proc_address)
             with gl.section():
-                rctx = _libmpv.MpvRenderContext(
-                    self._core, "opengl", opengl_init_params={"get_proc_address": self._proc_fn})
+                self._device, rctx = make_render_context(self._core, self._proc_fn,
+                                                         self._hwdec, lib=_libmpv)
         except Exception as e:
             self.error = f"mpv render context: {type(e).__name__}: {e}"
             gl.abandon()
@@ -893,6 +898,10 @@ class _Renderer(QThread):
             # ends the callbacks itself; rctx keeps ours alive until then.
             gl.free(rctx)
             self.rctx = None
+            # The render node only after mpv let go of its context.
+            device, self._device = self._device, None
+            if device is not None:
+                device.close()
 
     def _clear_black(self) -> None:
         if self._glClearColor is not None and self._glClear is not None:
@@ -1511,7 +1520,8 @@ class ThreadedVideoSurface(QWidget):
             return
         self._gl = gl
         self._ending.gl = gl
-        r = _Renderer(self.mpv, self._offscreen, None, self._name, self._told, gl=gl)
+        r = _Renderer(self.mpv, self._offscreen, None, self._name, self._told, gl=gl,
+                      hwdec=hwdec_choice(self))
         self._renderer = r
         self._ending.renderer = r
         r.start()

@@ -666,6 +666,21 @@ def main() -> int:
         except Exception:
             pass
 
+    # Hardware decoding "On - direct" (zero-copy): VA-API's frames reach
+    # OpenGL through EGL, which Qt's X11 plugin draws with only when asked
+    # (Wayland is EGL already). Any profile's choice counts - which one
+    # plays is known only later - and only where this system has an EGL.
+    # A QT_XCB_GL_INTEGRATION the person set is theirs. core/hwdec.py.
+    if sys.platform.startswith("linux"):
+        try:
+            from .core import hwdec
+            s = QSettings(ORG, ORG)
+            wanted = hwdec.egl_wanted(hwdec.hwdec_values(s.allKeys(), s.value))
+            if wanted and hwdec.egl_present() and hwdec.choose_egl(os.environ, True):
+                log.info("hardware decoding direct: Qt draws through EGL on X11")
+        except Exception:
+            pass
+
     # Settings -> Appearance -> Size of text and controls: Qt scales the
     # whole interface, so text, icons and rows stay in proportion. Read
     # before QApplication, like the X11 choice above; a QT_SCALE_FACTOR the

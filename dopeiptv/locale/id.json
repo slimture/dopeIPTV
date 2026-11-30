@@ -872,6 +872,7 @@
   "set_page_av": "Gambar & suara",
   "set_page_av_sub": "Bahasa, subtitle, dan tampilan gambar.",
   "set_next_stream_note": "Berlaku mulai siaran berikutnya yang Anda putar.",
+  "setting_hwdec_linux_note": "Di Linux, {direct} baru berlaku sepenuhnya setelah dopeIPTV dimulai ulang.",
   "set_card_decoding": "Dekode",
   "set_page_guide_sub": "Tampilan panduan acara dan pengaturan waktunya.",
   "delay_later": "{time} lebih lambat",

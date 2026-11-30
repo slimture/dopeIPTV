@@ -75,10 +75,12 @@ ninja --version
 say "sources (packaging/build-inputs.json)"
 python3 -I "$PINS" fetch ffmpeg-source "$WORK/ffmpeg.tar.xz"
 python3 -I "$PINS" fetch dav1d-source "$WORK/dav1d.tar.xz"
-rm -rf "$WORK/ffmpeg" "$WORK/dav1d"
-mkdir -p "$WORK/ffmpeg" "$WORK/dav1d"
+python3 -I "$PINS" fetch libdrm-source "$WORK/libdrm.tar.xz"
+rm -rf "$WORK/ffmpeg" "$WORK/dav1d" "$WORK/libdrm"
+mkdir -p "$WORK/ffmpeg" "$WORK/dav1d" "$WORK/libdrm"
 tar -xJf "$WORK/ffmpeg.tar.xz" -C "$WORK/ffmpeg" --strip-components=1
 tar -xJf "$WORK/dav1d.tar.xz" -C "$WORK/dav1d" --strip-components=1
+tar -xJf "$WORK/libdrm.tar.xz" -C "$WORK/libdrm" --strip-components=1
 clone nv-codec-headers "$WORK/nv-codec-headers"
 # libplacebo's submodules come at the commits its tag names (verified above
 # through the tag's own commit).
@@ -133,7 +135,35 @@ meson setup "$WORK/libplacebo/build" "$WORK/libplacebo" --prefix="$PREFIX" --lib
   -Ddemos=false -Dtests=false -Dbench=false -Dfuzz=false
 ninja -C "$WORK/libplacebo/build" install >/dev/null
 
+say "libdrm's headers (for mpv alone, never bundled)"
+# mpv's zero-copy path - VA-API's frames handed to OpenGL as DMA-BUFs, no
+# copy through memory (dmabuf-interop-gl) - and VA-API on a DRM render node
+# need libdrm 2.4.114's headers; this system has 2.4.113. Built into a
+# folder of their own, the library itself deleted: mpv takes only
+# drm_fourcc.h from it (meson's partial_dependency), links no libdrm, and the
+# host's libdrm is the one any process runs with.
+DRM_HEADERS="$WORK/drm-headers"
+rm -rf "$DRM_HEADERS"
+meson setup "$WORK/libdrm/build" "$WORK/libdrm" --prefix="$DRM_HEADERS" --libdir=lib \
+  --buildtype=release -Dintel=disabled -Dradeon=disabled -Damdgpu=disabled \
+  -Dnouveau=disabled -Dvmwgfx=disabled -Domap=disabled -Dexynos=disabled \
+  -Dfreedreno=disabled -Dtegra=disabled -Dvc4=disabled -Detnaviv=disabled \
+  -Dcairo-tests=disabled -Dman-pages=disabled -Dvalgrind=disabled \
+  -Dtests=false -Dudev=false >/dev/null
+ninja -C "$WORK/libdrm/build" install >/dev/null
+rm -f "$DRM_HEADERS"/lib/libdrm*.so*
+
 say "mpv (libmpv alone)"
+# VA-API on a DRM render node (the app hands mpv its GPU's node, so VA-API
+# needs no X11 or Wayland of its own) asks upstream for the whole DRM output
+# - libdisplay-info as well - though it uses neither: one line asks for
+# libdrm's headers alone (packaging/linux-media/mpv-vaapi-drm.patch; the
+# Flatpak takes the same patch).
+git -C "$WORK/mpv" apply "$ROOT/packaging/linux-media/mpv-vaapi-drm.patch"
+# A build rule, no code: mpv still names itself by its tag (v0.42.0), not
+# "-dirty" in Nerd > Diagnostics and the error report.
+git -C "$WORK/mpv" update-index --assume-unchanged meson.build
+PKG_CONFIG_PATH="$PKG_CONFIG_PATH:$DRM_HEADERS/lib/pkgconfig" \
 meson setup "$WORK/mpv/build" "$WORK/mpv" --prefix="$PREFIX" --libdir=lib \
   --buildtype=release --default-library=shared \
   -Dlibmpv=true -Dcplayer=false -Dtests=false -Dfuzzers=false \
@@ -143,7 +173,7 @@ meson setup "$WORK/mpv/build" "$WORK/mpv" --prefix="$PREFIX" --libdir=lib \
   -Dsdl2-audio=disabled -Dsdl2-video=disabled -Dsdl2-gamepad=disabled \
   -Djack=disabled -Dopenal=disabled \
   -Dgl=enabled -Degl=enabled -Dx11=enabled -Dlcms2=enabled -Dzimg=enabled \
-  -Dvaapi=enabled -Dvaapi-x11=enabled -Dvdpau=enabled \
+  -Dvaapi=enabled -Dvaapi-x11=enabled -Dvaapi-drm=enabled -Dvdpau=enabled \
   -Dcuda-hwaccel=enabled -Dcuda-interop=enabled \
   -Dlibbluray=enabled -Ddvdnav=enabled -Dcdda=enabled -Duchardet=enabled \
   -Dlibavdevice=enabled -Dpulse=enabled -Dalsa=enabled
@@ -200,9 +230,18 @@ done
 for demuxer in hls dash mpegts; do
   has "$demuxers" " $demuxer " || fail "no $demuxer demuxer"
 done
-# libmpv was built with the hardware decoding it offers.
+# libmpv was built with the hardware decoding it offers - zero-copy's
+# DMA-BUF interop and VA-API on a render node among it.
 conf=$(cat "$WORK/mpv/build/config.h")
-for sym in VAAPI VDPAU CUDA_HWACCEL; do
+for sym in VAAPI VAAPI_DRM DMABUF_INTEROP_GL VDPAU CUDA_HWACCEL CUDA_INTEROP; do
   has "$conf" "#define HAVE_$sym 1" || fail "libmpv was built without $sym"
 done
-echo "built: $(basename "$LIBMPV") (mpv $(pkg-config --modversion mpv)), FFmpeg $("$FF" -hide_banner -version | sed -n '1s/ffmpeg version \([^ ]*\).*/\1/p'), against this system's libva (VA-API $SYSTEM_LIBVA)"
+# ...and links no libdrm of its own: the headers were all it took.
+needed=$(readelf -d "$LIBMPV")
+if has "$needed" "libdrm"; then
+  fail "libmpv links libdrm: it was to take its headers alone"
+fi
+if ls "$PREFIX"/lib/libdrm*.so* >/dev/null 2>&1; then
+  fail "a libdrm was built into PREFIX: the packages must take the host's"
+fi
+echo "built: $(basename "$LIBMPV") (mpv $(sed -n 's/.*VERSION "\(.*\)".*/\1/p' "$WORK/mpv/build/common/version.h"), client API $(pkg-config --modversion mpv)), FFmpeg $("$FF" -hide_banner -version | sed -n '1s/ffmpeg version \([^ ]*\).*/\1/p'), against this system's libva (VA-API $SYSTEM_LIBVA)"

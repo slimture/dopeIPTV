@@ -872,6 +872,7 @@
   "set_page_av": "映像と音声",
   "set_page_av_sub": "言語、字幕、映像の見え方。",
   "set_next_stream_note": "次に開始する配信から適用されます。",
+  "setting_hwdec_linux_note": "Linux では、{direct} は dopeIPTV を再起動したあとで完全に有効になります。",
   "set_card_decoding": "デコード",
   "set_page_guide_sub": "番組表の見た目と時刻の調整。",
   "delay_later": "{time}遅く",

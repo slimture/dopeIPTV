@@ -872,6 +872,7 @@
   "set_page_av": "Beeld en geluid",
   "set_page_av_sub": "Talen, ondertitels en hoe het beeld eruitziet.",
   "set_next_stream_note": "Geldt vanaf de volgende stream die je start.",
+  "setting_hwdec_linux_note": "Op Linux werkt {direct} pas volledig nadat dopeIPTV opnieuw is gestart.",
   "set_card_decoding": "Decodering",
   "set_page_guide_sub": "Hoe de programmagids eruitziet, en de tijden.",
   "delay_later": "{time} later",

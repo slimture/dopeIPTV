@@ -1444,6 +1444,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "set_page_av": {"en": "Picture & sound"},
     "set_page_av_sub": {"en": "Languages, subtitles and how the picture looks."},
     "set_next_stream_note": {"en": "Applies from the next stream you start."},
+    "setting_hwdec_linux_note": {"en": "On Linux, {direct} takes full effect once dopeIPTV starts again."},
     "set_card_decoding": {"en": "Decoding"},
     "set_page_guide_sub": {"en": "How the programme guide looks, and its timing."},
     "delay_later": {"en": "{time} later"},
