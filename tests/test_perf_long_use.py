@@ -141,7 +141,13 @@ DO = {"zap": zap, "places": place, "settings": settings, "cast": cast, "series":
 
 def alive(types=False):
     wait(0.05)
+    # A collection deletes a finished worker's signals later (deleteLater),
+    # and PyQt lets go of their connected slots only then: those slots stay
+    # in gc.get_objects() torn down - empty name, no module - until the next
+    # pass. More of them on Python 3.14, whose collector runs in steps. So
+    # each collection's deletes are carried out before the count.
     for _ in range(3):
+        gc.collect()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
         pump(2)
     gc.collect()

@@ -220,7 +220,12 @@ The tools the numbers above came from:
 - **What stays.** `len(window.findChildren(QObject))`,
   `QApplication.allWidgets()`, `topLevelWidgets()` and a count of
   `gc.get_objects()` by type, after `sendPostedEvents(DeferredDelete)` and
-  `gc.collect()`; `tracemalloc.take_snapshot().compare_to(..., "traceback")`
+  `gc.collect()` taken in turns a few times - a collection deletes a
+  finished worker's signals with `deleteLater`, and their slots stay in
+  the count, torn down (a function with an empty name and no module),
+  until those deletes are carried out: a few hundred objects after a burst
+  of zaps on Python 3.14, which looked like a leak and was not;
+  `tracemalloc.take_snapshot().compare_to(..., "traceback")`
   says where what stays was allocated. Count without touching the objects:
   reading an attribute of a PyQt class can make its enums and methods
   there and then.

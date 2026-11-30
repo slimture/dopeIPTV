@@ -1210,16 +1210,19 @@ jobs:
           ENT="packaging/macos-entitlements.plist"
           # Developer ID, hardened runtime and a secure timestamp: what
           # notarisation asks of every piece of code. Apple's timestamp
-          # server now and then does not answer, so each signature gets
-          # three tries.
+          # server now and then does not answer for a minute or more ("A
+          # timestamp was expected but was not found": three tries 5 s
+          # apart failed the Intel build on 30 November 2026), so each
+          # signature gets five tries, waiting longer each time - up to
+          # two and a half minutes in all.
           sign() {
-            for try in 1 2 3; do
+            for try in 1 2 3 4 5; do
               if codesign --force --timestamp --options runtime --keychain "$KC" \
                    --sign "$ID" "$@"; then
                 return 0
               fi
               echo "codesign failed (try $try): $*"
-              sleep 5
+              if [ "$try" -lt 5 ]; then sleep $((try * 15)); fi
             done
             echo "::error::could not sign $*"
             return 1
@@ -1277,7 +1280,12 @@ jobs:
           # submissions and busy days take longer: wait up to two hours.
           V=${{ steps.v.outputs.version }}
           DMG="dopeIPTV-${V}-macOS-${{ matrix.arch }}.dmg"
-          codesign --force --timestamp --keychain "$KC" --sign "$ID" "$DMG"
+          # The same timestamp server as the app's signatures: five tries.
+          for try in 1 2 3 4 5; do
+            codesign --force --timestamp --keychain "$KC" --sign "$ID" "$DMG" && break
+            if [ "$try" -eq 5 ]; then echo "::error::could not sign $DMG"; exit 1; fi
+            echo "codesign failed (try $try): $DMG"; sleep $((try * 15))
+          done
           # Only a release goes to Apple. A test build per push to testing
           # sent two more each time - six queued behind a new account's
           # first, slow review - and each waited two hours for nothing.
