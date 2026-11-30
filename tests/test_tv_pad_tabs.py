@@ -1,9 +1,9 @@
 """A game controller in TV mode as console apps have it (#49), and a page
 that stays seen under gamescope (#50).
 
-- LB/RB pick the tab before or after on the page - none past the first or
-  the last; the focus stays on the tabs when it was there, else goes into
-  the screen. The triggers step a list by a page there. Over the picture
+- LB/RB pick the tab before or after on the page, round from the last to
+  the first and back (#58); the focus stays on the tabs when it was there,
+  else goes into the screen. The triggers step a list by a page there. Over the picture
   they stay channel -/+ and rewind / fast forward (tests/test_tv_mode.py
   drives that through the window).
 - The page's legend says it with the pad's own shoulders while a pad is in
@@ -76,9 +76,19 @@ def test_the_shoulders_pick_the_tab_before_and_after():
     assert page.current == keys[2] and page.focus_widget() is page.tab(keys[2])   # on the tabs
     assert page.handle("tab_prev") and page.current == keys[1]
     assert page.handle("tab_prev") and page.current == keys[0]
-    assert page.handle("tab_prev") and page.current == keys[0]  # none before the first
+    assert page.handle("tab_prev") and page.current == keys[-1]  # round to the last (#58)
+    assert page.handle("tab_next") and page.current == keys[0]   # and back to the first
     page.show_screen(keys[-1])
-    assert page.handle("tab_next") and page.current == keys[-1]  # none after the last
+    assert page.handle("tab_next") and page.current == keys[0]
+
+
+def test_a_pads_shoulder_never_repeats_so_it_never_spins_round_the_tabs():
+    """#58 and #59: a held direction repeats, a held shoulder acts once."""
+    from dopeiptv.core import tv_input
+    assert "tab_prev" not in tv_input.PAD_REPEATS and "tab_next" not in tv_input.PAD_REPEATS
+    rep = tv_input.Repeater()
+    rep.press("rb", "tab_next", 0.0)
+    assert rep.due(5.0) == [] and rep.wait(5.0) is None
 
 
 def test_from_a_screen_that_is_no_tab():

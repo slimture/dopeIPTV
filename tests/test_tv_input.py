@@ -263,12 +263,57 @@ def test_evdev_reader_reads_a_fake_pad(tmp_path):
         assert _until(lambda: bool(reader._fds))
         ev = struct.Struct("llHHi")
         fd = os.open(fifo, os.O_WRONLY)
-        os.write(fd, ev.pack(0, 0, ti.EV_KEY, 0x221, 1) + ev.pack(0, 0, 0, 0, 0)
-                 + ev.pack(0, 0, ti.EV_KEY, 0x130, 1) + ev.pack(0, 0, ti.EV_ABS, ti.ABS_HAT0X, 1))
+        os.write(fd, ev.pack(0, 0, ti.EV_KEY, 0x221, 1) + ev.pack(0, 0, ti.EV_KEY, 0x221, 0)
+                 + ev.pack(0, 0, 0, 0, 0)
+                 + ev.pack(0, 0, ti.EV_KEY, 0x130, 1) + ev.pack(0, 0, ti.EV_ABS, ti.ABS_HAT0X, 1)
+                 + ev.pack(0, 0, ti.EV_ABS, ti.ABS_HAT0X, 0))
         assert _until(lambda: got == ["down", "ok", "right"]), got
+        time.sleep(ti.REPEAT_DELAY_S + 0.15)
+        assert got == ["down", "ok", "right"], got          # each let go: no repeat
+        # Held (#59): the hat down repeats until it comes back; a pad's own
+        # value-2 repeat of a direction is not sent on top of it.
+        os.write(fd, ev.pack(0, 0, ti.EV_ABS, ti.ABS_HAT0Y, 1)
+                 + ev.pack(0, 0, ti.EV_KEY, 0x220, 2))
+        assert _until(lambda: got.count("down") >= 4, secs=3.0), got
+        assert "up" not in got
+        os.write(fd, ev.pack(0, 0, ti.EV_ABS, ti.ABS_HAT0Y, 0))
+        time.sleep(0.1)
+        held = len(got)
+        time.sleep(ti.REPEAT_DELAY_S + 0.2)
+        assert len(got) == held, got                         # let go: it stops
         os.close(fd)
     finally:
         reader.halt()
+
+
+def test_a_held_direction_repeats_and_quickens():
+    """#59: a pad sends a held button and a stick's push once; the Repeater
+    repeats a direction as a keyboard's held arrow does - after a short
+    wait, quicker the longer it is held, never a burst after a late
+    wake-up - and nothing else."""
+    rep = ti.Repeater()
+    rep.press("dpad", "down", 10.0)
+    assert abs(rep.wait(10.0) - ti.REPEAT_DELAY_S) < 1e-9
+    assert rep.due(10.0 + ti.REPEAT_DELAY_S - 0.01) == []
+    assert rep.due(10.0 + ti.REPEAT_DELAY_S) == ["down"]
+    first = rep.wait(10.0 + ti.REPEAT_DELAY_S)
+    assert abs(first - ti.REPEAT_SLOW_S) < 1e-9
+    assert ti.Repeater.step(ti.REPEAT_DELAY_S + ti.REPEAT_RAMP_S + 5) == ti.REPEAT_FAST_S
+    assert ti.REPEAT_FAST_S < ti.Repeater.step(ti.REPEAT_DELAY_S + 0.5) < ti.REPEAT_SLOW_S
+    # A wake-up a whole second late: one repeat, the next from now.
+    late = 10.0 + ti.REPEAT_DELAY_S + 1.0
+    assert rep.due(late) == ["down"] and rep.wait(late) > 0
+    rep.release("dpad")
+    assert rep.due(100.0) == [] and rep.wait(100.0) is None
+    # Another action from the same key ends the one before; a button never repeats.
+    rep.press("stick", "left", 0.0)
+    rep.press("stick", "right", 0.1)
+    assert rep.due(1.0) == ["right"]
+    for action in ("ok", "back", "tab_next", "tab_prev", "ch_up", "red"):
+        r = ti.Repeater()
+        r.press("b", action, 0.0)
+        assert r.due(9.0) == [] and r.wait(9.0) is None, action
+    assert ti.PAD_REPEATS <= ti.REPEATABLE
 
 
 def test_sdl_buttons_and_axes():
@@ -313,6 +358,7 @@ class FakeSdl:
     """Just enough of pysdl2 for SdlReader: a queue of events."""
     SDL_INIT_GAMECONTROLLER = 0x2000
     SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONDOWN = 0x650, 0x651
+    SDL_CONTROLLERBUTTONUP = 0x652
     SDL_CONTROLLERDEVICEADDED, SDL_CONTROLLERDEVICEREMOVED = 0x653, 0x654
     SDL_Event = _Event
 
@@ -365,8 +411,10 @@ def test_sdl_reader_with_a_fake_sdl():
     sdl = FakeSdl([
         ("cdevice", {"type": s.SDL_CONTROLLERDEVICEADDED, "which": 0}),
         ("cbutton", {"type": s.SDL_CONTROLLERBUTTONDOWN, "which": 0, "button": 12}),
+        ("cbutton", {"type": s.SDL_CONTROLLERBUTTONUP, "which": 0, "button": 12}),
         ("caxis", {"type": s.SDL_CONTROLLERAXISMOTION, "which": 0, "axis": 0, "value": 32000}),
         ("caxis", {"type": s.SDL_CONTROLLERAXISMOTION, "which": 0, "axis": 0, "value": 31000}),
+        ("caxis", {"type": s.SDL_CONTROLLERAXISMOTION, "which": 0, "axis": 0, "value": 0}),
         ("cbutton", {"type": s.SDL_CONTROLLERBUTTONDOWN, "which": 0, "button": 1}),
     ])
     got: list[str] = []
@@ -374,10 +422,65 @@ def test_sdl_reader_with_a_fake_sdl():
     reader.start()
     try:
         assert _until(lambda: got == ["down", "right", "back"]), got
+        time.sleep(ti.REPEAT_DELAY_S + 0.15)
+        assert got == ["down", "right", "back"], got        # each let go: no repeat
     finally:
         reader.halt()
         reader.join(2)
     assert sdl.closed and sdl.quit
+
+
+def test_sdl_a_held_d_pad_and_stick_repeat_until_let_go():
+    """#59: a held D-pad button and a pushed stick go on through a list; let
+    go, they stop. Each repeat is said to be one (InputHub.repeat), so over
+    the picture it changes the channel once (ui/mw_tv.py)."""
+    s = FakeSdl
+    sdl = FakeSdl([
+        ("cdevice", {"type": s.SDL_CONTROLLERDEVICEADDED, "which": 0}),
+        ("cbutton", {"type": s.SDL_CONTROLLERBUTTONDOWN, "which": 0, "button": 12}),
+    ])
+    got: list[tuple[str, bool]] = []
+    reader = ti.SdlReader(lambda a: got.append((a, reader.repeat)), sdl)
+    reader.start()
+    try:
+        assert _until(lambda: len(got) >= 4, secs=3.0), got
+        assert got[0] == ("down", False) and all(g == ("down", True) for g in got[1:])
+        sdl.events.append(("cbutton", {"type": s.SDL_CONTROLLERBUTTONUP, "which": 0, "button": 12}))
+        time.sleep(0.15)
+        held = len(got)
+        time.sleep(ti.REPEAT_DELAY_S + 0.2)
+        assert len(got) == held, got
+        got.clear()
+        sdl.events.append(("caxis", {"type": s.SDL_CONTROLLERAXISMOTION, "which": 0,
+                                     "axis": 1, "value": -32000}))
+        assert _until(lambda: len(got) >= 3, secs=3.0), got
+        assert {a for a, _r in got} == {"up"}
+        sdl.events.append(("caxis", {"type": s.SDL_CONTROLLERAXISMOTION, "which": 0,
+                                     "axis": 1, "value": -1000}))
+        time.sleep(0.15)
+        held = len(got)
+        time.sleep(ti.REPEAT_DELAY_S + 0.2)
+        assert len(got) == held, got
+        # The shoulders act once however long they are held (#58).
+        got.clear()
+        sdl.events.append(("cbutton", {"type": s.SDL_CONTROLLERBUTTONDOWN, "which": 0, "button": 10}))
+        time.sleep(ti.REPEAT_DELAY_S + 0.4)
+        assert got == [("tab_next", False)], got
+    finally:
+        reader.halt()
+        reader.join(2)
+
+
+def test_the_hub_says_whether_an_action_is_a_repeat():
+    hub = ti.InputHub(lambda _a: None)
+    reader = ti._Reader(lambda _a: None, "t")
+    seen: list[tuple[str, bool]] = []
+    hub._emit = lambda a: seen.append((a, hub.repeat))
+    took = hub._from(reader)
+    took("down")
+    reader.repeat = True
+    took("down")
+    assert seen == [("down", False), ("down", True)]
 
 
 def test_hub_quiet_without_anything(tmp_path, monkeypatch):

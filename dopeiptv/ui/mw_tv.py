@@ -215,6 +215,7 @@ class _TvMixin:
     _tv_shown = False               # its page drawn at least once since it was asked
     _pause_wake: QTimer | None = None   # gamescope: a paused picture drawn again (#51)
     _overlay_wake = None                # gamescope: drawn while Steam's menu is up (#53)
+    _origin_keeper = None               # gamescope: every window at the corner (#60)
     _tv_restoring: _Before | None = None    # left, the window still on its way back
     _tv_sizes_later: list | None = None
 
@@ -573,12 +574,20 @@ class _TvMixin:
         if self._tv_hub is not None:
             self._tv_hub.stop()
 
+    #: The action being handled is a pad's held direction repeated (#59).
+    _tv_held = False
+
     def _tv_from_reader(self, action: str) -> None:
         """An action from a reader's thread: the pad it came from noted - the
-        legend names that pad's buttons (#44) - then as any other."""
+        legend names that pad's buttons (#44) - and whether it is a held
+        direction's repeat (#59), then as any other."""
         hub = self._tv_hub
         self._tv_pad_seen(str(getattr(hub, "last", "") or "") if hub is not None else "")
-        self._tv_input(action)
+        self._tv_held = bool(getattr(hub, "repeat", False)) if hub is not None else False
+        try:
+            self._tv_input(action)
+        finally:
+            self._tv_held = False
 
     def _tv_pad_seen(self, family: str) -> None:
         """What TV mode was run from last: a pad of *family* names its own
@@ -821,6 +830,11 @@ class _TvMixin:
                 self._channel_digit(str(n), from_player=True)
             return
         if action in ("up", "ch_up", "down", "ch_down"):
+            if live and self._tv_held:
+                # A pad's held direction (#59) goes on through a list; over
+                # the picture it changes the channel once - each channel a
+                # stream opened, never one after another by itself.
+                return
             if live:
                 self._tv_zap(1 if action in ("up", "ch_up") else -1)
                 return
@@ -1527,10 +1541,15 @@ class _TvMixin:
     def _gamescope_arm(self) -> None:
         """Under gamescope the window draws while Steam's menu is up - from
         the pointer leaving the window to its coming back (#53,
-        ui/gamescope_wake.py). Nowhere else."""
+        ui/gamescope_wake.py) - and every window is kept at the screen's
+        corner, where gamescope composites it, so the pointer lines up with
+        what is under it (#60, ui/gamescope_origin.py). Nowhere else."""
         from .tv_mode import under_gamescope
         if not under_gamescope() or self._overlay_wake is not None:
             return
+        from .gamescope_origin import OriginKeeper
         from .gamescope_wake import OverlayWake
+        self._origin_keeper = OriginKeeper(self)
+        self._origin_keeper.install()
         self._overlay_wake = OverlayWake(self, paused_video=self._gamescope_paused_video)
         self._overlay_wake.watch(self)

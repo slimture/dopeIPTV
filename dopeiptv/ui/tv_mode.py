@@ -979,15 +979,20 @@ class TvPage(QWidget):
 
     def step_tab(self, by: int) -> None:
         """The tab before (-1) or after (1) the one shown - a game
-        controller's shoulders, as console apps have them (#49); none past
-        the first or the last. The focus stays on the tabs when it was there,
-        else goes into the screen."""
+        controller's shoulders, as console apps have them (#49) - round from
+        the last to the first and from the first to the last (#58), as Steam's
+        Big Picture's top menu does. A pad's shoulder acts once per press
+        (core/tv_input.PAD_REPEATS), so a held one never spins round them.
+        The focus stays on the tabs when it was there, else goes into the
+        screen."""
         keys = [key for key, _label in self.TABS]
+        if not keys:
+            return
         if self.current in keys:
-            i = keys.index(self.current) + by
+            i = (keys.index(self.current) + by) % len(keys)
         else:
             i = 0 if by > 0 else len(keys) - 1
-        if not 0 <= i < len(keys) or keys[i] == self.current:
+        if keys[i] == self.current:
             return
         on_tabs = self.focus_widget() in self.tabs
         self.show_screen(keys[i], focus=not on_tabs)

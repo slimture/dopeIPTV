@@ -356,6 +356,20 @@ assert played[-1].endswith(f"/{ch.chans.items()[1]['stream_id']}.ts"), played
 w._tv_input("tab_prev")
 assert until(lambda: played[-1] == here), played
 assert w._tv_watching and page.current == "channels"
+# A pad's held direction (#59) repeats through a list; over the picture it
+# changes the channel once - a repeat opens no stream.
+n = len(played)
+hub = type("Hub", (), {"last": "xbox", "repeat": True})()
+w._tv_hub = hub
+w._tv_from_reader("up")
+QApplication.processEvents()
+assert len(played) == n and played[-1] == here and not w._tv_held
+hub.repeat = False
+w._tv_from_reader("up")                         # a press: the channel up
+assert until(lambda: len(played) > n and played[-1] != here), played
+w._tv_input("down")
+assert until(lambda: played[-1] == here), played
+w._tv_hub = None
 w._tv_input("back")
 w._tv_input("back")
 assert until(lambda: not w._tv_watching)

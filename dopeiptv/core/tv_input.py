@@ -58,6 +58,18 @@ REPEATABLE: frozenset[str] = frozenset({
     "ch_down", "fast_forward", "rewind", "tab_prev", "tab_next"})
 #: What a pad's shoulder stands for over the picture: the channel.
 OVER_PICTURE: dict[str, str] = {"tab_prev": "ch_down", "tab_next": "ch_up"}
+#: What a game controller's held direction repeats (#59): the D-pad's and the
+#: left stick's - SDL sends a held button once and a stick's push once, and a
+#: pad sends no repeats of its own the way a keyboard does. Never a button:
+#: a held shoulder does not spin round the tabs (#58), nor zap on and on.
+PAD_REPEATS: frozenset[str] = frozenset({"up", "down", "left", "right"})
+#: How long a direction is held before it repeats, how often it repeats at
+#: first and at most, and how long it is held to get from the one to the
+#: other: short moves stay exact, a long list goes fast.
+REPEAT_DELAY_S = 0.35
+REPEAT_SLOW_S = 0.14
+REPEAT_FAST_S = 0.05
+REPEAT_RAMP_S = 1.5
 
 Emit = Callable[[str], None]
 
@@ -252,6 +264,58 @@ def lirc_socket(env: dict[str, str] | None = None) -> str | None:
 
 # -- game controllers -------------------------------------------------------------
 
+class Repeater:
+    """A pad's held directions, repeated as a keyboard's held arrow is
+    (#59): REPEAT_DELAY_S after the press, then every REPEAT_SLOW_S,
+    quickening to REPEAT_FAST_S the longer it is held - until it is let go
+    (the button up, the stick back). Only PAD_REPEATS repeat. Pure: the
+    clock is passed in, a reader asks ``due`` and sleeps ``wait``."""
+
+    def __init__(self) -> None:
+        self._held: dict[Any, tuple[str, float, float]] = {}
+
+    def press(self, key: Any, action: str, now: float) -> None:
+        """*action* began from the button or axis *key*: held from *now*
+        (another action from it ends the one before)."""
+        if action in PAD_REPEATS:
+            self._held[key] = (action, now, now + REPEAT_DELAY_S)
+        else:
+            self._held.pop(key, None)
+
+    def release(self, key: Any) -> None:
+        self._held.pop(key, None)
+
+    def clear(self) -> None:
+        self._held.clear()
+
+    @staticmethod
+    def step(held: float) -> float:
+        """The time to the next repeat of a direction held *held* seconds."""
+        ramp = min(1.0, max(0.0, (held - REPEAT_DELAY_S) / REPEAT_RAMP_S))
+        return REPEAT_SLOW_S + (REPEAT_FAST_S - REPEAT_SLOW_S) * ramp
+
+    def due(self, now: float) -> list[str]:
+        """The held directions to repeat at *now* (each at most once)."""
+        return [action for _key, action in self.due_keys(now)]
+
+    def due_keys(self, now: float) -> list[tuple[Any, str]]:
+        """(key, direction) of each held direction to repeat at *now*."""
+        out: list[tuple[Any, str]] = []
+        for key, (action, since, at) in list(self._held.items()):
+            if now >= at:
+                out.append((key, action))
+                step = self.step(now - since)
+                # Late (a slow wake-up): the next from now, never a burst.
+                self._held[key] = (action, since, at + step if at + step > now else now + step)
+        return out
+
+    def wait(self, now: float) -> float | None:
+        """Seconds to the next repeat; None while nothing is held."""
+        if not self._held:
+            return None
+        return max(0.0, min(at for _a, _s, at in self._held.values()) - now)
+
+
 class PadState:
     """Where a pad's hat and sticks point, so a push counts once: past
     PUSH a direction goes, back under RELEASE it may go again."""
@@ -261,6 +325,10 @@ class PadState:
 
     def __init__(self) -> None:
         self._at: dict[str, int] = {}
+
+    def pointing(self, name: str) -> int:
+        """Where the axis *name* points now: -1, 1, or 0 (let go)."""
+        return self._at.get(name, 0)
 
     def axis(self, name: str, value: float, neg: str, pos: str) -> list[str]:
         """*value* (-1..1) of the axis *name*: [*neg*] or [*pos*] when it
@@ -329,6 +397,10 @@ def evdev_event(etype: int, code: int, value: int, pad: PadState,
     return []
 
 
+#: Each axis a pad's direction comes from, by its evdev code - the key a
+#: held direction is repeated under (Repeater).
+EVDEV_AXES: dict[int, str] = {ABS_HAT0X: "hx", ABS_HAT0Y: "hy", ABS_X: "sx", ABS_Y: "sy"}
+
 _JS = re.compile(r"js\d{1,4}")
 _EVENT_NODE = re.compile(r"event\d{1,4}")
 
@@ -374,6 +446,10 @@ SDL_BUTTONS: dict[int, str] = {
     11: "up", 12: "down", 13: "left", 14: "right",    # D-pad
 }
 SDL_AXIS_LEFTX, SDL_AXIS_LEFTY, SDL_TRIGGER_LEFT, SDL_TRIGGER_RIGHT = 0, 1, 4, 5
+#: Each SDL axis' name in PadState - the key a held direction is repeated
+#: under.
+SDL_AXES: dict[int, str] = {SDL_AXIS_LEFTX: "sx", SDL_AXIS_LEFTY: "sy",
+                            SDL_TRIGGER_LEFT: "lt", SDL_TRIGGER_RIGHT: "rt"}
 
 
 #: A pad's family, for the buttons TV mode names on screen in place of the
@@ -467,9 +543,40 @@ class _Reader(threading.Thread):
         #: The family of the pad the actions being sent come from; "" for a
         #: remote (InputHub.last).
         self.family = ""
+        #: The action being sent is a held direction's repeat (#59), not a
+        #: press (InputHub.repeat).
+        self.repeat = False
+        self._rep = Repeater()
+        #: The family of the pad each held key is on.
+        self._rep_family: dict[Any, str] = {}
 
     def halt(self) -> None:
         self._halt.set()
+
+    def _held(self, key: Any, actions: list[str], let_go: bool) -> None:
+        """A pad's button or axis *key* sent *actions*, or (*let_go*) was let
+        go: what is held is repeated until then (Repeater)."""
+        if actions:
+            self._rep.press(key, actions[-1], time.monotonic())
+            self._rep_family[key] = self.family
+        elif let_go:
+            self._rep.release(key)
+
+    def _repeat_due(self) -> None:
+        """Send the held directions that are due again."""
+        for key, action in self._rep.due_keys(time.monotonic()):
+            self.family = self._rep_family.get(key, self.family)
+            self.repeat = True
+            try:
+                self._send([action])
+            finally:
+                self.repeat = False
+
+    def _repeat_wait(self, most: float) -> float:
+        """How long to wait for the next event: *most*, or less while a
+        direction is held."""
+        left = self._rep.wait(time.monotonic())
+        return most if left is None else min(most, left)
 
     def _send(self, actions: list[str]) -> None:
         for a in actions:
@@ -593,17 +700,21 @@ class EvdevReader(_Reader):
                     self._halt.wait(1.0)
                     continue
                 try:
-                    ready, _w, _x = select.select(list(self._fds), [], [], 0.5)
+                    ready, _w, _x = select.select(list(self._fds), [], [],
+                                                  self._repeat_wait(0.5))
                 except OSError:
                     ready = []
                 for fd in ready:
                     self._read(fd)
+                self._repeat_due()
         finally:
             for fd in list(self._fds):
                 self._close(fd)
 
     def _close(self, fd: int) -> None:
         self._fds.pop(fd, None)
+        for key in [k for k in self._rep._held if isinstance(k, tuple) and k[0] == fd]:
+            self._rep.release(key)      # unplugged while held
         try:
             os.close(fd)
         except OSError:
@@ -620,7 +731,16 @@ class EvdevReader(_Reader):
         _path, pad, ranges, self.family = self._fds.get(fd, ("", PadState(), {}, XBOX))
         for off in range(0, len(data) - _EVENT.size + 1, _EVENT.size):
             _s, _us, etype, code, value = _EVENT.unpack_from(data, off)
-            self._send(evdev_event(etype, code, value, pad, ranges))
+            actions = evdev_event(etype, code, value, pad, ranges)
+            if etype == EV_KEY and code in EVDEV_BUTTONS:
+                if value == 2 and EVDEV_BUTTONS[code] in PAD_REPEATS:
+                    continue            # a pad's own repeat: the Repeater's own
+                if value != 2:
+                    self._held((fd, "k", code), actions, value == 0)
+            elif etype == EV_ABS and code in EVDEV_AXES:
+                name = EVDEV_AXES[code]
+                self._held((fd, "a", name), actions, pad.pointing(name) == 0)
+            self._send(actions)
 
 
 class SdlReader(_Reader):
@@ -644,9 +764,13 @@ class SdlReader(_Reader):
         log.info("tv input: game controllers through SDL2")
         pads: dict[int, tuple[Any, PadState, str]] = {}
         ev = sdl.SDL_Event()
+        button_up = getattr(sdl, "SDL_CONTROLLERBUTTONUP", None)
         try:
             while not self._halt.is_set():
-                if not sdl.SDL_WaitEventTimeout(ctypes.byref(ev), 250):
+                wait_ms = max(1, int(self._repeat_wait(0.25) * 1000))
+                got = sdl.SDL_WaitEventTimeout(ctypes.byref(ev), wait_ms)
+                self._repeat_due()
+                if not got:
                     continue
                 t = ev.type
                 if t == sdl.SDL_CONTROLLERDEVICEADDED:
@@ -659,17 +783,29 @@ class SdlReader(_Reader):
                         pads[int(jid)] = (c, PadState(), pad_family(text, _sdl_type(sdl, c)))
                         log.info("tv input: game controller %s", text)
                 elif t == sdl.SDL_CONTROLLERDEVICEREMOVED:
-                    got = pads.pop(int(ev.cdevice.which), None)
-                    if got is not None:
-                        sdl.SDL_GameControllerClose(got[0])
+                    which = int(ev.cdevice.which)
+                    pad_gone = pads.pop(which, None)
+                    for key in [k for k in self._rep._held if k[0] == which]:
+                        self._rep.release(key)      # unplugged while held
+                    if pad_gone is not None:
+                        sdl.SDL_GameControllerClose(pad_gone[0])
                 elif t == sdl.SDL_CONTROLLERBUTTONDOWN:
                     action = sdl_button(ev.cbutton.button)
                     if action:
                         self.family = pads.get(int(ev.cbutton.which), (None, None, XBOX))[2]
+                        self._held((int(ev.cbutton.which), "b", int(ev.cbutton.button)),
+                                   [action], False)
                         self._send([action])
+                elif button_up is not None and t == button_up:
+                    self._rep.release((int(ev.cbutton.which), "b", int(ev.cbutton.button)))
                 elif t == sdl.SDL_CONTROLLERAXISMOTION:
-                    _c, pad, self.family = pads.get(int(ev.caxis.which), (None, PadState(), XBOX))
-                    self._send(sdl_axis(ev.caxis.axis, ev.caxis.value, pad))
+                    which = int(ev.caxis.which)
+                    _c, pad, self.family = pads.get(which, (None, PadState(), XBOX))
+                    actions = sdl_axis(ev.caxis.axis, ev.caxis.value, pad)
+                    name = SDL_AXES.get(int(ev.caxis.axis))
+                    if name:
+                        self._held((which, "a", name), actions, pad.pointing(name) == 0)
+                    self._send(actions)
         finally:
             for c, _pad, _fam in pads.values():
                 try:
@@ -713,6 +849,10 @@ class InputHub:
         #: The family of the pad the last action came from; "" when it came
         #: from a remote (LIRC). The window reads it as the action arrives.
         self.last = ""
+        #: The last action was a held direction's repeat (#59): the window
+        #: reads it as the action arrives - over the picture a held
+        #: direction changes the channel once, not on and on.
+        self.repeat = False
 
     @property
     def running(self) -> list[str]:
@@ -740,6 +880,7 @@ class InputHub:
 
         def took(action: str) -> None:
             self.last = reader.family
+            self.repeat = reader.repeat
             emit(action)
         return took
 

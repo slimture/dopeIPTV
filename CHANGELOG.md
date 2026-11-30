@@ -9,6 +9,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- Under Steam's Gaming Mode (gamescope) the mouse pointer missed what it
+  pointed at in the regular window - a little in the main window, by
+  hundreds of pixels in Settings (#60). Gamescope shows the focused window
+  as if it stood at the screen's corner, and the pointer landed shifted by
+  where the window really was. Every window is now kept at the corner
+  there; nothing changes on other desktops.
 - Posters and channel logos went blank and stayed so: scrolled to the
   bottom of a long category, every picture scrolled past was still
   fetched first, and each one that came in pushed a picture on screen out
@@ -64,6 +70,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   "1 of 1 connections in use: dopeIPTV 0, other devices 1". Diagnostics
   said "0 of 1" while another app played, because the provider had not
   been asked since the app started.
+- TV mode: LB and RB go round the tabs - RB on the last tab to the first,
+  LB on the first to the last (#58).
 - Teletext and stream analysis say so when rewinding live channels is off
   (Settings > Playback), with where to turn it on, rather than naming a
   Nerd setting that was not the reason.
@@ -159,6 +167,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Added
 
+- TV mode: holding the D-pad or the left stick keeps moving through a list,
+  as a held arrow key does - after a short wait, faster the longer it is
+  held (#59). Over the picture a held direction changes the channel once
+  per press, so no stream after stream is opened by itself.
 - dopeiptv.org can count how many copies of dopeIPTV are in use - all
   copies ever, today, this week, this month and this year, and how many of
   a month's new ones are still in use months on - without an id: the
