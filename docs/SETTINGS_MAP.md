@@ -127,6 +127,9 @@ or "Shared" and where the shared one lives. Nerd's rows only while it is on.
   `server_id`, `connections`), `mac` (Stalker); a SAT>IP server's channel
   lists, option `m3u` (empty: the server's own), and where Find on my
   network found its description, option `description` (not shown)
+- Connection, Load (Xtream and Stalker alone): TV, Movies and Series as
+  chips, one always on; option `load_off`, the kinds turned off
+  (core/source_load.py) - none stored while all three load
 - Network (Nerd, the whole tab): options `user_agent`, `referer`, `headers`,
   `proxy` (shared: Nerd › Network), `dns` + `dns_url`, `ip_family`,
   `backup_servers`, `cert_pin` + `cert_pin_for` (shared: the system's); the

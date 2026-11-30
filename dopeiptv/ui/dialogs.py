@@ -453,6 +453,16 @@ class SourceFields:
             options.pop("tls_unchecked", None)
             if tls.isChecked():
                 options["tls_unchecked"] = "true"
+        # What a provider's whole lists load (core/source_load.py): its
+        # page's chips, else what was stored - none for another kind.
+        from ..core import source_load
+        kept = source_load.off(self._options)
+        options.pop(source_load.KEY, None)
+        if out["kind"] in source_load.OFFERED:
+            chips = getattr(self, "load_chips", None)
+            off = ([k for k, chip in chips.items() if not chip.isChecked()]
+                   if chips is not None else kept)
+            options = source_load.with_off(options, off)
         if out["kind"] == "satip":
             options = self._satip_options(options)
         if out["kind"] in MEDIA_KINDS:

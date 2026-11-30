@@ -20,6 +20,7 @@ from PyQt6.QtCore import QSize, Qt, QTimer
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QAbstractItemView, QApplication, QListWidgetItem
 
+from ..core import source_load
 from ..core.every_source import CATEGORY as XS_CATEGORY
 from ..core.log import log
 from ..core.stores import catalogue_cats, kept_place, lock_hides
@@ -152,8 +153,15 @@ class _ListsMixin:
         fns = {"live": getattr(self.client, "live_categories", None),
                "vod": getattr(self.client, "vod_categories", None),
                "series": getattr(self.client, "series_categories", None)}
+        off = self._load_off()
+        for key in off:
+            # A kind the source does not load (core/source_load.py): hidden
+            # at once, nothing asked.
+            self._mode_avail[key] = False
+        if off:
+            self._apply_mode_visibility()
         for key, fn in fns.items():
-            if fn is None:
+            if fn is None or key in off:
                 continue   # client doesn't offer this type -> leave it shown
             def done(cats, key=key, gen=gen):
                 if gen != self._avail_gen:
@@ -168,7 +176,11 @@ class _ListsMixin:
         # Fail open until we know at least one mode has content, so an all-empty
         # result (e.g. an auth glitch) never hides the whole Browse group.
         if not any(v is True for v in known.values()):
-            self._nav_avail = {}
+            # ...but a kind the source does not load is hidden all the same.
+            off = self._load_off()
+            self._nav_avail = {m: False for m in modes if m in off}
+            if "live" in off:
+                self._nav_avail["guide"] = False
             self._apply_nav_visibility()
             return
         # Hide only on a definite empty (False); unknown (None) stays. The
@@ -954,10 +966,14 @@ class _ListsMixin:
         immediately instead of just Channels."""
         exclude = (() if self.parental.session_unlocked
                    else self.favs.locked_groups())
-        chans = self._search_filter(
+        # A kind the source does not load shows nowhere (core/source_load.py).
+        off = self._load_off()
+        chans = [] if source_load.LIVE in off else self._search_filter(
             self.favs.items(None, exclude_groups=exclude))
-        movies = self._search_filter(self.movie_favs.items())
-        series = self._search_filter(self.series_favs.items())
+        movies = [] if source_load.VOD in off else self._search_filter(
+            self.movie_favs.items())
+        series = [] if source_load.SERIES in off else self._search_filter(
+            self.series_favs.items())
         radio = self._search_filter(self._radio_fav_rows())
         web = self._search_filter(self._web_fav_rows())
         self._show_grouped(
@@ -1155,8 +1171,10 @@ class _ListsMixin:
         while the lock is shut. A row that does not say its category (History
         kept none for a channel or a film before) is held back until the
         source's catalogue said it - read meanwhile on the pool, and shown
-        then (_lock_learn). With nothing locked, or the lock open, all."""
-        rows = list(rows or [])
+        then (_lock_learn). With nothing locked, or the lock open, all. None
+        either of a kind the source does not load (core/source_load.py)."""
+        off = self._load_off()
+        rows = [r for r in (rows or []) if source_load.row_shown(r, off)]
         shut = self._lock_shut()
         if not shut:
             return rows
@@ -1174,6 +1192,12 @@ class _ListsMixin:
         if wanted:
             self._lock_learn(wanted)
         return out
+
+    def _load_off(self) -> frozenset[str]:
+        """The kinds the source in use does not load (core/source_load.py),
+        as its client was made."""
+        off = getattr(getattr(self, "client", None), "load_off", None)
+        return off if isinstance(off, frozenset) else frozenset()
 
     def _lock_known(self) -> dict[str, dict[str, str]]:
         """Per mode, what the source in use's catalogue said of the rows

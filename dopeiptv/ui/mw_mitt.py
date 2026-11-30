@@ -62,7 +62,7 @@ from PyQt6.QtCore import QObject, QPoint, QThreadPool, QTimer
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QApplication, QMenu
 
-from ..core import mitt, places, privacy, profiles
+from ..core import mitt, places, privacy, profiles, source_load
 from ..core.log import log
 from ..core.privacy import for_log
 from ..core.stores import (
@@ -199,6 +199,9 @@ class _FavSnap:
     #: The folders' orders between their sources' titles, as kept
     #: (core/mitt.FOLDER_ORDER_KEY) - parsed on the worker.
     orders: str = ""
+    #: Per source, the kinds it does not load (core/source_load.py): none
+    #: of their titles held.
+    unloaded: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -272,6 +275,7 @@ def _build_folders(snap: _FavSnap, lock: _LockTest | None = None
 
     def keep(e: mitt.Entry) -> bool:
         return (_kids_ok(snap.kids, e)
+                and mitt.loaded(e, snap.unloaded)
                 and (snap.offline is None or mitt.offline_keeps(e, *snap.offline))
                 and lock(e.source, mitt.SECTION_MODE.get(str(e.row.get("_section"))), e.row))
 
@@ -302,6 +306,8 @@ class _Snap:
     #: Offline mode (mw_offline): what is downloaded - (source, kind, stream
     #: id) and (source, series id) - and only what plays shown; None online.
     offline: tuple | None = None
+    #: Per source, the kinds it does not load (core/source_load.py).
+    unloaded: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -407,7 +413,11 @@ def _build(snap: _Snap) -> _Data:
                        {**row, "_kind": "web", "_key": url})
         (live if row.get("_live") else favs).append(e)
 
-    allowed = partial(_kids_ok, kids)
+    kids_ok = partial(_kids_ok, kids)
+
+    def allowed(e: mitt.Entry) -> bool:
+        # A kind its source does not load shows nowhere (core/source_load.py).
+        return mitt.loaded(e, snap.unloaded) and kids_ok(e)
     if snap.offline is not None:
         # Offline mode: only what plays without the network (core/mitt).
         files, shows = snap.offline
@@ -650,6 +660,17 @@ class _MittMixin:
         return {str(p.get("id")): str(p.get("name") or p.get("server") or "")
                 for p in (store.playlists() if store is not None else [])}
 
+    def _mitt_unloaded(self) -> dict[str, frozenset]:
+        """Per source, the kinds it does not load (core/source_load.py) -
+        only the sources that turn one off."""
+        store = getattr(self, "playlist_store", None)
+        out = {}
+        for p in (store.playlists() if store is not None else []):
+            off = source_load.of_playlist(p)
+            if off:
+                out[str(p.get("id"))] = off
+        return out
+
     def _mitt_snapshot(self) -> _Snap:
         """(the window's thread) What the page needs, copied: the source in
         use's stores as the window holds them, every other source's values
@@ -712,7 +733,7 @@ class _MittMixin:
                      kids_test, datetime.now(),
                      self._mitt_fav_snapshot(made_for, kids_test,
                                              {s.pid: s.shut for s in sources}),
-                     self._mitt_offline())
+                     self._mitt_offline(), self._mitt_unloaded())
 
     # -- the favourites' stores, for the folders ---------------------------------------
 
@@ -792,7 +813,8 @@ class _MittMixin:
         self._mitt_fstamp_asked = stamp
         return _FavSnap(made_for, self._mitt_fgen, stamp, copies, active, kids, shut, found,
                         self._mitt_offline(),
-                        str(own.value(mitt.FOLDER_ORDER_KEY, "") or ""))
+                        str(own.value(mitt.FOLDER_ORDER_KEY, "") or ""),
+                        self._mitt_unloaded())
 
     def _mitt_offline(self) -> tuple | None:
         """Offline mode: what is downloaded, for the worker to keep only what

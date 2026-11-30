@@ -864,6 +864,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "tls_offer_go": {"en": "Play without checking"},
     "src_tls_unchecked": {"en": "Play without checking the certificate"},
     "src_tls_unchecked_hint": {"en": "Its streams play even when their certificate does not check out. Anyone on the way could then read them, and the login in their addresses. Off, every stream from the internet is checked."},
+    "src_load": {"en": "Load"},
+    "src_load_hint": {"en": "What is off is never fetched from this source and shows nowhere. At least one stays on."},
     "nerd_tls_strict": {"en": "Check every stream's certificate"},
     "nerd_tls_strict_hint": {"en": "Every stream from the internet has its certificate checked already. This checks a server at home's too - one whose certificate signs itself then plays nothing: trust that certificate on its source's page."},
     "nerd_card_vpn": {"en": "VPN guard"},

@@ -91,6 +91,13 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   system's libmpv in the AppImage and the .deb instead of the bundled one;
   one that will not load leaves the bundled one, and the log says why
   (#56).
+- Load, on an Xtream or Stalker source's own page (Settings > Sources >
+  the source > Connection): TV, Movies and Series, each on or off, one
+  always on. What is off is never fetched from that source - its lists,
+  its films' and series' details, and without TV its guide - and shows
+  nowhere: not in the places, the guide, search, Every source, failover,
+  History, Continue watching, favourites or Home. Turned on again, it is
+  all back: nothing is deleted (#57).
 
 ## [1.7.1]
 

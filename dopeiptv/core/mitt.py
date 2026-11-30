@@ -128,6 +128,18 @@ class Entry:
         return self.text
 
 
+#: Which of a source's catalogues an entry is of (core/source_load.py).
+LOAD_KIND = {CHANNEL: "live", FILM: "vod", SERIES: "series", EPISODE: "series"}
+
+
+def loaded(e: Entry, unloaded: Mapping[str, frozenset]) -> bool:
+    """Whether *e* is shown while its source does not load some kinds
+    (*unloaded*: per source, the kinds turned off): never one of those - a
+    station, a file, a web stream is no source's and always is."""
+    off = unloaded.get(e.source) if e.source else None
+    return not off or LOAD_KIND.get(e.kind) not in off
+
+
 def offline_keeps(e: Entry, downloaded: frozenset, series: frozenset) -> bool:
     """Whether *e* plays while offline mode is on (core/offline.py): a film
     or an episode whose file is downloaded (*downloaded*: (source, "movie" or

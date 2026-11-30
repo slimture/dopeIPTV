@@ -731,7 +731,10 @@ class XmltvGuide:
     def has_source(self) -> bool:
         """Whether there is anywhere to download this guide from: an address
         of its own, an M3U playlist (its url-tvg is known once it is read),
-        a box's own guide, or a server's xmltv.php."""
+        a box's own guide, or a server's xmltv.php - none for a source that
+        does not load Live TV (core/source_load.py)."""
+        if self.live_unloaded():
+            return False
         if self.custom_url:
             return True
         c = self.client
@@ -741,8 +744,16 @@ class XmltvGuide:
             return True
         return getattr(c, "server", None) != ""
 
+    def live_unloaded(self) -> bool:
+        """Whether the source does not load Live TV: its guide is never
+        downloaded (core/source_load.py, providers/client._load_spar)."""
+        return "live" in (getattr(self.client, "load_off", None) or ())
+
     def can_load(self) -> bool:
-        """A source to download this guide from, or a copy on disk."""
+        """A source to download this guide from, or a copy on disk - neither
+        for a source that does not load Live TV."""
+        if self.live_unloaded():
+            return False
         return self.has_source() or self._cache_age() is not None
 
     def _cache_age(self) -> float | None:
@@ -832,6 +843,8 @@ class XmltvGuide:
         return getter(getattr(self.client, "net_route", None))(url, **kw)
 
     def _download(self) -> bytes:
+        if self.live_unloaded():
+            raise NoGuideSource("Live TV is not loaded for this source")
         url = self._effective_url()
         own = getattr(self.client, "own_guide", None)
         if not url and callable(own):
@@ -1012,7 +1025,10 @@ class XmltvGuide:
         """The guide on disk into memory. Its index alone does it - the XML
         beside it is unpacked and parsed again only when the index is
         missing, damaged or older than the XML. A 280 MB guide parses in
-        10-25 s and its index loads in about one."""
+        10-25 s and its index loads in about one. None for a source that
+        does not load Live TV: a copy from before stays on the disk, unread."""
+        if self.live_unloaded():
+            return False
         try:
             if not self._load_index():
                 data = self._read_cache()

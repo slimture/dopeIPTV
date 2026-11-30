@@ -3206,6 +3206,8 @@
   "tls_offer_go": "Zonder controle afspelen",
   "src_tls_unchecked": "Afspelen zonder het certificaat te controleren",
   "src_tls_unchecked_hint": "De streams spelen ook als hun certificaat niet klopt. Iedereen onderweg kan ze dan meelezen, en de inloggegevens in hun adressen. Uit: elke stream van internet wordt gecontroleerd.",
+  "src_load": "Laden",
+  "src_load_hint": "Wat uit staat, wordt nooit van deze bron opgehaald en is nergens te zien. Er blijft er altijd minstens één aan.",
   "upd_err_folder_shared": "Andere accounts op deze computer kunnen de map {folder} wijzigen, dus de update wordt daar niet neergezet. Verplaats dopeIPTV naar een eigen map of download de nieuwe versie handmatig.",
   "private_kept_title": "Wordt nog naar de schijf geschreven",
   "private_kept_body": "Een opname of cast schrijft dit kanaal nog naar de schijf. Stop hem nu of laat hem afmaken - verder wordt er van dit kanaal niets bewaard terwijl je privé kijkt.",

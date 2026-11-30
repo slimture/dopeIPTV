@@ -28,13 +28,15 @@ from PyQt6.QtWidgets import (
     QSpinBox, QVBoxLayout, QWidget,
 )
 
-from ..core import catchup, channel_numbers, mirrors, nerd
+from ..core import catchup, channel_numbers, mirrors, nerd, source_load
 from ..i18n import tr
 from . import a11y, message_box
 from .box_finder import MEDIA_KINDS
 from .dialogs import SourceFields
 from .nav_widgets import source_initials
-from .settings_ui import PAGE_MAX_WIDTH, SettingsCard, Stepper, ToggleSwitch, align_controls
+from .settings_ui import (
+    PAGE_MAX_WIDTH, Chip, ChipGroups, SettingsCard, Stepper, ToggleSwitch, align_controls,
+)
 from .theme import P, _mix, ink_on
 
 #: Each kind as the page and the list of sources name it.
@@ -499,6 +501,25 @@ class SourcePage(SourceFields, QScrollArea):
         c.shown_if(c.row(tr("satip_m3u"), self.satip_m3u, tr("satip_m3u_hint"), stretch_control=True,
                          search="SAT>IP M3U channel list"),
                    lambda: self._parts.get("satip", False))
+        # What a provider's whole lists load (core/source_load.py): TV,
+        # Movies and Series each on or off, one always on.
+        off = source_load.off(self._options)
+        self.load_chips = {kind: Chip(tr(word), kind not in off) for kind, word in (
+            (source_load.LIVE, "nav_tv"), (source_load.VOD, "nav_movies"),
+            (source_load.SERIES, "nav_series"))}
+        for chip in self.load_chips.values():
+            chip.toggled.connect(lambda on, chip=chip: self._load_toggled(chip, on))
+        c.shown_if(c.row(tr("src_load"), ChipGroups([("", list(self.load_chips.values()))]),
+                         tr("src_load_hint"), stretch_control=True,
+                         search="load fetch live tv channels movies films vod series large lists"),
+                   lambda: self.kind.currentData() in source_load.OFFERED)
+
+    def _load_toggled(self, chip: Chip, on: bool) -> None:
+        """A Load chip turned on or off - the last one on stays on."""
+        if not on and not any(c.isChecked() for c in self.load_chips.values()):
+            chip.setChecked(True)
+            return
+        self._edited()
 
     # -- Network (Nerd) ---------------------------------------------------------------------
 

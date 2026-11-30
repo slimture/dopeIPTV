@@ -1340,7 +1340,56 @@ def make_client(playlist: dict):
         pass
     _use_mirrors(client, playlist or {})
     _nerd_lists(client, source, (playlist or {}).get("id"))
+    _load_spar(client, playlist or {})
     return client
+
+
+#: What a client answers for each kind of list (core/source_load.py): the
+#: calls that ask the provider for that kind, and what each says for none.
+_UNLOADED: dict[str, tuple[tuple[str, Any], ...]] = {
+    "live": (("live_categories", list), ("live_streams", list),
+             ("short_epg", list), ("epg_table", list), ("archive_table", list)),
+    "vod": (("vod_categories", list), ("vod_streams", list), ("vod_info", dict)),
+    "series": (("series_categories", list), ("series_list", list), ("series_info", dict),
+               ("held_series", type(None))),
+}
+
+
+def _load_spar(client, playlist: dict) -> None:
+    """The kinds the source does not load (core/source_load.py) answered
+    with nothing on *client*, outermost - after every other wrapper, so
+    whoever asks, nothing of them is asked of the provider. Without Live TV
+    there is no guide either: ``load_off`` says it (providers/epg.py)."""
+    from ..core import source_load
+    off = source_load.of_playlist(playlist)
+    try:
+        client.load_off = off
+    except AttributeError:
+        return
+    if not off:
+        return
+
+    def nothing(make):
+        def call(*_a: Any, **_k: Any) -> Any:
+            return make()
+        return call
+
+    for kind in off:
+        for name, make in _UNLOADED[kind]:
+            if callable(getattr(client, name, None)):
+                setattr(client, name, nothing(make))
+    if source_load.LIVE in off and callable(getattr(client, "xmltv", None)):
+        def xmltv(*_a: Any, **_k: Any) -> bytes:
+            raise RuntimeError("Live TV is not loaded for this source")
+        client.xmltv = xmltv
+    loaded = getattr(client, "loaded", None)
+    if callable(loaded):
+        # A portal's lists as fetched before (the search across sources).
+        def loaded_kept(kind: str) -> tuple[list[dict], list[dict], bool]:
+            if kind in off:
+                return [], [], True
+            return loaded(kind)
+        client.loaded = loaded_kept
 
 
 def _note_own_names(playlist: dict) -> None:

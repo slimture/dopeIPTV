@@ -351,3 +351,54 @@ def test_a_satip_servers_fields_on_their_tabs(settings):
     assert shown(off, off.satip_m3u) and shown(off, off.satip_transport) and shown(off, off.satip_tuners)
     assert off.satip_tuners.specialValueText() == tr("satip_tuners_auto")
     assert "options" not in off.values()
+
+
+def test_what_a_source_loads_as_chips(settings, tmp_path):
+    """Connection's Load: TV, Movies and Series as chips for a provider's
+    whole lists alone, stored as the kinds turned off, the last one on
+    staying on - and a source from before loading all three."""
+    from dopeiptv.core.stores import PlaylistStore
+    store = PlaylistStore(QSettings(str(tmp_path / "pl.ini"), QSettings.Format.IniFormat))
+    pl = store.add({"name": "IPTV", "kind": "xtream", "server": "http://h:8080", "username": "u",
+                    "password": "p", "options": {"keep_me": "x"}})
+    for nerd_on in (True, False):
+        d = source_page(dict(pl), store=store, nerd_on=nerd_on)
+        chips = d.load_chips
+        assert [c.text() for c in chips.values()] == [tr("nav_tv"), tr("nav_movies"),
+                                                      tr("nav_series")]
+        assert all(c.isChecked() for c in chips.values())          # all loaded
+        assert tab_of(d, chips["vod"]) == "conn" and shown(d, chips["vod"])
+        assert "load_off" not in (d.values().get("options") or {})
+    chips["vod"].setChecked(False)
+    chips["series"].setChecked(False)
+    assert d._live.isActive()                                      # stored a moment later
+    # The last one on stays on.
+    chips["live"].setChecked(False)
+    assert chips["live"].isChecked()
+    d.leave()
+    assert store.get(pl["id"])["options"] == {"keep_me": "x", "load_off": ["vod", "series"]}
+    # Opened again: as stored; one turned back on.
+    d = source_page(dict(store.get(pl["id"])), store=store, nerd_on=False)
+    assert not d.load_chips["vod"].isChecked() and d.load_chips["live"].isChecked()
+    d.load_chips["vod"].setChecked(True)
+    d.leave()
+    assert store.get(pl["id"])["options"] == {"keep_me": "x", "load_off": ["series"]}
+    # Another kind: no chips, nothing stored of them.
+    d.kind.setCurrentIndex(d.kind.findData("m3u"))
+    assert not shown(d, d.load_chips["vod"])
+    assert "load_off" not in (d.values().get("options") or {})
+    if d.kind.findData("stalker") >= 0:
+        d.kind.setCurrentIndex(d.kind.findData("stalker"))
+        assert shown(d, d.load_chips["vod"])
+
+
+def test_the_quick_form_keeps_what_a_source_loads(settings):
+    """The Add / Edit quick form has no Load chips: what the source's page
+    stored stays as it is."""
+    from dopeiptv.ui.dialogs import PlaylistDialog
+    pl = {"id": "s1", "name": "IPTV", "kind": "xtream", "server": "http://h:8080",
+          "username": "u", "password": "p", "options": {"load_off": ["vod"]}}
+    d = PlaylistDialog(None, playlist=pl)
+    assert d.values()["options"]["load_off"] == ["vod"]
+    d.kind.setCurrentIndex(d.kind.findData("m3u"))
+    assert "load_off" not in (d.values().get("options") or {})
