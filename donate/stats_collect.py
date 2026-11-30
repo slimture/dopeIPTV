@@ -22,7 +22,10 @@ cautiously - a person must never be counted away:
            that it happened, nothing more); or, with no robot sign, looked
            5 s or more, read more than one page, downloaded after a page or
            came back on another day
-  robot    a browser without a screen (headless Chrome names itself), or
+  robot    a file fetched by a visitor that had no page that day (the
+           site's download links are on its pages, which all say when they
+           are shown, and robots.txt asks robots not to fetch /dl.php), or
+           a browser without a screen (headless Chrome names itself), or
            Chrome, Edge or Firefox more than two years (26 versions) behind
            the newest that people bring - they update themselves, and a
            fixed, never-updated browser name is what scrapers send. Never on
@@ -1654,6 +1657,15 @@ def judge(v: dict, newest: dict) -> tuple:
     if v.get("set") in ("person", "robot"):
         return v["set"], "admin"
     v.pop("behind", None)
+    if v.get("downloads") and not v.get("pages") and not v.get("_page_today"):
+        # The site's download links are on its pages, every page says when it
+        # is shown, and robots.txt asks robots not to fetch /dl.php: a file
+        # fetched by a visitor who had no page that day was read off the
+        # HTML by something that never ran it - whatever browser it names
+        # (often a phone of years ago fetching a desktop file).
+        return "robot", "no-page"
+    if v.get("downloads") and not v.get("pages") and not v.get("hl") and not stale(v, newest):
+        return "person", "download"             # a file after a page that day, in a visit of its own
     if v.get("hl"):
         return "robot", "headless"
     if v.get("acted"):
@@ -1746,7 +1758,9 @@ def _visit_totals(stats: dict, visits: Visits, newest: dict, rebuild=()) -> None
     them, or for a day in *rebuild* (an admin's judgement changed) made anew
     where every visitor of the day is known by its mark."""
     for day, lst in visits.days.items():
+        paged = {v.get("id") for v in lst if v.get("pages")}
         for v in lst:
+            v["_page_today"] = v.get("id") in paged
             v["kind"], v["why"] = judge(v, newest)
         rb, people, robots = robot_share(lst)
         # Only visitors this run knows by their mark: one whose month's key
@@ -1832,6 +1846,13 @@ def collect(with_fetch: bool = False, lines: list | None = None) -> None:
         _migrate(state, sketches)
         _old_rows_off(stats)
         visits = Visits(sketches, state)
+        if state.get("rules") != 2:
+            # Once: every visit kept judged again by today's rules (a file
+            # fetched with no page that day: a robot, since December 2026).
+            for f in glob.glob(os.path.join(VISITS_DIR, "*.json")):
+                if _is_day(os.path.basename(f)[:10]):
+                    visits.day(os.path.basename(f)[:10])
+            state["rules"] = 2
         if state.get("month_ids") != 1:
             # Once: every visit kept written again under its month's name
             # for its visitor (month_id), where its seal still opens.

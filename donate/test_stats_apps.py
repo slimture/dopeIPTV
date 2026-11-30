@@ -146,6 +146,35 @@ def test_an_old_browser_says_how_far_behind_it_is():
     assert sc.judge(v, newest) == ("person", "acted") and "behind" not in v
 
 
+def test_a_file_fetched_with_no_page_that_day_is_a_robot():
+    """The site's download links are on its pages, and every page says when
+    it is shown: a file fetched by a visitor with no page that day was read
+    off the HTML - a robot, whatever browser it names, and not among the
+    downloads."""
+    sc, root = _module()
+    phone = ("Mozilla/5.0 (iPhone; CPU iPhone OS 13_2_3 like Mac OS X) AppleWebKit/605.1.15 "
+             "(KHTML, like Gecko) Version/13.0.3 Mobile/15E148 Safari/604.1")
+    # A page, and the file 45 minutes on - within today, whatever the clock says.
+    page_at = NOW - timedelta(minutes=45) if NOW.hour >= 1 else NOW
+    stamp = NOW.strftime("%d/%b/%Y:%H:%M:%S %z")
+    later = (page_at + timedelta(minutes=45)).strftime("%d/%b/%Y:%H:%M:%S %z")
+
+    def dl(ua, ip, name="dopeiptv_1.7.1_arm64.deb", when=stamp):
+        return f'10.0.1.3 - - [{when}] "GET /dl.php?f={name} HTTP/1.0" 302 0 "-" "{ua}" "{ip}"'
+    _write(root, "stats.log", [_view(ip="81.2.69.170", at=page_at)])
+    _write(root, "dl.log", [dl(phone, "81.2.69.161"),
+                            dl(UA, "81.2.69.170", "dopeIPTV-1.7.1-x86_64.AppImage", later)])
+    _run(sc)
+    kept = _json(root, "visits", TODAY + ".json")
+    robot = [v for v in kept if v.get("why") == "no-page"]
+    person = [v for v in kept if v.get("downloads") and not v.get("pages") and v.get("why") == "download"]
+    assert len(robot) == 1 and robot[0]["kind"] == "robot" and robot[0]["os"] == "iOS 13"
+    assert len(person) == 1 and person[0]["kind"] == "person", "a page that day, the file 45 minutes on"
+    import admin
+    day = admin._net(_json(root, "stats.json")["days"][TODAY])
+    assert day["downloads"] == {"Linux": 1}, "the robot's file is not a download"
+
+
 def test_the_support_page_and_its_tip_dialog_are_counted():
     sc, root = _module()
     _write(root, "stats.log", [

@@ -216,7 +216,9 @@
     <details class="foot-more"><summary>How it is counted</summary>
     <p>A page view counts when the page has opened in a real browser: it tells the
     server so itself, without a cookie or an id - robots that never run it, and scripts, are
-    left out. Likely robots that do run pages - a browser without a screen, or a Chrome, Edge
+    left out. A file fetched by a visitor who had no page that day is a robot too (the
+    download links are on the pages, and robots.txt asks robots not to fetch them): marked, and
+    not among the downloads. Likely robots that do run pages - a browser without a screen, or a Chrome, Edge
     or Firefox more than two years out of date, unless a pointer, touch or key said a person
     was there - are kept and marked, but not counted; you can say yourself that a visit was a
     person or a robot. Every page counts, the support page and its tip dialog too. The pages

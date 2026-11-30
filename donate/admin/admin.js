@@ -1001,9 +1001,11 @@
     acted: "a person: moved, touched, scrolled or typed",
     pages: "a person: read more than one page",
     time: "a person: looked at it 5 s or more",
-    download: "a person: downloaded after a page",
+    download: "a person: downloaded after a page that day",
     returning: "a person: came back on another day",
     headless: "likely a robot: a browser without a screen",
+    "no-page": "likely a robot: fetched a download without ever showing a page that day - the site's download " +
+      "links are on its pages, and robots.txt asks robots not to fetch them",
   };
   function judgedText(v) {
     if (v.why === "admin") { return (v.kind === "robot" ? "a robot" : "a person") + " - you said so"; }
