@@ -384,7 +384,12 @@ def apps(fields, per_day: dict, frozen: dict, range_days: list, bucket_days: dic
                       **{k: {x: int(n) for x, n in (row.get(k) or {}).items() if isinstance(n, (int, float))}
                          for k in ("new", "back7", "back30")}})
     weeks = [x for x in weeks if x["week"] >= first]
+    own: dict = {}
+    for d in range_days:
+        _sum_into(own, (per_day.get(d) or {}).get("apps_own"))
+    today = range_days[-1] if range_days else ""
     return {"since": stats.get("apps_since"),
+            "own": own, "own_today": (per_day.get(today) or {}).get("apps_own") or {},
             "total": _apps_union(fields, range_days, per_day, frozen),
             "new": sum((per_day.get(d) or {}).get("apps_new", 0) for d in range_days),
             "systems": {x: n for x, n in systems.items() if n},

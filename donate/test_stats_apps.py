@@ -55,6 +55,7 @@ def test_an_app_counts_once_a_day_and_never_as_a_visit():
     _run(sc)
     day = _json(root, "stats.json")["days"][TODAY]
     assert day["apps"] == 3 and day["apps_new"] == 3
+    assert day["apps_own"] == {"release": 1}, "your own network: told apart, never counted"
     assert day["app_os"] == {"Linux": 1, "Windows": 1, "macOS": 1}
     assert day["app_versions"] == {"1.7.1": 2, "1.7.0.9": 1}
     assert day["app_channels"] == {"release": 2, "test": 1}

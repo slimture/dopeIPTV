@@ -1021,18 +1021,27 @@ def app_seen(stats: dict, sketches: dict, keys: MonthKeys, day: str, mark: str, 
 
 
 def _app_check(stats: dict, state: dict, day: str, ua: str, ip: str, db, visits: Visits,
-               channel: str) -> None:
+               channel: str, own: bool = False) -> None:
     """The app asking for the newest version: counted once a day per app -
     an app is its address, system and processor under the month's key, so
     an update to a new version is the same app, and two computers of one
     system behind one address are one - by system, version, channel and
     country, and in the day's sketch "a" (several days' different apps,
-    as for visitors; "a:<system>" each system's). Never a visit."""
+    as for visitors; "a:<system>" each system's). Never a visit. One from your
+    own network (*own*: an address that is not counted) is only told apart,
+    once a day per copy and by channel ("apps_own"), so a test shows without
+    being counted."""
     got = app_of(ua)
     if not got or not ip or ip == "-":
         return
     version, system, cpu = got
     mark = _hash(state, day, "app", ip, system, cpu)
+    if own:
+        field = visits.field(day, "ao")
+        if not sketch.has(field, mark):
+            visits.put_field(day, "ao", sketch.add(field, mark))
+            _bump(_day(stats, day).setdefault("apps_own", {}), channel)
+        return
     field = visits.field(day, "a")
     if sketch.has(field, mark):
         return
@@ -1452,8 +1461,6 @@ def _new_visit(visits: Visits, day: str, vid: str, t: int, ip: str, ua: str, db,
 
 def _page_line(stats: dict, state: dict, r: dict, db, visits: Visits) -> None:
     ua, ip = (r.get("a") or "")[:UA_MAX], r.get("ip") or ""
-    if not counted(ip):
-        return
     day = (r.get("t") or "")[:10]
     if len(day) != 10:
         return
@@ -1461,7 +1468,9 @@ def _page_line(stats: dict, state: dict, r: dict, db, visits: Visits) -> None:
     status = str(r.get("s"))
     if url.path in APP_CHECKS:                  # the app asking for the newest version
         if r.get("m") == "GET" and status in ("200", "304"):
-            _app_check(stats, state, day, ua, ip, db, visits, APP_CHECKS[url.path])
+            _app_check(stats, state, day, ua, ip, db, visits, APP_CHECKS[url.path], own=not counted(ip))
+        return
+    if not counted(ip):
         return
     if url.path in PAGES:                       # the page itself: every request, robots too
         if r.get("m") == "GET" and status in ("200", "304"):

@@ -584,6 +584,11 @@
       ["different copies", num.format(A.total || 0), "Each copy once, however many days it asked - a month at a time"],
       ["new copies", num.format(A.new || 0), "Not seen this month or the one before"]]));
     inUse.append(mk("h3", "subhead", "By system"), rankList(rows(A.systems), null, null, "System"));
+    const ownToday = sumOf(A.own_today), ownAll = sumOf(A.own);
+    if (ownAll) {
+      inUse.append(mk("p", "own-apps", "From your own network: " + num.format(ownToday) + " today, " +
+        num.format(ownAll) + " app-days in the period - not counted above."));
+    }
     inUse.append(mk("p", "muted", "The app asks dopeiptv.org for the newest version when it starts - once a day for " +
       "releases, every six hours for test builds - unless the update check is off. One copy is an address, a system " +
       "and a processor: two computers alike behind one address are one, a laptop on several networks can be several."));
