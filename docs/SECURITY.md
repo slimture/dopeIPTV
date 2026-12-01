@@ -360,8 +360,9 @@ in full, mpv's options and folder, a proxy, headers, udpxy, webhooks, an
 MQTT broker and a DNS server (`RISKY`); the remote API, sharing, MQTT's
 commands and server mode switched on, and adult channels through it
 (`RISKY_ON`); a sync code to join; and each playlist's proxy, headers,
-rewrite, udpxy, catch-up address, backup addresses, own DNS and trusted
-certificate (`RISKY_SOURCE`). Since 1.6.11 none of these is brought
+rewrite, udpxy, catch-up address, backup addresses, own DNS, trusted
+certificate and connections at once - No limit, or a higher number, changes
+when the app asks before one more connection (`RISKY_SOURCE`). Since 1.6.11 none of these is brought
 unless the person ticks it - one box each, none ticked, over everything or
 as playlists beside the ones here (`backup.risky_choices`, `without`): a
 setting not ticked stays as it is on this computer, with what is one

@@ -643,7 +643,13 @@ class HomeServer:
         return self.share._client(pl) if pl is not None else None
 
     def known_limit(self, pid: str) -> int | None:
-        """What the account (or the box) says it allows, when it says."""
+        """What the person set on the source's own page (a number, or
+        connections.NO_LIMIT), else what the account (or the box) says it
+        allows, when it says."""
+        pl = self.source(pid)
+        own = connections.own_limit((pl or {}).get("options")) if pl is not None else None
+        if own:
+            return own
         client = self._client_of(pid) if pid in self._authed else None
         n = getattr(client, "max_connections", None)
         if not n:
@@ -653,18 +659,29 @@ class HomeServer:
         except (TypeError, ValueError):
             return None
 
+    def _tuner_limit(self, pid: str) -> int | None:
+        """known_limit() as the tuners offered take it: the person's No limit
+        is no number of tuners - devices on the network (Plex, Jellyfin,
+        Channels DVR) schedule recordings by themselves, so it offers what
+        an account that says nothing does, and more only from the server
+        card's Tuners."""
+        n = self.known_limit(pid)
+        return None if n is not None and n >= connections.NO_LIMIT else n
+
     def limit(self, pid: str) -> int:
         if self.config.tuners:
             return self.config.tuners
-        return self.known_limit(pid) or 1
+        return self._tuner_limit(pid) or 1
 
     def total(self) -> int:
         if self.config.tuners:
             return self.config.tuners
-        return max(1, sum(self.limit(str(p["id"])) for p in self.served()))
+        return min(MAX_TUNERS, max(1, sum(min(MAX_TUNERS, self.limit(str(p["id"])))
+                                          for p in self.served())))
 
     def auto_tuners(self) -> int:
-        return max(1, sum(self.known_limit(str(p["id"])) or 1 for p in self.served()))
+        return min(MAX_TUNERS, max(1, sum(min(MAX_TUNERS, self._tuner_limit(str(p["id"])) or 1)
+                                          for p in self.served())))
 
     def _learn_limits(self) -> None:
         """(a thread of its own) What each served account allows: Xtream says
@@ -685,7 +702,9 @@ class HomeServer:
                 log.debug("server: %s's limit not known (%s)", pl.get("name"), e)
             self._authed.add(pid)
         log.info("server: %d tuner(s) - %s", self.total(),
-                 ", ".join(f"{p.get('name')}: {self.limit(str(p['id']))}" for p in self.served()) or "-")
+                 ", ".join(f"{p.get('name')}: "
+                           f"{connections.shown_limit(self.limit(str(p['id']))) or 'no limit'}"
+                           for p in self.served()) or "-")
 
     def _others(self, pid: str) -> int:
         """Connections to *pid* that are not the server's: the app's own.

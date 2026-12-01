@@ -115,3 +115,61 @@ def test_two_sources_of_one_account_share_its_limit():
     assert v is not None and v.own == 3 and v.limit == 2   # a's player, b's recording, the cell
     assert v.kinds == ("player", "recording", "multiview")
     assert led.check(acc["c"], uses) is None       # another account: its own (unknown) limit
+
+
+def test_a_sources_own_limit_as_its_options_say():
+    assert cn.own_limit(None) is None and cn.own_limit({}) is None       # Automatic
+    assert cn.own_limit({cn.OWN_KEY: "2"}) == 2
+    assert cn.own_limit({cn.OWN_KEY: " NONE "}) == cn.NO_LIMIT
+    # Anything else is Automatic: a typo, a value out of range, a newer
+    # app's word - never a guess at a number.
+    for bad in ("0", "-1", "51", "1.5", "two", "²", "", None, [2], "9" * 40):
+        assert cn.own_limit({cn.OWN_KEY: bad}) is None, bad
+    assert cn.own_limit({cn.OWN_KEY: 3}) == 3
+    assert cn.own_limit("conn_limit=2") is None            # not a set of options
+    # What is stored reads back as it was set; Automatic is left out.
+    for limit in (1, 7, cn.OWN_MOST, cn.NO_LIMIT):
+        assert cn.own_limit({cn.OWN_KEY: cn.own_option(limit)}) == limit
+    assert cn.own_option(None) is None and cn.own_option(0) is None
+    assert cn.own_option(cn.OWN_MOST + 1) is None
+
+
+def test_the_persons_limit_over_the_providers():
+    led = Ledger()
+    led.report("a", 1)                            # the provider says one, and one is in use
+    assert led.check("a", [Use("player", "a")]) is not None
+    assert led.check("a", [Use("player", "a")], limit=3) is None
+    # No limit: never over it, however much is open.
+    many = [Use("player", "a")] + [Use("multiview", "a")] * 9
+    assert led.check("a", many, limit=cn.NO_LIMIT) is None
+    assert cn.shown_limit(cn.NO_LIMIT) is None and cn.shown_limit(None) is None
+    assert cn.shown_limit(4) == 4
+
+
+def test_two_sources_of_one_account_and_their_own_limits():
+    pls = [{"id": "a", "server": "http://p.example.com", "username": "u",
+            "options": {cn.OWN_KEY: "3"}},
+           {"id": "b", "server": "http://p.example.com", "username": "u",
+            "options": {cn.OWN_KEY: "2"}},
+           {"id": "c", "server": "http://q.example.com", "username": "u",
+            "options": {cn.OWN_KEY: "none"}},
+           {"id": "d", "server": "http://r.example.com", "username": "u"}]
+    acc = cn.accounts(pls)
+    assert cn.account_own_limit(pls, acc, "a") == 2          # the smaller one wins
+    assert cn.account_own_limit(pls, acc, "c") == cn.NO_LIMIT
+    assert cn.account_own_limit(pls, acc, "d") is None       # Automatic
+    pls[1]["options"] = {cn.OWN_KEY: "none"}
+    assert cn.account_own_limit(pls, acc, "a") == 3          # a number over no limit
+
+
+def test_a_limit_from_another_computer_waits_for_a_look():
+    """conn_limit comes by sync or a backup only once the person has seen it
+    (core/backup.RISKY_SOURCE): No limit, or a higher number, changes when the
+    app asks before one more connection."""
+    from dopeiptv.core import backup, sync
+    from dopeiptv.ui import sync_review
+    assert cn.OWN_KEY in backup.RISKY_SOURCE and sync_review.labels_known()
+    taken, waits = sync.hold_back({"name": "N", "options": {cn.OWN_KEY: cn.OWN_NONE}},
+                                  {"name": "N"})
+    assert waits == {cn.OWN_KEY: cn.OWN_NONE}
+    assert cn.OWN_KEY not in (taken.get("options") or {})

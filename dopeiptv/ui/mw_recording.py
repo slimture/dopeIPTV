@@ -489,7 +489,10 @@ class _RecordingMixin(_TimeshiftMixin):
         rewind buffer: stop, or let the recording go on in the background -
         its buffer keeps its connection, the new channel takes another. With
         an account that allows one connection, only stopping is offered."""
-        one = getattr(self.client, "max_connections", None) == 1
+        # The person's own limit first (mw_connections), else the client's.
+        limit = getattr(self, "_conn_limit", None)
+        one = (limit() if callable(limit)
+               else getattr(self.client, "max_connections", None)) == 1
         options = [(tr("rec_guard_stop_switch"), "danger")]
         if not one:
             options.append((tr("rec_guard_buffer_keep"), "normal"))

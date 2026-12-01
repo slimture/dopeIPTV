@@ -131,7 +131,10 @@ or "Shared" and where the shared one lives. Nerd's rows only while it is on.
   alone, named PIN), a media server's sign-in (`token`, options `user_id`,
   `server_id`, `connections`), `mac` (Stalker); a SAT>IP server's channel
   lists, option `m3u` (empty: the server's own), and where Find on my
-  network found its description, option `description` (not shown)
+  network found its description, option `description` (not shown); how many
+  connections at once (Xtream, M3U, Stalker), option `conn_limit`: left out
+  for Automatic (what the provider says), 1-50, or `none` for no limit -
+  the person's word wins over the provider's
 - Connection, Load (Xtream and Stalker alone): TV, Movies and Series as
   chips, one always on; option `load_off`, the kinds turned off
   (core/source_load.py) - none stored while all three load

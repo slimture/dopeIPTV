@@ -28,7 +28,7 @@ from PyQt6.QtWidgets import (
     QSpinBox, QVBoxLayout, QWidget,
 )
 
-from ..core import catchup, channel_numbers, mirrors, nerd, source_load
+from ..core import catchup, channel_numbers, connections, mirrors, nerd, source_load
 from ..i18n import tr
 from . import a11y, message_box
 from .box_finder import MEDIA_KINDS
@@ -517,12 +517,38 @@ class SourcePage(SourceFields, QScrollArea):
                          search="load fetch live tv channels movies films vod series large lists"),
                    lambda: self.kind.currentData() in source_load.OFFERED)
 
+        self._build_conn_limit(c)
+
     def _load_toggled(self, chip: Chip, on: bool) -> None:
         """A Load chip turned on or off - the last one on stays on."""
         if not on and not any(c.isChecked() for c in self.load_chips.values()):
             chip.setChecked(True)
             return
         self._edited()
+
+    def _build_conn_limit(self, c: SettingsCard) -> None:
+        """How many streams the account allows at once, the person's word
+        over the provider's (core/connections.own_limit): Automatic, a
+        number, or no limit - for a provider's account alone."""
+        box = self.conn_limit = QComboBox()
+        box.addItem(tr("src_conn_auto"), 0)
+        for n in range(1, 11):
+            box.addItem(str(n), n)
+        box.addItem(tr("src_conn_none"), connections.NO_LIMIT)
+        now = connections.own_limit(self._options) or 0
+        if box.findData(now) < 0:
+            box.insertItem(box.count() - 1, str(now), now)      # set higher elsewhere
+        box.setCurrentIndex(max(0, box.findData(now)))
+        row = c.row(tr("src_conn_limit"), box, tr("src_conn_limit_hint"),
+                    search="connections streams at once limit max_connections account provider")
+        c.shown_if(row, lambda: self.kind.currentData() in connections.OWN_KINDS)
+
+        def hint(*_a: Any) -> None:
+            if row.hint_label is not None:
+                none = box.currentData() == connections.NO_LIMIT
+                row.hint_label.setText(tr("src_conn_none_hint" if none else "src_conn_limit_hint"))
+        box.currentIndexChanged.connect(hint)
+        hint()
 
     # -- Network (Nerd) ---------------------------------------------------------------------
 

@@ -463,6 +463,16 @@ class SourceFields:
             off = ([k for k, chip in chips.items() if not chip.isChecked()]
                    if chips is not None else kept)
             options = source_load.with_off(options, off)
+        # A source's page: how many connections at once, the person's word
+        # (core/connections.own_limit) - a provider's account's alone.
+        limit = getattr(self, "conn_limit", None)
+        if limit is not None:
+            from ..core import connections
+            options.pop(connections.OWN_KEY, None)
+            if out["kind"] in connections.OWN_KINDS:
+                value = connections.own_option(limit.currentData())
+                if value is not None:
+                    options[connections.OWN_KEY] = value
         if out["kind"] == "satip":
             options = self._satip_options(options)
         if out["kind"] in MEDIA_KINDS:

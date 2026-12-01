@@ -17,6 +17,10 @@ answer (providers/diagnostics.py).
 It only counts and says: nothing here stops a stream. Unknown numbers
 (no limit given, a source of another kind) say nothing at all.
 
+The person may set a source's limit themselves (``own_limit``: a number,
+or no limit at all), and their word wins over the provider's; left on
+Automatic, the provider's is used as before.
+
 Two sources of one provider account - the same server and user name, added
 twice under other names or with other categories, or as Xtream and as its
 M3U - share that account's connections: counted and checked as one
@@ -29,11 +33,25 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping
 from urllib.parse import parse_qs, urlsplit
 
-from .num import whole
+from .num import digits, whole
 
 #: The app's kinds of connection, in the order a sentence names them ("server":
 #: one server mode holds for a device watching through it).
 KINDS = ("player", "buffer", "recording", "multiview", "cast", "download", "server")
+
+#: A source's own limit, in its options: left out for Automatic (what the
+#: provider says), a whole number, or OWN_NONE for no limit. The person's
+#: word wins over the provider's.
+OWN_KEY = "conn_limit"
+OWN_NONE = "none"
+#: The most a source's own limit may say.
+OWN_MOST = 50
+#: The kinds of source that are a provider's account with a limit of its own
+#: (a box's or a server's tuners are counted otherwise: core/tuners.py).
+OWN_KINDS = ("xtream", "m3u", "stalker")
+#: No limit, as a count: more than any account allows, so one more is never
+#: over it. None stays "not known", which asks first.
+NO_LIMIT = 1_000_000
 
 
 @dataclass(frozen=True)
@@ -78,9 +96,47 @@ def count_key(own: int, limit: int | None) -> tuple[str, dict[str, int]]:
     the app's own (*own*) against *limit* (None: not given). "dopeIPTV uses
     1 of 1 connections"."""
     own = max(0, int(own))
+    limit = shown_limit(limit)          # the person's No limit: none to say
     if limit:
         return "conn_count_own", {"own": own, "max": limit}
     return "conn_count_own_open", {"own": own}
+
+
+def own_limit(options: Mapping[str, Any] | None) -> int | None:
+    """A source's own limit from its *options*: a whole number from 1 to
+    OWN_MOST, NO_LIMIT for OWN_NONE, None for Automatic - left out, or
+    anything else (a value from an older or a newer app, a typo)."""
+    raw = (options or {}).get(OWN_KEY) if isinstance(options, Mapping) else None
+    text = str(raw if raw is not None else "").strip().lower()
+    if text == OWN_NONE:
+        return NO_LIMIT
+    n = digits(text, 3)
+    return n if n is not None and 1 <= n <= OWN_MOST else None
+
+
+def own_option(limit: int | None) -> str | None:
+    """What own_limit() reads back as *limit*: None to leave the key out."""
+    if limit is None:
+        return None
+    if limit >= NO_LIMIT:
+        return OWN_NONE
+    return str(limit) if 1 <= limit <= OWN_MOST else None
+
+
+def account_own_limit(playlists: Iterable[dict], account: Mapping[str, str],
+                      key: str) -> int | None:
+    """The own limit of the account *key* stands for (accounts()): the
+    smallest number set on any of its sources; NO_LIMIT only when that is
+    all any of them says; None when none sets one."""
+    found = [own_limit((pl or {}).get("options")) for pl in playlists
+             if account.get(str((pl or {}).get("id") or "")) == key]
+    numbers = [n for n in found if n is not None]
+    return min(numbers) if numbers else None
+
+
+def shown_limit(limit: int | None) -> int | None:
+    """*limit* as a sentence says it: None for no limit (or none known)."""
+    return limit if limit and limit < NO_LIMIT else None
 
 
 def counted(kinds: Iterable[str]) -> list[tuple[str, int]]:
