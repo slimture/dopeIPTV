@@ -99,6 +99,22 @@ class _BarSwitch(QWidget):
 _DIGIT = re.compile(r"\d")
 
 
+def live_button() -> QPushButton:
+    """"⏭ LIVE": back to the channel as it airs, from the archive - the
+    timeline's, and over a programme played from the archive (the scrubber
+    over the picture, full screen's bar). One look for all of them."""
+    b = QPushButton("⏭ " + tr("mv_live"))
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    b.setToolTip(tr("ts_go_live"))
+    b.setAccessibleName(tr("ts_go_live"))
+    b.setStyleSheet(
+        "QPushButton{background: #FF5C5C; color:#fff; border:none;"
+        "border-radius: 8px; padding: 2px 10px; font-size: 11px;"
+        "font-weight: 700;}"
+        "QPushButton:hover{background:#e14b4b;}")
+    return b
+
+
 def steady_width(label: QLabel, bar: QWidget, showing: bool = False) -> None:
     """While *bar* is up, *label* is as wide as its text with every digit
     its widest, and never narrower than it was: a time ticking from 0:08
@@ -209,13 +225,7 @@ class RewindBarMixin:
             "background: transparent; color: #FFFFFF;"
             "font-size: 11px; font-weight: 700;")
         # Jump straight back to the live edge from anywhere in the archive.
-        self.ts_live_btn = QPushButton("⏭ " + tr("mv_live"))
-        self.ts_live_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.ts_live_btn.setStyleSheet(
-            "QPushButton{background: #FF5C5C; color:#fff; border:none;"
-            "border-radius: 8px; padding: 2px 10px; font-size: 11px;"
-            "font-weight: 700;}"
-            "QPushButton:hover{background:#e14b4b;}")
+        self.ts_live_btn = live_button()
         self.ts_live_btn.clicked.connect(lambda: self.timeshift_seek.emit(0))
         self.ts_live_btn.hide()
         _tl.addWidget(self.ts_slider, 1)

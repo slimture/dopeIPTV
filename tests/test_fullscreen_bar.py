@@ -1,8 +1,8 @@
 """Full screen's one bar, and every move over the picture bringing up what
 a move brings up (media/embedded.py, media/player_overlays.py).
 
-- One bar: Pause and Stop, the timeline, its time and the one button
-  that opens the rest; what left the bar is at the top of that button's
+- One bar: Pause and Stop, the timeline, its time (LIVE over a programme
+  played from the archive) and the one button that opens the rest; what left the bar is at the top of that button's
   menu (the channel before and after, the next episode, the sound and its
   level, recording and going back where the stream has them, leaving full
   screen). The other buttons stay made, their state kept, in a box never
@@ -48,7 +48,22 @@ app.processEvents()
 lay = p.fs_controls.layout()
 inside = [lay.itemAt(i).widget() for i in range(lay.count())]
 assert inside == [p.fs_pause_btn, p.fs_stop_btn, p.fs_seek, p.fs_time_lbl,
-                  p.fs_opts_btn], inside
+                  p.fs_live_btn, p.fs_opts_btn], inside
+# LIVE over a programme played from the archive alone - on full screen's bar
+# and on the scrubber over the picture - and it asks for the channel as it airs.
+assert p.fs_live_btn.isHidden() and p.prog_live_btn.isHidden()
+p.set_seek_mode("program")
+assert not p.fs_live_btn.isHidden() and not p.prog_live_btn.isHidden()
+assert p.prog_live_btn.parentWidget() is p.seek_overlay
+assert p.fs_live_btn.accessibleName() == tr("ts_go_live")
+asked = []
+p.timeshift_seek.connect(asked.append)
+p.prog_live_btn.click()
+p.fs_live_btn.click()
+assert asked == [0, 0], asked
+for mode in ("live", "timeline", "vod"):
+    p.set_seek_mode(mode)
+    assert p.fs_live_btn.isHidden() and p.prog_live_btn.isHidden(), mode
 assert p.fs_stop_btn.accessibleName() == tr("tooltip_stop_playback")
 assert p.fs_pause_btn.accessibleName() in (tr("btn_pause"), tr("btn_play"))
 assert not p.fs_pause_btn.icon().isNull() and not p.fs_stop_btn.icon().isNull()

@@ -520,6 +520,20 @@ probes = [r for r in srv.requests if r["path"].startswith("/archive/")]
 assert len(probes) == 1 and probes[0]["headers"]["user-agent"].startswith("Kodi/"), probes
 # Only the template's address was asked: it streamed.
 assert not [r for r in srv.requests if "utc=" in r["path"] and r["path"].startswith("/live/")]
+assert w._ts_catchup_program is True and w._ts_program_stop == start + 1800
+
+# From the start of the programme on the air: the archive from its start up
+# to now, on the live timeline - never asked to its end, a while from now
+# (it played a few seconds and was back at live).
+air = int(time.time() // 60 * 60) - 3000
+onair = {"start_timestamp": air, "stop_timestamp": air + 5400, "title": "Nyheter"}
+w._play_timeshift(it, prog=onair, from_start=True)
+assert wait(2), "From the start played nothing"
+url, kind, cu = calls[-1]
+want = srv.base + "/archive/svt1-hd/%d-%d.ts?lutc=" % (air, 51 * 60)
+assert url.startswith(want) and cu is True, (url, want)
+assert w._ts_catchup_program is False and w._ts_program_start is None   # the timeline
+calls.pop()
 
 # A real mpv plays it from the fake server.
 try:

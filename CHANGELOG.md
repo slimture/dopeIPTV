@@ -9,6 +9,17 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- From the start of the programme on the air (the channel card, the
+  timeshift menu) played a few seconds and was back at live: it asked the
+  provider's archive for the programme to its end, a while from now. It now
+  asks from the programme's start up to now, as a step back does, and plays
+  on the live timeline - the overlay shows the timeline, with its LIVE.
+- A programme played from the archive has LIVE on its bar - the scrubber
+  over the picture and full screen's bar; it was only in the timeshift menu.
+- The time under the pointer on the scrubber over the picture went behind
+  the picture on Linux and Windows: the picture drawn on its own thread is
+  a window of its own there too. The time is a small window on top
+  everywhere, as on macOS.
 - Windows: installing or updating over a dopeIPTV that was open stopped on
   "Error opening file for writing" dopeiptv.exe. The installer is 32-bit and
   so is the PowerShell it starts, which reads no path of a 64-bit process:

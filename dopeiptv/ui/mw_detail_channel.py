@@ -282,7 +282,8 @@ class _DetailChannelMixin:
         it, state = self._dc_item, self._dc_state
         if not self._dc_archive_days(it) or state is None or state[0] is None:
             return
-        self._play_timeshift(it, prog=self._dc_prog(state[0]))
+        # On the air: from its start up to now, on the live timeline.
+        self._play_timeshift(it, prog=self._dc_prog(state[0]), from_start=True)
 
     @staticmethod
     def _dc_prog(post: dict) -> dict:

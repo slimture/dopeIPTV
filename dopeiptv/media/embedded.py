@@ -29,7 +29,7 @@ from .dvr_player import DvrPlayerMixin
 from .loading_overlay import LoadingMixin
 from .player_overlays import PlayerOverlaysMixin
 from .popout_mirror import PopoutMirrorMixin
-from .rewind_bar import RewindBarMixin
+from .rewind_bar import RewindBarMixin, live_button
 from .seek_slider import _SeekSlider, _format_time
 from .sleep_timer import SleepTimerMixin
 # aspect_name and on_off stay importable from here, as the tests import them.
@@ -691,6 +691,13 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         so.addWidget(self.time_lbl)
         so.addWidget(self.seek, 1)
         so.addWidget(self.fwd_btn)
+        # A programme played from the archive: back to the channel as it
+        # airs, in plain sight (_sync_program_live) - it was only in the
+        # timeshift menu.
+        self.prog_live_btn = live_button()
+        self.prog_live_btn.clicked.connect(lambda: self.timeshift_seek.emit(0))
+        self.prog_live_btn.hide()
+        so.addWidget(self.prog_live_btn)
         self.seek_overlay.hide()
         self.seek_overlay.setMouseTracking(True)
         self.seek_overlay.installEventFilter(self)
@@ -838,14 +845,19 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                   self.fs_back_btn, self.fs_fwd_btn, self.fs_mute_btn, self.fs_vol,
                   self.fs_ts_btn, self.fs_rec_btn, self.fs_exit_btn):
             b.setParent(self._fs_off)
+        self.fs_live_btn = live_button()
+        self.fs_live_btn.clicked.connect(lambda: self.timeshift_seek.emit(0))
+        self.fs_live_btn.hide()
         fc.addWidget(self.fs_pause_btn)
         fc.addWidget(self.fs_stop_btn)
         fc.addWidget(self.fs_seek, 1)
         fc.addWidget(self.fs_time_lbl)
+        fc.addWidget(self.fs_live_btn)
         fc.addWidget(self.fs_opts_btn)
         self.fs_controls.hide()
         for wdg in (self.fs_controls, self.fs_prev_btn, self.fs_next_btn,
-                    self.fs_pause_btn, self.fs_stop_btn, self.fs_back_btn, self.fs_fwd_btn,
+                    self.fs_pause_btn, self.fs_stop_btn, self.fs_live_btn,
+                    self.fs_back_btn, self.fs_fwd_btn,
                     self.fs_seek, self.fs_time_lbl, self.fs_mute_btn,
                     self.fs_vol, self.fs_ts_btn,
                     self.fs_rec_btn, self.fs_opts_btn,

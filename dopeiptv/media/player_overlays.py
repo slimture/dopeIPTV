@@ -153,6 +153,10 @@ class PlayerOverlaysMixin:
         """Pick which seek UI this stream uses (see _seek_mode). Hides the VOD
         seek overlay for live/timeline so only one bar is ever shown."""
         self._seek_mode = mode
+        # A programme from the archive has its own LIVE on its bars.
+        for b in (getattr(self, "prog_live_btn", None), getattr(self, "fs_live_btn", None)):
+            if b is not None:
+                b.setVisible(mode == "program")
         if mode != "timeline":
             self.exit_timeshift()
         if mode != "program":

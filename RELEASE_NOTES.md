@@ -28,6 +28,8 @@
 
 ### Fixed
 
+- **From the start** of the programme on now plays from its start on the timeline, with LIVE beside it - it played a few seconds and went back to live. A programme from the archive has a clear **LIVE** button too.
+- The time under the pointer on the player's scrubber no longer hides behind the picture.
 - **Posters and channel logos no longer go blank** in a long list: what is on screen now comes first and stays.
 - The player's controls come back on every move of the mouse over the picture; the "Next episode" card no longer covers the scrubber; TV mode's info bar no longer opens squeezed to the left.
 - Casting from the pop-out no longer hides the picture behind the main window.

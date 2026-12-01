@@ -1,7 +1,9 @@
 """The seek bar's hover tip (media/seek_slider.py): the time under the
-pointer just below the bar - on macOS a small window of its own, since the
-picture there can be a native view over the window's widgets and a label
-among them went behind the timeline; elsewhere a label in the window."""
+pointer just below the bar - a small window of its own on every system,
+since the picture drawn on its own thread is a native window over the
+window's widgets and a label among them went behind the picture (the
+scrubber floating on it, the timeline). The label path is kept for
+TIP_WINDOW False."""
 from __future__ import annotations
 
 import os
@@ -43,7 +45,11 @@ def _hover(own_window: bool, monkeypatch):
     return app, win, bar, tip, want
 
 
-def test_on_macos_the_tip_is_a_window_of_its_own_over_everything(monkeypatch):
+def test_the_tip_is_a_window_of_its_own_on_every_system():
+    assert seek_slider.TIP_WINDOW is True
+
+
+def test_the_tip_is_a_window_of_its_own_over_everything(monkeypatch):
     app, win, bar, tip, want = _hover(True, monkeypatch)
     assert tip.isWindow() and tip.isVisible() and tip.text().startswith("21:")
     assert tip.windowFlags() & Qt.WindowType.ToolTip
@@ -54,7 +60,7 @@ def test_on_macos_the_tip_is_a_window_of_its_own_over_everything(monkeypatch):
     win.close()
 
 
-def test_elsewhere_the_tip_is_a_label_in_the_window_as_before(monkeypatch):
+def test_without_its_own_window_the_tip_is_a_label_in_the_window(monkeypatch):
     app, win, bar, tip, want = _hover(False, monkeypatch)
     assert not tip.isWindow() and tip.parent() is win and tip.isVisible()
     assert tip.pos() == want

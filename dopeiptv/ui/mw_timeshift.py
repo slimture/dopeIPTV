@@ -249,17 +249,26 @@ class _TimeshiftMixin:
         self._flash_status(tr("ts_reset_done_one"))
 
     def _play_timeshift(self, it, back_min=None, prog=None,
-                        prog_origin=None, _depth_retry=False) -> None:
+                        prog_origin=None, _depth_retry=False,
+                        from_start: bool = False) -> None:
         # prog_origin: the picked programme's *original* start (the seek-bar's
         # 0-point). Set when re-loading the archive at a scrubbed position so
         # the bar keeps spanning the whole programme with the playhead offset,
         # instead of restarting the bar at each seek. Defaults to the segment
         # start for a fresh programme pick.
+        # from_start: the programme on the air now, from its start (the
+        # channel card's From the start, the timeshift menu's): the archive
+        # from its start up to now, on the live timeline - going back to where
+        # it began, as a step back does - so the overlay shows the timeline
+        # with its LIVE, and the address asks nothing of the provider past
+        # now. As a programme of its own (to its end, a minute or an hour on)
+        # it played a few seconds and was back at live.
         sid = it.get("stream_id")
         days = self._timeshift_days(it)
         if sid is None or not days:
             return
         now = time.time()
+        on_air = bool(prog) and from_start and prog_origin is None
         if prog:
             start = prog["start_timestamp"]
             what = prog.get("title") or tr("ts_programme")
@@ -277,7 +286,7 @@ class _TimeshiftMixin:
         clamped = start < floor - 1
         start = max(start, floor)
         requested_back_min = (now - start) / 60.0
-        if prog:
+        if prog and not on_air:
             duration_min = max(
                 1, int((prog["stop_timestamp"] - start) // 60) + 2)
         else:
@@ -387,14 +396,16 @@ class _TimeshiftMixin:
             self._ts_candidate_idx = 0
             self._ts_candidate_started = time.monotonic()
             self._ts_segment_start = start
-            self._ts_catchup_program = bool(prog)
+            # The programme on the air from its start: the live timeline
+            # (_apply_seek_mode), not a bar of the programme alone.
+            self._ts_catchup_program = bool(prog) and not on_air
             self._ts_from_portal = False
             # Remember the programme's span so the seek bar can be clamped to
             # just this programme (the provider's archive URL runs on to the
             # live edge). _ts_program_start is the bar's 0-point; it stays fixed
             # across scrub-reloads (prog_origin) so the playhead moves inside the
             # same bar instead of the bar restarting each seek.
-            if prog:
+            if prog and not on_air:
                 self._ts_program_start = (
                     prog_origin if prog_origin is not None
                     else prog.get("start_timestamp"))
@@ -516,7 +527,7 @@ class _TimeshiftMixin:
         if prog:
             ts_menu.addAction(
                 tr("ts_watch_from_start_named", title=prog['title']),
-                lambda: self._play_timeshift(it, prog=prog))
+                lambda: self._play_timeshift(it, prog=prog, from_start=True))
         ts_menu.addAction(tr("ts_browse_past"),
                           lambda: self._open_catchup_dialog(it))
         ts_menu.addSeparator()

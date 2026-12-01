@@ -4,18 +4,17 @@ the programme - under the pointer. Used by the player's bars, the cast
 strip and multiview."""
 from __future__ import annotations
 
-import sys
-
 from PyQt6.QtCore import QPoint, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import QLabel, QSlider, QStyle, QStyleOptionSlider, QWidget
 
-#: On macOS the picture can be a native view over the window's own widgets
-#: (media/video_macos.PictureView, the picture's own thread): a label among
-#: them is drawn under it - the timeline's time went behind the bar. There
-#: the tip is a small window of its own, always on top; elsewhere a label in
-#: the window, as it always was.
-TIP_WINDOW = sys.platform == "darwin"
+#: The picture drawn on its own thread is a native window of its own over the
+#: window's widgets on every system (media/video_thread.py: a QWindow in a
+#: container on Linux and Windows, media/video_macos.PictureView on macOS): a
+#: label among those widgets is drawn under it - the time under the pointer
+#: went behind the picture, over the scrubber that floats on it. So the tip is
+#: a small window of its own, always on top, everywhere.
+TIP_WINDOW = True
 
 
 def _format_time(seconds: float | None) -> str:
