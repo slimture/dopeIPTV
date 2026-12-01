@@ -2,7 +2,11 @@
 side is ui/mw_search_all.py; what a query finds, core/search_all.py): one
 field at the top, chips to show one group alone, and the results in four
 groups - Channels, Programmes, Movies, Series - each under a heading with
-its count, a few rows of each and "Show all (N)" for the rest.
+its count, a few rows of each and "Show all (N)" for the rest. A fifth,
+People, where TMDB is used: only once its chip is picked - the person's own
+choice, said in the row that offers it - is what was typed sent to TMDB
+(`people_wanted`); a person picked opens their titles at the source
+(`person_activated`).
 
 Pure presentation: the page draws the results it is given and says what
 was asked (its signals); it never searches, plays or fetches anything.
@@ -35,14 +39,17 @@ from .qt_i18n import format_when
 from .series_cards import ImageSource
 from .theme import P, corner_radius
 
+#: People: TMDB's, not the sources' - a group of the page's own, last.
+PEOPLE = "people"
 #: Rows of each group shown under "All" before its "Show all (N)".
-FEW = {"channels": 4, "programmes": 5, "movies": 4, "series": 4}
+FEW = {"channels": 4, "programmes": 5, "movies": 4, "series": 4, PEOPLE: 3}
 #: The chips, in order: everything, or one group alone.
-FILTERS = ("all",) + sa.GROUPS
+FILTERS = ("all",) + sa.GROUPS + (PEOPLE,)
 #: Typing has to pause this long before the query is looked up.
 DEBOUNCE_MS = 250
 _TITLES = {"channels": "sa_group_channels", "programmes": "sa_group_programmes",
-           "movies": "sa_group_movies", "series": "sa_group_series"}
+           "movies": "sa_group_movies", "series": "sa_group_series",
+           PEOPLE: "sa_group_people"}
 _ROW = Qt.ItemDataRole.UserRole
 
 
@@ -50,18 +57,28 @@ _ROW = Qt.ItemDataRole.UserRole
 class Row:
     """One line of the list: a group's heading ("head"), a hit ("hit"),
     its "Show all" ("more") or the word that only the best are shown
-    ("cap")."""
+    ("cap"); People's: a person ("person"), the offer to ask TMDB ("ask")
+    and a word of how that went ("note", its text in *text*). A heading's
+    *count* below 0 shows none."""
     kind: str
     group: str
     hit: sa.Hit | None = None
     count: int = 0
+    person: dict | None = None
+    text: str = ""
 
     def enabled(self) -> bool:
-        return self.kind in ("hit", "more")
+        return self.kind in ("hit", "more", "person", "ask")
 
 
 def group_title(group: str) -> str:
     return tr(_TITLES.get(group, "sa_group_channels"))
+
+
+def person_line(person: dict) -> str:
+    """The muted line under a person: what TMDB says they are known for."""
+    titles = [str(t) for t in person.get("known_for") or [] if t]
+    return tr("sa_known_for", titles=", ".join(titles)) if titles else ""
 
 
 def when_text(prog: dict, now: float) -> str:
@@ -127,10 +144,17 @@ class ResultsModel(QAbstractListModel):
         if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.AccessibleTextRole):
             if row.kind == "hit" and row.hit is not None:
                 return f"{row.hit.title}, {second_line(row.hit, time.time())}"
+            if row.kind == "person" and row.person is not None:
+                line = person_line(row.person)
+                return f"{row.person.get('name', '')}, {line}" if line \
+                    else str(row.person.get("name", ""))
             if row.kind == "head":
-                return f"{group_title(row.group)} {row.count}"
+                return (group_title(row.group) if row.count < 0
+                        else f"{group_title(row.group)} {row.count}")
             if row.kind == "more":
                 return tr("sa_show_all", n=row.count)
+            if row.kind in ("ask", "note"):
+                return row.text
         return None
 
 
@@ -151,7 +175,7 @@ class ResultsDelegate(QStyledItemDelegate):
         fm = QFontMetrics(option.font)
         if row is None or row.kind == "head":
             return QSize(0, max(self.HEAD_H, fm.height() + 16))
-        if row.kind in ("more", "cap"):
+        if row.kind in ("more", "cap", "ask", "note"):
             return QSize(0, max(self.MORE_H, fm.height() + 14))
         return QSize(0, max(self.HIT_H, fm.height() * 2 + 18))
 
@@ -166,8 +190,10 @@ class ResultsDelegate(QStyledItemDelegate):
         base = QFont(option.font)
         if row.kind == "head":
             self._head(p, rect, base, row, rtl)
-        elif row.kind in ("more", "cap"):
+        elif row.kind in ("more", "cap", "ask", "note"):
             self._more(p, option, rect, base, row, rtl)
+        elif row.kind == "person" and row.person is not None:
+            self._person(p, option, rect, base, row.person, rtl)
         elif row.hit is not None:
             self._hit(p, option, rect, base, row.hit, rtl)
         p.restore()
@@ -195,6 +221,8 @@ class ResultsDelegate(QStyledItemDelegate):
         p.setPen(QColor(P["muted"]))
         bottom = Qt.AlignmentFlag.AlignBottom
         p.drawText(r, bottom | self._aligned(rtl), title)
+        if row.count < 0:
+            return
         gap = fm.horizontalAdvance(title) + 10
         r2 = r.adjusted(0, 0, -gap, 0) if rtl else r.adjusted(gap, 0, 0, 0)
         p.setPen(QColor(P["muted3"]))
@@ -218,19 +246,26 @@ class ResultsDelegate(QStyledItemDelegate):
     def _more(self, p: QPainter, option: QStyleOptionViewItem, rect: QRect, base: QFont,
               row: Row, rtl: bool) -> None:
         f = QFont(base)
-        if row.kind == "more":
+        if row.kind in ("more", "ask"):
             self._surface(p, option, rect, rtl)
             f.setWeight(QFont.Weight.DemiBold)
             p.setPen(QColor(P["accent"]))
-            text = tr("sa_show_all", n=QLocale().toString(row.count))
+            text = (row.text if row.kind == "ask"
+                    else tr("sa_show_all", n=QLocale().toString(row.count)))
+        elif row.kind == "note":
+            f.setPointSizeF(max(7.0, base.pointSizeF() * 0.9))
+            p.setPen(QColor(P["muted"]))
+            text = row.text
         else:
             f.setPointSizeF(max(7.0, base.pointSizeF() * 0.9))
             p.setPen(QColor(P["muted"]))
             text = tr("sa_best_of", shown=QLocale().toString(sa.CAP),
                       n=QLocale().toString(row.count))
         p.setFont(f)
-        p.drawText(rect.adjusted(70, 0, -70, 0) if rtl else rect.adjusted(70, 0, -14, 0),
-                   Qt.AlignmentFlag.AlignVCenter | self._aligned(rtl), text)
+        box = rect.adjusted(70, 0, -70, 0) if rtl else rect.adjusted(70, 0, -14, 0)
+        p.drawText(box, Qt.AlignmentFlag.AlignVCenter | self._aligned(rtl),
+                   QFontMetrics(f).elidedText(text, Qt.TextElideMode.ElideRight,
+                                              max(10, box.width())))
 
     def _hit(self, p: QPainter, option: QStyleOptionViewItem, rect: QRect, base: QFont,
              hit: sa.Hit, rtl: bool) -> None:
@@ -305,6 +340,59 @@ class ResultsDelegate(QStyledItemDelegate):
                 done.moveRight(track.right())
             p.setBrush(QColor(P["accent"]))
             p.drawRoundedRect(done, 1.5, 1.5)
+
+    def _person(self, p: QPainter, option: QStyleOptionViewItem, rect: QRect, base: QFont,
+                person: dict, rtl: bool) -> None:
+        """A person: their photo in a circle (else their initial), their
+        name and what they are known for."""
+        self._surface(p, option, rect, rtl)
+        d = rect.height() - 14
+        lead = 14 + (44 - d) // 2
+        box = (QRect(rect.right() - lead - d + 1, rect.top() + 7, d, d) if rtl
+               else QRect(rect.left() + lead, rect.top() + 7, d, d))
+        circle = QPainterPath()
+        circle.addEllipse(QRectF(box))
+        url = str(person.get("photo") or "")
+        pm = self.images.get(url) if url else None
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(P["btn"]))
+        p.drawPath(circle)
+        name = str(person.get("name") or "")
+        if pm is not None and not pm.isNull():
+            p.save()
+            p.setClipPath(circle)
+            self._draw_fit(p, box, pm, cover=True)
+            p.restore()
+        else:
+            f = QFont(base)
+            f.setPointSize(max(9, box.height() // 3))
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QColor(P["text3"]))
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, (name.strip()[:1] or "?").upper())
+        x0 = 14 + 44 + 12
+        text_rect = (rect.adjusted(14, 0, -x0, 0) if rtl else rect.adjusted(x0, 0, -14, 0))
+        tf = QFont(base)
+        tf.setWeight(QFont.Weight.Medium)
+        mf = QFont(base)
+        mf.setPointSizeF(max(7.0, base.pointSizeF() * 0.86))
+        tm, mm = QFontMetrics(tf), QFontMetrics(mf)
+        line = person_line(person)
+        gap = 3
+        block = tm.height() + (gap + mm.height() if line else 0)
+        top = rect.top() + (rect.height() - block) // 2
+        align = Qt.AlignmentFlag.AlignVCenter | self._aligned(rtl)
+        width = max(10, text_rect.width())
+        p.setFont(tf)
+        p.setPen(QColor(P["text"]))
+        p.drawText(QRect(text_rect.left(), top, text_rect.width(), tm.height()), align,
+                   tm.elidedText(name or "?", Qt.TextElideMode.ElideRight, width))
+        if line:
+            p.setFont(mf)
+            p.setPen(QColor(P["muted"]))
+            p.drawText(QRect(text_rect.left(), top + tm.height() + gap, text_rect.width(),
+                             mm.height()), align,
+                       mm.elidedText(line, Qt.TextElideMode.ElideRight, width))
 
     def _picture(self, p: QPainter, box: QRect, hit: sa.Hit, poster: bool) -> None:
         url = (hit.row.get("stream_icon") or hit.row.get("cover")) if poster \
@@ -382,7 +470,7 @@ class ResultsView(QListView):
         index = self.indexAt(pos)
         row = self.row_at(index)
         if row is None or row.kind != "hit":
-            return
+            return                      # a person has no menu: Enter opens them
         self.setCurrentIndex(index)
         self.menu_wanted.emit(row, self.viewport().mapToGlobal(pos))
 
@@ -434,6 +522,11 @@ class SearchPage(QWidget):
     #: On screen (True) or left (False): another page in its place, the
     #: pane folded away, the window minimised.
     shown_changed = pyqtSignal(bool)
+    #: People's chip is picked and the words typed are these: TMDB may be
+    #: asked for them (only then).
+    people_wanted = pyqtSignal(str)
+    #: A person picked: their dict as the window gave it (show_people).
+    person_activated = pyqtSignal(dict)
 
     def __init__(self, loader=None, parent=None) -> None:
         super().__init__(parent)
@@ -441,6 +534,12 @@ class SearchPage(QWidget):
         self.results: sa.Results | None = None
         self.filter = "all"
         self.busy = False
+        #: People offered at all (TMDB used); the people TMDB gave, for the
+        #: words in `people_for`; "asking" or "failed" while there are none.
+        self.people_on = False
+        self.people: list[dict] | None = None
+        self.people_for = ""
+        self.people_state = ""
         self.images = ImageSource(loader, self._repaint)
         lay = QVBoxLayout(self)
         # The list page's own margins, so the two pages line up.
@@ -470,6 +569,7 @@ class SearchPage(QWidget):
             chips.addWidget(chip)
         chips.addStretch(1)
         self.chips["all"].setChecked(True)
+        self.chips[PEOPLE].hide()           # until TMDB is known to be used (set_people_on)
         self.chip_group.idClicked.connect(self._chip_clicked)
         lay.addLayout(chips)
         self.note = QLabel("")
@@ -513,8 +613,9 @@ class SearchPage(QWidget):
         self.field.setAccessibleName(tr("sa_title"))
         self.view.setAccessibleName(tr("sa_results_a11y"))
         self.chips["all"].setText(tr("sa_filter_all"))
-        for group in sa.GROUPS:
+        for group in sa.GROUPS + (PEOPLE,):
             self.chips[group].setText(group_title(group))
+        self._fill()
         self._say()
         self.view.viewport().update()
 
@@ -540,6 +641,9 @@ class SearchPage(QWidget):
     def _fire(self) -> None:
         self._debounce.stop()
         self.query_changed.emit(self.field.text())
+        self._fill_keeping()
+        self._say()
+        self._want_people()
 
     def _enter_in_field(self) -> None:
         """Enter in the field: the query at once, then its best row."""
@@ -573,6 +677,84 @@ class SearchPage(QWidget):
             return True
         return False
 
+    # -- people ------------------------------------------------------------------------
+
+    def people_query(self) -> str:
+        """The words typed, as TMDB would be asked for them; "" while they
+        are too few to look up."""
+        terms = words(self.field.text())
+        if not terms or len(" ".join(terms)) < sa.MIN_QUERY:
+            return ""
+        return " ".join(self.field.text().split())
+
+    def set_people_on(self, on: bool) -> None:
+        """People offered or not (TMDB used, not offline). Off: its chip
+        and rows go, and People picked gives way to All."""
+        on = bool(on)
+        if on == self.people_on:
+            return
+        self.people_on = on
+        self.chips[PEOPLE].setVisible(on)
+        if not on:
+            self.people, self.people_for, self.people_state = None, "", ""
+            if self.filter == PEOPLE:
+                self.set_filter("all")
+                return
+        self._fill_keeping()
+        self._say()
+
+    def people_asking(self, query: str) -> None:
+        if query == self.people_query():
+            self.people, self.people_for, self.people_state = None, query, "asking"
+            self._fill_keeping()
+
+    def show_people(self, query: str, people: list[dict] | None) -> None:
+        """TMDB's people for *query* (None: it did not answer) - shown only
+        while those are still the words in the field."""
+        if not self.people_on or query != self.people_query():
+            return
+        self.people_for = query
+        self.people = list(people) if people is not None else None
+        self.people_state = "" if people is not None else "failed"
+        self._fill_keeping()
+        self._say()
+
+    def _people_known(self) -> bool:
+        return self.people is not None and self.people_for == self.people_query()
+
+    def _want_people(self) -> None:
+        q = self.people_query()
+        if self.people_on and self.filter == PEOPLE and q and not (
+                self.people_for == q and (self.people is not None
+                                          or self.people_state == "asking")):
+            self.people_wanted.emit(q)
+
+    def _people_rows(self) -> list[Row]:
+        q = self.people_query()
+        if not self.people_on or not q or self.filter not in ("all", PEOPLE):
+            return []
+        if self._people_known():
+            people = self.people or []
+            if not people:
+                if self.filter == PEOPLE:
+                    return [Row("head", PEOPLE, count=0),
+                            Row("note", PEOPLE, text=tr("sa_people_none"))]
+                return []
+            rows = [Row("head", PEOPLE, count=len(people))]
+            few = len(people) if self.filter == PEOPLE else FEW[PEOPLE]
+            rows += [Row("person", PEOPLE, person=x) for x in people[:few]]
+            if self.filter == "all" and len(people) > few:
+                rows.append(Row("more", PEOPLE, count=len(people)))
+            return rows
+        if self.filter == PEOPLE:
+            if self.people_for == q and self.people_state == "failed":
+                return [Row("head", PEOPLE, count=-1),
+                        Row("note", PEOPLE, text=tr("sa_people_failed"))]
+            return [Row("head", PEOPLE, count=-1),
+                    Row("note", PEOPLE, text=tr("sa_people_asking"))]
+        return [Row("head", PEOPLE, count=-1),
+                Row("ask", PEOPLE, text=tr("sa_people_ask", query=q))]
+
     # -- the results ---------------------------------------------------------------
 
     def set_busy(self, busy: bool) -> None:
@@ -599,6 +781,8 @@ class SearchPage(QWidget):
 
     def _picked(self) -> tuple | None:
         row = self.view.row_at(self.view.currentIndex())
+        if row is not None and row.person is not None:
+            return ("person", PEOPLE, row.person.get("id"))
         if row is None or row.hit is None:
             return (row.kind, row.group) if row is not None else None
         h = row.hit
@@ -614,6 +798,8 @@ class SearchPage(QWidget):
                 if (h.source.id, sa.row_key(h.row),
                         (h.programme or {}).get("start_timestamp")) != picked[2:]:
                     continue
+            if row.kind == "person" and (row.person or {}).get("id") != picked[2]:
+                continue
             self.view.setCurrentIndex(self.model.index(i, 0))
             return
 
@@ -635,16 +821,29 @@ class SearchPage(QWidget):
                     rows.append(Row("more", group, count=total))
                 elif self.filter == group and total > len(hits):
                     rows.append(Row("cap", group, count=total))
+        rows += self._people_rows()
         self.model.set_rows(rows)
+
+    def _fill_keeping(self) -> None:
+        """The rows again, the row picked and the scroll where they were."""
+        picked = self._picked()
+        scroll = self.view.verticalScrollBar().value()
+        self._fill()
+        if picked is not None:
+            self._pick(picked)
+        self.view.verticalScrollBar().setValue(scroll)
 
     def _say(self) -> None:
         res = self.results
         terms = words(self.field.text())
         if not terms or len(" ".join(terms)) < sa.MIN_QUERY:
             text = tr("sa_hint")
+        elif self.filter == PEOPLE:
+            text = ""                   # People's rows say how it went
         elif self.busy and (res is None or not res.count()):
             text = tr("sa_searching")
-        elif res is not None and not res.count():
+        elif res is not None and not res.count() and not (
+                self._people_known() and self.people):
             text = tr("sa_none")
         else:
             text = ""
@@ -664,18 +863,23 @@ class SearchPage(QWidget):
         if not chip.isChecked():
             chip.setChecked(True)
         self._fill()
+        self._say()
         self.view.verticalScrollBar().setValue(0)
         first = self.view.first_row()
         if first >= 0:
             self.view.setCurrentIndex(self.model.index(first, 0))
+        self._want_people()
 
     def _chip_clicked(self, i: int) -> None:
         self.set_filter(FILTERS[i])
 
     def _chosen(self, row: Row) -> None:
-        if row.kind == "more":
+        if row.kind in ("more", "ask"):
             self.set_filter(row.group)
             self.view.setFocus()
+            return
+        if row.kind == "person" and row.person is not None:
+            self.person_activated.emit(dict(row.person))
             return
         if row.kind == "hit" and row.hit is not None:
             self.activated.emit(row.hit)
@@ -687,6 +891,11 @@ class SearchPage(QWidget):
     def current_hit(self) -> sa.Hit | None:
         row = self.view.row_at(self.view.currentIndex())
         return row.hit if row is not None else None
+
+    def forget_people(self) -> None:
+        """Nothing of People kept (viewing privately, the page left so)."""
+        self.people, self.people_for, self.people_state = None, "", ""
+        self._fill_keeping()
 
     def _repaint(self, *_a) -> None:
         self.view.viewport().update()

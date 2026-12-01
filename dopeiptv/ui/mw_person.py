@@ -61,8 +61,9 @@ class _PersonMixin:
 
     # -- opening it ----------------------------------------------------------------
 
-    def _open_person_page(self, name: str, person_id: Any = None) -> None:
-        """*name*'s titles at the source (TMDB tells which are theirs)."""
+    def _open_person_page(self, name: str, person_id: Any = None, photo: str = "") -> None:
+        """*name*'s titles at the source (TMDB tells which are theirs);
+        *photo* their picture where the caller has it (Search's People)."""
         if not name or self.tmdb is None:
             return
         stack = self._mid_stack
@@ -83,7 +84,7 @@ class _PersonMixin:
         page.set_note(tr("actor_lookup_filmography"))
         stack.setCurrentWidget(page)
         page.view.setFocus()
-        self._pp_photo(name, token)
+        self._pp_photo(name, token, photo)
 
         def with_titles(titles: list[str]) -> None:
             if token != self._pp_token:
@@ -119,12 +120,13 @@ class _PersonMixin:
             log.exception("person page: the lookup failed")
             page.set_note(tr("actor_not_found_tmdb", name=name))
 
-    def _pp_photo(self, name: str, token: int) -> None:
-        """Their photo, as TMDB gave it with the title's cast."""
+    def _pp_photo(self, name: str, token: int, photo: str = "") -> None:
+        """Their photo: the one given, else as TMDB gave it with the
+        title's cast."""
         cast = (getattr(self, "_tmdb_details", None) or {}).get("cast") or []
-        url = next((c.get("profile_url") for c in cast
-                    if isinstance(c, dict) and c.get("name") == name and c.get("profile_url")),
-                   None)
+        url = photo or next((c.get("profile_url") for c in cast
+                             if isinstance(c, dict) and c.get("name") == name
+                             and c.get("profile_url")), None)
         loader = getattr(self, "poster_art", None)
         if not url or loader is None:
             return

@@ -30,6 +30,13 @@ A hit acts through the window's own paths:
 
 Searching opens no stream; only playing a hit does, through the usual path
 with its usual checks.
+
+People, where TMDB is used and offline mode is off: TMDB is asked for the
+words typed only while the page's People chip is picked - its own choice,
+the row under All that offers it says TMDB is asked - once typing has
+rested `PEOPLE_WAIT_MS`, the newest words winning; nothing of it is kept
+(providers/metadata.PosterResolver.find_people). A person picked opens
+their titles at the source (mw_person), and Back comes here again.
 """
 
 from __future__ import annotations
@@ -43,7 +50,7 @@ from PyQt6 import sip
 from PyQt6.QtCore import QObject, QPoint, QThreadPool, QTimer
 from PyQt6.QtWidgets import QApplication, QMenu
 
-from ..core import nerd, privacy, profiles
+from ..core import nerd, offline, privacy, profiles
 from ..core import search_all as sa
 from ..core.log import log
 from ..core.palette_match import words
@@ -81,6 +88,11 @@ class _SearchAllMixin:
     #: Who the results were found for (the profile, kids, the lock).
     _sa_made_for: tuple | None = None
     _search_hold = False
+    #: People: TMDB asked this long after the words typed last changed.
+    PEOPLE_WAIT_MS = 500
+    _sa_people_timer: Any = None
+    _sa_people_q = ""
+    _sa_people_gen = 0
     #: The guide weeks are let go this long after the page is left (a big
     #: one is tens of MB); the next search reads them again.
     SA_RELEASE_MS = 5 * 60 * 1000
@@ -104,6 +116,8 @@ class _SearchAllMixin:
             page.activated.connect(self._sa_activate)
             page.menu_requested.connect(self._sa_menu)
             page.shown_changed.connect(self._sa_page_shown)
+            page.people_wanted.connect(self._sa_people_wanted)
+            page.person_activated.connect(self._sa_person)
             self._search_page = page
             self._mid_stack.addWidget(page)
         return page
@@ -201,6 +215,7 @@ class _SearchAllMixin:
             # it kept while viewing privately.
             self._sa_forget_if_private()
         page = self._ensure_search_page()
+        page.set_people_on(self._sa_people_ok())
         self._mid_stack.setCurrentWidget(page)
         self._place_entered("search")
         made_for = self._sa_made_key()
@@ -254,6 +269,8 @@ class _SearchAllMixin:
     def _sa_forget_if_private(self) -> None:
         if privacy.private() and self._search_page is not None:
             self._sa_latest_gen()
+            self._sa_people_gen += 1
+            self._search_page.forget_people()
             self._search_page.field.blockSignals(True)
             self._search_page.field.clear()
             self._search_page.field.blockSignals(False)
@@ -406,6 +423,7 @@ class _SearchAllMixin:
         page = self._search_page
         if page is None:
             return
+        page.set_people_on(self._sa_people_ok())
         gen = self._sa_latest_gen()
         terms = words(text)
         if not terms or len(" ".join(terms)) < sa.MIN_QUERY:
@@ -446,6 +464,53 @@ class _SearchAllMixin:
         page = self._search_page
         if page is not None and self._sa_latest is not None and self._sa_latest.current(gen):
             page.set_busy(False)
+
+    # -- people (TMDB, only once its chip is picked) ----------------------------------
+
+    def _sa_people_ok(self) -> bool:
+        """People offered: TMDB used (not turned off) and not offline."""
+        return getattr(self, "tmdb", None) is not None and not offline.on()
+
+    def _sa_people_wanted(self, query: str) -> None:
+        """The page's People picked with *query* typed: TMDB asked once the
+        typing has rested, the newest words winning."""
+        self._sa_people_q = query
+        timer = self._sa_people_timer
+        if timer is None:
+            timer = self._sa_people_timer = self._sa_new_timer()
+            timer.setSingleShot(True)
+            timer.setInterval(self.PEOPLE_WAIT_MS)
+            timer.timeout.connect(self._sa_people_ask)
+        timer.start()
+
+    def _sa_people_ask(self) -> None:
+        page = self._search_page
+        query = self._sa_people_q
+        if page is None or sip.isdeleted(page) or not query:
+            return
+        if query != page.people_query() or page.filter != "people":
+            return                      # typed on, or People left meanwhile
+        resolver = getattr(self, "tmdb", None)
+        if resolver is None or not self._sa_people_ok():
+            page.set_people_on(False)
+            return
+        self._sa_people_gen += 1
+        gen = self._sa_people_gen
+        page.people_asking(query)
+        if not resolver.find_people(query, partial(self._sa_people_in, gen, query)):
+            page.show_people(query, None)
+
+    def _sa_people_in(self, gen: int, query: str, people: list | None) -> None:
+        page = self._search_page
+        if gen != self._sa_people_gen or page is None or sip.isdeleted(page):
+            return
+        page.show_people(query, people)
+
+    def _sa_person(self, person: dict) -> None:
+        """A person picked: their titles at the source, Back here again."""
+        name = str(person.get("name") or "")
+        if name:
+            self._open_person_page(name, person.get("id"), str(person.get("photo") or ""))
 
     @staticmethod
     def _sa_partial_text(results: sa.Results) -> str:

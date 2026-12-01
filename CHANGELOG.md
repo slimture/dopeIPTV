@@ -342,6 +342,13 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Added
 
+- People on the Search page: with TMDB in use, a fifth group finds actors
+  and directors by name - their photo and what they are known for - and a
+  person picked opens their titles at the source, as a click in the cast
+  does; Back comes to the results. Only once its chip is picked are the
+  words typed sent to TMDB (the row under All that offers it says so), the
+  newest words winning; nothing else is sent, no adult entries asked for,
+  nothing kept - and nothing at all with TMDB turned off or offline.
 - The mouse wheel over the picture seeks a film, an episode, a programme
   from the archive or a live channel in its rewind buffer - up forward,
   down back, a seek step per notch, a quick turn gathered into one seek;

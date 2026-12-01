@@ -386,6 +386,76 @@ class TmdbClient:
         results = r.json().get("results") or []
         return results[0].get("id") if results else None
 
+    def search_people(self, query: str) -> list[dict]:
+        """The people TMDB finds for *query*, in its order, for the Search
+        page's People (the words typed, nothing else - no adult entries):
+        each one's id, name, photo and up to three titles they are known
+        for, read from TMDB's answer as from outside (`people_of`)."""
+        r = requests.get(
+            f"{self.BASE}/search/person",
+            params={"api_key": self.api_key, "query": query[:PEOPLE_QUERY_MAX],
+                    "include_adult": "false"},
+            timeout=10)
+        r.raise_for_status()
+        return people_of(r.json(), self.PROFILE_IMG_BASE)
+
+
+#: At most this many of TMDB's people kept from one answer (its first page).
+PEOPLE_MAX = 20
+#: What of the words typed is sent: never more than this many characters.
+PEOPLE_QUERY_MAX = 100
+#: A name, a title they are known for: one line of at most this many characters.
+PERSON_TEXT_MAX = 120
+#: A profile picture's path as TMDB names it: "/abc123.jpg" - nothing that
+#: could reach another host or folder.
+_PROFILE_PATH = re.compile(r"/[A-Za-z0-9_-]{1,64}\.(?:jpg|jpeg|png|webp)")
+
+
+def _person_text(value: object) -> str:
+    text = " ".join(value.split()) if isinstance(value, str) else ""
+    return text[:PERSON_TEXT_MAX]
+
+
+def people_of(answer: object, profile_base: str = TmdbClient.PROFILE_IMG_BASE) -> list[dict]:
+    """TMDB's /search/person answer as the Search page's people: a list of
+    {"id", "name", "photo", "known_for"} - an id a whole number in range, a
+    name of one plain line, a photo only on TMDB's picture server by a path
+    of its own form, at most three titles; anything else left out."""
+    if not isinstance(answer, dict):
+        return []
+    results = answer.get("results")
+    if not isinstance(results, list):
+        return []
+    out: list[dict] = []
+    seen: set[int] = set()
+    for r in results:
+        if len(out) >= PEOPLE_MAX:
+            break
+        if not isinstance(r, dict) or r.get("adult") is True:
+            continue
+        pid = r.get("id")
+        if isinstance(pid, bool) or not isinstance(pid, int) or not 0 < pid < 10 ** 12 \
+                or pid in seen:
+            continue
+        name = _person_text(r.get("name"))
+        if not name:
+            continue
+        path = r.get("profile_path")
+        photo = (f"{profile_base}{path}" if isinstance(path, str)
+                 and _PROFILE_PATH.fullmatch(path) else "")
+        known: list[str] = []
+        titles = r.get("known_for")
+        for t in titles if isinstance(titles, list) else ():
+            if len(known) >= 3:
+                break
+            if isinstance(t, dict):
+                title = _person_text(t.get("title") or t.get("name"))
+                if title and title not in known:
+                    known.append(title)
+        seen.add(pid)
+        out.append({"id": pid, "name": name, "photo": photo, "known_for": known})
+    return out
+
 
 class CacheFiles:
     """Where PosterResolver keeps its caches: a JSON file each, beside the
@@ -1096,3 +1166,31 @@ class PosterResolver(QObject):
 
         run_async(self.pool, fetch, done, fail)
         return None
+
+    def find_people(self, query: str, callback: Callable[[list[dict] | None], None]) -> bool:
+        """The Search page's People: TMDB asked for *query* on the pool, its
+        people (``people_of``) handed to *callback* on the window's thread -
+        None when it could not be asked. Nothing is kept: neither the words
+        nor the answer, on disk or here. False, and nothing asked, while
+        offline mode is on or with no words."""
+        query = " ".join(str(query or "").split())[:PEOPLE_QUERY_MAX]
+        if not query or offline.on():
+            return False
+
+        def fetch(q=query):
+            return self.client.search_people(q)
+
+        def done(people):
+            try:
+                callback(list(people or []))
+            except RuntimeError:
+                pass
+
+        def fail(_msg):
+            try:
+                callback(None)
+            except RuntimeError:
+                pass
+
+        run_async(self.pool, fetch, done, fail)
+        return True

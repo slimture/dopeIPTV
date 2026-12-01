@@ -720,6 +720,11 @@ privately (`privacy.title_private`), and the pictures TMDB named for it
 before - its poster, backdrop, cast and episode stills - come from the
 copy on disk alone while it plays, none fetched from image.tmdb.org
 (`privacy.hold_pictures`, `picture_held`; `core/workers.LogoLoader`).
+A person's name goes to it when their titles are asked for - a click in
+the cast, or the Search page's People: there only once its chip is picked
+(the row that offers it says TMDB is asked) are the words typed sent, the
+newest winning, no adult entries asked for, nothing kept
+(`TmdbClient.search_people`, `PosterResolver.find_people`).
 **Provider artwork, TMDB off**
 (Settings → Posters & info: `services/coverart.OFF`) asks TMDB nothing at
 all: no title search, no ids for Trakt or Simkl, no chart of the week, no

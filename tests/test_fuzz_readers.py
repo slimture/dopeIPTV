@@ -3,7 +3,7 @@ numbers, dopeiptv:// links and command lines, stream addresses, the other
 networks' and backup addresses' lines, rewrite rules, catch-up and file
 name templates, a backup's file, a synced copy and a watch-together
 message once opened, HDHomeRun's and MQTT's packets, the phone remote's
-queries and lists. Each holds to what it says it raises - most, nothing."""
+queries and lists, TMDB's people. Each holds to what it says it raises - most, nothing."""
 from __future__ import annotations
 
 import dataclasses
@@ -666,6 +666,34 @@ def test_fuzz_drawn_pictures():
         "drawn:", "logo", "poster", "?", "&", "t=", "c=", "l=", "%0A", "%00", "‮", "%",
         "blue", "x" * 600))), seeds=seeds)
     assert app is not None
+
+
+def test_fuzz_tmdb_people():
+    """TMDB's answer for the Search page's People (providers/metadata.people_of):
+    whatever it holds, a list of at most PEOPLE_MAX people, each an id in
+    range once, a name of one plain line, a photo on TMDB's picture server
+    or none, at most three titles - never an exception."""
+    from dopeiptv.providers import metadata
+    seed_answer = {"results": [
+        {"id": 31, "name": "Tom Hanks", "profile_path": "/abc.jpg", "adult": False,
+         "known_for": [{"title": "Big"}, {"name": "Band of Brothers"}]},
+        {"id": 2, "name": "Ann", "profile_path": None, "known_for": []}]}
+
+    def target(value):
+        people = metadata.people_of(value)
+        assert isinstance(people, list) and len(people) <= metadata.PEOPLE_MAX
+        ids = [p["id"] for p in people]
+        assert len(ids) == len(set(ids))
+        for p in people:
+            assert isinstance(p["id"], int) and not isinstance(p["id"], bool) and 0 < p["id"] < 10 ** 12
+            assert p["name"] and "\n" not in p["name"] and len(p["name"]) <= metadata.PERSON_TEXT_MAX
+            assert p["photo"] == "" or (p["photo"].startswith(metadata.TmdbClient.PROFILE_IMG_BASE + "/")
+                                        and "/.." not in p["photo"] and "?" not in p["photo"])
+            assert len(p["known_for"]) <= 3
+            assert all(isinstance(t, str) and len(t) <= metadata.PERSON_TEXT_MAX for t in p["known_for"])
+        return people
+
+    fz.fuzz("tmdb-people", target, lambda rng: fz.json_value(rng, seed_answer), seeds=(seed_answer,))
 
 
 @pytest.mark.parametrize("module", ["backup", "sync"])
