@@ -37,6 +37,7 @@ from typing import Any
 from ..core import phone_browse as pb
 from ..core import search_all as sa
 from ..core import series_view as sv
+from ..core import source_load
 from ..core.log import log
 from ..i18n import tr
 
@@ -78,7 +79,7 @@ def _source_rows(client: Any, mode: str, cid: Any) -> list[dict]:
         if not callable(loaded):
             return []
         rows, _cats, _whole = loaded(mode)
-        return [r for r in rows or [] if isinstance(r, dict) and str(r.get("category_id")) == str(cid)]
+        return [r for r in rows or [] if isinstance(r, dict) and source_load.in_category(r, cid)]
     fn = getattr(client, "vod_streams" if mode == "vod" else "series_list", None)
     return [r for r in (fn(cid) if callable(fn) else []) or [] if isinstance(r, dict)]
 

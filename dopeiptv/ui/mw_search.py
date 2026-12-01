@@ -14,6 +14,7 @@ from __future__ import annotations
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QListWidgetItem
 
+from ..core import source_load
 from ..core.profiles import adult_category
 from ..core.workers import run_async
 from ..i18n import tr
@@ -124,9 +125,11 @@ class _SearchMixin:
             from collections import defaultdict
             idx: dict = defaultdict(list)
             for it in fetch(None) or []:
-                cid = it.get("category_id")
-                if cid is None or (kids is not None and not kids(it)):
+                if kids is not None and not kids(it):
                     continue
+                cid = it.get("category_id")
+                if cid in (None, ""):
+                    cid = source_load.NO_CATEGORY      # Uncategorized's (#62)
                 n = it.get("name") or it.get("title") or ""
                 idx[cid].append((n, n.lower()))
             return idx

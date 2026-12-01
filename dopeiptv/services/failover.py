@@ -92,15 +92,17 @@ class Shown:
 def kids_rows(client: Any, rows: list[dict], names: Mapping[str, str] | None = None) -> list[dict]:
     """*rows* of another source as a kids profile may see them: none the
     provider marks for adults, none in a category named for them (by the
-    name the user gave it, *names*, or the provider's own). A source whose
-    categories cannot be read gives none of its categorised rows."""
+    name the user gave it, *names*, or the provider's own) - and none of no
+    category, as its own lists have it (ui/mw_profiles.KidsFilter, #62). A
+    source whose categories cannot be read gives none."""
+    from ..core import source_load
     from ..core.profiles import adult_category, adult_item
-    rows = [r for r in rows if not adult_item(r)]
+    rows = [r for r in rows if not adult_item(r) and not source_load.no_category(r)]
     try:
         cats = list(client.live_categories() or [])
     except Exception as e:
         log.info("failover: no categories to check for a kids profile: %s", type(e).__name__)
-        return [r for r in rows if r.get("category_id") in (None, "")]
+        return []
     given = names or {}
     adult = {str(c.get("category_id")) for c in cats
              if isinstance(c, dict) and adult_category(

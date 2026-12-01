@@ -571,6 +571,7 @@
   "xs_group_by_source": "จัดกลุ่มตามแหล่ง",
   "xs_switch_source": "สลับไปที่แหล่งนี้",
   "cat_following": "กำลังติดตาม",
+  "cat_uncategorized": "ไม่มีหมวดหมู่",
   "pill_new_episode": "ตอนใหม่",
   "place_sort_updated": "อัปเดตล่าสุด",
   "ctx_continue_remove": "ลบออกจากดูต่อ",

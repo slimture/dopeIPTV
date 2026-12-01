@@ -24,6 +24,14 @@ The disk keeps the provider's reply as it came, so a category shown again
 is read from it, or with the next refresh; a locked category's rows stay,
 since the lock checks what the stores kept against them and opening it
 shows them at once.
+
+The rows a provider lists under no category are a category of their own,
+NO_CATEGORY (#62): make_client's clients answer it from the whole list -
+never asking the provider for an id it does not have - and list it with
+the source's categories once a whole list held such rows or the person's
+category settings name it (``listed``). Hidden or locked, its rows go
+where any category's go: every filter reads a row of no category's id as
+NO_CATEGORY's (``with_none``).
 """
 from __future__ import annotations
 
@@ -92,25 +100,37 @@ OVERRIDES_PREFIX = "category_overrides_"
 #: by the clients on any thread. A source not in it keeps every row.
 _HIDDEN: dict[str, dict[str, frozenset[str]]] = {}
 _HIDDEN_LOCK = threading.Lock()
+#: Per source, the kinds whose category settings name NO_CATEGORY (hidden,
+#: locked, renamed, or seen: its rows were there when the window last
+#: looked); and the kinds whose whole list held rows of no category as last
+#: read this session (``saw``) - read by ``listed``.
+_NAMED: dict[str, frozenset[str]] = {}
+_SAW: dict[str, dict[str, bool]] = {}
 
 
 def note_overrides(key: str, data: Any) -> None:
     """Category settings *key* (``category_overrides_<source>``) read or
     saved as *data*: its categories hidden and not locked, per kind, kept for
-    ``hidden``. Any other key - the one of no source - is passed over."""
+    ``hidden`` - and whether they name NO_CATEGORY, for ``listed``. Any
+    other key - the one of no source - is passed over."""
     if not isinstance(key, str) or not key.startswith(OVERRIDES_PREFIX):
         return
     pid = key[len(OVERRIDES_PREFIX):]
     if not pid:
         return
     out: dict[str, frozenset[str]] = {}
+    named: set[str] = set()
     for mode in KINDS:
         given = data.get(mode) if isinstance(data, Mapping) else None
-        out[mode] = frozenset(
-            str(cid) for cid, entry in (given.items() if isinstance(given, Mapping) else ())
-            if isinstance(entry, Mapping) and entry.get("hidden") and not entry.get("locked"))
+        entries = given if isinstance(given, Mapping) else {}
+        out[mode] = frozenset(with_none(
+            str(cid) for cid, entry in entries.items()
+            if isinstance(entry, Mapping) and entry.get("hidden") and not entry.get("locked")))
+        if isinstance(entries.get(NO_CATEGORY), Mapping):
+            named.add(mode)
     with _HIDDEN_LOCK:
         _HIDDEN[pid] = out
+        _NAMED[pid] = frozenset(named)
 
 
 def hidden(pid: str, mode: str) -> frozenset[str] | None:
@@ -126,6 +146,8 @@ def forget() -> None:
     """Every source's hidden categories forgotten (the tests)."""
     with _HIDDEN_LOCK:
         _HIDDEN.clear()
+        _NAMED.clear()
+        _SAW.clear()
 
 
 def without_hidden(data: Any, drop: frozenset[str]) -> Any:
@@ -143,3 +165,63 @@ def without_hidden(data: Any, drop: frozenset[str]) -> Any:
         return data
     return [r for r in rows
             if not (isinstance(r, Mapping) and str(r.get("category_id")) in drop)]
+
+
+# -- the rows of no category (#62) ---------------------------------------------------
+
+#: The category of the rows a source lists under none: no provider's own id
+#: (a number, or a word a portal or a server gives - never one that begins
+#: with "~"), so its settings sit with every category's and no request ever
+#: names it.
+NO_CATEGORY = "~none"
+#: What a row of no category's id is as text where a filter reads it so -
+#: None and an empty id alike.
+NONE_IDS = frozenset(("None", ""))
+
+
+def no_category(row: Any) -> bool:
+    """Whether *row* is listed under no category."""
+    return isinstance(row, Mapping) and row.get("category_id") in (None, "")
+
+
+def category_of(row: Any) -> str:
+    """*row*'s category as the lists name it: NO_CATEGORY for none."""
+    cid = row.get("category_id") if isinstance(row, Mapping) else None
+    return NO_CATEGORY if cid in (None, "") else str(cid)
+
+
+def in_category(row: Any, cid: Any) -> bool:
+    """Whether *row* is one of category *cid*'s rows - of no category's
+    when *cid* is NO_CATEGORY."""
+    return category_of(row) == str(cid)
+
+
+def with_none(ids: Iterable[str]) -> set[str]:
+    """Category ids *ids* - with what a row of no category's id is as text
+    (NONE_IDS) when NO_CATEGORY is one of them, so that
+    ``str(row["category_id"]) in ids`` holds for its rows as for any."""
+    out = set(ids)
+    if NO_CATEGORY in out:
+        out |= NONE_IDS
+    return out
+
+
+def saw(pid: str, mode: str, found: bool) -> None:
+    """Source *pid*'s whole list of *mode* read: whether it held rows of no
+    category (a client on any thread)."""
+    if not pid or mode not in KINDS:
+        return
+    with _HIDDEN_LOCK:
+        _SAW.setdefault(str(pid), {})[mode] = bool(found)
+
+
+def listed(pid: str, mode: str) -> bool:
+    """Whether source *pid*'s categories of *mode* list NO_CATEGORY: its
+    whole list held rows of no category when last read this session, or its
+    category settings name it - hidden, locked, renamed, or seen there by
+    the window before (so it is listed from the start, and a hidden one is
+    never out of reach)."""
+    with _HIDDEN_LOCK:
+        if mode in _NAMED.get(str(pid), frozenset()):
+            return True
+        return bool(_SAW.get(str(pid), {}).get(mode))

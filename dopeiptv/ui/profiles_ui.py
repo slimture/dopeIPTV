@@ -20,7 +20,7 @@ from PyQt6.QtWidgets import (
     QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from ..core import profiles
+from ..core import profiles, source_load
 from ..core.profiles import Profile
 from ..i18n import tr
 from . import message_box
@@ -546,8 +546,11 @@ def _categories_of(window: Any, pl: dict) -> dict[str, list[dict]]:
                      ("series", "series_categories")):
         get = getattr(client, fn, None)
         try:
+            # Never Uncategorized: a row of no category is none a kids
+            # profile sees, so it is none a grown-up could allow (#62).
             out[mode] = [c for c in (get() if callable(get) else []) or []
-                         if isinstance(c, dict) and c.get("category_id") is not None]
+                         if isinstance(c, dict) and c.get("category_id") is not None
+                         and str(c.get("category_id")) != source_load.NO_CATEGORY]
         except Exception as e:
             from ..core.log import log
             log.info("profiles: %s categories not read (%s)", mode, type(e).__name__)

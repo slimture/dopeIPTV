@@ -56,7 +56,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Iterable, Iterator, Protocol
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from ..core import connections, hdhr, home_gate, home_net
+from ..core import connections, hdhr, home_gate, home_net, source_load
 from ..core.dvr_pool import DvrPool
 from ..core.dvr_session import DvrSession
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
@@ -598,7 +598,7 @@ class HomeServer:
             excluded, hidden, numbers = self.host.filters(pid)
             wanted = set(self.config.sources.get(pid) or [])
             for r in rows:
-                cid = str(r.get("category_id"))
+                cid = source_load.category_of(r)     # none's: Uncategorized's (#62)
                 sid = str(r.get("stream_id"))
                 if kept_out(r, cats, excluded, hidden, adult=self.config.adult) \
                         or (wanted and cid not in wanted):

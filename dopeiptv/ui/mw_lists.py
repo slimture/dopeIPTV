@@ -426,41 +426,11 @@ class _ListsMixin:
                 fw = QListWidgetItem("🔔  " + tr("cat_following"))
                 fw.setData(Qt.ItemDataRole.UserRole, "__followed__")
                 self.cat_list.addItem(fw)
-            # A kids profile sees only what the parental lock leaves open,
-            # and is never asked for the PIN of the rest (mw_profiles).
-            kids = self._profile_kids()
-            from ..core.profiles import adult_category
-            cat_ok = getattr(self, "_kids_cat_ok", None)
+            kids = self._profile_kids()      # once: a profile is read from the settings
             for c in self._raw_categories:
-                cid = c.get("category_id")
-                if self.overrides.is_hidden(self.mode, cid):
-                    continue
-                name = self.overrides.display_name(
-                    self.mode, cid, c.get("category_name", "?"))
-                # Nothing for adults - and with "Only what a grown-up
-                # allows", only what one chose (mw_profiles).
-                if kids and (adult_category(name, c.get("category_name"))
-                             or (callable(cat_ok)
-                                 and not cat_ok(self.mode, cid, name, c.get("category_name")))):
-                    continue
-                if (self.overrides.is_locked(self.mode, cid)
-                        and not self.parental.session_unlocked):
-                    if kids:
-                        continue
-                    name += "  " + tr("cat_locked_suffix")
-                ovr = self.overrides.get(self.mode, cid)
-                icon = ovr.get("icon", "")
-                if icon:
-                    name = f"{icon}  {name}"
-                it = QListWidgetItem(name)
-                it.setData(Qt.ItemDataRole.UserRole, cid)
-                color = ovr.get("color", "")
-                if color:
-                    it.setForeground(QColor(color))
-                bgcolor = ovr.get("bgcolor", "")
-                if bgcolor:
-                    it.setBackground(QColor(bgcolor))
-                self.cat_list.addItem(it)
+                it = self._category_row(c, kids)
+                if it is not None:
+                    self.cat_list.addItem(it)
             self.cat_list.blockSignals(False)
             # Normally land on the first real category, but if a reload was
             # asked to keep the current one (e.g. after Manage categories),
@@ -508,6 +478,9 @@ class _ListsMixin:
                         row = i
                         break
             self.cat_list.setCurrentRow(row)
+            # What a whole list read before said of rows of no category,
+            # kept with the source's category settings (#62).
+            self._no_category_note(request_mode)
 
         def fail(msg):
             if gen != self._load_gen:
@@ -515,6 +488,91 @@ class _ListsMixin:
             self._error(msg)
 
         run_async(self.pool, fn, done, fail)
+
+    def _category_row(self, c: dict, kids: bool | None = None) -> QListWidgetItem | None:
+        """A provider category's row in the column, as the person set it up
+        (name, icon, colours, the lock's mark) - None for one not listed
+        here: hidden, or for a kids profile one named for adults, one a
+        grown-up did not choose, one locked, Uncategorized (mw_profiles: a
+        kids profile sees only what the parental lock leaves open, and is
+        never asked for the PIN of the rest)."""
+        from ..core.profiles import adult_category
+        cid = c.get("category_id")
+        if self.overrides.is_hidden(self.mode, cid):
+            return None
+        name = self.overrides.display_name(self.mode, cid, c.get("category_name", "?"))
+        if kids is None:
+            kids = self._profile_kids()
+        cat_ok = getattr(self, "_kids_cat_ok", None)
+        # Nothing for adults - and with "Only what a grown-up allows", only
+        # what one chose (mw_profiles).
+        if kids and (adult_category(name, c.get("category_name"))
+                     or (callable(cat_ok)
+                         and not cat_ok(self.mode, cid, name, c.get("category_name")))):
+            return None
+        if self.overrides.is_locked(self.mode, cid) and not self.parental.session_unlocked:
+            if kids:
+                return None
+            name += "  " + tr("cat_locked_suffix")
+        ovr = self.overrides.get(self.mode, cid)
+        icon = ovr.get("icon", "")
+        if icon:
+            name = f"{icon}  {name}"
+        it = QListWidgetItem(name)
+        it.setData(Qt.ItemDataRole.UserRole, cid)
+        color = ovr.get("color", "")
+        if color:
+            it.setForeground(QColor(color))
+        bgcolor = ovr.get("bgcolor", "")
+        if bgcolor:
+            it.setBackground(QColor(bgcolor))
+        return it
+
+    def _no_category_note(self, mode: str) -> None:
+        """What the source in use's whole list of *mode* said of rows of no
+        category when last read (its client's ``no_category_found``, #62),
+        kept with its category settings as seen - so Uncategorized is listed
+        from the next start on, and goes once the provider gives every row a
+        category - and, there now, put at the column's end at once. Nothing
+        while it is hidden: its rows were not in the list read."""
+        found_of = getattr(getattr(self, "client", None), "no_category_found", None)
+        found = found_of(mode) if callable(found_of) else None
+        if found is None or mode not in ("live", "vod", "series"):
+            return
+        none = source_load.NO_CATEGORY
+        if self.overrides.is_hidden(mode, none):
+            return
+        if bool(self.overrides.get(mode, none).get("seen")) != found:
+            self.overrides.update(mode, none, seen=found)
+        if found and self.mode == mode:
+            self._no_category_show()
+
+    def _no_category_show(self) -> None:
+        """Uncategorized put at the end of the column of categories shown,
+        unless it is there, hidden or not for this profile - never while
+        the column shows a search's results."""
+        if getattr(self, "cat_search", None) is not None \
+                and self.cat_search.isVisible() and self.cat_search.text().strip():
+            return
+        none = source_load.NO_CATEGORY
+        for i in range(self.cat_list.count()):
+            if self.cat_list.item(i).data(Qt.ItemDataRole.UserRole) == none:
+                return
+        raw = getattr(self, "_raw_categories", None)
+        if raw is None:
+            return
+        cat = next((c for c in raw if c.get("category_id") == none), None)
+        if cat is None:
+            cat = {"category_id": none, "category_name": tr("cat_uncategorized")}
+            raw.append(cat)
+        it = self._category_row(cat)
+        if it is None:
+            return
+        self.cat_list.blockSignals(True)
+        try:
+            self.cat_list.addItem(it)
+        finally:
+            self.cat_list.blockSignals(False)
 
     def _category_entered(self, item) -> None:
         """Enter on a category: what a click on it does - the "+ Add folder"
@@ -816,6 +874,7 @@ class _ListsMixin:
                     self._recent_cache = {}
                 self._recent_cache[rmode] = (time.time(), self.all_items)
                 self._apply_filter()
+                self._no_category_note(rmode)
 
             def recent_fail(msg):
                 if rgen != self._load_gen:
@@ -847,6 +906,8 @@ class _ListsMixin:
                              if str(it.get("category_id")) not in excluded]
             self.all_items = items
             self._apply_filter()
+            if category_id is None:
+                self._no_category_note(mode)
             if self.mode == "live":
                 self._ensure_xmltv_loaded()
                 # The source's channels read again: the guide kept to them.

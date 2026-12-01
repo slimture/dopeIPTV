@@ -391,11 +391,14 @@ class _PlaceTvMixin:
                 continue
             seen.add(str(sid))
             row = known.get(str(sid))
+            listed = row is not None
             if row is None:
                 row = {k: v for k, v in e.items() if not k.startswith("_")}
                 row["stream_id"] = sid
             cid = row.get("category_id")
-            if cid not in (None, "") and str(cid) in excluded:
+            # No category: Uncategorized's, when the list says so - one kept
+            # without its category is not known to be of none (#62).
+            if str(cid) in excluded and (listed or cid not in (None, "")):
                 continue
             if hidden and self._channel_hidden(row, "live"):
                 continue

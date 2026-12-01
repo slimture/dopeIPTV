@@ -1331,6 +1331,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "xs_group_by_source": {"en": "Group by source"},
     "xs_switch_source": {"en": "Switch to this source"},
     "cat_following": {"en": "Following"},
+    "cat_uncategorized": {"en": "Uncategorized"},
     "pill_new_episode": {"en": "New episode"},
     "place_sort_updated": {"en": "Recently updated"},
     "ctx_continue_remove": {"en": "Remove from Continue watching"},

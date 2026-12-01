@@ -40,3 +40,4 @@
 - Home's History lines up row under row, and the first click in a list picks the row clicked even when the page is scrolled.
 - A crash report says that its log is from the next start, and reports name the Qt that really runs.
 - Security: a web page open in a browser at home can no longer slow the phone remote or the remote API - its requests are turned away before they are counted.
+- **Channels, films and series with no category can be hidden:** they gather under **Uncategorized** at the end of the category list and in Manage categories, and Hide all others hides them too. Before, they stayed in All, Recently added, the guide and search whatever you hid (#62).

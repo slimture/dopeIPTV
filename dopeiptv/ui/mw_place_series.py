@@ -44,6 +44,7 @@ from PyQt6.QtWidgets import QApplication, QMenu
 
 from ..core import series_continue as sc
 from ..core import series_view as sv
+from ..core import source_load
 from ..core.log import log
 from ..i18n import tr
 from .media_cards import item_marks, size_options
@@ -592,7 +593,7 @@ class _PlaceSeriesMixin:
         if self.search.text().strip() or cat in _OWN_LISTS:
             rows = []
         picks = [r for r in rows or [] if isinstance(r, dict) and r.get("series_id") is not None
-                 and (cat is None or str(r.get("category_id")) == str(cat))][:POPULAR_MAX]
+                 and (cat is None or source_load.in_category(r, cat))][:POPULAR_MAX]
         name = self._display_name_fn()
         cards = [SeriesCard(key=series_key(r), title=name(r), line=self._place_series_line(r),
                             image=self._place_series_art(r), rank=n + 1, data=r)

@@ -25,7 +25,7 @@ import time
 import zlib
 from typing import Any, Callable, Iterator
 
-from ..core import safe_xml
+from ..core import safe_xml, source_load
 from ..core.log import log, redact_url
 from ..core.privacy import for_log
 from ..core.remote_api import stream_path
@@ -155,7 +155,7 @@ class Share:
                 continue
             for r in rows:
                 title = _attr(r.get("name")) or "?"
-                cat = _attr(cats.get(str(r.get("category_id")), ""))
+                cat = _attr(cats.get(source_load.category_of(r), ""))
                 group = f"{name} · {cat}" if several and cat else (cat or name)
                 attrs = []
                 if r.get("epg_channel_id"):

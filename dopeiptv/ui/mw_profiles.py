@@ -19,7 +19,7 @@ from typing import Any
 from PyQt6 import sip
 from PyQt6.QtCore import QTimer
 
-from ..core import pins, profiles
+from ..core import pins, profiles, source_load
 from ..core.log import log
 from ..core.profiles import Profile, ProfileSettings, adult_category, adult_item
 from ..core.stores import (
@@ -72,6 +72,8 @@ def adult_ids(cats: Any, overrides: Any, mode: str) -> AdultIds:
         if not isinstance(c, dict) or c.get("category_id") is None:
             continue
         cid, own = c.get("category_id"), str(c.get("category_name") or "")
+        if str(cid) == source_load.NO_CATEGORY:
+            continue                 # the rows of none: never a kids profile's
         every.add(str(cid))
         name = own
         try:
@@ -128,8 +130,9 @@ class KidsFilter:
         one shown, *own* the provider's) may be listed for a kids profile:
         none named for adults - and, with "Only what a grown-up allows",
         only one a grown-up chose. The lists' one rule for categories, as
-        __call__ is for rows."""
-        if adult_category(name, own):
+        __call__ is for rows. Never Uncategorized: a row of no category is
+        none a kids profile sees (#62)."""
+        if str(cid) == source_load.NO_CATEGORY or adult_category(name, own):
             return False
         allow = self.allowed.get(_KIDS_KIND.get(mode, mode))
         return allow is None or str(cid) in allow

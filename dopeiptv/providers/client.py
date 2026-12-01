@@ -1663,6 +1663,7 @@ def make_client(playlist: dict):
         pass
     _use_mirrors(client, playlist or {})
     _nerd_lists(client, source, (playlist or {}).get("id"))
+    _no_category(client, playlist or {})
     _load_spar(client, playlist or {})
     _keep_shown(client, playlist or {})
     _guide_by_hand(client, str((playlist or {}).get("id") or ""))
@@ -1696,6 +1697,67 @@ def _keep_shown(client, playlist: dict) -> None:
     pid = str(playlist.get("id") or "")
     if pid and hasattr(client, "hidden_of"):
         client.hidden_of = partial(source_load.hidden, pid)
+
+
+#: Each catalogue's categories and its rows, by the calls that answer them.
+_CATALOGUES = (("live", "live_categories", "live_streams"),
+               ("vod", "vod_categories", "vod_streams"),
+               ("series", "series_categories", "series_list"))
+
+
+def _no_category(client, playlist: dict) -> None:
+    """The rows the source lists under no category answered as a category
+    of their own (core/source_load.NO_CATEGORY, #62): asked for, the whole
+    list's rows of none - the provider is never asked for an id it does not
+    have; a whole list read, whether it held any noted (for the window,
+    ``no_category_found``; for every client of the source, source_load.saw);
+    the categories with it at their end while the source has such rows or
+    its category settings name it (source_load.listed) - its name in the
+    language of the moment. Inside _load_spar: a kind not loaded answers
+    nothing still."""
+    pid = str(playlist.get("id") or "")
+    found: dict[str, bool] = {}
+
+    def rows_of(mode: str, rows: Callable[..., Any]) -> Callable[..., Any]:
+        def call(category_id: Any = None, *a: Any, **k: Any) -> Any:
+            if category_id is not None and str(category_id) == source_load.NO_CATEGORY:
+                got = rows(None, *a, **k)
+                return [r for r in got or [] if source_load.no_category(r)]
+            got = rows(category_id, *a, **k)
+            if category_id is None and isinstance(got, list):
+                seen = any(source_load.no_category(r) for r in got)
+                found[mode] = seen
+                source_load.saw(pid, mode, seen)
+            return got
+        return call
+
+    def cats_of(mode: str, cats: Callable[..., Any]) -> Callable[..., Any]:
+        def call(*a: Any, **k: Any) -> Any:
+            got = cats(*a, **k)
+            if not isinstance(got, list):
+                return got
+            if not (found.get(mode) or (pid and source_load.listed(pid, mode))):
+                return got
+            if any(isinstance(c, dict) and str(c.get("category_id")) == source_load.NO_CATEGORY
+                   for c in got):
+                return got
+            return [*got, {"category_id": source_load.NO_CATEGORY,
+                           "category_name": tr("cat_uncategorized")}]
+        return call
+
+    for mode, cats_name, rows_name in _CATALOGUES:
+        cats, rows = getattr(client, cats_name, None), getattr(client, rows_name, None)
+        if not (callable(cats) and callable(rows)):
+            continue
+        try:
+            setattr(client, rows_name, rows_of(mode, rows))
+            setattr(client, cats_name, cats_of(mode, cats))
+        except AttributeError:
+            return
+    try:
+        client.no_category_found = found.get
+    except AttributeError:
+        pass
 
 
 #: What a client answers for each kind of list (core/source_load.py): the

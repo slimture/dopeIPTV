@@ -106,6 +106,18 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   budget first. Such a request is now turned away before it is counted; the
   phone remote's page opened from a link elsewhere still shows (an outside
   review of 1.7.1).
+- Channels, films and series a provider lists under no category could not
+  be hidden: they stayed in All, Recently added, the guide and search after
+  "Hide all other categories" (every filter read their category as "None",
+  which no hidden category was). They now have a category of their own,
+  Uncategorized, at the end of the category column and in Manage
+  categories once the source has any - hidden, locked, renamed and hidden
+  by Hide all others like any other, and shown by the whole list's rows,
+  never asked of the provider by an id it does not have. Its rows go
+  wherever a hidden or locked category's go: All, Recently added, the
+  guide, search, Every source, failover, the phone remote, TV mode and
+  server mode. A kids profile never sees it, as it never saw those rows
+  (#62).
 
 ### Changed
 

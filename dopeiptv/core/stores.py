@@ -16,7 +16,7 @@ from typing import Any
 
 from PyQt6.QtCore import QSettings
 
-from . import pins, privacy, site_out
+from . import pins, privacy, site_out, source_load
 from .log import log, register_secrets
 from .names import collapse_repeats, renamed, source_name
 
@@ -636,12 +636,10 @@ class CategoryOverrides:
             self.data = {}
         # The source's hidden categories for its clients (core/source_load.py):
         # their rows are kept nowhere.
-        from . import source_load
         source_load.note_overrides(key, self.data)
 
     def _save(self) -> None:
         self.settings.setValue(self.key, json.dumps(self.data))
-        from . import source_load
         source_load.note_overrides(self.key, self.data)
 
     def get(self, mode: str, cid: str | int) -> dict:
@@ -671,18 +669,24 @@ class CategoryOverrides:
         return bool(self.get(mode, cid).get("locked"))
 
     def excluded_ids(self, mode: str, include_locked: bool = True) -> set[str]:
-        """Category ids whose contents should be excluded from 'All'."""
+        """Category ids whose contents should be excluded from 'All' - with
+        what a row of no category's id reads as when that category is one
+        of them (core/source_load.with_none, #62)."""
         out: set[str] = set()
         for cid, entry in self.data.get(mode, {}).items():
+            if not isinstance(entry, dict):
+                continue
             if entry.get("hidden") or (include_locked and entry.get("locked")):
                 out.add(str(cid))
-        return out
+        return source_load.with_none(out)
 
     def locked_ids(self, mode: str) -> frozenset[str]:
-        """The ids of the categories of *mode* that are locked."""
+        """The ids of the categories of *mode* that are locked - a row of no
+        category's among them when that category is locked."""
         given = self.data.get(mode)
-        return frozenset(str(cid) for cid, entry in (given or {}).items()
-                         if isinstance(entry, dict) and entry.get("locked"))
+        return frozenset(source_load.with_none(
+            str(cid) for cid, entry in (given or {}).items()
+            if isinstance(entry, dict) and entry.get("locked")))
 
 
 #: A kept row's own kind (History's, Continue watching's) -> the catalogue
