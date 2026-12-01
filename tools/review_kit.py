@@ -114,12 +114,15 @@ WHOLE = [
     ("profiles", "profiles, PINs, the parental lock and kids profiles",
      "How is a PIN kept and how many tries does guessing take? Can a kids profile or someone without "
      "the PIN reach a locked category's or an adult title - through History, Continue watching, "
-     "search, the phone remote, a rename, Settings or Nerd? Can a kids profile play a local file, a "
+     "search, a cast member's titles, failover to another source, the phone remote, a rename, "
+     "Settings or Nerd? Do the rows a provider lists under no category (gathered as Uncategorized) "
+     "stay under the lock and out of a kids profile? Can a kids profile play a local file, a "
      "recording or an address, leave for a grown-up's profile, or be made without a grown-up's PIN?",
      ["dopeiptv/core/pins.py", "dopeiptv/core/profiles.py", "dopeiptv/core/stores.py",
-      "dopeiptv/ui/mw_profiles.py", "dopeiptv/ui/mw_lists.py", "dopeiptv/ui/mw_phone_browse.py",
-      "dopeiptv/core/mitt.py", "dopeiptv/ui/mw_search.py", "dopeiptv/ui/profiles_ui.py",
-      "dopeiptv/ui/main_window.py"]),
+      "dopeiptv/core/source_load.py", "dopeiptv/ui/mw_profiles.py", "dopeiptv/ui/mw_lists.py",
+      "dopeiptv/ui/mw_phone_browse.py", "dopeiptv/core/mitt.py", "dopeiptv/ui/mw_search.py",
+      "dopeiptv/ui/mw_detail.py", "dopeiptv/ui/mw_person.py", "dopeiptv/services/failover.py",
+      "dopeiptv/ui/profiles_ui.py", "dopeiptv/ui/main_window.py"]),
     ("privacyall", "private viewing across the whole app",
      "Private viewing promises that nothing is kept or sent about what plays. Check every place that "
      "keeps or sends something about a playback - history, resume points, statistics, Trakt, Simkl, "
