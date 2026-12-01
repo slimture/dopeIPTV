@@ -57,9 +57,9 @@ class _BoxMixin:
         run_async(self.pool, fn, done, failed, *args)
 
     def _box_channel_menu(self, menu: QMenu, it: dict) -> None:
-        """A channel's right-click menu: the box's own actions, and with Nerd
-        its play address to copy."""
-        from ..core import nerd
+        """A channel's right-click menu: the box's own actions (its
+        recording's ▸ for a film the box recorded, The box ▸ for a live
+        channel); Nerd's are in Nerd ▸ (_box_nerd_menu)."""
         c, sid = self.client, it.get("stream_id")
         self._box_recording_menu(menu, it)
         if sid is None or self.mode != "live":
@@ -73,9 +73,15 @@ class _BoxMixin:
             sub.addAction(tr("box_standby"), lambda: self._box_run(
                 c.power, lambda _ok: tr("box_sleeping"), 5))
             self._box_windows_menu(sub, c)
-        if nerd.current().on:
-            menu.addAction(tr("nerd_copy_url"), lambda: self._copy_stream_url(it))
-            menu.addAction(tr("nerd_epg_map"), lambda: self._map_guide_channel(it))
+
+    def _box_nerd_menu(self, menu: QMenu, it: dict) -> None:
+        """Nerd, in a live channel's Nerd ▸: which of the guide's channels
+        its programmes come from, chosen by hand. (Its address is the
+        menu's own Copy stream URL, one entry for everyone.)"""
+        from ..core import nerd
+        if it.get("stream_id") is None or self.mode != "live" or not nerd.current().on:
+            return
+        menu.addAction(tr("nerd_epg_map"), lambda: self._map_guide_channel(it))
 
     def _map_guide_channel(self, it: dict) -> None:
         """Nerd: which of the guide's channels this channel's programmes come

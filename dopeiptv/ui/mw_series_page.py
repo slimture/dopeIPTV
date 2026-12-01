@@ -1022,25 +1022,26 @@ class _SeriesPageMixin:
     # -- the menus -------------------------------------------------------------------
 
     def _sp_episode_menu(self, ep, pos: QPoint) -> None:
-        """Right-click on an episode: what the list offered for one."""
+        """Right-click on an episode: what the list offered for one, in the
+        lists' order (mw_context._list_item_menu) - Play (and its resume
+        point forgotten); Follow and Download; the watched marks; Cast and
+        the external players; the address."""
         if not isinstance(ep, dict):
             return
         ep = self._sp_own(ep)
         m = QMenu(self)
-        m.addAction(tr("ctx_play_in_mpv"), partial(self._sp_play, ep))
-        ext = m.addMenu(tr("ctx_open_externally"))
-        ext.addAction("mpv", partial(self._sp_play_external, ep, "mpv"))
-        ext.addAction("VLC", partial(self._sp_play_external, ep, "vlc"))
-        m.addAction(tr("ctx_cast_to_chromecast"),
-                    partial(self._sp_with_series, self._open_cast_dialog, ep))
+        m.addAction(tr("btn_play"), partial(self._sp_play, ep))
         page = self._series_page
         state = (page.states.get(sv.episode_key(ep)) if page is not None else None) \
             or EpisodeState()
         if state.progress.started:
             m.addAction(tr("ctx_continue_remove"), partial(self._sp_forget_resume, ep))
+        m.addSeparator()
         if self._sp_local is None:
-            m.addSeparator()
             self._add_follow_action(m, self._sp_ctx or {})
+        # Download, or what its download is (mw_downloads).
+        self._dl_episode_menu(m, ep)
+        if self._sp_local is None:
             m.addSeparator()
             trakt_ok = bool(self._watch_accounts()) and (
                 self.tmdb is not None or isinstance(ep.get("_tmdb_id"), int))
@@ -1056,8 +1057,12 @@ class _SeriesPageMixin:
                 if trakt_ok:
                     m.addAction(self._account_action("ctx_mark_watched"), partial(
                         self._sp_with_series, self._mark_episode_watched, ep, True))
-        # Download, or what its download is (mw_downloads).
-        self._dl_episode_menu(m, ep)
+        m.addSeparator()
+        m.addAction(tr("ctx_cast_to_chromecast"),
+                    partial(self._sp_with_series, self._open_cast_dialog, ep))
+        ext = m.addMenu(tr("ctx_open_externally"))
+        ext.addAction("mpv", partial(self._sp_play_external, ep, "mpv"))
+        ext.addAction("VLC", partial(self._sp_play_external, ep, "vlc"))
         m.addSeparator()
         m.addAction(tr("ctx_copy_stream_url"), partial(self._sp_copy_url, ep))
         m.exec(pos)

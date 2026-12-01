@@ -75,6 +75,11 @@ assert p._fs_off.isHidden() and not p._fs_off.isWindow()
 p.set_next_available(True)
 assert not p.fs_nextep_btn.isHidden() and not p.fs_nextep_btn.isVisible()
 assert not any(b.isWindow() for b in retired)
+# Every bar floating on the picture names the time under the pointer beside
+# the picture, where the picture draws it (seek_slider.set_tip_host).
+for bar in (p.seek, p.fs_seek, p.local_buffer_seek, p.ts_slider):
+    assert bar._tip_host == p._seek_tip_host
+    assert bar._tip_host() is p.video.parentWidget() is p
 
 # 2. What left the bar, at the top of its menu.
 def texts(menu):

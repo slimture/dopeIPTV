@@ -423,7 +423,7 @@ class _RadioMixin:
     def _stream_row_actions(self, m: QMenu, it: dict) -> None:
         """Play, open elsewhere, favourite - for a station, and (from
         mw_webstreams) a web stream: the menu wherever such a row is."""
-        m.addAction(tr("ctx_play_in_mpv"), partial(self.play_item, it, "mpv"))
+        m.addAction(tr("btn_play"), partial(self.play_item, it, "mpv"))
         ext = m.addMenu(tr("ctx_open_externally"))
         ext.addAction("mpv", partial(self.play_item, it, "mpv", True))
         ext.addAction("VLC", partial(self.play_item, it, "vlc", True))

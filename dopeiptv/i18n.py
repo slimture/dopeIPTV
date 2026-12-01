@@ -949,7 +949,6 @@ _STRINGS: dict[str, dict[str, str]] = {
 
     # ── Context menu ──────────────────────────────────────────────────────
 
-    "ctx_play_in_mpv": {"en": "Play in mpv"},
     "mv_add": {"en": "Add to multiview"},
     "mv_mute": {"en": "Mute"},
     "mv_unmute": {"en": "Unmute"},
@@ -995,6 +994,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "prompt_folder_name": {"en": "Folder name:"},
     "ctx_remove_from_favorites": {"en": "Remove from favorites"},
     "ctx_rename_channel": {"en": "Rename channel…"},
+    "ctx_edit_channel": {"en": "Edit channel"},
+    "ctx_edit_title": {"en": "Edit"},
     "ctx_rename": {"en": "Rename…"},
     "ctx_hide_channel": {"en": "Hide channel"},
     "ctx_channel_settings": {"en": "Channel settings…"},

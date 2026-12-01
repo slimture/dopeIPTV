@@ -1444,7 +1444,7 @@ class _DownloadsMixin:
         data = getattr(card, "data", None)
         m = QMenu(self)
         if isinstance(data, dl.Item):
-            m.addAction(tr("ctx_play_in_mpv"), partial(self._dl_play, data))
+            m.addAction(tr("btn_play"), partial(self._dl_play, data))
             m.addSeparator()
             m.addAction(tr("dl_delete"), partial(self._dl_delete_asked, data))
         elif isinstance(data, tuple) and len(data) == 4:

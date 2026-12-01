@@ -15,7 +15,8 @@ from ..i18n import tr
 from .tmdb_match import TmdbMatchDialog
 from . import message_box
 from .message_box import confirm
-from PyQt6.QtCore import QItemSelectionModel, Qt
+from PyQt6 import sip
+from PyQt6.QtCore import QItemSelectionModel, Qt, QTimer
 from PyQt6.QtGui import QCursor
 from PyQt6.QtWidgets import QApplication, QMenu
 
@@ -77,81 +78,105 @@ class _ContextMenuMixin:
     def _list_item_menu(self, row: int, it: dict, at) -> None:
         """The menu of the list's row *row* (*it*; -1: a row of the list's
         kind shown elsewhere - the Series place's rows), at the screen's
-        point *at*. Its favourite actions take every row selected with it."""
+        point *at*, in the order a person looks for things: Play (and the
+        row off Continue watching or History); the favourite, Watch later
+        and Download; Record, Remind me and the archive - or the watched
+        marks; Show in the guide, multiview, Cast and the external players;
+        then Edit ▸, the box's own ▸, Nerd ▸ and the address. Its favourite
+        actions take every row selected with it."""
         m = QMenu(self)
-        m.addAction(tr("ctx_play_in_mpv"), lambda: self.play_item(it, "mpv"))
-        # Continue-watching rows carry a resume point; offer to forget it.
-        if it.get("_resume_pos") is not None:
-            m.addAction(tr("ctx_continue_remove"),
-                        lambda it=it: self._remove_continue(it))
-        ext = m.addMenu(tr("ctx_open_externally"))
-        ext.addAction("mpv",
-                      lambda: self.play_item(it, "mpv", external=True))
-        ext.addAction("VLC",
-                      lambda: self.play_item(it, "vlc", external=True))
-        if not (self.mode == "series" and not self.series_ctx):
-            m.addAction(tr("ctx_cast_to_chromecast"),
-                        lambda: self._open_cast_dialog(it))
-        # A box source's own actions (zap, wake, standby); Nerd's copy.
-        self._box_channel_menu(m, it)
+        orig = it
         # History / Watch Later / Watched and "All favorites" rows are
         # snapshots of channels, movies or series - their own kind decides
         # which actions they get.
-        content_kind, it = self._row_content_kind(it)
-        # Favorite actions cover every selected row of this kind.
-        batch = self._fav_batch(row, it, content_kind)
-        many = f" ({len(batch)})" if len(batch) > 1 else ""
-        if (content_kind in ("live", "fav")
-                and it.get("stream_id") is not None):
-            # Pick which grid window to send the stream to; each shows the
-            # channel it currently holds so you know what you'd replace. The
-            # count follows Settings → Multiview (2/4/6/9).
-            mv = m.addMenu(tr("mv_add"))
-            mvw = getattr(self, "_multiview_win", None)
-            for n in range(self._multiview_cell_count()):
-                occupant = ""
-                if (mvw is not None and n < len(mvw.cells)
-                        and mvw.cells[n].title):
-                    occupant = f"  —  {mvw.cells[n].title}"
-                mv.addAction(
-                    tr("mv_cell", n=n + 1) + occupant,
-                    lambda it=it, n=n: self._add_channel_to_multiview(it, n))
-            m.addAction(tr("btn_epg_guide"), self._open_epg_guide)
-            m.addAction(tr("btn_refresh_epg"), self._refresh_epg_now)
-            self._chno_menu(m, it)
-        if (content_kind in ("live", "fav")
-                and it.get("stream_id") is not None):
+        content_kind, it = self._row_content_kind(orig)
+        live = content_kind in ("live", "fav") and it.get("stream_id") is not None
+        series_list = self.mode == "series" and not self.series_ctx
+
+        # -- Play, and the row off the list it is in
+        m.addAction(tr("btn_play"), lambda: self.play_item(orig, "mpv"))
+        if orig.get("_resume_pos") is not None:
+            m.addAction(tr("ctx_continue_remove"),
+                        lambda it=orig: self._remove_continue(it))
+        if self.mode == "history":
+            m.addAction(tr("ctx_remove_from_history"),
+                        lambda: self._remove_history_selected(it))
+
+        # -- what to keep: the favourite, Watch later, Download
+        m.addSeparator()
+        self._menu_favorite(m, row, it, content_kind)
+        self._menu_watch_later(m, it)
+        # Download a film or an episode, a series' every episode - or what
+        # its download is (mw_downloads).
+        dl_menu = getattr(self, "_dl_item_menu", None)
+        if dl_menu is not None:
+            dl_menu(m, it, content_kind)
+
+        # -- a channel's programmes, or a title's watched marks
+        m.addSeparator()
+        if live:
+            self._build_record_menu(m.addMenu(tr("rec_record")), it)
+            # A reminder for its upcoming programme, beside the record
+            # options - the set the "stream hasn't started yet" prompt offers.
+            m.addAction(tr("upcoming_remind"),
+                        lambda it=it: self._remind_upcoming(it))
             if self._timeshift_days(it):
-                m.addSeparator()
                 self._build_timeshift_menu(
                     m.addMenu(tr("tooltip_timeshift")), it)
             elif self._ts_provider_flagged(it):
                 # The provider flags this channel with catch-up but we've
                 # learned (or wrongly learned) it as broken, so its ◀◀ marker
                 # is hidden. Offer a per-channel reset to bring it back.
-                m.addSeparator()
                 m.addAction(tr("ts_reset_channel"),
                             lambda it=it: self._reset_channel_timeshift(it))
-            m.addSeparator()
-            self._build_record_menu(m.addMenu(tr("rec_record")), it)
-            # For a not-yet-live (or any) channel: a reminder for its upcoming
-            # programme, alongside the record options above - the same set the
-            # "stream hasn't started yet" prompt offers.
-            m.addAction(tr("upcoming_remind"),
-                        lambda it=it: self._remind_upcoming(it))
-            # Nerd: how this channel has been playing (only while it counts).
-            self._health_channel_menu(m, it)
-            # Nerd: the stream analysis, on the channel that plays.
-            self._tsa_channel_menu(m, it)
-            # Nerd: the settings of this channel's own (audio, subtitles,
-            # picture), marked when it has some.
-            self._chanprefs_menu(m, it)
-        if (content_kind in ("live", "fav")
-                and it.get("stream_id") is not None):
+        self._menu_watched(m, it)
+
+        # -- where else it can go
+        m.addSeparator()
+        if live:
+            m.addAction(tr("cat_show_in_guide"),
+                        lambda it=it: self._show_channel_in_guide(it))
+            self._menu_multiview(m, it)
+        if not series_list:
+            m.addAction(tr("ctx_cast_to_chromecast"),
+                        lambda: self._open_cast_dialog(orig))
+        ext = m.addMenu(tr("ctx_open_externally"))
+        ext.addAction("mpv",
+                      lambda: self.play_item(orig, "mpv", external=True))
+        ext.addAction("VLC",
+                      lambda: self.play_item(orig, "vlc", external=True))
+
+        # -- the rest: Edit ▸, the box ▸, Nerd ▸, the address
+        m.addSeparator()
+        self._menu_edit(m, it)
+        # A box source's own actions (zap, wake, standby; its recordings).
+        self._box_channel_menu(m, orig)
+        if live:
+            self._menu_nerd(m, it, orig)
+        if not series_list and self.mode != "history":
+            if self._link_waits(partial(self._stream_for, it)) is not None:
+                # Slow to get - a media server would open the channel for
+                # it, a portal ask create_link: asked only when chosen.
+                m.addAction(tr("ctx_copy_stream_url"), partial(self._copy_row_address, it))
+            else:
+                url, _ = self._stream_for(it)
+                if url:
+                    m.addAction(
+                        tr("ctx_copy_stream_url"),
+                        lambda: QApplication.clipboard().setText(url))
+        m.exec(at)
+
+    # -- the menu's parts ------------------------------------------------------------
+
+    def _menu_favorite(self, m: QMenu, row: int, it: dict, content_kind: str) -> None:
+        """Add to (or Remove from) favorites, Add to folder ▸, Move to ▸ in
+        the Favorites view, a series' Follow - every row selected with it."""
+        batch = self._fav_batch(row, it, content_kind)
+        many = f" ({len(batch)})" if len(batch) > 1 else ""
+        if content_kind in ("live", "fav") and it.get("stream_id") is not None:
             # Every category works the same: a one-click "Add to favorites"
             # (into the default bucket), an "Add to folder" submenu for any
             # user-made folders, and Remove when it's already a favorite.
-            m.addSeparator()
             if (content_kind == "fav"
                     or self.favs.is_favorite(it.get("stream_id"))):
                 m.addAction(tr("ctx_remove_from_favorites") + many,
@@ -163,7 +188,6 @@ class _ContextMenuMixin:
             self._add_fav_folder_menu(m, "chan", batch, self.favs, many)
             self._add_fav_move_menu(m, "chan", batch, many)
         elif content_kind == "vod" and it.get("stream_id") is not None:
-            m.addSeparator()
             if self.movie_favs.is_favorite(it.get("stream_id")):
                 m.addAction(tr("ctx_remove_from_favorites") + many,
                             lambda: self._fav_remove_many("movie", batch))
@@ -174,7 +198,6 @@ class _ContextMenuMixin:
             self._add_fav_folder_menu(m, "movie", batch, self.movie_favs, many)
             self._add_fav_move_menu(m, "movie", batch, many)
         elif content_kind == "series" and it.get("series_id") is not None:
-            m.addSeparator()
             if self.series_favs.is_favorite(it.get("series_id")):
                 m.addAction(tr("ctx_remove_from_favorites") + many,
                             lambda: self._fav_remove_many("series", batch))
@@ -187,80 +210,15 @@ class _ContextMenuMixin:
             self._add_fav_move_menu(m, "series", batch, many)
             self._add_follow_action(m, it)
         elif content_kind == "episode" and self.series_ctx:
-            m.addSeparator()
             self._add_follow_action(m, self.series_ctx)
-        if (self.mode in ("vod", "series") and not self.series_ctx
-                and self.tmdb):
-            m.addSeparator()
-            m.addAction(tr("ctx_match_tmdb"),
-                        lambda: self._open_tmdb_match_dialog(
-                            it, "vod" if self.mode == "vod" else "series"))
-        # Mark-as-watched and Watch-Later live behind the same TMDB
-        # match. Both surface a 'local only' variant (no Trakt push)
-        # and, when Trakt is connected, a 'and on Trakt' variant that
-        # also POSTs the change so any other device sees it.
-        # For rows in the Watch Later view, _kind on the snapshot
-        # tells us whether the entry is a movie or a series so the
-        # same code path works there.
-        eff_mode = self.mode
-        if self.mode in ("watchlist", "watched"):
-            eff_mode = it.get("_kind") or "vod"
-        elif self.mode == "history":
-            # History stores 'movie'/'episode'/'live'; only movies get
-            # the mark-as-watched actions here (episodes lack the
-            # season/episode data those need).
-            eff_mode = "vod" if it.get("_kind") == "movie" else None
-        # Mark-as-watched does NOT need TMDB: the local flag keys on the
-        # provider stream_id when no TMDB account is configured. Only
-        # the '+ Trakt' variants need TMDB (Trakt's API is tmdb-keyed),
-        # so those are gated on trakt-connected AND a TMDB resolver.
-        if ((eff_mode == "vod")
-                or (eff_mode == "series" and not self.series_ctx)
-                or self.series_ctx):
-            m.addSeparator()
-            # The '+Trakt' push needs a tmdb id (Trakt's API is tmdb-keyed):
-            # available either from a TMDB resolver or from an id the row
-            # already carries (Watch Later / Watched snapshots). Without a
-            # TMDB key AND without a carried id there's no way to reach Trakt.
-            # Trakt, Simkl or both: the accounts signed in (mw_trakt).
-            trakt_ok = bool(self._watch_accounts()) and (
-                self.tmdb is not None
-                or isinstance(it.get("_tmdb_id"), int))
-            if self.series_ctx:
-                mark = self._mark_episode_watched
-                unmark = self._unmark_episode_watched
-                watched = self.is_episode_watched(it)
-            elif eff_mode == "vod":
-                mark = self._mark_movie_watched
-                unmark = self._unmark_movie_watched
-                watched = self.is_movie_watched(it)
-            else:
-                # Series list item: local-only 'seen the whole show'.
-                # Trakt has no whole-show watched primitive, only
-                # per-episode, so we skip the +Trakt variant here.
-                mark = self._mark_series_watched
-                unmark = self._unmark_series_watched
-                watched = self.show_watched_count(it) > 0
-            if mark is not None:
-                if watched:
-                    m.addAction(tr("ctx_unmark_watched"),
-                                lambda it=it: unmark(it, False))
-                    if trakt_ok:
-                        m.addAction(self._account_action("ctx_unmark_watched"),
-                                    lambda it=it: unmark(it, True))
-                else:
-                    m.addAction(tr("ctx_mark_watched"),
-                                lambda it=it: mark(it, False))
-                    if trakt_ok:
-                        m.addAction(self._account_action("ctx_mark_watched"),
-                                    lambda it=it: mark(it, True))
-        # Watch Later toggle only for movies and shows (not episodes).
-        # Also works from within the Watch Later view - the row's
-        # _kind maps it back to vod/series so the same store call
-        # runs. That's what makes 'remove from Watch Later' reachable.
-        # Watch Later also works without TMDB - the list stores a
-        # snapshot keyed on the provider stream_id. TMDB only gates the
-        # '+ Trakt' variants (Trakt watchlist is tmdb-keyed).
+
+    def _menu_watch_later(self, m: QMenu, it: dict) -> None:
+        """Watch later on or off, for movies and shows (not episodes) - also
+        from within the Watch Later view, whose row's _kind maps it back to
+        vod/series, which is what makes 'remove from Watch Later' reachable.
+        It works without TMDB (a snapshot keyed on the provider's stream_id);
+        TMDB only gates the '+ Trakt' variants (Trakt's watchlist is
+        tmdb-keyed)."""
         wl_kind = None
         if not self.series_ctx:
             if self.mode in ("vod", "series"):
@@ -269,89 +227,145 @@ class _ContextMenuMixin:
                 wl_kind = it.get("_kind")
             elif self.mode == "history":
                 wl_kind = "vod" if it.get("_kind") == "movie" else None
-        if wl_kind in ("vod", "series"):
-            on_list = self.is_on_watchlist(it, wl_kind)
-            trakt_ok = bool(self._watch_accounts()) and self.tmdb is not None
-            if on_list:
-                m.addAction(
-                    tr("ctx_watchlist_remove"),
-                    lambda it=it, k=wl_kind: self._remove_watchlist(it, k, False))
-                if trakt_ok:
-                    m.addAction(
-                        self._account_action("ctx_watchlist_remove"),
-                        lambda it=it, k=wl_kind: self._remove_watchlist(
-                            it, k, True))
-            else:
-                m.addAction(
-                    tr("ctx_watchlist_add"),
-                    lambda it=it, k=wl_kind: self._add_watchlist(it, k, False))
-                if trakt_ok:
-                    m.addAction(
-                        self._account_action("ctx_watchlist_add"),
-                        lambda it=it, k=wl_kind: self._add_watchlist(
-                            it, k, True))
-        # Download a film or an episode, a series' every episode - or what
-        # its download is (mw_downloads).
-        dl_menu = getattr(self, "_dl_item_menu", None)
-        if dl_menu is not None:
-            dl_menu(m, it, content_kind)
-        if (self.mode in ("live", "vod", "series")
-                and not self.series_ctx):
-            ov_mode = self.mode
-            key = self._item_key(it)
-            m.addSeparator()
+        if wl_kind not in ("vod", "series"):
+            return
+        on_list = self.is_on_watchlist(it, wl_kind)
+        trakt_ok = bool(self._watch_accounts()) and self.tmdb is not None
+        if on_list:
             m.addAction(
-                tr("ctx_rename_channel") if ov_mode == "live"
-                else tr("ctx_rename"),
-                lambda: self._rename_channel(ov_mode, key, it))
+                tr("ctx_watchlist_remove"),
+                lambda it=it, k=wl_kind: self._remove_watchlist(it, k, False))
+            if trakt_ok:
+                m.addAction(
+                    self._account_action("ctx_watchlist_remove"),
+                    lambda it=it, k=wl_kind: self._remove_watchlist(it, k, True))
+        else:
             m.addAction(
-                tr("ctx_hide_channel") if ov_mode == "live" else tr("ctx_hide"),
-                lambda: self._hide_channel(ov_mode, key))
-            _palette = ((tr("color_default"), ""),
-                        (tr("accent_blue"), "#4C8DFF"),
-                        (tr("accent_green"), "#2FBF71"),
-                        (tr("accent_orange"), "#FF9F43"),
-                        (tr("accent_red"), "#FF5C5C"),
-                        (tr("accent_purple"), "#8E6BFF"),
-                        (tr("accent_teal"), "#2AC3C3"),
-                        (tr("accent_pink"), "#FF5C8A"))
-            color_menu = m.addMenu(tr("ctx_set_color"))
-            for label, hexv in _palette:
-                color_menu.addAction(
-                    label,
-                    lambda c=hexv: self._set_item_color(ov_mode, key, color=c))
-            bg_menu = m.addMenu(tr("ctx_set_bg_color"))
-            for label, hexv in _palette:
-                bg_menu.addAction(
-                    label,
-                    lambda c=hexv: self._set_item_color(ov_mode, key, bgcolor=c))
-            if self.channel_ov.get(ov_mode, key):
+                tr("ctx_watchlist_add"),
+                lambda it=it, k=wl_kind: self._add_watchlist(it, k, False))
+            if trakt_ok:
                 m.addAction(
-                    tr("ctx_reset_channel"),
-                    lambda: self._reset_channel(ov_mode, key))
-            if self.channel_ov.has_overrides(ov_mode):
-                m.addAction(
-                    tr("ctx_restore_defaults"),
-                    lambda: self._restore_default_channels(ov_mode))
-        if self.mode == "history":
-            m.addSeparator()
-            m.addAction(tr("ctx_remove_from_history"),
-                        lambda: self._remove_history_selected(it))
-        if (not (self.mode == "series" and not self.series_ctx)
-                and self.mode != "history"):
-            if self._link_waits(partial(self._stream_for, it)) is not None:
-                # Slow to get - a media server would open the channel for
-                # it, a portal ask create_link: asked only when chosen.
-                m.addSeparator()
-                m.addAction(tr("ctx_copy_stream_url"), partial(self._copy_row_address, it))
-            else:
-                url, _ = self._stream_for(it)
-                if url:
-                    m.addSeparator()
-                    m.addAction(
-                        tr("ctx_copy_stream_url"),
-                        lambda: QApplication.clipboard().setText(url))
-        m.exec(at)
+                    self._account_action("ctx_watchlist_add"),
+                    lambda it=it, k=wl_kind: self._add_watchlist(it, k, True))
+
+    def _menu_watched(self, m: QMenu, it: dict) -> None:
+        """Mark as watched (or not) - a 'local only' one, and with Trakt or
+        Simkl signed in one that also tells them. The local flag needs no
+        TMDB (it keys on the provider's stream_id without one); the '+ Trakt'
+        variants need a tmdb id, from a resolver or one the row carries
+        (Watch Later / Watched snapshots)."""
+        eff_mode = self.mode
+        if self.mode in ("watchlist", "watched"):
+            eff_mode = it.get("_kind") or "vod"
+        elif self.mode == "history":
+            # History stores 'movie'/'episode'/'live'; only movies get the
+            # marks here (episodes lack the season/episode data they need).
+            eff_mode = "vod" if it.get("_kind") == "movie" else None
+        if not (eff_mode == "vod" or (eff_mode == "series" and not self.series_ctx)
+                or self.series_ctx):
+            return
+        trakt_ok = bool(self._watch_accounts()) and (
+            self.tmdb is not None or isinstance(it.get("_tmdb_id"), int))
+        if self.series_ctx:
+            mark, unmark = self._mark_episode_watched, self._unmark_episode_watched
+            watched = self.is_episode_watched(it)
+        elif eff_mode == "vod":
+            mark, unmark = self._mark_movie_watched, self._unmark_movie_watched
+            watched = self.is_movie_watched(it)
+        else:
+            # Series list item: local-only 'seen the whole show'. Trakt has
+            # no whole-show watched primitive, only per-episode.
+            mark, unmark = self._mark_series_watched, self._unmark_series_watched
+            watched = self.show_watched_count(it) > 0
+        if watched:
+            m.addAction(tr("ctx_unmark_watched"), lambda it=it: unmark(it, False))
+            if trakt_ok:
+                m.addAction(self._account_action("ctx_unmark_watched"),
+                            lambda it=it: unmark(it, True))
+        else:
+            m.addAction(tr("ctx_mark_watched"), lambda it=it: mark(it, False))
+            if trakt_ok:
+                m.addAction(self._account_action("ctx_mark_watched"),
+                            lambda it=it: mark(it, True))
+
+    def _menu_multiview(self, m: QMenu, it: dict) -> None:
+        """Add to multiview ▸: each grid window with the channel it holds now,
+        so you know what you would replace; as many as Settings > Multiview
+        says (2/4/6/9)."""
+        mv = m.addMenu(tr("mv_add"))
+        mvw = getattr(self, "_multiview_win", None)
+        for n in range(self._multiview_cell_count()):
+            occupant = ""
+            if mvw is not None and n < len(mvw.cells) and mvw.cells[n].title:
+                occupant = f"  —  {mvw.cells[n].title}"
+            mv.addAction(tr("mv_cell", n=n + 1) + occupant,
+                         lambda it=it, n=n: self._add_channel_to_multiview(it, n))
+
+    def _menu_edit(self, m: QMenu, it: dict) -> None:
+        """Edit channel ▸ (Edit ▸ for a film or a series) in the lists that
+        have it: rename, match on TMDB, text and background colour, hide,
+        and put back - what is changed by hand, in one place."""
+        if self.mode not in ("live", "vod", "series") or self.series_ctx:
+            return
+        ov_mode = self.mode
+        key = self._item_key(it)
+        sub = m.addMenu(tr("ctx_edit_channel") if ov_mode == "live" else tr("ctx_edit_title"))
+        sub.addAction(
+            tr("ctx_rename_channel") if ov_mode == "live" else tr("ctx_rename"),
+            lambda: self._rename_channel(ov_mode, key, it))
+        if ov_mode in ("vod", "series") and self.tmdb:
+            sub.addAction(tr("ctx_match_tmdb"),
+                          lambda: self._open_tmdb_match_dialog(it, ov_mode))
+        _palette = ((tr("color_default"), ""),
+                    (tr("accent_blue"), "#4C8DFF"),
+                    (tr("accent_green"), "#2FBF71"),
+                    (tr("accent_orange"), "#FF9F43"),
+                    (tr("accent_red"), "#FF5C5C"),
+                    (tr("accent_purple"), "#8E6BFF"),
+                    (tr("accent_teal"), "#2AC3C3"),
+                    (tr("accent_pink"), "#FF5C8A"))
+        color_menu = sub.addMenu(tr("ctx_set_color"))
+        for label, hexv in _palette:
+            color_menu.addAction(
+                label, lambda c=hexv: self._set_item_color(ov_mode, key, color=c))
+        bg_menu = sub.addMenu(tr("ctx_set_bg_color"))
+        for label, hexv in _palette:
+            bg_menu.addAction(
+                label, lambda c=hexv: self._set_item_color(ov_mode, key, bgcolor=c))
+        sub.addSeparator()
+        sub.addAction(
+            tr("ctx_hide_channel") if ov_mode == "live" else tr("ctx_hide"),
+            lambda: self._hide_channel(ov_mode, key))
+        if self.channel_ov.get(ov_mode, key) or self.channel_ov.has_overrides(ov_mode):
+            sub.addSeparator()
+        if self.channel_ov.get(ov_mode, key):
+            sub.addAction(tr("ctx_reset_channel"),
+                          lambda: self._reset_channel(ov_mode, key))
+        if self.channel_ov.has_overrides(ov_mode):
+            sub.addAction(tr("ctx_restore_defaults"),
+                          lambda: self._restore_default_channels(ov_mode))
+
+    def _menu_nerd(self, m: QMenu, it: dict, orig: dict) -> None:
+        """Nerd ▸ - only while Nerd has something for the channel: its own
+        number, the guide channel chosen by hand, how it has been playing,
+        the stream analysis of the one playing, its settings of its own."""
+        sub = QMenu(tr("nerd_page"), m)
+        self._chno_menu(sub, it)
+        self._box_nerd_menu(sub, orig)
+        self._health_channel_menu(sub, it)
+        self._tsa_channel_menu(sub, it)
+        self._chanprefs_menu(sub, it)
+        if sub.actions():
+            m.addMenu(sub)
+
+    def _show_channel_in_guide(self, it: dict) -> None:
+        """The guide, on this channel's row - the menu's Show in the guide,
+        as the channel card's (mw_detail_channel)."""
+        self._open_epg_guide()
+        grid = getattr(self, "_guide_grid", None)
+        if grid is not None and self._guide_page_showing():
+            QTimer.singleShot(0, lambda g=grid, ch=it: None if sip.isdeleted(g)
+                              else g.scroll_to_channel(ch))
 
     # -- channel customizations ----------------------------------------------------
 

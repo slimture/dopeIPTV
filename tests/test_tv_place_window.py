@@ -232,10 +232,20 @@ def fake_exec(menu, *a, **k):
     walk(menu)
     return None
 QMenu.exec = fake_exec
-want.append(tr("ctx_add_to_favorites"))
 rect = w.listw.visualRect(w.list_model.index(row_of(3)))
+# A channel's menu in the order a person looks for things: Play, the
+# favourite, Record and Remind me, Show in the guide, Cast, the externals,
+# Edit channel ▸ - and no Refresh EPG on a channel any more.
 w._context_menu(rect.center())
-assert tr("ctx_play_in_mpv") in seen and tr("rec_record") in seen, seen
+order = [tr(k) for k in ("btn_play", "ctx_add_to_favorites", "rec_record", "upcoming_remind",
+                         "cat_show_in_guide", "mv_add", "ctx_cast_to_chromecast",
+                         "ctx_open_externally", "ctx_edit_channel")]
+assert [t for t in seen if t in order][:len(order)] == order, seen
+assert seen[0] == tr("btn_play") and tr("btn_refresh_epg") not in seen, seen
+seen.clear()
+want.append(tr("ctx_add_to_favorites"))
+w._context_menu(rect.center())
+assert tr("btn_play") in seen, seen
 settle(lambda: w.favs.is_favorite(3), what="favourited from the menu")
 assert w.is_favorite_item(w.list_model.item_at(row_of(3)), "live")
 assert w.listw.currentIndex().row() == row_of(3)

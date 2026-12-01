@@ -1639,16 +1639,17 @@ class _MittMixin:
                         partial(self._follow_mark_seen, snap.get("series_id")))
             m.addAction(tr("ctx_unfollow_series"), partial(self._unfollow_series, snap))
         elif e.kind == mitt.CHANNEL:
-            self._mitt_channel_menu(m, e, section)
+            self._mitt_channel_menu(m, e, section, item)
         elif e.kind in (mitt.RADIO, mitt.WEB):
             self._stream_row_actions(m, e.row)
+            if section == "history":
+                m.addSeparator()
+                m.addAction(tr("local_missing_remove"),
+                            partial(self._mitt_history_remove, item, e))
         elif e.kind == mitt.LOCAL:
-            self._mitt_local_menu(m, e, section)
+            self._mitt_local_menu(m, e, section, item)
         else:
-            self._mitt_title_menu(m, e, section)
-        if section == "history" and self._mitt_is_active(e) and e.kind != mitt.LOCAL:
-            m.addSeparator()
-            m.addAction(tr("local_missing_remove"), partial(self._mitt_history_remove, item, e))
+            self._mitt_title_menu(m, e, section, item)
         if section == "queue":
             m.addSeparator()
             m.addAction(tr("mitt_move_top"), partial(self._mitt_queue_move, item, 0))
@@ -1706,37 +1707,27 @@ class _MittMixin:
         if url:
             QApplication.clipboard().setText(url)
 
-    def _mitt_open_menu(self, m: QMenu, e: mitt.Entry, play_text: str, section: str) -> None:
+    def _mitt_open_menu(self, m: QMenu, e: mitt.Entry, play_text: str, section: str,
+                        item: Any = None) -> None:
+        """The menu's first group, as the lists': Play (or Continue), and the
+        row off History where it is one."""
         m.addAction(play_text, partial(self._mitt_activate, section, Card(data=e)))
+        if section == "history":
+            m.addAction(tr("local_missing_remove"), partial(self._mitt_history_remove, item, e))
+
+    def _mitt_external_menu(self, m: QMenu, e: mitt.Entry) -> None:
         ext = m.addMenu(tr("ctx_open_externally"))
         ext.addAction("mpv", partial(self._mitt_external, e, "mpv"))
         ext.addAction("VLC", partial(self._mitt_external, e, "vlc"))
 
-    def _mitt_channel_menu(self, m: QMenu, e: mitt.Entry, section: str) -> None:
-        """A channel's menu, as the list's (Favorites, History) has it."""
+    def _mitt_channel_menu(self, m: QMenu, e: mitt.Entry, section: str,
+                           item: Any = None) -> None:
+        """A channel's menu, in the lists' order (mw_context._list_item_menu):
+        Play; the favourite; Record, Remind me and the archive; Show in the
+        guide, multiview, Cast and the external players; the box's ▸, Nerd ▸
+        and the address."""
         row = e.row
-        self._mitt_open_menu(m, e, tr("common_watch"), section)
-        m.addAction(tr("ctx_cast_to_chromecast"), partial(self._open_cast_dialog, row))
-        self._box_channel_menu(m, row)
-        mv = m.addMenu(tr("mv_add"))
-        mvw = getattr(self, "_multiview_win", None)
-        for n in range(self._multiview_cell_count()):
-            occupant = ""
-            if mvw is not None and n < len(mvw.cells) and mvw.cells[n].title:
-                occupant = f"  —  {mvw.cells[n].title}"
-            mv.addAction(tr("mv_cell", n=n + 1) + occupant,
-                         partial(self._add_channel_to_multiview, row, n))
-        m.addAction(tr("btn_epg_guide"), self._open_epg_guide)
-        m.addAction(tr("btn_refresh_epg"), self._refresh_epg_now)
-        if self._timeshift_days(row):
-            m.addSeparator()
-            self._build_timeshift_menu(m.addMenu(tr("tooltip_timeshift")), row)
-        m.addSeparator()
-        self._build_record_menu(m.addMenu(tr("rec_record")), row)
-        m.addAction(tr("upcoming_remind"), partial(self._remind_upcoming, row))
-        self._health_channel_menu(m, row)
-        self._tsa_channel_menu(m, row)
-        self._chanprefs_menu(m, row)
+        self._mitt_open_menu(m, e, tr("btn_play"), section, item)
         m.addSeparator()
         sid = row.get("stream_id")
         snap = {k: row.get(k) for k in ("stream_id", "name", "stream_icon", "num",
@@ -1749,6 +1740,18 @@ class _MittMixin:
                         partial(self._fav_add_many, "chan", [snap], FAV_DEFAULT_GROUP))
         self._add_fav_folder_menu(m, "chan", [snap], self.favs)
         m.addSeparator()
+        self._build_record_menu(m.addMenu(tr("rec_record")), row)
+        m.addAction(tr("upcoming_remind"), partial(self._remind_upcoming, row))
+        if self._timeshift_days(row):
+            self._build_timeshift_menu(m.addMenu(tr("tooltip_timeshift")), row)
+        m.addSeparator()
+        m.addAction(tr("cat_show_in_guide"), partial(self._show_channel_in_guide, row))
+        self._menu_multiview(m, row)
+        m.addAction(tr("ctx_cast_to_chromecast"), partial(self._open_cast_dialog, row))
+        self._mitt_external_menu(m, e)
+        m.addSeparator()
+        self._box_channel_menu(m, row)
+        self._menu_nerd(m, row, row)
         m.addAction(tr("ctx_copy_stream_url"), partial(self._mitt_copy, e))
 
     def _mitt_unfav(self, sid: Any) -> None:
@@ -1761,14 +1764,14 @@ class _MittMixin:
             pass
         self._mitt_folders_changed()
 
-    def _mitt_local_menu(self, m: QMenu, e: mitt.Entry, section: str) -> None:
+    def _mitt_local_menu(self, m: QMenu, e: mitt.Entry, section: str,
+                         item: Any = None) -> None:
         self._mitt_open_menu(m, e, tr("card_continue") if e.pos > 0 else tr("btn_play"),
-                             section)
+                             section, item)
         if e.pos > 0:
             m.addAction(tr("ctx_continue_remove"), partial(self._mitt_forget_local, e))
-        if section == "history":
-            m.addSeparator()
-            m.addAction(tr("local_missing_remove"), partial(self._mitt_history_remove, None, e))
+        m.addSeparator()
+        self._mitt_external_menu(m, e)
         m.addSeparator()
         m.addAction(tr("ctx_copy_stream_url"), partial(self._mitt_copy, e))
 
@@ -1788,46 +1791,64 @@ class _MittMixin:
         return {k: v for k, v in row.items()
                 if k not in ("_qid", "_new", "_section", "_group", "_kind")}
 
-    def _mitt_title_menu(self, m: QMenu, e: mitt.Entry, section: str) -> None:
-        """A film's, an episode's or a series' menu, as the lists have it."""
+    def _mitt_title_menu(self, m: QMenu, e: mitt.Entry, section: str,
+                         item: Any = None) -> None:
+        """A film's, an episode's or a series' menu, in the lists' order
+        (mw_context._list_item_menu): Play or Continue (and the row off
+        Continue or History); the favourite and Watch later; the watched
+        marks; the series, Cast and the external players; Edit ▸ and the
+        address."""
         row = self._mitt_fav_row(e)
+        ctx = row.get("_series_ctx") if isinstance(row.get("_series_ctx"), dict) else None
         if e.kind == mitt.SERIES:
             m.addAction(tr("sa_open_series"), partial(self._mitt_open_series, e))
+            if section == "history":
+                m.addAction(tr("local_missing_remove"),
+                            partial(self._mitt_history_remove, item, e))
         else:
             self._mitt_open_menu(m, e, tr("card_continue") if e.pos > 0 else tr("btn_play"),
-                                 section)
-            if e.kind == mitt.EPISODE:
-                m.addAction(tr("ctx_cast_to_chromecast"), partial(self._mitt_cast_episode, e))
-            else:
-                m.addAction(tr("ctx_cast_to_chromecast"), partial(self._open_cast_dialog, row))
+                                 section, item)
             if e.pos > 0 or row.get("_resume_pos") is not None:
                 m.addAction(tr("ctx_continue_remove"), partial(self._mitt_forget_resume, e))
-        ctx = row.get("_series_ctx") if isinstance(row.get("_series_ctx"), dict) else None
-        if e.kind == mitt.EPISODE and ctx and ctx.get("series_id") is not None:
-            m.addAction(tr("sa_open_series"),
-                        partial(self._mitt_open_series,
-                                mitt.Entry(mitt.SERIES, str(ctx["series_id"]), "", ctx,
-                                           e.source), self._item_key(e.row)))
+        if e.kind == mitt.EPISODE:
+            if ctx and ctx.get("series_id") is not None:
+                m.addSeparator()
+                self._add_follow_action(m, ctx)
             m.addSeparator()
-            self._add_follow_action(m, ctx)
+            if ctx and ctx.get("series_id") is not None:
+                m.addAction(tr("sa_open_series"),
+                            partial(self._mitt_open_series,
+                                    mitt.Entry(mitt.SERIES, str(ctx["series_id"]), "", ctx,
+                                               e.source), self._item_key(e.row)))
+            m.addAction(tr("ctx_cast_to_chromecast"), partial(self._mitt_cast_episode, e))
+            self._mitt_external_menu(m, e)
             return
+        kind = "vod" if e.kind == mitt.FILM else "series"
+        # -- what to keep: the favourite (and a series' Follow), Watch later
         section_key = "movie" if e.kind == mitt.FILM else "series"
         store = self.movie_favs if e.kind == mitt.FILM else self.series_favs
         ident = row.get(store.id_key)
+        m.addSeparator()
         if ident is not None:
-            m.addSeparator()
             on = store.is_favorite(ident)
             m.addAction(tr("ctx_remove_from_favorites" if on else "ctx_add_to_favorites"),
                         partial(self._toggle_media_fav, row, section_key, not on))
             self._add_fav_folder_menu(m, section_key, [row], store)
             if e.kind == mitt.SERIES:
                 self._add_follow_action(m, row)
-        if self.tmdb:
-            m.addSeparator()
-            m.addAction(tr("ctx_match_tmdb"),
-                        partial(self._open_tmdb_match_dialog, row,
-                                "vod" if e.kind == mitt.FILM else "series"))
-        kind = "vod" if e.kind == mitt.FILM else "series"
+        trakt_wl = bool(self._watch_accounts()) and self.tmdb is not None
+        if self.is_on_watchlist(row, kind):
+            m.addAction(tr("ctx_watchlist_remove"), partial(self._remove_watchlist, row, kind,
+                                                            False))
+            if trakt_wl:
+                m.addAction(self._account_action("ctx_watchlist_remove"),
+                            partial(self._remove_watchlist, row, kind, True))
+        else:
+            m.addAction(tr("ctx_watchlist_add"), partial(self._add_watchlist, row, kind, False))
+            if trakt_wl:
+                m.addAction(self._account_action("ctx_watchlist_add"),
+                            partial(self._add_watchlist, row, kind, True))
+        # -- the watched marks
         m.addSeparator()
         trakt_ok = bool(self._watch_accounts()) and (
             self.tmdb is not None or isinstance(row.get("_tmdb_id"), int))
@@ -1845,20 +1866,20 @@ class _MittMixin:
             m.addAction(tr("ctx_mark_watched"), partial(mark, row, False))
             if trakt_ok and e.kind == mitt.FILM:
                 m.addAction(self._account_action("ctx_mark_watched"), partial(mark, row, True))
-        trakt_wl = bool(self._watch_accounts()) and self.tmdb is not None
-        if self.is_on_watchlist(row, kind):
-            m.addAction(tr("ctx_watchlist_remove"), partial(self._remove_watchlist, row, kind,
-                                                            False))
-            if trakt_wl:
-                m.addAction(self._account_action("ctx_watchlist_remove"),
-                            partial(self._remove_watchlist, row, kind, True))
-        else:
-            m.addAction(tr("ctx_watchlist_add"), partial(self._add_watchlist, row, kind, False))
-            if trakt_wl:
-                m.addAction(self._account_action("ctx_watchlist_add"),
-                            partial(self._add_watchlist, row, kind, True))
+        # -- where else it can go
         if e.kind == mitt.FILM:
             m.addSeparator()
+            m.addAction(tr("ctx_cast_to_chromecast"), partial(self._open_cast_dialog, row))
+            self._mitt_external_menu(m, e)
+        # -- Edit ▸ (what is changed by hand) and the address
+        if self.tmdb:
+            m.addSeparator()
+            edit = m.addMenu(tr("ctx_edit_title"))
+            edit.addAction(tr("ctx_match_tmdb"),
+                           partial(self._open_tmdb_match_dialog, row, kind))
+        if e.kind == mitt.FILM:
+            if not self.tmdb:
+                m.addSeparator()
             m.addAction(tr("ctx_copy_stream_url"), partial(self._mitt_copy, e))
 
     def _mitt_cast_episode(self, e: mitt.Entry) -> None:

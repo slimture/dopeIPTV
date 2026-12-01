@@ -263,6 +263,8 @@ class _MultiviewCell(QWidget):
         self._seek.setRange(0, 1000)
         self._seek.setMouseTracking(True)   # hover names the programme
         self._seek.seek_requested.connect(self._on_seek_value)
+        # Its hover tip among the picture's own overlays, which it draws.
+        self._seek.set_tip_host(lambda: self.video)
         self._seek.hide()
         self._time = QLabel("", self.video)
         self._time.setStyleSheet(

@@ -177,8 +177,14 @@ second = keyed("live", lambda e: e.kind == "channel" and e.ident == str(chans[1]
 choose("live", second, tr("ctx_remove_from_favorites"))
 assert not w.favs.is_favorite(chans[1]["stream_id"])
 assert w.favs.is_favorite(chans[0]["stream_id"]), "only that one"
-for want in (tr("common_watch"), tr("btn_epg_guide"), tr("ctx_cast_to_chromecast")):
+for want in (tr("btn_play"), tr("cat_show_in_guide"), tr("ctx_cast_to_chromecast")):
     assert want in offered(), (want, offered())
+# In the lists' order (mw_context._list_item_menu), no Refresh EPG on a channel.
+order = [tr(k) for k in ("btn_play", "ctx_remove_from_favorites", "upcoming_remind",
+                         "cat_show_in_guide", "ctx_cast_to_chromecast", "ctx_copy_stream_url")]
+got = [t for t in offered() if t in order]
+assert got == order, offered()
+assert tr("btn_refresh_epg") not in offered() and tr("btn_epg_guide") not in offered()
 
 # -- a favourite film: the heart off -----------------------------------------------------
 rebuilt(lambda: any(getattr(c.data, "ident", None) == "40" for c in items("favorites")))

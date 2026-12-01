@@ -4,17 +4,24 @@ the programme - under the pointer. Used by the player's bars, the cast
 strip and multiview."""
 from __future__ import annotations
 
+import sys
+
 from PyQt6.QtCore import QPoint, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import QLabel, QSlider, QStyle, QStyleOptionSlider, QWidget
 
-#: The picture drawn on its own thread is a native window of its own over the
-#: window's widgets on every system (media/video_thread.py: a QWindow in a
-#: container on Linux and Windows, media/video_macos.PictureView on macOS): a
-#: label among those widgets is drawn under it - the time under the pointer
-#: went behind the picture, over the scrubber that floats on it. So the tip is
-#: a small window of its own, always on top, everywhere.
-TIP_WINDOW = True
+#: The picture drawn on its own thread is a native window over the window's
+#: widgets (media/video_thread.py): a label among those widgets is drawn
+#: under it - the time under the pointer went behind the picture, over the
+#: scrubber that floats on it.
+#:
+#: On macOS the tip is a small window of its own, always on top. Elsewhere a
+#: window of its own was a popup the desktop placed and drew as it saw fit:
+#: on GNOME it never showed and in weston it lost its background. There the
+#: tip is a label beside the picture (`set_tip_host`), so the surface draws it
+#: into the picture with the scrubber it belongs to (video_thread._Overlays),
+#: and Qt draws whatever of it lies off the picture.
+TIP_WINDOW = sys.platform == "darwin"
 
 
 def _format_time(seconds: float | None) -> str:
@@ -46,6 +53,29 @@ class _SeekSlider(QSlider):
         # Optional callable frac(0..1) -> label, so hovering the bar can show
         # the wall-clock time at that point (used by the timeshift timeline).
         self._time_for_frac = None
+        # Optional callable -> the widget the tip lives in (TIP_WINDOW False):
+        # the one the picture's overlays sit in. None: the top-level window.
+        self._tip_host = None
+
+    def set_tip_host(self, fn) -> None:
+        """Install a callable that names the widget the hover tip is a child
+        of: for a bar floating on the picture, the widget the picture and its
+        overlays are children of - it can change (the pop-out), so it is
+        asked on each hover. None (the default) keeps the tip in the
+        top-level window, as a bar off the picture wants it."""
+        self._tip_host = fn
+
+    def _tip_parent(self) -> QWidget:
+        win = self.window()
+        if TIP_WINDOW or self._tip_host is None:
+            return win
+        try:
+            host = self._tip_host()
+            if isinstance(host, QWidget) and (host is win or win.isAncestorOf(host)):
+                return host
+        except RuntimeError:
+            pass        # the host went with a window that closed: the window then
+        return win
 
     def set_markers(self, fractions) -> None:
         """Programme-boundary ticks along the groove, as fractions 0..1 (left
@@ -131,11 +161,12 @@ class _SeekSlider(QSlider):
         super().mouseMoveEvent(event)
 
     def _hover_tip_label(self) -> QLabel:
-        """A private tooltip label parented to the top-level window - QToolTip
-        adds an OS-specific offset (large on macOS) that either buried the tip
-        far below the bar or parked it on the pointer; an own label gives
-        exact placement. Recreated if the slider was reparented (pop-out)."""
-        win = self.window()
+        """A private tooltip label - QToolTip adds an OS-specific offset
+        (large on macOS) that either buried the tip far below the bar or
+        parked it on the pointer; an own label gives exact placement. Its
+        parent is the top-level window, or the tip's host (`set_tip_host`).
+        Recreated if the slider was reparented (pop-out)."""
+        win = self._tip_parent()
         lbl = getattr(self, "_hover_tip", None)
         try:
             stale = lbl is None or lbl.parent() is not win
@@ -154,6 +185,8 @@ class _SeekSlider(QSlider):
                 lbl.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
             else:
                 lbl = QLabel(win)
+                # Never between the pointer and the bar it names.
+                lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             lbl.setObjectName("SeekHoverTip")
             lbl.setTextFormat(Qt.TextFormat.PlainText)     # a guide's programme title
             lbl.setStyleSheet(
@@ -208,9 +241,10 @@ class _SeekSlider(QSlider):
         lbl = self._hover_tip_label()
         lbl.setText(" · ".join(parts))
         lbl.adjustSize()
-        win = self.window()
-        base = self.mapTo(win, QPoint(int(event.position().x()),
-                                      self.height()))
+        win = lbl.parentWidget() or self.window()
+        under = QPoint(int(event.position().x()), self.height())
+        base = (self.mapTo(win, under) if win.isAncestorOf(self)
+                else win.mapFromGlobal(self.mapToGlobal(under)))
         x = max(4, min(base.x() - lbl.width() // 2,
                        win.width() - lbl.width() - 4))
         y = min(base.y() + 6, win.height() - lbl.height() - 4)

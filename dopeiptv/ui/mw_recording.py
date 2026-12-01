@@ -1413,7 +1413,7 @@ class _RecordingMixin(_TimeshiftMixin):
         else:
             items = self._selected_recordings(it)
             many = len(items) > 1
-            m.addAction(tr("ctx_play_in_mpv"),
+            m.addAction(tr("btn_play"),
                         lambda: self.play_item(it, "mpv"))
             m.addAction(tr("ctx_play_in_vlc"),
                         lambda: self.play_item(it, "vlc"))

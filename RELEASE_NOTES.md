@@ -7,6 +7,7 @@
 - **Load only what you watch:** on an Xtream or Stalker source's own page (Settings → Sources → the source → Connection → Load), turn off TV, Movies or Series. What is off is never fetched and shows nowhere; turn it on again and it is all back - nothing is deleted (#57).
 - **TV mode on a game controller:** holding the D-pad or the left stick keeps moving through a list, faster the longer you hold it. Over the picture a held direction changes the channel once, so no stream after stream is opened by itself (#59).
 - **When the processor cannot keep up** - frames dropped while it is busy - the app suggests hardware decoding once. Turn on chooses "On - safe".
+- **Connections at once, your number:** on an Xtream, M3U or Stalker source's own page (Connection), Automatic - what your provider says -, a number from 1 to 10, or No limit. Thanks to Luca Merega (#61).
 - `DOPEIPTV_LIBMPV=system` plays with your system's own libmpv in the AppImage and the .deb; if it will not load, the bundled one plays and the log says why (#56).
 
 ### Changed
@@ -16,6 +17,7 @@
 - **Full screen has one bar:** Pause and Stop, the timeline, its time and one button that opens the rest - channels, the next episode, the sound, recording and leaving full screen at the top of its menu.
 - **TV mode:** Options → Poster size (Smaller, Normal, Larger), with the remote or the phone.
 - **Kids profiles:** the window that picks what "Only what a grown-up allows" lets through has a filter, so the kids' categories are quick to find among hundreds - any part of the name, in any case.
+- **Right-click menus in one order** everywhere: Play, then favourite, Watch later and Download, then recording or watched marks, then the guide, multiview, Cast and other players - and Edit, the box and Nerd gathered in their own submenus at the end.
 - Settings' sidebar groups stand apart, and the category column has more air.
 - **Hardware decoding on Linux:** the AppImage and the .deb use your system's VA-API library and graphics driver, with mpv 0.42 and FFmpeg 9.0 of their own built for them - before, they carried a VA-API library that found the driver only where Ubuntu keeps it (#56). "On - direct" now draws the picture where the graphics card decoded it, never copied (the least power, above all for 4K), and falls back to "On - safe", never to the processor. Settings → Picture and sound says what decodes the picture right now.
 - **Rewinding live TV is dopeIPTV's own buffer for everyone:** it goes on downloading through a pause, LIVE never reconnects, and a recording records on while you pause. The switch for it is gone; Nerd → Player → Rewind in the player's memory is the way back for a provider whose streams it does not suit.

@@ -360,7 +360,7 @@ map and the one-way import rule.
 | `media/stream_info.py` | Channel-change technical banner, reading the current mpv track |
 | `media/audio_only.py` | Sound with no picture (`AudioOnlyMixin`): whether the stream play() opened is audio alone, read on mpv's file-loaded for that file and its later track-list changes (never an earlier stream's), said once per change (`audio_only_changed`); it only reads - the window's `_on_audio_only` puts the visualiser up, never on a stream with video |
 | `core/stream_info.py` | Validated stream metadata and bounded per-source/channel cache; whether a track list has a real picture (`has_picture`: cover art and still images are none) or is sound alone (`audio_only`) |
-| `media/seek_slider.py` | The seek bar slider (`_SeekSlider`): click, drag, hover time - a small window of its own over everything on every system (`TIP_WINDOW`: the picture drawn on its own thread is a native window over the window's widgets, and a label among them went behind it) |
+| `media/seek_slider.py` | The seek bar slider (`_SeekSlider`): click, drag, hover time - the picture drawn on its own thread is a native window over the window's widgets, and a label among them went behind it: on macOS a small window of its own over everything (`TIP_WINDOW`), elsewhere a label beside the picture for a bar that floats on it (`set_tip_host`, `_tip_parent`: the player's `_seek_tip_host`, a multiview cell's picture - the surface's overlays draw it into the picture with the bar, Qt what lies off it; a window of its own there was the desktop's to place and draw: none on GNOME, no background in weston), in the window for the rest, never under the pointer (`WA_TransparentForMouseEvents`) |
 | `media/video_surface.py` | The window-thread video surface (`_MpvGLWidget`: the fallback and the switch's other side; `DOPEIPTV_GUI_RENDER=tuned` takes its waits off the window's thread) and the Linux pop-out's raster mirror; the core's options (`build_core`) for every surface |
 | `media/subtitle_text.py` | Stray right-to-left marks out of subtitle files before mpv reads them |
 | `ui/main_window.py` | MainWindow composition root (+ `mw_*` mixins) |
@@ -557,7 +557,11 @@ row in the table above; in short:
   Watched filter, the nav's status), `mw_source_label` (the active
   source over the categories, in the status line and TV mode's header),
   `mw_favorites` (several favorites at
-  once, move between folders, drag-and-drop), `mw_context`, `mw_sort`,
+  once, move between folders, drag-and-drop), `mw_context` (the lists'
+  right-click menus in one order - Play; the favourite, Watch later,
+  Download; Record, Remind me and the archive, or the watched marks; Show in
+  the guide, multiview, Cast, the external players; Edit ▸, the box's ▸,
+  Nerd ▸, the address - Mine's and a series page's alike), `mw_sort`,
   `mw_follow` (followed series, new-episode news), `mw_pane_follow` (the
   middle pane follows what plays), `mw_reminders`,
   `mw_calendar` (reminders and recordings as a calendar), `mw_stats`

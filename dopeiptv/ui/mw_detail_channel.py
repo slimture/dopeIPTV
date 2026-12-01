@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from PyQt6.QtCore import QLocale, QPoint, Qt, QTimer
+from PyQt6.QtCore import QLocale, QPoint, Qt
 
 from ..core.log import log
 from ..core.stores import FAV_DEFAULT_GROUP
@@ -312,10 +312,7 @@ class _DetailChannelMixin:
         it = self._dc_item
         if not self._dc_own(it):
             return
-        self._open_epg_guide()
-        grid = getattr(self, "_guide_grid", None)
-        if grid is not None and self._guide_page_showing():
-            QTimer.singleShot(0, lambda g=grid, ch=it: g.scroll_to_channel(ch))
+        self._show_channel_in_guide(it)          # the list menu's own (mw_context)
 
     def _dc_menu(self, post: dict, at: QPoint) -> None:
         if isinstance(post, dict):

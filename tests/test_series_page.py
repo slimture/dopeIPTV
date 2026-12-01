@@ -757,7 +757,7 @@ QMenu.exec = lambda self, *a, **k: seen.append([x.text() for x in self.actions()
 w._sp_episode_menu(page.shown_episodes()[2], page.mapToGlobal(page.rect().center()))
 QMenu.exec = orig_exec
 texts = seen[0]
-assert tr("ctx_play_in_mpv") in texts and tr("ctx_mark_watched") in texts, texts
+assert tr("btn_play") in texts and tr("ctx_mark_watched") in texts, texts
 assert tr("ctx_continue_remove") not in texts
 assert tr("ctx_copy_stream_url") in texts and tr("ctx_follow_series") in texts
 

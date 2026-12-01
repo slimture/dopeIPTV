@@ -1109,7 +1109,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
                         lambda: self.queue_add(
                             self._audio_rows_under(it.get("_path"))))
         else:
-            m.addAction(tr("ctx_play_in_mpv"),
+            m.addAction(tr("btn_play"),
                         lambda: self.play_item(it, "mpv"))
             if self._is_audio(it.get("_path")):
                 sel = self._local_selected_rows() or [it]

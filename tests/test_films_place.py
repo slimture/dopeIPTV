@@ -394,10 +394,13 @@ assert str(w._last_playback["key"]) == "307"
 
 # -- from the grid: the list's own menu, its Play ------------------------------------------
 seen = []
+seen_edit = []
 orig_exec = QMenu.exec
 def fake_exec(menu, *a, **k):
     texts = [x.text() for x in menu.actions()]
     seen.append(texts)
+    edit = [x.menu() for x in menu.actions() if x.text() == tr("ctx_edit_title")]
+    seen_edit[:] = [x.text() for x in edit[0].actions()] if edit and edit[0] else []
     for act in menu.actions():
         if act.text() == want_action:
             act.trigger()
@@ -409,12 +412,19 @@ def menu_at(row):
     view.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Mouse, at,
                                             view.viewport().mapToGlobal(at)))
     app.processEvents()
-want_action = tr("ctx_play_in_mpv")
+want_action = tr("btn_play")
 menu_at(5)
 assert str(w._last_playback["key"]) == "311", w._last_playback["key"]
 texts = seen[-1]
 assert tr("ctx_add_to_favorites") in texts and tr("ctx_watchlist_add") in texts, texts
-assert tr("ctx_hide") in texts and tr("ctx_mark_watched") in texts
+assert tr("ctx_mark_watched") in texts and tr("ctx_hide") in seen_edit, (texts, seen_edit)
+# The menu's groups in the order a person looks for them: Play, then what to
+# keep, the watched marks, where it can go, and Edit ▸ near the end.
+order = [tr(k) for k in ("btn_play", "ctx_add_to_favorites", "ctx_watchlist_add",
+                         "ctx_mark_watched", "ctx_cast_to_chromecast", "ctx_open_externally",
+                         "ctx_edit_title")]
+assert [t for t in texts if t in order] == order, texts
+assert texts[0] == tr("btn_play"), texts
 assert w._films_place_showing() and view.current_item().key == "311"
 idle(0.3)
 assert w._films_place_showing()

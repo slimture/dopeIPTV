@@ -18,8 +18,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   over the picture and full screen's bar; it was only in the timeshift menu.
 - The time under the pointer on the scrubber over the picture went behind
   the picture on Linux and Windows: the picture drawn on its own thread is
-  a window of its own there too. The time is a small window on top
-  everywhere, as on macOS.
+  a window of its own there too. A small window of its own on top, as on
+  macOS, was no answer there - the desktop places and draws such a window
+  as it likes: on GNOME it never showed, and elsewhere it lost its dark
+  background. The time is now drawn into the picture with the bar it
+  belongs to (the scrubber, full screen's bar, the DVR row, the timeline,
+  a multiview cell), and by the window where it lies below the picture.
 - TV mode's guide showed channels and no programmes: opened before
   Channels - which TV mode makes only once it is first opened - and without
   favourites, it covered the whole line-up from the top, a provider's
@@ -163,6 +167,14 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Changed
 
+- Right-click menus in one order, in the lists, Mine and a series page
+  alike: Play first (and the row off Continue watching or History), then
+  what to keep - the favourite, Watch later, Download -, a channel's Record,
+  Remind me and archive or a title's watched marks, where it can go - Show
+  in the guide, multiview, Cast, the external players -, and last Edit
+  channel ▸ (rename, match on TMDB, colours, hide, put back), the box's own
+  ▸, Nerd ▸ and the address. "Play in mpv" is Play; Refresh EPG left the
+  channel menu (the category menu keeps it).
 - A kids profile's "Only what a grown-up allows": the window that picks its
   categories has a filter, as Manage categories has - any part of the name,
   in any case, so "kids" finds "EN| KIDS" among a provider's hundreds of
@@ -318,6 +330,13 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Added
 
+- Connections at once, set by hand on a source's own page (Connection, for
+  an Xtream, M3U or Stalker account): Automatic - what the provider says, as
+  before -, a number from 1 to 10 that wins over the provider's, or No
+  limit, so nothing asks before one more connection (the provider may still
+  cut a stream off, and the hint says so). It goes with the source's other
+  connection settings: from another computer or a backup it waits to be
+  looked at. By Luca Merega (#61, #52).
 - TV mode: holding the D-pad or the left stick keeps moving through a list,
   as a held arrow key does - after a short wait, faster the longer it is
   held (#59). Over the picture a held direction changes the channel once

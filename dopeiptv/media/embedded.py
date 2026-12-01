@@ -1038,6 +1038,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._next_available = False
 
         self._build_ts_timeline()
+        # The bars that float on the picture name the time under the pointer
+        # beside it, where the picture draws them (seek_slider.set_tip_host).
+        for bar in (self.seek, self.fs_seek, self.local_buffer_seek, self.ts_slider):
+            bar.set_tip_host(self._seek_tip_host)
 
         # App-level filter for bare Left/Right seeking of a seekable video, so
         # it works even in the docked mini-player where focus is on the list
@@ -1113,6 +1117,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.video.setAccessibleName(tr("opt_video"))
         self._name_pause()
         self._apply_mute_icon()
+
+    def _seek_tip_host(self) -> QWidget | None:
+        """Where a floating bar's hover tip lives: beside the picture, among
+        the overlays it draws - the pop-out's mirror's while popped out."""
+        surf = getattr(self, "_ov_surface", None) or self.video
+        return surf.parentWidget() if surf is not None else None
 
     def _name_pause(self) -> None:
         words = tr("btn_play") if getattr(self, "_paused", False) else tr("btn_pause")
