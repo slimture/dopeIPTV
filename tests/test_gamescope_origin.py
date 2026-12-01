@@ -20,6 +20,16 @@ from PyQt6.QtWidgets import (  # noqa: E402
 _APP = QApplication.instance() or QApplication([])
 
 
+class _Question(QDialog):
+    """As ui/message_box.MessageDialog: its size fixed in its own showEvent,
+    after the application's filters have seen the Show."""
+
+    def showEvent(self, event):     # noqa: N802 - Qt hook
+        if (self.minimumWidth(), self.maximumWidth()) != (240, 240):
+            self.setFixedSize(240, 120)
+        super().showEvent(event)
+
+
 def test_windows_go_to_the_corner_and_popups_stay():
     from dopeiptv.ui.gamescope_origin import OriginKeeper
     keeper = OriginKeeper()
@@ -63,13 +73,15 @@ def test_windows_go_to_the_corner_and_popups_stay():
         assert about.frameGeometry() == whole
         assert about.contentsRect().width() < whole.width() // 2   # still not stretched
         about.close()
-        question = QDialog(main)                    # one of a fixed size keeps it
-        question.setFixedSize(240, 120)
+        question = _Question(main)                  # fixes its size as it shows
         question.move(200, 150)
         question.show()
         QApplication.processEvents()
-        assert question.frameGeometry().topLeft() == QPoint(0, 0)
-        assert question.size() == QSize(240, 120)
+        QApplication.processEvents()                # the second look, after its own
+        assert question.frameGeometry() == whole    # takes the screen
+        inside = question.contentsRect()            # its fixed size, in the middle
+        assert abs(inside.width() - 240) <= 4 and abs(inside.height() - 120) <= 4
+        assert abs(inside.center().x() - question.rect().center().x()) <= 3
         question.close()
         menu = QMenu(main)
         menu.addAction("One")
@@ -80,6 +92,32 @@ def test_windows_go_to_the_corner_and_popups_stay():
         menu.close()
         settings.close()
         main.close()
+    finally:
+        QApplication.instance().removeEventFilter(keeper)
+
+
+def test_the_apps_own_question_keeps_its_size_in_the_middle(monkeypatch):
+    """ui/message_box's questions fix their size in their showEvent: under
+    gamescope the window still takes the screen, the question its own size
+    in the middle - one scaled up by gamescope missed the pointer (#60)."""
+    from dopeiptv.ui import gamescope_origin, message_box
+    from dopeiptv.ui.gamescope_origin import OriginKeeper
+    # The offscreen screen is 800 wide: the question narrow there as on 1920.
+    monkeypatch.setattr(gamescope_origin, "WIDE", 0.9)
+    keeper = OriginKeeper()
+    keeper.install()
+    try:
+        box = message_box.MessageDialog(None, "Pointer test", "Point at OK and click it.")
+        box.show()
+        QApplication.processEvents()
+        QApplication.processEvents()
+        whole = QRect(QPoint(0, 0), box.screen().geometry().size())
+        assert box.frameGeometry() == whole
+        inside = box.contentsRect()
+        assert abs(inside.width() - message_box.WIDTH) <= 4
+        assert inside.height() < whole.height() // 2
+        assert abs(inside.center().x() - box.rect().center().x()) <= 3
+        box.close()
     finally:
         QApplication.instance().removeEventFilter(keeper)
 

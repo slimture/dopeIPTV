@@ -19,11 +19,16 @@ About, a question - would look stretched, so its window takes the screen
 while what it holds keeps its own size in the middle (``padding``: margins of
 the window's own, taken off again as it changes).
 
+A window of a fixed size - ui/message_box.py's questions fix theirs as they
+show - is no exception: under gamescope its cap is lifted (``uncap``) and its
+fixed size is the size it keeps in the middle. Its own sizing runs in its
+showEvent, after the application's filter has seen the Show, so a window is
+placed again once that has run.
+
 ``OriginKeeper`` watches the application's windows as they show, move and
-resize, and puts each one that is not full screen at 0,0, the screen's size
-when it may be that large (``fits``): the main window, Settings, every dialog
-and question, the pop-out, multiview. One that may not - a fixed-size
-question - keeps its own size at 0,0. Popups, tooltips and a splash are left
+resize, and puts each one that is not full screen at 0,0 at the screen's
+size: the main window, Settings, every dialog and question, the pop-out,
+multiview. Popups, tooltips and a splash are left
 where Qt puts them - they open against their window, which is now at the
 origin. Nothing outside gamescope: the window arms it only there
 (``mw_tv._gamescope_arm``), beside the menu's wake (gamescope_wake.py).
@@ -31,7 +36,7 @@ origin. Nothing outside gamescope: the window arms it only there
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QEvent, QMargins, QObject, QPoint, QRect, QSize, Qt
+from PyQt6.QtCore import QEvent, QMargins, QObject, QPoint, QRect, QSize, Qt, QTimer
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from ..core.log import log
@@ -45,6 +50,8 @@ LEFT_ALONE = (Qt.WindowType.Popup, Qt.WindowType.ToolTip, Qt.WindowType.SplashSc
 WIDE = 0.5
 #: The margins the keeper gave a window (a property of the window's own).
 PAD = "_gamescope_pad"
+#: Qt's "no limit" for a widget's size.
+QWIDGETSIZE_MAX = 16777215
 
 
 class OriginKeeper(QObject):
@@ -65,9 +72,15 @@ class OriginKeeper(QObject):
                     self.place(w)
 
     def eventFilter(self, obj, event) -> bool:      # noqa: N802 - Qt's name
-        if event.type() in (QEvent.Type.Show, QEvent.Type.Move, QEvent.Type.Resize):
+        kind = event.type()
+        if kind in (QEvent.Type.Show, QEvent.Type.Move, QEvent.Type.Resize):
             if isinstance(obj, QWidget) and obj.isWindow():
-                self.place(obj)
+                if kind == QEvent.Type.Show:
+                    # Once its own showEvent has sized it (message_box): placed
+                    # before, its margins would count in the size it fixes.
+                    QTimer.singleShot(0, lambda w=obj: self.place(w))
+                elif obj.isVisible():
+                    self.place(obj)
         return False
 
     def place(self, w: QWidget) -> bool:
@@ -84,19 +97,22 @@ class OriginKeeper(QObject):
             frame = w.frameGeometry()
             had = _pad_of(w)
             pad = had
-            if fits(w.maximumSize(), whole.size()):
+            if whole.isEmpty():
+                target = QRect(QPoint(0, 0), frame.size())
+            else:
                 target = QRect(QPoint(0, 0), whole.size())
                 own = QSize(frame.width() - had.left() - had.right(),
                             frame.height() - had.top() - had.bottom())
                 if own.width() <= 0 or own.height() <= 0:
                     own = frame.size()      # made smaller than its margins: its size
                 pad = padding(own, whole.size())
-            else:
-                target = QRect(QPoint(0, 0), frame.size())
-            if frame == target and pad == had:
+            capped = not fits(w.maximumSize(), target.size())
+            if frame == target and pad == had and not capped:
                 return False
             self._placing = True
             try:
+                if capped:
+                    uncap(w)
                 if pad != had:
                     w.setContentsMargins(w.contentsMargins() - had + pad)
                     w.setProperty(PAD, (pad.left(), pad.top(), pad.right(), pad.bottom()))
@@ -125,6 +141,12 @@ def padding(own: QSize, screen: QSize) -> QMargins:
     dx = max(0, screen.width() - own.width())
     dy = max(0, screen.height() - own.height())
     return QMargins(dx // 2, dy // 2, dx - dx // 2, dy - dy // 2)
+
+
+def uncap(w: QWidget) -> None:
+    """*w* free to be as large as the screen: a fixed size of its own is the
+    size it keeps in the middle (``padding``), not its window's."""
+    w.setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX)
 
 
 def _pad_of(w: QWidget) -> QMargins:
