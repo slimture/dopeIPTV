@@ -214,6 +214,31 @@ def test_a_known_limit_with_room_opens_it_and_a_full_one_holds_it(app, tmp_path)
     assert tr("conn_k_player") in w.asked[-1] and tr("conn_k_recording") in w.asked[-1]
 
 
+def test_the_limit_set_on_the_source_wins_over_the_providers(app, tmp_path):
+    """The source's own page says how many connections at once
+    (core/connections.own_limit): its word over what the provider said, for
+    every source of the account (b is a's account added again)."""
+    from dopeiptv.core import connections as cn
+    w, rec, spawned = _setup(tmp_path)
+    w.plays(A7, 7)
+    w.client.max_connections = 1                    # the provider says one
+    w.playlist_store.items["b"]["options"] = {cn.OWN_KEY: "2"}
+    _start_now(rec, _due(rec, "Film", A8, 8))
+    assert spawned == ["Film"] and not w.toasts     # room for it beside the player
+    late = _due(rec, "Late", "http://a.example.com/live/u/p/9.ts", 9)
+    _start_now(rec, late)
+    assert spawned == ["Film"] and late["_held"]    # two in use: full
+    # No limit: never asked, never held - nothing of the app's would be one too many.
+    w.playlist_store.items["b"]["options"] = {cn.OWN_KEY: cn.OWN_NONE}
+    rec.tick()
+    assert spawned == ["Film", "Late"] and not w.asked
+    # Back to Automatic: the provider's one again, and unknown stays asked first.
+    w.playlist_store.items["b"]["options"] = {}
+    assert w._conn_limit() == 1
+    w.client.max_connections = None
+    assert w._conn_limit() is None
+
+
 def test_nothing_of_the_apps_on_its_account_opens_it(app, tmp_path):
     """Another account's channel plays (c): the recording of a's is a's
     first connection. b is a's account added again: its recording waits."""

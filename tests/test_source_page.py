@@ -402,3 +402,42 @@ def test_the_quick_form_keeps_what_a_source_loads(settings):
     assert d.values()["options"]["load_off"] == ["vod"]
     d.kind.setCurrentIndex(d.kind.findData("m3u"))
     assert "load_off" not in (d.values().get("options") or {})
+
+@pytest.mark.parametrize("nerd_on", [True, False])
+def test_connections_at_once_set_on_the_source(settings, nerd_on):
+    from dopeiptv.core import connections as cn
+    d = source_page({"name": "IPTV", "kind": "xtream", "server": "http://h:8080",
+                     "username": "u", "password": "p", "options": {"keep_me": "x"}},
+                    nerd_on=nerd_on)
+    box = d.conn_limit
+    assert tab_of(d, box) == "conn" and shown(d, box)       # for everyone, Nerd or not
+    assert box.currentData() == 0 and cn.OWN_KEY not in d.values()["options"]   # Automatic
+    box.setCurrentIndex(box.findData(2))
+    assert d.values()["options"] == {"keep_me": "x", cn.OWN_KEY: "2"}
+    box.setCurrentIndex(box.findData(cn.NO_LIMIT))
+    assert d.values()["options"][cn.OWN_KEY] == cn.OWN_NONE
+    row = box.parentWidget()
+    while not hasattr(row, "hint_label"):
+        row = row.parentWidget()
+    assert row.hint_label.text() == tr("src_conn_none_hint")    # what no limit risks, said
+    box.setCurrentIndex(box.findData(0))
+    assert d.values()["options"] == {"keep_me": "x"}
+    assert row.hint_label.text() == tr("src_conn_limit_hint")
+    # A provider's account alone: a box's tuners are counted otherwise, and
+    # what was set is not kept for it.
+    box.setCurrentIndex(box.findData(3))
+    d.kind.setCurrentIndex(d.kind.findData("m3u"))
+    assert shown(d, box) and d.values()["options"][cn.OWN_KEY] == "3"
+    d.kind.setCurrentIndex(d.kind.findData("enigma2"))
+    assert not shown(d, box) and cn.OWN_KEY not in d.values().get("options", {})
+
+
+def test_a_limit_set_higher_elsewhere_is_kept(settings):
+    from dopeiptv.core import connections as cn
+    d = source_page({"name": "IPTV", "kind": "m3u", "server": "http://h/x.m3u",
+                     "options": {cn.OWN_KEY: "25"}})
+    assert d.conn_limit.currentData() == 25
+    assert d.values()["options"][cn.OWN_KEY] == "25"
+    odd = source_page({"name": "IPTV", "kind": "m3u", "server": "http://h/x.m3u",
+                       "options": {cn.OWN_KEY: "lots"}})
+    assert odd.conn_limit.currentData() == 0          # not understood: Automatic

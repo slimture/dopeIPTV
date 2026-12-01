@@ -147,11 +147,27 @@ class _ConnectionsMixin:
         return connections.own_count(listed, key)
 
     def _conn_cap(self, account: str) -> int | None:
-        """The limit of *account* (an id from _conn_account): the source in
-        use's client's while it is on that account, else what its provider
-        said while it was the one in use."""
+        """The limit of *account* (an id from _conn_account): the one the
+        person set on its sources' own page (connections.NO_LIMIT for none),
+        else the source in use's client's while it is on that account, else
+        what its provider said while it was the one in use."""
+        own = self._conn_own_limit(account)
+        if own:
+            return own                  # the person's word wins over the provider's
         mine = self._conn_limit() if account == self._conn_account(self._conn_source()) else None
         return mine or self._conn_ledger().limit(account)
+
+    def _conn_own_limit(self, account: str) -> int | None:
+        """The limit the person set on *account*'s sources (their own pages:
+        connections.own_limit), None when left on Automatic."""
+        store = getattr(self, "playlist_store", None)
+        lists = getattr(store, "playlists", None)
+        try:
+            pls = [p for p in (lists() if callable(lists) else []) if isinstance(p, dict)]
+            return connections.account_own_limit(pls, self._conn_accounts(), account)
+        except Exception as e:      # counting must never stand in the way
+            log.debug("connections: the own limit not read: %s", e)
+            return None
 
     def _conn_player_source(self) -> str:
         """The source the docked player plays from: failover's or the Search
@@ -314,6 +330,11 @@ class _ConnectionsMixin:
         return tr(word, **values)
 
     def _conn_limit(self) -> int | None:
+        """The source in use's limit: the person's own, else its client's
+        (what the provider said); None when neither says."""
+        own = self._conn_own_limit(self._conn_account(self._conn_source()))
+        if own:
+            return own
         n = getattr(getattr(self, "client", None), "max_connections", None)
         try:
             return int(n) if n else None

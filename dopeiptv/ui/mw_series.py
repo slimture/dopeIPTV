@@ -161,6 +161,14 @@ class _SeriesMixin:
             self._check_series_rules()
         d.deleteLater()
 
+    def _series_conn_limit(self) -> int | None:
+        """The source in use's limit, the person's own first (mw_connections);
+        the client's alone where the window counts no connections."""
+        limit = getattr(self, "_conn_limit", None)
+        if callable(limit):
+            return limit()
+        return getattr(self.client, "max_connections", None)
+
     def _series_channel_name(self, ch: dict) -> str:
         """A channel's name as the live list shows it (a rename included),
         whatever list is on screen."""
@@ -315,7 +323,7 @@ class _SeriesMixin:
         later = links_later(self.client)
         done = series_plan.schedule(
             found, self.rec, store, self.settings, later=later,
-            max_connections=getattr(self.client, "max_connections", None),
+            max_connections=self._series_conn_limit(),
             name_of=self._series_channel_name,
             extra_of=lambda ch: self._rec_extra(ch, later=later), now=now)
         self._series_said_box([(str(j.get("stream_key") or ""), float(j.get("prog_start") or 0))

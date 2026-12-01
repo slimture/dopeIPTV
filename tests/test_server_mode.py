@@ -217,6 +217,24 @@ def test_a_second_channel_at_one_tuner_is_refused_without_a_connection(server):
         a.close()
 
 
+def test_the_limit_set_on_the_source_is_the_servers_too(server, monkeypatch):
+    """The source's own page's connections at once (core/connections.own_limit)
+    over what the provider says: the restream's channels and the tuners
+    offered; no limit offers as many tuners as server mode may."""
+    from dopeiptv.core import connections as cn
+    srv, host, _provider, _pool = server
+    own = {"p1": {}}
+    monkeypatch.setattr(host, "sources", lambda: [
+        {"id": "p1", "name": "Home", "kind": "xtream", "server": "http://x.invalid",
+         "options": own["p1"]}])
+    assert srv.limit("p1") == 1                     # Automatic: nothing said, one
+    own["p1"][cn.OWN_KEY] = "3"
+    assert srv.limit("p1") == 3 and srv.total() == 3 and srv.auto_tuners() == 3
+    own["p1"][cn.OWN_KEY] = cn.OWN_NONE
+    assert srv.limit("p1") == cn.NO_LIMIT
+    assert srv.total() == hs.MAX_TUNERS and srv.auto_tuners() == hs.MAX_TUNERS
+
+
 def test_a_channel_nobody_watches_gives_its_tuner_to_the_next(server):
     srv, _host, provider, _pool = server
     srv.restream.grace = 30.0                   # it would wait - but a new channel asks
