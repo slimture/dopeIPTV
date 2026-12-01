@@ -1045,6 +1045,7 @@ class _Overlays(QObject):
         self._full = True
         self._rendering = False              # our own render() paints them too
         self._stopped = False                # uninstalled: for good
+        self._touched = False                # an overlay added or taken off since a flush
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(OVERLAY_MS)
@@ -1243,12 +1244,31 @@ class _Overlays(QObject):
                       if oid in self._dirty)
             self._timer.setInterval(BIG_OVERLAY_MS if big else OVERLAY_MS)
             self._dirty.clear()
+            if self._touched:
+                self._touched = False
+                self._redraw_paused(core)
         except Exception as e:
             # A widget deleted half-way: shown again from scratch.
             self._full = True
             log.debug("video overlays: %s", e)
         if self._full and not self._stopped:
             self._timer.start()
+
+    def _redraw_paused(self, core) -> None:
+        """A paused picture drawn again with what changed over it. mpv asks
+        for that itself as an overlay changes, and does so on most systems;
+        with hardware decoding drawing the frame where it was decoded
+        ("On - direct") a paused picture was seen to keep the old overlay -
+        full screen's Pause stayed a pause. One redraw of the frame there is
+        is all it costs."""
+        try:
+            if not core.pause:
+                return
+        except Exception:
+            return
+        r = getattr(self._surface, "_renderer", None) if _alive(self._surface) else None
+        if r is not None:
+            r.redraw()
 
     def _add(self, core, oid: int, w: QWidget, g: tuple) -> None:
         over = self._over_alive()
@@ -1277,10 +1297,12 @@ class _Overlays(QObject):
         addr = int(img.constBits())
         core.command("overlay-add", oid, round(g[0] * dpr), round(g[1] * dpr), f"&{addr}", 0,
                      "bgra", pw, ph, img.bytesPerLine())
+        self._touched = True
 
     def _remove(self, core, oid: int) -> None:
         try:
             core.command("overlay-remove", oid)
+            self._touched = True
         except Exception:
             pass
         self._imgs.pop(oid, None)

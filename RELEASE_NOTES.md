@@ -13,7 +13,7 @@
 
 ### Changed
 
-- **A new column under the video.** A film, a series or an episode: its poster, one rating (TMDB's, else your provider's), an IMDb link, how far you got, and one row - Play, Continue or Pause, Download, Favorite, Watch later, Cast and More. The cast once, as photos with their parts; click someone and their titles in your source open as a page, where a click only picks. A live channel: what is on now with the minutes left, Record, From the start, Favorite and the guide, then the programmes under Later today, Tomorrow and the weekday - Record and Remind me right on the row.
+- **A new column under the video.** A film, a series or an episode: its poster, one rating (TMDB's, else your provider's), an IMDb link, how far you got, and one row - Play, Continue or Pause, Download, Favorite, Watch later, Cast and More. The cast once, as small photos with their parts - or names only, or nothing (Settings → Posters and info → Cast under a title); click someone and their titles in your source open as a page, where a click only picks. While the film plays, its Pause is in the row, so the poster has no second one. A live channel: what is on now with the minutes left, Record, From the start, Favorite and the guide, then the programmes under Later today, Tomorrow and the weekday - Record and Remind me right on the row.
 - **One header on TV, Movies and Series:** the filter, the sort, a size, Grid / List and the buttons that hide the categories and give the player the room. The new **size button** has four steps - Small, Medium, Large, Extra large; Medium is how it looked before. Movies and Series share one size, TV has its own (Compact / Airy became Medium / Large).
 - **Full screen has one bar:** Pause and Stop, the timeline, its time and one button that opens the rest - channels, the next episode, the sound, recording and leaving full screen at the top of its menu.
 - **TV mode:** Options → Poster size (Smaller, Normal, Larger), with the remote or the phone.
@@ -34,6 +34,7 @@
 
 - **From the start** of the programme on now plays from its start on the timeline, with LIVE beside it - it played a few seconds and went back to live. A programme from the archive has a clear **LIVE** button too.
 - The time under the pointer on the player's scrubber no longer hides behind the picture.
+- Pause in full screen turns the button to Play straight away, also with "On - direct" hardware decoding.
 - **TV mode's guide** shows the programmes of the channels you see under Channels - it could open on the whole line-up from your provider's info channels, with no guide at all. Channels opens on your favourites, else on the category you last watched.
 - A download's question when your connection is busy has **Cancel**, and its ✕ cancels too - it started the download anyway.
 - The cast under a film fills a wider column with more photos instead of wider gaps.

@@ -462,9 +462,25 @@ def build_metadata(ctx: SettingsContext) -> None:
     c.widget(ChipGroups([(tr("set_popular_where"), list(pop_chips.values()))]),
              " ".join([tr("card_popular")] + [ch.text() for ch in pop_chips.values()]))
     c.note(tr("set_popular_note"))
+    # The cast under a film or a series in the column under the video:
+    # photos, a line of names under the director, or none.
+    from .detail_media import CAST_KEY
+    c = meta.card(tr("detail_cast"))
+    cast_box = win._combo(
+        [("photos", tr("detail_cast_photos")), ("names", tr("detail_cast_names")),
+         ("off", tr("option_off"))],
+        str(win.settings.value(CAST_KEY, "photos") or "photos"))
+    c.row(tr("setting_detail_cast"), cast_box, tr("setting_detail_cast_hint"),
+          search="cast actors people photos names director")
 
     def commit_metadata(put, changed: set, final: bool) -> None:
         put("metadata_source", meta_source_box.currentData())
+        look = cast_box.currentData()
+        if look != str(win.settings.value(CAST_KEY, "photos") or "photos"):
+            put(CAST_KEY, look)
+            md = getattr(win, "media_detail", None)
+            if md is not None:
+                md.set_cast_look(look)
         put("tmdb_api_key", tmdb_key_edit.text().strip())
         for kind, chip in pop_chips.items():
             # Written once switched (on is the default).

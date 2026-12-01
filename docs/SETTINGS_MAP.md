@@ -181,6 +181,9 @@ by `core/places.retire_home` - "Open Home at startup" became `start_place`
 - Popular right now (TMDB's chart, what the source has), at the top of:
   `popular_movies` (Movies), `popular_series` (Series) - "Hide this row" on
   its heading writes these same keys
+- Cast: `detail_cast` (`photos`, the default; `names`, a line under the
+  director; `off`) - the cast under a film or a series in the column under
+  the video
 
 ## SERVICES
 

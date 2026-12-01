@@ -697,12 +697,24 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not hasattr(self, "play_mpv"):
             return
         size = int(size or self.play_mpv.width() or 28)
-        glyph = {"pause": "pause", "stop": "stop"}.get(
-            self._overlay_state(), "play")
+        state = self._overlay_state()
+        glyph = {"pause": "pause", "stop": "stop"}.get(state, "play")
         self.play_mpv.setIcon(self._overlay_glyph(size, glyph))
         self.play_mpv.setIconSize(QSize(size, size))
+        self._poster_button_sync(state)
         # A film's form has its own Play / Continue / Pause (mw_detail_media).
         self._md_sync_primary()
+
+    def _poster_button_sync(self, state: str | None = None) -> None:
+        """A film's, a series' or an episode's form: the poster's round
+        button only while it is not what plays - while it plays, or waits
+        paused, its Pause is the form's own button and the player's (three
+        of one was clutter). A channel's and the plain form keep theirs: it
+        is their one Play / Stop."""
+        if getattr(self, "_detail_mode", "") != "media" or self.d_logo.isHidden():
+            return
+        state = state if state is not None else self._overlay_state()
+        self.play_mpv.setVisible(state == "play")
 
     def _on_paused_changed(self, paused: bool) -> None:
         self._apply_play_icon()

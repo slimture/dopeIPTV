@@ -709,6 +709,34 @@ def test_its_own_drawing_does_not_ask_for_another():
     layer.stop()
 
 
+def test_a_paused_picture_is_drawn_again_when_its_overlays_change():
+    """mpv redraws a paused frame for an overlay change by itself on most
+    systems; with hardware decoding "direct" full screen's Pause was seen to
+    stay a pause - so the render thread is asked once, only while paused."""
+    host, surface, layer, stats, bar, badge, under = _setup()
+
+    class _R:
+        redraws = 0
+
+        def redraw(self):
+            _R.redraws += 1
+    surface._renderer = _R()
+    surface.mpv.pause = False
+    layer._flush()
+    assert _R.redraws == 0, "playing: frames come anyway"
+    surface.mpv.pause = True
+    layer._dirty.add(1)
+    layer._flush()
+    assert _R.redraws == 1
+    layer._flush()                          # nothing changed: nothing asked
+    assert _R.redraws == 1
+    stats.hide()
+    layer._full = True
+    layer._flush()                          # one taken off counts too
+    assert _R.redraws == 2
+    layer.stop()
+
+
 def test_the_overlays_follow_into_the_pop_out():
     host, surface, layer, stats, bar, badge, under = _setup()
     pop = QWidget()

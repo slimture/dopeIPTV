@@ -32,7 +32,7 @@ from PyQt6.QtWidgets import (
 from ..i18n import tr
 from .series_cards import wrap_lines
 from .theme import ACCENTS, P, corner_radius
-from .widgets import _ClickableWidget, plain_text
+from .widgets import _ClickableWidget, as_label, plain_text
 
 __all__ = ["MediaDetail", "PlotText", "glyph", "circle_picture", "STAR"]
 
@@ -44,7 +44,13 @@ ACTION_H = 40
 #: The primary action's least width ("Play" alone is short).
 PRIMARY_MIN_W = 132
 #: A cast member's photo, and the least width of their column.
-PHOTO, TILE_W = 64, 88
+# A cast member's photo and tile: small enough that a row of them sits
+# under the plot without taking the column over.
+PHOTO, TILE_W = 44, 70
+#: How the cast shows under a title (Settings > Posters and info, CAST_KEY):
+#: photos, a line of names under the director, or not at all.
+CAST_KEY = "detail_cast"
+CAST_LOOKS = ("photos", "names", "off")
 
 STAR = [(12, 2.5), (14.9, 8.7), (21.5, 9.4), (16.5, 13.9), (17.9, 20.5), (12, 17.3),
         (6.1, 20.5), (7.5, 13.9), (2.5, 9.4), (9.1, 8.7)]
@@ -517,8 +523,8 @@ class PersonTile(_ClickableWidget):
             self.photo.setText(initials(self.name))
             self.photo.setStyleSheet(
                 f"background:{tint_of(self.name)}; color:{P['on_accent']}; border-radius:{PHOTO // 2}px;"
-                " font-size:20px; font-weight:700;")
-        self.name_lbl.setStyleSheet(f"color:{P['text']}; font-size:12px; font-weight:600;"
+                " font-size:15px; font-weight:700;")
+        self.name_lbl.setStyleSheet(f"color:{P['text']}; font-size:11px; font-weight:600;"
                                     " background:transparent;")
         self.role_lbl.setStyleSheet(f"color:{P['muted']}; font-size:11px; background:transparent;")
         self._fit_role()
@@ -531,6 +537,97 @@ class PersonTile(_ClickableWidget):
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         self._fit_role()
+
+
+class CastLine(QWidget):
+    """The cast as a line of names under the director (CAST_KEY "names"):
+    "Cast" and each name a quiet link to their titles where TMDB can find
+    them, SHOWN of them and "+N" for the rest."""
+
+    person = pyqtSignal(str, object)
+    SHOWN = 8
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        from .settings_ui import FlowLayout
+        self._flow = FlowLayout(self, spacing=2)
+        self.label = QLabel(tr("detail_cast"))
+        self.label.setTextFormat(Qt.TextFormat.PlainText)
+        self._people: list[tuple[str, Any]] = []
+        self._clickable = True
+        self._open = False
+        self.names: list[QToolButton] = []
+        self.more_btn: QToolButton | None = None
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.restyle()
+
+    def set_people(self, people: Sequence[tuple[str, str, Any, Any]],
+                   clickable: bool = True) -> None:
+        self._people = [(str(n), pid) for n, _r, _u, pid in people if n]
+        self._clickable = clickable
+        self._open = False
+        self._lay_out()
+
+    def _lay_out(self) -> None:
+        while self._flow.count():
+            item = self._flow.takeAt(0)
+            w = item.widget() if item is not None else None
+            if w is not None and w is not self.label:
+                w.hide()
+                w.deleteLater()
+        self.names, self.more_btn = [], None
+        if not self._people:
+            self.hide()
+            return
+        self._flow.addWidget(self.label)
+        shown = self._people if self._open else self._people[:self.SHOWN]
+        last = len(shown) - 1
+        for i, (name, pid) in enumerate(shown):
+            b = QToolButton(self)
+            b.setObjectName("DetailCastName")
+            b.setText(as_label(name + ("," if i < last else "")))
+            b.setAccessibleName(name)
+            b.setAutoRaise(True)
+            if self._clickable:
+                b.setCursor(Qt.CursorShape.PointingHandCursor)
+                b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+                b.setToolTip(plain_text(tr("detail_cast_find", name=name)))
+                b.clicked.connect(lambda _c=False, n=name, p=pid: self.person.emit(n, p))
+            else:
+                b.setEnabled(False)
+            self._flow.addWidget(b)
+            self.names.append(b)
+        rest = len(self._people) - len(shown)
+        if rest > 0:
+            m = QToolButton(self)
+            m.setObjectName("DetailCastMore")
+            m.setText(f"+{rest}")
+            m.setAccessibleName(tr("sp_more"))
+            m.setAutoRaise(True)
+            m.setCursor(Qt.CursorShape.PointingHandCursor)
+            m.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            m.clicked.connect(self._open_all)
+            self._flow.addWidget(m)
+            self.more_btn = m
+        self.restyle()
+        self.show()
+
+    def _open_all(self) -> None:
+        self._open = True
+        self._lay_out()
+
+    def restyle(self) -> None:
+        self.label.setStyleSheet(f"color:{P['muted']}; font-size:12px; background:transparent;"
+                                 " padding-right:4px;")
+        css = (f"QToolButton#DetailCastName, QToolButton#DetailCastMore {{"
+               f" color:{P['text2']}; background:transparent; border:none; padding:0 1px;"
+               " font-size:12px; }"
+               f"QToolButton#DetailCastName:hover, QToolButton#DetailCastMore:hover {{"
+               f" color:{P['accent']}; text-decoration:underline; }}"
+               f"QToolButton#DetailCastName:disabled {{ color:{P['text2']}; }}"
+               f"QToolButton#DetailCastName:focus, QToolButton#DetailCastMore:focus {{"
+               f" color:{P['accent']}; text-decoration:underline; }}")
+        self.setStyleSheet(css)
 
 
 class CastGrid(QWidget):
@@ -724,6 +821,10 @@ class MediaDetail(QWidget):
         self.director.setWordWrap(True)
         self.director.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         col.addWidget(self.director)
+        self.cast_line = CastLine()
+        self.cast_line.hide()
+        col.addWidget(self.cast_line)
+        self._cast_look = "photos"
         self.state = QLabel()
         self.state.setTextFormat(Qt.TextFormat.PlainText)
         self.state.setWordWrap(True)
@@ -780,6 +881,7 @@ class MediaDetail(QWidget):
         lay.addWidget(self.plot)
         self.people = CastGrid()
         self.people.person.connect(self.person_clicked)
+        self.cast_line.person.connect(self.person_clicked)
         lay.addWidget(self.people)
         self.credit = QLabel(tr("detail_tmdb_credit"))
         self.credit.setTextFormat(Qt.TextFormat.PlainText)
@@ -801,6 +903,7 @@ class MediaDetail(QWidget):
         self.bar.hide()
         self.plot.set_text("")
         self.people.set_people([])
+        self.cast_line.set_people([])
         self.credit.hide()
         self.set_primary("play", tr("btn_play"))
         self.set_download(None)
@@ -898,7 +1001,24 @@ class MediaDetail(QWidget):
 
     def set_people(self, people: Sequence[tuple[str, str, Any, Any]], loader: Any = None,
                    clickable: bool = True) -> None:
-        self.people.set_people(people, loader, clickable)
+        """The cast as Settings says it shows (set_cast_look): its photos,
+        a line of names, or nothing - no photo asked for where none shows."""
+        people = list(people)
+        look = self._cast_look
+        self.people.set_people(people if look == "photos" else [],
+                               loader if look == "photos" else None, clickable)
+        self.cast_line.set_people(people if look == "names" else [], clickable)
+        self._cast_people = (people, loader, clickable)
+
+    def set_cast_look(self, look: str) -> None:
+        """Settings > Posters and info > Cast under a title (CAST_KEY):
+        "photos", "names" or "off"; the cast shown again as it says."""
+        look = look if look in CAST_LOOKS else "photos"
+        if look == self._cast_look:
+            return
+        self._cast_look = look
+        people, loader, clickable = getattr(self, "_cast_people", ([], None, True))
+        self.set_people(people, loader, clickable)
 
     def set_credit(self, shown: bool) -> None:
         self.credit.setVisible(shown)
@@ -926,6 +1046,7 @@ class MediaDetail(QWidget):
             b.restyle()
         self.plot.restyle()
         self.people.restyle()
+        self.cast_line.restyle()
         self._primary_icon()
         self.rating.update()
 
@@ -938,6 +1059,7 @@ class MediaDetail(QWidget):
         self.imdb.setToolTip(plain_text(tr("detail_view_imdb")))
         self.imdb.setAccessibleName(tr("detail_view_imdb"))
         self.people.heading.setText(tr("detail_cast"))
+        self.cast_line.label.setText(tr("detail_cast"))
         self.credit.setText(tr("detail_tmdb_credit"))
 
     def changeEvent(self, e) -> None:

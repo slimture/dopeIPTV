@@ -61,7 +61,7 @@ def test_the_film_form_shows_one_rating_and_its_own_words(app):
 
 
 def test_the_cast_is_one_row_until_opened_and_clickable_only_with_tmdb(app):
-    from dopeiptv.ui.detail_media import CastGrid
+    from dopeiptv.ui.detail_media import TILE_W, CastGrid
     grid = CastGrid()
     grid.resize(300, 300)
     grid.show()
@@ -90,10 +90,10 @@ def test_the_cast_is_one_row_until_opened_and_clickable_only_with_tmdb(app):
     shown = [t for t in grid.tiles if t.isVisibleTo(grid)]
     assert len(shown) == 8 and grid.toggle.isHidden(), len(shown)
     gaps = {shown[i + 1].x() - shown[i].x() for i in range(len(shown) - 1)}
-    assert max(gaps) < 2 * 88 + 16, gaps
+    assert max(gaps) < 2 * TILE_W + 16, gaps
     grid.resize(500, 300)
     app.processEvents()
-    assert len([t for t in grid.tiles if t.isVisibleTo(grid)]) == (500 + 8) // 96
+    assert len([t for t in grid.tiles if t.isVisibleTo(grid)]) == (500 + 8) // (TILE_W + 8)
     assert not grid.toggle.isHidden()
 
 
@@ -296,6 +296,35 @@ assert md.rating.toolTip() == tr("detail_rating_tmdb") and not md.imdb.isHidden(
 w._md_from_info({"cast": "Provider Name"})                         # the provider's names come later
 assert [t.name for t in md.people.tiles] == ["Kept Person"]
 assert not w.play_mpv.isHidden()                                   # the poster keeps its button
+# The cast as Settings says (Posters and info > Cast under a title): a line
+# of names under the director - each its titles on a click -, or none.
+from dopeiptv.ui.detail_media import CAST_KEY, PHOTO
+assert PHOTO <= 48, "small enough to sit under the plot"
+md.set_cast_look("names")
+assert not md.people.tiles and not md.cast_line.isHidden()
+assert [b.accessibleName() for b in md.cast_line.names] == ["Kept Person"]
+asked = []
+md.person_clicked.connect(lambda n, i: asked.append(n))
+md.cast_line.names[0].click()
+assert asked == ["Kept Person"], asked
+md.set_cast_look("off")
+assert not md.people.tiles and md.cast_line.isHidden() and md.people.isHidden()
+md.set_cast_look("photos")
+assert [t.name for t in md.people.tiles] == ["Kept Person"] and md.cast_line.isHidden()
+s.setValue(CAST_KEY, "names")                                      # the form reads it as it begins
+w._md_begin(film2, "vod")
+assert md._cast_look == "names"
+s.setValue(CAST_KEY, "photos")
+w._md_begin(film2, "vod")
+assert md._cast_look == "photos"
+# ...while the film is not what plays: playing or paused, its Pause is the
+# form's own button and the player's - the poster's goes, and comes back.
+_real_state = w._overlay_state
+for state, hidden in (("pause", True), ("resume", True), ("play", False)):
+    w._overlay_state = lambda s=state: s
+    w._apply_play_icon()
+    assert w.play_mpv.isHidden() is hidden, state
+w._overlay_state = _real_state
 del w.poster_art.get
 FakeTmdb.get_full = lambda self, title, kind, cb: None
 # -- a channel: its programmes under their days, a booked one marked ----------------------

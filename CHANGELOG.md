@@ -31,6 +31,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   shows, read first when Channels was never opened, and Channels opens on
   the favourites, else on the category the window's TV list was last on -
   no longer on the provider's first.
+- Pause in full screen, with the picture drawn on its own thread and "On -
+  direct" decoding, could leave full screen's bar showing Pause on a paused
+  picture: mpv did not draw the paused frame again for the changed bar. A
+  change over a paused picture now draws it again once.
 - A download's question when the account is busy had no Cancel, and its ✕
   answered "When the connection is free": the download came anyway. Cancel
   and the ✕ now take it back - a download just asked for is cancelled, one
@@ -192,8 +196,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   you stopped or Pause while it plays (Episodes for a series), Download with
   its own state drawn, Favorite, Watch later, Cast to TV and More - the
   list's own menu. The plot in three lines with More; the cast once, as
-  photos with the part each plays (TMDB's; else the provider's names) - it
-  was there twice, as photos and as names. A cast member's titles at the
+  small photos with the part each plays (TMDB's; else the provider's names)
+  - it was there twice, as photos and as names. Settings → Posters and info
+  → Cast under a title: Photos, Names only - a line under the director, each
+  name a click away from their titles - or Off. The poster's round button
+  steps aside while that title plays or waits paused: Pause is the form's
+  own button and the player's. A cast member's titles at the
   source open as a page where the list is instead of a window on top: a
   click picks one, a double click or Enter plays or opens it, nothing
   starts by itself, Back goes to where you were. A live channel shows a

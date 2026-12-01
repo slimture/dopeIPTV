@@ -90,8 +90,10 @@ class _DetailMediaMixin:
         self.prog_list.setVisible(mode == "channel")
         if mode != "plain":
             self.media_info.hide()
-        # The poster's own play / pause button stays in every form beside
-        # the form's Play: it was missed where the poster had lost it.
+        # The poster's own button: in a channel's and the plain form always,
+        # in a film's while the film is not what plays (_poster_button_sync).
+        if mode == "media":
+            self._poster_button_sync()
 
     # -- what it shows -------------------------------------------------------------
 
@@ -101,6 +103,9 @@ class _DetailMediaMixin:
         far as the row has them and the actions it has; the rest comes in."""
         md = self.media_detail
         md.clear()
+        # How the cast shows (Settings > Posters and info): photos, names, off.
+        from .detail_media import CAST_KEY
+        md.set_cast_look(str(self.settings.value(CAST_KEY, "photos") or "photos"))
         self._md_item, self._md_kind, self._md_series = it, kind, series
         self._md_rated, self._md_cast_from, self._md_resumable = "", "", False
         self._md_elsewhere = elsewhere
