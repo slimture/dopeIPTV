@@ -777,6 +777,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.fs_pause_btn = QPushButton("‖", objectName="MiniBtn")
         self.fs_pause_btn.setToolTip(tr("tooltip_pause_resume"))
         self.fs_pause_btn.clicked.connect(self.toggle_pause)
+        # Stop in full screen: the bar's own Stop - what also ends the
+        # recording, the scrobble and the wake lock - then out of full screen
+        # the bar's Exit way, nothing being left to show (_fs_stop).
+        self.fs_stop_btn = QPushButton("■", objectName="MiniBtn")
+        self.fs_stop_btn.setToolTip(tr("tooltip_stop_playback"))
+        self.fs_stop_btn.clicked.connect(self._fs_stop)
         self.fs_nextep_btn = QPushButton("⏭", objectName="MiniBtn")
         self.fs_nextep_btn.setToolTip(tr("tooltip_next_episode"))
         self.fs_nextep_btn.clicked.connect(self.next_episode)
@@ -819,24 +825,27 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.fs_exit_btn = QPushButton("✕", objectName="MiniBtn")
         self.fs_exit_btn.setToolTip(tr("tooltip_exit_fullscreen"))
         self.fs_exit_btn.clicked.connect(self.exit_fullscreen.emit)
-        # One bar: the timeline, its time and the one button that opens
-        # everything (_fs_actions at the top of its menu: pause, the channel
-        # before and after, the next episode, the sound, recording, going
-        # back, leaving full screen). The other buttons stay made - their
-        # state is kept as ever - in a box never shown: a row of small marks
-        # beside the timeline was missed, and on some systems never drawn.
+        # One bar: Pause and Stop, the timeline, its time and the one button
+        # that opens the rest (_fs_actions at the top of its menu: the
+        # channel before and after, the next episode, the sound, recording,
+        # going back, leaving full screen). The other buttons stay made -
+        # their state is kept as ever - in a box never shown: a row of small
+        # marks beside the timeline was missed, and on some systems never
+        # drawn. Pause and Stop stay on the bar: they were missed most.
         self._fs_off = QWidget(self.fs_controls)
         self._fs_off.hide()
-        for b in (self.fs_prev_btn, self.fs_next_btn, self.fs_pause_btn, self.fs_nextep_btn,
+        for b in (self.fs_prev_btn, self.fs_next_btn, self.fs_nextep_btn,
                   self.fs_back_btn, self.fs_fwd_btn, self.fs_mute_btn, self.fs_vol,
                   self.fs_ts_btn, self.fs_rec_btn, self.fs_exit_btn):
             b.setParent(self._fs_off)
+        fc.addWidget(self.fs_pause_btn)
+        fc.addWidget(self.fs_stop_btn)
         fc.addWidget(self.fs_seek, 1)
         fc.addWidget(self.fs_time_lbl)
         fc.addWidget(self.fs_opts_btn)
         self.fs_controls.hide()
         for wdg in (self.fs_controls, self.fs_prev_btn, self.fs_next_btn,
-                    self.fs_pause_btn, self.fs_back_btn, self.fs_fwd_btn,
+                    self.fs_pause_btn, self.fs_stop_btn, self.fs_back_btn, self.fs_fwd_btn,
                     self.fs_seek, self.fs_time_lbl, self.fs_mute_btn,
                     self.fs_vol, self.fs_ts_btn,
                     self.fs_rec_btn, self.fs_opts_btn,
@@ -853,7 +862,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self.prev_btn, self.next_btn, self.pause_btn, self.back_btn,
             self.fwd_btn, self.ts_btn, self.rec_btn, self.opts_btn,
             self.stop_btn, self.nextep_btn, self.fs_btn, self.mute_btn,
-            self.fs_prev_btn, self.fs_next_btn, self.fs_pause_btn,
+            self.fs_prev_btn, self.fs_next_btn, self.fs_pause_btn, self.fs_stop_btn,
             self.fs_nextep_btn, self.fs_back_btn, self.fs_fwd_btn,
             self.fs_ts_btn, self.fs_rec_btn, self.fs_opts_btn,
             self.fs_exit_btn, self.fs_mute_btn,
@@ -876,7 +885,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self.mute_btn: "volume", self.nextep_btn: "nextep",
             self.pop_btn: "popout", self.cast_btn: "cast",
             self.fs_prev_btn: "prev", self.fs_next_btn: "next",
-            self.fs_pause_btn: "pause", self.fs_ts_btn: "rewind",
+            self.fs_pause_btn: "pause", self.fs_stop_btn: "stop", self.fs_ts_btn: "rewind",
             self.fs_rec_btn: "record", self.fs_opts_btn: "options",
             self.fs_exit_btn: "exit", self.fs_mute_btn: "volume",
             self.fs_nextep_btn: "nextep",
@@ -1048,6 +1057,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.fs_prev_btn.setToolTip(tr("tooltip_previous_channel") + " (Left)")
         self.fs_next_btn.setToolTip(tr("tooltip_next_channel") + " (Right)")
         self.fs_pause_btn.setToolTip(tr("tooltip_pause_resume"))
+        self.fs_stop_btn.setToolTip(tr("tooltip_stop_playback"))
         self.fs_back_btn.setToolTip(tr("tooltip_back_10s"))
         self.fs_fwd_btn.setToolTip(tr("tooltip_forward_30s"))
         self.fs_mute_btn.setToolTip(tr("tooltip_mute_unmute"))
@@ -1078,7 +1088,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                                         self.ts_slider)),
                 ("tooltip_record", (self.rec_btn, self.fs_rec_btn)),
                 ("tooltip_audio_subs_aspect", (self.opts_btn, self.fs_opts_btn)),
-                ("tooltip_stop_playback", (self.stop_btn,)),
+                ("tooltip_stop_playback", (self.stop_btn, self.fs_stop_btn)),
                 ("tooltip_next_episode", (self.nextep_btn, self.fs_nextep_btn)),
                 ("tooltip_fullscreen", (self.fs_btn,)),
                 ("tooltip_exit_fullscreen", (self.fs_exit_btn,)),
@@ -2248,18 +2258,22 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         native_menu(menu)
         menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
 
+    def _fs_stop(self) -> None:
+        """Full screen's Stop: the bar's own Stop button, so what it sets
+        off is the same (the recording, the scrobble, the wake lock), then
+        out of full screen as its Exit does - nothing left to show."""
+        self.stop_btn.click()
+        self.exit_fullscreen.emit()
+
     def _fs_actions(self, menu) -> None:
         """At the top of full screen's one menu, what its bar no longer
-        shows: pause, the channel before and after (live), the next
-        episode, the sound and its level, recording and going back where
-        the stream has them, and leaving full screen."""
+        shows: the channel before and after (live), the next episode, the
+        sound and its level, recording and going back where the stream has
+        them, and leaving full screen (Pause and Stop are on the bar)."""
         def act(name: str, words: str, fn) -> None:
             a = menu.addAction(_control_icon(name, self._icon_color, self.ICON_PX), words)
             a.triggered.connect(fn)
-        paused = bool(getattr(self, "_paused", False))
-        act("play" if paused else "pause", tr("btn_play") if paused else tr("btn_pause"),
-            self.toggle_pause)
-        live = (self._seek_mode in ("live", "timeline")
+        live =(self._seek_mode in ("live", "timeline")
                 or bool(getattr(self, "_local_buffer_enabled", False)))
         if live:
             act("prev", tr("tooltip_previous_channel"), lambda: self.zap.emit(-1))

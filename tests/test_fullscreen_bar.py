@@ -1,12 +1,12 @@
 """Full screen's one bar, and every move over the picture bringing up what
 a move brings up (media/embedded.py, media/player_overlays.py).
 
-- One bar: the timeline, its time and the one button that opens
-  everything; what left the bar is at the top of that button's menu
-  (pause, the channel before and after, the next episode, the sound and
-  its level, recording and going back where the stream has them, leaving
-  full screen). The other buttons stay made, their state kept, in a box
-  never shown.
+- One bar: Pause and Stop, the timeline, its time and the one button
+  that opens the rest; what left the bar is at the top of that button's
+  menu (the channel before and after, the next episode, the sound and its
+  level, recording and going back where the stream has them, leaving full
+  screen). The other buttons stay made, their state kept, in a box never
+  shown. Full screen's Stop is the bar's own Stop, then out of full screen.
 - A catch-up channel's DVR row and timeline take turns over that bar with
   their switch, as in the window - the choice was gone in full screen.
 - A real move of the pointer over the picture, whatever widget is under
@@ -44,11 +44,15 @@ p.resize(960, 540)
 p.show()
 app.processEvents()
 
-# 1. One bar: the timeline, its time and the options button alone.
+# 1. One bar: Pause and Stop, the timeline, its time and the options button.
 lay = p.fs_controls.layout()
 inside = [lay.itemAt(i).widget() for i in range(lay.count())]
-assert inside == [p.fs_seek, p.fs_time_lbl, p.fs_opts_btn], inside
-retired = (p.fs_prev_btn, p.fs_next_btn, p.fs_pause_btn, p.fs_nextep_btn, p.fs_back_btn,
+assert inside == [p.fs_pause_btn, p.fs_stop_btn, p.fs_seek, p.fs_time_lbl,
+                  p.fs_opts_btn], inside
+assert p.fs_stop_btn.accessibleName() == tr("tooltip_stop_playback")
+assert p.fs_pause_btn.accessibleName() in (tr("btn_pause"), tr("btn_play"))
+assert not p.fs_pause_btn.icon().isNull() and not p.fs_stop_btn.icon().isNull()
+retired = (p.fs_prev_btn, p.fs_next_btn, p.fs_nextep_btn, p.fs_back_btn,
            p.fs_fwd_btn, p.fs_mute_btn, p.fs_vol, p.fs_ts_btn, p.fs_rec_btn, p.fs_exit_btn)
 assert all(b.parentWidget() is p._fs_off for b in retired)
 assert p._fs_off.isHidden() and not p._fs_off.isWindow()
@@ -67,9 +71,10 @@ p._paused = False
 menu = QMenu()
 p._fs_actions(menu)
 got = texts(menu)
-for words in (tr("btn_pause"), tr("tooltip_previous_channel"), tr("tooltip_next_channel"),
+for words in (tr("tooltip_previous_channel"), tr("tooltip_next_channel"),
               tr("tooltip_next_episode"), tr("mv_mute"), tr("tooltip_exit_fullscreen")):
     assert words in got, (words, got)
+assert tr("btn_pause") not in got and tr("btn_play") not in got    # on the bar
 assert any(isinstance(a, QWidgetAction) for a in menu.actions())      # the level
 assert tr("tooltip_record") not in got and tr("tooltip_timeshift") not in got
 p.fs_rec_btn.show()
@@ -78,20 +83,27 @@ menu = QMenu()
 p._fs_actions(menu)
 got = texts(menu)
 assert tr("tooltip_record") in got and tr("tooltip_timeshift") in got
-# A film: no channel before and after; paused, Play.
+# A film: no channel before and after.
 p._seek_mode = "vod"
 p._paused = True
 p.set_next_available(False)
 menu = QMenu()
 p._fs_actions(menu)
 got = texts(menu)
-assert tr("btn_play") in got and tr("tooltip_next_channel") not in got
+assert tr("tooltip_next_channel") not in got
 assert tr("tooltip_next_episode") not in got
 # Leaving full screen from the menu is the button's own way.
 left = []
 p.exit_fullscreen.connect(lambda: left.append(1))
 next(a for a in menu.actions() if a.text() == tr("tooltip_exit_fullscreen")).trigger()
 assert left == [1]
+# Full screen's Stop: the bar's own Stop button (what the window hangs the
+# recording, the scrobble and the wake lock on), then out of full screen.
+order = []
+p.stop_btn.clicked.connect(lambda: order.append("stop"))
+p.exit_fullscreen.connect(lambda: order.append("left"))
+p.fs_stop_btn.click()
+assert order == ["stop", "left"], order
 
 # 3. A move over the picture brings the controls up, whatever is under it.
 p._fs_ui = True

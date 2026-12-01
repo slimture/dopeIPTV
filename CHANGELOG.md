@@ -160,11 +160,11 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   Medium / Large. Each profile keeps its own, and sync carries them.
 - TV mode: Options has a Poster size (Smaller, Normal, Larger) for Movies
   and Series there, chosen with the remote or the phone's TV remote.
-- Full screen has one bar: the timeline, its time and one button that opens
-  everything - pause, the channel before and after, the next episode, the
-  sound and its level, recording, going back and leaving full screen at the
-  top of its menu. The row of small buttons beside the timeline was missed,
-  and on some systems never drawn.
+- Full screen has one bar: Pause and Stop, the timeline, its time and one
+  button that opens the rest - the channel before and after, the next
+  episode, the sound and its level, recording, going back and leaving full
+  screen at the top of its menu. The row of small buttons beside the
+  timeline was missed, and on some systems never drawn.
 - Settings' sidebar: each group stands apart, with room and a thin line
   above its heading. The category column has a little more air between
   its rows, and the line that says what decodes the picture is in the

@@ -5,9 +5,10 @@ video, pure presentation (ui/mw_detail_media.py fills it and acts on it).
   of what it is ("2021 · 1 h 52 min · Drama"), one rating - TMDB's, else the
   provider's, where it comes from in its words - with the IMDb link, the
   director, a download's state in words, how far it got.
-* One row of actions: Play or Continue (Pause while it plays), then as
-  icons Download - its own state drawn: to download, how far, paused,
-  failed, downloaded -, Favorite, Watch later, Cast to TV and More.
+* One row of actions: Play or Continue (Pause while it plays) as wide as
+  its words, then as icons Download - its own state drawn: to download, how
+  far, paused, failed, downloaded -, Favorite, Watch later, Cast to TV and
+  More. The poster keeps its own play / pause button (the window's).
 * The plot in three lines with More, the cast once as photos (a click: their
   titles at the source, ui/person_page.py), and TMDB's credit when TMDB
   told any of it.
@@ -40,6 +41,8 @@ __all__ = ["MediaDetail", "PlotText", "glyph", "circle_picture", "STAR"]
 POSTER = (132, 198)
 #: The actions' height and the square ones' side.
 ACTION_H = 40
+#: The primary action's least width ("Play" alone is short).
+PRIMARY_MIN_W = 132
 #: A cast member's photo, and the least width of their column.
 PHOTO, TILE_W = 64, 88
 
@@ -741,9 +744,12 @@ class MediaDetail(QWidget):
         self.play.setMinimumHeight(ACTION_H)
         self.play.setIconSize(QSize(14, 14))
         self.play.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.play.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        # As wide as its words and a little more - never the row's whole
+        # width: stretched over the column it read as a long bar, not a button.
+        self.play.setMinimumWidth(PRIMARY_MIN_W)
+        self.play.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.play.clicked.connect(self.primary_clicked)
-        acts.addWidget(self.play, 1)
+        acts.addWidget(self.play)
         self.download = ActionButton("download", tr("dl_download"))
         self.download.clicked.connect(self.download_clicked)
         self.favorite = ActionButton("heart", tr("sp_favorite"), toggle=True)
@@ -758,6 +764,7 @@ class MediaDetail(QWidget):
         self.actions = [self.download, self.favorite, self.later, self.cast, self.more]
         for b in self.actions:
             acts.addWidget(b)
+        acts.addStretch(1)
         lay.addLayout(acts)
 
         self.plot = PlotText(3, 14)

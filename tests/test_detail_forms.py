@@ -261,6 +261,30 @@ assert ("id", "Plain Name") in FakeTmdb.asked
 w._pages_give_way()
 assert not w._person_page_showing()
 
+# -- TMDB's answer kept from before: the poster asks TMDB first, the answer comes
+# at once, and the form begins after it - the cast with their photos stays ---------------
+kept = {"rating": 8.1, "imdb_id": "tt0000001",
+        "cast": [{"name": "Kept Person", "character": "Lead", "person_id": 9,
+                  "profile_url": "https://image.tmdb.org/t/p/w185/kept.jpg"}]}
+FakeTmdb.get_full = lambda self, title, kind, cb: kept
+photos = []
+w.poster_art.get = lambda url, cb, *a, **k: photos.append(url)
+film2 = {"stream_id": 903, "name": "Kept Film"}
+w._tmdb_details = None
+w._current_key = w._item_key(film2)
+w._detail_name = "Kept Film"
+w._detail_frame("media", "Kept Film")
+w._load_detail_poster(film2, True, "vod")                          # TMDB answers at once
+w._md_begin(film2, "vod")                                          # ...and the form begins after
+assert [t.name for t in md.people.tiles] == ["Kept Person"], [t.name for t in md.people.tiles]
+assert md.people.tiles[0].role == "Lead"
+assert "https://image.tmdb.org/t/p/w185/kept.jpg" in photos, photos  # the photo asked for
+assert md.rating.toolTip() == tr("detail_rating_tmdb") and not md.imdb.isHidden()
+w._md_from_info({"cast": "Provider Name"})                         # the provider's names come later
+assert [t.name for t in md.people.tiles] == ["Kept Person"]
+assert not w.play_mpv.isHidden()                                   # the poster keeps its button
+del w.poster_art.get
+FakeTmdb.get_full = lambda self, title, kind, cb: None
 # -- a channel: its programmes under their days, a booked one marked ----------------------
 ch = {"name": "Kanal Ett", "stream_id": 7, "stream_icon": "", "category_id": "x"}
 w._current_key = w._item_key(ch)

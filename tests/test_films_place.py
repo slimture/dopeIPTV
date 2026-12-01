@@ -326,7 +326,9 @@ assert str((getattr(w, "_last_playback", None) or {}).get("key")) != "319"   # a
 md = w.media_detail                                           # the film's form (detail_media)
 assert not md.isHidden() and md.title.text() == "Film 19", md.title.text()
 assert md.primary_kind() == "play" and md.bar.isHidden()      # not under way: Play, no bar
-assert w.play_mpv.isHidden()                                  # one Play: the form's, not the poster's
+assert not w.play_mpv.isHidden()                              # the poster keeps its play button
+assert w.play_mpv.parentWidget() is w.d_logo and w.d_logo.parentWidget() is md.art
+assert md.play.width() < md.width() // 2, (md.play.width(), md.width())
 assert not hasattr(w, "_film_page") and not hasattr(w, "_open_film_page")   # no page of its own
 
 # -- a double click plays it, through the window's path; Enter too ------------------------

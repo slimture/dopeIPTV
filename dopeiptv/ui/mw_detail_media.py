@@ -90,8 +90,8 @@ class _DetailMediaMixin:
         self.prog_list.setVisible(mode == "channel")
         if mode != "plain":
             self.media_info.hide()
-        if mode == "media":
-            self.play_mpv.hide()
+        # The poster's own play / pause button stays in every form beside
+        # the form's Play: it was missed where the poster had lost it.
 
     # -- what it shows -------------------------------------------------------------
 
@@ -117,6 +117,13 @@ class _DetailMediaMixin:
             self._md_film_state()
         else:
             self._md_sync_primary()
+        # TMDB's answer already in: the poster asks TMDB before the form
+        # begins, and a title TMDB knew from before answers at once - the
+        # clear above took its cast with their photos, its rating and IMDb,
+        # and the provider's names alone stood in their place.
+        td = getattr(self, "_tmdb_details", None)
+        if isinstance(td, dict) and td:
+            self._md_from_tmdb(td)
 
     def _md_film_state(self) -> None:
         """A film under way: how far it got, the minutes left, Continue."""
