@@ -31,7 +31,7 @@ def _stopped_host(last: dict) -> tuple[SimpleNamespace, list]:
         last, _save_resume_position=lambda: None, _maybe_auto_mark_watched=lambda: None,
         _failover_stopped=lambda: None, _sync_player_buttons=lambda: None,
         _apply_play_icon=lambda: None, setWindowTitle=lambda t: None, _base_title="",
-        _source_status_stopped=lambda: None, _sp_refresh_soon=lambda: None,
+        _source_status_stopped=lambda: None, _sp_refresh_soon=lambda: None, player=None,
         listw=SimpleNamespace(viewport=lambda: SimpleNamespace(update=lambda: None)))
     return h, calls
 
@@ -87,7 +87,8 @@ def _tv_host(watching: bool) -> tuple[SimpleNamespace, list]:
         clicks.append(1)
         MainWindow._on_player_stopped(h)
 
-    h.player = SimpleNamespace(current_url=None, stop_btn=SimpleNamespace(click=click))
+    h.player = SimpleNamespace(current_url=None, stop_btn=SimpleNamespace(click=click),
+                               set_zap_kind=lambda *a, **k: None)
     h._playing_key, h._playing_group, h._playing_item = 7, "live", item
     h._tv_on, h._tv_watching, h._tv_page, h._tv_digits = True, watching, None, ""
     h._tv_pad, h._tv_info = "", None     # what TV mode was run from last (#44)
