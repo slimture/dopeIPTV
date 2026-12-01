@@ -309,6 +309,40 @@ def test_a_web_page_changes_nothing_even_with_the_token(served):
                                                         "Sec-Fetch-Mode": "navigate"})[0] == 200
 
 
+def test_a_web_pages_requests_never_use_the_phones_budget(served):
+    """An outside review of 1.7.1: refused, but counted first - a page in
+    the phone's browser could slow its own remote. A page of the remote
+    opened from a link (a navigation) still shows."""
+    from dopeiptv.core.home_gate import RateLimiter as Limiter
+
+    class Still:
+        def __call__(self):
+            return 1000.0
+    srv = served(limiter=Limiter(rate=0.001, burst=3, clock=Still()))
+    page = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "cors"}
+    for _ in range(5):
+        assert ask(srv.port, "GET", f"/{TOKEN}/api/state", headers=page)[0] == 403
+        assert ask(srv.port, "POST", f"/{TOKEN}/api/stop", {},
+                   {"Origin": "https://evil.example"})[0] == 403
+        assert ask(srv.port, "GET", f"/{TOKEN}/thumb/x", headers={"Sec-Fetch-Site": "same-site",
+                                                                  "Sec-Fetch-Mode": "no-cors"})[0] == 403
+    assert [ask(srv.port, "GET", f"/{TOKEN}/api/state")[0] for _ in range(3)] == [200, 200, 200]
+    assert ask(srv.port, "GET", f"/{TOKEN}/api/state")[0] == 429
+
+
+def test_only_a_page_opened_from_a_link_comes_from_another_site():
+    from dopeiptv.core.phone_remote import from_another_site
+    host = {"Host": "192.168.1.4:3674"}
+    assert not from_another_site(host, "GET")
+    assert not from_another_site({**host, "Sec-Fetch-Site": "same-origin"}, "POST")
+    assert not from_another_site({**host, "Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate"}, "GET")
+    nav = {**host, "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate"}
+    assert not from_another_site(nav, "GET") and not from_another_site(nav, "HEAD")
+    assert from_another_site(nav, "POST")
+    assert from_another_site({**host, "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "cors"}, "GET")
+    assert from_another_site({**host, "Origin": "https://evil.example"}, "GET")
+
+
 def test_a_web_page_s_guesses_never_shut_the_phone_out(served):
     srv = served(limiter=RateLimiter(fails=3))
     for _ in range(6):

@@ -142,6 +142,44 @@ def test_the_front_asks_who_then_the_host_then_the_budget():
                            admits=lambda who, own: False) == home_gate.AWAY
 
 
+def test_a_web_pages_request_is_turned_away_before_it_is_counted():
+    """An outside review of 1.7.1: a web page's requests, which the servers
+    refuse whatever they ask, used up the budget before they were refused -
+    a page could slow the phone remote. Now after who and the Host, before
+    the budget."""
+    lim = RateLimiter(rate=0.001, burst=2, clock=Clock())
+    home = "192.168.1.40"
+    assert home_gate.front("8.8.8.8", "", None, lim, foreign=True) == home_gate.AWAY
+    assert home_gate.front(home, "", "rebind.example.com", lim, foreign=True) == home_gate.FOREIGN_HOST
+    for _ in range(10):
+        assert home_gate.front(home, "", "192.168.1.4", lim, foreign=True) == home_gate.CROSS_SITE
+    assert home_gate.front(home, "", "192.168.1.4", lim) is None
+    assert home_gate.front(home, "", "192.168.1.4", lim) is None
+    assert home_gate.front(home, "", "192.168.1.4", lim) == home_gate.TOO_OFTEN
+
+
+def test_the_remote_api_turns_a_web_page_away_before_it_uses_the_budget(monkeypatch):
+    monkeypatch.setattr(remote_api.time, "sleep", lambda _s: None)
+    srv = RemoteServer("127.0.0.1", 0, TOKEN, lambda action, params: {"ok": True})
+    srv.limits = RateLimiter(rate=0.001, burst=3, clock=Clock())
+    srv.start()
+
+    def ask(extra):
+        conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
+        conn.request("GET", "/", headers={"Authorization": f"Bearer {TOKEN}", **extra})
+        r = conn.getresponse()
+        r.read()
+        conn.close()
+        return r.status
+    try:
+        pages = ({"Origin": "https://evil.example"}, {"Sec-Fetch-Site": "cross-site"},
+                 {"Sec-Fetch-Site": "same-site"})
+        assert [ask(p) for p in pages * 3] == [403] * 9
+        assert [ask({}) for _ in range(4)] == [200, 200, 200, 429]
+    finally:
+        srv.stop()
+
+
 def test_the_remote_api_turns_a_rebinding_away_before_it_uses_the_budget(monkeypatch):
     """Was: the budget first, then the Host - a web page rebound to this
     computer could use up a script's budget with requests it never got an

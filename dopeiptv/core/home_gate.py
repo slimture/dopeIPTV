@@ -11,8 +11,9 @@ asked here, so the three cannot drift apart:
   page a DNS rebinding pointed here (``host_ok``);
 * how often - a budget per address and one for every address together,
   and a shut-out after too many wrong tokens (``RateLimiter``; ``front``
-  asks those three in that order: a rebinding page's requests never use up
-  the phone's budget);
+  asks who, the Host and - for what a server refuses whatever it is - a
+  web page's request before the budget: a rebinding page's requests, or a
+  web page's, never use up the phone's budget);
 * from where - a web page of another site, by the browser's own headers
   (``cross_site``);
 * with what - the token, compared in constant time with every token that
@@ -47,6 +48,7 @@ SERVER_BURST = 360.0
 AWAY = "away"          # not this computer nor the home network
 FOREIGN_HOST = "host"  # a Host that is no name of the home
 TOO_OFTEN = "often"    # shut out, or over its budget
+CROSS_SITE = "page"    # a web page's request, which the server refuses whatever it asks
 
 
 def at_home(who: str, own: str = "") -> bool:
@@ -191,18 +193,23 @@ class RateLimiter:
 
 def front(who: str, own: str, host: str | None, limiter: RateLimiter,
           bucket: RateLimiter | None = None,
-          admits: Callable[[str, str], bool] = at_home) -> str | None:
+          admits: Callable[[str, str], bool] = at_home,
+          foreign: bool = False) -> str | None:
     """The first look at a request, in this order: who asks (``AWAY``;
     *admits* the server's own judge of that, ``at_home``'s rule), the Host
     it came under (``FOREIGN_HOST`` - before anything is counted, so a
-    rebinding page's tries never use up a phone's budget), then whether
-    *who* is shut out or over its budget (``TOO_OFTEN``; *bucket* the
-    budget this kind of request draws on, *limiter* by default). None: go
-    on."""
+    rebinding page's tries never use up a phone's budget), a web page's
+    request the server refuses whatever it asks (``CROSS_SITE``; *foreign*,
+    the server's own reading of ``cross_site`` - before anything is counted
+    too: an outside review of 1.7.1), then whether *who* is shut out or over
+    its budget (``TOO_OFTEN``; *bucket* the budget this kind of request
+    draws on, *limiter* by default). None: go on."""
     if not admits(who, own):
         return AWAY
     if not host_ok(host):
         return FOREIGN_HOST
+    if foreign:
+        return CROSS_SITE
     if limiter.blocked(who) or not (bucket or limiter).allow(who):
         return TOO_OFTEN
     return None

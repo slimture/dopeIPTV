@@ -184,6 +184,19 @@ def query_params(query: str) -> dict[str, str]:
     return out
 
 
+def from_another_site(headers: Any, method: str) -> bool:
+    """A web page's request the remote refuses whatever it asks: one the
+    browser says another site made (``home_gate.cross_site``) - all but a
+    page of the remote opened from a link there (a GET or HEAD the browser
+    calls a navigation), which shows the page and opens nothing. The
+    remote's own page asks from its own origin, a calendar app sends neither
+    header. Turned away before it is counted (``home_gate.front``)."""
+    if not cross_site(headers, headers.get("Host")):
+        return False
+    mode = (headers.get("Sec-Fetch-Mode") or "").strip().lower()
+    return not (method in ("GET", "HEAD") and mode == "navigate")
+
+
 def picture_query(query: str) -> dict[str, str]:
     """A picture's signed address: its "x" (until when) and "s" alone."""
     try:
@@ -487,16 +500,21 @@ def _make_handler(server: PhoneServer) -> type[BaseHTTPRequestHandler]:
             segs = path.split("/")
             # A list's pictures in a bucket of their own (a shut-out is one).
             # A Host that is no name of the home (a web page's own name a
-            # DNS rebinding pointed here) is refused before anything is
-            # counted - its tries never shut the phone out of its remote.
+            # DNS rebinding pointed here), and a web page's request, are
+            # refused before anything is counted - their tries never shut
+            # the phone out of its remote.
             bucket = server.pictures if len(segs) > 3 and segs[2] in ("thumb", "logo") else lim
             turned = home_gate.front(str(who), home_gate.own_address(self),
-                                     self.headers.get("Host"), lim, bucket, server.client_ok)
+                                     self.headers.get("Host"), lim, bucket, server.client_ok,
+                                     foreign=from_another_site(self.headers, method))
             if turned == home_gate.AWAY:
                 self._text(403, "forbidden")
                 return
             if turned == home_gate.FOREIGN_HOST:
                 self._text(421, "misdirected")
+                return
+            if turned == home_gate.CROSS_SITE:
+                self._json(403, {"error": "not from another site"})
                 return
             if turned == home_gate.TOO_OFTEN:
                 self._send(429, b"too many requests", "text/plain; charset=utf-8", {"Retry-After": "10"})

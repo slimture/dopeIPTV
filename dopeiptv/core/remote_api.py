@@ -266,22 +266,23 @@ def _make_handler(server: RemoteServer) -> type[BaseHTTPRequestHandler]:
             who = str(self.client_address[0])
             host = self.headers.get("Host")
             # A web page whose own name a DNS rebinding pointed here asks
-            # under that public name: never answered, token or not, and
-            # turned away before its tries use up the budget.
-            turned = home_gate.front(who, _own(self), host, server.limits, admits=server.client_ok)
+            # under that public name: never answered, token or not - nor a
+            # web page in a browser here or at home (a fetch, a form; Home
+            # Assistant, scripts and players send no Origin) - and both are
+            # turned away before their tries use up the budget.
+            turned = home_gate.front(who, _own(self), host, server.limits, admits=server.client_ok,
+                                     foreign=home_gate.cross_site(self.headers, host))
             if turned == home_gate.AWAY:
                 self._json(403, {"error": "only this computer and the home network"})
                 return
             if turned == home_gate.FOREIGN_HOST:
                 self._json(403, {"error": "ask by this computer's address or a home name"})
                 return
+            if turned == home_gate.CROSS_SITE:
+                self._json(403, {"error": "not for a web page"})
+                return
             if turned == home_gate.TOO_OFTEN:
                 self._json(429, {"error": "too many requests - try again later"})
-                return
-            if home_gate.cross_site(self.headers, host):
-                # A web page in a browser here or at home (a fetch, a form):
-                # Home Assistant, scripts and players send no Origin.
-                self._json(403, {"error": "not for a web page"})
                 return
             parts = urlsplit(self.path)
             path = parts.path.rstrip("/") or "/"
