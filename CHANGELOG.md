@@ -16,7 +16,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   where the window really was. Every window is now kept at the corner
   there, and one that may be as large as the screen - Settings among them -
   is given the screen's size: one smaller was scaled up and centred, and the
-  pointer missed by that too. Nothing changes on other desktops.
+  pointer missed by that too. A small one - About, a question - keeps its own
+  size in the middle of the screen. Nothing changes on other desktops.
 - Posters and channel logos went blank and stayed so: scrolled to the
   bottom of a long category, every picture scrolled past was still
   fetched first, and each one that came in pushed a picture on screen out

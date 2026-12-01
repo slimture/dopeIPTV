@@ -13,7 +13,11 @@ A window at 0,0 but smaller than the screen was still off: gamescope scales
 it up and centres it between bars (Settings, 1040x918, drawn 1223x1080 at
 +348+0), and the pointer missed by that too, while the main window - the
 screen's size, shown as it is - lined up. So a window that may grow to the
-screen's size is given it: gamescope shows it unscaled, at the origin.
+screen's size is given it: gamescope shows it unscaled, at the origin. One
+at least half the screen wide (``WIDE``: Settings) fills it; a narrower one -
+About, a question - would look stretched, so its window takes the screen
+while what it holds keeps its own size in the middle (``padding``: margins of
+the window's own, taken off again as it changes).
 
 ``OriginKeeper`` watches the application's windows as they show, move and
 resize, and puts each one that is not full screen at 0,0, the screen's size
@@ -27,7 +31,7 @@ origin. Nothing outside gamescope: the window arms it only there
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt
+from PyQt6.QtCore import QEvent, QMargins, QObject, QPoint, QRect, QSize, Qt
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from ..core.log import log
@@ -36,6 +40,11 @@ from ..core.log import log
 #: to, and gamescope shows them with it.
 LEFT_ALONE = (Qt.WindowType.Popup, Qt.WindowType.ToolTip, Qt.WindowType.SplashScreen,
               Qt.WindowType.Desktop)
+#: A window at least this share of the screen's width fills the screen; a
+#: narrower one keeps its size in the middle of a window that does.
+WIDE = 0.5
+#: The margins the keeper gave a window (a property of the window's own).
+PAD = "_gamescope_pad"
 
 
 class OriginKeeper(QObject):
@@ -72,14 +81,25 @@ class OriginKeeper(QObject):
                 return False
             screen = w.screen()
             whole = screen.geometry() if screen is not None else QRect()
+            frame = w.frameGeometry()
+            had = _pad_of(w)
+            pad = had
             if fits(w.maximumSize(), whole.size()):
                 target = QRect(QPoint(0, 0), whole.size())
+                own = QSize(frame.width() - had.left() - had.right(),
+                            frame.height() - had.top() - had.bottom())
+                if own.width() <= 0 or own.height() <= 0:
+                    own = frame.size()      # made smaller than its margins: its size
+                pad = padding(own, whole.size())
             else:
-                target = QRect(QPoint(0, 0), w.frameGeometry().size())
-            if w.frameGeometry() == target:
+                target = QRect(QPoint(0, 0), frame.size())
+            if frame == target and pad == had:
                 return False
             self._placing = True
             try:
+                if pad != had:
+                    w.setContentsMargins(w.contentsMargins() - had + pad)
+                    w.setProperty(PAD, (pad.left(), pad.top(), pad.right(), pad.bottom()))
                 frame = w.frameGeometry()
                 if target.size() != frame.size():
                     # The frame's size is the target's: whatever border the
@@ -95,6 +115,24 @@ class OriginKeeper(QObject):
             log.info("gamescope: windows kept at the screen's corner and size - the "
                      "pointer lines up with what is under it (#60)")
         return True
+
+
+def padding(own: QSize, screen: QSize) -> QMargins:
+    """The margins that keep a window's own size *own* in the middle of the
+    screen - none for one at least ``WIDE`` of its width, which fills it."""
+    if own.width() >= screen.width() * WIDE:
+        return QMargins()
+    dx = max(0, screen.width() - own.width())
+    dy = max(0, screen.height() - own.height())
+    return QMargins(dx // 2, dy // 2, dx - dx // 2, dy - dy // 2)
+
+
+def _pad_of(w: QWidget) -> QMargins:
+    """The margins the keeper gave *w* before - none it did not."""
+    got = w.property(PAD)
+    if isinstance(got, (tuple, list)) and len(got) == 4:
+        return QMargins(*(int(v) for v in got))
+    return QMargins()
 
 
 def fits(most: QSize, screen: QSize) -> bool:
