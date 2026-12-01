@@ -60,14 +60,18 @@ WHOLE = [
       "dopeiptv/providers/cast_bridge.py", "dopeiptv/providers/airplay_bridge.py",
       "dopeiptv/providers/oauth_loopback.py", "dopeiptv/core/exclusive_bind.py",
       "dopeiptv/core/home_net.py"]),
-    ("processes", "the programs the app starts (ffmpeg, mpv, VLC, yt-dlp, the command after a recording)",
+    ("processes", "the programs the app starts (ffmpeg, mpv, VLC, yt-dlp, the command after a recording) "
+     "and the libraries the player loads",
      "Can text from a provider, a guide or a file name - a title, an address - inject options or "
      "commands, make ffmpeg or mpv read local files or other protocols, or write outside the folder "
-     "it should? Is anything run through a shell? Look at every place a program is started.",
+     "it should? Is anything run through a shell? Look at every place a program is started. And the "
+     "libraries a Linux build takes from the system (VA-API, DOPEIPTV_LIBMPV, the GPU's render node): "
+     "can anyone but the person who starts the app choose what is loaded or opened?",
      ["dopeiptv/core/player_exec.py", "dopeiptv/media/players.py", "dopeiptv/core/recording.py",
       "dopeiptv/core/rec_mp4.py", "dopeiptv/core/rec_extras.py", "dopeiptv/core/rec_view.py",
       "dopeiptv/core/ytdlp.py", "dopeiptv/core/ytdlp_pin.py", "tools/ytdlp_pin.py",
-      "dopeiptv/core/xdg.py", "dopeiptv/providers/cast_feed.py"]),
+      "dopeiptv/core/xdg.py", "dopeiptv/providers/cast_feed.py", "dopeiptv/core/host_libs.py",
+      "dopeiptv/core/hwdec.py"]),
     ("input", "everything it reads from providers, boxes, media servers, guides, pictures and subtitles",
      "Treat every answer as hostile: is each one size-limited, parsed safely (XML entities, deep "
      "nesting, huge numbers, slow regular expressions, pickle), and shown as plain text rather than "
@@ -82,7 +86,8 @@ WHOLE = [
       "dopeiptv/providers/enigma2.py", "dopeiptv/providers/satip.py", "dopeiptv/providers/lan_scan.py",
       "dopeiptv/providers/jellyfin.py", "dopeiptv/providers/plex.py", "dopeiptv/ui/widgets.py",
       "dopeiptv/ui/message_box.py", "dopeiptv/core/safe_json.py", "dopeiptv/core/safe_xml.py",
-      "dopeiptv/providers/epg_texts.py"]),
+      "dopeiptv/providers/epg_texts.py", "dopeiptv/core/source_load.py",
+      "dopeiptv/services/search_sources.py"]),
     ("secrets", "the logins, tokens and codes it keeps, its logs, backups and error reports",
      "Where are passwords, tokens, the sync code and room codes kept, who can read them, and do any "
      "of them end up in a log file, an error report, a backup or a crash file? What does restoring "
