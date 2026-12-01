@@ -109,6 +109,11 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Changed
 
+- A kids profile's "Only what a grown-up allows": the window that picks its
+  categories has a filter, as Manage categories has - any part of the name,
+  in any case, so "kids" finds "EN| KIDS" among a provider's hundreds of
+  categories. A heading with nothing under it goes, a category the filter
+  hides stays ticked, and Esc empties the filter before it closes (#63).
 - The column under the video, new: a film, a series or an episode shows its
   poster, title, one line of what it is, one rating - TMDB's, else the
   provider's, its tooltip saying whose (the provider's and TMDB's side by

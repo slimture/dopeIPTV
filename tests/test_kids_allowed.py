@@ -275,3 +275,82 @@ def test_the_picker_offers_no_category_for_adults_and_keeps_what_is_ticked(tmp_p
     film.setCheckState(Qt.CheckState.Unchecked)
     assert d.chosen() == {"p1": {"live": ["1"]}, "p2": {"live": ["5"]}}
     d.deleteLater()
+
+
+def test_the_picker_filters_its_categories_and_keeps_what_is_ticked(tmp_path):
+    """#63: a provider's 1,445 categories, each named after a prefix ("EN|"),
+    were to be found by scrolling. A filter finds them by any part of the
+    name, in any case, as Manage categories does; a heading with nothing
+    under it goes; a row the filter hides keeps its tick; nothing matching
+    is said; Esc empties the filter before it closes the window."""
+    import json
+
+    from PyQt6.QtCore import QSettings, Qt, QThreadPool
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication, QWidget
+
+    from dopeiptv.core.stores import PlaylistStore
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui import a11y
+    from dopeiptv.ui.profiles_ui import AllowedPicker
+    app = QApplication.instance() or QApplication([])
+
+    class C:
+        def live_categories(self):
+            return [{"category_id": "1", "category_name": "EN| News"},
+                    {"category_id": "2", "category_name": "EN| KIDS TV"},
+                    {"category_id": "3", "category_name": "XXX Adult"}]
+
+        def vod_categories(self):
+            return [{"category_id": "9", "category_name": "EN| Kids films"},
+                    {"category_id": "10", "category_name": "EN| Drama"}]
+
+        def series_categories(self):
+            return [{"category_id": "20", "category_name": "EN| Cartoons"}]
+
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    s.setValue("playlists", json.dumps([{"id": "p1", "name": "Home", "kind": "m3u",
+                                         "server": "http://lists.invalid/l.m3u"}]))
+    s.setValue("active_playlist", "p1")
+    win = QWidget()
+    win.settings, win.client, win.pool = s, C(), QThreadPool()
+    win.playlist_store = PlaylistStore(s)
+    d = AllowedPicker(None, win, {"p1": {"vod": ["10"]}})
+    closed = []
+    d.rejected.connect(lambda: closed.append(True))
+    d.show()
+    win.pool.waitForDone(3000)
+    for _ in range(10):
+        app.processEvents()
+    assert d.filter.placeholderText() == tr("cm_filter")
+    assert a11y.unnamed(d) == []
+
+    def shown():
+        return [d.list.item(i).text() for i in range(d.list.count())
+                if not d.list.item(i).isHidden()]
+
+    heads = [tr("nav_tv"), tr("nav_movies"), tr("nav_series")]
+    assert shown() == [heads[0], "EN| News", "EN| KIDS TV",
+                       heads[1], "EN| Kids films", "EN| Drama", heads[2], "EN| Cartoons"]
+    d.filter.setText("kids")                     # anywhere in the name, any case
+    d._apply_filter()
+    assert shown() == [heads[0], "EN| KIDS TV", heads[1], "EN| Kids films"]
+    assert not d.none_match.isVisibleTo(d)
+    kids_tv = next(d.list.item(i) for i in range(d.list.count())
+                   if d.list.item(i).text() == "EN| KIDS TV")
+    kids_tv.setCheckState(Qt.CheckState.Checked)
+    # Drama is hidden by the filter and still ticked.
+    assert d.chosen() == {"p1": {"live": ["2"], "vod": ["10"]}}
+    d.filter.setText("nothing like it")
+    d._apply_filter()
+    assert shown() == [] and d.none_match.isVisibleTo(d)
+    # Esc empties the filter first; the window stays, then closes.
+    QTest.keyClick(d.filter, Qt.Key.Key_Escape)
+    assert d.filter.text() == "" and not closed
+    for _ in range(3):
+        app.processEvents()
+    d._apply_filter()
+    assert len(shown()) == 8 and not d.none_match.isVisibleTo(d)
+    QTest.keyClick(d.filter, Qt.Key.Key_Escape)
+    assert closed
+    d.deleteLater()

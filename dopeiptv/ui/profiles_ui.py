@@ -585,6 +585,25 @@ class AllowedPicker(QDialog):
         for p in sources:
             self.source.addItem(str(p.get("name") or p.get("server") or p.get("id")), p)
         lay.addWidget(self.source)
+        # A provider's hundreds of categories, each named after a prefix
+        # ("EN| ..."): the ones wanted found by any part of their name, as
+        # Manage categories finds them (#63). What is ticked stays ticked.
+        from PyQt6.QtCore import QTimer
+        self.filter = QLineEdit()
+        self.filter.setPlaceholderText(tr("cm_filter"))
+        self.filter.setAccessibleName(tr("cm_filter"))
+        self.filter.setClearButtonEnabled(True)
+        lay.addWidget(self.filter)
+        self._filter_soon = QTimer(self)
+        self._filter_soon.setSingleShot(True)
+        self._filter_soon.setInterval(120)
+        self._filter_soon.timeout.connect(self._apply_filter)
+        self.filter.textChanged.connect(lambda _t: self._filter_soon.start())
+        self.none_match = QLabel(tr("cm_none_match"))
+        self.none_match.setTextFormat(Qt.TextFormat.PlainText)
+        self.none_match.setStyleSheet(f"color:{P['muted']};")
+        self.none_match.hide()
+        lay.addWidget(self.none_match)
         self.note = QLabel("")
         self.note.setTextFormat(Qt.TextFormat.PlainText)
         self.note.setWordWrap(True)
@@ -607,6 +626,7 @@ class AllowedPicker(QDialog):
     def _load(self) -> None:
         pl = self.source.currentData()
         self.list.clear()
+        self.none_match.hide()
         if not isinstance(pl, dict):
             self.note.setText(tr("profile_allowed_none"))
             return
@@ -662,6 +682,50 @@ class AllowedPicker(QDialog):
         self.list.blockSignals(False)
         self.note.setText("" if offered else tr("profile_allowed_none"))
         self.note.setVisible(not offered)
+        self._apply_filter()
+
+    def _apply_filter(self) -> None:
+        """Only the categories whose name holds what is typed, in any case;
+        a heading only while something under it shows. A row the filter
+        hides keeps its tick - chosen() is what was ticked, shown or not."""
+        if sip.isdeleted(self):
+            return
+        query = self.filter.text().strip().casefold()
+        head, head_shows, offered, shown = None, False, 0, 0
+        for i in range(self.list.count()):
+            it = self.list.item(i)
+            if not it.data(Qt.ItemDataRole.UserRole):          # a heading
+                if head is not None:
+                    head.setHidden(not head_shows)
+                head, head_shows = it, False
+                continue
+            offered += 1
+            show = not query or query in it.text().casefold()
+            it.setHidden(not show)
+            if show:
+                head_shows = True
+                shown += 1
+        if head is not None:
+            head.setHidden(not head_shows)
+        self.none_match.setVisible(bool(query) and offered > 0 and shown == 0)
+
+    def keyPressEvent(self, ev: QKeyEvent) -> None:
+        """Esc empties the filter first, as the app's searches do, then
+        closes; Down from the filter goes to the first row it shows."""
+        if ev.key() == Qt.Key.Key_Escape and self.filter.text():
+            self.filter.clear()
+            ev.accept()
+            return
+        if ev.key() == Qt.Key.Key_Down and self.filter.hasFocus():
+            for i in range(self.list.count()):
+                it = self.list.item(i)
+                if not it.isHidden() and it.data(Qt.ItemDataRole.UserRole):
+                    self.list.setCurrentItem(it)
+                    break
+            self.list.setFocus()
+            ev.accept()
+            return
+        super().keyPressEvent(ev)
 
     def _ticked(self, it: Any) -> None:
         data = it.data(Qt.ItemDataRole.UserRole)
