@@ -83,3 +83,42 @@ def test_the_app_names_no_windows_tool_bare():
                     if bare.search(fh.read()):
                         found.append(os.path.relpath(path, _REPO_ROOT))
     assert found == []
+
+
+def test_the_installer_finds_a_running_copy_and_never_skips_a_file():
+    """A dopeIPTV left open stopped the installer on dopeiptv.exe: its look
+    for one read Get-Process's Path, which the installer's 32-bit PowerShell
+    never has for the 64-bit app - nothing was found, nothing closed - and
+    Ignore then left an old dopeiptv.exe beside new files."""
+    import re
+    folder = os.path.join(_REPO_ROOT, "packaging", "windows")
+    with open(os.path.join(folder, "dopeiptv.nsi"), encoding="utf-8") as fh:
+        nsi = fh.read()
+    with open(os.path.join(folder, "running.ps1"), "rb") as fh:
+        ps = fh.read()
+    with open(os.path.join(folder, "close_first.nsh"), "rb") as fh:
+        words = fh.read().decode("utf-8")
+    assert "AllowSkipFiles off" in nsi
+    assert ".Path -like" not in nsi and "Get-Process dopeiptv" not in nsi
+    assert '!include /CHARSET=UTF8 "close_first.nsh"' in nsi
+    # By hand, update, silent install and uninstall all go through it.
+    assert "MUI_PAGE_CUSTOMFUNCTION_LEAVE CloseBeforeInstalling" in nsi
+    assert nsi.count("Call DopeRunning") >= 3 and "Call un.DopeRunning" in nsi
+    # Read as Windows PowerShell reads a file with no BOM: plain ASCII.
+    ps.decode("ascii")
+    text = ps.decode("ascii")
+    assert "Win32_Process" in text and "ExecutablePath" in text
+    assert ".Path" not in text.replace("ExecutablePath", "")
+    for mode in ("'gentle'", "'now'"):
+        assert mode in text
+    # Every language the installer speaks says both, in its own words.
+    langs = ["ENGLISH"] + [m.upper() for m in re.findall(r'!insertmacro LANG "(\w+)"', nsi)]
+    assert len(langs) > 20
+    for lang in langs:
+        for key in ("DopeCloseFirst", "DopeStillOpen"):
+            line = re.search(rf'LangString {key} \$\{{LANG_{lang}\}} "([^"]+)"', words)
+            assert line, f"{key} in {lang}"
+            assert "dopeIPTV" in line.group(1)
+            if lang != "ENGLISH":
+                assert line.group(1) != re.search(
+                    rf'LangString {key} \$\{{LANG_ENGLISH\}} "([^"]+)"', words).group(1), lang

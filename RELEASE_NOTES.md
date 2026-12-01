@@ -29,6 +29,7 @@
 - **Posters and channel logos no longer go blank** in a long list: what is on screen now comes first and stays.
 - The player's controls come back on every move of the mouse over the picture; the "Next episode" card no longer covers the scrubber; TV mode's info bar no longer opens squeezed to the left.
 - Casting from the pop-out no longer hides the picture behind the main window.
+- **Windows:** installing or updating while dopeIPTV is open no longer stops on "Error opening file for writing" dopeiptv.exe. The installer now finds a dopeIPTV that is open - it could not see the 64-bit app before - asks to close it when you install by hand and closes it during an update; the app also ends the helper that reads the TV guide as it closes.
 - A catch-up channel's DVR row and timeshift timeline can be switched between in full screen too.
 - **Steam's Gaming Mode (gamescope):** the mouse pointer lands where it points in every window, Settings too - it missed by hundreds of pixels there (#60, thanks to janvitos).
 - Casting from the player's cast button works for an episode, and for whatever plays when another place is open.

@@ -9,6 +9,17 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- Windows: installing or updating over a dopeIPTV that was open stopped on
+  "Error opening file for writing" dopeiptv.exe. The installer is 32-bit and
+  so is the PowerShell it starts, which reads no path of a 64-bit process:
+  its look for a running copy found nothing and closed nothing (and an
+  install by hand never looked). It now asks WMI (`packaging/windows/
+  running.ps1`): by hand the folder's page asks to close dopeIPTV - as its
+  close button would - and an update or a silent install closes it at once,
+  the uninstaller too. A file in use can no longer be skipped (Ignore left
+  an old dopeiptv.exe beside new files). The app also ends its TV guide
+  parser - a process of its own program - as it closes, so none holds the
+  file after the window is gone.
 - The TV mode info bar lay squeezed to the left for up to a second as TV
   mode opened: it was placed while the picture was still small. It now
   follows the picture as it grows.

@@ -334,6 +334,10 @@ def main(argv: list[str] | None = None) -> int:
         recorder, host.recorder = host.recorder, None
         if recorder is not None:
             recorder.close()            # every recording ends, what it holds kept
+        # A guide parser is this program too: one still running would hold
+        # its files after the server is gone (providers/epg.stop_parsers).
+        from .providers.epg import stop_parsers
+        stop_parsers()
         server.stop()
         host.close()
         if recorder is not None:

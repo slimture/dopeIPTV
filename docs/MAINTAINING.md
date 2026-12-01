@@ -151,7 +151,14 @@ Platform notes that are easy to forget:
   `%LOCALAPPDATA%\Programs\dopeIPTV` without administrator rights, with a
   Start menu entry and an entry under Settings -> Apps - and the portable
   zip. The release job installs it, installs it again over itself the way
-  the app's update does (`/S /relaunch`), self-checks and removes it.
+  the app's update does (`/S /relaunch`), installs it once more over the
+  copy that then runs (and a guide parser it started) - each must be ended
+  -, asks that copy to close as the folder's page does by hand, self-checks
+  and removes it. Which copies run is `packaging/windows/running.ps1`'s
+  answer, from WMI: the installer is 32-bit, and its PowerShell reads no
+  path of the 64-bit app from Get-Process. A file in use is never skipped
+  (`AllowSkipFiles off`); the question's words are `close_first.nsh`, in
+  every language the installer speaks.
 - The system's media controls off Linux come through PyObjC (macOS, Now
   Playing) and PyWinRT (Windows, the SMTC): `requirements.txt` installs
   them with platform markers, the specs name their modules, and

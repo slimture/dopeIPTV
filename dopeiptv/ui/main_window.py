@@ -4079,6 +4079,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if walk is not None:
             walk.cancel()
         getattr(self, "_lw_shutdown", lambda: None)()
+        # A guide parser is the app's own program: one still parsing held
+        # dopeiptv.exe after the window had gone, and the Windows installer
+        # could not replace it. Ended here; the worker waiting on it returns.
+        from ..providers.epg import stop_parsers
+        stop_parsers()
         for pool in (self.pool, self._logo_pool, self._art_pool,
                      getattr(self, "_local_walk_threads", None)):
             if pool is None:

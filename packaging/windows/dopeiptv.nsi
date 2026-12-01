@@ -59,6 +59,7 @@ Var Updating
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipWhenUpdating
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipWhenUpdating
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CloseBeforeInstalling
 !insertmacro MUI_PAGE_DIRECTORY
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW ShowProgress
 !insertmacro MUI_PAGE_INSTFILES
@@ -101,6 +102,51 @@ Var Updating
 !insertmacro LANG "Korean"
 !insertmacro LANG "SimpChinese"
 !insertmacro LANG "Swahili"
+!include /CHARSET=UTF8 "close_first.nsh"
+
+; A file in use is never skipped: one left out would leave the old version's
+; file beside the new one's - NSIS's own Retry and Cancel, no Ignore.
+AllowSkipFiles off
+
+; The copies of dopeIPTV that run from $INSTDIR - the app, and what it started
+; from its own program (the guide's parser) - by running.ps1 with $R9 as its
+; mode: "count", "gentle" (asked to close, as their close button does) or
+; "now" (ended). $R9 comes back as how many still run. WMI tells it which
+; file each runs: Get-Process's Path, read from this 32-bit installer's
+; PowerShell, said nothing of the 64-bit app, and nothing was ever closed.
+!macro DOPE_RUNNING UN
+Function ${UN}DopeRunning
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\running.ps1" "running.ps1"
+  System::Call 'kernel32::SetEnvironmentVariable(t "DOPEIPTV_DIR", t "$INSTDIR")'
+  System::Call 'kernel32::SetEnvironmentVariable(t "DOPEIPTV_MODE", t "$R9")'
+  System::Call 'kernel32::SetEnvironmentVariable(t "DOPEIPTV_PS", t "$PLUGINSDIR\running.ps1")'
+  nsExec::ExecToStack `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "iex (Get-Content -Raw -LiteralPath $$env:DOPEIPTV_PS)"`
+  Pop $R8
+  Pop $R9
+  IntOp $R9 $R9 + 0
+FunctionEnd
+!macroend
+!insertmacro DOPE_RUNNING ""
+!insertmacro DOPE_RUNNING "un."
+
+; Installed by hand while dopeIPTV is open in that folder: asked first, then
+; closed as its own close button closes it (its settings kept, a recording
+; ended properly); one that stays open is said, and the page stays.
+Function CloseBeforeInstalling
+  StrCpy $R9 "count"
+  Call DopeRunning
+  IntCmp $R9 0 done
+  MessageBox MB_OKCANCEL|MB_ICONINFORMATION "$(DopeCloseFirst)" /SD IDOK IDOK close
+  Abort
+  close:
+    StrCpy $R9 "gentle"
+    Call DopeRunning
+    IntCmp $R9 0 done
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(DopeStillOpen)" /SD IDCANCEL IDRETRY close
+    Abort
+  done:
+FunctionEnd
 
 Function .onInit
   ${GetParameters} $0
@@ -144,18 +190,20 @@ Section "dopeIPTV"
       ${EndIf}
     ${EndIf}
   ${EndIf}
-  ; An update (silent from the app's first updaters): another copy left open
-  ; would hold its files, and the update would skip those - a mix of old and
-  ; new files. It is closed first, as the uninstaller does.
+  ; An update (silent from the app's first updaters): another copy left open,
+  ; or a guide parser the app started, would hold its files - the update
+  ; stopped on dopeiptv.exe. Each is ended first, as the uninstaller does.
+  ; By hand, the folder's page asked first (CloseBeforeInstalling).
   ${If} $Updating == 1
   ${OrIf} ${Silent}
-    nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$p = Get-Process dopeiptv -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like '$INSTDIR\*' }; if ($$p) { $$p | Stop-Process -Force; $$p | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue }"`
-    Pop $0
+    StrCpy $R9 "now"
+    Call DopeRunning
   ${EndIf}
   ; The last version's program files go first, so nothing it had and this
   ; one has not is left behind (the app is closed: by the updater before it
-  ; runs this, by hand otherwise - a file in use stops here with NSIS's own
-  ; Retry). Only the program's own folder and exe: never the folder itself.
+  ; runs this, on the folder's page by hand - a file still in use stops here
+  ; with NSIS's own Retry). Only the program's own folder and exe: never the
+  ; folder itself.
   RMDir /r "$INSTDIR\_internal"
   File /r "${SRC}\*.*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -214,9 +262,9 @@ FunctionEnd
 
 Section "Uninstall"
   ; A copy still running from this folder is closed first, or its files stay.
-  nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Get-Process dopeiptv -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like '$INSTDIR\*' } | Stop-Process -Force"`
-  Pop $0
-  Sleep 1000
+  StrCpy $R9 "now"
+  Call un.DopeRunning
+  Sleep 500
   Delete "$SMPROGRAMS\${APP}.lnk"
   RMDir /r "$INSTDIR\_internal"
   Delete "$INSTDIR\${EXE}"

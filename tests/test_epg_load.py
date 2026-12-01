@@ -315,3 +315,37 @@ def test_a_guide_without_a_source_asks_nothing_and_says_nothing(monkeypatch):
     client.server = "http://provider.test"
     assert XmltvGuide(client).has_source()
     assert not XmltvGuide(None).has_source()
+
+
+def test_the_app_closing_ends_a_parser_still_running(tmp_path, monkeypatch):
+    """A guide parser is the app's own program: one still parsing after the
+    window closed held its file, and the Windows installer could not replace
+    dopeiptv.exe ("Error opening file for writing"). The app closing ends
+    it, and the guide is not parsed in the app instead."""
+    monkeypatch.setattr(epg, "_closing", False)
+    monkeypatch.setattr(epg, "_PARSERS", set())
+    monkeypatch.setattr(epg, "_index_command", lambda: (
+        [sys.executable, "-c", "import time; time.sleep(60)"], dict(os.environ)))
+    g = XmltvGuide(client=None, cache_path=str(tmp_path / "epg_x.xml"))
+    parsed_here = []
+    monkeypatch.setattr(g, "_parse", lambda data: parsed_here.append(data))
+    big = _guide() + b"<!--" + b" " * (XmltvGuide.PARSE_HERE_MAX + 1) + b"-->"
+    done = threading.Event()
+    t = threading.Thread(target=lambda: (g._parse_and_index(big), done.set()))
+    started = time.monotonic()
+    t.start()
+    deadline = time.monotonic() + 20
+    while not epg._PARSERS and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert epg._PARSERS, "the parser never started"
+    proc = next(iter(epg._PARSERS))
+    assert epg.stop_parsers() == 1
+    assert done.wait(10), "the guide's worker waited on for the parser"
+    assert time.monotonic() - started < 30
+    assert proc.poll() is not None, "the parser is still running"
+    assert not epg._PARSERS
+    assert parsed_here == [], "parsed in the app while it closed"
+    # Closed: none starts any more, and nothing is parsed in its place.
+    assert g._parse_elsewhere(big) is False
+    g._parse_and_index(big)
+    assert parsed_here == [] and epg.parsers_stopped()

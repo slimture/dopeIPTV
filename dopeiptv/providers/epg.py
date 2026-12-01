@@ -66,6 +66,36 @@ _TEXTS_PART = TEXTS_SUFFIX + ".part"
 # The command line that makes the app a guide parser (see index_main).
 INDEX_FLAG = "--epg-index"
 
+# The guide parsers running now (XmltvGuide._parse_elsewhere): each is the
+# app's own program, so one still parsing after the window closed held its
+# file - and the Windows installer could not replace dopeiptv.exe. Ended as
+# the app closes (stop_parsers); none starts after that.
+_PARSERS: set[subprocess.Popen] = set()
+_PARSERS_LOCK = threading.Lock()
+_closing = False
+
+
+def stop_parsers() -> int:
+    """(the app closing) Every guide parser still running ended, and none
+    started from now on; how many were ended."""
+    global _closing
+    with _PARSERS_LOCK:
+        _closing = True
+        running = list(_PARSERS)
+    for proc in running:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+    if running:
+        log.info("EPG: %d guide parser(s) ended as the app closes", len(running))
+    return len(running)
+
+
+def parsers_stopped() -> bool:
+    """Whether the app is closing: a guide is not parsed any more."""
+    return _closing
+
 Schedule = tuple[array, array, tuple, tuple]
 
 # zlib's one-shot calls hold the interpreter for their whole run -
@@ -1182,6 +1212,8 @@ class XmltvGuide:
         # to start (the demo's, a box's few channels).
         elsewhere = self.PARSE_ELSEWHERE and len(data) > self.PARSE_HERE_MAX
         if not (elsewhere and self._parse_elsewhere(data, cache)):
+            if parsers_stopped():
+                return                  # the app is closing: nothing to show it in
             if keep:
                 self._write_cache(data)
             self._parse(data)
@@ -1198,28 +1230,54 @@ class XmltvGuide:
         if cache is not None:
             cmd = [*cmd, "--cache", str(cache)]
         try:
-            r = subprocess.run(
-                cmd, input=data, capture_output=True, env=env,
-                timeout=self.PARSE_TIMEOUT_S,
-                creationflags=(getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                               if sys.platform == "win32" else 0))
+            out, err, code = self._run_parser(cmd, env, data)
         except (OSError, ValueError, subprocess.SubprocessError) as e:
             log.info("EPG: no parse process (%s) - parsing in the app", e)
             return False
-        loaded = read_index_blob(r.stdout) if r.returncode == 0 else None
+        loaded = read_index_blob(out) if code == 0 else None
         if loaded is None:
-            err = (r.stderr or b"")[-300:].decode("utf-8", "replace").strip()
-            log.info("EPG: parse process failed (exit %s: %s) - parsing in "
-                     "the app", r.returncode, err)
+            if not parsers_stopped():
+                said = (err or b"")[-300:].decode("utf-8", "replace").strip()
+                log.info("EPG: parse process failed (exit %s: %s) - parsing "
+                         "in the app", code, said)
             return False
         self._by_id, self._by_name = loaded
         p = self._index_path()
         if p is not None:
             try:
-                self._write_atomic(p, r.stdout)
+                self._write_atomic(p, out)
             except OSError:
                 pass
         return True
+
+    def _run_parser(self, cmd: list[str], env: dict[str, str],
+                    data: bytes) -> tuple[bytes, bytes, int | None]:
+        """The parser run on *data*: (its output, its errors, its exit
+        code). Kept among _PARSERS while it runs, so the app closing ends
+        it (stop_parsers); none is started once it closes."""
+        with _PARSERS_LOCK:
+            if _closing:
+                raise subprocess.SubprocessError("the app is closing")
+            proc = subprocess.Popen(
+                cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, env=env,
+                creationflags=(getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                               if sys.platform == "win32" else 0))
+            _PARSERS.add(proc)
+        try:
+            try:
+                out, err = proc.communicate(data, timeout=self.PARSE_TIMEOUT_S)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                raise
+            except BaseException:
+                proc.kill()
+                raise
+        finally:
+            with _PARSERS_LOCK:
+                _PARSERS.discard(proc)
+        return out, err, proc.returncode
 
     def schedule(self, item: dict) -> Schedule | None:
         """*item*'s channel's programmes as kept (starts, stops, titles,
