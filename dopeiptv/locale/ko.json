@@ -127,6 +127,7 @@
   "tooltip_previous_channel": "이전 채널",
   "tooltip_next_channel": "다음 채널",
   "tooltip_next_episode": "다음 에피소드",
+  "tooltip_previous_episode": "이전 에피소드",
   "tooltip_fullscreen": "전체 화면",
   "tooltip_exit_fullscreen": "전체 화면 종료",
   "tooltip_mute_unmute": "음소거 / 음소거 해제",

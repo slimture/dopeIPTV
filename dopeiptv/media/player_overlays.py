@@ -213,14 +213,50 @@ class PlayerOverlaysMixin:
     def set_next_available(self, available: bool) -> None:
         """Show/hide the 'next episode' button in both control bars. The app
         calls this when it starts a stream, based on whether a next episode is
-        queued in the current series."""
+        queued in the current series - none of its own while ◀ ▶ step the
+        episodes (set_zap_kind): ▶ is the next one then."""
         self._next_available = bool(available)
+        episode = getattr(self, "_zap_kind", "channel") == "episode"
+        shown = self._next_available and not episode
         for b in (getattr(self, "nextep_btn", None),
                   getattr(self, "fs_nextep_btn", None)):
             if b is not None:
-                b.setVisible(available)
+                b.setVisible(shown)
+        # An episode's ◀ ▶ only where there is one to go to.
+        before = not episode or getattr(self, "_prev_available", False)
+        after = not episode or self._next_available
+        for b, ok in ((getattr(self, "prev_btn", None), before),
+                      (getattr(self, "fs_prev_btn", None), before),
+                      (getattr(self, "next_btn", None), after),
+                      (getattr(self, "fs_next_btn", None), after)):
+            if b is not None:
+                b.setEnabled(ok)
         if not available:
             self._hide_nextup()
+
+    def set_zap_kind(self, kind: str, prev: bool = False) -> None:
+        """What ◀ ▶ step through: "episode" while one plays - the one before
+        and after in its series, as the media keys and the phone remote
+        have it (*prev*: there is one before) - else "channel"."""
+        self._zap_kind = "episode" if kind == "episode" else "channel"
+        self._prev_available = bool(prev) and self._zap_kind == "episode"
+        self._zap_words()
+        self.set_next_available(getattr(self, "_next_available", False))
+
+    def _zap_words(self) -> None:
+        """◀ ▶'s tooltips and what a screen reader calls them, by what they
+        step through."""
+        episode = getattr(self, "_zap_kind", "channel") == "episode"
+        prev = tr("tooltip_previous_episode" if episode else "tooltip_previous_channel")
+        nxt = tr("tooltip_next_episode" if episode else "tooltip_next_channel")
+        for btn, words, key in (
+                (getattr(self, "prev_btn", None), prev, "Ctrl+Left"),
+                (getattr(self, "next_btn", None), nxt, "Ctrl+Right"),
+                (getattr(self, "fs_prev_btn", None), prev, "Ctrl+Left" if episode else "Left"),
+                (getattr(self, "fs_next_btn", None), nxt, "Ctrl+Right" if episode else "Right")):
+            if btn is not None:
+                btn.setToolTip(f"{words} ({key})")
+                btn.setAccessibleName(words)
 
     def _on_nextup_clicked(self) -> None:
         self._hide_nextup()

@@ -830,13 +830,19 @@ class _TvMixin:
                 self._channel_digit(str(n), from_player=True)
             return
         if action in ("up", "ch_up", "down", "ch_down"):
-            if live and self._tv_held:
+            episode = getattr(self, "_playing_group", None) == "episode"
+            if (live or episode) and self._tv_held:
                 # A pad's held direction (#59) goes on through a list; over
                 # the picture it changes the channel once - each channel a
                 # stream opened, never one after another by itself.
                 return
             if live:
                 self._tv_zap(1 if action in ("up", "ch_up") else -1)
+                return
+            if episode and action in ("ch_up", "ch_down"):
+                # An episode's channel keys: the one after and before it, as
+                # the player's ◀ ▶ and the phone's keys (main_window._zap).
+                self._advance_episode(1 if action == "ch_up" else -1)
                 return
         elif action in ("left", "rewind", "right", "fast_forward"):
             p.arrow_scrub(action in ("left", "rewind"))

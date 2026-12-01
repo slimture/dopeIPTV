@@ -127,6 +127,7 @@
   "tooltip_previous_channel": "前のチャンネル",
   "tooltip_next_channel": "次のチャンネル",
   "tooltip_next_episode": "次のエピソード",
+  "tooltip_previous_episode": "前のエピソード",
   "tooltip_fullscreen": "全画面",
   "tooltip_exit_fullscreen": "全画面を終了",
   "tooltip_mute_unmute": "ミュート / ミュート解除",

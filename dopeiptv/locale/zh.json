@@ -127,6 +127,7 @@
   "tooltip_previous_channel": "上一个频道",
   "tooltip_next_channel": "下一个频道",
   "tooltip_next_episode": "下一集",
+  "tooltip_previous_episode": "上一集",
   "tooltip_fullscreen": "全屏",
   "tooltip_exit_fullscreen": "退出全屏",
   "tooltip_mute_unmute": "静音 / 取消静音",

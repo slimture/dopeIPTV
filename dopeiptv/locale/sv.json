@@ -127,6 +127,7 @@
   "tooltip_previous_channel": "Föregående kanal",
   "tooltip_next_channel": "Nästa kanal",
   "tooltip_next_episode": "Nästa avsnitt",
+  "tooltip_previous_episode": "Föregående avsnitt",
   "tooltip_fullscreen": "Helskärm",
   "tooltip_exit_fullscreen": "Avsluta helskärm",
   "tooltip_mute_unmute": "Ljud av / på",

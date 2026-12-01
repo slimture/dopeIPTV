@@ -127,6 +127,7 @@
   "tooltip_previous_channel": "Önceki kanal",
   "tooltip_next_channel": "Sonraki kanal",
   "tooltip_next_episode": "Sonraki bölüm",
+  "tooltip_previous_episode": "Önceki bölüm",
   "tooltip_fullscreen": "Tam ekran",
   "tooltip_exit_fullscreen": "Tam ekrandan çık",
   "tooltip_mute_unmute": "Sessize al / sesi aç",

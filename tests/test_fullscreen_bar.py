@@ -112,6 +112,28 @@ p._fs_actions(menu)
 got = texts(menu)
 assert tr("tooltip_next_channel") not in got
 assert tr("tooltip_next_episode") not in got
+# An episode: ◀ ▶ step the episodes - their words say so, ⏭ is ▶ then, and
+# each is there only with an episode to go to; a channel's as ever after.
+p.set_next_available(True)
+p.set_zap_kind("episode", prev=True)
+assert p.prev_btn.accessibleName() == tr("tooltip_previous_episode")
+assert p.next_btn.accessibleName() == tr("tooltip_next_episode")
+assert p.prev_btn.toolTip() == tr("tooltip_previous_episode") + " (Ctrl+Left)"
+assert p.nextep_btn.isHidden() and p.prev_btn.isEnabled() and p.next_btn.isEnabled()
+menu = QMenu()
+p._fs_actions(menu)
+got = texts(menu)
+assert tr("tooltip_previous_episode") in got and tr("tooltip_next_episode") in got
+assert tr("tooltip_next_channel") not in got
+p.set_zap_kind("episode", prev=False)
+p.set_next_available(False)
+assert not p.prev_btn.isEnabled() and not p.next_btn.isEnabled()
+menu = QMenu()
+p._fs_actions(menu)
+assert tr("tooltip_previous_episode") not in texts(menu)
+p.set_zap_kind("channel")
+assert p.prev_btn.isEnabled() and p.next_btn.isEnabled()
+assert p.next_btn.accessibleName() == tr("tooltip_next_channel")
 # Leaving full screen from the menu is the button's own way.
 left = []
 p.exit_fullscreen.connect(lambda: left.append(1))

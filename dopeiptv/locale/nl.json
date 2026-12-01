@@ -127,6 +127,7 @@
   "tooltip_previous_channel": "Vorig kanaal",
   "tooltip_next_channel": "Volgend kanaal",
   "tooltip_next_episode": "Volgende aflevering",
+  "tooltip_previous_episode": "Vorige aflevering",
   "tooltip_fullscreen": "Volledig scherm",
   "tooltip_exit_fullscreen": "Volledig scherm afsluiten",
   "tooltip_mute_unmute": "Dempen / dempen opheffen",

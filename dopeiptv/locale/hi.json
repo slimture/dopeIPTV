@@ -127,6 +127,7 @@
   "tooltip_previous_channel": "पिछला चैनल",
   "tooltip_next_channel": "अगला चैनल",
   "tooltip_next_episode": "अगला एपिसोड",
+  "tooltip_previous_episode": "पिछला एपिसोड",
   "tooltip_fullscreen": "पूर्ण स्क्रीन",
   "tooltip_exit_fullscreen": "पूर्ण स्क्रीन से बाहर निकलें",
   "tooltip_mute_unmute": "म्यूट / अनम्यूट करें",

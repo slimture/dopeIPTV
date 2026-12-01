@@ -242,6 +242,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Changed
 
+- While an episode plays, the player's ◀ ▶ go to the episode before and
+  after - in full screen's menu too, and the channel keys over the picture
+  in TV mode and on the phone remote's TV remote - as the media keys and
+  the phone already did. Each is there only with an episode to go to, and
+  the separate ⏭ steps aside while ▶ is the next episode.
+
 - The column under the video no longer says "Details and pictures from
   TMDB" under each film and series: TMDB's credit is About's, with its
   logo, as TMDB's attribution asks.

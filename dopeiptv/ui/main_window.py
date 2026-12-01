@@ -2500,6 +2500,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._playing_key = None
         self._playing_group = None
         self._playing_item = None
+        if self.player is not None:
+            self.player.set_zap_kind("channel")
         self._sync_player_buttons()
         # Redraw the poster overlay: without this it froze on the last playing
         # state's glyph (a plain live channel leaves it stuck on 'stop').
@@ -2846,10 +2848,13 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                             if e is item or self._item_key(e) == key), -1)
             self._last_playback["ep_queue"] = queue or []
             self._last_playback["ep_index"] = idx
-        # Offer the in-player 'next episode' button only when one is queued.
+        # Offer the in-player 'next episode' button only when one is queued;
+        # an episode's ◀ ▶ the one before and after it (_zap).
         if self.player is not None:
             self.player.set_next_available(
                 kind == "episode" and self._has_next_episode())
+            self.player.set_zap_kind(
+                kind, prev=kind == "episode" and self._has_previous_episode())
         self._playback_max_pct = 0.0
         self._sync_mark_play()     # settings sync waits out a stream's start
         # New stream: reset the failure-diagnosis guard (a definitive-probe or
@@ -3773,6 +3778,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Music: the buttons step the play queue, not the browsing list -
         # what a listener means by previous/next track.
         if self._queue_step(direction):
+            return
+        # An episode: the one before and after it in its series, as the
+        # media keys and the phone remote have it - never another channel or
+        # series; at either end nothing.
+        if getattr(self, "_playing_group", None) == "episode":
+            self._advance_episode(direction)
             return
         # A channel plays while the list shows no channels (Series, Movies):
         # channel up and down go through the source's channels as a remote's

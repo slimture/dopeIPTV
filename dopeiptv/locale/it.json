@@ -127,6 +127,7 @@
   "tooltip_previous_channel": "Canale precedente",
   "tooltip_next_channel": "Canale successivo",
   "tooltip_next_episode": "Episodio successivo",
+  "tooltip_previous_episode": "Episodio precedente",
   "tooltip_fullscreen": "Schermo intero",
   "tooltip_exit_fullscreen": "Esci da schermo intero",
   "tooltip_mute_unmute": "Disattiva / attiva audio",

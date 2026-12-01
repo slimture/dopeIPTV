@@ -362,6 +362,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "tooltip_previous_channel": {"en": "Previous channel"},
     "tooltip_next_channel": {"en": "Next channel"},
     "tooltip_next_episode": {"en": "Next episode"},
+    "tooltip_previous_episode": {"en": "Previous episode"},
     "tooltip_fullscreen": {"en": "Fullscreen"},
     "tooltip_exit_fullscreen": {"en": "Exit fullscreen"},
     "tooltip_mute_unmute": {"en": "Mute / unmute"},

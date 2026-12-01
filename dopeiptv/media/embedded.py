@@ -1107,6 +1107,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.nextup_btn.clicked.connect(self._on_nextup_clicked)
         self.nextup_btn.hide()
         self._next_available = False
+        # What ◀ ▶ step through: "channel", or "episode" while one plays
+        # (set_zap_kind) - and whether there is one before it.
+        self._zap_kind = "channel"
+        self._prev_available = False
 
         self._build_ts_timeline()
         # The bars that float on the picture name the time under the pointer
@@ -1130,8 +1134,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     def retranslate_ui(self) -> None:
         """(Re)apply every control tooltip from the active language. Called
         once at construction and again live when the language changes."""
-        self.prev_btn.setToolTip(tr("tooltip_previous_channel") + " (Ctrl+Left)")
-        self.next_btn.setToolTip(tr("tooltip_next_channel") + " (Ctrl+Right)")
         self.pause_btn.setToolTip(tr("tooltip_pause_resume"))
         self.back_btn.setToolTip(tr("tooltip_back_10s"))
         self.fwd_btn.setToolTip(tr("tooltip_forward_30s"))
@@ -1145,8 +1147,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             tr("tooltip_popout_exit") if self._popout_mode
             else tr("tooltip_popout"))
         self.fs_btn.setToolTip(tr("tooltip_fullscreen"))
-        self.fs_prev_btn.setToolTip(tr("tooltip_previous_channel") + " (Left)")
-        self.fs_next_btn.setToolTip(tr("tooltip_next_channel") + " (Right)")
         self.fs_pause_btn.setToolTip(tr("tooltip_pause_resume"))
         self.fs_stop_btn.setToolTip(tr("tooltip_stop_playback"))
         self.fs_back_btn.setToolTip(tr("tooltip_back_10s"))
@@ -1169,9 +1169,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         screen's are glyphs on screen, their words only in the tooltips,
         which stay their description (with the key). Play / Pause and
         Mute / Unmute follow the state (_name_pause, _apply_mute_icon)."""
+        self._zap_words()
         for words, buttons in (
-                ("tooltip_previous_channel", (self.prev_btn, self.fs_prev_btn)),
-                ("tooltip_next_channel", (self.next_btn, self.fs_next_btn)),
                 ("tooltip_back_10s", (self.back_btn, self.fs_back_btn)),
                 ("tooltip_forward_30s", (self.fwd_btn, self.fs_fwd_btn)),
                 ("tooltip_volume", (self.vol, self.fs_vol)),
@@ -2424,9 +2423,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             a.triggered.connect(fn)
         live =(self._seek_mode in ("live", "timeline")
                 or bool(getattr(self, "_local_buffer_enabled", False)))
-        if live:
+        if live and self._zap_kind != "episode":
             act("prev", tr("tooltip_previous_channel"), lambda: self.zap.emit(-1))
             act("next", tr("tooltip_next_channel"), lambda: self.zap.emit(1))
+        if self._zap_kind == "episode" and self._prev_available:
+            act("prev", tr("tooltip_previous_episode"), lambda: self.zap.emit(-1))
         if self._next_available:
             act("nextep", tr("tooltip_next_episode"), self.next_episode.emit)
         muted = bool(getattr(self, "_muted", False))

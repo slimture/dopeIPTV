@@ -39,7 +39,9 @@ def note(record=True, leaving_live=False, episode=False):
             + (["_item_key"] if leaving_live else [])
             + ["_note_playing_source"]
             + (["_has_next_episode"] if episode else [])
-            + ["player.set_next_available", "_sync_mark_play", "_sync_player_buttons"])
+            + ["player.set_next_available"]
+            + (["_has_previous_episode"] if episode else [])
+            + ["player.set_zap_kind", "_sync_mark_play", "_sync_player_buttons"])
 
 
 def tell(episode=False):
@@ -138,7 +140,7 @@ HOOKS = ['_kids_may_play', '_guard_stream_switch', '_vpn_guard_blocks', '_cast_z
          '_save_resume_position', '_maybe_auto_mark_watched', '_ms_leave', '_together_take_start',
          '_sp_take_start', '_resume_offset', '_trakt_stop_current', '_simkl_stop_current',
          '_history_extra', '_watch_accounts_start', '_item_key', '_note_playing_source',
-         '_has_next_episode', '_sync_mark_play', '_sync_player_buttons', '_sp_playback_started',
+         '_has_next_episode', '_has_previous_episode', '_sync_mark_play', '_sync_player_buttons', '_sp_playback_started',
          '_detail_follow_episode', '_pf_playback_started', '_place_series_playing',
          '_place_local_playing', '_place_rec_playing', '_place_radio_playing', '_pane_follow_soon',
          '_place_tv_played', 'setWindowTitle', '_status_playing', '_set_status',
@@ -193,8 +195,8 @@ def play(url, title, *a, **k):
 
 
 player.play = play
-for name in ("show", "hide", "set_overlay_info", "set_next_available", "set_track_prefs",
-             "set_sub_files"):
+for name in ("show", "hide", "set_overlay_info", "set_next_available", "set_zap_kind",
+             "set_track_prefs", "set_sub_files"):
     setattr(player, name, wrap("player." + name, getattr(player, name)))
 w.history.add = wrap("history.add", w.history.add)
 w.rec.finish_all_inplayer = wrap("rec.finish_all_inplayer", w.rec.finish_all_inplayer)

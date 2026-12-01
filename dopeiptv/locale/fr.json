@@ -127,6 +127,7 @@
   "tooltip_previous_channel": "Chaîne précédente",
   "tooltip_next_channel": "Chaîne suivante",
   "tooltip_next_episode": "Épisode suivant",
+  "tooltip_previous_episode": "Épisode précédent",
   "tooltip_fullscreen": "Plein écran",
   "tooltip_exit_fullscreen": "Quitter le plein écran",
   "tooltip_mute_unmute": "Couper / rétablir le son",
