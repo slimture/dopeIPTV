@@ -244,6 +244,14 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   channel ▸ (rename, match on TMDB, colours, hide, put back), the box's own
   ▸, Nerd ▸ and the address. "Play in mpv" is Play; Refresh EPG left the
   channel menu (the category menu keeps it).
+- The video's right-click menu and the player's options button are one
+  menu, in groups by what they are about with a line between them: the
+  sound (its track, delay, night mode, equaliser, visualiser), subtitles and
+  teletext, the picture (aspect, video), watching it elsewhere (Cast, Add to
+  multiview, Watch together), the sleep timer, the technical (network
+  buffer, stats for nerds, Nerd's stream analysis), and Settings › Picture
+  & sound last. The right click has Pause, Stop and full screen above it;
+  Add to multiview is now on the options button too.
 - A kids profile's "Only what a grown-up allows": the window that picks its
   categories has a filter, as Manage categories has - any part of the name,
   in any case, so "kids" finds "EN| KIDS" among a provider's hundreds of
@@ -429,6 +437,15 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   cut a stream off, and the hint says so). It goes with the source's other
   connection settings: from another computer or a backup it waits to be
   looked at. By Luca Merega (#61, #52).
+- Recordings may use another connection, a source's own switch on its page
+  (Connection), shown while its account allows more than one: off - the
+  default - a scheduled recording opens no connection of its own while
+  dopeIPTV already holds one to the account, even when the count leaves
+  room; it waits, and its note offers Record anyway with the reason. On,
+  it opens one when the count leaves room. A recording whose channel plays
+  still rides the player or its buffer; `dopeiptv --server` follows the
+  same rule. Brought from another computer or a backup it waits to be
+  looked at. By Luca Merega (#65, #52).
 - TV mode: holding the D-pad or the left stick keeps moving through a list,
   as a held arrow key does - after a short wait, faster the longer it is
   held (#59). Over the picture a held direction changes the channel once

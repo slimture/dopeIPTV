@@ -10,6 +10,7 @@
 - **Search for people:** type an actor's or director's name on the Search page and pick **People** - their titles in your source open as a page. Only then is what you typed sent to TMDB, and nothing is kept.
 - **Seek with the mouse wheel** over the picture - up forward, down back - in a film, an episode or a channel you rewound. How far each notch and each arrow key goes is yours: Settings → Playback → Seek step, 10 seconds by default (#64).
 - **Connections at once, your number:** on an Xtream, M3U or Stalker source's own page (Connection), Automatic - what your provider says -, a number from 1 to 10, or No limit. Thanks to Luca Merega (#61).
+- **Recordings may use another connection:** on that same page, shown when the account allows more than one. Off - the default - a scheduled recording waits rather than open a second connection while dopeIPTV already uses one, and a note offers to record anyway. Thanks to Luca Merega (#65).
 - `DOPEIPTV_LIBMPV=system` plays with your system's own libmpv in the AppImage and the .deb; if it will not load, the bundled one plays and the log says why (#56).
 
 ### Changed
@@ -20,6 +21,7 @@
 - **TV mode:** Options → Poster size (Smaller, Normal, Larger), with the remote or the phone.
 - **Kids profiles:** the window that picks what "Only what a grown-up allows" lets through has a filter, so the kids' categories are quick to find among hundreds - any part of the name, in any case - and **Show only chosen** with the number ticked. How many are chosen also shows under Choose categories… and on the Profiles page, with a clear warning when the mode is on and nothing is chosen.
 - **Calmer lists:** resting the pointer on a channel, film or series no longer brings up a box repeating what the row already says - only the whole name when it was cut short with "…".
+- **The video's menu in groups:** sound, subtitles, picture, watching elsewhere (Cast, multiview, Watch together), the sleep timer and the technical, with Settings last - the right click and the options button are the same menu.
 - **Right-click menus in one order** everywhere: Play, then favourite, Watch later and Download, then recording or watched marks, then the guide, multiview, Cast and other players - and Edit, the box and Nerd gathered in their own submenus at the end.
 - Settings' sidebar groups stand apart, and the category column has more air.
 - **Hardware decoding on Linux:** the AppImage and the .deb use your system's VA-API library and graphics driver, with mpv 0.42 and FFmpeg 9.0 of their own built for them - before, they carried a VA-API library that found the driver only where Ubuntu keeps it (#56). "On - direct" now draws the picture where the graphics card decoded it, never copied (the least power, above all for 4K), and falls back to "On - safe", never to the processor. Settings → Picture and sound says what decodes the picture right now.

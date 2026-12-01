@@ -797,9 +797,9 @@ class _PopoutMixin:
             # The window's own entries (casting, Watch together) at this
             # menu's top level, not a second time in the submenu.
             p.populate_options_menu(opts, extras=False)
-            for label, action in getattr(p, "extra_options", None) or []:
-                text = label()
-                if text:
+            groups = p.extras_by_group() if hasattr(p, "extras_by_group") else {}
+            for group in ("elsewhere", "technical"):
+                for text, action in groups.get(group, []):
                     m.addAction(text, action)
             link = getattr(p, "add_settings_link", None)
             if callable(link):

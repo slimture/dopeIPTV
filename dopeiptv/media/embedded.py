@@ -2458,29 +2458,68 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         act("exit", tr("tooltip_exit_fullscreen"), self.exit_fullscreen.emit)
 
     def populate_options_menu(self, menu, extras: bool = True) -> None:
-        """Fill *menu* with the full playback options (audio/subtitle tracks,
-        delay, aspect, video filters, buffer, sleep timer, stats). Shared by the
-        options button and the video right-click menu. *extras*: the window's
-        own entries (casting, Watch together) at the end - left out by a menu
-        that puts them at its own top level."""
+        """Fill *menu* with the full playback options, in groups by what they
+        are about with a line between them: the sound (its track, delay,
+        night mode, equaliser, visualiser), subtitles and text (teletext),
+        the picture (aspect, video), watching it elsewhere (the window's:
+        cast, multiview, Watch together), the sleep timer, the technical
+        (network buffer, stats, Nerd's stream analysis) - and Settings last.
+        Shared by the options button and the video right-click menu, which
+        puts Pause, Stop and full screen above it. *extras*: the window's
+        own entries and Settings - left out by a menu that puts them at its
+        own top level (the pop-out's)."""
         m = self.video.mpv
+        extra = self.extras_by_group() if extras else {}
+
+        # -- the sound -----------------------------------------------------
         audio = menu.addMenu(tr("opt_audio_track"))
         self.fill_audio_tracks(audio)
         if audio.isEmpty():
             audio.addAction(tr("opt_no_audio_tracks")).setEnabled(False)
-        # Night mode next to the tracks: loud and quiet evened out, on the
-        # fly. The key the window gives it, after a tab, is only shown.
+        delay = menu.addMenu(tr("opt_audio_delay"))
+        current_delay = 0.0
+        try:
+            current_delay = float(m["audio-delay"]) if m else 0.0
+        except Exception:
+            pass
+        for val in (-1.0, -0.5, -0.25, 0.0, 0.25, 0.5, 1.0):
+            act = delay.addAction(
+                f"{val:+.2f} s" if val else tr("opt_delay_default"))
+            act.setCheckable(True)
+            act.setChecked(abs(current_delay - val) < 0.01)
+            act.triggered.connect(
+                lambda _c, v=val: (self._set_mpv("audio-delay", v),
+                                   self._remember_delay(v)))
+
+        # Night mode: loud and quiet evened out, on the fly. The key the
+        # window gives it, after a tab, is only shown.
         key = self.night_key() if callable(self.night_key) else ""
         night = menu.addAction(tr("night_mode") + (f"\t{key}" if key else ""))
         night.setCheckable(True)
         night.setChecked(self._night_on)
         night.setToolTip(tr("night_mode_hint"))
         night.triggered.connect(self._night_from_menu)
-        if self.open_teletext is not None and self._ttx_live and self.current_url:
-            key = self.teletext_key() if callable(self.teletext_key) else ""
-            ttx_act = menu.addAction(tr("ttx_menu") + (f"\t{key}" if key else ""))
-            ttx_act.triggered.connect(self.open_teletext)
+        # The equaliser, and (for music, where the video pane is otherwise
+        # a black rectangle) which visualiser to draw.
+        eq_act = menu.addAction(tr("eq_title"))
+        eq_act.triggered.connect(
+            lambda: self.open_equaliser and self.open_equaliser())
+        vis = menu.addMenu(tr("vis_title"))
+        cur_style = self._vis_style_get()
+        off = vis.addAction(tr("vis_off"))
+        off.setCheckable(True)
+        off.setChecked(not self._vis_on_get())
+        off.triggered.connect(lambda: self._vis_pick(None))
+        vis.addSeparator()
+        for style in self.VIS_STYLES:
+            a = vis.addAction(tr(f"vis_style_{style}"))
+            a.setCheckable(True)
+            a.setChecked(self._vis_on_get() and cur_style == style)
+            a.triggered.connect(lambda _c=False, st=style: self._vis_pick(st))
 
+
+        # -- subtitles and text ----------------------------------------------
+        menu.addSeparator()
         subs = menu.addMenu(tr("opt_subtitles"))
         sub_tracks = self.fill_sub_tracks(subs)
         if m and sub_tracks:
@@ -2519,21 +2558,14 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             box.toggled.connect(lambda on: self._set_sub_look(
                 "sub_background", "true" if on else "false"))
 
-        delay = menu.addMenu(tr("opt_audio_delay"))
-        current_delay = 0.0
-        try:
-            current_delay = float(m["audio-delay"]) if m else 0.0
-        except Exception:
-            pass
-        for val in (-1.0, -0.5, -0.25, 0.0, 0.25, 0.5, 1.0):
-            act = delay.addAction(
-                f"{val:+.2f} s" if val else tr("opt_delay_default"))
-            act.setCheckable(True)
-            act.setChecked(abs(current_delay - val) < 0.01)
-            act.triggered.connect(
-                lambda _c, v=val: (self._set_mpv("audio-delay", v),
-                                   self._remember_delay(v)))
+        if self.open_teletext is not None and self._ttx_live and self.current_url:
+            key = self.teletext_key() if callable(self.teletext_key) else ""
+            ttx_act = menu.addAction(tr("ttx_menu") + (f"\t{key}" if key else ""))
+            ttx_act.triggered.connect(self.open_teletext)
 
+
+        # -- the picture -------------------------------------------------------
+        menu.addSeparator()
         aspect = menu.addMenu(tr("opt_aspect_ratio"))
         for label, val in ((tr("opt_aspect_auto"), "-1"), ("16:9", "16:9"),
                            ("4:3", "4:3"), ("2.35:1", "2.35:1")):
@@ -2569,15 +2601,15 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
               ("Mobius", "mobius"), ("Reinhard", "reinhard"),
               ("BT.2390", "bt.2390"), (tr("option_tonemap_clip"), "clip")))
 
-        buf = menu.addMenu(tr("opt_network_buffer"))
-        current_buf = self._cache_secs()
-        for secs in (1, 3, 5, 10, 30):
-            act = buf.addAction(f"{secs} s")
-            act.setCheckable(True)
-            act.setChecked(secs == current_buf)
-            act.triggered.connect(
-                lambda _c, s=secs: self._set_cache_secs(s))
 
+        # -- elsewhere: the window's (casting, multiview, Watch together) ------
+        if extra.get("elsewhere"):
+            menu.addSeparator()
+            for text, action in extra["elsewhere"]:
+                menu.addAction(text, action)
+
+        # -- the sleep timer ---------------------------------------------------
+        menu.addSeparator()
         sleep = menu.addMenu(tr("opt_sleep_timer"))
         off_s = sleep.addAction(tr("opt_off"))
         off_s.setCheckable(True)
@@ -2591,38 +2623,38 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         custom = sleep.addAction(tr("opt_sleep_custom"))
         custom.triggered.connect(self._ask_sleep_minutes)
 
+
+        # -- the technical -----------------------------------------------------
         menu.addSeparator()
-        # Audio shaping: the equaliser, and (for music, where the video pane
-        # is otherwise a black rectangle) which visualiser to draw.
-        eq_act = menu.addAction(tr("eq_title"))
-        eq_act.triggered.connect(
-            lambda: self.open_equaliser and self.open_equaliser())
-        vis = menu.addMenu(tr("vis_title"))
-        cur_style = self._vis_style_get()
-        off = vis.addAction(tr("vis_off"))
-        off.setCheckable(True)
-        off.setChecked(not self._vis_on_get())
-        off.triggered.connect(lambda: self._vis_pick(None))
-        vis.addSeparator()
-        for style in self.VIS_STYLES:
-            a = vis.addAction(tr(f"vis_style_{style}"))
-            a.setCheckable(True)
-            a.setChecked(self._vis_on_get() and cur_style == style)
-            a.triggered.connect(lambda _c=False, st=style: self._vis_pick(st))
+        buf = menu.addMenu(tr("opt_network_buffer"))
+        current_buf = self._cache_secs()
+        for secs in (1, 3, 5, 10, 30):
+            act = buf.addAction(f"{secs} s")
+            act.setCheckable(True)
+            act.setChecked(secs == current_buf)
+            act.triggered.connect(
+                lambda _c, s=secs: self._set_cache_secs(s))
 
         stats_act = menu.addAction(tr("opt_stats_for_nerds"))
         stats_act.triggered.connect(self._show_stats)
 
-        # Anything the app wants on this menu that the player has no business
-        # knowing about - casting, today. A list of (label, callback) the
-        # window fills in, so the options button and the video right-click
-        # both get it without this module learning what a Chromecast is.
-        for label, action in (self.extra_options or []) if extras else []:
-            text = label()
-            if text:            # "": not offered now (a Nerd entry, Nerd off)
-                menu.addAction(text, action)
+        for text, action in extra.get("technical", []):
+            menu.addAction(text, action)
         if extras:
             self.add_settings_link(menu)
+
+    def extras_by_group(self) -> dict[str, list]:
+        """The window's entries for this menu (``extra_options``: label,
+        action and their group - "elsewhere" when none is given, else
+        "technical"), as {group: [(text, action)]}; an entry whose label is
+        "" now (a Nerd entry, Nerd off) left out. The player knows nothing of
+        what they do - casting, multiview, Watch together."""
+        out: dict[str, list] = {}
+        for label, action, *group in self.extra_options or []:
+            text = label()
+            if text:
+                out.setdefault(group[0] if group else "elsewhere", []).append((text, action))
+        return out
 
     def add_settings_link(self, menu) -> None:
         """The window's way to Settings (``settings_link``) at the end of

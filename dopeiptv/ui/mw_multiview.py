@@ -173,9 +173,10 @@ class _MultiviewMixin:
             default=1, escape=0) == 1
 
     def _docked_context_menu(self, global_pos) -> None:
-        """Right-click on the docked video: a complete menu - pause/stop,
-        fullscreen, the full audio/subtitle/aspect/... options (same as the
-        options button and the menu bar), and send-to-multiview."""
+        """Right-click on the docked video: Pause, Stop and full screen, then
+        the options button's whole menu (populate_options_menu: the sound,
+        subtitles and text, the picture, watching elsewhere - multiview
+        among it -, the sleep timer, the technical, Settings)."""
         p = getattr(self, "player", None)
         if p is None or not getattr(p, "current_url", None):
             return
@@ -192,10 +193,9 @@ class _MultiviewMixin:
             else tr("tooltip_fullscreen"),
             lambda: p.double_clicked.emit())
         menu.addSeparator()
+        # The options button's menu, whole: multiview, casting and Watch
+        # together are in it, with the other ways to watch elsewhere.
         p.populate_options_menu(menu)
-        menu.addSeparator()
-        # Casting and Watch together come once, with the options above.
-        menu.addAction(tr("mv_add"), self._send_docked_to_multiview)
         popup_menu_over_video(menu, global_pos)
 
     def _send_docked_to_multiview(self) -> None:
