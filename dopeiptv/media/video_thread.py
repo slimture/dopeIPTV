@@ -86,6 +86,10 @@ BIG_OVERLAY_PX = 400_000
 BIG_OVERLAY_MS = 100
 #: mpv's overlay ids; mpv draws them in this order (lowest underneath).
 OVERLAY_IDS = 64
+#: How often what floats over the picture is looked at again for a change
+#: where its paint events cannot be counted on (full screen, or a window the
+#: system says is not seen): only while something floats there.
+LOOK_MS = 150
 #: macOS: a change to the context's view the window's thread could not make
 #: (the render thread was in a frame) is tried again this soon, at most
 #: this many times in a row before the surface gives up.
@@ -1050,6 +1054,12 @@ class _Overlays(QObject):
         self._timer.setSingleShot(True)
         self._timer.setInterval(OVERLAY_MS)
         self._timer.timeout.connect(self._flush)
+        # Where a widget's paint never comes - a window the video covers
+        # whole is not "seen" to some compositors (GNOME's full screen), and
+        # Qt paints nothing in it - what floats is looked at itself.
+        self._look = QTimer(self)
+        self._look.setInterval(LOOK_MS)
+        self._look.timeout.connect(self._look_again)
         # New overlays, moved siblings: looked for again now and then.
         self._scan = QTimer(self)
         self._scan.setInterval(300)
@@ -1253,6 +1263,68 @@ class _Overlays(QObject):
             log.debug("video overlays: %s", e)
         if self._full and not self._stopped:
             self._timer.start()
+        self._sync_look()
+
+    def changed(self) -> None:
+        """Something over the picture changed (the player's Pause turned to
+        Play): every shown one drawn again now, whether its paint is seen
+        or not - a look again alone hands on only what moved."""
+        self._dirty.update(oid for oid, _w, _g in self._shown)
+        self.relook()
+
+    def _paint_unseen(self) -> bool:
+        """Whether a widget's repaint may never reach this layer: its
+        window full screen - covered by the picture whole - or one the
+        system says is not seen. Qt paints no widget in a window that is not
+        exposed, so a button turned from Pause to Play sent no paint event
+        and the picture kept the old one (GNOME's full screen)."""
+        over = self._over_alive()
+        if over is None:
+            return False
+        top = over.window()
+        try:
+            if top.isFullScreen():
+                return True
+            handle = top.windowHandle()
+            return handle is not None and not handle.isExposed()
+        except RuntimeError:
+            return False
+
+    def _sync_look(self) -> None:
+        want = bool(self._shown) and not self._stopped and self._paint_unseen()
+        if want and not self._look.isActive():
+            self._look.start()
+        elif not want and self._look.isActive():
+            self._look.stop()
+
+    def _look_again(self) -> None:
+        """Each shown overlay drawn afresh and compared with what mpv has:
+        handed on only where it changed."""
+        if self._stopped or not self._shown or not self._paint_unseen():
+            self._look.stop()
+            return
+        core = self._surface.mpv if _alive(self._surface) else None
+        if core is None:
+            return
+        try:
+            for oid, w, g in list(self._shown):
+                if not _alive(w):
+                    self.relook()
+                    return
+                self._settle(w)
+                if self._geometry(w) != g:
+                    self.relook()
+                    return
+                img = self._image_of(w, g)
+                kept = self._imgs.get(oid)
+                if img is not None and not (kept and kept[-1] == img):
+                    self._add(core, oid, w, g, img)
+            if self._touched:
+                self._touched = False
+                self._redraw_paused(core)
+        except Exception as e:
+            self._full = True
+            log.debug("video overlays: looking again: %s", e)
 
     def _redraw_paused(self, core) -> None:
         """A paused picture drawn again with what changed over it. mpv asks
@@ -1270,10 +1342,30 @@ class _Overlays(QObject):
         if r is not None:
             r.redraw()
 
-    def _add(self, core, oid: int, w: QWidget, g: tuple) -> None:
+    def _add(self, core, oid: int, w: QWidget, g: tuple, img: QImage | None = None) -> None:
         over = self._over_alive()
         if over is None or not _alive(w):
             return
+        if img is None:
+            img = self._image_of(w, g)
+        if img is None:
+            return
+        dpr = img.devicePixelRatio() or 1.0
+        pw, ph = img.width(), img.height()
+        keep = self._imgs.setdefault(oid, [])
+        keep.append(img)
+        del keep[:-2]            # the one mpv copies now, and the one before
+        addr = int(img.constBits())
+        core.command("overlay-add", oid, round(g[0] * dpr), round(g[1] * dpr), f"&{addr}", 0,
+                     "bgra", pw, ph, img.bytesPerLine())
+        self._touched = True
+
+    def _image_of(self, w: QWidget, g: tuple) -> QImage | None:
+        """*w* as mpv is handed it: what it paints itself, at the window's
+        pixel ratio."""
+        over = self._over_alive()
+        if over is None or not _alive(w):
+            return None
         dpr = over.devicePixelRatioF() or 1.0
         pw, ph = max(1, round(g[2] * dpr)), max(1, round(g[3] * dpr))
         img = QImage(pw, ph, QImage.Format.Format_ARGB32_Premultiplied)
@@ -1291,13 +1383,7 @@ class _Overlays(QObject):
         finally:
             self._rendering = False
             p.end()
-        keep = self._imgs.setdefault(oid, [])
-        keep.append(img)
-        del keep[:-2]            # the one mpv copies now, and the one before
-        addr = int(img.constBits())
-        core.command("overlay-add", oid, round(g[0] * dpr), round(g[1] * dpr), f"&{addr}", 0,
-                     "bgra", pw, ph, img.bytesPerLine())
-        self._touched = True
+        return img
 
     def _remove(self, core, oid: int) -> None:
         try:
@@ -1320,6 +1406,7 @@ class _Overlays(QObject):
     def stop(self) -> None:
         self._scan.stop()
         self._timer.stop()
+        self._look.stop()
 
     def uninstall(self) -> None:
         """For good (the surface falls back or goes): no filter left on any
@@ -1752,6 +1839,11 @@ class ThreadedVideoSurface(QWidget):
             return
         self._let_go(win)
         QTimer.singleShot(0, self._window_changed)
+
+    def overlays_changed(self) -> None:
+        """What floats over the picture changed in a way its paint may not
+        tell (Pause turned to Play): drawn into the picture again now."""
+        self._overlays.changed()
 
     def _vo_changed(self, on: bool) -> None:
         self._vo = on

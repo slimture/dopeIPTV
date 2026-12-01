@@ -324,6 +324,23 @@ for state, hidden in (("pause", True), ("resume", True), ("play", False)):
     w._overlay_state = lambda s=state: s
     w._apply_play_icon()
     assert w.play_mpv.isHidden() is hidden, state
+# How far it got and the minutes left: only while the film is not what
+# plays - the player's own timeline says it then, and moves - and read
+# again once it stops.
+_real_progress = w._film_progress
+w._film_progress = lambda it: (600.0, 1500.0)
+w._overlay_state = lambda: "play"
+w._md_begin(film2, "vod")
+assert not md.bar.isHidden() and md.bar.value() == 400 and not md.left.isHidden()
+for state in ("pause", "resume"):
+    w._overlay_state = lambda s=state: s
+    w._apply_play_icon()
+    assert md.bar.isHidden() and md.left.isHidden(), state
+w._film_progress = lambda it: (1200.0, 1500.0)                      # watched on
+w._overlay_state = lambda: "play"
+w._apply_play_icon()
+assert not md.bar.isHidden() and md.bar.value() == 800
+w._film_progress = _real_progress
 w._overlay_state = _real_state
 del w.poster_art.get
 FakeTmdb.get_full = lambda self, title, kind, cb: None

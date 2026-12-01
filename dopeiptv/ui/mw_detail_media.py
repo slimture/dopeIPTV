@@ -108,6 +108,8 @@ class _DetailMediaMixin:
         md.set_cast_look(str(self.settings.value(CAST_KEY, "photos") or "photos"))
         self._md_item, self._md_kind, self._md_series = it, kind, series
         self._md_rated, self._md_cast_from, self._md_resumable = "", "", False
+        self._md_prog: tuple[float | None, str] = (None, "")
+        self._md_was_playing = False
         self._md_elsewhere = elsewhere
         if kind == "episode" and series:
             title = str(series.get("name") or series.get("title") or "")
@@ -130,7 +132,7 @@ class _DetailMediaMixin:
         if isinstance(td, dict) and td:
             self._md_from_tmdb(td)
 
-    def _md_film_state(self) -> None:
+    def _md_film_state(self, sync: bool = True) -> None:
         """A film under way: how far it got, the minutes left, Continue."""
         it = self._md_item or {}
         pos, dur = self._film_progress(it)
@@ -138,7 +140,7 @@ class _DetailMediaMixin:
         left = state.progress.minutes_left
         self._md_progress(state.progress.fraction if state.resume else None,
                           tr("home_min_left", n=left) if state.resume and left else "",
-                          state.resume)
+                          state.resume, sync)
 
     def _md_line(self, info: dict, tmdb: dict | None = None) -> str:
         """"2021 · 1 h 52 min · Drama" - an episode's "S2 E5 · Title ·
@@ -221,12 +223,15 @@ class _DetailMediaMixin:
         imdb = str((details or {}).get("imdb_id") or "")
         return imdb if imdb.startswith("tt") and imdb[2:].isdigit() else None
 
-    def _md_progress(self, fraction: float | None, left: str, resumable: bool) -> None:
+    def _md_progress(self, fraction: float | None, left: str, resumable: bool,
+                     sync: bool = True) -> None:
         """How far it got (a film under way), and whether the primary
-        action goes on from there."""
+        action goes on from there - shown by _md_sync_primary, which leaves
+        it out while the film plays."""
         self._md_resumable = resumable
-        self.media_detail.set_progress(fraction, left)
-        self._md_sync_primary()
+        self._md_prog = (fraction, left)
+        if sync:
+            self._md_sync_primary()
 
     def _md_download(self, kind: str | None, fraction: float = 0.0, words: str = "",
                      state: str = "") -> None:
@@ -267,6 +272,15 @@ class _DetailMediaMixin:
             state = self._overlay_state()
         except Exception:
             state = "play"
+        # How far it got, and the minutes left, only while the film is not
+        # what plays: the player's own timeline says it then, and moves - the
+        # bar here stood still under it. Left, how far it got now.
+        plays = state in ("pause", "resume", "stop")
+        if not plays and getattr(self, "_md_was_playing", False) and self._md_kind == "vod":
+            self._md_film_state(sync=False)
+        self._md_was_playing = plays
+        fraction, left = getattr(self, "_md_prog", (None, ""))
+        md.set_progress(None if plays else fraction, left)
         if state in ("pause", "stop"):
             md.set_primary("pause", tr("btn_pause"))
         elif state == "resume":

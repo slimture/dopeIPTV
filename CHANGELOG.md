@@ -46,10 +46,20 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   shows, read first when Channels was never opened, and Channels opens on
   the favourites, else on the category the window's TV list was last on -
   no longer on the provider's first.
-- Pause in full screen, with the picture drawn on its own thread and "On -
-  direct" decoding, could leave full screen's bar showing Pause on a paused
-  picture: mpv did not draw the paused frame again for the changed bar. A
-  change over a paused picture now draws it again once.
+- Pause in full screen turns full screen's button and the big one in the
+  middle to Play at once. With the picture drawn on its own thread, what
+  floats over it is drawn into the picture, and a change was noticed only
+  from the widget's own repaint - which, in a window the picture covers
+  whole, never came on some desktops (GNOME): both kept their Pause. Pause
+  and Play are now told to the picture straight away, in full screen what
+  floats is looked at itself a few times a second while it shows, and a
+  paused picture is drawn again for the change.
+- The player's bar names the time under the pointer for a film, an episode
+  and a programme from the archive ("52:10") - it named nothing there, only
+  on a live channel's timelines.
+- The column under the video no longer shows how far a film got while that
+  film plays: the player's own timeline says it, and moves - the bar under
+  the poster stood still. Once it stops, how far it got now.
 - A download's question when the account is busy had no Cancel, and its ✕
   answered "When the connection is free": the download came anyway. Cancel
   and the ✕ now take it back - a download just asked for is cancelled, one

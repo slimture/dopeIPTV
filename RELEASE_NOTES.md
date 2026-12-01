@@ -35,7 +35,9 @@
 
 - **From the start** of the programme on now plays from its start on the timeline, with LIVE beside it - it played a few seconds and went back to live. A programme from the archive has a clear **LIVE** button too.
 - The time under the pointer on the player's scrubber no longer hides behind the picture.
-- Pause in full screen turns the button to Play straight away, also with "On - direct" hardware decoding.
+- Pause in full screen turns the button to Play straight away - it could keep showing Pause, the big one in the middle too.
+- **The time under the pointer** on the player's bar for films, episodes and programmes from the archive, as live TV's timeline has.
+- While a film plays, the column under the video leaves out how far it got: the player's timeline shows it.
 - **TV mode's guide** shows the programmes of the channels you see under Channels - it could open on the whole line-up from your provider's info channels, with no guide at all. Channels opens on your favourites, else on the category you last watched.
 - A download's question when your connection is busy has **Cancel**, and its ✕ cancels too - it started the download anyway.
 - The cast under a film fills a wider column with more photos instead of wider gaps.

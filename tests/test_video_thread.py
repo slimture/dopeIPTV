@@ -1060,3 +1060,54 @@ def test_the_rows_time_keeps_its_width_while_shown():
     label.setText("DVR 0:30")
     steady_width(label, bar_)
     assert label.minimumWidth() == 0                  # hidden: afresh
+
+
+def test_where_paint_is_not_seen_the_overlays_look_for_changes_themselves(monkeypatch):
+    """Full screen (or a window the system says is not seen): a widget's
+    repaint may never reach the layer - Qt paints nothing in a window that
+    is not exposed - so full screen's Pause stayed a pause in the picture.
+    What floats is drawn afresh now and then and handed on where it
+    changed; nowhere else is anything looked at."""
+    host, surface, layer, stats, bar, badge, under = _setup()
+    app.processEvents()                      # shown: its window exposed
+    layer._flush()
+    assert not layer._look.isActive(), "a window that paints: nothing looked at"
+    monkeypatch.setattr(layer, "_paint_unseen", lambda: True)
+    layer._flush()
+    assert layer._look.isActive()
+    surface.mpv.calls.clear()
+    layer._look_again()
+    assert _adds(surface.mpv) == [], "nothing changed: nothing handed on"
+    stats.setText("Play")                    # no paint event delivered here
+    layer._look_again()
+    assert [a[1] for a in _adds(surface.mpv)] == [1]
+    stats.hide()
+    layer._look_again()                      # gone: laid out anew
+    assert layer._full
+    monkeypatch.setattr(layer, "_paint_unseen", lambda: False)
+    layer._look_again()
+    assert not layer._look.isActive()
+    layer.stop()
+
+
+def test_a_change_told_is_drawn_again_whatever_was_painted():
+    host, surface, layer, stats, bar, badge, under = _setup()
+    layer._flush()
+    layer._timer.stop()
+    surface.mpv.calls.clear()
+    layer.changed()
+    assert layer._full and layer._timer.isActive()
+    layer._flush()
+    assert {a[1] for a in _adds(surface.mpv)} == {0, 1}
+    layer.stop()
+
+
+def test_a_full_screen_window_counts_as_not_painting():
+    host, surface, layer, stats, bar, badge, under = _setup()
+    app.processEvents()
+    assert layer._paint_unseen() is False
+    host.showFullScreen()
+    app.processEvents()
+    assert layer._paint_unseen() is True
+    host.showNormal()
+    layer.stop()

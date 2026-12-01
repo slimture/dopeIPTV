@@ -1113,6 +1113,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # beside it, where the picture draws them (seek_slider.set_tip_host).
         for bar in (self.seek, self.fs_seek, self.local_buffer_seek, self.ts_slider):
             bar.set_tip_host(self._seek_tip_host)
+        # A film's, an episode's or a programme's bar says how far in the
+        # spot under the pointer is ("52:10") - it said nothing at all.
+        for bar in (self.seek, self.fs_seek):
+            bar.set_time_provider(lambda f, b=bar: self._bar_hover_time(b, f))
 
         # App-level filter for bare Left/Right seeking of a seekable video, so
         # it works even in the docked mini-player where focus is on the list
@@ -1188,6 +1192,21 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.video.setAccessibleName(tr("opt_video"))
         self._name_pause()
         self._apply_mute_icon()
+
+    def _bar_hover_time(self, bar, frac: float) -> str | None:
+        """The time under the pointer on the player's own bar: how far into
+        the film, episode or programme that spot is. Full screen on a live
+        channel's rewind buffer: the buffer's own clock, as its row says.
+        Nothing where the bar seeks nothing."""
+        if bar is self.fs_seek and self._seek_mode == "live":
+            fn = getattr(self.local_buffer_seek, "_time_for_frac", None)
+            return fn(frac) if fn is not None else None
+        if not getattr(self, "_seekable", False) or self._seek_mode in ("live", "timeline"):
+            return None
+        span = bar.maximum() - bar.minimum()
+        if span <= 0:
+            return None
+        return _format_time(bar.minimum() + max(0.0, min(1.0, frac)) * span)
 
     def _seek_tip_host(self) -> QWidget | None:
         """Where a floating bar's hover tip lives: beside the picture, among
@@ -2360,6 +2379,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._ld_refresh()
         # The big centre button stays up while paused and fades once playing.
         self._reveal_center()
+        # Drawn into the picture now: in full screen the window's own paint
+        # never comes on some desktops (GNOME), and the bar kept its Pause.
+        changed = getattr(self.video, "overlays_changed", None)
+        if changed is not None:
+            changed()
         self.paused_changed.emit(paused)
 
     # -- options menu ----------------------------------------------------------
