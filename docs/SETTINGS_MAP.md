@@ -135,7 +135,10 @@ or "Shared" and where the shared one lives. Nerd's rows only while it is on.
   network found its description, option `description` (not shown); how many
   connections at once (Xtream, M3U, Stalker), option `conn_limit`: left out
   for Automatic (what the provider says), 1-50, or `none` for no limit -
-  the person's word wins over the provider's
+  the person's word wins over the provider's; Recordings may use another
+  connection, option `rec_more` (`true`, left out when off - the default),
+  shown only while the limit is above 1: a scheduled recording opens no
+  connection of its own while dopeIPTV already uses one unless it is on
 - Connection, Load (Xtream and Stalker alone): TV, Movies and Series as
   chips, one always on; option `load_off`, the kinds turned off
   (core/source_load.py) - none stored while all three load

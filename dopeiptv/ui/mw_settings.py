@@ -292,7 +292,8 @@ class _SettingsSources:
                               account=self.account, saved=self.saved,
                               left=self.left, settings=self.win.settings,
                               refresh_state=lambda: self.win._source_refresh_state(pid),
-                              refresh_now=self.win.refresh_playlist)
+                              refresh_now=self.win.refresh_playlist,
+                              provider_limit=lambda: self.win._conn_provider_limit(pid))
         self.win._install_wheel_guard(src_page)
         shell.open_sub(src_page, under)
 

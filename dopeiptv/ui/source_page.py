@@ -252,6 +252,7 @@ class SourcePage(SourceFields, QScrollArea):
                  settings: Any = None,
                  refresh_state: Callable[[], dict] | None = None,
                  refresh_now: Callable[[], None] | None = None,
+                 provider_limit: Callable[[], int | None] | None = None,
                  parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("SourcePage")
@@ -260,6 +261,8 @@ class SourcePage(SourceFields, QScrollArea):
         self._store, self._nerd_on, self._settings = store, nerd_on, settings
         self._back, self._open_page, self._saved, self._left_cb = back, open_page, saved, left
         self._refresh_state, self._refresh_now = refresh_state, refresh_now
+        #: What the provider said its account allows, while known (None: not).
+        self._provider_limit = provider_limit
         self._building = True
         self._left = False
         self._changed = False
@@ -549,6 +552,25 @@ class SourcePage(SourceFields, QScrollArea):
                 row.hint_label.setText(tr("src_conn_none_hint" if none else "src_conn_limit_hint"))
         box.currentIndexChanged.connect(hint)
         hint()
+        self._build_rec_more(c, box)
+
+    def _build_rec_more(self, c: SettingsCard, limit_box: QComboBox) -> None:
+        """Whether a scheduled recording may open a connection of its own
+        while dopeIPTV uses one already (core/connections.rec_more): off by
+        default, shown only where the account allows more than one - the
+        number set here, else the provider's while it is known."""
+        more = self.rec_more_box = ToggleSwitch(connections.rec_more(self._options))
+        more.setAccessibleName(tr("src_rec_more"))
+        row = c.row(tr("src_rec_more"), more, tr("src_rec_more_hint"),
+                    search="recordings record another second connection kitchen")
+
+        def above_one() -> bool:
+            if self.kind.currentData() not in connections.OWN_KINDS:
+                return False
+            n = limit_box.currentData() or (self._provider_limit() if self._provider_limit else None)
+            return bool(n) and int(n) > 1
+        c.shown_if(row, above_one)
+        limit_box.currentIndexChanged.connect(lambda *_a: c.refresh())
 
     # -- Network (Nerd) ---------------------------------------------------------------------
 

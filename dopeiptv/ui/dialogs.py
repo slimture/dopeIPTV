@@ -473,6 +473,11 @@ class SourceFields:
                 value = connections.own_option(limit.currentData())
                 if value is not None:
                     options[connections.OWN_KEY] = value
+            # Whether its recordings may take another connection (rec_more).
+            more = getattr(self, "rec_more_box", None)
+            options.pop(connections.REC_MORE_KEY, None)
+            if more is not None and more.isChecked() and out["kind"] in connections.OWN_KINDS:
+                options[connections.REC_MORE_KEY] = "true"
         if out["kind"] == "satip":
             options = self._satip_options(options)
         if out["kind"] in MEDIA_KINDS:

@@ -157,6 +157,21 @@ class _ConnectionsMixin:
         mine = self._conn_limit() if account == self._conn_account(self._conn_source()) else None
         return mine or self._conn_ledger().limit(account)
 
+    def _conn_provider_limit(self, source: str) -> int | None:
+        """What *source*'s provider said its account allows, the person's own
+        number left out: the client's while it is the source in use, else
+        what it said while it was (a source page's Recordings switch)."""
+        try:
+            account = self._conn_account(source)
+            if account == self._conn_account(self._conn_source()):
+                n = getattr(getattr(self, "client", None), "max_connections", None)
+                if n:
+                    return int(n)
+            return self._conn_ledger().limit(account)
+        except Exception as e:      # counting must never stand in the way
+            log.debug("connections: the provider's limit not read: %s", e)
+            return None
+
     def _conn_own_limit(self, account: str) -> int | None:
         """The limit the person set on *account*'s sources (their own pages:
         connections.own_limit), None when left on Automatic."""

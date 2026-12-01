@@ -187,7 +187,8 @@ SIGN_INS = ("trakt_access_token", "simkl_access_token")
 #: A playlist's own options that do the same for its connections (its
 #: backup addresses, a certificate trusted for it, its own DNS server).
 RISKY_SOURCE = ("proxy", "headers", "rewrite", "udpxy", "catchup_template",
-                "backup_servers", "dns_url", "cert_pin", "tls_unchecked", "conn_limit")
+                "backup_servers", "dns_url", "cert_pin", "tls_unchecked", "conn_limit",
+                "rec_more")
 #: A playlist's options that are one setting with one of RISKY_SOURCE (as
 #: core/sync.py holds them back together): left out with it.
 _SOURCE_WITH = {"cert_pin": ("cert_pin_for",), "catchup_template": ("catchup_mode",),

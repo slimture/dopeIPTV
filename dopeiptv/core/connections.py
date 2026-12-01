@@ -19,7 +19,10 @@ It only counts and says: nothing here stops a stream. Unknown numbers
 
 The person may set a source's limit themselves (``own_limit``: a number,
 or no limit at all), and their word wins over the provider's; left on
-Automatic, the provider's is used as before.
+Automatic, the provider's is used as before. Where it allows more than
+one, a scheduled recording still takes no connection of its own while the
+app holds one already, unless the source says its recordings may
+(``rec_more``, ``rec_held_alone``).
 
 Two sources of one provider account - the same server and user name, added
 twice under other names or with other categories, or as Xtream and as its
@@ -52,6 +55,11 @@ OWN_KINDS = ("xtream", "m3u", "stalker")
 #: No limit, as a count: more than any account allows, so one more is never
 #: over it. None stays "not known", which asks first.
 NO_LIMIT = 1_000_000
+#: A source's option: its scheduled recordings may open a connection of
+#: their own while the app already holds one to the account ("true"); off -
+#: left out - by default, so a recording never takes the account's second
+#: connection unasked. Offered only where the limit is above 1.
+REC_MORE_KEY = "rec_more"
 
 
 @dataclass(frozen=True)
@@ -137,6 +145,22 @@ def account_own_limit(playlists: Iterable[dict], account: Mapping[str, str],
 def shown_limit(limit: int | None) -> int | None:
     """*limit* as a sentence says it: None for no limit (or none known)."""
     return limit if limit and limit < NO_LIMIT else None
+
+
+def rec_more(options: Mapping[str, Any] | None) -> bool:
+    """Whether a source's scheduled recordings may open a connection of
+    their own while the app already holds one to its account (*options*'
+    REC_MORE_KEY, "true"): off unless the person turned it on."""
+    raw = (options or {}).get(REC_MORE_KEY) if isinstance(options, Mapping) else None
+    return str(raw if raw is not None else "").strip().lower() == "true"
+
+
+def rec_held_alone(more: bool, own: int, limit: int | None) -> bool:
+    """A scheduled recording held for its source's word alone: the account
+    allows more than one (*limit* above 1), the app holds *own* of them
+    already, and its recordings may not take another (*more* off). With a
+    limit of 1 or none known the count holds it, as before."""
+    return not more and own > 0 and limit is not None and limit > 1
 
 
 def counted(kinds: Iterable[str]) -> list[tuple[str, int]]:

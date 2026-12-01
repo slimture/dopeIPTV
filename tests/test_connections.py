@@ -173,3 +173,19 @@ def test_a_limit_from_another_computer_waits_for_a_look():
                                   {"name": "N"})
     assert waits == {cn.OWN_KEY: cn.OWN_NONE}
     assert cn.OWN_KEY not in (taken.get("options") or {})
+
+def test_recordings_kept_off_another_connection_unless_the_source_says():
+    """rec_more: off unless "true"; rec_held_alone holds a recording only
+    where the account allows more than one and the app holds one already."""
+    assert not cn.rec_more(None) and not cn.rec_more({cn.REC_MORE_KEY: "yes"})
+    assert cn.rec_more({cn.REC_MORE_KEY: "true"}) and cn.rec_more({cn.REC_MORE_KEY: " TRUE "})
+    assert cn.rec_held_alone(False, 1, 2) and cn.rec_held_alone(False, 1, cn.NO_LIMIT)
+    assert not cn.rec_held_alone(True, 1, 2)            # the source lets them
+    assert not cn.rec_held_alone(False, 0, 2)           # nothing of the app's on it
+    assert not cn.rec_held_alone(False, 1, 1)           # one: the count holds it
+    assert not cn.rec_held_alone(False, 1, None)        # unknown: asked as before
+    from dopeiptv.core import backup, sync
+    assert cn.REC_MORE_KEY in backup.RISKY_SOURCE
+    _taken, waits = sync.hold_back({"name": "N", "options": {cn.REC_MORE_KEY: "true"}},
+                                   {"name": "N"})
+    assert waits == {cn.REC_MORE_KEY: "true"}
