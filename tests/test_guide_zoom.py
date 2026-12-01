@@ -602,14 +602,16 @@ def _child_env(tmp_path) -> dict:
 
 def test_guide_zoom(tmp_path):
     # One retry, as test_epg_grid: an offscreen GL context can fail to come
-    # up under load and kill the child before any check ran; a real failure
-    # fails both times.
+    # up under load and kill the child before any check ran - or leave the
+    # player without its picture, so a check fails that has nothing to do
+    # with the guide (Qt says so first); a real failure fails both times.
     for _attempt in (1, 2):
         out = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT,
                              env=_child_env(tmp_path), capture_output=True,
                              text=True, timeout=240)
         if "GUIDE_ZOOM_OK" in out.stdout:
             return
-        if "AssertionError" in out.stderr:
+        gl_down = "QOpenGLWidget is not supported" in out.stderr
+        if "AssertionError" in out.stderr and not gl_down:
             break
     raise AssertionError(out.stdout + out.stderr[-4000:])
