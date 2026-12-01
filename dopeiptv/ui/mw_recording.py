@@ -778,7 +778,9 @@ class _RecordingMixin(_TimeshiftMixin):
         """Why recording *j* over a connection of its own would be one too
         many now - (the account's Verdict or None, the box's tuners' Verdict
         or None, whether the account's limit is unknown while the app holds
-        a connection to it already) - or None when there is room."""
+        a connection to it already, whether its source keeps its recordings
+        off another connection - core/connections.rec_held_alone) - or None
+        when there is room."""
         uses_of = getattr(self, "_conn_uses", None)
         by_account = getattr(self, "_conn_by_account", None)
         if not callable(uses_of) or not callable(by_account):
@@ -809,9 +811,20 @@ class _RecordingMixin(_TimeshiftMixin):
         tuner = getattr(self, "_tuner_verdict", None)
         t = tuner(url, uses) if url and callable(tuner) else None
         unknown = not cap and own > 0
-        if v is None and t is None and not unknown:
+        alone = v is None and connections.rec_held_alone(self._rec_more(src), own, cap)
+        if v is None and t is None and not unknown and not alone:
             return None
-        return v, t, unknown
+        return v, t, unknown, alone
+
+    def _rec_more(self, source: str) -> bool:
+        """Whether *source*'s recordings may open another connection to its
+        account (its page's switch, core/connections.rec_more)."""
+        store = getattr(self, "playlist_store", None)
+        try:
+            pl = store.get(source) if store is not None and source else None
+        except Exception:
+            pl = None
+        return connections.rec_more((pl or {}).get("options"))
 
     def _rec_note_held(self, j: dict) -> None:
         """Said once as recording *j* starts to wait: a note that offers to
@@ -836,16 +849,19 @@ class _RecordingMixin(_TimeshiftMixin):
         if why is None:
             self.rec.tick()             # room now: it starts as it is
             return
-        v, t, unknown = why
+        v, t, unknown, *rest = why
+        alone = bool(rest and rest[0])
         parts = [tr("rec_held_what", title=str(j.get("title") or ""))]
         if v is not None:
             parts.append(self._conn_warning(v))
         elif unknown:
             parts.append(tr("conn_test_unknown"))
+        elif alone:
+            parts.append(tr("rec_held_alone"))
         if t is not None:
             parts.append(self._tuner_warning(t))
         idx = self._choice_dialog(
-            tr("conn_title" if v is not None or unknown else "tuner_title"),
+            tr("conn_title" if v is not None or unknown or alone else "tuner_title"),
             "\n\n".join(parts),
             [(tr("conn_anyway"), "normal"), (tr("rec_held_wait"), "primary")])
         go = idx == 0 and j.get("status") == "scheduled"

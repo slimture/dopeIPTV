@@ -305,8 +305,9 @@ class ServerRecorder(QObject):
         """OPEN, RIDE or HOLD for job *j*, due now. Its channel streamed by
         the server already: recorded from that buffer, no connection of its
         own (RIDE). Room on the account next to the restream's channels and
-        the server's other recordings: OPEN. Otherwise HOLD - never one
-        connection too many."""
+        the server's other recordings - and, where it allows more than one,
+        the source letting its recordings take another (_held_alone): OPEN.
+        Otherwise HOLD - never one connection too many."""
         pid = str(j.get("source") or "")
         sid = self._stream_of(j)
         if sid and self._ride(j, pid, sid):
@@ -322,10 +323,20 @@ class ServerRecorder(QObject):
         limit = max(0, int(self.server.limit(pid)))
         need = self.connections(pid)[0]
         self.server.restream.make_room(pid, need, idle_only=True)
-        if need + self.server.restream.in_use(pid) <= limit:
+        held = self.server.restream.in_use(pid)
+        if need + held <= limit and not self._held_alone(pid, need - 1 + held):
             return RecordingManager.OPEN
         j.pop("_opening", None)
         return RecordingManager.HOLD
+
+    def _held_alone(self, pid: str, others: int) -> bool:
+        """Source *pid*'s recordings kept off another connection while
+        *others* of the app's - recordings, channels a device watches - hold
+        one to its account already (core/connections.rec_held_alone): the
+        window's rule, the server's too."""
+        pl = self._source(pid) or {}
+        return connections.rec_held_alone(connections.rec_more(pl.get("options")), others,
+                                          self.server.known_limit(pid))
 
     def _ride(self, j: dict, pid: str, sid: str) -> bool:
         s = self.server.restream.session_of(pid, sid) or self.session_for(pid, sid)

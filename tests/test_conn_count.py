@@ -105,6 +105,7 @@ def test_a_recording_that_comes_due_waits_for_nothing(no_requests):
     w = _window(limit=2)
     _playing(w)
     w._rec_plays = lambda _j: False
+    w._rec_more = lambda _source: True                      # its source lets them
     j = {"id": "j1", "source": "a", "url": "http://p.example.com/live/u/p/9.ts",
          "status": "scheduled"}
     assert w._rec_may_open(j) == RecordingManager.OPEN       # 1 + 1 of 2

@@ -354,6 +354,30 @@ def test_a_recording_never_cuts_off_a_device_that_watches(served):
         r.close()
 
 
+def test_with_room_for_two_a_recording_takes_the_second_only_when_its_source_says(served,
+                                                                                   monkeypatch):
+    """The account allows two and a device watches one channel: the server's
+    recording of another waits while its source keeps recordings off another
+    connection (core/connections.rec_more, off by default) - the window's
+    rule - and opens once the source lets them."""
+    from dopeiptv.core import connections as cn
+    p = served.provider
+    served.srv._client_of("p1").max_connections = 2
+    served.srv._authed.add("p1")
+    options: dict = {}
+    monkeypatch.setattr(served.rec, "_source", lambda pid: dict(PL, options=options))
+    r = _watch(served.srv, f"/stream/p1/2?token={TOKEN}")
+    try:
+        job = _job(served.mgr, 1, "Film", p.base)
+        served.mgr.tick()
+        assert job["status"] == "scheduled" and job["_held"]
+        assert "/live/u/p/1.ts" not in p.connections
+        options[cn.REC_MORE_KEY] = "true"
+        served.mgr.tick()
+        assert spin(lambda: p.connections.get("/live/u/p/1.ts") == 1)
+    finally:
+        r.close()
+
 # -- carried on from a window that closes (core/rec_close.py) ----------------------------------
 
 def _own_connection(p: Provider, order: list, folder: Path):
