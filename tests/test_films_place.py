@@ -323,7 +323,10 @@ assert w._films_place_showing()                               # the place stays
 assert w.list_model.item_at(w.listw.currentIndex().row())["stream_id"] == 319   # the list follows
 assert "Film 19" in w._detail_name, w._detail_name           # the detail column shows it
 assert str((getattr(w, "_last_playback", None) or {}).get("key")) != "319"   # a click never plays
-assert w.d_continue.isHidden()                                # not under way: no Continue
+md = w.media_detail                                           # the film's form (detail_media)
+assert not md.isHidden() and md.title.text() == "Film 19", md.title.text()
+assert md.primary_kind() == "play" and md.bar.isHidden()      # not under way: Play, no bar
+assert w.play_mpv.isHidden()                                  # one Play: the form's, not the poster's
 assert not hasattr(w, "_film_page") and not hasattr(w, "_open_film_page")   # no page of its own
 
 # -- a double click plays it, through the window's path; Enter too ------------------------
@@ -345,20 +348,22 @@ assert str(w._last_playback["key"]) == "317", w._last_playback["key"]
 QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton,
                  pos=view.visualRect(view.model_.index(view.row_of("303"), 0)).center())
 app.processEvents()
-assert not w.d_continue.isHidden()
-assert w.d_continue_btn.text().strip() == tr("card_continue")
-assert abs(w.d_continue_bar.value() - 250) <= 2
-assert w.d_continue_left.text() == tr("home_min_left", n=75)
-w.d_continue_btn.click()
+assert md.primary_kind() == "continue"
+assert md.play.text().strip() == tr("card_continue")
+assert abs(md.bar.value() - 250) <= 2 and not md.bar.isHidden()
+assert md.left.text() == tr("home_min_left", n=75)
+md.play.click()
 app.processEvents()
 assert str(w._last_playback["key"]) == "303" and asked_resume == []
 if w.player is not None:
     assert starts[-1][1] == 1500, starts
+    if w.player.current_url:                                  # what plays reads Pause
+        assert md.primary_kind() == "pause", md.primary_kind()
 # Another film picked: its own detail, no Continue.
 QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton,
                  pos=view.visualRect(view.model_.index(view.row_of("311"), 0)).center())
 app.processEvents()
-assert w.d_continue.isHidden()
+assert md.primary_kind() == "play" and md.bar.isHidden()
 
 # -- from Continue: a double click goes on from where it stopped (one click
 # only picks while autoplay is off, as in the lists) -----------------------------------

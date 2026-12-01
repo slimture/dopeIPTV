@@ -1,0 +1,308 @@
+"""The detail column's forms (1.7.2): a film's, a series' or an episode's
+(ui/detail_media.py), a live channel's card and its programmes
+(ui/detail_channel.py), a cast member's page (ui/person_page.py), and the
+window's side of them (mw_detail_media, mw_detail_channel, mw_person):
+one rating, the cast once, nothing played by a pick, words as words."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+_REPO_ROOT = str(Path(__file__).resolve().parents[1])
+
+
+@pytest.fixture(scope="module")
+def app():
+    pytest.importorskip("PyQt6")
+    from PyQt6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
+# -- the film's form -------------------------------------------------------------------
+
+def test_the_film_form_shows_one_rating_and_its_own_words(app):
+    from PyQt6.QtCore import Qt
+
+    from dopeiptv.ui import a11y
+    from dopeiptv.ui.detail_media import MediaDetail
+    md = MediaDetail()
+    md.resize(420, 600)
+    md.show()
+    md.set_head("<b>Dune</b>", "2021 · 2 h 35 min", "")
+    assert md.title.text() == "<b>Dune</b>"                 # words, never markup
+    assert md.title.textFormat() == Qt.TextFormat.PlainText
+    assert md.rating.isHidden()
+    md.set_rating("7.8", "TMDB", "Rating on TMDB")
+    assert not md.rating.isHidden()
+    md.set_rating("", "", "")
+    assert md.rating.isHidden()
+    for kind, word in (("play", "Play"), ("continue", "Continue"), ("pause", "Pause"),
+                       ("episodes", "Episodes")):
+        md.set_primary(kind, word)
+        assert md.primary_kind() == kind and md.play.accessibleName() == word
+    md.set_download(None)
+    assert md.download.isHidden()
+    for kind in ("download", "ring", "paused", "alert", "check"):
+        md.set_download(kind, 0.4, "Words")
+        assert not md.download.isHidden() and md.download.kind == kind
+    md.set_toggles(None, True)
+    assert md.favorite.isHidden() and not md.later.isHidden() and md.later.isChecked()
+    md.set_extra(cast=True, more=True)
+    md.set_plot('A <img src="http://x/p.png"> plot')
+    assert md.plot.label.textFormat() == Qt.TextFormat.PlainText
+    assert a11y.unnamed(md) == [], a11y.unnamed(md)
+
+
+def test_the_cast_is_one_row_until_opened_and_clickable_only_with_tmdb(app):
+    from dopeiptv.ui.detail_media import CastGrid
+    grid = CastGrid()
+    grid.resize(300, 300)
+    grid.show()
+    people = [(f"Person {i}", f"Role {i}", None, i) for i in range(8)]
+    clicked = []
+    grid.person.connect(lambda n, i: clicked.append((n, i)))
+    grid.set_people(people)
+    app.processEvents()
+    shown = [t for t in grid.tiles if t.isVisibleTo(grid)]
+    assert 0 < len(shown) < 8 and not grid.toggle.isHidden()
+    grid.toggle.click()
+    assert all(t.isVisibleTo(grid) for t in grid.tiles)
+    grid.tiles[2].clicked.emit()
+    assert clicked == [("Person 2", 2)]
+    grid.set_people(people[:2], None, clickable=False)
+    grid.tiles[0].clicked.emit()
+    assert clicked == [("Person 2", 2)]                      # no page without TMDB
+    assert grid.tiles[0].toolTip() == ""
+    grid.set_people([])
+    assert grid.isHidden()
+
+
+# -- the channel's card and its programmes ---------------------------------------------
+
+def test_a_programme_to_come_offers_record_and_remind_only_while_the_keys_are_on_it(app):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+
+    from dopeiptv.ui.detail_channel import ProgrammeList
+    lst = ProgrammeList()
+    lst.resize(400, 400)
+    lst.show()
+    got = []
+    lst.record.connect(lambda d: got.append(("record", d)))
+    lst.menu.connect(lambda d, _at: got.append(("menu", d)))
+    lst.set_groups([("Later today", [
+        {"when": "20:00", "title": "Quiz", "kind": "later", "booked": None, "data": 0},
+        {"when": "21:00", "title": "News", "kind": "later", "booked": None, "data": 1},
+        {"when": "22:00", "title": "Film", "kind": "later", "booked": "rec", "data": 2}]),
+        ("Earlier today · archive", [
+            {"when": "08:00", "title": "Morning", "kind": "past", "booked": None, "data": 3}])])
+    app.processEvents()
+    first, later, booked, past = lst.rows
+    first.setFocus()                                   # the keys elsewhere
+    app.processEvents()
+    assert later.rec_btn.isHidden() and later.remind_btn.isHidden()
+    later.setFocus()
+    app.processEvents()
+    assert not later.rec_btn.isHidden() and not later.remind_btn.isHidden()
+    later.rec_btn.click()
+    assert got[-1] == ("record", 1)
+    QTest.keyClick(later, Qt.Key.Key_Return)
+    assert got[-1] == ("menu", 1)
+    assert not booked.mark.isHidden() and booked.mark.text()          # REC said
+    assert not past.watch_btn.isHidden() and past.rec_btn.isHidden()
+    lst.set_groups([("", [{"when": "1/1 10:00", "title": "Old", "kind": "old",
+                           "booked": None, "data": 4}])], note="Old guide")
+    (old,) = lst.rows
+    old.setFocus()
+    app.processEvents()
+    assert old.rec_btn.isHidden() and old.watch_btn.isHidden()
+
+
+def test_the_channel_card_hides_what_it_has_none_of(app):
+    from dopeiptv.ui.detail_channel import ChannelCard
+    card = ChannelCard()
+    card.show()
+    card.set_channel("SVT1", "Channel 1 · News")
+    card.set_now(None)
+    assert card.now.isHidden()
+    card.set_now("21:00 – 22:00", "<i>Rapport</i>", 0.5, "Words")
+    assert not card.now.isHidden() and card.now_title.text() == "<i>Rapport</i>"
+    card.set_actions(record=False, start=False, favorite=None, guide=False)
+    assert card._acts.isHidden()
+    card.set_actions(record=True, start=False, favorite=True, guide=True)
+    assert not card.record.isHidden() and card.start.isHidden() and card.favorite.isChecked()
+
+
+# -- a cast member's page ---------------------------------------------------------------
+
+def test_a_click_on_a_title_of_theirs_picks_it_and_never_plays(app):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+
+    from dopeiptv.ui.person_page import PersonPage, poster_card
+    page = PersonPage()
+    page.resize(700, 600)
+    page.show()
+    page.set_person("Jane Doe")
+    picked, played, back = [], [], []
+    page.picked.connect(picked.append)
+    page.activated.connect(played.append)
+    page.back_requested.connect(lambda: back.append(1))
+    page.set_counts(2, 0)
+    assert page.chips["vod"].isHidden() and page.chips["all"].isHidden()   # one kind: no chips
+    page.set_counts(2, 1)
+    assert not page.chips["vod"].isHidden() and not page.chips["series"].isHidden()
+    page.set_cards([poster_card("Film A", "2020", "", "vod:1", ({"stream_id": 1}, "vod")),
+                    poster_card("Show B", "2021", "", "series:2", ({"series_id": 2}, "series"))])
+    app.processEvents()
+    v = page.view
+    QTest.mouseClick(v.viewport(), Qt.MouseButton.LeftButton,
+                     pos=v.visualRect(v.model_.index(1, 0)).center())
+    app.processEvents()
+    assert picked and picked[-1][1] == "series" and played == []
+    QTest.keyClick(page, Qt.Key.Key_Escape)
+    assert back == [1]
+
+
+# -- the window's side --------------------------------------------------------------------
+
+_CHILD = r"""
+import os, tempfile, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp()
+from datetime import datetime, timedelta
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication
+app = QApplication.instance() or QApplication([])
+tmp = tempfile.mkdtemp()
+QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tmp)
+s = QSettings(os.path.join(tmp, "s.ini"), QSettings.Format.IniFormat)
+from dopeiptv.core.stores import PlaylistStore
+from dopeiptv.i18n import tr
+from dopeiptv.providers.client import DemoClient
+from dopeiptv.ui.main_window import MainWindow
+
+def settle(cond, secs=10):
+    end = time.time() + secs
+    while not cond() and time.time() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    app.processEvents()
+    assert cond(), "timed out"
+
+class FakeTmdb:
+    asked = []
+    def get(self, *a, **k): return None
+    def is_resolved(self, *a, **k): return False
+    def get_full(self, title, kind, cb): return None
+    def flush(self): pass
+    def resolve_person_id(self, name, cb):
+        self.asked.append(("id", name)); return 77
+    def get_person_credits(self, pid, cb):
+        self.asked.append(("credits", pid)); return ["Sintel", "Not In The Source"]
+    def __getattr__(self, name): return lambda *a, **k: None
+
+w = MainWindow(DemoClient(), s, PlaylistStore(s))
+w.cover.resolver = FakeTmdb()
+w.resize(1440, 900)
+w.show()
+settle(lambda: w.list_model.rowCount() > 0)
+md = w.media_detail
+
+# -- one rating: TMDB's in place of the provider's, never the other way ------------------
+film = {"stream_id": 902, "name": "Sintel", "rating": "6.1", "year": "2010"}
+w._current_key = w._item_key(film)
+w._detail_name = "Sintel"
+w._detail_frame("media", "Sintel")
+w._md_begin(film, "vod")
+assert not md.rating.isHidden() and md.rating.toolTip() == tr("detail_rating_provider"), md.rating.toolTip()
+w._apply_media_card({"rating": 7.4, "imdb_id": "tt1727587",
+                     "cast": [{"name": "Halina Reijn", "character": "Sintel", "person_id": 5,
+                               "profile_url": None}]})
+assert md.rating.toolTip() == tr("detail_rating_tmdb") and not md.imdb.isHidden()
+w._md_from_info({"rating": "3.0", "cast": "Someone Else, Another One", "plot": "A girl and a dragon."})
+assert md.rating.toolTip() == tr("detail_rating_tmdb")             # still TMDB's: one rating
+# -- the cast once: TMDB's, with the part each plays --------------------------------------
+assert [t.name for t in md.people.tiles] == ["Halina Reijn"], [t.name for t in md.people.tiles]
+assert md.people.tiles[0].role == "Sintel"
+assert md.plot.text() == "A girl and a dragon."
+import dopeiptv.core.xdg as xdg
+opened = []
+xdg.open_url = opened.append
+md.imdb.click()                                                    # the browser, nothing fetched
+assert opened == ["https://www.imdb.com/title/tt1727587/"], opened
+# -- a cast member's page: their titles at the source, a pick plays nothing ---------------
+before = (getattr(w, "_last_playback", None) or {}).get("key")
+place = w._place
+md.people.tiles[0].clicked.emit()
+assert w._person_page_showing()
+page = w._person_page
+settle(lambda: page.view.model_.rowCount() == 1)
+card = page.view.item_at(0)
+assert card.title == "Sintel", card.title
+assert ("credits", 5) in FakeTmdb.asked                           # by its TMDB id, no name lookup
+page.picked.emit(card.data)
+app.processEvents()
+assert w._detail_mode == "media" and md.title.text() == "Sintel" and w._md_elsewhere
+assert (getattr(w, "_last_playback", None) or {}).get("key") == before   # nothing played
+assert w._person_page_showing()                                     # the page stays
+w._leave_person_page()
+assert not w._person_page_showing() and w._place == place
+# A provider's name with no TMDB id is looked up first.
+w._open_person_page("Plain Name", None)
+assert ("id", "Plain Name") in FakeTmdb.asked
+w._pages_give_way()
+assert not w._person_page_showing()
+
+# -- a channel: its programmes under their days, a booked one marked ----------------------
+ch = {"name": "Kanal Ett", "stream_id": 7, "stream_icon": "", "category_id": "x"}
+w._current_key = w._item_key(ch)
+w._detail_frame("channel", "Kanal Ett")
+w._dc_begin(ch)
+now = datetime.now().astimezone().replace(second=0, microsecond=0)
+def entry(title, start, stop):
+    return {"_plain": True, "title": title, "description": title + " words",
+            "start_timestamp": int(start.timestamp()), "stop_timestamp": int(stop.timestamp())}
+later = now + timedelta(minutes=50)
+tomorrow = (now + timedelta(days=1)).replace(hour=20, minute=0)
+w.rec.jobs.append({"id": "j1", "status": "scheduled", "stream_key": "7",
+                   "prog_start": float(int(later.timestamp())), "title": "Next"})
+w._show_epg([entry("On now", now - timedelta(minutes=10), now + timedelta(minutes=20)),
+             entry("Next", later, later + timedelta(minutes=30)),
+             entry("Tomorrow's", tomorrow, tomorrow + timedelta(hours=1))], w._current_key)
+card = w.channel_card
+assert card.now_title.text() == "On now" and card.desc.text() == "On now words"
+heads = [p.accessibleName() for p in w.prog_list._parts if p not in w.prog_list.rows]
+assert tr("detail_tomorrow") in heads, heads
+rows = {r._full_title: r for r in w.prog_list.rows}
+assert rows["Next"].booked == "rec" and rows["Tomorrow's"].booked is None
+assert not card.record.isHidden()
+w.rec.jobs.pop()
+print("ok", flush=True)
+os._exit(0)
+"""
+
+
+def test_the_window_side_of_the_forms():
+    pytest.importorskip("PyQt6")
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen",
+               PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    out = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT, env=env,
+                         capture_output=True, text=True, timeout=180)
+    assert out.returncode == 0 and out.stdout.strip().endswith("ok"), \
+        out.stdout[-3000:] + out.stderr[-4000:]
+
+
+def test_a_cast_members_part_from_tmdb_is_one_short_line():
+    from dopeiptv.providers.metadata import ROLE_MAX, _role
+    assert _role("  Paul\n Atreides ") == "Paul Atreides"
+    assert _role(None) == "" and _role(5) == ""
+    assert len(_role("x" * 500)) == ROLE_MAX
+

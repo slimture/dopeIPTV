@@ -157,9 +157,11 @@ out["movies_card_pills"] = list(card.pills)
 m = QMenu()
 w._dl_item_menu(m, film, "vod")
 out["menu_after"] = [a.text() for a in m.actions() if a.text()]
-# -- under the poster -------------------------------------------------------------
+# -- the detail column's film form: its Download button as the download stands -----
 w._dl_detail_show(film, "movie")
-out["detail"] = [w.d_dl.isVisibleTo(w), w.d_dl_label.text(), w.d_dl_btn.text()]
+md = w.media_detail
+out["detail"] = [not md.download.isHidden(), md.state.text(), md.download.accessibleName(),
+                 md.download.kind]
 # -- the place ---------------------------------------------------------------------
 w._show_place("dl")
 pump(10)
@@ -362,8 +364,9 @@ def test_a_film_downloaded_from_its_menu_is_marked_everywhere(seen):
     assert seen["file"] == os.path.join("Downloads", "Movies", "Hemma (2021).mp4")
     assert seen["pill"] == ["dl"] and "dl" in seen["movies_card_pills"]
     assert "Delete download" in seen["menu_after"] and "Download" not in seen["menu_after"]
-    shown, words, button = seen["detail"]
+    shown, words, button, kind = seen["detail"]
     assert shown and words.startswith("Downloaded · ") and button == "Delete download"
+    assert kind == "check"                          # drawn as downloaded
 
 
 def test_the_downloaded_place(seen):

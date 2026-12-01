@@ -257,10 +257,10 @@ assert nn is not None and nn.title == "Nordic Show", nn
 assert epgmod.epg_cache_path("b") not in downloads, downloads
 pick("Vegas Nordic")
 pump()
-assert w.now_title.text() == "Nordic Show", w.now_title.text()
+assert w.channel_card.now_title.text() == "Nordic Show", w.channel_card.now_title.text()
 # ...and, the row resting there, the programme's words too - read from
 # Nordic's own guide on disk for that row alone, never downloaded.
-settle(lambda: w.now_desc.text().startswith("Nordic Show tonight"), what="the programme's words")
+settle(lambda: w.channel_card.desc.text().startswith("Nordic Show tonight"), what="the programme's words")
 assert list((w._sa_sources._texts.get("b") or {})) == [es.play_key("b", 8)]
 assert all(not d for d in w._xs_tables["b"].schedule(vegas)[3])    # the list's table keeps none
 # Its guide written down a channel at a time beside its copy, for the rows
@@ -468,9 +468,9 @@ def local(minutes):
     return (GUIDE_NOW + timedelta(minutes=minutes)).astimezone().strftime("%H:%M")
 
 
-settle(lambda: w.now_title.text() == "Earlier Show", what="on now in Nordic's own time")
-assert local(-30) in w.now_time.text() and local(50) in w.now_time.text(), w.now_time.text()
-settle(lambda: w.now_desc.text().startswith("Earlier tonight"), what="its words at its shift")
+settle(lambda: w.channel_card.now_title.text() == "Earlier Show", what="on now in Nordic's own time")
+assert local(-30) in w.channel_card.now_time.text() and local(50) in w.channel_card.now_time.text(), w.channel_card.now_time.text()
+settle(lambda: w.channel_card.desc.text().startswith("Earlier tonight"), what="its words at its shift")
 nn, _at = w.delegate._now_next(w.list_model.items()[row_of("Vegas Nordic")])
 assert nn is not None and nn.title == "Earlier Show", nn
 s.setValue("nerd_enabled", "false")

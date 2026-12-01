@@ -23,6 +23,15 @@ _BRACKETED = re.compile(r"[\[({][^\])}]*[\])}]")
 #: A bare year, in brackets or not, with the spaces round it - the spaces
 #: before it taken from where their run begins, never from inside it.
 _YEAR_LEFT = re.compile(r"(?:(?<!\s)\s++)?\(?\b(19|20)\d{2}\b\)?\s*+")
+#: A cast member's part, as long as the detail column keeps it.
+ROLE_MAX = 80
+
+
+def _role(value: object) -> str:
+    """The part a cast member plays, as TMDB writes it: text, one line,
+    at most ROLE_MAX characters."""
+    text = " ".join(value.split()) if isinstance(value, str) else ""
+    return text[:ROLE_MAX]
 
 
 def without_brackets(text: str, repl: str = " ") -> str:
@@ -198,6 +207,7 @@ class TmdbClient:
             profile_path = c.get("profile_path")
             cast.append({
                 "name": name,
+                "character": _role(c.get("character")),
                 "person_id": c.get("id"),
                 "profile_url": (f"{self.PROFILE_IMG_BASE}{profile_path}"
                                 if profile_path else None),
@@ -320,6 +330,7 @@ class TmdbClient:
             profile_path = c.get("profile_path")
             cast.append({
                 "name": name,
+                "character": _role(c.get("character")),
                 "person_id": c.get("id"),
                 "profile_url": (f"{self.PROFILE_IMG_BASE}{profile_path}"
                                 if profile_path else None),

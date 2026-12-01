@@ -1210,6 +1210,19 @@ class EpgGrid(QWidget):
         self.view.horizontalScrollBar().setValue(
             max(0, int(x - self.CH_COL_W - 40)))
 
+    def scroll_to_channel(self, ch: dict) -> bool:
+        """The row of *ch* - by its stream id, else its name - brought into
+        view (the detail column's Show in the guide). False: not here."""
+        sid, name = ch.get("stream_id"), ch.get("name")
+        row = next((i for i, (c, _b) in enumerate(self._rows)
+                    if (sid is not None and str(c.get("stream_id")) == str(sid))
+                    or (sid is None and name and c.get("name") == name)), None)
+        if row is None:
+            return False
+        y = self.HEADER_H + row * self.ROW_H
+        self.view.verticalScrollBar().setValue(max(0, int(y - self.HEADER_H - self.ROW_H)))
+        return True
+
     def _scroll_to_playing(self) -> None:
         """Scroll vertically back to the row of the channel you're watching."""
         row = getattr(self, "_playing_row", None)

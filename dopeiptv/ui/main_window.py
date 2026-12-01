@@ -85,6 +85,9 @@ from .mw_follow import _FollowMixin
 from .mw_pane_follow import _PaneFollowMixin, from_pane
 from .mw_place_tv import _PlaceTvMixin
 from .mw_detail import _DetailMixin
+from .mw_detail_channel import _DetailChannelMixin
+from .mw_detail_media import _DetailMediaMixin
+from .mw_person import _PersonMixin
 from .mw_nav import _NavMixin
 from .mw_source_label import _SourceLabelMixin
 from .mw_mpris import _MprisMixin
@@ -159,7 +162,8 @@ class _CloseClock:
 
 
 class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
-                 _ContextMenuMixin, _FavoritesMixin, _DetailMixin, _RemindersMixin,
+                 _ContextMenuMixin, _FavoritesMixin, _DetailMixin, _DetailMediaMixin,
+                 _DetailChannelMixin, _PersonMixin, _RemindersMixin,
                  _BusyMixin, _UpdatesMixin, _SearchMixin, _SidebarMixin,
                  _NavMixin, _SourceLabelMixin, _ShortcutsMixin, _PaletteMixin, _OnboardingMixin, _SortMixin,
                  _ListsMixin,
@@ -697,6 +701,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._overlay_state(), "play")
         self.play_mpv.setIcon(self._overlay_glyph(size, glyph))
         self.play_mpv.setIconSize(QSize(size, size))
+        # A film's form has its own Play / Continue / Pause (mw_detail_media).
+        self._md_sync_primary()
 
     def _on_paused_changed(self, paused: bool) -> None:
         self._apply_play_icon()
@@ -3979,13 +3985,6 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not self._rec_close_go_on():
             event.ignore()
             return
-        # Close the non-modal cast panel first: as a separate top-level
-        # window it would otherwise keep the app alive (quitOnLastWindowClosed
-        # never fires) and leave the process hanging after the main window
-        # closes.
-        d = getattr(self, "_cast_dialog", None)
-        if d is not None:
-            d.close()
         # Bring a detached player home first so mpv teardown acts on the widget
         # in the main window, not one owned by a separate pop-out window.
         self._exit_popout_if_active()

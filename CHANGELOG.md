@@ -101,7 +101,28 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Changed
 
-- TV, Movies and Series have one header of the same kind: the filter, the
+- The column under the video, new: a film, a series or an episode shows its
+  poster, title, one line of what it is, one rating - TMDB's, else the
+  provider's, its tooltip saying whose (the provider's and TMDB's side by
+  side said two different things) - an IMDb link that opens the browser,
+  the director and how far you got, then one row: Play, Continue from where
+  you stopped or Pause while it plays (Episodes for a series), Download with
+  its own state drawn, Favorite, Watch later, Cast to TV and More - the
+  list's own menu. The plot in three lines with More; the cast once, as
+  photos with the part each plays (TMDB's; else the provider's names) - it
+  was there twice, as photos and as names. A cast member's titles at the
+  source open as a page where the list is instead of a window on top: a
+  click picks one, a double click or Enter plays or opens it, nothing
+  starts by itself, Back goes to where you were. A live channel shows a
+  card: its line (number where the lists show numbers, category, how far
+  back its archive goes), what is on now with the minutes left and its
+  description, Record this programme, From the start (with an archive),
+  Favorite and Show in the guide on the channel's row; the programmes after
+  it under Later today, Tomorrow and the weekday, earlier today's under the
+  archive with Watch, Record and Remind me on a programme to come while the
+  pointer or the keys are on it, a booked one marked REC or with the bell.
+  A station, a track or a recording shows as before.
+
   sort, a size, Grid / List, and the buttons that hide the categories and
   give the player the room, at its end. The title is the place's own name
   while All is picked. On a narrow pane the size steps aside first, then

@@ -202,7 +202,7 @@ pump(20)
 out["film_play"] = {"url": plays[-1] if plays else None, "status": w.count_lbl.text(),
                     "history": [(e.get("_url"), e.get("_kind")) for e in w.history.items()]}
 w._dl_detail_show(row, "movie")
-out["film_detail"] = w.d_dl_label.text()
+out["film_detail"] = w.media_detail.state.text()
 # TV mode's and the phone's way to a film take the download's path too.
 w.player.current_url = None
 w._playing_key = None

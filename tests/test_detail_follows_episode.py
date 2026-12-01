@@ -31,7 +31,7 @@ channel = {"name": "Kanal Ett", "stream_id": 7, "stream_icon": ""}
 w._current_key = w._item_key(channel)
 w._show_detail(channel)
 assert w._detail_name == "Kanal Ett", w._detail_name
-assert w.d_logo.width() == w.POSTER_SIZE_LIVE[0]
+assert w._detail_mode != "media" and w.d_logo.width() < w.POSTER_SIZE_MEDIA[0]
 
 w.series_ctx = None
 w._detail_follow_episode({"id": 5, "name": "Pilot"}, "ep-5")
@@ -41,7 +41,8 @@ w.series_ctx = {"name": "Example Show", "cover": ""}
 w._detail_follow_episode({"id": 5, "name": "Pilot"}, "ep-5")
 assert w._current_key == "ep-5", w._current_key
 assert w._detail_name == "Pilot", w._detail_name
-assert w.d_logo.width() == w.POSTER_SIZE_MEDIA[0], "a series' poster, not a channel's logo"
+assert w._detail_mode == "media" and w.d_logo.width() == w.POSTER_SIZE_MEDIA[0], \
+    "a series' poster, not a channel's logo"
 assert w.d_logo.text() == "E", w.d_logo.text()
 print("ok", flush=True)
 # Out at once, as the other window children: a guide still loading on the
@@ -122,7 +123,7 @@ idle(0.5)
 channel = {"name": "Kanal Ett", "stream_id": 7, "stream_icon": ""}
 w._current_key = w._item_key(channel)
 w._show_detail(channel)
-assert w.d_logo.width() == w.POSTER_SIZE_LIVE[0]
+assert w._detail_mode != "media" and w.d_logo.width() < w.POSTER_SIZE_MEDIA[0]
 
 # -- a series opened (a click in the Series place, a row, Now playing): its
 #    poster at once, not the channel's logo left from before ------------------
@@ -135,7 +136,11 @@ settle(lambda: bool(w._sp_seasons))
 page = w._series_page
 idle(0.5)
 assert asked == [130], f"series_info asked more than once: {asked}"
-assert w.media_plot.text() == "The series.", w.media_plot.text()
+# The episode picked on the page: its series' name over its own words.
+md = w.media_detail
+assert md.title.text() == "Show 30", md.title.text()
+assert md.plot.text() == "A plot.", md.plot.text()             # the episode's own plot
+assert "E" in md.line.text(), md.line.text()                     # "S1 E1 · Ep 1"
 cur = page.view.current_item()
 assert cur is not None and w._current_key == cur["id"], (w._current_key, cur)
 
@@ -167,7 +172,7 @@ assert w._current_key == "1001" and w._overlay_state() == "play", w._overlay_sta
 w._leave_series_page()
 w._current_key = w._item_key(channel)
 w._show_detail(channel)
-assert w.d_logo.width() == w.POSTER_SIZE_LIVE[0]
+assert w._detail_mode != "media" and w.d_logo.width() < w.POSTER_SIZE_MEDIA[0]
 w._jump_to_now_playing()
 settle(lambda: w._series_page_showing())
 idle(0.5)

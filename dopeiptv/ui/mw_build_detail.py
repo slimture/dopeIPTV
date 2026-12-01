@@ -3,17 +3,18 @@ ui/mw_build.py's ``_BuildMixin``): the pane and its focus-mode strip
 (``_build_detail_pane``), the cast card in the video's place
 (``_build_cast_card``), the docked player and what the window hears from it
 (``_build_player``), the info column under the video that scrolls
-(``_build_info_column``), the poster, Now playing and a film's synopsis
-(``_build_detail_header``), and a film's Continue, the cast's photos and the
-programme list (``_build_detail_lists``). main_window.py's ``_build_ui``
-calls them in the order they were always made; moved out of it as they were.
+(``_build_info_column``), the poster with the plain form's words, a film's
+form (ui/detail_media.py) and a channel's card (ui/detail_channel.py)
+(``_build_detail_header``), and a channel's programmes
+(``_build_detail_lists``). main_window.py's ``_build_ui`` calls them in the
+order they were always made.
 """
 
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea,
+    QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
     QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -22,6 +23,8 @@ from . import a11y
 from ..media.embedded import EmbeddedPlayer
 from ..media.players import embedded_playback_supported
 from .cast_card import CastCard
+from .detail_channel import ChannelCard, ProgrammeList
+from .detail_media import MediaDetail
 from .player_resize import PlayerResizeHandle
 from .theme import P
 
@@ -267,6 +270,7 @@ class _BuildDetailMixin:
 
         left_col = QVBoxLayout()
         left_col.setSpacing(8)
+        self._detail_left_col = left_col
         self.d_logo = QLabel()
         self.d_logo.setFixedSize(84, 84)
         self.d_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -275,25 +279,17 @@ class _BuildDetailMixin:
             "font-size:30px; font-weight:700;")
         # Pin every item in this column to the left edge. Without an
         # explicit alignment a fixed-size widget (the poster) is centered
-        # in the column's full width, which is what made the poster look
-        # centered under the mini player instead of left-aligned.
+        # in the column's full width. The poster moves into the film's or
+        # the channel's form as they show (mw_detail_media._detail_set_mode).
         left_col.addWidget(self.d_logo, 0, Qt.AlignmentFlag.AlignLeft)
-
-        # Movie/series rating, linked to IMDb when TMDB has the id. Sits
-        # directly under the poster with no card/border around it - the
-        # rating is a single line of text and doesn't need its own box.
-        self.media_rating_lbl = QLabel("")
-        self.media_rating_lbl.setOpenExternalLinks(True)
-        self.media_rating_lbl.setStyleSheet("font-size:13px; font-weight:600;")
-        self.media_rating_lbl.hide()
-        left_col.addWidget(self.media_rating_lbl, 0, Qt.AlignmentFlag.AlignLeft)
 
         # Icon-only play button, laid over the poster/logo itself (a child of
         # d_logo, centred on it) rather than sitting below it - the familiar
         # "play overlay on the artwork" pattern. The triangle is drawn as an
         # icon (perfectly centred, unlike the off-centre ▶ text glyph) and
         # follows the theme accent; _position_play_over_poster keeps it centred
-        # when the poster size changes.
+        # when the poster size changes. A film's form has its own Play
+        # instead (hidden there).
         self.play_mpv = QPushButton(self.d_logo, objectName="PlayGhost")
         self.play_mpv.setToolTip(tr("tooltip_play_in_mpv"))
         self.play_mpv.setAccessibleName(tr("tooltip_play_in_mpv"))
@@ -309,47 +305,10 @@ class _BuildDetailMixin:
         left_col.addStretch(1)
         header_row.addLayout(left_col)
 
-        # "Now playing" sits beside the logo instead of stacked below it -
-        # the channel name is already visible in the middle list, the
-        # window title bar, and the mini player's own control bar.
-        self.now_card = QFrame(objectName="NowCard")
-        nc = QVBoxLayout(self.now_card)
-        nc.setContentsMargins(16, 14, 16, 14)
-        nc.setSpacing(8)
-        self.now_time = QLabel("", objectName="NowTime")
-        self.now_title = QLabel("", objectName="NowTitle")
-        self.now_title.setWordWrap(True)
-        self.now_bar = QProgressBar(objectName="EpgBar")
-        self.now_bar.setTextVisible(False)
-        self.now_bar.setRange(0, 100)
-        self.now_desc = QLabel("", objectName="NowDesc")
-        self.now_desc.setWordWrap(True)
-        # The guide's title and description: words, never markup.
-        for lbl in (self.now_title, self.now_desc):
-            lbl.setTextFormat(Qt.TextFormat.PlainText)
-        for w in (self.now_time, self.now_title, self.now_bar, self.now_desc):
-            nc.addWidget(w)
-        self.now_card.hide()
-        # Right-click the "now" card to record/remind the current programme.
-        self.now_card.setContextMenuPolicy(
-            Qt.ContextMenuPolicy.CustomContextMenu)
-        self.now_card.customContextMenuRequested.connect(
-            lambda pos: self._current_epg and self._epg_programme_menu(
-                self._current_epg, self.now_card.mapToGlobal(pos)))
-        header_row.addWidget(self.now_card, 1, Qt.AlignmentFlag.AlignTop)
-
-        # Movie/series synopsis + metadata, shown to the *right* of the
-        # poster (only one of now_card / media_info is ever visible, since
-        # live channels use now_card and VOD/series use this). Its height is
-        # pinned to the poster's height in _show_detail so the box bottom
-        # lines up with the poster's bottom, with the text scrolling inside.
-        # A plain box, NOT a scroll area. It used to be one, pinned to the
-        # poster's height so their bottoms lined up, with a long synopsis
-        # scrolling inside - which put a second scrollbar inside the panel's
-        # own. Two nested scroll regions are miserable to use: the wheel
-        # (and a trackpad especially) gets caught by whichever is under the
-        # pointer, and the panel refuses to move. One scroll region for the
-        # whole column; this box grows and the column scrolls.
+        # A station's, a track's or a recording's words beside the poster
+        # (the plain form; a film and a channel have forms of their own).
+        # A plain box, NOT a scroll area: one scroll region for the whole
+        # column - this box grows and the column scrolls.
         self.media_info = QFrame(objectName="MediaInfo")
         self._style_media_info()
         mi = QVBoxLayout(self.media_info)
@@ -361,81 +320,36 @@ class _BuildDetailMixin:
             Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.media_meta = QLabel("", objectName="DetailMeta")
         self.media_meta.setWordWrap(True)
-        self.media_meta.setTextFormat(Qt.TextFormat.RichText)
-        self.media_meta.setOpenExternalLinks(False)
-        self.media_meta.linkActivated.connect(self._on_cast_link)
+        self.media_meta.setTextFormat(Qt.TextFormat.PlainText)
         mi.addWidget(self.media_plot)
         mi.addWidget(self.media_meta)
         self.media_info.hide()
-        # Top-aligned with the poster; its fixed height (set per-selection in
-        # _show_detail to the poster height) makes the bottoms line up too.
         header_row.addWidget(self.media_info, 1, Qt.AlignmentFlag.AlignTop)
         header_row.setAlignment(Qt.AlignmentFlag.AlignTop)
         il.addLayout(header_row)
 
+        # A film's, a series' or an episode's form (mw_detail_media), and a
+        # live channel's card (mw_detail_channel).
+        md = self.media_detail = MediaDetail()
+        md.primary_clicked.connect(self._md_primary)
+        md.download_clicked.connect(self._dl_detail_clicked)
+        md.favorite_toggled.connect(self._md_favorite)
+        md.later_toggled.connect(self._md_later)
+        md.cast_clicked.connect(self._md_cast)
+        md.more_clicked.connect(self._md_more)
+        md.imdb_clicked.connect(self._md_imdb)
+        md.person_clicked.connect(self._md_person)
+        md.hide()
+        il.addWidget(md)
+        self.channel_card = ChannelCard()
+        self.channel_card.hide()
+        il.addWidget(self.channel_card)
+
     def _build_detail_lists(self, il: QVBoxLayout) -> None:
-        # A film under way: Continue from where it stopped, how far it got
-        # and the time left (mw_detail._detail_film_continue).
-        self.d_continue = QWidget(objectName="DetailContinue")
-        dc = QHBoxLayout(self.d_continue)
-        dc.setContentsMargins(0, 0, 0, 0)
-        dc.setSpacing(12)
-        self.d_continue_btn = QPushButton("  " + tr("card_continue"), objectName="Primary")
-        self.d_continue_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.d_continue_btn.clicked.connect(self._detail_film_go_on)
-        dc.addWidget(self.d_continue_btn)
-        dcol = QVBoxLayout()
-        dcol.setSpacing(4)
-        self.d_continue_left = QLabel("", objectName="DetailMeta")
-        self.d_continue_bar = QProgressBar(objectName="EpgBar")
-        self.d_continue_bar.setTextVisible(False)
-        self.d_continue_bar.setRange(0, 1000)
-        self.d_continue_bar.setFixedHeight(4)
-        dcol.addWidget(self.d_continue_left)
-        dcol.addWidget(self.d_continue_bar)
-        dc.addLayout(dcol, 1)
-        self.d_continue.hide()
-        il.addWidget(self.d_continue)
-        # A film's or an episode's download: "Downloaded · 1.4 GB" and
-        # Delete download, how far it got, or Download (mw_downloads).
-        self._build_dl_detail(il)
-
-        self.cast_scroll = QScrollArea()
-        a11y.unfocused(self.cast_scroll)        # Tab goes to the actors in it
-        self.cast_scroll.setWidgetResizable(True)
-        self.cast_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.cast_scroll.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.cast_scroll.setVerticalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.cast_scroll.setFixedHeight(110)
-        self.cast_scroll.setStyleSheet(
-            "QScrollBar:horizontal { height: 5px; background: transparent; }"
-            "QScrollBar::handle:horizontal { border-radius: 2px; }"
-            "QScrollBar::add-line:horizontal, "
-            "QScrollBar::sub-line:horizontal { width: 0; }"
-        )
-        self.cast_holder = QWidget()
-        self.cast_lay = QHBoxLayout(self.cast_holder)
-        self.cast_lay.setContentsMargins(2, 2, 2, 2)
-        self.cast_lay.setSpacing(12)
-        self.cast_lay.addStretch()
-        self.cast_scroll.setWidget(self.cast_holder)
-        self.cast_scroll.hide()
-        il.addWidget(self.cast_scroll)
-
-        self.epg_scroll = QScrollArea()
-        a11y.unfocused(self.epg_scroll)         # ...and to the programmes
-        self.epg_scroll.setWidgetResizable(True)
-        self.epg_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.epg_holder = QWidget(objectName="EpgHolder")
-        self.epg_lay = QVBoxLayout(self.epg_holder)
-        self.epg_lay.setContentsMargins(0, 0, 0, 0)
-        self.epg_lay.setSpacing(8)
-        self.epg_lay.addStretch()
-        self.epg_scroll.setWidget(self.epg_holder)
-        # Keep a useful strip of the programme list: when the pane is shorter
-        # than everything needs, the OUTER info column starts scrolling instead
-        # of the EPG being squashed to nothing.
-        self.epg_scroll.setMinimumHeight(140)
-        il.addWidget(self.epg_scroll, 1)
+        # A live channel's programmes after what is on now, under their
+        # days (mw_detail_channel); the column scrolls, the list does not.
+        self.prog_list = ProgrammeList()
+        self.prog_list.hide()
+        il.addWidget(self.prog_list)
+        self._dc_wire()
+        il.addStretch(1)

@@ -162,12 +162,13 @@ class _PlacesMixin:
 
     def _pages_give_way(self) -> None:
         """The pages over a place's list - the Guide, Search, a series', a
-        place's own - give way to the middle pane's list (the central
+        cast member's, a place's own - give way to the middle pane's list (the central
         stack's too, unless TV mode holds the window); a place's own page
         is shown again by its hook."""
         self._close_guide_page()
         self._close_series_page()
         self._close_search_page()
+        self._close_person_page()
         # A place's own pages close through their own way out, so what they
         # forget on leaving (Mine's search while viewing privately) is forgotten.
         for close in ("_close_mitt_page", "_close_dl_page"):

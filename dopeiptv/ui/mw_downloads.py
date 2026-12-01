@@ -5,7 +5,7 @@ ui/downloads_place.py draws their place).
   list's, the series page's, the Movies place's - it is the list's menu),
   "Download this season" and "Download all episodes" on a series page's ⋯
   and "Download all episodes" on a series' row; the detail column's own
-  button under the poster. Never while viewing privately; for a kids profile
+  Download button. Never while viewing privately; for a kids profile
   only what its lists show (``_dl_allowed``). A download takes a connection
   to the provider: with something else of the app's on the account and its
   limit full or not known, the person is asked first - now anyway, or once
@@ -25,8 +25,9 @@ ui/downloads_place.py draws their place).
   Cancel, a click opens the place), a word when one is done and a message
   when one failed (why, in the person's words: ``WHY_KEYS``); the
   Downloaded pill on the Movies and Series places' cards, a series page's
-  episodes and Mine's films (``_dl_pills``); "Downloaded · 1.4 GB" with
-  Delete download under the poster (``_dl_detail_show``) - each as the
+  episodes and Mine's films (``_dl_pills``); the detail column's
+  Download button drawn as the download stands, "Downloaded · 1.4 GB"
+  beside the poster (``_dl_detail_show``) - each as the
   folder's last read found it, never a look at the disk while painting
   (``_dl_find``; the file is looked at once, as it plays: ``_dl_on_disk``);
   the Downloaded
@@ -57,7 +58,7 @@ from typing import Any
 
 from PyQt6 import sip
 from PyQt6.QtCore import QPoint, Qt, QTimer
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QMenu, QPushButton, QWidget
+from PyQt6.QtWidgets import QMenu
 
 from ..core import connections, offline, picture_files, places, privacy
 from ..core import downloads as dl
@@ -1033,37 +1034,19 @@ class _DownloadsMixin:
 
     # -- the column under the video ----------------------------------------------------------------
 
-    def _build_dl_detail(self, il) -> None:
-        """Under the poster: "Downloaded · 1.4 GB" and Delete download, how
-        far it downloads, or Download (mw_build_detail, after Continue)."""
-        box = QWidget(objectName="DetailDownload")
-        lay = QHBoxLayout(box)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(10)
-        self.d_dl_label = QLabel("", objectName="DetailMeta")
-        self.d_dl_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.d_dl_label.setWordWrap(True)
-        # Its words from the start (a screen reader never meets it nameless);
-        # what it does is said again as the row changes (_dl_detail_show).
-        self.d_dl_btn = QPushButton(tr("dl_download"))
-        self.d_dl_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.d_dl_btn.clicked.connect(self._dl_detail_clicked)
-        lay.addWidget(self.d_dl_label, 1)
-        lay.addWidget(self.d_dl_btn, 0)
-        box.hide()
-        il.addWidget(box)
-        self.d_dl = box
-
     def _dl_detail_show(self, row: Any = None, kind: str = "", series: Any = None) -> None:
-        """What the column says of a film's or an episode's download (None:
-        nothing - another kind of row)."""
-        box = getattr(self, "d_dl", None)
-        if box is None:
+        """What the detail column's film form says of a film's or an
+        episode's download (None: nothing - another kind of row): its
+        button drawn as the download stands - to download, how far, paused,
+        failed, downloaded - with what a click does, and in words beside
+        the poster."""
+        show = getattr(self, "_md_download", None)
+        if show is None:
             return
         if not isinstance(row, dict) or kind not in dl.KINDS \
                 or not self._dl_allowed(kind, row, series):
             self._dl_detail_of = None
-            box.hide()
+            show(None)
             return
         self._dl_detail_of = (row, kind, series)
         hit = self._dl_find(kind, row)
@@ -1072,20 +1055,19 @@ class _DownloadsMixin:
             text = tr("dl_downloaded_size", size=size_text(hit.size))
             if offline.on():
                 text = f"{tr('offline_mark')} · {text}"     # offline mode: said by it
-            self.d_dl_label.setText(text)
-            self.d_dl_btn.setText(tr("dl_delete"))
+            show("check", 1.0, tr("dl_delete"), text)
         elif job is not None:
-            self.d_dl_label.setText(self._dl_state_text(job))
-            self.d_dl_btn.setText(tr("dl_retry") if job.state == dl.FAILED
-                                  else tr("dl_resume") if job.state == dl.PAUSED
-                                  else tr("dl_cancel"))
+            frac = float(job.progress or 0.0)
+            if job.state == dl.FAILED:
+                show("alert", frac, tr("dl_retry"), self._dl_state_text(job))
+            elif job.state == dl.PAUSED:
+                show("paused", frac, tr("dl_resume"), self._dl_state_text(job))
+            else:
+                show("ring", frac, tr("dl_cancel"), self._dl_state_text(job))
+        elif not self._dl_active() or privacy.private():
+            show(None)
         else:
-            if not self._dl_active() or privacy.private():
-                box.hide()
-                return
-            self.d_dl_label.setText("")
-            self.d_dl_btn.setText(tr("dl_download"))
-        box.show()
+            show("download", 0.0, tr("dl_download"), "")
 
     def _dl_detail_clicked(self) -> None:
         shown = self._dl_detail_of

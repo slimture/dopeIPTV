@@ -1,0 +1,369 @@
+"""The detail column's film, series and episode part in the window
+(``_DetailMediaMixin``; ui/detail_media.py draws it, mw_detail.py decides
+what the column shows).
+
+* ``_detail_set_mode``: which form the column has - "media" (a film, a
+  series, an episode, a local film: ui/detail_media.MediaDetail), "channel"
+  (a live channel: ui/detail_channel.py, mw_detail_channel.py) or "plain"
+  (a station, music, a recording: the box beside the poster as before). The
+  poster - the one label every picture path paints, with its play button -
+  moves into the form shown.
+* What the row, the provider's details (``_md_from_info``), TMDB
+  (``_md_from_tmdb``), the resume point (``_md_progress``) and the download
+  (``_md_download``) say, put in it: one rating - TMDB's, else the
+  provider's -, the cast once - TMDB's with their photos, else the
+  provider's names.
+* What its actions do: Play / Continue / Pause decided as the poster's own
+  button decides (``_overlay_state``), so what plays reads Pause; Continue
+  goes on from where it stopped without the question; Download as the
+  button under the poster did; Favorite and Watch later through the list's
+  own paths; Cast; More - the list's own menu, or the series page's; IMDb
+  in the browser; a cast member's titles as a page in the middle pane
+  (mw_person) - nothing plays by itself.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from PyQt6.QtCore import QLocale, QPoint, Qt
+from PyQt6.QtWidgets import QMenu
+
+from ..core import film_view as fv
+from ..core import series_view as sv
+from ..core import tagless
+from ..core.log import log
+from ..core.stores import FAV_DEFAULT_GROUP
+from ..i18n import tr
+from .series_cards import minutes_text
+
+
+def rating_words(value: float) -> str:
+    """A rating out of ten as the app's language writes it ("7.4", "7,4")."""
+    return QLocale().toString(float(value), "f", 1)
+
+
+#: The kinds of row the form shows a favourite of, and the store it is in.
+FAV_SECTION = {"vod": "movie", "series": "series"}
+
+
+class _DetailMediaMixin:
+    """MainWindow mixin: the column's film, series and episode form."""
+
+    _detail_mode: str = "plain"
+    #: What the media form shows: the row, its kind ("vod", "series",
+    #: "episode", "local"), an episode's series.
+    _md_item: dict | None = None
+    _md_kind: str = ""
+    _md_series: dict | None = None
+    _md_rated: str = ""
+    _md_cast_from: str = ""
+    _md_resumable: bool = False
+    #: Shown from elsewhere than the list - a cast member's page: its
+    #: actions do not go through the list's row.
+    _md_elsewhere: bool = False
+
+    # -- the column's form ----------------------------------------------------------
+
+    def _detail_set_mode(self, mode: str) -> None:
+        """The column's form: "plain", "media" or "channel" - the poster
+        moved into it, the other forms' parts out of sight."""
+        md = getattr(self, "media_detail", None)
+        card = getattr(self, "channel_card", None)
+        if md is None or card is None:
+            return
+        if mode not in ("media", "channel"):
+            mode = "plain"
+        logo = self.d_logo
+        if mode != self._detail_mode:
+            for lay in (self._detail_left_col, md.art_lay, card.art_lay):
+                lay.removeWidget(logo)
+            if mode == "media":
+                md.art_lay.addWidget(logo, 0, Qt.AlignmentFlag.AlignTop)
+            elif mode == "channel":
+                card.art_lay.addWidget(logo, 0, Qt.AlignmentFlag.AlignCenter)
+            else:
+                self._detail_left_col.insertWidget(0, logo, 0, Qt.AlignmentFlag.AlignLeft)
+        self._detail_mode = mode
+        md.setVisible(mode == "media")
+        card.setVisible(mode == "channel")
+        self.prog_list.setVisible(mode == "channel")
+        if mode != "plain":
+            self.media_info.hide()
+        if mode == "media":
+            self.play_mpv.hide()
+
+    # -- what it shows -------------------------------------------------------------
+
+    def _md_begin(self, it: dict, kind: str, series: dict | None = None,
+                  elsewhere: bool = False) -> None:
+        """A film, a series, an episode or a local film shown: its words as
+        far as the row has them and the actions it has; the rest comes in."""
+        md = self.media_detail
+        md.clear()
+        self._md_item, self._md_kind, self._md_series = it, kind, series
+        self._md_rated, self._md_cast_from, self._md_resumable = "", "", False
+        self._md_elsewhere = elsewhere
+        if kind == "episode" and series:
+            title = str(series.get("name") or series.get("title") or "")
+        else:
+            title = str(self._detail_name or "")
+        md.set_head(title, self._md_line({}), "")
+        self._md_rating_from(it, {})
+        self._md_toggles()
+        md.set_extra(cast=kind == "vod" and it.get("stream_id") is not None,
+                     more=kind in ("vod", "series", "episode", "local"))
+        if kind == "vod":
+            self._md_film_state()
+        else:
+            self._md_sync_primary()
+
+    def _md_film_state(self) -> None:
+        """A film under way: how far it got, the minutes left, Continue."""
+        it = self._md_item or {}
+        pos, dur = self._film_progress(it)
+        state = fv.primary(pos, dur, fv.minutes_of(it, dur_secs=dur))
+        left = state.progress.minutes_left
+        self._md_progress(state.progress.fraction if state.resume else None,
+                          tr("home_min_left", n=left) if state.resume and left else "",
+                          state.resume)
+
+    def _md_line(self, info: dict, tmdb: dict | None = None) -> str:
+        """"2021 · 1 h 52 min · Drama" - an episode's "S2 E5 · Title ·
+        45 min" - from the row, its details and TMDB's."""
+        it, kind = self._md_item or {}, self._md_kind
+        td = tmdb if tmdb is not None else (getattr(self, "_tmdb_details", None) or {})
+        if kind == "episode":
+            try:
+                _series, words = self._episode_words(
+                    str(it.get("name") or it.get("title") or ""), it, self._md_series or {})
+            except Exception:
+                words = ""
+            mins = sv.minutes_of(it)
+            return " · ".join(p for p in (words, minutes_text(mins) if mins else "") if p)
+        year = fv.year_of(it, info, td)
+        mins = fv.minutes_of(it, info, td) if kind != "series" else 0
+        genre = str(info.get("genre") or td.get("genres") or it.get("genre") or "").strip()
+        return " · ".join(p for p in (year, minutes_text(mins) if mins else "", genre) if p)
+
+    def _md_rating_from(self, it: dict, info: dict) -> None:
+        """The provider's rating, while TMDB's is not in (one rating only)."""
+        if self._md_rated == "tmdb":
+            return
+        value = fv.rating_of(it, info)
+        if value:
+            self._md_rated = "provider"
+            self.media_detail.set_rating(rating_words(value), "", tr("detail_rating_provider"))
+
+    def _md_from_info(self, info: dict) -> None:
+        """The provider's details in: the line, the director, the plot, the
+        rating while TMDB's is not, the cast's names while TMDB has none."""
+        md = self.media_detail
+        if not isinstance(info, dict):
+            info = {}
+        td = getattr(self, "_tmdb_details", None) or {}
+        md.set_line(self._md_line(info, td))
+        director = str(info.get("director") or "").strip()
+        md.set_director(f"{tr('detail_director')}: {director}" if director else "")
+        plot = sv.plot_of(self._md_item or {}) if self._md_kind == "episode" else ""
+        if not plot:
+            plot = str(info.get("plot") or info.get("description") or td.get("overview") or "")
+        plot = tagless.plain(plot).strip()
+        if plot:
+            md.set_plot(plot)
+        self._md_rating_from(self._md_item or {}, info)
+        if self._md_cast_from != "tmdb":
+            names = str(info.get("cast") or info.get("actors") or "").strip()
+            people = [(n.strip(), "", None, None) for n in names.split(",") if n.strip()]
+            if people:
+                self._md_cast_from = "provider"
+                md.set_people(people[:12], None, self.tmdb is not None)
+
+    def _md_from_tmdb(self, details: dict) -> None:
+        """TMDB's answer in: its rating in place of the provider's, the IMDb
+        link, the cast with their photos, the plot where the provider gave
+        none, its credit."""
+        md = self.media_detail
+        rating = details.get("rating")
+        try:
+            value = float(rating) if rating else 0.0
+        except (TypeError, ValueError):
+            value = 0.0
+        if 0 < value <= 10:
+            md.set_rating(rating_words(value), "TMDB", tr("detail_rating_tmdb"))
+            self._md_rated = "tmdb"
+        md.set_imdb(self._md_imdb_id(details) is not None)
+        cast = [c for c in details.get("cast") or [] if isinstance(c, dict) and c.get("name")]
+        if cast:
+            self._md_cast_from = "tmdb"
+            md.set_people([(str(c.get("name") or ""), str(c.get("character") or ""),
+                            c.get("profile_url"), c.get("person_id")) for c in cast],
+                          getattr(self, "poster_art", None), self.tmdb is not None)
+        if not md.plot.text() and details.get("overview"):
+            md.set_plot(tagless.plain(str(details.get("overview"))).strip())
+        if not md.line.text():
+            md.set_line(self._md_line({}, details))
+        md.set_credit(True)
+
+    @staticmethod
+    def _md_imdb_id(details: dict) -> str | None:
+        imdb = str((details or {}).get("imdb_id") or "")
+        return imdb if imdb.startswith("tt") and imdb[2:].isdigit() else None
+
+    def _md_progress(self, fraction: float | None, left: str, resumable: bool) -> None:
+        """How far it got (a film under way), and whether the primary
+        action goes on from there."""
+        self._md_resumable = resumable
+        self.media_detail.set_progress(fraction, left)
+        self._md_sync_primary()
+
+    def _md_download(self, kind: str | None, fraction: float = 0.0, words: str = "",
+                     state: str = "") -> None:
+        """The download's own state on its button and in words beside the
+        poster (mw_downloads)."""
+        md = getattr(self, "media_detail", None)
+        if md is None:
+            return
+        md.set_download(kind, fraction, words)
+        md.set_state(state)
+
+    def _md_toggles(self) -> None:
+        """Favorite and Watch later as their stores have them now - a
+        film's and a series'; an episode and a local file have neither."""
+        it, kind = self._md_item or {}, self._md_kind
+        md = self.media_detail
+        try:
+            if kind == "vod" and it.get("stream_id") is not None:
+                md.set_toggles(self.movie_favs.is_favorite(it.get("stream_id")),
+                               self.is_on_watchlist(it, "vod"))
+            elif kind == "series" and it.get("series_id") is not None:
+                md.set_toggles(self.series_favs.is_favorite(it.get("series_id")),
+                               self.is_on_watchlist(it, "series"))
+            else:
+                md.set_toggles(None, None)
+        except Exception:
+            log.exception("detail: favourite and watch later not read")
+            md.set_toggles(None, None)
+
+    def _md_sync_primary(self) -> None:
+        """The primary action's words: Pause while this plays, Play while it
+        is paused; else Continue (a film under way), Episodes (a series),
+        Play."""
+        md = getattr(self, "media_detail", None)
+        if md is None or self._detail_mode != "media":
+            return
+        try:
+            state = self._overlay_state()
+        except Exception:
+            state = "play"
+        if state in ("pause", "stop"):
+            md.set_primary("pause", tr("btn_pause"))
+        elif state == "resume":
+            md.set_primary("play", tr("btn_play"))
+        elif self._md_kind == "series":
+            md.set_primary("episodes", tr("sp_episodes"))
+        elif self._md_resumable:
+            md.set_primary("continue", tr("card_continue"))
+        else:
+            md.set_primary("play", tr("btn_play"))
+
+    # -- what its actions do ---------------------------------------------------------
+
+    def _md_primary(self) -> None:
+        it, kind = self._md_item or {}, self._md_kind
+        try:
+            state = self._overlay_state()
+            if state in ("pause", "resume", "stop"):
+                self._play_overlay_clicked()
+                return
+            if kind == "series":
+                self._open_series_page(it)
+            elif kind == "vod" and self._md_resumable:
+                pos, _dur = self._film_progress(it)
+                self._film_play(it, pos if pos > 0 else None)
+            elif kind == "vod" and self._md_elsewhere:
+                self._film_play(it, None)
+            else:
+                self._play_overlay_clicked()
+        except Exception:
+            log.exception("detail: the primary action failed")
+        self._apply_play_icon()
+
+    def _md_favorite(self, on: bool) -> None:
+        it = self._md_item or {}
+        section = FAV_SECTION.get(self._md_kind)
+        if section is None:
+            return
+        try:
+            if on:
+                self._fav_add_many(section, [it], FAV_DEFAULT_GROUP)
+            else:
+                self._fav_remove_many(section, [it])
+        except Exception:
+            log.exception("detail: favourite not changed")
+        self._md_toggles()
+
+    def _md_later(self, on: bool) -> None:
+        it, kind = self._md_item or {}, self._md_kind
+        if kind not in FAV_SECTION:
+            return
+        try:
+            if on:
+                self._add_watchlist(it, kind, False)
+            else:
+                self._remove_watchlist(it, kind, False)
+        except Exception:
+            log.exception("detail: watch later not changed")
+        self._md_toggles()
+
+    def _md_cast(self) -> None:
+        it = self._md_item
+        if isinstance(it, dict):
+            self._open_cast_dialog(it)
+
+    def _md_more(self, at: QPoint) -> None:
+        """The list's own menu for what the column shows - from a series'
+        page the page's own (an episode's, the series') - and from a cast
+        member's page what can be done from there."""
+        it, kind = self._md_item or {}, self._md_kind
+        shown = getattr(self, "_detail_episode", None)
+        if shown is not None and self._series_page_showing():
+            ep = shown[0]
+            if ep is not None:
+                self._sp_episode_menu(ep, at)
+            else:
+                self._sp_more_menu(at)
+            return
+        if self._md_elsewhere:
+            self._md_menu_elsewhere(it, kind, at)
+            return
+        row = -1
+        idx = self.listw.currentIndex()
+        if idx.isValid() and str(self._item_key(self.list_model.item_at(idx.row()))) \
+                == str(self._item_key(it)):
+            row = idx.row()
+        self._context_menu(None, item=it, row=row, at=at)
+
+    def _md_menu_elsewhere(self, it: dict, kind: str, at: QPoint) -> None:
+        """A film or a series shown from a cast member's page: play or open
+        it, cast a film - the list's menu would act on the list's mode."""
+        m = QMenu(self)
+        if kind == "vod":
+            m.addAction(tr("btn_play"), lambda: self._film_play(it, None))
+            m.addAction(tr("ctx_cast_to_chromecast"), lambda: self._open_cast_dialog(it))
+        elif kind == "series":
+            m.addAction(tr("sp_episodes"), lambda: self._open_series_page(it))
+        if not m.isEmpty():
+            m.exec(at)
+
+    def _md_imdb(self) -> None:
+        imdb = self._md_imdb_id(getattr(self, "_tmdb_details", None) or {})
+        if imdb is None:
+            return
+        from ..core.xdg import open_url
+        open_url(f"https://www.imdb.com/title/{imdb}/")
+
+    def _md_person(self, name: str, person_id: Any) -> None:
+        """A cast member clicked: their titles at the source, as a page."""
+        if name:
+            self._open_person_page(name, person_id)

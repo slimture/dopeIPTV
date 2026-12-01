@@ -1227,52 +1227,39 @@ def test_an_album_never_rolls_on_into_a_film(tmp_path):
     assert w._queue_autoplay() is False          # end of the album, no film
 
 
-def test_the_plot_label_never_stays_in_rich_text_after_music():
-    """The music panel switches the plot label to rich text. A label left
-    in that mode renders provider/TMDB prose as markup - including
-    <img src="http://..."> in a synopsis, which QLabel would fetch. Every
-    other writer must put it back to plain."""
+def test_a_synopsis_is_never_shown_as_markup():
+    """A provider's or TMDB's synopsis may hold <img src="http://...">,
+    which a QLabel in rich text would fetch. The music panel puts its own
+    box in rich text; a synopsis never goes there - the film's form has a
+    plot label of its own, plain text always (ui/detail_media.PlotText),
+    and the provider's details are put only there."""
     from PyQt6.QtCore import Qt as _Qt
+    from PyQt6.QtWidgets import QApplication, QLabel
 
+    _app = QApplication.instance() or QApplication([])
+    from dopeiptv.ui.detail_media import MediaDetail
     from dopeiptv.ui.mw_detail import _DetailMixin
+    from dopeiptv.ui.mw_detail_media import _DetailMediaMixin
 
-    class _Lbl:
-        def __init__(self):
-            self.fmt = _Qt.TextFormat.RichText     # left over from music
-            self.text = ""
-
-        def setTextFormat(self, f):
-            self.fmt = f
-
-        def setText(self, t):
-            self.text = t
-
-        def setVisible(self, *_a):
-            pass
-
-    class _W:
+    class _W(_DetailMediaMixin):
         _show_media_info = _DetailMixin._show_media_info
         _current_key = "k"
         _tmdb_details = None
+        _detail_mode = "media"
+        tmdb = None
 
         def __init__(self):
-            self.media_plot = _Lbl()
-            self.media_meta = _Lbl()
-            self.media_info = _Lbl()
-
-        def _clear_epg_rows(self):
-            pass
-
-        def __getattr__(self, n):
-            return lambda *a, **k: None
+            self.media_detail = MediaDetail()
+            self.media_plot = QLabel()
+            self.media_plot.setTextFormat(_Qt.TextFormat.RichText)   # left over from music
+            self._md_item, self._md_kind = {"name": "A film"}, "vod"
 
     w = _W()
-    try:
-        w._show_media_info({"plot": 'A <img src="http://x/p.png"> synopsis'},
-                           "k")
-    except Exception:
-        pass
-    assert w.media_plot.fmt == _Qt.TextFormat.PlainText
+    w._show_media_info({"plot": 'A <img src="http://x/p.png"> synopsis <b>bold</b>'}, "k")
+    label = w.media_detail.plot.label
+    assert label.textFormat() == _Qt.TextFormat.PlainText
+    assert "src=" not in w.media_detail.plot.text() and "synopsis" in w.media_detail.plot.text()
+    assert w.media_plot.text() == ""                    # the music box never gets it
 
 
 def test_the_detail_panel_has_only_one_vertical_scroll_region():
@@ -1293,15 +1280,16 @@ def test_the_detail_panel_has_only_one_vertical_scroll_region():
     assert "self.media_info = QFrame" in src, \
         "the info box must be a plain frame, not a nested scroll area"
     assert "self.media_info = QScrollArea" not in src
-    # ...and its height is a floor, not a cap, so it can grow.
-    from dopeiptv.ui import mw_detail
+    # ...and no fixed height makes it scroll its own content again.
+    from dopeiptv.ui import detail_channel, detail_media, mw_detail
     d = inspect.getsource(mw_detail)
     assert "self.media_info.setFixedHeight" not in d, \
         "a fixed height forces the box to scroll its own content again"
-    assert d.count("self.media_info.setMinimumHeight") == 2
-
-    # The cast strip scrolls HORIZONTALLY - a different axis, no conflict.
-    assert "self.cast_scroll = QScrollArea" in src
+    # The film's form, the channel's card and the programme list grow with
+    # what they hold; the column is the one thing that scrolls.
+    for part in (detail_media, detail_channel):
+        assert "QScrollArea" not in inspect.getsource(part), part.__name__
+    assert "self.epg_scroll" not in src and "self.cast_scroll" not in src
 
 
 def test_leaving_mid_scan_lets_the_next_visit_scan_again(tmp_path,
