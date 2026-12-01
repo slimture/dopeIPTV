@@ -577,3 +577,40 @@ significant concern. Fixed on testing; the rest answered:
 | Casting | Kodi's and DLNA's http (F31) | medium, conditional | Answered as before: Kodi over https where it answers (`use_https`), a login over plain http asked first; DLNA has no TLS of its own |
 | First run | A stop between the connect step's requests, not during one (F33) | low | Answered: each request has its timeout, and nothing of a stopped try is kept |
 | Builds | The python-dist job, which may attach to the release, took pip and the wheel's dependencies from PyPI unpinned for its smoke test (F34) | medium, conditional | Fixed: pip by its hash, the dependencies as the release pins them; every pip install in release.yml is checked so (tests/test_audit_deps.py). Planned: the smoke test in a job of its own without write access |
+
+## December 2026 - an independent AI review of 1.7.2 (testing at 9a510eb)
+
+Before 1.7.2 the review kit (`tools/review_kit.py`, 22 parts) went to an
+independent AI assistant, with three changes made since the last round to
+look at closely: the release workflow's write rights, the Linux menu
+entry's launcher, and every file dialog through one module. A static
+review - parts 1-10 from their excerpts, 11-22 partly from the linked
+files (those scores marked provisional). It scored the whole 8.6/10 and
+found no critical weakness, no remote credential theft, no update-signature
+bypass, no code execution a provider could cause and no hidden collection
+of what is watched. Its first priority was the launcher's folder and the
+entry's temporary file; both fixed on testing, the rest answered:
+
+| Area | Finding | Severity (theirs) | Done |
+|------|---------|-------------------|------|
+| Linux launcher | The launcher's folder, when it was there already, kept the mode it had (`mkdir(exist_ok=True)` narrows nothing), and no folder above it was looked at: an account allowed to write there could put a link of its own in the launcher's place | medium, conditional | Fixed: the folder is made 0700 - narrowed when it was wider, no launcher if it cannot be -, and no launcher at all where another account may write to a folder above it (`desktop_entry._private_folder`, `selfupdate.shared_folder`); the link's temporary name is random. The entry then starts the AppImage itself, as before 1.7.2. tests/test_desktop_entry.py |
+| Linux menu entry | The entry was written through a temporary file of a name one could guess, opened without O_EXCL or a refusal of links | medium, conditional | Fixed: a file made for it alone (`tempfile.mkstemp`: unguessable, exclusive, no link followed), then moved over the entry - which replaces whatever is at its place and never writes through a link there (`desktop_entry._write`). tests/test_desktop_entry.py |
+| Linux menu entry | "The entry changes only as the app closes" has an exception: an update moves an entry from before onto the launcher | info | Answered: once, for an entry an older release wrote, as the app restarts for the update (`keep_up`); said in CHANGELOG.md and AGENTS.md, with the dock's second icon it can still cause that one time |
+| Release workflow | The checksums job writes to the release too, so the publish job is not the only one with `contents: write` | info | Fixed in the words: release.yml's header and docs/MAINTAINING.md say both jobs write, and that neither runs anything of the builds' |
+| Builds | Signing what the release's own jobs made does not say it is sound: a tampered build tool's output is attached and signed | high impact, conditional | Answered and written down (docs/SECURITY.md, "Builds are not yet reproducible"): write rights out of the build jobs stop such a tool from changing a release's files afterwards, not its own output; the attestations say where each file was made. Reproducible builds stay open work |
+| Logins | Short logins inside other text; the site guard's own headers and sealed payloads; Windows' permissions; a file readable before its warning | low / medium, conditional | Answered as in the 1.7.1 round (F01-F05) |
+| TMDB | What TMDB sees; a request already sent when private viewing begins; the bundled key can be read out of the app | low | Answered as before; the bundled key reads TMDB's public film data and nothing of the person's, and TMDB off - or the provider's artwork - asks TMDB nothing |
+| Updates | The counting header's month of the first start adds to what the site could correlate | low | Answered: the month is alike for every copy first started then, and lets the site count copies without an id of any kind (`core/usage_count.py`, the transparency page); with the update check off (Settings > General) no check is made unless asked for in About |
+| Updates | A site can withhold updates; the AppImage's folder is checked, not every folder above it | low / medium, conditional | Answered: GitHub is asked when the site does not answer; an account that can write to a folder above the AppImage can replace the AppImage itself whether the app updates or not - the account isolation the threat model rests on - and the updater makes no file another account could replace where it writes |
+| Private viewing | Process memory, hibernation and crash dumps; what was sent before it began | low / boundary | Answered as before: written down beside swap (docs/SECURITY.md) - private viewing keeps nothing on purpose and keeps its buffers out of a disk's reach where it can tell; it promises no more |
+| Reports | Unknown personal text can survive the scrub; the reply code links a conversation | low | Answered as before: the whole report is shown, editable, before Send; the code's hash only fetches the answers to it |
+| Sync | A computer new to the slot cannot know the newest copy; sizes and times; the app's own cipher | low / medium | Answered as before: a copy over a month old is asked about first (`sync.STALE_DAYS`); RFC 8439's vectors in the tests, fuzzed |
+| Watch together | No check of a message's time before the relay's clock is known | low | Answered: what keeps an old message out then is not the clock - a sender is taken only from its first message that names this stay's own id, made for this stay (`Room.receive`, `_prove`; core/together.py's docstring); time is a layer on top once the clock is known |
+| Watch together | The relay still seats a member that joined a room before its credential bound it | low | Answered: such a member is an app without the credential, 1.6.10 and before, whose messages no app since 1.6.12 takes; the relay's allowance goes in the website's next round |
+| Website | A month's visits linked while its key lives; unknown swap still counts; deleted files in backups or snapshots | low / medium, conditional | Answered as in the 1.7.1 round (F22-F24) |
+| Home servers | Plain http on the home network; the tuner's legacy open access | medium | Answered as before: written down in full; the tuner is closed by default, a server open from before 1.6.9 is told once with Close it, and closed to the devices that used it (`_server_tell_open`) |
+| Programs, providers | Native decoders read hostile media; data near the size limits costs memory and time | residual | Answered as before: written down (docs/SECURITY.md); every reader has a ceiling and is fuzzed |
+| Casting | Discovery is not device authentication | medium, conditional | Answered as before: a device known by its own id is not preselected, nor cast to on Enter, when another answers under its name (`cast_dialog.known_ident`); written down |
+| PINs | Four digits are few | low | Answered as before: 4 to 12 digits, six or more suggested, waits that grow after two wrong tries |
+| Offline mode, first run, recordings | Not a firewall; a stop between requests; connection accounting across the window and server mode | low | Answered as before; recordings, the restream and the window's playback are counted against the account's one limit (`core/connections.py`, `services/server_recorder.py`) |
+| File dialogs | No finding (10/10 for the change) | - | - |

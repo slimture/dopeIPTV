@@ -115,7 +115,10 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
   rights alone; the **publish** job - which builds, installs and starts
   nothing - attaches what came (`contents: write`), so a tampered build
   tool never holds a token that could change a release's files (an outside
-  review of 1.7.1). One failing format never blocks the others: what did
+  review of 1.7.1). The **checksums** job writes too - the notes and the
+  signed checksum list - and runs nothing of the builds' either; what it
+  signs is what they made, so a build tool that changed its own output
+  still gets that output signed (docs/SECURITY.md says so). One failing format never blocks the others: what did
   not build is not attached, the run is red. A .dmg rebuilt for a release
   (`replace_macos_dmg`) is checked in its own job - the tag's version,
   signed - and replaced by the publish job once that job passed. The **experimental leg** may fail without failing the run: the

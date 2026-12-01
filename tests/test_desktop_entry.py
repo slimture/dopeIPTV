@@ -402,6 +402,45 @@ def test_the_launcher_is_a_link_of_ours_and_nothing_else(home):
     assert desktop_entry.launcher().read_text() == "mine"
 
 
+def test_the_launcher_folder_is_made_private_and_never_under_a_shared_one(home):
+    """An outside review of 1.7.2: a folder there already kept the mode it
+    had, and one another account may write to above it would let that
+    account put a link of its own in the launcher's place."""
+    app = _appimage(home, "dopeIPTV-1.7.3-x86_64.AppImage")
+    folder = desktop_entry.launcher().parent
+    folder.mkdir(parents=True)
+    folder.chmod(0o777)
+    assert desktop_entry.point_launcher(app) is True
+    assert stat_mode(folder) == 0o700
+    desktop_entry.launcher().unlink()
+    (home / "data").chmod(0o777)
+    try:
+        assert desktop_entry.point_launcher(app) is False
+        assert not os.path.lexists(desktop_entry.launcher())
+        (home / "data").chmod(0o1777)
+        assert desktop_entry.point_launcher(app) is True
+    finally:
+        (home / "data").chmod(0o755)
+
+
+def test_the_entry_is_written_through_a_file_no_one_could_plant(home):
+    """The copy written first is made for it alone: a link put where a
+    name could be guessed is never written through, and none is left."""
+    apps = desktop_entry.entry_path().parent
+    apps.mkdir(parents=True)
+    victim = home / "victim"
+    victim.write_text("theirs")
+    os.symlink(victim, apps / f".{desktop_entry.ENTRY_NAME}.{os.getpid()}.tmp")
+    os.symlink(victim, desktop_entry.entry_path())
+    assert desktop_entry._write("[Desktop Entry]\nName=x\n") is True
+    assert victim.read_text() == "theirs"
+    assert not desktop_entry.entry_path().is_symlink()
+    assert desktop_entry.entry_path().read_text() == "[Desktop Entry]\nName=x\n"
+    assert stat_mode(desktop_entry.entry_path()) == 0o644
+    left = [p.name for p in apps.iterdir() if p.name.endswith(".tmp") and not p.is_symlink()]
+    assert left == []
+
+
 def stat_mode(path) -> int:
     return os.stat(path).st_mode & 0o777
 

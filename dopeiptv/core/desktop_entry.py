@@ -29,11 +29,13 @@ runs only in a key no shell compares (`nudge`, a new icon).
 from __future__ import annotations
 
 import os
+import secrets
 import shlex
 import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from .. import APP_NAME
@@ -327,18 +329,25 @@ def is_ours() -> bool:
 
 def _write(text: str) -> bool:
     """Our entry replaced by *text* in one step: a shell reading it never
-    sees half of one."""
+    sees half of one. The new copy a file made for it alone - a name no one
+    could guess, made exclusively, no link followed (mkstemp) - and moved
+    over the entry, which replaces whatever is at its place and never
+    writes through a link there."""
     path = entry_path()
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp: str | None = None
     try:
-        tmp.write_text(text, encoding="utf-8")
-        tmp.chmod(0o644)
+        fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp",
+                                   dir=str(path.parent))
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            os.fchmod(f.fileno(), 0o644)
+            f.write(text)
         os.replace(tmp, path)
     except OSError as e:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
         log.warning("desktop entry: could not write %s: %s", path, e)
         return False
     return True
@@ -461,10 +470,35 @@ def _same(a: str | Path | None, b: str | Path | None) -> bool:
         return False
 
 
+def _private_folder(folder: Path) -> bool:
+    """Whether *folder* is this user's alone and stays so: no link, theirs,
+    0700 (narrowed when it was wider), and no folder above it where another
+    account could put a folder of its own in its place
+    (`selfupdate.shared_folder`)."""
+    from .selfupdate import shared_folder
+    st = os.lstat(folder)
+    uid = getattr(os, "getuid", lambda: st.st_uid)()
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != uid:
+        log.warning("desktop entry: %s is not a folder of this user's - no launcher", folder)
+        return False
+    real = folder.resolve(strict=True)
+    above = next((p for p in real.parents if shared_folder(p)), None)
+    if above is not None:
+        log.warning("desktop entry: another account may write to %s - no launcher", above)
+        return False
+    if st.st_mode & 0o077:
+        os.chmod(folder, 0o700)
+        if os.lstat(folder).st_mode & 0o077:
+            log.warning("desktop entry: %s could not be made private - no launcher", folder)
+            return False
+    return True
+
+
 def point_launcher(target: Path) -> bool:
     """The link pointed at *target*, an AppImage file. Never over anything
     at its place but a link, and only in a folder of this user's own that
-    is no link. True when it points there afterwards."""
+    is no link, 0700, under folders no other account may write to
+    (`_private_folder`). True when it points there afterwards."""
     try:
         real = Path(target).resolve(strict=True)
     except (OSError, RuntimeError, ValueError):
@@ -473,13 +507,10 @@ def point_launcher(target: Path) -> bool:
         return False
     link = launcher()
     folder = link.parent
-    tmp = folder / f".{link.name}.{os.getpid()}.tmp"
+    tmp = folder / f".{link.name}.{secrets.token_hex(8)}.tmp"
     try:
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        st = os.lstat(folder)
-        uid = getattr(os, "getuid", lambda: st.st_uid)()
-        if not stat.S_ISDIR(st.st_mode) or st.st_uid != uid:
-            log.warning("desktop entry: %s is not a folder of this user's - no launcher", folder)
+        if not _private_folder(folder):
             return False
         if os.path.lexists(link):
             if not link.is_symlink():

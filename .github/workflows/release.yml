@@ -38,10 +38,11 @@ on:
         default: ""
 
 # Read-only unless a job says otherwise. No job that builds, installs a build
-# tool or starts the app may write to the release: they hand their files on,
-# and the publish job alone - which runs nothing of theirs - attaches them
-# (contents: write). The update key is handed only to the checksums job,
-# which builds nothing (docs/MAINTAINING.md, "The release key").
+# tool or starts the app may write to the release: they hand their files on.
+# Two jobs write, and neither runs anything of theirs: the publish job
+# attaches the files, the checksums job writes the notes and the signed
+# checksum list (both contents: write). The update key is handed only to the
+# checksums job (docs/MAINTAINING.md, "The release key").
 permissions:
   contents: read
 

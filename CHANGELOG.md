@@ -105,7 +105,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   added at start before). The first update from an older version is made
   by that version, so it can still show the second icon once. An entry
   another tool wrote is left as it is; turning the entry off takes the link
-  away too.
+  away too. The link is made only in a folder of your own, 0700, under
+  folders no other account may write to, and the entry is written through
+  a file made for it alone, so a link put there cannot be written through
+  (an outside review of 1.7.2).
 - A download's question when the account is busy had no Cancel, and its ✕
   answered "When the connection is free": the download came anyway. Cancel
   and the ✕ now take it back - a download just asked for is cancelled, one

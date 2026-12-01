@@ -1298,7 +1298,12 @@ person's choice.
 
 Nobody can rebuild a release and get the same bytes. What vouches for a
 download instead is the signed checksum list, the signed build manifest
-and GitHub's attestations of where each file was made.
+and GitHub's attestations of where each file was made. They say a file is
+what the release's own jobs made - not that what they made is sound: a
+build tool someone tampered with changes what it builds, and that is then
+attached and signed. Keeping write rights out of the build jobs stops such
+a tool from changing a release's files afterwards, not from changing its
+own output.
 
 *Why:* not done yet.
 
