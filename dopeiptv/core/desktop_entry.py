@@ -15,16 +15,23 @@ that changes nothing outside itself. So this never runs on its own. The
 window asks once, remembers the answer, and the same switch in Settings
 turns it back off - which removes the file rather than leaving it behind.
 
-``Exec`` points at ``$APPIMAGE``, the path the AppImage runtime exports,
-so the entry keeps working when the file is moved or replaced by a newer
-version at the same path - and never at the temporary mount, which is
-gone the moment the app exits.
+``Exec`` points at a link of our own (`launcher`,
+``~/.local/share/dopeiptv/dopeIPTV.AppImage``), which points at
+``$APPIMAGE``, the path the AppImage runtime exports - never at the
+temporary mount, which is gone the moment the app exits. An update points
+the link at the new file and leaves the entry alone (`keep_up`): GNOME's
+shell takes an open window for another app's when its entry's Exec or Icon
+changes, and the dock showed a second dopeIPTV after every update. So the
+entry changes only as the app closes, its window gone (`settle`) - its
+Exec moved onto the link once, the links it opens added - and while it
+runs only in a key no shell compares (`nudge`, a new icon).
 """
 from __future__ import annotations
 
 import os
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -33,16 +40,16 @@ from .. import APP_NAME
 from .log import log
 
 ENTRY_NAME = "dopeiptv.desktop"
-# The window's app_id (app.setDesktopFileName) is the entry's name - a
-# compositor looks for a file of exactly that name. Its Icon= is free: the
-# plain name, until the app gives the icon theme's copy a name of its own
-# (ui/app_icon.install_icon, `note_icon`, `use_icon`).
+# The window's app_id (app.setDesktopFileName). A compositor looks for a
+# file of exactly this name, so it is not ours to choose freely.
 ICON_NAME = "dopeiptv"
 #: Written by us, for us: only an entry with this line is ever changed.
 MARK = "X-dopeIPTV-Generated=true"
-#: The theme icon a new entry names: the icon's own name once the app gave
-#: it one this run, else the plain name.
-_icon_name = ICON_NAME
+#: Our own entry's word of the icon theme's picture (`nudge`): a key no
+#: shell compares an app by.
+ICON_KEY = "X-dopeIPTV-Icon"
+#: The link our entry starts, in the app's own data folder (`launcher`).
+LAUNCHER_NAME = "dopeIPTV.AppImage"
 
 
 # The menu entry says it opens these links (Exec ... %u).
@@ -241,9 +248,12 @@ def describe() -> str:
     icons = _data_home() / "icons" / "hicolor"
     sizes = sorted(p.parent.parent.name
                    for p in icons.glob("*/apps/dopeiptv.png"))
-    return ("desktop entry: installed=%s ours=%s icon=%s can_offer=%s "
+    text = _ours()
+    return ("desktop entry: installed=%s ours=%s starts=%s launcher=%s can_offer=%s "
             "system_entry=%s flatpak=%s exec=%s icons=%s path=%s"
-            % (is_installed(), is_ours(), icon_named() or "-", can_offer(),
+            % (is_installed(), text is not None,
+               (_exec_program(text) or "-") if text else "-",
+               launcher_target() or "-", can_offer(),
                system_entry_exists(), _in_flatpak(), exec_command(),
                ",".join(sizes) or "NONE", entry_path()))
 
@@ -267,6 +277,9 @@ def install() -> bool:
     cmd = exec_command()
     if cmd is None:
         return False
+    appimage = os.environ.get("APPIMAGE")
+    if appimage and cmd == appimage and point_launcher(Path(appimage)):
+        cmd = str(launcher())
     path = entry_path()
     body = (
         "[Desktop Entry]\n"
@@ -277,7 +290,7 @@ def install() -> bool:
         # as with the entry the packages ship - two entries for the same app
         # that disagree about what it accepts is how they start drifting.
         f"Exec={quote_exec(cmd)} %u\n"
-        f"Icon={_icon_name}\n"
+        f"Icon={ICON_NAME}\n"
         "Terminal=false\n"
         "Categories=AudioVideo;Video;TV;\n"
         "Keywords=iptv;tv;xtream;epg;\n"
@@ -299,12 +312,6 @@ def install() -> bool:
     return True
 
 
-def note_icon(name: str) -> None:
-    """The theme icon an entry written from now on names (app_icon)."""
-    global _icon_name
-    _icon_name = name or ICON_NAME
-
-
 def _ours() -> str | None:
     """Our own entry's text, None when there is none or it is not ours."""
     try:
@@ -318,53 +325,13 @@ def is_ours() -> bool:
     return _ours() is not None
 
 
-def icon_named() -> str | None:
-    """What our own entry's Icon= names, None without one."""
-    text = _ours()
-    if text is None:
-        return None
-    group = ""
-    for line in text.splitlines():
-        if line.startswith("["):
-            group = line.strip()
-        elif group == "[Desktop Entry]" and line.startswith("Icon="):
-            return line[len("Icon="):].strip() or None
-    return None
-
-
-def use_icon(name: str) -> bool:
-    """Our own entry's Icon= set to *name*, the icon theme's own name for
-    the icon picked (ui/app_icon.install_icon). A shell keeps an icon it
-    has drawn by its name: the same name with a new picture behind it stayed
-    the old picture in GNOME's dock, a new name is looked up afresh. An
-    entry anyone else wrote is never touched. True when it changed."""
-    text = _ours()
-    if text is None or not name or "\n" in name or "=" in name:
-        return False
-    lines = text.splitlines()
-    group, start, end, at = "", -1, len(lines), -1
-    for i, line in enumerate(lines):
-        if line.startswith("["):
-            if group == "[Desktop Entry]":
-                end = i
-                break
-            group = line.strip()
-            if group == "[Desktop Entry]":
-                start = i
-        elif group == "[Desktop Entry]" and line.startswith("Icon="):
-            at = i
-    if start < 0:
-        return False
-    if at >= 0:
-        if lines[at] == f"Icon={name}":
-            return False
-        lines[at] = f"Icon={name}"
-    else:
-        lines.insert(end, f"Icon={name}")
+def _write(text: str) -> bool:
+    """Our entry replaced by *text* in one step: a shell reading it never
+    sees half of one."""
     path = entry_path()
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
-        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        tmp.write_text(text, encoding="utf-8")
         tmp.chmod(0o644)
         os.replace(tmp, path)
     except OSError as e:
@@ -372,22 +339,73 @@ def use_icon(name: str) -> bool:
             tmp.unlink()
         except OSError:
             pass
-        log.warning("desktop entry: could not set its icon: %s", e)
+        log.warning("desktop entry: could not write %s: %s", path, e)
         return False
-    log.info("desktop entry: its icon is now %s", name)
     return True
 
 
-def take_links() -> bool:
-    """An entry we wrote before dopeiptv:// links existed gets them: %u on
-    its Exec line and the scheme. Ours only; True when it changed."""
-    path = entry_path()
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return False
-    if MARK not in text or LINK_MIME in text:
-        return False
+def _group(lines: list[str]) -> tuple[int, int]:
+    """Where the [Desktop Entry] group's lines are: (its header, the line
+    after its last), (-1, -1) without one."""
+    start = -1
+    for i, line in enumerate(lines):
+        if not line.startswith("["):
+            continue
+        if start >= 0:
+            end = i
+            while end > start + 1 and not lines[end - 1].strip():
+                end -= 1
+            return start, end
+        if line.strip() == "[Desktop Entry]":
+            start = i
+    return (start, len(lines)) if start >= 0 else (-1, -1)
+
+
+def _key(text: str, key: str) -> str | None:
+    lines = text.splitlines()
+    start, end = _group(lines)
+    for line in lines[start + 1:end] if start >= 0 else ():
+        if line.startswith(key + "="):
+            return line[len(key) + 1:].strip()
+    return None
+
+
+def _with_key(text: str, key: str, value: str) -> str:
+    lines = text.splitlines()
+    start, end = _group(lines)
+    if start < 0:
+        return text
+    for i in range(start + 1, end):
+        if lines[i].startswith(key + "="):
+            lines[i] = f"{key}={value}"
+            break
+    else:
+        lines.insert(end, f"{key}={value}")
+    return "\n".join(lines) + "\n"
+
+
+def _with_exec(text: str, program: str) -> str | None:
+    """*text* with its Exec= starting *program*, its field codes (%u) kept."""
+    lines = text.splitlines()
+    start, end = _group(lines)
+    for i in range(start + 1, end) if start >= 0 else ():
+        if not lines[i].startswith("Exec="):
+            continue
+        try:
+            argv = shlex.split(lines[i][len("Exec="):])
+        except ValueError:
+            return None
+        rest = "".join(f" {a}" for a in argv[1:] if a.startswith("%"))
+        lines[i] = "Exec=" + quote_exec(program) + rest
+        return "\n".join(lines) + "\n"
+    return None
+
+
+def _with_links(text: str) -> str:
+    """An entry we wrote before dopeiptv:// links existed, with them: %u on
+    its Exec line and the scheme."""
+    if LINK_MIME in text:
+        return text
     lines = []
     for line in text.splitlines():
         if line.startswith("Exec=") and "%u" not in line.split():
@@ -397,13 +415,164 @@ def take_links() -> bool:
             lines.append(f"MimeType={LINK_MIME};")
     if not any(ln.startswith("MimeType=") for ln in lines):
         lines.append(f"MimeType={LINK_MIME};")
-    try:
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    except OSError as e:
-        log.warning("desktop entry: could not update %s: %s", path, e)
+    return "\n".join(lines) + "\n"
+
+
+def nudge(token: str) -> bool:
+    """Our own entry told of the icon theme's new picture (ui/app_icon):
+    *token* in a key of its own. GNOME's shell reads the changed entry,
+    keeps the app as it was - its Exec, Icon and names did not change - and
+    looks at its icon theme again, so the dock draws the new picture. An
+    entry anyone else wrote is never touched. True when it changed."""
+    if not token or not token.isalnum():
         return False
-    _refresh_database()
-    log.info("desktop entry: now opens dopeiptv:// links")
+    text = _ours()
+    if text is None or _key(text, ICON_KEY) == token:
+        return False
+    if not _write(_with_key(text, ICON_KEY, token)):
+        return False
+    log.info("desktop entry: told of the icon %s", token)
+    return True
+
+
+# -- the launcher ------------------------------------------------------------------
+
+def launcher() -> Path:
+    """The link our entry starts, pointing at the AppImage in use: an
+    update points it at the new file (`keep_up`) and the entry stays."""
+    return _data_home() / "dopeiptv" / LAUNCHER_NAME
+
+
+def launcher_target() -> Path | None:
+    """What the link points at, None without a link there."""
+    link = launcher()
+    try:
+        return Path(os.readlink(link)) if link.is_symlink() else None
+    except OSError:
+        return None
+
+
+def _same(a: str | Path | None, b: str | Path | None) -> bool:
+    if not a or not b:
+        return False
+    try:
+        return Path(a).resolve() == Path(b).resolve()
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def point_launcher(target: Path) -> bool:
+    """The link pointed at *target*, an AppImage file. Never over anything
+    at its place but a link, and only in a folder of this user's own that
+    is no link. True when it points there afterwards."""
+    try:
+        real = Path(target).resolve(strict=True)
+    except (OSError, RuntimeError, ValueError):
+        return False
+    if not real.is_file() or real.suffix.lower() != ".appimage":
+        return False
+    link = launcher()
+    folder = link.parent
+    tmp = folder / f".{link.name}.{os.getpid()}.tmp"
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        st = os.lstat(folder)
+        uid = getattr(os, "getuid", lambda: st.st_uid)()
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != uid:
+            log.warning("desktop entry: %s is not a folder of this user's - no launcher", folder)
+            return False
+        if os.path.lexists(link):
+            if not link.is_symlink():
+                log.info("desktop entry: %s is not a link of ours - left alone", link)
+                return False
+            if Path(os.readlink(link)) == real:
+                return True
+        if os.path.lexists(tmp):
+            tmp.unlink()
+        os.symlink(str(real), tmp)
+        os.replace(tmp, link)
+    except OSError as e:
+        try:
+            if os.path.lexists(tmp):
+                tmp.unlink()
+        except OSError:
+            pass
+        log.warning("desktop entry: the launcher not pointed at %s: %s", real, e)
+        return False
+    log.info("desktop entry: the launcher starts %s", real)
+    return True
+
+
+def _starts_launcher(text: str) -> bool:
+    return _exec_program(text) == str(launcher())
+
+
+def keep_up(new: Path, old: Path | None = None) -> bool:
+    """An update put *new* where *old* was while the app is open: the
+    launcher pointed at it and our entry left as it is. An entry from
+    before the launcher, naming *old* or a file that is gone, is moved onto
+    it now - the one time, as every update did before. One naming another
+    file that still exists is the person's choice and stays, and an entry
+    anyone else wrote is never touched. True when what it starts changed."""
+    text = _ours()
+    program = _exec_program(text) if text else None
+    if not text or not program:
+        return False
+    if _starts_launcher(text):
+        now = launcher_target()
+        if now is None or not now.exists() or _same(now, old) or _same(now, new):
+            return point_launcher(new) and not _same(now, new)
+        return False
+    if not (_same(program, old) or not Path(program).exists()):
+        return False
+    start = str(launcher()) if point_launcher(new) else str(new)
+    moved = _with_exec(text, start)
+    if moved is None or not _write(moved):
+        return False
+    log.info("desktop entry: now launches %s", start)
+    return True
+
+
+def at_start(running: Path | None) -> bool:
+    """At start, a window about to open: only the launcher may change - one
+    left naming a file that is gone (an AppImage deleted or replaced by
+    hand) pointed at *running*. The entry itself waits for the close
+    (`settle`). True when the link changed."""
+    text = _ours()
+    if running is None or text is None or not _starts_launcher(text):
+        return False
+    now = launcher_target()
+    if now is not None and now.exists():
+        return False
+    return point_launcher(running)
+
+
+def settle(running: Path | None) -> bool:
+    """As the app closes, its window gone - the one time our entry's Exec
+    may change, for no window of it is open for a shell to take for another
+    app's: the links it opens added, and an entry naming the AppImage in
+    use (*running*) or a file that is gone moved onto the launcher, so no
+    update changes the entry again. One naming another file that still
+    exists is the person's choice and stays. True when it changed."""
+    text = _ours()
+    if text is None:
+        return False
+    new = _with_links(text)
+    program = _exec_program(new)
+    if running is not None and program:
+        if _starts_launcher(new):
+            now = launcher_target()
+            if now is None or not now.exists():
+                point_launcher(running)
+        elif (_same(program, running) or not Path(program).exists()) \
+                and point_launcher(running):
+            new = _with_exec(new, str(launcher())) or new
+    if new == text or not _write(new):
+        return False
+    if LINK_MIME not in text:
+        _refresh_database()
+    log.info("desktop entry: brought up to date as the app closed (starts %s)",
+             _exec_program(new))
     return True
 
 
@@ -422,6 +591,11 @@ def remove() -> bool:
     except OSError as e:
         log.warning("desktop entry: could not remove %s: %s", path, e)
         return False
+    try:
+        if launcher().is_symlink():
+            launcher().unlink()
+    except OSError:
+        pass
     _refresh_database()
     log.info("desktop entry: removed %s", path)
     return True

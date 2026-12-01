@@ -86,13 +86,26 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   header's field with its signals held, and Qt's clear button follows only
   them; TV, Movies and Series now mirror it in one way, and the ✕ goes
   with the text.
-- Linux: the dock and the menu show the icon picked on Settings >
-  Appearance. It went into the icon theme under the same name as the old
-  one, and GNOME's shell keeps an icon it has drawn by its name - so the
-  dock kept the old picture. Each picture now also goes in under a name of
-  its own, and the app's own menu entry is pointed at it a few seconds
-  later (once the shell can see it); the older ones go once nothing names
-  them. An entry another tool wrote is left as it is.
+- Linux: the dock shows the icon picked on Settings > Appearance. GNOME's
+  shell draws an icon again only once its icon theme says it changed, and
+  it looks only when asked for an icon - so the dock kept the old picture
+  until the overview was opened. The app's own menu entry is now told of
+  the picture in a key of its own (`X-dopeIPTV-Icon`): the shell reads the
+  changed entry and looks at its icon theme again. The entry's Icon= stays
+  `dopeiptv`.
+- Linux (AppImage): after an update the dock no longer shows a second
+  dopeIPTV beside the pinned one. GNOME's shell takes an open window for
+  another app's when its entry's Exec or Icon changes, and every update
+  pointed the entry at the new file while the old window was open - the
+  new one, opening a few seconds later, could land beside the pin too. The
+  entry now starts a link of the app's own,
+  `~/.local/share/dopeiptv/dopeIPTV.AppImage`, that an update points at
+  the new file; the entry itself changes only as the app closes, its window
+  gone (once, onto the link; and the dopeiptv:// links an old entry lacked,
+  added at start before). The first update from an older version is made
+  by that version, so it can still show the second icon once. An entry
+  another tool wrote is left as it is; turning the entry off takes the link
+  away too.
 - A download's question when the account is busy had no Cancel, and its ✕
   answered "When the connection is free": the download came anyway. Cancel
   and the ✕ now take it back - a download just asked for is cancelled, one

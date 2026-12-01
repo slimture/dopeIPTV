@@ -45,6 +45,7 @@
 - **Linux:** choosing a folder or a file can no longer close the app (Add folder in Local files did on some desktops), and every file dialog in the app is the same one.
 - The filter in the Series header no longer shows an ✕ while it is empty, as Movies' does not.
 - **Linux:** the dock shows the icon you pick on Settings → Appearance - GNOME kept showing the old one.
+- **Linux (AppImage):** after an update the dock no longer shows a second dopeIPTV beside the one you pinned.
 - **TV mode's guide** shows the programmes of the channels you see under Channels - it could open on the whole line-up from your provider's info channels, with no guide at all. Channels opens on your favourites, else on the category you last watched.
 - A download's question when your connection is busy has **Cancel**, and its ✕ cancels too - it started the download anyway.
 - The cast under a film fills a wider column with more photos instead of wider gaps.

@@ -669,7 +669,8 @@ class TvPlaceTop(QWidget):
         # under Recently watched): the list's own filter mirrored - the
         # places' one filter (media_cards.header_filter).
         self.filter = header_filter(self.header)
-        self.filter.textChanged.connect(self.filter_changed)
+        self._mirroring = False
+        self.filter.textChanged.connect(self._typed)
         lay.addWidget(self.header)
         self.recent = ChannelCardRow(tr("tv_recent"), loader)
         self.recent.activated.connect(self.activated)
@@ -745,9 +746,18 @@ class TvPlaceTop(QWidget):
     def layout_kind(self) -> str:
         return self._layout
 
+    def _typed(self, text: str) -> None:
+        if not self._mirroring:
+            self.filter_changed.emit(text)
+
     def set_filter_text(self, text: str) -> None:
-        """The list's filter as typed elsewhere, without saying it back."""
-        mirror_filter(self.filter, text)
+        """The list's filter as typed elsewhere, without saying it back -
+        the field's own signals left on, so its clear button follows."""
+        self._mirroring = True
+        try:
+            mirror_filter(self.filter, text)
+        finally:
+            self._mirroring = False
 
     def set_recent(self, cards: list[Card]) -> None:
         if [c.key for c in cards] == self.recent.keys():

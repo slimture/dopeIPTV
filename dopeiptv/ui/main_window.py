@@ -4111,6 +4111,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # server carries on are its now (it opens its own connection).
         self._rec_close_let_go()
         self._events_join(1.0)
+        if not resetting and not getattr(self, "_restarting_for_update", False):
+            self._desktop_entry_settle()
         # Settings -> Reset all: the app's folders emptied now that the
         # player and the workers have let go of them (core/reset.py).
         keep = getattr(self, "_reset_wipe", None)

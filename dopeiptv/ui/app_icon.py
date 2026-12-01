@@ -9,10 +9,11 @@ file: a frozen build has nothing extra to bundle or to lose. It is the
 window icon - the taskbar on Windows and X11, the Dock while the app runs
 on macOS - and on Linux it is also written into the user's icon theme,
 where a Wayland shell takes the icon of the window's entry from
-(core/desktop_entry.py): under the plain name and under a name of its own,
-after its drawing, which our own entry is pointed at a moment later - a
-shell keeps an icon it has drawn by its name, so a new picture under the
-old name stayed unseen (`install_icon`, `own_name`, `RELINK_MS`). On macOS the
+(core/desktop_entry.py) - always under the one name, which an entry
+never stops naming: GNOME's shell takes a window for another app's when
+the entry's Icon= changes while it is open, and the dock shows two. A new
+picture is made seen by telling the shell its theme changed instead
+(`install_icon`, desktop_entry.nudge). On macOS the
 one picked is also kept on the app itself as Finder's custom icon, so the
 Dock and Finder show it while the app is closed (`keep_on_bundle`; nothing
 in Contents changes). What a package ships - the .deb's and the AppImage's
@@ -24,7 +25,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -99,15 +99,6 @@ _SCREEN = "#1f232b"
 SETTING = "app_icon"
 
 _THEME_SIZES = (256, 128, 64, 48, 32)
-#: The icon's own name in the theme: the plain name and the start of its
-#: drawing's SHA-256, so another picture is another name.
-_OWN = re.compile(r"dopeiptv-[0-9a-f]{12}\.png")
-#: How long a new picture is in the theme before our entry names it. GTK -
-#: and so GNOME's shell - looks at the theme's folders again only when it
-#: is asked for an icon, and then no more often than every 5 s: a name
-#: asked for sooner was looked for in what it read before, not found, and
-#: drawn as a blank.
-RELINK_MS = 8000
 
 
 def make_app_icon(inset: float = 0.0, sizes=(256, 128, 64, 48, 32),
@@ -354,25 +345,22 @@ def keep_on_bundle(settings, look: str) -> str:
     return "set"
 
 
-def own_name(png: bytes) -> str:
-    """The icon's own name in the theme for a picture whose largest PNG is
-    *png*: another drawing, another name."""
-    return "dopeiptv-" + hashlib.sha256(png).hexdigest()[:12]
-
-
 def install_icon(icon: QIcon) -> bool:
     """Save the icon into the XDG icon theme so .desktop files can find it.
     True when a file was written.
 
-    Under two names: the plain one, which a package's entry, a tool's and
-    the notifications name, and one of its own after its drawing
-    (`own_name`), which our own entry is pointed at a moment later
-    (`_relink_soon`, core/desktop_entry.use_icon). GNOME's shell keeps an
-    icon it has drawn by its name and draws it again only when its theme
-    says it changed - which it looks at only when asked for another icon -
-    so a new picture under the old name stayed unseen in the dock (#348);
-    a new name is looked up afresh. The older own names go once the entry
-    no longer names them.
+    Always as `dopeiptv`, the name every entry names - ours, a package's,
+    a tool's and the notifications'. GNOME's shell keeps an icon it has
+    drawn and draws it again only once its theme says it changed, which it
+    looks at when asked for an icon, at most every five seconds - so a new
+    picture stayed unseen in the dock until the overview was opened
+    (#348). A new name in our entry made the shell look again, and also
+    took the open window for another app's: two icons in the dock. So the
+    theme folder is touched, and our own entry told of the picture in a
+    key of its own (desktop_entry.nudge): the shell reads the changed
+    entry, keeps the app as it is - none of what it compares changed - and
+    looks at its icon theme again, where the touched folder says to draw
+    the icon anew.
 
     Every rendered size, not just 256: a panel or a dash asks for 32 or 48,
     and with only the big one there it downscales, which is why the icon
@@ -386,9 +374,8 @@ def install_icon(icon: QIcon) -> bool:
     rewriting matters.
 
     A changed file is written beside the old one and moved over it, so a
-    shell reading the icon while another replaces it
-    (or back) never sees half a PNG; and the theme directory is touched,
-    which is what tells GTK - and so GNOME's dash - to look again."""
+    shell reading the icon while another replaces it never sees half a
+    PNG."""
     theme = _theme()
     sized: dict[int, bytes] = {}
     for size in _THEME_SIZES:
@@ -397,20 +384,19 @@ def install_icon(icon: QIcon) -> bool:
             sized[size] = fresh
     if not sized:
         return False
-    name = own_name(sized[max(sized)])
     newest = 0.0
     wrote = False
     for size, fresh in sized.items():
         folder = theme / f"{size}x{size}" / "apps"
-        for target in (folder / "dopeiptv.png", folder / f"{name}.png"):
-            try:
-                if not target.exists() or target.read_bytes() != fresh:
-                    folder.mkdir(parents=True, exist_ok=True)
-                    _replace(target, fresh)
-                    wrote = True
-                newest = max(newest, target.stat().st_mtime)
-            except OSError:
-                pass
+        target = folder / "dopeiptv.png"
+        try:
+            if not target.exists() or target.read_bytes() != fresh:
+                folder.mkdir(parents=True, exist_ok=True)
+                _replace(target, fresh)
+                wrote = True
+            newest = max(newest, target.stat().st_mtime)
+        except OSError:
+            pass
     if newest:
         _drop_stale_icon_cache(theme, newest)
     if wrote:
@@ -418,7 +404,13 @@ def install_icon(icon: QIcon) -> bool:
             os.utime(theme, None)
         except OSError:
             pass
-    _relink_soon(name)
+    # Told on every start until the entry knows this picture: one that was
+    # written while the shell looked nowhere is drawn now too.
+    from ..core import desktop_entry
+    try:
+        desktop_entry.nudge(hashlib.sha256(sized[max(sized)]).hexdigest()[:12])
+    except Exception as e:
+        log.warning("app icon: the menu entry not told of it: %s", e)
     return wrote
 
 
@@ -426,63 +418,6 @@ def _theme() -> Path:
     base = Path(os.environ.get("XDG_DATA_HOME")
                 or Path.home() / ".local" / "share")
     return base / "icons" / "hicolor"
-
-
-#: Bumped by every icon written: only the last one's timer points the entry.
-_relink_gen = 0
-
-
-def _relink_soon(name: str) -> None:
-    """Our own entry pointed at *name* RELINK_MS from now, once the shell
-    can have seen the new files - the last of several quick picks alone.
-    New entries name it from now on (desktop_entry.note_icon)."""
-    global _relink_gen
-    from ..core import desktop_entry
-    desktop_entry.note_icon(name)
-    _relink_gen += 1
-    gen = _relink_gen
-    from PyQt6.QtCore import QCoreApplication, QTimer
-    if QCoreApplication.instance() is None:
-        return
-    QTimer.singleShot(RELINK_MS, lambda: gen == _relink_gen and _relink(name))
-
-
-def _relink(name: str) -> None:
-    """Our own entry names *name*; the own names it no longer names go."""
-    from ..core import desktop_entry
-    try:
-        desktop_entry.use_icon(name)
-    except Exception as e:
-        log.warning("app icon: the menu entry not pointed at it: %s", e)
-    keep = {name}
-    named = desktop_entry.icon_named()
-    if named:
-        keep.add(named)
-    _sweep(_theme(), keep)
-
-
-def _sweep(theme: Path, keep: set[str]) -> None:
-    """The theme's own names of ours but *keep* removed."""
-    gone = False
-    for size in _THEME_SIZES:
-        folder = theme / f"{size}x{size}" / "apps"
-        try:
-            names = [p for p in folder.iterdir() if _OWN.fullmatch(p.name)]
-        except OSError:
-            continue
-        for p in names:
-            if p.name[:-len(".png")] in keep:
-                continue
-            try:
-                p.unlink()
-                gone = True
-            except OSError:
-                pass
-    if gone:
-        try:
-            os.utime(theme, None)
-        except OSError:
-            pass
 
 
 def _replace(target: Path, data: bytes) -> None:

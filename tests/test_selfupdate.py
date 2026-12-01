@@ -109,13 +109,18 @@ def test_installs_beside_the_old_one_and_moves_the_menu_entry(env):
     current, served = env
     assert selfupdate.can_self_update()
     assert desktop_entry.install()
+    entry = desktop_entry.entry_path().read_text(encoding="utf-8")
     new = selfupdate.install(_release(served, GOOD), "1.2.14")
     assert new == current.with_name("dopeIPTV-1.2.15-x86_64.AppImage")
     assert new.read_bytes() == GOOD and os.access(new, os.X_OK)
     assert current.exists(), "the old file goes only once the new one ran"
     assert _leftovers(current.parent) == [current.name, new.name]
-    # Repointed, it still opens dopeiptv:// links.
-    assert f"Exec={new} %u\n" in desktop_entry.entry_path().read_text(encoding="utf-8")
+    # The entry starts the launcher, which now starts the new file; the
+    # entry itself unchanged (a shell would take the open window for
+    # another app's) and still opening dopeiptv:// links.
+    assert desktop_entry.entry_path().read_text(encoding="utf-8") == entry
+    assert f"Exec={desktop_entry.launcher()} %u\n" in entry
+    assert os.readlink(desktop_entry.launcher()) == str(new.resolve())
 
     # The new version, started, removes the old one.
     assert selfupdate.take_pending_cleanup(str(current), new)
@@ -176,7 +181,10 @@ def test_menu_entry_follows_a_replaced_appimage_only(env, tmp_path):
     gone = tmp_path / "Downloads" / "dopeIPTV-1.2.11-x86_64.AppImage"
     _entry(f"[Desktop Entry]\nExec={gone}\nX-dopeIPTV-Generated=true\n")
     assert selfupdate.repoint_desktop_entry(current)
-    assert f"Exec={current}\n" in desktop_entry.entry_path().read_text(encoding="utf-8")
+    # Onto the launcher, once; from then on an update moves only the link.
+    link = desktop_entry.launcher()
+    assert f"Exec={link}\n" in desktop_entry.entry_path().read_text(encoding="utf-8")
+    assert os.readlink(link) == str(current.resolve())
 
     # Pointing at another file that still exists is the user's choice.
     other = tmp_path / "Downloads" / "dopeIPTV-old.AppImage"
@@ -191,13 +199,15 @@ def test_menu_entry_follows_a_replaced_appimage_only(env, tmp_path):
 
 def test_menu_entry_quotes_a_path_with_spaces(env, tmp_path, monkeypatch):
     _current, _served = env
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "my data"))
     spaced = tmp_path / "My Apps" / "dopeIPTV-1.2.15-x86_64.AppImage"
     spaced.parent.mkdir()
     spaced.write_bytes(GOOD)
     _entry("[Desktop Entry]\nExec=/gone/dopeIPTV.AppImage\n"
            "X-dopeIPTV-Generated=true\n")
     assert selfupdate.repoint_desktop_entry(spaced)
-    assert f'Exec="{spaced}"\n' in desktop_entry.entry_path().read_text(encoding="utf-8")
+    assert f'Exec="{desktop_entry.launcher()}"\n' in desktop_entry.entry_path().read_text(
+        encoding="utf-8")
 
 
 def test_cleanup_only_removes_an_old_appimage(tmp_path):

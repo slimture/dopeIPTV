@@ -21,7 +21,6 @@ from dopeiptv.core import desktop_entry
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("XDG_DATA_DIRS", str(tmp_path / "nowhere"))
-    monkeypatch.setattr(desktop_entry, "_icon_name", desktop_entry.ICON_NAME)
     return tmp_path
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"),
@@ -38,10 +37,14 @@ def test_the_entry_points_at_the_appimage_not_the_mount(home, monkeypatch):
     assert desktop_entry.install() is True
     body = desktop_entry.entry_path().read_text(encoding="utf-8")
     # %u and the scheme: dopeiptv:// links open the app (core/commands.py).
-    assert f"Exec={appimage} %u\n" in body
+    # It starts the launcher, a link to the AppImage, that an update points
+    # at the new file without changing the entry.
+    link = desktop_entry.launcher()
+    assert f"Exec={link} %u\n" in body
+    assert os.readlink(link) == str(appimage.resolve())
     assert "MimeType=x-scheme-handler/dopeiptv;\n" in body
-    # The entry's name is the app_id (Wayland finds it by that); its icon is
-    # the plain name until the app gave the theme's copy one of its own.
+    # The entry's name is the app_id (Wayland finds it by that); its icon
+    # the one name, always.
     assert "Icon=dopeiptv\n" in body
     assert desktop_entry.entry_path().name == "dopeiptv.desktop"
     assert desktop_entry.is_installed()
@@ -50,13 +53,22 @@ def test_the_entry_points_at_the_appimage_not_the_mount(home, monkeypatch):
 @pytest.mark.skipif(not sys.platform.startswith("linux"),
                     reason=".desktop entries and their Exec quoting are Linux's")
 def test_a_path_with_a_space_is_quoted(home, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(home / "my data"))
     appimage = home / "My Apps" / "dopeIPTV.AppImage"
     appimage.parent.mkdir()
     appimage.write_text("")
     monkeypatch.setenv("APPIMAGE", str(appimage))
     desktop_entry.install()
     body = desktop_entry.entry_path().read_text(encoding="utf-8")
+    assert f'Exec="{desktop_entry.launcher()}" %u\n' in body
+    # No launcher to be had (a file of the person's at its place): the
+    # AppImage itself, quoted.
+    desktop_entry.launcher().unlink()
+    desktop_entry.launcher().write_text("mine")
+    desktop_entry.install()
+    body = desktop_entry.entry_path().read_text(encoding="utf-8")
     assert f'Exec="{appimage}" %u\n' in body
+    assert desktop_entry.launcher().read_text() == "mine"
 
 
 def test_nothing_is_offered_when_a_package_already_installed_one(
@@ -158,13 +170,7 @@ def _install_icon(monkeypatch):
     """Run the real install_icon against the patched XDG_DATA_HOME."""
     from dopeiptv.ui import app_icon
     monkeypatch.setattr(app_icon, "_png_bytes", lambda _icon, _size: _PNG)
-    monkeypatch.setattr(desktop_entry, "_icon_name", desktop_entry.ICON_NAME)
     app_icon.install_icon(object())
-
-
-def _own() -> str:
-    from dopeiptv.ui import app_icon
-    return app_icon.own_name(_PNG)
 
 
 def test_a_stale_icon_cache_is_dropped_so_the_icon_can_be_seen(
@@ -182,7 +188,6 @@ def test_a_stale_icon_cache_is_dropped_so_the_icon_can_be_seen(
         d = theme / f"{size}x{size}" / "apps"
         d.mkdir(parents=True)
         (d / "dopeiptv.png").write_bytes(_PNG)
-        (d / f"{_own()}.png").write_bytes(_PNG)
     cache = theme / "icon-theme.cache"
     cache.write_bytes(b"")
     os.utime(cache, (0, 0))          # long predates the icons
@@ -199,10 +204,9 @@ def test_a_current_icon_cache_is_left_alone(tmp_path, monkeypatch):
     for size in (256, 128, 64, 48, 32):
         d = theme / f"{size}x{size}" / "apps"
         d.mkdir(parents=True)
-        for name in ("dopeiptv", _own()):
-            p = d / f"{name}.png"
-            p.write_bytes(_PNG)
-            os.utime(p, (1000, 1000))
+        p = d / "dopeiptv.png"
+        p.write_bytes(_PNG)
+        os.utime(p, (1000, 1000))
     cache = theme / "icon-theme.cache"
     cache.write_bytes(b"")
     os.utime(cache, (2000, 2000))    # newer than the icons
@@ -211,82 +215,210 @@ def test_a_current_icon_cache_is_left_alone(tmp_path, monkeypatch):
     assert cache.exists(), "a cache that postdates the icons was removed"
 
 
+# ------------------- the dock never splits: Exec and Icon stay (#348) ---
+#
+# GNOME's shell takes an app for a new one when its entry's Exec or Icon
+# (or names) change, and an open window stays on the old one: a second
+# dopeIPTV in the dock, after an update and after an icon was picked.
 
-# ------------------------------------------- the icon's own name (#348) ---
-
-def _ours(home, icon="dopeiptv", mark=True):
+def _ours(home, exec_="/x/dopeIPTV.AppImage", mark=True):
     path = desktop_entry.entry_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("[Desktop Entry]\nType=Application\nName=dopeIPTV\n"
-                    f"Exec=/x/dopeIPTV.AppImage %u\nIcon={icon}\n"
+                    f"Exec={exec_} %u\nIcon=dopeiptv\n"
+                    "MimeType=x-scheme-handler/dopeiptv;\n"
                     + ("X-dopeIPTV-Generated=true\n" if mark else "")
                     + "\n[Desktop Action New]\nName=New\nIcon=keep-me\n",
                     encoding="utf-8")
     return path
 
 
-def test_our_entry_is_pointed_at_the_icons_own_name(home):
-    """GNOME's shell keeps an icon it has drawn by its name: a new picture
-    under the old name stayed the old picture in the dock. Our own entry's
-    Icon= names the picture's own name, its other groups untouched."""
+def _appimage(home, name):
+    f = home / "Downloads" / name
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(b"x")
+    return f
+
+
+def _same_but(before: str, after: str, key: str) -> None:
+    """*after* is *before* with only *key*'s line in [Desktop Entry] new."""
+    a = [ln for ln in before.splitlines() if not ln.startswith(key + "=")]
+    b = [ln for ln in after.splitlines() if not ln.startswith(key + "=")]
+    assert a == b
+
+
+def test_a_new_icon_is_told_in_a_key_no_shell_compares(home):
+    """The shell reads the changed entry and looks at its icon theme again;
+    Exec, Icon and every other line stay as they were."""
     path = _ours(home)
-    assert desktop_entry.icon_named() == "dopeiptv"
-    assert desktop_entry.use_icon("dopeiptv-0123456789ab") is True
-    text = path.read_text(encoding="utf-8")
-    assert "\nIcon=dopeiptv-0123456789ab\n" in text and "Icon=keep-me" in text
-    assert desktop_entry.icon_named() == "dopeiptv-0123456789ab"
-    assert desktop_entry.use_icon("dopeiptv-0123456789ab") is False     # already
-    assert "desktop entry: installed=True ours=True icon=dopeiptv-0123456789ab" \
-        in desktop_entry.describe()
+    before = path.read_text(encoding="utf-8")
+    assert desktop_entry.nudge("0123456789ab") is True
+    after = path.read_text(encoding="utf-8")
+    assert "\nX-dopeIPTV-Icon=0123456789ab\n" in after
+    _same_but(before, after, "X-dopeIPTV-Icon")
+    assert after.index("X-dopeIPTV-Icon") < after.index("[Desktop Action New]")
+    assert desktop_entry.nudge("0123456789ab") is False     # already
+    assert desktop_entry.nudge("fedcba987654") is True
+    assert path.read_text(encoding="utf-8").count("X-dopeIPTV-Icon=") == 1
+    assert desktop_entry.nudge("bad\nExec=evil") is False
+    assert desktop_entry.nudge("") is False
 
 
-def test_an_entry_anyone_else_wrote_keeps_its_icon(home):
+def test_an_entry_anyone_else_wrote_is_not_told(home):
     path = _ours(home, mark=False)
     before = path.read_text(encoding="utf-8")
-    assert desktop_entry.use_icon("dopeiptv-0123456789ab") is False
+    assert desktop_entry.nudge("0123456789ab") is False
     assert path.read_text(encoding="utf-8") == before
-    assert desktop_entry.icon_named() is None
-    assert desktop_entry.use_icon("bad\nExec=evil") is False
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux"),
-                    reason=".desktop entries and their Exec quoting are Linux's")
-def test_a_new_entry_names_the_icons_own_name(home, monkeypatch):
-    appimage = home / "dopeIPTV.AppImage"
-    appimage.write_text("")
-    monkeypatch.setenv("APPIMAGE", str(appimage))
-    desktop_entry.note_icon("dopeiptv-0123456789ab")
-    assert desktop_entry.install() is True
-    assert "\nIcon=dopeiptv-0123456789ab\n" in desktop_entry.entry_path().read_text(
-        encoding="utf-8")
+def test_the_icon_goes_in_under_the_one_name_and_the_entry_is_told(home, monkeypatch):
+    """Every size under `dopeiptv`, nothing under any other name; the theme
+    folder touched; our entry told of the picture, its Icon= unchanged."""
+    import hashlib
 
-
-def test_the_icon_goes_in_under_its_own_name_and_the_entry_follows(home, monkeypatch):
-    """Both names in every size; the entry pointed at the own name a moment
-    later, and an older own name taken away once nothing names it."""
     from dopeiptv.ui import app_icon
-    asked = []
     monkeypatch.setattr(app_icon, "_png_bytes", lambda _icon, size: b"png%d" % size)
-    monkeypatch.setattr(app_icon, "_relink_soon", asked.append)
+    path = _ours(home)
     theme = home / "data" / "icons" / "hicolor"
-    old = theme / "64x64" / "apps" / "dopeiptv-aaaaaaaaaaaa.png"
-    old.parent.mkdir(parents=True)
-    old.write_bytes(b"old")
-    stranger = old.with_name("dopeiptv-notours.png")
-    stranger.write_bytes(b"x")
-    path = _ours(home, icon="dopeiptv-aaaaaaaaaaaa")
+    theme.mkdir(parents=True)
+    os.utime(theme, (1000, 1000))
     assert app_icon.install_icon(object()) is True
-    name = app_icon.own_name(b"png256")
-    assert asked == [name]
     for size in (256, 128, 64, 48, 32):
         folder = theme / f"{size}x{size}" / "apps"
+        assert [p.name for p in folder.iterdir()] == ["dopeiptv.png"]
         assert (folder / "dopeiptv.png").read_bytes() == b"png%d" % size
-        assert (folder / f"{name}.png").read_bytes() == b"png%d" % size
-    assert old.exists()                       # the entry still names it
-    app_icon._relink(name)
-    assert f"\nIcon={name}\n" in path.read_text(encoding="utf-8")
-    assert not old.exists() and stranger.exists()
-    assert (theme / "64x64" / "apps" / f"{name}.png").exists()
+    assert theme.stat().st_mtime > 1000
+    text = path.read_text(encoding="utf-8")
+    token = hashlib.sha256(b"png256").hexdigest()[:12]
+    assert f"\nX-dopeIPTV-Icon={token}\n" in text and "\nIcon=dopeiptv\n" in text
+    # The same picture again: nothing written, nothing told.
+    assert app_icon.install_icon(object()) is False
+    assert path.read_text(encoding="utf-8") == text
+
+
+def test_an_update_points_the_launcher_and_leaves_the_entry(home):
+    """The entry starts the launcher: an update moves the link and the
+    entry stays byte for byte, so the open window stays the dock's."""
+    old = _appimage(home, "dopeIPTV-1.7.2-x86_64.AppImage")
+    new = _appimage(home, "dopeIPTV-1.7.3-x86_64.AppImage")
+    assert desktop_entry.point_launcher(old)
+    path = _ours(home, exec_=str(desktop_entry.launcher()))
+    before = path.read_text(encoding="utf-8")
+    assert desktop_entry.keep_up(new, old) is True
+    assert os.readlink(desktop_entry.launcher()) == str(new.resolve())
+    assert path.read_text(encoding="utf-8") == before
+    assert desktop_entry.keep_up(new, old) is False           # already there
+
+    # A link to another copy that still exists is the person's choice.
+    other = _appimage(home, "dopeIPTV-nightly.AppImage")
+    assert desktop_entry.point_launcher(other)
+    assert desktop_entry.keep_up(new, old) is False
+    assert os.readlink(desktop_entry.launcher()) == str(other.resolve())
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_an_entry_from_before_the_launcher_moves_onto_it_once(home):
+    """An entry naming the old file is moved onto the launcher at the
+    update - the one time, as every update did before - and naming another
+    file that still exists it stays."""
+    old = _appimage(home, "dopeIPTV-1.7.2-x86_64.AppImage")
+    new = _appimage(home, "dopeIPTV-1.7.3-x86_64.AppImage")
+    path = _ours(home, exec_=str(old))
+    assert desktop_entry.keep_up(new, old) is True
+    text = path.read_text(encoding="utf-8")
+    assert f"\nExec={desktop_entry.launcher()} %u\n" in text
+    assert os.readlink(desktop_entry.launcher()) == str(new.resolve())
+
+    other = _appimage(home, "dopeIPTV-mine.AppImage")
+    path = _ours(home, exec_=str(other))
+    before = path.read_text(encoding="utf-8")
+    assert desktop_entry.keep_up(new, old) is False
+    assert path.read_text(encoding="utf-8") == before
+
+    path = _ours(home, exec_=str(old), mark=False)
+    before = path.read_text(encoding="utf-8")
+    assert desktop_entry.keep_up(new, old) is False
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_at_start_only_the_launcher_may_change(home):
+    """A window is about to open: a dangling link is pointed at the copy
+    running, and an entry naming a file that is gone waits for the close."""
+    running = _appimage(home, "dopeIPTV-1.7.3-x86_64.AppImage")
+    gone = _appimage(home, "dopeIPTV-1.7.2-x86_64.AppImage")
+    assert desktop_entry.point_launcher(gone)
+    gone.unlink()
+    path = _ours(home, exec_=str(desktop_entry.launcher()))
+    before = path.read_text(encoding="utf-8")
+    assert desktop_entry.at_start(running) is True
+    assert os.readlink(desktop_entry.launcher()) == str(running.resolve())
+    assert path.read_text(encoding="utf-8") == before
+    assert desktop_entry.at_start(running) is False
+
+    path = _ours(home, exec_=str(gone))
+    before = path.read_text(encoding="utf-8")
+    assert desktop_entry.at_start(running) is False
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_the_close_moves_the_entry_onto_the_launcher(home):
+    """As the app closes, no window open: an entry naming the copy running
+    or a file that is gone moves onto the launcher; one naming another
+    file that still exists keeps it."""
+    running = _appimage(home, "dopeIPTV-1.7.3-x86_64.AppImage")
+    path = _ours(home, exec_=str(running))
+    assert desktop_entry.settle(running) is True
+    assert f"\nExec={desktop_entry.launcher()} %u\n" in path.read_text(encoding="utf-8")
+    assert os.readlink(desktop_entry.launcher()) == str(running.resolve())
+    assert desktop_entry.settle(running) is False
+
+    path = _ours(home, exec_=str(home / "Downloads" / "dopeIPTV-gone.AppImage"))
+    assert desktop_entry.settle(running) is True
+    assert f"\nExec={desktop_entry.launcher()} %u\n" in path.read_text(encoding="utf-8")
+
+    other = _appimage(home, "dopeIPTV-mine.AppImage")
+    path = _ours(home, exec_=str(other))
+    before = path.read_text(encoding="utf-8")
+    assert desktop_entry.settle(running) is False
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_the_launcher_is_a_link_of_ours_and_nothing_else(home):
+    """Never over a file of the person's, never to anything but an
+    AppImage; removing the entry takes the link with it."""
+    app = _appimage(home, "dopeIPTV-1.7.3-x86_64.AppImage")
+    notes = home / "notes.txt"
+    notes.write_text("x")
+    assert desktop_entry.point_launcher(notes) is False
+    assert desktop_entry.point_launcher(home / "missing.AppImage") is False
+    assert not os.path.lexists(desktop_entry.launcher())
+    assert desktop_entry.point_launcher(app) is True
+    assert stat_mode(desktop_entry.launcher().parent) == 0o700
+    _ours(home, exec_=str(desktop_entry.launcher()))
+    assert desktop_entry.remove() is True
+    assert not os.path.lexists(desktop_entry.launcher())
+    desktop_entry.launcher().write_text("mine")
+    assert desktop_entry.point_launcher(app) is False
+    assert desktop_entry.launcher().read_text() == "mine"
+
+
+def stat_mode(path) -> int:
+    return os.stat(path).st_mode & 0o777
+
+
+def test_the_entry_is_brought_up_to_date_only_by_a_close_that_is_no_restart():
+    """The close settles the entry - not after Reset all, nor as an update
+    restarts the app: the new window opens a moment later, before a shell
+    would have read the changed entry."""
+    import inspect
+
+    from dopeiptv.ui import main_window, mw_updates
+    close = inspect.getsource(main_window.MainWindow.closeEvent)
+    assert ('if not resetting and not getattr(self, "_restarting_for_update", False):\n'
+            '            self._desktop_entry_settle()') in close
+    finish = inspect.getsource(mw_updates)
+    assert finish.index("self._restarting_for_update = True") < finish.index(
+        "self.close()", finish.index("self._restarting_for_update = True"))
 
 
 def test_the_offer_is_a_link_not_a_dialog_over_the_window(monkeypatch):
@@ -465,22 +597,23 @@ def test_our_entries_name_the_window_class(home, monkeypatch):
 
 def test_an_entry_from_before_links_takes_them_once(home, monkeypatch):
     """An entry written by an older version opens dopeiptv:// links after
-    one start of this one; anyone else's entry is never touched."""
+    one close of this one - its Exec changes, so never while a window is
+    open (`settle`); anyone else's entry is never touched."""
     path = desktop_entry.entry_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     old = ("[Desktop Entry]\nType=Application\nExec=/opt/dopeIPTV.AppImage\n"
            "StartupWMClass=dopeiptv\nX-dopeIPTV-Generated=true\n")
     path.write_text(old, encoding="utf-8")
-    assert desktop_entry.take_links() is True
+    assert desktop_entry.settle(None) is True
     body = path.read_text(encoding="utf-8")
     assert "Exec=/opt/dopeIPTV.AppImage %u\n" in body
     assert body.count("MimeType=x-scheme-handler/dopeiptv;") == 1
-    assert desktop_entry.take_links() is False          # once
+    assert desktop_entry.settle(None) is False          # once
     assert path.read_text(encoding="utf-8") == body
 
     theirs = old.replace("X-dopeIPTV-Generated=true\n", "")
     path.write_text(theirs, encoding="utf-8")
-    assert desktop_entry.take_links() is False
+    assert desktop_entry.settle(None) is False
     assert path.read_text(encoding="utf-8") == theirs
 
 

@@ -469,8 +469,11 @@ class _UpdatesMixin:
                         dlg.show()
                         return
                     # The new copy is on its way: closed without a question
-                    # (a server that runs carries the recordings on).
+                    # (a server that runs carries the recordings on), and the
+                    # menu entry left as it is - the new window opens in a
+                    # moment (core/desktop_entry.settle).
                     self._close_forced = True
+                    self._restarting_for_update = True
                     self.close()
                 elif hasattr(updater, "on_exit"):
                     # "Is installed" holds anyway: the Mac's new app goes in
@@ -506,9 +509,9 @@ class _UpdatesMixin:
 
     def _finish_self_update(self) -> None:
         """At start: the version that replaced an old AppImage removes it,
-        and a menu entry left naming a file that is gone (an AppImage
-        replaced by hand) is pointed at this one; on Windows, the installer
-        an update downloaded goes."""
+        and the menu entry's launcher left naming a file that is gone (an
+        AppImage replaced by hand) is pointed at this one; on Windows, the
+        installer an update downloaded goes."""
         if winupdate.installed_dir() is not None:
             winupdate.cleanup()
         if macupdate.app_bundle() is not None:
@@ -520,6 +523,9 @@ class _UpdatesMixin:
             selfupdate.take_pending_cleanup(old, running)
         if running is not None:
             try:
-                selfupdate.repoint_desktop_entry(running)
+                # The launcher alone: the entry waits for the close, when no
+                # window of the app's is open (core/desktop_entry.settle).
+                from ..core import desktop_entry
+                desktop_entry.at_start(running)
             except Exception as e:      # a nicety; never break startup
                 log.warning("update: menu entry check failed: %s", e)

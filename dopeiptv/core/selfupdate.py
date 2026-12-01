@@ -23,7 +23,6 @@ import hashlib
 import os
 import platform
 import re
-import shlex
 import stat
 import subprocess
 import sys
@@ -462,44 +461,13 @@ def install(release: dict, current_version: str,
 
 
 def repoint_desktop_entry(new: Path, old: Path | None = None) -> bool:
-    """Point our own menu entry at *new* when it names *old* or a file that
-    is gone - the AppImage it was written for, deleted after a manual
-    upgrade, would leave a dock icon that starts nothing. An entry naming
-    another file that still exists is the user's choice and stays, and an
-    entry anyone else wrote is never touched."""
-    path = desktop_entry.entry_path()
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return False
-    if "X-dopeIPTV-Generated=true" not in text:
-        return False
-    lines = text.splitlines()
-    for i, line in enumerate(lines):
-        if not line.startswith("Exec="):
-            continue
-        try:
-            argv = shlex.split(line[len("Exec="):])
-        except ValueError:
-            return False
-        if not argv:
-            return False
-        named = Path(argv[0])
-        if named == new:
-            return False
-        if named != old and named.exists():
-            return False
-        # Its arguments stay (%u: the links it opens).
-        rest = "".join(f" {a}" for a in argv[1:] if a.startswith("%"))
-        lines[i] = "Exec=" + desktop_entry.quote_exec(str(new)) + rest
-        try:
-            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        except OSError as e:
-            log.warning("update: could not repoint %s: %s", path, e)
-            return False
-        log.info("desktop entry: now launches %s", new)
-        return True
-    return False
+    """*new* put where *old* was while the app is open: what our own menu
+    entry starts follows it - its launcher pointed at the new file, the
+    entry itself left as it is, for GNOME's shell takes an open window for
+    another app's when the entry's Exec changes (core/desktop_entry.keep_up).
+    An entry naming another file that still exists is the user's choice and
+    stays, and an entry anyone else wrote is never touched."""
+    return desktop_entry.keep_up(new, old)
 
 
 def restart_into(new: Path, pid: int | None = None) -> None:

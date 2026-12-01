@@ -368,7 +368,6 @@ class _SettingsMixin:
             # missing - and one line here says which, instead of a round
             # trip of guessing.
             log.info("%s", desktop_entry.describe())
-            desktop_entry.take_links()
             if self.settings.value("desktop_entry_asked", "false") == "true":
                 return
             if not desktop_entry.can_offer():
@@ -465,6 +464,20 @@ class _SettingsMixin:
                 self.settings.setValue("desktop_entry", "false")
         except Exception as e:
             log.warning("desktop entry install failed: %s", e)
+
+    def _desktop_entry_settle(self) -> None:
+        """As the window closes, gone from the screen: our menu entry
+        brought up to date - the one time its Exec may change, for a shell
+        reading it while a window is open takes that window for another
+        app's (core/desktop_entry.settle). Linux alone; never in the way of
+        the close."""
+        if not sys.platform.startswith("linux"):
+            return
+        try:
+            from ..core import desktop_entry, selfupdate
+            desktop_entry.settle(selfupdate.appimage_path())
+        except Exception as e:
+            log.warning("desktop entry: not brought up to date: %s", e)
 
     def _apply_desktop_entry(self, wanted: bool) -> None:
         """Put the entry in or take it out to match the Settings switch."""
