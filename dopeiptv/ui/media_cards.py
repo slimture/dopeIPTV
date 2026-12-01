@@ -52,7 +52,7 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLayout, QLineEdit, QListView,
     QMenu, QPushButton, QScrollArea, QSizePolicy, QStyle, QStyledItemDelegate,
-    QToolButton, QVBoxLayout, QWidget,
+    QToolButton, QToolTip, QVBoxLayout, QWidget,
 )
 
 from ..core import view_size
@@ -367,8 +367,9 @@ def paint_marks(p: QPainter, marks: Sequence[str], x: int, line: QRect, fm: QFon
 
 
 def _title_with_marks(p: QPainter, r: QRect, title: str, marks: Sequence[str],
-                      fm: QFontMetrics, align: int, rtl: bool) -> None:
-    """A card's title cut to leave room for its marks, the marks after it."""
+                      fm: QFontMetrics, align: int, rtl: bool) -> str:
+    """A card's title cut to leave room for its marks, the marks after it;
+    the words drawn."""
     room = max(10, r.width() - marks_width(fm, marks))
     text = fm.elidedText(title, Qt.TextElideMode.ElideRight, room)
     p.drawText(r, align, text)
@@ -376,6 +377,33 @@ def _title_with_marks(p: QPainter, r: QRect, title: str, marks: Sequence[str],
         used = fm.horizontalAdvance(text)
         x = r.right() + 1 - used if rtl else r.x() + used
         paint_marks(p, marks, x, r, fm, rtl)
+    return text
+
+
+class CutTitles:
+    """A painted view's tooltip, for its delegate: a row's whole title only
+    where the title painted was cut with "…" - a tooltip that says again
+    what the card shows was only clutter. Paint notes what it cut
+    (note_cut); helpEvent shows it, and nothing for the rest."""
+
+    def note_cut(self, index, full: str, shown: str) -> None:
+        cut = self.__dict__.setdefault("_cut", {})
+        if full and shown != full:
+            cut[index.row()] = full
+        else:
+            cut.pop(index.row(), None)
+
+    def helpEvent(self, event, view, option, index) -> bool:  # noqa: N802 - Qt hook
+        if event is not None and event.type() == QEvent.Type.ToolTip:
+            full = self.__dict__.get("_cut", {}).get(index.row()) if index.isValid() else None
+            # The row painted then is the row there now (a reset since paints anew).
+            if full and full == index.data(Qt.ItemDataRole.DisplayRole):
+                QToolTip.showText(event.globalPos(), plain_text(full), view)
+            else:
+                QToolTip.hideText()
+                event.ignore()
+            return True
+        return super().helpEvent(event, view, option, index)  # type: ignore[misc]
 
 
 def item_marks(window: Any, row: dict, kind: str) -> tuple:
@@ -871,10 +899,6 @@ class CardModel(QAbstractListModel):
                     self.nownext(it) if self.nownext is not None else None)
                 return channel_a11y(it, nn, playing)
             return card_a11y(it, playing)
-        if role == Qt.ItemDataRole.ToolTipRole:
-            title = getattr(it, "title", None) or getattr(it, "name", "")
-            line = getattr(it, "line", "")
-            return plain_text(f"{title}\n{line}" if line else title)     # a provider's words
         return None
 
     def set_items(self, items: Iterable) -> None:
@@ -1312,7 +1336,7 @@ class _PaintedView(QListView):
 
 # -- cards in a grid or a list --------------------------------------------------------
 
-class CardDelegate(QStyledItemDelegate):
+class CardDelegate(CutTitles, QStyledItemDelegate):
     """A card: in a grid its picture (a poster or a still) with the pills
     on it and how far along its foot, the title and a muted line under it;
     in a list a row with a small picture, the title, the line and the pills
@@ -1339,6 +1363,7 @@ class CardDelegate(QStyledItemDelegate):
             return
         rtl = option.direction == Qt.LayoutDirection.RightToLeft
         if is_heading(card):
+            self.note_cut(index, "", "")
             self._paint_heading(p, option.rect, card, rtl)
             return
         playing = bool(card.key) and card.key == v.playing_key
@@ -1348,12 +1373,16 @@ class CardDelegate(QStyledItemDelegate):
         # chosen or not (Tab into a view makes a card current, not chosen).
         focus = v.hasFocus() and index == v.currentIndex()
         begin_paint(p)
+        # What of the title its painting drew (_title_with_marks): its whole
+        # words where a page's own painting says nothing.
+        self._shown = card.title
         if v.layout_kind == "list":
             self._paint_row(p, option.rect, index.row(), card, rtl, playing, hover, selected)
             keyboard_ring(p, option)        # a row: ringed for the keyboard alone
         else:
             self._paint_card(p, option.rect, card, rtl, playing, hover, selected, focus)
         p.restore()
+        self.note_cut(index, card.title, self._shown)
 
     def _paint_heading(self, p: QPainter, rect: QRect, card: Card, rtl: bool) -> None:
         """A heading's words at its line's foot, where the cards begin."""
@@ -1415,8 +1444,8 @@ class CardDelegate(QStyledItemDelegate):
         tf, lf = v.fonts()
         p.setFont(tf)
         p.setPen(colour("text"))
-        _title_with_marks(p, parts["title"], card.title, card.marks, QFontMetrics(tf),
-                          int(align), rtl)
+        self._shown = _title_with_marks(p, parts["title"], card.title, card.marks,
+                                        QFontMetrics(tf), int(align), rtl)
         if card.line:
             lr = parts["line"]
             p.setFont(lf)
@@ -1446,8 +1475,8 @@ class CardDelegate(QStyledItemDelegate):
         align = _aligned(rtl)
         p.setFont(tf)
         p.setPen(colour("text"))
-        _title_with_marks(p, QRect(text.x(), y, text.width(), tfm.height()), card.title,
-                          card.marks, tfm, int(align), rtl)
+        self._shown = _title_with_marks(p, QRect(text.x(), y, text.width(), tfm.height()),
+                                        card.title, card.marks, tfm, int(align), rtl)
         y += tfm.height()
         if card.line:
             y += TEXT_GAP
@@ -1702,7 +1731,7 @@ class CardView(_PaintedView):
 
 # -- channels ----------------------------------------------------------------------
 
-class ChannelDelegate(QStyledItemDelegate):
+class ChannelDelegate(CutTitles, QStyledItemDelegate):
     """A channel's row: its number, its logo, its name (and Playing under
     it), what is on - the time it began, the title, a bar of how far - and
     "Then ..." under it (airy) or in a column at the end (compact)."""
@@ -1751,8 +1780,9 @@ class ChannelDelegate(QStyledItemDelegate):
         y = name_r.y() + (name_r.height() - block) // 2
         p.setFont(name_f)
         p.setPen(playing_ink() if playing else colour("text"))
-        p.drawText(QRect(name_r.x(), y, name_r.width(), nfm.height()), int(align),
-                   nfm.elidedText(row.name, Qt.TextElideMode.ElideRight, name_r.width()))
+        shown = nfm.elidedText(row.name, Qt.TextElideMode.ElideRight, name_r.width())
+        p.drawText(QRect(name_r.x(), y, name_r.width(), nfm.height()), int(align), shown)
+        self.note_cut(index, row.name, shown)
         if pills:
             paint_pills(p, pills, QRect(name_r.x(), y + nfm.height() + 4, name_r.width(), ph),
                         rtl)
@@ -1897,7 +1927,7 @@ class ChannelView(_PaintedView):
 
 # -- the sideways rows ---------------------------------------------------------------
 
-class StripDelegate(QStyledItemDelegate):
+class StripDelegate(CutTitles, QStyledItemDelegate):
     """A small sideways card: a rank (Popular), the picture, the title, a
     line and how far it got under them."""
 
@@ -1948,8 +1978,9 @@ class StripDelegate(QStyledItemDelegate):
         align = _aligned(rtl)
         p.setFont(tf)
         p.setPen(colour("text"))
-        p.drawText(QRect(text.x(), y, text.width(), tfm.height()), int(align),
-                   tfm.elidedText(card.title, Qt.TextElideMode.ElideRight, text.width()))
+        shown = tfm.elidedText(card.title, Qt.TextElideMode.ElideRight, text.width())
+        p.drawText(QRect(text.x(), y, text.width(), tfm.height()), int(align), shown)
+        self.note_cut(index, card.title, shown)
         y += tfm.height()
         if card.line or pills:
             y += TEXT_GAP

@@ -143,14 +143,49 @@ def test_a_settings_row_names_a_device_as_words(app):
     page.close()
 
 
-def test_the_lists_tooltips_show_words(app):
+def test_the_lists_tooltips_show_words(app, monkeypatch):
+    from PyQt6.QtCore import QEvent, QPoint
+    from PyQt6.QtGui import QHelpEvent
+    from PyQt6.QtWidgets import QListView, QStyledItemDelegate, QStyleOptionViewItem
+
+    from dopeiptv.ui import media_cards
     from dopeiptv.ui.channel_list import ChannelListModel
-    from dopeiptv.ui.media_cards import Card, CardModel
+    from dopeiptv.ui.media_cards import Card, CardModel, CutTitles
     cards = CardModel()
     cards.set_items([Card(key="a", title=HOSTILE, line="2021")])
-    tip = cards.data(cards.index(0), Qt.ItemDataRole.ToolTipRole)
+    # No tooltip of its own: the card shows its title and line already.
+    assert cards.data(cards.index(0), Qt.ItemDataRole.ToolTipRole) is None
+    said = []
+
+    class Tip:
+        @staticmethod
+        def showText(pos, text, *a):
+            said.append(text)
+
+        @staticmethod
+        def hideText():
+            said.append(None)
+    monkeypatch.setattr(media_cards, "QToolTip", Tip)
+
+    class Delegate(CutTitles, QStyledItemDelegate):
+        pass
+    view = QListView()
+    view.setModel(cards)
+    d = Delegate(view)
+    idx = cards.index(0)
+
+    def ask():
+        d.helpEvent(QHelpEvent(QEvent.Type.ToolTip, QPoint(4, 4), view.mapToGlobal(QPoint(4, 4))),
+                    view, QStyleOptionViewItem(), idx)
+    d.note_cut(idx, HOSTILE, HOSTILE)          # drawn whole: nothing more to say
+    ask()
+    assert said == [None], said
+    d.note_cut(idx, HOSTILE, "Recording <span…")  # cut: its whole words, as words
+    ask()
+    tip = said[-1]
     assert "<img" not in tip and "<span" not in tip
-    assert _shown(tip).replace(" ", "\n") == HOSTILE.replace(" ", "\n") + "\n2021"
+    assert _shown(tip) == HOSTILE
+    view.close()
     rows = ChannelListModel()
     rows.set_items([{"name": "x", "_tip": HOSTILE}], "vod")
     tip = rows.data(rows.index(0), Qt.ItemDataRole.ToolTipRole)

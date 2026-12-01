@@ -167,6 +167,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Changed
 
+- No box of words when the pointer rests on a channel, a film or a series
+  that says again what its row or card shows - only its whole name where
+  the row or card cut it with "…" (the cards of Movies, Series, Mine and
+  the places, the TV list, Every source's rows).
 - Right-click menus in one order, in the lists, Mine and a series page
   alike: Play first (and the row off Continue watching or History), then
   what to keep - the favourite, Watch later, Download -, a channel's Record,

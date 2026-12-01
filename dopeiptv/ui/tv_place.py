@@ -139,7 +139,8 @@ class TvRow:
     *heading* the provider's section heading this "channel" is - *strong*
     for a source's own heading in Every source (its name and count);
     *source* the source it is of, after its name, where every source's
-    channels are one list (Every source, all together: #47)."""
+    channels are one list (Every source, all together: #47); *cut* set by
+    the painting when the name did not fit (its tooltip says it whole)."""
     name: str = ""
     number: str = ""
     logo: QPixmap | None = None
@@ -156,6 +157,7 @@ class TvRow:
     heading: str | None = None
     strong: bool = False
     source: str = ""
+    cut: bool = False
 
 
 _fonts: dict[tuple[int, int], QFont] = {}
@@ -414,6 +416,7 @@ def _paint_name(p: QPainter, name_r: QRect, r: TvRow, rtl: bool, selected: bool,
     # A little slack: with the screen scaled (Windows at 125 or 150 %) the
     # drawn text comes out a pixel or two wider than its measure (issue #35).
     text = nfm.elidedText(r.name, Qt.TextElideMode.ElideRight, max(10, room - NAME_SLACK))
+    r.cut = text != r.name
     tw = min(room, nfm.horizontalAdvance(text))
     tx = line.right() + 1 - lead_w - tw if rtl else line.x() + lead_w
     name_box = QRect(tx, line.y(), tw + 1, line.height())

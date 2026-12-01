@@ -724,19 +724,21 @@ class ChannelDelegate(QStyledItemDelegate):
         return width
 
     def helpEvent(self, event, view, option, index) -> bool:  # noqa: N802 - Qt hook
-        """A TV row's name whole in a tooltip, where its column cut it."""
+        """A TV row's name whole in a tooltip, only where its column cut it
+        ("…"): a tooltip saying again what the row shows was only clutter."""
         model = index.model()
         if event is not None and event.type() == QEvent.Type.ToolTip and self.tv_rows(model):
             it = model.item_at(index.row()) if hasattr(model, "item_at") else None
-            name_of = getattr(self.window, "channel_display_name", None)
-            if isinstance(it, dict) and not it.get("_tip") and not it.get("_header"):
+            if isinstance(it, dict) and not it.get("_tip"):
+                name_of = getattr(self.window, "channel_display_name", None)
                 name = name_of(it) if callable(name_of) else str(it.get("name") or "")
-                if name and heading_of(name) is None:
-                    if it.get("_xs"):
-                        # Another source's channel (Every source): which one.
-                        name += "\n" + tr("sa_from_source", source=str(it.get("_xs_name") or ""))
+                cut = self.__dict__.get("_tv_cut", {}).get(index.row())
+                if name and cut == name and not it.get("_header"):
                     QToolTip.showText(event.globalPos(), plain_text(name), view)
-                    return True
+                else:
+                    QToolTip.hideText()
+                    event.ignore()
+                return True
         return super().helpEvent(event, view, option, index)
 
     def _source_of(self, it: dict) -> str:
@@ -878,6 +880,12 @@ class ChannelDelegate(QStyledItemDelegate):
             selected=bool(option.state & QStyle.StateFlag.State_Selected),
             pictures=self._tv_pics, name_w=self._tv_name_w(index.model()),
             numbers=self.tv_numbers)
+        # Its whole name in a tooltip only where the row cut it (helpEvent).
+        cut = self.__dict__.setdefault("_tv_cut", {})
+        if row.cut and row.heading is None:
+            cut[index.row()] = name
+        else:
+            cut.pop(index.row(), None)
 
     @staticmethod
     def _scaled_logo(pm: QPixmap, url: str, size: int) -> QPixmap:

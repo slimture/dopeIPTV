@@ -269,16 +269,33 @@ from dopeiptv.providers import epg_texts
 settle(lambda: os.path.exists(epg_texts.path_for(epgmod.epg_cache_path("b"))),
        what="Nordic's guide written down")
 assert epgmod.epg_cache_path("b") not in downloads, downloads
-# Its tooltip says where it is from.
+# No tooltip saying again what the row shows (its source is its heading);
+# its whole name only where the row cut it.
 from PyQt6.QtCore import QEvent
 from PyQt6.QtGui import QHelpEvent
-from PyQt6.QtWidgets import QStyleOptionViewItem, QToolTip
+from PyQt6.QtWidgets import QStyleOptionViewItem
+from dopeiptv.ui import channel_list as _cl
+said = []
+class _Tip:
+    @staticmethod
+    def showText(pos, text, *a):
+        said.append(text)
+    @staticmethod
+    def hideText():
+        said.append(None)
+_real_tip, _cl.QToolTip = _cl.QToolTip, _Tip
 idx = w.list_model.index(row_of("Vegas Nordic"))
 at = w.listw.visualRect(idx).center()
-w.delegate.helpEvent(QHelpEvent(QEvent.Type.ToolTip, at, w.listw.viewport().mapToGlobal(at)),
-                     w.listw, QStyleOptionViewItem(), idx)
-assert QToolTip.text() == "Vegas Nordic\n" + tr("sa_from_source", source="Nordic"), QToolTip.text()
-QToolTip.hideText()
+def ask_tip():
+    w.delegate.helpEvent(QHelpEvent(QEvent.Type.ToolTip, at, w.listw.viewport().mapToGlobal(at)),
+                         w.listw, QStyleOptionViewItem(), idx)
+w.listw.viewport().repaint()
+ask_tip()
+assert said == [None], said
+w.delegate._tv_cut[idx.row()] = "Vegas Nordic"      # as a narrow column paints it
+ask_tip()
+assert said[-1] == "Vegas Nordic", said
+_cl.QToolTip = _real_tip
 
 # -- the filter, across every source -------------------------------------------------------
 w.search.setText("vegas")
