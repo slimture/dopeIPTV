@@ -9,17 +9,25 @@ that position, so a click went that far from what was under the pointer - by
 the main window's +96,+54, by Settings' +430,+87, scaled up hundreds of
 pixels on the screen. A window kept at 0,0 has nothing to be shifted by.
 
-``OriginKeeper`` watches the application's windows as they show and move and
-puts each one that is not full screen at 0,0: the main window, Settings,
-every dialog and question, the pop-out, multiview. Popups, tooltips and a
-splash are left where Qt puts them - they open against their window, which
-is now at the origin. Nothing outside gamescope: the window arms it only
-there (``mw_tv._gamescope_arm``), beside the menu's wake (gamescope_wake.py).
+A window at 0,0 but smaller than the screen was still off: gamescope scales
+it up and centres it between bars (Settings, 1040x918, drawn 1223x1080 at
++348+0), and the pointer missed by that too, while the main window - the
+screen's size, shown as it is - lined up. So a window that may grow to the
+screen's size is given it: gamescope shows it unscaled, at the origin.
+
+``OriginKeeper`` watches the application's windows as they show, move and
+resize, and puts each one that is not full screen at 0,0, the screen's size
+when it may be that large (``fits``): the main window, Settings, every dialog
+and question, the pop-out, multiview. One that may not - a fixed-size
+question - keeps its own size at 0,0. Popups, tooltips and a splash are left
+where Qt puts them - they open against their window, which is now at the
+origin. Nothing outside gamescope: the window arms it only there
+(``mw_tv._gamescope_arm``), beside the menu's wake (gamescope_wake.py).
 """
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QEvent, QObject, QPoint, Qt
+from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from ..core.log import log
@@ -48,23 +56,35 @@ class OriginKeeper(QObject):
                     self.place(w)
 
     def eventFilter(self, obj, event) -> bool:      # noqa: N802 - Qt's name
-        if event.type() in (QEvent.Type.Show, QEvent.Type.Move):
+        if event.type() in (QEvent.Type.Show, QEvent.Type.Move, QEvent.Type.Resize):
             if isinstance(obj, QWidget) and obj.isWindow():
                 self.place(obj)
         return False
 
     def place(self, w: QWidget) -> bool:
-        """*w* at 0,0 unless it is one to leave alone, full screen, or there
-        already; True when it was moved."""
+        """*w* at 0,0 - the screen's size when it may be that large - unless
+        it is one to leave alone, full screen, or there already; True when it
+        was moved or sized."""
         if self._placing:
             return False
         try:
             if w.windowType() in LEFT_ALONE or w.isFullScreen() or w.isMaximized():
                 return False
-            if w.frameGeometry().topLeft() == QPoint(0, 0):
+            screen = w.screen()
+            whole = screen.geometry() if screen is not None else QRect()
+            if fits(w.maximumSize(), whole.size()):
+                target = QRect(QPoint(0, 0), whole.size())
+            else:
+                target = QRect(QPoint(0, 0), w.frameGeometry().size())
+            if w.frameGeometry() == target:
                 return False
             self._placing = True
             try:
+                frame = w.frameGeometry()
+                if target.size() != frame.size():
+                    # The frame's size is the target's: whatever border the
+                    # window has (none under gamescope) comes off its inside.
+                    w.resize(target.size() - (frame.size() - w.geometry().size()))
                 w.move(0, 0)
             finally:
                 self._placing = False
@@ -72,6 +92,13 @@ class OriginKeeper(QObject):
             return False
         if not self._said:
             self._said = True
-            log.info("gamescope: windows kept at the screen's corner - the pointer "
-                     "lines up with what is under it (#60)")
+            log.info("gamescope: windows kept at the screen's corner and size - the "
+                     "pointer lines up with what is under it (#60)")
         return True
+
+
+def fits(most: QSize, screen: QSize) -> bool:
+    """Whether a window that may be at most *most* may be the screen's size
+    *screen* - none for a screen of no size."""
+    return (screen.width() > 0 and screen.height() > 0
+            and most.width() >= screen.width() and most.height() >= screen.height())

@@ -14,7 +14,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   hundreds of pixels in Settings (#60). Gamescope shows the focused window
   as if it stood at the screen's corner, and the pointer landed shifted by
   where the window really was. Every window is now kept at the corner
-  there; nothing changes on other desktops.
+  there, and one that may be as large as the screen - Settings among them -
+  is given the screen's size: one smaller was scaled up and centred, and the
+  pointer missed by that too. Nothing changes on other desktops.
 - Posters and channel logos went blank and stayed so: scrolled to the
   bottom of a long category, every picture scrolled past was still
   fetched first, and each one that came in pushed a picture on screen out
