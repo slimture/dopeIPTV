@@ -5,7 +5,7 @@ All notable changes to dopeIPTV, newest first. This project loosely follows
 [Semantic Versioning](https://semver.org/). Each release is also published, with
 downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/releases).
 
-## [Unreleased]
+## [1.7.2]
 
 ### Fixed
 
@@ -67,6 +67,11 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   chose its first row and scrolled the page to it, moving the row clicked
   from under the pointer. The page now stays put and the row clicked is
   the one chosen; Tab still starts at the first row.
+- A web page open in a browser at home could slow the phone remote and the
+  remote API: they refused its requests, but counted each one against their
+  budget first. Such a request is now turned away before it is counted; the
+  phone remote's page opened from a link elsewhere still shows (an outside
+  review of 1.7.1).
 
 ### Changed
 

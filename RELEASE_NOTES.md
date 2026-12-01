@@ -1,26 +1,32 @@
-## dopeIPTV 1.7.1
+## dopeIPTV 1.7.2
 
-**Mine is now Home, every place's header stays put, many categories managed at once, all your sources' channels sorted by name - and TV mode on a game controller, fixed and easier.**
+**Load only what you watch, hardware decoding that works on far more Linux systems, much less memory with a large source - and posters and logos that stay.**
+
+### Added
+
+- **Load only what you watch:** on an Xtream or Stalker source's own page (Settings → Sources → the source → Connection → Load), turn off TV, Movies or Series. What is off is never fetched and shows nowhere; turn it on again and it is all back - nothing is deleted (#57).
+- **TV mode on a game controller:** holding the D-pad or the left stick keeps moving through a list, faster the longer you hold it. Over the picture a held direction changes the channel once, so no stream after stream is opened by itself (#59).
+- **When the processor cannot keep up** - frames dropped while it is busy - the app suggests hardware decoding once. Turn on chooses "On - safe".
+- `DOPEIPTV_LIBMPV=system` plays with your system's own libmpv in the AppImage and the .deb; if it will not load, the bundled one plays and the log says why (#56).
 
 ### Changed
 
-- **Mine is called Home** - the first place in the sidebar, with Continue, your favourites, Watch later, new episodes and History. Nothing else moves, and every setting stays where it was.
-- **Every place's header stays at the top** while the place scrolls: Back, the filter, the sort and the switches stay at hand, even in a folder of a thousand files (#39).
-- **Manage categories… works on many at once:** pick several with Ctrl or Shift (or Ctrl+A) and hide, lock or unlock them together. Hidden, Locked and Visible are groups that fold, with a filter for a long list, and *Hide all others* says first how many it hides (#48 - thanks to jcalado).
-- **A source's page says when it was last refreshed** and when it is refreshed next, with *Refresh now* beside it (#46).
-- **Every source, sorted by name:** turn off *Group by source* at the foot of the sort's menu and all your sources' channels come in one list, each row naming its source - so a channel's copies come one after another, and the next is right there when one does not play (#47).
+- **Hardware decoding on Linux:** the AppImage and the .deb use your system's VA-API library and graphics driver, with mpv 0.42 and FFmpeg 9.0 of their own built for them - before, they carried a VA-API library that found the driver only where Ubuntu keeps it (#56). "On - direct" now draws the picture where the graphics card decoded it, never copied (the least power, above all for 4K), and falls back to "On - safe", never to the processor. Settings → Picture and sound says what decodes the picture right now.
+- **Rewinding live TV is dopeIPTV's own buffer for everyone:** it goes on downloading through a pause, LIVE never reconnects, and a recording records on while you pause. The switch for it is gone; Nerd → Player → Rewind in the player's memory is the way back for a provider whose streams it does not suit.
+- **Much less memory with a large source:** the rows of a category you hid are not kept in memory, the guide keeps only your source's own channels, and big lists are let go when nothing uses them - read back from the copy on your disk, never asked of your provider again (#57).
+- **Connections:** dopeIPTV counts only its own connections against your account's limit and says it in one sentence everywhere - "dopeIPTV uses 1 of 1 connections". What your provider says is in use is no longer shown: providers say it wrong too often. A channel that cannot start because the connection is busy still says so.
+- The first-run guide no longer warns that every connection is in use - it read as if the app refused your source.
+- "Draw the picture on its own thread" moved to Nerd → Player: it is on by default and a way out for troubleshooting. A choice already made still holds.
+- TV mode: LB and RB go round the tabs, from the last to the first and back (#58).
+- Nerd → Diagnostics says where the memory goes.
 
 ### Fixed
 
-- **dopeIPTV's own rewind buffer** no longer stalls for a few seconds and jumps back when the provider drops the connection - some providers send the last seconds again with their packets renumbered, and the buffer now recognises them and goes on seamlessly. Where a stretch really cannot be joined, the picture no longer stands still until you start the channel again.
-- **On Linux the window goes the moment you close it.** Closing can take a few seconds while the app lets go of everything, and KDE could take the window for hung and offer to end it - which ended dopeIPTV with a crash report. Now the window leaves the screen first, so there is nothing to wait for.
-- A source that refreshes by itself no longer sends the channel list back to its top while a channel plays: the category and the channel picked stay, and the next channel is the one after it. *Refresh* under Settings → Sources and File → *Refresh playlist* now really read the source again (#40).
-- The demo plays all six channels again - two of its test streams had stopped answering.
-- TV mode's first stream after the start fills the screen instead of a strip at its top (#41 - thanks to janvitos for the fix, #42).
-- With *Start in TV mode* on, Back on Home never leaves TV mode; Options → Leave TV mode is the way out, as before (#45).
-- A game controller in TV mode: the left stick's click is favourite, the right one's search, and the legend names the pad's own buttons (#44); LB and RB move between the tabs, as in console apps (#49).
-- Under Steam's Gaming Mode (gamescope) Steam's menu shows over TV mode at once instead of minutes later - over a paused picture and any other still screen too, and follows each step while it is open (#50, #51, #53).
-- The scrollbar's handle is wider and easy to see on every theme (#43).
-- On a Mac the app icon you pick under Settings → Appearance stays when dopeIPTV is closed, in the Dock and in Finder.
-- Privacy and security: nothing that could hold a login of yours goes to dopeiptv.org even when the settings are damaged; TMDB is asked nothing more about a title that began to play privately, and its pictures for it come only from the copy on your computer; on Python 3.14 the app refuses a file nested deeper than any real one, as it does on earlier Pythons; and a web page's answer through yt-dlp is read no further than 16 MB.
-- Turning on private viewing while only a device at home watches through server mode no longer shows a Stop that stops nothing.
+- **Posters and channel logos no longer go blank** in a long list: what is on screen now comes first and stays.
+- **Steam's Gaming Mode (gamescope):** the mouse pointer lands where it points in every window, Settings too - it missed by hundreds of pixels there (#60, thanks to janvitos).
+- Casting from the player's cast button works for an episode, and for whatever plays when another place is open.
+- A channel with nothing on the guide has the whole row for its name in the TV list.
+- On a narrow TV list the channel that plays says Playing beside its name (#54); Recently watched's heading is the size of the other headings (#55).
+- Home's History lines up row under row, and the first click in a list picks the row clicked even when the page is scrolled.
+- A crash report says that its log is from the next start, and reports name the Qt that really runs.
+- Security: a web page open in a browser at home can no longer slow the phone remote or the remote API - its requests are turned away before they are counted.

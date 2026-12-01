@@ -70,6 +70,20 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.7.2" date="2026-12-01">
+      <description>
+        <p>Load only what you watch, hardware decoding that works on more Linux systems and straight to the screen, less memory for large sources, and posters and logos that stay.</p>
+        <ul>
+          <li>Load: turn off TV, Movies or Series for a source, and nothing of it is fetched</li>
+          <li>Hardware decoding from your system's own VA-API, "On - direct" without copying, and a line that says what decodes now</li>
+          <li>Much less memory with a large source: big lists are let go when nothing uses them</li>
+          <li>Posters and channel logos no longer go blank in a long list</li>
+          <li>Rewinding live TV in dopeIPTV's own buffer for everyone</li>
+          <li>Only the app's own connections are counted against your account's limit, in one sentence everywhere</li>
+          <li>Steam Deck: a held direction keeps moving through a list, and the pointer lines up in every window</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.7.1" date="2026-11-29">
       <description>
         <p>Mine is now Home, a header that stays put, many categories managed at once, all your sources' channels sorted by name, and TV mode fixes for game controllers.</p>
