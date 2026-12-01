@@ -33,6 +33,42 @@ def profile_fill(p: Profile | None) -> str:
     return (ACCENTS.get(key) or ACCENTS["blue"])[1]
 
 
+def source_ids(window: Any) -> set[str] | None:
+    """The ids of the sources there are now (None: not known here)."""
+    store = getattr(window, "playlist_store", None)
+    if store is None:
+        return None
+    try:
+        return {str(pl.get("id")) for pl in store.playlists() if pl.get("id")}
+    except Exception:
+        return None
+
+
+def allowed_count(allowed: Any, sources: set[str] | None = None) -> tuple[int, int]:
+    """How many categories a grown-up chose in *allowed* (a profile's,
+    core/profiles.clean_allowed's shape) and in how many sources - only
+    those in *sources* when given: a source removed since counts for
+    nothing."""
+    total = in_sources = 0
+    for sid, modes in profiles.clean_allowed(allowed).items():
+        if sources is not None and sid not in sources:
+            continue
+        n = sum(len(ids) for ids in modes.values())
+        if n:
+            total += n
+            in_sources += 1
+    return total, in_sources
+
+
+def allowed_words(n: int, sources: int = 1) -> str:
+    """ "12 chosen", "1 chosen", "12 chosen in 2 sources" - "" for none."""
+    if n <= 0:
+        return ""
+    if sources > 1:
+        return tr("profile_allowed_count_sources", n=n, sources=sources)
+    return tr("profile_allowed_count_one") if n == 1 else tr("profile_allowed_count", n=n)
+
+
 def avatar_text(p: Profile | None) -> str:
     if p is None:
         return "?"
@@ -404,14 +440,22 @@ class ProfileDialog(QDialog):
         self.choose.clicked.connect(self._choose_allowed)
         self.choose.setVisible(window is not None)
         ocol.addWidget(self.choose, 0, Qt.AlignmentFlag.AlignLeft)
+        # How many are chosen (#63): at a glance, and said plainly when the
+        # mode is on with nothing chosen - the profile then sees nothing.
+        self.chosen_line = QLabel("")
+        self.chosen_line.setTextFormat(Qt.TextFormat.PlainText)
+        self.chosen_line.setWordWrap(True)
+        ocol.addWidget(self.chosen_line)
         orow.addLayout(ocol, 1)
         self.only = ToggleSwitch(bool(profile and profile.only_allowed))
         self.only.setAccessibleName(tr("profile_only_allowed"))
+        self.only.toggled.connect(lambda _on: self._chosen_sync())
         orow.addWidget(self.only, 0, Qt.AlignmentFlag.AlignTop)
         lay.addWidget(self.only_box)
         self.only_box.setVisible(self.kids.isChecked())
         self.kids.toggled.connect(self.only_box.setVisible)
         self._win = window
+        self._chosen_sync()
         prow = QHBoxLayout()
         pcol = QVBoxLayout()
         pcol.addWidget(QLabel(tr("profile_pin")))
@@ -491,6 +535,23 @@ class ProfileDialog(QDialog):
             self.allowed = dlg.chosen()
             if not self.only.isChecked():
                 self.only.setChecked(True)      # chosen: the mode is what it is for
+            self._chosen_sync()
+
+    def _chosen_sync(self) -> None:
+        """The line under Choose categories…: how many are chosen; with
+        the mode on and none, that the profile sees nothing; with the mode
+        off and none, nothing to say."""
+        n, sources = allowed_count(self.allowed, source_ids(self._win))
+        on = self.only.isChecked()
+        if n:
+            text, colour = allowed_words(n, sources), P["muted"]
+        elif on:
+            text, colour = tr("profile_allowed_sees_nothing"), P["warn"]
+        else:
+            text, colour = "", P["muted"]
+        self.chosen_line.setText(text)
+        self.chosen_line.setStyleSheet(f"color:{colour}; font-size:12px;")
+        self.chosen_line.setVisible(bool(text))
 
     def _save(self) -> None:
         name = profiles.clean_name(self.name.text())
@@ -600,8 +661,28 @@ class AllowedPicker(QDialog):
         self._filter_soon = QTimer(self)
         self._filter_soon.setSingleShot(True)
         self._filter_soon.setInterval(120)
-        self._filter_soon.timeout.connect(self._apply_filter)
+        self._filter_soon.timeout.connect(self._refilter)
         self.filter.textChanged.connect(lambda _t: self._filter_soon.start())
+        # How many are ticked in this source, and only those shown (#63):
+        # a row unticked meanwhile stays until the filter is used again, so
+        # it can be ticked back where it was.
+        from .settings_ui import ToggleSwitch
+        chosen_row = QHBoxLayout()
+        chosen_row.setContentsMargins(0, 0, 0, 0)
+        self.count = QLabel("")
+        self.count.setTextFormat(Qt.TextFormat.PlainText)
+        self.count.setStyleSheet(f"color:{P['muted']}; font-size:12px;")
+        chosen_row.addWidget(self.count)
+        chosen_row.addStretch(1)
+        only_label = QLabel(tr("profile_allowed_only_chosen"))
+        chosen_row.addWidget(only_label)
+        self.only_chosen = ToggleSwitch(False)
+        self.only_chosen.setAccessibleName(tr("profile_allowed_only_chosen"))
+        only_label.setBuddy(self.only_chosen)
+        self.only_chosen.toggled.connect(lambda _on: self._refilter())
+        chosen_row.addWidget(self.only_chosen)
+        lay.addLayout(chosen_row)
+        self._kept: set[tuple[str, str]] = set()
         self.none_match = QLabel(tr("cm_none_match"))
         self.none_match.setTextFormat(Qt.TextFormat.PlainText)
         self.none_match.setStyleSheet(f"color:{P['muted']};")
@@ -629,6 +710,8 @@ class AllowedPicker(QDialog):
     def _load(self) -> None:
         pl = self.source.currentData()
         self.list.clear()
+        self._kept.clear()
+        self._count_sync()
         self.none_match.hide()
         if not isinstance(pl, dict):
             self.note.setText(tr("profile_allowed_none"))
@@ -685,16 +768,38 @@ class AllowedPicker(QDialog):
         self.list.blockSignals(False)
         self.note.setText("" if offered else tr("profile_allowed_none"))
         self.note.setVisible(not offered)
+        self._count_sync()
         self._apply_filter()
 
+    def _refilter(self) -> None:
+        """The filter or Show only chosen changed: the rows unticked under
+        Show only chosen go now."""
+        self._kept.clear()
+        self._apply_filter()
+
+    def _count_sync(self) -> None:
+        """How many of this source's categories are ticked."""
+        n = 0
+        for i in range(self.list.count()):
+            it = self.list.item(i)
+            if it.data(Qt.ItemDataRole.UserRole) and it.checkState() == Qt.CheckState.Checked:
+                n += 1
+        offered = any(self.list.item(i).data(Qt.ItemDataRole.UserRole)
+                      for i in range(self.list.count()))
+        self.count.setText(allowed_words(n) if n else
+                           tr("profile_allowed_none_chosen") if offered else "")
+
     def _apply_filter(self) -> None:
-        """Only the categories whose name holds what is typed, in any case;
-        a heading only while something under it shows. A row the filter
-        hides keeps its tick - chosen() is what was ticked, shown or not."""
+        """Only the categories whose name holds what is typed, in any case -
+        and with Show only chosen only the ticked ones (and those unticked
+        since it was last used); a heading only while something under it
+        shows. A row the filter hides keeps its tick - chosen() is what was
+        ticked, shown or not."""
         if sip.isdeleted(self):
             return
         query = self.filter.text().strip().casefold()
-        head, head_shows, offered, shown = None, False, 0, 0
+        only = self.only_chosen.isChecked()
+        head, head_shows, offered, shown, ticked = None, False, 0, 0, 0
         for i in range(self.list.count()):
             it = self.list.item(i)
             if not it.data(Qt.ItemDataRole.UserRole):          # a heading
@@ -703,14 +808,20 @@ class AllowedPicker(QDialog):
                 head, head_shows = it, False
                 continue
             offered += 1
-            show = not query or query in it.text().casefold()
+            checked = it.checkState() == Qt.CheckState.Checked
+            ticked += checked
+            show = ((not query or query in it.text().casefold())
+                    and (not only or checked
+                         or tuple(it.data(Qt.ItemDataRole.UserRole)) in self._kept))
             it.setHidden(not show)
             if show:
                 head_shows = True
                 shown += 1
         if head is not None:
             head.setHidden(not head_shows)
-        self.none_match.setVisible(bool(query) and offered > 0 and shown == 0)
+        self.none_match.setText(tr("profile_allowed_none_chosen") if only and not ticked
+                                else tr("cm_none_match"))
+        self.none_match.setVisible((bool(query) or only) and offered > 0 and shown == 0)
 
     def keyPressEvent(self, ev: QKeyEvent) -> None:
         """Esc empties the filter first, as the app's searches do, then
@@ -740,6 +851,9 @@ class AllowedPicker(QDialog):
             ids.add(cid)
         else:
             ids.discard(cid)
+            if self.only_chosen.isChecked():
+                self._kept.add((mode, cid))     # stays in sight to be ticked back
+        self._count_sync()
 
     def chosen(self) -> dict[str, dict[str, list[str]]]:
         """The profile's ``allowed`` as ticked (core/profiles.clean_allowed)."""
@@ -810,6 +924,8 @@ class ProfilesPage:
         tags = [tr("profile_kids_tag") if p.kids else tr("profile_everyone")]
         if p.allow_only:
             tags.append(tr("profile_only_allowed"))
+            n, sources = allowed_count(p.allowed, source_ids(self.w))
+            tags.append(allowed_words(n, sources) or tr("profile_allowed_tag_none"))
         tags.append(tr("profile_pin_on") if p.has_pin else tr("profile_pin_off"))
         badge = None
         if active:

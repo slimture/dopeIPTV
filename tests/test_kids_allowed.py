@@ -354,3 +354,127 @@ def test_the_picker_filters_its_categories_and_keeps_what_is_ticked(tmp_path):
     QTest.keyClick(d.filter, Qt.Key.Key_Escape)
     assert closed
     d.deleteLater()
+
+
+def test_how_many_are_chosen_is_said_and_only_they_can_be_shown(tmp_path):
+    """#63 again (janvitos): once categories were chosen there was no easy
+    way to see which or how many. The picker says how many of this source's
+    are ticked and can show only those - a row unticked meanwhile stays in
+    sight, to be ticked back, until the filter is used again -, the
+    profile's window says how many under Choose categories… (and plainly
+    that the profile sees nothing while the mode is on with none), and the
+    Profiles page lists the count beside "Only what a grown-up allows"."""
+    import json
+
+    from PyQt6.QtCore import QSettings, Qt, QThreadPool
+    from PyQt6.QtWidgets import QApplication, QWidget
+
+    from dopeiptv.core.stores import PlaylistStore
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui import a11y
+    from dopeiptv.ui.profiles_ui import AllowedPicker, allowed_count, allowed_words
+    app = QApplication.instance() or QApplication([])
+
+    # -- the count itself
+    assert allowed_count({}) == (0, 0)
+    assert allowed_count({"p1": {"live": ["1", "2"], "vod": ["9"]}, "p2": {"series": ["4"]}}) == (4, 2)
+    assert allowed_count({"p1": {"live": ["1"]}, "gone": {"live": ["7", "8"]}}, {"p1"}) == (1, 1)
+    assert allowed_count("nonsense") == (0, 0)
+    assert allowed_words(0) == "" and allowed_words(1) == tr("profile_allowed_count_one")
+    assert allowed_words(12) == tr("profile_allowed_count", n=12)
+    assert allowed_words(12, 2) == tr("profile_allowed_count_sources", n=12, sources=2)
+
+    class C:
+        def live_categories(self):
+            return [{"category_id": "1", "category_name": "EN| News"},
+                    {"category_id": "2", "category_name": "EN| KIDS TV"}]
+
+        def vod_categories(self):
+            return [{"category_id": "9", "category_name": "EN| Kids films"},
+                    {"category_id": "10", "category_name": "EN| Drama"}]
+
+        def series_categories(self):
+            return []
+
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    s.setValue("playlists", json.dumps([{"id": "p1", "name": "Home", "kind": "m3u",
+                                         "server": "http://lists.invalid/l.m3u"}]))
+    s.setValue("active_playlist", "p1")
+    win = QWidget()
+    win.settings, win.client, win.pool = s, C(), QThreadPool()
+    win.playlist_store = PlaylistStore(s)
+    d = AllowedPicker(None, win, {"p1": {"live": ["2"], "vod": ["9"]}})
+    d.show()
+    win.pool.waitForDone(3000)
+    for _ in range(10):
+        app.processEvents()
+    assert a11y.unnamed(d) == []
+
+    def shown():
+        return [d.list.item(i).text() for i in range(d.list.count())
+                if not d.list.item(i).isHidden() and d.list.item(i).data(Qt.ItemDataRole.UserRole)]
+
+    def row(text):
+        return next(d.list.item(i) for i in range(d.list.count()) if d.list.item(i).text() == text)
+
+    assert d.count.text() == tr("profile_allowed_count", n=2)
+    d.only_chosen.setChecked(True)
+    assert shown() == ["EN| KIDS TV", "EN| Kids films"]
+    row("EN| Kids films").setCheckState(Qt.CheckState.Unchecked)
+    d._apply_filter()                                       # a repaint changes nothing
+    assert shown() == ["EN| KIDS TV", "EN| Kids films"], "kept in sight to be ticked back"
+    assert d.count.text() == tr("profile_allowed_count_one")
+    d.filter.setText("kids")
+    d._refilter()
+    assert shown() == ["EN| KIDS TV"]
+    row("EN| KIDS TV").setCheckState(Qt.CheckState.Unchecked)
+    d._refilter()
+    assert shown() == [] and d.none_match.isVisibleTo(d)
+    assert d.none_match.text() == tr("profile_allowed_none_chosen")
+    assert d.count.text() == tr("profile_allowed_none_chosen")
+    d.only_chosen.setChecked(False)
+    d.filter.setText("")
+    d._refilter()
+    assert len(shown()) == 4 and not d.none_match.isVisibleTo(d)
+    row("EN| Drama").setCheckState(Qt.CheckState.Checked)
+    assert d.chosen() == {"p1": {"vod": ["10"]}}
+    d.deleteLater()
+
+
+def test_the_profile_window_and_page_say_how_many_are_chosen(tmp_path):
+    import json
+
+    from PyQt6.QtCore import QSettings
+    from PyQt6.QtWidgets import QApplication, QWidget
+
+    from dopeiptv.core import profiles
+    from dopeiptv.core.stores import PlaylistStore
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui import profiles_ui
+    app = QApplication.instance() or QApplication([])
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    s.setValue("playlists", json.dumps([{"id": "p1", "name": "Home", "kind": "m3u",
+                                         "server": "http://lists.invalid/l.m3u"},
+                                        {"id": "p2", "name": "Away", "kind": "m3u",
+                                         "server": "http://lists.invalid/m.m3u"}]))
+    win = QWidget()
+    win.settings = s
+    win.playlist_store = PlaylistStore(s)
+    store = profiles.ProfileStore(s)
+    kid = store.add("Kid", kids=True)
+    store.update(kid.id, only_allowed=True, allowed={"p1": {"live": ["1", "2"]},
+                                                    "p2": {"vod": ["9"]}, "gone": {"vod": ["3"]}})
+    kid = store.get(kid.id)
+    dlg = profiles_ui.ProfileDialog(None, store, kid, window=win)
+    assert dlg.chosen_line.text() == tr("profile_allowed_count_sources", n=3, sources=2)
+    dlg.allowed = {}
+    dlg._chosen_sync()
+    assert dlg.chosen_line.text() == tr("profile_allowed_sees_nothing")
+    assert profiles_ui.P["warn"] in dlg.chosen_line.styleSheet()
+    dlg.only.setChecked(False)
+    assert dlg.chosen_line.text() == "" and dlg.chosen_line.isHidden()
+    dlg.allowed = {"p1": {"live": ["1"]}}
+    dlg._chosen_sync()
+    assert dlg.chosen_line.text() == tr("profile_allowed_count_one")
+    dlg.deleteLater()
+    app.processEvents()

@@ -18,7 +18,7 @@
 - **One header on TV, Movies and Series:** the filter, the sort, a size, Grid / List and the buttons that hide the categories and give the player the room. The new **size button** has four steps - Small, Medium, Large, Extra large; Medium is how it looked before. Movies and Series share one size, TV has its own (Compact / Airy became Medium / Large).
 - **Full screen has one bar:** Pause and Stop, the timeline, its time and one button that opens the rest - channels, the next episode, the sound, recording and leaving full screen at the top of its menu.
 - **TV mode:** Options → Poster size (Smaller, Normal, Larger), with the remote or the phone.
-- **Kids profiles:** the window that picks what "Only what a grown-up allows" lets through has a filter, so the kids' categories are quick to find among hundreds - any part of the name, in any case.
+- **Kids profiles:** the window that picks what "Only what a grown-up allows" lets through has a filter, so the kids' categories are quick to find among hundreds - any part of the name, in any case - and **Show only chosen** with the number ticked. How many are chosen also shows under Choose categories… and on the Profiles page, with a clear warning when the mode is on and nothing is chosen.
 - **Calmer lists:** resting the pointer on a channel, film or series no longer brings up a box repeating what the row already says - only the whole name when it was cut short with "…".
 - **Right-click menus in one order** everywhere: Play, then favourite, Watch later and Download, then recording or watched marks, then the guide, multiview, Cast and other players - and Edit, the box and Nerd gathered in their own submenus at the end.
 - Settings' sidebar groups stand apart, and the category column has more air.

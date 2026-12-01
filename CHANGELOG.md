@@ -188,6 +188,11 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   in any case, so "kids" finds "EN| KIDS" among a provider's hundreds of
   categories. A heading with nothing under it goes, a category the filter
   hides stays ticked, and Esc empties the filter before it closes (#63).
+  It says how many of the source's categories are ticked and can show only
+  those (a row unticked meanwhile stays in sight, to be ticked back, until
+  the filter is used again); how many are chosen is said under Choose
+  categories… and on Settings → Profiles, and plainly when the mode is on
+  with nothing chosen - the profile then sees nothing.
 - The column under the video, new: a film, a series or an episode shows its
   poster, title, one line of what it is, one rating - TMDB's, else the
   provider's, its tooltip saying whose (the provider's and TMDB's side by
