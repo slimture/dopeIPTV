@@ -64,6 +64,16 @@ def test_a_report_holds_versions_the_error_and_the_recent_log_scrubbed():
     assert "Recent log:" not in report.build("feedback", with_log=False)
 
 
+def test_a_crash_report_says_its_log_is_the_next_starts():
+    """A crash is told at the next start, from its native handler's file:
+    the log in memory is that start's, said so - it read as the lines before
+    the crash (crash 6400093e014f)."""
+    log.info("1.7.1 starting")
+    text = report.build("crash", trace="Fatal Python error: Segmentation fault")
+    assert report.CRASH_LOG_TITLE in text and "Recent log:" not in text
+    assert "Recent log:" in report.build("error", trace="ValueError: boom")
+
+
 class Inbox:
     def __init__(self, status=200):
         self.got = []
@@ -691,3 +701,14 @@ def test_a_login_told_in_words_stays_on_its_line():
     out = report.scrub("I forgot my password\n\ndopeIPTV 1.6.10\nusername: kalle77")
     assert "dopeIPTV 1.6.10" in out and "kalle77" not in out
     assert report.scrub("password\nnext") == "password\nnext"
+
+
+def test_the_qt_that_runs_is_said():
+    """The report names the Qt that runs, and the one PyQt was built for when
+    it is another (a Flatpak's Qt 6.9.2 under a PyQt built for 6.9.0 read as
+    6.9.0)."""
+    assert report.qt_line("6.9.2", "6.9.0", "6.9.1") == "Qt 6.9.2 (PyQt built for 6.9.0), PyQt 6.9.1"
+    assert report.qt_line("6.9.0", "6.9.0", "6.9.1") == "Qt 6.9.0, PyQt 6.9.1"
+    assert report.qt_line("", "6.9.0", "6.9.1") == "Qt 6.9.0, PyQt 6.9.1"
+    from PyQt6.QtCore import qVersion
+    assert f"Qt {qVersion()}" in "\n".join(report.system_lines())

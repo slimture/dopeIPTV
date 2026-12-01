@@ -1744,8 +1744,10 @@ def diagnostics(settings: Any) -> str:
     lines = [f"dopeIPTV {__version__}", f"Python {platform.python_version()} on {platform.platform()}",
              f"Frozen: {bool(getattr(sys, 'frozen', False))}"]
     try:
-        from PyQt6.QtCore import PYQT_VERSION_STR, QT_VERSION_STR
-        lines.append(f"Qt {QT_VERSION_STR}, PyQt {PYQT_VERSION_STR}")
+        from PyQt6.QtCore import PYQT_VERSION_STR, QT_VERSION_STR, qVersion
+
+        from ..core.report import qt_line
+        lines.append(qt_line(qVersion(), QT_VERSION_STR, PYQT_VERSION_STR))
     except ImportError:
         pass
     try:

@@ -206,14 +206,24 @@ def personal_values(playlists: Iterable[dict], channels: Iterable[str] = (),
     return out
 
 
+def qt_line(running: str, built: str, pyqt: str) -> str:
+    """The Qt that runs (qVersion), and the one PyQt was built against when it
+    is another: a Flatpak's wheel ran Qt 6.9.2 under a PyQt built for 6.9.0,
+    and the report said 6.9.0."""
+    running = str(running or built)
+    if built and built != running:
+        return f"Qt {running} (PyQt built for {built}), PyQt {pyqt}"
+    return f"Qt {running}, PyQt {pyqt}"
+
+
 def system_lines() -> list[str]:
     from .. import __version__
     lines = [f"dopeIPTV {__version__}", build_check.verdict().line(),
              f"System: {platform.system()} {platform.release()} ({platform.machine()})",
              f"Python {platform.python_version()}, frozen: {bool(getattr(sys, 'frozen', False))}"]
     try:
-        from PyQt6.QtCore import PYQT_VERSION_STR, QT_VERSION_STR
-        lines.append(f"Qt {QT_VERSION_STR}, PyQt {PYQT_VERSION_STR}")
+        from PyQt6.QtCore import PYQT_VERSION_STR, QT_VERSION_STR, qVersion
+        lines.append(qt_line(qVersion(), QT_VERSION_STR, PYQT_VERSION_STR))
     except Exception:
         pass
     try:
@@ -293,6 +303,11 @@ def relevant_log(lines: list[str], area: str = "", most: int = 120, tail: int = 
     return out[-most:]
 
 
+#: The log a crash report carries is the next start's, said so: the run that
+#: went down kept its lines in memory only (a log file is Nerd's choice).
+CRASH_LOG_TITLE = "Log since the next start (the crash was in the run before it):"
+
+
 def build(kind: str, message: str = "", trace: str = "", with_log: bool = True,
           personal: Iterable[str] = ()) -> str:
     """The report as the person will see it, already scrubbed."""
@@ -304,7 +319,10 @@ def build(kind: str, message: str = "", trace: str = "", with_log: bool = True,
     if with_log:
         tail = recent_lines(80)
         if tail:
-            parts += ["", "Recent log:", *tail]
+            # A crash is told at the next start (its native handler's file):
+            # the log in memory is that start's, not the run that went down.
+            title = (CRASH_LOG_TITLE if kind == "crash" else "Recent log:")
+            parts += ["", title, *tail]
     return scrub("\n".join(parts), personal)[:MAX_TEXT]
 
 

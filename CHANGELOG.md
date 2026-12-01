@@ -20,6 +20,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   size in the middle of the screen. The sizes given there are not kept, so
   the windows open as before on the desktop. Nothing changes on other
   desktops.
+- A crash report said "Recent log" over the lines of the start that sent
+  it, which read as what led up to the crash; it now says they are the next
+  start's. Reports and Nerd > Diagnostics name the Qt that runs - a Flatpak
+  said the version PyQt was built for instead.
 - Posters and channel logos went blank and stayed so: scrolled to the
   bottom of a long category, every picture scrolled past was still
   fetched first, and each one that came in pushed a picture on screen out
