@@ -269,6 +269,47 @@ w._places_look_changed("test")
 assert w.switch_profile(MAIN_ID)
 settle(lambda: lay.is_folded(), what="mine again")
 assert btns["radio"].isHidden() and not places.just_list(s)
+
+# 7. Hiding the list is the View menu's, checked while it is on - no button
+#    for it in the places' headers, whose one button left is the category
+#    column's, with its sidebar mark (not three bars).
+from PyQt6.QtWidgets import QToolButton
+from dopeiptv.ui import app_menu
+assert not hasattr(w, "focus_btn")
+assert "hide_list" in dict((g, n) for g, _w, n in app_menu.GROUPS)["layout"]
+act = w._menu_actions["hide_list"]
+assert act.isCheckable() and act.text() == tr("menu_hide_list") == tr("sc_focus_mode")
+view = next(m for m in (a.menu() for a in w.menuBar().actions()) if m is not None
+            and act in m.actions())
+assert view.title() == tr("menu_view")
+act.trigger()
+assert w._focus_mode and w._mid.isHidden() and act.isChecked()
+w._set_focus_mode(False)                     # the strip's way back, or the key
+assert not w._focus_mode and not w._mid.isHidden() and not act.isChecked()
+w._shortcut_focus_mode()
+assert w._focus_mode and act.isChecked()
+act.trigger()
+assert not w._focus_mode and not w._mid.isHidden()
+w._show_place("films")
+app.processEvents()
+tools = [t for t in w._films_place.header.findChildren(QToolButton)
+         if t.objectName() in ("PlaceSideTool", "PlaceFocusTool")]
+assert [t.objectName() for t in tools] == ["PlaceSideTool"], [t.objectName() for t in tools]
+side = w._action_pixmap("sidebar", 15, "#ffffff").toImage()
+assert any(side.pixelColor(x, y).alpha() for x in range(side.width()) for y in range(side.height()))
+
+# 8. TV, Movies and Series have the same filter, as wide in one pane (Series'
+#    had a size hint of its own and stood wider).
+widths = {}
+for place, get in (("tv", lambda: w._place_tv_top.filter), ("films", lambda: w._pf_filter),
+                   ("series", lambda: w._place_series.filter)):
+    w._show_place(place)
+    settle(lambda: get() is not None and get().isVisible(), what=place + "'s filter")
+    for _ in range(5):
+        app.processEvents()
+    f = get()
+    widths[place] = (f.width(), f.minimumWidth(), f.maximumWidth(), f.sizePolicy().horizontalPolicy())
+assert len(set(widths.values())) == 1, widths
 print("PLACE LOOK OK", flush=True)
 os._exit(0)
 """

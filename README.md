@@ -282,7 +282,7 @@ hand costs nothing either.
 | `Ctrl`+`←` / `Ctrl`+`→` | Previous / next channel (zap) |
 | `Backspace` | Back to the last channel |
 | `Ctrl`+`B` | Collapse / expand the sidebar (icon rail) |
-| `Ctrl`+`Shift`+`M` | Focus mode (hide the list) |
+| `Ctrl`+`Shift`+`M` | Hide the list - the player gets the room (also View → Hide the list) |
 | `Ctrl`+`G` | Open the EPG guide |
 | `Ctrl`+`Shift`+`F` | Search everywhere: every source's channels, guide, movies and series |
 | `Ctrl`+`Shift`+`R` | Reminders |

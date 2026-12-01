@@ -115,7 +115,33 @@ assert m["sub-visibility"] is True and p._sub_rule is None
 p.play("http://x/movie/3.mkv", "Film")
 m.track_list = subs(1, default=False)
 p._poll_position()
-assert m["sub-visibility"] is False      # nothing flagged: stays off
+# A language chosen in Settings counts in "auto" too, as in mpv's own
+# default: the Swedish track shows though nothing is flagged.
+assert m["sub-visibility"] is True
+settings.setValue("sub_lang", "")
+p.play("http://x/movie/3a.mkv", "Film")
+m.track_list = subs(1, default=False)
+p._poll_position()
+assert m["sub-visibility"] is False      # no language, nothing flagged: stays off
+settings.setValue("sub_lang", "swe")
+# A track named "swe" with no language of its own counts as Swedish, and
+# subtitles that come after the picture and sound are waited for.
+p.play("http://x/movie/3c.mkv", "Film")
+m.sets.clear()
+m.track_list = [{"type": "video", "id": 1, "selected": True}]
+p._poll_position()
+assert p._sub_rule is not None and m["sub-visibility"] is False   # waits
+m.track_list = [{"type": "video", "id": 1, "selected": True},
+                {"type": "sub", "id": 4, "title": "eng", "selected": True},
+                {"type": "sub", "id": 5, "title": "swe", "selected": False}]
+p._poll_position()
+assert ("sid", 5) in m.sets and m["sub-visibility"] is True, m.sets
+# With none ever, the rule gives up once its wait is over.
+p.play("http://x/movie/3d.mkv", "Film")
+m.track_list = [{"type": "video", "id": 1, "selected": True}]
+p._sub_rule_until = 0.0
+p._poll_position()
+assert p._sub_rule is None
 # The file flags a track other than the one chosen by language: that one
 # is taken at the start and shown, as mpv itself did before.
 p.play("http://x/movie/3b.mkv", "Film")
@@ -170,6 +196,17 @@ assert m["sid"] == "auto" and m["slang"].startswith("swe,sv"), m.sets
 assert p._ttx_langs()[:1] == ["swe"]
 p.stop()
 settings.remove("sub_live")
+# "On (the player's default)" on a live channel takes the language chosen
+# too - and a track named by its title alone is turned on by the rule.
+settings.setValue("sub_mode", "auto")
+m.sets.clear()
+p.play("http://x/live/4.ts", "Channel", local_buffer=True)
+assert m["sid"] == "auto" and m["slang"].startswith("swe,sv"), m.sets
+m.track_list = [{"type": "video", "id": 1, "selected": True},
+                {"type": "sub", "id": 7, "title": "swe", "selected": False}]
+p._poll_position()
+assert ("sid", 7) in m.sets and m["sub-visibility"] is True
+p.stop()
 
 # A Settings save mid-film does not choose a track: off only hides.
 settings.setValue("sub_mode", "off")

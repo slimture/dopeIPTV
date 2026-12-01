@@ -33,6 +33,9 @@
 - **TV mode's guide** shows the programmes of the channels you see under Channels - it could open on the whole line-up from your provider's info channels, with no guide at all. Channels opens on your favourites, else on the category you last watched.
 - A download's question when your connection is busy has **Cancel**, and its ✕ cancels too - it started the download anyway.
 - The cast under a film fills a wider column with more photos instead of wider gaps.
+- **Subtitles:** the language you pick counts with "On (player default)" too - Swedish chosen there now turns Swedish subtitles on. A track named only "swe" counts as Swedish, and subtitles that appear a moment after the picture are no longer missed.
+- **Hide the list** is in the View menu (and still Ctrl+Shift+M) instead of a button in every header; the categories' button has a clearer sidebar icon.
+- Series' filter is as wide as TV's and Movies'.
 - **Posters and channel logos no longer go blank** in a long list: what is on screen now comes first and stays.
 - The player's controls come back on every move of the mouse over the picture; the "Next episode" card no longer covers the scrubber; TV mode's info bar no longer opens squeezed to the left.
 - Casting from the pop-out no longer hides the picture behind the main window.

@@ -59,6 +59,15 @@ class _BuildMixin(_BuildDetailMixin):
         phone_action = action(tr("phone_menu"), self.open_phone_remote)
         # What the app said and did since it started (the notices' History).
         activity_action = action(tr("menu_activity"), self._notices_open_history)
+        # Focus mode: the list folded away to give the player the room - its
+        # way in here and under its key (Ctrl+Shift+M), out by the strip on
+        # the detail pane's edge or again here. Checked while it is on
+        # (mw_nav._set_focus_mode). Its button in the places' headers went:
+        # a rare move, and its arrows read as full screen.
+        hide_list_action = QAction(tr("menu_hide_list"), self)
+        hide_list_action.setCheckable(True)
+        hide_list_action.toggled.connect(self._set_focus_mode)
+        self._hide_list_action = hide_list_action
         tv_action = action(tr("tv_mode"), self.toggle_tv_mode)
         # Checked while TV mode is on (mw_tv): on macOS the menu bar stays
         # in reach over it, and it says so in the window's own terms.
@@ -86,7 +95,7 @@ class _BuildMixin(_BuildDetailMixin):
             "offline": offline_action,
             "multiview": multiview_action, "cast": cast_action,
             "together": together_action, "phone": phone_action,
-            "activity": activity_action,
+            "activity": activity_action, "hide_list": hide_list_action,
             "tv_mode": tv_action, "teletext": teletext_action,
             "private": private_action, "clear": clear_action,
             "stats": stats_action,
@@ -105,6 +114,7 @@ class _BuildMixin(_BuildDetailMixin):
         self._i18n_actions = {
             settings_action: lambda: tr("btn_settings") + "…",
             activity_action: lambda: tr("menu_activity"),
+            hide_list_action: lambda: tr("menu_hide_list"),
             refresh_action: lambda: tr("menu_refresh_playlist"),
             open_video_action: lambda: tr("menu_open_video"),
             teletext_action: lambda: tr("ttx_menu"),
@@ -584,9 +594,11 @@ class _BuildMixin(_BuildDetailMixin):
         self._size_label = QLabel(tr("label_size"))
         self._sort_label = QLabel(tr("label_sort"))
         # Toggle for the left category column - handy for clean screenshots
-        # (hide category names) or just more room for the list.
+        # (hide category names) or just more room for the list. Its mark a
+        # window with its side column, never three bars (a menu's). Hiding
+        # the whole list is the View menu's (_build_menus' Hide the list).
         self.side_btn = QPushButton("", objectName="InlineToggle")
-        self.side_btn.setIcon(self._nav_icon("bars", 15))
+        self.side_btn.setIcon(self._nav_icon("sidebar", 15))
         self.side_btn.setIconSize(QSize(15, 15))
         self.side_btn.setCheckable(True)
         self.side_btn.setChecked(True)
@@ -594,22 +606,7 @@ class _BuildMixin(_BuildDetailMixin):
         self.side_btn.setAccessibleName(a11y.without_key(tr("tooltip_toggle_sidebar")))
         self.side_btn.setFixedWidth(34)
         self.side_btn.toggled.connect(self._on_side_toggle)
-        # Focus mode: hide this whole list column to give the player the room,
-        # reopened via the arrow strip on the detail pane's edge.
-        # Vector icon (not a text glyph): ⤢ as raw text sat off-centre,
-        # clipped, and rendered differently per OS. _apply_action_icons
-        # re-tints it on theme change; this initial paint covers construction
-        # (which happens after the first icon pass).
-        self.focus_btn = QPushButton("", objectName="InlineToggle")
-        self.focus_btn.setIcon(
-            QIcon(self._action_pixmap("focus", 16, P["text2"])))
-        self.focus_btn.setIconSize(QSize(16, 16))
-        self.focus_btn.setToolTip(tr("tooltip_hide_list"))
-        self.focus_btn.setAccessibleName(a11y.without_key(tr("tooltip_hide_list")))
-        self.focus_btn.setFixedWidth(34)
-        self.focus_btn.clicked.connect(lambda: self._set_focus_mode(True))
         ctl.addWidget(self.side_btn)
-        ctl.addWidget(self.focus_btn)
         # The size and the sort each in a box of their own (the narrow
         # pane's menus stand in for what is inside them).
         self._size_ctl = QWidget()

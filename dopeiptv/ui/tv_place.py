@@ -37,14 +37,14 @@ from typing import Any, Callable, Iterable, Sequence
 
 from PyQt6.QtCore import QPoint, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
-from PyQt6.QtWidgets import QLineEdit, QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QStyle, QStyledItemDelegate, QVBoxLayout, QWidget
 
 from ..core import view_size
 from ..core.guide_rows import section_heading
 from ..i18n import tr
 from .media_cards import (
     BOLD, CH_PAD_X, CHANNEL_DENSITY, LINE_PX, SMALL_PX, STRIP_CARD_W, STRIP_GAP, TITLE_PX, Card, CardRow,
-    NowNext, PageHeader, Pictures, _aligned, begin_paint, card_pills, channel_parts, clock,
+    NowNext, PageHeader, Pictures, _aligned, begin_paint, card_pills, channel_parts, clock, header_filter,
     colour, initials_of, paint_bar, paint_picture, paint_pills, paint_ring, pill_height,
     pill_metrics, pills_width, playing_fill, playing_ink, px_font, size_options, surface,
     then_text,
@@ -663,20 +663,10 @@ class TvPlaceTop(QWidget):
         self.header.size_changed.connect(self.size_changed)
         self.header.view_changed.connect(self.layout_changed)
         # The filter in the header, where Movies and Series have it (it sat
-        # under Recently watched): the list's own filter mirrored.
-        self.filter = QLineEdit()
-        self.filter.setObjectName("Search")
-        self.filter.setClearButtonEnabled(True)
-        self.filter.setPlaceholderText(tr("list_filter_placeholder"))
-        self.filter.setAccessibleName(tr("list_filter_placeholder"))
-        self.filter.setMinimumWidth(96)
-        self.filter.setMaximumWidth(240)
-        self.filter.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        # under Recently watched): the list's own filter mirrored - the
+        # places' one filter (media_cards.header_filter).
+        self.filter = header_filter(self.header)
         self.filter.textChanged.connect(self.filter_changed)
-        for label in (self.header.title, self.header.count):
-            label.setMinimumWidth(0)
-            label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.header.add_widget(self.filter)
         lay.addWidget(self.header)
         self.recent = ChannelCardRow(tr("tv_recent"), loader)
         self.recent.activated.connect(self.activated)

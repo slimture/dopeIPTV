@@ -27,6 +27,7 @@ GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("prefs", "file", ("settings",)),
     ("quit", "file", ("quit",)),
     ("view", "view", ("tv_mode", "teletext", "multiview", "cast", "together", "phone")),
+    ("layout", "view", ("hide_list",)),
     ("activity", "view", ("activity",)),
     ("history", "history", ("stats", "private", "clear")),
     ("help", "help", ("feedback", "answers", "report_wait", "website")),

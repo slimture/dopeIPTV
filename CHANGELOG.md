@@ -31,6 +31,21 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   answered "When the connection is free": the download came anyway. Cancel
   and the ✕ now take it back - a download just asked for is cancelled, one
   resumed stays paused.
+- Subtitles: a language chosen under "On (the player's default)" was not
+  used - only a track the file flags showed, though the language row is
+  there to pick - so Swedish subtitles chosen there never came on. It now
+  turns on a track in that language first, else the one the file flags. A
+  track named only by its language code ("swe" as its title, no language
+  tag) counts as that language, and subtitle tracks that appear a few
+  seconds after the picture and sound are waited for: the choice was made
+  at the first look and never again.
+- Hide the list moved from the places' headers to View → Hide the list
+  (checked while on; Ctrl+Shift+M and the strip that brings the list back
+  as before): a rare move, and its diagonal arrows read as full screen. The
+  category column's button got a sidebar mark instead of three bars, which
+  read as a menu.
+- Series' filter was wider than TV's and Movies': all three are one field
+  now, as wide in the same pane.
 - The cast under a film stopped at six photos however wide the column was,
   the gaps growing; a wider column now holds more of them in its row. The
   row no longer holds the column at its widest once it narrows again.

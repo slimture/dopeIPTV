@@ -23,10 +23,10 @@ from dataclasses import dataclass
 from typing import Callable
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QAbstractItemView, QApplication, QLabel, QLineEdit, QSizePolicy
+from PyQt6.QtWidgets import QAbstractItemView, QApplication, QLabel
 
 from ..i18n import tr
-from .media_cards import Card, CardDelegate, CardRow, CardView, PlacePage
+from .media_cards import Card, CardDelegate, CardRow, CardView, PlacePage, header_filter
 from .theme import P
 
 __all__ = ["SeriesCard", "SeriesGrid", "SeriesPlace"]
@@ -103,33 +103,18 @@ class SeriesGrid(CardView):
         super()._clicked(idx)
 
 
-class _Filter(QLineEdit):
-    """The header's filter: room for its words when there is room (it
-    gives way to the title on a narrow pane)."""
-
-    def sizeHint(self):
-        hint = super().sizeHint()
-        hint.setWidth(max(hint.width(), SeriesPlace.FILTER_W - 20))
-        return hint
-
-
 class SeriesPlace(PlacePage):
     """The place: header (with the filter), Popular right now, Continue,
     the grid. The window fills each part and listens to their signals."""
 
     MARGIN_TOP = 6
-    #: The filter's width in the header, at most.
-    FILTER_W = 240
 
     def __init__(self, loader=None, layout: str = "poster", parent=None) -> None:
         super().__init__(tr("nav_series"), scroll_whole=True, parent=parent)
         self.setAccessibleName(tr("nav_series"))
-        self.filter = _Filter(objectName="Search")
-        self.filter.setClearButtonEnabled(True)
-        self.filter.setMaximumWidth(self.FILTER_W)
-        self.filter.setMinimumWidth(90)
-        self.filter.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        self.header.add_widget(self.filter)
+        # The places' one filter, as wide as TV's and Movies' (it had a
+        # size hint of its own and stood wider).
+        self.filter = header_filter(self.header)
         self.popular = CardRow(tr("card_popular"), loader, picture="poster")
         self.cont = CardRow(tr("card_continue"), loader, picture="poster")
         self.add_row(self.popular)

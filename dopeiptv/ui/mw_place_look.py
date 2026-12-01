@@ -34,7 +34,6 @@ from __future__ import annotations
 
 from PyQt6 import sip
 from PyQt6.QtCore import QSize, Qt
-from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QToolButton
 
 from ..core import places, view_size
@@ -42,7 +41,6 @@ from ..core.log import log
 from ..i18n import tr
 from . import a11y
 from .notices import hub_of
-from .theme import P
 
 
 class _PlaceLookMixin:
@@ -153,38 +151,33 @@ class _PlaceLookMixin:
             self.settings.setValue(key, value)
 
     def _place_header_tools(self, header) -> None:
-        """The two buttons the list's strip had, at the end of a place's
-        header - TV, Movies and Series alike: the category column hidden
-        or shown, the list folded away to give the player its room. Each
-        presses the strip's own button, so their keys, state and words are
-        one; the first to step aside on a narrow pane (PageHeader)."""
-        side, focus = QToolButton(), QToolButton()
+        """The category column's button the list's strip has, at the end of
+        a place's header - TV, Movies and Series alike: it presses the
+        strip's own, so their key, state and words are one; the first to
+        step aside on a narrow pane (PageHeader). Hiding the whole list is
+        the View menu's, not a button here: a rare move, and its arrows
+        read as full screen."""
+        side = QToolButton()
         side.setObjectName("PlaceSideTool")
-        focus.setObjectName("PlaceFocusTool")
         side.clicked.connect(lambda: self.side_btn.toggle())
-        focus.clicked.connect(lambda: self.focus_btn.click())
         header.add_tail(side)
-        header.add_tail(focus)
         if self._place_tools is None:
             self._place_tools = []
-        self._place_tools.append((side, focus))
+        self._place_tools.append(side)
         self._place_tools_restyle()
 
     def _place_tools_restyle(self) -> None:
-        """The buttons' marks in the theme's ink and their words - the
-        strip's own, with the key in force (mw_shortcuts)."""
+        """The button's mark in the theme's ink and its words - the strip's
+        own, with the key in force (mw_shortcuts)."""
         live = []
-        for side, focus in self._place_tools or ():
-            if sip.isdeleted(side) or sip.isdeleted(focus):
+        for side in self._place_tools or ():
+            if sip.isdeleted(side):
                 continue
-            live.append((side, focus))
-            side.setIcon(self._nav_icon("bars", 15))
+            live.append(side)
+            side.setIcon(self._nav_icon("sidebar", 15))
             side.setIconSize(QSize(15, 15))
-            focus.setIcon(QIcon(self._action_pixmap("focus", 16, P["text2"])))
-            focus.setIconSize(QSize(16, 16))
-            for tool, src in ((side, self.side_btn), (focus, self.focus_btn)):
-                tool.setToolTip(src.toolTip())
-                tool.setAccessibleName(a11y.without_key(src.toolTip()))
+            side.setToolTip(self.side_btn.toolTip())
+            side.setAccessibleName(a11y.without_key(self.side_btn.toolTip()))
         self._place_tools = live
 
     def _place_look_adopt(self, page) -> None:

@@ -2360,6 +2360,32 @@ class Segmented(QWidget):
         super().keyPressEvent(e)
 
 
+#: A place's filter in its header: its least and its most.
+FILTER_MIN, FILTER_MAX = 96, 240
+
+
+def header_filter(header: "PageHeader") -> QLineEdit:
+    """The filter in a place's header, one for TV, Movies and Series alike
+    (Series' was wider than the others, a size hint of its own): its
+    placeholder, a clear button, as wide as there is room for between
+    FILTER_MIN and FILTER_MAX - giving way first on a narrow pane, as the
+    header's title and count do too, so nothing in the header makes the
+    place wider than the pane (a grid ran off its edge). Put in *header*."""
+    f = QLineEdit()
+    f.setObjectName("Search")
+    f.setClearButtonEnabled(True)
+    f.setPlaceholderText(tr("list_filter_placeholder"))
+    f.setAccessibleName(tr("list_filter_placeholder"))
+    f.setMinimumWidth(FILTER_MIN)
+    f.setMaximumWidth(FILTER_MAX)
+    f.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    for label in (header.title, header.count):
+        label.setMinimumWidth(0)
+        label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+    header.add_widget(f)
+    return f
+
+
 class PageHeader(QWidget):
     """A place's header, one line at one height: what the place shows (the
     category, the folder: ``set_title``) small and calm at its start, cut

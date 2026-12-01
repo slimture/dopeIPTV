@@ -912,8 +912,7 @@ class _SettingsMixin:
                 (self._size_menu_btn, tr("label_size")),
                 (self.sort_box, tr("label_sort")),
                 (self._sort_menu_btn, tr("label_sort")),
-                (self.side_btn, a11y.without_key(tr("tooltip_toggle_sidebar"))),
-                (self.focus_btn, a11y.without_key(tr("tooltip_hide_list")))):
+                (self.side_btn, a11y.without_key(tr("tooltip_toggle_sidebar")))):
             widget.setAccessibleName(words)
 
     def _inline_view_changed(self, *_) -> None:

@@ -285,7 +285,6 @@ class _ShortcutsMixin:
 
     # Buttons whose tooltip ends in their key, "(Ctrl+B)".
     _KEY_TIPS = (("sidebar", "side_btn", "tooltip_toggle_sidebar"),
-                 ("focus_mode", "focus_btn", "tooltip_hide_list"),
                  ("local_rescan", "_local_rescan_place_btn", "local_rescan_tip"),
                  ("local_rescan", "local_rescan_btn", "local_rescan_tip"))
 
@@ -296,7 +295,7 @@ class _ShortcutsMixin:
             btn = getattr(self, attr, None)
             if btn is not None:
                 btn.setToolTip(tip_with_key(tr(tip), shortcut_keys.DEFAULTS[sid], keys.get(sid, "")))
-        # The places' headers carry the same two buttons (mw_place_look).
+        # The places' headers carry the same button (mw_place_look).
         tools = getattr(self, "_place_tools_restyle", None)
         if callable(tools):
             tools()

@@ -42,14 +42,15 @@ from typing import Any
 from PyQt6 import sip
 from PyQt6.QtCore import QItemSelection, QItemSelectionModel, QPoint, Qt, QTimer
 from PyQt6.QtGui import QColor
-from PyQt6.QtWidgets import QApplication, QLineEdit, QSizePolicy
+from PyQt6.QtWidgets import QApplication, QLineEdit
 
 from ..core import film_view as fv
 from ..core import series_view as sv
 from ..core.log import log
 from ..core.profiles import adult_item
 from ..i18n import tr
-from .media_cards import Card, CardDelegate, CardRow, CardView, PlacePage, item_marks, size_options
+from .media_cards import (Card, CardDelegate, CardRow, CardView, PlacePage, header_filter, item_marks,
+                          size_options)
 from .mw_pane_follow import from_pane
 from .series_cards import minutes_text
 from .theme import corner_radius
@@ -235,24 +236,12 @@ class _PlaceFilmsMixin:
         place = PlacePage(tr("nav_movies"))
         place.setObjectName("FilmsPlace")
         h = place.header
-        filt = QLineEdit()
-        filt.setObjectName("Search")
-        filt.setClearButtonEnabled(True)
-        filt.setPlaceholderText(tr("list_filter_placeholder"))
-        filt.setAccessibleName(tr("list_filter_placeholder"))
-        # It gives way in a narrow pane (and so does the title): nothing in
-        # the header may make the place wider than the pane - its grid ran
-        # off the edge.
-        filt.setMinimumWidth(96)
-        filt.setMaximumWidth(240)
-        filt.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        for label in (h.title, h.count):
-            label.setMinimumWidth(0)
-            label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        # The places' one filter (media_cards.header_filter): it gives way
+        # in a narrow pane, and so does the title.
+        filt = header_filter(h)
         filt.setText(self.search.text())
         filt.textChanged.connect(self._pf_filter_changed)
         self.search.textChanged.connect(self._pf_search_changed)
-        h.add_widget(filt)
         self._pf_filter = filt
         h.sort_changed.connect(self._pf_sort_changed)
         h.view_changed.connect(self._pf_view_changed)

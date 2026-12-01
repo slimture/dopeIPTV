@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import time
 
 from PyQt6.QtCore import QStandardPaths
 
@@ -40,6 +41,28 @@ _SUB_LANG_TAGS = {
     "ja": "jpn,ja", "ko": "kor,ko", "sw": "swa,sw", "ar": "ara,ar",
     "fa": "per,fas,fa", "he": "heb,he", "ur": "urd,ur",
 }
+
+
+def _in_language(track: dict, langs) -> bool:
+    """Whether a subtitle *track* is in one of *langs*: by its language tag,
+    or - a track with none - by its title when that is a language's code
+    ("swe"): a provider's stream names its track so and tags nothing."""
+    tag = track.get("lang")
+    if tag:
+        return channel_prefs.same_language(tag, langs)
+    return channel_prefs.same_language(track.get("title"), langs)
+
+
+def _show_track(m, sel: dict | None, pick: dict | None) -> None:
+    """*pick* shown - chosen first when another (*sel*) is."""
+    if pick is None:
+        return
+    try:
+        if sel is None or sel.get("id") != pick.get("id"):
+            m["sid"] = pick.get("id")
+        m["sub-visibility"] = True
+    except Exception:
+        pass
 
 
 def _set_forced_only(m, on: bool) -> None:
@@ -133,10 +156,17 @@ class TracksMixin:
             # A primary + optional fallback language: mpv's slang takes a
             # comma-separated priority list, so "swe,eng" means prefer
             # Swedish subs but fall back to English when absent - each
-            # language every way a stream tags it ("swe", "sv").
+            # language every way a stream tags it ("swe", "sv"). "On (the
+            # player's default)" takes the languages chosen too, as mpv's
+            # own default does: a language picked under it was ignored, and
+            # easy to miss that it was.
             set_opt("slang", ",".join(channel_prefs.all_spellings(langs))
-                    if mode == "lang" else "")
+                    if mode in ("lang", "auto") else "")
             _set_forced_only(m, mode == "forced")
+            if mode in ("lang", "auto") and langs:
+                # A track tagged by its name alone ("swe" as its title, no
+                # language) mpv's slang never finds: the rule does.
+                self._arm_sub_rule((mode, channel_prefs.all_spellings(langs)))
             return
         set_opt("sid", "auto")
         # The track picked is the one most likely to be turned on: the
@@ -148,7 +178,16 @@ class TracksMixin:
         _set_forced_only(m, False)
         set_opt("sub-visibility", False)
         if mode != "off":
-            self._sub_rule = (mode, channel_prefs.all_spellings(langs))
+            self._arm_sub_rule((mode, channel_prefs.all_spellings(langs)))
+
+    #: How long after play() the rule waits for subtitle tracks: a stream's
+    #: own (an HLS rendition, a TS's DVB or teletext subtitles) often come
+    #: after its picture and sound, and the rule decided on the first look.
+    SUB_RULE_WAIT_S = 20.0
+
+    def _arm_sub_rule(self, rule: tuple | None) -> None:
+        self._sub_rule = rule
+        self._sub_rule_until = time.monotonic() + self.SUB_RULE_WAIT_S
 
     def _own_subtitles(self, own: dict, live: bool, set_opt) -> None:
         """Nerd: a channel's own subtitle choice, over what _sub_defaults
@@ -165,7 +204,7 @@ class TracksMixin:
         for prop, value in channel_prefs.subtitle_props(own, live, also):
             set_opt(prop, value)
         _set_forced_only(self.video.mpv, False)
-        self._sub_rule = channel_prefs.subtitle_rule(own, live)
+        self._arm_sub_rule(channel_prefs.subtitle_rule(own, live))
 
     def _preferred_sub_langs(self, langs: list[str]) -> list[str]:
         """The languages a film's hidden track is chosen by: those asked
@@ -187,35 +226,44 @@ class TracksMixin:
         flags default or forced, or (by language) one in a language asked
         for. The same tracks mpv showed before tracks were chosen hidden.
 
-        In "auto" the hidden track is picked by language, so a track the
-        file flags may be another one: that one is taken, once, at the very
-        start - what mpv itself picked before."""
+        In "auto" a track in a language chosen in Settings comes first, as
+        mpv's own default has it; else the one the file flags - taken, once,
+        at the very start, what mpv itself picked before. A track tagged by
+        its name alone ("swe" as its title) counts as that language
+        (_in_language). Subtitle tracks that come after the picture and
+        sound are waited for a while (SUB_RULE_WAIT_S) before the rule
+        gives up on the stream."""
         try:
             tracks = m.track_list or []
         except Exception:
             return
         if not tracks:
             return                        # not loaded yet: the next poll
-        mode, langs = self._sub_rule
-        self._sub_rule = None
+        rule = self._sub_rule
+        if rule is None:
+            return
+        mode, langs = rule
         subs = [t for t in tracks if t.get("type") == "sub"]
+        if not subs and time.monotonic() < getattr(self, "_sub_rule_until", 0.0):
+            return                        # its subtitles may come later
+        self._sub_rule = None
         sel = next((t for t in subs if t.get("selected")), None)
+        wanted = next((t for t in subs if _in_language(t, langs)), None) if langs else None
         if mode == "auto":
             flagged = (next((t for t in subs if t.get("default")), None)
                        or next((t for t in subs if t.get("forced")), None))
-            if flagged is None:
-                return
-            try:
-                if sel is None or sel.get("id") != flagged.get("id"):
-                    m["sid"] = flagged.get("id")
-                m["sub-visibility"] = True
-            except Exception:
-                pass
+            if wanted is not None and sel is not None and _in_language(sel, langs):
+                wanted = sel              # the one chosen is in the language already
+            _show_track(m, sel, wanted or flagged)
+            return
+        if mode == "lang" and wanted is not None and not (sel is not None
+                                                           and _in_language(sel, langs)):
+            _show_track(m, sel, wanted)
             return
         if sel is None:
             return
         if (sel.get("default") or sel.get("forced")
-                or (mode == "lang" and channel_prefs.same_language(sel.get("lang"), langs))):
+                or (mode == "lang" and _in_language(sel, langs))):
             try:
                 m["sub-visibility"] = True
             except Exception:

@@ -38,8 +38,15 @@ class _NavMixin:
     def _set_focus_mode(self, on: bool) -> None:
         """Focus mode hides the whole content list so the player pane gets the
         room. The reopen arrow strip on the detail pane's left edge is the way
-        back, so the list can never be lost."""
+        back, so the list can never be lost. View > Hide the list (checked
+        while it is on) and its key are the way in."""
+        on = bool(on)
         self._focus_mode = on
+        act = getattr(self, "_hide_list_action", None)
+        if act is not None and act.isChecked() != on:
+            act.blockSignals(True)
+            act.setChecked(on)
+            act.blockSignals(False)
         self._mid.setVisible(not on)
         self._reopen_btn.setVisible(on and not self._player_fs)
         if on:
@@ -274,16 +281,11 @@ class _NavMixin:
                 self._heart_chip()
         if hasattr(self, "_playlist_btn"):
             self._update_playlist_btn()
-        # Middle-column controls: focus (hide list), list toggle, grid view
+        # Middle-column controls: the category column's toggle, grid view
         # and the compact size/sort pickers - vector icons, re-tinted here.
-        if hasattr(self, "focus_btn"):
-            self.focus_btn.setText("")
-            self.focus_btn.setIcon(
-                QIcon(self._action_pixmap("focus", 16, P["text2"])))
-            self.focus_btn.setIconSize(QSize(16, 16))
         if hasattr(self, "side_btn"):
             self.side_btn.setText("")
-            self.side_btn.setIcon(self._nav_icon("bars", 15))
+            self.side_btn.setIcon(self._nav_icon("sidebar", 15))
             self.side_btn.setIconSize(QSize(15, 15))
         if hasattr(self, "grid_btn"):
             self.grid_btn.setIcon(self._nav_icon("gridview", 14))
@@ -312,7 +314,7 @@ class _NavMixin:
         renders differently (and some render as clipped or colour marks).
         Kinds cover the sidebar nav (tv/movie/series/star/bookmark/check/rec/
         clock), the action row (guide/gear/grid/stack) and the middle-column
-        controls (search/focus/bars/gridview/sizepick/sort)."""
+        controls (search/sidebar/gridview/sizepick/sort)."""
         # Cached per (kind, size, color, dpr): layout passes - notably
         # splitter drags, which re-run _update_playlist_btn and friends -
         # request the same few icons over and over, and re-rendering each
@@ -512,21 +514,16 @@ class _NavMixin:
             stroke()
             pr.drawEllipse(QRectF(s * 0.14, s * 0.14, s * 0.50, s * 0.50))
             pr.drawLine(QPointF(s * 0.61, s * 0.61), QPointF(s * 0.86, s * 0.86))
-        elif kind == "focus":
+        elif kind == "sidebar":
+            # A window with its side column - the category column shown or
+            # hidden (three bars read as a menu).
             stroke()
-            pr.drawLine(QPointF(s * 0.34, s * 0.66), QPointF(s * 0.66, s * 0.34))
+            frame = QRectF(s * 0.12, s * 0.20, s * 0.76, s * 0.60)
+            pr.drawRoundedRect(frame, s * 0.10, s * 0.10)
+            pr.drawLine(QPointF(s * 0.38, s * 0.20), QPointF(s * 0.38, s * 0.80))
             fill()
-            pr.drawPolygon(QPolygonF([
-                QPointF(s * 0.56, s * 0.20), QPointF(s * 0.82, s * 0.18),
-                QPointF(s * 0.80, s * 0.44)]))
-            pr.drawPolygon(QPolygonF([
-                QPointF(s * 0.44, s * 0.80), QPointF(s * 0.18, s * 0.82),
-                QPointF(s * 0.20, s * 0.56)]))
-        elif kind == "bars":
-            fill()
-            for fy in (0.20, 0.45, 0.70):
-                pr.drawRoundedRect(QRectF(s * 0.14, s * fy, s * 0.72, s * 0.11),
-                                   s * 0.05, s * 0.05)
+            pr.drawRoundedRect(QRectF(s * 0.12, s * 0.20, s * 0.26, s * 0.60),
+                               s * 0.10, s * 0.10)
         elif kind == "gridview":
             fill()
             cell = s * 0.20

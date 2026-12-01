@@ -342,7 +342,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "nav_reset_color": {"en": "Reset color"},
     "tooltip_jump_playing": {"en": "Go to what's playing now"},
     "toast_nothing_playing": {"en": "Nothing is playing right now"},
-    "tooltip_hide_list": {"en": "Hide the list — focus the player (Ctrl+Shift+M)"},
+    "menu_hide_list": {"en": "Hide the list"},
     "tooltip_show_list": {"en": "Show the list again"},
     "tooltip_solo_category": {"en": "Collapse categories — show only the current one"},
     "rec_today": {"en": "Today"},
@@ -2408,7 +2408,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "sc_epg_guide": {"en": "TV guide"},
     "sc_reminders": {"en": "Reminders"},
     "sc_sidebar": {"en": "Toggle sidebar"},
-    "sc_focus_mode": {"en": "Focus mode"},
+    "sc_focus_mode": {"en": "Hide the list"},
     # The command palette (Ctrl+K)
     "sc_palette": {"en": "Command palette"},
     "pal_placeholder": {"en": "Search for an action, setting or channel"},
