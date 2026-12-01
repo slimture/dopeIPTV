@@ -604,6 +604,14 @@ class _PopoutMixin:
         win.show()
         win.raise_()
 
+    def _popout_keep_geometry(self, g) -> None:
+        """The pop-out's place and size kept for the next time - not under
+        gamescope, where every window is given the screen's (#60)."""
+        from .gamescope_origin import keeps_sizes
+        if keeps_sizes():
+            self.settings.setValue(
+                "popout_geometry", f"{g.x()},{g.y()},{g.width()},{g.height()}")
+
     def _saved_popout_geometry(self) -> "QRect":
         screen_geo = self.screen().availableGeometry()
         w, h = 720, 420
@@ -640,8 +648,7 @@ class _PopoutMixin:
             # mirror surface and hand the picture back to the docked player.
             g = (getattr(self, "_popout_fs_geo", None) or win.geometry()) \
                 if win.isFullScreen() else win.geometry()
-            self.settings.setValue(
-                "popout_geometry", f"{g.x()},{g.y()},{g.width()},{g.height()}")
+            self._popout_keep_geometry(g)
             for tname in ("_popout_center_timer", "_mirror_click_timer",
                           "_popout_cursor_timer"):
                 t = getattr(self, tname, None)
@@ -665,8 +672,7 @@ class _PopoutMixin:
             g = getattr(self, "_popout_fs_geo", None) or win.geometry()
         else:
             g = win.geometry()
-        self.settings.setValue(
-            "popout_geometry", f"{g.x()},{g.y()},{g.width()},{g.height()}")
+        self._popout_keep_geometry(g)
 
         # Reparent path (Windows): stop the cursor timer and make sure the
         # pointer is visible again before the window goes away - a blanked

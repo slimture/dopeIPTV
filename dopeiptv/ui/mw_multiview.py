@@ -337,8 +337,9 @@ class _MultiviewMixin:
         win = self._multiview_win
         if win is None:
             return
-        if self.settings.value("mv_remember_geo", "true") == "true":
-            self.settings.setValue("mv_geometry", win.saveGeometry())
+        from .gamescope_origin import keeps_sizes
+        if self.settings.value("mv_remember_geo", "true") == "true" and keeps_sizes():
+            self.settings.setValue("mv_geometry", win.saveGeometry())   # not gamescope's (#60)
         back = self._mv_hand_back_pick(win) if hand_back else None
         self._multiview_win = None
         for c in win.cells:

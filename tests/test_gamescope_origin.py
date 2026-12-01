@@ -152,3 +152,35 @@ def test_armed_only_under_gamescope():
     from dopeiptv.ui.mw_tv import _TvMixin
     src = inspect.getsource(_TvMixin._gamescope_arm)
     assert src.index("under_gamescope()") < src.index("OriginKeeper(")
+
+
+def test_sizes_given_under_gamescope_are_not_kept(monkeypatch):
+    """The screen's size the keeper gives a window is gamescope's, not the
+    person's: kept, the window would open that large on the desktop after
+    (a Steam Deck's desktop mode) - the pop-out's, multiview's and the main
+    window's place and size are kept only off gamescope."""
+    from PyQt6.QtCore import QRect as Rect
+
+    from dopeiptv.ui.gamescope_origin import keeps_sizes
+    from dopeiptv.ui.mw_popout import _PopoutMixin
+    assert keeps_sizes({})
+    assert not keeps_sizes({"GAMESCOPE_WAYLAND_DISPLAY": "gamescope-0"})
+    assert not keeps_sizes({"XDG_CURRENT_DESKTOP": "gamescope"})
+
+    class S(dict):
+        def setValue(self, key, value):         # noqa: N802 - Qt's name
+            self[key] = value
+
+    class W(_PopoutMixin):
+        def __init__(self):
+            self.settings = S()
+
+    w = W()
+    monkeypatch.delenv("GAMESCOPE_WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    w._popout_keep_geometry(Rect(10, 20, 640, 360))
+    assert w.settings == {"popout_geometry": "10,20,640,360"}
+    w.settings.clear()
+    monkeypatch.setenv("GAMESCOPE_WAYLAND_DISPLAY", "gamescope-0")
+    w._popout_keep_geometry(Rect(0, 0, 1920, 1080))
+    assert w.settings == {}

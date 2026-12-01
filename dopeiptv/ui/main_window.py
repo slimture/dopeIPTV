@@ -3910,7 +3910,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 or getattr(self, "_tv_restoring", None) is not None:
             return
         self.settings.setValue("splitter_state", self._root.saveState())
-        self.settings.setValue("window_geometry", self.saveGeometry())
+        from .gamescope_origin import keeps_sizes
+        if keeps_sizes():               # under gamescope the screen's (#60)
+            self.settings.setValue("window_geometry", self.saveGeometry())
         # The rail/expanded choice must persist WITH the splitter state: the
         # saved state restores the 60 px rail width, so without this the next
         # launch drew full-width sidebar content (logo, labels) inside it.

@@ -31,7 +31,8 @@ size: the main window, Settings, every dialog and question, the pop-out,
 multiview. Popups, tooltips and a splash are left
 where Qt puts them - they open against their window, which is now at the
 origin. Nothing outside gamescope: the window arms it only there
-(``mw_tv._gamescope_arm``), beside the menu's wake (gamescope_wake.py).
+(``mw_tv._gamescope_arm``), beside the menu's wake (gamescope_wake.py). The
+sizes it gives are not kept as the person's (``keeps_sizes``).
 """
 
 from __future__ import annotations
@@ -131,6 +132,16 @@ class OriginKeeper(QObject):
             log.info("gamescope: windows kept at the screen's corner and size - the "
                      "pointer lines up with what is under it (#60)")
         return True
+
+
+def keeps_sizes(env=None) -> bool:
+    """Whether a window's size and place are the person's, to be kept for the
+    next time (the main window's, the pop-out's, multiview's): not under
+    gamescope, where the keeper gives every window the screen's - kept, they
+    would open that large on the desktop afterwards (a Steam Deck's desktop
+    mode)."""
+    from .tv_mode import under_gamescope
+    return not under_gamescope(env)
 
 
 def padding(own: QSize, screen: QSize) -> QMargins:
