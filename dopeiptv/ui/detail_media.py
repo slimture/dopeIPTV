@@ -504,8 +504,11 @@ class PersonTile(_ClickableWidget):
         self.role_lbl = QLabel(role)
         self.role_lbl.setTextFormat(Qt.TextFormat.PlainText)
         self.role_lbl.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
-        self.role_lbl.setVisible(bool(role))
         lay.addWidget(self.role_lbl)
+        # Hidden only once in the tile: shown before it had a parent, the
+        # part's line was a window of its own for a moment - GNOME's pointer
+        # then spun for its activation token as each cast came in.
+        self.role_lbl.setHidden(not role)
         lay.addStretch(1)
         self._picture: QPixmap | None = None
         self.restyle()
@@ -683,7 +686,8 @@ class CastGrid(QWidget):
         for name, role, url, pid in people:
             if not name:
                 continue
-            t = PersonTile(name, role or "", clickable)
+            t = PersonTile(name, role or "", clickable, self)
+            t.hide()                        # shown by _lay_out, in its place
             if clickable:
                 t.clicked.connect(lambda n=name, i=pid: self.person.emit(n, i))
             self.tiles.append(t)

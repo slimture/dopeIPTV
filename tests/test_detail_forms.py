@@ -97,6 +97,51 @@ def test_the_cast_is_one_row_until_opened_and_clickable_only_with_tmdb(app):
     assert not grid.toggle.isHidden()
 
 
+def test_nothing_in_the_column_is_ever_a_window_of_its_own(app):
+    """A widget shown before it has a parent is a window of its own for a
+    moment: on GNOME the pointer then spins for the activation token it
+    never uses. The cast's part line was one - each film whose cast TMDB
+    named spun the pointer as its form filled in."""
+    from PyQt6.QtCore import QEvent, QObject
+    from PyQt6.QtWidgets import QVBoxLayout, QWidget
+
+    from dopeiptv.ui.detail_channel import ChannelCard, ProgrammeList
+    from dopeiptv.ui.detail_media import MediaDetail
+    host = QWidget()
+    lay = QVBoxLayout(host)
+    md, card, progs = MediaDetail(), ChannelCard(), ProgrammeList()
+    for w in (md, card, progs):
+        lay.addWidget(w)
+    host.resize(520, 900)
+    host.show()
+    app.processEvents()
+    windows = []
+
+    class Spy(QObject):
+        def eventFilter(self, obj, ev):
+            if ev.type() == QEvent.Type.Show and isinstance(obj, QWidget) \
+                    and obj.isWindow() and obj is not host:
+                windows.append(type(obj).__name__)
+            return False
+    spy = Spy()
+    app.installEventFilter(spy)
+    try:
+        people = [(f"Person {i}", f"Role {i}", None, i) for i in range(9)]
+        for look in ("photos", "names", "off", "photos"):
+            md.set_cast_look(look)
+            md.set_people(people, None, True)
+            app.processEvents()
+        md.people.toggle.click()
+        md.set_people([(n, "", u, i) for n, _r, u, i in people], None, False)
+        md.set_progress(0.4, "32 min left")
+        md.set_progress(None)
+        app.processEvents()
+    finally:
+        app.removeEventFilter(spy)
+    assert windows == [], windows
+    host.close()
+
+
 # -- the channel's card and its programmes ---------------------------------------------
 
 def test_a_programme_to_come_offers_record_and_remind_only_while_the_keys_are_on_it(app):

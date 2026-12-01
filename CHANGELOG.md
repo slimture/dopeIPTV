@@ -46,6 +46,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   shows, read first when Channels was never opened, and Channels opens on
   the favourites, else on the category the window's TV list was last on -
   no longer on the provider's first.
+- GNOME (Wayland): the pointer no longer spins for a long while when a film
+  starts or is picked. Each cast member's part, under their photo, was
+  shown for a moment as a window of its own before it had its place in the
+  tile, and GNOME waited for the activation token it asked for.
 - Pause in full screen turns full screen's button and the big one in the
   middle to Play at once. With the picture drawn on its own thread, what
   floats over it is drawn into the picture, and a change was noticed only

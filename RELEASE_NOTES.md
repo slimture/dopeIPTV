@@ -35,6 +35,7 @@
 
 - **From the start** of the programme on now plays from its start on the timeline, with LIVE beside it - it played a few seconds and went back to live. A programme from the archive has a clear **LIVE** button too.
 - The time under the pointer on the player's scrubber no longer hides behind the picture.
+- **GNOME:** the pointer no longer spins for a long while when a film starts or is picked.
 - Pause in full screen turns the button to Play straight away - it could keep showing Pause, the big one in the middle too.
 - **The time under the pointer** on the player's bar for films, episodes and programmes from the archive, as live TV's timeline has.
 - While a film plays, the column under the video leaves out how far it got: the player's timeline shows it.
