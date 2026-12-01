@@ -104,8 +104,12 @@ class TvGuide(EpgGrid):
 
 
 class GuideScreen(TvScreen):
-    """The guide for the channels on show in Channels, else the favorite
-    channels, else the whole line-up."""
+    """The guide for the channels on show in Channels - read first, as
+    opening Channels reads them, when it was never opened: the favorite
+    channels, else the category the window's TV list was last on -, else the
+    favorite channels, else the whole line-up. Never the whole line-up just
+    because Channels was not opened: it begins with a provider's headings and
+    info channels, which have no guide, and the board looked empty."""
 
     key = "guide"
 
@@ -125,7 +129,16 @@ class GuideScreen(TvScreen):
             self.note.setText(tr("offline_tv"))
             self.note.show()
             return
-        chans = self.page.screens.get("channels")
+        # Made here when it was never opened (the page makes its screens as
+        # they are first wanted): without it the guide fell to the whole
+        # line-up.
+        chans = self.page.screen("channels")
+        if isinstance(chans, ChannelsScreen) and chans.lineup_pending():
+            # Channels tells this screen once they are in (_tell_guide).
+            if self.grid is None:
+                self.note.setText(tr("status_loading_channels"))
+                self.note.show()
+            return
         got = chans.lineup() if isinstance(chans, ChannelsScreen) else None
         if got is None:
             favs = list(w._favorite_channels())

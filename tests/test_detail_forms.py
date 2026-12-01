@@ -82,6 +82,19 @@ def test_the_cast_is_one_row_until_opened_and_clickable_only_with_tmdb(app):
     assert grid.tiles[0].toolTip() == ""
     grid.set_people([])
     assert grid.isHidden()
+    # A wider column holds more of them in its row - never six with ever
+    # wider gaps - and the chevron goes once every one fits.
+    grid.set_people(people)
+    grid.resize(1100, 300)
+    app.processEvents()
+    shown = [t for t in grid.tiles if t.isVisibleTo(grid)]
+    assert len(shown) == 8 and grid.toggle.isHidden(), len(shown)
+    gaps = {shown[i + 1].x() - shown[i].x() for i in range(len(shown) - 1)}
+    assert max(gaps) < 2 * 88 + 16, gaps
+    grid.resize(500, 300)
+    app.processEvents()
+    assert len([t for t in grid.tiles if t.isVisibleTo(grid)]) == (500 + 8) // 96
+    assert not grid.toggle.isHidden()
 
 
 # -- the channel's card and its programmes ---------------------------------------------

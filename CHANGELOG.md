@@ -20,6 +20,20 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   the picture on Linux and Windows: the picture drawn on its own thread is
   a window of its own there too. The time is a small window on top
   everywhere, as on macOS.
+- TV mode's guide showed channels and no programmes: opened before
+  Channels - which TV mode makes only once it is first opened - and without
+  favourites, it covered the whole line-up from the top, a provider's
+  headings and info channels that have no guide. It now covers what Channels
+  shows, read first when Channels was never opened, and Channels opens on
+  the favourites, else on the category the window's TV list was last on -
+  no longer on the provider's first.
+- A download's question when the account is busy had no Cancel, and its ✕
+  answered "When the connection is free": the download came anyway. Cancel
+  and the ✕ now take it back - a download just asked for is cancelled, one
+  resumed stays paused.
+- The cast under a film stopped at six photos however wide the column was,
+  the gaps growing; a wider column now holds more of them in its row. The
+  row no longer holds the column at its widest once it narrows again.
 - Windows: installing or updating over a dopeIPTV that was open stopped on
   "Error opening file for writing" dopeiptv.exe. The installer is 32-bit and
   so is the PowerShell it starts, which reads no path of a 64-bit process:

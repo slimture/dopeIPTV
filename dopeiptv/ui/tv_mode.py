@@ -393,6 +393,9 @@ class ChannelsScreen(TvScreen):
         right.addWidget(self.note)
         lay.addLayout(right, 7)
         self._loaded = False
+        # The categories or a category's channels on their way: the guide
+        # waits for them (lineup_pending).
+        self._reading = False
         self._gen = 0
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -413,6 +416,7 @@ class ChannelsScreen(TvScreen):
             # Offline mode: every channel needs the network - said, never a
             # spinner; read again once it is back (rebuild).
             self._loaded = False
+            self._reading = False
             self.cats.set_items([], "cat")
             self.chans.set_items([], "live")
             self.head.setText("")
@@ -421,15 +425,32 @@ class ChannelsScreen(TvScreen):
             return
         if not self._loaded:
             self._loaded = True
+            self._reading = True
             run_async(self.w.pool, self.w.client.live_categories,
                       self._cats_in, self._failed)
         else:
             self.chans.viewport().update()
 
+    def lineup_pending(self) -> bool:
+        """For the guide: the channels on show read first when Channels was
+        never opened - as opening it reads them - and whether they are still
+        on their way. Once they are in, the guide is told (_tell_guide)."""
+        if not self._loaded:
+            self.enter()
+        return self._reading
+
+    def _tell_guide(self) -> None:
+        """The channels on show are in (or could not be read): the guide on
+        screen, waiting for them, made of them now."""
+        guide = self.page.screens.get("guide")
+        if guide is not None and self.page.current == getattr(guide, "key", None):
+            guide.enter()
+
     def rebuild(self) -> None:
         """Another profile (mw_profiles): its categories and channels, read
         again - never what the one before was let see."""
         self._loaded = False
+        self._reading = False
         self._gen += 1
         self._timer.stop()
         self.cats.set_items([], "cat")
@@ -444,6 +465,8 @@ class ChannelsScreen(TvScreen):
         log.info("tv: channels did not load: %s", msg)
         self.note.setText(tr("detail_epg_failed"))
         self.note.show()
+        self._reading = False
+        self._tell_guide()
 
     def _cats_in(self, cats) -> None:
         w = self.w
@@ -463,13 +486,28 @@ class ChannelsScreen(TvScreen):
             if kids and not _cat_ok(w, "live", cid, name, c.get("category_name")):
                 continue
             rows.append({"name": name, "_cat": cid})
-        # Favorites first when there are some, else the first real category
-        # (as the window's list lands), else All.
+        # Favorites first when there are some, else the category the window's
+        # TV list was last on, else the first real category, else All. The
+        # provider's first is often a heading or its info channels, with no
+        # guide - the guide opened on them showed nothing.
         start = 0
         if rows[0].get("_cat") != "__fav__":
-            start = next((i for i, r in enumerate(rows) if r.get("_cat") is not None), 0)
+            start = self._window_category(rows)
         self.cats.set_items(rows, "cat", start)
         self.load_channels()
+
+    def _window_category(self, rows: list[dict]) -> int:
+        """The row of the category the window's TV list was last on (its
+        id as an int or a str alike), else the first real category's."""
+        last = getattr(self.w, "_last_cat", None)
+        if isinstance(last, dict) and "live" in last:
+            want = last["live"]
+            for i, r in enumerate(rows):
+                cid = r.get("_cat")
+                if cid == want or (cid is not None and want is not None
+                                   and not isinstance(want, tuple) and str(cid) == str(want)):
+                    return i
+        return next((i for i, r in enumerate(rows) if r.get("_cat") is not None), 0)
 
     def _cat_moved(self, *_a) -> None:
         self._timer.start()
@@ -478,6 +516,8 @@ class ChannelsScreen(TvScreen):
         self._timer.stop()
         cat = self.cats.current_item()
         if cat is None:
+            self._reading = False
+            self._tell_guide()
             return
         self._gen += 1
         gen = self._gen
@@ -486,6 +526,7 @@ class ChannelsScreen(TvScreen):
         if cat.get("_cat") == "__fav__":
             self._chans_in((gen, list(w._favorite_channels())))
             return
+        self._reading = True
         self.note.setText(tr("status_loading_channels"))
         self.note.show()
         client, cid = w.client, cat.get("_cat")
@@ -509,6 +550,8 @@ class ChannelsScreen(TvScreen):
         self.note.setVisible(not rows)
         if not rows:
             self.note.setText(tr("tv_nothing_here"))
+        self._reading = False
+        self._tell_guide()
 
     def _playing_row(self, rows: list) -> int:
         key = getattr(self.w, "_playing_key", None)

@@ -779,7 +779,11 @@ class _DownloadsMixin:
                                 if isinstance(r, dict)):
                 self._show_toast(tr("profile_kids_not_here"), 4000)
             return []
-        self._dl_ask_room(made)
+        if not self._dl_ask_room(made):
+            for j in made:              # Cancel, or the question closed: none of them
+                self.downloads.cancel(j.id)
+            self._dl_tick()
+            return []
         if kind == "episode":
             # The series' episodes kept for its page offline (mw_offline).
             keep = getattr(self, "_offline_keep_page_episodes", None)
@@ -793,14 +797,17 @@ class _DownloadsMixin:
         self._dl_tick()
         return made
 
-    def _dl_ask_room(self, jobs: list[dl.Job]) -> None:
+    def _dl_ask_room(self, jobs: list[dl.Job]) -> bool:
         """Something else of the app's on the account and its limit full or
         not known: asked once whether these download now anyway (one more
-        connection) or once the connection is free."""
+        connection), once the connection is free, or not at all - Cancel,
+        and the question closed (its ✕, Esc), answer that. False for not at
+        all: the caller takes them back (a download just asked for cancelled,
+        one resumed paused again)."""
         first = next((j for j in jobs if j.state != dl.RUNNING), None)
         if first is None or time.monotonic() - self._dl_born < START_GRACE_S \
                 or not self._dl_crowded(first.source):
-            return
+            return True
         v = None
         try:
             listed, key = self._conn_by_account(self._conn_uses(), first.source)
@@ -811,7 +818,11 @@ class _DownloadsMixin:
         body = tr("dl_ask_body") + "\n\n" + (self._conn_warning(v) if v is not None
                                             else tr("conn_limit_unknown"))
         idx = self._choice_dialog(tr("dl_ask_title"), body,
-                                  [(tr("dl_ask_now"), "normal"), (tr("dl_ask_later"), "primary")])
+                                  [(tr("dl_ask_now"), "normal"), (tr("dl_ask_later"), "primary"),
+                                   (tr("common_cancel"), "normal")])
+        if idx not in (0, 1):
+            log.info("connections: a download beside what else uses the account - not now")
+            return False
         now = idx == 0
         log.info("connections: a download beside what else uses the account - %s",
                  "now anyway" if now else "once it is free")
@@ -819,6 +830,7 @@ class _DownloadsMixin:
             for j in jobs:
                 self.downloads.allow(j.id)
             self._conn_server_room(None, first.source)
+        return True
 
     def _dl_series_all(self, series: dict, season: Any = None) -> None:
         """Every episode of *series* (of one season, *season*) into the
@@ -917,8 +929,8 @@ class _DownloadsMixin:
             return
         self.downloads.resume(job_id)
         job = self.downloads.job(job_id)
-        if job is not None:
-            self._dl_ask_room([job])
+        if job is not None and not self._dl_ask_room([job]):
+            self.downloads.pause(job_id)    # not now: paused as it was, its .part kept
         self._dl_tick()
 
     def _dl_delete_asked(self, item: dl.Item) -> None:

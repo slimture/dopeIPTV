@@ -234,6 +234,22 @@ until(lambda: w.downloads.current() is not None)
 out["anyway"] = [len(asked), [u.kind for u in w._conn_uses()]]
 w.downloads.cancel(made[0].id)
 until(lambda: w.downloads.current() is None)
+# Cancel, and the question closed with its ✕ (no answer): nothing downloads,
+# now or later.
+gone = []
+for answer in (2, None):
+    answers[:] = [answer]
+    got = w._dl_queue_many("movie", [other])
+    gone.append([len(got), w.downloads.job_of(w._dl_active(), "movie", 9002) is None])
+# A paused download resumed, then Cancel: paused as it was, not taken away.
+answers[:] = [1]
+made = w._dl_queue_many("movie", [other])
+w.downloads.pause(made[0].id)
+answers[:] = [None]
+w._dl_resume(made[0].id)
+gone.append(w.downloads.job(made[0].id).state)
+w.downloads.cancel(made[0].id)
+out["not_now"] = gone
 # ...and gives way to the player when one more is not known to fit.
 client.max_connections = None
 w.player.current_url = None
@@ -401,6 +417,10 @@ def test_a_download_counts_as_a_connection_and_asks_over_a_full_limit(seen):
     assert state == "waiting" and hold == "connection" and idle   # nothing opened
     asked, kinds = seen["anyway"]
     assert asked == 2 and kinds.count("download") == 1 and "player" in kinds
+    # Its third choice, Cancel - and the ✕ - take the download back.
+    cancel, closed, resumed = seen["not_now"]
+    assert cancel == [0, True] and closed == [0, True], seen["not_now"]
+    assert resumed == "paused"
 
 
 def test_a_download_gives_way_to_the_player_and_goes_on_after(seen):

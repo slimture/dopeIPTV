@@ -30,6 +30,9 @@
 
 - **From the start** of the programme on now plays from its start on the timeline, with LIVE beside it - it played a few seconds and went back to live. A programme from the archive has a clear **LIVE** button too.
 - The time under the pointer on the player's scrubber no longer hides behind the picture.
+- **TV mode's guide** shows the programmes of the channels you see under Channels - it could open on the whole line-up from your provider's info channels, with no guide at all. Channels opens on your favourites, else on the category you last watched.
+- A download's question when your connection is busy has **Cancel**, and its ✕ cancels too - it started the download anyway.
+- The cast under a film fills a wider column with more photos instead of wider gaps.
 - **Posters and channel logos no longer go blank** in a long list: what is on screen now comes first and stays.
 - The player's controls come back on every move of the mouse over the picture; the "Next episode" card no longer covers the scrubber; TV mode's info bar no longer opens squeezed to the left.
 - Casting from the pop-out no longer hides the picture behind the main window.

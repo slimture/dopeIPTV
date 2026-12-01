@@ -567,6 +567,9 @@ class CastGrid(QWidget):
         self._grid.setHorizontalSpacing(8)
         self._grid.setVerticalSpacing(10)
         lay.addWidget(self._grid_host)
+        # Its own floor, two tiles: the row laid out for a wide column would
+        # otherwise hold the column at that width once it narrows again.
+        self.setMinimumWidth(2 * TILE_W + 8)
         self.restyle()
 
     def set_people(self, people: Sequence[tuple[str, str, Any, Any]], loader: Any = None,
@@ -603,8 +606,15 @@ class CastGrid(QWidget):
         self._open = not self._open
         self._lay_out()
 
+    def _columns(self) -> int:
+        """As many tiles as the column's width holds, two at least - no
+        upper bound: a wide column showed six with ever wider gaps between
+        them while the rest waited behind the chevron."""
+        return max(2, (max(self.width(), 2 * TILE_W) + 8) // (TILE_W + 8))
+
     def _lay_out(self) -> None:
-        cols = max(2, min(6, (max(self.width(), 2 * TILE_W) + 8) // (TILE_W + 8)))
+        cols = self._columns()
+        before = max(self._cols, cols)
         self._cols = cols
         while self._grid.count():
             self._grid.takeAt(0)
@@ -615,7 +625,7 @@ class CastGrid(QWidget):
                 t.show()
             else:
                 t.hide()
-        for c in range(6):
+        for c in range(before):
             self._grid.setColumnStretch(c, 1 if c < cols else 0)
         more = len(self.tiles) > cols
         self.toggle.setVisible(more)
@@ -641,8 +651,7 @@ class CastGrid(QWidget):
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
-        cols = max(2, min(6, (max(self.width(), 2 * TILE_W) + 8) // (TILE_W + 8)))
-        if cols != self._cols:
+        if self._columns() != self._cols:
             self._lay_out()
 
 
