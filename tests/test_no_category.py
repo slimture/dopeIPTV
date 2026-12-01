@@ -307,3 +307,69 @@ def test_kids_rows_of_another_source_hold_none_of_no_category():
         def live_categories(self):
             raise OSError("down")
     assert failover.kids_rows(Broken(), list(ROWS)) == []
+
+
+# --- Manage categories offers it from the start for a provider's API ---------
+
+class _ManageWindow:
+    """What Manage categories… is given by the window (mw_context)."""
+
+    def __init__(self, kind, kids=False, cats=None):
+        from dopeiptv.ui.mw_context import _ContextMenuMixin
+        self.mode = "live"
+        self.overrides = CategoryOverrides(Settings(), "category_overrides_m1")
+        self._raw_categories = list(CATS if cats is None else cats)
+        self._kind, self._kids = kind, kids
+        self._managed_categories = _ContextMenuMixin._managed_categories.__get__(self)
+
+    def _active_source(self):
+        return None if self._kind is None else {"id": "m1", "kind": self._kind}
+
+    def _profile_kids(self):
+        return self._kids
+
+    def _kids_cat_ok(self, mode, cid, name, own=""):
+        return str(cid) != NO_CATEGORY
+
+
+def _managed_ids(w):
+    return [str(c.get("category_id")) for c in w._managed_categories()]
+
+
+def test_manage_categories_offers_it_always_for_xtream_and_stalker(app):
+    for kind in ("xtream", "stalker", ""):          # "" is Xtream, as a source from before
+        w = _ManageWindow(kind)
+        assert _managed_ids(w) == ["1", "8", NO_CATEGORY], kind
+        assert w._managed_categories()[-1]["category_name"] == "Uncategorized"
+    # Once, when the source's own categories already hold it.
+    w = _ManageWindow("xtream", cats=[*CATS, {"category_id": NO_CATEGORY, "category_name": "x"}])
+    assert _managed_ids(w).count(NO_CATEGORY) == 1
+    # Not where every row has a group or a library of its own, nor with no source.
+    for kind in ("m3u", "enigma2", "jellyfin", None):
+        assert NO_CATEGORY not in _managed_ids(_ManageWindow(kind)), kind
+    # Not in a place without categories of a provider's.
+    w = _ManageWindow("xtream")
+    w.mode = "fav"
+    assert NO_CATEGORY not in _managed_ids(w)
+
+
+def test_a_kids_profile_is_never_offered_it():
+    assert NO_CATEGORY not in _managed_ids(_ManageWindow("xtream", kids=True))
+
+
+def test_hide_all_others_covers_it_before_a_whole_list_was_read(app, monkeypatch):
+    """The reporter's way: Hide all others the first thing - the rows of no
+    category hidden too, though nothing had read the whole list yet."""
+    from dopeiptv.ui.dialogs import ContentManagerDialog
+    w = _ManageWindow("xtream")
+    dlg = ContentManagerDialog(None, "live", w._managed_categories(), w.overrides)
+    monkeypatch.setattr(dlg, "_others_asked", lambda n: True)
+    lw = dlg.findChildren(QListWidget)[0]
+    for i in range(lw.count()):
+        if lw.item(i).data(Qt.ItemDataRole.UserRole) == "8":
+            lw.item(i).setSelected(True)
+    dlg._hide_others()
+    assert _shown(ROWS, w.overrides.excluded_ids("live")) == [2]
+    # Hidden, it stays listed for the source's clients - shown again from there.
+    assert source_load.listed("m1", "live")
+    dlg.deleteLater()

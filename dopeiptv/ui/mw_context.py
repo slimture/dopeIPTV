@@ -8,6 +8,7 @@ from __future__ import annotations
 from functools import partial
 
 from .dialogs import ContentManagerDialog
+from ..core import source_load
 from ..core.every_source import CATEGORY as XS_CATEGORY
 from ..core.stores import FAV_DEFAULT_GROUP
 from ..i18n import tr
@@ -879,12 +880,23 @@ class _ContextMenuMixin:
         self._load_categories()
 
     def _managed_categories(self) -> list:
-        """The categories Manage categories… lists: all of them - for a kids
-        profile only those its lists show (none named for adults, none
-        locked), as its category column has them."""
+        """The categories Manage categories… lists: all of them, and for an
+        Xtream or Stalker source Uncategorized always - so Hide all others
+        covers the rows of no category before a whole list was read, and a
+        hidden one can always be shown again (core/source_load.offers_none,
+        #62) - for a kids profile only those its lists show (none named for
+        adults, none locked, never Uncategorized), as its category column
+        has them."""
         cats = list(self._raw_categories or [])
         kids = getattr(self, "_profile_kids", None)
         if kids is None or not kids():
+            source = getattr(self, "_active_source", None)
+            if (self.mode in ("live", "vod", "series") and callable(source)
+                    and source_load.offers_none(source())
+                    and not any(str(c.get("category_id")) == source_load.NO_CATEGORY
+                                for c in cats if isinstance(c, dict))):
+                cats.append({"category_id": source_load.NO_CATEGORY,
+                             "category_name": tr("cat_uncategorized")})
             return cats
         from ..core.profiles import adult_category
         cat_ok = getattr(self, "_kids_cat_ok", None)     # with what a grown-up allows

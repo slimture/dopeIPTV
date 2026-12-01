@@ -110,9 +110,11 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   be hidden: they stayed in All, Recently added, the guide and search after
   "Hide all other categories" (every filter read their category as "None",
   which no hidden category was). They now have a category of their own,
-  Uncategorized, at the end of the category column and in Manage
-  categories once the source has any - hidden, locked, renamed and hidden
-  by Hide all others like any other, and shown by the whole list's rows,
+  Uncategorized. Manage categories offers it always for an Xtream or
+  Stalker source, so Hide all others hides those rows from the first start;
+  the category column has it at its end once the source has any (a whole
+  list read once - All, Recently added, search - and remembered). Hidden,
+  locked and renamed like any other, its rows are read from the whole list,
   never asked of the provider by an id it does not have. Its rows go
   wherever a hidden or locked category's go: All, Recently added, the
   guide, search, Every source, failover, the phone remote, TV mode and

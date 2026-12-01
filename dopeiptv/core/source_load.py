@@ -179,6 +179,22 @@ NO_CATEGORY = "~none"
 NONE_IDS = frozenset(("None", ""))
 
 
+#: The kinds of source whose lists can hold rows of no category - a
+#: provider's own API: Manage categories offers Uncategorized for them
+#: always, so Hide all others covers those rows before a whole list was
+#: ever read. A playlist names a group for every channel (M3UClient's own
+#: "Uncategorized"), a box or a media server one of its own.
+NONE_KINDS = frozenset(("xtream", "stalker"))
+
+
+def offers_none(playlist: Any) -> bool:
+    """Whether Manage categories always offers Uncategorized for
+    *playlist* (NONE_KINDS)."""
+    if not isinstance(playlist, Mapping):
+        return False
+    return str(playlist.get("kind") or "xtream") in NONE_KINDS
+
+
 def no_category(row: Any) -> bool:
     """Whether *row* is listed under no category."""
     return isinstance(row, Mapping) and row.get("category_id") in (None, "")
