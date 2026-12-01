@@ -13,7 +13,7 @@ from PyQt6 import sip
 from PyQt6.QtCore import QBuffer, QIODevice, Qt, QTimer
 from PyQt6.QtGui import QImage, QImageReader, QPixmap
 from PyQt6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout,
+    QComboBox, QDialog, QDialogButtonBox, QGridLayout, QHBoxLayout,
     QLabel, QPushButton, QSizePolicy, QVBoxLayout,
 )
 
@@ -22,6 +22,7 @@ from ..core.log import log
 from ..core.workers import OUTSIDE_PICTURE_MIB, ready, run_async
 from ..i18n import tr
 from ..providers.enigma2 import GRAB_MAX, signal_rows
+from . import file_pick
 from .theme import ACCENTS, P
 from .widgets import mono_family
 
@@ -288,8 +289,8 @@ class BoxScreenshotDialog(_BoxWindow):
         ext = "png" if self._data.startswith(b"\x89PNG") else (
             "bmp" if self._data.startswith(b"BM") else "jpg")
         name = time.strftime(f"box-%Y%m%d-%H%M%S.{ext}")
-        path, _f = QFileDialog.getSaveFileName(self, tr("box_screenshot_title"), name,
-                                               f"{ext.upper()} (*.{ext})")
+        path = file_pick.save_file(self, tr("box_screenshot_title"), name,
+                                   f"{ext.upper()} (*.{ext})")
         if not path:
             return
         try:

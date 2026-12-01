@@ -10,11 +10,12 @@ import os
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
-    QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout,
+    QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout,
 )
 
 from ..core.log import log
 from ..i18n import tr
+from . import file_pick
 from .theme import P
 
 
@@ -103,8 +104,7 @@ class CalendarDialog(QDialog):
         fit_height(self)
 
     def _save(self) -> None:
-        path, _f = QFileDialog.getSaveFileName(self, tr("cal_title"), default_path(),
-                                               "iCalendar (*.ics)")
+        path = file_pick.save_file(self, tr("cal_title"), default_path(), "iCalendar (*.ics)")
         if not path:
             return
         if not path.lower().endswith(".ics"):

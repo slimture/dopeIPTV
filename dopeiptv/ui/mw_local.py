@@ -27,7 +27,6 @@ from ..core import local_listing as local_order
 from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import tr
-from .widgets import file_dialog_options
 # The file-name helpers live with the library; episode_info stays
 # importable from here.
 from .mw_local_library import _TAG, _LocalLibraryMixin, clean_title, episode_info  # noqa: F401
@@ -167,12 +166,10 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             self._render_rows([], "rec", tr("local_add_hint"))
 
     def _local_add_folder(self) -> None:
-        from PyQt6.QtWidgets import QFileDialog
+        from . import file_pick
         start = (self.settings.value("local_open_dir", "")
                  or os.path.expanduser("~"))
-        path = QFileDialog.getExistingDirectory(
-            self, tr("local_add_folder_title"), start,
-            file_dialog_options(QFileDialog.Option.ShowDirsOnly))
+        path = file_pick.folder(self, tr("local_add_folder_title"), start)
         dirs = self._local_dirs()
         if path and path not in dirs:
             self._save_local_dirs(dirs + [path])

@@ -543,7 +543,7 @@ _WINDOW = r"""
 import json, os, tempfile
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QSettings
-from PyQt6.QtWidgets import QApplication, QDialog, QFileDialog, QPushButton
+from PyQt6.QtWidgets import QApplication, QDialog, QPushButton
 app = QApplication.instance() or QApplication([])
 from dopeiptv.ui import message_box
 base = tempfile.mkdtemp()
@@ -566,8 +566,9 @@ store = PlaylistStore(s)
 w = MainWindow(DemoClient(), s, store)
 out = os.path.join(base, "backup.json")
 files = {"open": out}
-QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (out, ""))
-QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (files["open"], ""))
+from dopeiptv.ui import file_pick
+file_pick.save_file = lambda *a, **k: out
+file_pick.open_file = lambda *a, **k: files["open"]
 said = []
 message_box.information = (
     lambda parent, title, text, *a, **k: said.append(text))

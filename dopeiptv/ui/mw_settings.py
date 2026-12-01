@@ -23,7 +23,6 @@ from PyQt6.QtWidgets import (
     QAbstractButton, QAbstractItemView, QAbstractSlider, QAbstractSpinBox,
     QApplication,
     QComboBox, QDialog,
-    QFileDialog,
     QHBoxLayout, QLineEdit,
     QPlainTextEdit, QPushButton, QScrollArea,
     QScrollBar, QSpinBox, QVBoxLayout, QWidget,
@@ -60,6 +59,7 @@ class _WheelGuard(QObject):
 
 from .. import VERSION
 from ..i18n import tr
+from . import file_pick
 from .dialogs import PlaylistDialog
 from .source_page import SourcePage
 from ..providers.metadata import CacheFiles
@@ -73,7 +73,7 @@ from .theme import P, THEMES, apply_theme, build_style, effective_theme
 from .settings_ui import Chip, SettingsPage, SettingsShell, page_icon, settings_style
 from . import message_box
 from .message_box import confirm
-from .widgets import as_label, file_dialog_options, parts_line
+from .widgets import as_label, parts_line
 from .notices import hub_of
 from ..core.workers import run_async
 
@@ -477,9 +477,7 @@ class _SettingsMixin:
             log.warning("desktop entry change failed: %s", e)
 
     def _choose_rec_dir(self) -> None:
-        d = QFileDialog.getExistingDirectory(
-            self, tr("rec_choose_folder_title"), self.rec.directory(),
-            file_dialog_options(QFileDialog.Option.ShowDirsOnly))
+        d = file_pick.folder(self, tr("rec_choose_folder_title"), self.rec.directory())
         if d:
             self.rec.set_directory(d)
             if self.mode == "rec":
@@ -733,11 +731,10 @@ class _SettingsMixin:
             return False
         # The same name with a password or without: the file says inside
         # what it is, and the restore finds either kind the same way.
-        path, _f = QFileDialog.getSaveFileName(
+        path = file_pick.save_file(
             parent, tr("backup_title"),
             f"dopeIPTV-backup-{date.today().isoformat()}.json",
-            tr("file_filter_json"),
-            options=file_dialog_options())
+            tr("file_filter_json"))
         if not path:
             return False
         doc = backup.collect(self._backup_stores(), VERSION)

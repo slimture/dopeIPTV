@@ -25,7 +25,7 @@ from PyQt6.QtCore import QItemSelectionModel, QObject, QPoint, Qt, QTimer, pyqtS
 from PyQt6.QtGui import QColor, QFont, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QComboBox, QDialog, QDialogButtonBox,
-    QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QMenu, QPushButton, QSplitter, QVBoxLayout, QWidget,
 )
 
@@ -34,6 +34,7 @@ from ..core.palette_match import fold, words
 from ..core.workers import run_async
 from ..i18n import tr
 from ..providers import bouquets as bq
+from . import file_pick
 from . import message_box
 from .theme import P
 
@@ -1226,7 +1227,7 @@ class BouquetEditorDialog(QDialog):
                 s.take_backup_now()
             return
         name = (s.backup_tar or bq.backup_name() + ".tar")
-        path, _f = QFileDialog.getSaveFileName(self, tr("bq_backup_save"), name, "tar (*.tar)")
+        path = file_pick.save_file(self, tr("bq_backup_save"), name, "tar (*.tar)")
         if not path:
             return
         try:
@@ -1252,7 +1253,7 @@ class BouquetEditorDialog(QDialog):
             self._restore(self.session.backup_data, tr("bq_backup_undo_q"))
 
     def restore_file(self) -> None:
-        path, _f = QFileDialog.getOpenFileName(self, tr("bq_restore_file"), "", "tar (*.tar)")
+        path = file_pick.open_file(self, tr("bq_restore_file"), "", "tar (*.tar)")
         if not path:
             return
         try:

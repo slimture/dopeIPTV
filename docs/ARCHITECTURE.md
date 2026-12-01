@@ -663,8 +663,9 @@ visualiser) and `media.sleep_timer` (the number typed) - -> `ui.theme`
 for their colours, and `media.players`, `media.sleep_timer` and
 `media.teletext_subs` -> `ui.message_box` for what they tell or ask (an
 external player not found, the sleep timer's minutes, a teletext page),
-which is why `ui/__init__` exposes `MainWindow` lazily so touching
-`ui.theme` or `ui.message_box` never drags in the window.)
+and `media.tracks` -> `ui.file_pick` for a subtitle file picked, which is
+why `ui/__init__` exposes `MainWindow` lazily so touching `ui.theme`,
+`ui.message_box` or `ui.file_pick` never drags in the window.)
 
 ## Data flow
 

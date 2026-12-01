@@ -166,13 +166,13 @@ def test_every_way_a_source_is_named_by_itself_leaves_its_login_out(app, tmp_pat
     assert "127.0.0.1:8080" in title and not any(w in title for w in LOGINS), title
     # A file picked from this computer: its own name.
     ov._k_back.click()
-    from PyQt6.QtWidgets import QFileDialog
-    real = QFileDialog.getOpenFileName
-    QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (str(tmp_path / "Family TV.m3u"), ""))
+    from dopeiptv.ui import file_pick
+    real = file_pick.open_file
+    file_pick.open_file = lambda *a, **k: str(tmp_path / "Family TV.m3u")
     try:
         ov._pick_file()
     finally:
-        QFileDialog.getOpenFileName = real
+        file_pick.open_file = real
     ov._c_connect.click()
     assert ov._k_title.text() == tr("onb_connecting", name="Family TV")
 

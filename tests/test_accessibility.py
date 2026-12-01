@@ -271,7 +271,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QEvent, QSettings, Qt
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tempfile.mkdtemp())
 from PyQt6.QtGui import QKeyEvent
-from PyQt6.QtWidgets import QApplication, QDialog, QFileDialog, QToolButton
+from PyQt6.QtWidgets import QApplication, QDialog, QToolButton
 app = QApplication.instance() or QApplication([])
 
 from dopeiptv import i18n
@@ -285,7 +285,8 @@ from dopeiptv.ui.settings_ui import SettingsShell, Stepper
 i18n.set_language("en")
 mw.launch_player = lambda *a, **k: None
 asked = []
-QFileDialog.getExistingDirectory = staticmethod(lambda *a, **k: asked.append("folder") or "")
+from dopeiptv.ui import file_pick
+file_pick.folder = lambda *a, **k: asked.append("folder") or ""
 
 
 class Client(DemoClient):

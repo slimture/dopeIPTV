@@ -24,7 +24,7 @@ from typing import Any, Callable
 
 from PyQt6 import sip
 from PyQt6.QtWidgets import (
-    QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 
@@ -32,6 +32,7 @@ from ..core import nerd, nerd_check
 from ..core.log import log, log_dir
 from ..i18n import tr
 from ..media.players import throwaway_mpv
+from . import file_pick
 from .nerd_check_line import CheckLine
 from .widgets import mono_font
 from .settings_ui import (
@@ -573,7 +574,7 @@ def _build_lists(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     pick_picons = QPushButton(tr("nerd_choose"))
 
     def choose_picons() -> None:
-        d = QFileDialog.getExistingDirectory(parent, tr("nerd_picon_dir"), picon_dir.text() or "")
+        d = file_pick.folder(parent, tr("nerd_picon_dir"), picon_dir.text() or "")
         if d:
             picon_dir.setText(d)
             picon_dir.editingFinished.emit()
@@ -809,7 +810,7 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     pick_dir = QPushButton(tr("nerd_choose"))
 
     def choose_dir() -> None:
-        d = QFileDialog.getExistingDirectory(parent, tr("nerd_mpv_dir"), conf_dir.text() or "")
+        d = file_pick.folder(parent, tr("nerd_mpv_dir"), conf_dir.text() or "")
         if d:
             conf_dir.setText(d)
             conf_dir.editingFinished.emit()
@@ -830,8 +831,8 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     add_shader = QPushButton(tr("nerd_add_shader"))
 
     def pick_shader() -> None:
-        files, _f = QFileDialog.getOpenFileNames(parent, tr("nerd_shaders"), "",
-                                                 "GLSL (*.glsl *.hook);;*")
+        files = file_pick.open_files(parent, tr("nerd_shaders"), "",
+                                     "GLSL (*.glsl *.hook);;*")
         if files:
             have = shaders.toPlainText().strip()
             shaders.setPlainText("\n".join(x for x in [have, *files] if x))

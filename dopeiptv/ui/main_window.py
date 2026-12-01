@@ -45,7 +45,6 @@ from ..core.stores import (
 from .theme import P, rounded
 from ..core.wakelock import WakeLock
 from . import message_box
-from .widgets import file_dialog_options
 from .mw_settings import _SettingsMixin
 from .mw_trakt import _TraktMixin
 from .mw_recording import _RecordingMixin
@@ -1957,16 +1956,14 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         """Pick a video off the disk and play it. A mounted SMB/NFS share (or
         a Windows UNC path) is an ordinary path here, so network files come
         along for free - no in-app SMB client needed."""
-        from PyQt6.QtWidgets import QFileDialog
+        from . import file_pick
         start = (self.settings.value("local_open_dir", "")
                  or os.path.expanduser("~"))
         pattern = " ".join("*" + e for e in self.MEDIA_EXTS)
-        path, _ = QFileDialog.getOpenFileName(
+        path = file_pick.open_file(
             self, tr("open_video_title"), start,
-            f"{tr('open_video_filter')} ({pattern});;"
-            + tr("file_filter_all"),
-            options=file_dialog_options(
-                QFileDialog.Option.HideNameFilterDetails))
+            f"{tr('open_video_filter')} ({pattern});;" + tr("file_filter_all"),
+            details=False)
         if not path:
             return
         if not privacy.private():       # where a file watched privately lies

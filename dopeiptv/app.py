@@ -702,6 +702,10 @@ def main() -> int:
     # it the program's name and nothing else: whatever stands beside a link
     # is never Qt's to act on. The person's own command line is as before.
     linked = any(is_link(a) for a in sys.argv[1:])
+    # On Linux no dialog is ever the desktop's own (ui/file_pick.py): a
+    # file dialog asked for as Qt's own was made the GTK way first.
+    from .ui import file_pick
+    file_pick.own_dialogs_only()
     app = QApplication(sys.argv[:1] if linked else sys.argv)
     # QApplication has just set every locale category from the environment
     # (a LC_ALL there wins over the LC_NUMERIC above): put the one libmpv

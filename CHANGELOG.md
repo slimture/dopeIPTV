@@ -68,6 +68,14 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   later - its series', the form names the series - and Cast, as its menu
   does. It had Play, Download and More alone; a series' page's own buttons
   and the column's follow each other.
+- Linux: picking a folder or a file could end the app (Add folder in
+  Local files did, on a GTK desktop under X11): Qt built the desktop's own
+  GTK file chooser first even for a dialog asked for as Qt's own, and Qt's
+  GTK theme asked GIO for every file's icon - both reach GLib, which gives
+  up the whole process where a bundle and the system disagree. No dialog
+  of the desktop's is built now, the dialog's icons are the app's own, and
+  every file and folder picker in the app goes the same way (half of them
+  still opened the desktop's dialog on Linux).
 - The filter in Series' header no longer keeps its ✕ while it is empty -
   Movies' had none. The list's filter, emptied elsewhere, was put in the
   header's field with its signals held, and Qt's clear button follows only

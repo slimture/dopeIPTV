@@ -42,13 +42,14 @@ from typing import Callable
 from PyQt6.QtCore import QLocale, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QLabel,
+    QApplication, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel,
     QLineEdit, QMenu, QMenuBar, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from .. import APP_NAME
 from ..i18n import LANGUAGES, tr
+from . import file_pick
 from . import a11y, theme
 from .box_finder import (
     BOX_KINDS, LOGIN_KINDS, MEDIA_KINDS, PIN_KINDS, PLACEHOLDERS, SHORT_NAMES, FindOnNetwork,
@@ -954,7 +955,7 @@ class WelcomeOverlay(QWidget):
 
     def _pick_file(self) -> None:
         """An M3U file on this computer, picked: its path in the field."""
-        path, _flt = QFileDialog.getOpenFileName(
+        path = file_pick.open_file(
             self, tr("onb_choose_file"), "", tr("tab_playlists") + " (*.m3u *.m3u8 *.M3U *.M3U8)")
         if path:
             self._server.setText(path)

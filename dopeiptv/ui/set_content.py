@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 from PyQt6 import sip
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
+    QAbstractItemView, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QPushButton,
 )
 
@@ -27,6 +27,7 @@ from ..core import places as _places
 from ..core.workers import run_async
 from ..i18n import tr
 from ..providers.metadata import TmdbClient, bundled_tmdb_key
+from . import file_pick
 from .settings_ui import (
     Chip, ChipGroups, PlaylistDelegate, ReorderList, fit_to_rows, hbox,
     page_icon,
@@ -34,7 +35,6 @@ from .settings_ui import (
 from .source_page import KIND_NAMES
 from .theme import P
 from .message_box import confirm
-from .widgets import file_dialog_options
 
 if TYPE_CHECKING:
     from .mw_settings import SettingsContext
@@ -343,9 +343,7 @@ def build_local(ctx: SettingsContext) -> None:
     def loc_add_dir():
         start = (win.settings.value("local_open_dir", "")
                  or os.path.expanduser("~"))
-        path = QFileDialog.getExistingDirectory(
-            d, tr("local_add_folder_title"), start,
-            file_dialog_options(QFileDialog.Option.ShowDirsOnly))
+        path = file_pick.folder(d, tr("local_add_folder_title"), start)
         dirs = win._local_dirs()
         if path and path not in dirs:
             win._save_local_dirs(dirs + [path])

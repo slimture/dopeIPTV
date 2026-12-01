@@ -40,6 +40,7 @@
 - **The time under the pointer** on the player's bar for films, episodes and programmes from the archive, as live TV's timeline has.
 - While a film plays, the column under the video leaves out how far it got: the player's timeline shows it.
 - An episode under the video has the same buttons as a film: **Favorite** and **Watch later** for its series, and **Cast**.
+- **Linux:** choosing a folder or a file can no longer close the app (Add folder in Local files did on some desktops), and every file dialog in the app is the same one.
 - The filter in the Series header no longer shows an ✕ while it is empty, as Movies' does not.
 - **Linux:** the dock shows the icon you pick on Settings → Appearance - GNOME kept showing the old one.
 - **TV mode's guide** shows the programmes of the channels you see under Channels - it could open on the whole line-up from your provider's info channels, with no guide at all. Channels opens on your favourites, else on the category you last watched.

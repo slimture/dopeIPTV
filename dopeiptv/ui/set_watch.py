@@ -18,7 +18,7 @@ from PyQt6 import sip
 from PyQt6.QtCore import QLocale, Qt, QTimer
 from PyQt6.QtGui import QColor, QIcon
 from PyQt6.QtWidgets import (
-    QComboBox, QFileDialog, QLabel, QListWidget, QListWidgetItem, QPushButton,
+    QComboBox, QLabel, QListWidget, QListWidgetItem, QPushButton,
 )
 
 from ..core import night_mode, rec_mp4
@@ -30,12 +30,12 @@ from ..i18n import tr
 from ..media.dvr_player import DVR_SPACE_GB, dvr_base
 from ..media.embedded import SUB_COLORS, SUB_SCALES
 from ..media.players import embedded_playback_reason
+from . import file_pick
 from .settings_ui import (
     DurationSpin, GridSpin, SizeSpin, Stepper, ValueSlider, after_shown,
     fit_to_rows, hbox, page_icon, size_text,
 )
 from .theme import P
-from .widgets import file_dialog_options
 
 if TYPE_CHECKING:
     from .mw_settings import SettingsContext
@@ -476,9 +476,7 @@ def build_recording(ctx: SettingsContext) -> None:
                         win.rec.directory())
 
     def pick_rec_dir():
-        path = QFileDialog.getExistingDirectory(
-            d, tr("rec_choose_folder_title"), win.rec.directory(),
-            file_dialog_options(QFileDialog.Option.ShowDirsOnly))
+        path = file_pick.folder(d, tr("rec_choose_folder_title"), win.rec.directory())
         if path:
             win.rec.set_directory(path)
             rec_dir_row.hint_label.setText(path)
@@ -690,9 +688,7 @@ def _downloads_card(win, d, c):
     folder_row = c.row(tr("dl_folder"), folder_btn, win.downloads.folder())
 
     def pick() -> None:
-        path = QFileDialog.getExistingDirectory(
-            d, tr("dl_choose_folder"), win.downloads.folder(),
-            file_dialog_options(QFileDialog.Option.ShowDirsOnly))
+        path = file_pick.folder(d, tr("dl_choose_folder"), win.downloads.folder())
         if path:
             win.downloads.set_folder(path)
             win._dl_trust()

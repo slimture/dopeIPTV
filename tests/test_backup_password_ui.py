@@ -107,11 +107,11 @@ def test_cancel_while_it_opens_leaves_everything_as_it_was(qapp, tmp_path):
 
 def test_pick_backup_opens_an_encrypted_one_and_hands_on_what_it_holds(qapp, tmp_path,
                                                                         monkeypatch):
-    from PyQt6.QtWidgets import QFileDialog
+    from dopeiptv.ui import file_pick
 
     from dopeiptv.ui import backup_dialogs
     path = _locked(tmp_path)
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (path, "")))
+    monkeypatch.setattr(file_pick, "open_file", lambda *a, **k: path)
     monkeypatch.setattr(backup_dialogs.UnlockBackupDialog, "exec",
                         _tries(qapp, "not it", PASSWORD))
     b, why = backup_dialogs.pick_backup(None)
@@ -131,15 +131,14 @@ def test_pick_backup_opens_an_encrypted_one_and_hands_on_what_it_holds(qapp, tmp
 
 
 def test_what_the_password_opens_must_be_a_backup(qapp, tmp_path, monkeypatch):
-    from PyQt6.QtWidgets import QFileDialog
+    from dopeiptv.ui import file_pick
 
     from dopeiptv.ui import backup_dialogs
     for inner, said in ((b'{"something": "else"}', tr("restore_invalid")),
                         (backup.encode({backup.MAGIC: backup.FORMAT + 1, "app_version": "9.1",
                                         "stores": {}}), tr("restore_newer", version="9.1"))):
         path = _locked(tmp_path, inner)
-        monkeypatch.setattr(QFileDialog, "getOpenFileName",
-                            staticmethod(lambda *a, p=path, **k: (p, "")))
+        monkeypatch.setattr(file_pick, "open_file", lambda *a, p=path, **k: p)
         monkeypatch.setattr(backup_dialogs.UnlockBackupDialog, "exec", _tries(qapp, PASSWORD))
         assert backup_dialogs.pick_backup(None) == (None, said)
     # A damaged header: said before a password is asked.
@@ -185,7 +184,7 @@ _CARD = r"""
 import json, os, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QSettings
-from PyQt6.QtWidgets import QApplication, QDialog, QFileDialog, QLineEdit, QPushButton
+from PyQt6.QtWidgets import QApplication, QDialog, QLineEdit, QPushButton
 app = QApplication.instance() or QApplication([])
 from dopeiptv.ui import message_box
 base = tempfile.mkdtemp()
@@ -208,8 +207,9 @@ store = PlaylistStore(s)
 w = MainWindow(DemoClient(), s, store)
 out = os.path.join(base, "backup.json")
 saved = []
-QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: saved.append(a[2]) or (out, ""))
-QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (out, ""))
+from dopeiptv.ui import file_pick
+file_pick.save_file = lambda *a, **k: saved.append(a[2]) or out
+file_pick.open_file = lambda *a, **k: out
 said = []
 message_box.information = (
     lambda parent, title, text, *a, **k: said.append(text))

@@ -89,7 +89,8 @@ _CROSS_EDGES = {("dopeiptv.media.embedded", "dopeiptv.ui.theme"),
                 # timer's minutes, a teletext page).
                 ("dopeiptv.media.players", "dopeiptv.ui.message_box"),
                 ("dopeiptv.media.sleep_timer", "dopeiptv.ui.message_box"),
-                ("dopeiptv.media.teletext_subs", "dopeiptv.ui.message_box")}
+                ("dopeiptv.media.teletext_subs", "dopeiptv.ui.message_box"),
+                ("dopeiptv.media.tracks", "dopeiptv.ui.file_pick")}
 
 
 def test_no_layer_imports_one_above_it():

@@ -350,8 +350,8 @@ class TracksMixin:
         return True
 
     def _load_subtitle_file(self) -> None:
-        from PyQt6.QtWidgets import QFileDialog
-        path, _flt = QFileDialog.getOpenFileName(
+        from ..ui import file_pick
+        path = file_pick.open_file(
             self.window(), tr("subs_pick_title"), "",
             tr("opt_subtitles") + " (*.srt *.ass *.ssa *.vtt *.sub)")
         if path:

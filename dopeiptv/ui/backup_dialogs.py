@@ -547,15 +547,11 @@ def pick_backup(parent) -> tuple[Any, str]:
     a password not given. One with a password is opened with it first
     (UnlockBackupDialog); what it holds then goes on as any backup's.
     Settings' restore and the welcome's both start here."""
-    from PyQt6.QtWidgets import QFileDialog
-
     from ..core import backup
     from ..core.log import log
-    from .widgets import file_dialog_options
-    path, _f = QFileDialog.getOpenFileName(
-        parent, tr("restore_title"), "",
-        tr("file_filter_json") + ";;" + tr("file_filter_all"),
-        options=file_dialog_options())
+    from . import file_pick
+    path = file_pick.open_file(parent, tr("restore_title"), "",
+                               tr("file_filter_json") + ";;" + tr("file_filter_all"))
     if not path:
         return None, ""
     try:
