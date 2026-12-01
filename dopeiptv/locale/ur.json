@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "ٹیلی ٹیکسٹ dopeIPTV کے اپنے ریوائنڈ بفر سے پڑھا جاتا ہے، اور لائیو چینلز کو پیچھے کرنا بند ہے۔ {settings} › {page} › {setting} میں کوئی وقت چنیں، پھر چینل دوبارہ شروع کریں۔",
   "detail_rating_tmdb": "TMDB پر ریٹنگ",
   "detail_rating_provider": "آپ کے فراہم کنندہ کی ریٹنگ",
-  "detail_tmdb_credit": "معلومات اور تصاویر TMDB سے",
   "person_titles": "آپ کی پلے لسٹ میں {n} عنوانات",
   "person_titles_one": "آپ کی پلے لسٹ میں 1 عنوان",
   "detail_from_start": "شروع سے",

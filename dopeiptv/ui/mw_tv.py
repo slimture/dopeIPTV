@@ -1503,7 +1503,10 @@ class _TvMixin:
         as TV mode's page draws its clock (#50): gamescope hands Steam's menu
         to the screen only with a frame the app draws, and a paused picture
         draws none - the Xbox button's menu waited until something changed.
-        Nowhere else, and only while it is paused."""
+        Nowhere else, and only while it is paused. It stays beside #53's
+        drawing from Leave to Enter (ui/gamescope_wake.py): with Steam's
+        input focus stuck on its own window no Leave comes, and this alone
+        brings the menu up."""
         timer = self._pause_wake
         if not paused:
             if timer is not None:

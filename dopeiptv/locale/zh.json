@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "图文电视从 dopeIPTV 自己的回退缓冲中读取，而直播频道回看已关闭。请在 {settings} › {page} › {setting} 中选择一个时长，然后重新播放该频道。",
   "detail_rating_tmdb": "TMDB 评分",
   "detail_rating_provider": "提供商评分",
-  "detail_tmdb_credit": "资料和图片来自 TMDB",
   "person_titles": "播放列表中有 {n} 部作品",
   "person_titles_one": "播放列表中有 1 部作品",
   "detail_from_start": "从头开始",

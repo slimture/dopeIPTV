@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "텔레텍스트는 dopeIPTV 자체 되감기 버퍼에서 읽는데, 라이브 채널 되감기가 꺼져 있습니다. {settings} › {page} › {setting}에서 시간을 고른 다음 채널을 다시 시작하세요.",
   "detail_rating_tmdb": "TMDB 평점",
   "detail_rating_provider": "제공업체 평점",
-  "detail_tmdb_credit": "정보 및 이미지 제공: TMDB",
   "person_titles": "재생 목록의 작품 {n}개",
   "person_titles_one": "재생 목록의 작품 1개",
   "detail_from_start": "처음부터",

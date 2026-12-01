@@ -13,7 +13,6 @@ from typing import Any, Callable
 
 from PyQt6 import sip
 from PyQt6.QtCore import QObject, Qt, QThreadPool
-from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QDialog, QFormLayout, QHBoxLayout, QLabel, QLayout, QPushButton, QVBoxLayout,
     QWidget,
@@ -25,6 +24,7 @@ from ..core.workers import run_async
 from ..i18n import tr
 from . import message_box
 from .theme import P
+from .widgets import mono_family
 
 
 def two_lines(fp: str) -> str:
@@ -63,8 +63,6 @@ class CertTrustDialog(QDialog):
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
         when = "%Y-%m-%d %H:%M UTC"
 
-        mono_face = QFont("monospace")
-        mono_face.setStyleHint(QFont.StyleHint.TypeWriter)
 
         def value(text: str, colour: str = "", mono: bool = False) -> QLabel:
             lbl = QLabel(text)
@@ -73,7 +71,7 @@ class CertTrustDialog(QDialog):
             lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             # The face through the style sheet: the app's own names one for
             # every widget, over setFont().
-            face = f" font-family: '{mono_face.defaultFamily()}', monospace;" if mono else ""
+            face = f" font-family: {mono_family()};" if mono else ""
             lbl.setStyleSheet(f"color:{colour or P['text']};{face}")
             return lbl
         self.subject = value(info.name("subject"))

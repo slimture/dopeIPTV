@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "Teletext husomwa kutoka kwenye bafa ya kurudisha nyuma ya dopeIPTV yenyewe, na kurudisha nyuma chaneli za moja kwa moja kumezimwa. Chagua muda kwenye {settings} › {page} › {setting}, kisha anzisha chaneli tena.",
   "detail_rating_tmdb": "Ukadiriaji kwenye TMDB",
   "detail_rating_provider": "Ukadiriaji kutoka kwa mtoa huduma wako",
-  "detail_tmdb_credit": "Maelezo na picha kutoka TMDB",
   "person_titles": "Vichwa {n} kwenye orodha yako ya kucheza",
   "person_titles_one": "Kichwa 1 kwenye orodha yako ya kucheza",
   "detail_from_start": "Tangu mwanzo",

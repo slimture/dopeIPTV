@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "Teletext được đọc từ bộ đệm tua lại riêng của dopeIPTV, và tua lại kênh trực tiếp đang tắt. Chọn một thời lượng trong {settings} › {page} › {setting}, rồi mở lại kênh.",
   "detail_rating_tmdb": "Điểm trên TMDB",
   "detail_rating_provider": "Điểm từ nhà cung cấp của bạn",
-  "detail_tmdb_credit": "Thông tin và hình ảnh từ TMDB",
   "person_titles": "{n} tựa trong danh sách phát của bạn",
   "person_titles_one": "1 tựa trong danh sách phát của bạn",
   "detail_from_start": "Từ đầu",

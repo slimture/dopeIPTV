@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "Der Videotext wird aus dopeIPTVs eigenem Rückspulpuffer gelesen, und das Zurückspulen von Live-Sendern ist ausgeschaltet. Wähle eine Zeit unter {settings} › {page} › {setting} und starte den Sender dann neu.",
   "detail_rating_tmdb": "Bewertung auf TMDB",
   "detail_rating_provider": "Bewertung deines Anbieters",
-  "detail_tmdb_credit": "Angaben und Bilder von TMDB",
   "person_titles": "{n} Titel in deiner Wiedergabeliste",
   "person_titles_one": "1 Titel in deiner Wiedergabeliste",
   "detail_from_start": "Von Anfang an",

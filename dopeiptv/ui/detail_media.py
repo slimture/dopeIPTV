@@ -9,9 +9,9 @@ video, pure presentation (ui/mw_detail_media.py fills it and acts on it).
   its words, then as icons Download - its own state drawn: to download, how
   far, paused, failed, downloaded -, Favorite, Watch later, Cast to TV and
   More. The poster keeps its own play / pause button (the window's).
-* The plot in three lines with More, the cast once as photos (a click: their
-  titles at the source, ui/person_page.py), and TMDB's credit when TMDB
-  told any of it.
+* The plot in three lines with More, and the cast once as photos (a click:
+  their titles at the source, ui/person_page.py). TMDB's credit is About's,
+  with its logo, as TMDB's attribution asks - not repeated under each title.
 
 Every glyph is drawn here (``glyph``), in the theme's colours; words are
 plain text and every control has words a screen reader says.
@@ -883,10 +883,6 @@ class MediaDetail(QWidget):
         self.people.person.connect(self.person_clicked)
         self.cast_line.person.connect(self.person_clicked)
         lay.addWidget(self.people)
-        self.credit = QLabel(tr("detail_tmdb_credit"))
-        self.credit.setTextFormat(Qt.TextFormat.PlainText)
-        self.credit.setWordWrap(True)
-        lay.addWidget(self.credit)
         self.clear()
         self.restyle()
 
@@ -904,7 +900,6 @@ class MediaDetail(QWidget):
         self.plot.set_text("")
         self.people.set_people([])
         self.cast_line.set_people([])
-        self.credit.hide()
         self.set_primary("play", tr("btn_play"))
         self.set_download(None)
         self.set_toggles(None, None)
@@ -1020,9 +1015,6 @@ class MediaDetail(QWidget):
         people, loader, clickable = getattr(self, "_cast_people", ([], None, True))
         self.set_people(people, loader, clickable)
 
-    def set_credit(self, shown: bool) -> None:
-        self.credit.setVisible(shown)
-
     # -- look ----------------------------------------------------------------------
 
     def restyle(self) -> None:
@@ -1032,7 +1024,6 @@ class MediaDetail(QWidget):
         self.director.setStyleSheet(f"color:{P['muted']}; font-size:12px; background:transparent;")
         self.state.setStyleSheet(f"color:{P['text2']}; font-size:12px; background:transparent;")
         self.left.setStyleSheet(f"color:{P['text2']}; font-size:12px; background:transparent;")
-        self.credit.setStyleSheet(f"color:{P['muted']}; font-size:11px; background:transparent;")
         self.imdb.setStyleSheet(
             f"QToolButton#DetailImdb {{ background:{P['input']}; color:{P['text2']}; border:none;"
             " border-radius:12px; padding:3px 10px; font-size:13px; }"
@@ -1060,7 +1051,6 @@ class MediaDetail(QWidget):
         self.imdb.setAccessibleName(tr("detail_view_imdb"))
         self.people.heading.setText(tr("detail_cast"))
         self.cast_line.label.setText(tr("detail_cast"))
-        self.credit.setText(tr("detail_tmdb_credit"))
 
     def changeEvent(self, e) -> None:
         super().changeEvent(e)

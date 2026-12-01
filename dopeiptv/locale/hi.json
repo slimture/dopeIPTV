@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "टेलीटेक्स्ट dopeIPTV के अपने रिवाइंड बफ़र से पढ़ा जाता है, और लाइव चैनल पीछे करना बंद है। {settings} › {page} › {setting} में कोई समय चुनें, फिर चैनल दोबारा शुरू करें।",
   "detail_rating_tmdb": "TMDB पर रेटिंग",
   "detail_rating_provider": "आपके प्रदाता की रेटिंग",
-  "detail_tmdb_credit": "TMDB से जानकारी और चित्र",
   "person_titles": "आपकी प्लेलिस्ट में {n} शीर्षक",
   "person_titles_one": "आपकी प्लेलिस्ट में 1 शीर्षक",
   "detail_from_start": "शुरू से",

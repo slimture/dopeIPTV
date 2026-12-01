@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "Teletekst wordt gelezen uit de eigen terugspoelbuffer van dopeIPTV, en terugspoelen van live-zenders staat uit. Kies een tijd bij {settings} › {page} › {setting} en start de zender daarna opnieuw.",
   "detail_rating_tmdb": "Beoordeling op TMDB",
   "detail_rating_provider": "Beoordeling van je aanbieder",
-  "detail_tmdb_credit": "Gegevens en afbeeldingen van TMDB",
   "person_titles": "{n} titels in je afspeellijst",
   "person_titles_one": "1 titel in je afspeellijst",
   "detail_from_start": "Vanaf het begin",

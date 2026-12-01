@@ -453,7 +453,7 @@ class ProfileDialog(QDialog):
         orow.addWidget(self.only, 0, Qt.AlignmentFlag.AlignTop)
         lay.addWidget(self.only_box)
         self.only_box.setVisible(self.kids.isChecked())
-        self.kids.toggled.connect(self.only_box.setVisible)
+        self.kids.toggled.connect(self._kids_toggled)
         self._win = window
         self._chosen_sync()
         prow = QHBoxLayout()
@@ -537,6 +537,27 @@ class ProfileDialog(QDialog):
                 self.only.setChecked(True)      # chosen: the mode is what it is for
             self._chosen_sync()
 
+    def _kids_toggled(self, on: bool) -> None:
+        self.only_box.setVisible(on)
+        self._fit()
+
+    def _fit(self) -> None:
+        """The window as tall as what it shows now: a kids profile's rows
+        and the line under Choose categories… come and go, and a window
+        sized only as it opened squeezed them (the button an empty bar).
+        Its width stays as the person left it."""
+        if not self.isVisible():
+            return                      # sized as it is shown
+        lay = self.layout()
+        if lay is None:
+            return
+        lay.activate()
+        w = self.width()
+        h = (lay.totalHeightForWidth(w) if lay.hasHeightForWidth()
+             else lay.totalSizeHint().height())
+        if h > 0 and h != self.height():
+            self.resize(w, max(h, lay.totalMinimumSize().height()))
+
     def _chosen_sync(self) -> None:
         """The line under Choose categories…: how many are chosen; with
         the mode on and none, that the profile sees nothing; with the mode
@@ -552,6 +573,7 @@ class ProfileDialog(QDialog):
         self.chosen_line.setText(text)
         self.chosen_line.setStyleSheet(f"color:{colour}; font-size:12px;")
         self.chosen_line.setVisible(bool(text))
+        self._fit()
 
     def _save(self) -> None:
         name = profiles.clean_name(self.name.text())

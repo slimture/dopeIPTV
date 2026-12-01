@@ -349,3 +349,69 @@ def test_the_app_closing_ends_a_parser_still_running(tmp_path, monkeypatch):
     assert g._parse_elsewhere(big) is False
     g._parse_and_index(big)
     assert parsed_here == [] and epg.parsers_stopped()
+
+
+def test_a_guide_cut_short_never_takes_the_place_of_the_copy(tmp_path, monkeypatch):
+    """A provider's answer that stopped part-way (one stopped at 64 KiB:
+    "ParseError: unclosed token: line 1, column 65519") is read neither in
+    the parse process nor here - and the guide on disk and in memory stay
+    as they were. It was kept first, before the parse, and replaced the
+    good copy."""
+    cache = tmp_path / "epg_x.xml"
+    first = XmltvGuide(client=None, cache_path=str(cache))
+    first._download = lambda: _guide("Old")
+    assert first.ensure_loaded() is True
+    kept = cache.read_bytes()
+    whole = _guide("New")
+    for here in (True, False):
+        monkeypatch.setattr(XmltvGuide, "PARSE_HERE_MAX", 1 << 30 if here else 0)
+        for cut in (whole[:len(whole) // 2], gzip.compress(whole)[:-40]):
+            g = XmltvGuide(client=None, cache_path=str(cache))
+            g._download = lambda cut=cut: cut
+            assert g.ensure_loaded(force=True) is True          # the copy there is
+            assert cache.read_bytes() == kept
+            assert g.current_programme({"epg_channel_id": "c0"})["title"].startswith("Old")
+        g = XmltvGuide(client=None, cache_path=str(cache))
+        g._download = lambda: whole
+        assert g.ensure_loaded(force=True) is True
+        assert g.current_programme({"epg_channel_id": "c0"})["title"].startswith("New")
+        cache.write_bytes(kept)
+        os.utime(cache)
+
+
+def test_the_parse_process_keeps_only_a_guide_it_read(tmp_path):
+    cache = tmp_path / "epg_x.xml"
+    cache.write_bytes(b"the copy there is")
+    whole = _guide()
+    r = subprocess.run([sys.executable, "-m", "dopeiptv.providers.epg_index",
+                        epg.INDEX_FLAG, "--cache", str(cache)],
+                       input=whole[:len(whole) - 30], capture_output=True,
+                       cwd=ROOT, timeout=120)
+    assert r.returncode != 0
+    assert cache.read_bytes() == b"the copy there is"
+    r = subprocess.run([sys.executable, "-m", "dopeiptv.providers.epg_index",
+                        epg.INDEX_FLAG, "--cache", str(cache)],
+                       input=whole, capture_output=True, cwd=ROOT, timeout=120)
+    assert r.returncode == 0, r.stderr
+    assert gzip.decompress(cache.read_bytes()) == whole
+
+
+def test_a_whole_guide_is_told_from_one_cut_short():
+    whole = _guide() + b"\n<!-- end -->\n"
+    packed = gzip.compress(whole)
+    assert epg.whole_guide(whole) and epg.whole_guide(packed)
+    assert not epg.whole_guide(whole[:-40])
+    assert not epg.whole_guide(packed[:-40])                 # the gzip stream ends early
+    assert not epg.whole_guide(packed[:len(packed) // 2])
+    assert not epg.whole_guide(b"\x1f\x8b" + os.urandom(200))  # damaged
+    assert not epg.whole_guide(b"")
+    # Several members (a server that gzips as it goes), padding after.
+    half = len(whole) // 2
+    two = gzip.compress(whole[:half]) + gzip.compress(whole[half:])
+    assert epg.whole_guide(two) and epg.whole_guide(two + b"\0" * 64)
+    assert not epg.whole_guide(gzip.compress(whole[:half]) + gzip.compress(whole[half:])[:-30])
+    assert not epg.whole_guide(gzip.compress(whole[:half]))  # its second member never came
+    # A large one is unpacked a slice at a time; only its tail matters.
+    big = b"<tv>" + b"<channel id='x'/>" * 400_000 + b"</tv>"
+    assert epg.whole_guide(gzip.compress(big))
+    assert not epg.whole_guide(gzip.compress(big[:-10]))

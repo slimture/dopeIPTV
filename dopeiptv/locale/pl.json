@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "Telegazeta jest czytana z własnego bufora przewijania dopeIPTV, a przewijanie kanałów na żywo jest wyłączone. Wybierz czas w {settings} › {page} › {setting}, a potem uruchom kanał ponownie.",
   "detail_rating_tmdb": "Ocena w TMDB",
   "detail_rating_provider": "Ocena od Twojego dostawcy",
-  "detail_tmdb_credit": "Dane i obrazy z TMDB",
   "person_titles": "Tytuły w Twojej playliście: {n}",
   "person_titles_one": "1 tytuł w Twojej playliście",
   "detail_from_start": "Od początku",

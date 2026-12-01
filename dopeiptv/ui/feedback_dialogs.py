@@ -536,10 +536,10 @@ class FeedbackDialog(_ShownIsSent, QDialog):
         self._scrub = scrub
         self._all_answers = all_answers
         self.copy_only = copy_only
-        from PyQt6.QtGui import QFont
         from PyQt6.QtWidgets import QButtonGroup, QCheckBox, QComboBox, QGridLayout, QPlainTextEdit, QScrollArea
 
         from .settings_ui import Chip, _Flow
+        from .widgets import mono_font
         self._details = details
         self._edited = False
         self.setWindowTitle(tr("feedback_title"))
@@ -662,8 +662,7 @@ class FeedbackDialog(_ShownIsSent, QDialog):
         self.preview = QPlainTextEdit()
         self.preview.setAccessibleName(tr("fb_show"))
         self.preview.setTabChangesFocus(True)
-        mono = QFont("monospace")
-        mono.setStyleHint(QFont.StyleHint.TypeWriter)
+        mono = mono_font()
         self.preview.setFont(mono)
         self.preview.setStyleSheet(box_style)
         self.preview.setFixedHeight(190)
@@ -894,8 +893,9 @@ class ReportDialog(_ShownIsSent, QDialog):
                  scrub=None) -> None:
         super().__init__(parent)
         self._scrub = scrub
-        from PyQt6.QtGui import QFont
         from PyQt6.QtWidgets import QCheckBox, QPlainTextEdit
+
+        from .widgets import mono_font
         self.kind = kind
         self.copy_only = copy_only
         feedback = kind == "feedback"
@@ -939,8 +939,7 @@ class ReportDialog(_ShownIsSent, QDialog):
         self.text = QPlainTextEdit(text)
         self.text.setAccessibleName(tr("report_what_is_sent").rstrip(":： "))
         self.text.setTabChangesFocus(True)
-        mono = QFont("monospace")
-        mono.setStyleHint(QFont.StyleHint.TypeWriter)
+        mono = mono_font()
         self.text.setFont(mono)
         self.text.setStyleSheet(box_style)
         self.text.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)

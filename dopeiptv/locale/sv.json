@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "Text-TV läses från dopeIPTV:s egen bakåtspolningsbuffert, och bakåtspolning av livekanaler är avstängd. Välj en tid under {settings} › {page} › {setting} och starta sedan kanalen igen.",
   "detail_rating_tmdb": "Betyg på TMDB",
   "detail_rating_provider": "Betyg från din leverantör",
-  "detail_tmdb_credit": "Uppgifter och bilder från TMDB",
   "person_titles": "{n} titlar i din spellista",
   "person_titles_one": "1 titel i din spellista",
   "detail_from_start": "Från början",

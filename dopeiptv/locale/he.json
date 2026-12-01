@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "הטלטקסט נקרא מהמאגר של dopeIPTV עצמו, והחזרה לאחור בערוצים חיים כבויה. בחרו זמן ב-{settings} › {page} › {setting} ואז הפעילו את הערוץ מחדש.",
   "detail_rating_tmdb": "דירוג ב-TMDB",
   "detail_rating_provider": "דירוג מהספק שלך",
-  "detail_tmdb_credit": "פרטים ותמונות מ-TMDB",
   "person_titles": "{n} כותרים ברשימת ההשמעה שלך",
   "person_titles_one": "כותר אחד ברשימת ההשמעה שלך",
   "detail_from_start": "מההתחלה",

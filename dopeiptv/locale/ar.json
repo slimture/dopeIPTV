@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "يُقرأ النص المتلفز من مخزن dopeIPTV المؤقت الخاص بالرجوع، وإرجاع القنوات المباشرة متوقف. اختر مدة في {settings} › {page} › {setting} ثم شغّل القناة من جديد.",
   "detail_rating_tmdb": "التقييم على TMDB",
   "detail_rating_provider": "تقييم مزوّدك",
-  "detail_tmdb_credit": "البيانات والصور من TMDB",
   "person_titles": "{n} من العناوين في قائمة التشغيل",
   "person_titles_one": "عنوان واحد في قائمة التشغيل",
   "detail_from_start": "من البداية",

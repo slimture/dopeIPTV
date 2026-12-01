@@ -9,14 +9,29 @@ from PyQt6.QtCore import (
     QEvent, QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal,
 )
 from PyQt6.QtGui import (
-    QColor, QFont, QIcon, QImage, QImageReader, QPainter, QPainterPath,
-    QPen, QPixmap,
+    QColor, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPainter,
+    QPainterPath, QPen, QPixmap,
 )
 from PyQt6.QtWidgets import QPushButton, QWidget
 
 from .. import APP_NAME
 from . import theme as _theme
 from .theme import HEART, P, on_accent
+
+
+def mono_font() -> QFont:
+    """The system's own fixed-width font (Menlo, DejaVu Sans Mono,
+    Consolas...). A family named "monospace" is fontconfig's, Linux's alone:
+    asked for by that name on macOS, Qt went through every font's aliases
+    first ("Populating font family aliases took 150 ms") and warned."""
+    font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+    font.setStyleHint(QFont.StyleHint.TypeWriter)
+    return font
+
+
+def mono_family() -> str:
+    """mono_font()'s family, for a style sheet or rich text, quoted."""
+    return "'" + mono_font().family().replace("'", "") + "'"
 
 
 class WhileShown(QObject):

@@ -88,6 +88,17 @@ def test_an_answer_that_is_no_guide_keeps_the_copy_there_is(tmp_path, monkeypatc
     assert path.read_bytes() == before
 
 
+def test_an_answer_cut_short_keeps_the_copy_there_is(tmp_path, monkeypatch):
+    path = tmp_path / "epg_s1.xml"
+    _age(path, 7 * 3600)
+    before = path.read_bytes()
+    for cut in (GUIDE[:-20], gzip.compress(GUIDE)[:-12]):
+        monkeypatch.setattr(XmltvGuide, "_download", lambda self, cut=cut: cut)
+        k = _keeper(tmp_path, [{"id": "s1"}])
+        assert k.check() == 0
+        assert path.read_bytes() == before
+
+
 def test_a_gzipped_answer_is_kept_as_it_came(tmp_path, monkeypatch):
     packed = gzip.compress(GUIDE)
     monkeypatch.setattr(XmltvGuide, "_download", lambda self: packed)

@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "Teleteks dibaca dari buffer putar mundur milik dopeIPTV, dan putar mundur saluran langsung sedang mati. Pilih waktu di {settings} › {page} › {setting}, lalu mulai saluran lagi.",
   "detail_rating_tmdb": "Rating di TMDB",
   "detail_rating_provider": "Rating dari penyedia Anda",
-  "detail_tmdb_credit": "Data dan gambar dari TMDB",
   "person_titles": "{n} judul di daftar putar Anda",
   "person_titles_one": "1 judul di daftar putar Anda",
   "detail_from_start": "Dari awal",

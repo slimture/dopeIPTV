@@ -1050,8 +1050,10 @@ class ProblemDialog(QDialog):
     def __init__(self, parent, title: str, summary: str, detail: str,
                  state: str = "fail") -> None:
         super().__init__(parent)
-        from PyQt6.QtGui import QFont, QGuiApplication
+        from PyQt6.QtGui import QGuiApplication
         from PyQt6.QtWidgets import QPlainTextEdit
+
+        from .widgets import mono_font
         self.setWindowTitle(title)
         self.setModal(True)
         self.setMinimumWidth(520)
@@ -1090,8 +1092,7 @@ class ProblemDialog(QDialog):
         self.details.setObjectName("NerdText")
         self.details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse
                                              | Qt.TextInteractionFlag.TextSelectableByKeyboard)
-        mono = QFont("monospace")
-        mono.setStyleHint(QFont.StyleHint.TypeWriter)
+        mono = mono_font()
         self.details.setFont(mono)
         # Its own colours: the box's style elsewhere belongs to Settings,
         # and a system default here was light text on white.

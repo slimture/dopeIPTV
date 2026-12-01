@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "Το teletext διαβάζεται από το δικό buffer επιστροφής του dopeIPTV, και η επιστροφή πίσω στα ζωντανά κανάλια είναι απενεργοποιημένη. Επιλέξτε χρόνο στο {settings} › {page} › {setting} και ξεκινήστε ξανά το κανάλι.",
   "detail_rating_tmdb": "Βαθμολογία στο TMDB",
   "detail_rating_provider": "Βαθμολογία του παρόχου σας",
-  "detail_tmdb_credit": "Στοιχεία και εικόνες από το TMDB",
   "person_titles": "{n} τίτλοι στη λίστα αναπαραγωγής σας",
   "person_titles_one": "1 τίτλος στη λίστα αναπαραγωγής σας",
   "detail_from_start": "Από την αρχή",

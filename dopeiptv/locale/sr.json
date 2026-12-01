@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "Teletekst se čita iz dopeIPTV-ovog sopstvenog bafera za premotavanje, a premotavanje kanala uživo je isključeno. Izaberite vreme u {settings} › {page} › {setting}, pa ponovo pokrenite kanal.",
   "detail_rating_tmdb": "Ocena na TMDB-u",
   "detail_rating_provider": "Ocena tvog provajdera",
-  "detail_tmdb_credit": "Podaci i slike sa TMDB-a",
   "person_titles": "Naslova u tvojoj plejlisti: {n}",
   "person_titles_one": "1 naslov u tvojoj plejlisti",
   "detail_from_start": "Od početka",

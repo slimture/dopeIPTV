@@ -15,6 +15,7 @@ Mixed into EmbeddedPlayer; it reads the player's attributes.
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QFontDatabase
 from PyQt6.QtWidgets import QLabel
 
 
@@ -40,6 +41,14 @@ def on_off(value) -> str:
     text = str(value).strip().lower()
     return {"yes": "on", "true": "on", "no": "off", "false": "off"}.get(text, str(value))
 
+
+
+def _mono() -> str:
+    """The system's fixed-width family, quoted (ui/widgets.mono_font's: a
+    family named "monospace" exists on Linux alone; asked for on macOS, Qt
+    went through every font's aliases first and warned)."""
+    family = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family()
+    return '"' + family.replace('"', "").replace("'", "") + '"'
 
 class _StatsLabel(QLabel):
     """Stats for nerds over the picture: names quiet, values bright and in
@@ -78,7 +87,7 @@ class _StatsLabel(QLabel):
         def table(rows) -> str:
             return ("<table cellspacing='0' cellpadding='0'>" + "".join(
                 f"<tr><td style='color:#9A9AA8; padding:1px 12px 1px 0'>{escape(k)}</td>"
-                f"<td style='color:#F2F2F6; font-family:monospace; padding:1px 0'>{escape(str(v))}</td></tr>"
+                f"<td style='color:#F2F2F6; font-family:{_mono()}; padding:1px 0'>{escape(str(v))}</td></tr>"
                 for k, v in rows) + "</table>")
         shown = [[r for r in g if not self.compact or r[0] in self.COMPACT or r[0] in self.ALWAYS]
                  for g in groups]

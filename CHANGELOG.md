@@ -9,6 +9,21 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- A guide cut short on its way - a provider's answer that stopped at
+  64 KiB - no longer takes the place of the guide on disk. It was kept
+  before it was read, so the next start had a broken copy and the parse
+  fell back to the app's own process; now a guide is kept only once it
+  reads whole, a failed one is said in the log, and the copy there is
+  stays. Server mode's guide refresh checks the same (its gzip stream
+  complete, its `</tv>` at its end).
+- No "Populating font family aliases ... Monospace" warning on macOS, and
+  the 150 ms it cost: fixed-width text (error reports, certificates, the
+  stream stats, Nerd's boxes) is in the system's own fixed font, never a
+  family named "monospace", which only Linux has.
+- The new and edit profile window grows when Kids profile or Only what a
+  grown-up allows is turned on: it was sized only as it opened, so the
+  rows that came in were squeezed - the Choose categories… button an empty
+  grey bar. Its width stays as you left it.
 - From the start of the programme on the air (the channel card, the
   timeshift menu) played a few seconds and was back at live: it asked the
   provider's archive for the programme to its end, a while from now. It now
@@ -171,6 +186,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Changed
 
+- The column under the video no longer says "Details and pictures from
+  TMDB" under each film and series: TMDB's credit is About's, with its
+  logo, as TMDB's attribution asks.
 - No box of words when the pointer rests on a channel, a film or a series
   that says again what its row or card shows - only its whole name where
   the row or card cut it with "…" (the cards of Movies, Series, Mine and

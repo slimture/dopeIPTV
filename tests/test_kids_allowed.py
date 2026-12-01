@@ -478,3 +478,53 @@ def test_the_profile_window_and_page_say_how_many_are_chosen(tmp_path):
     assert dlg.chosen_line.text() == tr("profile_allowed_count_one")
     dlg.deleteLater()
     app.processEvents()
+
+
+def test_the_profile_window_grows_with_what_it_shows(tmp_path):
+    """Turning on Kids profile and Only what a grown-up allows brings rows
+    and a line in: the window grows to hold them - never squeezes them (the
+    Choose categories… button an empty bar) - keeps the width the person
+    gave it, and gives the room back as they go."""
+    import json
+
+    from PyQt6.QtCore import QSettings
+    from PyQt6.QtWidgets import QApplication, QWidget
+
+    from dopeiptv.core import profiles
+    from dopeiptv.core.stores import PlaylistStore
+    from dopeiptv.ui import profiles_ui
+    app = QApplication.instance() or QApplication([])
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    s.setValue("playlists", json.dumps([{"id": "p1", "name": "Home", "kind": "m3u",
+                                         "server": "http://lists.invalid/l.m3u"}]))
+    win = QWidget()
+    win.settings = s
+    win.playlist_store = PlaylistStore(s)
+    dlg = profiles_ui.ProfileDialog(None, profiles.ProfileStore(s), None, window=win)
+    dlg.show()
+    app.processEvents()
+    dlg.resize(dlg.width() + 60, dlg.height())
+    app.processEvents()
+    wide, start = dlg.width(), dlg.height()
+
+    def held(widget):
+        need = (widget.heightForWidth(widget.width()) if widget.hasHeightForWidth()
+                else widget.sizeHint().height())
+        return widget.isHidden() or widget.height() >= need
+
+    dlg.kids.setChecked(True)
+    app.processEvents()
+    assert dlg.height() > start and dlg.width() == wide
+    assert held(dlg.choose)
+    with_kids = dlg.height()
+    dlg.only.setChecked(True)
+    app.processEvents()
+    assert not dlg.chosen_line.isHidden()
+    assert dlg.height() > with_kids and held(dlg.choose) and held(dlg.chosen_line)
+    assert dlg.width() == wide
+    dlg.kids.setChecked(False)
+    app.processEvents()
+    assert dlg.height() < with_kids and dlg.width() == wide
+    dlg.close()
+    dlg.deleteLater()
+    app.processEvents()

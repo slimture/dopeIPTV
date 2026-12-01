@@ -194,7 +194,7 @@ class _DetailMediaMixin:
     def _md_from_tmdb(self, details: dict) -> None:
         """TMDB's answer in: its rating in place of the provider's, the IMDb
         link, the cast with their photos, the plot where the provider gave
-        none, its credit."""
+        none."""
         md = self.media_detail
         rating = details.get("rating")
         try:
@@ -215,7 +215,6 @@ class _DetailMediaMixin:
             md.set_plot(tagless.plain(str(details.get("overview"))).strip())
         if not md.line.text():
             md.set_line(self._md_line({}, details))
-        md.set_credit(True)
 
     @staticmethod
     def _md_imdb_id(details: dict) -> str | None:

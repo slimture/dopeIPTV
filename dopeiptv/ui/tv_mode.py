@@ -859,7 +859,9 @@ class TvPage(QWidget):
         # to the stream again, nor Steam's menu over it, until the app draws
         # something new (gamescope's paint_pipewire, ValveSoftware/gamescope
         # #2125): the clock drawn again, as it is, once a second while the
-        # page shows (#50). Nowhere else.
+        # page shows (#50). Nowhere else. It stays beside #53's drawing from
+        # Leave to Enter (ui/gamescope_wake.py): with Steam's input focus
+        # stuck on its own window no Leave comes, and this alone helps.
         self._wake_timer: QTimer | None = None
         if under_gamescope():
             self._wake_timer = QTimer(self)

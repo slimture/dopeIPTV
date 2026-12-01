@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "El teletexto se lee del búfer propio de dopeIPTV, y retroceder en canales en directo está desactivado. Elige un tiempo en {settings} › {page} › {setting} y vuelve a iniciar el canal.",
   "detail_rating_tmdb": "Valoración en TMDB",
   "detail_rating_provider": "Valoración de tu proveedor",
-  "detail_tmdb_credit": "Datos e imágenes de TMDB",
   "person_titles": "{n} títulos en tu lista",
   "person_titles_one": "1 título en tu lista",
   "detail_from_start": "Desde el principio",

@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "文字放送は dopeIPTV 独自の巻き戻しバッファーから読み取りますが、ライブチャンネルの巻き戻しがオフになっています。{settings} › {page} › {setting} で時間を選んでから、チャンネルを再生し直してください。",
   "detail_rating_tmdb": "TMDBの評価",
   "detail_rating_provider": "プロバイダーの評価",
-  "detail_tmdb_credit": "情報と画像の提供：TMDB",
   "person_titles": "プレイリスト内の作品：{n}件",
   "person_titles_one": "プレイリスト内の作品：1件",
   "detail_from_start": "最初から",

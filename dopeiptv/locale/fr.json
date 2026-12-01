@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "Le télétexte est lu depuis la mémoire tampon de dopeIPTV, et le retour en arrière sur le direct est désactivé. Choisissez une durée dans {settings} › {page} › {setting}, puis relancez la chaîne.",
   "detail_rating_tmdb": "Note sur TMDB",
   "detail_rating_provider": "Note de votre fournisseur",
-  "detail_tmdb_credit": "Informations et images de TMDB",
   "person_titles": "{n} titres dans votre liste de lecture",
   "person_titles_one": "1 titre dans votre liste de lecture",
   "detail_from_start": "Depuis le début",

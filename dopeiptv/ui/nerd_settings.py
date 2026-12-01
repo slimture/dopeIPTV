@@ -23,7 +23,6 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from PyQt6 import sip
-from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget,
@@ -34,6 +33,7 @@ from ..core.log import log, log_dir
 from ..i18n import tr
 from ..media.players import throwaway_mpv
 from .nerd_check_line import CheckLine
+from .widgets import mono_font
 from .settings_ui import (
     Chip, ChipGroups, SettingsPage, Stepper, ToggleSwitch, after_shown,
 )
@@ -61,9 +61,7 @@ def text_box(value: str, placeholder: str, lines: int = 4) -> QPlainTextEdit:
     config file reads."""
     ed = QPlainTextEdit(value)
     ed.setPlaceholderText(placeholder)
-    mono = QFont("monospace")
-    mono.setStyleHint(QFont.StyleHint.TypeWriter)
-    ed.setFont(mono)
+    ed.setFont(mono_font())
     ed.setTabChangesFocus(True)
     ed.setFixedHeight(ed.fontMetrics().lineSpacing() * lines + 18)
     ed.setObjectName("NerdText")

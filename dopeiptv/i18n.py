@@ -1697,7 +1697,6 @@ _STRINGS: dict[str, dict[str, str]] = {
     "detail_epg_times_wrong": {"en": "The provider's guide for this channel ends before now - these are the last programmes in it."},
     "detail_rating_tmdb": {"en": "Rating on TMDB"},
     "detail_rating_provider": {"en": "Rating from your provider"},
-    "detail_tmdb_credit": {"en": "Details and pictures from TMDB"},
     "person_titles": {"en": "{n} titles in your playlist"},
     "person_titles_one": {"en": "1 title in your playlist"},
     "detail_from_start": {"en": "From the start"},

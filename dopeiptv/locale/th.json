@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "เทเลเท็กซ์อ่านจากบัฟเฟอร์ย้อนกลับของ dopeIPTV เอง และการย้อนกลับช่องสดปิดอยู่ เลือกเวลาใน {settings} › {page} › {setting} แล้วเริ่มช่องใหม่อีกครั้ง",
   "detail_rating_tmdb": "คะแนนบน TMDB",
   "detail_rating_provider": "คะแนนจากผู้ให้บริการของคุณ",
-  "detail_tmdb_credit": "ข้อมูลและภาพจาก TMDB",
   "person_titles": "{n} เรื่องในเพลย์ลิสต์ของคุณ",
   "person_titles_one": "1 เรื่องในเพลย์ลิสต์ของคุณ",
   "detail_from_start": "ตั้งแต่ต้น",

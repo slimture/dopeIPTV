@@ -11,8 +11,12 @@ to Enter the window draws one pixel again about thirty times a second
 (``FRAME_MS``), and a paused picture with it, for ``MOST_S`` at most in case
 Enter never comes. Nothing runs while no menu is open, and nothing at all
 outside gamescope (the window arms it only there: ``mw_tv._gamescope_arm``).
-TV mode's clock (#50) and the paused picture's second (#51) stay as they
-are beside it."""
+TV mode's clock (#50) and the paused picture's second (#51) stay beside it
+on purpose: when Steam's input focus is stuck on its own window
+(``STEAM_INPUT_FOCUS=1`` with the menu closed - seen in testing, cured by
+restarting Steam), gamescope keeps the pointer on Steam's display, the
+window never gets Leave, and only those once-a-second frames bring the menu
+up. Do not take them out as redundant."""
 from __future__ import annotations
 
 import time

@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "Teletekst dopeIPTV'nin kendi geri sarma arabelleğinden okunur ve canlı kanalları geri sarma kapalı. {settings} › {page} › {setting} altında bir süre seçin, ardından kanalı yeniden başlatın.",
   "detail_rating_tmdb": "TMDB puanı",
   "detail_rating_provider": "Sağlayıcınızın puanı",
-  "detail_tmdb_credit": "Bilgiler ve görseller TMDB'den",
   "person_titles": "Oynatma listenizde {n} yapım",
   "person_titles_one": "Oynatma listenizde 1 yapım",
   "detail_from_start": "Baştan",

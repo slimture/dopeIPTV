@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "Il televideo viene letto dal buffer di riavvolgimento di dopeIPTV, e il riavvolgimento dei canali live è disattivato. Scegli una durata in {settings} › {page} › {setting}, poi avvia di nuovo il canale.",
   "detail_rating_tmdb": "Valutazione su TMDB",
   "detail_rating_provider": "Valutazione del tuo fornitore",
-  "detail_tmdb_credit": "Dati e immagini da TMDB",
   "person_titles": "{n} titoli nella tua playlist",
   "person_titles_one": "1 titolo nella tua playlist",
   "detail_from_start": "Dall'inizio",

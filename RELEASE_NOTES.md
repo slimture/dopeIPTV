@@ -54,4 +54,7 @@
 - Home's History lines up row under row, and the first click in a list picks the row clicked even when the page is scrolled.
 - A crash report says that its log is from the next start, and reports name the Qt that really runs.
 - Security: a web page open in a browser at home can no longer slow the phone remote or the remote API - its requests are turned away before they are counted.
+- **A TV guide that arrives cut short** no longer replaces the one you have: it is kept only once it reads whole, so the guide stays as it was until a whole one comes.
+- The new and edit profile window grows when you turn on Kids profile or Only what a grown-up allows - the Choose categories… button was squeezed into an empty bar.
+- The column under the video no longer says "Details and pictures from TMDB" under every title; TMDB's credit is in About.
 - **Channels, films and series with no category can be hidden:** they gather under **Uncategorized** at the end of the category list and in Manage categories, and Hide all others hides them too. Before, they stayed in All, Recently added, the guide and search whatever you hid (#62).

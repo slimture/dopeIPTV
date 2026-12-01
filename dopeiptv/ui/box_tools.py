@@ -23,6 +23,7 @@ from ..core.workers import OUTSIDE_PICTURE_MIB, ready, run_async
 from ..i18n import tr
 from ..providers.enigma2 import GRAB_MAX, signal_rows
 from .theme import ACCENTS, P
+from .widgets import mono_family
 
 SIGNAL_MS = 2000
 
@@ -195,7 +196,7 @@ class BoxInfoDialog(_BoxWindow):
             self.signal.addWidget(self._name(name), i, 0)
             v = QLabel(value)
             v.setTextFormat(Qt.TextFormat.PlainText)
-            v.setStyleSheet("font-family:monospace;")
+            v.setStyleSheet(f"font-family:{mono_family()};")
             v.setWordWrap(True)
             self.signal.addWidget(v, i, 1)
 

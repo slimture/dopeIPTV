@@ -612,6 +612,43 @@ def read_index_blob(data: bytes
         return None
 
 
+#: How far from a guide's end its closing </tv> is looked for (a comment or
+#: whitespace may follow it).
+WHOLE_TAIL = 4096
+
+
+def whole_guide(data: bytes) -> bool:
+    """Whether an XMLTV guide, plain or gzipped, came whole: its gzip
+    stream complete and its </tv> near its end. A gzipped one is unpacked
+    a slice at a time and only its tail kept - server mode keeps the file
+    without reading it into memory (XmltvGuide.refresh_file)."""
+    if data[:2] != b"\x1f\x8b":
+        return b"</tv>" in data[-WHOLE_TAIL:]
+    tail = b""
+    view = memoryview(data)
+    try:
+        while len(view):
+            d = zlib.decompressobj(31)
+            pos = 0
+            while not d.eof:
+                if d.unconsumed_tail:
+                    piece = d.decompress(d.unconsumed_tail, _ZLIB_OUT)
+                elif pos >= len(view):
+                    return False                    # the stream ends early
+                else:
+                    piece = d.decompress(view[pos:pos + _ZLIB_STEP], _ZLIB_OUT)
+                    pos += _ZLIB_STEP
+                if piece:
+                    tail = (tail + piece)[-WHOLE_TAIL:]
+            rest = d.unused_data + bytes(view[pos:])
+            if rest[:2] != b"\x1f\x8b":
+                break           # padding after the last member
+            view = memoryview(rest)
+    except zlib.error:
+        return False
+    return b"</tv>" in tail
+
+
 def _write_atomic(path: Path, data: bytes) -> None:
     """Write *path* whole or not at all: a write cut short (app killed,
     disk full) leaves the old file, never a truncated one."""
@@ -632,7 +669,9 @@ def index_main(argv: list[str] | None = None) -> int:
     stdout. The window runs this as a process of its own (_parse_elsewhere)
     so a big guide's parse never competes with it for the interpreter.
     ``--cache PATH`` also keeps the guide there, gzipped, as the window's
-    cache - packing 140 MB stalled the window too."""
+    cache - packing 140 MB stalled the window too - once it parsed: a guide
+    cut short (a provider's answer that stopped at 64 KiB) never takes the
+    place of the copy there is."""
     args = list(sys.argv[1:] if argv is None else argv)
     try:
         chunks = []
@@ -642,12 +681,12 @@ def index_main(argv: list[str] | None = None) -> int:
                 break
             chunks.append(chunk)
         data = b"".join(chunks)
+        by_id, by_name = parse_xmltv(data, XmltvGuide.KEEP_PAST_DAYS)
         if "--cache" in args:
             cache = Path(args[args.index("--cache") + 1])
             cache.parent.mkdir(parents=True, exist_ok=True)
             _write_atomic(cache, data if data[:2] == b"\x1f\x8b"
                           else gzip_gently(data))
-        by_id, by_name = parse_xmltv(data, XmltvGuide.KEEP_PAST_DAYS)
         out = memoryview(index_blob(by_id, by_name))
         while out:
             out = out[os.write(1, out):]
@@ -954,6 +993,8 @@ class XmltvGuide:
                 head = b""
         if b"<tv" not in head[:8192]:
             raise RuntimeError("the answer is no XMLTV guide")
+        if not whole_guide(data):
+            raise RuntimeError("the guide ends early - cut short on its way")
         self._write_cache(data)
         return len(data)
 
@@ -1045,7 +1086,11 @@ class XmltvGuide:
                 self._settle()
                 self._note_coverage()
                 log.info("EPG loaded from download (%d KB)", len(data) // 1024)
-            except Exception:
+            except Exception as e:
+                # Cut short on its way (a provider's answer that stopped at
+                # 64 KiB), or no guide: the copy on disk stays as it was.
+                log.info("EPG: the downloaded guide could not be read (%s: %s) - "
+                         "the copy there is kept", type(e).__name__, e)
                 self._failed = not self._loaded
             return self._loaded
 
@@ -1206,7 +1251,9 @@ class XmltvGuide:
 
     def _parse_and_index(self, data: bytes, keep: bool = False) -> None:
         """Parse *data* into the guide and keep its index on disk - and,
-        with *keep* (a fresh download), the guide itself as the cache."""
+        with *keep* (a fresh download), the guide itself as the cache, once
+        it parsed: one that does not (cut short, no XML) raises and leaves
+        the guide and the copy on disk as they were."""
         cache = self.cache_path if keep else None
         # A guide this small parses here in less time than a process takes
         # to start (the demo's, a box's few channels).
@@ -1214,9 +1261,9 @@ class XmltvGuide:
         if not (elsewhere and self._parse_elsewhere(data, cache)):
             if parsers_stopped():
                 return                  # the app is closing: nothing to show it in
+            self._parse(data)
             if keep:
                 self._write_cache(data)
-            self._parse(data)
             self._write_index()
 
     def _parse_elsewhere(self, data: bytes, cache: Path | None = None) -> bool:

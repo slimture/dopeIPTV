@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "Телетекст читается из собственного буфера перемотки dopeIPTV, а перемотка прямого эфира выключена. Выберите время в {settings} › {page} › {setting} и запустите канал заново.",
   "detail_rating_tmdb": "Оценка на TMDB",
   "detail_rating_provider": "Оценка вашего провайдера",
-  "detail_tmdb_credit": "Данные и изображения из TMDB",
   "person_titles": "В вашем плейлисте: {n}",
   "person_titles_one": "В вашем плейлисте: 1",
   "detail_from_start": "С начала",

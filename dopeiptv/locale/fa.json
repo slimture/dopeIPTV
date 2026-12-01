@@ -3433,7 +3433,6 @@
   "ttx_rewind_off": "تله‌تکست از بافر عقب‌بردن خود dopeIPTV خوانده می‌شود و عقب بردن کانال‌های زنده خاموش است. زمانی را در {settings} › {page} › {setting} انتخاب کنید و سپس کانال را دوباره شروع کنید.",
   "detail_rating_tmdb": "امتیاز در TMDB",
   "detail_rating_provider": "امتیاز ارائه‌دهندهٔ شما",
-  "detail_tmdb_credit": "اطلاعات و تصاویر از TMDB",
   "person_titles": "{n} عنوان در فهرست پخش شما",
   "person_titles_one": "یک عنوان در فهرست پخش شما",
   "detail_from_start": "از ابتدا",
