@@ -19,7 +19,15 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   the uninstaller too. A file in use can no longer be skipped (Ignore left
   an old dopeiptv.exe beside new files). The app also ends its TV guide
   parser - a process of its own program - as it closes, so none holds the
-  file after the window is gone.
+  file after the window is gone. And whatever still holds dopeiptv.exe -
+  a copy PowerShell could not see or end, on a computer whose policy stops
+  it - nothing is removed before Windows itself says the file is free: the
+  installer waits up to 20 seconds, then says so with Retry and Cancel,
+  and Cancel leaves the installed version whole (an update opens it again)
+  where the old version's folder used to be half emptied first. An app
+  whose own close is stuck is ended after two minutes by the handle to
+  that very process. The uninstaller removes nothing while the file is
+  held either.
 - The TV mode info bar lay squeezed to the left for up to a second as TV
   mode opened: it was placed while the picture was still small. It now
   follows the picture as it grows.

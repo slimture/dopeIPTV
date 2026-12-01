@@ -115,10 +115,51 @@ def test_the_installer_finds_a_running_copy_and_never_skips_a_file():
     langs = ["ENGLISH"] + [m.upper() for m in re.findall(r'!insertmacro LANG "(\w+)"', nsi)]
     assert len(langs) > 20
     for lang in langs:
-        for key in ("DopeCloseFirst", "DopeStillOpen"):
+        for key in ("DopeCloseFirst", "DopeStillOpen", "DopeStillHeld"):
             line = re.search(rf'LangString {key} \$\{{LANG_{lang}\}} "([^"]+)"', words)
             assert line, f"{key} in {lang}"
             assert "dopeIPTV" in line.group(1)
             if lang != "ENGLISH":
                 assert line.group(1) != re.search(
                     rf'LangString {key} \$\{{LANG_ENGLISH\}} "([^"]+)"', words).group(1), lang
+
+
+def test_nothing_is_removed_while_dopeiptv_exe_is_held():
+    """An update stopped on "Error opening file for writing" dopeiptv.exe
+    after the old version's folder had been emptied: a copy left running -
+    one the installer's PowerShell could not see or end - held the file.
+    Before anything is removed the installer asks Windows itself whether
+    dopeiptv.exe can be written (never truncating it), waits for one that is
+    ending, and on Cancel leaves the version there whole; the uninstaller
+    too. An app whose own close is stuck is ended by the handle to that very
+    process after its two minutes - never a tree kill, the installer being
+    its child."""
+    import re
+    with open(os.path.join(_REPO_ROOT, "packaging", "windows", "dopeiptv.nsi"),
+              encoding="utf-8") as fh:
+        nsi = fh.read()
+    install = nsi[nsi.index('Section "dopeIPTV"'):nsi.index("SectionEnd")]
+    uninstall = nsi[nsi.index('Section "Uninstall"'):]
+    # Free first, then removed - in both.
+    assert install.index("Call DopeFree") < install.index('RMDir /r "$INSTDIR\\_internal"')
+    assert install.index("Call DopeRunning") < install.index("Call DopeFree")
+    assert uninstall.index("Call un.DopeFree") < uninstall.index('RMDir /r "$INSTDIR\\_internal"')
+    assert uninstall.index("Call un.DopeFree") < uninstall.index('Delete "$INSTDIR\\${EXE}"')
+    # Held: nothing further, the install or removal stops.
+    for part, call, first_removal in ((install, "Call DopeFree", "RMDir /r"),
+                                      (uninstall, "Call un.DopeFree", 'Delete "$SMPROGRAMS')):
+        after = part[part.index(call):]
+        assert re.match(r'Call (un\.)?DopeFree\s+\$\{If\} \$R9 == "held"', after)
+        assert after.index("Abort") < after.index(first_removal)
+    free = nsi[nsi.index("!macro DOPE_FREE"):nsi.index("!macroend", nsi.index("!macro DOPE_FREE"))]
+    assert 'FileOpen $R6 "$INSTDIR\\${EXE}" a' in free           # read and write, nothing truncated
+    assert not re.search(r'FileOpen \$\w+ "\$INSTDIR\\\$\{EXE\}" w', nsi)
+    assert "IfFileExists" in free and "$(DopeStillHeld)" in free and "/SD IDCANCEL" in free
+    assert "!insertmacro DOPE_FREE \"\"" in nsi and "!insertmacro DOPE_FREE \"un.\"" in nsi
+    # A stuck app: ended by its handle (WAIT_TIMEOUT 258), no taskkill /T.
+    assert "TerminateProcess(p r2" in install and "$3 = 258" in install
+    assert "0x00100001" in install
+    assert "/T" not in nsi.replace("/T=", "")
+    # Cancelled during the app's update: the version there opened again.
+    held = install[install.index('${If} $R9 == "held"'):install.index("Abort", install.index('${If} $R9 == "held"'))]
+    assert "/relaunch" in held and "Exec '\"$INSTDIR\\${EXE}\"'" in held

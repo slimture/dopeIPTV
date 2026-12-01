@@ -158,7 +158,13 @@ Platform notes that are easy to forget:
   answer, from WMI: the installer is 32-bit, and its PowerShell reads no
   path of the 64-bit app from Get-Process. A file in use is never skipped
   (`AllowSkipFiles off`); the question's words are `close_first.nsh`, in
-  every language the installer speaks.
+  every language the installer speaks. Nothing is removed before Windows
+  itself says `dopeiptv.exe` can be written (`DopeFree`, no PowerShell
+  needed): up to 20 s, then Retry or Cancel, Cancel leaving the version
+  there whole; an app whose close is stuck is ended by its own handle after
+  two minutes. The job holds that too: a file held for a moment (waited
+  for), held all along (stopped, the old version still starts) and an
+  update over a process that never ends.
 - The system's media controls off Linux come through PyObjC (macOS, Now
   Playing) and PyWinRT (Windows, the SMTC): `requirements.txt` installs
   them with platform markers, the specs name their modules, and

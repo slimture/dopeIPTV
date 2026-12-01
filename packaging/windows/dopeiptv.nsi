@@ -130,6 +130,55 @@ FunctionEnd
 !insertmacro DOPE_RUNNING ""
 !insertmacro DOPE_RUNNING "un."
 
+; Nothing is removed or replaced while a program still holds dopeIPTV's own
+; file: a copy left running - one running.ps1 could not see or end, on a
+; computer whose policy stops PowerShell - had the old version's folder half
+; emptied and the install stopped on "Error opening file for writing". Asked
+; of Windows itself: dopeiptv.exe opened for writing ("a": nothing truncated,
+; nothing written), which a running copy refuses. Up to 20 s for one that is
+; ending; then said plainly with Retry (each copy closed again) and Cancel,
+; which leaves the version there is as it was. $R9 comes back "held" on
+; Cancel, else "free".
+!macro DOPE_FREE UN
+Function ${UN}DopeFree
+  StrCpy $R9 "free"
+  IfFileExists "$INSTDIR\${EXE}" 0 done
+  again:
+    StrCpy $R7 0
+  try:
+    ClearErrors
+    FileOpen $R6 "$INSTDIR\${EXE}" a
+    IfErrors held
+    FileClose $R6
+    Goto done
+  held:
+    IntOp $R7 $R7 + 1
+    IntCmp $R7 40 ask
+    Sleep 500
+    Goto try
+  ask:
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(DopeStillHeld)" /SD IDCANCEL IDRETRY retry
+    StrCpy $R9 "held"
+    Goto done
+  retry:
+    !if "${UN}" == "un."
+      StrCpy $R9 "now"
+    !else
+      StrCpy $R9 "gentle"
+      ${If} $Updating == 1
+      ${OrIf} ${Silent}
+        StrCpy $R9 "now"
+      ${EndIf}
+    !endif
+    Call ${UN}DopeRunning
+    StrCpy $R9 "free"
+    Goto again
+  done:
+FunctionEnd
+!macroend
+!insertmacro DOPE_FREE ""
+!insertmacro DOPE_FREE "un."
+
 ; Installed by hand while dopeIPTV is open in that folder: asked first, then
 ; closed as its own close button closes it (its settings kept, a recording
 ; ended properly); one that stays open is said, and the page stays.
@@ -177,15 +226,26 @@ Section "dopeIPTV"
     ; Started by the app while it was still in front (so this window may
     ; come to the front, and the new version after it): the app closes as
     ; this starts, and nothing is replaced before it has, so its settings
-    ; are written first. Two minutes at most; a copy still open then is
-    ; closed below.
+    ; are written first. Two minutes at most: an app whose close is stuck
+    ; then is ended here, by the handle to the very process that asked for
+    ; the update (WAIT_TIMEOUT is 258) - Windows itself, no PowerShell, so
+    ; a computer whose policy stops PowerShell updates as well. Never a tree
+    ; kill: this installer is that app's child.
     ${GetParameters} $0
     ClearErrors
     ${GetOptions} $0 "/waitpid=" $1
     ${IfNot} ${Errors}
-      System::Call 'kernel32::OpenProcess(i 0x00100000, i 0, i r1) p .r2'
+      ; SYNCHRONIZE | PROCESS_TERMINATE, else SYNCHRONIZE alone: waited for.
+      System::Call 'kernel32::OpenProcess(i 0x00100001, i 0, i r1) p .r2'
+      ${If} $2 == 0
+        System::Call 'kernel32::OpenProcess(i 0x00100000, i 0, i r1) p .r2'
+      ${EndIf}
       ${If} $2 != 0
         System::Call 'kernel32::WaitForSingleObject(p r2, i 120000) i .r3'
+        ${If} $3 = 258
+          System::Call 'kernel32::TerminateProcess(p r2, i 1) i .r4'
+          System::Call 'kernel32::WaitForSingleObject(p r2, i 10000) i .r3'
+        ${EndIf}
         System::Call 'kernel32::CloseHandle(p r2)'
       ${EndIf}
     ${EndIf}
@@ -199,11 +259,25 @@ Section "dopeIPTV"
     StrCpy $R9 "now"
     Call DopeRunning
   ${EndIf}
+  ; And nothing goes before dopeiptv.exe is free: cancelled, the version
+  ; there is stays whole - an update opens it again rather than leave the
+  ; person with no dopeIPTV at all.
+  Call DopeFree
+  ${If} $R9 == "held"
+    ${If} $Updating == 1
+      ${GetParameters} $0
+      ClearErrors
+      ${GetOptions} $0 "/relaunch" $1
+      ${IfNot} ${Errors}
+        Exec '"$INSTDIR\${EXE}"'
+      ${EndIf}
+    ${EndIf}
+    Abort
+  ${EndIf}
   ; The last version's program files go first, so nothing it had and this
   ; one has not is left behind (the app is closed: by the updater before it
-  ; runs this, on the folder's page by hand - a file still in use stops here
-  ; with NSIS's own Retry). Only the program's own folder and exe: never the
-  ; folder itself.
+  ; runs this, on the folder's page by hand, and dopeiptv.exe free above).
+  ; Only the program's own folder and exe: never the folder itself.
   RMDir /r "$INSTDIR\_internal"
   File /r "${SRC}\*.*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -261,10 +335,15 @@ Function .onInstSuccess
 FunctionEnd
 
 Section "Uninstall"
-  ; A copy still running from this folder is closed first, or its files stay.
+  ; A copy still running from this folder is closed first, or its files stay;
+  ; and nothing is removed while dopeiptv.exe is still held (Cancel keeps
+  ; dopeIPTV installed as it was, never half of it).
   StrCpy $R9 "now"
   Call un.DopeRunning
-  Sleep 500
+  Call un.DopeFree
+  ${If} $R9 == "held"
+    Abort
+  ${EndIf}
   Delete "$SMPROGRAMS\${APP}.lnk"
   RMDir /r "$INSTDIR\_internal"
   Delete "$INSTDIR\${EXE}"

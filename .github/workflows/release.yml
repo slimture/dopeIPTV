@@ -1936,6 +1936,47 @@ jobs:
           }
           $run | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
           Start-Sleep -Seconds 2
+          # A program the installer's look cannot see holds dopeiptv.exe for a
+          # moment (as an antivirus may, or a copy PowerShell was not let
+          # near): the installer waits - removing nothing meanwhile - and goes
+          # on once it is let go.
+          $holdPs = "`$f = [IO.File]::Open('$dir\dopeiptv.exe', 'Open', 'Read', 'Read'); Start-Sleep -Seconds 8; `$f.Close()"
+          $hold = Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile", "-Command", $holdPs -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 2
+          $t0 = Get-Date
+          $p = Start-Process -FilePath $setup -ArgumentList "/S", "/D=$dir" -PassThru
+          $p.WaitForExit()
+          $took = [int]((Get-Date) - $t0).TotalSeconds
+          if ($p.ExitCode -ne 0) { Write-Error "installing while dopeiptv.exe was held a moment: exit $($p.ExitCode)"; exit 1 }
+          if ($took -lt 4) { Write-Error "the installer did not wait for dopeiptv.exe to be let go ($took s)"; exit 1 }
+          $hold.WaitForExit()
+          Write-Output "waited $took s for dopeiptv.exe to be let go"
+          # Held longer than it waits (20 s): the install stops - silently its
+          # Cancel - and the version there stays whole and starts.
+          $holdPs = "`$f = [IO.File]::Open('$dir\dopeiptv.exe', 'Open', 'Read', 'Read'); Start-Sleep -Seconds 40; `$f.Close()"
+          $hold = Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile", "-Command", $holdPs -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 2
+          $p = Start-Process -FilePath $setup -ArgumentList "/S", "/D=$dir" -PassThru
+          $p.WaitForExit()
+          if ($p.ExitCode -eq 0) { Write-Error "installing over a dopeiptv.exe held all along went on"; exit 1 }
+          $hold.WaitForExit()
+          foreach ($f in @("$dir\dopeiptv.exe", "$dir\_internal")) {
+            if (-not (Test-Path $f)) { Write-Error "a stopped install removed $f"; exit 1 }
+          }
+          $p = Start-Process -FilePath "$dir\dopeiptv.exe" -ArgumentList "--self-check" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Error "the version a stopped install left does not start (exit $($p.ExitCode))"; exit 1 }
+          # The app's own update while its close is stuck (a stand-in that
+          # never ends): the installer waits its two minutes, ends that very
+          # process - by its handle, no PowerShell - and installs.
+          $app = Start-Process -FilePath "ping.exe" -ArgumentList "-n", "400", "127.0.0.1" -PassThru -WindowStyle Hidden
+          $t0 = Get-Date
+          $p = Start-Process -FilePath $setup -ArgumentList "/update", "/waitpid=$($app.Id)", "/D=$dir" -PassThru
+          $p.WaitForExit()
+          $took = [int]((Get-Date) - $t0).TotalSeconds
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force; Write-Error "update over a stuck app: it was not ended"; exit 1 }
+          if ($p.ExitCode -ne 0) { Write-Error "update over a stuck app: installer exit $($p.ExitCode)"; exit 1 }
+          if ($took -lt 110) { Write-Error "update over a stuck app took $took s: it did not wait for the app first"; exit 1 }
+          Write-Output "a stuck app was ended after $took s and the update installed"
           $reg = Get-ItemProperty $key
           if ($reg.DisplayVersion -ne $v -or $reg.Publisher -ne "Solecraft AB") {
             Write-Error "Settings -> Apps entry: version '$($reg.DisplayVersion)', publisher '$($reg.Publisher)'"; exit 1
