@@ -824,6 +824,8 @@
   "queue_added": "{n} añadidos",
   "local_art_online": "Buscar carátulas que falten en línea",
   "setting_nextup_lead": "Mostrar «Siguiente episodio» antes del final",
+  "setting_seek_step": "Salto al buscar",
+  "setting_seek_step_hint": "Cuánto avanzan o retroceden las flechas y la rueda del ratón sobre la imagen en una película, un episodio o un canal rebobinado",
   "setting_desktop_entry": "Mostrar en el menú de aplicaciones",
   "setting_desktop_entry_hint": "Escribe un lanzador en ~/.local/share/applications. En Wayland es también de ahí de donde la barra de tareas toma el icono y el nombre de la ventana. Al desmarcarlo se elimina la entrada.",
   "desktop_entry_title": "¿Añadir al menú de aplicaciones?",

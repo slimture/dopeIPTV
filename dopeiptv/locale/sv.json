@@ -824,6 +824,8 @@
   "queue_added": "{n} tillagda i kön",
   "local_art_online": "Hämta saknad albumkonst online",
   "setting_nextup_lead": "Visa ”Nästa avsnitt” före slutet",
+  "setting_seek_step": "Spolsteg",
+  "setting_seek_step_hint": "Hur långt piltangenterna och mushjulet över bilden spolar i en film, ett avsnitt eller en kanal du spolat tillbaka",
   "setting_desktop_entry": "Visa i programmenyn",
   "setting_desktop_entry_hint": "Skriver en programpost till ~/.local/share/applications. På Wayland är det också därifrån aktivitetsfältet hämtar fönstrets ikon och namn. Avbockad tas posten bort igen.",
   "desktop_entry_title": "Lägg till i programmenyn?",

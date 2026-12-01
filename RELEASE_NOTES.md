@@ -7,6 +7,7 @@
 - **Load only what you watch:** on an Xtream or Stalker source's own page (Settings → Sources → the source → Connection → Load), turn off TV, Movies or Series. What is off is never fetched and shows nowhere; turn it on again and it is all back - nothing is deleted (#57).
 - **TV mode on a game controller:** holding the D-pad or the left stick keeps moving through a list, faster the longer you hold it. Over the picture a held direction changes the channel once, so no stream after stream is opened by itself (#59).
 - **When the processor cannot keep up** - frames dropped while it is busy - the app suggests hardware decoding once. Turn on chooses "On - safe".
+- **Seek with the mouse wheel** over the picture - up forward, down back - in a film, an episode or a channel you rewound. How far each notch and each arrow key goes is yours: Settings → Playback → Seek step, 10 seconds by default (#64).
 - **Connections at once, your number:** on an Xtream, M3U or Stalker source's own page (Connection), Automatic - what your provider says -, a number from 1 to 10, or No limit. Thanks to Luca Merega (#61).
 - `DOPEIPTV_LIBMPV=system` plays with your system's own libmpv in the AppImage and the .deb; if it will not load, the bundled one plays and the log says why (#56).
 

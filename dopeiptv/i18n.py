@@ -176,6 +176,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "setting_stream_info_hint": {"en": "Show resolution, source FPS and codec briefly when changing channels and below the programme progress bar. Channel lists use the last values observed during playback; no extra streams are opened."},
     "setting_autoplay_next": {"en": "Auto-play next episode"},
     "setting_nextup_lead": {"en": "Show \"Next episode\" before the end"},
+    "setting_seek_step": {"en": "Seek step"},
+    "setting_seek_step_hint": {"en": "How far the arrow keys and the mouse wheel over the picture move a film, an episode or a channel you rewound"},
     "setting_auto_reconnect": {"en": "Auto-reconnect live streams"},
     "setting_stream_format": {"en": "Live stream format"},
     "setting_audio_lang": {"en": "Preferred audio language"},

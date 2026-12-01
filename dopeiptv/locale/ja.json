@@ -824,6 +824,8 @@
   "queue_added": "{n} 件追加",
   "local_art_online": "不足しているアルバムアートをオンラインで検索",
   "setting_nextup_lead": "終わりの前に「次のエピソード」を表示",
+  "setting_seek_step": "移動の幅",
+  "setting_seek_step_hint": "矢印キーと映像の上でのマウスホイールが、映画・エピソード・巻き戻したチャンネルをどれだけ移動させるか",
   "setting_desktop_entry": "アプリケーションメニューに表示",
   "setting_desktop_entry_hint": "~/.local/share/applications にランチャー項目を書き込みます。Wayland ではタスクバーもそこからウィンドウのアイコンと名前を読み取ります。チェックを外すと項目を削除します。",
   "desktop_entry_title": "アプリケーションメニューに追加しますか？",

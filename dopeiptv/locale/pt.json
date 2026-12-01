@@ -824,6 +824,8 @@
   "queue_added": "{n} adicionados",
   "local_art_online": "Buscar capas de álbum ausentes online",
   "setting_nextup_lead": "Mostrar «Próximo episódio» antes do fim",
+  "setting_seek_step": "Passo de avanço",
+  "setting_seek_step_hint": "Quanto as setas e a roda do mouse sobre a imagem avançam ou voltam em um filme, um episódio ou um canal voltado",
   "setting_desktop_entry": "Mostrar no menu de aplicativos",
   "setting_desktop_entry_hint": "Escreve um lançador em ~/.local/share/applications. No Wayland é também daí que a barra de tarefas lê o ícone e o nome da janela. Desmarcar remove a entrada.",
   "desktop_entry_title": "Adicionar ao menu de aplicativos?",

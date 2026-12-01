@@ -10,7 +10,7 @@ from PyQt6.QtCore import (
     QEvent, QObject, QPoint, QRect, QSize,
     Qt, QTimer, pyqtSignal,
 )
-from PyQt6.QtGui import QColor, QCursor, QKeyEvent, QMouseEvent
+from PyQt6.QtGui import QColor, QCursor, QKeyEvent, QMouseEvent, QWheelEvent
 from PyQt6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSlider,
     QVBoxLayout, QWidget, QWidgetAction, QPushButton,
@@ -141,6 +141,8 @@ class _MacInputFilter(QObject):
             if et in self._KEY_EVS and self._handle_seek_key(
                     event, et == QEvent.Type.KeyPress):
                 return True
+        elif isinstance(event, QWheelEvent):
+            return self._wheel(obj, event)
         elif isinstance(event, QMouseEvent) and self._mouse_event(event):
             return False
         elif (self._IS_MAC and isinstance(event, QMouseEvent)
@@ -169,6 +171,69 @@ class _MacInputFilter(QObject):
             else:
                 self._cursor_timer.stop()
         return False
+
+    #: One notch of a mouse wheel, as Qt counts it; a touchpad's smaller
+    #: steps add up to one.
+    _WHEEL_NOTCH = 120
+    #: A quick turn of several notches gathered into one seek.
+    _WHEEL_GATHER_MS = 90
+
+    def _wheel(self, obj, event) -> bool:
+        """The mouse wheel over the picture seeks what plays (#64), by the
+        seek step - a notch at a time, gathered for a moment so a quick turn
+        is one seek. True when the wheel was the picture's: nothing under
+        the pointer turns with it (the scrubber floating on it). A live
+        channel without its buffer, a modifier held, a menu open, the
+        pointer off the picture: the wheel does what it did."""
+        mine = self.__dict__
+        p = mine.get("_player")
+        if p is None or event.type() != QEvent.Type.Wheel:
+            return False
+        try:
+            mods = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+            if mods != Qt.KeyboardModifier.NoModifier:
+                return False
+            if QApplication.activePopupWidget() is not None:
+                return False
+            surf = getattr(p, "_ov_surface", None) or p.video
+            host = surf.parentWidget() if surf is not None else None
+            if host is None or not surf.isVisible():
+                return False
+            if not isinstance(obj, QWidget) or not (obj is host or host.isAncestorOf(obj)):
+                return False
+            at = event.globalPosition().toPoint()
+            if not QRect(surf.mapToGlobal(QPoint(0, 0)), surf.size()).contains(at):
+                return False
+            if not p.wheel_can_seek():
+                return False
+        except RuntimeError:
+            return False            # the player is on its way out
+        acc = mine.get("_wheel_acc", 0) + event.angleDelta().y()
+        notches = int(acc / self._WHEEL_NOTCH)          # toward zero
+        self._wheel_acc = acc - notches * self._WHEEL_NOTCH
+        if notches:
+            self._wheel_notches = mine.get("_wheel_notches", 0) + notches
+            timer = mine.get("_wheel_timer")
+            if timer is None:
+                timer = QTimer(self)
+                timer.setSingleShot(True)
+                timer.setInterval(self._WHEEL_GATHER_MS)
+                timer.timeout.connect(self._wheel_flush)
+                self._wheel_timer = timer
+            if not timer.isActive():
+                timer.start()
+        event.accept()
+        return True
+
+    def _wheel_flush(self) -> None:
+        mine = self.__dict__
+        notches, self._wheel_notches = mine.get("_wheel_notches", 0), 0
+        p = mine.get("_player")
+        if notches and p is not None:
+            try:
+                p.wheel_seek(notches)
+            except RuntimeError:
+                pass
 
     def _mouse_event(self, event) -> bool:
         """A move seen for every system (a real one over the picture tells
@@ -434,8 +499,14 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     # live edge); once inside a seekable archive segment, arrows fine-seek by
     # these seconds instead - matching the on-screen ◀ 10s / 30s ▶ buttons.
     TIMELINE_STEP_MIN = 5
+    # The ◀ 10s / 30s ▶ buttons' steps (and the phone remote's); the arrow
+    # keys and the wheel over the picture go by the seek step (seek_step).
     SEEK_BACK = 10
     SEEK_FWD = 30
+    # Settings > Playback's seek step (#64): what one arrow press or one
+    # notch of the mouse wheel over the picture moves, in seconds.
+    SEEK_STEPS = (5, 10, 15, 30)
+    SEEK_STEP_DEFAULT = 10
     MINIBTN = 28
     # Sleep-timer countdown pill: pinned on (never fades) once this little time
     # is left, so the imminent stop is unmissable.
@@ -1283,7 +1354,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if self._mpv_seekable():
             # Bare arrow (or Shift on a non-timeline stream): fine-seek within a
             # movie, a catch-up segment, or a seekable live buffer.
-            self._relative_seek(-self.SEEK_BACK if back else self.SEEK_FWD)
+            step = self.seek_step()
+            self._relative_seek(-step if back else step)
             return True
         if timeline:
             # Timeshift live edge mpv won't fine-seek: swallow the bare arrow so
@@ -1291,6 +1363,35 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             # jump - Shift+arrow steps into the archive when you want that.
             return True
         return False
+
+    def seek_step(self) -> int:
+        """Settings > Playback's seek step in seconds (#64): one of
+        SEEK_STEPS, SEEK_STEP_DEFAULT for anything else."""
+        s = self._settings
+        try:
+            n = int(str(s.value("seek_step", self.SEEK_STEP_DEFAULT)
+                        if s is not None else self.SEEK_STEP_DEFAULT))
+        except (TypeError, ValueError):
+            return self.SEEK_STEP_DEFAULT
+        return n if n in self.SEEK_STEPS else self.SEEK_STEP_DEFAULT
+
+    def wheel_can_seek(self) -> bool:
+        """Whether the wheel over the picture seeks what plays: a film, an
+        episode, a programme from the archive, a live channel in its rewind
+        buffer - never a live channel without one (#64)."""
+        if self.current_url is None:
+            return False
+        return self._mpv_seekable() or self.local_buffer_window() is not None
+
+    def wheel_seek(self, notches: int) -> bool:
+        """*notches* of the mouse wheel over the picture (#64): that many
+        seek steps, forward for the wheel turned up - as mpv's own wheel
+        does. True when it sought."""
+        if not notches or not self.wheel_can_seek():
+            return False
+        self._relative_seek(notches * self.seek_step())
+        self._pointer_over_picture()        # the bar shows where it went
+        return True
 
     def _mac_show_cursor(self) -> None:
         """Un-hide the macOS override cursor (safety for when playback ends
@@ -1307,7 +1408,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             return
         if not self._mpv_seekable():
             return
-        step = -self.SEEK_BACK if event.key() == Qt.Key.Key_Left else self.SEEK_FWD
+        step = self.seek_step()
+        if event.key() == Qt.Key.Key_Left:
+            step = -step
         if event.isAutoRepeat():
             return  # the hold timer drives the continuous seek
         self._relative_seek(step)

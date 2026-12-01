@@ -824,6 +824,8 @@
   "queue_added": "Dodato: {n}",
   "local_art_online": "Potraži omote koji nedostaju na internetu",
   "setting_nextup_lead": "Prikaži „Sledeća epizoda“ pre kraja",
+  "setting_seek_step": "Korak premotavanja",
+  "setting_seek_step_hint": "Koliko strelice i točkić miša iznad slike premotavaju film, epizodu ili kanal vraćen unazad",
   "setting_desktop_entry": "Prikaži u meniju programa",
   "setting_desktop_entry_hint": "Upisuje pokretač u ~/.local/share/applications. Na Waylandu odatle traka zadataka čita i ikonu i naziv prozora. Uklanjanjem oznake unos se briše.",
   "desktop_entry_title": "Dodati u meni programa?",

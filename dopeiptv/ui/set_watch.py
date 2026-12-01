@@ -64,6 +64,12 @@ def build_playback(ctx: SettingsContext) -> None:
         + [(str(m * 60), tr("opt_minutes", n=m))
            for m in (1, 2, 3, 5, 10)],
         str(win.settings.value("nextup_lead_secs", "180")))
+    # How far an arrow press or a notch of the wheel over the picture
+    # moves (#64; EmbeddedPlayer.seek_step); the ◀ 10s / 30s ▶ buttons
+    # keep their own.
+    seek_box = win._combo(
+        [(str(s), tr("opt_seconds", n=s)) for s in (5, 10, 15, 30)],
+        str(win.settings.value("seek_step", "10")))
     fmt_box = win._combo(
         [("ts", "ts"), ("m3u8", "m3u8")],
         win.settings.value("stream_format", "ts"))
@@ -87,6 +93,8 @@ def build_playback(ctx: SettingsContext) -> None:
         tr("setting_autoplay_next"),
         is_on("autoplay_next_episode", "true"))
     c.row(tr("setting_nextup_lead"), nextup_box)
+    c.row(tr("setting_seek_step"), seek_box, tr("setting_seek_step_hint"),
+          search="seek step skip jump arrow keys mouse wheel scroll seconds")
     autorecon_box = c.toggle(tr("setting_auto_reconnect"),
                              is_on("auto_reconnect_live", "true"))
     # Stored inverted (hide_upcoming_prompt): the setting the user
@@ -165,6 +173,7 @@ def build_playback(ctx: SettingsContext) -> None:
         put("autoplay_preview", flag(autoplay_box))
         put("autoplay_next_episode", flag(autoplay_next_box))
         put("nextup_lead_secs", nextup_box.currentData())
+        put("seek_step", seek_box.currentData())
         put("auto_reconnect_live", flag(autorecon_box))
         put("cache_secs", buf_box.currentData())
         put("live_rewind_minutes", rewind_box.currentData())

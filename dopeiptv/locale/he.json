@@ -824,6 +824,8 @@
   "queue_added": "נוספו {n}",
   "local_art_online": "חיפוש עטיפות אלבום חסרות ברשת",
   "setting_nextup_lead": "הצג \"הפרק הבא\" לפני הסוף",
+  "setting_seek_step": "קפיצת דילוג",
+  "setting_seek_step_hint": "כמה מקשי החצים וגלגלת העכבר מעל התמונה מדלגים בסרט, בפרק או בערוץ שהחזרת אחורה",
   "setting_desktop_entry": "הצג בתפריט היישומים",
   "setting_desktop_entry_hint": "כותב רשומת הפעלה אל ‎~/.local/share/applications. ב‑Wayland גם שורת המשימות קוראת משם את הסמל ואת שם החלון. הסרת הסימון מוחקת את הרשומה.",
   "desktop_entry_title": "להוסיף לתפריט היישומים?",

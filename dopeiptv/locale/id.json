@@ -824,6 +824,8 @@
   "queue_added": "{n} ditambahkan",
   "local_art_online": "Cari sampul album yang hilang secara daring",
   "setting_nextup_lead": "Tampilkan \"Episode berikutnya\" sebelum akhir",
+  "setting_seek_step": "Langkah lompat",
+  "setting_seek_step_hint": "Seberapa jauh tombol panah dan roda mouse di atas gambar melompat dalam film, episode, atau saluran yang diputar mundur",
   "setting_desktop_entry": "Tampilkan di menu aplikasi",
   "setting_desktop_entry_hint": "Menulis entri peluncur ke ~/.local/share/applications. Di Wayland, dari sanalah bilah tugas membaca ikon dan nama jendela. Menghapus centang akan menghapus entri itu.",
   "desktop_entry_title": "Tambahkan ke menu aplikasi?",

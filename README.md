@@ -246,7 +246,7 @@ hand costs nothing either.
 |---|---|
 | Play | Double-click or `Enter`, or the **▶** on the picture in the detail panel |
 | Pause / stop / volume | The player bar buttons + the volume slider & mute |
-| Seek (movies/series/catch-up) | Hover the video for the scrubber, or click the video and use ← / → (tap = ±10s, hold = continuous) |
+| Seek (movies/series/catch-up) | Hover the video for the scrubber, turn the mouse wheel over the picture (up = forward), or click the video and use ← / → (tap = one seek step, 10 s unless Settings → Playback says otherwise; hold = continuous) |
 | Resume where you left off | Prompted automatically when you replay a movie/episode |
 | Audio track / subtitles / aspect / buffer | The ⚙ button in the player bar (also in fullscreen) |
 | Stats for nerds | ⚙ → Stats for nerds (live overlay on the video) |
@@ -314,7 +314,7 @@ keys stay the app's).
 
 | Key | Action |
 |---|---|
-| `←` / `→` | Seek −/+10 s (hold to scrub continuously) |
+| `←` / `→` | Seek back / forward by the seek step - 10 s, or 5, 15 or 30 under Settings → Playback (hold to scrub continuously); the mouse wheel over the picture does the same |
 | `↑` / `↓` | Volume down / up |
 | Double-click | Fullscreen |
 

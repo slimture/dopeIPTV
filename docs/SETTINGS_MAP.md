@@ -24,6 +24,7 @@ has two profiles or more.
 
 **Playback** (`playback`)
 - Behaviour: `show_stream_info`, `autoplay_preview`, `autoplay_next_episode`, `nextup_lead_secs`,
+  `seek_step` (the arrow keys and the wheel over the picture),
   `auto_reconnect_live`, `hide_upcoming_prompt` (inverted)
 - Stream and buffer: `stream_format`, `cache_secs`; link → Nerd › Player
   (channel start, buffer memory, HLS, low latency)

@@ -330,6 +330,13 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Added
 
+- The mouse wheel over the picture seeks a film, an episode, a programme
+  from the archive or a live channel in its rewind buffer - up forward,
+  down back, a seek step per notch, a quick turn gathered into one seek;
+  never a live channel without its buffer, nor with a modifier held or a
+  menu open (#64). The seek step is new under Settings → Playback - 5, 10,
+  15 or 30 seconds, 10 by default - and the arrow keys go by it too: the
+  right arrow was 30 s, now one step. The ◀ 10s / 30s ▶ buttons stay.
 - Connections at once, set by hand on a source's own page (Connection, for
   an Xtream, M3U or Stalker account): Automatic - what the provider says, as
   before -, a number from 1 to 10 that wins over the provider's, or No

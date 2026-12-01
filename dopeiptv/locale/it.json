@@ -824,6 +824,8 @@
   "queue_added": "{n} aggiunti",
   "local_art_online": "Cerca online le copertine mancanti",
   "setting_nextup_lead": "Mostra «Episodio successivo» prima della fine",
+  "setting_seek_step": "Passo di ricerca",
+  "setting_seek_step_hint": "Di quanto le frecce e la rotellina del mouse sull’immagine spostano un film, un episodio o un canale riavvolto",
   "setting_desktop_entry": "Mostra nel menu delle applicazioni",
   "setting_desktop_entry_hint": "Scrive un avviatore in ~/.local/share/applications. Su Wayland è anche da lì che la barra delle applicazioni prende icona e nome della finestra. Togliendo la spunta la voce viene rimossa.",
   "desktop_entry_title": "Aggiungere al menu delle applicazioni?",

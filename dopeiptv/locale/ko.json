@@ -824,6 +824,8 @@
   "queue_added": "{n}개 추가됨",
   "local_art_online": "없는 앨범 아트를 온라인에서 검색",
   "setting_nextup_lead": "끝나기 전에 \"다음 에피소드\" 표시",
+  "setting_seek_step": "탐색 간격",
+  "setting_seek_step_hint": "화살표 키와 화면 위의 마우스 휠이 영화, 에피소드, 되감은 채널을 얼마나 이동하는지",
   "setting_desktop_entry": "프로그램 메뉴에 표시",
   "setting_desktop_entry_hint": "~/.local/share/applications 에 실행 항목을 씁니다. Wayland에서는 작업 표시줄도 그곳에서 창의 아이콘과 이름을 읽습니다. 선택을 해제하면 항목이 삭제됩니다.",
   "desktop_entry_title": "프로그램 메뉴에 추가할까요?",

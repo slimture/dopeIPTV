@@ -824,6 +824,8 @@
   "queue_added": "Vimeongezwa {n}",
   "local_art_online": "Tafuta mabango ya albamu yaliyokosekana mtandaoni",
   "setting_nextup_lead": "Onyesha \"Kipindi kijacho\" kabla ya mwisho",
+  "setting_seek_step": "Hatua ya kuruka",
+  "setting_seek_step_hint": "Vitufe vya mishale na gurudumu la kipanya juu ya picha vinaruka kiasi gani katika filamu, kipindi au chaneli uliyorudisha nyuma",
   "setting_desktop_entry": "Onyesha kwenye menyu ya programu",
   "setting_desktop_entry_hint": "Huandika kianzishi katika ~/.local/share/applications. Kwenye Wayland, upau wa kazi pia husoma aikoni na jina la dirisha kutoka hapo. Ukiondoa alama, kiingizo huondolewa.",
   "desktop_entry_title": "Kuongeza kwenye menyu ya programu?",

@@ -824,6 +824,8 @@
   "queue_added": "{n} eklendi",
   "local_art_online": "Eksik albüm kapaklarını çevrimiçi ara",
   "setting_nextup_lead": "Bitmeden önce \"Sonraki bölüm\" göster",
+  "setting_seek_step": "Atlama adımı",
+  "setting_seek_step_hint": "Ok tuşlarının ve görüntünün üzerindeki fare tekerleğinin bir filmi, bölümü ya da geri sardığın bir kanalı ne kadar ilerletip geri aldığı",
   "setting_desktop_entry": "Uygulama menüsünde göster",
   "setting_desktop_entry_hint": "~/.local/share/applications içine bir başlatıcı yazar. Wayland'de görev çubuğu pencerenin simgesini ve adını da oradan okur. İşareti kaldırmak kaydı siler.",
   "desktop_entry_title": "Uygulama menüsüne eklensin mi?",

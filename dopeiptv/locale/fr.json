@@ -824,6 +824,8 @@
   "queue_added": "{n} ajoutés",
   "local_art_online": "Chercher les pochettes manquantes en ligne",
   "setting_nextup_lead": "Afficher « Épisode suivant » avant la fin",
+  "setting_seek_step": "Pas de navigation",
+  "setting_seek_step_hint": "De combien les flèches et la molette de la souris sur l’image avancent ou reculent dans un film, un épisode ou une chaîne en différé",
   "setting_desktop_entry": "Afficher dans le menu des applications",
   "setting_desktop_entry_hint": "Écrit un lanceur dans ~/.local/share/applications. Sous Wayland, c'est aussi de là que la barre des tâches tire l'icône et le nom de la fenêtre. Décocher supprime l'entrée.",
   "desktop_entry_title": "Ajouter au menu des applications ?",

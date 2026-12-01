@@ -824,6 +824,8 @@
   "queue_added": "{n} toegevoegd",
   "local_art_online": "Ontbrekende albumhoezen online opzoeken",
   "setting_nextup_lead": "\"Volgende aflevering\" tonen vóór het einde",
+  "setting_seek_step": "Spoelstap",
+  "setting_seek_step_hint": "Hoe ver de pijltjestoetsen en het muiswiel boven het beeld spoelen in een film, een aflevering of een teruggespoeld kanaal",
   "setting_desktop_entry": "Tonen in het programmamenu",
   "setting_desktop_entry_hint": "Schrijft een starter naar ~/.local/share/applications. Op Wayland haalt de taakbalk daar ook het pictogram en de naam van het venster vandaan. Uitvinken verwijdert het item weer.",
   "desktop_entry_title": "Toevoegen aan het programmamenu?",

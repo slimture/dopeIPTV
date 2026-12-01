@@ -824,6 +824,8 @@
   "queue_added": "Dodano {n}",
   "local_art_online": "Szukaj brakujących okładek online",
   "setting_nextup_lead": "Pokaż „Następny odcinek” przed końcem",
+  "setting_seek_step": "Krok przewijania",
+  "setting_seek_step_hint": "Jak daleko strzałki i kółko myszy nad obrazem przewijają film, odcinek lub cofnięty kanał",
   "setting_desktop_entry": "Pokaż w menu programów",
   "setting_desktop_entry_hint": "Zapisuje wpis programu w ~/.local/share/applications. W Waylandzie stamtąd pasek zadań pobiera też ikonę i nazwę okna. Odznaczenie usuwa wpis.",
   "desktop_entry_title": "Dodać do menu programów?",
