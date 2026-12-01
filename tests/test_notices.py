@@ -871,6 +871,14 @@ w.switch_mode("live")
 pump(30)
 hub, line, card, bell = w.notices, w._activity_line, w._decision_card, w._notice_bell
 hub.SHOW_AFTER_MS = hub.MIN_SHOWN_MS = 0
+# The window's own start work - the guide being prepared - comes late on a
+# loaded machine: waited for until nothing runs and the line has folded
+# away, whatever still runs then cancelled.
+deadline = time.monotonic() + 20
+while time.monotonic() < deadline:
+    pump(5)
+    if not hub.jobs() and line.isHidden() and w.pool.activeThreadCount() == 0:
+        break
 for j in hub.jobs():
     hub.cancel(j.token)
 pump(5)
