@@ -659,20 +659,28 @@ class HomeServer:
         except (TypeError, ValueError):
             return None
 
+    def _tuner_limit(self, pid: str) -> int | None:
+        """known_limit() as the tuners offered take it: the person's No limit
+        is no number of tuners - devices on the network (Plex, Jellyfin,
+        Channels DVR) schedule recordings by themselves, so it offers what
+        an account that says nothing does, and more only from the server
+        card's Tuners."""
+        n = self.known_limit(pid)
+        return None if n is not None and n >= connections.NO_LIMIT else n
+
     def limit(self, pid: str) -> int:
         if self.config.tuners:
             return self.config.tuners
-        return self.known_limit(pid) or 1
+        return self._tuner_limit(pid) or 1
 
     def total(self) -> int:
         if self.config.tuners:
             return self.config.tuners
-        # A source with no limit offers as many tuners as server mode may.
         return min(MAX_TUNERS, max(1, sum(min(MAX_TUNERS, self.limit(str(p["id"])))
                                           for p in self.served())))
 
     def auto_tuners(self) -> int:
-        return min(MAX_TUNERS, max(1, sum(min(MAX_TUNERS, self.known_limit(str(p["id"])) or 1)
+        return min(MAX_TUNERS, max(1, sum(min(MAX_TUNERS, self._tuner_limit(str(p["id"])) or 1)
                                           for p in self.served())))
 
     def _learn_limits(self) -> None:

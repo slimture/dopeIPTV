@@ -220,7 +220,8 @@ def test_a_second_channel_at_one_tuner_is_refused_without_a_connection(server):
 def test_the_limit_set_on_the_source_is_the_servers_too(server, monkeypatch):
     """The source's own page's connections at once (core/connections.own_limit)
     over what the provider says: the restream's channels and the tuners
-    offered; no limit offers as many tuners as server mode may."""
+    offered; No limit raises no tuners by itself - one, as for an account
+    that says nothing, and more only from the server card's Tuners."""
     from dopeiptv.core import connections as cn
     srv, host, _provider, _pool = server
     own = {"p1": {}}
@@ -231,8 +232,10 @@ def test_the_limit_set_on_the_source_is_the_servers_too(server, monkeypatch):
     own["p1"][cn.OWN_KEY] = "3"
     assert srv.limit("p1") == 3 and srv.total() == 3 and srv.auto_tuners() == 3
     own["p1"][cn.OWN_KEY] = cn.OWN_NONE
-    assert srv.limit("p1") == cn.NO_LIMIT
-    assert srv.total() == hs.MAX_TUNERS and srv.auto_tuners() == hs.MAX_TUNERS
+    assert srv.known_limit("p1") == cn.NO_LIMIT
+    assert srv.limit("p1") == 1 and srv.total() == 1 and srv.auto_tuners() == 1
+    srv.config.tuners = 4                           # the server card's Tuners
+    assert srv.limit("p1") == 4 and srv.total() == 4
 
 
 def test_a_channel_nobody_watches_gives_its_tuner_to_the_next(server):

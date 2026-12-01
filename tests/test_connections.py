@@ -160,3 +160,16 @@ def test_two_sources_of_one_account_and_their_own_limits():
     assert cn.account_own_limit(pls, acc, "d") is None       # Automatic
     pls[1]["options"] = {cn.OWN_KEY: "none"}
     assert cn.account_own_limit(pls, acc, "a") == 3          # a number over no limit
+
+
+def test_a_limit_from_another_computer_waits_for_a_look():
+    """conn_limit comes by sync or a backup only once the person has seen it
+    (core/backup.RISKY_SOURCE): No limit, or a higher number, changes when the
+    app asks before one more connection."""
+    from dopeiptv.core import backup, sync
+    from dopeiptv.ui import sync_review
+    assert cn.OWN_KEY in backup.RISKY_SOURCE and sync_review.labels_known()
+    taken, waits = sync.hold_back({"name": "N", "options": {cn.OWN_KEY: cn.OWN_NONE}},
+                                  {"name": "N"})
+    assert waits == {cn.OWN_KEY: cn.OWN_NONE}
+    assert cn.OWN_KEY not in (taken.get("options") or {})
