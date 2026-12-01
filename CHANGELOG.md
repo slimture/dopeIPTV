@@ -64,6 +64,22 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - The column under the video no longer shows how far a film got while that
   film plays: the player's own timeline says it, and moves - the bar under
   the poster stood still. Once it stops, how far it got now.
+- An episode's form under the video has a film's row: Favorite and Watch
+  later - its series', the form names the series - and Cast, as its menu
+  does. It had Play, Download and More alone; a series' page's own buttons
+  and the column's follow each other.
+- The filter in Series' header no longer keeps its ✕ while it is empty -
+  Movies' had none. The list's filter, emptied elsewhere, was put in the
+  header's field with its signals held, and Qt's clear button follows only
+  them; TV, Movies and Series now mirror it in one way, and the ✕ goes
+  with the text.
+- Linux: the dock and the menu show the icon picked on Settings >
+  Appearance. It went into the icon theme under the same name as the old
+  one, and GNOME's shell keeps an icon it has drawn by its name - so the
+  dock kept the old picture. Each picture now also goes in under a name of
+  its own, and the app's own menu entry is pointed at it a few seconds
+  later (once the shell can see it); the older ones go once nothing names
+  them. An entry another tool wrote is left as it is.
 - A download's question when the account is busy had no Cancel, and its ✕
   answered "When the connection is free": the download came anyway. Cancel
   and the ✕ now take it back - a download just asked for is cancelled, one

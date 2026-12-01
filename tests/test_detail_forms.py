@@ -389,6 +389,32 @@ w._film_progress = _real_progress
 w._overlay_state = _real_state
 del w.poster_art.get
 FakeTmdb.get_full = lambda self, title, kind, cb: None
+# -- an episode: a film's buttons - Favorite and Watch later its series', Cast its own -----
+series = {"series_id": 31, "name": "Some Show", "cover": ""}
+ep = {"id": "4401", "title": "Pilot", "episode_num": 1, "season": 1, "container_extension": "mkv"}
+w._md_begin(ep, "episode", series)
+assert not md.favorite.isHidden() and not md.later.isHidden() and not md.cast.isHidden()
+assert not md.favorite.isChecked() and not w.series_favs.is_favorite(31)
+md.favorite.click()
+assert w.series_favs.is_favorite(31) and md.favorite.isChecked()
+md.later.click()
+assert w.is_on_watchlist(series, "series") and md.later.isChecked()
+cast_to = []
+_real_cast = w._open_cast_dialog
+w._open_cast_dialog = lambda it, *a: cast_to.append((dict(it), w.series_ctx))
+md.cast.click()
+assert cast_to and cast_to[0][0]["id"] == "4401" and cast_to[0][1] is series, cast_to
+assert "_series_ctx" not in cast_to[0][0]
+w._open_cast_dialog = _real_cast
+md.favorite.click()
+md.later.click()
+assert not w.series_favs.is_favorite(31) and not w.is_on_watchlist(series, "series")
+# The series itself on its page: its Favorite, nothing to cast.
+w._md_begin({"name": "Some Show", "_kind": "episode", "_series_ctx": series}, "episode", series)
+assert not md.favorite.isHidden() and not md.later.isHidden() and md.cast.isHidden()
+# A local library's episode: none of them, as a local film.
+w._md_begin({"id": "x", "_path": "/v/a.mkv"}, "episode", {"name": "Local", "_local": True})
+assert md.favorite.isHidden() and md.later.isHidden() and md.cast.isHidden()
 # -- a channel: its programmes under their days, a booked one marked ----------------------
 ch = {"name": "Kanal Ett", "stream_id": 7, "stream_icon": "", "category_id": "x"}
 w._current_key = w._item_key(ch)

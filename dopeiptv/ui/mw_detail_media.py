@@ -118,7 +118,7 @@ class _DetailMediaMixin:
         md.set_head(title, self._md_line({}), "")
         self._md_rating_from(it, {})
         self._md_toggles()
-        md.set_extra(cast=kind == "vod" and it.get("stream_id") is not None,
+        md.set_extra(cast=self._md_castable(it, kind),
                      more=kind in ("vod", "series", "episode", "local"))
         if kind == "vod":
             self._md_film_state()
@@ -243,11 +243,36 @@ class _DetailMediaMixin:
         md.set_download(kind, fraction, words)
         md.set_state(state)
 
+    def _md_series_row(self) -> dict | None:
+        """An episode's series, where its favourite and watch later are
+        kept - the row Favorite and Watch later act on, as on the series'
+        own form; none for a local library's series."""
+        if self._md_kind != "episode":
+            return None
+        series = self._md_series or {}
+        if series.get("series_id") is None or series.get("_local"):
+            return None
+        return series
+
+    def _md_castable(self, it: dict, kind: str) -> bool:
+        """Cast for a film and an episode of a source, as on their menus -
+        not for a series, a local file or the series' own form on its page."""
+        if kind == "vod":
+            return it.get("stream_id") is not None
+        if kind == "episode":
+            return (it.get("id") is not None and not it.get("_path")
+                    and not (self._md_series or {}).get("_local"))
+        return False
+
     def _md_toggles(self) -> None:
         """Favorite and Watch later as their stores have them now - a
-        film's and a series'; an episode and a local file have neither."""
+        film's and a series'; an episode's are its series' (the form names
+        the series), a local file has neither."""
         it, kind = self._md_item or {}, self._md_kind
         md = self.media_detail
+        series = self._md_series_row()
+        if series is not None:
+            it, kind = series, "series"
         try:
             if kind == "vod" and it.get("stream_id") is not None:
                 md.set_toggles(self.movie_favs.is_favorite(it.get("stream_id")),
@@ -315,8 +340,11 @@ class _DetailMediaMixin:
         self._apply_play_icon()
 
     def _md_favorite(self, on: bool) -> None:
-        it = self._md_item or {}
-        section = FAV_SECTION.get(self._md_kind)
+        it, kind = self._md_item or {}, self._md_kind
+        series = self._md_series_row()
+        if series is not None:
+            it, kind = series, "series"
+        section = FAV_SECTION.get(kind)
         if section is None:
             return
         try:
@@ -327,9 +355,14 @@ class _DetailMediaMixin:
         except Exception:
             log.exception("detail: favourite not changed")
         self._md_toggles()
+        if series is not None:
+            self._sp_refresh()          # the series' page's own buttons too
 
     def _md_later(self, on: bool) -> None:
         it, kind = self._md_item or {}, self._md_kind
+        series = self._md_series_row()
+        if series is not None:
+            it, kind = series, "series"
         if kind not in FAV_SECTION:
             return
         try:
@@ -340,11 +373,24 @@ class _DetailMediaMixin:
         except Exception:
             log.exception("detail: watch later not changed")
         self._md_toggles()
+        if series is not None:
+            self._sp_refresh()          # the series' page's own buttons too
 
     def _md_cast(self) -> None:
         it = self._md_item
-        if isinstance(it, dict):
+        if not isinstance(it, dict):
+            return
+        if self._md_kind != "episode":
             self._open_cast_dialog(it)
+            return
+        # An episode as its menu casts it: its series the context.
+        ep = {k: v for k, v in it.items() if k not in ("_series_ctx", "_info_later")}
+        saved = self.series_ctx
+        self.series_ctx = self._md_series
+        try:
+            self._open_cast_dialog(ep)
+        finally:
+            self.series_ctx = saved
 
     def _md_more(self, at: QPoint) -> None:
         """The list's own menu for what the column shows - from a series'

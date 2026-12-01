@@ -637,6 +637,9 @@ class _SeriesPageMixin:
                     True, fav=self.series_favs.is_favorite(sid),
                     follow=self.followed.is_followed(sid),
                     later=self.is_on_watchlist(ctx, "series"))
+                # The column under the video shows them for an episode too.
+                if getattr(self, "_md_kind", None) == "episode":
+                    self._md_toggles()
         except Exception:
             log.exception("series page: the marks were not drawn again")
 

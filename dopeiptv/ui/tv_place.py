@@ -45,7 +45,7 @@ from ..i18n import tr
 from .media_cards import (
     BOLD, CH_PAD_X, CHANNEL_DENSITY, LINE_PX, SMALL_PX, STRIP_CARD_W, STRIP_GAP, TITLE_PX, Card, CardRow,
     NowNext, PageHeader, Pictures, _aligned, begin_paint, card_pills, channel_parts, clock, header_filter,
-    colour, initials_of, paint_bar, paint_picture, paint_pills, paint_ring, pill_height,
+    colour, initials_of, mirror_filter, paint_bar, paint_picture, paint_pills, paint_ring, pill_height,
     pill_metrics, pills_width, playing_fill, playing_ink, px_font, size_options, surface,
     then_text,
 )
@@ -747,10 +747,7 @@ class TvPlaceTop(QWidget):
 
     def set_filter_text(self, text: str) -> None:
         """The list's filter as typed elsewhere, without saying it back."""
-        if self.filter.text() != text:
-            self.filter.blockSignals(True)
-            self.filter.setText(text)
-            self.filter.blockSignals(False)
+        mirror_filter(self.filter, text)
 
     def set_recent(self, cards: list[Card]) -> None:
         if [c.key for c in cards] == self.recent.keys():

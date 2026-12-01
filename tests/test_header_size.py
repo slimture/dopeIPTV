@@ -242,3 +242,45 @@ def test_settings_sidebar_groups_stand_apart(app):
     # its hairline - the groups ran together.
     assert first == 20 and second == 40
     assert 0 < shell.nav.delegate.RULE_AT < second - nav.fontMetrics().height()
+
+
+def test_a_filter_emptied_from_the_list_drops_its_clear_button(app):
+    """TV's, Movies' and Series' header filters mirror the list's in one
+    way (media_cards.mirror_filter), never with their signals blocked: Qt's
+    clear button follows only the field's own textChanged, and Series'
+    header, emptied that way while it was hidden, kept its ✕ beside Movies'
+    without one."""
+    import pathlib
+    import time
+
+    from dopeiptv.ui.media_cards import PageHeader, header_filter, mirror_filter
+
+    def spin(ms):
+        end = time.time() + ms / 1000
+        while time.time() < end:
+            app.processEvents()
+            time.sleep(0.01)
+
+    def cross(f):
+        return [b for b in f.findChildren(QToolButton)
+                if b.isVisibleTo(f) and (b.property("opacity") or 0) > 0.01]
+
+    h = PageHeader("Series")
+    f = header_filter(h)
+    h.resize(700, 40)
+    h.show()
+    spin(50)
+    mirror_filter(f, "abc")
+    spin(300)
+    assert cross(f), "typed text shows the clear button"
+    h.hide()
+    mirror_filter(f, "")                         # the list emptied elsewhere
+    spin(300)
+    h.show()
+    spin(300)
+    assert f.text() == "" and not cross(f), "an empty filter kept its ✕"
+    root = pathlib.Path(__file__).resolve().parent.parent / "dopeiptv" / "ui"
+    for name in ("tv_place.py", "mw_place_films.py", "mw_place_series.py"):
+        text = (root / name).read_text(encoding="utf-8")
+        assert "mirror_filter(" in text, name
+        assert "filter.blockSignals" not in text and "f.blockSignals" not in text, name

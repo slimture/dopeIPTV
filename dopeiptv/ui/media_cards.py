@@ -2417,6 +2417,17 @@ def header_filter(header: "PageHeader") -> QLineEdit:
     return f
 
 
+def mirror_filter(field: QLineEdit, text: str) -> None:
+    """The list's filter as typed elsewhere, put in a header's filter
+    (TV's, Movies', Series'). Never with the field's signals blocked: Qt's
+    clear button follows only its own textChanged, and a field emptied with
+    them blocked kept its ✕ - Series' header had one beside Movies' without.
+    Said back it does nothing: the list's field holds that text already,
+    and a field set to the text it has says nothing."""
+    if field.text() != text:
+        field.setText(text)
+
+
 class PageHeader(QWidget):
     """A place's header, one line at one height: what the place shows (the
     category, the folder: ``set_title``) small and calm at its start, cut

@@ -47,7 +47,7 @@ from ..core import series_view as sv
 from ..core import source_load
 from ..core.log import log
 from ..i18n import tr
-from .media_cards import item_marks, size_options
+from .media_cards import item_marks, mirror_filter, size_options
 from .mw_sort import ORDER_WORDS, order_words
 from .series_place import SeriesCard, SeriesPlace
 
@@ -492,13 +492,8 @@ class _PlaceSeriesMixin:
 
     def _place_series_search_changed(self, text: str) -> None:
         place = self._place_series
-        if place is None or sip.isdeleted(place) or place.filter.text() == text:
-            return
-        place.filter.blockSignals(True)
-        try:
-            place.filter.setText(text)
-        finally:
-            place.filter.blockSignals(False)
+        if place is not None and not sip.isdeleted(place):
+            mirror_filter(place.filter, text)
 
     # -- the rows over the cards ------------------------------------------------------
 

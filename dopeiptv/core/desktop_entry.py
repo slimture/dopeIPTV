@@ -33,9 +33,16 @@ from .. import APP_NAME
 from .log import log
 
 ENTRY_NAME = "dopeiptv.desktop"
-# The window's app_id (app.setDesktopFileName). A compositor looks for a
-# file of exactly this name, so it is not ours to choose freely.
+# The window's app_id (app.setDesktopFileName) is the entry's name - a
+# compositor looks for a file of exactly that name. Its Icon= is free: the
+# plain name, until the app gives the icon theme's copy a name of its own
+# (ui/app_icon.install_icon, `note_icon`, `use_icon`).
 ICON_NAME = "dopeiptv"
+#: Written by us, for us: only an entry with this line is ever changed.
+MARK = "X-dopeIPTV-Generated=true"
+#: The theme icon a new entry names: the icon's own name once the app gave
+#: it one this run, else the plain name.
+_icon_name = ICON_NAME
 
 
 # The menu entry says it opens these links (Exec ... %u).
@@ -234,10 +241,10 @@ def describe() -> str:
     icons = _data_home() / "icons" / "hicolor"
     sizes = sorted(p.parent.parent.name
                    for p in icons.glob("*/apps/dopeiptv.png"))
-    return ("desktop entry: installed=%s can_offer=%s system_entry=%s "
-            "flatpak=%s exec=%s icons=%s path=%s"
-            % (is_installed(), can_offer(), system_entry_exists(),
-               _in_flatpak(), exec_command(),
+    return ("desktop entry: installed=%s ours=%s icon=%s can_offer=%s "
+            "system_entry=%s flatpak=%s exec=%s icons=%s path=%s"
+            % (is_installed(), is_ours(), icon_named() or "-", can_offer(),
+               system_entry_exists(), _in_flatpak(), exec_command(),
                ",".join(sizes) or "NONE", entry_path()))
 
 
@@ -270,7 +277,7 @@ def install() -> bool:
         # as with the entry the packages ship - two entries for the same app
         # that disagree about what it accepts is how they start drifting.
         f"Exec={quote_exec(cmd)} %u\n"
-        f"Icon={ICON_NAME}\n"
+        f"Icon={_icon_name}\n"
         "Terminal=false\n"
         "Categories=AudioVideo;Video;TV;\n"
         "Keywords=iptv;tv;xtream;epg;\n"
@@ -278,7 +285,7 @@ def install() -> bool:
         f"MimeType={LINK_MIME};\n"
         # Written by us, for us: the switch in Settings reads this back so
         # it never offers to remove an entry a package manager owns.
-        "X-dopeIPTV-Generated=true\n"
+        f"{MARK}\n"
     )
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -292,6 +299,85 @@ def install() -> bool:
     return True
 
 
+def note_icon(name: str) -> None:
+    """The theme icon an entry written from now on names (app_icon)."""
+    global _icon_name
+    _icon_name = name or ICON_NAME
+
+
+def _ours() -> str | None:
+    """Our own entry's text, None when there is none or it is not ours."""
+    try:
+        text = entry_path().read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    return text if MARK in text else None
+
+
+def is_ours() -> bool:
+    return _ours() is not None
+
+
+def icon_named() -> str | None:
+    """What our own entry's Icon= names, None without one."""
+    text = _ours()
+    if text is None:
+        return None
+    group = ""
+    for line in text.splitlines():
+        if line.startswith("["):
+            group = line.strip()
+        elif group == "[Desktop Entry]" and line.startswith("Icon="):
+            return line[len("Icon="):].strip() or None
+    return None
+
+
+def use_icon(name: str) -> bool:
+    """Our own entry's Icon= set to *name*, the icon theme's own name for
+    the icon picked (ui/app_icon.install_icon). A shell keeps an icon it
+    has drawn by its name: the same name with a new picture behind it stayed
+    the old picture in GNOME's dock, a new name is looked up afresh. An
+    entry anyone else wrote is never touched. True when it changed."""
+    text = _ours()
+    if text is None or not name or "\n" in name or "=" in name:
+        return False
+    lines = text.splitlines()
+    group, start, end, at = "", -1, len(lines), -1
+    for i, line in enumerate(lines):
+        if line.startswith("["):
+            if group == "[Desktop Entry]":
+                end = i
+                break
+            group = line.strip()
+            if group == "[Desktop Entry]":
+                start = i
+        elif group == "[Desktop Entry]" and line.startswith("Icon="):
+            at = i
+    if start < 0:
+        return False
+    if at >= 0:
+        if lines[at] == f"Icon={name}":
+            return False
+        lines[at] = f"Icon={name}"
+    else:
+        lines.insert(end, f"Icon={name}")
+    path = entry_path()
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        tmp.chmod(0o644)
+        os.replace(tmp, path)
+    except OSError as e:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        log.warning("desktop entry: could not set its icon: %s", e)
+        return False
+    log.info("desktop entry: its icon is now %s", name)
+    return True
+
+
 def take_links() -> bool:
     """An entry we wrote before dopeiptv:// links existed gets them: %u on
     its Exec line and the scheme. Ours only; True when it changed."""
@@ -300,7 +386,7 @@ def take_links() -> bool:
         text = path.read_text(encoding="utf-8")
     except OSError:
         return False
-    if "X-dopeIPTV-Generated=true" not in text or LINK_MIME in text:
+    if MARK not in text or LINK_MIME in text:
         return False
     lines = []
     for line in text.splitlines():
@@ -327,7 +413,7 @@ def remove() -> bool:
     try:
         if not path.exists():
             return True
-        if "X-dopeIPTV-Generated=true" not in path.read_text(
+        if MARK not in path.read_text(
                 encoding="utf-8", errors="replace"):
             log.info("desktop entry: %s was not written by us - left alone",
                      path)

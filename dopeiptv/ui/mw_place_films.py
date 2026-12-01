@@ -50,7 +50,7 @@ from ..core.log import log
 from ..core.profiles import adult_item
 from ..i18n import tr
 from .media_cards import (Card, CardDelegate, CardRow, CardView, PlacePage, header_filter, item_marks,
-                          size_options)
+                          mirror_filter, size_options)
 from .mw_pane_follow import from_pane
 from .series_cards import minutes_text
 from .theme import corner_radius
@@ -551,11 +551,8 @@ class _PlaceFilmsMixin:
             self.search.setText(text)            # the list's own filter
 
     def _pf_search_changed(self, text: str) -> None:
-        f = self._pf_filter
-        if f is not None and f.text() != text:
-            f.blockSignals(True)
-            f.setText(text)
-            f.blockSignals(False)
+        if self._pf_filter is not None:
+            mirror_filter(self._pf_filter, text)
 
     # -- the rows over the films ------------------------------------------------------
 

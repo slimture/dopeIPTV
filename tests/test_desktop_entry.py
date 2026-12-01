@@ -21,6 +21,7 @@ from dopeiptv.core import desktop_entry
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("XDG_DATA_DIRS", str(tmp_path / "nowhere"))
+    monkeypatch.setattr(desktop_entry, "_icon_name", desktop_entry.ICON_NAME)
     return tmp_path
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"),
@@ -39,8 +40,9 @@ def test_the_entry_points_at_the_appimage_not_the_mount(home, monkeypatch):
     # %u and the scheme: dopeiptv:// links open the app (core/commands.py).
     assert f"Exec={appimage} %u\n" in body
     assert "MimeType=x-scheme-handler/dopeiptv;\n" in body
-    # The icon name has to be the app_id, or Wayland never finds it.
-    assert "Icon=dopeiptv" in body
+    # The entry's name is the app_id (Wayland finds it by that); its icon is
+    # the plain name until the app gave the theme's copy one of its own.
+    assert "Icon=dopeiptv\n" in body
     assert desktop_entry.entry_path().name == "dopeiptv.desktop"
     assert desktop_entry.is_installed()
 
@@ -156,7 +158,13 @@ def _install_icon(monkeypatch):
     """Run the real install_icon against the patched XDG_DATA_HOME."""
     from dopeiptv.ui import app_icon
     monkeypatch.setattr(app_icon, "_png_bytes", lambda _icon, _size: _PNG)
+    monkeypatch.setattr(desktop_entry, "_icon_name", desktop_entry.ICON_NAME)
     app_icon.install_icon(object())
+
+
+def _own() -> str:
+    from dopeiptv.ui import app_icon
+    return app_icon.own_name(_PNG)
 
 
 def test_a_stale_icon_cache_is_dropped_so_the_icon_can_be_seen(
@@ -174,6 +182,7 @@ def test_a_stale_icon_cache_is_dropped_so_the_icon_can_be_seen(
         d = theme / f"{size}x{size}" / "apps"
         d.mkdir(parents=True)
         (d / "dopeiptv.png").write_bytes(_PNG)
+        (d / f"{_own()}.png").write_bytes(_PNG)
     cache = theme / "icon-theme.cache"
     cache.write_bytes(b"")
     os.utime(cache, (0, 0))          # long predates the icons
@@ -190,9 +199,10 @@ def test_a_current_icon_cache_is_left_alone(tmp_path, monkeypatch):
     for size in (256, 128, 64, 48, 32):
         d = theme / f"{size}x{size}" / "apps"
         d.mkdir(parents=True)
-        p = d / "dopeiptv.png"
-        p.write_bytes(_PNG)
-        os.utime(p, (1000, 1000))
+        for name in ("dopeiptv", _own()):
+            p = d / f"{name}.png"
+            p.write_bytes(_PNG)
+            os.utime(p, (1000, 1000))
     cache = theme / "icon-theme.cache"
     cache.write_bytes(b"")
     os.utime(cache, (2000, 2000))    # newer than the icons
@@ -200,6 +210,83 @@ def test_a_current_icon_cache_is_left_alone(tmp_path, monkeypatch):
     _install_icon(monkeypatch)
     assert cache.exists(), "a cache that postdates the icons was removed"
 
+
+
+# ------------------------------------------- the icon's own name (#348) ---
+
+def _ours(home, icon="dopeiptv", mark=True):
+    path = desktop_entry.entry_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("[Desktop Entry]\nType=Application\nName=dopeIPTV\n"
+                    f"Exec=/x/dopeIPTV.AppImage %u\nIcon={icon}\n"
+                    + ("X-dopeIPTV-Generated=true\n" if mark else "")
+                    + "\n[Desktop Action New]\nName=New\nIcon=keep-me\n",
+                    encoding="utf-8")
+    return path
+
+
+def test_our_entry_is_pointed_at_the_icons_own_name(home):
+    """GNOME's shell keeps an icon it has drawn by its name: a new picture
+    under the old name stayed the old picture in the dock. Our own entry's
+    Icon= names the picture's own name, its other groups untouched."""
+    path = _ours(home)
+    assert desktop_entry.icon_named() == "dopeiptv"
+    assert desktop_entry.use_icon("dopeiptv-0123456789ab") is True
+    text = path.read_text(encoding="utf-8")
+    assert "\nIcon=dopeiptv-0123456789ab\n" in text and "Icon=keep-me" in text
+    assert desktop_entry.icon_named() == "dopeiptv-0123456789ab"
+    assert desktop_entry.use_icon("dopeiptv-0123456789ab") is False     # already
+    assert "desktop entry: installed=True ours=True icon=dopeiptv-0123456789ab" \
+        in desktop_entry.describe()
+
+
+def test_an_entry_anyone_else_wrote_keeps_its_icon(home):
+    path = _ours(home, mark=False)
+    before = path.read_text(encoding="utf-8")
+    assert desktop_entry.use_icon("dopeiptv-0123456789ab") is False
+    assert path.read_text(encoding="utf-8") == before
+    assert desktop_entry.icon_named() is None
+    assert desktop_entry.use_icon("bad\nExec=evil") is False
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"),
+                    reason=".desktop entries and their Exec quoting are Linux's")
+def test_a_new_entry_names_the_icons_own_name(home, monkeypatch):
+    appimage = home / "dopeIPTV.AppImage"
+    appimage.write_text("")
+    monkeypatch.setenv("APPIMAGE", str(appimage))
+    desktop_entry.note_icon("dopeiptv-0123456789ab")
+    assert desktop_entry.install() is True
+    assert "\nIcon=dopeiptv-0123456789ab\n" in desktop_entry.entry_path().read_text(
+        encoding="utf-8")
+
+
+def test_the_icon_goes_in_under_its_own_name_and_the_entry_follows(home, monkeypatch):
+    """Both names in every size; the entry pointed at the own name a moment
+    later, and an older own name taken away once nothing names it."""
+    from dopeiptv.ui import app_icon
+    asked = []
+    monkeypatch.setattr(app_icon, "_png_bytes", lambda _icon, size: b"png%d" % size)
+    monkeypatch.setattr(app_icon, "_relink_soon", asked.append)
+    theme = home / "data" / "icons" / "hicolor"
+    old = theme / "64x64" / "apps" / "dopeiptv-aaaaaaaaaaaa.png"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"old")
+    stranger = old.with_name("dopeiptv-notours.png")
+    stranger.write_bytes(b"x")
+    path = _ours(home, icon="dopeiptv-aaaaaaaaaaaa")
+    assert app_icon.install_icon(object()) is True
+    name = app_icon.own_name(b"png256")
+    assert asked == [name]
+    for size in (256, 128, 64, 48, 32):
+        folder = theme / f"{size}x{size}" / "apps"
+        assert (folder / "dopeiptv.png").read_bytes() == b"png%d" % size
+        assert (folder / f"{name}.png").read_bytes() == b"png%d" % size
+    assert old.exists()                       # the entry still names it
+    app_icon._relink(name)
+    assert f"\nIcon={name}\n" in path.read_text(encoding="utf-8")
+    assert not old.exists() and stranger.exists()
+    assert (theme / "64x64" / "apps" / f"{name}.png").exists()
 
 
 def test_the_offer_is_a_link_not_a_dialog_over_the_window(monkeypatch):
