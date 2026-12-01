@@ -352,12 +352,9 @@ def _backup_file(tmp_path) -> str:
 
 
 def test_the_backup_path_stages_and_offers_quit(qapp, tmp_path, site, monkeypatch):
-    from PyQt6.QtWidgets import QFileDialog
-
-    from dopeiptv.ui import dialogs
+    from dopeiptv.ui import dialogs, file_pick
     files = {"open": _backup_file(tmp_path)}
-    monkeypatch.setattr(QFileDialog, "getOpenFileName",
-                        staticmethod(lambda *a, **k: (files["open"], "")))
+    monkeypatch.setattr(file_pick, "open_file", lambda *a, **k: files["open"])
     pending = tmp_path / "pending.json"
     monkeypatch.setattr(backup, "pending_path", lambda folder=None: str(pending))
     answer = {"choice": "replace"}
@@ -399,16 +396,14 @@ def test_an_encrypted_backup_asks_its_password_then_stages(qapp, tmp_path, site,
     """A backup with a password: asked for (a wrong one says so, asks
     again), opened, then as any backup - shown, staged, Quit offered.
     Cancelled at the question: nothing said, nothing staged."""
-    from PyQt6.QtWidgets import QFileDialog
-
-    from dopeiptv.ui import backup_dialogs, dialogs
+    from dopeiptv.ui import backup_dialogs, dialogs, file_pick
     src = QSettings(str(tmp_path / "src.ini"), QSettings.Format.IniFormat)
     src.setValue("playlists", json.dumps([dict(PROVIDER, id="b1")]))
     src.setValue("theme", "nord")
     path = str(tmp_path / "locked.json")
     backup.write(path, backup.lock(backup.collect({"main": src}, "1.6.9"), "hemligt",
                                    backup.MIN_ROUNDS))
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (path, "")))
+    monkeypatch.setattr(file_pick, "open_file", lambda *a, **k: path)
     pending = tmp_path / "pending.json"
     monkeypatch.setattr(backup, "pending_path", lambda folder=None: str(pending))
     answers = {"pw": ["fel", "hemligt"]}
@@ -447,12 +442,9 @@ def test_an_encrypted_backup_asks_its_password_then_stages(qapp, tmp_path, site,
 
 
 def test_a_backups_playlists_alone_load_as_after_connect(qapp, tmp_path, site, monkeypatch):
-    from PyQt6.QtWidgets import QFileDialog
-
-    from dopeiptv.ui import dialogs
+    from dopeiptv.ui import dialogs, file_pick
     path = _backup_file(tmp_path)
-    monkeypatch.setattr(QFileDialog, "getOpenFileName",
-                        staticmethod(lambda *a, **k: (path, "")))
+    monkeypatch.setattr(file_pick, "open_file", lambda *a, **k: path)
 
     def exec_(dlg):
         dlg.add.setChecked(True)

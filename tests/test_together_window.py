@@ -38,7 +38,7 @@ app.processEvents()
 label = tr("together_title") + "…"
 assert any(a.text() == label for a in w.findChildren(type(w.menuBar().actions()[0]))), "menu entry"
 if w.player is not None:
-    assert any(lbl() == label for lbl, _act in w.player.extra_options), w.player.extra_options
+    assert any(e[0]() == label for e in w.player.extra_options), w.player.extra_options
 
 hub = Hub()
 w._together_relay_for = lambda room, me: FakeRelay(hub, me)

@@ -30,7 +30,6 @@ w = MainWindow(DemoClient(), s, PlaylistStore(s))
 p = w.player
 assert p is not None
 p.current_url = "http://example.invalid/live/1.ts"
-p.extra_options.append((lambda: "Watch together…", lambda: None))
 
 def groups(menu):
     out, cur = [], []
@@ -52,7 +51,7 @@ want = [
     [tr("opt_audio_track"), tr("opt_audio_delay"), tr("night_mode"), tr("eq_title"), tr("vis_title")],
     [tr("opt_subtitles")],
     [tr("opt_aspect_ratio"), tr("opt_video")],
-    [tr("ctx_cast_to_chromecast"), tr("mv_add"), "Watch together…"],
+    [tr("ctx_cast_to_chromecast"), tr("mv_add"), w._together_menu_text()],
     [tr("opt_sleep_timer")],
     [tr("opt_network_buffer"), tr("opt_stats_for_nerds")],
     [w.settings_link_text("audio")],

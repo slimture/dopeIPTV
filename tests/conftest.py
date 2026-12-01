@@ -137,3 +137,21 @@ def _no_cast_source_left():
     yield
     from dopeiptv.core import nerd
     nerd.set_cast_source(None)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_file_dialog(monkeypatch):
+    """A file dialog that really opens in a test waits for a person who is
+    not there, and the whole run hung on one (ui/file_pick.py's picker,
+    stubbed the old way). It fails at once instead: a test stubs
+    file_pick.folder / open_file / open_files / save_file."""
+    try:
+        from PyQt6.QtWidgets import QFileDialog
+    except ImportError:
+        yield
+        return
+
+    def opened(self, *a, **k):
+        raise AssertionError("a real file dialog opened in a test: stub ui/file_pick.py")
+    monkeypatch.setattr(QFileDialog, "exec", opened)
+    yield
