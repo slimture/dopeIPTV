@@ -196,27 +196,30 @@ def test_tv_modes_posters_grow_and_shrink(app):
 
 def test_tv_modes_info_bar_follows_the_picture(app):
     from dopeiptv.ui.tv_widgets import TvInfoBar
-    host = QWidget()
+    # The bar lies over the player, a child widget. A top-level here is
+    # held to the screen's size - 800 x 800 when an earlier test made the
+    # QApplication on the offscreen platform's own screen - so it never
+    # grew to 1600 wide (the look-ahead's "718 > 718"); a child is not.
+    window = QWidget()
+    window.resize(2000, 1200)
+    host = QWidget(window)
     host.resize(400, 300)
-    host.show()
+    window.show()
     bar = TvInfoBar(host)
     bar.show()
     app.processEvents()
     first = bar.geometry()
     host.resize(1600, 900)                            # the picture goes full screen
-    app.processEvents()
     after = bar.geometry()
     assert after.width() > first.width()
-    want = QRect(host.rect())
-    assert after.bottom() <= want.bottom() and after.width() == int(want.width() * 0.9) + 1 \
-        or after.width() == want.width() - 2 * int(want.width() * 0.05)
+    assert after.width() == 1600 - 2 * int(1600 * 0.05)
+    assert after.bottom() <= QRect(host.rect()).bottom()
     # Hidden, it is placed again as it shows.
     bar.hide()
     host.resize(1000, 600)
     bar.show()
-    app.processEvents()
     assert bar.geometry().width() == 1000 - 2 * int(1000 * 0.05)
-    host.deleteLater()
+    window.deleteLater()
 
 
 def test_settings_sidebar_groups_stand_apart(app):

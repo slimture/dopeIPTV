@@ -179,7 +179,8 @@ def test_cancel_reaches_the_producer_where_it_can_stop(app):
     stopped = []
     a = hub.start("Scanning the network…", cancel=lambda: stopped.append("scan"))
     b = hub.start("Loading guide…")
-    _spin(app, secs=0.02)
+    # Both shown (a fixed 20 ms was too short on a busy machine).
+    assert _spin(app, lambda: {a, b} <= {t for e in hub.entries() for t in e.tokens})
     by = {e.tokens[0]: e for e in hub.entries()}
     assert by[a].cancellable and not by[b].cancellable
     assert not hub.request_cancel([b]) and hub.alive(b)  # no way to stop it
