@@ -317,6 +317,7 @@ GitHub Action, a build runner, GitHub itself - or the release key.
 | A Mac app that is not ours as the next update | `core/macupdate.py`: Solecraft AB's Team ID and Apple's notarisation checked before anything is replaced |
 | A new dependency slipped in | AGENTS.md rule 10: a reason in its commit and a pinned version |
 | A changed yt-dlp download, or its checksum list swapped beside it | `tools/ytdlp_pin.py` in `release.yml`'s `ytdlp-pin` job: the release's `SHA2-256SUMS` checked with `gpgv` against yt-dlp's own key (`packaging/yt-dlp-signing-key.asc`, its fingerprint in `core/ytdlp_pin.py`), the SHA-256s written into the app's signed release; the app installs only those bytes and runs only a copy it marked itself (`core/ytdlp.py`: `install`, `own_copy`) |
+| A changed package or tool in a build job that changes a release's files | The build jobs have read rights alone and hand their files on; the publish job, which builds, installs and starts nothing of theirs, attaches them (`release.yml`, `publish`; `tests/test_nightly_workflow.py`) |
 | The update key taken from a build job that ran a changed package or tool | The build jobs never get it: they sign their manifest with `DOPEIPTV_BUILD_KEY`, which signs nothing else (`tools/build_manifest.py`, `BUILD_KEYS`) |
 
 **What is left.**

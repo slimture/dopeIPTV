@@ -9,6 +9,11 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- Releases: no job that builds, installs a build tool or starts the app
+  may write to a release any more - they hand their files on, and one
+  publish job that runs nothing of theirs attaches them (an outside review
+  of 1.7.1). A .dmg rebuilt for a release is checked in its own job and
+  replaced by the publish job.
 - A guide cut short on its way - a provider's answer that stopped at
   64 KiB - no longer takes the place of the guide on disk. It was kept
   before it was read, so the next start had a broken copy and the parse

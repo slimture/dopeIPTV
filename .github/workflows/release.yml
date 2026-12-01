@@ -1,14 +1,16 @@
 name: Release
 
 # Build the installable packages and attach them to the GitHub Release when a
-# version tag (e.g. v0.3.0) is pushed. Each job uploads its own assets, so a
-# failure in one format never blocks the others.
+# version tag (e.g. v0.3.0) is pushed. Each build job builds and tests its
+# own format and hands its files on; the publish job, which builds and runs
+# nothing, attaches what came - a failure in one format never blocks the
+# others.
 #
 # nightly.yml calls this same workflow for the test builds of the testing
 # branch, with nightly_version set (1.4.0.123): every job then stamps that
 # version into the app before it builds, and nothing is attached here - the
-# Attach steps only fire on a tag; nightly.yml publishes the artifacts as a
-# pre-release itself.
+# publish job runs on a tag (by hand on a branch it only lists what it
+# would attach); nightly.yml publishes the artifacts as a pre-release itself.
 on:
   push:
     tags:
@@ -35,10 +37,11 @@ on:
         required: false
         default: ""
 
-# Read-only unless a job says otherwise. Each build job attaches its own
-# packages to the release (contents: write, used on a tag); the update key is
-# handed only to the checksums job, which builds nothing (docs/MAINTAINING.md,
-# "The release key").
+# Read-only unless a job says otherwise. No job that builds, installs a build
+# tool or starts the app may write to the release: they hand their files on,
+# and the publish job alone - which runs nothing of theirs - attaches them
+# (contents: write). The update key is handed only to the checksums job,
+# which builds nothing (docs/MAINTAINING.md, "The release key").
 permissions:
   contents: read
 
@@ -76,7 +79,7 @@ jobs:
     needs: ytdlp-pin
     name: sdist + wheel (pipx / PyPI)
     permissions:
-      contents: write      # attaches its packages to the release (on a tag)
+      contents: read       # hands its files on; the publish job attaches them
     if: ${{ (inputs.replace_macos_dmg || '') == '' }}
     # Pinned, not ubuntu-latest: that label moves to Ubuntu 26.04 from
     # 2026-10-19, and a release must not meet a new image unannounced.
@@ -191,8 +194,8 @@ jobs:
             libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xkb1
           python -m venv /tmp/smoke
           # pip by its hash, the wheel's dependencies as the release pins
-          # them - this job may attach to the release, so nothing it runs
-          # comes from PyPI unpinned (an outside review of 1.7.1). The pins
+          # them - nothing a release's job runs comes from PyPI unpinned (an
+          # outside review of 1.7.1). The pins
           # carry hashes, which turns hash checking on for everything, so
           # the wheel just built goes in by its own hash too.
           /tmp/smoke/bin/pip install --require-hashes -r packaging/requirements-pip.txt
@@ -203,12 +206,6 @@ jobs:
           # Every shipped language must load from the installed wheel - a
           # packaging slip here silently collapses the picker to English.
           /tmp/smoke/bin/python -c 'from dopeiptv.i18n import LANGUAGES, _NATIVE_NAMES; missing=[c for c in _NATIVE_NAMES if c not in LANGUAGES]; assert not missing, f"languages missing from wheel: {missing}"; print(f"wheel languages OK: {len(LANGUAGES)} loaded")'
-      - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60   # v3.0.5
-        with:
-          files: dist/*
-          body_path: RELEASE_NOTES.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: python-dist
@@ -219,7 +216,7 @@ jobs:
     needs: ytdlp-pin
     name: AppImage + .deb (${{ matrix.arch }})
     permissions:
-      contents: write      # attaches its packages to the release (on a tag)
+      contents: read       # hands its files on; the publish job attaches them
     if: ${{ (inputs.replace_macos_dmg || '') == '' }}
     strategy:
       fail-fast: false
@@ -837,14 +834,6 @@ jobs:
           sudo apt-get install -y ./dopeiptv_*.deb
           self_check "$(command -v dopeiptv)" deb
           launch_and_check "$(command -v dopeiptv)" deb
-      - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60   # v3.0.5
-        with:
-          files: |
-            *.AppImage
-            *.deb
-          body_path: RELEASE_NOTES.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: linux-bundle-${{ matrix.arch }}
@@ -878,7 +867,7 @@ jobs:
     name: macOS .dmg (${{ matrix.arch }})
     environment: macos-signing
     permissions:
-      contents: write      # attaches its packages to the release (on a tag)
+      contents: read       # hands its files on; the publish job attaches them
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -1517,20 +1506,11 @@ jobs:
           fi
           kill "$OPEN_PID" 2>/dev/null || true
           echo "::endgroup::"
-      - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60   # v3.0.5
-        with:
-          files: '*.dmg'
-          body_path: RELEASE_NOTES.md
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
-        with:
-          name: macos-dmg-${{ matrix.arch }}
-          path: '*.dmg'
-      - name: Replace the .dmg on the published release
+      - name: A replacement is the release's own version, signed
+        # Checked here, before the .dmg is handed on: the publish job
+        # replaces the release's .dmg only once this job passed.
         if: ${{ (inputs.replace_macos_dmg || '') != '' }}
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.replace_macos_dmg }}
         run: |
           V=${{ steps.v.outputs.version }}
@@ -1542,9 +1522,11 @@ jobs:
             echo "::error::not signed with the Developer ID: nothing replaced"
             exit 1
           fi
-          gh release upload "$TAG" "dopeIPTV-${V}-macOS-${{ matrix.arch }}.dmg" \
-            --clobber --repo "${{ github.repository }}"
-          echo "Replaced dopeIPTV-${V}-macOS-${{ matrix.arch }}.dmg on ${TAG}."
+          echo "dopeIPTV-${V}-macOS-${{ matrix.arch }}.dmg is handed on to replace the one on ${TAG}."
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: macos-dmg-${{ matrix.arch }}
+          path: '*.dmg'
       - name: Remove the signing keychain
         if: always() && steps.sign.outputs.keychain != ''
         run: security delete-keychain "${{ steps.sign.outputs.keychain }}" || true
@@ -1558,7 +1540,7 @@ jobs:
     needs: ytdlp-pin
     name: Windows (${{ matrix.arch }})
     permissions:
-      contents: write      # attaches its packages to the release (on a tag)
+      contents: read       # hands its files on; the publish job attaches them
     if: ${{ (inputs.replace_macos_dmg || '') == '' }}
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
@@ -2005,19 +1987,20 @@ jobs:
           cp packaging/WINDOWS-README.txt "dist/dopeiptv/README.txt"
           ( cd dist && 7z a "../dopeIPTV-${V}-windows-${{ matrix.arch }}.zip" dopeiptv )
           ls -la *.zip
-      # Public release: attach the portable zip when a version tag is pushed.
-      # (Unzip once -> a runnable dopeiptv\ folder; the README covers
-      # SmartScreen, the shortcut, and full removal.) The Linux/macOS jobs run
-      # independently and attach their own assets, so a Windows failure marks
-      # the run red without removing those.
-      - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60   # v3.0.5
+      # A release's files, for the publish job to attach: the portable zip
+      # (unzip once -> a runnable dopeiptv\ folder; the README covers
+      # SmartScreen, the shortcut, and full removal) and the installer. The
+      # Linux/macOS jobs hand theirs on independently, so a Windows failure
+      # marks the run red without removing those.
+      - name: The release's files, handed on
+        if: ${{ startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && (inputs.nightly_version || '') == '') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
-          files: |
+          name: release-windows-${{ matrix.arch }}
+          retention-days: 3
+          path: |
             *.zip
             *-setup.exe
-          body_path: RELEASE_NOTES.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
           name: dopeIPTV-windows-setup-${{ matrix.arch }}
@@ -2040,7 +2023,7 @@ jobs:
     needs: ytdlp-pin
     name: Flatpak
     permissions:
-      contents: write      # attaches its packages to the release (on a tag)
+      contents: read       # hands its files on; the publish job attaches them
     if: ${{ (inputs.replace_macos_dmg || '') == '' }}
     # Only the host: the build runs in the container below. Pinned for the
     # same reason as python-dist.
@@ -2239,15 +2222,115 @@ jobs:
           V="${GITHUB_REF_NAME#v}"
           mv dopeIPTV.flatpak "dopeIPTV-${V}.flatpak"
           echo "BUNDLE=dopeIPTV-${V}.flatpak" >> "$GITHUB_ENV"
+      - name: The release's files, handed on
+        if: ${{ startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && (inputs.nightly_version || '') == '') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: release-flatpak
+          retention-days: 3
+          path: ${{ env.BUNDLE || 'dopeIPTV.flatpak' }}
+
+  # ------------------------------------------------------------- publish ---
+  # The one job that may write to the release's files. It builds nothing,
+  # installs nothing and starts nothing of the release's: it fetches what
+  # the build jobs handed on and attaches it. The build jobs build, install
+  # their tools and start the app with read rights alone, so a build tool
+  # that was tampered with never holds a token that could change a
+  # release's files (from an outside review of 1.7.1). What did not build
+  # is not attached, the rest is - a failed format still marks the run red.
+  # A .dmg rebuilt for a published release replaces the one there, once its
+  # job checked it is that release's own and signed. By hand on a branch
+  # (workflow_dispatch) it lists what it would attach and attaches nothing.
+  publish:
+    name: Attach to the release
+    needs: [python-dist, linux-bundle, macos-dmg, windows-zip, flatpak]
+    if: ${{ !cancelled() && (startsWith(github.ref, 'refs/tags/') || (inputs.replace_macos_dmg || '') != '' || (github.event_name == 'workflow_dispatch' && (inputs.nightly_version || '') == '')) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write      # attaches the release's files (on a tag)
+    env:
+      REPLACE: ${{ inputs.replace_macos_dmg || '' }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+        with:
+          persist-credentials: false
+      - name: The wheel and the source package
+        if: ${{ env.REPLACE == '' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: python-dist
+          path: handed/python
+      - name: The AppImages and the .debs
+        if: ${{ env.REPLACE == '' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          pattern: linux-bundle-*
+          path: handed/linux
+      - name: The .dmgs
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          pattern: macos-dmg-*
+          path: handed/macos
+      - name: Windows' zips and installers
+        if: ${{ env.REPLACE == '' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          pattern: release-windows-*
+          path: handed/windows
+      - name: The Flatpak
+        if: ${{ env.REPLACE == '' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: release-flatpak
+          path: handed/flatpak
+      - name: The release's files
+        id: files
+        env:
+          MACOS: ${{ needs.macos-dmg.result }}
+        run: |
+          mkdir -p release
+          take() { find "handed/$1" -type f \( "${@:2}" \) -exec cp {} release/ \; 2>/dev/null || true; }
+          if [ -n "$REPLACE" ]; then
+            # Only once every .dmg passed its job's check (version, signature).
+            if [ "$MACOS" != success ]; then
+              echo "::error::the macOS build did not pass: nothing replaced"
+              exit 1
+            fi
+            take macos -name '*.dmg'
+          else
+            take python -name '*.whl' -o -name '*.tar.gz'
+            take linux -name '*.AppImage' -o -name '*.deb'
+            take macos -name '*.dmg'
+            take windows -name '*.zip' -o -name '*-setup.exe'
+            take flatpak -name '*.flatpak'
+          fi
+          ls -la release
+          (cd release && sha256sum -- *) || true
+          if [ -z "$(ls -A release)" ]; then
+            echo "::error::nothing to attach: no build handed its files on"
+            exit 1
+          fi
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60   # v3.0.5
         with:
-          files: ${{ env.BUNDLE }}
+          files: release/*
           body_path: RELEASE_NOTES.md
+      - name: Replace the .dmg on the published release
+        if: ${{ env.REPLACE != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$REPLACE" release/*.dmg --clobber --repo "$GITHUB_REPOSITORY"
+          echo "Replaced on ${REPLACE}: $(cd release && ls *.dmg | paste -sd ' ')"
 
   # ------------------------------------------------------------ checksums ---
-  # Once every job has attached its files: the list of the release's files
+  # Once the publish job has attached the files: the list of the release's files
   # and their SHA-256 (SHA256SUMS), signed with dopeIPTV's key
   # (tools/sign_sums.py, the Actions secret DOPEIPTV_UPDATE_KEY). The app
   # installs an update only when its file is on a list signed so
@@ -2280,8 +2363,8 @@ jobs:
         run: python tools/audit_deps.py
 
   checksums:
-    needs: [python-dist, linux-bundle, macos-dmg, windows-zip, flatpak, audit]
-    if: ${{ !cancelled() && needs.audit.result == 'success' && (startsWith(github.ref, 'refs/tags/') || (inputs.replace_macos_dmg || '') != '') }}
+    needs: [publish, audit]
+    if: ${{ !cancelled() && needs.audit.result == 'success' && needs.publish.result == 'success' && (startsWith(github.ref, 'refs/tags/') || (inputs.replace_macos_dmg || '') != '') }}
     runs-on: ubuntu-24.04
     environment: release-signing
     permissions:

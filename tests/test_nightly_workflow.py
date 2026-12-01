@@ -31,16 +31,40 @@ def test_the_release_workflow_can_be_called_with_a_nightly_version():
              "      - name: Nightly version\n"
              "        if: ${{ inputs.nightly_version }}\n")
     assert RELEASE.count(stamp) == 5
-    # The other three checkouts are the checksums job's, the ytdlp-pin
-    # job's and the audit's, which build nothing.
-    assert RELEASE.count("uses: actions/checkout@") == len(checkouts) == 8
+    # The other four checkouts are the publish job's, the checksums job's,
+    # the ytdlp-pin job's and the audit's, which build nothing.
+    assert RELEASE.count("uses: actions/checkout@") == len(checkouts) == 9
 
 
 def test_a_release_still_attaches_only_on_a_tag():
     attaches = RELEASE.count("- name: Attach to release")
     guarded = RELEASE.count("- name: Attach to release\n"
                             "        if: startsWith(github.ref, 'refs/tags/')")
-    assert attaches == guarded == 5
+    assert attaches == guarded == 1
+    assert "- name: Attach to release" in _jobs(RELEASE)["publish"]
+
+
+def test_no_job_that_builds_may_write_to_the_release():
+    """The build jobs build, install their tools and start the app with
+    read rights alone and hand their files on; the publish job - which runs
+    nothing of theirs - attaches them, and the checksums job signs (an
+    outside review of 1.7.1)."""
+    jobs = _jobs(RELEASE)
+    writers = sorted(name for name, body in jobs.items() if "contents: write" in body)
+    assert writers == ["checksums", "publish"], writers
+    for build in ("python-dist", "linux-bundle", "macos-dmg", "windows-zip", "flatpak"):
+        assert "contents: read" in jobs[build], build
+        assert "action-gh-release" not in jobs[build] and "gh release" not in jobs[build], build
+    publish = jobs["publish"]
+    assert "needs: [python-dist, linux-bundle, macos-dmg, windows-zip, flatpak]" in publish
+    for ran in ("pip install", "npm ", "python -m", "apt-get", "make "):
+        assert ran not in publish, ran
+    assert "persist-credentials: false" in publish
+    # What only a release needs is handed on for it - never for a test build.
+    handed = "${{ startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && (inputs.nightly_version || '') == '') }}"
+    assert RELEASE.count("- name: The release's files, handed on\n        if: " + handed) == 2
+    assert "needs: [publish, audit]" in jobs["checksums"]
+    assert "needs.publish.result == 'success'" in jobs["checksums"]
 
 
 def test_nightly_publishes_a_pre_release_the_app_reads():
@@ -92,9 +116,16 @@ def test_a_macos_rebuild_replaces_only_the_dmg_of_the_same_app():
     skip = "    if: ${{ (inputs.replace_macos_dmg || '') == '' }}\n"
     assert RELEASE.count(skip) == 4
     assert 'git diff --quiet "$TAG" HEAD -- dopeiptv requirements.txt' in RELEASE
-    # The .dmg, and the checksum list signed again after it (checksums job).
-    assert RELEASE.count('gh release upload "$TAG"') == 2
-    assert 'if [ "$TAG" != "v${V}" ]; then' in RELEASE
+    # The .dmg checked in its own job, put on the release by the publish
+    # job alone once the macOS job passed, and the checksum list signed
+    # again after it (checksums job).
+    jobs = _jobs(RELEASE)
+    assert 'if [ "$TAG" != "v${V}" ]; then' in jobs["macos-dmg"]
+    check = jobs["macos-dmg"].index("- name: A replacement is the release's own version, signed")
+    assert check < jobs["macos-dmg"].index("name: macos-dmg-${{ matrix.arch }}")
+    assert 'gh release upload "$REPLACE" release/*.dmg --clobber' in jobs["publish"]
+    assert 'if [ "$MACOS" != success ]; then' in jobs["publish"]
+    assert RELEASE.count('gh release upload "$TAG"') == 1
 
 
 def test_a_test_build_lists_its_changes_since_the_newest_release():

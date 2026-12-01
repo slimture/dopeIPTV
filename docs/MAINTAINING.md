@@ -35,7 +35,8 @@ module map in one page) and [`ARCHITECTURE.md`](ARCHITECTURE.md).
 **No other branches on GitHub**, not even for an experiment: a pushed
 branch runs workflows and leaves artifacts behind. To try the release
 build without tagging, run `release.yml` by hand (`workflow_dispatch`) on
-`testing` - the "Attach to release" steps only run on a tag.
+`testing` - the publish job attaches only on a tag; run by hand it lists
+what it would attach, with each file's SHA-256, and attaches nothing.
 
 | Path | What |
 |---|---|
@@ -110,8 +111,14 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
   sdist + wheel, AppImage + .deb (x86_64 and aarch64), macOS .dmg (arm64
   and x86_64), the Windows installer and .zip (x64 and arm64), Flatpak -
   plus `SHA256SUMS`.
-  Each job uploads its own files, so one failing format never blocks the
-  others. The **experimental leg** may fail without failing the run: the
+  Each build job builds, tests and hands its own files on with read
+  rights alone; the **publish** job - which builds, installs and starts
+  nothing - attaches what came (`contents: write`), so a tampered build
+  tool never holds a token that could change a release's files (an outside
+  review of 1.7.1). One failing format never blocks the others: what did
+  not build is not attached, the run is red. A .dmg rebuilt for a release
+  (`replace_macos_dmg`) is checked in its own job - the tag's version,
+  signed - and replaced by the publish job once that job passed. The **experimental leg** may fail without failing the run: the
   Intel Mac. The Flatpak is not one any more: it is built, installed and
   started in its own runtime (`--self-check`, then 15 s on a virtual
   screen), and a release whose Flatpak fails is red (#36 shipped a Flatpak
