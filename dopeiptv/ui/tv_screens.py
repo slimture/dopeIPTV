@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..core import series_view as sv
+from ..core import view_size
 from ..core.log import log
 from ..core.profiles import adult_item
 from ..core.workers import run_async
@@ -324,6 +325,9 @@ class MediaScreen(TvScreen):
         return " · ".join(p for p in parts if p), frac
 
     def enter(self) -> None:
+        # The posters' size as TV mode's Options picked it.
+        self.grid.set_scale(view_size.tv_mode_scale(
+            view_size.tv_mode_size(getattr(self.w, "settings", None))))
         if self._loaded:
             if self.series is not None and self.seasons:
                 self._ep_refresh()

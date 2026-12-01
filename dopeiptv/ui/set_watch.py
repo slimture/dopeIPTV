@@ -262,6 +262,9 @@ def build_audio(ctx: SettingsContext) -> None:
     from .mw_hwdec_hint import decoder_words
     hwdec_now = QLabel()
     hwdec_now.setObjectName("SettingsHint")
+    # The size of every other hint (settings_ui._muted): it stood out in
+    # the window's own type.
+    hwdec_now.setStyleSheet("font-size:12px;")
     hwdec_now.setTextFormat(Qt.TextFormat.PlainText)
     hwdec_now.setWordWrap(True)
 
@@ -274,11 +277,12 @@ def build_audio(ctx: SettingsContext) -> None:
     hwdec_tick.timeout.connect(lambda: show_hwdec_now() if hwdec_now.isVisible() else None)
     hwdec_tick.start()
     c.row(tr("setting_hwdec"), hwdec_box, tr("setting_hwdec_hint"), below=hwdec_now)
-    c.note(tr("set_next_stream_note"))
+    note = tr("set_next_stream_note")
     if sys.platform.startswith("linux"):
         # Direct's zero-copy needs the GPU's render node handed to a new
         # render context, and EGL on X11, both at a start (core/hwdec.py).
-        c.note(tr("setting_hwdec_linux_note").format(direct=tr("option_hwdec_direct")))
+        note += " " + tr("setting_hwdec_linux_note").format(direct=tr("option_hwdec_direct"))
+    c.note(note)                    # one line under the row, not two rows of their own
     c = audio.card(tr("sec_video"))
     c.row(tr("setting_aspect_ratio"), aspect_box)
     deint_box = c.toggle(tr("setting_deinterlace"),

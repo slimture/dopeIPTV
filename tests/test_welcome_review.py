@@ -945,7 +945,7 @@ elif SCENARIO == "demo":
     w.history.add("/m/film.mkv", "film.mkv", None, "/m/film.mkv", "local")
     w.resume.record("local", "/m/film.mkv", 300.0, 3000.0)
     before_place = s.value("last_place", "")
-    before_density = s.value("tv_density", "")
+    before_size = s.value("tv_size", "")
     ov._w_demo.clicked.emit()
     settle(lambda: isinstance(w.client, DemoClient) and w.list_model.rowCount() >= 6,
            what="the demo")
@@ -968,12 +968,12 @@ elif SCENARIO == "demo":
     idle(0.3)
     assert played[-1][1] is False, played
     # Nothing of the demo kept: not in History, not where the app opens.
-    w._place_tv_density("airy")
+    w._place_tv_size("large")
     w._show_place("tv")
     idle(0.3)
     assert [e.get("name") for e in w.history.items()] == ["film.mkv"]
     assert s.value("last_place", "") == before_place
-    assert s.value("tv_density", "") == before_density
+    assert s.value("tv_size", "") == before_size
     text = written()
     assert "Big Buck" not in text and "Unified Live" not in text
     # One's own file played meanwhile is kept as ever.

@@ -385,6 +385,13 @@ class _CastMixin(_CastMomentMixin):
         p = getattr(self, "player", None)
         if p is None or not getattr(p, "current_url", None):
             return
+        # From the pop-out: the player home first. The cast window belongs
+        # to the main window - opened over a pop-out, the main window came
+        # up with it and buried the picture, and once the cast ran the
+        # pop-out stood behind it empty until the window was switched to.
+        leave = getattr(self, "_exit_popout_if_active", None)
+        if callable(leave):
+            leave()
         it = getattr(self, "_playing_item", None)
         last = getattr(self, "_last_playback", None) or {}
         # An episode's address is built with its series, which a series'
@@ -1067,6 +1074,11 @@ class _CastMixin(_CastMomentMixin):
         # locally either, and every path that starts playback shows the
         # player itself.
         pl = getattr(self, "player", None)
+        # Its card is in the main window: a pop-out (a cast started from a
+        # list while it was out) is not left standing empty over it.
+        leave = getattr(self, "_exit_popout_if_active", None)
+        if callable(leave):
+            leave()
         if pl is not None and pl.isVisible():
             pl.hide()
         self._record_cast_history()

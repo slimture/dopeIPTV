@@ -70,6 +70,31 @@ class PlayerOverlaysMixin:
         if not getattr(self, "_paused", False):
             self.center_btn.hide()
 
+    # -- a move over the picture ------------------------------------------------
+
+    def _pointer_over_picture(self) -> None:
+        """The pointer really moved over the picture, whatever widget it is
+        over - the video, a control, the centre button, the stats (told by
+        the app-wide filter, embedded._MacInputFilter). Everything a move
+        brings up comes up together, in every mode: the full screen's
+        controls, the docked scrubber, the rewind row, a catch-up channel's
+        timeline, the pop-out's bar, the centre button and the sleep
+        timer's pill."""
+        if self._fs_ui:
+            if self.fs_controls.isVisible():
+                self._overlay_timer.start()     # up already: only its fade
+            else:
+                self._show_overlay()
+        elif self._seekable:
+            self._show_seek_overlay()
+        self._reveal_local_buffer()
+        if self._seek_mode == "timeline":
+            self._show_ts_timeline()
+        if self._popout_mode:
+            self._reveal_popout_bar()           # nothing unless it auto-hides
+        self._reveal_center()
+        self._reveal_sleep_badge()              # nothing without a timer
+
     # -- docked hover scrubber -------------------------------------------------
 
     def _show_seek_overlay(self) -> None:
@@ -249,6 +274,12 @@ class PlayerOverlaysMixin:
         gap = self.NEXTUP_INSET
         if self._fs_ui:
             gap += self.fs_controls.sizeHint().height() + 12
+        elif getattr(self, "_seek_mode", "") in ("vod", "program"):
+            # Docked and popped out the hover scrubber comes up over the
+            # picture's bottom (_place_seek_overlay: 10 px in): at 28 px
+            # the card lay over its timeline.
+            scrub = getattr(self, "seek_overlay", None)
+            gap += (scrub.sizeHint().height() + 10) if scrub is not None else 0
         b.move(tl.x() + surf.width() - b.width() - self.NEXTUP_INSET,
                tl.y() + surf.height() - b.height() - gap)
 

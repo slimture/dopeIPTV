@@ -119,8 +119,9 @@ ROW_KEYS = frozenset(r.key for r in ROWS.values() if r.own)
 LOOK_KEYS = frozenset({HIDDEN_KEY, FOLDED_KEY, JUST_LIST_KEY, *ROW_KEYS,
                        *POPULAR_KEYS.values()})
 #: What a place opens as while Just the list is on - never stored over the
-#: person's own choice (``films_view``, ``place_series_view``, ``tv_density``).
-JUST_LIST_VIEWS = {"tv": "compact", "films": "list", "series": "list"}
+#: person's own choice (``films_view``, ``place_series_view``). TV keeps its
+#: size (core/view_size) and the list's grid or rows.
+JUST_LIST_VIEWS = {"films": "list", "series": "list"}
 
 
 def place_of_mode(mode: str) -> str:

@@ -92,7 +92,9 @@ Kodi rows belong here
 **TV mode and remotes** (`tv`; "TV mode" in the sidebar) - TV mode was a
 section of General, the phone remote only in the View menu
 - TV mode: Open TV mode, `tv_mode_start`, `tv_inputs` (game controllers and
-  LIRC), the remotes and controllers found
+  LIRC), the remotes and controllers found; TV mode's posters' size
+  (`tv_poster_size`: Smaller, Normal, Larger, the household's) is chosen on
+  TV mode's own Options with the remote, beside Start in TV mode - not here
 - Phone remote: its window (turned on there, the code, a new address - its
   own keys `phone_remote`, `phone_remote_token`, no row), `phone_rec_ask`
   (the phone asks before it records; its "Don't show this again" writes the
@@ -231,11 +233,16 @@ by `core/places.retire_home` - "Open Home at startup" became `start_place`
   blue one when never picked; on a Mac kept on the app itself too - what was
   put there noted in `_bundle_icon`, this computer's)
 - Lists: `view_density`, `sort_order`, `list_channel_numbers` (Show channel numbers, off by default)
+- Chosen in the places' own headers, not on a page here (core/view_size.py; each
+  this profile's and synced): `tv_size` (TV's size - Small, Medium, Large,
+  Extra large; the old Compact / Airy, `tv_density`, read once as Medium /
+  Large and never written again) and `poster_size` (the one size Movies and
+  Series share); Grid / List as before (`films_view`, `place_series_view`)
 - What the places show (all of it this profile's; core/places.py,
   ui/mw_place_look.py): `just_the_list` (Just the list: no rows over TV,
   Movies, Series and Local files, compact headers, Movies and Series as
   rows and TV compact - never stored over `films_view`, `place_series_view`,
-  `tv_density`); the rows over the lists as chips (`place_row_tv_recent`,
+  `tv_size`); the rows over the lists as chips (`place_row_tv_recent`,
   `place_row_films_continue`, `place_row_series_continue`,
   `place_row_local_continue`, `place_row_radio_favs`, `place_row_rec_now` -
   also hidden from a row's heading, "Hide this row"); link → Posters & info

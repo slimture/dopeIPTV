@@ -296,6 +296,10 @@ class _ShortcutsMixin:
             btn = getattr(self, attr, None)
             if btn is not None:
                 btn.setToolTip(tip_with_key(tr(tip), shortcut_keys.DEFAULTS[sid], keys.get(sid, "")))
+        # The places' headers carry the same two buttons (mw_place_look).
+        tools = getattr(self, "_place_tools_restyle", None)
+        if callable(tools):
+            tools()
 
     def _handle_player_arrow(self, key, step: bool = False) -> bool:
         """Left/Right while the player is up: a bare arrow fine-seeks (VOD /

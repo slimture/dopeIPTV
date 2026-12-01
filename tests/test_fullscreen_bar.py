@@ -1,0 +1,153 @@
+"""Full screen's one bar, and every move over the picture bringing up what
+a move brings up (media/embedded.py, media/player_overlays.py).
+
+- One bar: the timeline, its time and the one button that opens
+  everything; what left the bar is at the top of that button's menu
+  (pause, the channel before and after, the next episode, the sound and
+  its level, recording and going back where the stream has them, leaving
+  full screen). The other buttons stay made, their state kept, in a box
+  never shown.
+- A catch-up channel's DVR row and timeline take turns over that bar with
+  their switch, as in the window - the choice was gone in full screen.
+- A real move of the pointer over the picture, whatever widget is under
+  it, brings up the full screen's controls (the video's own move events
+  alone did, and macOS hands a GL surface those unreliably) - and a move
+  Qt sends while the pointer rests brings up nothing.
+
+Subprocess pattern (test_embedded): an EmbeddedPlayer owns a GL widget and
+tearing it down offscreen can crash at exit after the assertions printed.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+import pytest
+
+pytest.importorskip("PyQt6")
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+_CHILD = r"""
+import os
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PyQt6.QtCore import QPoint
+from PyQt6.QtWidgets import QApplication, QMenu, QWidgetAction
+
+from dopeiptv.i18n import tr
+from dopeiptv.media.embedded import EmbeddedPlayer
+
+app = QApplication.instance() or QApplication([])
+p = EmbeddedPlayer()
+p.resize(960, 540)
+p.show()
+app.processEvents()
+
+# 1. One bar: the timeline, its time and the options button alone.
+lay = p.fs_controls.layout()
+inside = [lay.itemAt(i).widget() for i in range(lay.count())]
+assert inside == [p.fs_seek, p.fs_time_lbl, p.fs_opts_btn], inside
+retired = (p.fs_prev_btn, p.fs_next_btn, p.fs_pause_btn, p.fs_nextep_btn, p.fs_back_btn,
+           p.fs_fwd_btn, p.fs_mute_btn, p.fs_vol, p.fs_ts_btn, p.fs_rec_btn, p.fs_exit_btn)
+assert all(b.parentWidget() is p._fs_off for b in retired)
+assert p._fs_off.isHidden() and not p._fs_off.isWindow()
+# Their state is kept as ever - shown is never on screen.
+p.set_next_available(True)
+assert not p.fs_nextep_btn.isHidden() and not p.fs_nextep_btn.isVisible()
+assert not any(b.isWindow() for b in retired)
+
+# 2. What left the bar, at the top of its menu.
+def texts(menu):
+    return [a.text() for a in menu.actions() if a.text()]
+
+p.current_url = "http://x/live.ts"
+p._seek_mode = "live"
+p._paused = False
+menu = QMenu()
+p._fs_actions(menu)
+got = texts(menu)
+for words in (tr("btn_pause"), tr("tooltip_previous_channel"), tr("tooltip_next_channel"),
+              tr("tooltip_next_episode"), tr("mv_mute"), tr("tooltip_exit_fullscreen")):
+    assert words in got, (words, got)
+assert any(isinstance(a, QWidgetAction) for a in menu.actions())      # the level
+assert tr("tooltip_record") not in got and tr("tooltip_timeshift") not in got
+p.fs_rec_btn.show()
+p.fs_ts_btn.show()
+menu = QMenu()
+p._fs_actions(menu)
+got = texts(menu)
+assert tr("tooltip_record") in got and tr("tooltip_timeshift") in got
+# A film: no channel before and after; paused, Play.
+p._seek_mode = "vod"
+p._paused = True
+p.set_next_available(False)
+menu = QMenu()
+p._fs_actions(menu)
+got = texts(menu)
+assert tr("btn_play") in got and tr("tooltip_next_channel") not in got
+assert tr("tooltip_next_episode") not in got
+# Leaving full screen from the menu is the button's own way.
+left = []
+p.exit_fullscreen.connect(lambda: left.append(1))
+next(a for a in menu.actions() if a.text() == tr("tooltip_exit_fullscreen")).trigger()
+assert left == [1]
+
+# 3. A move over the picture brings the controls up, whatever is under it.
+p._fs_ui = True
+p.fs_controls.hide()
+p._pointer_over_picture()
+assert not p.fs_controls.isHidden()
+assert p._overlay_timer.isActive()
+# Up already: only its fade again (no re-placing on every move).
+placed = []
+p._place_overlay = lambda: placed.append(1)
+p._pointer_over_picture()
+assert not placed
+
+# 4. The app-wide filter tells a real move over the picture - once.
+told = []
+p._pointer_over_picture = lambda: told.append(1)
+filt = p._mac_input_filter
+surf = p._ov_surface
+inside_pt = surf.mapToGlobal(QPoint(surf.width() // 2, surf.height() // 2))
+filt._last_at = None
+filt._pointer_moved(inside_pt)
+assert told == [1], told
+filt._pointer_moved(inside_pt + QPoint(1, 1))          # Qt's move of a resting pointer
+assert told == [1], told
+filt._pointer_moved(inside_pt + QPoint(20, 0))
+assert told == [1, 1], told
+filt._pointer_moved(surf.mapToGlobal(QPoint(-50, -50)))  # off the picture
+assert told == [1, 1], told
+p.video.hide()                                          # no picture: nothing
+filt._pointer_moved(inside_pt + QPoint(60, 0))
+assert told == [1, 1], told
+p.video.show()
+
+# 5. A catch-up channel's DVR row and timeline take turns in full screen too.
+p._seek_mode = "timeline"
+p._local_buffer_enabled = True
+p._local_buffer_ready = True
+assert p._bars_shared()
+p._sync_bar_switch()
+assert not p._dvr_switch.isHidden() and not p._ts_switch.isHidden()
+p._set_local_buffer_visible(True)
+assert not p.local_buffer_bar.isHidden()
+# Over the bar's zone, never under it.
+bar_top = p.height() - 24 - p.fs_controls.sizeHint().height()
+assert p.local_buffer_bar.geometry().bottom() < bar_top
+# A live channel's DVR stays on the one bar itself.
+p._set_local_buffer_visible(False)
+p._seek_mode = "live"
+p._set_local_buffer_visible(True)
+assert p.local_buffer_bar.isHidden()
+print("OK")
+"""
+
+
+def test_full_screens_one_bar_and_every_move_over_the_picture():
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
+    r = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT, env=env,
+                       capture_output=True, text=True, timeout=120)
+    assert "OK" in r.stdout, r.stdout + r.stderr

@@ -486,12 +486,17 @@ GROUP_ROLE = Qt.ItemDataRole.UserRole + 1
 class _NavDelegate(QStyledItemDelegate):
     """The page picked in a group of its own colour (Nerd's) is tinted in
     that colour rather than the accent: one group to the eye, under its
-    heading in the same colour."""
+    heading in the same colour. Each heading after the first has room
+    above it and a hairline: the groups ran together, a heading read as
+    one more row."""
+
+    #: The hairline's distance from a heading's top.
+    RULE_AT = 11
 
     def paint(self, painter, option, index) -> None:
         colour = index.data(GROUP_ROLE)
-        if colour and index.data(Qt.ItemDataRole.UserRole) is None:
-            self._heading(painter, option, index, str(colour))
+        if index.data(Qt.ItemDataRole.UserRole) is None:
+            self._heading(painter, option, index, str(colour or P["muted"]))
             return
         if colour and option.state & QStyle.StateFlag.State_Selected:
             self._tinted(painter, option, index, str(colour))
@@ -506,6 +511,11 @@ class _NavDelegate(QStyledItemDelegate):
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
         painter.save()
+        if index.row() > 0:
+            r = opt.rect
+            painter.setPen(QColor(P["border"]))
+            y = r.top() + self.RULE_AT
+            painter.drawLine(r.left() + 13, y, r.right() - 13, y)
         painter.setFont(opt.font)
         painter.setPen(QColor(colour))
         align = QStyle.visualAlignment(opt.direction, Qt.AlignmentFlag.AlignLeft
@@ -884,7 +894,8 @@ class SettingsShell(QWidget):
                 continue
             head = QListWidgetItem(QLocale().toUpper(heading))
             head.setFlags(Qt.ItemFlag.NoItemFlags)
-            head.setSizeHint(QSize(0, 24 if self._sections else 18))
+            # Room above every heading but the first, its hairline in it.
+            head.setSizeHint(QSize(0, 40 if self._sections else 20))
             f = head.font()
             f.setPointSizeF(max(7.0, f.pointSizeF() * 0.8))
             f.setBold(True)

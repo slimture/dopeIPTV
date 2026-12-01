@@ -33,12 +33,16 @@ grid / list or density read through ``_place_view`` and kept through
 from __future__ import annotations
 
 from PyQt6 import sip
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import QToolButton
 
-from ..core import places
+from ..core import places, view_size
 from ..core.log import log
 from ..i18n import tr
+from . import a11y
 from .notices import hub_of
+from .theme import P
 
 
 class _PlaceLookMixin:
@@ -48,6 +52,8 @@ class _PlaceLookMixin:
     #: What a place's own switch picked while Just the list is on (this
     #: session only), by place; None: nothing picked.
     _jl_views: dict | None = None
+    #: The two buttons at the end of each place's header (``_place_header_tools``).
+    _place_tools: list | None = None
     _jl_was: bool | None = None
 
     # -- the sidebar ----------------------------------------------------------------
@@ -146,6 +152,41 @@ class _PlaceLookMixin:
         else:
             self.settings.setValue(key, value)
 
+    def _place_header_tools(self, header) -> None:
+        """The two buttons the list's strip had, at the end of a place's
+        header - TV, Movies and Series alike: the category column hidden
+        or shown, the list folded away to give the player its room. Each
+        presses the strip's own button, so their keys, state and words are
+        one; the first to step aside on a narrow pane (PageHeader)."""
+        side, focus = QToolButton(), QToolButton()
+        side.setObjectName("PlaceSideTool")
+        focus.setObjectName("PlaceFocusTool")
+        side.clicked.connect(lambda: self.side_btn.toggle())
+        focus.clicked.connect(lambda: self.focus_btn.click())
+        header.add_tail(side)
+        header.add_tail(focus)
+        if self._place_tools is None:
+            self._place_tools = []
+        self._place_tools.append((side, focus))
+        self._place_tools_restyle()
+
+    def _place_tools_restyle(self) -> None:
+        """The buttons' marks in the theme's ink and their words - the
+        strip's own, with the key in force (mw_shortcuts)."""
+        live = []
+        for side, focus in self._place_tools or ():
+            if sip.isdeleted(side) or sip.isdeleted(focus):
+                continue
+            live.append((side, focus))
+            side.setIcon(self._nav_icon("bars", 15))
+            side.setIconSize(QSize(15, 15))
+            focus.setIcon(QIcon(self._action_pixmap("focus", 16, P["text2"])))
+            focus.setIconSize(QSize(16, 16))
+            for tool, src in ((side, self.side_btn), (focus, self.focus_btn)):
+                tool.setToolTip(src.toolTip())
+                tool.setAccessibleName(a11y.without_key(src.toolTip()))
+        self._place_tools = live
+
     def _place_look_adopt(self, page) -> None:
         """A place's page just made: compact as Just the list says."""
         fn = getattr(page, "set_compact", None)
@@ -195,8 +236,35 @@ class _PlaceLookMixin:
                     self._place_series_head()
             if getattr(self, "_place_tv_top", None) is not None and self._place_tv_active():
                 self._place_tv_sync()
+            self._poster_size_show()        # a profile's own, or sync's
         except Exception:
             log.exception("places: a view not shown as Just the list says")
+
+    # -- the posters' size: Movies and Series, one for both -----------------------------
+
+    def _poster_size_now(self) -> str:
+        return view_size.poster_size(self.settings)
+
+    def _poster_size_pick(self, size: str) -> None:
+        """Movies' or Series' size button: kept for both (the profile's
+        own) and shown in both."""
+        size = view_size.valid(size)
+        if getattr(self, "_demo_kept", None) is None:   # the demo keeps nothing
+            self.settings.setValue(view_size.POSTER_KEY, size)
+        self._poster_size_show(size)
+
+    def _poster_size_show(self, size: str = "") -> None:
+        """The posters at *size* (else the profile's) in whichever of the
+        two places is made, each header's button on it."""
+        size = view_size.valid(size or self._poster_size_now())
+        films = getattr(self, "_films_place", None)
+        view = getattr(self, "_pf_view", None)
+        series = getattr(self, "_place_series", None)
+        for page, cards in ((films, view), (series, getattr(series, "grid", None))):
+            if page is None or cards is None or sip.isdeleted(page) or sip.isdeleted(cards):
+                continue
+            cards.set_size(size)
+            page.header.set_size_key(size)
 
     def _places_look_changed(self, reason: str = "") -> None:
         """What the places show changed (Settings, a row's heading, a

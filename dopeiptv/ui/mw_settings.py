@@ -514,7 +514,9 @@ class _SettingsMixin:
     def _apply_view_settings(self) -> None:
         density = self.settings.value("view_density", "medium")
         grid = self.settings.value("view_grid", "false") == "true"
-        self.delegate.set_density(density)
+        # TV's own size while the TV place shows (mw_place_tv), else this.
+        level = getattr(self, "_list_density", None)
+        self.delegate.set_density(level() if callable(level) else density)
         self._apply_list_layout(False)   # honour the user's grid/list choice
         self.listw.setVerticalScrollMode(
             QAbstractItemView.ScrollMode.ScrollPerPixel)

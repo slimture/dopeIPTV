@@ -1,8 +1,9 @@
 """The TV place in the window (MainWindow mixin).
 
 The source's categories stay in the left column; the middle pane is the
-place: its header (ui/media_cards.PageHeader: the category's name,
-"48 channels · by number", the sort, Compact / Airy), Recently watched (this
+place: its header (ui/media_cards.PageHeader, as Movies and Series have it:
+the category's name - TV's own for All -, the filter, the sort, the size,
+Grid / List, the category column and focus mode's buttons), Recently watched (this
 source's channels played last, as small cards with what is on now; hidden
 when there are none), then the channels as rows - the very list every other
 part of the app knows (``listw``: zapping, numbers typed, the channel's menu,
@@ -14,10 +15,12 @@ ui/channel_list.ChannelDelegate through ui/tv_place.paint_tv_row.
 ``_place_tv_show()`` shows it - mw_places' hook for TV (its entry, Back from
 the Guide, Search or a series' page), ``_place_tv_refresh()`` shows it again
 (a profile, a source, sync); the places' shared header gives way to the
-place's own while it shows. The rows' density is the profile's own
-(``tv_density``, core/profiles.OWN_KEYS), kept by the switch; the sort is
-the list's own per-category order (the same as the control strip's,
-mw_sort). What is on comes from the guide in memory - never a download for
+place's own while it shows, and so do the list's filter and strip under
+it. The size is the profile's own (``tv_size``, core/view_size: Small ...
+Extra large - the rows' density and a grid's tiles; the old Compact / Airy
+read once as Medium / Large); grid or list is the list's own
+(``view_grid``, through the strip's button); the sort is the list's own
+per-category order (the same as the control strip's, mw_sort). What is on comes from the guide in memory - never a download for
 painting (``tv_place.guide_now_next``).
 
 Recently watched is History's channels of this source (each source keeps
@@ -35,15 +38,16 @@ from typing import Any
 from PyQt6.QtCore import QPoint, Qt, QTimer
 from PyQt6.QtWidgets import QAbstractItemView, QMenu
 
+from ..core import view_size
 from ..core.log import log
 from ..i18n import tr
 from .category_flags import category_flag
 from .media_cards import Card, initials_of
 from .mw_pane_follow import from_pane
-from .tv_place import DENSITIES, TvPlaceTop, guide_now_next
+from .tv_place import TvPlaceTop, guide_now_next
 
-#: Where the switch keeps the rows' density (the profile's own).
-DENSITY_KEY = "tv_density"
+#: Where the size button keeps TV's size (the profile's own).
+SIZE_KEY = view_size.TV_KEY
 #: The most cards Recently watched shows.
 RECENT_MAX = 12
 #: How often what is on is looked at again (the rows' bars, the cards' lines).
@@ -72,7 +76,12 @@ class _PlaceTvMixin:
         grouped = getattr(self, "_xs_group_toggled", None)
         if grouped is not None:
             top.header.sort_toggled.connect(grouped)
-        top.density_changed.connect(self._place_tv_density)
+        top.size_changed.connect(self._place_tv_size)
+        top.layout_changed.connect(self._place_tv_layout)
+        # The filter in the header is the list's own, mirrored both ways.
+        top.filter_changed.connect(self.search.setText)
+        self.search.textChanged.connect(top.set_filter_text)
+        top.set_filter_text(self.search.text())
         # Recently watched plays a channel: one click only with autoplay on
         # (Settings > Playback), as in the list - else a click picks.
         top.recent.strip.click_plays = self._autoplay_preview
@@ -83,6 +92,9 @@ class _PlaceTvMixin:
         # header compact while Just the list is on.
         top.hide_requested.connect(self._place_row_hide)
         self._place_look_adopt(top)
+        tools = getattr(self, "_place_header_tools", None)
+        if callable(tools):
+            tools(top.header)
         self._list_page.layout().insertWidget(0, top)
         self._place_tv_top = top
         self.delegate.set_tv_density(self._place_tv_density_now())
@@ -94,15 +106,21 @@ class _PlaceTvMixin:
         if player is not None:
             player.stopped.connect(self._place_tv_playing_changed)
 
+    def _place_tv_size_now(self) -> str:
+        """TV's size: the profile's own (Medium, or Large where the old
+        switch said Airy)."""
+        return view_size.tv_size(self.settings)
+
     def _place_tv_density_now(self) -> str:
-        """The rows' density: the profile's own - compact while Just the
-        list is on, unless the switch picked another since (mw_place_look)."""
-        d = str(self.settings.value(DENSITY_KEY, "compact") or "compact")
-        d = d if d in DENSITIES else "compact"
-        view = getattr(self, "_place_view", None)
-        if callable(view):
-            d = view("tv", d)
-        return d if d in DENSITIES else "compact"
+        """The rows' density at TV's size."""
+        return view_size.tv_row_density(self._place_tv_size_now())
+
+    def _list_density(self) -> str:
+        """The list's grid level: TV's size while the TV place shows, else
+        the strip's own (mw_settings._apply_view_settings)."""
+        if self._place_tv_top is not None and self._place_tv_active():
+            return view_size.tv_grid_level(self._place_tv_size_now())
+        return str(self.settings.value("view_density", "medium") or "medium")
 
     # -- where it is ----------------------------------------------------------------
 
@@ -147,8 +165,9 @@ class _PlaceTvMixin:
 
     def _place_tv_sync(self) -> None:
         """The place's pieces as the list now is: the header and its row
-        over the live channels only; the strip's own size and sort controls
-        give way to the header's (the size stays for a grid of tiles)."""
+        over the live channels only, the list's own filter and strip giving
+        way to the header while it shows; the list at TV's size there and
+        at the strip's own elsewhere."""
         top = self._place_tv_top
         if top is None:
             return
@@ -165,12 +184,15 @@ class _PlaceTvMixin:
             elif not on and self._place_tv_hid_header:
                 holder.show()
                 self._place_tv_hid_header = False
-        sort_ctl = getattr(self, "_sort_ctl", None)
-        size_ctl = getattr(self, "_size_ctl", None)
-        if sort_ctl is not None:
-            sort_ctl.setVisible(not on)
-        if size_ctl is not None:
-            size_ctl.setVisible(not on or grid)
+        # The list's filter and strip under it: the header has them all.
+        for w in (self.search, getattr(self, "_list_strip", None)):
+            if w is not None and w.isHidden() != on:
+                w.setVisible(not on)
+        level = self._list_density()
+        if level != getattr(self.delegate, "level", level):
+            self.delegate.set_density(level)
+            if grid:
+                self.listw.set_grid_cell(self.delegate.grid_size())
         timer = self._place_tv_timer
         if timer is not None:
             if not on:
@@ -185,7 +207,8 @@ class _PlaceTvMixin:
             self.delegate.set_tv_density(want)
             if not grid:
                 self.listw.doItemsLayout()
-        top.set_density(self.delegate.tv_density, shown=not grid)
+        top.set_size(self._place_tv_size_now())
+        top.set_layout(grid)
         if not grid:
             self.listw.verticalScrollBar().setSingleStep(max(30, self.delegate.tv_row_h()))
         try:
@@ -247,6 +270,8 @@ class _PlaceTvMixin:
     # -- the header -----------------------------------------------------------------
 
     def _place_tv_title(self) -> str:
+        if self.cat_list.currentItem() is not None and getattr(self, "_current_cat", None) is None:
+            return tr("nav_tv")             # All: the place's own name, as Movies and Series
         item = self.cat_list.currentItem()
         text = item.text() if item is not None else ""
         head, sep, rest = text.partition("  ")
@@ -289,28 +314,33 @@ class _PlaceTvMixin:
         if i >= 0 and i != self.sort_box.currentIndex():
             self.sort_box.setCurrentIndex(i)
 
-    def _place_tv_density(self, density: str) -> None:
-        """Compact or airy, kept for the next start; the rows laid out again
-        with the current one kept in view."""
-        if density not in DENSITIES:
-            return
-        pick = getattr(self, "_place_view_pick", None)
-        if getattr(self, "_demo_kept", None) is not None:
-            pass                                # the demo keeps nothing (mw_onboarding)
-        elif callable(pick):
-            pick("tv", density, DENSITY_KEY)    # not over the own while Just the list
-        else:
-            self.settings.setValue(DENSITY_KEY, density)
-        self.delegate.set_tv_density(density)
+    def _place_tv_size(self, size: str) -> None:
+        """The header's size: kept for the next start (the profile's own);
+        the rows' density and a grid's tiles at it, the current row kept in
+        view."""
+        size = view_size.valid(size)
+        if getattr(self, "_demo_kept", None) is None:   # the demo keeps nothing (mw_onboarding)
+            self.settings.setValue(SIZE_KEY, size)
+        self.delegate.set_tv_density(view_size.tv_row_density(size))
+        self.delegate.set_density(view_size.tv_grid_level(size))
         if self._place_tv_top is not None:
-            self._place_tv_top.set_density(density, shown=not self._grid_on())
-        if not self.delegate.tv_rows(self.list_model):
-            return
+            self._place_tv_top.set_size(size)
+        grid = self._grid_on()
+        if grid:
+            self.listw.set_grid_cell(self.delegate.grid_size())
         self.listw.doItemsLayout()
-        self.listw.verticalScrollBar().setSingleStep(max(30, self.delegate.tv_row_h()))
+        step = (self.delegate.grid_size().height() // 2 if grid else self.delegate.tv_row_h())
+        self.listw.verticalScrollBar().setSingleStep(max(30, step))
         cur = self.listw.currentIndex()
         if cur.isValid():
             self.listw.scrollTo(cur, QAbstractItemView.ScrollHint.EnsureVisible)
+
+    def _place_tv_layout(self, kind: str) -> None:
+        """The header's Grid / List: the strip's own button, so the list's
+        setting and every path that follows it stay one."""
+        want = kind == "grid"
+        if self.grid_btn.isChecked() != want:
+            self.grid_btn.setChecked(want)
 
     # -- Recently watched -------------------------------------------------------------
 

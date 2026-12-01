@@ -204,6 +204,7 @@ files = [
     "dopeiptv/core/source_files.py",
     "dopeiptv/core/source_load.py",
     "dopeiptv/core/drawn_art.py",
+    "dopeiptv/core/view_size.py",
     "dopeiptv/providers/demo.py",
     "dopeiptv/providers/demo_streams.py",
     "dopeiptv/providers/connect_check.py",

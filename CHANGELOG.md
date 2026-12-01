@@ -9,6 +9,21 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- The TV mode info bar lay squeezed to the left for up to a second as TV
+  mode opened: it was placed while the picture was still small. It now
+  follows the picture as it grows.
+- The "Next episode" card sat over a film's or an episode's scrubber; it
+  is now above it.
+- Moving the mouse over the picture did not always bring the controls back
+  - the timeline came, the buttons only after a click (on macOS above all).
+  Every move over the picture now brings up everything a move brings up,
+  whatever is under the pointer.
+- Casting from the pop-out hid the picture behind the main window, and the
+  pop-out stood empty until the window was switched to. The player now
+  comes home to the main window before the cast window opens.
+- A catch-up channel's DVR row and timeshift timeline could not be switched
+  between in full screen; the switch is there too now.
+
 - Under Steam's Gaming Mode (gamescope) the mouse pointer missed what it
   pointed at in the regular window - a little in the main window, by
   hundreds of pixels in Settings (#60). Gamescope shows the focused window
@@ -74,6 +89,27 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   review of 1.7.1).
 
 ### Changed
+
+- TV, Movies and Series have one header of the same kind: the filter, the
+  sort, a size, Grid / List, and the buttons that hide the categories and
+  give the player the room, at its end. The title is the place's own name
+  while All is picked. On a narrow pane the size steps aside first, then
+  Grid / List, and the category and focus buttons stay longest.
+- One size button with four steps - Small, Medium, Large and Extra large -
+  on TV, Movies and Series; Medium is what each looked like before. Movies
+  and Series share one size, TV has its own; TV's Compact / Airy became
+  Medium / Large. Each profile keeps its own, and sync carries them.
+- TV mode: Options has a Poster size (Smaller, Normal, Larger) for Movies
+  and Series there, chosen with the remote or the phone's TV remote.
+- Full screen has one bar: the timeline, its time and one button that opens
+  everything - pause, the channel before and after, the next episode, the
+  sound and its level, recording, going back and leaving full screen at the
+  top of its menu. The row of small buttons beside the timeline was missed,
+  and on some systems never drawn.
+- Settings' sidebar: each group stands apart, with room and a thin line
+  above its heading. The category column has a little more air between
+  its rows, and the line that says what decodes the picture is in the
+  hints' type.
 
 - dopeIPTV no longer goes by what your provider says is in use on your
   account: providers say it wrong too often - 0 while another device plays,

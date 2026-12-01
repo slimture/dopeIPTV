@@ -565,23 +565,32 @@ def test_the_header_its_switch_and_recently_watched(app):
     host.resize(900, 400)
     host.show()
     _spin(app)
-    picked = []
-    top.density_changed.connect(picked.append)
+    picked, sizes, typed = [], [], []
+    top.layout_changed.connect(picked.append)
+    top.size_changed.connect(sizes.append)
+    top.filter_changed.connect(typed.append)
     top.set_title("Sweden")
     top.set_count("48 channels · by number")
     top.set_sort([("global", "Global default"), ("alpha_asc", "A→Z")], "alpha_asc")
-    top.set_density("airy")
+    top.set_size("large")
+    top.set_layout(False)
+    _spin(app)
     assert top.header.title.text() == "Sweden" and top.header.title.isVisible()
     assert top.header.accessibleName() == "Sweden"
     assert top.header.count.text() == "48 channels · by number"
     assert top.header.sort_key() == "alpha_asc"
-    assert top.header.view_key() == "airy" and top.header.switch.isVisible()
+    # As Movies and Series have it: the filter, the size, Grid / List.
+    assert top.header.view_key() == "list" and top.header.switch.isVisible()
+    assert top.header.size_key() == "large" and top.header.size_btn.isVisible()
+    assert top.filter.isVisible() and top.filter.parentWidget() is top.header
     top.header.switch.buttons[0].click()
-    assert picked == ["compact"]
-    top.set_density("compact", shown=False)       # a grid of tiles: no density
-    assert not top.header.switch.isVisible()
-    top.set_density("compact", shown=True)
-    assert top.header.switch.isVisible()
+    assert picked == ["grid"]
+    top.header._size_picked("small")
+    assert sizes == ["small"]
+    top.filter.setText("svt")
+    assert typed == ["svt"]
+    top.set_filter_text("nrk")                     # the list's, not said back
+    assert top.filter.text() == "nrk" and typed == ["svt"]
     # Empty: hidden. Cards: shown; the same channels again keep the strip.
     top.set_recent([])
     assert not top.recent.isVisible()

@@ -131,11 +131,11 @@ def test_just_the_list_hides_the_plain_rows_and_keeps_their_keys():
 def test_what_a_place_opens_as_while_just_the_list_is_on():
     s = S()
     assert places.view_of(s, "films", "poster") == "poster"
-    assert places.view_of(s, "tv", "airy") == "airy"
     s[places.JUST_LIST_KEY] = "true"
     assert places.view_of(s, "films", "poster") == "list"
     assert places.view_of(s, "series", "poster") == "list"
-    assert places.view_of(s, "tv", "airy") == "compact"
+    # TV keeps its size: the person picks it on the header, as Movies'.
+    assert places.view_of(s, "tv", "large") == "large"
     assert places.view_of(s, "local", "poster") == "poster"   # not Local's library
     assert s == {places.JUST_LIST_KEY: "true"}                 # nothing stored over
 

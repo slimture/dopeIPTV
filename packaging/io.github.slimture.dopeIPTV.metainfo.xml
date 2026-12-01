@@ -81,6 +81,8 @@
           <li>Rewinding live TV in dopeIPTV's own buffer for everyone</li>
           <li>Only the app's own connections are counted against your account's limit, in one sentence everywhere</li>
           <li>Steam Deck: a held direction keeps moving through a list, and the pointer lines up in every window</li>
+          <li>One header on TV, Movies and Series, with a size in four steps</li>
+          <li>Full screen with one bar: the timeline and one button for everything</li>
         </ul>
       </description>
     </release>

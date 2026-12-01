@@ -165,9 +165,9 @@ assert h.settings.value('rewind_bar_view') == 'dvr'
 p._dvr_switch.buttons['timeshift'].click()
 p._relative_seek(-10)
 assert one_bar() is p.local_buffer_bar, 'a seek in the buffer shows the buffer'
-# Fullscreen has the timeline alone: no switch there.
+# Full screen keeps the choice: the switch is there too (it was gone).
 p.set_fullscreen_ui(True)
-assert p._ts_switch.isHidden()
+assert not p._ts_switch.isHidden()
 p.set_fullscreen_ui(False)
 assert not p._ts_switch.isHidden()
 # A plain live channel has no timeline: no switch, and the row says DVR.

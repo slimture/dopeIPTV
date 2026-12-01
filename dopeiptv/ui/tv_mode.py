@@ -35,7 +35,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from ..core import tv_nav
+from ..core import tv_nav, view_size
 from ..core.log import log
 from ..core.profiles import adult_category, adult_item
 from ..core.workers import run_async
@@ -550,7 +550,9 @@ class ChannelsScreen(TvScreen):
 
 class OptionsScreen(TvScreen):
     """What matters on a TV: the sound and subtitles of what plays,
-    recording it, the sleep timer, starting in TV mode, and leaving it.
+    recording it, the sleep timer, the posters' size (Movies and Series
+    here: Smaller, Normal, Larger - OK steps through them, the phone's
+    remote too), starting in TV mode, and leaving it.
     Record is the player's record button's (ui/mw_tv.py ``_tv_record``):
     only while a live channel plays, and while it records, Stop recording
     with how long it has run. The tiles scroll when the screen has less
@@ -583,6 +585,7 @@ class OptionsScreen(TvScreen):
                            ("subtitles", tr("opt_subtitles")),
                            ("record", tr("rec_record")),
                            ("sleep", tr("opt_sleep_timer")),
+                           ("posters", tr("tv_poster_size")),
                            ("profile", tr("profile_who")),
                            ("start", tr("tv_start_in")),
                            ("exit", tr("tv_exit"))):
@@ -644,6 +647,8 @@ class OptionsScreen(TvScreen):
         on = w.settings.value("tv_mode_start", "false") == "true"
         self.tiles["start"].set_text(self.tiles["start"].title,
                                      tr("option_on") if on else tr("option_off"))
+        size = view_size.tv_mode_size(w.settings)
+        self.tiles["posters"].set_text(self.tiles["posters"].title, tr(f"tv_poster_{size}"))
         # Who is watching: only with two profiles or more.
         prof = w._profile() if getattr(w, "_profile_many", lambda: False)() else None
         self.tiles["profile"].setVisible(prof is not None)
@@ -667,6 +672,9 @@ class OptionsScreen(TvScreen):
         elif key == "start":
             on = w.settings.value("tv_mode_start", "false") == "true"
             w.settings.setValue("tv_mode_start", "false" if on else "true")
+        elif key == "posters":
+            w.settings.setValue(view_size.TV_MODE_KEY,
+                                view_size.tv_mode_next(view_size.tv_mode_size(w.settings)))
         elif key == "exit":
             QTimer.singleShot(0, w.exit_tv_mode)
             return

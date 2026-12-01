@@ -329,6 +329,36 @@ def test_the_options_screen_offers_record_beside_sound_and_subtitles(window, app
     page.deleteLater()
 
 
+def test_the_options_screen_picks_the_posters_size_round(window, app):
+    """TV mode's posters (Movies and Series there): Smaller, Normal,
+    Larger, round, on Options - a tile like the others, reached with the
+    arrows and OK, the phone's TV remote's too."""
+    from dopeiptv.core import view_size
+    from dopeiptv.ui.tv_mode import OptionsScreen
+
+    w = window
+    page = QWidget()
+    page.window = w
+    page.screens = {}
+    scr = OptionsScreen(page)
+    page.screens["settings"] = scr
+    w._tv_page = page
+    w._tv_tracks = lambda _kind: []                # the stand-in player has none
+    w._tv_sleep_minutes = lambda: 0
+    tile = scr.tiles["posters"]
+    scr.refresh()
+    assert tile in scr.focusables()
+    assert tile.title == tr("tv_poster_size") and tile.sub == tr("tv_poster_normal")
+    seen = []
+    for _ in range(3):
+        tile.click()
+        seen.append(w.settings.value(view_size.TV_MODE_KEY))
+        assert tile.sub == tr(f"tv_poster_{seen[-1]}")
+    assert seen == ["larger", "smaller", "normal"]
+    scr.deleteLater()
+    page.deleteLater()
+
+
 # -- the REC mark over the picture -------------------------------------------------------------
 
 def test_the_rec_mark_shows_over_the_picture_while_a_recording_runs(window, app):

@@ -390,8 +390,11 @@ class RewindBarMixin:
 
     def _set_local_buffer_visible(self, visible: bool) -> None:
         bar = self.local_buffer_bar
-        if visible and self._fs_ui:
-            visible = False     # fullscreen shows the DVR on its own scrubber
+        if visible and self._fs_ui and self._seek_mode != "timeline":
+            # Fullscreen shows a live channel's DVR on its one bar; a
+            # catch-up channel's DVR row takes turns with its timeline over
+            # that bar, as in the window (_bars_shared).
+            visible = False
         if not visible:
             if not bar.isHidden():
                 bar.hide()
@@ -411,6 +414,10 @@ class RewindBarMixin:
         bar.setFixedWidth(max(220, vg.width() - 2 * margin))
         bar.adjustSize()
         y = vg.y() + vg.height() - bar.height() - margin
+        if self._fs_ui:
+            # Over full screen's one bar, in the zone it keeps even while
+            # it is hidden - as the timeline goes (_place_ts_timeline).
+            y = self.height() - 24 - self.fs_controls.sizeHint().height() - 12 - bar.height()
         if self.ts_timeline.isVisible():
             # A catch-up channel's timeline sits at the bottom too: go above.
             y = min(y, self.ts_timeline.y() - bar.height() - 6)
@@ -429,9 +436,10 @@ class RewindBarMixin:
 
     def _bars_shared(self) -> bool:
         """A catch-up channel watched live with a rewind buffer: the DVR row
-        and the timeshift timeline take turns in one place. Not in
-        fullscreen, where the DVR row never shows."""
-        return (self._seek_mode == "timeline" and not self._fs_ui
+        and the timeshift timeline take turns in one place, the switch on
+        both - in full screen too, over its one bar (the choice was gone
+        there: the timeline alone)."""
+        return (self._seek_mode == "timeline"
                 and bool(getattr(self, "_local_buffer_enabled", False))
                 and bool(getattr(self, "_local_buffer_ready", False)))
 

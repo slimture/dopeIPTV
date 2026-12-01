@@ -922,6 +922,15 @@ def test_the_next_episode_card_clears_the_control_bar_and_nothing_more():
     # the whole point of splitting the two cases.
     assert fs.nextup_btn.pos[1] < docked.nextup_btn.pos[1]
 
+    # Docked with an episode that seeks, the hover scrubber comes up over
+    # the picture's bottom (10 px in): the card clears its timeline, which
+    # it lay over at the plain inset.
+    episode = _P(fs=False)
+    episode._seek_mode = "vod"
+    episode.seek_overlay = _Bar()
+    episode._place_nextup()
+    assert episode.nextup_btn.pos == (1920 - 220 - inset, 1080 - 64 - inset - 52 - 10)
+
 
 def test_macos_can_opt_into_the_raster_mirror():
     """macOS is the last platform still using the GL mirror, and the

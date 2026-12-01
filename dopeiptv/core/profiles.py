@@ -86,9 +86,11 @@ OWN_KEYS = frozenset({
     "trakt_access_token", "trakt_refresh_token", "trakt_expires_at",
     "trakt_fav_list_slug", "simkl_access_token", "simkl_refresh_token",
     "simkl_token_expires",
-    # How the app looks; the TV place's rows, compact or airy (ui/mw_place_tv.py).
+    # How the app looks; how big TV and Movies / Series draw what they show
+    # (core/view_size.py: the header's size button; tv_density the TV
+    # place's rows before it, read once as a size).
     "theme", "accent", "accent_custom", "theme_follow_system", "theme_light",
-    "tv_density",
+    "tv_density", "tv_size", "poster_size",
     # The languages to hear and read, and the tracks picked per title.
     "audio_lang", "sub_mode", "sub_lang", "sub_lang2", "sub_last_lang", "sub_live",
     "track_prefs",

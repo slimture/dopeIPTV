@@ -1348,7 +1348,7 @@ class _DownloadsMixin:
             page.header.set_count(count)
             page.set_back(tr("dl_back") if series else None)
             page.set_sections(self._dl_section)
-            page.header.switch.setVisible(not series)
+            page.header.set_off(page.header.switch, series)
             page.header.set_sort([(k, tr(w)) for k, w in SORT_WORDS.items()], self._dl_sort())
             page.show_layout_switch(True, layout)
             if cards:

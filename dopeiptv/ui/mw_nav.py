@@ -288,6 +288,10 @@ class _NavMixin:
         if hasattr(self, "grid_btn"):
             self.grid_btn.setIcon(self._nav_icon("gridview", 14))
             self.grid_btn.setIconSize(QSize(14, 14))
+        # The same two at the end of each place's header (mw_place_look).
+        tools = getattr(self, "_place_tools_restyle", None)
+        if callable(tools):
+            tools()
         if hasattr(self, "local_rescan_btn"):
             self.local_rescan_btn.setIcon(
                 QIcon(self._action_pixmap("refresh", 15, P["text2"])))

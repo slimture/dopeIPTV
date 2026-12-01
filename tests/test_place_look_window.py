@@ -219,7 +219,7 @@ def visit(self):
 
 
 QDialog.exec = visit
-s.setValue("tv_density", "airy")                               # the person's own
+s.setValue("tv_size", "large")                                 # the person's own
 w.open_settings()
 assert seen["cont"] and len(seen["entries"]) == 2, seen
 assert seen["compact"] and seen["layout"] == "list", seen
@@ -238,10 +238,11 @@ assert w._place_series.grid.layout_kind == "list" and w._place_series.is_compact
 assert w._place_series.cont.isHidden()
 assert w._show_place("tv") is True
 settle(lambda: top.isVisible(), what="TV")
-assert not top.recent.isVisible() and top.is_compact() and w.delegate.tv_density == "compact"
-assert s.value("tv_density") == "airy"
+# TV keeps the size picked on its header (Large: the airy rows).
+assert not top.recent.isVisible() and top.is_compact() and w.delegate.tv_density == "airy"
+assert s.value("tv_size") == "large"
 settle(lambda: w.list_model.rowCount() == 4
-       and w.listw.visualRect(w.list_model.index(1)).height() == 56, what="compact rows")
+       and w.listw.visualRect(w.list_model.index(1)).height() == 84, what="its rows")
 # Off again: everything as it was.
 s.setValue(places.JUST_LIST_KEY, "false")
 w._places_look_changed("test")

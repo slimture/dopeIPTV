@@ -7,13 +7,13 @@ import sys
 import time
 
 from PyQt6.QtCore import (
-    QEvent, QObject, QRect, QSize,
+    QEvent, QObject, QPoint, QRect, QSize,
     Qt, QTimer, pyqtSignal,
 )
 from PyQt6.QtGui import QColor, QCursor, QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSlider,
-    QVBoxLayout, QWidget, QPushButton,
+    QVBoxLayout, QWidget, QWidgetAction, QPushButton,
 )
 
 from ..core import channel_prefs, hwdec, night_mode, stream_address
@@ -80,9 +80,16 @@ class _MacInputFilter(QObject):
         player) or the window (fullscreen) and change channel instead of
         seeking ±10 s;
       * the idle cursor-hide over the video surface.
-    Filtering at the application level sidesteps the focus problem. It is
-    installed only on darwin, so Linux keeps its existing widget-based paths
-    completely untouched.
+    Filtering at the application level sidesteps the focus problem. The
+    seek keys are filtered on every system, the cursor on macOS alone.
+
+    And on every system, a real move of the pointer over the picture
+    (``_pointer_moved``): whatever widget is under it - the video, a control,
+    the centre button, the stats - everything that comes up on a move comes
+    up together (``EmbeddedPlayer._pointer_over_picture``). Only the video's
+    own move events brought the full screen's controls back, and macOS hands
+    a GL surface those unreliably: the timeline came up and the row of
+    controls did not until a click.
     """
 
     def __init__(self, player: "EmbeddedPlayer") -> None:
@@ -134,6 +141,8 @@ class _MacInputFilter(QObject):
             if et in self._KEY_EVS and self._handle_seek_key(
                     event, et == QEvent.Type.KeyPress):
                 return True
+        elif isinstance(event, QMouseEvent) and self._mouse_event(event):
+            return False
         elif (self._IS_MAC and isinstance(event, QMouseEvent)
               and event.type() in self._MOUSE_EVS):
             # Any mouse activity un-hides - including the click that opens
@@ -160,6 +169,35 @@ class _MacInputFilter(QObject):
             else:
                 self._cursor_timer.stop()
         return False
+
+    def _mouse_event(self, event) -> bool:
+        """A move seen for every system (a real one over the picture tells
+        the player); True when there is nothing more to do with *event*
+        here - everywhere but macOS, whose cursor wants it too."""
+        if event.type() == QEvent.Type.MouseMove:
+            self._pointer_moved(event.globalPosition().toPoint())
+        return not self._IS_MAC
+
+    def _pointer_moved(self, at) -> None:
+        # Its own dict, not getattr: a filter a test made without Qt's
+        # __init__ raises RuntimeError for any attribute it lacks.
+        mine = self.__dict__
+        last = mine.get("_last_at")
+        if last is not None and (at - last).manhattanLength() <= 2:
+            return      # a move Qt sends while the pointer rests is no move
+        self._last_at = at
+        p = mine.get("_player")
+        if p is None:
+            return
+        try:
+            surf = getattr(p, "_ov_surface", None) or p.video
+            if surf is None or not surf.isVisible():
+                return
+            if not QRect(surf.mapToGlobal(QPoint(0, 0)), surf.size()).contains(at):
+                return
+            p._pointer_over_picture()
+        except RuntimeError:
+            pass            # the player is on its way out
 
     def _handle_seek_key(self, event, pressed: bool) -> bool:
         if event.key() not in (Qt.Key.Key_Left, Qt.Key.Key_Right):
@@ -781,20 +819,21 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.fs_exit_btn = QPushButton("✕", objectName="MiniBtn")
         self.fs_exit_btn.setToolTip(tr("tooltip_exit_fullscreen"))
         self.fs_exit_btn.clicked.connect(self.exit_fullscreen.emit)
-        fc.addWidget(self.fs_prev_btn)
-        fc.addWidget(self.fs_next_btn)
-        fc.addWidget(self.fs_pause_btn)
-        fc.addWidget(self.fs_nextep_btn)
-        fc.addWidget(self.fs_back_btn)
-        fc.addWidget(self.fs_fwd_btn)
+        # One bar: the timeline, its time and the one button that opens
+        # everything (_fs_actions at the top of its menu: pause, the channel
+        # before and after, the next episode, the sound, recording, going
+        # back, leaving full screen). The other buttons stay made - their
+        # state is kept as ever - in a box never shown: a row of small marks
+        # beside the timeline was missed, and on some systems never drawn.
+        self._fs_off = QWidget(self.fs_controls)
+        self._fs_off.hide()
+        for b in (self.fs_prev_btn, self.fs_next_btn, self.fs_pause_btn, self.fs_nextep_btn,
+                  self.fs_back_btn, self.fs_fwd_btn, self.fs_mute_btn, self.fs_vol,
+                  self.fs_ts_btn, self.fs_rec_btn, self.fs_exit_btn):
+            b.setParent(self._fs_off)
         fc.addWidget(self.fs_seek, 1)
         fc.addWidget(self.fs_time_lbl)
-        fc.addWidget(self.fs_mute_btn)
-        fc.addWidget(self.fs_vol)
-        fc.addWidget(self.fs_ts_btn)
-        fc.addWidget(self.fs_rec_btn)
         fc.addWidget(self.fs_opts_btn)
-        fc.addWidget(self.fs_exit_btn)
         self.fs_controls.hide()
         for wdg in (self.fs_controls, self.fs_prev_btn, self.fs_next_btn,
                     self.fs_pause_btn, self.fs_back_btn, self.fs_fwd_btn,
@@ -1086,9 +1125,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 self._seek_overlay_timer.start()
             return super().eventFilter(obj, event)
         if obj is self.video:
-            if event.type() == event.Type.MouseMove:
-                if self._fs_ui:
-                    self._show_overlay()
+            pass            # its moves: _pointer_over_picture
         elif obj is self.bar and self._popout_autohide:
             # Keep the auto-hiding pop-out bar up while the pointer is on it,
             # so it never fades out from under a button you're reaching for.
@@ -1153,19 +1190,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self._popout_drag_from = event.position().toPoint()
 
     def _on_video_move(self, event) -> None:
-        # Only a pointer that actually moved: Qt sends a synthetic move when
-        # what is under a resting pointer changes, which is no one's hover.
-        at = event.globalPosition()
-        last = getattr(self, "_dvr_pointer", None)
-        self._dvr_pointer = at
-        if last is None or (at - last).manhattanLength() > 2:
-            self._reveal_local_buffer()
-        # A timeshift channel's timeline reappears on any mouse activity over
-        # the video (docked or fullscreen) and re-arms its idle fade.
-        if self._seek_mode == "timeline":
-            self._show_ts_timeline()
-        if self._popout_mode:
-            self._reveal_popout_bar()   # no-op unless auto-hide is on
+        # What a move over the picture brings up is _pointer_over_picture's,
+        # told by the app-wide filter (_MacInputFilter) whatever widget the
+        # pointer is over; here only the pop-out's drag.
         drag_from = getattr(self, "_popout_drag_from", None)
         if (drag_from is not None
                 and event.buttons() & Qt.MouseButton.LeftButton):
@@ -1174,15 +1201,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 handle = self.window().windowHandle()
                 if handle is not None:
                     handle.startSystemMove()
-            return
-        # A hover flashes the centre play/pause button in every mode (docked,
-        # fullscreen and pop-out) so the affordance is consistent everywhere:
-        # while playing it fades after a short idle, while paused it stays up.
-        self._reveal_center()
-        self._reveal_sleep_badge()      # no-op unless a sleep timer is armed
-        if not self._fs_ui and self._seekable:
-            # Docked / pop-out, seekable content: reveal the floating scrubber.
-            self._show_seek_overlay()
 
     def _on_video_release(self, event) -> None:
         self._popout_drag_from = None
@@ -2217,6 +2235,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # Wayland a popup can't be placed over a window it doesn't belong to
         # (the subtitles/options menu simply never appeared there).
         menu = QMenu(anchor.window())
+        if anchor is self.fs_opts_btn:
+            # Full screen's one bar: what left it, first.
+            self._fs_actions(menu)
+            menu.addSeparator()
         self.populate_options_menu(menu)
         # On macOS a menu shown over the layer-backed GL video bleeds through
         # (the video keeps repainting behind the non-native popup); force it to
@@ -2225,6 +2247,52 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         from .video_thread import native_menu
         native_menu(menu)
         menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
+
+    def _fs_actions(self, menu) -> None:
+        """At the top of full screen's one menu, what its bar no longer
+        shows: pause, the channel before and after (live), the next
+        episode, the sound and its level, recording and going back where
+        the stream has them, and leaving full screen."""
+        def act(name: str, words: str, fn) -> None:
+            a = menu.addAction(_control_icon(name, self._icon_color, self.ICON_PX), words)
+            a.triggered.connect(fn)
+        paused = bool(getattr(self, "_paused", False))
+        act("play" if paused else "pause", tr("btn_play") if paused else tr("btn_pause"),
+            self.toggle_pause)
+        live = (self._seek_mode in ("live", "timeline")
+                or bool(getattr(self, "_local_buffer_enabled", False)))
+        if live:
+            act("prev", tr("tooltip_previous_channel"), lambda: self.zap.emit(-1))
+            act("next", tr("tooltip_next_channel"), lambda: self.zap.emit(1))
+        if self._next_available:
+            act("nextep", tr("tooltip_next_episode"), self.next_episode.emit)
+        muted = bool(getattr(self, "_muted", False))
+        act("mute" if not muted else "volume", tr("mv_unmute") if muted else tr("mv_mute"),
+            self.toggle_mute)
+        # The level, on its own row of the menu.
+        row = QWidget(menu)
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(12, 4, 12, 4)
+        label = QLabel(tr("tooltip_volume"))
+        slider = QSlider(Qt.Orientation.Horizontal)
+        slider.setRange(0, 100)
+        slider.setValue(self.vol.value())
+        slider.setMinimumWidth(140)
+        slider.setAccessibleName(tr("tooltip_volume"))
+        slider.valueChanged.connect(self._set_volume)
+        lay.addWidget(label)
+        lay.addWidget(slider, 1)
+        level = QWidgetAction(menu)
+        level.setDefaultWidget(row)
+        menu.addAction(level)
+        # Their own menus once this one has closed (they open at the button).
+        if not self.fs_rec_btn.isHidden():
+            act("record", tr("tooltip_record"),
+                lambda: QTimer.singleShot(0, lambda: self.record_menu.emit(self.fs_opts_btn)))
+        if not self.fs_ts_btn.isHidden():
+            act("rewind", tr("tooltip_timeshift"),
+                lambda: QTimer.singleShot(0, lambda: self.timeshift_menu.emit(self.fs_opts_btn)))
+        act("exit", tr("tooltip_exit_fullscreen"), self.exit_fullscreen.emit)
 
     def populate_options_menu(self, menu, extras: bool = True) -> None:
         """Fill *menu* with the full playback options (audio/subtitle tracks,

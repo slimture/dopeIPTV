@@ -657,7 +657,7 @@ class TvPosterDelegate(QStyledItemDelegate):
 
 class TvGrid(QListView):
     """Posters in rows; the arrows move cell by cell and leave it at its
-    edges."""
+    edges. Their size TV mode's Options picks (``set_scale``)."""
 
     CELL = (236, 400)
 
@@ -681,6 +681,14 @@ class TvGrid(QListView):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setStyleSheet("QListView { background: transparent; border: none; }")
+
+    def set_scale(self, scale: float) -> None:
+        """The posters *scale* times their normal size (core/view_size:
+        Smaller, Normal, Larger)."""
+        size = QSize(px(self.CELL[0] * scale), px(self.CELL[1] * scale))
+        if size != self.gridSize():
+            self.setGridSize(size)
+            self.doItemsLayout()
 
     def set_items(self, items: list, kind: str = "vod") -> None:
         self.model_.set_items(list(items), kind)
@@ -742,7 +750,10 @@ class TvGrid(QListView):
 class TvInfoBar(QWidget):
     """The big bar over the picture: the channel (its number, logo and
     name) or the title, what is on with its progress, what is next, the
-    clock - and what the colour keys do. Shown on a key, gone by itself."""
+    clock - and what the colour keys do. Shown on a key, gone by itself.
+    It follows the widget it lies over: TV mode shows it as the picture
+    goes full screen, before the player has its full size - placed once
+    then, it lay squeezed to the left for up to a second."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -752,6 +763,23 @@ class TvInfoBar(QWidget):
         self.legend: dict[str, str] = {}
         self.pad: dict[str, str] = {}
         self.hide()
+        if parent is not None:
+            parent.installEventFilter(self)
+
+    def eventFilter(self, obj, event) -> bool:
+        try:
+            if (event.type() == QEvent.Type.Resize and obj is self.parentWidget()
+                    and not sip.isdeleted(self) and self.isVisible()):
+                self.place(obj.rect())
+        except RuntimeError:
+            pass
+        return False
+
+    def showEvent(self, event) -> None:
+        parent = self.parentWidget()
+        if parent is not None:
+            self.place(parent.rect())
+        super().showEvent(event)
 
     def set_info(self, info: dict, legend: dict[str, str],
                  pad: dict[str, str] | None = None) -> None:

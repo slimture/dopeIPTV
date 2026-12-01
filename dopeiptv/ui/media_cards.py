@@ -55,6 +55,7 @@ from PyQt6.QtWidgets import (
     QToolButton, QVBoxLayout, QWidget,
 )
 
+from ..core import view_size
 from ..i18n import tr
 from .a11y import keyboard_ring
 from .qt_i18n import format_when
@@ -722,10 +723,19 @@ LIST_PIC = {"poster": QSize(36, 54), "wide": QSize(96, 54)}
 LIST_ROW_H = 54 + 2 * LIST_PAD_Y
 
 
-def list_parts(rect: QRect, picture: str, pills_w: int, rtl: bool) -> dict[str, QRect]:
-    """A list row's parts: its small picture at the start, the title and
-    line beside it, the pills at the end - mirrored right to left."""
-    size = LIST_PIC.get(picture, LIST_PIC["poster"])
+def list_row_h(scale: float = 1.0) -> int:
+    """A list row's height with its picture *scale* times Medium's
+    (core/view_size.list_scale)."""
+    return round(LIST_PIC["poster"].height() * scale) + 2 * LIST_PAD_Y
+
+
+def list_parts(rect: QRect, picture: str, pills_w: int, rtl: bool,
+               scale: float = 1.0) -> dict[str, QRect]:
+    """A list row's parts: its small picture at the start (*scale* times
+    Medium's), the title and line beside it, the pills at the end -
+    mirrored right to left."""
+    base = LIST_PIC.get(picture, LIST_PIC["poster"])
+    size = QSize(round(base.width() * scale), round(base.height() * scale))
     pic = QRect(rect.x() + LIST_PAD_X, rect.y() + (rect.height() - size.height()) // 2,
                 size.width(), size.height())
     end = rect.right() - LIST_PAD_X
@@ -737,8 +747,11 @@ def list_parts(rect: QRect, picture: str, pills_w: int, rtl: bool) -> dict[str, 
             (("picture", pic), ("text", text), ("pills", pills))}
 
 
-#: (row height, logo size) per density.
-CHANNEL_DENSITY = {"compact": (56, 36), "airy": (84, 52)}
+#: (row height, logo size) per density - TV's size steps Small, Medium,
+#: Large and Extra large (core/view_size.tv_row_density); the last two put
+#: what is next under the bar (``view_size.two_line``).
+CHANNEL_DENSITY = {"small": (46, 28), "compact": (56, 36), "airy": (84, 52),
+                   "xlarge": (108, 68)}
 CH_PAD_X = 16
 CH_NUM_W = 28
 CH_GAP = 14
@@ -779,7 +792,7 @@ def channel_parts(rect: QRect, density: str, rtl: bool,
     name = QRect(x, rect.y(), name_w, rect.height())
     x = name.right() + 1 + CH_GAP
     nxt = QRect()
-    if density != "airy" and rect.width() >= CH_NEXT_FROM:
+    if not view_size.two_line(density) and rect.width() >= CH_NEXT_FROM:
         nxt = QRect(end - CH_NEXT_W + 1, rect.y(), CH_NEXT_W, rect.height())
         end = nxt.left() - CH_GAP
     now = QRect(x, rect.y(), max(10, end - x + 1), rect.height())
@@ -1313,7 +1326,7 @@ class CardDelegate(QStyledItemDelegate):
         v = self._view
         head = is_heading(v.model_.item_at(index.row()))
         if v.layout_kind == "list":
-            return QSize(1, v.HEAD_H if head else LIST_ROW_H)   # Qt makes a list's rows as wide as it
+            return QSize(1, v.HEAD_H if head else v.list_row_h)   # Qt makes a list's rows as wide as it
         m = v.metrics
         if head:
             return QSize(m.cols * m.slot_w, v.HEAD_H)       # a line of its own
@@ -1415,7 +1428,8 @@ class CardDelegate(QStyledItemDelegate):
         v = self._view
         paint_row_surface(p, rect, row, v.model_.rowCount(), rtl, playing, hover, selected)
         pills = card_pills(card, playing)
-        parts = list_parts(rect, v.list_picture, pills_width(pills) if pills else 0, rtl)
+        parts = list_parts(rect, v.list_picture, pills_width(pills) if pills else 0, rtl,
+                           v.list_scale)
         pm, own = self._picture(card)
         paint_picture(p, parts["picture"], pm, v.pictures, corner_radius(6),
                       card.initials or initials_of(card.title),
@@ -1508,6 +1522,11 @@ class CardView(_PaintedView):
     def __init__(self, loader=None, layout: str = "poster", parent=None) -> None:
         self.layout_kind = "poster"
         self.list_picture = "poster"
+        #: How big (core/view_size: the header's size button) - Medium
+        #: what a place looked like before there was a choice.
+        self.size = view_size.DEFAULT
+        self.list_scale = 1.0
+        self.list_row_h = LIST_ROW_H
         self.metrics = grid_metrics(600, "poster")
         self._reflow_timer: QTimer | None = None
         self._reflow_pending = False
@@ -1541,6 +1560,17 @@ class CardView(_PaintedView):
         super().set_host(area)
         self._remeasure(force=True)
 
+    def set_size(self, size: str) -> None:
+        """Small, Medium, Large or Extra large: the narrowest card the grid
+        keeps before it takes a column less, a list's rows and pictures."""
+        size = view_size.valid(size)
+        if size == self.size:
+            return
+        self.size = size
+        self.list_scale = view_size.list_scale(size)
+        self.list_row_h = list_row_h(self.list_scale)
+        self._remeasure(force=True)
+
     def fonts(self) -> tuple[QFont, QFont]:
         return px_font(TITLE_PX, BOLD), px_font(LINE_PX)
 
@@ -1554,7 +1584,8 @@ class CardView(_PaintedView):
             self._relayout()
             return
         th, lh = self.text_heights()
-        m = grid_metrics(self.layout_width(), self.layout_kind, th, lh)
+        m = grid_metrics(self.layout_width(), self.layout_kind, th, lh,
+                         min_card=view_size.card_min(self.size, self.layout_kind))
         if m != self.metrics or force:
             self.metrics = m
             self.setGridSize(QSize() if self._headed else QSize(m.slot_w, m.cell_h))
@@ -1575,7 +1606,7 @@ class CardView(_PaintedView):
         items = self.model_.items()
         listed = self.layout_kind == "list"
         cols = 1 if listed else max(1, self.metrics.cols)
-        cell = LIST_ROW_H if listed else self.metrics.cell_h
+        cell = self.list_row_h if listed else self.metrics.cell_h
         out: list[tuple[int, int, int, int]] = []
         y = i = 0
         n = len(items)
@@ -1599,7 +1630,7 @@ class CardView(_PaintedView):
             lines = self._lines()
             return (lines[-1][0] + lines[-1][1] if lines else 0) + 2
         if self.layout_kind == "list":
-            return n * LIST_ROW_H + 2
+            return n * self.list_row_h + 2
         return self.metrics.height(n) + 2
 
     def moveCursor(self, action, modifiers):  # noqa: N802 - Qt's name
@@ -1636,8 +1667,8 @@ class CardView(_PaintedView):
             last = min(len(lines) - 1, shown[-1] + margin)
             return range(lines[first][2], lines[last][3] + 1)
         if self.layout_kind == "list":
-            a = max(0, top // LIST_ROW_H - margin)
-            b = min(n - 1, bottom // LIST_ROW_H + margin)
+            a = max(0, top // self.list_row_h - margin)
+            b = min(n - 1, bottom // self.list_row_h + margin)
             return range(a, b + 1) if b >= a else range(0)
         m = self.metrics
         first = max(0, top // m.cell_h - margin)
@@ -1726,7 +1757,7 @@ class ChannelDelegate(QStyledItemDelegate):
             paint_pills(p, pills, QRect(name_r.x(), y + nfm.height() + 4, name_r.width(), ph),
                         rtl)
         nn = v.now_next(row)
-        self._paint_now(p, parts["now"], nn, rtl, v.density == "airy")
+        self._paint_now(p, parts["now"], nn, rtl, view_size.two_line(v.density))
         nxt = parts["next"]
         if nxt.isValid() and nn is not None:
             text = then_text(nn)
@@ -2196,6 +2227,32 @@ def sort_icon(ink: str, size: int = 14, dpr: float = 1.0) -> QIcon:
     return QIcon(pm)
 
 
+def size_icon(ink: str, size: int = 14, dpr: float = 1.0) -> QIcon:
+    """The size control's mark: a small square and a large one side by
+    side on one baseline, drawn the same on every system (overlapping,
+    they read as "copy")."""
+    pm = QPixmap(round(size * dpr), round(size * dpr))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(ink), max(1.3, size * 0.11))
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    s = float(size)
+    p.drawRoundedRect(QRectF(s * 0.06, s * 0.56, s * 0.30, s * 0.30), s * 0.05, s * 0.05)
+    p.drawRoundedRect(QRectF(s * 0.44, s * 0.22, s * 0.50, s * 0.64), s * 0.08, s * 0.08)
+    p.end()
+    return QIcon(pm)
+
+
+#: The header's size steps, their words (core/view_size.SIZES).
+def size_options() -> list[tuple[str, str]]:
+    return [("small", tr("size_small")), ("medium", tr("option_medium")),
+            ("large", tr("option_large")), ("xlarge", tr("size_xlarge"))]
+
+
 class Segmented(QWidget):
     """A segmented switch: two or three choices side by side on one filled
     track, the chosen one raised (grid / list, compact / airy). Arrows move
@@ -2318,6 +2375,8 @@ class PageHeader(QWidget):
 
     sort_changed = pyqtSignal(str)
     view_changed = pyqtSignal(str)
+    #: The size picked (``set_sizes``: Small ... Extra large).
+    size_changed = pyqtSignal(str)
     #: The switch at the foot of the sort's menu (``set_sort_toggle``).
     sort_toggled = pyqtSignal(bool)
 
@@ -2393,10 +2452,36 @@ class PageHeader(QWidget):
         self.sort_btn.hide()
         self.sort_btn.setFixedSize(self.CONTROL_H, self.CONTROL_H)
         lay.addWidget(self.sort_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        # The size beside the sort, the same kind of button (TV, Movies and
+        # Series alike): its steps checked in its menu, named in its tooltip.
+        self.size_btn = QToolButton()
+        self.size_btn.setObjectName("MediaSort")
+        self.size_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.size_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.size_btn.setIconSize(QSize(14, 14))
+        self.size_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.size_btn.setAccessibleName(tr("label_size"))
+        self._size_menu = QMenu(self.size_btn)
+        self.size_btn.setMenu(self._size_menu)
+        self._size_group = QActionGroup(self)
+        self._size_group.setExclusive(True)
+        self._size_opts: list[tuple[str, str]] = []
+        self._size_key = ""
+        self.size_btn.hide()
+        self.size_btn.setFixedSize(self.CONTROL_H, self.CONTROL_H)
+        lay.addWidget(self.size_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         self.switch = Segmented(name=tr("card_view_switch_a11y"))
         self.switch.setFixedHeight(self.CONTROL_H)
         self.switch.changed.connect(self.view_changed)
         lay.addWidget(self.switch, 0, Qt.AlignmentFlag.AlignVCenter)
+        # The window's own buttons last (hide the categories, give the
+        # player the room): ``add_tail``.
+        self._tail = QHBoxLayout()
+        self._tail.setSpacing(8)
+        lay.addLayout(self._tail)
+        self._tails: list[QWidget] = []
+        #: What steps aside on a narrow pane, first to last (``_fit_controls``).
+        self._stepped: set[int] = set()
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(self.CONTROL_H)
         self.restyle()
@@ -2408,18 +2493,30 @@ class PageHeader(QWidget):
                                  " background:transparent;")
         for lab in (self._dot, self.count):
             lab.setStyleSheet(f"color:{P['muted']}; font-size:{px}px; background:transparent;")
-        r = round(corner_radius(10))
-        self.sort_btn.setStyleSheet(
-            f"QToolButton#MediaSort {{ background:{P['input']}; color:{P['text2']};"
-            f" border:none; border-radius:{r}px; padding:0; font-size:12px;"
-            " font-weight:600; }"
-            f"QToolButton#MediaSort:hover {{ color:{P['text']}; background:{P['btn']}; }}"
-            # A tool button takes the focus from Tab alone: the keyboard's ring.
-            f"QToolButton#MediaSort:focus {{ border:2px solid {P['accent_hi']}; }}"
-            "QToolButton#MediaSort::menu-indicator { image:none; width:0; }")
+        self.sort_btn.setStyleSheet(self._tool_css("MediaSort"))
         self.sort_btn.setIcon(sort_icon(P["text2"], 14, self.devicePixelRatioF() or 1.0))
+        self.size_btn.setStyleSheet(self._tool_css("MediaSort"))
+        self.size_btn.setIcon(size_icon(P["text2"], 14, self.devicePixelRatioF() or 1.0))
+        for t in self._tails:
+            if isinstance(t, QToolButton):
+                t.setStyleSheet(self._tool_css(t.objectName()))
         self.switch.restyle()
         self._fit_line()
+
+    @staticmethod
+    def _tool_css(name: str) -> str:
+        """The look of the header's square buttons - the sort's, the size's
+        and the window's own at its end - for the button named *name*."""
+        r = round(corner_radius(10))
+        sel = f"QToolButton#{name}" if name else "QToolButton"
+        return (
+            f"{sel} {{ background:{P['input']}; color:{P['text2']};"
+            f" border:none; border-radius:{r}px; padding:0; font-size:12px;"
+            " font-weight:600; }"
+            f"{sel}:hover {{ color:{P['text']}; background:{P['btn']}; }}"
+            # A tool button takes the focus from Tab alone: the keyboard's ring.
+            f"{sel}:focus {{ border:2px solid {P['accent_hi']}; }}"
+            f"{sel}::menu-indicator {{ image:none; width:0; }}")
 
     def add_lead(self, w: QWidget) -> None:
         """Something before the line (the way back), as tall as the line."""
@@ -2554,11 +2651,141 @@ class PageHeader(QWidget):
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
+        self._fit_controls()
         self._fit_line()
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
-        QTimer.singleShot(0, lambda: None if sip.isdeleted(self) else self._fit_line())
+        QTimer.singleShot(0, lambda: None if sip.isdeleted(self) else self._refit())
+
+    def _refit(self) -> None:
+        self._fit_controls()
+        self._fit_line()
+
+    # -- a narrow pane ------------------------------------------------------------
+
+    def _wanted(self, w: QWidget) -> bool:
+        """Whether *w* would show with room enough."""
+        if w is self.size_btn:
+            return bool(self._size_opts)
+        if w is self.switch:
+            return bool(self.switch.current()) and not getattr(self.switch, "_off", False)
+        return not getattr(w, "_off", False)
+
+    def _fit_controls(self) -> None:
+        """Nothing in the header holds the pane wider than it is: on a
+        narrow one the size steps aside first, then the switch, then the
+        window's own buttons (focus mode before the category column: they
+        give the room back) - never the way back, the filter (it narrows,
+        `_give_room`) or the sort. Strictly in that order, each back as the
+        room is."""
+        width = self.width()
+        if width <= 0:
+            return
+        spacing = self.layout().spacing()
+        need = 0
+        for i in range(self._lead.count()):
+            w = self._lead.itemAt(i).widget()
+            if w is not None and not w.isHidden():
+                need += w.sizeHint().width() + spacing
+        for i in range(self._extra.count()):
+            w = self._extra.itemAt(i).widget()
+            if w is not None and not w.isHidden():
+                least = w.minimumWidth() if isinstance(w, QLineEdit) else w.sizeHint().width()
+                need += least + spacing
+        if self._sort_opts:
+            need += self.CONTROL_H + spacing
+        # Kept longest first: the window's own buttons - they give the pane
+        # room back, which a narrow pane is when they are wanted - in the
+        # order added, then the switch, then the size (the first to go).
+        optional = [*self._tails, self.switch, self.size_btn]
+        shown: list[QWidget] = []
+        for w in optional:
+            if not self._wanted(w):
+                continue
+            cost = (w.sizeHint().width() if w is self.switch else max(self.CONTROL_H,
+                                                                       w.sizeHint().width()))
+            # The window's own buttons may take the line's least too - the
+            # sidebar names the place, and on a pane this narrow hiding the
+            # categories is what gives it room; the rest leave it its least.
+            line = 0 if w in self._tails else self.TITLE_MIN
+            if need + cost + spacing + line > width:
+                break                   # in order: none after one that does not fit
+            need += cost + spacing
+            shown.append(w)
+        for w in optional:
+            on = w in shown
+            if on != (not w.isHidden()):
+                w.setVisible(on)
+            if self._wanted(w) and not on:
+                self._stepped.add(id(w))
+            else:
+                self._stepped.discard(id(w))
+
+    def stepped_aside(self, w: QWidget) -> bool:
+        """Whether *w* is hidden for want of room (it is wanted)."""
+        return id(w) in self._stepped
+
+    def add_tail(self, w: QWidget) -> None:
+        """One of the window's own buttons at the header's end (hide the
+        categories, give the player the room), styled as the sort; the last
+        to step aside on a narrow pane - the last added before the first."""
+        if isinstance(w, QToolButton):
+            w.setFixedSize(self.CONTROL_H, self.CONTROL_H)
+            w.setStyleSheet(self._tool_css(w.objectName()))
+            w.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._tails.append(w)
+        self._tail.addWidget(w, 0, Qt.AlignmentFlag.AlignVCenter)
+        self._fit_controls()
+
+    def set_off(self, w: QWidget, off: bool) -> None:
+        """*w* (the switch, a tail button) not shown whatever the room: a
+        page that has no use for it now."""
+        w._off = bool(off)  # type: ignore[attr-defined]
+        self._fit_controls()
+
+    # -- the size -------------------------------------------------------------------
+
+    def set_sizes(self, options: Sequence[tuple[str, str]], current: str = "") -> None:
+        """The steps as (key, words) - ``size_options()``; [] hides the
+        control."""
+        options = list(options)
+        if options != self._size_opts:
+            self._size_menu.clear()
+            for a in self._size_group.actions():
+                self._size_group.removeAction(a)
+            self._size_opts = options
+            for key, label in options:
+                act = QAction(label, self._size_menu)
+                act.setCheckable(True)
+                act.setData(key)
+                act.triggered.connect(lambda _c=False, k=key: self._size_picked(k))
+                self._size_group.addAction(act)
+                self._size_menu.addAction(act)
+        self._set_size_key(current or (options[0][0] if options else ""))
+        self._fit_controls()
+
+    def size_key(self) -> str:
+        return self._size_key
+
+    def set_size_key(self, key: str) -> None:
+        self._set_size_key(key)
+
+    def _set_size_key(self, key: str) -> None:
+        labels = dict(self._size_opts)
+        if key not in labels:
+            return
+        self._size_key = key
+        for a in self._size_group.actions():
+            a.setChecked(a.data() == key)
+        words = tr("card_size_a11y", size=labels[key])
+        self.size_btn.setToolTip(words)
+        self.size_btn.setAccessibleName(words)
+
+    def _size_picked(self, key: str) -> None:
+        if key != self._size_key:
+            self._set_size_key(key)
+            self.size_changed.emit(key)
 
     def set_sort(self, options: Sequence[tuple[str, str]], current: str = "",
                  shown: str = "") -> None:
@@ -2629,9 +2856,9 @@ class PageHeader(QWidget):
             self.sort_changed.emit(key)
 
     def set_views(self, options: Sequence[tuple[str, str]], current: str = "") -> None:
-        """The switch's choices as (key, words) - grid / list, compact /
-        airy; [] hides it."""
+        """The switch's choices as (key, words) - grid / list; [] hides it."""
         self.switch.set_options(options, current)
+        self._fit_controls()
 
     def view_key(self) -> str:
         return self.switch.current()

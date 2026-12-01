@@ -8,9 +8,10 @@ in the window; the shared ones are ui/media_cards.py's):
   with the marks the list carries (stream health's dot and a box's tuner
   ring before the name; the favourite's star and catch-up's marker after
   it), what is on (the time it began, its title, a bar of how far) and
-  "Then ..." next: compact on one line with the next programme in a column
-  of its own, airy with a bigger logo and the next programme under the bar,
-  on a narrow pane the name over what is on.
+  "Then ..." next: Small and Medium on one line with the next programme in
+  a column of its own, Large and Extra large with a bigger logo and the
+  next programme under the bar (core/view_size), on a narrow pane the name
+  over what is on.
   The one playing (here or on a TV) on the accent's wash with its bar and
   Playing under its name - on a narrow pane beside it (issue #54: the bar
   alone was missed); a "channel" that is only a heading in the
@@ -18,9 +19,10 @@ in the window; the shared ones are ui/media_cards.py's):
   Nerd's technical line under what is on; mirrored right to left;
 * ``ChannelCardRow``: Recently watched - a heading over small cards (the
   logo, the name, what is on now) that scroll sideways;
-* ``TvPlaceTop``: the shared header (the category, "48 channels · by
-  number", the sort, Compact / Airy) over that row - the PlacePage form
-  over a list that scrolls itself.
+* ``TvPlaceTop``: the shared header - the category, the filter, the sort,
+  the size and Grid / List, as Movies and Series have them, and the
+  window's own buttons at its end - over that row: the PlacePage form over
+  a list that scrolls itself.
 
 Every row is painted in a view of uniform rows: nothing here is a widget per
 channel, and the guide is asked only for the rows that paint.
@@ -35,15 +37,17 @@ from typing import Any, Callable, Iterable, Sequence
 
 from PyQt6.QtCore import QPoint, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
-from PyQt6.QtWidgets import QStyle, QStyledItemDelegate, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QLineEdit, QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget
 
+from ..core import view_size
 from ..core.guide_rows import section_heading
 from ..i18n import tr
 from .media_cards import (
     BOLD, CH_PAD_X, CHANNEL_DENSITY, LINE_PX, SMALL_PX, STRIP_CARD_W, STRIP_GAP, TITLE_PX, Card, CardRow,
     NowNext, PageHeader, Pictures, _aligned, begin_paint, card_pills, channel_parts, clock,
     colour, initials_of, paint_bar, paint_picture, paint_pills, paint_ring, pill_height,
-    pill_metrics, pills_width, playing_fill, playing_ink, px_font, surface, then_text,
+    pill_metrics, pills_width, playing_fill, playing_ink, px_font, size_options, surface,
+    then_text,
 )
 from .theme import P, corner_radius
 
@@ -52,8 +56,8 @@ __all__ = [
     "paint_tv_row", "tv_row_height",
 ]
 
-#: The row densities, as the header's switch offers them.
-DENSITIES = ("compact", "airy")
+#: The row densities, Small to Extra large (core/view_size.tv_row_density).
+DENSITIES = ("small", "compact", "airy", "xlarge")
 #: How long a programme may run: the airing one began at most this long ago.
 _MAX_PROG_SECS = 86400
 
@@ -304,7 +308,7 @@ def paint_tv_row(p: QPainter, rect: QRect, row: int, count: int, r: TvRow, densi
         paint_picture(p, parts["logo"], r.logo, pictures, corner_radius(8),
                       initials_of(r.name, 3), fit=True)
         nn = r.now
-        airy = density == "airy"
+        airy = view_size.two_line(density)
         if rect.width() < NARROW_FROM:
             # A narrow pane: the name over what is on, in one column, and
             # Playing on the name's line - the wash and bar alone were
@@ -625,20 +629,24 @@ class ChannelCardRow(CardRow):
 
 
 class TvPlaceTop(QWidget):
-    """The TV place over its list: the shared header and Recently watched.
-    Says what the person picks: an order (``sort_changed``), a density
-    (``density_changed``), a card (``activated``), a card's menu
-    (``menu``)."""
+    """The TV place over its list: the shared header - the filter, the
+    sort, the size and Grid / List, as Movies and Series have them - and
+    Recently watched. Says what the person picks: an order
+    (``sort_changed``), a size (``size_changed``), grid or list
+    (``layout_changed``), words to filter by (``filter_changed``), a card
+    (``activated``), a card's menu (``menu``)."""
 
     sort_changed = pyqtSignal(str)
-    density_changed = pyqtSignal(str)
+    size_changed = pyqtSignal(str)
+    layout_changed = pyqtSignal(str)
+    filter_changed = pyqtSignal(str)
     activated = pyqtSignal(object)
     menu = pyqtSignal(object, QPoint)
     #: "Hide this row" from Recently watched's heading (its row's name).
     hide_requested = pyqtSignal(str)
 
-    # No inset of its own: the title and the cards line up with the filter
-    # and the rows under them (6 px set them apart from everything below).
+    # No inset of its own: the title and the cards line up with the rows
+    # under them (6 px set them apart from everything below).
     MARGIN_X, MARGIN_TOP, MARGIN_BOTTOM, SPACING = 0, 6, 2, 16
     #: Compact (Just the list): closer to the list's top and to the rows.
     COMPACT_TOP, COMPACT_SPACING = 0, 10
@@ -652,7 +660,23 @@ class TvPlaceTop(QWidget):
         lay.setSpacing(self.SPACING)
         self.header = PageHeader("")
         self.header.sort_changed.connect(self.sort_changed)
-        self.header.view_changed.connect(self.density_changed)
+        self.header.size_changed.connect(self.size_changed)
+        self.header.view_changed.connect(self.layout_changed)
+        # The filter in the header, where Movies and Series have it (it sat
+        # under Recently watched): the list's own filter mirrored.
+        self.filter = QLineEdit()
+        self.filter.setObjectName("Search")
+        self.filter.setClearButtonEnabled(True)
+        self.filter.setPlaceholderText(tr("list_filter_placeholder"))
+        self.filter.setAccessibleName(tr("list_filter_placeholder"))
+        self.filter.setMinimumWidth(96)
+        self.filter.setMaximumWidth(240)
+        self.filter.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.filter.textChanged.connect(self.filter_changed)
+        for label in (self.header.title, self.header.count):
+            label.setMinimumWidth(0)
+            label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.header.add_widget(self.filter)
         lay.addWidget(self.header)
         self.recent = ChannelCardRow(tr("tv_recent"), loader)
         self.recent.activated.connect(self.activated)
@@ -661,36 +685,27 @@ class TvPlaceTop(QWidget):
         self.recent.hide_requested.connect(self.hide_requested)
         lay.addWidget(self.recent)
         self._lay = lay
-        self._density = "compact"
-        self._density_shown = True
+        self._size = view_size.DEFAULT
+        self._layout = "list"
         self._sort_opts: list[tuple[str, str]] = []
-        self._views: list[tuple[str, str]] = []
         self._title = ""
         # Nothing here holds the middle pane wider than it may go (240 px):
-        # the header's line is cut to its room, the sort shrinks to its
-        # mark and the switch steps aside on a narrow pane (_fit).
+        # the header's line is cut to its room and its controls step aside
+        # on a narrow pane (PageHeader._fit_controls).
         self.setMinimumWidth(1)
-        self.set_density(self._density)
-
-    #: Below this width the switch goes.
-    SWITCH_FROM = 340
+        self.retranslate()
 
     def restyle(self) -> None:
         self.header.restyle()
         self.recent.restyle()
-        self._fit()
-
-    def resizeEvent(self, e) -> None:
-        super().resizeEvent(e)
-        self._fit()
-
-    def _fit(self) -> None:
-        w = self.width()
-        self.header.switch.setVisible(self._density_shown and w >= self.SWITCH_FROM)
 
     def retranslate(self) -> None:
         self.recent.set_title(tr("tv_recent"))
-        self.set_density(self._density, self._density_shown)
+        self.filter.setPlaceholderText(tr("list_filter_placeholder"))
+        self.filter.setAccessibleName(tr("list_filter_placeholder"))
+        self.header.set_sizes(size_options(), self._size)
+        self.header.set_views([("grid", tr("card_grid")), ("list", tr("card_list"))],
+                              self._layout)
 
     def set_compact(self, on: bool) -> None:
         """Compact (Just the list): the header's, and less room round it."""
@@ -698,7 +713,6 @@ class TvPlaceTop(QWidget):
                                      self.MARGIN_X, self.MARGIN_BOTTOM)
         self._lay.setSpacing(self.COMPACT_SPACING if on else self.SPACING)
         self.header.set_compact(on)
-        self._fit()
 
     def is_compact(self) -> bool:
         return self.header.is_compact()
@@ -706,7 +720,6 @@ class TvPlaceTop(QWidget):
     def set_title(self, text: str) -> None:
         self._title = text
         self.header.set_title(text)
-        self._fit()
 
     def title_text(self) -> str:
         return self._title
@@ -723,21 +736,28 @@ class TvPlaceTop(QWidget):
         else:
             self.header.set_sort_key(current, shown)
 
-    def set_density(self, density: str, shown: bool = True) -> None:
-        """The switch on *density* - or hidden (a grid has no density of
-        rows)."""
-        self._density = density if density in DENSITIES else "compact"
-        self._density_shown = shown
-        views = [("compact", tr("card_compact")), ("airy", tr("card_airy"))]
-        if views != self._views:
-            self._views = views
-            self.header.set_views(views, self._density)
-        else:
-            self.header.set_view_key(self._density)
-        self._fit()
+    def set_size(self, size: str) -> None:
+        """The size button on *size* (Small ... Extra large)."""
+        self._size = view_size.valid(size)
+        self.header.set_size_key(self._size)
 
-    def density(self) -> str:
-        return self._density
+    def size(self) -> str:
+        return self._size
+
+    def set_layout(self, grid: bool) -> None:
+        """The switch on Grid or List."""
+        self._layout = "grid" if grid else "list"
+        self.header.set_view_key(self._layout)
+
+    def layout_kind(self) -> str:
+        return self._layout
+
+    def set_filter_text(self, text: str) -> None:
+        """The list's filter as typed elsewhere, without saying it back."""
+        if self.filter.text() != text:
+            self.filter.blockSignals(True)
+            self.filter.setText(text)
+            self.filter.blockSignals(False)
 
     def set_recent(self, cards: list[Card]) -> None:
         if [c.key for c in cards] == self.recent.keys():

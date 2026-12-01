@@ -1,7 +1,9 @@
 """MainWindow mixin: the Movies place - the source's films in the shared
 form of every place (ui/media_cards.py): the categories in the left column
 as before; in the middle pane the header (the category's name, "48 movies
-· order", the filter, the sort, Grid / List - remembered), "Popular right
+· order", the filter, the sort, the size - Movies' and Series' one,
+mw_place_look -, Grid / List - remembered - and the category column's and
+focus mode's buttons, as TV has them), "Popular right
 now" (TMDB's chart of the week matched to this source's catalogue,
 services/popular.py, ranked), "Continue" (this source's films in
 progress), then the category's films as posters or rows. A click picks a
@@ -47,7 +49,7 @@ from ..core import series_view as sv
 from ..core.log import log
 from ..core.profiles import adult_item
 from ..i18n import tr
-from .media_cards import Card, CardDelegate, CardRow, CardView, PlacePage, item_marks
+from .media_cards import Card, CardDelegate, CardRow, CardView, PlacePage, item_marks, size_options
 from .mw_pane_follow import from_pane
 from .series_cards import minutes_text
 from .theme import corner_radius
@@ -254,6 +256,12 @@ class _PlaceFilmsMixin:
         self._pf_filter = filt
         h.sort_changed.connect(self._pf_sort_changed)
         h.view_changed.connect(self._pf_view_changed)
+        # The size, one for Movies and Series (mw_place_look), and the
+        # category column's and focus mode's buttons, as TV has them.
+        h.size_changed.connect(self._poster_size_pick)
+        tools = getattr(self, "_place_header_tools", None)
+        if callable(tools):
+            tools(h)
         loader = self.logos
         pop = CardRow(tr("card_popular"), loader, picture="poster")
         # A click picks (the detail column shows it), a double click plays.
@@ -284,6 +292,7 @@ class _PlaceFilmsMixin:
         view.menu.connect(self._pf_menu)
         view.current_item_changed.connect(self._pf_current_changed)
         view.selectionModel().selectionChanged.connect(self._pf_selection_changed)
+        view.set_size(self._poster_size_now())
         place.set_content(view)
         self._pf_view = view
         self._films_place = place
@@ -522,6 +531,11 @@ class _PlaceFilmsMixin:
             h.set_views(views, self._pf_layout())
         else:
             h.set_view_key(self._pf_layout())
+        sizes = size_options()
+        if sizes != h._size_opts:
+            h.set_sizes(sizes, self._poster_size_now())
+        else:
+            h.set_size_key(self._poster_size_now())
 
     def _pf_sort_changed(self, key: str) -> None:
         i = self.sort_box.findData(key)

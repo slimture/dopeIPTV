@@ -120,8 +120,8 @@ w.show()
 settle(lambda: w.list_model.rowCount() == 12 and cat_data() == "1", what="Sweden's channels")
 top = w._place_tv_top
 
-# 1. The place: header, count and order, the rows; the strip's own size and
-#    sort give way to the header's.
+# 1. The place: header, count and order, the rows; the list's own filter
+#    and strip give way to the header, which has them all (as Movies).
 assert w._show_place("tv") is True and w._place == "tv"
 settle(lambda: top.isVisible(), what="the header")
 assert not w._place_header_holder.isVisible()      # the places' shared one gives way
@@ -130,7 +130,9 @@ assert top.title_text() == "Sweden", top.title_text()
 assert top.header.count.text() == tr("count_channels", n=12), top.header.count.text()
 assert top.header.sort_key() == "global" and top.header.sort_btn.text() == tr("sort_provider")
 assert not top.recent.isVisible()                   # nothing watched yet
-assert not w._sort_ctl.isVisible() and not w._size_ctl.isVisible()
+assert not w.search.isVisible() and not w._list_strip.isVisible()
+assert top.filter.isVisible() and top.header.size_btn.isVisible() and top.header.switch.isVisible()
+assert top.header.size_key() == "medium" and top.header.view_key() == "list"
 assert w.delegate.tv_rows(w.list_model) and w.delegate.tv_density == "compact"
 assert w.listw.visualRect(w.list_model.index(1)).height() == 56
 w._ensure_xmltv_loaded()
@@ -188,18 +190,23 @@ settle(lambda: playing() == "5", what="a card from another category")
 idle(0.6)
 assert cat_data() == "2" and w.mode == "live", cat_data()
 
-# 6. Airy, kept; the current row stays.
+# 6. The size: Large (the airy rows), kept; the current row stays.
 w.cat_list.setCurrentRow(next(i for i in range(w.cat_list.count())
                               if w.cat_list.item(i).data(Qt.ItemDataRole.UserRole) == "1"))
 settle(lambda: w.list_model.rowCount() == 12, what="back to Sweden")
 w.listw.setCurrentIndex(w.list_model.index(7))
-top.header.switch.buttons[1].click()
+top.header._size_picked("large")
 settle(lambda: w.listw.visualRect(w.list_model.index(1)).height() == 84, what="airy rows")
-assert settings.value("tv_density") == "airy" and w.delegate.tv_density == "airy"
+assert settings.value("tv_size") == "large" and w.delegate.tv_density == "airy"
 assert w.listw.currentIndex().row() == 7
 w.delegate.set_tv_density("compact")             # another profile's, say; read again
 w._place_tv_sync()
-assert w.delegate.tv_density == "airy" and top.header.view_key() == "airy"
+assert w.delegate.tv_density == "airy" and top.header.size_key() == "large"
+# The filter in the header is the list's own, both ways.
+top.filter.setText("Show 1")
+assert w.search.text() == "Show 1"
+w.search.setText("")
+assert top.filter.text() == ""
 
 # 7. The header's sort: the category's own order, named on its button.
 top.header._sort_picked("alpha_desc")
@@ -287,15 +294,16 @@ w._build_source_stores(None)
 w._place_tv_recent()
 assert top.recent.isVisible()
 
-# 14. A grid of tiles keeps the size, drops the switch; rows again after.
-w.grid_btn.setChecked(True)
+# 14. Grid from the header's switch: tiles at TV's size; rows again after.
+top.header.switch.buttons[0].click()
 settle(lambda: not w.delegate.tv_rows(w.list_model), what="a grid")
-assert w._size_ctl.isVisible() and not w._sort_ctl.isVisible()
-assert not top.header.switch.isVisible()
+assert w.grid_btn.isChecked() and top.header.view_key() == "grid"
+assert top.header.switch.isVisible() and not w._list_strip.isVisible()
+assert w.delegate.level == "large"                   # TV's size, not the strip's
 assert w.listw.viewportMargins().left() > 0         # the grid's balancing inset
-w.grid_btn.setChecked(False)
+top.header.switch.buttons[1].click()
 settle(lambda: w.delegate.tv_rows(w.list_model), what="rows again")
-assert top.header.switch.isVisible() and not w._size_ctl.isVisible()
+assert top.header.switch.isVisible() and not w.grid_btn.isChecked()
 # The inset goes with the grid: no empty strip left of the rows (it stayed
 # until the app was started again).
 assert w.listw.viewportMargins().left() == 0

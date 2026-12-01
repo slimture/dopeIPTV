@@ -46,7 +46,7 @@ from ..core import series_continue as sc
 from ..core import series_view as sv
 from ..core.log import log
 from ..i18n import tr
-from .media_cards import item_marks
+from .media_cards import item_marks, size_options
 from .mw_sort import ORDER_WORDS, order_words
 from .series_place import SeriesCard, SeriesPlace
 
@@ -182,6 +182,13 @@ class _PlaceSeriesMixin:
         self._place_look_adopt(place)
         place.header.sort_changed.connect(self._place_series_sort)
         place.header.view_changed.connect(self._place_series_view)
+        # The size, one for Movies and Series (mw_place_look), and the
+        # category column's and focus mode's buttons, as TV has them.
+        place.header.size_changed.connect(self._poster_size_pick)
+        place.grid.set_size(self._poster_size_now())
+        tools = getattr(self, "_place_header_tools", None)
+        if callable(tools):
+            tools(place.header)
         place.filter.setText(self.search.text())
         place.filter.textChanged.connect(self._place_series_filter)
         self.search.textChanged.connect(self._place_series_search_changed)
@@ -405,7 +412,7 @@ class _PlaceSeriesMixin:
             return
         cur, cat = self._place_series_cat()
         if cat is None:
-            title = tr("cat_all")
+            title = tr("nav_series")        # All: the place's own name, as TV and Movies
         elif cat in _TITLE_KEYS:
             title = tr(_TITLE_KEYS[cat])
         else:
@@ -425,6 +432,7 @@ class _PlaceSeriesMixin:
         h.set_sort(sorts, raw if raw in dict(sorts) else "global", order_words(order, True))
         h.set_views([("poster", tr("card_grid")), ("list", tr("card_list"))],
                     place.grid.layout_kind)
+        h.set_sizes(size_options(), self._poster_size_now())
         place.filter.setPlaceholderText(self.search.placeholderText()
                                         or tr("list_filter_placeholder"))
         note = str(self._busy_main) if busy and not n else ""

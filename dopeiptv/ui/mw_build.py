@@ -525,7 +525,12 @@ class _BuildMixin(_BuildDetailMixin):
         self.search.textChanged.connect(lambda _t: self._search_timer.start(220))
         ml.addWidget(self.search)
 
-        ctl = QHBoxLayout()
+        # The strip under the filter, in a box of its own: the TV place's
+        # header has all of it (the filter, sort, size, grid / list and the
+        # two buttons) and hides the box while it shows (mw_place_tv).
+        self._list_strip = QWidget(objectName="ListStrip")
+        ctl = QHBoxLayout(self._list_strip)
+        ctl.setContentsMargins(0, 0, 0, 0)
         ctl.setSpacing(6)
         self.size_box = self._combo(
             [("compact", tr("option_compact")), ("medium", tr("option_medium")),
@@ -605,9 +610,8 @@ class _BuildMixin(_BuildDetailMixin):
         self.focus_btn.clicked.connect(lambda: self._set_focus_mode(True))
         ctl.addWidget(self.side_btn)
         ctl.addWidget(self.focus_btn)
-        # The size and the sort each in a box of their own: the TV place's
-        # header has its own sort and Compact / Airy, and hides these boxes
-        # (mw_place_tv) whatever the narrow pane shows of them inside.
+        # The size and the sort each in a box of their own (the narrow
+        # pane's menus stand in for what is inside them).
         self._size_ctl = QWidget()
         self._sort_ctl = QWidget()
         for box, widgets in ((self._size_ctl, (self._size_label, self.size_box,
@@ -643,7 +647,7 @@ class _BuildMixin(_BuildDetailMixin):
         ctl.addWidget(self.local_rescan_btn)
         ctl.addWidget(self.local_view_btn)
         ctl.addWidget(self.grid_btn)
-        ml.addLayout(ctl)
+        ml.addWidget(self._list_strip)
 
     def _build_list_view(self, ml: QVBoxLayout) -> None:
         # History's two filters: everything played, or what is marked as

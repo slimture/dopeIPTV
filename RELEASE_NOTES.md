@@ -11,6 +11,10 @@
 
 ### Changed
 
+- **One header on TV, Movies and Series:** the filter, the sort, a size, Grid / List and the buttons that hide the categories and give the player the room. The new **size button** has four steps - Small, Medium, Large, Extra large; Medium is how it looked before. Movies and Series share one size, TV has its own (Compact / Airy became Medium / Large).
+- **Full screen has one bar:** the timeline, its time and one button that opens everything - pause, channels, the next episode, the sound, recording and leaving full screen at the top of its menu.
+- **TV mode:** Options → Poster size (Smaller, Normal, Larger), with the remote or the phone.
+- Settings' sidebar groups stand apart, and the category column has more air.
 - **Hardware decoding on Linux:** the AppImage and the .deb use your system's VA-API library and graphics driver, with mpv 0.42 and FFmpeg 9.0 of their own built for them - before, they carried a VA-API library that found the driver only where Ubuntu keeps it (#56). "On - direct" now draws the picture where the graphics card decoded it, never copied (the least power, above all for 4K), and falls back to "On - safe", never to the processor. Settings → Picture and sound says what decodes the picture right now.
 - **Rewinding live TV is dopeIPTV's own buffer for everyone:** it goes on downloading through a pause, LIVE never reconnects, and a recording records on while you pause. The switch for it is gone; Nerd → Player → Rewind in the player's memory is the way back for a provider whose streams it does not suit.
 - **Much less memory with a large source:** the rows of a category you hid are not kept in memory, the guide keeps only your source's own channels, and big lists are let go when nothing uses them - read back from the copy on your disk, never asked of your provider again (#57).
@@ -23,6 +27,9 @@
 ### Fixed
 
 - **Posters and channel logos no longer go blank** in a long list: what is on screen now comes first and stays.
+- The player's controls come back on every move of the mouse over the picture; the "Next episode" card no longer covers the scrubber; TV mode's info bar no longer opens squeezed to the left.
+- Casting from the pop-out no longer hides the picture behind the main window.
+- A catch-up channel's DVR row and timeshift timeline can be switched between in full screen too.
 - **Steam's Gaming Mode (gamescope):** the mouse pointer lands where it points in every window, Settings too - it missed by hundreds of pixels there (#60, thanks to janvitos).
 - Casting from the player's cast button works for an episode, and for whatever plays when another place is open.
 - A channel with nothing on the guide has the whole row for its name in the TV list.
