@@ -206,14 +206,15 @@ def personal_values(playlists: Iterable[dict], channels: Iterable[str] = (),
     return out
 
 
-def qt_line(running: str, built: str, pyqt: str) -> str:
+def qt_line(running: str | None, built: str, pyqt: str) -> str:
     """The Qt that runs (qVersion), and the one PyQt was built against when it
     is another: a Flatpak's wheel ran Qt 6.9.2 under a PyQt built for 6.9.0,
-    and the report said 6.9.0."""
-    running = str(running or built)
-    if built and built != running:
-        return f"Qt {running} (PyQt built for {built}), PyQt {pyqt}"
-    return f"Qt {running}, PyQt {pyqt}"
+    and the report said 6.9.0. qVersion() may answer None (PyQt's stubs say
+    so): the built one is said then."""
+    now = str(running or built)
+    if built and built != now:
+        return f"Qt {now} (PyQt built for {built}), PyQt {pyqt}"
+    return f"Qt {now}, PyQt {pyqt}"
 
 
 def system_lines() -> list[str]:

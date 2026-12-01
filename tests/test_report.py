@@ -710,5 +710,6 @@ def test_the_qt_that_runs_is_said():
     assert report.qt_line("6.9.2", "6.9.0", "6.9.1") == "Qt 6.9.2 (PyQt built for 6.9.0), PyQt 6.9.1"
     assert report.qt_line("6.9.0", "6.9.0", "6.9.1") == "Qt 6.9.0, PyQt 6.9.1"
     assert report.qt_line("", "6.9.0", "6.9.1") == "Qt 6.9.0, PyQt 6.9.1"
+    assert report.qt_line(None, "6.9.0", "6.9.1") == "Qt 6.9.0, PyQt 6.9.1"
     from PyQt6.QtCore import qVersion
     assert f"Qt {qVersion()}" in "\n".join(report.system_lines())
