@@ -249,7 +249,11 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   after - in full screen's menu too, and the channel keys over the picture
   in TV mode and on the phone remote's TV remote - as the media keys and
   the phone already did. Each is there only with an episode to go to, and
-  the separate ⏭ steps aside while ▶ is the next episode.
+  the separate ⏭ steps aside while ▶ is the next episode. An episode
+  started from Continue watching, Home or the column under the video knows
+  its series' episodes too - from the series page's answer while it is
+  kept, else asked of the source once - so ◀ ▶, the next-episode card and
+  autoplay work there as on the series page.
 
 - The column under the video no longer says "Details and pictures from
   TMDB" under each film and series: TMDB's credit is About's, with its

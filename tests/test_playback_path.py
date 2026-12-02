@@ -38,7 +38,7 @@ def note(record=True, leaving_live=False, episode=False):
             + ["_watch_accounts_start", "stream_error.hide"]
             + (["_item_key"] if leaving_live else [])
             + ["_note_playing_source"]
-            + (["_has_next_episode"] if episode else [])
+            + (["_ep_queue_fill", "_has_next_episode"] if episode else [])
             + ["player.set_next_available"]
             + (["_has_previous_episode"] if episode else [])
             + ["player.set_zap_kind", "_sync_mark_play", "_sync_player_buttons"])
@@ -140,7 +140,7 @@ HOOKS = ['_kids_may_play', '_guard_stream_switch', '_vpn_guard_blocks', '_cast_z
          '_save_resume_position', '_maybe_auto_mark_watched', '_ms_leave', '_together_take_start',
          '_sp_take_start', '_resume_offset', '_trakt_stop_current', '_simkl_stop_current',
          '_history_extra', '_watch_accounts_start', '_item_key', '_note_playing_source',
-         '_has_next_episode', '_has_previous_episode', '_sync_mark_play', '_sync_player_buttons', '_sp_playback_started',
+         '_ep_queue_fill', '_has_next_episode', '_has_previous_episode', '_sync_mark_play', '_sync_player_buttons', '_sp_playback_started',
          '_detail_follow_episode', '_pf_playback_started', '_place_series_playing',
          '_place_local_playing', '_place_rec_playing', '_place_radio_playing', '_pane_follow_soon',
          '_place_tv_played', 'setWindowTitle', '_status_playing', '_set_status',

@@ -2553,6 +2553,67 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
     def _has_previous_episode(self) -> bool:
         return self._episode_step_item(-1) is not None
 
+    def _ep_queue_fill(self) -> None:
+        """An episode started where no queue comes with it - Continue
+        watching, Home, the column under the video, History: its series'
+        episodes as its queue, from the series page's answer while it is
+        kept, else asked of the source once, off the window's thread. So
+        ◀ ▶, the next-episode card and autoplay know the one before and
+        after."""
+        last = getattr(self, "_last_playback", None) or {}
+        if last.get("kind") != "episode" or last.get("ep_index", -1) >= 0:
+            return
+        sid = (last.get("series_ctx") or {}).get("series_id")
+        client = getattr(self, "client", None)
+        if sid is None or not callable(getattr(client, "series_info", None)):
+            return
+        from .mw_series_page import CACHE_SECS
+        hit = (getattr(self, "_sp_cache", None) or {}).get((id(client), str(sid)))
+        if hit is not None and time.monotonic() - hit[0] < CACHE_SECS:
+            self._ep_queue_take(last, hit[1])
+            return
+        from functools import partial
+        from ..core.workers import run_async
+        run_async(self.pool, partial(client.series_info, sid),
+                  partial(self._ep_queue_in, last, client),
+                  lambda msg: log.debug("episode queue: series_info failed: %s", msg))
+
+    def _ep_queue_in(self, last: dict, client, info) -> None:
+        """The series' episodes came: the queue of the episode that still
+        plays, and the player's ◀ ▶ told. Kept nowhere else - the series
+        page and Continue go on reading only what they kept themselves."""
+        if last is not getattr(self, "_last_playback", None) or client is not self.client:
+            return
+        if not self._ep_queue_take(last, info):
+            return
+        if self.player is not None and getattr(self, "_playing_group", None) == "episode":
+            self.player.set_next_available(self._has_next_episode())
+            self.player.set_zap_kind("episode", prev=self._has_previous_episode())
+
+    def _ep_queue_take(self, last: dict, info) -> bool:
+        """*last*'s queue from a series_info answer, as the series page
+        plays on: the regular seasons in order, or the Specials alone for a
+        special; never one offline mode has no file of. False when the
+        episode is not among them."""
+        import copy
+        from ..core import series_view as sv
+        series = last.get("series_ctx") or {}
+        rows = self._episode_rows(copy.deepcopy(info) if isinstance(info, dict) else {}, series)
+        key = str(last.get("key"))
+        seasons = sv.seasons(rows)
+        season = next((s for s in seasons
+                       if any(str(self._item_key(e)) == key for e in s.episodes)), None)
+        if season is None:
+            return False
+        queue = [e for e in sv.flow(seasons, specials=season.specials)
+                 if not e.get("_dl_missing")]
+        idx = next((i for i, e in enumerate(queue) if str(self._item_key(e)) == key), -1)
+        if idx < 0:
+            return False
+        last["ep_queue"] = queue
+        last["ep_index"] = idx
+        return True
+
     def _advance_to_next_episode(self, ask: bool = True) -> bool:
         """Play the next episode in the current series, carrying the episode
         queue forward so it keeps advancing. Returns False if there's no next
@@ -2848,6 +2909,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                             if e is item or self._item_key(e) == key), -1)
             self._last_playback["ep_queue"] = queue or []
             self._last_playback["ep_index"] = idx
+            self._ep_queue_fill()
         # Offer the in-player 'next episode' button only when one is queued;
         # an episode's ◀ ▶ the one before and after it (_zap).
         if self.player is not None:
