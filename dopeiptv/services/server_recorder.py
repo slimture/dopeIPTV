@@ -659,10 +659,12 @@ class ServerRecorder(QObject):
 
 
 def start(settings: Any, server: Any, pool: Callable[[], Any],
-          guide_path: Callable[[str], str] | None = None) -> ServerRecorder | None:
+          guide_path: Callable[[str], str] | None = None,
+          standby: bool = False) -> ServerRecorder | None:
     """The server's recorder - None when its claims cannot be kept (then it
-    records nothing: it could not know what the window records)."""
-    claims = rec_claims.for_settings(settings, rec_claims.SERVER)
+    records nothing: it could not know what the window records). *standby*:
+    ``--standby``'s, said in its presence (core/rec_claims.py)."""
+    claims = rec_claims.for_settings(settings, rec_claims.SERVER, standby=standby)
     if claims is None:
         log.warning("server: records nothing - the recordings' claims cannot be kept")
         return None

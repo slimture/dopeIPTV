@@ -156,6 +156,27 @@ def test_the_question_offers_standby_where_it_can_start(app, monkeypatch):
     assert w.asked[-1][2] == [tr("rec_close_keep"), tr("rec_close_quit")]
 
 
+def test_standby_offered_only_when_it_carries_everything(app, monkeypatch):
+    """A recording the standby server would not carry on (one about to end,
+    one started by hand): standby is not offered, so choosing it never
+    leads to a second question as the window closes."""
+    from dopeiptv.core import standby
+    from dopeiptv.i18n import tr
+    monkeypatch.setattr(standby, "available", lambda env=None: True)
+    by_hand = _running("h")
+    del by_hand["_claim_state"]
+    for left in (_running("e", stop_in=30), by_hand):
+        w = W([_running(), left], answer=0)
+        w._standby_close = lambda: pytest.fail("not offered")
+        assert w._rec_close_standby_leaves().running == 1
+        assert not w._rec_close_go_on()
+        _title, words, options, _dont, _phone = w.asked[0]
+        assert options == [tr("rec_close_keep"), tr("rec_close_quit")]
+        assert tr("rec_close_standby_hint") not in words
+    w = W([_running(), _sched()])
+    assert not w._rec_close_standby_leaves().any, "the server takes what is due"
+
+
 def test_asked_when_closing_would_miss_one_due():
     from dopeiptv.i18n import tr
     w = W([_sched("b", start_in=11 * H)], answer=1)
@@ -295,8 +316,24 @@ def test_the_server_holds_its_presence_while_it_runs(app, tmp_path):
     folder = rc.folder_for(server.settings)
     window = rc.Claims(folder, rc.WINDOW)
     assert window.present(rc.SERVER)
+    assert not window.standby_present(), "the person's own server"
     server.shutdown()
     assert not window.present(rc.SERVER)
+
+
+def test_a_standby_server_says_it_is_one(tmp_path):
+    folder = str(tmp_path / "claims")
+    window = rc.Claims(folder, rc.WINDOW)
+    assert not window.standby_present()
+    server = rc.Claims(folder, rc.SERVER, standby=True)
+    assert server.hold_presence()
+    assert window.present(rc.SERVER) and window.standby_present()
+    server.drop_presence()
+    assert not window.standby_present()
+    own = rc.Claims(folder, rc.SERVER)
+    assert own.hold_presence()
+    assert window.present(rc.SERVER) and not window.standby_present()
+    own.drop_presence()
 
 
 # -- on the real window -----------------------------------------------------------------

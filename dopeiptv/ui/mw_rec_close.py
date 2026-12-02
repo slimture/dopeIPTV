@@ -18,8 +18,9 @@ the window asks first - calmly, on this computer only (never the phone's
 question; in TV mode TV mode's own, large): recordings are made only while
 dopeIPTV is open; "Keep dopeIPTV open" (the default; Escape and closing the
 question too), "Keep recording in standby" where standby can start
-(ui/mw_standby.py: the window closes once its server runs) or "Quit
-anyway". No "Don't ask again": the recordings'
+(ui/mw_standby.py: the window closes once its server runs; offered only
+when that server would carry on everything at stake, so the window never
+asks twice - ``_rec_close_standby_leaves``) or "Quit anyway". No "Don't ask again": the recordings'
 other questions have none. Not asked when the closing is the app's own
 (Reset all, a restore, an update's restart, a settings file that cannot be
 kept private, Ctrl+C in the terminal: ``_close_forced``).
@@ -70,11 +71,14 @@ class _RecCloseMixin:
         pl = store.get(pid) if pid and store is not None else None
         return bool(pl) and pl.get("kind") != "local"
 
-    def _rec_close_carry(self) -> list[str]:
+    def _rec_close_carry(self, server: bool | None = None) -> list[str]:
         """The recordings a server that runs carries on as the window
         closes - none after Reset all or with a restore to come (the app's
-        settings are about to change under it)."""
-        if getattr(self, "_resetting", False) or not self._rec_close_server():
+        settings are about to change under it). *server*: whether one runs
+        (None: asked), True for the standby server about to."""
+        if server is None:
+            server = self._rec_close_server()
+        if getattr(self, "_resetting", False) or not server:
             return []
         try:
             rec = getattr(self, "rec", None)
@@ -107,7 +111,8 @@ class _RecCloseMixin:
         if not stake.any:
             return True
         words = tr("rec_close_running" if stake.running else "rec_close_due")
-        standby = not server and self._rec_close_standby_offered()
+        standby = not server and self._rec_close_standby_offered() \
+            and not self._rec_close_standby_leaves().any
         if standby:
             words += "\n\n" + tr("rec_close_standby_hint")
         elif not server:
@@ -136,6 +141,21 @@ class _RecCloseMixin:
             # Standby closes the window once its server runs (mw_standby).
             QTimer.singleShot(0, self._standby_close)
         return said == "quit"
+
+    def _rec_close_standby_leaves(self) -> rec_close.Stake:
+        """What closing into standby would still stop or miss: a recording
+        started by hand, one about to end, one of a local file or one riding
+        what plays privately - the standby server carries none of them.
+        Standby is offered only when this is nothing, so the window never
+        asks twice."""
+        try:
+            rec = getattr(self, "rec", None)
+            carried = self._rec_close_carry(server=True)
+            return rec_close.at_stake(list(getattr(rec, "jobs", None) or []), time.time(),
+                                      True, self._rec_close_takes, carried)
+        except Exception:
+            log.warning("closing: what standby carries on not looked at", exc_info=True)
+            return rec_close.Stake(running=1)
 
     def _rec_close_standby_offered(self) -> bool:
         """Whether the question offers standby: where it can start (not in

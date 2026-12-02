@@ -41,6 +41,10 @@ from . import message_box
 
 #: How often the window looks for the standby server while it starts.
 STANDBY_LOOK_MS = 250
+#: Server mode's own server stopped for standby: its port waited for this
+#: long at most, a look this often - never on the window's thread.
+STANDBY_PORT_WAIT_S = 3.0
+STANDBY_PORT_LOOK_MS = 50
 #: Server mode's own server, its port held by a standby server that ends:
 #: tried again this often, this many times.
 STANDBY_RETRY_MS = 10_000
@@ -98,10 +102,14 @@ class _StandbyMixin:
             # The server would go to the internet: offline mode is this window's.
             message_box.information(self, tr("standby_title"), tr("standby_offline"))
             return
+        if self._standby_pause_server():
+            return                      # its port free first: _standby_launch then
+        self._standby_launch()
+
+    def _standby_launch(self) -> None:
         argv = standby.server_argv()
         if self._power_off_on:
             argv.append("--power-off-when-done")
-        self._standby_pause_server()
         try:
             self._standby_proc = standby.start(argv=argv)
         except OSError as e:
@@ -140,17 +148,33 @@ class _StandbyMixin:
         message_box.warning(self, tr("standby_title"), tr("standby_failed"))
 
     # -- server mode beside standby (mw_server) -------------------------------------------
-    def _standby_pause_server(self) -> None:
+    def _standby_pause_server(self) -> bool:
         """Server mode's own server stopped before standby starts: the
-        standby server is server mode then, on the same port."""
+        standby server is server mode then, on the same port. True while its
+        port is still being let go - _standby_launch follows once it is (a
+        look every STANDBY_PORT_LOOK_MS, never a wait on this thread)."""
         if getattr(self, "_home", None) is None:
-            return
+            return False
         log.info("standby: server mode's server stopped for the standby server")
         self._server_stop()
-        stopping = getattr(self, "_home_stopping", None)
-        if stopping is not None:
-            stopping.join(3.0)          # its port free first
         self._standby_paused_server = True
+        stopping = getattr(self, "_home_stopping", None)
+        if stopping is None or not stopping.is_alive():
+            return False
+        self._standby_until = time.monotonic() + STANDBY_PORT_WAIT_S
+        t = self._standby_timer = QTimer(self)
+        t.setInterval(STANDBY_PORT_LOOK_MS)
+        t.timeout.connect(self._standby_port_look)
+        t.start()
+        return True
+
+    def _standby_port_look(self) -> None:
+        stopping = getattr(self, "_home_stopping", None)
+        if stopping is not None and stopping.is_alive() \
+                and time.monotonic() < self._standby_until:
+            return
+        self._standby_stop_timer()
+        self._standby_launch()
 
     def _standby_resume_server(self) -> None:
         if self._standby_paused_server:
@@ -160,13 +184,28 @@ class _StandbyMixin:
     def _standby_holds_port(self) -> bool:
         """(mw_server, its port in use) Whether a standby server holds it -
         it ends by itself now that a window runs (core/standby.Lifetime): the
-        window's server tries again in a moment instead of asking."""
-        if not self._rec_close_server() or self._standby_retries >= STANDBY_RETRIES:
+        window's server tries again in a moment instead of asking. A server
+        the person runs themselves (not a standby one) is asked about at
+        once."""
+        if not self._standby_server_runs() or self._standby_retries >= STANDBY_RETRIES:
             self._standby_retries = 0
             return False
         self._standby_retries += 1
         QTimer.singleShot(STANDBY_RETRY_MS, self._standby_retry_server)
         return True
+
+    def _standby_server_runs(self) -> bool:
+        """Whether a ``dopeiptv --server --standby`` runs: its presence says
+        it is one (core/rec_claims.standby_present)."""
+        rec = getattr(self, "rec", None)
+        claims = getattr(rec, "claims", None)
+        if claims is None or getattr(rec, "_no_claims", ""):
+            return False
+        try:
+            return bool(claims.standby_present())
+        except Exception as e:
+            log.debug("standby: whether a standby server runs not known: %s", e)
+            return False
 
     def _standby_retry_server(self) -> None:
         if getattr(self, "_home", None) is None:

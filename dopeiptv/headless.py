@@ -388,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:
     if sys.stdout.isatty():
         sys.stdout.write(f"dopeIPTV server: {page}\n")
         sys.stdout.flush()
-    host.recorder = start_recorder(server, host)
+    host.recorder = start_recorder(server, host, standby="--standby" in argv)
     if standby:
         log.info("server: in standby - recording what is scheduled; the tuner on this "
                  "computer alone")
@@ -410,7 +410,8 @@ def main(argv: list[str] | None = None) -> int:
         ticks[0] += 1
         if ticks[0] % 120 == 0:
             _follow_settings(server, host, port is not None or standby)
-        if lifetime is not None and ticks[0] % look_every == 0                 and standby_look(host.recorder, lifetime):
+        if lifetime is not None and ticks[0] % look_every == 0 \
+                and standby_look(host.recorder, lifetime):
             stop.set()
             return
         if countdown is not None and ticks[0] % look_every == 0:
@@ -445,15 +446,17 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def start_recorder(server: Any, host: HeadlessHost) -> Any:
+def start_recorder(server: Any, host: HeadlessHost, standby: bool = False) -> Any:
     """The server's recorder of what is scheduled (services/server_recorder.py),
     on a settings object of its own (it runs on this thread, the server's
-    requests on theirs). None when it cannot keep its claims."""
+    requests on theirs). None when it cannot keep its claims. *standby*: a
+    ``--standby`` run, said in its presence."""
     from PyQt6.QtCore import QSettings
 
     from .services import server_recorder
     try:
-        recorder = server_recorder.start(QSettings(ORG, ORG), server, host.pool)
+        recorder = server_recorder.start(QSettings(ORG, ORG), server, host.pool,
+                                         standby=standby)
     except Exception as e:              # never in the way of the tuner
         log.warning("server: records nothing - %s", e)
         return None

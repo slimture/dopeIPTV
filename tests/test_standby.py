@@ -353,10 +353,35 @@ def test_server_mode_gives_its_port_to_standby_and_takes_it_back(app, monkeypatc
     w._standby_look()
     assert w.restarted == 1 and said, "standby failed: server mode back"
     w2 = _Win()
-    w2.server = True
+    kind = {"standby": True}
+    w2.rec = SimpleNamespace(jobs=[], _no_claims="",
+                             claims=SimpleNamespace(standby_present=lambda: kind["standby"]))
     assert w2._standby_holds_port(), "a standby server ending: tried again"
-    w2.server = False
-    assert not w2._standby_holds_port()
+    kind["standby"] = False
+    assert not w2._standby_holds_port(), "the person's own server: asked about at once"
+
+
+def test_the_window_waits_for_the_port_on_a_timer(app, monkeypatch, said):
+    """Server mode's server lets go of its port on a thread of its own: the
+    window looks every STANDBY_PORT_LOOK_MS, never joins it."""
+    import threading
+    started = []
+    monkeypatch.setattr(standby, "start", lambda **kw: started.append(1) or _Proc())
+    go = threading.Event()
+    w = _Win()
+    w._home = object()
+    w._home_stopping = threading.Thread(target=go.wait, daemon=True)
+    w._home_stopping.start()
+    t0 = time.monotonic()
+    w._standby_close()
+    assert time.monotonic() - t0 < 0.5 and started == [], "nothing waited for here"
+    w._standby_port_look()
+    assert started == [], "still letting go"
+    go.set()
+    w._home_stopping.join(2)
+    w._standby_port_look()
+    assert started == [1] and w._standby_timer is not None, "standby starts once it is free"
+    w._standby_stop_timer()
 
 
 def test_a_server_that_runs_takes_it_at_once(app, monkeypatch):
