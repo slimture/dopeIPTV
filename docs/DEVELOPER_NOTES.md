@@ -123,22 +123,32 @@ items - to the row under that item, whose own menu then opened (on
 Wayland, where the compositor puts the pointer on the window under the
 menu as it goes).
 
-On Windows every window that holds a picture asks Qt, as it is made, for
-Qt's own border of one pixel in full screen (`WindowChanges.__init__`,
-`video_thread.border_in_full_screen`). Without it, some drivers (an AMD
-Radeon in #68) took the borderless OpenGL window that covers the screen
-for an exclusive full screen one, and the menus and tooltips - windows of
-their own - were never seen over it. It is Qt's `HasBorderInFullScreen`
-("Fullscreen OpenGL Based Windows" in Qt's Windows notes), which PyQt6
-does not wrap: the window's QWindow carries the property Qt's Windows
-plugin reads as it makes the native window (`_q_has_border_in_fullscreen`),
-so it is set before that - marking a top-level widget native makes its
-QWindow at once, and its native window only as it is shown. Qt then adds
-the border as the window goes full screen and counts it when it checks
-that the window still covers the screen. The first try set WS_BORDER on
-the window itself: Qt then measured a window two pixels short of the
-screen, took it for one out of full screen, and leaving full screen gave
-back a window with its full screen style - no title bar, not movable.
+On Windows the picture's own window (the native child in the window
+container) is a pixel taller than its screen while its owner covers the
+whole screen - full screen, a maximised multiview cell - the extra row
+past the screen's bottom edge (`video_thread.fit_picture`,
+`_PictureLayout`, `covers_its_screen`). Without it, some drivers (an AMD
+Radeon in #68) flipped that window's OpenGL buffer straight onto the
+screen once it covered the screen exactly - an exclusive full screen of
+their own - and the menus and tooltips, windows of their own, were never
+seen over it. A buffer that is not the screen's size cannot be flipped
+there, so Windows keeps compositing the windows over it, and nothing the
+person sees changes. With the picture drawn on the window's thread the
+drawable is the top-level window itself, and that driver left it alone.
+
+Two tries before it kept the menus too, both with a border on the
+top-level window: WS_BORDER set behind Qt's back made Qt measure a window
+two pixels short of the screen and take it for one out of full screen -
+leaving it gave back a window without its title bar; Qt's own
+`HasBorderInFullScreen` (the `_q_has_border_in_fullscreen` property, read
+as the native window is made) worked, but showed as a grey line round the
+picture on every Windows computer. Qt's notes ("Fullscreen OpenGL Based
+Windows") say a GL window in a window container has no such problem; on
+that driver it had. A pixel larger than the screen is the workaround
+other Qt and mpv players found for the same driver behaviour (a
+borderless window of the screen's size plus one pixel). The lasting fix
+would be to present through Direct3D 11 (DXGI's flip model), where this
+cannot happen - which libmpv's render API is only gaining upstream.
 
 Switched off (Settings > Picture & sound, or `DOPEIPTV_VIDEO_THREAD=0`), or
 when the own thread cannot start (no threaded OpenGL, no GL context or render

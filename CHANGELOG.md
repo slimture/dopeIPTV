@@ -45,11 +45,16 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   and the column under the video shows its show's details.
 - On some Windows computers the right-click menu and the tooltips did
   not show over the picture in full screen (#68). With the picture drawn
-  on its own thread, Windows took the borderless window that covers the
-  screen for an exclusive full screen one, and nothing the app opened
-  over it was seen. On Windows a window in full screen now has a border
-  of one pixel, Qt's own fix for this, which goes again as the window
-  leaves full screen. Linux and macOS are unchanged.
+  on its own thread, the graphics driver showed the picture straight on
+  the screen, as games in exclusive full screen are shown, and nothing
+  the app opened over it was seen. On Windows the picture's own window is
+  now a pixel taller than the screen in full screen, and the extra row
+  falls outside the screen. The driver no longer takes it for one it can
+  put straight on the screen, and nothing changes that you can see: no
+  border or line round the picture. Linux and macOS are unchanged.
+- The channel card's buttons under the video are one height: Record this
+  programme and From the start were a little lower than Favorite and
+  Show in the guide beside them.
 
 ## [1.7.2]
 

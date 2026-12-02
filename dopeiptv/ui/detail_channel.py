@@ -30,7 +30,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..i18n import tr
-from .detail_media import ActionButton, PlotText, glyph
+from .detail_media import ACTION_H, ActionButton, PlotText, glyph
 from .mitt_page import FlowLayout
 from .theme import P, corner_radius
 from .widgets import plain_text
@@ -48,6 +48,9 @@ def _text_button(words: str) -> QPushButton:
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
     b.setIconSize(QSize(12, 12))
+    # As tall as Favorite and Show in the guide beside it, the film form's
+    # buttons too: one row of one height.
+    b.setFixedHeight(ACTION_H)
     b.setAccessibleName(words)
     return b
 
@@ -55,7 +58,7 @@ def _text_button(words: str) -> QPushButton:
 def _text_button_css() -> str:
     r = round(corner_radius(10))
     return (f"QPushButton#DetailTextAction {{ background:{P['btn']}; color:{P['text']};"
-            f" border:none; border-radius:{r}px; padding:0 14px; min-height:36px;"
+            f" border:none; border-radius:{r}px; padding:0 14px;"
             " font-size:13px; font-weight:600; }"
             f"QPushButton#DetailTextAction:hover {{ background:{P['btn_hover']}; }}"
             f"QPushButton#DetailTextAction:focus {{ border:2px solid {P['accent']}; }}")

@@ -230,41 +230,77 @@ def swap_for_fallback(old: QWidget, wire: Callable[[QWidget], None]) -> QWidget:
     return new
 
 
-#: A window that holds a picture asks Qt for its border of one pixel in full
-#: screen (WindowChanges; Windows alone, #68).
-BORDER_IN_FULL_SCREEN = sys.platform == "win32"
-#: Qt's own name for it on a window not made yet: its Windows plugin reads
-#: it as it makes the window (qwindowswindow.cpp, `hasBorderInFullScreen
-#: Property`; the property `QWindowsWindow::setHasBorderInFullScreenStatic`
-#: sets before then).
-BORDER_PROPERTY = "_q_has_border_in_fullscreen"
+#: Windows (#68): the picture's own window is never exactly its screen's
+#: size. Some drivers (an AMD Radeon in #68) flip the OpenGL buffer of a
+#: child window that covers the whole screen straight onto the screen - an
+#: exclusive full screen of their own - and the menus and tooltips, windows
+#: of their own, are never seen over it. One pixel taller than the screen,
+#: past its bottom edge where nobody sees it, the buffer is no longer the
+#: screen's and Windows keeps drawing the windows over it (`fit_picture`).
+TALLER_THAN_SCREEN = sys.platform == "win32"
+#: How much taller, in the window's own pixels.
+TALLER_BY = 1
 
 
-def border_in_full_screen(widget: Any) -> bool:
-    """Ask Qt for its own border of one pixel around top-level *widget* in
-    full screen (Qt's `HasBorderInFullScreen`, which PyQt6 does not wrap).
-    Without it some Windows drivers took a borderless OpenGL window that
-    covers the screen for an exclusive full screen one, and the menus and
-    tooltips - windows of their own - were never seen over it (#68; Qt's
-    "Fullscreen OpenGL Based Windows"). With it Qt adds the border as the
-    window goes full screen, knows the window is still full screen with it,
-    and takes it away with the rest of its full screen style.
-
-    Qt reads it only as it makes the native window, so it is asked before:
-    a top-level widget's QWindow is made at once when it is marked native
-    (``WA_NativeWindow`` - a top-level is native anyway), its native window
-    only as it is shown. True once asked; False for a widget whose native
-    window was made already (too late, said in the log)."""
-    if widget.testAttribute(Qt.WidgetAttribute.WA_WState_Created):
-        log.debug("full screen: %s was made already - no border of Qt's own",
-                  type(widget).__name__)
+def covers_its_screen(widget: Any) -> bool:
+    """Whether *widget* lies on the whole of the screen it is on, each edge
+    on the screen's give or take a pixel (a scale that is no whole number
+    rounds either way)."""
+    try:
+        if not widget.isVisible():
+            return False
+        screen = widget.screen()
+        if screen is None:
+            return False
+        s = screen.geometry()
+        tl = widget.mapToGlobal(QPoint(0, 0))
+    except RuntimeError:                 # a widget on its way out
         return False
-    widget.setAttribute(Qt.WidgetAttribute.WA_NativeWindow, True)
-    handle = widget.windowHandle()
-    if handle is None:
-        return False
-    handle.setProperty(BORDER_PROPERTY, True)
-    return True
+    w, h = widget.width(), widget.height()
+    return (abs(tl.x() - s.x()) <= 1 and abs(tl.y() - s.y()) <= 1
+            and abs(tl.x() + w - (s.x() + s.width())) <= 1
+            and abs(tl.y() + h - (s.y() + s.height())) <= 1)
+
+
+class _PictureLayout(QVBoxLayout):
+    """The box the picture is drawn in, filling its owner as a plain layout
+    does - `taller` pixels taller where its owner covers its screen
+    (`fit_picture`): the extra row lies past the screen's bottom edge."""
+
+    def __init__(self, owner: QWidget, box: QWidget) -> None:
+        super().__init__(owner)
+        self.setContentsMargins(0, 0, 0, 0)
+        self.addWidget(box)
+        self._box = box
+        self.taller = 0
+
+    def setGeometry(self, r: QRect) -> None:
+        super().setGeometry(r)
+        box = self._box
+        if self.taller and _alive(box) and not box.isHidden():
+            box.setGeometry(QRect(r.x(), r.y(), r.width(), r.height() + self.taller))
+
+
+def fit_picture(owner: Any, platform: str | None = None) -> int:
+    """The picture's window as tall as *owner* (a ThreadedVideoSurface or
+    the pop-out's ThreadedMirror), or on Windows `TALLER_BY` taller while
+    the owner covers its whole screen - full screen, a maximised multiview
+    cell (#68). Only that window changes: no border, nothing of Qt's full
+    screen touched, the window the person sees exactly as before. How much
+    taller it is now. (*platform*: sys.platform; tests.)"""
+    lay = getattr(owner, "_pic_layout", None)
+    if lay is None:
+        return 0
+    windows = TALLER_THAN_SCREEN if platform is None else platform == "win32"
+    taller = TALLER_BY if windows and covers_its_screen(owner) else 0
+    if taller != lay.taller:
+        lay.taller = taller
+        log.info("video: the picture's window %s (%s)",
+                 f"{taller} px taller than its screen" if taller else "as tall as its place",
+                 type(owner).__name__)
+        lay.invalidate()
+        lay.activate()
+    return taller
 
 
 def window_change() -> Any:
@@ -288,17 +324,13 @@ class WindowChanges:
     `window_change` no render thread is in a frame. Everywhere else it is
     nothing.
 
-    On Windows each asks Qt, as it is made, for Qt's own border of one pixel
-    in full screen (`border_in_full_screen`, #68): both ways of drawing the
-    picture are OpenGL, and Qt reads it only once, before the native window
-    exists. A border put on behind Qt's back - the first try - showed the
-    menus, but Qt then took the window for one out of full screen, and
-    leaving full screen gave back a window without its title bar."""
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        if BORDER_IN_FULL_SCREEN:
-            border_in_full_screen(self)
+    Nothing of the window itself changes for Windows' full screen (#68):
+    the picture's own window inside it is made a pixel taller there
+    (`fit_picture`). A border on the window - WS_BORDER behind Qt's back,
+    then Qt's own `HasBorderInFullScreen` - kept the menus too, but showed as
+    a line round the picture, and the first made Qt take the window for one
+    out of full screen: leaving it gave back a window without its title
+    bar."""
 
     def showFullScreen(self) -> None:
         with window_change():
@@ -1594,9 +1626,7 @@ class ThreadedVideoSurface(QWidget):
             # view ends first (the window-thread surface's container does
             # the same for its window).
             self._box.destroyed.connect(self._ending.end)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(self._box)
+        self._pic_layout = _PictureLayout(self, self._box)
         self._mirror: ThreadedMirror | None = None
         self._overlays = _Overlays(self)
         self._starting = False
@@ -1634,6 +1664,7 @@ class ThreadedVideoSurface(QWidget):
             # After the show, not inside it: a surface that cannot start is
             # replaced by its owner, which must not happen in its own event.
             QTimer.singleShot(0, self._start)
+        fit_picture(self)
         self._window_changed()
 
     def hideEvent(self, e) -> None:
@@ -1642,7 +1673,12 @@ class ThreadedVideoSurface(QWidget):
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
+        fit_picture(self)
         self._window_changed()
+
+    def moveEvent(self, e) -> None:
+        super().moveEvent(e)
+        fit_picture(self)
 
     def ensure_started(self) -> None:
         """Start now if shown and not started (what play() needs before it
@@ -2059,9 +2095,7 @@ class ThreadedMirror(QWidget):
             # Its view goes with it - its owner's thread let go of it first.
             self._box.destroyed.connect(functools.partial(_mirror_gone, weakref.ref(owner),
                                                           self._win))
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(self._box)
+        self._pic_layout = _PictureLayout(self, self._box)
 
     def _changed(self) -> None:
         o = self._owner
@@ -2080,6 +2114,7 @@ class ThreadedMirror(QWidget):
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
+        fit_picture(self)
         self._changed()
 
     def hideEvent(self, e) -> None:
@@ -2088,7 +2123,12 @@ class ThreadedMirror(QWidget):
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
+        fit_picture(self)
         self._changed()
+
+    def moveEvent(self, e) -> None:
+        super().moveEvent(e)
+        fit_picture(self)
 
     def mousePressEvent(self, e) -> None:
         self.video_mouse_press.emit(e)

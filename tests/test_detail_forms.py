@@ -198,6 +198,27 @@ def test_the_channel_card_hides_what_it_has_none_of(app):
     assert not card.record.isHidden() and card.start.isHidden() and card.favorite.isChecked()
 
 
+def test_the_channel_cards_buttons_are_one_height(app):
+    """Record this programme and From the start as tall as Favorite and
+    Show in the guide beside them - and the film form's buttons."""
+    from dopeiptv.ui.detail_channel import ChannelCard
+    from dopeiptv.ui.detail_media import ACTION_H
+    card = ChannelCard()
+    card.resize(560, 400)
+    card.show()
+    card.set_now("21:00 – 22:00", "Rapport", 0.5, "Words")
+    card.set_actions(record=True, start=True, favorite=False, guide=True)
+    app.processEvents()
+    heights = {b.objectName() or type(b).__name__: b.height()
+               for b in (card.record, card.start, card.favorite, card.guide)}
+    assert set(heights.values()) == {ACTION_H}, heights
+    card.start.setFocus()                    # the focus ring does not grow it
+    app.processEvents()
+    assert card.start.height() == ACTION_H
+    tops = {b.geometry().top() for b in (card.record, card.start, card.favorite, card.guide)}
+    assert len(tops) == 1                    # one row, lined up
+
+
 # -- a cast member's page ---------------------------------------------------------------
 
 def test_a_click_on_a_title_of_theirs_picks_it_and_never_plays(app):
