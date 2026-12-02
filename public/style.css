@@ -2956,8 +2956,11 @@ a.ap-soon:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px;
 dialog.ap-view { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0;
   border: 0; background: transparent; color: #fff; overflow: hidden; }
 dialog.ap-view::backdrop { background: rgba(8, 8, 10, .95); }
-.ap-view-fig { position: absolute; inset: 56px 64px; display: grid; place-items: center; margin: 0; }
-.ap-view-fig img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto;
+/* A flex box, not a grid: a grid's row grows to the picture, so a tall
+   one's max-height had nothing to hold to and it ran off the screen's foot. */
+.ap-view-fig { position: absolute; inset: 56px 64px; display: flex; align-items: center;
+  justify-content: center; margin: 0; }
+.ap-view-fig img { display: block; flex: none; max-width: 100%; max-height: 100%; width: auto; height: auto;
   object-fit: contain; border-radius: 12px; box-shadow: 0 18px 60px rgba(0, 0, 0, .5); }
 .ap-view button { position: absolute; display: grid; place-items: center; width: 44px; height: 44px;
   border: 0; border-radius: 50%; background: rgba(255, 255, 255, .14); color: #fff; cursor: pointer;

@@ -257,6 +257,12 @@ def test_a_row_that_does_not_fit_steps_with_a_mouse():
     assert ".ap-step { display: none; }" in css
     block = css[css.index("@media (hover: hover) and (pointer: fine) {\n  .ap-over .ap-step"):]
     assert ".ap-over .ap-step:disabled { opacity: 0; pointer-events: none; }" in block
+    # A picture opened full size fits the screen and stands in its middle:
+    # a flex box, whose height a tall picture's max-height holds to (a grid's
+    # row grew to the picture, and an iPhone's ran off the screen's foot).
+    fig = re.search(r"\.ap-view-fig \{[^}]*\}", css).group(0)
+    assert "display: flex" in fig and "align-items: center" in fig and "justify-content: center" in fig
+    assert "max-height: 100%" in re.search(r"\.ap-view-fig img \{[^}]*\}", css).group(0)
 
 
 def test_its_support_page(release, tmp_path):
