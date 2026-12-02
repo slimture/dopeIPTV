@@ -47,10 +47,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   not show over the picture in full screen (#68). With the picture drawn
   on its own thread, Windows took the borderless window that covers the
   screen for an exclusive full screen one, and nothing the app opened
-  over it was seen. A window in full screen now has a border of one
-  pixel while the picture has its own thread, as Qt itself does for
-  this; it goes again as the window leaves full screen. Linux and macOS
-  are unchanged.
+  over it was seen. On Windows a window in full screen now has a border
+  of one pixel, Qt's own fix for this, which goes again as the window
+  leaves full screen. Linux and macOS are unchanged.
 
 ## [1.7.2]
 

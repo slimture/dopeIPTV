@@ -230,16 +230,41 @@ def swap_for_fallback(old: QWidget, wire: Callable[[QWidget], None]) -> QWidget:
     return new
 
 
-#: A window that holds a picture gets a border of one pixel in full screen
-#: while the picture has its own thread (WindowChanges; Windows alone, #68).
+#: A window that holds a picture asks Qt for its border of one pixel in full
+#: screen (WindowChanges; Windows alone, #68).
 BORDER_IN_FULL_SCREEN = sys.platform == "win32"
-#: When after going full screen the border is looked for (ms).
-BORDER_TRIES_MS = (0, 300)
+#: Qt's own name for it on a window not made yet: its Windows plugin reads
+#: it as it makes the window (qwindowswindow.cpp, `hasBorderInFullScreen
+#: Property`; the property `QWindowsWindow::setHasBorderInFullScreenStatic`
+#: sets before then).
+BORDER_PROPERTY = "_q_has_border_in_fullscreen"
 
 
-def _own_thread_picture() -> bool:
-    """The picture is drawn on its own thread, or is about to be."""
-    return video_mode.mode() == video_mode.THREAD or video_mode.pending()
+def border_in_full_screen(widget: Any) -> bool:
+    """Ask Qt for its own border of one pixel around top-level *widget* in
+    full screen (Qt's `HasBorderInFullScreen`, which PyQt6 does not wrap).
+    Without it some Windows drivers took a borderless OpenGL window that
+    covers the screen for an exclusive full screen one, and the menus and
+    tooltips - windows of their own - were never seen over it (#68; Qt's
+    "Fullscreen OpenGL Based Windows"). With it Qt adds the border as the
+    window goes full screen, knows the window is still full screen with it,
+    and takes it away with the rest of its full screen style.
+
+    Qt reads it only as it makes the native window, so it is asked before:
+    a top-level widget's QWindow is made at once when it is marked native
+    (``WA_NativeWindow`` - a top-level is native anyway), its native window
+    only as it is shown. True once asked; False for a widget whose native
+    window was made already (too late, said in the log)."""
+    if widget.testAttribute(Qt.WidgetAttribute.WA_WState_Created):
+        log.debug("full screen: %s was made already - no border of Qt's own",
+                  type(widget).__name__)
+        return False
+    widget.setAttribute(Qt.WidgetAttribute.WA_NativeWindow, True)
+    handle = widget.windowHandle()
+    if handle is None:
+        return False
+    handle.setProperty(BORDER_PROPERTY, True)
+    return True
 
 
 def window_change() -> Any:
@@ -263,28 +288,17 @@ class WindowChanges:
     `window_change` no render thread is in a frame. Everywhere else it is
     nothing.
 
-    On Windows a window that goes full screen while the picture is drawn on
-    its own thread gets a border of one pixel (`_border_in_full_screen`,
-    core/platform_windows): without it some drivers took the window for an
-    exclusive full screen one, and no menu or tooltip showed over it (#68)."""
+    On Windows each asks Qt, as it is made, for Qt's own border of one pixel
+    in full screen (`border_in_full_screen`, #68): both ways of drawing the
+    picture are OpenGL, and Qt reads it only once, before the native window
+    exists. A border put on behind Qt's back - the first try - showed the
+    menus, but Qt then took the window for one out of full screen, and
+    leaving full screen gave back a window without its title bar."""
 
-    def changeEvent(self, e: Any) -> None:
-        super().changeEvent(e)  # type: ignore[misc]
-        if (BORDER_IN_FULL_SCREEN and e.type() == QEvent.Type.WindowStateChange
-                and self.isFullScreen() and _own_thread_picture()):  # type: ignore[attr-defined]
-            # Qt may make the window its full screen popup only after the
-            # event: looked at again a moment later, which does nothing once
-            # the border is there.
-            for ms in BORDER_TRIES_MS:
-                QTimer.singleShot(ms, self._border_in_full_screen)
-
-    def _border_in_full_screen(self) -> None:
-        if not _alive(self) or not self.isFullScreen():  # type: ignore[attr-defined]
-            return
-        from ..core import platform_windows
-        if platform_windows.border_in_full_screen(int(self.winId())):  # type: ignore[attr-defined]
-            log.debug("full screen: a border of one pixel on %s, the picture on its "
-                      "own thread (#68)", type(self).__name__)
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        if BORDER_IN_FULL_SCREEN:
+            border_in_full_screen(self)
 
     def showFullScreen(self) -> None:
         with window_change():

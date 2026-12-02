@@ -123,17 +123,22 @@ items - to the row under that item, whose own menu then opened (on
 Wayland, where the compositor puts the pointer on the window under the
 menu as it goes).
 
-On Windows a window in full screen whose picture has its own thread gets
-a border of one pixel (`WindowChanges.changeEvent`,
-`core/platform_windows.border_in_full_screen`). Without it, some drivers
-(an AMD Radeon in #68) took the borderless window that covers the screen,
-with a GL child window swapping on its own, for an exclusive full screen
-one, and the menus and tooltips - windows of their own - were never seen
-over it. It is what Qt's own `HasBorderInFullScreen` does ("Fullscreen
-OpenGL Based Windows" in Qt's Windows notes), which PyQt6 does not
-reach; Qt puts its saved style back as the window leaves full screen, so
-the border goes with it. The window-thread surface is left as it was: the
-report's machine showed menus with it.
+On Windows every window that holds a picture asks Qt, as it is made, for
+Qt's own border of one pixel in full screen (`WindowChanges.__init__`,
+`video_thread.border_in_full_screen`). Without it, some drivers (an AMD
+Radeon in #68) took the borderless OpenGL window that covers the screen
+for an exclusive full screen one, and the menus and tooltips - windows of
+their own - were never seen over it. It is Qt's `HasBorderInFullScreen`
+("Fullscreen OpenGL Based Windows" in Qt's Windows notes), which PyQt6
+does not wrap: the window's QWindow carries the property Qt's Windows
+plugin reads as it makes the native window (`_q_has_border_in_fullscreen`),
+so it is set before that - marking a top-level widget native makes its
+QWindow at once, and its native window only as it is shown. Qt then adds
+the border as the window goes full screen and counts it when it checks
+that the window still covers the screen. The first try set WS_BORDER on
+the window itself: Qt then measured a window two pixels short of the
+screen, took it for one out of full screen, and leaving full screen gave
+back a window with its full screen style - no title bar, not movable.
 
 Switched off (Settings > Picture & sound, or `DOPEIPTV_VIDEO_THREAD=0`), or
 when the own thread cannot start (no threaded OpenGL, no GL context or render
