@@ -197,6 +197,41 @@ def test_registered_dirs_round_trip_and_removal(tmp_path):
     assert w._local_dirs() == []
 
 
+class _Cats:
+    """The category column: what was put in it, in order."""
+
+    def __init__(self):
+        self.rows = []
+
+    def blockSignals(self, _on):
+        return False
+
+    def addItem(self, it):
+        from PyQt6.QtCore import Qt
+        self.rows.append((it.text(), it.data(Qt.ItemDataRole.UserRole)))
+
+    def count(self):
+        return len(self.rows)
+
+
+def test_the_category_column_lists_the_folders_a_to_z(monkeypatch):
+    """#71: the folders added and the system's shares and discs in one list
+    A-Z - not in the order they were added - with Add folder last."""
+    w = _Stub()
+    w.cat_list = _Cats()
+    w._select_remembered_cat = lambda: None
+    w._save_local_dirs = lambda dirs: w.settings.setValue("local_dirs", json.dumps(dirs))
+    w._save_local_dirs(["/m/Zeta", "/m/alpha", "/m/Movies"])
+    monkeypatch.setattr(_Stub, "_mounted_roots",
+                        staticmethod(lambda: [("nas/video", "/run/gvfs/nas"),
+                                              ("Backup", "/media/u/Backup")]))
+    w._load_local_categories()
+    assert [n for n, _p in w.cat_list.rows] == [
+        "alpha", "Backup", "Movies", "nas/video", "Zeta", tr("local_add_folder")]
+    assert w.cat_list.rows[-1][1] == "__add__"
+    assert w._local_dirs() == ["/m/Zeta", "/m/alpha", "/m/Movies"]
+
+
 def test_search_filters_the_listing(tmp_path):
     w = _Stub()
     root = _tree(tmp_path)

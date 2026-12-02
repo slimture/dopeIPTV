@@ -153,17 +153,11 @@ class _LocalFilesMixin(_LocalLibraryMixin):
     # -- category column -----------------------------------------------------
 
     def _load_local_categories(self) -> None:
-        dirs = self._local_dirs()
         self.cat_list.blockSignals(True)
-        for path in dirs:
-            it = QListWidgetItem(os.path.basename(path.rstrip(os.sep))
-                                 or path)
-            it.setData(Qt.ItemDataRole.UserRole, path)
-            it.setToolTip(path)
-            self.cat_list.addItem(it)
-        for label, path in self._mounted_roots():
-            if path in dirs:
-                continue
+        # The folders added and the system's shares and discs in one list
+        # A-Z (#71), "Add folder…" last.
+        for label, path in local_order.roots_in_order(self._local_dirs(),
+                                                      self._mounted_roots()):
             it = QListWidgetItem(label)
             it.setData(Qt.ItemDataRole.UserRole, path)
             it.setToolTip(path)

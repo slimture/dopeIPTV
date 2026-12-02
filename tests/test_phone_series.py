@@ -539,11 +539,16 @@ def test_local_files_only_under_the_folders_the_app_knows(tmp_path):
     for n in ("01 One.flac", "02 Two.flac", "film.mkv", "notes.txt", ".hidden.mp3"):
         (music / n).write_bytes(b"x")
     (music / "Album" / "03 Deep match.flac").write_bytes(b"x")
-    w._local_dirs = lambda: [str(music)]
+    films = tmp_path / "films"
+    films.mkdir()
+    w._local_dirs = lambda: [str(music), str(films)]
     srv, _bridge = _serve(w)
     try:
         roots = json.loads(ask(srv.port, "GET", f"/{TOKEN}/api/browse?p=local")[2])["items"]
-        assert [r["name"] for r in roots] == ["Music"] and str(tmp_path) not in json.dumps(roots)
+        # One list A-Z, as the app's category column has them (#71).
+        assert [r["name"] for r in roots] == ["films", "Music"]
+        assert str(tmp_path) not in json.dumps(roots)
+        roots = roots[1:]
         folder = json.loads(ask(srv.port, "GET", f"/{TOKEN}/api/browse?p={roots[0]['p']}")[2])["items"]
         assert [r["name"] for r in folder] == ["Album", "01 One.flac", "02 Two.flac", "film.mkv"]
         found = json.loads(ask(srv.port, "GET", f"/{TOKEN}/api/browse?p={roots[0]['p']}&q=deep")[2])["items"]

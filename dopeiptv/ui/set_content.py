@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
     QListWidget, QListWidgetItem, QPushButton,
 )
 
-from ..core import mirrors
+from ..core import local_listing, mirrors
 from ..core import places as _places
 from ..core.workers import run_async
 from ..i18n import tr
@@ -300,8 +300,15 @@ def build_local(ctx: SettingsContext) -> None:
         it.setToolTip(folder)
         return it
 
-    for folder in win._local_dirs():
-        loc_list.addItem(loc_item(folder))
+    def loc_fill(current: str = "") -> None:
+        # One list A-Z, as the category column lists them (#71).
+        loc_list.clear()
+        for _name, folder in local_listing.roots_in_order(win._local_dirs()):
+            loc_list.addItem(loc_item(folder))
+            if folder == current:
+                loc_list.setCurrentRow(loc_list.count() - 1)
+
+    loc_fill()
     fit_to_rows(loc_list)
     # Selected from the start: Remove says what it would remove.
     loc_list.setCurrentRow(0)
@@ -347,8 +354,7 @@ def build_local(ctx: SettingsContext) -> None:
         dirs = win._local_dirs()
         if path and path not in dirs:
             win._save_local_dirs(dirs + [path])
-            loc_list.addItem(loc_item(path))
-            loc_list.setCurrentRow(loc_list.count() - 1)
+            loc_fill(path)              # in its place A-Z, picked
             loc_refresh_side()
 
     def loc_del_dir():

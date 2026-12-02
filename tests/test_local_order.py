@@ -56,3 +56,23 @@ def test_the_setting_read_safely():
     assert ll.order_of(S()) == ll.NAME
     assert ll.order_of(S(local_sort="largest")) == ll.LARGEST
     assert ll.order_of(S(local_sort="nonsense")) == ll.NAME
+
+
+# -- Local files' folders, one list A-Z (#71) ------------------------------------------
+
+def test_the_folders_in_one_list_a_to_z_whatever_order_they_came_in():
+    added = ["/m/Zeta", "/m/alpha", "/m/Movies"]
+    mounted = [("nas/video", "/run/user/1/gvfs/smb-share:server=nas,share=video"),
+               ("Backup", "/media/u/Backup"),
+               ("Movies", "/m/Movies")]                    # added too: once, as added
+    got = ll.roots_in_order(added, mounted)
+    assert [n for n, _p in got] == ["alpha", "Backup", "Movies", "nas/video", "Zeta"]
+    assert [p for _n, p in got].count("/m/Movies") == 1
+    assert added == ["/m/Zeta", "/m/alpha", "/m/Movies"]   # what is stored is left as it is
+
+
+def test_two_folders_of_one_name_by_their_path_and_odd_entries_left_out():
+    got = ll.roots_in_order(["/b/Film/", "/a/film", "", None, "/a/film"])  # type: ignore[list-item]
+    assert got == [("film", "/a/film"), ("Film", "/b/Film/")]
+    assert ll.roots_in_order([], [("", "/media/u/Disk")]) == [("Disk", "/media/u/Disk")]
+    assert ll.roots_in_order([]) == []

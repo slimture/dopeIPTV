@@ -18,6 +18,13 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   why. TV mode asks in its own large question and the phone remote can
   answer too. Every other case waits as before, with Record anyway.
 
+### Changed
+
+- Local files' folders are listed A-Z, the folders you added and the
+  shares and discs the system mounts together, with Add folder last
+  (#71). They were in the order they were added. The phone remote and
+  Settings › Local files list them the same way.
+
 ### Fixed
 
 - The player's channel and episode arrows are skip arrows (⏮ ⏭), so

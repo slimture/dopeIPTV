@@ -211,6 +211,30 @@ def _ordered(part: list[dict], order: str) -> list[dict]:
     return folders + files
 
 
+def roots_in_order(added: Iterable[str],
+                   mounted: Iterable[tuple[str, str]] = ()) -> list[tuple[str, str]]:
+    """Local files' folders as they are listed - the category column, the
+    phone remote, Settings - in one list A-Z (#71): (the name shown, the
+    path) for each folder added, by its own name, and each share or disc the
+    system mounted that is not one of them, by its label; by name without
+    regard to case, then by path (two folders of one name). Each path once;
+    the order they were added in is kept where it is stored."""
+    seen: set[str] = set()
+    out: list[tuple[str, str]] = []
+    for path in added:
+        if not isinstance(path, str) or not path or path in seen:
+            continue
+        seen.add(path)
+        out.append((os.path.basename(path.rstrip(os.sep)) or path, path))
+    for label, path in mounted:
+        if not path or path in seen:
+            continue
+        seen.add(path)
+        out.append((label or os.path.basename(path.rstrip(os.sep)) or path, path))
+    out.sort(key=lambda lp: (lp[0].casefold(), lp[1]))
+    return out
+
+
 def order_rows(rows: list[dict], order: str) -> list[dict]:
     """*rows* (a folder's, the library's) in *order*: folders and shelves
     first by name (Z-A for Z-A), then the files - by name, the last changed

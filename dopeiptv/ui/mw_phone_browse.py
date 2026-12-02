@@ -34,6 +34,7 @@ import time
 from collections import OrderedDict
 from typing import Any
 
+from ..core import local_listing
 from ..core import phone_browse as pb
 from ..core import search_all as sa
 from ..core import series_view as sv
@@ -276,13 +277,12 @@ class _PhoneBrowseMixin:
 
     def _pb_local(self, snap: dict, rest: str, query: str) -> tuple[str, list[dict]]:
         lists, refs, _t, _l = self._pb()
-        roots = list(snap["dirs"])
-        for _label, path in self._mounted_roots():
-            if path not in roots:
-                roots.append(path)
+        # As the app's category column lists them: one list A-Z (#71).
+        listed = local_listing.roots_in_order(snap["dirs"], self._mounted_roots())
+        roots = [p for _n, p in listed]
         if not rest:
-            rows = [{"k": "dir", "p": "local/" + refs.put("dir", p, p),
-                     "name": os.path.basename(p.rstrip(os.sep)) or p} for p in roots]
+            rows = [{"k": "dir", "p": "local/" + refs.put("dir", p, p), "name": n}
+                    for n, p in listed]
             return snap["section"], rows
         got = refs.get(pb.ref_of(rest))
         if got is None or got[0] != "dir" or not _under(got[1], roots):
