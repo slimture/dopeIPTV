@@ -67,14 +67,16 @@ for mode in ("live", "timeline", "vod"):
 assert p.fs_stop_btn.accessibleName() == tr("tooltip_stop_playback")
 assert p.fs_pause_btn.accessibleName() in (tr("btn_pause"), tr("btn_play"))
 assert not p.fs_pause_btn.icon().isNull() and not p.fs_stop_btn.icon().isNull()
-retired = (p.fs_prev_btn, p.fs_next_btn, p.fs_nextep_btn, p.fs_back_btn,
+retired = (p.fs_prev_btn, p.fs_next_btn, p.fs_back_btn,
            p.fs_fwd_btn, p.fs_mute_btn, p.fs_vol, p.fs_ts_btn, p.fs_rec_btn, p.fs_exit_btn)
 assert all(b.parentWidget() is p._fs_off for b in retired)
 assert p._fs_off.isHidden() and not p._fs_off.isWindow()
 # Their state is kept as ever - shown is never on screen.
 p.set_next_available(True)
-assert not p.fs_nextep_btn.isHidden() and not p.fs_nextep_btn.isVisible()
+assert not p.fs_next_btn.isHidden() and not p.fs_next_btn.isVisible()
 assert not any(b.isWindow() for b in retired)
+# No ⏭ of its own beside ▶ (#66): ▶ goes to the next episode or queued file.
+assert not hasattr(p, "nextep_btn") and not hasattr(p, "fs_nextep_btn")
 # Every bar floating on the picture names the time under the pointer beside
 # the picture, where the picture draws it (seek_slider.set_tip_host).
 for bar in (p.seek, p.fs_seek, p.local_buffer_seek, p.ts_slider):
@@ -112,14 +114,14 @@ p._fs_actions(menu)
 got = texts(menu)
 assert tr("tooltip_next_channel") not in got
 assert tr("tooltip_next_episode") not in got
-# An episode: ◀ ▶ step the episodes - their words say so, ⏭ is ▶ then, and
-# each is there only with an episode to go to; a channel's as ever after.
+# An episode: ◀ ▶ step the episodes - their words say so - and each is
+# there only with an episode to go to; a channel's as ever after.
 p.set_next_available(True)
 p.set_zap_kind("episode", prev=True)
 assert p.prev_btn.accessibleName() == tr("tooltip_previous_episode")
 assert p.next_btn.accessibleName() == tr("tooltip_next_episode")
 assert p.prev_btn.toolTip() == tr("tooltip_previous_episode") + " (Ctrl+Left)"
-assert p.nextep_btn.isHidden() and p.prev_btn.isEnabled() and p.next_btn.isEnabled()
+assert p.prev_btn.isEnabled() and p.next_btn.isEnabled()
 menu = QMenu()
 p._fs_actions(menu)
 got = texts(menu)

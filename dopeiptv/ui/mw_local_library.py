@@ -73,6 +73,21 @@ def episode_info(stem: str) -> tuple[int, int, int, int] | None:
     return int(m.group(3)), int(m.group(4)), m.start(), m.end()
 
 
+def _itunes_cover(url: str) -> bool:
+    """Whether *url* is one of the iTunes search's album covers (its
+    artwork is served from mzstatic.com): never a video's picture. A
+    library cached before #67's fix kept such a cover on films and home
+    videos - a poster's or a frame's place, since a row with a picture is
+    never looked up again."""
+    if not isinstance(url, str):
+        return False
+    scheme, sep, rest = url.partition("://")
+    if not sep or scheme.lower() not in ("http", "https"):
+        return False
+    host = rest.split("/", 1)[0].split(":", 1)[0].lower()
+    return host == "mzstatic.com" or host.endswith(".mzstatic.com")
+
+
 def _merged(old: list, new: list, key) -> list:
     """*old* in its order with each item *new* has again (by *key*) in its
     place, then *new*'s own: a library walked again shown as it was, the
@@ -147,7 +162,9 @@ class _LocalLibraryMixin:
             # Rows of its own: what is shown gets posters and art written
             # into it, and the cache kept in memory must stay as walked.
             cached = dict(cached)
-            cached["movies"] = [dict(r) for r in cached.get("movies") or []]
+            cached["movies"] = [self._without_album_cover(dict(r))
+                                for r in cached.get("movies") or []
+                                if isinstance(r, dict)]
         if cached is not None:
             self._local_album_index = cached.get("albums") or {}
             self._local_cover_index = cached.get("covers") or {}
@@ -1165,22 +1182,73 @@ class _LocalLibraryMixin:
         except ValueError:
             return {}
 
-    @staticmethod
-    def _album_id(d: str) -> tuple[str, str]:
-        """(artist, album) for a folder, from a track's tags - falling back
-        to the folder name, which by convention is "Artist - Album"."""
+    # How many entries of a folder, and of how many of its folders, are
+    # read for a track - a share answers each in a round trip.
+    _TRACK_LOOK = 40
+    _DISC_LOOK = 4
+
+    def _without_album_cover(self, row: dict) -> dict:
+        """*row* without an album cover it should never have had: a video
+        cached with one before #67's fix gets its poster or a frame again."""
+        path = row.get("_path") or ""
+        if not (isinstance(path, str) and path.lower().endswith(self.AUDIO_EXTS)) \
+                and _itunes_cover(row.get("stream_icon") or ""):
+            row["stream_icon"] = ""
+        return row
+
+    def _first_track(self, d: str) -> str | None:
+        """A music file in *d* - or, for an album in disc folders ("CD1"),
+        in one of its first folders - else None: a folder with a video in
+        it (or in its first folder that has a file), or nothing playable,
+        holds no album."""
+        track, video, names = self._track_in(d)
+        if track or video:
+            return track
+        looked = 0
+        for n in names:
+            if looked >= self._DISC_LOOK:
+                break
+            sub = os.path.join(d, n)
+            if n.startswith(".") or not os.path.isdir(sub):
+                continue
+            looked += 1
+            track, video, _names = self._track_in(sub)
+            if track or video:
+                return track          # a show's season: no album
+        return None
+
+    def _track_in(self, d: str) -> tuple[str | None, bool, list[str]]:
+        """(a music file in *d* or None, whether a video is there, the
+        names read): the first of its entries, in name order."""
         try:
-            for n in sorted(os.listdir(d), key=str.lower)[:40]:
-                if n.lower().endswith(
-                        (".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav")):
-                    t = read_tags(os.path.join(d, n))[0]
-                    a = t.get("albumartist") or t.get("artist") or ""
-                    b = t.get("album") or ""
-                    if a or b:
-                        return a, b
-                    break
+            names = sorted(os.listdir(d), key=str.lower)[:self._TRACK_LOOK]
         except OSError:
-            pass
+            return None, False, []
+        video = False
+        for n in names:
+            low = n.lower()
+            if low.endswith(self.AUDIO_EXTS):
+                return os.path.join(d, n), video, names
+            video = video or low.endswith(self.VIDEO_EXTS)
+        return None, video, names
+
+    def _album_id(self, d: str, music: bool = False) -> tuple[str, str]:
+        """(artist, album) for a folder of music, from a track's tags -
+        falling back to the folder name, which by convention is "Artist -
+        Album". ("", "") for a folder with no music in it: a folder of
+        videos is never named to the album search ("Season 2" or a show's
+        name found an album's cover, #67). *music*: the folder is known to
+        hold music (an album the library sorted, a track's own folder), so
+        its name is its album even where no track can be read."""
+        track = self._first_track(d)
+        if track is None and not music:
+            return "", ""
+        if track is not None:
+            t = read_tags(track)[0]
+            a = t.get("albumartist") or t.get("artist") or ""
+            b = t.get("album") or ""
+            if a or b:
+                return a, b
         base = os.path.basename(d.rstrip(os.sep))
         artist, _, album = base.partition(" - ")
         return (artist, album) if album else ("", base)
@@ -1197,7 +1265,10 @@ class _LocalLibraryMixin:
         artist and album on the iTunes search service - no API key, one
         request per album, and the answer (misses included) is remembered
         so the same album is never asked about twice. Batched and chained,
-        so a big music shelf is not "the first forty albums only".
+        so a big music shelf is not "the first forty albums only". Only for
+        music - an album, a music file's folder, a folder a track is found
+        in -, never a video's row or a folder of videos (#67: a show's
+        folder named to the search took an album's cover).
 
         Here only the folders are gathered: naming an album lists its folder
         and reads a track's tags, a network round trip each on a share, and
@@ -1215,21 +1286,30 @@ class _LocalLibraryMixin:
         busy = getattr(self, "_local_art_busy", None)
         if busy is None:
             busy = self._local_art_busy = set()
+        music = getattr(self, "_local_art_music", None)
+        if music is None:
+            music = self._local_art_music = set()
         if _dirs is None:
             _dirs = []
             seen: set[str] = set()
             known = False
             for r in rows:
-                if r.get("_kind") not in ("localalbum", "localdir", "local") \
+                kind = r.get("_kind")
+                if kind not in ("localalbum", "localdir", "local") \
                         or r.get("_shelf_pending"):
                     continue
+                if kind == "local" and not (r.get("_path") or "").lower() \
+                        .endswith(self.AUDIO_EXTS):
+                    continue          # a video: its poster or a frame (#67)
                 icon = r.get("stream_icon") or ""
                 if icon and "/folder-" not in icon:
                     continue          # already has real art
-                d = (r.get("_path") if r.get("_kind") != "local"
+                d = (r.get("_path") if kind != "local"
                      else os.path.dirname(r.get("_path") or ""))
                 if not d:
                     continue
+                if kind != "localdir":
+                    music.add(d)      # an album, or a track's own folder
                 if d in memo:
                     if memo[d]:
                         r["stream_icon"] = memo[d]
@@ -1245,6 +1325,7 @@ class _LocalLibraryMixin:
             busy.difference_update(_dirs)
             return
         dirs = _dirs
+        albums = frozenset(d for d in dirs if d in music)
         cache = self._music_art_cache()
         gen = getattr(self, "_load_gen", 0)
         token = getattr(self, "_local_list_token", 0)
@@ -1260,7 +1341,7 @@ class _LocalLibraryMixin:
                 if asked >= self._ART_BATCH or looked >= self._ART_LOOK:
                     break
                 looked += 1
-                artist, album = self._album_id(d)
+                artist, album = self._album_id(d, d in albums)
                 if not (artist or album):
                     came[d] = ""
                     continue
@@ -1312,9 +1393,12 @@ class _LocalLibraryMixin:
             # By folder, so the rows on screen now get it - whichever list
             # asked.
             for r in self.all_items if out else ():
-                d = (r.get("_path") if r.get("_kind") != "local"
-                     else os.path.dirname(r.get("_path") or ""))
-                url = out.get(d)
+                path = r.get("_path") or ""
+                if r.get("_kind") == "local":
+                    if not path.lower().endswith(self.AUDIO_EXTS):
+                        continue      # a video beside the tracks: its own
+                    path = os.path.dirname(path)
+                url = out.get(path)
                 icon = r.get("stream_icon") or ""
                 if url and (not icon or "/folder-" in icon):
                     r["stream_icon"] = url

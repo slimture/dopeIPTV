@@ -211,17 +211,14 @@ class PlayerOverlaysMixin:
         return max(0, min(v, dur * 0.5)) if dur > 0 else 0
 
     def set_next_available(self, available: bool) -> None:
-        """Show/hide the 'next episode' button in both control bars. The app
-        calls this when it starts a stream, based on whether a next episode is
-        queued in the current series - none of its own while ◀ ▶ step the
-        episodes (set_zap_kind): ▶ is the next one then."""
+        """Whether a next episode (or a next queued file) is there to go to.
+        The app calls this when it starts a stream. It brings up the "Next
+        episode" card near the end and full screen's menu entry, and while
+        ◀ ▶ step the episodes (set_zap_kind) it lets ▶ be pressed. ▶ is the
+        next one then and a queued file's next too, so there is no button
+        of its own for it (#66: two ⏭ side by side)."""
         self._next_available = bool(available)
         episode = getattr(self, "_zap_kind", "channel") == "episode"
-        shown = self._next_available and not episode
-        for b in (getattr(self, "nextep_btn", None),
-                  getattr(self, "fs_nextep_btn", None)):
-            if b is not None:
-                b.setVisible(shown)
         # An episode's ◀ ▶ only where there is one to go to.
         before = not episode or getattr(self, "_prev_available", False)
         after = not episode or self._next_available

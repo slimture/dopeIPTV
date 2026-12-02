@@ -699,12 +699,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.stop_btn = QPushButton("■", objectName="MiniBtn")
         self.stop_btn.setToolTip(tr("tooltip_stop_playback"))
         self.stop_btn.clicked.connect(self.stop)
-        # Skip to the next episode (series only). Hidden unless the app tells us
-        # a next episode is queued (set_next_available).
-        self.nextep_btn = QPushButton("⏭", objectName="MiniBtn")
-        self.nextep_btn.setToolTip(tr("tooltip_next_episode"))
-        self.nextep_btn.clicked.connect(self.next_episode)
-        self.nextep_btn.hide()
         self.pop_btn = QPushButton("⧉", objectName="MiniBtn")
         self.pop_btn.setToolTip(tr("tooltip_popout"))
         self.pop_btn.clicked.connect(self.popout_requested)
@@ -725,7 +719,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         bl.addSpacing(10)
         bl.addWidget(self.pause_btn)
         bl.addWidget(self.stop_btn)
-        bl.addWidget(self.nextep_btn)
         bl.addStretch(1)
         bl.addWidget(self.ts_btn)
         bl.addWidget(self.rec_btn)
@@ -777,7 +770,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # picture, then the bar from its start - not the order they were
         # made in (Pause went on to the scrubber, Stop came after Options).
         chain = (self.back_btn, self.seek, self.fwd_btn, self.prev_btn, self.next_btn,
-                 self.pause_btn, self.stop_btn, self.nextep_btn, self.ts_btn, self.rec_btn,
+                 self.pause_btn, self.stop_btn, self.ts_btn, self.rec_btn,
                  self.opts_btn, self.cast_btn, self.pop_btn, self.fs_btn, self.mute_btn,
                  self.vol)
         for first, second in zip(chain, chain[1:], strict=False):
@@ -861,10 +854,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.fs_stop_btn = QPushButton("■", objectName="MiniBtn")
         self.fs_stop_btn.setToolTip(tr("tooltip_stop_playback"))
         self.fs_stop_btn.clicked.connect(self._fs_stop)
-        self.fs_nextep_btn = QPushButton("⏭", objectName="MiniBtn")
-        self.fs_nextep_btn.setToolTip(tr("tooltip_next_episode"))
-        self.fs_nextep_btn.clicked.connect(self.next_episode)
-        self.fs_nextep_btn.hide()
         self.fs_back_btn = QPushButton("-10", objectName="MiniBtn")
         self.fs_back_btn.clicked.connect(lambda: self._relative_seek(-10))
         self.fs_back_btn.hide()
@@ -912,7 +901,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # drawn. Pause and Stop stay on the bar: they were missed most.
         self._fs_off = QWidget(self.fs_controls)
         self._fs_off.hide()
-        for b in (self.fs_prev_btn, self.fs_next_btn, self.fs_nextep_btn,
+        for b in (self.fs_prev_btn, self.fs_next_btn,
                   self.fs_back_btn, self.fs_fwd_btn, self.fs_mute_btn, self.fs_vol,
                   self.fs_ts_btn, self.fs_rec_btn, self.fs_exit_btn):
             b.setParent(self._fs_off)
@@ -944,9 +933,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         all_icon_btns = (
             self.prev_btn, self.next_btn, self.pause_btn, self.back_btn,
             self.fwd_btn, self.ts_btn, self.rec_btn, self.opts_btn,
-            self.stop_btn, self.nextep_btn, self.fs_btn, self.mute_btn,
+            self.stop_btn, self.fs_btn, self.mute_btn,
             self.fs_prev_btn, self.fs_next_btn, self.fs_pause_btn, self.fs_stop_btn,
-            self.fs_nextep_btn, self.fs_back_btn, self.fs_fwd_btn,
+            self.fs_back_btn, self.fs_fwd_btn,
             self.fs_ts_btn, self.fs_rec_btn, self.fs_opts_btn,
             self.fs_exit_btn, self.fs_mute_btn,
         )
@@ -965,13 +954,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self.pause_btn: "pause", self.ts_btn: "rewind",
             self.rec_btn: "record", self.opts_btn: "options",
             self.stop_btn: "stop", self.fs_btn: "fullscreen",
-            self.mute_btn: "volume", self.nextep_btn: "nextep",
+            self.mute_btn: "volume",
             self.pop_btn: "popout", self.cast_btn: "cast",
             self.fs_prev_btn: "prev", self.fs_next_btn: "next",
             self.fs_pause_btn: "pause", self.fs_stop_btn: "stop", self.fs_ts_btn: "rewind",
             self.fs_rec_btn: "record", self.fs_opts_btn: "options",
             self.fs_exit_btn: "exit", self.fs_mute_btn: "volume",
-            self.fs_nextep_btn: "nextep",
         }
         self._icon_color = P.get("text2", "#ECECF1")
         self.refresh_icons()
@@ -1179,7 +1167,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 ("tooltip_record", (self.rec_btn, self.fs_rec_btn)),
                 ("tooltip_audio_subs_aspect", (self.opts_btn, self.fs_opts_btn)),
                 ("tooltip_stop_playback", (self.stop_btn, self.fs_stop_btn)),
-                ("tooltip_next_episode", (self.nextep_btn, self.fs_nextep_btn)),
                 ("tooltip_fullscreen", (self.fs_btn,)),
                 ("tooltip_exit_fullscreen", (self.fs_exit_btn,)),
                 ("tooltip_cast", (self.cast_btn,)),
@@ -2429,7 +2416,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if self._zap_kind == "episode" and self._prev_available:
             act("prev", tr("tooltip_previous_episode"), lambda: self.zap.emit(-1))
         if self._next_available:
-            act("nextep", tr("tooltip_next_episode"), self.next_episode.emit)
+            act("next", tr("tooltip_next_episode"), self.next_episode.emit)
         muted = bool(getattr(self, "_muted", False))
         act("mute" if not muted else "volume", tr("mv_unmute") if muted else tr("mv_mute"),
             self.toggle_mute)

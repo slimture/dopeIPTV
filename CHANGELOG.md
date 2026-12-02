@@ -5,6 +5,26 @@ All notable changes to dopeIPTV, newest first. This project loosely follows
 [Semantic Versioning](https://semver.org/). Each release is also published, with
 downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/releases).
 
+## [Unreleased]
+
+### Fixed
+
+- The player's channel and episode arrows are skip arrows (⏮ ⏭), so
+  the next one no longer looks like Play beside it (#66). The separate
+  next-episode button is gone: ▶ already goes to the next episode, or to
+  the next queued file, and the two showed as one arrow twice. Full
+  screen's menu and the "Next episode" card near the end stay.
+- Local files no longer gives TV shows and films music album covers
+  (#67). A folder with no music in it was looked up on the iTunes search
+  by its name ("Season 1", "30 Rock (2006)"), and the first album that
+  matched became every episode's picture, ahead of its poster or a frame.
+  Only music is looked up now: an album, a music file's folder, a folder
+  a track is found in (an album in disc folders too), never a video or a
+  folder of videos. So no show's or film's folder name goes to Apple
+  either: the transparency page said music alone, and now that holds. A
+  library kept on disk with such a cover on a film loses it at the next
+  start.
+
 ## [1.7.2]
 
 ### Fixed

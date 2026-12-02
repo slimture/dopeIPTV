@@ -723,6 +723,126 @@ def test_online_album_art_is_asked_once_and_only_when_needed(tmp_path,
     assert calls == []
 
 
+def _art_lookups(monkeypatch):
+    """The album search's requests, answered with one cover each; the
+    pool's jobs run at once."""
+    import dopeiptv.ui.mw_local as ml
+    import dopeiptv.ui.mw_local_library as mll
+    from dopeiptv.core._lazy_requests import requests as _rq
+    asked = []
+
+    class _Resp:
+        def json(self):
+            return {"results": [{"artworkUrl100":
+                                 "https://is1-ssl.mzstatic.com/a/100x100bb.jpg"}]}
+
+    def fake_get(url, timeout=0):
+        asked.append(url)
+        return _Resp()
+
+    monkeypatch.setattr(_rq, "get", fake_get, raising=False)
+
+    def now(pool, fn, done, err=None):
+        done(fn())
+    monkeypatch.setattr(ml, "run_async", now)
+    monkeypatch.setattr(mll, "run_async", now)
+    w = _Stub()
+    w._load_gen = 0
+    w.pool = object()
+    w.list_model = type("M", (), {"refresh_all": lambda self: None})()
+    return w, asked
+
+
+def test_a_folder_of_videos_is_never_named_to_the_album_search(tmp_path,
+                                                                monkeypatch):
+    """#67: a TV show's folders ("30 Rock (2006)", "Season 1") were
+    searched for by name when no music was in them, and the first album
+    that matched became every episode's picture. Only music is looked up
+    now - a video's row never, nor a folder of videos."""
+    show = tmp_path / "30 Rock (2006)"
+    season = show / "Season 1"
+    season.mkdir(parents=True)
+    (season / "30 Rock - S01E01 - Pilot.mkv").write_bytes(b"x")
+    films = tmp_path / "Films"
+    films.mkdir()
+    (films / "Heat.1995.mp4").write_bytes(b"x")
+    (films / "notes.txt").write_bytes(b"x")
+    w, asked = _art_lookups(monkeypatch)
+    folder = w._folder_tile()
+    episode = {"_kind": "local", "_key": "e",
+               "_path": str(season / "30 Rock - S01E01 - Pilot.mkv"),
+               "stream_icon": ""}
+    rows = [episode,
+            {"_kind": "localdir", "_key": "s", "_path": str(season),
+             "stream_icon": folder},
+            {"_kind": "localdir", "_key": "w", "_path": str(show),
+             "stream_icon": folder},
+            {"_kind": "localdir", "_key": "f", "_path": str(films),
+             "stream_icon": folder}]
+    w.all_items = rows
+    w._local_fetch_album_art(rows)
+    assert asked == []
+    assert episode["stream_icon"] == ""              # left to its poster or frame
+    assert all(r["stream_icon"] == folder for r in rows[1:])
+    assert w._album_id(str(show)) == ("", "")
+    assert w._album_id(str(season)) == ("", "")
+
+
+def test_music_folders_still_get_their_album_cover(tmp_path, monkeypatch):
+    """A folder with tracks, an album in disc folders and an album the
+    library sorted (whose folder cannot be read) are still looked up."""
+    album = tmp_path / "Kanye West - Donda"
+    album.mkdir()
+    (album / "01.flac").write_bytes(b"x")
+    (album / "Making of.mp4").write_bytes(b"x")     # a video beside the tracks
+    discs = tmp_path / "Pink Floyd - The Wall"
+    (discs / "CD1").mkdir(parents=True)
+    (discs / "CD1" / "01.mp3").write_bytes(b"x")
+    w, asked = _art_lookups(monkeypatch)
+    folder = w._folder_tile()
+    track = {"_kind": "local", "_key": "t", "_path": str(album / "01.flac"),
+             "stream_icon": ""}
+    video = {"_kind": "local", "_key": "v", "_path": str(album / "Making of.mp4"),
+             "stream_icon": ""}
+    rows = [track, video,
+            {"_kind": "localdir", "_key": "d", "_path": str(discs),
+             "stream_icon": folder},
+            {"_kind": "localalbum", "_key": "a",
+             "_path": str(tmp_path / "Gone - Album Away"), "stream_icon": folder}]
+    w.all_items = rows
+    w._local_fetch_album_art(rows)
+    assert len(asked) == 3, asked
+    cover = "https://is1-ssl.mzstatic.com/a/600x600bb.jpg"
+    assert track["stream_icon"] == cover
+    assert video["stream_icon"] == ""                # its own frame, not the album's
+    assert rows[2]["stream_icon"] == cover and rows[3]["stream_icon"] == cover
+    assert w._album_id(str(discs)) == ("Pink Floyd", "The Wall")
+
+
+def test_a_cached_library_drops_an_album_cover_from_its_videos():
+    """A library cached before the fix kept the album cover on films: a
+    row with a picture is never looked up again, so it stayed. Read back,
+    a video's album cover goes; a track's, and any other picture, stays."""
+    w = _Stub()
+    cover = "https://is3-ssl.mzstatic.com/image/thumb/x/600x600bb.jpg"
+    film = w._without_album_cover({"_path": "/v/Heat (1995).mkv",
+                                   "stream_icon": cover})
+    assert film["stream_icon"] == ""
+    track = w._without_album_cover({"_path": "/m/01.flac", "stream_icon": cover})
+    assert track["stream_icon"] == cover
+    poster = "https://image.tmdb.org/t/p/w342/x.jpg"
+    kept = w._without_album_cover({"_path": "/v/Heat.mkv", "stream_icon": poster})
+    assert kept["stream_icon"] == poster
+    old = w._without_album_cover({"_path": "/v/a.mkv",
+                                  "stream_icon": "http://is1.mzstatic.com/x.jpg"})
+    assert old["stream_icon"] == ""
+    for not_apple in ("https://mzstatic.com.example/x.jpg",
+                      "https://evil.example/is1.mzstatic.com/x.jpg",
+                      "/cache/thumbs/x.jpg", "drawn:x"):
+        row = w._without_album_cover({"_path": "/v/a.mkv", "stream_icon": not_apple})
+        assert row["stream_icon"] == not_apple, not_apple
+
+
 def test_leaving_and_returning_lands_where_you_were(tmp_path):
     """Going to TV and back must not dump you at the root of the share."""
     w = _Stub()

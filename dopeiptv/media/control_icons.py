@@ -1,7 +1,8 @@
 """The player's control glyphs, drawn rather than typed.
 
-``_control_icon`` paints play, pause, stop, record, rewind, the zap and
-next-episode arrows, fullscreen, exit, pop-out, cast, options and the
+``_control_icon`` paints play, pause, stop, record, rewind, the skip
+arrows for the channel or episode before and after (⏮ ⏭ - never Play's
+triangle, #66), fullscreen, exit, pop-out, cast, options and the
 speaker as monochrome icons in one box, so every button's symbol sits at
 the same height and size: the control bar's (media/embedded.py), the
 centre play/pause button over the picture (media/player_overlays.py) and
@@ -41,12 +42,26 @@ def _control_icon(name: str, color: str, px: int = 28) -> QIcon:
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(col, width, solid, round_cap, round_join))
 
-    if name in ("play", "next"):
+    if name == "play":
         fill()
         p.drawPolygon(QPolygonF([QPointF(L, T), QPointF(L, B), QPointF(R, midy)]))
-    elif name == "prev":
+    elif name in ("next", "prev"):
+        # Skip to the next or the one before: a triangle and a bar (⏭ ⏮),
+        # so the channel or episode arrows never read as Play beside it
+        # (#66). ⏮ is ⏭ mirrored.
         fill()
-        p.drawPolygon(QPolygonF([QPointF(R, T), QPointF(R, B), QPointF(L, midy)]))
+        tri = w * 0.66
+        bar_w = w * 0.16
+        if name == "next":
+            p.drawPolygon(QPolygonF([QPointF(L, T), QPointF(L, B),
+                                     QPointF(L + tri, midy)]))
+            p.drawRoundedRect(QRectF(R - bar_w, T, bar_w, h),
+                              bar_w * 0.25, bar_w * 0.25)
+        else:
+            p.drawPolygon(QPolygonF([QPointF(R, T), QPointF(R, B),
+                                     QPointF(R - tri, midy)]))
+            p.drawRoundedRect(QRectF(L, T, bar_w, h),
+                              bar_w * 0.25, bar_w * 0.25)
     elif name == "pause":
         fill()
         bw = w * 0.30
@@ -64,16 +79,6 @@ def _control_icon(name: str, color: str, px: int = 28) -> QIcon:
                                  QPointF(L, midy)]))
         p.drawPolygon(QPolygonF([QPointF(R, T), QPointF(R, B),
                                  QPointF(midx, midy)]))
-    elif name == "nextep":
-        # Skip-to-next: a right-pointing triangle plus a vertical bar (⏭),
-        # drawn to the same box as the others so it lines up perfectly.
-        fill()
-        tri_r = L + w * 0.66
-        p.drawPolygon(QPolygonF([QPointF(L, T), QPointF(L, B),
-                                 QPointF(tri_r, midy)]))
-        bar_w = w * 0.16
-        p.drawRoundedRect(QRectF(R - bar_w, T, bar_w, h),
-                          bar_w * 0.25, bar_w * 0.25)
     elif name == "exit":
         stroke(S * 0.11)
         p.drawLine(QPointF(L, T), QPointF(R, B))
