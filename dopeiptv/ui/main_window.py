@@ -49,6 +49,7 @@ from .mw_settings import _SettingsMixin
 from .mw_trakt import _TraktMixin
 from .mw_recording import _RecordingMixin
 from .mw_rec_close import _RecCloseMixin
+from .mw_standby import _StandbyMixin
 from .mw_busy import _BusyMixin
 from .notices import hub_of
 from .mw_airplay import _AirPlayMixin
@@ -181,7 +182,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _PortalArchiveMixin, _SeriesMixin, _SyncMixin,
                  _ConnectionsMixin, _MirrorsMixin, _TogetherMixin, _StatsMixin,
                  _SimklMixin, _DiscordMixin, _MediaServerMixin, _TvMixin,
-                 _TeletextMixin, _ProfilesMixin, _StartChannelMixin, _RecCloseMixin, _HwdecHintMixin,
+                 _TeletextMixin, _ProfilesMixin, _StartChannelMixin, _RecCloseMixin, _StandbyMixin, _HwdecHintMixin,
                  _BuildMixin,
                  QMainWindow):
     """Primary application window with sidebar, channel list, and detail panel."""

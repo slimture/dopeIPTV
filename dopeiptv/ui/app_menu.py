@@ -24,6 +24,7 @@ from ..i18n import tr
 GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("file", "file", ("open_video", "open_address", "refresh", "reminders", "calendar")),
     ("offline", "file", ("offline",)),
+    ("standby", "file", ("standby", "power_off")),
     ("prefs", "file", ("settings",)),
     ("quit", "file", ("quit",)),
     ("view", "view", ("tv_mode", "teletext", "multiview", "cast", "together", "phone")),

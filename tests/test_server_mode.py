@@ -551,6 +551,44 @@ def test_headless_starts_answers_and_stops_on_sigterm(tmp_path):
             proc.wait()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGTERM")
+def test_standby_listens_on_this_computer_alone(tmp_path):
+    proc = subprocess.Popen([sys.executable, str(ROOT / "dopeiptv.py"), "--server", "--standby"],
+                            cwd=str(tmp_path), env=_env(tmp_path),
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    lines: list[str] = []
+    try:
+        end = time.monotonic() + 30
+        while time.monotonic() < end and proc.poll() is None:
+            line = proc.stderr.readline()
+            lines.append(line)
+            if "server: in standby" in line:
+                break
+        said = "".join(lines)
+        assert "server: in standby" in said, said
+        port = int(re.findall(r"server: listening on port (\d+)", said)[-1])
+        assert port != hs.DEFAULT_PORT, "any free port: the window's own server may hold its own"
+        with pytest.raises(urllib.error.HTTPError):
+            OPENER.open(f"http://127.0.0.1:{port}/discover.json", timeout=5)
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.connect(("192.0.2.1", 9))     # no packet: the address a route would use
+            lan = probe.getsockname()[0]
+        except OSError:
+            lan = ""
+        finally:
+            probe.close()
+        if lan and not lan.startswith("127."):
+            with pytest.raises(OSError):
+                socket.create_connection((lan, port), timeout=3).close()
+        proc.send_signal(signal.SIGTERM)
+        assert proc.communicate(timeout=20)[1] is not None and proc.returncode == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
 _NO_WIDGETS = r"""
 import os, signal, sys, threading, time
 def later():

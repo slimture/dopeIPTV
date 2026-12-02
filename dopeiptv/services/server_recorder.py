@@ -54,7 +54,7 @@ from typing import Any, Callable, cast
 
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 
-from ..core import connections, rec_claims, series_plan, series_rules
+from ..core import connections, power_off, rec_claims, series_plan, series_rules
 from ..core.dvr_session import DvrSession
 from ..core.log import log
 from ..core.privacy import for_log
@@ -63,6 +63,8 @@ from ..core.restream import BOX, SERVER, channel_key
 
 #: The hold a recording puts on the buffer session it opens.
 HOLD_PREFIX = "rec:"
+#: (power_off_blocker) The app's window runs: it is its to say.
+WINDOW_RUNS = "window"
 
 
 class SharedRecording:
@@ -385,6 +387,20 @@ class ServerRecorder(QObject):
             log.info("record: %s waits - it would cut off a recording or what the box's TV "
                      "shows", for_log(j.get("title")))
         return busy
+
+    # -- power off when done (headless.py's --power-off-when-done) -----------------------
+    def power_off_blocker(self, now: float) -> str:
+        """What keeps the computer on now ("" - nothing): a window that runs
+        (WINDOW_RUNS: then it is the window's to say), or core/power_off's
+        reasons - the devices watching through the server count as playing."""
+        if self._window_runs():
+            return WINDOW_RUNS
+        restream = getattr(self.server, "restream", None)
+        try:
+            watching = bool(restream.in_use()) if restream is not None else False
+        except Exception:
+            watching = True             # not known: kept on
+        return power_off.blocker(list(self.rec.jobs), now, self.rec.saving(), watching)
 
     # -- what the restream counts (any thread) -------------------------------------------
     def connections(self, pid: str) -> tuple[int, list[str]]:

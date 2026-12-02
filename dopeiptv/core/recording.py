@@ -467,6 +467,11 @@ class RecordingManager(QObject):
         out.sort(key=lambda f: f["added"], reverse=True)
         return out
 
+    def saving(self) -> int:
+        """How many finished recordings are being saved as MP4 now (the
+        power off when done waits for them, core/power_off.py)."""
+        return len(self._remuxing)
+
     # -- editable info (title / description) sidecar --------------------------
 
     @staticmethod
