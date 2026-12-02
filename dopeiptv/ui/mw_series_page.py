@@ -367,10 +367,15 @@ class _SeriesPageMixin:
         self._sp_fill_header()
         self._sp_detail()
         rows: list[dict] = []
+        # Each episode's own picture where the walk found one beside it -
+        # Sonarr's and Kodi's "-thumb.jpg" (#67) - before a frame.
+        file_art = getattr(self, "_local_file_art", None) or {}
         for s_no, e_no, p, stem in sorted(eps):
             r = self._local_file_row(p, stem, stat=False)
             if not r:
                 continue
+            if file_art.get(p) and not r.get("stream_icon"):
+                r["stream_icon"] = file_art[p]
             se = episode_info(stem)
             label = clean_title(stem[se[3]:])[0] if se else ""
             r["name"] = f"E{e_no:02d}" + (f" · {label}" if label else "")

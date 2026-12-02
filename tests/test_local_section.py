@@ -607,8 +607,8 @@ def test_a_tagged_track_is_never_sent_to_tmdb(tmp_path):
     asked = {}
 
     class _Tm:
-        def poster_url(self, title, kind):
-            asked.setdefault("titles", []).append(title)
+        def poster_by_search(self, title, kind, year=None, strict=False):
+            asked.setdefault("titles", []).append((title, year, strict))
             return ""
 
     class _R:
@@ -639,8 +639,9 @@ def test_a_tagged_track_is_never_sent_to_tmdb(tmp_path):
             fn()
     finally:
         ml.run_async, mll.run_async = ml_run, mll_run
-    # The film was looked up; the track never was.
-    assert asked.get("titles") == ["Film 2020", "Film"]
+    # The film was looked up - by its title, the year choosing among the
+    # hits (#67) -; the track never was.
+    assert asked.get("titles") == [("Film", 2020, True)]
 
 
 def _flac_with_art(path, png):
@@ -893,6 +894,9 @@ def test_a_shows_theme_tune_makes_no_album_of_it(tmp_path, monkeypatch):
     assert asked == []
     w._embedded_cover = lambda p: "/cache/art.jpg"
     (show / "tvshow.nfo").write_bytes(b"x")
+    # Its own poster, as Sonarr wrote it (#67) - never the tune's picture.
+    assert w._cover_in(str(show)) == str(show / "poster.jpg")
+    (show / "poster.jpg").unlink()
     assert w._cover_in(str(show)) == ""
     assert w._cover_in(str(film)) == ""
     album = tmp_path / "Artist - Album"
@@ -934,7 +938,7 @@ def test_an_episode_gets_a_frame_not_a_films_poster(tmp_path):
     asked = []
 
     class _Tm:
-        def poster_url(self, title, kind):
+        def poster_by_search(self, title, kind, year=None, strict=False):
             asked.append(title)
             return ""
 
@@ -1084,7 +1088,7 @@ def test_a_film_folder_gets_a_poster_not_a_grey_glyph(tmp_path):
     asked = []
 
     class _Tm:
-        def poster_url(self, title, kind):
+        def poster_by_search(self, title, kind, year=None, strict=False):
             asked.append((title, kind))
             return "http://img/poster.jpg" if "Slave" in title else ""
 
@@ -1117,7 +1121,7 @@ def test_a_film_folder_gets_a_poster_not_a_grey_glyph(tmp_path):
 
     assert film["_clean_title"] == "12 Years a Slave"
     assert film["_year"] == "2013"
-    assert ("12 Years a Slave 2013", "vod") in asked
+    assert ("12 Years a Slave", "vod") in asked
     assert film["stream_icon"] == "http://img/poster.jpg"
 
     # An ordinary folder is not guessed at, and keeps the glyph.
@@ -1133,7 +1137,7 @@ def test_the_whole_shelf_gets_posters_not_just_the_first_batch(tmp_path):
         def __init__(self):
             self.asked = []
 
-        def poster_url(self, title, kind):
+        def poster_by_search(self, title, kind, year=None, strict=False):
             self.asked.append(title)
             return f"http://img/{title}.jpg"
 
@@ -1164,7 +1168,7 @@ def test_the_whole_shelf_gets_posters_not_just_the_first_batch(tmp_path):
         def __init__(self):
             self.calls = 0
 
-        def poster_url(self, title, kind):
+        def poster_by_search(self, title, kind, year=None, strict=False):
             self.calls += 1
             raise RuntimeError("401")
 
@@ -1172,7 +1176,7 @@ def test_the_whole_shelf_gets_posters_not_just_the_first_batch(tmp_path):
     w.tmdb = _R(dead)
     for r in rows:
         r["stream_icon"] = ""
-    w.settings.remove("local_tmdb_posters_v2")
+    w.settings.remove(w.POSTER_KEY)
     w._local_resolve_posters(rows)
     assert dead.calls == 80                        # one batch, then it stops
 
@@ -1772,3 +1776,202 @@ def test_a_match_plays_on_through_its_own_folder(tmp_path):
     # A file the walk did not keep a folder for plays as before.
     assert w._local_hit_folder(str(tmp_path / "x" / "Jail.mp3"), {}) is None
     assert w._local_hit_folder(str(album / "04 New.mp3"), {}) is None
+
+
+# -- #67: the pictures beside one's own videos before TMDB --------------------------
+
+class _Asks:
+    """A TMDB client that writes down what it is asked and answers with
+    *answers* (words -> poster address)."""
+
+    def __init__(self, answers=None):
+        self.asked = []
+        self.answers = answers or {}
+
+    def poster_by_search(self, title, kind, year=None, strict=False):
+        self.asked.append((title, kind, year, strict))
+        return self.answers.get(title, "")
+
+
+def _sonarr_tv(root):
+    """Two shows as Sonarr leaves them on #67's T:\\ - one with its own
+    pictures, one with none - and a film as Radarr leaves it."""
+    rock = root / "30 Rock (2006)"
+    for s in (1, 2):
+        (rock / f"Season {s}").mkdir(parents=True)
+    stem = "30.Rock.(2006).S01E01.Pilot.WEBRip-1080p.x265"
+    for end in (".mp4", ".nfo", "-thumb.jpg"):
+        (rock / "Season 1" / (stem + end)).write_bytes(b"x")
+    (rock / "Season 1" / "30.Rock.(2006).S01E02.The.Aftermath.mp4").write_bytes(b"x")
+    (rock / "Season 2" / "30.Rock.(2006).S02E01.SeinfeldVision.mp4").write_bytes(b"x")
+    for n in ("poster.jpg", "season01-poster.jpg", "tvshow.nfo", "theme.mp3", "fanart.jpg"):
+        (rock / n).write_bytes(b"x")
+    believe = root / "Believe (2014)"
+    (believe / "Season 1").mkdir(parents=True)
+    (believe / "tvshow.nfo").write_bytes(b"x")
+    (believe / "Season 1" / "Believe.S01E01.mkv").write_bytes(b"x")
+    return rock, believe
+
+
+def _art_window(tmp_path, tm):
+    w = _Stub()
+    w.tmdb = type("R", (), {"client": tm})()
+    w.all_items = []
+    w.list_model = type("M", (), {"refresh_all": lambda self: None})()
+    w.settings.setValue("music_art_online", "false")   # TMDB's test, not iTunes'
+    frames = []
+    w._local_make_thumbs = lambda rows, _round=0: frames.append(
+        [r["name"] for r in rows])
+    return w, frames
+
+
+def _listed(w, root, folder=None):
+    w._local_ctx = str(folder) if folder else None
+    w._current_cat = str(root)
+    w._load_local_items(str(root))
+    return {r["name"]: r for r in w.rendered}
+
+
+def test_a_shows_own_pictures_come_before_tmdb(tmp_path):
+    """#67: Sonarr's poster.jpg, the season's poster in the show's folder
+    and each episode's -thumb.jpg are shown at once, nothing asked of TMDB
+    about them and no frame grabbed; a show's folder with no picture is
+    asked about as a show, by its year - never as a film."""
+    root = tmp_path / "T"
+    rock, believe = _sonarr_tv(root)
+    tm = _Asks()
+    w, frames = _art_window(tmp_path, tm)
+
+    shows = _listed(w, root)
+    assert shows["30 Rock (2006)"]["stream_icon"] == str(rock / "poster.jpg")
+    assert shows["30 Rock (2006)"]["_poster_kind"] == "tv"
+    assert tm.asked == [("Believe", "tv", 2014, True)]
+    believe_icon = shows["Believe (2014)"]["stream_icon"]
+    assert not believe_icon or w._is_folder_tile(believe_icon)   # no film's poster
+
+    seasons = _listed(w, root, rock)
+    assert seasons["Season 1"]["stream_icon"] == str(rock / "season01-poster.jpg")
+    assert seasons["Season 2"]["stream_icon"] == str(rock / "poster.jpg")   # the show's
+
+    eps = {r["_path"]: r for r in _listed(w, root, rock / "Season 1").values()}
+    thumbed = str(rock / "Season 1" / "30.Rock.(2006).S01E01.Pilot.WEBRip-1080p.x265.mp4")
+    assert eps[thumbed]["stream_icon"].endswith("x265-thumb.jpg")
+    # Only the episode with no picture of its own gets a frame.
+    assert frames[-1] == ["30 Rock · S1 E2 · The Aftermath"]
+    assert [t for t, *_ in tm.asked] == ["Believe"]
+
+
+def test_a_film_alone_in_its_folder_takes_its_poster(tmp_path):
+    """Radarr's "Heat (1995)/Heat (1995).mkv" beside its trailer: the film's
+    card is the folder's poster.jpg, and TMDB is asked nothing about it."""
+    root = tmp_path / "Movies"
+    film = root / "Heat (1995)"
+    film.mkdir(parents=True)
+    for n in ("Heat (1995).mkv", "Heat (1995)-trailer.mkv", "poster.jpg", "movie.nfo"):
+        (film / n).write_bytes(b"x")
+    tm = _Asks()
+    w, _frames = _art_window(tmp_path, tm)
+    top = _listed(w, root)
+    assert top["Heat (1995)"]["stream_icon"] == str(film / "poster.jpg")
+    _listed(w, root, film)
+    inside = {r["_path"]: r for r in w.rendered}
+    assert inside[str(film / "Heat (1995).mkv")]["stream_icon"] == str(film / "poster.jpg")
+    # Its trailer beside it is the film's too.
+    assert inside[str(film / "Heat (1995)-trailer.mkv")]["stream_icon"] == str(film / "poster.jpg")
+    assert tm.asked == []
+
+
+def test_a_tmdb_miss_is_asked_again_a_month_later(tmp_path):
+    """A miss used to be kept for good: waiting changed nothing. It is kept
+    with its day now and asked again POSTER_MISS_DAYS later; a hit is kept."""
+    import time as _time
+    tm = _Asks({"Ronin": "https://image.tmdb.org/t/p/w342/r.jpg"})
+    w, _frames = _art_window(tmp_path, tm)
+    rows = [{"_key": k, "_kind": "local", "_path": f"/v/{k}.mkv", "name": f"{k} (1998)",
+             "_clean_title": k, "_year": "1998", "stream_icon": ""} for k in ("Ronin", "Odd")]
+    w.all_items = rows
+    w._local_resolve_posters(rows)
+    assert rows[0]["stream_icon"].endswith("/r.jpg") and not rows[1]["stream_icon"]
+    cache = json.loads(w.settings.value(w.POSTER_KEY))
+    today = int(_time.time() // 86400)
+    assert cache == {"vod:Ronin|1998": "https://image.tmdb.org/t/p/w342/r.jpg",
+                     "vod:Odd|1998": today}
+    tm.asked.clear()
+    rows[0]["stream_icon"] = ""
+    w._local_resolve_posters(rows)
+    assert tm.asked == []                  # a hit and a fresh miss: nothing asked
+    cache["vod:Odd|1998"] = today - w.POSTER_MISS_DAYS
+    w.settings.setValue(w.POSTER_KEY, json.dumps(cache))
+    w._local_resolve_posters(rows)
+    assert tm.asked == [("Odd", "vod", 1998, True)]
+    # The v2 cache - films guessed for shows' folders - is let go.
+    w2, _ = _art_window(tmp_path, tm)
+    w2.settings.setValue("local_tmdb_posters_v2", "{}")
+    w2._local_poster_cache()
+    assert w2.settings.value("local_tmdb_posters_v2") is None
+
+
+def test_nothing_is_asked_offline_or_about_a_private_title(tmp_path, monkeypatch):
+    from dopeiptv.core import offline, privacy
+    tm = _Asks()
+    w, _frames = _art_window(tmp_path, tm)
+    rows = [{"_key": k, "_kind": "local", "_path": f"/v/{k}.mkv", "name": f"{k} (2001)",
+             "_clean_title": k, "_year": "2001", "stream_icon": ""} for k in ("Kept", "Seen")]
+    w.all_items = rows
+    monkeypatch.setattr(offline, "on", lambda: True)
+    w._local_resolve_posters(rows)
+    assert tm.asked == [] and w.settings.value(w.POSTER_KEY) is None
+    monkeypatch.setattr(offline, "on", lambda: False)
+    monkeypatch.setattr(privacy, "title_private", lambda t: t == "Kept")
+    w._local_resolve_posters(rows)
+    assert [t for t, *_ in tm.asked] == ["Seen"]
+    assert "vod:Kept|2001" not in json.loads(w.settings.value(w.POSTER_KEY))
+
+
+def test_the_library_takes_the_pictures_its_walk_read(tmp_path, monkeypatch):
+    """The library's walk reads every folder's names anyway: a series'
+    poster, a film's and an episode's thumb come from them - no more of
+    the disk asked, nothing of TMDB - and are kept with the library."""
+    from dopeiptv.ui.mw_local import _LocalFilesMixin
+
+    class _Real(_Stub):
+        _library_cache = _LocalFilesMixin._library_cache
+        _save_library_cache = _LocalFilesMixin._save_library_cache
+
+    root = tmp_path / "Lib"
+    rock, _believe = _sonarr_tv(root)
+    film = root / "Heat (1995)"
+    film.mkdir()
+    for n in ("Heat (1995).mkv", "poster.jpg"):
+        (film / n).write_bytes(b"x")
+    monkeypatch.setattr(_Real, "_library_cache_path",
+                        lambda self: str(tmp_path / "cache" / "lib.json"))
+    tm = _Asks()
+    w = _Real()
+    w.tmdb = type("R", (), {"client": tm})()
+    w.list_model = type("M", (), {"refresh_all": lambda self: None})()
+    w.settings.setValue("music_art_online", "false")
+    w._local_make_thumbs = lambda rows, _round=0: None
+    w.settings.setValue("local_view", "series")
+    w._current_cat = str(root)
+    w._load_local_items(str(root))
+    rows = {r.get("name"): r for r in w.rendered if not r.get("_header")}
+    assert rows["30 Rock"]["stream_icon"] == str(rock / "poster.jpg")
+    heat = next(r for r in w.rendered if r.get("_path") == str(film / "Heat (1995).mkv"))
+    assert heat["stream_icon"] == str(film / "poster.jpg")
+    assert "30 Rock" not in [t for t, *_ in tm.asked]
+    assert "Heat" not in [t for t, *_ in tm.asked]
+    ep = str(rock / "Season 1" / "30.Rock.(2006).S01E01.Pilot.WEBRip-1080p.x265.mp4")
+    assert w._local_file_art[ep].endswith("x265-thumb.jpg")
+    # Kept with the library: the next start has them before its walk.
+    kept = json.loads((tmp_path / "cache" / "lib.json").read_text())
+    art = kept["roots"][str(root)]["art"]
+    assert art["shows"]["30 Rock"] == str(rock / "poster.jpg") and art["files"][ep]
+    w2 = _Real()
+    w2._local_scan_done = {str(root): __import__("time").monotonic()}
+    w2.settings.setValue("local_view", "series")
+    w2._current_cat = str(root)
+    w2._load_local_items(str(root))
+    assert w2._local_file_art[ep].endswith("x265-thumb.jpg")
+    assert {r.get("name"): r for r in w2.rendered}["30 Rock"]["stream_icon"] == \
+        str(rock / "poster.jpg")

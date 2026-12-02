@@ -293,6 +293,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         self._local_shelf_art = {}
 
     def _local_clear_poster_cache(self) -> None:
+        self.settings.remove(self.POSTER_KEY)
         self.settings.remove("local_tmdb_posters_v2")
         self.settings.remove("music_art_v1")
         self._local_art_found = {}
@@ -501,80 +502,59 @@ class _LocalFilesMixin(_LocalLibraryMixin):
     _ENRICH_ROUNDS = 40
 
     def _local_enrich(self, rows: list[dict], _round: int = 0) -> None:
-        """Fill in what costs a file read - track names from the tags, and
-        artwork for folders and albums - off the UI thread, then repaint.
-        The list is already on screen by then; this only makes it better."""
-        cand = [r for r in rows
-                if r.get("_needs_tags") or (r.get("_kind") == "localdir"
-                                            and not r.get("stream_icon"))]
+        """Fill in what costs a file read - track names from the tags and an
+        album's cover - off the UI thread, then repaint. The list is already
+        on screen by then; this only makes it better."""
+        cand = [r for r in rows if r.get("_needs_tags")]
         todo = cand[:self._ENRICH_BATCH]
         more = len(cand) > len(todo)
         if todo and getattr(self, "pool", None) is not None:
             self._local_enrich_tags(rows, todo, more, _round)
         if _round:
-            return          # the poster chain was started by round 0
-        # Film-named FOLDERS get posters too, not just files: a library
-        # laid out as "Movies/12 Years a Slave (2013)/movie.mkv" showed
-        # nothing but grey folder glyphs before. A folder of video files
-        # alone has nothing for the tag pass, and its files still get theirs
-        # (a poster, else a frame).
-        self._local_resolve_posters(
-            [r for r in rows
-             if r.get("_kind") == "local"
-             or (r.get("_kind") == "localdir"
-                 and (r.get("_year") or r.get("_clean_title")))])
+            return          # the pictures' chain was started by round 0
+        # Folders and videos: the pictures of their own on the disk first
+        # (#67: Sonarr's poster.jpg, an episode's -thumb.jpg, a season's
+        # poster in its show's folder), then TMDB's poster - a film-named
+        # folder's too, a show's folder as a show -, then a frame.
+        self._local_find_art(
+            [r for r in rows if r.get("_kind") in ("local", "localdir")])
 
     def _local_enrich_tags(self, rows: list[dict], todo: list[dict], more: bool,
                            _round: int) -> None:
-        """_local_enrich's file reads - tags, a folder's cover - on the pool,
-        a batch at a time, chained."""
+        """_local_enrich's file reads - a track's tags and its folder's
+        cover - on the pool, a batch at a time, chained. A folder's picture
+        is _local_find_art's."""
         token = getattr(self, "_local_list_token", 0)
-        paths = [(r["_key"], r.get("_path", ""), bool(r.get("_needs_tags")),
-                  r.get("_kind")) for r in todo]
+        paths = [(r["_key"], r.get("_path", "")) for r in todo]
 
         def job():
             out = {}
             # An album's tracks share their folder's cover: looked for once,
             # not once per track (a folder listed each time, on a share).
             covers: dict[str, str] = {}
-            for key, path, needs_tags, kind in paths:
-                info = {}
-                if needs_tags:
-                    tags = read_tags(path)[0]
-                    info["name"] = display_name(path, tags)
-                    info["_artist"] = (tags.get("artist")
-                                       or tags.get("albumartist", ""))
-                    info["_album"] = tags.get("album", "")
-                    info["_year"] = tags.get("date", "")[:4]
-                    d = os.path.dirname(path)
-                    if d not in covers:
-                        covers[d] = self._cover_in(d)
-                    info["stream_icon"] = covers[d]
-                elif kind == "localdir":
-                    info["stream_icon"] = self._cover_in(path, depth=1)
-                if info:
-                    out[key] = info
+            for key, path in paths:
+                tags = read_tags(path)[0]
+                info = {"name": display_name(path, tags),
+                        "_artist": (tags.get("artist")
+                                    or tags.get("albumartist", "")),
+                        "_album": tags.get("album", ""),
+                        "_year": tags.get("date", "")[:4]}
+                d = os.path.dirname(path)
+                if d not in covers:
+                    covers[d] = self._cover_in(d)
+                info["stream_icon"] = covers[d]
+                out[key] = info
             return out
 
         def done(out):
             if not out or token != getattr(self, "_local_list_token", 0):
                 return
-            folder = self._folder_tile()
             hit = False
             for r in self.all_items:
                 info = out.get(r.get("_key"))
                 if not info:
                     continue
                 for k, v in info.items():
-                    if k == "stream_icon" and not v:
-                        v = folder if r.get("_kind") == "localdir" else ""
-                    # A poster that landed first outranks the placeholder;
-                    # without this the enrich pass painted grey folders
-                    # back over films it had just resolved.
-                    if k == "stream_icon" and self._is_folder_tile(v) \
-                            and r.get("stream_icon") \
-                            and not self._is_folder_tile(r["stream_icon"]):
-                        continue
                     if v:
                         r[k] = v
                 r.pop("_needs_tags", None)

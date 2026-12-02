@@ -63,6 +63,24 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   "30 Rock (2006)" (#67). An episode is no longer looked up on TMDB or
   scrobbled as a film under its show's name: it gets a frame of its own,
   and the column under the video shows its show's details.
+- Local files shows the pictures that are already beside your videos
+  before it asks anyone (#67). Sonarr, Radarr, Kodi, Plex and Jellyfin
+  leave a `poster.jpg` or `folder.jpg` in a show's or a film's folder, a
+  season's poster in the show's folder (`season01-poster.jpg`), and a
+  `-thumb.jpg` beside each episode. Only `folder.jpg` and `cover.jpg`
+  were read, so a library Sonarr had named Kodi's way showed letters, or
+  a film's poster TMDB had guessed for a show's folder ("Ben 10 (2016)"
+  as a 2009 film). Now a folder shows its own poster, a season folder its
+  season's (else the show's), an episode its thumb instead of a frame
+  grabbed from the video, and a film alone in its folder that folder's
+  poster, in the Folders view and the library alike, with nothing sent
+  anywhere. What has no picture of its own is asked of TMDB as before,
+  but better: a show's folder as a show, its year used to choose among
+  the hits rather than as a search word, and no poster rather than one of
+  another year's title. A title TMDB did not know is asked again after a
+  month instead of never. The posters TMDB gave before are asked for
+  again once. Nothing is asked while offline, nor about a title playing
+  privately.
 - On some Windows computers the right-click menu and the tooltips did
   not show over the picture in full screen (#68). With the picture drawn
   on its own thread, the graphics driver showed the picture straight on

@@ -715,3 +715,41 @@ def test_nesting_deeper_than_python_reads_is_refused(module, tmp_path):
 def test_sockets_unused():
     # The MQTT reader above reads a stand-in, never a socket of its own.
     assert not isinstance(_mqtt_reader(b"")._sock, socket.socket)
+
+
+# -- the pictures beside one's own videos (core/local_art.py, #67) ---------------------
+
+def test_fuzz_local_picture_names():
+    """A folder's names come from the disk - a share another computer
+    fills: whatever they are, a picture named is one of them, found in time
+    that grows with the folder, never more."""
+    from dopeiptv.core import local_art
+    seeds = (["poster.jpg", "Season 1", "season01-poster.jpg", "tvshow.nfo", "theme.mp3"],
+             ["Heat (1995).mkv", "Heat (1995)-trailer.mkv", "poster.jpg", "movie.nfo"],
+             ["30.Rock.S01E01.mp4", "30.Rock.S01E01-thumb.jpg", "folder.png"])
+    tokens = ("poster", "folder", "cover", "-thumb", "-poster", ".jpg", ".png", ".mkv", "season",
+              "Season ", "specials", "-trailer", "sample", "tvshow.nfo", "00", "0" * 40, ".", " ",
+              "\x00", "‮", "\udcff")
+
+    def make(rng: random.Random) -> tuple:
+        names = [fz.mutate_text(rng, n, tokens=tokens) for n in rng.choice(seeds)]
+        names += [rng.choice(fz.ODD_TEXT) for _ in range(rng.randrange(3))]
+        film = rng.choice(names) if names and isinstance(names[0], str) else ""
+        return names, film, rng.random() < 0.5, rng.randrange(-2, 1000)
+
+    def target(arg: tuple) -> object:
+        names, film, episode, season = arg
+        found = local_art.Names(names)
+        listed = {n for n in names if isinstance(n, str)}
+        for got in (found.folder(), found.season(season),
+                    found.for_video(film if isinstance(film, str) else "", episode, (".mkv", ".mp4"))):
+            assert got is None or got in listed, got
+        found.is_show()
+        found.is_video_folder()
+        for n in names:
+            local_art.season_number(n)
+        return None
+
+    fz.fuzz("local-picture-names", target, make, seeds=[(s, s[0], False, 1) for s in seeds])
+    fz.linear(lambda names: local_art.Names(names).for_video("x.mkv", False, (".mkv",)),
+              lambda n: [f"Film {i}.mkv" for i in range(n)] + ["poster.jpg"], 4000)

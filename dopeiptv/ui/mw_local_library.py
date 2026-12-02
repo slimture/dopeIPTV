@@ -25,6 +25,7 @@ import threading
 import time
 
 from ..core.audiotags import cover_bytes, read_tags
+from ..core import local_art, offline, privacy
 from ..core import local_listing as local_order
 from ..core.local_watch import CAP as WATCH_CAP
 from ..core.log import log
@@ -145,6 +146,15 @@ def _merged(old: list, new: list, key) -> list:
         [x for x in new if key(x) not in had]
 
 
+def _str_map(value: object) -> dict[str, str]:
+    """*value* as a map of text to text - what the library's cache file
+    holds for its pictures, read as from outside: anything else left out."""
+    if not isinstance(value, dict):
+        return {}
+    return {k: v for k, v in value.items()
+            if isinstance(k, str) and isinstance(v, str) and k and v}
+
+
 def _top_folder(path: str, base: str) -> str | None:
     """The first folder of *path* under *base* (normalised; "" for *base*
     itself), None for a path outside it: what os.path.relpath's first part
@@ -210,6 +220,12 @@ class _LocalLibraryMixin:
             cached["movies"] = [self._without_album_cover(dict(r))
                                 for r in cached.get("movies") or []
                                 if isinstance(r, dict)]
+        # The pictures beside its videos as the last walk found them (#67):
+        # an episode's or a collection's file by its path, a series' by name.
+        art = (cached or {}).get("art")
+        art = art if isinstance(art, dict) else {}
+        self._local_file_art = _str_map(art.get("files"))
+        self._local_show_art = _str_map(art.get("shows"))
         if cached is not None:
             self._local_album_index = cached.get("albums") or {}
             self._local_cover_index = cached.get("covers") or {}
@@ -262,19 +278,20 @@ class _LocalLibraryMixin:
                 dirnames[:] = [d for d in dirnames
                                if not d.startswith(".")
                                and d.lower() not in self._SCAN_JUNK]
-                for n in names:
-                    if n.lower() in ("cover.jpg", "cover.jpeg", "cover.png",
-                                     "folder.jpg", "folder.png", "front.jpg",
-                                     "album.jpg"):
-                        state.setdefault("dircover", {})[dirpath] = \
-                            os.path.join(dirpath, n)
-                        break
+                # The pictures already here (core/local_art.py), from the
+                # names the walk has read anyway: nothing more asked of the
+                # disk for them (#67).
+                here = local_art.Names(names)
+                pic = here.folder()
+                if pic:
+                    state.setdefault("dircover", {})[dirpath] = \
+                        os.path.join(dirpath, pic)
                 for n in sorted(names, key=str.lower):
                     if n.startswith(".") or not n.lower().endswith(
                             self.MEDIA_EXTS):
                         continue
                     state["files"] += 1
-                    self._classify(state, os.path.join(dirpath, n))
+                    self._classify(state, os.path.join(dirpath, n), here)
             return False, False                # slice over, more to walk
 
         def done(result):
@@ -336,9 +353,17 @@ class _LocalLibraryMixin:
                     # The folders' covers are worked out as the walk ends:
                     # the cached ones meanwhile, not the folder glyph.
                     self._local_cover_index = dict(cached.get("covers") or {})
+                    art = cached.get("art")
+                    art = art if isinstance(art, dict) else {}
+                    fa = _str_map(art.get("files"))
+                    sa = _str_map(art.get("shows"))
                 else:
                     ms, mc, mm = series, collections, movies
                     ma = state.get("albums", {})
+                    fa, sa = {}, {}
+                fa.update(state.get("fileart", {}))
+                sa.update(state.get("showart", {}))
+                self._local_file_art, self._local_show_art = fa, sa
                 self._local_series_index = ms
                 self._local_collection_index = mc
                 self._local_movies_rows = mm
@@ -379,6 +404,10 @@ class _LocalLibraryMixin:
                      "%d movies%s", root, len(series), len(collections),
                      len(movies),
                      " (walk cut short - dir/file cap hit)" if cut else "")
+            had_art = (cached or {}).get("art")
+            had_art = had_art if isinstance(had_art, dict) else {}
+            self._local_file_art = state.get("fileart", {})
+            self._local_show_art = state.get("showart", {})
             self._save_library_cache(root, series, movies, collections)
             self._local_series_index = series
             self._local_collection_index = collections
@@ -392,7 +421,8 @@ class _LocalLibraryMixin:
             if cached is not None \
                     and cached.get("series") == series \
                     and cached.get("collections") == collections \
-                    and cached.get("movies") == movies:
+                    and cached.get("movies") == movies \
+                    and _str_map(had_art.get("shows")) == self._local_show_art:
                 return     # nothing changed: the cache render stands
             key = self._local_current_key() if quiet else None
             self._apply_library(series, movies, collections)
@@ -413,7 +443,12 @@ class _LocalLibraryMixin:
 
         run_async(self.pool, job, done, fail)
 
-    def _classify(self, state: dict, p: str) -> None:
+    def _classify(self, state: dict, p: str,
+                  here: local_art.Names | None = None) -> None:
+        """*p* sorted into an album, a series, a film or a collection;
+        *here*, its folder's names, gives a video the picture beside it -
+        a film's row carries it, an episode's or a collection's is kept by
+        its path (``fileart``), a series takes its show folder's (#67)."""
         if p.lower().endswith(self.AUDIO_EXTS):
             # Music is shelved by ALBUM - the folder that directly holds
             # the tracks - not as thousands of loose files.
@@ -425,23 +460,39 @@ class _LocalLibraryMixin:
             return
         stem = os.path.splitext(os.path.basename(p))[0]
         se = episode_info(stem)
+        pic = ""
+        if here is not None:
+            name = here.for_video(os.path.basename(p), bool(se), self.VIDEO_EXTS)
+            pic = os.path.join(os.path.dirname(p), name) if name else ""
         if se:
             sname = clean_title(stem[:se[2]])[0].strip(" -–")
             if not sname:
                 sname = os.path.basename(os.path.dirname(p))
             state["series"].setdefault(sname, []).append(
                 [se[0], se[1], p, stem])
+            if pic:
+                state.setdefault("fileart", {})[p] = pic
+            shows = state.setdefault("showart", {})
+            if not shows.get(sname):
+                # The show's folder is walked before its seasons'.
+                cover = state.get("dircover", {}).get(local_art.show_folder(p))
+                if cover:
+                    shows[sname] = cover
             return
         rel = os.path.relpath(os.path.normpath(p), state["root"])
         parts = rel.split(os.sep)
         row = self._local_file_row(p, stem, stat=False)
         if row is None:
             return
+        if pic:
+            row["stream_icon"] = pic
         anchored = bool(row.get("_year")) or bool(_TAG.search(stem))
         if anchored:
             state["movies"].append(row)
         elif len(parts) > 1:
             state["collections"].setdefault(parts[0], []).append(p)
+            if pic:
+                state.setdefault("fileart", {})[p] = pic
         else:
             row["_home"] = True       # rendered under its own header
             state["movies"].append(row)
@@ -625,22 +676,24 @@ class _LocalLibraryMixin:
     def _album_cover(self, d: str) -> str:
         return self._cover_in(d, depth=1)
 
-    _COVER_FILES = ("cover.jpg", "cover.jpeg", "cover.png", "folder.jpg",
-                    "folder.png", "front.jpg", "album.jpg")
-
-    def _cover_in(self, d: str, depth: int = 0) -> str:
-        """Artwork for folder *d*: a cover file, else the art embedded in a
-        track inside it. An ARTIST folder holds no tracks of its own - only
-        album folders - so with depth it borrows from the first album that
-        has any, which is what left artist rows blank."""
-        try:
-            names = sorted(os.listdir(d), key=str.lower)
-        except OSError:
-            return ""
+    def _cover_in(self, d: str, depth: int = 0,
+                  names: list[str] | None = None) -> str:
+        """Artwork for folder *d*: its own picture file (core/local_art.py:
+        cover, folder, poster...), else the art embedded in a track inside
+        it. An ARTIST folder holds no tracks of its own - only album folders
+        - so with depth it borrows from the first album that has any, which
+        is what left artist rows blank. *names*: *d*'s listing, read by the
+        caller already."""
+        if names is None:
+            try:
+                names = os.listdir(d)
+            except OSError:
+                return ""
+        names = sorted(names, key=str.lower)
         lower = {n.lower(): n for n in names}
-        for want in self._COVER_FILES:
-            if want in lower:
-                return os.path.join(d, lower[want])
+        own = local_art.Names(names).folder()
+        if own:
+            return os.path.join(d, own)
         # A show's or a film's folder: its theme tune's picture is not its
         # own, nor what a season's folders hold (_track_in).
         if any(n in lower for n in _VIDEO_NFO):
@@ -718,6 +771,9 @@ class _LocalLibraryMixin:
         rows: list[dict] = []
         if series:
             rows.append({"_header": tr("nav_series")})
+            # A show's own poster from its folder, where one lies there
+            # (#67): TMDB is asked only about a series with none.
+            shows = getattr(self, "_local_show_art", None) or {}
             for name in sorted(series, key=str.lower):
                 eps = series[name]
                 seasons = {e[0] for e in eps}
@@ -725,7 +781,7 @@ class _LocalLibraryMixin:
                              "_series_title": name,
                              "_key": f"localseries::{name}",
                              "_clean_title": name, "_poster_kind": "tv",
-                             "stream_icon": "",
+                             "stream_icon": shows.get(name, ""),
                              "_desc": f"{len(seasons)} × {len(eps)}"})
         films = [m for m in movies if not m.get("_home")]
         home = [m for m in movies if m.get("_home")]
@@ -904,7 +960,13 @@ class _LocalLibraryMixin:
                             for k, v in (getattr(self, "_local_album_index",
                                                  {}) or {}).items()},
                  "covers": dict(getattr(self, "_local_cover_index", {})
-                                or {})}
+                                or {}),
+                 # The pictures beside its videos (#67): paths under the
+                 # person's own folder, as the walk found them.
+                 "art": {"files": dict(getattr(self, "_local_file_art", None)
+                                       or {}),
+                         "shows": dict(getattr(self, "_local_show_art", None)
+                                       or {})}}
         seq = self._local_cache_seq = getattr(self, "_local_cache_seq", 0) + 1
         pool = getattr(self, "pool", None)
         if pool is None:
@@ -957,11 +1019,15 @@ class _LocalLibraryMixin:
     def _load_local_episodes(self) -> None:
         coll = getattr(self, "_local_collection_index", {}).get(
             self._local_series or "")
+        # The pictures the walk found beside the files (#67).
+        file_art = getattr(self, "_local_file_art", None) or {}
         if coll is not None:
             rows = []
             for p in sorted(coll, key=str.lower):
                 row = self._local_file_row(p, stat=False)
                 if row:
+                    if file_art.get(p) and not row.get("stream_icon"):
+                        row["stream_icon"] = file_art[p]
                     rows.append(row)
             rows = [r for r in rows if self._search_filter([r])]
             self._render_rows(rows, "rec", tr("local_empty"))
@@ -985,24 +1051,202 @@ class _LocalLibraryMixin:
             # An episode must not scrobble as a movie under the show's name.
             row["_no_scrobble"] = True
             row["_clean_title"] = ""
+            if file_art.get(p) and not row.get("stream_icon"):
+                row["stream_icon"] = file_art[p]
             rows.append(row)
         rows = [r for r in rows if r.get("_header")
                 or self._search_filter([r])]
         self._render_rows(rows, "rec", tr("local_empty"))
 
+    # -- the pictures already on the disk (#67) -------------------------------
+
+    def _art_wanted(self, row: dict) -> bool:
+        """Is *row* one to look for a picture of its own for: a folder or a
+        video with none yet, not looked for since it was listed."""
+        if row.get("_art_looked") or not row.get("_key") or not row.get("_path"):
+            return False
+        icon = row.get("stream_icon") or ""
+        kind = row.get("_kind")
+        if kind == "localdir":
+            return not icon or self._is_folder_tile(icon)
+        return (kind == "local" and not icon
+                and str(row["_path"]).lower().endswith(self.VIDEO_EXTS))
+
+    def _local_find_art(self, rows: list[dict]) -> None:
+        """The pictures already on the disk for *rows* first (#67) - beside
+        a video, in a folder, a season's in its show's folder, as Sonarr,
+        Radarr, Kodi, Plex and Jellyfin leave them (core/local_art.py) -
+        read on the pool, each folder listed once; a folder found to be a
+        show's marked to be asked about as a show. Then TMDB for what is
+        still bare (``_local_resolve_posters``), then a frame. Nothing is
+        asked of anyone about a row that has a picture of its own."""
+        want = [r for r in rows if self._art_wanted(r)]
+        if not want or getattr(self, "pool", None) is None:
+            self._local_resolve_posters(rows)
+            return
+        asks = [(r["_key"], str(r["_path"]), r.get("_kind"), "_episode_of" in r)
+                for r in want]
+        for r in want:
+            r["_art_looked"] = True       # one look per row listed
+        gen = self._load_gen
+        token = getattr(self, "_local_list_token", 0)
+        video_exts = self.VIDEO_EXTS
+
+        def done(found):
+            if gen != self._load_gen \
+                    or token != getattr(self, "_local_list_token", 0):
+                return                    # a newer listing looks again
+            self._apply_disk_art(rows, found or {})
+            self._local_resolve_posters(rows)
+
+        def fail(e):
+            log.debug("local pictures not read: %r", e)
+            self._local_resolve_posters(rows)
+
+        run_async(self.pool, lambda: self._art_on_disk(asks, video_exts),
+                  done, fail)
+
+    def _art_on_disk(self, asks: list[tuple[str, str, str | None, bool]],
+                     video_exts: tuple[str, ...]) -> dict[str, dict]:
+        """Each asked row's own picture by its key, and a show's folder's
+        kind: on the pool, every folder listed once (a round trip on a
+        share). A folder: its own picture, a season's from its show's folder
+        (else the show's own), else as an album's (``_cover_in``). A video:
+        the picture beside it, a film alone in its folder the folder's."""
+        listed: dict[str, list[str] | None] = {}
+        names: dict[str, local_art.Names | None] = {}
+
+        def names_of(d: str) -> local_art.Names | None:
+            if d not in names:
+                try:
+                    listed[d] = os.listdir(d)
+                except OSError:
+                    listed[d] = None
+                raw = listed[d]
+                names[d] = local_art.Names(raw) if raw is not None else None
+            return names[d]
+
+        out: dict[str, dict] = {}
+        for key, path, kind, episode in asks:
+            info: dict = {}
+            if kind == "localdir":
+                here = names_of(path)
+                own = here.folder() if here is not None else None
+                if own:
+                    info["stream_icon"] = os.path.join(path, own)
+                else:
+                    base = path.rstrip(os.sep)
+                    season = local_art.season_number(os.path.basename(base))
+                    if season is not None:
+                        show = os.path.dirname(base)
+                        up = names_of(show) if show and show != base else None
+                        pic = (up.season(season) or up.folder()) if up else None
+                        if pic:
+                            info["stream_icon"] = os.path.join(show, pic)
+                    elif here is not None:
+                        art = self._cover_in(path, depth=1, names=listed[path])
+                        if art:
+                            info["stream_icon"] = art
+                if here is not None and here.is_show():
+                    info["_poster_kind"] = "tv"
+            elif kind == "local":
+                folder = os.path.dirname(path)
+                here = names_of(folder)
+                pic = (here.for_video(os.path.basename(path), episode, video_exts)
+                       if here is not None else None)
+                if pic:
+                    info["stream_icon"] = os.path.join(folder, pic)
+            out[key] = info
+        return out
+
+    def _apply_disk_art(self, rows: list[dict], found: dict[str, dict]) -> None:
+        """What ``_art_on_disk`` found put on *rows* and the list's own:
+        one's own picture over a guess (TMDB's, the album search's), a
+        folder with none its glyph, a show's folder's kind kept."""
+        if not found:
+            return
+        folder = self._folder_tile()
+        seen: set[int] = set()
+        hit = False
+        for r in [*rows, *(getattr(self, "all_items", None) or [])]:
+            if not isinstance(r, dict) or id(r) in seen:
+                continue
+            seen.add(id(r))
+            info = found.get(r.get("_key"))
+            if info is None:
+                continue
+            r["_art_looked"] = True
+            if info.get("_poster_kind"):
+                r["_poster_kind"] = info["_poster_kind"]
+            pic = info.get("stream_icon")
+            if pic:
+                if r.get("stream_icon") != pic:
+                    r["stream_icon"] = pic
+                    hit = True
+            elif r.get("_kind") == "localdir" and not r.get("stream_icon"):
+                r["stream_icon"] = folder
+                hit = True
+        model = getattr(self, "list_model", None)
+        if hit and model is not None:
+            model.refresh_all()
+
     # -- TMDB artwork --------------------------------------------------------
 
+    #: TMDB's answers for Local files' cards, by kind, words and year: a
+    #: hit's poster address, a miss the day it was asked - asked again
+    #: POSTER_MISS_DAYS later. v3 (#67): v2 kept shows' folders' film
+    #: guesses ("Ben 10 (2016)" a 2009 film) and every miss for good.
+    POSTER_KEY = "local_tmdb_posters_v3"
+    POSTER_MISS_DAYS = 30
+
     def _local_poster_cache(self) -> dict:
-        # v2: the v1 cache was poisoned by the vod/tv kind bug - every miss
-        # it recorded was a film searched among TV shows, and misses are
-        # cached for good. A new key makes every title ask again once.
-        self.settings.remove("local_tmdb_posters")
+        if not getattr(self, "_local_posters_old_gone", False):
+            self._local_posters_old_gone = True
+            for old in ("local_tmdb_posters", "local_tmdb_posters_v2"):
+                self.settings.remove(old)
         try:
-            v = json.loads(
-                self.settings.value("local_tmdb_posters_v2", "") or "{}")
+            v = json.loads(self.settings.value(self.POSTER_KEY, "") or "{}")
             return v if isinstance(v, dict) else {}
         except ValueError:
             return {}
+
+    @classmethod
+    def _poster_known(cls, value: object, today: int) -> str | None:
+        """What the cache says of a title: its poster, "" for a miss asked
+        within POSTER_MISS_DAYS, None - ask TMDB - for anything else."""
+        if isinstance(value, str) and value:
+            return value
+        if isinstance(value, int) and not isinstance(value, bool) \
+                and 0 <= today - value < cls.POSTER_MISS_DAYS:
+            return ""
+        return None
+
+    def _poster_ask(self, row: dict) -> tuple[str, str, str] | None:
+        """(words, year, kind) TMDB is asked by for *row*'s card, or None
+        for one that is not asked: music, an episode (a frame of its own),
+        a title of no letters, and a film with neither a year nor a release
+        tag in its name - a guess that put films' posters on home videos. A
+        show's folder (``_poster_kind`` "tv", core/local_art.py) is asked as
+        a show, by its tidied name, with a year or without."""
+        if (row.get("_path") or "").lower().endswith(self.AUDIO_EXTS) \
+                or row.get("_album") or row.get("_artist"):
+            return None
+        if "_episode_of" in row:
+            return None
+        kind = row.get("_poster_kind") or "vod"
+        name = str(row.get("name") or "")
+        words = str(row.get("_clean_title") or "")
+        if not words:
+            words = clean_title(name)[0] if row.get("_kind") == "localdir" else name
+        if not re.search(r"[A-Za-zÀ-ÿ]", words):
+            return None
+        year = str(row.get("_year") or "")
+        if not (len(year) == 4 and year.isdigit()):
+            year = ""
+        if kind == "vod" and not year \
+                and not _TAG.search(row.get("_filename") or name):
+            return None
+        return words, year, kind
 
     # One batch is a burst of TMDB round trips; 80 keeps the worker from
     # holding the pool for a minute at a time. Batches chain until the
@@ -1012,9 +1256,15 @@ class _LocalLibraryMixin:
 
     def _local_resolve_posters(self, files: list[dict],
                                _round: int = 0) -> None:
-        """Fill file rows with TMDB poster art, resolved off the UI thread by
-        cleaned title and cached in settings (a miss is cached too, so an
-        unmatchable home video is asked about exactly once)."""
+        """Fill rows that have no picture of their own with TMDB's poster,
+        resolved off the UI thread and kept in settings (``POSTER_KEY``): a
+        film by its title, a show's folder or a series as a show, a year
+        choosing among the hits - only one within a year of it (#67) - from
+        the search's own answer (``TmdbClient.poster_by_search``: no details
+        asked). A miss is kept too and asked again POSTER_MISS_DAYS later.
+        Nothing is asked while offline, nor about a title playing privately.
+        What has a picture already - one of the person's own found beside it
+        (``_local_find_art``) - is never asked about."""
         tm = getattr(self.tmdb, "client", self.tmdb)
         if not files:
             return
@@ -1025,35 +1275,20 @@ class _LocalLibraryMixin:
                 [r for r in files if not r.get("stream_icon")])
             return
         cache = self._local_poster_cache()
+        today = int(time.time() // 86400)
         cand: list[dict] = []
         for f in files:
             if f.get("stream_icon") and not self._is_folder_tile(
                     f["stream_icon"]):
                 continue
-            if (f.get("_path") or "").lower().endswith(self.AUDIO_EXTS) \
-                    or f.get("_album") or f.get("_artist"):
-                continue          # music is covers/tags, never TMDB
-            if "_episode_of" in f:
-                continue          # an episode: a frame of its own, never a film's poster
-            t = f.get("_clean_title") or f.get("name") or ""
-            if not re.search(r"[A-Za-zÀ-ÿ]", t):
-                continue          # datestamp home videos: nothing to match
-            if (f.get("_poster_kind") or "vod") == "vod" \
-                    and not f.get("_year") \
-                    and not _TAG.search(f.get("_filename") or f.get("name")
-                                        or ""):
-                # An unanchored film match is a guess, and the guesses put
-                # movie posters on home videos ("Clip #1"). A year or a
-                # release tag (1080p/BluRay/x265/...) in the file name says
-                # "this is a released film"; anything with neither gets an
-                # honest frame-grab thumbnail instead.
+            ask = self._poster_ask(f)
+            if ask is None:
                 continue
-            ck = f"{t} {f.get('_year') or ''}".strip()
-            if cache.get(ck) == "":
+            t, y, k = ask
+            ck = f"{k}:{t}|{y}"
+            if self._poster_known(cache.get(ck), today) == "":
                 continue          # known miss must not hog the batch
-            cand.append({"_key": f["_key"], "t": t,
-                         "y": f.get("_year") or "",
-                         "k": f.get("_poster_kind") or "vod"})
+            cand.append({"_key": f["_key"], "t": t, "y": y, "k": k, "ck": ck})
         if not cand:
             # Nothing to ask TMDB (a season's episodes, home videos): the
             # frames at once, as the lookups' end would give them.
@@ -1070,26 +1305,29 @@ class _LocalLibraryMixin:
         def job():
             out, changed, errors = {}, False, 0
             for f in todo:
-                ck = f"{f['t']} {f['y']}".strip()
-                if ck in cache:
-                    url = cache[ck]
-                else:
+                ck = f["ck"]
+                url = self._poster_known(cache.get(ck), today)
+                if url is None:
+                    if offline.on():
+                        break      # nothing goes out offline, nothing kept
+                    if privacy.title_private(f["t"]):
+                        continue   # what plays privately is asked nothing
                     try:
-                        url = tm.poster_url(ck, f["k"]) \
-                            or tm.poster_url(f["t"], f["k"]) or ""
+                        url = tm.poster_by_search(
+                            f["t"], f["k"], year=int(f["y"]) if f["y"] else None,
+                            strict=bool(f["y"])) or ""
                     except Exception as e:
                         if not errors:
-                            log.warning("tmdb lookup failed (%r): %r",
-                                        ck, e)
+                            log.warning("tmdb lookup failed (%s): %r",
+                                        privacy.for_log(f["t"]), e)
                         errors += 1
                         continue   # not cached: retried next visit
-                    cache[ck] = url
+                    cache[ck] = url or today
                     changed = True
                 if url:
                     out[f["_key"]] = url
             if changed:
-                self.settings.setValue(
-                    "local_tmdb_posters_v2", json.dumps(cache))
+                self.settings.setValue(self.POSTER_KEY, json.dumps(cache))
             # Progress is either art to show or a miss written down -
             # both shrink the next round. A round with neither (every
             # lookup errored) must not chain, or a dead API key spins.
@@ -1114,8 +1352,8 @@ class _LocalLibraryMixin:
             if more and state.get("progressed") \
                     and _round + 1 < self._POSTER_ROUNDS:
                 # The rest of the shelf. Resolved rows now carry art and
-                # misses are cached as "", so each round starts from a
-                # strictly smaller candidate set and this terminates.
+                # misses are kept with their day, so each round starts from
+                # a strictly smaller candidate set and this terminates.
                 self._local_resolve_posters(files, _round + 1)
                 return
             if more:

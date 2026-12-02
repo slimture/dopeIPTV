@@ -120,6 +120,41 @@ class TmdbClient:
     def poster_url(self, title: str, kind: str) -> str | None:
         return (self.fetch_details(title, kind) or {}).get("poster_url")
 
+    def poster_by_search(self, title: str, kind: str, year: int | None = None,
+                         strict: bool = False) -> str:
+        """The poster of *title*'s best search hit, from the search's own
+        answer: a request, or two when the year finds nothing - no details,
+        no credits (Local files' cards ask only this, the least TMDB needs).
+        *year* chooses among the hits, never part of the words; *strict*
+        with a year takes only a hit within a year of it - no poster rather
+        than another title's (#67: "Big Shot (2021)", a show, had shown a
+        film of a like name; "Ben 10 (2016)" a 2009 film's). "" for none."""
+        endpoint = "movie" if kind == "vod" else "tv"
+        params: dict[str, Any] = {"api_key": self.api_key, "query": title,
+                                  "include_adult": "false"}
+        if year is not None:
+            params["year" if endpoint == "movie" else "first_air_date_year"] = year
+        r = requests.get(f"{self.BASE}/search/{endpoint}", params=params,
+                         timeout=10)
+        r.raise_for_status()
+        results = r.json().get("results") or []
+        if not results and year is not None:
+            params.pop("year", None)
+            params.pop("first_air_date_year", None)
+            r = requests.get(f"{self.BASE}/search/{endpoint}", params=params,
+                             timeout=10)
+            r.raise_for_status()
+            results = r.json().get("results") or []
+        results = [x for x in results if isinstance(x, dict)]
+        if strict and year is not None:
+            near = (year - 1, year, year + 1)
+            results = [x for x in results if self._result_year(x) in near]
+        best = self._pick_result(results, year)
+        path = best.get("poster_path") if best else None
+        if not isinstance(path, str) or not path.startswith("/") or "?" in path:
+            return ""
+        return f"{self.IMG_BASE}{path}"
+
     @staticmethod
     def _result_year(r: dict) -> int | None:
         d = r.get("release_date") or r.get("first_air_date") or ""
