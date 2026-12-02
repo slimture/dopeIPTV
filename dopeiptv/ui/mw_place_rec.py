@@ -390,11 +390,11 @@ class _PlaceRecMixin:
             parts.insert(0, tr("rec_status_cancelled"))
         if status == "scheduled" and (j.get("_held") or it.get("_held")) \
                 and not j.get("_elsewhere"):
-            parts.append(tr("rec_waiting_room"))
+            parts.append(self._rec_wait_words(j))
         if j.get("_elsewhere"):
             from .mw_recording import rec_where
             parts.append(rec_where(j))
-        if status == "failed" and (j.get("error") or it.get("_error")):
+        if status in ("failed", "cancelled") and (j.get("error") or it.get("_error")):
             parts.append(rec_reason(str(j.get("error") or it.get("_error"))))
         if j.get("remux") == "running":
             parts.append(tr("rec_mp4_saving"))
@@ -651,7 +651,7 @@ class _PlaceRecMixin:
             parts.append(tr("rec_until", time=format_when(float(stop), "HH:mm"))
                          if isinstance(stop, (int, float)) and stop else tr("rec_until_stopped"))
         elif j.get("_held") and not j.get("_elsewhere"):
-            parts.append(tr("rec_waiting_room"))
+            parts.append(self._rec_wait_words(j))
         if j.get("_elsewhere"):
             from .mw_recording import rec_where
             parts.append(rec_where(j))

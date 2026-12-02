@@ -115,7 +115,7 @@ WORDS = ("channels", "favorites", "search", "nothing", "next", "paused", "offlin
          "nothing_here", "find", "skip_back", "skip_fwd", "seek", "tv_type",
          "tracks", "audio", "subtitles", "no_audio", "sleep", "off", "minutes", "sleep_left",
          "close", "rec", "rec_stop", "rec_this", "remind", "dont_ask", "cancel", "rec_anyway",
-         "rec_cancel", "rec_ask", "rec_stop_ask", "more", "less", "live", "go_live", "behind")
+         "rec_cancel", "rec_now", "keep_watching", "rec_ask", "rec_stop_ask", "more", "less", "live", "go_live", "behind")
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
@@ -1991,6 +1991,14 @@ function jobSheet(id, state, title) {
   if (state === "rec") { stopAsk(id, title); return; }
   const b = openSheet("job", title || "");
   const buttons = [];
+  if (state === "wins") {
+    // About to stop what plays for it: record now, or keep watching and skip it.
+    buttons.push([W.rec_now, "primary", () => { closeSheet(); send("api/rec_go", {id}); }]);
+    buttons.push([W.keep_watching, "", () => { closeSheet(); send("api/rec_skip", {id}); }]);
+    buttons.push([W.close, "", () => closeSheet()]);
+    sheetButtons(b, buttons);
+    return;
+  }
   if (state === "held") buttons.push([W.rec_anyway, "primary", () => { closeSheet(); send("api/rec_go", {id}); }]);
   buttons.push([W.rec_cancel, "danger", () => { closeSheet(); send("api/rec_stop", {id}); }]);
   buttons.push([W.close, "", () => closeSheet()]);
