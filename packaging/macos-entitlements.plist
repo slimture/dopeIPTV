@@ -15,6 +15,11 @@
                                   with the same Developer ID, and this keeps
                                   a library that macOS judges differently
                                   from killing the player.
+  automation.apple-events         Power off when recordings are done asks
+                                  System Events to shut the Mac down
+                                  (core/power_off.py, through osascript; its
+                                  words NSAppleEventsUsageDescription in
+                                  dopeiptv-mac.spec).
 -->
 <plist version="1.0">
 <dict>
@@ -23,6 +28,8 @@
 	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
 	<true/>
 	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+	<key>com.apple.security.automation.apple-events</key>
 	<true/>
 </dict>
 </plist>

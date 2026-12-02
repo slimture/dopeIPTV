@@ -17,7 +17,9 @@ due within the next 12 hours that no server takes (core/rec_close.at_stake),
 the window asks first - calmly, on this computer only (never the phone's
 question; in TV mode TV mode's own, large): recordings are made only while
 dopeIPTV is open; "Keep dopeIPTV open" (the default; Escape and closing the
-question too) or "Quit anyway". No "Don't ask again": the recordings'
+question too), "Keep recording in standby" where standby can start
+(ui/mw_standby.py: the window closes once its server runs) or "Quit
+anyway". No "Don't ask again": the recordings'
 other questions have none. Not asked when the closing is the app's own
 (Reset all, a restore, an update's restart, a settings file that cannot be
 kept private, Ctrl+C in the terminal: ``_close_forced``).
@@ -26,6 +28,8 @@ kept private, Ctrl+C in the terminal: ``_close_forced``).
 from __future__ import annotations
 
 import time
+
+from PyQt6.QtCore import QTimer
 
 from ..core import privacy, rec_claims, rec_close
 from ..core.log import log
@@ -103,26 +107,42 @@ class _RecCloseMixin:
         if not stake.any:
             return True
         words = tr("rec_close_running" if stake.running else "rec_close_due")
-        if not server:
+        standby = not server and self._rec_close_standby_offered()
+        if standby:
+            words += "\n\n" + tr("rec_close_standby_hint")
+        elif not server:
             words += "\n\n" + tr("rec_close_server")
+        answers = [("keep", tr("rec_close_keep"), "primary")]
+        if standby:
+            answers.append(("standby", tr("rec_close_standby"), "normal"))
+        answers.append(("quit", tr("rec_close_quit"), "danger"))
         self._rec_close_asking = True
         # The computer's own question: never the phone's (mw_phone_rec).
         phone = self.__dict__.pop("_phone_ask_hook", None)
         try:
             idx = self._choice_dialog(tr("rec_close_title"), words,
-                                      [(tr("rec_close_keep"), "primary"),
-                                       (tr("rec_close_quit"), "danger")])
+                                      [(label, kind) for _k, label, kind in answers])
         except Exception:
             log.warning("closing: the question about the recordings not asked", exc_info=True)
-            idx = 1
+            idx = len(answers) - 1
         finally:
             self._rec_close_asking = False
             if phone is not None:
                 self._phone_ask_hook = phone
-        go = idx == 1
+        said = answers[idx][0] if isinstance(idx, int) and 0 <= idx < len(answers) else "keep"
         log.info("closing: recordings %s - %s", "running" if stake.running else "due",
-                 "quit anyway" if go else "kept open")
-        return go
+                 {"quit": "quit anyway", "standby": "standby"}.get(said, "kept open"))
+        if said == "standby":
+            # Standby closes the window once its server runs (mw_standby).
+            QTimer.singleShot(0, self._standby_close)
+        return said == "quit"
+
+    def _rec_close_standby_offered(self) -> bool:
+        """Whether the question offers standby: where it can start (not in
+        the Flatpak, not while offline mode is on) and the window has it."""
+        from ..core import offline, standby
+        return (callable(getattr(self, "_standby_close", None)) and standby.available()
+                and not offline.on())
 
     def _rec_close_let_go(self) -> None:
         """Last in the closing: what the server carries on let go of, now

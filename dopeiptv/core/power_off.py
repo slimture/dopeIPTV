@@ -2,44 +2,85 @@
 side ui/mw_standby.py, the standby server's headless.py).
 
 A one-off choice for this run, never a setting: the person turns it on for
-tonight's recordings, and the next start knows nothing of it.
+tonight's recordings, and the next start knows nothing of it. Not offered
+in the Flatpak (``available``): the sandbox has neither ``systemctl`` nor a
+way to logind.
+
+**Which recordings** (``last_end``): every one on the list when the choice
+is made - scheduled or recording - and any added since that starts before
+the last of them ends (``until``). The window takes that moment as the
+choice is ticked, the standby server as it starts. Beside them, one due
+within ``AHEAD_S`` keeps it on too.
 
 **When** (``blocker``): only when nothing records - here or in the other
-recorder -, nothing is due within ``AHEAD_S`` (a recording due and still
-waiting for a connection counts), no recording is being saved as MP4, and
-nothing plays. Then a notice of ``NOTICE_S`` with Cancel (the window's), and
-only then the command. The command after each recording (Nerd) is not
-waited for: it is the person's own program.
+recorder -, none of those recordings is still to come, no recording is
+being saved as MP4, no command after a recording runs (Nerd's: it may be
+moving or converting the file - waited for ``AFTER_WAIT_S`` at most), and
+nothing plays. Then a notice of ``NOTICE_S`` with Cancel (the window's),
+and only then the command.
 
 **How** (``command``): a real power off, not sleep - Windows' ``shutdown /s
 /t 0`` by its full path under System32, Linux's ``systemctl poweroff``
-(logind allows it to the person at the computer), macOS through System
-Events' ``shut down`` (asked of the person once, as macOS asks before an
-app controls another). An argument list, never a shell; nothing from
-outside in it. ``run`` says why it could not, and then nothing more
-happens: the app goes on as before."""
+(logind allows it to the person at the computer), else elogind's
+``loginctl poweroff``, macOS through System Events' ``shut down`` - whose
+consent is asked as the choice is made (``consent``), not at night with
+nobody at the computer. An argument list, never a shell, nothing from
+outside in it, and the system's own library paths (core/xdg.system_env).
+``run`` says why it could not, and then nothing more happens."""
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Mapping
 
 from .num import number
 
-#: A recording due this soon keeps the computer on.
+#: A recording due this soon keeps the computer on, whenever it was added.
 AHEAD_S = 30 * 60.0
 #: The notice before the power off, with Cancel.
 NOTICE_S = 60.0
-#: How often the window and the standby server look again while it is on.
+#: How often the window looks again while it is on.
 LOOK_S = 30.0
+#: How long the command after a recording is waited for, at most.
+AFTER_WAIT_S = 30 * 60.0
 
-RECORDING, DUE, SAVING, PLAYING = "recording", "due", "saving", "playing"
+RECORDING, DUE, SAVING, AFTER, PLAYING = "recording", "due", "saving", "after", "playing"
+
+#: macOS: the Apple Event the power off sends, and a harmless one that asks
+#: for the person's consent to it.
+_MAC_OFF = 'tell application "System Events" to shut down'
+_MAC_ASK = 'tell application "System Events" to get version'
 
 
-def blocker(jobs: Iterable[Any], now: float, saving: int = 0, playing: bool = False) -> str:
-    """What keeps the computer on now ("" - nothing): RECORDING, DUE,
-    SAVING (an MP4 being made) or PLAYING."""
+def available(env: Mapping[str, str] | None = None) -> bool:
+    """Whether the power off can be offered: never inside the Flatpak."""
+    env = os.environ if env is None else env
+    return not env.get("FLATPAK_ID")
+
+
+def last_end(jobs: Iterable[Any], now: float) -> float:
+    """When the last recording on the list now ends (scheduled or recording);
+    *now* when there is none. One with no end (recording until stopped)
+    counts by its status alone."""
+    end = now
+    for j in jobs or ():
+        if not isinstance(j, dict) or j.get("status") not in ("scheduled", "recording"):
+            continue
+        stop = number(j.get("stop"))
+        if stop is not None and stop > end:
+            end = stop
+    return end
+
+
+def blocker(jobs: Iterable[Any], now: float, saving: int = 0, playing: bool = False,
+            until: float | None = None, after: int = 0) -> str:
+    """What keeps the computer on now ("" - nothing): RECORDING, DUE (one
+    that starts by *until* - ``last_end`` when the choice was made - or
+    within AHEAD_S), SAVING (an MP4 being made), AFTER (a command after a
+    recording runs) or PLAYING."""
+    horizon = max(now + AHEAD_S, until or 0.0)
     due = False
     for j in jobs or ():
         if not isinstance(j, dict):
@@ -51,12 +92,14 @@ def blocker(jobs: Iterable[Any], now: float, saving: int = 0, playing: bool = Fa
             start, stop = number(j.get("start")), number(j.get("stop"))
             if stop is not None and stop <= now:
                 continue
-            if start is None or start <= now + AHEAD_S:
+            if start is None or start <= horizon:
                 due = True
     if due:
         return DUE
     if saving:
         return SAVING
+    if after:
+        return AFTER
     if playing:
         return PLAYING
     return ""
@@ -70,9 +113,27 @@ def command(platform: str | None = None,
         from .player_exec import system_program
         return [system_program("shutdown.exe"), "/s", "/t", "0"]
     if platform == "darwin":
-        return ["/usr/bin/osascript", "-e", 'tell application "System Events" to shut down']
-    path = which("systemctl")
-    return [path, "poweroff"] if path else []
+        return ["/usr/bin/osascript", "-e", _MAC_OFF]
+    for tool in ("systemctl", "loginctl"):
+        path = which(tool)
+        if path:
+            return [path, "poweroff"]
+    return []
+
+
+def _run(argv: list[str], runner: Callable[..., Any], timeout: float) -> str:
+    from .player_exec import NO_WINDOW
+    from .xdg import system_env
+    try:
+        res = runner(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.PIPE, timeout=timeout, check=False,
+                     env=system_env(), creationflags=NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"{type(e).__name__}: {e}"
+    if res.returncode:
+        err = (res.stderr or b"")[:300].decode("utf-8", "replace").strip()
+        return f"exit {res.returncode}" + (f": {err}" if err else "")
+    return ""
 
 
 def run(argv: list[str] | None = None, runner: Callable[..., Any] = subprocess.run) -> str:
@@ -81,17 +142,21 @@ def run(argv: list[str] | None = None, runner: Callable[..., Any] = subprocess.r
     argv = command() if argv is None else argv
     if not argv:
         return "no command to power off this computer"
-    from .player_exec import NO_WINDOW
-    try:
-        res = runner(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.PIPE, timeout=30, check=False,
-                     creationflags=NO_WINDOW)
-    except (OSError, subprocess.SubprocessError) as e:
-        return f"{type(e).__name__}: {e}"
-    if res.returncode:
-        err = (res.stderr or b"")[:300].decode("utf-8", "replace").strip()
-        return f"exit {res.returncode}" + (f": {err}" if err else "")
-    return ""
+    if len(argv) == 2 and argv[1] == "poweroff" and os.path.basename(argv[0]) == "systemctl":
+        why = _run(argv, runner, 30)
+        loginctl = shutil.which("loginctl") if why else None
+        return _run([loginctl, "poweroff"], runner, 30) if loginctl else why
+    return _run(argv, runner, 30)
+
+
+def consent(platform: str | None = None, runner: Callable[..., Any] = subprocess.run) -> str:
+    """macOS: ask now for the consent the power off needs (a harmless Apple
+    Event to System Events; macOS shows its question the first time, and the
+    answer is kept). "" - given, or nothing to ask elsewhere - else why not.
+    Blocks while macOS asks: off the window's thread."""
+    if (platform or sys.platform) != "darwin":
+        return ""
+    return _run(["/usr/bin/osascript", "-e", _MAC_ASK], runner, 120)
 
 
 class Countdown:
@@ -107,6 +172,9 @@ class Countdown:
         self.since: float | None = None
         self.gone = False
         self.away = False
+        #: The end of the last recording on the list as the server started
+        #: (``last_end``), taken at its first look.
+        self.until: float | None = None
 
     def tick(self, why: str, now: float, window: bool = False) -> str:
         """"" (nothing to do), "notice" (the countdown began), "kept" (it

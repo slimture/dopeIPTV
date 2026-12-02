@@ -21,7 +21,8 @@ viewer is let go, every provider connection closed, the buffers wiped.
 leaves UDP 65001 alone (another tuner emulator on the computer has it). A
 tuner open to every device of this computer's networks without its token
 is said in the log at every start (``open_note``).
-``--standby`` is the app's window closed into standby (core/standby.py):
+``--standby`` is the app's window closed into standby (core/standby.py),
+ended once a window runs again and it records nothing (``standby_look``):
 unless server mode is on, the tuner and its page on this computer alone -
 loopback, any free port, no discovery - and only its recorder for the rest
 (``standby_bind``). ``--power-off-when-done`` powers the computer off once
@@ -232,7 +233,9 @@ def power_off_look(recorder: Any, countdown: Any, clock: Any = None) -> str:
         return ""
     now = (clock or time.time)()
     try:
-        why = recorder.power_off_blocker(now)
+        if countdown.until is None:     # every recording listed as it started
+            countdown.until = power_off.last_end(list(recorder.rec.jobs), now)
+        why = recorder.power_off_blocker(now, countdown.until)
     except Exception as e:
         log.warning("server: power off when done - not looked at: %s", e)
         why = "unknown"
@@ -245,6 +248,23 @@ def power_off_look(recorder: Any, countdown: Any, clock: Any = None) -> str:
     elif step == "dropped":
         log.info("server: the app's window runs again - no power off this time")
     return step
+
+
+def standby_look(recorder: Any, lifetime: Any, clock: Any = None) -> bool:
+    """(--standby, every POWER_LOOK_S) Whether the standby server ends now:
+    a window runs again and it records nothing itself (core/standby.Lifetime)."""
+    import time
+    if recorder is None:
+        return False
+    try:
+        window, recording = recorder.window_runs(), recorder.records_here()
+    except Exception as e:
+        log.debug("server: standby - not looked at: %s", e)
+        return False
+    if lifetime.ends(window, recording, (clock or time.monotonic)()):
+        log.info("server: the app's window runs again - standby ends")
+        return True
+    return False
 
 
 def _arg(argv: list[str], name: str) -> str | None:
@@ -376,6 +396,8 @@ def main(argv: list[str] | None = None) -> int:
     countdown = power_off.Countdown() if "--power-off-when-done" in argv else None
     if countdown is not None:
         log.info("server: the computer powers off once the recordings are done")
+    from .core import standby as standby_mod
+    lifetime = standby_mod.Lifetime() if standby_mod.FLAG in argv else None
     look_every = int(POWER_LOOK_S / 0.25)
     ticks = [0]
 
@@ -388,6 +410,9 @@ def main(argv: list[str] | None = None) -> int:
         ticks[0] += 1
         if ticks[0] % 120 == 0:
             _follow_settings(server, host, port is not None or standby)
+        if lifetime is not None and ticks[0] % look_every == 0                 and standby_look(host.recorder, lifetime):
+            stop.set()
+            return
         if countdown is not None and ticks[0] % look_every == 0:
             if power_off_look(host.recorder, countdown) == "now":
                 why = power_off.run()

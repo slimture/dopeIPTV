@@ -133,6 +133,29 @@ def test_asked_when_closing_would_stop_a_recording():
     assert w._rec_close_go_on(), "Quit anyway"
 
 
+def test_the_question_offers_standby_where_it_can_start(app, monkeypatch):
+    from dopeiptv.core import offline, standby
+    from dopeiptv.i18n import tr
+    monkeypatch.setattr(standby, "available", lambda env=None: True)
+    started = []
+    w = W([_running()], answer=1)
+    w._standby_close = lambda: started.append(1)
+    assert not w._rec_close_go_on(), "standby: the window stays until its server runs"
+    _title, words, options, _dont, _phone = w.asked[0]
+    assert options == [tr("rec_close_keep"), tr("rec_close_standby"), tr("rec_close_quit")]
+    assert tr("rec_close_standby_hint") in words and tr("rec_close_server") not in words
+    QApplication.processEvents()
+    assert started == [1]
+    w.answer = 2
+    assert w._rec_close_go_on(), "Quit anyway, now the third"
+    w.answer = None
+    assert not w._rec_close_go_on(), "Escape keeps it open"
+    monkeypatch.setattr(offline, "on", lambda: True)
+    w.answer = 1
+    assert w._rec_close_go_on(), "offline: no standby, the second answer quits"
+    assert w.asked[-1][2] == [tr("rec_close_keep"), tr("rec_close_quit")]
+
+
 def test_asked_when_closing_would_miss_one_due():
     from dopeiptv.i18n import tr
     w = W([_sched("b", start_in=11 * H)], answer=1)

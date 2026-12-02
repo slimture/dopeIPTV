@@ -389,10 +389,11 @@ class ServerRecorder(QObject):
         return busy
 
     # -- power off when done (headless.py's --power-off-when-done) -----------------------
-    def power_off_blocker(self, now: float) -> str:
+    def power_off_blocker(self, now: float, until: float | None = None) -> str:
         """What keeps the computer on now ("" - nothing): a window that runs
         (WINDOW_RUNS: then it is the window's to say), or core/power_off's
-        reasons - the devices watching through the server count as playing."""
+        reasons - the devices watching through the server count as playing,
+        *until* the end of the last recording listed as the choice was made."""
         if self._window_runs():
             return WINDOW_RUNS
         restream = getattr(self.server, "restream", None)
@@ -400,7 +401,17 @@ class ServerRecorder(QObject):
             watching = bool(restream.in_use()) if restream is not None else False
         except Exception:
             watching = True             # not known: kept on
-        return power_off.blocker(list(self.rec.jobs), now, self.rec.saving(), watching)
+        return power_off.blocker(list(self.rec.jobs), now, self.rec.saving(), watching,
+                                 until=until, after=self.rec.after_running())
+
+    def window_runs(self) -> bool:
+        """Whether the app's window runs (its presence among the claims)."""
+        return self._window_runs()
+
+    def records_here(self) -> bool:
+        """Whether this server records something itself now (not the window's)."""
+        return any(j.get("status") == "recording" and not j.get("_elsewhere")
+                   for j in list(self.rec.jobs))
 
     # -- what the restream counts (any thread) -------------------------------------------
     def connections(self, pid: str) -> tuple[int, list[str]]:

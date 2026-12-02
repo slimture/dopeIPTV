@@ -24,6 +24,8 @@ back. A command that fails is said, and the choice taken back. Never in a
 kids profile."""
 from __future__ import annotations
 
+import sys
+import threading
 import time
 from typing import Any
 
@@ -33,11 +35,16 @@ from PyQt6.QtGui import QAction
 
 from ..core import offline, power_off, standby
 from ..core.log import log
+from ..core.workers import on_gui_thread
 from ..i18n import tr
 from . import message_box
 
 #: How often the window looks for the standby server while it starts.
 STANDBY_LOOK_MS = 250
+#: Server mode's own server, its port held by a standby server that ends:
+#: tried again this often, this many times.
+STANDBY_RETRY_MS = 10_000
+STANDBY_RETRIES = 18
 
 
 class _StandbyMixin:
@@ -49,6 +56,12 @@ class _StandbyMixin:
     _power_off_on = False
     _power_off_timer: Any = None
     _power_off_asking = False
+    #: The end of the last recording listed as the choice was made.
+    _power_off_until: float | None = None
+    #: The window's own server (server mode) stopped for standby: started
+    #: again if standby does not come up.
+    _standby_paused_server = False
+    _standby_retries = 0
 
     # -- the menu -------------------------------------------------------------------------
     def _build_standby_actions(self) -> dict[str, QAction]:
@@ -59,12 +72,19 @@ class _StandbyMixin:
             act.triggered.connect(self._standby_close)
             self._standby_action = act
             out["standby"] = act
-        off = QAction(tr("power_off_menu"), self)
-        off.setCheckable(True)
-        off.toggled.connect(self._power_off_toggled)
-        self._power_off_action = off
-        out["power_off"] = off
+        if power_off.available():
+            off = QAction(tr("power_off_menu"), self)
+            off.setCheckable(True)
+            off.toggled.connect(self._power_off_toggled)
+            self._power_off_action = off
+            out["power_off"] = off
         return out
+
+    def _standby_menu_state(self) -> None:
+        """(File's aboutToShow) Power off when done is not a kids profile's."""
+        act = getattr(self, "_power_off_action", None)
+        if act is not None:
+            act.setVisible(not self._profile_kids())
 
     # -- close and keep recording ---------------------------------------------------------
     def _standby_close(self) -> None:
@@ -81,11 +101,12 @@ class _StandbyMixin:
         argv = standby.server_argv()
         if self._power_off_on:
             argv.append("--power-off-when-done")
+        self._standby_pause_server()
         try:
             self._standby_proc = standby.start(argv=argv)
         except OSError as e:
             log.warning("standby: the server not started: %s", e)
-            message_box.warning(self, tr("standby_title"), tr("standby_failed"))
+            self._standby_failed()
             return
         log.info("standby: the server started - waiting for it")
         self._standby_until = time.monotonic() + standby.WAIT_S
@@ -112,7 +133,44 @@ class _StandbyMixin:
                 except Exception:
                     pass
             self._standby_proc = None
-            message_box.warning(self, tr("standby_title"), tr("standby_failed"))
+            self._standby_failed()
+
+    def _standby_failed(self) -> None:
+        self._standby_resume_server()
+        message_box.warning(self, tr("standby_title"), tr("standby_failed"))
+
+    # -- server mode beside standby (mw_server) -------------------------------------------
+    def _standby_pause_server(self) -> None:
+        """Server mode's own server stopped before standby starts: the
+        standby server is server mode then, on the same port."""
+        if getattr(self, "_home", None) is None:
+            return
+        log.info("standby: server mode's server stopped for the standby server")
+        self._server_stop()
+        stopping = getattr(self, "_home_stopping", None)
+        if stopping is not None:
+            stopping.join(3.0)          # its port free first
+        self._standby_paused_server = True
+
+    def _standby_resume_server(self) -> None:
+        if self._standby_paused_server:
+            self._standby_paused_server = False
+            self._server_apply()
+
+    def _standby_holds_port(self) -> bool:
+        """(mw_server, its port in use) Whether a standby server holds it -
+        it ends by itself now that a window runs (core/standby.Lifetime): the
+        window's server tries again in a moment instead of asking."""
+        if not self._rec_close_server() or self._standby_retries >= STANDBY_RETRIES:
+            self._standby_retries = 0
+            return False
+        self._standby_retries += 1
+        QTimer.singleShot(STANDBY_RETRY_MS, self._standby_retry_server)
+        return True
+
+    def _standby_retry_server(self) -> None:
+        if getattr(self, "_home", None) is None:
+            self._server_apply()
 
     def _standby_stop_timer(self) -> None:
         t, self._standby_timer = self._standby_timer, None
@@ -135,11 +193,35 @@ class _StandbyMixin:
             return
         self._power_off_set(bool(on))
         if on:
+            rec = getattr(self, "rec", None)
+            self._power_off_until = power_off.last_end(
+                list(getattr(rec, "jobs", None) or []), time.time())
             log.info("power off when done: on")
             self._flash_status(tr("power_off_on"))
-            QTimer.singleShot(0, self._power_off_look)
+            if sys.platform == "darwin":
+                self._power_off_ask_consent()
+            else:
+                QTimer.singleShot(0, self._power_off_look)
         else:
             log.info("power off when done: off")
+
+    def _power_off_ask_consent(self) -> None:
+        """macOS: its consent to System Events asked now, while the person is
+        here - not at night (core/power_off.consent, off this thread)."""
+        def ask() -> None:
+            why = power_off.consent()
+            on_gui_thread(self._power_off_consent_said, why)
+        threading.Thread(target=ask, name="power-off-consent", daemon=True).start()
+
+    def _power_off_consent_said(self, why: str) -> None:
+        if sip.isdeleted(self) or not self._power_off_on:
+            return
+        if why:
+            log.warning("power off when done: macOS did not allow it - %s", why)
+            self._power_off_set(False)
+            message_box.warning(self, tr("power_off_title"), tr("power_off_consent"))
+            return
+        self._power_off_look()
 
     def _power_off_set(self, on: bool) -> None:
         self._power_off_on = on
@@ -176,10 +258,12 @@ class _StandbyMixin:
         rec = getattr(self, "rec", None)
         try:
             saving = rec.saving() if rec is not None else 0
+            after = rec.after_running(power_off.AFTER_WAIT_S) if rec is not None else 0
         except Exception:
-            saving = 0
+            saving = after = 0
         return power_off.blocker(list(getattr(rec, "jobs", None) or []), time.time(),
-                                 saving, self._power_off_plays())
+                                 saving, self._power_off_plays(),
+                                 until=self._power_off_until, after=after)
 
     def _power_off_look(self) -> None:
         if not self._power_off_on or self._power_off_asking:

@@ -472,6 +472,22 @@ class RecordingManager(QObject):
         power off when done waits for them, core/power_off.py)."""
         return len(self._remuxing)
 
+    def after_running(self, most_s: float = 30 * 60.0) -> int:
+        """How many commands after a recording (Nerd's) still run, each
+        counted for *most_s* at most (the power off when done waits for
+        them: one may be moving or converting the file)."""
+        now = time.monotonic()
+        kept = []
+        for started, proc in list(getattr(self, "_post_procs", [])):
+            try:
+                alive = proc.poll() is None
+            except Exception:
+                alive = False
+            if alive and now - started < most_s:
+                kept.append((started, proc))
+        self._post_procs = kept
+        return len(kept)
+
     # -- editable info (title / description) sidecar --------------------------
 
     @staticmethod
@@ -1390,7 +1406,10 @@ class RecordingManager(QObject):
         n_ = nerd.current()
         cmd = n_.get("nerd_rec_post").strip() if n_.on else ""
         if cmd and self._has_data(path):
-            run_post(cmd, path, title, channel)
+            proc = run_post(cmd, path, title, channel)
+            if proc is not None:
+                # Counted while it runs: the power off when done waits for it.
+                self._post_procs = [*getattr(self, "_post_procs", []), (time.monotonic(), proc)]
 
     # -- saved as MP4 (rec_mp4) ------------------------------------------------
 

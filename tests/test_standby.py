@@ -93,7 +93,29 @@ def test_what_keeps_the_computer_on():
         assert power_off.blocker([{"status": done}], now) == ""
     assert power_off.blocker([], now, saving=1) == power_off.SAVING
     assert power_off.blocker([], now, playing=True) == power_off.PLAYING
+    assert power_off.blocker([], now, after=1) == power_off.AFTER, "the command after one"
     assert power_off.blocker([None, "x", {"status": "done"}], now) == ""
+
+
+def test_every_recording_listed_when_chosen_keeps_it_on():
+    """Chosen at 21:00 with a recording at 22:00: it waits for that one, and
+    for any added since that starts before the last of them ends."""
+    now = time.time()
+    later = _sched(2 * H)
+    until = power_off.last_end([later, {"status": "done", "stop": now + 9 * H}], now)
+    assert until == later["stop"], "only what is still to record counts"
+    assert power_off.blocker([later], now, until=until) == power_off.DUE
+    added = _sched(2.5 * H, length=H / 2)       # added since, within the night's recordings
+    assert power_off.blocker([added], now, until=until) == power_off.DUE
+    tomorrow = _sched(20 * H)
+    assert power_off.blocker([tomorrow], now, until=until) == "", "past the last one"
+    assert power_off.last_end([], now) == now
+    assert power_off.last_end([{"status": "recording", "stop": None}], now) == now
+
+
+def test_not_offered_in_the_flatpak_either():
+    assert power_off.available({})
+    assert not power_off.available({"FLATPAK_ID": "io.github.slimture.dopeIPTV"})
 
 
 def test_a_real_power_off_on_each_system():
@@ -104,6 +126,34 @@ def test_a_real_power_off_on_each_system():
     assert power_off.command("linux", lambda n: "/usr/bin/" + n) == ["/usr/bin/systemctl",
                                                                      "poweroff"]
     assert power_off.command("linux", lambda n: None) == []
+    assert power_off.command("linux", lambda n: "/bin/loginctl" if n == "loginctl" else None) \
+        == ["/bin/loginctl", "poweroff"], "elogind without systemd"
+
+
+def test_the_systems_own_libraries_and_a_fallback(monkeypatch):
+    seen = []
+
+    def runner(argv, **kw):
+        seen.append((argv, kw["env"]))
+        return SimpleNamespace(returncode=1 if "systemctl" in argv[0] else 0, stderr=b"")
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/tmp/_MEIxyz")
+    monkeypatch.setattr("sys.frozen", True, raising=False)
+    monkeypatch.setattr(power_off.shutil, "which",
+                        lambda n: "/usr/bin/loginctl" if n == "loginctl" else None)
+    assert power_off.run(["/usr/bin/systemctl", "poweroff"], runner) == ""
+    assert [a[0] for a, _env in seen] == ["/usr/bin/systemctl", "/usr/bin/loginctl"]
+    assert all(env.get("LD_LIBRARY_PATH") != "/tmp/_MEIxyz" for _a, env in seen)
+
+
+def test_macos_consent_is_asked_as_it_is_chosen():
+    assert power_off.consent("linux", lambda *a, **k: pytest.fail("nothing to ask")) == ""
+    asked = []
+
+    def runner(argv, **kw):
+        asked.append(argv)
+        return SimpleNamespace(returncode=1, stderr=b"Not authorized to send Apple events")
+    assert "Not authorized" in power_off.consent("darwin", runner)
+    assert asked[0][0] == "/usr/bin/osascript" and "shut down" not in asked[0][-1]
 
 
 def test_running_it_says_why_it_could_not():
@@ -142,9 +192,10 @@ def test_the_servers_countdown():
 class _FakeServerRecorder:
     power_off_blocker = ServerRecorder.power_off_blocker
 
-    def __init__(self, window=False, jobs=(), watching=0, saving=0):
+    def __init__(self, window=False, jobs=(), watching=0, saving=0, after=0):
         self._window_flag = window
-        self.rec = SimpleNamespace(jobs=list(jobs), saving=lambda: saving)
+        self.rec = SimpleNamespace(jobs=list(jobs), saving=lambda: saving,
+                                   after_running=lambda: after)
         self.server = SimpleNamespace(restream=SimpleNamespace(in_use=lambda: watching))
 
     def _window_runs(self):
@@ -157,6 +208,7 @@ def test_the_server_counts_a_window_and_who_watches():
     assert _FakeServerRecorder(window=True).power_off_blocker(now) == WINDOW_RUNS
     assert _FakeServerRecorder(watching=1).power_off_blocker(now) == power_off.PLAYING
     assert _FakeServerRecorder(saving=1).power_off_blocker(now) == power_off.SAVING
+    assert _FakeServerRecorder(after=1).power_off_blocker(now) == power_off.AFTER
     assert _FakeServerRecorder(jobs=[{"status": "recording"}]).power_off_blocker(now) == \
         power_off.RECORDING
 
@@ -172,6 +224,39 @@ def test_the_server_powers_off_after_its_notice():
     assert headless.power_off_look(rec, c, lambda: 50) == "notice"
     assert headless.power_off_look(rec, c, lambda: 111) == "now"
     assert headless.power_off_look(None, power_off.Countdown(), lambda: 0) == ""
+
+
+def test_the_server_waits_for_what_was_listed_as_it_started():
+    rec = _FakeServerRecorder(jobs=[{"status": "scheduled", "start": 2 * H, "stop": 3 * H}])
+    c = power_off.Countdown(notice=60)
+    assert headless.power_off_look(rec, c, lambda: 0) == "" and c.until == 3 * H
+    assert headless.power_off_look(rec, c, lambda: 100) == "", "two hours away: kept on"
+
+
+def test_the_standby_server_ends_once_the_window_is_back():
+    life = standby.Lifetime(grace=120)
+    assert not life.ends(True, False, 0), "the window that started it, closing"
+    assert not life.ends(False, False, 5)
+    assert not life.ends(True, True, 600), "it records: until that ends"
+    assert life.ends(True, False, 700)
+    kept_open = standby.Lifetime(grace=120)
+    assert not kept_open.ends(True, False, 0)
+    assert kept_open.ends(True, False, 130), "the window never closed"
+
+    class Rec:
+        def __init__(self):
+            self.window, self.recording = False, False
+
+        def window_runs(self):
+            return self.window
+
+        def records_here(self):
+            return self.recording
+    r, life = Rec(), standby.Lifetime()
+    assert not headless.standby_look(r, life, lambda: 0)
+    r.window = True
+    assert headless.standby_look(r, life, lambda: 10)
+    assert not headless.standby_look(None, standby.Lifetime())
 
 
 def test_standby_stays_on_this_computer_unless_server_mode_is_on(tmp_path):
@@ -224,6 +309,15 @@ class _Win(mw_standby._StandbyMixin, QObject):
     def _profile_kids(self):
         return self.kids
 
+    _home = None
+    restarted = 0
+
+    def _server_stop(self):
+        self._home = None
+
+    def _server_apply(self, wanted=None):
+        self.restarted += 1
+
     def _choice_dialog(self, title, message, options, dont_ask_setting=None,
                        until=None, stay=None):
         self.asked.append(SimpleNamespace(title=title, message=message, options=options,
@@ -246,6 +340,23 @@ def test_the_menu_entries(app, monkeypatch):
     assert acts["power_off"].isCheckable() and not acts["power_off"].isChecked()
     monkeypatch.setattr(standby, "available", lambda env=None: False)
     assert set(_Win()._build_standby_actions()) == {"power_off"}
+    monkeypatch.setattr(power_off, "available", lambda env=None: False)
+    assert _Win()._build_standby_actions() == {}, "the Flatpak: neither"
+
+
+def test_server_mode_gives_its_port_to_standby_and_takes_it_back(app, monkeypatch, said):
+    w = _Win()
+    w._home = object()
+    monkeypatch.setattr(standby, "start", lambda **kw: _Proc(ended=True))
+    w._standby_close()
+    assert w._home is None and w._standby_paused_server, "stopped before standby starts"
+    w._standby_look()
+    assert w.restarted == 1 and said, "standby failed: server mode back"
+    w2 = _Win()
+    w2.server = True
+    assert w2._standby_holds_port(), "a standby server ending: tried again"
+    w2.server = False
+    assert not w2._standby_holds_port()
 
 
 def test_a_server_that_runs_takes_it_at_once(app, monkeypatch):
@@ -374,9 +485,33 @@ def test_a_failed_power_off_is_said_and_taken_back(app, monkeypatch, said):
     assert said and w.closed == 0 and not w._power_off_on
 
 
+def test_the_power_off_takes_the_moment_it_is_chosen(app, monkeypatch):
+    monkeypatch.setattr(power_off, "run", lambda: pytest.fail("kept on"))
+    w = _Win()
+    w._build_standby_actions()
+    w.rec.jobs = [_sched(2 * H)]
+    w._power_off_action.setChecked(True)
+    assert w._power_off_until == w.rec.jobs[0]["stop"]
+    w._power_off_look()
+    assert not w.asked and w._power_off_on
+
+
+def test_waits_for_the_command_after_a_recording(app, monkeypatch):
+    monkeypatch.setattr(power_off, "run", lambda: pytest.fail("kept on"))
+    w = _Win()
+    w.rec.after_running = lambda most_s: 1
+    w._power_off_set(True)
+    w._power_off_look()
+    assert not w.asked
+
+
 def test_not_for_a_kids_profile(app):
     w = _Win()
     w._build_standby_actions()
+    w._standby_menu_state()
+    assert w._power_off_action.isVisible()
     w.kids = True
+    w._standby_menu_state()
+    assert not w._power_off_action.isVisible()
     w._power_off_action.setChecked(True)
     assert not w._power_off_on and not w._power_off_action.isChecked()

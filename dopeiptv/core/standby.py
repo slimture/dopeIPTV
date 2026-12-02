@@ -95,3 +95,29 @@ def start(popen: Callable[..., Any] = subprocess.Popen,
           argv: list[str] | None = None, env: Mapping[str, str] | None = None) -> Any:
     """Start the standby server; its process. OSError when it cannot."""
     return popen(argv or server_argv(), env=child_env(env), **popen_options())
+
+
+class Lifetime:
+    """How long a ``--standby`` server lives (headless.py): it is the
+    window's stand-in, never a server of its own. It ends once a window runs
+    again and it records nothing itself - or once that recording ends - and
+    when the window that started it never closed (the person kept it open)
+    within ``grace`` seconds, the same. Until no window has run, the one
+    that started it is still closing (``away``)."""
+
+    GRACE_S = 120.0
+
+    def __init__(self, grace: float = GRACE_S) -> None:
+        self.grace = grace
+        self.started: float | None = None
+        self.away = False
+
+    def ends(self, window: bool, recording: bool, now: float) -> bool:
+        if self.started is None:
+            self.started = now
+        if not window:
+            self.away = True
+            return False
+        if recording:
+            return False
+        return self.away or now - self.started >= self.grace
