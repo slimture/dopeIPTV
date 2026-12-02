@@ -7,6 +7,17 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ## [Unreleased]
 
+### Added
+
+- On a full account a scheduled recording wins after 30 seconds (#52,
+  part 3, by Luca Merega). When every connection to the account is in use
+  and what plays here holds the one the recording needs, the app asks:
+  Record now or Keep watching. With no answer in 30 seconds what plays
+  stops as Stop stops it and the recording takes the connection it let
+  go - never one more. Keep watching skips the recording and its row says
+  why. TV mode asks in its own large question and the phone remote can
+  answer too. Every other case waits as before, with Record anyway.
+
 ### Fixed
 
 - The player's channel and episode arrows are skip arrows (⏮ ⏭), so
@@ -23,7 +34,15 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   folder of videos. So no show's or film's folder name goes to Apple
   either: the transparency page said music alone, and now that holds. A
   library kept on disk with such a cover on a film loses it at the next
-  start.
+  start. A show's theme tune (`theme.mp3`) and the `tvshow.nfo` or
+  `movie.nfo` that media managers put in a folder make it a video's folder
+  too, so a show's folder is not taken for an album either.
+- Episodes in Local files' Folders view are named by their show, season,
+  number and title ("30 Rock · S1 E1 · Pilot"). A file name with a year
+  before its episode tag was cut at the year, so every episode read
+  "30 Rock (2006)" (#67). An episode is no longer looked up on TMDB or
+  scrobbled as a film under its show's name: it gets a frame of its own,
+  and the column under the video shows its show's details.
 
 ## [1.7.2]
 

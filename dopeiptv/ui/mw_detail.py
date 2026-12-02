@@ -121,7 +121,11 @@ class _DetailMixin:
             # letting that count as "a released film" sent every song to
             # TMDB - which answered with whatever film shares the words.
             from .mw_local import _TAG
-            if (it.get("_year")
+            if it.get("_episode_of"):
+                # An episode: its show's details, never a film's that
+                # shares the show's name (#67: "2007 · Music").
+                snap_kind = "series"
+            elif (it.get("_year")
                     or _TAG.search(it.get("_filename") or "")
                     or re.search(r"\((19|20)\d{2}\)", it.get("name") or "")):
                 snap_kind = "vod"
@@ -376,6 +380,8 @@ class _DetailMixin:
         if self.series_ctx:
             return (self.series_ctx.get("name")
                     or self.series_ctx.get("title") or "")
+        if it.get("_kind") == "local" and "_episode_of" in it:
+            return str(it.get("_episode_of") or "")     # a local episode's show
         return it.get("name") or it.get("title") or ""
 
     def _load_detail_poster(self, it, is_media: bool,

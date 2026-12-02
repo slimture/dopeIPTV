@@ -48,14 +48,20 @@ def clean_title(stem: str) -> tuple[str, str]:
     m = re.search(r"\b(19\d{2}|20\d{2})\b", stem)
     if m:
         year = m.group(1)
-    t = _TAG.sub("", stem)
+    t = _tidied(stem)
+    return (t or stem, year)
+
+
+def _tidied(text: str) -> str:
+    """*text* without its release annotation, dots and underscores, or ""
+    when nothing is left of it."""
+    t = _TAG.sub("", text)
     t = re.sub(r"[._]+", " ", t)
     t = re.sub(r"\s{2,}", " ", t).strip(" -–")
     # The tag often sits inside brackets - "12 Years a Slave (2013)" cuts
     # to "12 Years a Slave (" - and TMDB does not match a dangling one.
     # Only the tail is trimmed: "(500) Days of Summer" keeps its own.
-    t = t.rstrip(" -–._([{")
-    return (t or stem, year)
+    return t.rstrip(" -–._([{")
 
 
 # S01E02 / 1x02 style episode tags.
@@ -71,6 +77,45 @@ def episode_info(stem: str) -> tuple[int, int, int, int] | None:
     if m.group(1) is not None:
         return int(m.group(1)), int(m.group(2)), m.start(), m.end()
     return int(m.group(3)), int(m.group(4)), m.start(), m.end()
+
+
+#: A season's own folder - "Season 1", "S01", "Specials" - not the show's.
+_SEASON_DIR = re.compile(r"(?i)^(season\s*\d+|s\d{1,2}|specials?|extras)$")
+
+
+def episode_words(stem: str, path: str = "") -> tuple[str, str] | None:
+    """("30 Rock · S1 E1 · Pilot", "30 Rock") for an episode's file name -
+    the show before its tag, the tag, the title after it - or None for a
+    name with no episode tag. The show from its folders where the name
+    holds none ("S01E01.Pilot.mkv" in "30 Rock/Season 1"). A name with a
+    year before its tag - "30.Rock.(2006).S01E01.Pilot..." - is cut at the
+    year by clean_title, so every episode read "30 Rock (2006)" (#67)."""
+    se = episode_info(stem)
+    if se is None:
+        return None
+    season, number, start, end = se
+    show = _tidied(stem[:start])
+    if not show and path:
+        folder = os.path.dirname(path)
+        if _SEASON_DIR.match(os.path.basename(folder)):
+            folder = os.path.dirname(folder)
+        show = clean_title(os.path.basename(folder))[0] if folder else ""
+    title = _tidied(stem[end:])
+    words = " · ".join(p for p in (show, f"S{season} E{number}", title) if p)
+    return words, show
+
+
+#: What the media managers (Kodi, Sonarr, Radarr, Jellyfin) put in a show's
+#: or a film's folder: a folder holding one is a video's.
+_VIDEO_NFO = frozenset({"tvshow.nfo", "movie.nfo", "season.nfo"})
+#: Jellyfin's folder of a show's theme tunes.
+_THEME_DIRS = frozenset({"theme-music", "theme music"})
+
+
+def _theme_tune(name: str) -> bool:
+    """A show's or a film's theme tune beside its videos (Kodi, Plex and
+    Jellyfin play `theme.mp3`): no track of an album."""
+    return os.path.splitext(os.path.basename(name))[0].lower() == "theme"
 
 
 def _itunes_cover(url: str) -> bool:
@@ -596,8 +641,12 @@ class _LocalLibraryMixin:
         for want in self._COVER_FILES:
             if want in lower:
                 return os.path.join(d, lower[want])
+        # A show's or a film's folder: its theme tune's picture is not its
+        # own, nor what a season's folders hold (_track_in).
+        if any(n in lower for n in _VIDEO_NFO):
+            return ""
         for n in names[:60]:
-            if n.lower().endswith(self.AUDIO_EXTS):
+            if n.lower().endswith(self.AUDIO_EXTS) and not _theme_tune(n.lower()):
                 art = self._embedded_cover(os.path.join(d, n))
                 if art:
                     return art
@@ -984,6 +1033,8 @@ class _LocalLibraryMixin:
             if (f.get("_path") or "").lower().endswith(self.AUDIO_EXTS) \
                     or f.get("_album") or f.get("_artist"):
                 continue          # music is covers/tags, never TMDB
+            if "_episode_of" in f:
+                continue          # an episode: a frame of its own, never a film's poster
             t = f.get("_clean_title") or f.get("name") or ""
             if not re.search(r"[A-Za-zÀ-ÿ]", t):
                 continue          # datestamp home videos: nothing to match
@@ -1004,6 +1055,11 @@ class _LocalLibraryMixin:
                          "y": f.get("_year") or "",
                          "k": f.get("_poster_kind") or "vod"})
         if not cand:
+            # Nothing to ask TMDB (a season's episodes, home videos): the
+            # frames at once, as the lookups' end would give them.
+            self._local_make_thumbs(
+                [r for r in files if r.get("_kind") == "local"
+                 and not r.get("stream_icon")])
             return
         todo = cand[:self._POSTER_BATCH]
         more = len(cand) > len(todo)
@@ -1209,7 +1265,8 @@ class _LocalLibraryMixin:
             if looked >= self._DISC_LOOK:
                 break
             sub = os.path.join(d, n)
-            if n.startswith(".") or not os.path.isdir(sub):
+            if n.startswith(".") or n.lower() in _THEME_DIRS \
+                    or not os.path.isdir(sub):
                 continue
             looked += 1
             track, video, _names = self._track_in(sub)
@@ -1219,15 +1276,22 @@ class _LocalLibraryMixin:
 
     def _track_in(self, d: str) -> tuple[str | None, bool, list[str]]:
         """(a music file in *d* or None, whether a video is there, the
-        names read): the first of its entries, in name order."""
+        names read): the first of its entries, in name order. A show's or
+        a film's folder is a video's, whatever music it holds: its theme
+        tune is no track (`theme.mp3`, _theme_tune), and the media
+        managers' `tvshow.nfo` or `movie.nfo` say so (#67: 30 Rock's
+        folder, its seasons in folders and its theme.mp3 at the top)."""
         try:
-            names = sorted(os.listdir(d), key=str.lower)[:self._TRACK_LOOK]
+            entries = os.listdir(d)
         except OSError:
             return None, False, []
+        names = sorted(entries, key=str.lower)[:self._TRACK_LOOK]
+        if any(n.lower() in _VIDEO_NFO for n in entries):
+            return None, True, names
         video = False
         for n in names:
             low = n.lower()
-            if low.endswith(self.AUDIO_EXTS):
+            if low.endswith(self.AUDIO_EXTS) and not _theme_tune(low):
                 return os.path.join(d, n), video, names
             video = video or low.endswith(self.VIDEO_EXTS)
         return None, video, names

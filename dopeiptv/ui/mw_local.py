@@ -29,26 +29,41 @@ from ..core.workers import run_async
 from ..i18n import tr
 # The file-name helpers live with the library; episode_info stays
 # importable from here.
-from .mw_local_library import _TAG, _LocalLibraryMixin, clean_title, episode_info  # noqa: F401
+from .mw_local_library import (  # noqa: F401
+    _TAG, _LocalLibraryMixin, clean_title, episode_info, episode_words)
 
 
 def _file_row(p: str, audio_exts: tuple, size: int = 0,
               mtime: int = 0) -> dict:
     """A file's row as its folder's listing shows it, without touching the
     disk: a track named from its file until the enrich pass reads its tags,
-    a video from its cleaned title."""
+    a video from its cleaned title - an episode its show, tag and title
+    (_video_names)."""
     stem = os.path.splitext(os.path.basename(p))[0]
     if p.lower().endswith(audio_exts):
         row = {"name": stem, "_kind": "local", "_clean_title": "",
                "_year": "", "_needs_tags": True}
     else:
-        title, year = clean_title(stem)
-        row = {"name": f"{title} ({year})" if year else title,
-               "_kind": "local", "_clean_title": title, "_year": year}
+        row = {"_kind": "local", **_video_names(stem, p)}
     row.update({"_cast_url": p, "_path": p, "_key": p, "_size": size,
                 "added": str(int(mtime)), "stream_icon": "",
                 "_filename": stem})
     return row
+
+
+def _video_names(stem: str, p: str) -> dict:
+    """What a video file's row is called and looked up by: a film its
+    cleaned title and year; an episode "30 Rock · S1 E1 · Pilot" with its
+    show kept apart (`_episode_of`) - never looked up on TMDB or scrobbled
+    as a film under the show's name (the library's episodes are not either)."""
+    ep = episode_words(stem, p)
+    if ep is not None:
+        words, show = ep
+        return {"name": words, "_clean_title": "", "_year": "",
+                "_episode_of": show, "_no_scrobble": True}
+    title, year = clean_title(stem)
+    return {"name": f"{title} ({year})" if year else title,
+            "_clean_title": title, "_year": year}
 
 
 def _dir_row(p: str) -> dict:
@@ -1003,9 +1018,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
                     or tags.get("albumartist", ""),
                     "_album": tags.get("album", ""),
                     "_filename": stem}
-        title, year = clean_title(stem)
-        return {"name": f"{title} ({year})" if year else title,
-                "_kind": "local", "_clean_title": title, "_year": year,
+        return {"_kind": "local", **_video_names(stem, p),
                 "_cast_url": p, "_path": p, "_key": p, "_size": size,
                 "added": str(mtime),
                 "stream_icon": "", "_filename": stem}

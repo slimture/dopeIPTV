@@ -819,6 +819,126 @@ def test_music_folders_still_get_their_album_cover(tmp_path, monkeypatch):
     assert w._album_id(str(discs)) == ("Pink Floyd", "The Wall")
 
 
+def _show_folder(tmp_path):
+    """A show as Sonarr lays it out (#67): its seasons in folders, its
+    pictures, tvshow.nfo and the theme tune at its top."""
+    show = tmp_path / "30 Rock (2006)"
+    for s in (1, 2):
+        season = show / f"Season {s}"
+        season.mkdir(parents=True)
+        stem = f"30.Rock.(2006).S0{s}E01.Pilot.WEBRip-1080p.x265"
+        for end in (".mp4", ".en.srt", ".nfo", "-thumb.jpg"):
+            (season / (stem + end)).write_bytes(b"x")
+    for n in ("poster.jpg", "season01-poster.jpg", "theme.mp3", "tvshow.nfo"):
+        (show / n).write_bytes(b"x")
+    return show
+
+
+def test_a_shows_theme_tune_makes_no_album_of_it(tmp_path, monkeypatch):
+    """A show's folder holds its theme tune (theme.mp3) beside its seasons:
+    no album, so neither its name nor the tune's tags go to the album search,
+    and the tune's picture is not the folder's. A folder that holds the
+    tune alone, without tvshow.nfo, the same; Jellyfin's theme-music folder
+    is no disc of an album."""
+    show = _show_folder(tmp_path)
+    w, asked = _art_lookups(monkeypatch)
+    assert w._album_id(str(show)) == ("", "")
+    (show / "tvshow.nfo").unlink()
+    assert w._album_id(str(show)) == ("", "")
+    film = tmp_path / "Heat (1995)"
+    (film / "theme-music").mkdir(parents=True)
+    (film / "theme-music" / "Heat.mp3").write_bytes(b"x")
+    (film / "theme.mp3").write_bytes(b"x")
+    assert w._album_id(str(film)) == ("", "")
+    folder = w._folder_tile()
+    rows = [{"_kind": "localdir", "_key": k, "_path": str(d), "stream_icon": folder}
+            for k, d in (("s", show), ("f", film))]
+    w.all_items = rows
+    w._local_fetch_album_art(rows)
+    assert asked == []
+    w._embedded_cover = lambda p: "/cache/art.jpg"
+    (show / "tvshow.nfo").write_bytes(b"x")
+    assert w._cover_in(str(show)) == ""
+    assert w._cover_in(str(film)) == ""
+    album = tmp_path / "Artist - Album"
+    album.mkdir()
+    (album / "01.mp3").write_bytes(b"x")
+    assert w._cover_in(str(album)) == "/cache/art.jpg"
+
+
+def test_an_episode_is_named_by_its_show_tag_and_title(tmp_path):
+    """#67: "30.Rock.(2006).S01E01.Pilot..." was cut at its year, so every
+    episode read "30 Rock (2006)". An episode is its show, its tag and its
+    title now; never looked up or scrobbled as a film under the show's name;
+    a film as before."""
+    import dopeiptv.ui.mw_local as ml
+    show = _show_folder(tmp_path)
+    ep = show / "Season 1" / "30.Rock.(2006).S01E01.Pilot.WEBRip-1080p.x265.mp4"
+    row = ml._file_row(str(ep), MainWindow.AUDIO_EXTS)
+    assert row["name"] == "30 Rock · S1 E1 · Pilot"
+    assert row["_episode_of"] == "30 Rock" and row["_no_scrobble"] is True
+    assert row["_clean_title"] == "" and row["_year"] == ""
+    bare = show / "Season 2" / "S02E03.Blind.Date.mkv"
+    bare.write_bytes(b"x")
+    assert ml._file_row(str(bare), MainWindow.AUDIO_EXTS)["name"] == \
+        "30 Rock · S2 E3 · Blind Date"
+    w = _Stub()
+    lib = w._local_file_row(str(ep), stat=False)
+    assert lib["name"] == "30 Rock · S1 E1 · Pilot" and lib["_no_scrobble"]
+    film = ml._file_row(str(tmp_path / "Heat.1995.1080p.BluRay.mkv"), MainWindow.AUDIO_EXTS)
+    assert film["name"] == "Heat (1995)" and film["_clean_title"] == "Heat"
+    assert "_episode_of" not in film and "_no_scrobble" not in film
+
+
+def test_an_episode_gets_a_frame_not_a_films_poster(tmp_path):
+    """An episode is never a TMDB film candidate - the show's name found
+    whatever film shares it - and with nothing to ask, the frames come at
+    once instead of never."""
+    import dopeiptv.ui.mw_local as ml
+    import dopeiptv.ui.mw_local_library as mll
+    asked = []
+
+    class _Tm:
+        def poster_url(self, title, kind):
+            asked.append(title)
+            return ""
+
+    class _R:
+        client = _Tm()
+
+    w = _Stub()
+    w.tmdb = _R()
+    w.all_items = []
+    frames = []
+    w._local_make_thumbs = lambda rows: frames.append(rows)
+    show = _show_folder(tmp_path)
+    rows = [ml._file_row(str(p), MainWindow.AUDIO_EXTS)
+            for p in sorted((show / "Season 1").glob("*.mp4"))]
+    jobs = []
+    ml_run, mll_run = ml.run_async, mll.run_async
+    ml.run_async = mll.run_async = lambda pool, fn, done, err=None: jobs.append(fn)
+    try:
+        w._local_resolve_posters(rows)
+    finally:
+        ml.run_async, mll.run_async = ml_run, mll_run
+    assert jobs == [] and asked == []
+    assert frames == [rows]
+
+
+def test_the_detail_column_asks_tmdb_about_an_episodes_show():
+    """The column under the video names a local episode's show to TMDB,
+    never the row's own words (#67: "2007 · Music")."""
+    from dopeiptv.ui.mw_detail import _DetailMixin
+
+    class _D:
+        series_ctx = None
+
+    it = {"_kind": "local", "name": "30 Rock · S1 E1 · Pilot", "_episode_of": "30 Rock"}
+    assert _DetailMixin._media_title_for_tmdb(_D(), it) == "30 Rock"
+    film = {"_kind": "local", "name": "Heat (1995)"}
+    assert _DetailMixin._media_title_for_tmdb(_D(), film) == "Heat (1995)"
+
+
 def test_a_cached_library_drops_an_album_cover_from_its_videos():
     """A library cached before the fix kept the album cover on films: a
     row with a picture is never looked up again, so it stayed. Read back,
