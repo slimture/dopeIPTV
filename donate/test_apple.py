@@ -226,6 +226,39 @@ def test_its_pictures_come_from_its_own_folder_alone(release, tmp_path):
     assert 'class="ap-slot"' in ipad
 
 
+def test_its_pictures_as_delivered(release, tmp_path):
+    """apple.json's pictures are files of this site's, each named for a
+    screen in a few words of the page's language - the device said in it."""
+    conf = json.load(open(_f("apple.json"), encoding="utf-8"))
+    langs = {n[:-5]: json.load(open(_f("lang", n), encoding="utf-8"))
+             for n in os.listdir(_f("lang")) if n.endswith(".json")}
+    for shots in conf["shots"].values():
+        for shot in shots:
+            for mode in ("light", "dark"):
+                if mode in shot:
+                    assert os.path.isfile(os.path.join(ROOT, "public", shot[mode].lstrip("/"))), shot[mode]
+            for code, words in langs.items():
+                assert "%DEVICE%" in words[shot["alt"]], (code, shot["alt"])
+    sv = _render(release, "apple", lang="sv", apple=conf, tmp=str(tmp_path))
+    gallery = re.search(r'<section class="ap-gallery".*?</section>', sv, re.S).group(0)
+    words = langs["sv"]
+    assert f'alt="{words["apple_alt_player"].replace("%DEVICE%", "Apple TV")}"' in gallery
+    assert f'alt="{words["apple_alt_channels"].replace("%DEVICE%", "iPhone")}"' in gallery
+    assert "%DEVICE%" not in gallery
+
+
+def test_a_row_that_does_not_fit_steps_with_a_mouse():
+    """nav.js gives a row that does not fit its buttons; the stylesheet shows
+    them only where the pointer is a mouse - a finger swipes."""
+    js = open(os.path.join(ROOT, "public", "nav.js"), encoding="utf-8").read()
+    css = open(os.path.join(ROOT, "public", "style.css"), encoding="utf-8").read()
+    assert 'querySelectorAll(".ap-row")' in js and '"ap-step-prev"' in js and '"ap-step-next"' in js
+    assert 'setAttribute("aria-controls"' in js and "prefers-reduced-motion" in js
+    assert ".ap-step { display: none; }" in css
+    block = css[css.index("@media (hover: hover) and (pointer: fine) {\n  .ap-over .ap-step"):]
+    assert ".ap-over .ap-step:disabled { opacity: 0; pointer-events: none; }" in block
+
+
 def test_its_support_page(release, tmp_path):
     en = json.load(open(_f("lang", "en.json"), encoding="utf-8"))
     page = _render(release, "apple-support", tmp=str(tmp_path))

@@ -2,11 +2,37 @@
   "_": "dopeIPTV for iPhone, iPad and Apple TV, an app of its own beside the computer one (render.jq, apple_*; /apple/ and /apple/support/). While app_store is empty the site says it is in beta and invites to its test: the front page's line over the headline, the page /apple/ and the menu's row. Put the app's App Store address here (https://apps.apple.com/...) and the same three places point there instead - nothing else to change; with its app_id (the digits after id in that address) too, every Apple page also carries Safari's Smart App Banner. The waiting list for the test closes then: its form gives way to the devices, and the service (donate/waitlist.py) notes the day it first sees the address and deletes the whole list 183 days later.",
   "app_store": "",
   "app_id": "",
-  "_shots": "The pictures on /apple/, per device: each {light, dark, alt?} - two files under /apple/shots/ (public/apple/shots/, PNG, JPEG or WebP) of one screen, in light and dark mode; alt, a key in site/lang/, else 'dopeIPTV on <device>, picture <n>'. A device with none shows slots empty slots, frames of its shape, until its pictures are here. Each picture opens full size on a click (nav.js), or as a file without script.",
+  "_shots": "The pictures on /apple/, per device: each {light, dark, alt?} - two files under /apple/shots/ (public/apple/shots/, PNG, JPEG or WebP) of one screen, in light and dark mode; alt, a key in site/lang/, else 'dopeIPTV on <device>, picture <n>'. A device with none shows slots empty slots, frames of its shape, until its pictures are here. Each picture opens full size on a click (nav.js), or as a file without script. The Apple TV app is dark by design (its Look forces dark on tvOS), so each Apple TV picture is one file for both themes, its -dark one, given as light alone. Still to come from the Apple app's store-shots branch: appletv-guide, ipad-guide, ipad-home, iphone-home - each converted to WebP (Apple TV 1920x1080, iPad 1376x1032, iPhone 660x1434) and added here with its alt key (apple_alt_guide, apple_alt_home).",
   "shots": {
-    "tv": [],
-    "ipad": [],
-    "iphone": []
+    "tv": [
+      {
+        "light": "/apple/shots/appletv-player-dark.webp",
+        "alt": "apple_alt_player"
+      },
+      {
+        "light": "/apple/shots/appletv-movie-dark.webp",
+        "alt": "apple_alt_movie"
+      }
+    ],
+    "ipad": [
+      {
+        "light": "/apple/shots/ipad-movie-light.webp",
+        "dark": "/apple/shots/ipad-movie-dark.webp",
+        "alt": "apple_alt_movie"
+      }
+    ],
+    "iphone": [
+      {
+        "light": "/apple/shots/iphone-channels-light.webp",
+        "dark": "/apple/shots/iphone-channels-dark.webp",
+        "alt": "apple_alt_channels"
+      },
+      {
+        "light": "/apple/shots/iphone-movie-light.webp",
+        "dark": "/apple/shots/iphone-movie-dark.webp",
+        "alt": "apple_alt_movie"
+      }
+    ]
   },
   "slots": 3
 }

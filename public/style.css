@@ -2908,6 +2908,37 @@ a.ap-soon:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px;
 .ap-group-ipad .ap-frame { aspect-ratio: 4 / 3; border-radius: 18px; }
 .ap-group-iphone .ap-frame { aspect-ratio: 1320 / 2868; border-radius: 26px; }
 .ap-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* A row that does not fit, with a mouse (nav.js): a round button at either
+   end steps one picture on, gone at the row's start or end; the row fades
+   where there is more. A finger swipes it as before. */
+.ap-rowwrap { position: relative; }
+.ap-step { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .ap-over .ap-step { position: absolute; top: calc(50% - 5px); z-index: 2; display: grid; place-items: center;
+    width: 44px; height: 44px; margin-top: -22px; padding: 0; border: 0; border-radius: 50%;
+    background: var(--surface-2); color: var(--text); cursor: pointer;
+    box-shadow: inset 0 0 0 1px var(--line), 0 6px 18px rgba(0, 0, 0, .22);
+    transition: opacity .2s ease, background .15s ease; }
+  .ap-over .ap-step:hover { background: var(--surface); }
+  .ap-over .ap-step:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .ap-over .ap-step:disabled { opacity: 0; pointer-events: none; }
+  .ap-step-prev { inset-inline-start: -8px; }
+  .ap-step-next { inset-inline-end: -8px; }
+  .ap-step svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round; }
+  [dir="rtl"] .ap-step svg { transform: scaleX(-1); }
+  .ap-over .ap-row { --ap-fs: 0px; --ap-fe: 0px;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--ap-fs), #000 calc(100% - var(--ap-fe)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--ap-fs), #000 calc(100% - var(--ap-fe)), transparent); }
+  [dir="rtl"] .ap-over .ap-row {
+    -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--ap-fs), #000 calc(100% - var(--ap-fe)), transparent);
+    mask-image: linear-gradient(to left, transparent, #000 var(--ap-fs), #000 calc(100% - var(--ap-fe)), transparent); }
+  .ap-over:not(.ap-at-start) .ap-row { --ap-fs: 56px; }
+  .ap-over:not(.ap-at-end) .ap-row { --ap-fe: 56px; }
+  /* Room for a picture's shadow under the pointer, which the row would cut
+     off: padding it takes back with its margins (the page's own gutter). */
+  .ap-row { margin: 0 -22px -20px; padding: 4px 22px 34px; scroll-padding-inline: 22px; }
+}
 .ap-shot { display: block; border-radius: inherit; }
 .ap-group-tv .ap-shot { border-radius: 14px; }
 .ap-group-ipad .ap-shot { border-radius: 18px; }
@@ -3127,6 +3158,6 @@ dialog.ap-view::backdrop { background: rgba(8, 8, 10, .95); }
 @media (prefers-reduced-motion: reduce) {
   .ap-soon::before, .hn-tag::before { animation: none; }
   .hero-news, .hn-arr, .hn-arr svg { transition: none; }
-  .ap-shot .ap-frame, .ap-link, .ap-link-arr, a.ap-soon, .ap-view button { transition: none; }
+  .ap-shot .ap-frame, .ap-link, .ap-link-arr, a.ap-soon, .ap-view button, .ap-step { transition: none; }
   .ap-shot:hover .ap-frame { transform: none; }
 }

@@ -1853,3 +1853,67 @@ window.iptvCopyButtons(document);
     img.removeAttribute("src");
   });
 })();
+
+/* The Apple app's pictures with a mouse (/apple/): a device's row that does
+   not fit gets a button at either end that steps one picture on - the
+   stylesheet shows them only where the pointer is a mouse, and not at the
+   row's start or end; a soft fade says where there is more. A finger swipes
+   the row as before, and Tab brings each picture into view. */
+(function () {
+  "use strict";
+  var gallery = document.querySelector(".ap-gallery");
+  var rows = gallery ? gallery.querySelectorAll(".ap-row") : [];
+  if (!rows.length) { return; }
+  var rtl = document.documentElement.dir === "rtl";
+  var calm = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  function setUp(row, n) {
+    var wrap = document.createElement("div");
+    wrap.className = "ap-rowwrap";
+    row.parentNode.insertBefore(wrap, row);
+    wrap.appendChild(row);
+    if (!row.id) { row.id = "ap-row-" + n; }
+    function size() {
+      var li = row.querySelector("li");
+      if (!li) { return row.clientWidth * 0.8; }
+      var gap = parseFloat(window.getComputedStyle(row).columnGap) || 16;
+      return li.getBoundingClientRect().width + gap;
+    }
+    function step(dir) {
+      // dir 1: the next picture in the reading direction.
+      row.scrollBy({left: size() * dir * (rtl ? -1 : 1),
+                    behavior: calm && calm.matches ? "auto" : "smooth"});
+    }
+    function button(cls, label, d, dir) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "ap-step " + cls;
+      b.setAttribute("aria-label", label);
+      b.setAttribute("aria-controls", row.id);
+      b.title = label;
+      b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="' + d + '"/></svg>';
+      b.addEventListener("click", function () { step(dir); });
+      wrap.appendChild(b);
+      return b;
+    }
+    var prev = button("ap-step-prev", gallery.getAttribute("data-prev") || "Previous", "M15 5l-7 7 7 7", -1);
+    var next = button("ap-step-next", gallery.getAttribute("data-next") || "Next", "M9 5l7 7-7 7", 1);
+    function update() {
+      var max = row.scrollWidth - row.clientWidth;
+      var over = max > 2;
+      // In a right-to-left page scrollLeft runs from 0 to minus the rest.
+      var at = Math.abs(row.scrollLeft);
+      var start = !over || at <= 2;
+      var end = !over || at >= max - 2;
+      wrap.classList.toggle("ap-over", over);
+      wrap.classList.toggle("ap-at-start", start);
+      wrap.classList.toggle("ap-at-end", end);
+      prev.disabled = start;
+      next.disabled = end;
+    }
+    row.addEventListener("scroll", update, {passive: true});
+    if (typeof ResizeObserver === "function") { new ResizeObserver(update).observe(row); }
+    else { window.addEventListener("resize", update); }
+    update();
+  }
+  for (var i = 0; i < rows.length; i++) { setUp(rows[i], i); }
+})();

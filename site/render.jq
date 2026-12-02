@@ -835,8 +835,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
                  [range($SLOTS) | "          <li class=\"ap-slot\" aria-hidden=\"true\"><span class=\"ap-frame\">\(apple_svg($g.icon; "ap-slot-ic"))</span></li>\n"] | add
                else
                  [$g.shots | to_entries[] | .key as $i | .value as $s
-                  | (if $s.alt != "" then t($s.alt)
-                     else t("apple_shot_alt") | gsub("%DEVICE%"; $g.name) | gsub("%N%"; fmt_count($i + 1)) end | h) as $alt
+                  | (if $s.alt != "" then t($s.alt) else t("apple_shot_alt") end
+                     | gsub("%DEVICE%"; $g.name) | gsub("%N%"; fmt_count($i + 1)) | h) as $alt
                   | "          <li><a class=\"ap-shot\" href=\"\($s.light | h)\"><span class=\"ap-frame\"><picture>"
                     + (if $s.dark != null then "<source srcset=\"\($s.dark | h)\" media=\"(prefers-color-scheme: dark)\">" else "" end)
                     + "<img src=\"\($s.light | h)\" alt=\"\($alt)\" loading=\"lazy\" decoding=\"async\"></picture></span></a></li>\n"] | add
