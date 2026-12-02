@@ -150,6 +150,8 @@ files = [
     "dopeiptv/core/series_plan.py",
     "dopeiptv/core/rec_claims.py",
     "dopeiptv/core/rec_close.py",
+    "dopeiptv/core/standby.py",
+    "dopeiptv/core/power_off.py",
     "dopeiptv/core/start_channel.py",
     "dopeiptv/core/series_view.py",
     "dopeiptv/core/film_view.py",

@@ -54,7 +54,7 @@ from typing import Any, Callable, cast
 
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 
-from ..core import connections, rec_claims, series_plan, series_rules
+from ..core import connections, power_off, rec_claims, series_plan, series_rules
 from ..core.dvr_session import DvrSession
 from ..core.log import log
 from ..core.privacy import for_log
@@ -63,6 +63,8 @@ from ..core.restream import BOX, SERVER, channel_key
 
 #: The hold a recording puts on the buffer session it opens.
 HOLD_PREFIX = "rec:"
+#: (power_off_blocker) The app's window runs: it is its to say.
+WINDOW_RUNS = "window"
 
 
 class SharedRecording:
@@ -386,6 +388,31 @@ class ServerRecorder(QObject):
                      "shows", for_log(j.get("title")))
         return busy
 
+    # -- power off when done (headless.py's --power-off-when-done) -----------------------
+    def power_off_blocker(self, now: float, until: float | None = None) -> str:
+        """What keeps the computer on now ("" - nothing): a window that runs
+        (WINDOW_RUNS: then it is the window's to say), or core/power_off's
+        reasons - the devices watching through the server count as playing,
+        *until* the end of the last recording listed as the choice was made."""
+        if self._window_runs():
+            return WINDOW_RUNS
+        restream = getattr(self.server, "restream", None)
+        try:
+            watching = bool(restream.in_use()) if restream is not None else False
+        except Exception:
+            watching = True             # not known: kept on
+        return power_off.blocker(list(self.rec.jobs), now, self.rec.saving(), watching,
+                                 until=until, after=self.rec.after_running())
+
+    def window_runs(self) -> bool:
+        """Whether the app's window runs (its presence among the claims)."""
+        return self._window_runs()
+
+    def records_here(self) -> bool:
+        """Whether this server records something itself now (not the window's)."""
+        return any(j.get("status") == "recording" and not j.get("_elsewhere")
+                   for j in list(self.rec.jobs))
+
     # -- what the restream counts (any thread) -------------------------------------------
     def connections(self, pid: str) -> tuple[int, list[str]]:
         """The connections this computer's recordings hold to source *pid*,
@@ -632,10 +659,12 @@ class ServerRecorder(QObject):
 
 
 def start(settings: Any, server: Any, pool: Callable[[], Any],
-          guide_path: Callable[[str], str] | None = None) -> ServerRecorder | None:
+          guide_path: Callable[[str], str] | None = None,
+          standby: bool = False) -> ServerRecorder | None:
     """The server's recorder - None when its claims cannot be kept (then it
-    records nothing: it could not know what the window records)."""
-    claims = rec_claims.for_settings(settings, rec_claims.SERVER)
+    records nothing: it could not know what the window records). *standby*:
+    ``--standby``'s, said in its presence (core/rec_claims.py)."""
+    claims = rec_claims.for_settings(settings, rec_claims.SERVER, standby=standby)
     if claims is None:
         log.warning("server: records nothing - the recordings' claims cannot be kept")
         return None

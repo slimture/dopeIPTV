@@ -21,6 +21,13 @@ viewer is let go, every provider connection closed, the buffers wiped.
 leaves UDP 65001 alone (another tuner emulator on the computer has it). A
 tuner open to every device of this computer's networks without its token
 is said in the log at every start (``open_note``).
+``--standby`` is the app's window closed into standby (core/standby.py),
+ended once a window runs again and it records nothing (``standby_look``):
+unless server mode is on, the tuner and its page on this computer alone -
+loopback, any free port, no discovery - and only its recorder for the rest
+(``standby_bind``). ``--power-off-when-done`` powers the computer off once
+nothing records, is due, is saved as MP4 or is watched for a minute in a
+row (core/power_off.py: ``Countdown``); a window that runs again drops it.
 A settings file that could not be made readable by this user alone stops
 it, until ``--settings-not-private`` says once to go on with that file.
 """
@@ -195,6 +202,71 @@ def open_note(cfg: Any) -> str:
     return line
 
 
+#: How often --power-off-when-done looks, so its minute's notice is kept to
+#: within a few seconds.
+POWER_LOOK_S = 10.0
+
+
+def standby_bind(argv: list[str], settings: Any) -> bool:
+    """Whether this run is a standby on this computer alone: ``--standby``
+    while server mode is off - on, the person chose its network."""
+    from .core import standby
+    if standby.FLAG not in argv:
+        return False
+    from .core import nerd
+    from .services.home_server import K_ON
+    try:
+        n = nerd.Nerd(settings)
+        return not (n.on and n.flag(K_ON))
+    except Exception:
+        return True
+
+
+def power_off_look(recorder: Any, countdown: Any, clock: Any = None) -> str:
+    """(--power-off-when-done, every POWER_LOOK_S) The countdown moved on
+    by what keeps the computer on now; "now" once it is to power off."""
+    import time
+
+    from .core import power_off
+    from .services.server_recorder import WINDOW_RUNS
+    if recorder is None:
+        return ""
+    now = (clock or time.time)()
+    try:
+        if countdown.until is None:     # every recording listed as it started
+            countdown.until = power_off.last_end(list(recorder.rec.jobs), now)
+        why = recorder.power_off_blocker(now, countdown.until)
+    except Exception as e:
+        log.warning("server: power off when done - not looked at: %s", e)
+        why = "unknown"
+    step = countdown.tick("" if why == WINDOW_RUNS else why, now, window=why == WINDOW_RUNS)
+    if step == "notice":
+        log.info("server: the recordings are done - the computer powers off in %d s",
+                 int(power_off.NOTICE_S))
+    elif step == "kept":
+        log.info("server: power off put off - %s", why)
+    elif step == "dropped":
+        log.info("server: the app's window runs again - no power off this time")
+    return step
+
+
+def standby_look(recorder: Any, lifetime: Any, clock: Any = None) -> bool:
+    """(--standby, every POWER_LOOK_S) Whether the standby server ends now:
+    a window runs again and it records nothing itself (core/standby.Lifetime)."""
+    import time
+    if recorder is None:
+        return False
+    try:
+        window, recording = recorder.window_runs(), recorder.records_here()
+    except Exception as e:
+        log.debug("server: standby - not looked at: %s", e)
+        return False
+    if lifetime.ends(window, recording, (clock or time.monotonic)()):
+        log.info("server: the app's window runs again - standby ends")
+        return True
+    return False
+
+
 def _arg(argv: list[str], name: str) -> str | None:
     if name in argv:
         i = argv.index(name)
@@ -273,7 +345,9 @@ def main(argv: list[str] | None = None) -> int:
     open_mode(settings, ran_before=bool(str(settings.value(K_DEVICE, "") or "").strip()))
     cfg = read_config(settings)
     register_secrets(cfg.token)
-    open_note(cfg)
+    standby = standby_bind(argv, settings)
+    if not standby:
+        open_note(cfg)
     port = _arg(argv, "--port")
     if port is not None:
         try:
@@ -285,7 +359,11 @@ def main(argv: list[str] | None = None) -> int:
             # port in use is: a traceback instead of a line. (0: any free one.)
             log.error("server: --port takes a number from 0 to 65535")
             return 2
-    server = HomeServer(host, cfg, discovery_port=0 if "--no-discovery" in argv else 65001)
+    if standby and port is None:
+        cfg.port = 0                    # any free one: the window's own server's may be in use
+    no_udp = "--no-discovery" in argv or standby
+    server = HomeServer(host, cfg, bind="127.0.0.1" if standby else "0.0.0.0",
+                        discovery_port=0 if no_udp else 65001)
     stop = threading.Event()
 
     def ask_stop(signum: int, _frame: Any) -> None:
@@ -310,7 +388,17 @@ def main(argv: list[str] | None = None) -> int:
     if sys.stdout.isatty():
         sys.stdout.write(f"dopeIPTV server: {page}\n")
         sys.stdout.flush()
-    host.recorder = start_recorder(server, host)
+    host.recorder = start_recorder(server, host, standby="--standby" in argv)
+    if standby:
+        log.info("server: in standby - recording what is scheduled; the tuner on this "
+                 "computer alone")
+    from .core import power_off
+    countdown = power_off.Countdown() if "--power-off-when-done" in argv else None
+    if countdown is not None:
+        log.info("server: the computer powers off once the recordings are done")
+    from .core import standby as standby_mod
+    lifetime = standby_mod.Lifetime() if standby_mod.FLAG in argv else None
+    look_every = int(POWER_LOOK_S / 0.25)
     ticks = [0]
 
     def look() -> None:
@@ -321,7 +409,19 @@ def main(argv: list[str] | None = None) -> int:
             return
         ticks[0] += 1
         if ticks[0] % 120 == 0:
-            _follow_settings(server, host, port is not None)
+            _follow_settings(server, host, port is not None or standby)
+        if lifetime is not None and ticks[0] % look_every == 0 \
+                and standby_look(host.recorder, lifetime):
+            stop.set()
+            return
+        if countdown is not None and ticks[0] % look_every == 0:
+            if power_off_look(host.recorder, countdown) == "now":
+                why = power_off.run()
+                if why:
+                    log.warning("server: the computer could not be powered off - %s", why)
+                else:
+                    log.info("server: powering the computer off")
+                    stop.set()
     timer = QTimer()
     timer.setInterval(250)
     timer.timeout.connect(look)
@@ -346,15 +446,17 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def start_recorder(server: Any, host: HeadlessHost) -> Any:
+def start_recorder(server: Any, host: HeadlessHost, standby: bool = False) -> Any:
     """The server's recorder of what is scheduled (services/server_recorder.py),
     on a settings object of its own (it runs on this thread, the server's
-    requests on theirs). None when it cannot keep its claims."""
+    requests on theirs). None when it cannot keep its claims. *standby*: a
+    ``--standby`` run, said in its presence."""
     from PyQt6.QtCore import QSettings
 
     from .services import server_recorder
     try:
-        recorder = server_recorder.start(QSettings(ORG, ORG), server, host.pool)
+        recorder = server_recorder.start(QSettings(ORG, ORG), server, host.pool,
+                                         standby=standby)
     except Exception as e:              # never in the way of the tuner
         log.warning("server: records nothing - %s", e)
         return None

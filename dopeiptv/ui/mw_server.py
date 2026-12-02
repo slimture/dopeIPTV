@@ -181,7 +181,10 @@ class _ServerMixin:
             self._home_error = f"{type(e).__name__}: {e}"
             log.warning("server: cannot listen on port %s: %s", cfg.port, e)
             host.kept_pool.shared = False
-            if port_taken(e):
+            holds = getattr(self, "_standby_holds_port", None)
+            if port_taken(e) and callable(holds) and holds():
+                self._home_taken = 0                    # a standby server's, ending
+            elif port_taken(e):
                 self._home_taken = cfg.port
                 self._server_ask_holder(cfg.port)       # the note once it is known whose
             else:

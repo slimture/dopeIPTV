@@ -78,6 +78,8 @@ class _BuildMixin(_BuildDetailMixin):
         private_action, clear_action = self._build_privacy_actions()
         # Work offline (mw_offline): checked while offline mode is on.
         offline_action = self._build_offline_action()
+        # Standby and power off when done (mw_standby).
+        standby_actions = self._build_standby_actions()
         self._donate_action = action(tr("donate_support") + "…", lambda: self.open_donate("app-menu"))
         report_actions = self._build_report_actions()
         self._feedback_action = report_actions["feedback"]
@@ -93,6 +95,7 @@ class _BuildMixin(_BuildDetailMixin):
             "open_video": open_video_action, "open_address": open_address_action,
             "refresh": refresh_action, "reminders": reminders_action, "calendar": calendar_action,
             "offline": offline_action,
+            **standby_actions,
             "multiview": multiview_action, "cast": cast_action,
             "together": together_action, "phone": phone_action,
             "activity": activity_action, "hide_list": hide_list_action,
@@ -110,6 +113,8 @@ class _BuildMixin(_BuildDetailMixin):
             lambda: cast_action.setEnabled(self.can_cast_playing()))
         # Teletext is a live channel's.
         menus["view"].aboutToShow.connect(self._ttx_menu_state)
+        # Power off when done: not a kids profile's (mw_standby).
+        menus["file"].aboutToShow.connect(self._standby_menu_state)
         # Kept for live language switching (see retranslate_ui).
         self._i18n_actions = {
             settings_action: lambda: tr("btn_settings") + "…",
@@ -137,6 +142,8 @@ class _BuildMixin(_BuildDetailMixin):
             clear_action: lambda: tr("clear_menu") + "…",
             stats_action: lambda: tr("stats_menu") + "…",
         }
+        for name, act in standby_actions.items():
+            self._i18n_actions[act] = partial(tr, f"{name}_menu")
         for key, title in MENUS:
             if key in menus:
                 self._i18n_actions[menus[key].menuAction()] = partial(tr, title)

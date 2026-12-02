@@ -142,11 +142,13 @@ def folder_for(settings: Any) -> str:
     return os.path.join(os.path.dirname(path), FOLDER)
 
 
-def for_settings(settings: Any, who: str) -> "Claims | None":
+def for_settings(settings: Any, who: str, standby: bool = False) -> "Claims | None":
     """The claims beside *settings* for *who* - None (said in the log)
-    when their folder cannot be had as this user's own."""
+    when their folder cannot be had as this user's own. *standby*: a server
+    the window closed into (``dopeiptv --server --standby``), said in its
+    presence."""
     try:
-        claims = Claims(folder_for(settings), who)
+        claims = Claims(folder_for(settings), who, standby=standby)
         claims.ensure()
         return claims
     except OSError as e:
@@ -286,7 +288,7 @@ def _clean_info(raw: Any) -> dict[str, Any]:
         n = number(raw.get(k))
         if n is not None and 0 <= n < 1e11:
             out[k] = float(n)
-    for k in ("own", "private"):
+    for k in ("own", "private", "standby"):
         if isinstance(raw.get(k), bool):
             out[k] = raw[k]
     return out
@@ -334,11 +336,15 @@ class Claims:
     server does not)."""
 
     def __init__(self, folder: str, who: str, host: str | None = None,
-                 clock: Any = time.time) -> None:
+                 clock: Any = time.time, standby: bool = False) -> None:
         if who not in WHO:
             raise ValueError(who)
         self.folder = folder
         self.who = who
+        #: A server the window closed into: its presence says so
+        #: (``standby_present``), so a window that comes back waits for it
+        #: to end - never for a server the person runs themselves.
+        self.standby = bool(standby)
         self.host = (host if host is not None else socket.gethostname())[:64]
         self._clock = clock
         self._lock = threading.RLock()
@@ -649,7 +655,7 @@ class Claims:
             if not _lock_soon(fd, wait=0.3):
                 os.close(fd)
                 return False
-            _write(fd, self._content("", HELD, {}))
+            _write(fd, self._content("", HELD, {"standby": True} if self.standby else {}))
             self._presence = fd
             return True
 
@@ -679,6 +685,24 @@ class Claims:
         finally:
             os.close(fd)
         return bool(c.host and c.host != self.host and self._clock() - c.beat < STALE_S)
+
+    def standby_present(self, who: str = SERVER) -> bool:
+        """Whether the *who* that runs is a standby one (``dopeiptv --server
+        --standby``, which ends by itself once a window runs): what its
+        presence says."""
+        if not self.present(who):
+            return False
+        try:
+            fd = _open(self._path(who + PRESENCE), create=False)
+        except OSError:
+            return False
+        try:
+            c = _read_fd("", fd)
+        except OSError:
+            return False
+        finally:
+            os.close(fd)
+        return c.info.get("standby") is True
 
     # -- the scheduled jobs' list ------------------------------------------------------------
     @contextlib.contextmanager

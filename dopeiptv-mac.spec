@@ -205,6 +205,12 @@ app = BUNDLE(
         # bridge, Chromecast, DLNA, Kodi, boxes); this is what it shows.
         'NSLocalNetworkUsageDescription':
             'dopeIPTV finds and plays on TVs, boxes and media servers on your home network.',
+        # Power off when recordings are done (core/power_off.py): System
+        # Events shuts the Mac down. Without it a hardened, notarized app's
+        # Apple Event may be refused with no question asked.
+        'NSAppleEventsUsageDescription':
+            'dopeIPTV asks System Events to shut down the Mac when you chose to power off '
+            'once the recordings are done.',
         # The Bonjour services AirPlay looks for, declared as macOS 15's
         # local-network rules want: Apple TVs (_airplay) and their sound
         # (_raop).
