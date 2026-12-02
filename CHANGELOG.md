@@ -17,6 +17,19 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   go - never one more. Keep watching skips the recording and its row says
   why. TV mode asks in its own large question and the phone remote can
   answer too. Every other case waits as before, with Record anyway.
+- Close and keep recording (standby), and Power off when the recordings
+  are done (#52, part 4, by Luca Merega). File › Close and keep recording
+  closes the window and starts dopeIPTV's server in the background in its
+  place, so what is scheduled is still recorded. It listens on this
+  computer alone unless server mode is on, and ends by itself once the
+  window is opened again and it records nothing. Closing the window while
+  something records offers it too, where it can carry on everything at
+  stake. File › Power off when the recordings are done turns the computer
+  off once every recording listed then has ended and nothing plays, after
+  a 60-second notice with Cancel. It is a choice for this run only, never
+  kept, never for a kids profile, and neither is offered in the Flatpak.
+  On macOS, macOS asks whether dopeIPTV may control System Events as you
+  choose it.
 
 ### Changed
 
