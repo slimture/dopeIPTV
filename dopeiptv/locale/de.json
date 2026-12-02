@@ -3467,5 +3467,18 @@
   "detail_reminder_set": "Erinnerung gesetzt",
   "detail_archive_days": "Archiv {n} Tage",
   "detail_archive_days_one": "Archiv 1 Tag",
-  "detail_channel_number": "Kanal {n}"
+  "detail_channel_number": "Kanal {n}",
+  "setting_show_protected": "Geschützte Sender anzeigen",
+  "setting_show_protected_hint": "Sender, die eine Playlist als mit Widevine, PlayReady oder FairPlay geschützt kennzeichnet, mit einem Schloss angezeigt. dopeIPTV kann sie nicht abspielen; ausgeschaltet fehlen sie in den Listen.",
+  "protected_tip": "Geschützt mit {drm} - dopeIPTV kann ihn nicht abspielen",
+  "diag_protected": "Dieser Sender ist mit {drm} geschützt, den nur lizenzierte Player öffnen können - dopeIPTV kann ihn nicht abspielen.",
+  "diag_no_key": "Dieser Sender ist mit ClearKey verschlüsselt, und die Playlist gibt keinen Schlüssel dafür an.",
+  "diag_key_mismatch": "Die Schlüssel dieses Senders passen nicht zu seinem Stream - die Schlüssel der Playlist sind vielleicht veraltet.",
+  "diag_license_failed": "Der Schlüsselserver des Senders hat keine Schlüssel geliefert - versuche es später erneut oder frage deinen Anbieter.",
+  "diag_scrambled_stream": "Der Stream dieses Senders ist verschlüsselt, und kein Schlüssel dafür ist bekannt - er kann hier nicht abgespielt werden.",
+  "cast_err_clearkey": "Verschlüsselte Sender können noch nicht gestreamt werden - schau diesen hier.",
+  "clearkey_fetching": "Schlüssel des Senders werden abgefragt…",
+  "rec_reason_protected": "der Sender ist mit einem DRM geschützt, das dopeIPTV nicht nutzen kann",
+  "rec_reason_no_key": "der Sender ist verschlüsselt und seine Schlüssel sind nicht bekannt",
+  "rec_reason_keys_ffmpeg": "ein verschlüsselter Sender braucht ffmpeg 5 oder neuer zum Aufnehmen"
 }

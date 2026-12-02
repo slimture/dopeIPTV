@@ -388,9 +388,14 @@ class Nerd:
     # -- network --------------------------------------------------------------
 
     def user_agent(self, source: dict | None = None) -> str:
+        return self.own_user_agent(source) or DEFAULT_UA
+
+    def own_user_agent(self, source: dict | None = None) -> str:
+        """The user agent the person set for *source* or for every source
+        (Nerd on) - "" for none: a playlist's own for a channel goes then."""
         src = (source or {}).get("user_agent") if self.on else None
         ua = str(src or (self.get("nerd_user_agent") if self.on else "")).strip()
-        return UA_PRESETS.get(ua, ua) or DEFAULT_UA
+        return UA_PRESETS.get(ua, ua)
 
     def headers(self, source: dict | None = None) -> dict[str, str]:
         if not self.on:
@@ -533,18 +538,27 @@ class Nerd:
 
     def stream_options(self, source: dict | None = None, url: str = "",
                        opened: str = "", route: tuple[str, bool] | None = None,
-                       guard: bool = True) -> dict[str, Any]:
+                       guard: bool = True, extras: Any = None) -> dict[str, Any]:
         """Set before each stream opens: who the player says it is, extra
         headers, the proxy. With Nerd off: the app's own defaults, so a
         stream after turning it off is as before. *opened*: the address mpv
         opens when it is not *url* (the rewind buffer's, on this computer).
         *route*: player_route's answer, when it is known already; *guard*
-        as player_route's."""
-        hdrs = self.headers(source)
-        ref = hdrs.pop("Referer", "")
+        as player_route's. *extras*: what the playlist says of the channel
+        (core/playlist_extras.Extras) - its headers, user agent and referrer,
+        under the person's own: a header both set is the person's."""
+        from . import stream_extras
+        mine = self.headers(source)
+        theirs = {k: v for k, v in (extras.header_dict() if extras is not None else {}).items()
+                  if k.lower() != "user-agent"}
+        hdrs = stream_extras.merged(mine, theirs)
+        ref = next((hdrs.pop(k) for k in list(hdrs) if k.lower() == "referer"), "")
+        ua = (self.own_user_agent(source)
+              or (str(getattr(extras, "user_agent", "") or "") if extras is not None else "")
+              or DEFAULT_UA)
         px, _pinned = route if route is not None else self.player_route(source, url, opened,
                                                                          guard)
-        return {"user-agent": self.user_agent(source),
+        return {"user-agent": ua,
                 "http-header-fields": [f"{k}: {v}" for k, v in hdrs.items()],
                 "referrer": ref,
                 "http-proxy": px}
@@ -809,12 +823,20 @@ def apply_stream(mpv: Any, source: dict | None, was_applied: bool, url: str = ""
     False - the person's own web page through yt-dlp), put back to none for
     the next stream that needs none, and the certificate's check, which
     raises CertificateUnchecked rather than let the stream play unchecked.
-    Returns whether Nerd is in force. *opened*: the address mpv opens, when
-    not *url* (the rewind buffer's)."""
+    A channel the playlist gives headers of its own (core/stream_extras.py)
+    is opened with them - Nerd on or off, the person's own over them - and
+    the next stream with the defaults again. Returns whether Nerd or such a
+    channel's headers are in force. *opened*: the address mpv opens, when
+    not *url* (the rewind buffer's). No source (a web page, an address from
+    outside the lists): none of a channel's either."""
+    from . import stream_extras
     n = current()
     px, pinned = n.player_route(source, url, opened, guard)
-    if n.on or was_applied:
-        for key, value in n.stream_options(source, url, opened, route=(px, pinned)).items():
+    extras = stream_extras.of(url, use=True) if source is not None and url else None
+    theirs = extras is not None and extras.http
+    if n.on or was_applied or theirs:
+        for key, value in n.stream_options(source, url, opened, route=(px, pinned),
+                                           extras=extras if theirs else None).items():
             if key == "http-proxy":
                 continue
             try:
@@ -824,7 +846,7 @@ def apply_stream(mpv: Any, source: dict | None, was_applied: bool, url: str = ""
     _apply_proxy(mpv, px, n.on or was_applied)
     # The certificate, for everyone, whether Nerd is on or not.
     _apply_tls(mpv, source, opened or url, pinned, n)
-    return n.on
+    return n.on or theirs
 
 
 #: The cores whose http-proxy the app set to a proxy or a bridge: the next

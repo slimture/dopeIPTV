@@ -263,7 +263,7 @@ def test_a_cast_tells_kodi_and_follows_it(fast, monkeypatch):
         kodi.save_devices(s, [kodi.KodiDevice("TV", "127.0.0.1", k.port)])
         m = kodi.KodiManager(s)
         monkeypatch.setattr(m, "_stream_options",
-                            lambda: ("Agent/1", {"X-Token": "abc"}))
+                            lambda *_a: ("Agent/1", {"X-Token": "abc"}))
         # The remembered name works before any scan has run.
         assert m.knows("TV (Kodi)")
         name = m.cast("TV (Kodi)", "http://p.example/h.m3u8", "A film",

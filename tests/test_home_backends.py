@@ -158,6 +158,9 @@ VDR_CHANNELS = [
 
 
 def vdr_routes(plugins=("restfulapi", "streamdev-server")) -> dict:
+    # What is on now counted from when the box is made, not from the import:
+    # a whole local run takes longer than Tagesschau's five minutes left.
+    now = int(time.time())
     def channels(q, _f):
         start, limit = int(q.get("start", 0)), int(q.get("limit", 10 ** 6))
         rows = VDR_CHANNELS[start:start + limit]
@@ -165,18 +168,18 @@ def vdr_routes(plugins=("restfulapi", "streamdev-server")) -> dict:
 
     def events(cid):
         def answer(q, _f):
-            assert int(q["timespan"]) >= 3 * 86400 and int(q["from"]) < NOW
+            assert int(q["timespan"]) >= 3 * 86400 and int(q["from"]) < now
             if cid != ARD:
                 return {"events": [], "count": 0, "total": 0}
             return {"events": [
                 {"id": 1, "title": "Tagesschau", "short_text": "", "description": "Nachrichten\x8amit Wetter",
-                 "start_time": NOW - 600, "duration": 900, "channel": ARD, "contents": ["News/Current Affairs"]},
-                {"id": 2, "title": "Tatort", "short_text": "Der Fall", "description": "", "start_time": NOW + 300,
+                 "start_time": now - 600, "duration": 900, "channel": ARD, "contents": ["News/Current Affairs"]},
+                {"id": 2, "title": "Tatort", "short_text": "Der Fall", "description": "", "start_time": now + 300,
                  "duration": 5400, "channel": ARD, "contents": []}], "count": 2, "total": 2}
         return answer
 
     return {
-        "/info.json": {"version": "0.2.6.5", "channel": ARD, "eventid": 1, "start_time": NOW - 600,
+        "/info.json": {"version": "0.2.6.5", "channel": ARD, "eventid": 1, "start_time": now - 600,
                        "duration": 900, "title": "Tagesschau",
                        "diskusage": {"free_mb": 123456, "used_percent": 41},
                        "vdr": {"version": "2.6.4", "plugins": [{"name": p, "version": "1"} for p in plugins]}},

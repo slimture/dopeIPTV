@@ -3467,5 +3467,18 @@
   "detail_reminder_set": "Påminnelse inställd",
   "detail_archive_days": "Arkiv {n} dagar",
   "detail_archive_days_one": "Arkiv 1 dag",
-  "detail_channel_number": "Kanal {n}"
+  "detail_channel_number": "Kanal {n}",
+  "setting_show_protected": "Visa skyddade kanaler",
+  "setting_show_protected_hint": "Kanaler som en spellista anger som skyddade med Widevine, PlayReady eller FairPlay, visade med ett lås. dopeIPTV kan inte spela dem; avstängt lämnas de utanför listorna.",
+  "protected_tip": "Skyddad med {drm} – dopeIPTV kan inte spela den",
+  "diag_protected": "Den här kanalen är skyddad med {drm}, som bara licensierade spelare kan öppna – dopeIPTV kan inte spela den.",
+  "diag_no_key": "Den här kanalen är krypterad med ClearKey, och spellistan anger ingen nyckel för den.",
+  "diag_key_mismatch": "Kanalens nycklar passar inte dess ström – spellistans nycklar kan vara inaktuella.",
+  "diag_license_failed": "Kanalens nyckelserver gav inga nycklar – försök igen senare, eller fråga din leverantör.",
+  "diag_scrambled_stream": "Kanalens ström är krypterad, och ingen nyckel till den är känd – den kan inte spelas här.",
+  "cast_err_clearkey": "Krypterade kanaler kan inte castas än – titta på den här här.",
+  "clearkey_fetching": "Hämtar kanalens nycklar…",
+  "rec_reason_protected": "kanalen är skyddad med en DRM som dopeIPTV inte kan använda",
+  "rec_reason_no_key": "kanalen är krypterad och dess nycklar är inte kända",
+  "rec_reason_keys_ffmpeg": "en krypterad kanal behöver ffmpeg 5 eller senare för att spelas in"
 }

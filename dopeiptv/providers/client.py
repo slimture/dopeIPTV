@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import dataclasses
 import os
 import re
 import sys
@@ -15,7 +16,8 @@ from typing import Any
 
 from ..core._lazy_requests import requests
 
-from ..core import dest_guard, m3u_ids, mirrors, source_load, stream_address, tagless
+from ..core import (dest_guard, m3u_ids, mirrors, playlist_extras, source_load, stream_address,
+                   stream_extras, tagless)
 from ..core.log import log, register_secrets
 from ..i18n import LocalizedError, tr
 
@@ -1126,15 +1128,20 @@ class M3UClient(OfflineClient):
     #: time (_slim), by its id: a favourite of it still plays.
     hidden_of: Callable[[str], frozenset[str] | None] | None = None
     #: What a channel of a hidden group keeps (live_url, timeshift_urls).
-    _SLIM_KEYS = ("stream_id", "num", "category_id", "_url", "catchup",
-                  "catchup_source", "catchup_id")
+    _SLIM_KEYS = ("stream_id", "num", "_line", "category_id", "_url", "catchup",
+                  "catchup_source", "catchup_id", "tvg_shift", "drm", "clearkey")
+    #: The most guides a playlist's own #EXTM3U names that are fetched.
+    GUIDES_MAX = 5
+    #: The farthest a playlist's tvg-shift moves a channel's guide (hours).
+    SHIFT_MAX_H = 24
 
     def _guide_ok(self, url: str) -> bool:
-        """The playlist's own guide address (url-tvg) as the app may fetch
-        it itself: from a playlist over the network only http(s), and from
-        one on the internet never a host on this computer or a link-local
-        one (core/stream_address.py, as for its streams). A playlist file
-        on this computer names what it likes, as before."""
+        """The playlist's own guide address (url-tvg) - and a ClearKey key
+        server's - as the app may fetch it itself: from a playlist over the
+        network only http(s), and from one on the internet never a host on
+        this computer or a link-local one (core/stream_address.py, as for
+        its streams). A playlist file on this computer names what it likes,
+        as before."""
         if not self.server.lower().startswith(("http://", "https://")):
             return True
         if not url.lower().startswith(("http://", "https://")):
@@ -1166,6 +1173,11 @@ class M3UClient(OfflineClient):
         self._groups: list[str] = []
         self._groups_dropped: frozenset[str] = frozenset()
         self._guide_keys: frozenset[tuple[str, str]] = frozenset()
+        # What the playlist says of each channel beyond its row (headers,
+        # keys, a DRM - core/playlist_extras.py), by its stream id; the
+        # addresses noted with them (core/stream_extras.py).
+        self._extras: dict[int, playlist_extras.Extras] = {}
+        self._noted: list[str] = []
         self._loaded = False
         self._stale = False
         self._failed_at = 0.0
@@ -1241,8 +1253,17 @@ class M3UClient(OfflineClient):
         return out
 
     def _parse(self, text: str) -> int:
+        from .epg import split_guide_urls
         channels: list[dict] = []
+        extras: list[playlist_extras.Extras | None] = []
         pending: dict | None = None
+        # The lines other players read (headers, keys, a DRM), for the next
+        # channel; #EXTGRP's group, for every channel after it that names
+        # none; #EXTM3U's tvg-shift, for every channel without its own.
+        extra = playlist_extras.Pending()
+        group = ""
+        shift_all = 0
+        guides: list[str] = []
         sid = 0
         for raw in text.splitlines():
             line = raw.strip()
@@ -1253,6 +1274,7 @@ class M3UClient(OfflineClient):
                      or self._EXTINF_LOOSE.match(line))
                 if not m:
                     pending = None
+                    extra.build()               # its lines go with it
                     continue
                 attrs = dict(self._ATTR.findall(m.group("attrs")))
                 name = (m.group("name").strip()
@@ -1269,12 +1291,12 @@ class M3UClient(OfflineClient):
                 days = (attrs.get("catchup-days") or attrs.get("timeshift")
                         or attrs.get("tvg-rec") or "").strip()
                 has_archive = bool(catchup or catchup_src or days)
+                extra.attrs(attrs)
                 pending = {
                     "name": name,
                     "stream_icon": attrs.get("tvg-logo", ""),
                     "epg_channel_id": attrs.get("tvg-id", ""),
-                    "category_name": attrs.get("group-title", "").strip()
-                    or "Uncategorized",
+                    "category_name": attrs.get("group-title", "").strip(),
                     "catchup": catchup,
                     "catchup_source": catchup_src,
                     "tv_archive": 1 if has_archive else 0,
@@ -1285,34 +1307,61 @@ class M3UClient(OfflineClient):
                 cid = attrs.get("catchup-id", "").strip()
                 if cid:
                     pending["catchup_id"] = cid
+                # The channel's own number (tvg-chno) and how far its guide
+                # is moved (tvg-shift, hours).
+                chno = attrs.get("tvg-chno", "").strip()
+                if chno.isdecimal() and 0 < len(chno) <= 6 and int(chno) > 0:
+                    pending["_chno"] = int(chno)
+                shift = self._shift_of(attrs.get("tvg-shift"))
+                if shift is not None:
+                    pending["tvg_shift"] = shift
             elif line.startswith("#EXTM3U"):
                 # Header line: many playlists advertise their XMLTV guide here
-                # as url-tvg="..." (or x-tvg-url="..."). Grab it as an EPG hint.
+                # as url-tvg="..." (or x-tvg-url="..."), several parted by
+                # commas - each one the app may fetch, GUIDES_MAX at most,
+                # fetched and read as one (providers/epg.py).
                 hdr = dict(self._ATTR.findall(line))
                 url = (hdr.get("url-tvg") or hdr.get("x-tvg-url") or "").strip()
-                if url:
-                    # A playlist may list several comma-separated guides; the
-                    # first reachable one is the sensible default.
-                    first = url.split(",")[0].strip()
-                    if self._guide_ok(first):
-                        self.epg_url = first
+                for one in split_guide_urls(url):
+                    if len(guides) < self.GUIDES_MAX and one not in guides and self._guide_ok(one):
+                        guides.append(one)
+                shift_all = self._shift_of(hdr.get("tvg-shift")) or shift_all
+            elif line[:8].upper() == "#EXTGRP:":
+                group = line[8:].strip()
+            elif extra.line(line):
+                continue                       # a header, a key, a DRM
             elif line.startswith("#"):
                 continue                       # other directives: ignore
             elif pending is not None or "://" in line[:24]:
+                # Kodi's headers after "|" are the channel's, not its address.
+                address = extra.address(line)
                 if pending is None:
                     # A playlist of bare addresses, one per line, no
                     # #EXTINF: each a channel named from its address.
-                    pending = self._bare(line)
+                    pending = self._bare(address)
                 sid += 1
                 pending["stream_id"] = sid
-                pending["num"] = sid
+                pending["_line"] = sid
+                pending["num"] = pending.pop("_chno", sid)
+                pending["category_name"] = (pending["category_name"] or group
+                                            or "Uncategorized")
                 pending["category_id"] = pending["category_name"]
+                if shift_all and "tvg_shift" not in pending:
+                    pending["tvg_shift"] = shift_all
                 # What is no stream whoever lists it (an edit list or a
                 # filter graph in the address, core/stream_address.py) is no
                 # address: the channel keeps its place and does not play.
-                pending["_url"] = stream_address.played(line, False, "m3u")
+                pending["_url"] = stream_address.played(address, False, "m3u")
+                got = self._extras_ok(extra.build())
+                if got is not None and got.protected:
+                    pending["drm"] = got.protected
+                elif got is not None and got.clearkey:
+                    pending["clearkey"] = 1
                 channels.append(pending)
+                extras.append(got)
                 pending = None
+        if guides:
+            self.epg_url = " ".join(guides)
         stable = m3u_ids.stable_ids(
             m3u_ids.channel_key(c["epg_channel_id"], c["name"]) for c in channels)
         if self.stable:
@@ -1320,8 +1369,11 @@ class M3UClient(OfflineClient):
                 c["stream_id"] = new_id
         elif self.map_path and channels:
             m3u_ids.save_map(self.map_path, [
-                (c["num"], new_id, c["name"], c["_url"])
+                (c["_line"], new_id, c["name"], c["_url"])
                 for c, new_id in zip(channels, stable, strict=True)])
+        read = len(channels)
+        if channels:
+            self._note_extras(channels, extras)
         groups = list(dict.fromkeys(c["category_id"] for c in channels))
         self._guide_keys = guide_keys_of(channels)
         # A hidden group's channels kept nowhere but by their id, with what
@@ -1339,9 +1391,9 @@ class M3UClient(OfflineClient):
         # ids, one by place (kept by an older version on another computer, a
         # tuner's old lineup) the channel at that place; read by place, a
         # stable one that sync brought from a computer that moved already.
-        self._by_line = ({c["num"]: c for c in records} if self.stable else
+        self._by_line = ({c["_line"]: c for c in records} if self.stable else
                          dict(zip(stable, records, strict=True)))
-        return len(channels)
+        return read
 
     def guide_keys(self) -> frozenset[tuple[str, str]] | None:
         """Every channel the playlist lists as the guide finds it, hidden
@@ -1386,6 +1438,52 @@ class M3UClient(OfflineClient):
                 self._by_line = {k: gone.get(id(c), c) for k, c in self._by_line.items()}
             self._groups_dropped = self._groups_dropped | more
 
+    @classmethod
+    def _shift_of(cls, text: Any) -> int | None:
+        """tvg-shift (hours, "+1", "-2.5") as seconds, or None: a number
+        within SHIFT_MAX_H, on the quarter hour."""
+        t = str(text or "").strip().replace(",", ".")
+        if not t or len(t) > 8:
+            return None
+        try:
+            hours = float(t)
+        except ValueError:
+            return None
+        if hours != hours or abs(hours) > cls.SHIFT_MAX_H:
+            return None
+        seconds = int(round(hours * 4)) * 900
+        return seconds or None
+
+    def _extras_ok(self, extras: playlist_extras.Extras | None) -> playlist_extras.Extras | None:
+        """A channel's extras as the app may use them: a ClearKey key server
+        only where the app may fetch from it (_guide_ok's rule), else none."""
+        if extras is None or not extras.license_url or self._guide_ok(extras.license_url):
+            return extras
+        return dataclasses.replace(extras, license_url="", license_headers=())
+
+    def _note_extras(self, channels: list[dict], extras: list) -> None:
+        """Each channel's extras by its stream id, and by its address for
+        whoever opens it (core/stream_extras.py) - those of the list before
+        forgotten."""
+        stream_extras.forget(self._noted)
+        found: dict[int, playlist_extras.Extras] = {}
+        noted: list[str] = []
+        for c, e in zip(channels, extras, strict=True):
+            if e is None:
+                continue
+            found[c["stream_id"]] = e
+            url = c.get("_url") or ""
+            if url:
+                stream_extras.note(url, e)
+                noted.append(url)
+        self._extras = found
+        self._noted = noted
+
+    def stream_extras(self, stream_id: int | str) -> playlist_extras.Extras | None:
+        """What the playlist says of a channel beyond its row, or None."""
+        ch = self._channel(stream_id)
+        return self._extras.get(ch["stream_id"]) if ch is not None else None
+
     @staticmethod
     def _bare(line: str) -> dict:
         """A channel for an address alone on its line: named by the last
@@ -1409,7 +1507,8 @@ class M3UClient(OfflineClient):
                self._groups, self._groups_dropped, self._guide_keys)
         text = self._fetch()
         if not self._parse(text):
-            # A refresh that comes back empty keeps the lineup it had.
+            # A refresh that comes back empty keeps the lineup it had (its
+            # channels' extras were never forgotten: _note_extras).
             (self._channels, self._by_stream_id, self._by_line, self.epg_url,
              self._groups, self._groups_dropped, self._guide_keys) = old
             raise LocalizedError(self.why_empty(text))
@@ -1468,13 +1567,24 @@ class M3UClient(OfflineClient):
         # shows them again), kept as the list was read: looked for in a
         # list, a playlist with a group per channel took time with the
         # square of its length (tests/test_fuzz_m3u.py).
-        return [{"category_id": g, "category_name": g} for g in self._groups]
+        groups = self._groups
+        if stream_extras.hide_protected():
+            # A group of protected channels alone goes with them.
+            shown = {c["category_id"] for c in self._channels if not c.get("drm")}
+            shown |= set(self._groups_dropped or ())
+            groups = [g for g in groups if g in shown]
+        return [{"category_id": g, "category_name": g} for g in groups]
 
     def live_streams(self, category_id: str | None = None) -> list[dict]:
         self._ensure()
         self._keep_shown()
+        # A channel only a DRM the app cannot use opens left out where
+        # Settings says so (shown with a lock by default) - as it is read,
+        # so the switch needs no new download.
+        hide = stream_extras.hide_protected()
         return [c for c in self._channels
-                if category_id is None or c["category_id"] == category_id]
+                if (category_id is None or c["category_id"] == category_id)
+                and not (hide and c.get("drm"))]
 
     def live_url(self, stream_id: int | str, fmt: str = "ts") -> str:
         self._ensure(refresh=False)
@@ -1894,11 +2004,23 @@ def _nerd_lists(client, source: dict, pid: str | None) -> None:
             out = nerd_lists.udpxy_url(out, source)
         return stream_address.played(out, remote and from_source, kind)
 
+    extras_of = getattr(client, "stream_extras", None)
+
+    def carry(stream_id: int | str, out: Any) -> Any:
+        """*out* - what a channel's address became through the rules -
+        opened with what the playlist said of that channel too
+        (core/stream_extras.py: its headers, its keys)."""
+        if out and callable(extras_of):
+            got = extras_of(stream_id)
+            if got:
+                stream_extras.note(out, got)
+        return out
+
     def live_streams(category_id: str | None = None) -> list[dict]:
         return nerd_lists.decorate(streams(category_id), source, pid)
 
     def live_url(stream_id: int | str, fmt: str = "ts") -> str:
-        return handed(url(stream_id, fmt), udpxy=True)
+        return carry(stream_id, handed(url(stream_id, fmt), udpxy=True))
 
     client.live_streams = live_streams
     client.live_url = live_url
@@ -1906,7 +2028,7 @@ def _nerd_lists(client, source: dict, pid: str | None) -> None:
                                    for n in ("vod_url", "episode_url", "timeshift_urls", "copy_url"))
     if copy is not None:
         def copy_url(stream_id: int | str) -> str:
-            return handed(copy(stream_id), udpxy=True)
+            return carry(stream_id, handed(copy(stream_id), udpxy=True))
         client.copy_url = copy_url
     if vod is not None:
         def vod_url(stream_id: int | str, ext: str | None = None) -> str:
@@ -1922,7 +2044,7 @@ def _nerd_lists(client, source: dict, pid: str | None) -> None:
             urls = archive(stream_id, start_dt, duration_min)
             if not urls:
                 return urls
-            return [u for u in map(handed, urls) if u]
+            return [carry(stream_id, u) for u in map(handed, urls) if u]
         client.timeshift_urls = timeshift_urls
     link = getattr(client, "archive_link", None)
     if link is not None:

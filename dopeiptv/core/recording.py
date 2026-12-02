@@ -19,8 +19,8 @@ from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
 
 from . import rec_mp4
 from .log import log
-from .player_exec import (FFMPEG_PROTOCOLS, NO_WINDOW, address_scheme, carries_login,
-                          concat_list, drop_file, fetchable, ffmpeg_protocols,
+from .player_exec import (BRIDGED_PROTOCOLS, FFMPEG_PROTOCOLS, NO_WINDOW, address_scheme,
+                          carries_login, concat_list, drop_file, fetchable, ffmpeg_protocols,
                           find_player_executable, find_program, handed_privately, private_file)
 from .privacy import for_log
 from .rec_extras import not_a_device
@@ -167,6 +167,15 @@ DISK_FULL = "the disk the recordings are saved on is nearly full"
 #: Why one that came due was not started while offline mode is on
 #: (core/offline.py): its source is on the internet.
 NO_NETWORK = "no network (offline mode)"
+#: Why one was not started whose stream only a DRM the app cannot use opens
+#: (Widevine, PlayReady...: core/playlist_extras.py).
+PROTECTED = "its stream is protected by a DRM no open player can use"
+#: Why one was not started whose ClearKey stream's keys are not at hand
+#: (a key server the app has not asked since the channel last played).
+NO_KEY = "its stream is encrypted and its key is not at hand"
+#: Why one was not started whose keys only ffmpeg 5 or later takes - in a
+#: private list, never in its command line.
+KEYS_NEED_FFMPEG = "its stream's keys need ffmpeg 5 or later"
 DISK_FLOOR = 1024 ** 3
 _LIST_PREFIX = "dopeiptv-rec-"
 
@@ -1654,6 +1663,21 @@ class RecordingManager(QObject):
             return
         url = str(j["url"])
         src = self._source_of(j)
+        # What the playlist says of the channel (core/stream_extras.py): a
+        # DRM nothing here opens, a ClearKey stream's keys - in a private
+        # list, for ffmpeg 5 or later alone -, the headers its server wants.
+        from . import stream_extras
+        extras = stream_extras.of(url, use=True)
+        keys = stream_extras.keys_for(url, extras)
+        old = kind == "ffmpeg" and keys and (ffmpeg_major(exe) or 99) < 5   # None: a git build
+        why = (PROTECTED if extras is not None and extras.protected else
+               NO_KEY if extras is not None and extras.clearkey and not keys else
+               KEYS_NEED_FFMPEG if keys and (kind != "ffmpeg" or old) else "")
+        if why:
+            j["status"] = "failed"
+            j["error"] = why
+            log.info("record: %s not started - %s", for_log(j.get("title")), why)
+            return
         # How the recorder gets the address, which never stands in its
         # command line (every account on a Linux computer reads that):
         # - read by the app and handed over on its input (Feed);
@@ -1667,13 +1691,24 @@ class RecordingManager(QObject):
         #   ffmpeg's concat list, mpv's playlist (_goes_privately);
         # - a SAT>IP tuning, udp, a file - and an address an ffmpeg older
         #   than 5 would lose its options for - as before.
-        feed = piped(url) and not j.get("_classic")
+        # A DASH or an encrypted stream is never read by the app: the
+        # recorder reads its manifest and segments itself, through the bridge.
+        feed = piped(url) and not j.get("_classic") and not stream_extras.skips_buffer(url)
         web = address_scheme(url) in ("http", "https")
         read, listed = url, ""
         env: dict[str, str] | None = None
         if web and not feed:
             from . import net_bridge
-            bridge = net_bridge.guard_for(src, url, proxy=self._proxy_for(src, url))
+            # The channel's own headers the bridge adds to what the recorder
+            # asks (never in its arguments), the person's own over them.
+            theirs = extras.header_dict() if extras is not None and extras.http else None
+            if theirs:
+                n = nerd.current()
+                theirs = stream_extras.merged(n.headers(src), theirs)
+                if n.own_user_agent(src):
+                    theirs["User-Agent"] = n.own_user_agent(src)
+            bridge = net_bridge.guard_for(src, url, proxy=self._proxy_for(src, url),
+                                          headers=theirs)
             try:
                 read = bridge.alias(url, src) if bridge is not None else ""
             except ValueError:
@@ -1683,6 +1718,18 @@ class RecordingManager(QObject):
                 return
             j["_alias"] = (bridge, read)
             env = {**os.environ, **net_bridge.child_env(bridge)}
+            if keys:
+                # The keys in a private list with the alias it reads - an
+                # option of the stream's own reader, never an argument.
+                key_opts = [x for k, v in stream_extras.lavf_keys(keys, True).items()
+                            for x in (f"-{k}", v)]
+                listed = private_file(concat_list(read, [*self._input_options(url), *key_opts]),
+                                      _LIST_PREFIX, ".ffconcat")
+                if not listed:
+                    self._let_go(j)
+                    self._not_started(j, NO_PRIVATE_FILE)
+                    return
+                j["_listed"] = listed
         elif not web and self._goes_privately(kind, exe, url, j):
             listed = self._private_list(kind, exe, url, j)
             if not listed:
@@ -1715,6 +1762,11 @@ class RecordingManager(QObject):
             if feed:
                 # Its input only: no network protocol at all for ffmpeg.
                 way_in = ["-protocol_whitelist", "pipe", "-i", "pipe:0"]
+            elif listed and read != url:
+                # An encrypted stream's list: the alias it names through the
+                # bridge, with the keys as its options.
+                way_in = ["-f", "concat", "-safe", "0", "-protocol_whitelist",
+                          "file," + BRIDGED_PROTOCOLS, "-i", listed]
             elif listed:
                 # The list on this computer, what it names a stream's.
                 way_in = ["-f", "concat", "-safe", "0", "-protocol_whitelist",

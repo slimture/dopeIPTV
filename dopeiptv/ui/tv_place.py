@@ -139,8 +139,10 @@ class TvRow:
     *heading* the provider's section heading this "channel" is - *strong*
     for a source's own heading in Every source (its name and count);
     *source* the source it is of, after its name, where every source's
-    channels are one list (Every source, all together: #47); *cut* set by
-    the painting when the name did not fit (its tooltip says it whole)."""
+    channels are one list (Every source, all together: #47); *locked* the
+    DRM only it opens (core/playlist_extras: Widevine...) - a lock after its
+    name; *cut* set by the painting when the name did not fit (its tooltip
+    says it whole)."""
     name: str = ""
     number: str = ""
     logo: QPixmap | None = None
@@ -157,6 +159,7 @@ class TvRow:
     heading: str | None = None
     strong: bool = False
     source: str = ""
+    locked: str = ""
     cut: bool = False
 
 
@@ -252,6 +255,35 @@ STAR, ARCHIVE = "★", "◀◀"
 NAME_SLACK = 3
 DOT = 8
 MARK_GAP = 6
+#: A protected channel's lock after its name, drawn: its width.
+LOCK_W = 9
+
+
+def paint_lock(p: QPainter, box: QRect, ink: QColor) -> None:
+    """A small padlock in the middle of *box*, in *ink*: a protected
+    channel's mark (drawn, so every font has it)."""
+    w = min(box.width(), LOCK_W)
+    h = round(w * 1.15)
+    x = box.x() + (box.width() - w) / 2
+    y = box.y() + (box.height() - h) / 2
+    body = QRectF(x, y + h * 0.42, w, h * 0.58)
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    pen = QPen(ink)
+    pen.setWidthF(1.4)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    shackle = QPainterPath()
+    sx, sw = x + w * 0.2, w * 0.6
+    shackle.moveTo(sx, body.top())
+    shackle.lineTo(sx, y + sw / 2)
+    shackle.arcTo(QRectF(sx, y, sw, sw), 180, -180)
+    shackle.lineTo(sx + sw, body.top())
+    p.drawPath(shackle)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(ink)
+    p.drawRoundedRect(body, 1.5, 1.5)
+    p.restore()
 
 
 def _marks_after(r: TvRow) -> list[str]:
@@ -274,7 +306,8 @@ def name_need(names: Iterable[str], marks: bool = True,
     if widest <= 0:
         return 0
     mfm = QFontMetrics(_font(SMALL_PX, BOLD))
-    after = sum(mfm.horizontalAdvance(m) + MARK_GAP for m in (STAR, ARCHIVE)) if marks else 0
+    after = (sum(mfm.horizontalAdvance(m) + MARK_GAP for m in (STAR, ARCHIVE))
+             + LOCK_W + MARK_GAP) if marks else 0
     sfm = QFontMetrics(_font(SMALL_PX))
     src = max((sfm.horizontalAdvance(t) for t in sources if t), default=0)
     after += src + 2 * MARK_GAP if src else 0
@@ -404,7 +437,9 @@ def _paint_name(p: QPainter, name_r: QRect, r: TvRow, rtl: bool, selected: bool,
     marks = _marks_after(r)
     mark_f = _font(SMALL_PX, BOLD)
     mfm = QFontMetrics(mark_f)
-    marks_w = sum(mfm.horizontalAdvance(m) + MARK_GAP for m in marks) + (NAME_SLACK if marks else 0)
+    lock_w = LOCK_W + MARK_GAP if r.locked else 0
+    marks_w = (sum(mfm.horizontalAdvance(m) + MARK_GAP for m in marks) + lock_w
+               + (NAME_SLACK if (marks or lock_w) else 0))
     # The source it is of, last (Every source, all together): its name cut
     # first to a share of the line, the channel's name keeps the rest.
     src_f = _font(SMALL_PX)
@@ -439,6 +474,11 @@ def _paint_name(p: QPainter, name_r: QRect, r: TvRow, rtl: bool, selected: bool,
             box = QRect(mx - mw if rtl else mx, line.y(), mw + 1, line.height())
             p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), m)
             mx += -(mw + MARK_GAP) if rtl else mw + MARK_GAP
+    if lock_w:
+        before = sum(mfm.horizontalAdvance(m) + MARK_GAP for m in marks)
+        lx = (tx - MARK_GAP - NAME_SLACK - before - LOCK_W if rtl
+              else tx + tw + MARK_GAP + NAME_SLACK + before)
+        paint_lock(p, QRect(lx, line.y(), LOCK_W, line.height()), colour("muted"))
     if src:
         sw = sfm.horizontalAdvance(src)
         after = tw + lead_w + marks_w + 2 * MARK_GAP

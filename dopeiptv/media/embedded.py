@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget, QWidgetAction, QPushButton,
 )
 
-from ..core import channel_prefs, hwdec, night_mode, stream_address
+from ..core import channel_prefs, hwdec, night_mode, stream_address, stream_extras
 from ..core.log import log
 from ..core.nerd import CertificateUnchecked
 from ..core.privacy import for_log, url_for_log
@@ -1875,7 +1875,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._chan_key = chan
         self._ttx_reset(live)
         self._chan_own = self._channel_own(chan, buffer_key or url)
-        local_buffer = local_buffer and self._live_rewind_minutes() > 0
+        # A DASH stream, which the rewind buffer cannot read, and an
+        # encrypted one play without it (core/stream_extras.py).
+        local_buffer = (local_buffer and self._live_rewind_minutes() > 0
+                        and not stream_extras.skips_buffer(url))
         return chan, loading_art, local_buffer
 
     def _play_source(self, url: str, buffer_key: str | None, live: bool,
@@ -2026,6 +2029,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             # from the provider - not from the rewind buffer; anything
             # else gets back what the last one changed.
             live_latency.apply(m, live and source is None)
+            # A ClearKey stream's keys, for this stream alone - after the
+            # low latency, which writes the same option; the last stream's
+            # taken out (core/stream_extras.py).
+            keys = () if web or outside else stream_extras.keys_for(url)
+            stream_extras.apply_keys(m, keys)
             # Nerd: adaptive streams up to a picture size - the variant
             # is chosen once mpv has opened the stream (core/hls_cap.py).
             self._hls_cap = nerd.current().hls_cap()

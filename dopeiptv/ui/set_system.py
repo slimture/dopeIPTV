@@ -467,6 +467,9 @@ def build_appearance(ctx: SettingsContext) -> None:
     from .channel_list import CHANNEL_NUMBERS_KEY, channel_numbers_shown
     numbers_box = c.toggle(tr("setting_channel_numbers"), channel_numbers_shown(win.settings),
                            tr("setting_channel_numbers_hint"))
+    from ..core import stream_extras
+    protected_box = c.toggle(tr("setting_show_protected"), stream_extras.shown_in(win.settings),
+                             tr("setting_show_protected_hint"))
 
     # What the places show (core/places.py, mw_place_look): Just the
     # list over all of it, the rows over the lists, the sidebar's
@@ -514,6 +517,8 @@ def build_appearance(ctx: SettingsContext) -> None:
         put("sort_order", sort_box.currentData())
         if numbers_box.isChecked() != channel_numbers_shown(win.settings):
             put(CHANNEL_NUMBERS_KEY, flag(numbers_box))
+        if protected_box.isChecked() != stream_extras.shown_in(win.settings):
+            put(stream_extras.SHOW_KEY, flag(protected_box))
         # Written once switched: an untouched window stores nothing.
         if just_box.isChecked() != _places.just_list(win.settings):
             put(_places.JUST_LIST_KEY, flag(just_box))

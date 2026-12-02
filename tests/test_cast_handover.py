@@ -34,7 +34,7 @@ def _qt_app():
     from PyQt6.QtWidgets import QApplication
     yield QApplication.instance() or QApplication([])
 
-_METHODS = ("_stop_cast_for_local_playback", "_end_cast", "show_cast_strip",
+_METHODS = ("_stop_cast_for_local_playback", "_end_cast", "show_cast_strip", "_cast_refused_row",
             "_local_codecs", "_toggle_cast_pause", "_cast_from_archive",
             "_save_cast_position", "_recast_with", "_track_label",
             "_cast_volume", "_cast_quality", "_cast_quality_key",

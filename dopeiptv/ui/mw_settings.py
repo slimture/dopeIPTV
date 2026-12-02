@@ -1471,6 +1471,11 @@ class _SettingsMixin:
                       "list_channel_numbers"}:
             self._apply_view_settings()
             self.list_model.refresh_all()
+        if "list_show_protected" in changed:
+            from ..core import stream_extras
+            stream_extras.settle(self.settings)
+            # The lists read again from what the source holds - no download.
+            self.refresh_playlist(force=False)
         visit.update(changed)
         if final and visit:
             self._apply_view_settings()

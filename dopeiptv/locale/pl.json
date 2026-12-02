@@ -3467,5 +3467,18 @@
   "detail_reminder_set": "Przypomnienie ustawione",
   "detail_archive_days": "Archiwum: {n} dni",
   "detail_archive_days_one": "Archiwum: 1 dzień",
-  "detail_channel_number": "Kanał {n}"
+  "detail_channel_number": "Kanał {n}",
+  "setting_show_protected": "Pokazuj chronione kanały",
+  "setting_show_protected_hint": "Kanały, które lista odtwarzania oznacza jako chronione przez Widevine, PlayReady lub FairPlay, pokazywane z kłódką. dopeIPTV nie może ich odtworzyć; po wyłączeniu nie ma ich na listach.",
+  "protected_tip": "Chroniony przez {drm} - dopeIPTV nie może go odtworzyć",
+  "diag_protected": "Ten kanał jest chroniony przez {drm}, który otwierają tylko licencjonowane odtwarzacze - dopeIPTV nie może go odtworzyć.",
+  "diag_no_key": "Ten kanał jest zaszyfrowany przez ClearKey, a lista odtwarzania nie podaje do niego klucza.",
+  "diag_key_mismatch": "Klucze tego kanału nie pasują do jego strumienia - klucze z listy odtwarzania mogą być nieaktualne.",
+  "diag_license_failed": "Serwer kluczy kanału nie podał kluczy - spróbuj później albo zapytaj dostawcę.",
+  "diag_scrambled_stream": "Strumień tego kanału jest zaszyfrowany i nie jest znany klucz do niego - nie można go tu odtworzyć.",
+  "cast_err_clearkey": "Zaszyfrowanych kanałów nie można jeszcze przesyłać - oglądaj ten tutaj.",
+  "clearkey_fetching": "Pobieranie kluczy kanału…",
+  "rec_reason_protected": "kanał jest chroniony przez DRM, którego dopeIPTV nie może użyć",
+  "rec_reason_no_key": "kanał jest zaszyfrowany, a jego klucze nie są znane",
+  "rec_reason_keys_ffmpeg": "nagrywanie zaszyfrowanego kanału wymaga ffmpeg 5 lub nowszego"
 }

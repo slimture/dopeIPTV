@@ -3467,5 +3467,18 @@
   "detail_reminder_set": "Rappel programmé",
   "detail_archive_days": "Archive {n} jours",
   "detail_archive_days_one": "Archive 1 jour",
-  "detail_channel_number": "Chaîne {n}"
+  "detail_channel_number": "Chaîne {n}",
+  "setting_show_protected": "Afficher les chaînes protégées",
+  "setting_show_protected_hint": "Les chaînes qu'une playlist marque comme protégées par Widevine, PlayReady ou FairPlay, affichées avec un cadenas. dopeIPTV ne peut pas les lire ; désactivé, elles n'apparaissent pas dans les listes.",
+  "protected_tip": "Protégée par {drm} : dopeIPTV ne peut pas la lire",
+  "diag_protected": "Cette chaîne est protégée par {drm}, que seuls des lecteurs sous licence peuvent ouvrir : dopeIPTV ne peut pas la lire.",
+  "diag_no_key": "Cette chaîne est chiffrée avec ClearKey, et la playlist ne donne aucune clé pour elle.",
+  "diag_key_mismatch": "Les clés de cette chaîne ne correspondent pas à son flux : celles de la playlist sont peut-être périmées.",
+  "diag_license_failed": "Le serveur de clés de la chaîne n'a donné aucune clé : réessayez plus tard ou demandez à votre fournisseur.",
+  "diag_scrambled_stream": "Le flux de cette chaîne est chiffré et aucune clé n'est connue : il ne peut pas être lu ici.",
+  "cast_err_clearkey": "Les chaînes chiffrées ne peuvent pas encore être diffusées sur un autre appareil : regardez celle-ci ici.",
+  "clearkey_fetching": "Demande des clés de la chaîne…",
+  "rec_reason_protected": "la chaîne est protégée par un DRM que dopeIPTV ne peut pas utiliser",
+  "rec_reason_no_key": "la chaîne est chiffrée et ses clés ne sont pas connues",
+  "rec_reason_keys_ffmpeg": "une chaîne chiffrée a besoin de ffmpeg 5 ou plus récent pour être enregistrée"
 }

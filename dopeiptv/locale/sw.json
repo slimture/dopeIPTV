@@ -3467,5 +3467,18 @@
   "detail_reminder_set": "Kikumbusho kimewekwa",
   "detail_archive_days": "Kumbukumbu ya siku {n}",
   "detail_archive_days_one": "Kumbukumbu ya siku 1",
-  "detail_channel_number": "Chaneli {n}"
+  "detail_channel_number": "Chaneli {n}",
+  "setting_show_protected": "Onyesha chaneli zilizolindwa",
+  "setting_show_protected_hint": "Chaneli ambazo orodha ya kucheza inaziweka alama kuwa zimelindwa kwa Widevine, PlayReady au FairPlay, zinaonyeshwa na kufuli. dopeIPTV haiwezi kuzicheza; ukizima, haziko kwenye orodha.",
+  "protected_tip": "Imelindwa kwa {drm} - dopeIPTV haiwezi kuicheza",
+  "diag_protected": "Chaneli hii imelindwa kwa {drm}, ambayo vicheza video vyenye leseni pekee vinaweza kufungua - dopeIPTV haiwezi kuicheza.",
+  "diag_no_key": "Chaneli hii imesimbwa kwa ClearKey, na orodha ya kucheza haitoi ufunguo wake.",
+  "diag_key_mismatch": "Funguo za chaneli hii haziendani na mtiririko wake - huenda funguo za orodha ya kucheza zimepitwa na wakati.",
+  "diag_license_failed": "Seva ya funguo ya chaneli haikutoa funguo - jaribu tena baadaye, au muulize mtoa huduma wako.",
+  "diag_scrambled_stream": "Mtiririko wa chaneli hii umesimbwa, na hakuna ufunguo wake unaojulikana - hauwezi kuchezwa hapa.",
+  "cast_err_clearkey": "Chaneli zilizosimbwa bado haziwezi kutumwa kwa kifaa kingine - tazama hii hapa.",
+  "clearkey_fetching": "Inaomba funguo za chaneli…",
+  "rec_reason_protected": "chaneli imelindwa kwa DRM ambayo dopeIPTV haiwezi kutumia",
+  "rec_reason_no_key": "chaneli imesimbwa na funguo zake hazijulikani",
+  "rec_reason_keys_ffmpeg": "chaneli iliyosimbwa inahitaji ffmpeg 5 au mpya zaidi ili kurekodiwa"
 }

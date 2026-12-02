@@ -240,7 +240,8 @@ class GuideTexts:
             data = f.read(size)
         if len(data) != size:
             raise ValueError("a block cut short")
-        return _schedule_of(data, number)
+        from .epg import shift_of, shifted
+        return shifted(_schedule_of(data, number), shift_of(item))
 
 
 def _table(ids: list[str], names: list[tuple[str, int]], offsets: array, lengths: array) -> bytes:

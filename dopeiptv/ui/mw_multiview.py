@@ -229,6 +229,14 @@ class _MultiviewMixin:
                          start: float = 0.0, source: str = "") -> None:
         if not url or not self._multiview_available():
             return
+        # What the playlist said of the channel (mw_stream_extras): a DRM
+        # nothing here opens said and nothing opened; a ClearKey key
+        # server's keys asked first - the docked player left as it is.
+        gate = getattr(self, "_extras_gate", None)
+        if gate is not None and gate(url, title, partial(
+                self.add_to_multiview, url, title, cell, item=item, client=client,
+                guide=guide, playlist=playlist, start=start, source=source)):
+            return
         # Nerd's VPN guard, said as the docked player says it - before the
         # docked player lets its stream go for a cell that would stay black.
         guard = getattr(self, "_vpn_guard_blocks", None)

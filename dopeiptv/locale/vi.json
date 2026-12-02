@@ -3467,5 +3467,18 @@
   "detail_reminder_set": "Đã đặt lời nhắc",
   "detail_archive_days": "Lưu trữ {n} ngày",
   "detail_archive_days_one": "Lưu trữ 1 ngày",
-  "detail_channel_number": "Kênh {n}"
+  "detail_channel_number": "Kênh {n}",
+  "setting_show_protected": "Hiện các kênh được bảo vệ",
+  "setting_show_protected_hint": "Các kênh mà danh sách phát đánh dấu là được bảo vệ bằng Widevine, PlayReady hoặc FairPlay, hiển thị kèm biểu tượng ổ khóa. dopeIPTV không phát được chúng; khi tắt, chúng không có trong danh sách.",
+  "protected_tip": "Được bảo vệ bằng {drm} - dopeIPTV không phát được",
+  "diag_protected": "Kênh này được bảo vệ bằng {drm}, chỉ trình phát có giấy phép mới mở được - dopeIPTV không phát được kênh này.",
+  "diag_no_key": "Kênh này được mã hóa bằng ClearKey, và danh sách phát không có khóa cho kênh này.",
+  "diag_key_mismatch": "Khóa của kênh này không khớp với luồng phát - có thể khóa trong danh sách phát đã cũ.",
+  "diag_license_failed": "Máy chủ khóa của kênh không trả về khóa nào - hãy thử lại sau hoặc hỏi nhà cung cấp.",
+  "diag_scrambled_stream": "Luồng phát của kênh này đã được mã hóa và không có khóa nào - không thể phát ở đây.",
+  "cast_err_clearkey": "Chưa thể truyền các kênh được mã hóa - hãy xem kênh này tại đây.",
+  "clearkey_fetching": "Đang yêu cầu khóa của kênh…",
+  "rec_reason_protected": "kênh được bảo vệ bằng DRM mà dopeIPTV không dùng được",
+  "rec_reason_no_key": "kênh đã được mã hóa và không có khóa",
+  "rec_reason_keys_ffmpeg": "ghi một kênh được mã hóa cần ffmpeg 5 trở lên"
 }

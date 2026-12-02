@@ -104,6 +104,8 @@ class _CastMixin(_CastMomentMixin):
                 and ctx.get("key") == self._item_key(it)):
             self.manage_cast()
             return
+        if self._cast_refused_row(it):
+            return
         row_kind = it.get("_kind")
         if row_kind:
             live = row_kind == "live"
@@ -374,6 +376,19 @@ class _CastMixin(_CastMomentMixin):
         if p is None or not getattr(p, "current_url", None):
             return False
         return self._item_key(it) != self._playing_key
+
+    def _cast_refused_row(self, it, url: str = "") -> bool:
+        """A channel no TV can be handed yet - encrypted with a key from the
+        playlist (ClearKey), or protected by a DRM nothing here opens
+        (core/playlist_extras.py) - said, and not cast."""
+        from ..core import stream_extras
+        extras = stream_extras.of(url) if url else None
+        drm = (extras.protected if extras is not None else "") or str((it or {}).get("drm") or "")
+        clearkey = bool((extras is not None and extras.clearkey) or (it or {}).get("clearkey"))
+        if not drm and not clearkey:
+            return False
+        self._show_toast(tr("diag_protected", drm=drm) if drm else tr("cast_err_clearkey"), 6000)
+        return True
 
     def cast_playing(self) -> None:
         """Send what the player is showing to a Chromecast.
@@ -696,6 +711,8 @@ class _CastMixin(_CastMomentMixin):
         if (kind != "live" or catchup or not item
                 or item.get("stream_id") is None or not self._cast_runs()):
             return False
+        if self._cast_refused_row(item, url):
+            return True
         timer = getattr(self, "_preview_timer", None)
         if timer is not None:
             timer.stop()

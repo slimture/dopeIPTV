@@ -31,8 +31,24 @@ SEEDS = [
     "#EXTM3U\n#EXTINF:-1 group-title=\"Ñoño\",Café\nhttp://x.example/ö.ts\n".encode("cp1252"),
     b"#EXTINF:-1,Two\nhttp://x.example/1\n#EXTINF:-1,Two\nhttp://x.example/2\n",
     b"",
+    # What other players read: headers, ClearKey keys, a key server, a DRM.
+    b'#EXTM3U tvg-shift="+1"\n#EXTGRP:Sport\n#EXTINF:-1 tvg-chno="7" tvg-shift="-2.5" '
+    b'http-user-agent="UA/1",S\n#EXTVLCOPT:http-referrer=https://r.example/\n'
+    b'#EXTHTTP:{"cookie":"a=b"}\n'
+    b"#KODIPROP:inputstream.adaptive.license_type=clearkey\n"
+    b"#KODIPROP:inputstream.adaptive.license_key=0123456789abcdef0123456789abcdef:"
+    b"fedcba9876543210fedcba9876543210\nhttps://s.example/1.mpd|User-Agent=K%2F1&X=y\n"
+    b"#EXTINF:-1,W\n#KODIPROP:inputstream.adaptive.license_type=com.widevine.alpha\n"
+    b"#KODIPROP:inputstream.adaptive.license_key=https://lic.example/wv\nhttps://s.example/2.mpd\n"
+    b'#EXTINF:-1,D\n#KODIPROP:inputstream.adaptive.drm={"org.w3.clearkey":{"license":'
+    b'{"server_url":"https://lic.example/ck","req_headers":"A=b"}}}\nhttps://s.example/3.mpd\n'
+    b"#EXTINF:-1,L\n#KODIPROP:inputstream.adaptive.drm_legacy=org.w3.clearkey|"
+    b"ASNFZ4mrze8BI0VniavN7w:_ty6mHZUMhD-3LqYdlQyEA\nhttp://s.example/4.ts\n",
 ]
-TOKENS = ("#EXTINF:", "#EXTINF:-1 ", "#EXTM3U ", "#EXTGRP:", '"', ",", "=", " ", "\n", "\r", "tvg-id=",
+TOKENS = ("#EXTINF:", "#EXTINF:-1 ", "#EXTM3U ", "#EXTGRP:", "#EXTVLCOPT:", "#KODIPROP:",
+          "#EXTHTTP:", "inputstream.adaptive.license_key=", "inputstream.adaptive.drm=",
+          "inputstream.adaptive.stream_headers=", "|", "&", ":", "{", "}", "tvg-shift=",
+          "tvg-chno=", '"', ",", "=", " ", "\n", "\r", "tvg-id=",
           "tvg-name=", "tvg-logo=", "group-title=", "catchup=", "catchup-source=", "catchup-days=",
           "timeshift=", "tvg-rec=", "catchup-id=", "url-tvg=", "x-tvg-url=", "http://", "-", ".", "#")
 NOW = 1_780_000_000
@@ -84,6 +100,53 @@ def test_fuzz_m3u_client(playlist):
         return rows
     fz.fuzz("m3u", target, make, seeds=[(s, b) for s in SEEDS for b in (False, True)],
             check=fz.bounded(40, 5000))
+
+
+def test_fuzz_playlist_extras():
+    """A channel's extras from lines and addresses that are anything: no
+    exception, at most HEADERS_MAX headers and KEYS_MAX keys, every header a
+    clean one, every key 16 bytes in hex (core/playlist_extras.py)."""
+    from dopeiptv.core import playlist_extras as px
+    lines = [ln for seed in SEEDS[-1:] for ln in seed.decode().splitlines()]
+
+    def make_lines(rng: random.Random) -> list[str]:
+        out = []
+        for _ in range(rng.randint(1, 8)):
+            base = rng.choice(lines)
+            out.append(fz.decoded(fz.mutate_text(rng, base, tokens=TOKENS)))
+        return out
+
+    def target(got: list[str]) -> px.Extras | None:
+        p = px.Pending()
+        for line in got[:-1]:
+            p.line(line)
+        p.address(got[-1])
+        e = p.build()
+        if e is not None:
+            assert len(e.headers) <= px.HEADERS_MAX and len(e.keys) <= px.KEYS_MAX
+            for name, value in (*e.headers, *e.license_headers):
+                assert px.clean_header(name, value) == (name, value)
+            for kid, key in e.keys:
+                assert len(key) == 32 and (kid == "" or len(kid) == 32)
+                bytes.fromhex(key)
+            assert not (e.protected and (e.keys or e.license_url))
+        for line in got:
+            px.key_pairs(line)
+            px.header_pairs(line)
+            px.split_address(line)
+        return e
+    fz.fuzz("playlist-extras", target, make_lines, seeds=[lines])
+
+
+def test_playlist_extras_take_linear_time():
+    from dopeiptv.core import playlist_extras as px
+
+    def run(text: str) -> None:
+        px.key_pairs(text)
+        px.header_pairs(text)
+        px.split_address("http://x/" + text)
+    fz.linear(run, lambda n: ",".join(["0" * 32 + ":" + "f" * 32] * n)[:px.LINE_MAX], 100)
+    fz.linear(run, lambda n: ("&" * n + "a=b")[:px.LINE_MAX], 1500)
 
 
 def test_fuzz_m3u_ids():

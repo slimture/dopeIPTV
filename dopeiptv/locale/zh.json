@@ -3467,5 +3467,18 @@
   "detail_reminder_set": "已设置提醒",
   "detail_archive_days": "存档 {n} 天",
   "detail_archive_days_one": "存档 1 天",
-  "detail_channel_number": "频道 {n}"
+  "detail_channel_number": "频道 {n}",
+  "setting_show_protected": "显示受保护的频道",
+  "setting_show_protected_hint": "播放列表标为受 Widevine、PlayReady 或 FairPlay 保护的频道，带锁形标记显示。dopeIPTV 无法播放它们；关闭后，它们不会出现在列表中。",
+  "protected_tip": "受 {drm} 保护 - dopeIPTV 无法播放",
+  "diag_protected": "此频道受 {drm} 保护，只有获得授权的播放器才能打开——dopeIPTV 无法播放。",
+  "diag_no_key": "此频道使用 ClearKey 加密，而播放列表没有提供它的密钥。",
+  "diag_key_mismatch": "此频道的密钥与其流不匹配——播放列表中的密钥可能已过期。",
+  "diag_license_failed": "此频道的密钥服务器没有给出密钥——请稍后再试，或咨询你的提供商。",
+  "diag_scrambled_stream": "此频道的流已加密，且没有已知的密钥——无法在这里播放。",
+  "cast_err_clearkey": "加密频道暂时还不能投屏——请在这里观看。",
+  "clearkey_fetching": "正在请求频道的密钥…",
+  "rec_reason_protected": "此频道受 dopeIPTV 无法使用的 DRM 保护",
+  "rec_reason_no_key": "此频道已加密，且密钥未知",
+  "rec_reason_keys_ffmpeg": "录制加密频道需要 ffmpeg 5 或更高版本"
 }

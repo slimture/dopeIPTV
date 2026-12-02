@@ -8,6 +8,7 @@ self-contained and never touch Qt here.
 """
 from __future__ import annotations
 
+import re
 import time
 
 from ..core._lazy_requests import requests
@@ -115,11 +116,105 @@ def stream_status(url: str) -> int | None:
         return None
 
 
+#: How much of a stream that answers is read to tell why it does not play:
+#: a manifest's protection, a transport stream's scrambled packets.
+SNIFF_MAX = 256 * 1024
+#: The DRM systems by the id a DASH manifest names them with
+#: (ContentProtection's schemeIdUri, urn:uuid:...); the W3C's ClearKey is
+#: left out - a playlist's keys open it.
+DRM_IDS = {
+    "edef8ba9-79d6-4ace-a3c8-27dcd51d21ed": "Widevine",
+    "9a04f079-9840-4286-ab92-e65be0885f95": "PlayReady",
+    "94ce86fb-07ff-4f43-adb8-93d2fa968ca2": "FairPlay",
+    "3d5e6d35-9b9a-41e8-b843-dd3c6e72c42c": "WisePlay",
+    "5e629af5-38da-4063-8977-97ffbd9902d4": "Marlin",
+    "f239e769-efa3-4850-9c16-a903c6932efb": "Primetime",
+}
+#: HLS's KEYFORMAT for each DRM it names.
+HLS_FORMATS = {
+    "com.apple.streamingkeydelivery": "FairPlay",
+    "com.microsoft.playready": "PlayReady",
+    "urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed": "Widevine",
+    "urn:uuid:9a04f079-9840-4286-ab92-e65be0885f95": "PlayReady",
+}
+_SCHEME = re.compile(r'schemeIdUri\s*=\s*["\']urn:uuid:([0-9a-fA-F-]{36})["\']')
+_CENC = re.compile(r'urn:mpeg:dash:mp4protection:2011')
+_KID = re.compile(r'default_KID\s*=\s*["\']([0-9a-fA-F-]{32,36})["\']')
+_KEYFORMAT = re.compile(r'#EXT-X-(?:SESSION-)?KEY:[^\n]{0,2048}?KEYFORMAT="([^"\n]{1,200})"')
+
+
+def manifest_drm(text: str) -> str:
+    """The DRM a DASH or HLS manifest says its stream needs - "" for none
+    the app cannot open (none at all, ClearKey, AES-128)."""
+    for m in _SCHEME.finditer(text):
+        name = DRM_IDS.get(m.group(1).lower())
+        if name:
+            return name
+    for m in _KEYFORMAT.finditer(text):
+        name = HLS_FORMATS.get(m.group(1).strip().lower())
+        if name:
+            return name
+    return ""
+
+
+def manifest_key_ids(text: str) -> list[str]:
+    """The key ids a DASH manifest names (cenc:default_KID), lower-case hex."""
+    out: list[str] = []
+    for m in _KID.finditer(text):
+        kid = m.group(1).replace("-", "").lower()
+        if len(kid) == 32 and kid not in out:
+            out.append(kid)
+    return out
+
+
+def body_reason(url: str, data: bytes) -> str | None:
+    """Why a stream that answers does not play, told from its first bytes:
+    a transport stream's picture scrambled, a manifest that needs a DRM the
+    app cannot use, a ClearKey stream with no key or one that does not fit
+    (what the playlist gave, core/stream_extras.py). None when they tell
+    nothing."""
+    from ..core import stream_extras, ts_scramble
+    if ts_scramble.sync_offset(data) >= 0:
+        return tr("diag_scrambled_stream") if ts_scramble.verdict(data) is True else None
+    text = data.decode("utf-8", "replace")
+    keys = stream_extras.keys_for(url)
+    extras = stream_extras.of(url)
+    drm = manifest_drm(text)
+    # A manifest that names another DRM beside ClearKey: the playlist's
+    # word that it is ClearKey decides.
+    if drm and not keys and not (extras is not None and extras.clearkey):
+        return tr("diag_protected", drm=drm)
+    if _CENC.search(text) or extras is not None and extras.clearkey:
+        kids = manifest_key_ids(text)
+        if not keys:
+            return tr("diag_no_key") if kids or (extras is not None and extras.clearkey) else None
+        if kids and stream_extras.missing_kids(keys, kids):
+            return tr("diag_key_mismatch")
+    return None
+
+
+def _headers_for(url: str) -> dict[str, str]:
+    """What the probe sends: what the playlist says the channel's server
+    wants (core/stream_extras.py), the app's own user agent else."""
+    from ..core import stream_extras
+    extras = stream_extras.of(url, use=True)
+    hdrs = extras.header_dict() if extras is not None else {}
+    return {"User-Agent": "dopeIPTV/1.0", **hdrs}
+
+
 def _probe_url(url: str) -> str:
     try:
-        r = requests.get(url, stream=True, timeout=(8, 8),
-                         headers={"User-Agent": "dopeIPTV/1.0"})
+        r = requests.get(url, stream=True, timeout=(8, 8), headers=_headers_for(url))
         code = r.status_code
+        data = b""
+        if code == 200:
+            try:
+                for chunk in r.iter_content(16384):
+                    data += chunk
+                    if len(data) >= SNIFF_MAX:
+                        break
+            except Exception:
+                pass
         try:
             r.close()
         except Exception:
@@ -137,6 +232,10 @@ def _probe_url(url: str) -> str:
         log.debug("stream probe failed: %s: %s", type(e).__name__, e)
         return tr("diag_generic")
     log.info("stream probe: HTTP %s", code)
+    if data:
+        why = body_reason(url, data[:SNIFF_MAX])
+        if why:
+            return why
     return reason_for_code(code)
 
 

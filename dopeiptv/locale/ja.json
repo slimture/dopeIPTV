@@ -3467,5 +3467,18 @@
   "detail_reminder_set": "リマインダーを設定しました",
   "detail_archive_days": "アーカイブ {n}日間",
   "detail_archive_days_one": "アーカイブ 1日間",
-  "detail_channel_number": "チャンネル {n}"
+  "detail_channel_number": "チャンネル {n}",
+  "setting_show_protected": "保護されたチャンネルを表示",
+  "setting_show_protected_hint": "プレイリストで Widevine、PlayReady、FairPlay による保護が示されたチャンネルを、鍵マーク付きで表示します。dopeIPTV では再生できません。オフにすると一覧に表示されません。",
+  "protected_tip": "{drm} で保護されています - dopeIPTV では再生できません",
+  "diag_protected": "このチャンネルは {drm} で保護されており、ライセンスを受けたプレーヤーでしか開けません。dopeIPTV では再生できません。",
+  "diag_no_key": "このチャンネルは ClearKey で暗号化されていますが、プレイリストに鍵がありません。",
+  "diag_key_mismatch": "このチャンネルの鍵がストリームと一致しません。プレイリストの鍵が古い可能性があります。",
+  "diag_license_failed": "チャンネルの鍵サーバーから鍵が届きませんでした。しばらくしてからもう一度試すか、プロバイダーに問い合わせてください。",
+  "diag_scrambled_stream": "このチャンネルのストリームは暗号化されており、鍵が分かりません。ここでは再生できません。",
+  "cast_err_clearkey": "暗号化されたチャンネルはまだキャストできません。このチャンネルはここで視聴してください。",
+  "clearkey_fetching": "チャンネルの鍵を要求しています…",
+  "rec_reason_protected": "チャンネルが dopeIPTV で使えない DRM で保護されています",
+  "rec_reason_no_key": "チャンネルが暗号化されており、鍵が分かりません",
+  "rec_reason_keys_ffmpeg": "暗号化されたチャンネルの録画には ffmpeg 5 以降が必要です"
 }

@@ -55,10 +55,14 @@ def kept_out(row: dict, cats: dict[str, str], excluded: set[str], hidden: set[st
     lineup and the remote API's share alike: in a hidden or locked category
     (*excluded*: a locked one even while it is unlocked here), hidden by hand
     (*hidden*), or for adults (marked so, or in an adult category) unless
-    server mode's setting lets those out (*adult*, ``nerd_server_adult``)."""
+    server mode's setting lets those out (*adult*, ``nerd_server_adult``).
+    Nor a channel whose stream is encrypted (a playlist's ClearKey or a DRM,
+    core/playlist_extras.py): another device has no key for it."""
     from ..core.profiles import adult_category, adult_item
     cid = str(row.get("category_id"))
     if cid in excluded or str(row.get("stream_id")) in hidden:
+        return True
+    if row.get("drm") or row.get("clearkey"):
         return True
     return not adult and (adult_item(row) or adult_category(cats.get(cid, "")))
 

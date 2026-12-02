@@ -6,6 +6,7 @@ import inspect
 from dopeiptv.providers.client import (
     M3UClient, XtreamClient, make_client,
 )
+from dopeiptv.providers.epg import split_guide_urls
 
 SAMPLE = """#EXTM3U
 #EXTINF:-1 tvg-id="bbc1" tvg-logo="http://logo/bbc.png" group-title="UK",BBC One
@@ -90,12 +91,14 @@ def test_url_tvg_header_detected_as_epg_url():
     assert c.epg_url == "http://guide/epg.xml.gz"
 
 
-def test_x_tvg_url_alias_and_first_of_many():
+def test_x_tvg_url_alias_and_every_guide_kept():
+    # Several guides a playlist names are each downloaded and merged
+    # (epg.split_guide_urls, XmltvGuide._download_many).
     hdr = ('#EXTM3U x-tvg-url="http://a/1.xml,http://b/2.xml"\n'
            '#EXTINF:-1,Ch\nhttp://s/ch\n')
     c = M3UClient("http://x")
     c._parse(hdr)
-    assert c.epg_url == "http://a/1.xml"
+    assert split_guide_urls(c.epg_url) == ["http://a/1.xml", "http://b/2.xml"]
 
 
 def test_no_tvg_header_leaves_epg_url_empty():

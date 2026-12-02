@@ -98,6 +98,42 @@ def parsers_stopped() -> bool:
 
 Schedule = tuple[array, array, tuple, tuple]
 
+#: The most moved schedules kept (shifted): a playlist's +1, +2 channels.
+SHIFTED_MAX = 512
+_shifted: dict[tuple[int, int], Schedule] = {}
+_shifted_lock = threading.Lock()
+
+
+def shift_of(item: Mapping[str, Any]) -> int:
+    """How far a row's channel airs after its guide (a playlist's
+    tvg-shift, in seconds; providers/client.M3UClient), 0 for none."""
+    try:
+        value = int(item.get("tvg_shift") or 0)
+    except (TypeError, ValueError):
+        return 0
+    return value if abs(value) <= 86400 else 0
+
+
+def shifted(sched: Schedule | None, seconds: int) -> Schedule | None:
+    """*sched* moved by *seconds* - the same object for the same schedule
+    and shift while it is kept (SHIFTED_MAX), so a guide's programmes read
+    once per minute are not copied each time."""
+    if sched is None or not seconds:
+        return sched
+    key = (id(sched), seconds)
+    with _shifted_lock:
+        got = _shifted.get(key)
+        if got is not None and got[2] is sched[2]:
+            return got
+    starts, stops, titles, descs = sched
+    moved: Schedule = (array(starts.typecode, (s + seconds for s in starts)),
+                       array(stops.typecode, (s + seconds for s in stops)), titles, descs)
+    with _shifted_lock:
+        if len(_shifted) >= SHIFTED_MAX:
+            _shifted.clear()
+        _shifted[key] = moved
+    return moved
+
 # zlib's one-shot calls hold the interpreter for their whole run -
 # unpacking a 140 MB guide in one call stopped the window, and the player's
 # frames with it, for 0.8 s. Fed a slice at a time, the window runs between
@@ -1341,7 +1377,10 @@ class XmltvGuide:
     def _sched_for(self, item: dict) -> tuple[array, array, tuple, tuple] | None:
         by_id = self._by_id
         cid = channel_key(item, by_id, self._by_name)
-        return None if cid is None else by_id.get(cid)
+        sched = None if cid is None else by_id.get(cid)
+        # A channel that airs its guide's programmes later (tvg-shift: a
+        # "+1" channel on the guide of the one it repeats) has them moved.
+        return shifted(sched, shift_of(item))
 
     @staticmethod
     def _entry(sched: tuple, i: int) -> dict:

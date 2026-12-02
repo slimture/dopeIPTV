@@ -308,14 +308,23 @@ class Ingest:
         # the proxy only while "streams through the proxy too" is on.
         # The source's own route (own DNS, IP version, a pinned
         # certificate) as the app's other requests have it.
-        from . import nerd, net_route
+        from . import nerd, net_route, stream_extras
         from .http_login import get_with_login
         n = nerd.current()
-        if n.on:
+        # What the playlist says the channel's server wants (its headers,
+        # user agent, referrer - core/stream_extras.py), Nerd on or off,
+        # with the person's own over them.
+        extras = stream_extras.of(url, use=True)
+        theirs = extras.header_dict() if extras is not None and extras.http else {}
+        if n.on or theirs:
             headers = dict(kw.pop("headers", None) or {})
-            headers["User-Agent"] = n.user_agent(src)
-            headers.update(n.headers(src))
-            kw["headers"] = headers
+            if theirs:
+                headers.update(theirs)
+            mine = n.headers(src)
+            own_ua = n.own_user_agent(src)
+            if own_ua or "User-Agent" not in theirs:
+                mine = {"User-Agent": n.user_agent(src), **mine}
+            kw["headers"] = stream_extras.merged(mine, headers)
             px = n.proxy(src, url) if n.flag("nerd_proxy_player", True) else ""
             if px:
                 kw["proxies"] = {"http": px, "https": px}

@@ -558,11 +558,19 @@ class KodiManager:
     def stale(self, _status: Any) -> bool:
         return False
 
-    def _stream_options(self) -> tuple[str, dict[str, str]]:
-        from ..core import nerd
+    def _stream_options(self, url: str = "") -> tuple[str, dict[str, str]]:
+        """The user agent and headers Kodi opens *url* with: the person's
+        own (Nerd's) over what the playlist says the channel wants
+        (core/stream_extras.py)."""
+        from ..core import nerd, stream_extras
         n = nerd.current()
         src = nerd.cast_source()
-        return n.user_agent(src), n.headers(src)
+        extras = stream_extras.of(url, use=True) if url and src is not None else None
+        theirs = {k: v for k, v in (extras.header_dict() if extras is not None else {}).items()
+                  if k.lower() != "user-agent"}
+        ua = n.own_user_agent(src) or (extras.user_agent if extras is not None else "") \
+            or n.user_agent(src)
+        return ua, stream_extras.merged(n.headers(src), theirs)
 
     def cast(self, device_name: str, url: str, title: str,
              known_codecs: list[str] | None = None,
@@ -602,7 +610,7 @@ class KodiManager:
                 raise LocalizedError("cast_err_kodi_local")
             self.files.stop()
             shown = target
-            ua, headers = self._stream_options()
+            ua, headers = self._stream_options(target)
             target = with_options(target, ua, headers)
         self._poll_gen += 1             # the last cast's watcher stands down
         self.active = dev

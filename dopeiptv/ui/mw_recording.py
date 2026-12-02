@@ -14,9 +14,9 @@ from ..core import connections
 from ..core.connections import Use
 from ..core.log import log
 from ..core.privacy import for_log
-from ..core.recording import (DISK_FULL, NO_BRIDGE, NO_NETWORK, NO_PRIVATE_FILE, NOT_A_STREAM,
-                              SCRAMBLED, RecordingManager, format_size, free_path,
-                              safe_filename)
+from ..core.recording import (DISK_FULL, KEYS_NEED_FFMPEG, NO_BRIDGE, NO_KEY, NO_NETWORK,
+                              NO_PRIVATE_FILE, NOT_A_STREAM, PROTECTED, SCRAMBLED,
+                              RecordingManager, format_size, free_path, safe_filename)
 from .notices import hub_of
 from .theme import P
 from . import message_box
@@ -55,6 +55,9 @@ _REC_REASONS = {
     NOT_A_STREAM: "rec_reason_not_a_stream",
     NO_BRIDGE: "rec_reason_no_bridge",
     NO_PRIVATE_FILE: "rec_reason_no_private_file",
+    PROTECTED: "rec_reason_protected",
+    NO_KEY: "rec_reason_no_key",
+    KEYS_NEED_FFMPEG: "rec_reason_keys_ffmpeg",
     NO_NETWORK: "rec_reason_no_network",
     RecordingManager.SKIPPED: "rec_reason_kept_watching",
 }

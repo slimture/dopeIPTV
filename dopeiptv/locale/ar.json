@@ -3467,5 +3467,18 @@
   "detail_reminder_set": "تم ضبط التذكير",
   "detail_archive_days": "أرشيف {n} يوم",
   "detail_archive_days_one": "أرشيف يوم واحد",
-  "detail_channel_number": "القناة {n}"
+  "detail_channel_number": "القناة {n}",
+  "setting_show_protected": "إظهار القنوات المحمية",
+  "setting_show_protected_hint": "القنوات التي تَسِمها قائمة التشغيل بأنها محمية بـ Widevine أو PlayReady أو FairPlay، وتظهر بقفل. لا يستطيع dopeIPTV تشغيلها؛ وعند إيقاف هذا الخيار تُستبعد من القوائم.",
+  "protected_tip": "محمية بـ {drm} - لا يستطيع dopeIPTV تشغيلها",
+  "diag_protected": "هذه القناة محمية بـ {drm}، ولا تفتحها إلا المشغلات المرخّصة؛ لا يستطيع dopeIPTV تشغيلها.",
+  "diag_no_key": "هذه القناة مشفّرة بـ ClearKey، ولا تعطي قائمة التشغيل مفتاحًا لها.",
+  "diag_key_mismatch": "مفاتيح هذه القناة لا تطابق بثّها؛ ربما صارت مفاتيح قائمة التشغيل قديمة.",
+  "diag_license_failed": "لم يعطِ خادم مفاتيح القناة أي مفاتيح؛ حاول لاحقًا أو اسأل مزوّد الخدمة.",
+  "diag_scrambled_stream": "بثّ هذه القناة مشفّر، ولا يُعرف مفتاح له؛ لا يمكن تشغيله هنا.",
+  "cast_err_clearkey": "لا يمكن بعدُ إرسال القنوات المشفّرة إلى تلفاز - شاهد هذه القناة هنا.",
+  "clearkey_fetching": "جارٍ طلب مفاتيح القناة…",
+  "rec_reason_protected": "القناة محمية بنظام DRM لا يستطيع dopeIPTV استخدامه",
+  "rec_reason_no_key": "القناة مشفّرة ومفاتيحها غير معروفة",
+  "rec_reason_keys_ffmpeg": "تسجيل قناة مشفّرة يحتاج ffmpeg 5 أو أحدث"
 }

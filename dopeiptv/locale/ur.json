@@ -3467,5 +3467,18 @@
   "detail_reminder_set": "یاد دہانی مقرر ہو گئی",
   "detail_archive_days": "{n} دن کا آرکائیو",
   "detail_archive_days_one": "1 دن کا آرکائیو",
-  "detail_channel_number": "چینل {n}"
+  "detail_channel_number": "چینل {n}",
+  "setting_show_protected": "محفوظ چینل دکھائیں",
+  "setting_show_protected_hint": "وہ چینل جنہیں پلے لسٹ Widevine، PlayReady یا FairPlay سے محفوظ بتاتی ہے، تالے کے ساتھ دکھائے جاتے ہیں۔ dopeIPTV انہیں نہیں چلا سکتا؛ بند کرنے پر یہ فہرستوں میں نہیں آتے۔",
+  "protected_tip": "{drm} سے محفوظ - dopeIPTV اسے نہیں چلا سکتا",
+  "diag_protected": "یہ چینل {drm} سے محفوظ ہے، جسے صرف لائسنس یافتہ پلیئر کھول سکتے ہیں - dopeIPTV اسے نہیں چلا سکتا۔",
+  "diag_no_key": "یہ چینل ClearKey سے انکرپٹ ہے، اور پلے لسٹ اس کی کوئی کلید نہیں دیتی۔",
+  "diag_key_mismatch": "اس چینل کی کلیدیں اس کی سٹریم سے نہیں ملتیں - شاید پلے لسٹ کی کلیدیں پرانی ہیں۔",
+  "diag_license_failed": "چینل کے کلید سرور نے کوئی کلید نہیں دی - بعد میں دوبارہ کوشش کریں، یا اپنے فراہم کنندہ سے پوچھیں۔",
+  "diag_scrambled_stream": "اس چینل کی سٹریم انکرپٹ ہے، اور اس کی کوئی کلید معلوم نہیں - اسے یہاں نہیں چلایا جا سکتا۔",
+  "cast_err_clearkey": "انکرپٹڈ چینل ابھی کاسٹ نہیں کیے جا سکتے - یہ والا یہیں دیکھیں۔",
+  "clearkey_fetching": "چینل کی کلیدیں مانگی جا رہی ہیں…",
+  "rec_reason_protected": "چینل ایسے DRM سے محفوظ ہے جسے dopeIPTV استعمال نہیں کر سکتا",
+  "rec_reason_no_key": "چینل انکرپٹ ہے اور اس کی کلیدیں معلوم نہیں",
+  "rec_reason_keys_ffmpeg": "انکرپٹڈ چینل ریکارڈ کرنے کے لیے ffmpeg 5 یا نیا درکار ہے"
 }

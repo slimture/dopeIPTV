@@ -3467,5 +3467,18 @@
   "detail_reminder_set": "Promemoria impostato",
   "detail_archive_days": "Archivio di {n} giorni",
   "detail_archive_days_one": "Archivio di 1 giorno",
-  "detail_channel_number": "Canale {n}"
+  "detail_channel_number": "Canale {n}",
+  "setting_show_protected": "Mostra i canali protetti",
+  "setting_show_protected_hint": "I canali che una playlist indica come protetti con Widevine, PlayReady o FairPlay, mostrati con un lucchetto. dopeIPTV non può riprodurli; se disattivato, non compaiono negli elenchi.",
+  "protected_tip": "Protetto con {drm}: dopeIPTV non può riprodurlo",
+  "diag_protected": "Questo canale è protetto con {drm}, che solo i lettori con licenza possono aprire: dopeIPTV non può riprodurlo.",
+  "diag_no_key": "Questo canale è cifrato con ClearKey e la playlist non fornisce alcuna chiave.",
+  "diag_key_mismatch": "Le chiavi di questo canale non corrispondono al suo flusso: quelle della playlist potrebbero essere vecchie.",
+  "diag_license_failed": "Il server delle chiavi del canale non ha fornito chiavi: riprova più tardi o chiedi al tuo provider.",
+  "diag_scrambled_stream": "Il flusso di questo canale è cifrato e non si conosce alcuna chiave: qui non si può riprodurre.",
+  "cast_err_clearkey": "I canali cifrati non si possono ancora trasmettere su un altro dispositivo: guarda questo qui.",
+  "clearkey_fetching": "Richiesta delle chiavi del canale…",
+  "rec_reason_protected": "il canale è protetto con un DRM che dopeIPTV non può usare",
+  "rec_reason_no_key": "il canale è cifrato e le sue chiavi non sono note",
+  "rec_reason_keys_ffmpeg": "per registrare un canale cifrato serve ffmpeg 5 o successivo"
 }

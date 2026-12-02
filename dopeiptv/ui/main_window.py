@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from functools import partial
 
 from PyQt6.QtCore import (
     QAbstractEventDispatcher, QEvent, QPoint, QPointF, QSettings, QSize, Qt,
@@ -60,6 +61,7 @@ from .mw_failover import _FailoverMixin
 from .mw_connections import _ConnectionsMixin
 from .mw_mirrors import _MirrorsMixin
 from .mw_portal_archive import _PortalArchiveMixin
+from .mw_stream_extras import _StreamExtrasMixin
 from .mw_health import _HealthMixin
 from .mw_ts_analysis import _TsAnalysisMixin
 from .mw_stream_info import _StreamInfoMixin
@@ -179,7 +181,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _BoxMixin, _CommandsMixin, _PrivacyMixin, _FailoverMixin,
                  _HealthMixin, _TsAnalysisMixin, _StreamInfoMixin, _ChannelPrefsMixin, _RemoteMixin, _PhoneMixin, _ServerMixin, _CalendarMixin,
                  _EventsMixin, _ReportMixin,
-                 _PortalArchiveMixin, _SeriesMixin, _SyncMixin,
+                 _PortalArchiveMixin, _StreamExtrasMixin, _SeriesMixin, _SyncMixin,
                  _ConnectionsMixin, _MirrorsMixin, _TogetherMixin, _StatsMixin,
                  _SimklMixin, _DiscordMixin, _MediaServerMixin, _TvMixin,
                  _TeletextMixin, _ProfilesMixin, _StartChannelMixin, _RecCloseMixin, _StandbyMixin, _HwdecHintMixin,
@@ -206,6 +208,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         from ..core import nerd
         nerd.install(settings)
         nerd.set_source(active_pl)
+        # Protected channels in the lists or not (Settings > Appearance).
+        from ..core import stream_extras
+        stream_extras.settle(settings)
         # This install's id at Jellyfin, Emby and Plex lives in the settings.
         from ..providers import mediaserver
         mediaserver.install_device_store(settings)
@@ -2754,6 +2759,14 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # kept by an older app can say) said once, for everything told of
         # it below - the window, History, the media controls (core/names).
         title = collapse_repeats(title)
+        # What the playlist said of the channel (mw_stream_extras): a DRM
+        # nothing here opens is said so and nothing opened; a ClearKey
+        # channel's keys asked of its key server first, then it plays.
+        if self._extras_gate(url, title, partial(
+                self._start_playback, url, title, icon_url=icon_url, key=key, kind=kind,
+                record=record, item=item, catchup=catchup, start_at=start_at,
+                to_cast=to_cast, own_buffer=own_buffer)):
+            return
         reconnect = key is not None and getattr(self, "_reconnect_key", None) == key
         self._reconnect_key = None
         # The same title again (a reconnect, a backup address, the archive):

@@ -3467,5 +3467,18 @@
   "detail_reminder_set": "ตั้งการเตือนแล้ว",
   "detail_archive_days": "คลัง {n} วัน",
   "detail_archive_days_one": "คลัง 1 วัน",
-  "detail_channel_number": "ช่อง {n}"
+  "detail_channel_number": "ช่อง {n}",
+  "setting_show_protected": "แสดงช่องที่มีการป้องกัน",
+  "setting_show_protected_hint": "ช่องที่เพลย์ลิสต์ระบุว่าป้องกันด้วย Widevine, PlayReady หรือ FairPlay จะแสดงพร้อมรูปแม่กุญแจ dopeIPTV เล่นช่องเหล่านี้ไม่ได้ หากปิดไว้ ช่องเหล่านี้จะไม่อยู่ในรายการ",
+  "protected_tip": "ป้องกันด้วย {drm} - dopeIPTV เล่นไม่ได้",
+  "diag_protected": "ช่องนี้ป้องกันด้วย {drm} ซึ่งเปิดได้เฉพาะเครื่องเล่นที่ได้รับอนุญาต dopeIPTV จึงเล่นช่องนี้ไม่ได้",
+  "diag_no_key": "ช่องนี้เข้ารหัสด้วย ClearKey และเพลย์ลิสต์ไม่ได้ให้คีย์ของช่องนี้",
+  "diag_key_mismatch": "คีย์ของช่องนี้ไม่ตรงกับสตรีม คีย์ในเพลย์ลิสต์อาจเก่าแล้ว",
+  "diag_license_failed": "เซิร์ฟเวอร์คีย์ของช่องไม่ได้ส่งคีย์มา ลองใหม่ภายหลัง หรือสอบถามผู้ให้บริการ",
+  "diag_scrambled_stream": "สตรีมของช่องนี้เข้ารหัสไว้และไม่ทราบคีย์ จึงเล่นที่นี่ไม่ได้",
+  "cast_err_clearkey": "ยังแคสต์ช่องที่เข้ารหัสไม่ได้ ดูช่องนี้ที่นี่แทน",
+  "clearkey_fetching": "กำลังขอคีย์ของช่อง…",
+  "rec_reason_protected": "ช่องนี้ป้องกันด้วย DRM ที่ dopeIPTV ใช้ไม่ได้",
+  "rec_reason_no_key": "ช่องนี้เข้ารหัสไว้และไม่ทราบคีย์",
+  "rec_reason_keys_ffmpeg": "การบันทึกช่องที่เข้ารหัสต้องใช้ ffmpeg 5 ขึ้นไป"
 }

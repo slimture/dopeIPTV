@@ -535,17 +535,23 @@ class ChannelListModel(QAbstractListModel):
         if role == Qt.ItemDataRole.AccessibleTextRole:
             if it.get("_header"):
                 return str(it["_header"])
+            words = ""
             if self.describe is not None:
                 try:
-                    return self.describe(it, self.kind)
+                    words = self.describe(it, self.kind)
                 except Exception:
                     log.debug("channel list: a row's words", exc_info=True)
-            return it.get("name") or it.get("title") or "?"
+            words = words or it.get("name") or it.get("title") or "?"
+            drm = it.get("drm")
+            return f"{words}, {tr('protected_tip', drm=str(drm))}" if drm else words
         if role == Qt.ItemDataRole.ToolTipRole:
             # Where a row is, when it says (a Local files search's match) -
             # the poster wall has no line under the name for it.
             tip = it.get("_tip")
-            return plain_text(tip) if tip else None     # a file's, a folder's name
+            if tip:
+                return plain_text(tip)                  # a file's, a folder's name
+            drm = it.get("drm")
+            return tr("protected_tip", drm=str(drm)) if drm else None
         return None
 
     def set_items(self, items: list, kind: str) -> None:
@@ -733,8 +739,12 @@ class ChannelDelegate(QStyledItemDelegate):
                 name_of = getattr(self.window, "channel_display_name", None)
                 name = name_of(it) if callable(name_of) else str(it.get("name") or "")
                 cut = self.__dict__.get("_tv_cut", {}).get(index.row())
-                if name and cut == name and not it.get("_header"):
-                    QToolTip.showText(event.globalPos(), plain_text(name), view)
+                whole = name if (name and cut == name and not it.get("_header")) else ""
+                drm = "" if it.get("_header") else str(it.get("drm") or "")
+                lock = tr("protected_tip", drm=drm) if drm else ""
+                if whole or lock:
+                    QToolTip.showText(event.globalPos(),
+                                      plain_text("\n".join(t for t in (whole, lock) if t)), view)
                 else:
                     QToolTip.hideText()
                     event.ignore()
@@ -870,6 +880,7 @@ class ChannelDelegate(QStyledItemDelegate):
             if self._tv_info and info_get is not None:
                 row.info = info_get(it, kind) or ""
             row.source = self._source_of(it)
+            row.locked = str(it.get("drm") or "")
             row.now, row.now_at = self._now_next(it)
         if self._tv_pics is None:
             self._tv_pics = shared_pictures()
