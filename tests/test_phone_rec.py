@@ -149,6 +149,9 @@ def window(tmp_path, monkeypatch):
         _with_conn_warning = R._with_conn_warning
         _one_more_over = R._one_more_over
         _rec_go_ahead = R._rec_go_ahead
+        _rec_win_now = R._rec_win_now
+        _rec_keep_watching = R._rec_keep_watching
+        _rec_wait_words = R._rec_wait_words
         _record_programme = _DetailMixin._record_programme
         _add_reminder = _RemindersMixin._add_reminder
 
@@ -246,6 +249,24 @@ def test_a_held_recording_goes_ahead_only_with_the_phones_yes(window):
     r = w._phone_do("rec_go", {"id": "h1", "answers": [{"q": ask["q"], "i": 0}]})
     assert r == {"ok": True} and w.rec.jobs[0]["_go_ahead"] is True and w.rec.ticks == 1
     assert w.__dict__.get("_phone_ask_hook") is None         # the screen's own questions again after
+
+
+def test_a_recording_about_to_stop_what_plays_is_answered_from_the_phone(window):
+    """A recording on a full account that will stop what plays (#52): the
+    phone's Recordings say when, its sheet offers Record now (api/rec_go,
+    no question: what plays stops at once) and Keep watching (api/rec_skip:
+    skipped)."""
+    w = window
+    at = time.time() + 20
+    w.rec.jobs.append({"id": "w1", "title": "News", "status": "scheduled", "_held": True,
+                       "_wins_at": at, "start": time.time() - 5, "stop": None, "channel": "SVT1"})
+    job = w._phone_rec_jobs()[0]
+    assert job["wins"] == tr("rec_wins_row", time=time.strftime("%H:%M:%S", time.localtime(at)))
+    skipped: list[str] = []
+    w.rec.skip = lambda jid: skipped.append(jid) or True
+    assert w._phone_do("rec_skip", {"id": "w1"}) == {"ok": True} and skipped == ["w1"]
+    r = w._phone_do("rec_go", {"id": "w1"})
+    assert r == {"ok": True} and w.rec.jobs[0]["_win_now"] is True and w.rec.ticks == 1
 
 
 def test_a_dont_ask_again_ticked_on_the_phone_is_the_apps_own_key(window):

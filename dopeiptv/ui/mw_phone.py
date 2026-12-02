@@ -200,6 +200,7 @@ def page_words() -> dict[str, str]:
             "rec_this": tr("rec_record_programme"), "remind": tr("reminder_add"),
             "dont_ask": tr("dont_show_again"), "cancel": tr("common_cancel"),
             "rec_anyway": tr("rec_record_anyway"), "rec_cancel": tr("rec_cancel_scheduled"),
+            "rec_now": tr("rec_wins_now"), "keep_watching": tr("rec_wins_keep"),
             "rec_ask": tr("phone_rec_ask"), "rec_stop_ask": tr("phone_rec_stop_ask"),
             "more": tr("phone_page_more"), "less": tr("phone_page_less"),
             "live": tr("phone_page_live"), "go_live": tr("phone_page_go_live"),
@@ -500,7 +501,7 @@ class _PhoneMixin(_PhoneBrowseMixin, _PhoneRecMixin):
                                      skips=(EmbeddedPlayer.SEEK_BACK, EmbeddedPlayer.SEEK_FWD),
                                      sleep_steps=tuple(m for m in _SLEEP_STEPS if m))
         if action in ("_play", "toggle", "next", "previous", "calendar", "rec", "rec_stop",
-                      "rec_go", "_rec_next") \
+                      "rec_go", "rec_skip", "_rec_next") \
                 and getattr(self, "_profile_locked", lambda: False)():
             # "Who's watching?" waits for the PIN at start: nothing of the
             # profile's is played before it is given (the page says why).
@@ -536,6 +537,8 @@ class _PhoneMixin(_PhoneBrowseMixin, _PhoneRecMixin):
             return self._phone_rec_stop(params)
         if action == "rec_go":
             return self._phone_rec_go(params)
+        if action == "rec_skip":
+            return self._phone_rec_skip(params)
         if action == "_rec_next":
             return self._phone_rec_next(params)
         if action == "rec_ask":

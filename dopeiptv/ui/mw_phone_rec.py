@@ -230,11 +230,19 @@ class _PhoneRecMixin:
         return {"ok": True}
 
     def _phone_rec_go(self, params: dict) -> dict[str, Any]:
-        """A held recording: Record anyway - asked as the note asks it."""
+        """A held recording: Record anyway - asked as the note asks it. One
+        about to stop what plays (mw_recording's _rec_win): Record now."""
         jid = str(params.get("id") or "")
+        if self._rec_win_now(jid):
+            return {"ok": True}
         self._rec_go_ahead(jid)
         j = next((k for k in self.rec.jobs if str(k.get("id")) == jid), None)
         return {"ok": bool(j is not None and (j.get("_go_ahead") or j.get("status") == "recording"))}
+
+    def _phone_rec_skip(self, params: dict) -> dict[str, Any]:
+        """A recording about to stop what plays: Keep watching - it is
+        skipped (mw_recording's _rec_keep_watching)."""
+        return {"ok": self._rec_keep_watching(str(params.get("id") or ""))}
 
     def _phone_rec_next(self, params: dict) -> dict[str, Any]:
         """The channel's next programme recorded (the scheduled-recording
@@ -273,5 +281,9 @@ class _PhoneRecMixin:
                         "channel": str(j.get("channel") or ""), "status": status,
                         "start": float(j.get("start") or 0),
                         # Held here: the phone's Record anyway (not the server's).
-                        "held": bool(j.get("_held")) and not j.get("_elsewhere")})
+                        "held": bool(j.get("_held")) and not j.get("_elsewhere"),
+                        # About to stop what plays: Record now or Keep watching.
+                        "wins": (self._rec_wait_words(j) if status == "scheduled"
+                                 and j.get("_wins_at") is not None and not j.get("_win_over")
+                                 and not j.get("_elsewhere") else "")})
         return out

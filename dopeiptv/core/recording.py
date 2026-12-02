@@ -333,6 +333,9 @@ class RecordingManager(QObject):
     #: is room or the person says go ahead.
     OPEN, RIDE, HOLD = "open", "ride", "hold"
     NO_ROOM = "no free connection to the account"
+    #: A recording the person let go to keep watching what played (the
+    #: window's question as it came due on a full account, skip()).
+    SKIPPED = "skipped: kept watching"
 
     VIDEO_EXTS: set[str] = {".ts", ".mp4", ".mkv", ".avi", ".mov",
                              ".webm", ".m2ts"}
@@ -1187,6 +1190,19 @@ class RecordingManager(QObject):
             self._save()
             self.jobs_changed.emit()
             return
+
+    def skip(self, job_id: str, why: str = SKIPPED) -> bool:
+        """A scheduled recording not made, as the person chose (cancel()'s
+        way: never planned again, its claim finished) - its row says *why*.
+        False when it is not one waiting to start here."""
+        j = next((k for k in self.jobs if k["id"] == job_id), None)
+        if j is None or j["status"] != "scheduled" or j.get("_elsewhere"):
+            return False
+        j["error"] = why
+        j.pop("_held", None)
+        log.info("record: %s not made - %s", for_log(j.get("title")), why)
+        self.cancel(job_id)
+        return True
 
     def _stop_elsewhere(self, j: dict) -> None:
         """A recording the other recorder makes, or holds: asked to stop

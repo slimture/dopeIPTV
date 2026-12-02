@@ -73,7 +73,7 @@ READ = frozenset({"state", "channels", "browse", "episodes", "tracks"})
 WRITE = frozenset({"play", "toggle", "stop", "next", "previous", "volume", "mute",
                    "tv", "tv_key", "touch", "profile", "play_ref", "seek",
                    "tv_text", "track", "sleep", "rec", "rec_stop", "rec_next", "rec_go",
-                   "rec_ask"})
+                   "rec_skip", "rec_ask"})
 #: What a reading request may say in its query string (core/phone_browse.py
 #: checks each further), and how long each may be.
 QUERY_KEYS = frozenset({"p", "o", "q", "sid", "v", "ref"})

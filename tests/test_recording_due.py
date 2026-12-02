@@ -65,6 +65,12 @@ class Player:
         self.current_url, self._dvr, self._dvr_pool = url, dvr, None
         self._paused = False
         self.recorded: list[str] = []
+        self.stops = 0
+        self.stop_btn = SimpleNamespace(click=self._stop)
+
+    def _stop(self):
+        self.stops += 1
+        self.current_url = None
 
     def start_stream_record(self, path):
         self.recorded.append(path)
@@ -121,8 +127,9 @@ class Window(_RecordingMixin, _ConnectionsMixin, _SourceLabelMixin):
     def _show_action_toast(self, text, _ms, on_click):
         self.toasts.append((text, on_click))
 
-    def _choice_dialog(self, title, message, options, dont_ask_setting=None):
+    def _choice_dialog(self, title, message, options, dont_ask_setting=None, until=None, stay=None):
         self.asked.append(message)
+        self.until = until
         return self.answer
 
     def plays(self, url, sid, dvr=None):
@@ -211,6 +218,10 @@ def test_a_known_limit_with_room_opens_it_and_a_full_one_holds_it(app, tmp_path)
     late = _due(rec, "Late", "http://a.example.com/live/u/p/9.ts", 9)
     _start_now(rec, late)
     assert spawned == ["Film"] and late["_held"]
+    # Full by the count, the player holding one: it wins (#52) - unless
+    # nothing can stop for it, where Record anyway asks with what is in use.
+    assert "_wins_at" in late and not w.toasts
+    late["_win_over"] = True
     w._rec_go_ahead(late["id"])
     assert tr("conn_count_own", own=2, max=2) in w.asked[-1]
     assert tr("conn_k_player") in w.asked[-1] and tr("conn_k_recording") in w.asked[-1]
@@ -341,6 +352,131 @@ def test_held_past_its_stop_time_it_fails_saying_why(app, tmp_path):
     assert rec_reason(job["error"]) == tr("rec_reason_no_room") and not spawned
 
 
+# -- every connection taken: the recording wins after 30 s (#52) ---------------------------
+
+def _full(tmp_path):
+    """The account allows one, known; channel 7 plays; Film (8) comes due."""
+    w, rec, spawned = _setup(tmp_path)
+    w.plays(A7, 7)
+    w.client.max_connections = 1
+    job = _due(rec, "Film", A8, 8)
+    _start_now(rec, job)
+    return w, rec, spawned, job
+
+
+def test_on_a_full_account_what_plays_stops_after_30_seconds(app, tmp_path):
+    from dopeiptv.ui.mw_recording import REC_WINS_S
+    w, rec, spawned, job = _full(tmp_path)
+    assert not spawned and job["status"] == "scheduled" and job["_held"]
+    assert abs(job["_wins_at"] - (time.time() + REC_WINS_S)) < 2
+    assert not w.toasts, "not the held note: the question says what happens"
+    at = time.strftime("%H:%M:%S", time.localtime(job["_wins_at"]))
+    assert tr("rec_wins_row", time=at) in w._job_item(job)["name"]
+    rec.tick()
+    assert not spawned and w.player.stops == 0, "nothing stops before its time"
+    job["_wins_at"] = time.time() - 1                 # 30 s on, nobody answered
+    rec.tick()
+    assert w.player.stops == 1 and spawned == ["Film"]
+    rec.tick()
+    assert w.player.current_url is None, "what played stays stopped"
+
+
+def test_the_question_says_when_and_record_now_stops_it_at_once(app, tmp_path):
+    w, rec, spawned, job = _full(tmp_path)
+    w.answer = None                                   # closed early: the deadline holds
+    w._rec_win_ask(job["id"])
+    at = time.strftime("%H:%M:%S", time.localtime(job["_wins_at"]))
+    assert w.asked[-1] == tr("rec_wins_body", title="Film", time=at)
+    assert w.until == job["_wins_at"] and not spawned and "_win_asking" not in job
+    w.answer = 0                                      # Record now
+    w._rec_win_ask(job["id"])
+    assert w.player.stops == 1 and spawned == ["Film"]
+
+
+def test_record_anyway_during_the_countdown_is_record_now(app, tmp_path):
+    w, rec, spawned, job = _full(tmp_path)
+    w._rec_go_ahead(job["id"])                        # the row's menu
+    assert not w.asked and w.player.stops == 1 and spawned == ["Film"]
+    assert not job.get("_go_ahead"), "never one connection more"
+
+
+def test_no_answer_until_the_deadline_records(app, tmp_path):
+    w, rec, spawned, job = _full(tmp_path)
+    job["_wins_at"] = time.time() - 1
+    w.answer = None                                   # the question closed itself
+    w._rec_win_ask(job["id"])
+    assert spawned == ["Film"]
+
+
+def test_keep_watching_skips_it_and_its_row_says_why(app, tmp_path):
+    w, rec, spawned, job = _full(tmp_path)
+    w.answer = 1
+    w._rec_win_ask(job["id"])
+    assert job["status"] == "cancelled" and job["error"] == RecordingManager.SKIPPED
+    assert rec_reason(job["error"]) == tr("rec_reason_kept_watching")
+    assert tr("rec_reason_kept_watching") in w._job_item(job)["name"]
+    job["_wins_at"] = time.time() - 1
+    rec.tick()
+    assert not spawned and w.player.stops == 0 and w.player.current_url == A7
+    assert not rec.skip(job["id"]), "only one waiting to start"
+
+
+def test_an_unknown_limit_holds_it_as_before(app, tmp_path):
+    w, rec, spawned = _setup(tmp_path)
+    w.plays(A7, 7)                                    # the provider says nothing
+    job = _due(rec, "Film", A8, 8)
+    _start_now(rec, job)
+    assert "_wins_at" not in job and len(w.toasts) == 1 and w.player.stops == 0
+
+
+def test_room_its_source_keeps_its_recordings_off_holds_it_as_before(app, tmp_path):
+    """Two allowed, one in use, the source's recordings kept to one
+    connection (core/connections.rec_more off): not every connection is
+    taken - it waits with Record anyway, nothing stopped."""
+    w, rec, spawned = _setup(tmp_path)
+    w.plays(A7, 7)
+    w.client.max_connections = 2
+    job = _due(rec, "Film", A8, 8)
+    _start_now(rec, job)
+    assert "_wins_at" not in job and len(w.toasts) == 1 and w.player.stops == 0
+
+
+def test_a_recording_of_what_plays_is_never_cut_off_for_another(app, tmp_path):
+    w, rec, spawned = _setup(tmp_path)
+    w.plays(A7, 7)
+    w.client.max_connections = 1
+    rec.jobs.append({"id": "hand", "title": "By hand", "status": "recording", "inplayer": True,
+                     "start": time.time(), "stop": None, "url": A7})
+    job = _due(rec, "Film", A8, 8)
+    _start_now(rec, job)
+    assert "_wins_at" not in job and len(w.toasts) == 1
+
+
+def test_no_room_once_it_stopped_it_waits_as_before(app, tmp_path):
+    from dopeiptv.ui.mw_recording import REC_WAY_S
+    w, rec, spawned, job = _full(tmp_path)
+    w.player.stop_btn = SimpleNamespace(click=lambda: None)   # the stream does not let go
+    job["_wins_at"] = time.time() - 1
+    rec.tick()
+    assert not spawned and job["_way_made"]
+    job["_way_made"] -= REC_WAY_S + 1
+    rec.tick()
+    assert not spawned and job["_win_over"] and len(w.toasts) == 1
+    assert tr("rec_waiting_room") in w._job_item(job)["name"]
+
+
+def test_a_question_that_waits_for_nobody_closes_itself(app):
+    from PyQt6.QtWidgets import QDialog
+
+    from dopeiptv.ui.mw_recording import close_unanswered
+    d = QDialog()
+    close_unanswered(d, time.time() + 60, stay=lambda: False)
+    assert d.exec() == QDialog.DialogCode.Rejected
+    d = QDialog()
+    close_unanswered(d, time.time() - 1)
+    assert d.exec() == QDialog.DialogCode.Rejected
+
+
 def test_without_a_window_to_ask_it_opens_as_before(app, tmp_path):
     w, rec, spawned = _setup(tmp_path)
     w.plays(A7, 7)
@@ -413,6 +549,7 @@ def test_a_full_account_with_a_device_watching_holds_the_recording_until_it_stop
     job = _due(rec, "Film", A8, 8)
     _start_now(rec, job)
     assert not spawned and job["_held"] and len(w.toasts) == 1
+    assert "_wins_at" not in job, "a device holds the room: never cut off for it"
     assert w._home.restream.watched() == ["9"], "the device goes on watching"
     w._rec_go_ahead(job["id"])                      # Record anyway: asked, with the device named
     assert tr("conn_k_server") in w.asked[-1]

@@ -56,7 +56,15 @@ _REC_REASONS = {
     NO_BRIDGE: "rec_reason_no_bridge",
     NO_PRIVATE_FILE: "rec_reason_no_private_file",
     NO_NETWORK: "rec_reason_no_network",
+    RecordingManager.SKIPPED: "rec_reason_kept_watching",
 }
+
+#: How long a scheduled recording on a full account waits for an answer
+#: before it stops what plays here and records (#52, _rec_win).
+REC_WINS_S = 30.0
+#: After what played was stopped, how long the account may take to have
+#: room before the recording waits as before (_rec_win).
+REC_WAY_S = 10.0
 
 
 def rec_reason(reason: str) -> str:
@@ -97,6 +105,28 @@ def _window_live(win, stream_id) -> str:
     return win.client.live_url(stream_id, "ts") or ""
 
 
+def close_unanswered(dialog, until: float | None, stay=None) -> None:
+    """*dialog* closed with no answer at *until* (a time.time()), or as
+    soon as *stay* returns False - looked at twice a second while it is
+    open (a question that waits for nobody: _rec_win_ask)."""
+    if until is None and stay is None:
+        return
+    timer = QTimer(dialog)
+    timer.setInterval(500)
+
+    def look() -> None:
+        try:
+            over = ((until is not None and time.time() >= until)
+                    or (stay is not None and not stay()))
+        except Exception:
+            over = True
+        if over:
+            timer.stop()
+            dialog.reject()
+    timer.timeout.connect(look)
+    timer.start()
+
+
 class _RecordingMixin(_TimeshiftMixin):
     """MainWindow mixin: recording, scheduling and timeshift/catch-up controls."""
     def _job_item(self, j: dict) -> dict:
@@ -111,12 +141,13 @@ class _RecordingMixin(_TimeshiftMixin):
                 else datetime.fromtimestamp(j["stop"]).strftime("%H:%M"))
         name = f"[{label}] {j['title']}  ({start} – {stop})"
         # Why it failed, where it failed - a bare [Failed] said nothing.
-        if j["status"] == "failed" and j.get("error"):
+        if j["status"] in ("failed", "cancelled") and j.get("error"):
             name += f"  —  {rec_reason(j['error'])}"
-        # Due, and waiting for room on the account (_rec_may_open).
+        # Due, and waiting for room on the account (_rec_may_open) - or,
+        # on a full account, about to stop what plays (_rec_win).
         held = bool(j.get("_held")) and not j.get("_elsewhere")
         if j["status"] == "scheduled" and held:
-            name += f"  —  {tr('rec_waiting_room')}"
+            name += f"  —  {self._rec_wait_words(j)}"
         # The server's (or another computer's): it records it, not this window.
         where = rec_where(j)
         if where:
@@ -231,7 +262,8 @@ class _RecordingMixin(_TimeshiftMixin):
 
     def _choice_dialog(self, title: str, message: str,
                        options: list[tuple[str, str]],
-                       dont_ask_setting: str | None = None) -> int | None:
+                       dont_ask_setting: str | None = None,
+                       until: float | None = None, stay=None) -> int | None:
         """A compact, themed confirmation dialog (ui/message_box.py). *options*
         is a list of (label, kind) where kind is "primary"/"normal"/"danger";
         returns the index of the clicked option, or None if dismissed. Enter
@@ -246,18 +278,25 @@ class _RecordingMixin(_TimeshiftMixin):
         While the phone remote does something (mw_phone), the question is
         the phone's: asked there in the same words with the same choices,
         never left waiting on this screen with nobody at it. In TV mode it
-        is TV mode's (mw_tv's _tv_ask): large, answered with the remote."""
+        is TV mode's (mw_tv's _tv_ask): large, answered with the remote.
+
+        *until* (a time.time()) closes it with no answer then, and *stay*,
+        asked twice a second, sooner once it returns False - a question
+        that waits for nobody (_rec_win_ask)."""
         ask = getattr(self, "_phone_ask_hook", None)
         if ask is not None:
             return ask(title, message, options, dont_ask_setting)
         tv_ask = getattr(self, "_tv_ask", None)
         if getattr(self, "_tv_on", False) and callable(tv_ask):
-            return tv_ask(title, message, options, dont_ask_setting)
+            if until is None and stay is None:
+                return tv_ask(title, message, options, dont_ask_setting)
+            return tv_ask(title, message, options, dont_ask_setting, until=until, stay=stay)
         kind = (message_box.WARNING if any(k == message_box.DANGER for _l, k in options)
                 else message_box.QUESTION)
         d = message_box.MessageDialog(self, title, message, kind=kind, options=options,
                                       default=message_box.enter_index(options), escape=None)
         dont = d.add_check(tr("dont_show_again")) if dont_ask_setting else None
+        close_unanswered(d, until, stay)
         idx = message_box.run(d)
         if dont is not None and dont.isChecked() and idx is not None:
             self.settings.setValue(dont_ask_setting, "true")
@@ -690,9 +729,159 @@ class _RecordingMixin(_TimeshiftMixin):
         if why is None:
             self._rec_dl_room(j)
             return RecordingManager.OPEN
-        if not j.get("_held"):
+        win = self._rec_win(j, why)
+        if win is not None:
+            return win
+        if not j.get("_held") or j.pop("_win_tell", False):
             self._rec_note_held(j)
         return RecordingManager.HOLD
+
+    # -- a full account: the recording wins after 30 s (#52) --------------------------
+
+    def _rec_wait_words(self, j: dict) -> str:
+        """What a held recording's row says: waiting for room, or when it
+        stops what plays and records (_rec_win)."""
+        at = j.get("_wins_at")
+        if at is not None and not j.get("_win_over"):
+            return tr("rec_wins_row", time=time.strftime("%H:%M:%S", time.localtime(at)))
+        return tr("rec_waiting_room")
+
+    def _rec_win(self, j: dict, why: tuple) -> str | None:
+        """A scheduled recording due while every connection the account
+        gives the app is taken (a limit known or set - core/connections),
+        and what plays here - the player, its buffer, multiview's cells -
+        holds the one it would need: asked once, with a deadline of
+        REC_WINS_S (_rec_win_ask); no answer, or Record now, and what plays
+        stops as Stop stops it (_rec_make_way) and the recording opens its
+        connection; Keep watching skips it (RecordingManager.skip). What
+        played stays stopped once it is over. HOLD while that runs, OPEN
+        once there is room, None where it does not apply - an unknown
+        limit, room left that the source keeps its recordings off
+        (core/connections.rec_held_alone), a box's tuners, a device or a
+        cast holding the room, a recording made from the player: held as
+        before, with Record anyway."""
+        if j.get("_win_over"):
+            return None
+        v, t, unknown, *_rest = why
+        if "_wins_at" not in j:
+            if v is None or t is not None or unknown:
+                return None             # not full by the count: held as before
+            if any(k.get("inplayer") and k.get("status") == "recording" for k in self.rec.jobs):
+                return None             # a recording of what plays: never cut off for another
+            if self._rec_held_why(j, give_way=True) is not None:
+                return None             # stopping what plays here would make no room
+            j["_wins_at"] = time.time() + REC_WINS_S
+            log.info("record: %s - every connection taken; what plays stops in %d s "
+                     "unless the person keeps watching", for_log(j.get("title")), REC_WINS_S)
+            self._rec_win_tell(j)
+            QTimer.singleShot(0, partial(self._rec_win_ask, str(j.get("id") or "")))
+            return RecordingManager.HOLD
+        now = time.time()
+        made = j.get("_way_made")
+        if made is None:
+            if j.get("_win_asking") and not j.get("_win_now"):
+                return RecordingManager.HOLD    # its question decides, until its deadline
+            if not j.get("_win_now") and now < float(j["_wins_at"]):
+                return RecordingManager.HOLD
+            j["_way_made"] = now
+            self._rec_make_way(j)
+            if self._rec_held_why(j) is None:
+                self._rec_dl_room(j)
+                log.info("record: %s - what played stopped, recording", for_log(j.get("title")))
+                return RecordingManager.OPEN
+            QTimer.singleShot(1000, self.rec.tick)  # the stream lets go a moment later
+            return RecordingManager.HOLD
+        if now - float(made) < REC_WAY_S:
+            return RecordingManager.HOLD
+        j["_win_over"] = j["_win_tell"] = True
+        log.info("record: %s - still no room once what played stopped: it waits",
+                 for_log(j.get("title")))
+        return None
+
+    def _rec_win_words(self, j: dict) -> str:
+        at = time.strftime("%H:%M:%S", time.localtime(float(j.get("_wins_at") or time.time())))
+        return tr("rec_wins_body", title=str(j.get("title") or ""), time=at)
+
+    def _rec_win_tell(self, j: dict) -> None:
+        """Said where nobody may be at the computer's question: the status
+        line, the picture's corner in full screen, the phone remote's page
+        (its Recordings offer both answers)."""
+        text = self._rec_win_words(j)
+        self._flash_status("● " + text, int(REC_WINS_S * 1000))
+        p = getattr(self, "player", None)
+        if getattr(self, "_player_fs", False) and p:
+            p.set_overlay_info(text)
+        self._phone_notice = (text, time.monotonic() + REC_WINS_S,
+                              getattr(p, "current_url", None))
+
+    def _rec_win_ask(self, job_id: str) -> None:
+        """The question, until the recording's deadline: Record now (the
+        default) or Keep watching. Closed with no answer before then, the
+        countdown goes on."""
+        j = next((k for k in self.rec.jobs if k.get("id") == job_id), None)
+        if j is None or j.get("status") != "scheduled" or "_wins_at" not in j:
+            return
+        until = float(j["_wins_at"])
+        j["_win_asking"] = True
+        try:
+            idx = self._choice_dialog(
+                tr("rec_wins_title"), self._rec_win_words(j),
+                [(tr("rec_wins_now"), "primary"), (tr("rec_wins_keep"), "normal")],
+                until=until, stay=lambda: (j.get("status") == "scheduled"
+                                           and "_way_made" not in j and not j.get("_win_over")))
+        finally:
+            j.pop("_win_asking", None)
+        if j.get("status") != "scheduled" or "_way_made" in j or j.get("_win_over"):
+            return
+        if idx == 1:
+            self._rec_keep_watching(job_id)
+        elif idx == 0 or time.time() >= until - 0.5:
+            self._rec_win_now(job_id)
+        else:
+            self.rec.tick()             # closed early: its deadline still holds
+
+    def _rec_win_now(self, job_id: str) -> bool:
+        """Record now - the question's, the phone's: what plays stops at
+        once, not at the deadline."""
+        j = next((k for k in self.rec.jobs if k.get("id") == job_id), None)
+        if (j is None or j.get("status") != "scheduled" or "_wins_at" not in j
+                or j.get("_win_over")):
+            return False
+        log.info("record: %s - record now: the person said so", for_log(j.get("title")))
+        j["_win_now"] = True
+        self.rec.tick()
+        return True
+
+    def _rec_keep_watching(self, job_id: str) -> bool:
+        """Keep watching: the recording is skipped, its row says why."""
+        j = next((k for k in self.rec.jobs if k.get("id") == job_id), None)
+        if j is None or "_wins_at" not in j or "_way_made" in j:
+            return False
+        if not self.rec.skip(job_id):
+            return False
+        hub_of(self).post(tr("rec_skipped", title=str(j.get("title") or "")), ms=6000)
+        self._phone_notice = None
+        return True
+
+    def _rec_make_way(self, j: dict) -> None:
+        """What plays here on recording *j*'s account stopped for it: the
+        player as its Stop button stops it (the recording of it, the
+        scrobbles and the wake lock end with it), multiview closed when a
+        cell plays from that account. Nothing started again afterwards."""
+        try:
+            listed, key = self._conn_by_account(self._conn_uses(),
+                                                str(j.get("source") or "") or self._conn_source())
+        except Exception as e:
+            log.debug("record: what plays not counted: %s", e)
+            return
+        kinds = {u.kind for u in listed if not u.source or u.source == key}
+        p = getattr(self, "player", None)
+        if kinds & {"player", "buffer"} and p is not None and getattr(p, "current_url", None):
+            log.info("record: %s - the player stopped for it", for_log(j.get("title")))
+            p.stop_btn.click()
+        if "multiview" in kinds and getattr(self, "_multiview_win", None) is not None:
+            log.info("record: %s - multiview closed for it", for_log(j.get("title")))
+            self._close_multiview()
 
     def _rec_dl_room(self, j: dict) -> None:
         """A recording about to open its own connection: a download on its
@@ -774,13 +963,14 @@ class _RecordingMixin(_TimeshiftMixin):
         self._warn_pause_while_recording()
         return True
 
-    def _rec_held_why(self, j: dict) -> tuple | None:
+    def _rec_held_why(self, j: dict, give_way: bool = False) -> tuple | None:
         """Why recording *j* over a connection of its own would be one too
         many now - (the account's Verdict or None, the box's tuners' Verdict
         or None, whether the account's limit is unknown while the app holds
         a connection to it already, whether its source keeps its recordings
         off another connection - core/connections.rec_held_alone) - or None
-        when there is room."""
+        when there is room. *give_way*: as it would be once what plays here
+        - the player and multiview - let go (_rec_win)."""
         uses_of = getattr(self, "_conn_uses", None)
         by_account = getattr(self, "_conn_by_account", None)
         if not callable(uses_of) or not callable(by_account):
@@ -791,7 +981,8 @@ class _RecordingMixin(_TimeshiftMixin):
         src = str(j.get("source") or "") or self._conn_source()
         try:
             self._conn_seen()
-            uses = list(uses_of())
+            uses = (list(uses_of()) if not give_way else
+                    [u for u in uses_of(free_player=True) if u.kind != "multiview"])
             # Recordings being given their address open theirs a moment later.
             uses += [Use("recording", str(k.get("source") or ""))
                      for k in self.rec.jobs if k is not j
@@ -845,6 +1036,8 @@ class _RecordingMixin(_TimeshiftMixin):
         j = next((k for k in self.rec.jobs if k.get("id") == job_id), None)
         if j is None or j.get("status") != "scheduled" or not j.get("_held"):
             return                      # started, cancelled or over meanwhile
+        if self._rec_win_now(job_id):
+            return                      # about to stop what plays: now, not one more connection
         why = self._rec_held_why(j)
         if why is None:
             self.rec.tick()             # room now: it starts as it is

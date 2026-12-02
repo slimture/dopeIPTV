@@ -1461,15 +1461,20 @@ class _TvMixin:
     # -- the app's questions, as TV mode asks them ----------------------------------------------
 
     def _tv_ask(self, title: str, message: str, options: list,
-                dont_ask_setting: str | None = None) -> int | None:
+                dont_ask_setting: str | None = None,
+                until: float | None = None, stay=None) -> int | None:
         """A question while TV mode is on (_choice_dialog's, Record's), as
         TV mode shows it (tv_widgets.TvAsk): large, over its full screen in
         a window of its own, answered with the arrows, OK and Back - the
         keyboard's, a pad's, LIRC's and the phone's alike (_tv_input). The
         same words and choices; Back is no answer, as closing the window
-        is; a "Don't show this again" turned on stores its key."""
+        is; a "Don't show this again" turned on stores its key; *until* and
+        *stay* as _choice_dialog's."""
         from .tv_widgets import TvAsk
         d = TvAsk(self, title, message, list(options), dont=bool(dont_ask_setting))
+        # A question that waits for nobody closes by itself (_rec_win_ask).
+        from .mw_recording import close_unanswered
+        close_unanswered(d, until, stay)
         idx: int | None = None
         try:
             d.exec()
