@@ -7,9 +7,11 @@ suite can import it anywhere.
 """
 from __future__ import annotations
 
+import ctypes
 import glob
 import os
 import sys
+from typing import Any
 
 from .player_exec import system_program
 
@@ -98,6 +100,77 @@ def setup_opengl() -> None:
     from PyQt6.QtWidgets import QApplication
 
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+
+
+GWL_STYLE = -16
+WS_POPUP = 0x80000000
+WS_BORDER = 0x00800000
+#: SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+#: | SWP_NOOWNERZORDER: the style read again, nothing else touched.
+FRAME_CHANGED = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020 | 0x0200
+
+
+def with_border(style: int) -> int | None:
+    """A full screen window's style with a thin border, or None where it
+    needs none: not Qt's full screen popup (not made so yet, or left), or
+    the border already there."""
+    low = style & 0xFFFFFFFF
+    if not low & WS_POPUP or low & WS_BORDER:
+        return None
+    return style | WS_BORDER
+
+
+def _user32() -> Any:
+    """user32 with the types the border's calls need, None where there is
+    none (any other system)."""
+    try:
+        lib = ctypes.WinDLL("user32", use_last_error=True)  # type: ignore[attr-defined]
+    except (AttributeError, OSError):
+        return None
+    hwnd, ptr, num = ctypes.c_void_p, ctypes.c_ssize_t, ctypes.c_int
+    for name, args, res in (
+            ("GetWindowLongPtrW", (hwnd, num), ptr),
+            ("SetWindowLongPtrW", (hwnd, num, ptr), ptr),
+            ("GetWindowLongW", (hwnd, num), ctypes.c_long),
+            ("SetWindowLongW", (hwnd, num, ctypes.c_long), ctypes.c_long),
+            ("SetWindowPos", (hwnd, hwnd, num, num, num, num, ctypes.c_uint), num)):
+        fn = getattr(lib, name, None)
+        if fn is not None:
+            fn.argtypes, fn.restype = args, res
+    return lib
+
+
+def border_in_full_screen(hwnd: int, user32: Any = None) -> bool:
+    """Give a full screen window a border of one pixel, as Qt's own
+    `HasBorderInFullScreen` does (PyQt6 does not reach it): with its
+    picture swapped by a thread of its own, a borderless window that covers
+    the screen is taken by Windows for an exclusive full screen one on some
+    drivers, and the menus, tooltips and dialogs the app opens over it are
+    then never seen (#68; Qt's "Fullscreen OpenGL Based Windows"). Qt puts
+    its saved style back as the window leaves full screen, so the border
+    goes with it. True once the border was put on; False off Windows, with
+    no window, when the window is not Qt's full screen popup yet or the
+    border is there already, or when a call failed - never raises."""
+    if not hwnd:
+        return False
+    if user32 is None:
+        if sys.platform != "win32":
+            return False
+        user32 = _user32()
+        if user32 is None:
+            return False
+    try:
+        get = getattr(user32, "GetWindowLongPtrW", None)
+        put = getattr(user32, "SetWindowLongPtrW", None)
+        if get is None or put is None:
+            get, put = user32.GetWindowLongW, user32.SetWindowLongW
+        style = with_border(int(get(hwnd, GWL_STYLE)))
+        if style is None:
+            return False
+        put(hwnd, GWL_STYLE, style)
+        return bool(user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, FRAME_CHANGED))
+    except (AttributeError, OSError, TypeError, ValueError, ctypes.ArgumentError):
+        return False
 
 
 class WakeLockWindows:

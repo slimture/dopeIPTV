@@ -43,6 +43,14 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   "30 Rock (2006)" (#67). An episode is no longer looked up on TMDB or
   scrobbled as a film under its show's name: it gets a frame of its own,
   and the column under the video shows its show's details.
+- On some Windows computers the right-click menu and the tooltips did
+  not show over the picture in full screen (#68). With the picture drawn
+  on its own thread, Windows took the borderless window that covers the
+  screen for an exclusive full screen one, and nothing the app opened
+  over it was seen. A window in full screen now has a border of one
+  pixel while the picture has its own thread, as Qt itself does for
+  this; it goes again as the window leaves full screen. Linux and macOS
+  are unchanged.
 
 ## [1.7.2]
 

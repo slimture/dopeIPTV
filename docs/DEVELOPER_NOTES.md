@@ -123,6 +123,18 @@ items - to the row under that item, whose own menu then opened (on
 Wayland, where the compositor puts the pointer on the window under the
 menu as it goes).
 
+On Windows a window in full screen whose picture has its own thread gets
+a border of one pixel (`WindowChanges.changeEvent`,
+`core/platform_windows.border_in_full_screen`). Without it, some drivers
+(an AMD Radeon in #68) took the borderless window that covers the screen,
+with a GL child window swapping on its own, for an exclusive full screen
+one, and the menus and tooltips - windows of their own - were never seen
+over it. It is what Qt's own `HasBorderInFullScreen` does ("Fullscreen
+OpenGL Based Windows" in Qt's Windows notes), which PyQt6 does not
+reach; Qt puts its saved style back as the window leaves full screen, so
+the border goes with it. The window-thread surface is left as it was: the
+report's machine showed menus with it.
+
 Switched off (Settings > Picture & sound, or `DOPEIPTV_VIDEO_THREAD=0`), or
 when the own thread cannot start (no threaded OpenGL, no GL context or render
 context, no frame shown), the old surface takes over: `_MpvGLWidget`
