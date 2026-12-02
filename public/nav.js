@@ -1765,3 +1765,91 @@ window.iptvCopyButtons(document);
   fit();
   if (phone.addEventListener) { phone.addEventListener("change", fit); } else { phone.addListener(fit); }
 })();
+
+/* The Apple app's pictures (/apple/, render.jq apple_gallery): a click
+   opens the picture as large as the window lets it, over the page, in the
+   theme it is shown in - the next and the one before it with the buttons,
+   the arrow keys or a swipe; Escape, the close button or a click beside it
+   closes. Without this file, or a browser without <dialog>, or with a
+   modifier key, the link opens the file itself. */
+(function () {
+  "use strict";
+  var gallery = document.querySelector(".ap-gallery");
+  var links = gallery ? gallery.querySelectorAll("a.ap-shot[href]") : [];
+  if (!links.length || typeof HTMLDialogElement !== "function") { return; }
+  var svg = function (d) {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="' + d + '"/></svg>';
+  };
+  var dlg = document.createElement("dialog");
+  dlg.className = "ap-view";
+  var fig = document.createElement("figure");
+  fig.className = "ap-view-fig";
+  var img = document.createElement("img");
+  img.decoding = "async";
+  fig.appendChild(img);
+  function button(cls, label, d) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = cls;
+    b.setAttribute("aria-label", label);
+    b.title = label;
+    b.innerHTML = svg(d);
+    return b;
+  }
+  var close = button("ap-view-x", gallery.getAttribute("data-close") || "Close", "M6 6l12 12M18 6 6 18");
+  var prev = button("ap-view-prev", gallery.getAttribute("data-prev") || "Previous", "M15 5l-7 7 7 7");
+  var next = button("ap-view-next", gallery.getAttribute("data-next") || "Next", "M9 5l7 7-7 7");
+  dlg.appendChild(fig);
+  dlg.appendChild(prev);
+  dlg.appendChild(next);
+  dlg.appendChild(close);
+  document.body.appendChild(dlg);
+  var row = null, at = 0;
+  function shots() { return row ? row.querySelectorAll("a.ap-shot[href]") : []; }
+  function show(i) {
+    var list = shots();
+    if (!list.length) { return; }
+    at = (i + list.length) % list.length;
+    var pic = list[at].querySelector("img");
+    // The picture as the page shows it: the dark one in dark mode.
+    img.src = (pic && (pic.currentSrc || pic.src)) || list[at].href;
+    img.alt = pic ? pic.alt : "";
+    prev.hidden = next.hidden = list.length < 2;
+  }
+  for (var i = 0; i < links.length; i++) {
+    links[i].addEventListener("click", function (e) {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) { return; }
+      e.preventDefault();
+      row = this.closest(".ap-row");
+      var list = shots();
+      for (var j = 0; j < list.length; j++) { if (list[j] === this) { at = j; } }
+      show(at);
+      dlg.showModal();
+      close.focus();
+    });
+  }
+  var rtl = document.documentElement.dir === "rtl";
+  prev.addEventListener("click", function () { show(at - 1); });
+  next.addEventListener("click", function () { show(at + 1); });
+  close.addEventListener("click", function () { dlg.close(); });
+  dlg.addEventListener("click", function (e) { if (e.target === dlg || e.target === fig) { dlg.close(); } });
+  dlg.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowRight") { show(at + (rtl ? -1 : 1)); e.preventDefault(); }
+    else if (e.key === "ArrowLeft") { show(at + (rtl ? 1 : -1)); e.preventDefault(); }
+  });
+  var x0 = null;
+  dlg.addEventListener("touchstart", function (e) {
+    x0 = e.touches.length === 1 ? e.touches[0].clientX : null;
+  }, {passive: true});
+  dlg.addEventListener("touchend", function (e) {
+    if (x0 === null || !e.changedTouches.length) { return; }
+    var dx = e.changedTouches[0].clientX - x0;
+    x0 = null;
+    if (Math.abs(dx) > 50) { show(at + ((dx < 0) !== rtl ? 1 : -1)); }
+  }, {passive: true});
+  dlg.addEventListener("close", function () {
+    var list = shots();
+    if (list[at]) { list[at].focus(); }
+    img.removeAttribute("src");
+  });
+})();

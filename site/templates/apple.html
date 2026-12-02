@@ -6,7 +6,7 @@
 <title>{{h:apple_meta_title}}</title>
 <meta name="description" content="{{h:apple_desc}}">
 <link rel="canonical" href="{{v:canonical}}">
-{{b:hreflang}}<meta name="theme-color" content="#151517">
+{{b:hreflang}}{{b:banner}}<meta name="theme-color" content="#151517">
 <meta name="robots" content="index,follow">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="dopeIPTV">
@@ -26,14 +26,28 @@
 <main id="top">
   <!-- dopeIPTV for iPhone, iPad and Apple TV: an app of its own, apart from
        the computer app (render.jq page_apple; its words apple_* in
-       site/lang/, whether it is in the App Store yet site/apple.json). -->
+       site/lang/, whether it is in the App Store yet and its pictures
+       site/apple.json). Never the computer app's features here. -->
   <section class="ap-hero">
     <div class="wrap">
       {{b:soon}}
       <h1>{{h:apple_h}}</h1>
       <p class="lede">{{h:apple_lede}}</p>
-{{b:store}}      <div class="ap-art">{{b:art}}</div>
-    </div>
+      <p class="ap-intro">{{h:apple_intro}}</p>
+{{b:store}}    </div>
+  </section>
+
+  <!-- Its pictures per device; nav.js opens one over the page. -->
+  <section class="ap-gallery" aria-labelledby="ap-shots-h" data-close="{{h:tip_close}}" data-prev="{{h:apple_shot_prev}}" data-next="{{h:apple_shot_next}}">
+    <div class="wrap">
+      <h2 class="ap-h2" id="ap-shots-h">{{h:apple_shots_h}}</h2>
+{{b:gallery}}    </div>
+  </section>
+
+  <section class="ap-what" aria-labelledby="ap-does-h">
+    <div class="wrap">
+      <h2 class="ap-h2" id="ap-does-h">{{h:apple_does_h}}</h2>
+{{b:does}}{{b:facts}}    </div>
   </section>
 
   <section class="ap-more">
@@ -41,17 +55,9 @@
       <!-- The waiting list for the test while the app is not in the App
            Store (render.jq apple_waitlist, donate/waitlist.py); the devices
            once it is. -->
-{{b:waitlist}}      <!-- The computer app meanwhile: one way to it. -->
-      <div class="ap-until">
-        <div>
-          <h2>{{h:apple_until_h}}</h2>
-          <p>{{h:apple_until_p}}</p>
-        </div>
-        <a class="btn primary" href="/#download"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>{{h:apple_until_btn}}</a>
-      </div>
-{{b:note}}      <!-- The app's own privacy policy (site/legal/*/apple-privacy.html), the
-           address App Store Connect names. -->
-{{b:privacy}}    </div>
+{{b:waitlist}}      <!-- The app's support and privacy policy, the addresses App Store
+           Connect names; the computer app in one line. -->
+{{b:links}}    </div>
   </section>
 </main>
 

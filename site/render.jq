@@ -67,8 +67,13 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
 # page /apple/, the menu's row; set it there and the same places point to
 # the App Store, and nothing else changes. Only an address on Apple's own
 # store is taken.
-| ((($ARGS.named.apple // [{}])[0] // {}) | .app_store // "" | tostring
+| ((($ARGS.named.apple // [{}])[0] // {}) | if type == "object" then . else {} end) as $APPLE
+| ($APPLE.app_store // "" | tostring
    | if test("^https://apps\\.apple\\.com/[A-Za-z0-9/._~?=&%-]+$") then . else "" end) as $APPLE_STORE
+# Its id in the App Store - digits alone - for Safari's Smart App Banner on
+# the Apple pages, and only once the app is there.
+| ($APPLE.app_id // "" | tostring
+   | if $APPLE_STORE != "" and test("^[0-9]{6,12}$") then . else "" end) as $APPLE_ID
 
 # -- the PHP helpers ---------------------------------------------------------
 
@@ -222,10 +227,14 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
      devices: "<rect x=\"2.5\" y=\"4.5\" width=\"13\" height=\"10\" rx=\"1.8\"/><path d=\"M5.5 18.5h7\"/><rect x=\"16.5\" y=\"8.5\" width=\"5\" height=\"11\" rx=\"1.4\"/>"}[$k];
   def apple_svg($k; $cls):
     "<svg class=\"\($cls)\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\">\(apple_icon($k))</svg>";
-  # "Coming soon" while the app is not in the App Store; once it is, the
-  # store's own button instead (its name, the same in every language).
+  # "In beta - join the test" while the app is not in the App Store, down to
+  # the waiting list's form; once it is, nothing (the store's button says it).
   def apple_soon:
-    if $APPLE_STORE == "" then "<span class=\"ap-soon\">\(t("apple_soon") | h)</span>" else "" end;
+    if $APPLE_STORE == "" then "<a class=\"ap-soon\" href=\"#waitlist\">\(t("apple_beta") | h)</a>" else "" end;
+  # Safari's Smart App Banner on the Apple pages, once the app has its id in
+  # the App Store (apple.json app_id); nothing before.
+  def apple_banner:
+    if $APPLE_ID == "" then "" else "<meta name=\"apple-itunes-app\" content=\"app-id=\($APPLE_ID | h)\">\n" end;
   # The front page's line under the computer app's download: "New app" -
   # or, once it is there, "App Store" - the devices' names and, while the
   # test is open, "Join the test", to the Apple app's page. Never "Coming
@@ -244,8 +253,12 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
        elif $current == "features" then "/features/"
        elif $current == "transparency" then "/transparency/"
        elif $current == "apple" then "/apple/"
+       elif $current == "apple-support" then "/apple/support/"
+       elif ($L.paths[$current] // null) != null then $L.paths[$current]
        elif ($L.pages | index($current)) != null then "/\($current)/"
        else "/" end) as $self
+    # The Apple app's pages mark its row in the menu, whichever of them.
+    | (if ($current | IN("apple", "apple-support", "apple-privacy")) then "apple" else $current end) as $current
     | [[$base + "#features", t("nav_features"), "features"],
        [$base + "#download", t("nav_download"), ""],
        ["/help/", t("nav_help"), "help"]] as $links
@@ -787,40 +800,92 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
 
 # -- apple/index.php: dopeIPTV for iPhone, iPad and Apple TV ----------------
 # The Apple app's own page, apart from the computer app's: what it is, its
-# three devices, and the computer app meanwhile. Its words are apple_* in
-# site/lang/; whether it is in the App Store yet, site/apple.json.
+# pictures, what it does, that it is private, what you need, the waiting
+# list for its test, and its support. Its words are apple_* in site/lang/;
+# whether it is in the App Store yet, and its pictures, site/apple.json.
+# Never the computer app's features: they are two programs.
 
-  # The three devices drawn in the site's own colours (style.css .ap-art):
-  # a TV with the app's start on it, an iPad of posters before it on the
-  # left and an iPhone playing on the right - no picture of Apple's, only
-  # shapes.
-  def apple_art:
-    "<svg class=\"ap-art-svg\" viewBox=\"0 0 640 360\" role=\"img\" aria-label=\"iPhone, iPad, Apple TV\" focusable=\"false\">"
-    + "<defs><linearGradient id=\"apGlow\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" class=\"ap-g1\"/><stop offset=\"1\" class=\"ap-g2\"/></linearGradient></defs>"
-    # The TV and the box under it.
-    + "<rect class=\"ap-body\" x=\"110\" y=\"10\" width=\"420\" height=\"250\" rx=\"16\"/>"
-    + "<rect class=\"ap-scr\" x=\"122\" y=\"22\" width=\"396\" height=\"226\" rx=\"8\"/>"
-    + "<rect fill=\"url(#apGlow)\" x=\"140\" y=\"40\" width=\"176\" height=\"100\" rx=\"9\"/>"
-    + "<path class=\"ap-play\" d=\"M220 74v32l26-16z\"/>"
-    + "<rect class=\"ap-row ap-row-1\" x=\"332\" y=\"48\" width=\"150\" height=\"11\" rx=\"5.5\"/>"
-    + "<rect class=\"ap-row\" x=\"332\" y=\"72\" width=\"168\" height=\"8\" rx=\"4\"/>"
-    + "<rect class=\"ap-row\" x=\"332\" y=\"90\" width=\"130\" height=\"8\" rx=\"4\"/>"
-    + "<rect class=\"ap-live\" x=\"332\" y=\"114\" width=\"38\" height=\"16\" rx=\"8\"/>"
-    + ([range(5) as $i | "<rect class=\"ap-tile\(if $i == 1 then " ap-tile-on" else "" end)\" x=\"\(140 + $i * 74)\" y=\"156\" width=\"64\" height=\"76\" rx=\"8\"/>"] | add)
-    + "<rect class=\"ap-body\" x=\"284\" y=\"272\" width=\"72\" height=\"18\" rx=\"6\"/>"
-    # The iPad, in front on the left: posters.
-    + "<rect class=\"ap-gap\" x=\"20\" y=\"126\" width=\"204\" height=\"156\" rx=\"18\"/>"
-    + "<rect class=\"ap-body ap-front\" x=\"22\" y=\"128\" width=\"200\" height=\"152\" rx=\"16\"/>"
-    + "<rect class=\"ap-scr\" x=\"32\" y=\"138\" width=\"180\" height=\"132\" rx=\"8\"/>"
-    + ([range(6) as $i | "<rect class=\"ap-tile\(if $i == 4 then " ap-tile-on" else "" end)\" x=\"\(42 + ($i % 3) * 56)\" y=\"\(148 + (($i / 3) | floor) * 60)\" width=\"48\" height=\"52\" rx=\"6\"/>"] | add)
-    # The iPhone, in front on the right: what plays, and the list under it.
-    + "<rect class=\"ap-gap\" x=\"466\" y=\"146\" width=\"112\" height=\"208\" rx=\"24\"/>"
-    + "<rect class=\"ap-body ap-front\" x=\"468\" y=\"148\" width=\"108\" height=\"204\" rx=\"22\"/>"
-    + "<rect class=\"ap-scr\" x=\"477\" y=\"157\" width=\"90\" height=\"186\" rx=\"15\"/>"
-    + "<rect fill=\"url(#apGlow)\" x=\"486\" y=\"176\" width=\"72\" height=\"46\" rx=\"7\"/>"
-    + "<path class=\"ap-play\" d=\"M517 191v16l13-8z\"/>"
-    + ([range(4) as $i | "<rect class=\"ap-row\" x=\"486\" y=\"\(236 + $i * 22)\" width=\"\([64, 52, 58, 46][$i])\" height=\"8\" rx=\"4\"/>"] | add)
-    + "</svg>";
+  # A picture's file, as apple.json names it: under /apple/shots/ alone, a
+  # name of plain characters, an image's ending - else none.
+  def apple_shot_path:
+    if type == "string" and test("^/apple/shots/[A-Za-z0-9_-][A-Za-z0-9._-]{0,80}\\.(png|jpe?g|webp)$")
+       and (test("\\.\\.") | not) then . else null end;
+  # Its pictures per device (apple.json shots: Apple TV 16:9, iPad and
+  # iPhone as they are held), each a link to the file - full size without
+  # script, over the page with it (nav.js) - in the reader's theme, light
+  # or dark. A device with none yet shows empty frames of its shape.
+  def apple_gallery:
+    ($APPLE.shots // {} | if type == "object" then . else {} end) as $SH
+    | ($APPLE.slots // 3 | if type == "number" and . >= 1 and . <= 6 then floor else 3 end) as $SLOTS
+    | [[["tv", "Apple TV", "tv"], ["ipad", "iPad", "tablet"], ["iphone", "iPhone", "phone"]][]
+       | . as [$k, $name, $icon]
+       | {k: $k, name: $name, icon: $icon,
+          shots: [($SH[$k] // [] | if type == "array" then . else [] end)[]
+                  | select(type == "object")
+                  | {light: (.light | apple_shot_path), dark: (.dark | apple_shot_path),
+                     alt: (.alt // "" | if type == "string" then . else "" end)}
+                  | select(.light != null)]}] as $groups
+    | ([$groups[].shots | length] | add) as $total
+    | (if $total == 0 then "      <p class=\"ap-shots-soon\">\(t("apple_shots_soon") | h)</p>\n" else "" end)
+      + ([$groups[] as $g
+          | "      <div class=\"ap-group ap-group-\($g.k)\">\n"
+            + "        <h3 class=\"ap-group-h\">\(apple_svg($g.icon; ""))\($g.name)</h3>\n"
+            + "        <ul class=\"ap-row\">\n"
+            + (if ($g.shots | length) == 0 then
+                 [range($SLOTS) | "          <li class=\"ap-slot\" aria-hidden=\"true\"><span class=\"ap-frame\">\(apple_svg($g.icon; "ap-slot-ic"))</span></li>\n"] | add
+               else
+                 [$g.shots | to_entries[] | .key as $i | .value as $s
+                  | (if $s.alt != "" then t($s.alt)
+                     else t("apple_shot_alt") | gsub("%DEVICE%"; $g.name) | gsub("%N%"; fmt_count($i + 1)) end | h) as $alt
+                  | "          <li><a class=\"ap-shot\" href=\"\($s.light | h)\"><span class=\"ap-frame\"><picture>"
+                    + (if $s.dark != null then "<source srcset=\"\($s.dark | h)\" media=\"(prefers-color-scheme: dark)\">" else "" end)
+                    + "<img src=\"\($s.light | h)\" alt=\"\($alt)\" loading=\"lazy\" decoding=\"async\"></picture></span></a></li>\n"] | add
+               end)
+            + "        </ul>\n"
+            + "      </div>\n"] | add);
+  # What it does, in the app's own words for the App Store - each with an
+  # icon drawn as the menu's are (README, "One look everywhere").
+  def apple_does:
+    {live: apple_icon("tv"),
+     guide: "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2.4\"/><path d=\"M3 9.5h18M8.5 9.5V20M14.5 9.5V20\"/>",
+     library: "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2.4\"/><path d=\"M7.5 4v16M16.5 4v16M3 9h4.5M3 15h4.5M16.5 9H21M16.5 15H21\"/>",
+     catchup: "<path d=\"M4.2 13A8 8 0 1 0 6.6 6.3\"/><path d=\"M4 3.8v4.4h4.4\"/><path d=\"M12 8.5V12l2.6 1.8\"/>",
+     icloud: "<path d=\"M7.2 18.5h9.6a4.1 4.1 0 0 0 .5-8.2 5.6 5.6 0 0 0-10.7 1.4 3.4 3.4 0 0 0 .6 6.8z\"/>",
+     search: "<circle cx=\"11\" cy=\"11\" r=\"6.5\"/><path d=\"m16 16 4.5 4.5\"/>",
+     providers: "<rect x=\"4\" y=\"4\" width=\"16\" height=\"6.5\" rx=\"1.8\"/><rect x=\"4\" y=\"13.5\" width=\"16\" height=\"6.5\" rx=\"1.8\"/><path d=\"M8 7.25h.01M8 16.75h.01\"/>",
+     langs: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M3.5 12h17M12 3.5c2.4 2.5 3.5 5.4 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.4-3.5-8.5S9.6 6 12 3.5z\"/>"} as $IC
+    | "      <ul class=\"ap-does-list\">\n"
+      + ([["live", "guide", "library", "catchup", "icloud", "search", "providers", "langs"][]
+          | "        <li><span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\">\($IC[.])</svg></span><span>\(t("apple_does_" + .) | h)</span></li>\n"]
+         | add)
+      + "      </ul>\n";
+  # Private, and what you need: two short cards side by side.
+  def apple_facts:
+    "      <div class=\"ap-facts\">\n"
+    + "        <section class=\"ap-fact\" aria-labelledby=\"ap-private-h\">\n"
+    + "          <span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\"><rect x=\"5\" y=\"10.5\" width=\"14\" height=\"10\" rx=\"2.2\"/><path d=\"M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5\"/></svg></span>\n"
+    + "          <h2 id=\"ap-private-h\">\(t("apple_private_h") | h)</h2>\n"
+    + "          <p>\(t("apple_private_p") | h)</p>\n"
+    + "          <p class=\"ap-fact-more\"><a href=\"/apple/privacy/\">\(t("apple_privacy_link") | h)</a></p>\n"
+    + "        </section>\n"
+    + "        <section class=\"ap-fact\" aria-labelledby=\"ap-need-h\">\n"
+    + "          <span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\"><circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 11v5.5M12 7.6h.01\"/></svg></span>\n"
+    + "          <h2 id=\"ap-need-h\">\(t("apple_need_h") | h)</h2>\n"
+    + "          <p>\(t("apple_need_p") | h)</p>\n"
+    + "        </section>\n"
+    + "      </div>\n";
+  # At the page's end: the app's support and its privacy policy - the
+  # addresses App Store Connect is given - and the computer app, one line.
+  def apple_links:
+    def card($href; $label; $icon):
+      "          <a class=\"ap-link\" href=\"\($href)\"><span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\">\($icon)</svg></span><span class=\"ap-link-t\">\($label | h)</span><svg class=\"ap-link-arr\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 12h13M13 7l5 5-5 5\"/></svg></a>\n";
+    "      <nav class=\"ap-links\" aria-label=\"\(t("apple_short") | h)\">\n"
+    + card("/apple/support/"; t("apple_support_link");
+        "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 17.2h.01\"/>")
+    + card("/apple/privacy/"; t("apple_privacy_link");
+        "<path d=\"M12 3.5 5 6.2v5.3c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6.2z\"/><path d=\"m9.2 12.2 2 2 3.8-4\"/>")
+    + "      </nav>\n"
+    + "      <p class=\"ap-computer\">\(t("apple_computer_q") | h) <a href=\"/#download\">\(t("apple_computer_a") | h)</a></p>\n";
   # The waiting list for the test (TestFlight), while the app is not in
   # the App Store: a form that works without JavaScript, posted to the
   # service (donate/waitlist.py), which answers with this same page - the
@@ -863,17 +928,41 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     "/apple/" as $path
     | $tpl
     | expand(common + {canonical: (url($path; $lang) | h)};
-        {hreflang: hreflang($path), nav: nav("apple"), soon: apple_soon, art: apple_art,
-         waitlist: apple_waitlist,
+        {hreflang: hreflang($path), nav: nav("apple"), banner: apple_banner, soon: apple_soon,
+         gallery: apple_gallery, does: apple_does, facts: apple_facts,
+         waitlist: apple_waitlist, links: apple_links,
          # In the App Store: the way there. Until then the waiting list,
-         # under the headline - the form itself is below the picture, where
-         # nobody saw it; the button goes down to it (#waitlist, no script).
+         # under the headline - the form itself is further down the page;
+         # the button goes down to it (#waitlist, no script).
          store: (if $APPLE_STORE == "" then
            "      <div class=\"cta-row\"><a class=\"btn primary\" href=\"#waitlist\"><svg class=\"btn-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 5v13m0 0-5-5m5 5 5-5\"/></svg>\(t("wl_join") | h)</a></div>\n"
            else
-           "      <div class=\"cta-row\"><a class=\"btn primary\" href=\"\($APPLE_STORE | h)\" rel=\"noopener\">App Store</a></div>\n" end),
-         note: (if $APPLE_STORE == "" then "      <p class=\"ap-note\">\(t("apple_store_note") | h)</p>\n" else "" end),
-         privacy: "      <p class=\"ap-legal\"><a href=\"/apple/privacy/\">\(t("apple_privacy_link") | h)</a></p>\n"});
+           "      <div class=\"cta-row\"><a class=\"btn primary\" href=\"\($APPLE_STORE | h)\" rel=\"noopener\">\(t("apple_store_btn") | h)</a></div>\n" end)});
+
+# -- apple/support/: the Apple app's support ---------------------------------
+# The address App Store Connect is given as the app's Support URL (Apple asks
+# for one): how to begin, the common questions, how to report a problem from
+# the app, how to reach us. Its words are aps_* in site/lang/; a word the app
+# shows on screen is *marked* there and drawn in bold, as the app names it in
+# that language.
+
+  def aps_words($k): t($k) | h | gsub("\\*(?<w>[^*]+)\\*"; "<b>\(.w)</b>");
+  def page_apple_support:
+    "/apple/support/" as $path
+    | "<a href=\"mailto:\($EMAIL | h)\">\($EMAIL | h)</a>" as $mail
+    | $tpl
+    | expand(common + {canonical: (url($path; $lang) | h)};
+        {hreflang: hreflang($path), nav: nav("apple-support"), banner: apple_banner,
+         steps: ([range(1; 4) as $i
+           | "          <li><span class=\"aps-n\" aria-hidden=\"true\">\(fmt_count($i))</span><p>\(aps_words("aps_step\($i)"))</p></li>\n"] | add),
+         more: aps_words("aps_start_more"),
+         faq: ([range(1; 5) as $i
+           | "        <details class=\"help-item\" id=\"q\($i)\">\n"
+             + "          <summary><h3>\(t("aps_q\($i)") | h)</h3></summary>\n"
+             + "          <div class=\"help-a\"><p>\(aps_words("aps_a\($i)"))</p></div>\n"
+             + "        </details>\n"] | add),
+         report: aps_words("aps_report_p"),
+         contact: (t("aps_contact_p") | h | gsub("%EMAIL%"; $mail))});
 
 # -- 404.php --------------------------------------------------------------------
 
@@ -1050,7 +1139,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
 
   def page_sitemap:
     [["/", (if ($R.published_at | truthy) then (try ($R.published_at | tostring | fromdateiso8601) catch null) else null end)],
-     ["/help/", $help_mtime], ["/features/", $help_mtime], ["/apple/", $help_mtime]] as $pages
+     ["/help/", $help_mtime], ["/features/", $help_mtime], ["/apple/", $help_mtime],
+     ["/apple/support/", $help_mtime]] as $pages
     | "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
       + "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n"
       + ([$pages[] as [$path, $ts] | $avail[] as $code
@@ -1091,5 +1181,6 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   elif $page == "sitemap" then page_sitemap
   elif $page == "transparency" then page_transparency
   elif $page == "apple" then page_apple
+  elif $page == "apple-support" then page_apple_support
   elif (($L.pages + ($L.apps // [])) | index($page)) != null then page_legal
   else error("render.jq: unknown page \($page)") end

@@ -1,4 +1,12 @@
 {
-  "_": "dopeIPTV for iPhone, iPad and Apple TV, an app of its own beside the computer one (render.jq, apple_*; /apple/). While app_store is empty the site says it is coming soon: the front page's line over the headline, the page /apple/ and the menu's row. Put the app's App Store address here (https://apps.apple.com/...) and the same three places point there instead - nothing else to change. The waiting list for the test closes then: its form gives way to the devices, and the service (donate/waitlist.py) notes the day it first sees the address and deletes the whole list 183 days later.",
-  "app_store": ""
+  "_": "dopeIPTV for iPhone, iPad and Apple TV, an app of its own beside the computer one (render.jq, apple_*; /apple/ and /apple/support/). While app_store is empty the site says it is in beta and invites to its test: the front page's line over the headline, the page /apple/ and the menu's row. Put the app's App Store address here (https://apps.apple.com/...) and the same three places point there instead - nothing else to change; with its app_id (the digits after id in that address) too, every Apple page also carries Safari's Smart App Banner. The waiting list for the test closes then: its form gives way to the devices, and the service (donate/waitlist.py) notes the day it first sees the address and deletes the whole list 183 days later.",
+  "app_store": "",
+  "app_id": "",
+  "_shots": "The pictures on /apple/, per device: each {light, dark, alt?} - two files under /apple/shots/ (public/apple/shots/, PNG, JPEG or WebP) of one screen, in light and dark mode; alt, a key in site/lang/, else 'dopeIPTV on <device>, picture <n>'. A device with none shows slots empty slots, frames of its shape, until its pictures are here. Each picture opens full size on a click (nav.js), or as a file without script.",
+  "shots": {
+    "tv": [],
+    "ipad": [],
+    "iphone": []
+  },
+  "slots": 3
 }

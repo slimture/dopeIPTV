@@ -1,10 +1,12 @@
 """dopeIPTV for iPhone, iPad and Apple TV on the site (render.jq apple_*,
-site/apple.json, templates/apple.html, style.css .hero-news / .ap-*): an app of
-its own beside the computer app. Until its App Store address is set a
-line over the front page's headline, its page /apple/ and the menu's row
-say it is coming;
-with the address the same places point to the App Store - and only an
-address on Apple's own store is taken. Every language has its words."""
+site/apple.json, templates/apple.html and apple-support.html, style.css
+.hero-news / .ap-* / .aps-*): an app of its own beside the computer app.
+Until its App Store address is set a line over the front page's headline,
+its page /apple/ and the menu's row say it is in beta and invite to its
+test; with the address the same places point to the App Store - and only an
+address on Apple's own store is taken, the Smart App Banner only with its
+id. Its pictures only from /apple/shots/; its support at /apple/support/.
+Every language has its words."""
 import json
 import os
 import re
@@ -19,10 +21,20 @@ SITE = os.path.join(ROOT, "site")
 
 pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="no jq")
 
-KEYS = ["apple_soon", "apple_h", "apple_short",
-        "apple_meta_title", "apple_desc", "apple_lede", "apple_iphone_p", "apple_ipad_p",
-        "apple_tv_p", "apple_until_h", "apple_until_p", "apple_until_btn", "apple_store_note",
-        "apple_news_tag", "apple_news_go", "apple_privacy_link"]
+KEYS = ["apple_beta", "apple_h", "apple_short",
+        "apple_meta_title", "apple_desc", "apple_lede", "apple_intro", "apple_iphone_p", "apple_ipad_p",
+        "apple_tv_p", "apple_news_tag", "apple_news_go", "apple_privacy_link",
+        "apple_shots_h", "apple_shots_soon", "apple_shot_alt", "apple_shot_prev", "apple_shot_next",
+        "apple_does_h", "apple_does_live", "apple_does_guide", "apple_does_library",
+        "apple_does_catchup", "apple_does_icloud", "apple_does_search", "apple_does_providers",
+        "apple_does_langs", "apple_private_h", "apple_private_p", "apple_need_h", "apple_need_p",
+        "apple_support_link", "apple_computer_q", "apple_computer_a", "apple_store_btn",
+        "aps_meta_title", "aps_desc", "aps_h", "aps_lede", "aps_start_h", "aps_step1", "aps_step2",
+        "aps_step3", "aps_start_more", "aps_faq_h", "aps_q1", "aps_a1", "aps_q2", "aps_a2",
+        "aps_q3", "aps_a3", "aps_q4", "aps_a4", "aps_report_h", "aps_report_p",
+        "aps_contact_h", "aps_contact_p"]
+#: What the pages no longer say (the waiting list's "Coming soon" days).
+GONE = ["apple_soon", "apple_until_h", "apple_until_p", "apple_until_btn", "apple_store_note"]
 
 
 def _f(*p):
@@ -39,7 +51,8 @@ def release(tmp_path_factory):
 
 
 def _render(release, page, lang="en", apple=None, tmp=None):
-    tpl = {"index": "index.html", "apple": "apple.html", "sitemap": None}[page]
+    tpl = {"index": "index.html", "apple": "apple.html", "apple-support": "apple-support.html",
+           "sitemap": None}[page]
     args = ["jq", "-n", "-j", "-f", _f("render.jq"),
             "--arg", "page", page, "--arg", "lang", lang, "--arg", "year", "2026",
             "--arg", "sums", "", "--arg", "pics_v", "x", "--arg", "tips", "",
@@ -69,11 +82,20 @@ def test_every_language_has_the_apple_words():
         words = json.load(open(_f("lang", f"{code}.json"), encoding="utf-8"))
         missing = [k for k in KEYS if not str(words.get(k) or "").strip()]
         assert not missing, (code, missing)
+        assert not [k for k in GONE if k in words], code
+        # A word the app shows is marked *so* in the support page's words:
+        # the marks in pairs, so none is left as a star.
+        for k in KEYS:
+            if k.startswith("aps_"):
+                assert words[k].count("*") % 2 == 0, (code, k)
+        assert "%EMAIL%" in words["aps_contact_p"], code
+        assert "%DEVICE%" in words["apple_shot_alt"] and "%N%" in words["apple_shot_alt"], code
 
 
-def test_the_settings_file_says_coming_soon():
+def test_the_settings_file_says_in_beta():
     conf = json.load(open(_f("apple.json"), encoding="utf-8"))
-    assert conf["app_store"] == ""
+    assert conf["app_store"] == "" and conf["app_id"] == ""
+    assert set(conf["shots"]) == {"tv", "ipad", "iphone"}
 
 
 def test_coming_soon_on_the_front_page_its_page_and_the_menu(release, tmp_path):
@@ -85,7 +107,7 @@ def test_coming_soon_on_the_front_page_its_page_and_the_menu(release, tmp_path):
         # app's headline that read as if the computer app were not out yet.
         assert f'<span class="hn-tag">{en["apple_news_tag"]}</span>' in news
         assert f'<span class="hn-go">{en["apple_news_go"]}</span>' in news
-        assert en["apple_soon"] not in news
+        assert "Coming soon" not in news and "In beta" not in news
         assert en["apple_short"].replace("&", "&amp;") in news
         # Under the computer app's download, so it is never read as its own;
         # still in the hero, well before the downloads.
@@ -95,18 +117,26 @@ def test_coming_soon_on_the_front_page_its_page_and_the_menu(release, tmp_path):
         assert 'class="navmenu-item" href="/apple/"' in front
         page = _render(release, "apple", apple=apple, tmp=str(tmp_path))
         assert f"<h1>{en['apple_h']}</h1>" in page
-        assert 'class="ap-soon"' in page and 'class="ap-note"' in page
-        # The app's own privacy policy, findable at the page's end.
-        legal = re.search(r'<p class="ap-legal"><a href="/apple/privacy/">(.*?)</a></p>', page)
-        assert legal and legal.group(1) == en["apple_privacy_link"]
-        assert page.index('class="ap-note"') < legal.start() < page.index("</main>")
+        # "In beta - join the test", a link down to the waiting list.
+        assert f'<a class="ap-soon" href="#waitlist">{en["apple_beta"]}</a>' in page
+        assert "ap-note" not in page and "ap-until" not in page and "ap-art" not in page
         # The waiting list in sight under the headline: a button down to the
-        # form, before the picture (the form is below it).
+        # form, which is further down - after the pictures and what it does.
         cta = re.search(r'<div class="cta-row"><a class="btn primary" href="#waitlist">.*?</a></div>', page, re.S)
         assert cta and en["wl_join"] in cta.group(0)
-        assert page.index("<h1>") < cta.start() < page.index('class="ap-art"') < page.index('id="waitlist"')
+        order = [page.index("<h1>"), cta.start(), page.index('class="ap-gallery"'),
+                 page.index('class="ap-does-list"'), page.index('id="ap-private-h"'),
+                 page.index('id="waitlist"'), page.index('class="ap-links"'), page.index("</main>")]
+        assert order == sorted(order)
+        # Its support and its privacy policy at the end, the computer app in
+        # one small line under them - never the main thing.
+        links = re.search(r'<nav class="ap-links".*?</nav>', page, re.S).group(0)
+        assert 'href="/apple/support/"' in links and 'href="/apple/privacy/"' in links
+        assert en["apple_support_link"] in links and en["apple_privacy_link"] in links
+        assert f'<a href="/#download">{en["apple_computer_a"]}</a>' in page
         assert '<link rel="canonical" href="https://dopeiptv.org/apple/">' in page
         assert 'aria-current="page"' in re.search(r'href="/apple/"[^>]*>', page).group(0)
+        assert 'name="apple-itunes-app"' not in page
 
 
 def test_with_its_store_address_the_same_places_point_there(release, tmp_path):
@@ -114,10 +144,21 @@ def test_with_its_store_address_the_same_places_point_there(release, tmp_path):
     front = _render(release, "index", apple={"app_store": store}, tmp=str(tmp_path))
     news = re.search(r'<a class="hero-news".*?</a>', front, re.S).group(0)
     assert '<span class="hn-tag">App Store</span>' in news and 'class="hn-go"' not in news
+    en = json.load(open(_f("lang", "en.json"), encoding="utf-8"))
     page = _render(release, "apple", apple={"app_store": store}, tmp=str(tmp_path))
-    assert f'href="{store}"' in page and "ap-soon" not in page and "ap-note" not in page
-    assert 'href="#waitlist"' not in page
-    assert '<p class="ap-legal"><a href="/apple/privacy/">' in page
+    assert f'href="{store}" rel="noopener">{en["apple_store_btn"]}</a>' in page
+    assert "ap-soon" not in page and 'href="#waitlist"' not in page and 'id="waitlist"' not in page
+    assert 'href="/apple/privacy/"' in page and 'href="/apple/support/"' in page
+    # No Smart App Banner without its id in the store...
+    assert 'name="apple-itunes-app"' not in page
+    # ...and with it, on both of its pages.
+    both = {"app_store": store, "app_id": "1234567890"}
+    for p in ("apple", "apple-support"):
+        page = _render(release, p, apple=both, tmp=str(tmp_path))
+        assert '<meta name="apple-itunes-app" content="app-id=1234567890">' in page
+    # An id alone, before the store's address, shows nothing; nor an id that is no number.
+    for conf in ({"app_store": "", "app_id": "1234567890"}, {"app_store": store, "app_id": "12x<b>"}):
+        assert "apple-itunes-app" not in _render(release, "apple", apple=conf, tmp=str(tmp_path))
 
 
 @pytest.mark.parametrize("bad", ["javascript:alert(1)", "http://apps.apple.com/app/x",
@@ -125,7 +166,7 @@ def test_with_its_store_address_the_same_places_point_there(release, tmp_path):
                                  'https://apps.apple.com/app/"><script>', 42])
 def test_only_an_address_on_apples_store_is_taken(release, tmp_path, bad):
     page = _render(release, "apple", apple={"app_store": bad}, tmp=str(tmp_path))
-    assert 'class="ap-soon"' in page
+    assert 'class="ap-soon"' in page and 'id="waitlist"' in page
     assert "javascript:" not in page and "<script>" not in page and "evil" not in page
 
 
@@ -137,11 +178,93 @@ def test_its_page_in_every_language_of_the_site_and_in_the_sitemap(release, tmp_
     assert 'dir="rtl"' in _render(release, "apple", lang="ar", tmp=str(tmp_path))
     sitemap = _render(release, "sitemap", tmp=str(tmp_path))
     for code in ("en", "sv", "ar"):
-        url = "https://dopeiptv.org/apple/" + ("" if code == "en" else f"?lang={code}")
-        assert f"<loc>{url}</loc>" in sitemap
+        for path in ("/apple/", "/apple/support/"):
+            url = "https://dopeiptv.org" + path + ("" if code == "en" else f"?lang={code}")
+            assert f"<loc>{url}</loc>" in sitemap
 
 
 def test_the_sync_renders_it_and_hands_it_its_settings():
     sync = open(os.path.join(ROOT, "sync-releases.sh"), encoding="utf-8").read()
     assert 'render apple "$c" "$SITE/templates/apple.html" "$OUT/i18n/$c/apple/index.html"' in sync
+    assert ('render apple-support "$c" "$SITE/templates/apple-support.html"'
+            ' "$OUT/i18n/$c/apple/support/index.html"') in sync
     assert '--slurpfile apple "$SITE/apple.json"' in sync
+
+
+def test_with_no_pictures_each_device_shows_frames_of_its_shape(release, tmp_path):
+    en = json.load(open(_f("lang", "en.json"), encoding="utf-8"))
+    page = _render(release, "apple", apple={"app_store": "", "slots": 2}, tmp=str(tmp_path))
+    gallery = re.search(r'<section class="ap-gallery".*?</section>', page, re.S).group(0)
+    assert en["apple_shots_soon"] in gallery
+    for k in ("tv", "ipad", "iphone"):
+        group = re.search(rf'<div class="ap-group ap-group-{k}">.*?</div>\n', gallery, re.S).group(0)
+        assert group.count('<li class="ap-slot" aria-hidden="true">') == 2
+        assert "<img" not in group
+    # The viewer's words, for nav.js.
+    assert f'data-prev="{en["apple_shot_prev"]}"' in gallery and f'data-close="{en["tip_close"]}"' in gallery
+
+
+def test_its_pictures_come_from_its_own_folder_alone(release, tmp_path):
+    good = {"light": "/apple/shots/tv-guide-light.png", "dark": "/apple/shots/tv-guide-dark.png"}
+    bad = [{"light": "javascript:alert(1)"}, {"light": "https://evil.example/x.png"},
+           {"light": "/apple/shots/../../etc/passwd.png"}, {"light": "/apple/shots/x.svg"},
+           {"light": '/apple/shots/a"onerror="x.png'}, {"light": 42}, "nope",
+           {"light": "/apple/shots/ok.png", "dark": "data:image/png;base64,AAAA"}]
+    apple = {"app_store": "", "shots": {"tv": [good] + bad, "ipad": "nope", "iphone": []}}
+    page = _render(release, "apple", apple=apple, tmp=str(tmp_path))
+    tv = re.search(r'<div class="ap-group ap-group-tv">.*?</ul>', page, re.S).group(0)
+    assert tv.count('<a class="ap-shot"') == 2
+    assert ('<a class="ap-shot" href="/apple/shots/tv-guide-light.png"><span class="ap-frame"><picture>'
+            '<source srcset="/apple/shots/tv-guide-dark.png" media="(prefers-color-scheme: dark)">'
+            '<img src="/apple/shots/tv-guide-light.png" alt="dopeIPTV on Apple TV, picture 1"') in tv
+    # The one whose dark picture was not its own keeps its light one alone.
+    assert '<img src="/apple/shots/ok.png" alt="dopeIPTV on Apple TV, picture 2"' in tv
+    for word in ("javascript", "evil", "passwd", "/apple/shots/x.svg", "onerror", "data:image"):
+        assert word not in page
+    assert "apple_shots_soon" not in page
+    ipad = re.search(r'<div class="ap-group ap-group-ipad">.*?</ul>', page, re.S).group(0)
+    assert 'class="ap-slot"' in ipad
+
+
+def test_its_support_page(release, tmp_path):
+    en = json.load(open(_f("lang", "en.json"), encoding="utf-8"))
+    page = _render(release, "apple-support", tmp=str(tmp_path))
+    assert f"<h1>{en['aps_h']}</h1>" in page
+    assert '<link rel="canonical" href="https://dopeiptv.org/apple/support/">' in page
+    # The menu marks the Apple app's row; the language picker stays on this page.
+    assert 'aria-current="page"' in re.search(r'href="/apple/"[^>]*>', page).group(0)
+    assert 'href="/apple/support/?lang=sv"' in page
+    # Three steps, the app's own words in bold, the questions folded.
+    assert page.count('<span class="aps-n" aria-hidden="true">') == 3
+    shown = re.sub(r"<!--.*?-->", "", page.split("<main")[1].split("</main>")[0], flags=re.S)
+    assert "<b>Get started</b>" in page and "<b>Playlist link</b>" in page and "*" not in shown
+    assert page.count('<details class="help-item"') == 4
+    assert '<a href="mailto:info@solecraft.se">info@solecraft.se</a>' in page
+    assert 'href="/apple/privacy/"' in page and 'href="/apple/">' in page
+    sv = _render(release, "apple-support", lang="sv", tmp=str(tmp_path))
+    assert "<b>Kom igång</b>" in sv and 'dir="ltr"' in sv
+    assert 'dir="rtl"' in _render(release, "apple-support", lang="ar", tmp=str(tmp_path))
+
+
+def test_its_privacy_policy_keeps_its_own_address_in_the_language_picker(release, tmp_path):
+    page = _render_legal(release, tmp_path)
+    assert 'href="/apple/privacy/?lang=sv"' in page
+    assert 'aria-current="page"' in re.search(r'href="/apple/"[^>]*>', page).group(0)
+
+
+def _render_legal(release, tmp_path):
+    args = ["jq", "-n", "-j", "-f", _f("render.jq"),
+            "--arg", "page", "apple-privacy", "--arg", "lang", "en", "--arg", "year", "2026",
+            "--arg", "sums", "", "--arg", "pics_v", "x", "--arg", "tips", "",
+            "--arg", "tip_url", "", "--arg", "tip_hint", "",
+            "--argjson", "avail", '["en","sv","ar"]', "--argjson", "asset_urls", "{}",
+            "--argjson", "screenshots", "[]", "--argjson", "help_mtime", "0",
+            "--slurpfile", "site", _f("i18n.json"), "--slurpfile", "helpfile", _f("help.json"),
+            "--slurpfile", "featfile", _f("features.json"), "--slurpfile", "fmt", _f("formats.json"),
+            "--slurpfile", "legal", _f("legal.json"), "--slurpfile", "en", _f("lang", "en.json"),
+            "--slurpfile", "tr", _f("lang", "en.json"), "--slurpfile", "rel", release,
+            "--slurpfile", "dl", os.devnull, "--slurpfile", "spots", _f("spots.json"),
+            "--rawfile", "tpl", _f("templates", "legal.html"),
+            "--rawfile", "navtpl", _f("templates", "nav.html"),
+            "--rawfile", "body", _f("legal", "en", "apple-privacy.html")]
+    return subprocess.run(args, check=True, capture_output=True, text=True).stdout

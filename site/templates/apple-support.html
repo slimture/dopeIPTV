@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="{{v:lang}}" dir="{{v:dir}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{h:aps_meta_title}}</title>
+<meta name="description" content="{{h:aps_desc}}">
+<link rel="canonical" href="{{v:canonical}}">
+{{b:hreflang}}{{b:banner}}<meta name="theme-color" content="#151517">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="dopeIPTV">
+<meta property="og:locale" content="{{v:locale}}">
+<meta property="og:title" content="{{h:aps_meta_title}}">
+<meta property="og:description" content="{{h:aps_desc}}">
+<meta property="og:url" content="{{v:canonical}}">
+<meta property="og:image" content="https://dopeiptv.org/og-image.png?v=2">
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico?v=2" sizes="32x32">
+<link rel="icon" href="/favicon.png?v=2" sizes="512x512" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
+<link rel="stylesheet" href="{{v:css}}">
+</head>
+<body>
+{{b:nav}}
+<main id="top">
+  <!-- The Apple app's support, its Support URL in App Store Connect
+       (render.jq page_apple_support; its words aps_* in site/lang/). Only
+       the Apple app here: the computer app's help is /help/. -->
+  <section class="aps-top">
+    <div class="wrap">
+      <a class="aps-up" href="/apple/">{{h:apple_short}}</a>
+      <h1>{{h:aps_h}}</h1>
+      <p class="lede">{{h:aps_lede}}</p>
+    </div>
+  </section>
+
+  <section class="aps-main">
+    <div class="wrap aps-wrap">
+      <section class="aps-sec" aria-labelledby="aps-start">
+        <h2 id="aps-start">{{h:aps_start_h}}</h2>
+        <ol class="aps-steps">
+{{b:steps}}        </ol>
+        <p class="aps-note">{{b:more}}</p>
+      </section>
+
+      <section class="aps-sec" aria-labelledby="aps-faq">
+        <h2 id="aps-faq">{{h:aps_faq_h}}</h2>
+{{b:faq}}      </section>
+
+      <section class="aps-sec aps-card" aria-labelledby="aps-report">
+        <h2 id="aps-report">{{h:aps_report_h}}</h2>
+        <p>{{b:report}}</p>
+      </section>
+
+      <section class="aps-sec aps-card" aria-labelledby="aps-contact">
+        <h2 id="aps-contact">{{h:aps_contact_h}}</h2>
+        <p>{{b:contact}}</p>
+      </section>
+
+      <p class="ap-legal"><a href="/apple/privacy/">{{h:apple_privacy_link}}</a></p>
+    </div>
+  </section>
+</main>
+
+{{v:footer}}<script src="{{v:navjs}}" defer></script>
+<script src="{{v:eventsjs}}" defer></script>
+</body>
+</html>

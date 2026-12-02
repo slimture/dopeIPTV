@@ -612,6 +612,8 @@ for c in $codes; do
     render features "$c" "$SITE/templates/features.html" "$OUT/i18n/$c/features/index.html"
     # dopeIPTV for iPhone, iPad and Apple TV, apart from the computer app.
     render apple "$c" "$SITE/templates/apple.html" "$OUT/i18n/$c/apple/index.html"
+    # Its support, the Support URL App Store Connect is given.
+    render apple-support "$c" "$SITE/templates/apple-support.html" "$OUT/i18n/$c/apple/support/index.html"
     render 404 "$c" "$SITE/templates/404.html" "$OUT/i18n/$c/404.html"
     if [ "$tpfile" != /dev/null ] && [ -f "$SITE/transparency/en.html" ]; then
         b=en
