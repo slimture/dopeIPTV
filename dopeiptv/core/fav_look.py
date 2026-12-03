@@ -120,6 +120,23 @@ _DEFAULT_SHAPES = (("p", "M3.5 7c0-1.1.9-2 2-2h3.6l2 2.2h7.4c1.1 0 2 .9 2 2V17c0
 #: The words a screen reader says for each icon (an i18n key per icon).
 ICON_WORDS = {name: f"fav_icon_{name}" for name in ICONS}
 
+#: The marks the app draws for its own rows in a category column - Every
+#: source, Recently added, Continue watching, the series followed -, in the
+#: icons' own line (the same shapes and grid). Never a folder's: the picker
+#: does not offer them and a folder's look never names one (``Look.drawn``).
+MARKS: dict[str, tuple[tuple[Any, ...], ...]] = {
+    "layers": (("p", "M12 3.8l8.5 4.4L12 12.6 3.5 8.2z"),
+               ("p", "M3.5 12.2l8.5 4.4 8.5-4.4"),
+               ("p", "M3.5 16.2l8.5 4.4 8.5-4.4")),
+    "sparkle": (("p", "M10 4c.7 4.6 2.4 6.3 7 7c-4.6.7-6.3 2.4-7 7c-.7-4.6-2.4-6.3-7-7"
+                      "c4.6-.7 6.3-2.4 7-7z"),
+                ("p", "M18.5 3v4M16.5 5h4")),
+    "resume": (("c", 12, 12, 8.5),
+               ("p", "M10.2 8.6l5 3.4-5 3.4z")),
+    "bell": (("p", "M6.5 16.5V11c0-3 2.5-5.5 5.5-5.5s5.5 2.5 5.5 5.5v5.5l1.5 1.5H5z"),
+             ("p", "M10.2 20.2c.4.7 1 1 1.8 1s1.4-.3 1.8-1M12 3.5v2")),
+}
+
 _NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 _TOKEN = re.compile(r"[MmLlHhVvCcSsQqTtZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 _ARITY = {"M": 2, "L": 2, "H": 1, "V": 1, "C": 6, "S": 4, "Q": 4, "T": 2, "Z": 0}
@@ -288,11 +305,11 @@ def path_ops(d: str) -> list[tuple[Any, ...]]:
 
 
 def shapes(name: str) -> tuple[tuple[Any, ...], ...]:
-    """Icon *name*'s shapes (``ICONS``; ``DEFAULT_ICON``'s too), none for a
-    name not known."""
+    """Icon *name*'s shapes (``ICONS``; ``DEFAULT_ICON``'s and ``MARKS``'
+    too), none for a name not known."""
     if name == DEFAULT_ICON:
         return _DEFAULT_SHAPES
-    return ICONS.get(name, ())
+    return ICONS.get(name) or MARKS.get(name, ())
 
 
 def _num(v: float) -> str:

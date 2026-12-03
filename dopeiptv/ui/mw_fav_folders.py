@@ -181,7 +181,8 @@ class _FavFoldersMixin:
 
     # -- a folder's row in the category column -----------------------------------------
 
-    #: How far a folder's row is set in under its heading.
+    #: How far a folder's row is set in under its heading where the style
+    #: cannot be asked (_folder_indent).
     FOLDER_INDENT = 14
 
     def _fav_folder_item(self, data: Any, title: str, look: Look, locked: bool = False):
@@ -197,7 +198,7 @@ class _FavFoldersMixin:
         text = f"{title}  {tr('cat_locked_suffix')}" if locked else title
         it = QListWidgetItem(text)
         it.setData(Qt.ItemDataRole.UserRole, data)
-        indent = self.FOLDER_INDENT
+        indent = self._folder_indent()
         dpr = self.devicePixelRatioF() if hasattr(self, "devicePixelRatioF") else 1.0
         pm = QPixmap(round((16 + indent) * dpr), round(16 * dpr))
         pm.setDevicePixelRatio(dpr)
@@ -233,15 +234,16 @@ class _FavFoldersMixin:
         block unfolds for it."""
         from PyQt6.QtCore import Qt
         from PyQt6.QtWidgets import QListWidgetItem
-        from .channel_list import FOLD_ROLE
+        from .channel_list import FOLD_ROLE, OWN_ROLE
         store = self._fav_cat_store()
         if store is None:
             return []
         groups = store.custom_groups()
         if not store.items() and not groups:
             return []
-        head = QListWidgetItem("★  " + tr("nav_favorites"))
+        head = QListWidgetItem(tr("nav_favorites"))
         head.setData(Qt.ItemDataRole.UserRole, FAV_CAT)
+        self._own_mark(head, "star")        # mw_lists: the drawn star, in gold
         kids = bool(getattr(self, "_profile_kids", lambda: False)())
         unlocked = bool(getattr(self.parental, "session_unlocked", False))
         locks = self._fav_locks()
@@ -259,14 +261,24 @@ class _FavFoldersMixin:
                 words += ", " + tr("local_n_folders", n=len(shown))
             head.setData(Qt.ItemDataRole.AccessibleTextRole, words)
         out = [head]
-        if folded:
-            return out
-        looks = self._fav_folder_looks(store, shown)
-        for g in shown:
-            locked = g in locks and not unlocked
-            out.append(self._fav_folder_item(FAV_CAT_PREFIX + g, g, looks[g], locked))
-        out.append(self._fav_new_item())
+        if not folded:
+            looks = self._fav_folder_looks(store, shown)
+            for g in shown:
+                locked = g in locks and not unlocked
+                out.append(self._fav_folder_item(FAV_CAT_PREFIX + g, g, looks[g], locked))
+            out.append(self._fav_new_item())
+        for item in out[1:]:
+            item.setData(OWN_ROLE, True)     # the app's own rows (the hairline under them)
         return out
+
+    def _folder_indent(self) -> int:
+        """How far a folder's icon is set in under ★ Favourites: right under
+        its words, wherever the style puts them."""
+        from .channel_list import icon_text_offset
+        try:
+            return icon_text_offset(self.cat_list)
+        except Exception:
+            return self.FOLDER_INDENT
 
     # -- folding the ★ block away --------------------------------------------------------
 
@@ -327,7 +339,7 @@ class _FavFoldersMixin:
         it.setData(Qt.ItemDataRole.AccessibleTextRole, text)
         ink = QColor(P.get("muted", "#8B8B96"))
         it.setData(Qt.ItemDataRole.ForegroundRole, ink)
-        indent = self.FOLDER_INDENT
+        indent = self._folder_indent()
         dpr = self.devicePixelRatioF() if hasattr(self, "devicePixelRatioF") else 1.0
         pm = QPixmap(round((16 + indent) * dpr), round(16 * dpr))
         pm.setDevicePixelRatio(dpr)
@@ -496,15 +508,17 @@ class _FavFoldersMixin:
                 self._load_items(picked)
 
     def _fav_cat_place(self) -> int:
-        """Where the ★ rows go in the column: after All and Every source."""
+        """Where the ★ rows go in the column: after All and the other ways
+        to see the whole source - Every source, Continue watching, Recently
+        added, the series followed."""
         from PyQt6.QtCore import Qt
         cl = self.cat_list
         if cl.count() == 0:
             return -1
         from ..core import every_source
+        views = {every_source.CATEGORY, "__continue__", "__recent__", "__followed__"}
         at = 1
-        while at < cl.count() and \
-                cl.item(at).data(Qt.ItemDataRole.UserRole) == every_source.CATEGORY:
+        while at < cl.count() and cl.item(at).data(Qt.ItemDataRole.UserRole) in views:
             at += 1
         return at
 

@@ -613,6 +613,7 @@ class _SettingsMixin:
         self._place_radio_restyle()  # the Radio place
         self._search_restyle()       # the Search page
         self._place_tv_restyle()     # the TV place's header and row
+        self._cat_marks_restyle()    # the categories' own marks (mw_lists)
         getattr(self, "_mitt_restyle", lambda: None)()   # Mine
         # The notices keep a style sheet of their own: the decision card and
         # the panel of messages stayed in the old theme's colours.

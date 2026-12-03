@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from functools import lru_cache
 from typing import Callable
 
 from PyQt6.QtCore import (
@@ -10,7 +11,7 @@ from PyQt6.QtCore import (
     QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal,
 )
 from PyQt6.QtGui import (
-    QColor, QDrag, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap,
+    QColor, QDrag, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPixmap,
     QPixmapCache,
 )
 from PyQt6.QtWidgets import (
@@ -89,6 +90,42 @@ INDENT_ROLE = Qt.ItemDataRole.UserRole + 7
 FOLD_ROLE = Qt.ItemDataRole.UserRole + 8
 #: How wide the chevron's place at a row's end is.
 FOLD_W = 30
+#: A row of the app's own at the top of a category column (All, Every
+#: source, Recently added, ★ Favorites and its folders...): under the last
+#: of them a hairline sets them apart from the provider's categories.
+OWN_ROLE = Qt.ItemDataRole.UserRole + 9
+#: The room the hairline takes under that row.
+RULE_GAP = 9
+#: Every row's icon is this wide - a drawn mark, a flag, a folder's (set
+#: in) - or keeps its place empty, so every row's words begin on one line.
+ICON_SIDE = 16
+
+
+@lru_cache(maxsize=1)
+def _blank_icon() -> QIcon:
+    pm = QPixmap(ICON_SIDE, ICON_SIDE)
+    pm.fill(Qt.GlobalColor.transparent)
+    return QIcon(pm)
+
+
+def icon_text_offset(view) -> int:
+    """How far a row's words begin from its icon's start in *view* (its
+    style's spacing, its stylesheet's): a folder's icon set in by this
+    stands right under its heading's words."""
+    opt = QStyleOptionViewItem()
+    opt.initFrom(view)
+    opt.rect = QRect(0, 0, 240, 32)
+    opt.features = (QStyleOptionViewItem.ViewItemFeature.HasDisplay
+                    | QStyleOptionViewItem.ViewItemFeature.HasDecoration)
+    opt.decorationSize = QSize(ICON_SIDE, ICON_SIDE)
+    opt.icon = _blank_icon()
+    opt.text = "Favorites"
+    opt.displayAlignment = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+    opt.direction = Qt.LayoutDirection.LeftToRight
+    style = view.style()
+    deco = style.subElementRect(QStyle.SubElement.SE_ItemViewItemDecoration, opt, view)
+    text = style.subElementRect(QStyle.SubElement.SE_ItemViewItemText, opt, view)
+    return max(ICON_SIDE, text.left() - deco.left())
 
 
 def fold_rect(row: QRect, rtl: bool = False) -> QRect:
@@ -127,23 +164,83 @@ class CategoryColorDelegate(QStyledItemDelegate):
     makes a plain QListWidgetItem.setBackground invisible, so fill it here
     (under the normal text painting) for non-selected rows. A row with an
     ``INDENT_ROLE`` shows its icon at that width (ui/mw_fav_folders makes
-    it with the room in it)."""
+    it with the room in it). Once any row of the column has an icon - a
+    mark, a flag, a folder's - every row has its place, empty where it has
+    none, so the words all begin on one line (``ICON_SIDE``). Under the
+    last of the app's own rows (``OWN_ROLE``) a hairline."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._slot: bool | None = None
+        self._watched = None
+
+    def _icon_slot(self, index) -> bool:
+        """Whether any row of the column has an icon (worked out again once
+        the rows change)."""
+        model = index.model()
+        if model is None:
+            return False
+        if model is not self._watched:
+            self._watched = model
+            for signal in (model.rowsInserted, model.rowsRemoved, model.modelReset,
+                           model.dataChanged, model.layoutChanged):
+                signal.connect(self._forget_slot)
+            self._slot = None
+        if self._slot is None:
+            self._slot = any(self._marked(model.index(r, 0)) for r in range(model.rowCount()))
+        return self._slot
+
+    def _forget_slot(self, *_args) -> None:
+        self._slot = None
+
+    @staticmethod
+    def _marked(index) -> bool:
+        icon = index.data(Qt.ItemDataRole.DecorationRole)
+        if isinstance(icon, QIcon) and not icon.isNull():
+            return True
+        return bool(category_flag(str(index.data(Qt.ItemDataRole.DisplayRole) or ""))[0])
+
+    @staticmethod
+    def _ruled(index) -> bool:
+        """The last of the app's own rows, with the provider's after it."""
+        if not index.data(OWN_ROLE):
+            return False
+        nxt = index.siblingAtRow(index.row() + 1)
+        return nxt.isValid() and not nxt.data(OWN_ROLE)
 
     def initStyleOption(self, option, index) -> None:
         super().initStyleOption(option, index)
         indent = index.data(INDENT_ROLE)
         if isinstance(indent, int) and indent > 0 and not option.icon.isNull():
             # The row's icon is drawn set in (its pixmap carries the room).
-            option.decorationSize = QSize(16 + indent, 16)
+            option.decorationSize = QSize(ICON_SIDE + indent, ICON_SIDE)
             return
         code, label = category_flag(option.text)
         if code:
             option.text = label
             option.icon = flag_icon(code)
-            option.decorationSize = QSize(16, 12)
+            option.decorationSize = QSize(ICON_SIDE, 12)
+            option.features |= option.ViewItemFeature.HasDecoration
+        elif not option.icon.isNull():
+            option.decorationSize = QSize(ICON_SIDE, ICON_SIDE)
+        elif self._icon_slot(index):
+            option.icon = _blank_icon()
+            option.decorationSize = QSize(ICON_SIDE, ICON_SIDE)
             option.features |= option.ViewItemFeature.HasDecoration
 
+    def sizeHint(self, option, index) -> QSize:
+        size = super().sizeHint(option, index)
+        if self._ruled(index):
+            size.setHeight(size.height() + RULE_GAP)
+        return size
+
     def paint(self, painter, option, index) -> None:
+        ruled = self._ruled(index)
+        if ruled:
+            # The row above its hairline; the selection covers the row alone.
+            line_y = option.rect.bottom() - RULE_GAP // 2
+            option = QStyleOptionViewItem(option)
+            option.rect = option.rect.adjusted(0, 0, 0, -RULE_GAP)
         bg = index.data(Qt.ItemDataRole.BackgroundRole)
         if (bg is not None
                 and not (option.state & QStyle.StateFlag.State_Selected)):
@@ -155,6 +252,11 @@ class CategoryColorDelegate(QStyledItemDelegate):
         if isinstance(fold, tuple) and len(fold) == 2:
             self._paint_fold(painter, option, index, bool(fold[0]), fold[1])
         keyboard_ring(painter, option)
+        if ruled:
+            painter.save()
+            painter.setPen(QPen(QColor(P.get("border", "#26262E")), 1))
+            painter.drawLine(option.rect.left() + 12, line_y, option.rect.right() - 12, line_y)
+            painter.restore()
 
     def _paint_fold(self, painter, option, index, folded: bool, count) -> None:
         """The ★ row's chevron at its end and, folded, how many folders it

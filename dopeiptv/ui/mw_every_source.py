@@ -70,8 +70,8 @@ from .notices import hub_of
 
 #: Why a source's channels are here only in part, as its heading says it.
 _PARTLY = {sa.PAGED: "sa_partly_paged", sa.FAILED: "sa_partly_failed"}
-#: The category row's mark before its name (as Recently added has one).
-_MARK = "📺"
+#: The category row's drawn mark (core/fav_look.MARKS): several sources, one over another.
+_MARK = "layers"
 #: Every source's channels as one list, not under each source (#47).
 TOGETHER_KEY = "every_source_together"
 
@@ -118,8 +118,9 @@ class _EverySourceMixin:
         one's own or more, else None."""
         if not self._xs_offered():
             return None
-        item = QListWidgetItem(f"{_MARK}  " + tr("cat_every_source"))
+        item = QListWidgetItem(tr("cat_every_source"))
         item.setData(Qt.ItemDataRole.UserRole, es.CATEGORY)
+        self._own_mark(item, _MARK)          # mw_lists: one of the app's own rows
         return item
 
     def _xs_showing(self) -> bool:

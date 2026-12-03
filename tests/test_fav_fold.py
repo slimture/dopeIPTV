@@ -88,9 +88,12 @@ idle(0.4)
 def texts():
     return [w.cat_list.item(i).text().strip() for i in range(w.cat_list.count())]
 
+def is_head(it):
+    return it is not None and it.data(Qt.ItemDataRole.UserRole) == "__fav__"
+
 def head():
     for i in range(w.cat_list.count()):
-        if w.cat_list.item(i).text().startswith("★"):
+        if is_head(w.cat_list.item(i)):
             return w.cat_list.item(i)
     raise AssertionError(texts())
 
@@ -123,7 +126,7 @@ r = w.cat_list.visualItemRect(head())
 QTest.mouseClick(w.cat_list.viewport(), Qt.MouseButton.LeftButton,
                  Qt.KeyboardModifier.NoModifier, QPoint(r.left() + 30, r.center().y()))
 idle(0.3)
-assert w.cat_list.currentItem().text().startswith("★"), w.cat_list.currentItem().text()
+assert is_head(w.cat_list.currentItem()), w.cat_list.currentItem().text()
 assert w.list_model.rowCount() == 3, w.list_model.rowCount()
 
 # Left folds, Right unfolds, on the row.
@@ -131,7 +134,7 @@ w.cat_list.setFocus()
 idle(0.1)
 QTest.keyClick(w.cat_list, Qt.Key.Key_Left)
 idle(0.3)
-assert "Sport" not in texts() and w.cat_list.currentItem().text().startswith("★")
+assert "Sport" not in texts() and is_head(w.cat_list.currentItem())
 QTest.keyClick(w.cat_list, Qt.Key.Key_Right)
 idle(0.3)
 assert "Sport" in texts(), texts()
@@ -143,7 +146,7 @@ w.cat_list.setCurrentItem(sport)
 idle(0.3)
 w._fav_fold(True)
 idle(0.3)
-assert w.cat_list.currentItem().text().startswith("★"), w.cat_list.currentItem().text()
+assert is_head(w.cat_list.currentItem()), w.cat_list.currentItem().text()
 assert w._current_cat == "__fav__", w._current_cat
 
 # Each place its own: Movies' block unfolded while TV's is folded.

@@ -147,9 +147,50 @@ def icon_of(look: Look, size: int, ink: str, dpr: float = 1.0) -> QIcon:
     return QIcon(pm) if pm is not None else QIcon()
 
 
+@lru_cache(maxsize=64)
+def _mark_pixmap(name: str, ink: str, size: int, dpr: float) -> QPixmap:
+    pm = QPixmap(max(1, round(size * dpr)), max(1, round(size * dpr)))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    try:
+        paint_drawn(p, QRectF(0, 0, size, size), name, QColor(ink))
+    finally:
+        p.end()
+    return pm
+
+
+def mark_icon(name: str, ink: str, size: int = 16, dpr: float = 1.0) -> QIcon:
+    """One of the app's own marks (core/fav_look.MARKS, or a drawn icon of
+    ``ICONS``) in *ink*, for a category column's row."""
+    return QIcon(_mark_pixmap(name, ink, int(size), float(dpr)))
+
+
+#: ★ Favorites' star: gold, made to read on the sidebar at least this well.
+STAR_CONTRAST = 3.0
+
+
+def mark_ink(name: str) -> str:
+    """The ink a row of the app's own draws its mark in, in this theme: the
+    rows' second text colour, ★ Favorites' star gold - moved toward the
+    text colour on a light theme until it reads (``STAR_CONTRAST``)."""
+    P = theme.P
+    if name == "star":
+        return theme.tinted(theme.ACCENTS["gold"][1], P.get("side", "#16161C"), 0.0,
+                            P.get("text", "#E8E8EE"), need=STAR_CONTRAST)[1]
+    return P.get("text2", "#C9C9D2")
+
+
+def own_mark(name: str, dpr: float = 1.0) -> QIcon:
+    """A category column's row of the app's own: its mark in this theme's
+    ink (``mark_ink``)."""
+    return mark_icon(name, mark_ink(name), dpr=dpr)
+
+
 def forget() -> None:
     """The pixmaps made let go (a theme changed: the accents with it)."""
     _pixmap.cache_clear()
+    _mark_pixmap.cache_clear()
 
 
 def words_of(look: Look) -> str:

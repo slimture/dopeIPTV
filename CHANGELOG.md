@@ -81,6 +81,15 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   shares and discs the system mounts together, with Add folder last
   (#71). They were in the order they were added. The phone remote and
   Settings › Local files list them the same way.
+- The categories of TV, Movies and Series line up. Every row's words
+  begin on one line, with an icon's place before them - empty where a row
+  has none - and the app's own rows have drawn icons instead of emoji:
+  layers for Every source, a sparkle for Recently added, a play mark for
+  Continue watching, a bell for Following and a gold star for Favorites,
+  readable on light themes too. A folder's icon stands right under
+  Favorites' words. The order is All, Every source, Continue watching,
+  Recently added, Following, then ★ Favorites and its folders, and a thin
+  line sets them apart from the provider's categories.
 
 ### Fixed
 

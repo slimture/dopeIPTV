@@ -15,6 +15,7 @@ count (``_count_text``); a row found and selected (``_try_select_key``,
 from __future__ import annotations
 
 import time
+from typing import Any
 
 from PyQt6.QtCore import QSize, Qt, QTimer
 from PyQt6.QtGui import QColor
@@ -26,6 +27,7 @@ from ..core.log import log
 from ..core.stores import catalogue_cats, kept_place, lock_hides
 from ..core.workers import run_async
 from ..i18n import tr
+from .channel_list import OWN_ROLE
 from .mw_fav_folders import FAV_NEW, fav_cat_group
 
 
@@ -226,6 +228,40 @@ class _ListsMixin:
     def _select_remembered_cat(self, default_row: int = 0) -> None:
         self.cat_list.setCurrentRow(self._remembered_cat_row(default_row))
 
+    def _own_row(self, text: str, data: Any, mark: str):
+        """One of the app's own rows at the top of TV's, Movies' or Series'
+        categories: its words, its drawn mark (ui/fav_icons.own_mark) - the
+        mark's name kept in ``OWN_ROLE`` so a theme changed draws it anew
+        (``_cat_marks_restyle``)."""
+        item = QListWidgetItem(text)
+        item.setData(Qt.ItemDataRole.UserRole, data)
+        self._own_mark(item, mark)
+        return item
+
+    def _own_mark(self, item, mark: str) -> None:
+        """*item* one of the app's own rows, with *mark* drawn before its words."""
+        from . import fav_icons
+        dpr = self.devicePixelRatioF() if hasattr(self, "devicePixelRatioF") else 1.0
+        item.setData(OWN_ROLE, mark)
+        item.setIcon(fav_icons.own_mark(mark, dpr=dpr))
+
+    def _cat_marks_restyle(self) -> None:
+        """A theme changed: the marks of the app's own rows, and "+ New
+        folder…", drawn again in its ink."""
+        cats = getattr(self, "cat_list", None)
+        if cats is None:
+            return
+        for i in range(cats.count()):
+            it = cats.item(i)
+            mark = it.data(OWN_ROLE)
+            if isinstance(mark, str) and mark:
+                self._own_mark(it, mark)
+            elif it.data(Qt.ItemDataRole.UserRole) == FAV_NEW:
+                fresh = self._fav_new_item()
+                it.setIcon(fresh.icon())
+                it.setData(Qt.ItemDataRole.ForegroundRole,
+                           fresh.data(Qt.ItemDataRole.ForegroundRole))
+
     def _load_categories(self) -> None:
         # A row picked while the column is read again is the column's own
         # doing, never the person's (mw_mitt's _mitt_left_moved).
@@ -405,8 +441,13 @@ class _ListsMixin:
             self._search_index_cache.pop(request_mode, None)  # rebuild on search
             self.cat_list.blockSignals(True)
             self.cat_list.clear()
+            # The app's own rows first, each with its drawn mark (none for
+            # All) - every row's words begin on one line, and a hairline
+            # under the last of them (ui/channel_list.OWN_ROLE): the ways to
+            # see the whole source, then the person's favourites.
             all_item = QListWidgetItem(tr("cat_all"))
             all_item.setData(Qt.ItemDataRole.UserRole, None)
+            all_item.setData(OWN_ROLE, True)
             self.cat_list.addItem(all_item)
             # Every source's channels in one list, with two sources or more
             # (mw_every_source) - right under this source's All.
@@ -414,31 +455,25 @@ class _ListsMixin:
                 every = self._xs_category_item()
                 if every is not None:
                     self.cat_list.addItem(every)
-            # ★ Favourites of this kind and its folders, in the person's
-            # order and with their icons (mw_fav_folders).
-            for fav_row in self._fav_cat_items():
-                self.cat_list.addItem(fav_row)
             # A synthetic "Continue watching" category, shown when there are
             # partly-watched titles of this section's kind (movies under
             # Movies, episodes under Series).
             cont_kind = {"vod": "vod", "series": "episode"}.get(self.mode)
             if cont_kind and self._continue_items(cont_kind):
-                cw = QListWidgetItem("▶  " + tr("cat_continue"))
-                cw.setData(Qt.ItemDataRole.UserRole, "__continue__")
-                self.cat_list.addItem(cw)
+                self.cat_list.addItem(self._own_row(tr("cat_continue"), "__continue__", "resume"))
             # "Recently added" for TV, Movies and Series - the latest the
             # provider has published, newest first (not the demo's: nothing
             # of it was added by anyone).
             if self.mode in ("vod", "series", "live") \
                     and getattr(self.client, "lists_recent", True):
-                rc = QListWidgetItem("🆕  " + tr("cat_recent"))
-                rc.setData(Qt.ItemDataRole.UserRole, "__recent__")
-                self.cat_list.addItem(rc)
+                self.cat_list.addItem(self._own_row(tr("cat_recent"), "__recent__", "sparkle"))
             # The series followed (mw_follow), with their news first.
             if self.mode == "series" and self.followed.ids():
-                fw = QListWidgetItem("🔔  " + tr("cat_following"))
-                fw.setData(Qt.ItemDataRole.UserRole, "__followed__")
-                self.cat_list.addItem(fw)
+                self.cat_list.addItem(self._own_row(tr("cat_following"), "__followed__", "bell"))
+            # ★ Favourites of this kind and its folders, in the person's
+            # order and with their icons (mw_fav_folders).
+            for fav_row in self._fav_cat_items():
+                self.cat_list.addItem(fav_row)
             kids = self._profile_kids()      # once: a profile is read from the settings
             for c in self._raw_categories:
                 it = self._category_row(c, kids)
