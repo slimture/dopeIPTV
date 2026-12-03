@@ -3516,5 +3516,7 @@
   "fav_icon_leaf": "טבע",
   "fav_icon_game": "משחקים",
   "fav_icon_smile": "קומדיה",
-  "fav_icon_moon": "לילה"
+  "fav_icon_moon": "לילה",
+  "fav_folded": "מכווץ",
+  "fav_unfolded": "מורחב"
 }

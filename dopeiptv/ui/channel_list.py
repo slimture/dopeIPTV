@@ -14,7 +14,8 @@ from PyQt6.QtGui import (
     QPixmapCache,
 )
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QListView, QListWidget, QStyle, QStyledItemDelegate, QToolTip,
+    QAbstractItemView, QListView, QListWidget, QStyle, QStyledItemDelegate,
+    QStyleOptionViewItem, QToolTip,
 )
 
 from ..core.log import log
@@ -82,6 +83,43 @@ def _accent() -> str:
 #: pixels (a favourites folder under its section, mw_fav_folders): its icon
 #: is that much wider, the room on the side away from its words.
 INDENT_ROLE = Qt.ItemDataRole.UserRole + 7
+#: The ★ Favourites row of a category column that folds its folders away
+#: (ui/mw_fav_folders.py): (folded, how many folders). A chevron at its end
+#: folds and unfolds them; folded, the count beside its name.
+FOLD_ROLE = Qt.ItemDataRole.UserRole + 8
+#: How wide the chevron's place at a row's end is.
+FOLD_W = 30
+
+
+def fold_rect(row: QRect, rtl: bool = False) -> QRect:
+    """Where a ★ row's chevron is in the row *row*: its end - the right, the
+    left right to left."""
+    w = min(FOLD_W, row.width())
+    x = row.left() if rtl else row.right() - w + 1
+    return QRect(x, row.top(), w, row.height())
+
+
+def paint_chevron(painter: QPainter, box: QRectF, down: bool, rtl: bool, ink: QColor) -> None:
+    """A thin chevron centred in *box*: down (unfolded), else toward the
+    end of a line - right, or left right to left (folded)."""
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    pen = QPen(ink)
+    pen.setWidthF(1.6)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    c = box.center()
+    a = 4.0
+    if down:
+        pts = [QPointF(c.x() - a, c.y() - a / 2), QPointF(c.x(), c.y() + a / 2),
+               QPointF(c.x() + a, c.y() - a / 2)]
+    else:
+        k = -1.0 if rtl else 1.0
+        pts = [QPointF(c.x() - k * a / 2, c.y() - a), QPointF(c.x() + k * a / 2, c.y()),
+               QPointF(c.x() - k * a / 2, c.y() + a)]
+    painter.drawPolyline(pts)
+    painter.restore()
 
 
 class CategoryColorDelegate(QStyledItemDelegate):
@@ -113,7 +151,45 @@ class CategoryColorDelegate(QStyledItemDelegate):
             painter.fillRect(option.rect, bg)
             painter.restore()
         super().paint(painter, option, index)
+        fold = index.data(FOLD_ROLE)
+        if isinstance(fold, tuple) and len(fold) == 2:
+            self._paint_fold(painter, option, index, bool(fold[0]), fold[1])
         keyboard_ring(painter, option)
+
+    def _paint_fold(self, painter, option, index, folded: bool, count) -> None:
+        """The ★ row's chevron at its end and, folded, how many folders it
+        holds beside its name - in the muted ink."""
+        widget = option.widget
+        rtl = option.direction == Qt.LayoutDirection.RightToLeft
+        ink = QColor(P.get("muted", "#8B8B96"))
+        box = fold_rect(option.rect, rtl)
+        paint_chevron(painter, QRectF(box), not folded, rtl, ink)
+        if not folded or not isinstance(count, int) or count <= 0:
+            return
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        style = widget.style() if widget is not None else None
+        if style is None:
+            return
+        text = style.subElementRect(QStyle.SubElement.SE_ItemViewItemText, opt, widget)
+        fm = opt.fontMetrics
+        lead = fm.horizontalAdvance(opt.text + "  ")
+        more = f"\u00b7 {count}"
+        width = fm.horizontalAdvance(more)
+        if rtl:
+            left = text.right() - lead - width
+            if left <= box.right():
+                return                  # no room: the chevron says it is folded
+        else:
+            left = text.left() + lead
+            if left + width >= box.left():
+                return
+        painter.save()
+        painter.setFont(opt.font)
+        painter.setPen(ink)
+        painter.drawText(QRect(left, text.top(), width, text.height()),
+                         int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), more)
+        painter.restore()
 
 
 class FolderDropList(QListWidget):
@@ -127,6 +203,9 @@ class FolderDropList(QListWidget):
     arrows only move the current row, as a click's press does)."""
 
     entered = pyqtSignal(object)
+    #: The ★ row's folders folded (True), unfolded (False) or the other way
+    #: (None): its chevron clicked, or Left / Right on it (FOLD_ROLE).
+    fold_asked = pyqtSignal(object)
 
     def __init__(self, *a, **kw) -> None:
         super().__init__(*a, **kw)
@@ -138,9 +217,51 @@ class FolderDropList(QListWidget):
         self.setDropIndicatorShown(False)
 
     def keyPressEvent(self, e) -> None:      # noqa: N802 - Qt hook
-        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.currentItem() is not None:
-            self.entered.emit(self.currentItem())
+        cur = self.currentItem()
+        if e.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right) and cur is not None \
+                and isinstance(cur.data(FOLD_ROLE), tuple) \
+                and not e.modifiers() & ~Qt.KeyboardModifier.KeypadModifier:
+            # The arrow toward the line's start folds, the other unfolds.
+            rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
+            self.fold_asked.emit((e.key() == Qt.Key.Key_Left) != rtl)
+            e.accept()
+            return
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and cur is not None:
+            self.entered.emit(cur)
         super().keyPressEvent(e)
+
+    def _on_chevron(self, e) -> bool:
+        """Whether a mouse event is on a ★ row's chevron."""
+        if e.button() != Qt.MouseButton.LeftButton:
+            return False
+        pos = e.position().toPoint()
+        item = self.itemAt(pos)
+        if item is None or not isinstance(item.data(FOLD_ROLE), tuple):
+            return False
+        rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
+        return fold_rect(self.visualItemRect(item), rtl).contains(pos)
+
+    def mousePressEvent(self, e) -> None:    # noqa: N802 - Qt hook
+        # The chevron folds and unfolds; the row itself stays as it is - a
+        # click on the rest of the row shows every favourite, as before.
+        if self._on_chevron(e):
+            self.fold_asked.emit(None)
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
+    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802 - Qt hook
+        if self._on_chevron(e):
+            self.fold_asked.emit(None)          # a quick second click: back again
+            e.accept()
+            return
+        super().mouseDoubleClickEvent(e)
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802 - Qt hook
+        if self._on_chevron(e):
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
 
     def _target_row(self, e) -> int:
         item = self.itemAt(e.position().toPoint())

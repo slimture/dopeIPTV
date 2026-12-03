@@ -3516,5 +3516,7 @@
   "fav_icon_leaf": "자연",
   "fav_icon_game": "게임",
   "fav_icon_smile": "코미디",
-  "fav_icon_moon": "밤"
+  "fav_icon_moon": "밤",
+  "fav_folded": "접힘",
+  "fav_unfolded": "펼쳐짐"
 }

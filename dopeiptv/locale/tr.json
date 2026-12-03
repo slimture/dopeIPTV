@@ -3516,5 +3516,7 @@
   "fav_icon_leaf": "Doğa",
   "fav_icon_game": "Oyunlar",
   "fav_icon_smile": "Komedi",
-  "fav_icon_moon": "Gece"
+  "fav_icon_moon": "Gece",
+  "fav_folded": "daraltıldı",
+  "fav_unfolded": "genişletildi"
 }

@@ -101,8 +101,9 @@ OWN_KEYS = frozenset({
     # each other where the person dragged them.
     "watch_later_order", "mitt_folder_order",
     # The favourites' folders in the person's own order, everywhere they are
-    # listed (core/fav_look.py).
-    "fav_folder_order",
+    # listed (core/fav_look.py), and which places' ★ Favourites are folded
+    # away (ui/mw_fav_folders.py).
+    "fav_folder_order", "fav_cat_folded",
     # Where each person left off: the app opens there (core/places.py) - and
     # on their last channel, when they want it so (core/start_channel.py).
     "last_place", "last_list_place", "start_last_channel",

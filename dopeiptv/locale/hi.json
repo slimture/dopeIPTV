@@ -3516,5 +3516,7 @@
   "fav_icon_leaf": "प्रकृति",
   "fav_icon_game": "गेम",
   "fav_icon_smile": "कॉमेडी",
-  "fav_icon_moon": "रात"
+  "fav_icon_moon": "रात",
+  "fav_folded": "संक्षिप्त",
+  "fav_unfolded": "विस्तृत"
 }

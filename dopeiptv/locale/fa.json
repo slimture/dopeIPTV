@@ -3516,5 +3516,7 @@
   "fav_icon_leaf": "طبیعت",
   "fav_icon_game": "بازی",
   "fav_icon_smile": "کمدی",
-  "fav_icon_moon": "شب"
+  "fav_icon_moon": "شب",
+  "fav_folded": "جمع‌شده",
+  "fav_unfolded": "باز"
 }

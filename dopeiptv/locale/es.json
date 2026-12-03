@@ -3516,5 +3516,7 @@
   "fav_icon_leaf": "Naturaleza",
   "fav_icon_game": "Juegos",
   "fav_icon_smile": "Comedia",
-  "fav_icon_moon": "Noche"
+  "fav_icon_moon": "Noche",
+  "fav_folded": "contraído",
+  "fav_unfolded": "expandido"
 }

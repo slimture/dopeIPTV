@@ -793,6 +793,7 @@ class _ContextMenuMixin:
         name = (name or "").strip()
         if ok and name and name != FAV_DEFAULT_GROUP:
             store.ensure_group(name)
+            self._fav_unfold_for(store)
             self._load_categories()
 
     def _remove_fav_folder(self, store, group: str) -> None:

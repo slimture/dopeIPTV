@@ -16,7 +16,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   the same in every list. TV, Movies and Series show ★ Favorites at the
   top of the categories with the folders under it - a right click on a
   folder there is its own menu, with Edit folder…, and "+ New folder…"
-  ends the list of folders. A Favorites row over the list can be turned
+  ends the list of folders. The arrow at the end of ★ Favorites folds the
+  folders away when the list grows long (Left and Right on it too) -
+  folded, the row says how many folders it holds; each place remembers
+  its own. A Favorites row over the list can be turned
   on too (Settings › Appearance › What the places show; off at first,
   since the categories have them). While a folder is shown, a pen in the
   header (and Edit folder… on Home's folder) opens the same window. A
@@ -88,6 +91,14 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   picture's quality and the first sound's), and server mode fetched every
   quality and copied each picture into what it served. A plain TS channel
   comes as quickly as before.
+- Home's categories lead into Home. A folder, Channels or All picked on
+  the left on Home showed the old list in Home's place, and the overview
+  came back only by picking Home again. Now All opens the overview,
+  Channels, Movies or Series your favourites of that kind on the Favorite
+  folders tab, and a folder that folder - with its folder tiles and New
+  folder above it. What you pick on the page is lit on the left too. A
+  locked folder opened with the PIN is the one shown, here and in TV,
+  Movies and Series.
 - A category's list that was slow to come no longer replaces the list of
   a category picked after it - picking ★ Favorites right after All could
   show All's channels under ★ Favorites.

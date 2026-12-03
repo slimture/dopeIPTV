@@ -3516,5 +3516,7 @@
   "fav_icon_leaf": "Alam",
   "fav_icon_game": "Game",
   "fav_icon_smile": "Komedi",
-  "fav_icon_moon": "Malam"
+  "fav_icon_moon": "Malam",
+  "fav_folded": "diciutkan",
+  "fav_unfolded": "diperluas"
 }

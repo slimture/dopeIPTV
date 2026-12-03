@@ -3516,5 +3516,7 @@
   "fav_icon_leaf": "Asili",
   "fav_icon_game": "Michezo ya video",
   "fav_icon_smile": "Vichekesho",
-  "fav_icon_moon": "Usiku"
+  "fav_icon_moon": "Usiku",
+  "fav_folded": "imekunjwa",
+  "fav_unfolded": "imefunguliwa"
 }

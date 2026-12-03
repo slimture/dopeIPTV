@@ -3516,5 +3516,7 @@
   "fav_icon_leaf": "Thiên nhiên",
   "fav_icon_game": "Trò chơi",
   "fav_icon_smile": "Hài",
-  "fav_icon_moon": "Đêm"
+  "fav_icon_moon": "Đêm",
+  "fav_folded": "đã thu gọn",
+  "fav_unfolded": "đã mở rộng"
 }

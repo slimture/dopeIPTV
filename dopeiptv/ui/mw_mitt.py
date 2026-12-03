@@ -58,7 +58,7 @@ from functools import partial
 from typing import Any
 
 from PyQt6 import sip
-from PyQt6.QtCore import QObject, QPoint, QThreadPool, QTimer
+from PyQt6.QtCore import QObject, QPoint, Qt, QThreadPool, QTimer
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QApplication, QMenu
 
@@ -96,6 +96,11 @@ TICK_MS = 1000
 FOLDERS_VIEW_KEY = "mitt_folders_view"
 #: A change on the page drawn again after this long (a few at once: once).
 REFRESH_MS = 400
+#: The kind a favourites section of the sidebar holds (core/mitt.FAV_SECTIONS).
+_SECTION_KIND = {section: kind for section, kind, _ident in mitt.FAV_SECTIONS}
+#: The sidebar's section for the page's chip.
+_CHIP_SECTION = {mitt.CHANNEL: "chan", mitt.FILM: "movie", mitt.SERIES: "series",
+                 mitt.RADIO: "radio"}
 
 
 class _Raw:
@@ -494,6 +499,10 @@ class _MittMixin:
     _mitt_folders_dirty = False
     #: The window's own favourites as the last snapshot of them found them.
     _mitt_fstamp_asked: tuple = ()
+    #: The sidebar's row the page last followed (_mitt_left_follow).
+    _mitt_left_cat: Any = None
+    #: The page putting the sidebar's row right: its list is no pick of the person's.
+    _mitt_left_syncing = False
 
     # -- where it is ------------------------------------------------------------------
 
@@ -578,10 +587,12 @@ class _MittMixin:
         if not back:
             self._mitt_came_from = here if places.valid(here) else ""
         self._pages_give_way()
-        if self.mode not in places.MITT_MODES:
-            # The list under the page is Mine's own (its folders in the
-            # sidebar), as the place's list would be.
-            self.switch_mode(self._mitt_tab_mode())
+        if self.mode != "fav":
+            # The list under the page is the favourites' (its folders in the
+            # sidebar): each of its rows leads somewhere on the page
+            # (_mitt_left_follow) - Watch later and History are the
+            # Overview's own.
+            self.switch_mode("fav")
         page = self._ensure_mitt_page()
         self._mid_stack.setCurrentWidget(page)
         self._place_entered("mitt")
@@ -596,6 +607,7 @@ class _MittMixin:
         self._mitt_build()
         view = page.first_view() if back and self._mitt_data is not None else None
         (view or page.field).setFocus()
+        self._mitt_sync_left()
         return True
 
     def _close_mitt_page(self) -> None:
@@ -620,11 +632,176 @@ class _MittMixin:
             return
         self._mitt_leave()
 
-    def _mitt_category_clicked(self, _item=None) -> None:
-        """A category picked in the sidebar: its list, in the page's place."""
+    def _mitt_category_clicked(self, item=None) -> None:
+        """A row clicked in the sidebar on Home: what it stands for on the
+        page (_mitt_left_follow) - never the list in its place, where the
+        overview never came back but by Home picked again. A row the page
+        does not show (Watched on Trakt): its list in the page's place."""
+        if item is not None and sip.isdeleted(item):
+            return              # the list read again meanwhile (a PIN given)
+        if self._mitt_home_left():
+            if item is not None and self.cat_list.currentItem() is not item:
+                # The list went back (a PIN not given): the page stays as it
+                # was, and the row says so.
+                self._mitt_sync_left()
+                return
+            cat = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+            if self._mitt_left_follow(cat):
+                return
+        self._mitt_to_list()
+
+    def _mitt_to_list(self) -> None:
         if self._mitt_showing():
             self._close_mitt_page()
             self._place_entered(places.place_of_mode(self.mode))
+
+    # -- the sidebar on Home ---------------------------------------------------------
+
+    def _mitt_home_left(self) -> bool:
+        """Whether the sidebar's rows are Home's: Home is the place, its
+        list the favourites', and TV mode does not hold the window."""
+        return (getattr(self, "_place", "") == "mitt" and getattr(self, "mode", "") == "fav"
+                and not getattr(self, "_tv_on", False))
+
+    @staticmethod
+    def _mitt_target(cat: Any) -> tuple[str, str, str] | None:
+        """Where on Home's page a row of the sidebar leads, (tab, folder,
+        chip): All the Overview; Channels, Movies, Series... the favourites
+        of that kind among the folders; a folder that folder, its kind's
+        chip lit. None for a row the page does not show (Watched on Trakt)."""
+        if not isinstance(cat, tuple) or len(cat) != 2:
+            return None
+        section, group = cat
+        if section == "all" and group is None:
+            return ("overview", "", mitt.ALL)
+        kind = _SECTION_KIND.get(section)
+        if kind is None:
+            return None
+        return ("folders", LOOSE if group is None else str(group), mitt.CHIP.get(kind) or mitt.ALL)
+
+    def _mitt_state(self) -> tuple[str, str, str]:
+        page = self._mitt_page
+        if page is None or page.tab() != "folders":
+            return ("overview", "", "")
+        return ("folders", self._mitt_folder, page.chip())
+
+    @staticmethod
+    def _mitt_leads(target: tuple[str, str, str] | None, state: tuple[str, str, str]) -> bool:
+        """Whether a row's *target* is what the page shows (*state*)."""
+        if target is None:
+            return False
+        if target[0] == "overview":
+            return state[0] == "overview"
+        return target == state
+
+    def _mitt_left_follow(self, cat: Any) -> bool:
+        """Home's page shows what the sidebar's row *cat* stands for
+        (_mitt_target), over the list if the list showed - the focus left
+        where it is. False for a row the page does not show."""
+        target = self._mitt_target(cat)
+        if target is None:
+            return False
+        if self._mitt_left_syncing:
+            return True
+        tab, folder, chip = target
+        if tab == "folders" and folder != LOOSE and self._mitt_locked(folder) \
+                and not self._request_unlock():
+            self._mitt_sync_left()
+            return True
+        page = self._ensure_mitt_page()
+        self._mitt_left_cat = cat
+        if not self._mitt_showing():
+            self._mitt_over_list()
+        if tab == "folders":
+            self._mitt_folder = folder
+        page.chips.set_current(chip)
+        if page.tab() != tab:
+            page.set_tab(tab)
+        self._mitt_tab_changed(tab)
+        return True
+
+    def _mitt_left_moved(self, cat: Any) -> None:
+        """The keyboard moved through the sidebar's rows on Home (mw_lists'
+        _category_changed): the page follows. A click follows by itself
+        (_mitt_category_clicked); a row the list picks as it is read again,
+        or the page puts right, is no pick of the person's."""
+        if (self._mitt_left_syncing or getattr(self, "_cats_loading", 0)
+                or not self._mitt_home_left() or not self.cat_list.hasFocus()
+                or QApplication.mouseButtons() != Qt.MouseButton.NoButton):
+            return
+        if not self._mitt_left_follow(cat):
+            self._mitt_to_list()
+
+    def _mitt_left_unlocked(self, cat: Any) -> None:
+        """A locked folder of the sidebar opened with the PIN: the page
+        shows it (the list was read again, so no click is left to follow)."""
+        if self._mitt_home_left():
+            self._mitt_left_follow(cat)
+
+    def _mitt_over_list(self) -> None:
+        """Home's page over its list again, as it was left."""
+        page = self._ensure_mitt_page()
+        self._pages_give_way()
+        self._mid_stack.setCurrentWidget(page)
+        self._place_entered("mitt")
+        self._mitt_playing = self._mitt_keys()
+        if self._mitt_timer is not None:
+            self._mitt_timer.start()
+        if self._mitt_data is None:
+            self._mitt_build()
+
+    def _mitt_sync_left(self) -> None:
+        """The sidebar's row for what Home's page shows: the row followed
+        last while it still stands for it, else the one that does; none
+        lit when none does (a folder only another source has), nor a
+        locked folder's while the lock is shut - picking it would ask for
+        the PIN. Its list loads under the page, as any row's."""
+        if self._mitt_left_syncing or not (self._mitt_home_left() and self._mitt_showing()):
+            return
+        cats = getattr(self, "cat_list", None)
+        if cats is None:
+            return
+        rows = [cats.item(i).data(Qt.ItemDataRole.UserRole) for i in range(cats.count())]
+        state = self._mitt_state()
+        kept = self._mitt_left_cat
+        want = kept if kept in rows and self._mitt_leads(self._mitt_target(kept), state) \
+            else self._mitt_row_for(state, rows)
+        if isinstance(want, tuple) and want[0] == "chan" and want[1] is not None \
+                and self._mitt_locked(str(want[1])):
+            want = None
+        self._mitt_left_cat = want
+        if want is None:
+            cats.clearSelection()
+            return
+        i = rows.index(want)
+        item = cats.item(i)
+        if cats.currentRow() == i and item is not None and item.isSelected():
+            return
+        self._mitt_left_syncing = True
+        try:
+            cats.setCurrentRow(i)
+            if item is not None:
+                item.setSelected(True)
+        finally:
+            self._mitt_left_syncing = False
+
+    @staticmethod
+    def _mitt_row_for(state: tuple[str, str, str], rows: list) -> Any:
+        """The sidebar's row for the page's *state*: All for the Overview;
+        a folder (or the favourites) under its chip's kind, else the
+        folder under any kind; None where no row stands for it."""
+        tab, folder, chip = state
+        every = ("all", None) if ("all", None) in rows else None
+        if tab != "folders":
+            return every
+        section = _CHIP_SECTION.get(chip)
+        group = None if folder == LOOSE else folder
+        if section and (section, group) in rows:
+            return (section, group)
+        if group is None:
+            return every
+        return next((r for r in rows if isinstance(r, tuple) and len(r) == 2
+                     and r[0] in _SECTION_KIND and r[1] == group), None)
 
     def _mitt_forget_if_private(self) -> None:
         page = self._mitt_page
@@ -1002,6 +1179,7 @@ class _MittMixin:
         page.set_empty("" if anything else
                        tr("mitt_nothing") if (terms or chip != mitt.ALL) else tr("mitt_empty"))
         self._mitt_mark()
+        self._mitt_sync_left()
 
     def _mitt_tab_changed(self, tab: str = "") -> None:
         """The other tab: the Overview read again when a folder was changed
@@ -2056,6 +2234,7 @@ class _MittMixin:
                               [mitt.section_of(c.data) for c in cards])
         page.set_folder_edit(not loose and self._mitt_folder in names)
         self._mitt_mark()
+        self._mitt_sync_left()
 
     def _mitt_counts(self, folder: mitt.Folder | None) -> str:
         words = {"chan": ("mitt_n_channel", "mitt_n_channels"),
@@ -2141,6 +2320,7 @@ class _MittMixin:
         name = self._ask_folder_name()
         if name:
             store.ensure_group(name)
+            self._fav_unfold_for(store)
             self._mitt_folder = name
             self._mitt_after_folders()
 

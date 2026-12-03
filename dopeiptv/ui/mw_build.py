@@ -411,6 +411,7 @@ class _BuildMixin(_BuildDetailMixin):
         self.cat_list.itemClicked.connect(self._sp_category_clicked)
         self.cat_list.itemClicked.connect(self._search_category_clicked)
         self.cat_list.entered.connect(self._category_entered)     # Enter: the keyboard's click
+        self.cat_list.fold_asked.connect(self._fav_fold)          # ★ Favourites' chevron
         self.cat_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.cat_list.customContextMenuRequested.connect(self._cat_menu)
         sl.addWidget(self.cat_list, 1)

@@ -1060,6 +1060,9 @@ _STRINGS: dict[str, dict[str, str]] = {
     "fav_icon_game": {"en": "Games"},
     "fav_icon_smile": {"en": "Comedy"},
     "fav_icon_moon": {"en": "Night"},
+    # The ★ Favourites row of the categories, read out folded or not.
+    "fav_folded": {"en": "collapsed"},
+    "fav_unfolded": {"en": "expanded"},
     "ctx_remove_from_favorites": {"en": "Remove from favorites"},
     "ctx_rename_channel": {"en": "Rename channel…"},
     "ctx_edit_channel": {"en": "Edit channel"},

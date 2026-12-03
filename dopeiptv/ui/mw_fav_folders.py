@@ -38,6 +38,10 @@ FAV_CAT_PREFIX = FAV_CAT + ":"
 FAV_NEW = "__fav_new__"
 #: A list mode -> the favourites section its ★ Favourites are of.
 MODE_SECTION = {"live": "chan", "vod": "movie", "series": "series"}
+#: The list modes whose ★ block is folded - its folders and "+ New folder…"
+#: out of sight, the ★ row saying how many (each profile's own:
+#: core/profiles.OWN_KEYS), as "live,vod". Unfolded by default.
+FOLD_KEY = "fav_cat_folded"
 
 
 def fav_cat_group(data: Any) -> str | None:
@@ -223,9 +227,13 @@ class _FavFoldersMixin:
     def _fav_cat_items(self) -> list:
         """The ★ Favourites row and its folders' for the category column of
         TV, Movies or Series - none while there are no favourites of that
-        kind. A locked folder says so (a kids profile does not see it)."""
+        kind. A locked folder says so (a kids profile does not see it).
+        Folded (``FOLD_KEY``), the ★ row alone, saying how many folders it
+        holds - unless the row remembered for this list is one of them: the
+        block unfolds for it."""
         from PyQt6.QtCore import Qt
         from PyQt6.QtWidgets import QListWidgetItem
+        from .channel_list import FOLD_ROLE
         store = self._fav_cat_store()
         if store is None:
             return []
@@ -234,18 +242,76 @@ class _FavFoldersMixin:
             return []
         head = QListWidgetItem("★  " + tr("nav_favorites"))
         head.setData(Qt.ItemDataRole.UserRole, FAV_CAT)
-        out = [head]
         kids = bool(getattr(self, "_profile_kids", lambda: False)())
         unlocked = bool(getattr(self.parental, "session_unlocked", False))
         locks = self._fav_locks()
-        looks = self._fav_folder_looks(store, groups)
-        for g in groups:
+        shown = [g for g in groups if not (kids and g in locks and not unlocked)]
+        folded = bool(shown) and self.mode in self._fav_folded_modes()
+        if folded and getattr(self, "_last_cat", {}).get(self.mode) in \
+                {FAV_CAT_PREFIX + g for g in shown}:
+            folded = False                  # a folder of it is the list to show
+            self._fav_set_folded(self.mode, False)
+        if shown:
+            head.setData(FOLD_ROLE, (folded, len(shown)))
+            state = tr("fav_folded") if folded else tr("fav_unfolded")
+            words = f"{tr('nav_favorites')}, {state}"
+            if folded:
+                words += ", " + tr("local_n_folders", n=len(shown))
+            head.setData(Qt.ItemDataRole.AccessibleTextRole, words)
+        out = [head]
+        if folded:
+            return out
+        looks = self._fav_folder_looks(store, shown)
+        for g in shown:
             locked = g in locks and not unlocked
-            if locked and kids:
-                continue
             out.append(self._fav_folder_item(FAV_CAT_PREFIX + g, g, looks[g], locked))
         out.append(self._fav_new_item())
         return out
+
+    # -- folding the ★ block away --------------------------------------------------------
+
+    def _fav_folded_modes(self) -> set[str]:
+        raw = str(self.settings.value(FOLD_KEY, "") or "")
+        return {m for m in raw.split(",") if m in MODE_SECTION}
+
+    def _fav_set_folded(self, mode: str, folded: bool) -> None:
+        modes = self._fav_folded_modes()
+        if (mode in modes) == folded:
+            return
+        if folded:
+            modes.add(mode)
+        else:
+            modes.discard(mode)
+        self.settings.setValue(FOLD_KEY, ",".join(m for m in MODE_SECTION if m in modes))
+
+    def _fav_fold(self, want: Any = None) -> None:
+        """The ★ block of the list shown folded (*want* True), unfolded
+        (False) or the other way (None) - its chevron, Left / Right on its
+        row. A folder picked as it folds: ★ Favourites picked in its place."""
+        from PyQt6.QtCore import Qt
+        if self.mode not in MODE_SECTION or getattr(self, "series_ctx", None):
+            return
+        folded = self.mode in self._fav_folded_modes()
+        fold = (not folded) if want is None else bool(want)
+        if fold == folded:
+            return
+        self._fav_set_folded(self.mode, fold)
+        cl = self.cat_list
+        cur = cl.currentItem()
+        picked = cur.data(Qt.ItemDataRole.UserRole) if cur is not None else None
+        if fold and (picked == FAV_NEW or fav_cat_group(picked)):
+            for i in range(cl.count()):
+                if cl.item(i).data(Qt.ItemDataRole.UserRole) == FAV_CAT:
+                    cl.setCurrentRow(i)     # every favourite of the kind
+                    break
+        self._fav_cat_refresh(reload=False)
+
+    def _fav_unfold_for(self, store: Any) -> None:
+        """A folder made in *store*: its list's ★ block unfolded, so the
+        new folder is in sight."""
+        for mode, section in MODE_SECTION.items():
+            if self._fav_store(section) is store:
+                self._fav_set_folded(mode, False)
 
     def _fav_new_item(self):
         """The "+ New folder…" row at the end of the ★ block: a plus where a
@@ -298,6 +364,7 @@ class _FavFoldersMixin:
         if ok and name and name != FAV_DEFAULT_GROUP:
             store.ensure_group(name)
             log.info("favourites: a folder made under ★ Favourites")
+            self._fav_unfold_for(store)
             self._fav_folders_changed()
             want = FAV_CAT_PREFIX + name
         else:
@@ -392,10 +459,11 @@ class _FavFoldersMixin:
                 except Exception:
                     log.exception("favourites: %s did not follow", name)
 
-    def _fav_cat_refresh(self) -> None:
+    def _fav_cat_refresh(self, reload: bool = True) -> None:
         """The ★ rows of the category column made again in place - the row
         picked stays picked (a folder renamed: the one it became), the list
-        shown again when it is one of them."""
+        shown again when it is one of them (not for a fold: *reload*
+        False, the list is as it was)."""
         from PyQt6.QtCore import Qt
         if self.mode not in MODE_SECTION or getattr(self, "series_ctx", None):
             return
@@ -422,10 +490,10 @@ class _FavFoldersMixin:
             cl.blockSignals(False)
         if fav_cat_group(picked) is not None:
             keys = [it.data(Qt.ItemDataRole.UserRole) for it in new]
-            if picked in keys:
-                self._load_items(picked)
-            else:
+            if picked not in keys:
                 cl.setCurrentRow(0)         # the folder went: back to All
+            elif reload:
+                self._load_items(picked)
 
     def _fav_cat_place(self) -> int:
         """Where the ★ rows go in the column: after All and Every source."""

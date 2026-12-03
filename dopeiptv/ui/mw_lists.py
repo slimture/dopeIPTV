@@ -227,6 +227,15 @@ class _ListsMixin:
         self.cat_list.setCurrentRow(self._remembered_cat_row(default_row))
 
     def _load_categories(self) -> None:
+        # A row picked while the column is read again is the column's own
+        # doing, never the person's (mw_mitt's _mitt_left_moved).
+        self._cats_loading = getattr(self, "_cats_loading", 0) + 1
+        try:
+            self._load_categories_now()
+        finally:
+            self._cats_loading -= 1
+
+    def _load_categories_now(self) -> None:
         self._load_gen += 1
         gen = self._load_gen
         # The Search page on screen follows the lists: the lock shut (Lock
@@ -639,7 +648,12 @@ class _ListsMixin:
                 self._load_items(first.data(Qt.ItemDataRole.UserRole)
                                  if first else None)
                 return
+            # Opened with the PIN: the column read again lands on it.
+            self._last_cat[self.mode] = cat
             self._load_categories()
+            follow = getattr(self, "_mitt_left_unlocked", None)
+            if callable(follow):
+                follow(cat)             # Home's page shows it (mw_mitt)
             return
         if self.series_ctx:
             log.info("category changed while inside a series - leaving the "
@@ -659,6 +673,9 @@ class _ListsMixin:
         self._load_items(cat)
         # In "solo" mode keep only the now-active category visible in the list.
         self._apply_cat_solo()
+        moved = getattr(self, "_mitt_left_moved", None)
+        if callable(moved):
+            moved(cat)                  # on Home, the page follows the keyboard (mw_mitt)
 
     def _is_combined_view(self, category_id) -> bool:
         """The combined views that stack several kinds together: grouped under

@@ -386,6 +386,8 @@ SETTINGS_ALLOW = frozenset({
     # names alone. A setting, not a favourites entry - an older app that does
     # not know it leaves it alone instead of taking it for one removed.
     "fav_folder_order",
+    # Which places' ★ Favourites are folded away in the categories.
+    "fav_cat_folded",
     "stream_format", "cache_secs", "autoplay_preview", "autoplay_next_episode",
     "nextup_lead_secs", "seek_step", "auto_reconnect_live", "hide_upcoming_prompt",
     "live_rewind_minutes",

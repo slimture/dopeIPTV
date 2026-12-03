@@ -3516,5 +3516,7 @@
   "fav_icon_leaf": "Φύση",
   "fav_icon_game": "Παιχνίδια",
   "fav_icon_smile": "Κωμωδία",
-  "fav_icon_moon": "Νύχτα"
+  "fav_icon_moon": "Νύχτα",
+  "fav_folded": "συμπτυγμένο",
+  "fav_unfolded": "αναπτυγμένο"
 }

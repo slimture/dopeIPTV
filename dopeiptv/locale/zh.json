@@ -3516,5 +3516,7 @@
   "fav_icon_leaf": "自然",
   "fav_icon_game": "游戏",
   "fav_icon_smile": "喜剧",
-  "fav_icon_moon": "夜晚"
+  "fav_icon_moon": "夜晚",
+  "fav_folded": "已折叠",
+  "fav_unfolded": "已展开"
 }

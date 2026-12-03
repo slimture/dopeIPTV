@@ -3516,5 +3516,7 @@
   "fav_icon_leaf": "Природа",
   "fav_icon_game": "Ігри",
   "fav_icon_smile": "Комедія",
-  "fav_icon_moon": "Ніч"
+  "fav_icon_moon": "Ніч",
+  "fav_folded": "згорнуто",
+  "fav_unfolded": "розгорнуто"
 }

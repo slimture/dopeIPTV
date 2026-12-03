@@ -247,12 +247,17 @@ chips["watched"].click()
 pump()
 assert w.mode == "watched" and head.view_key() == "history" and w.nav_btns["mitt"].isChecked()
 assert chips["all"].text() == tr("history_chip_all") and chips["watched"].text() == tr("history_chip_watched")
-# Remembered while the app runs: Mine comes back to History's Watched.
 w.nav_btns["vod"].click()
 pump()
 assert w.mode == "vod" and w._place == "films" and head.title_text() == tr("nav_movies")
 assert head.switch.isHidden()
+# Back on Home: its page over the favourites' categories - each of them
+# leads into the page (mw_mitt._mitt_left_follow); History is the
+# Overview's own. History's filter is remembered for the list.
 w.nav_btns["mitt"].click()
+pump()
+assert w.mode == "fav" and w._mitt_showing() and w.nav_btns["mitt"].isChecked()
+head.switch.buttons[2].click()
 pump()
 assert w.mode == "watched" and chips["watched"].isChecked()
 chips["all"].click()
