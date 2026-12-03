@@ -379,7 +379,12 @@ Nothing a build runs or ships is "whatever is newest that day":
   The Flatpak builds the same mpv and libplacebo in its manifest
   (`packaging/flatpak/`, by tag and commit) on the freedesktop runtime's
   FFmpeg: move them there in the same change -
-  `tests/test_flatpak_manifest.py` fails while they differ.
+  `tests/test_flatpak_manifest.py` fails while they differ. Its Kerberos
+  (krb5, the GSSAPI library QtNetwork links) is the release tarball, its
+  signature checked against Greg Hudson's key - the fingerprint beside it
+  in the manifest - before a new one is pinned; its Python wheels carry
+  the versions `packaging/requirements-release.txt` has, for the runtime's
+  Python (`packaging/flatpak/FLATHUB.md` says how to make the list).
   *To take a newer libmpv:* pick a release of zhongfly/mpv-winbuild
   (`tools/pick_mpv_asset.py` names the baseline archive), put its two
   archives' addresses and SHA-256 and the DLLs' SHA-256 in the two

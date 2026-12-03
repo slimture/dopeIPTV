@@ -57,14 +57,20 @@ same.
 
 ## Regenerating the vendored wheels (when bumping deps)
 
-Download the whole tree for the runtime's Python (25.08 → 3.13) and emit the
-`type: file` sources with their PyPI URL + sha256:
+Download the whole tree for the runtime's Python (26.08 → 3.14) and emit the
+`type: file` sources with their PyPI URL + sha256. Pin the versions
+`packaging/requirements-release.txt` has, so every package ships the same
+Python packages:
 
 ```bash
-pip download --only-binary=:all: --python-version 3.12 --implementation cp \
-  --abi cp312 --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 \
+pip download --only-binary=:all: --python-version 3.14 --implementation cp \
+  --abi cp314 --abi abi3 --abi none \
+  --platform manylinux_2_34_x86_64 --platform manylinux_2_28_x86_64 \
+  --platform manylinux_2_17_x86_64 --platform manylinux2014_x86_64 \
+  --platform manylinux_2_5_x86_64 --platform manylinux1_x86_64 \
   --platform any --dest wheels \
   PyQt6 requests python-mpv pychromecast "setuptools>=77" wheel
 # then, for each wheel, look up its files.pythonhosted.org URL + sha256 on
-# the PyPI JSON API and paste them as `- type: file` entries.
+# the PyPI JSON API (check it against the file's own) and paste them as
+# `- type: file` entries.
 ```

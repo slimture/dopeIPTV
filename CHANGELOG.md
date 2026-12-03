@@ -52,6 +52,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Changed
 
+- Flatpak: the freedesktop 26.08 runtime. Its FFmpeg 8.1 opens a ClearKey
+  channel that needs several keys (25.08's FFmpeg 7.1 took one), on
+  Python 3.14, with Kerberos 1.22.3 and the same Python packages as the
+  other builds (PyQt6 6.12).
 - The tip heart's right-click menu hides it for two months, not three,
   and "I've left a tip" puts it away for six months, not a year. A heart
   already put away keeps the end it was given.

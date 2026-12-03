@@ -2031,7 +2031,7 @@ jobs:
     runs-on: ubuntu-24.04
     continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
       options: --privileged
       # The image comes with the SDK installed in a layer of its own; once
       # Flathub has a newer SDK, updating it there fails ("Invalid
