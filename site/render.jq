@@ -47,6 +47,12 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
 # as the app's heart does; its tip button opens the tip dialog there
 # (data-tip-dialog).
 | ($TIPS_ON or $TIP_URL != "") as $SUPPORT_ON
+# The Apple app's own pages ask for nothing - no heart, no Support us, no
+# payment terms, no tip dialog: the app links to them (its privacy policy;
+# the App Store's support and privacy addresses), and Apple's rules (3.1.1)
+# keep an app from leading to a way to pay other than its own.
+| ($page | IN("apple", "apple-support", "apple-privacy")) as $APPLE_PAGE
+| ($SUPPORT_ON and ($APPLE_PAGE | not)) as $ASKS
 # The company behind dopeIPTV: in every footer and on the support page, as
 # Stripe's review and the Swedish E-Commerce Act ask.
 | "Solecraft AB" as $COMPANY
@@ -194,7 +200,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   # amounts, the currencies and Stripe's publishable key come from the
   # service (/pay/config).
   def tip_i18n:
-    if $TIPS_ON | not then "" else
+    if ($TIPS_ON | not) or $APPLE_PAGE then "" else
       "<div id=\"tip-i18n\" hidden"
       + ([[["title", "support_btn"], ["sub", "tip_sub"], ["other", "tip_other"], ["othershort", "tip_other_short"],
            ["currency", "tip_currency"], ["cont", "tip_continue"], ["email", "tip_email"], ["pay", "tip_pay"],
@@ -319,9 +325,9 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
        else "" end) as $langpick
     | ($navtpl
        | expand({brand_href: (if $home then "#top" else "/" end), nav_base: $base};
-                {navlinks: ($navlinks + (if $SUPPORT_ON then $navsupport + $navheart else "" end)),
+                {navlinks: ($navlinks + (if $ASKS then $navsupport + $navheart else "" end)),
                  langpick: $langpick,
-                 menuitems: ($menuitems + (if $SUPPORT_ON then $menusupport else "" end) + $menufoot)}))
+                 menuitems: ($menuitems + (if $ASKS then $menusupport else "" end) + $menufoot)}))
       + tip_i18n + feedback_i18n;
   # Every page's footer, one for all: dopeIPTV and what it is, the links in
   # three small groups, and under a hairline who makes it, where to reach
@@ -355,10 +361,11 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
          ["https://github.com/slimture/dopeIPTV", "GitHub"]])
     + foot_group(t("foot_h_contact");
         [["#feedback", t("foot_feedback"), " data-feedback"], ["/about/", t("foot_about")]]
-        + (if $SUPPORT_ON then [["/support/", t("support_nav")]] else [] end))
+        + (if $ASKS then [["/support/", t("support_nav")]] else [] end))
     + foot_group(t("foot_h_legal");
         [["/privacy/", t("foot_privacy")], ["/transparency/", t("foot_transparency")],
-         ["/terms/", t("foot_terms")], ["/payments/", t("foot_payments")]])
+         ["/terms/", t("foot_terms")]]
+        + (if $APPLE_PAGE then [] else [["/payments/", t("foot_payments")]] end))
     + "      </nav>\n"
     + "    </div>\n"
     + "    <div class=\"foot-base\">\n"
@@ -1057,7 +1064,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
                        desc: (if $page == "support" then t("support_p") else $P.desc end | h), clang: ($cl | h),
                        canonical: (url($path; $cl) | h), grid: $parts.grid};
         {hreflang: legal_hreflang($path), nav: nav($page),
-         tabs: ([($L.tabs // $L.pages)[] as $p
+         # The Apple app's privacy page leaves out the payment terms ($APPLE_PAGE).
+         tabs: ([($L.tabs // $L.pages)[] | select(($APPLE_PAGE | not) or . != "payments") as $p
            | "        <a href=\"/\($p | h)/\"\(if $p == $page then " aria-current=\"page\"" else "" end)>\(t("foot_\($p)") | h)</a>\n"]
            | add),
          note: (if $cl == $lang then "" else

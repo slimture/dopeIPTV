@@ -50,12 +50,12 @@ def release(tmp_path_factory):
     return str(path)
 
 
-def _render(release, page, lang="en", apple=None, tmp=None):
+def _render(release, page, lang="en", apple=None, tmp=None, tips=""):
     tpl = {"index": "index.html", "apple": "apple.html", "apple-support": "apple-support.html",
            "sitemap": None}[page]
     args = ["jq", "-n", "-j", "-f", _f("render.jq"),
             "--arg", "page", page, "--arg", "lang", lang, "--arg", "year", "2026",
-            "--arg", "sums", "", "--arg", "pics_v", "x", "--arg", "tips", "",
+            "--arg", "sums", "", "--arg", "pics_v", "x", "--arg", "tips", tips,
             "--arg", "tip_url", "", "--arg", "tip_hint", "",
             "--argjson", "avail", '["en","sv","ar"]', "--argjson", "asset_urls", "{}",
             "--argjson", "screenshots", "[]", "--argjson", "help_mtime", "0",
@@ -305,10 +305,10 @@ def test_its_privacy_policy_keeps_its_own_address_in_the_language_picker(release
     assert 'aria-current="page"' in re.search(r'href="/apple/"[^>]*>', page).group(0)
 
 
-def _render_legal(release, tmp_path):
+def _render_legal(release, tmp_path, tips=""):
     args = ["jq", "-n", "-j", "-f", _f("render.jq"),
             "--arg", "page", "apple-privacy", "--arg", "lang", "en", "--arg", "year", "2026",
-            "--arg", "sums", "", "--arg", "pics_v", "x", "--arg", "tips", "",
+            "--arg", "sums", "", "--arg", "pics_v", "x", "--arg", "tips", tips,
             "--arg", "tip_url", "", "--arg", "tip_hint", "",
             "--argjson", "avail", '["en","sv","ar"]', "--argjson", "asset_urls", "{}",
             "--argjson", "screenshots", "[]", "--argjson", "help_mtime", "0",
@@ -321,3 +321,21 @@ def _render_legal(release, tmp_path):
             "--rawfile", "navtpl", _f("templates", "nav.html"),
             "--rawfile", "body", _f("legal", "en", "apple-privacy.html")]
     return subprocess.run(args, check=True, capture_output=True, text=True).stdout
+
+
+def test_the_apple_pages_ask_for_nothing(release, tmp_path):
+    """With tips on, every page has the heart, Support us and the payment
+    terms - but the Apple app's pages none of them, nor the tip dialog's
+    words: the app links to them, and Apple's rules keep an app from leading
+    to a way to pay other than its own."""
+    asks = ('href="/support/"', 'href="/payments/"', 'class="navheart"', 'id="tip-i18n"')
+    home = _render(release, "index", tips="on")
+    for word in asks:
+        assert word in home, word
+    pages = [_render(release, "apple", tips="on"), _render(release, "apple-support", tips="on"),
+             _render_legal(release, tmp_path, tips="on")]
+    for page in pages:
+        assert "<footer>" in page
+        for word in asks:
+            assert word not in page, word
+        assert 'href="/privacy/"' in page and 'href="/terms/"' in page
