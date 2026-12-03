@@ -731,6 +731,8 @@
     "apple_alt_player": "dopeIPTV på %DEVICE%: en kanal som spelas, med kanallistan över bilden",
     "apple_alt_movie": "dopeIPTV på %DEVICE%: en films sida med handling och Spela",
     "apple_alt_channels": "dopeIPTV på %DEVICE%: kanallistan med vad som sänds nu",
+    "apple_alt_guide": "dopeIPTV på %DEVICE%: tablån med varje kanals program timme för timme",
+    "apple_alt_home": "dopeIPTV på %DEVICE%: Hem, med vad som sänds nu på dina favoriter",
     "apple_shot_prev": "Föregående bild",
     "apple_shot_next": "Nästa bild",
     "apple_does_h": "Det här gör den",

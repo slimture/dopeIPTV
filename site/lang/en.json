@@ -731,6 +731,8 @@
     "apple_alt_player": "dopeIPTV on %DEVICE%: a channel playing, with the channel list over the picture",
     "apple_alt_movie": "dopeIPTV on %DEVICE%: a film's page with its story and Play",
     "apple_alt_channels": "dopeIPTV on %DEVICE%: the channel list with what is on now",
+    "apple_alt_guide": "dopeIPTV on %DEVICE%: the guide, every channel's programmes hour by hour",
+    "apple_alt_home": "dopeIPTV on %DEVICE%: Home, with what is on now on your favourites",
     "apple_shot_prev": "Previous picture",
     "apple_shot_next": "Next picture",
     "apple_does_h": "What it does",

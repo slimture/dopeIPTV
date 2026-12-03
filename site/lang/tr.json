@@ -720,6 +720,8 @@
     "apple_alt_player": "%DEVICE% üzerinde dopeIPTV: oynayan bir kanal, görüntünün üzerinde kanal listesi",
     "apple_alt_movie": "%DEVICE% üzerinde dopeIPTV: konusu ve Oynat düğmesiyle bir filmin sayfası",
     "apple_alt_channels": "%DEVICE% üzerinde dopeIPTV: şu an yayında olanlarla kanal listesi",
+    "apple_alt_guide": "%DEVICE% üzerinde dopeIPTV: her kanalın programlarını saat saat gösteren rehber",
+    "apple_alt_home": "%DEVICE% üzerinde dopeIPTV: favorilerinde şu an yayında olanlarla Ana Sayfa",
     "apple_shot_prev": "Önceki görsel",
     "apple_shot_next": "Sonraki görsel",
     "apple_does_h": "Neler yapar",

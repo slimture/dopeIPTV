@@ -720,6 +720,8 @@
     "apple_alt_player": "dopeIPTV على %DEVICE%: قناة قيد التشغيل وفوق الصورة قائمة القنوات",
     "apple_alt_movie": "dopeIPTV على %DEVICE%: صفحة فيلم بقصته وزر التشغيل",
     "apple_alt_channels": "dopeIPTV على %DEVICE%: قائمة القنوات مع ما يُعرض الآن",
+    "apple_alt_guide": "dopeIPTV على %DEVICE%: الدليل ببرامج كل قناة ساعة بساعة",
+    "apple_alt_home": "dopeIPTV على %DEVICE%: الرئيسية مع ما يُعرض الآن على مفضلتك",
     "apple_shot_prev": "الصورة السابقة",
     "apple_shot_next": "الصورة التالية",
     "apple_does_h": "ما الذي يفعله",

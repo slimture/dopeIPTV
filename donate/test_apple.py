@@ -244,7 +244,11 @@ def test_its_pictures_as_delivered(release, tmp_path):
     words = langs["sv"]
     assert f'alt="{words["apple_alt_player"].replace("%DEVICE%", "Apple TV")}"' in gallery
     assert f'alt="{words["apple_alt_channels"].replace("%DEVICE%", "iPhone")}"' in gallery
+    assert f'alt="{words["apple_alt_home"].replace("%DEVICE%", "iPad")}"' in gallery
+    assert f'alt="{words["apple_alt_guide"].replace("%DEVICE%", "Apple TV")}"' in gallery
     assert "%DEVICE%" not in gallery
+    # Every screen the Apple app's store shots have, three per device.
+    assert [len(conf["shots"][d]) for d in ("tv", "ipad", "iphone")] == [3, 3, 3]
 
 
 def test_a_row_that_does_not_fit_steps_with_a_mouse():

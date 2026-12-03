@@ -720,6 +720,8 @@
     "apple_alt_player": "dopeIPTV di %DEVICE%: saluran yang sedang diputar, dengan daftar saluran di atas gambar",
     "apple_alt_movie": "dopeIPTV di %DEVICE%: halaman film dengan sinopsis dan tombol Putar",
     "apple_alt_channels": "dopeIPTV di %DEVICE%: daftar saluran dengan acara yang sedang tayang",
+    "apple_alt_guide": "dopeIPTV di %DEVICE%: panduan berisi acara setiap saluran jam demi jam",
+    "apple_alt_home": "dopeIPTV di %DEVICE%: Beranda, dengan yang sedang tayang di favorit Anda",
     "apple_shot_prev": "Gambar sebelumnya",
     "apple_shot_next": "Gambar berikutnya",
     "apple_does_h": "Yang bisa dilakukan",

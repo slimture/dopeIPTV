@@ -720,6 +720,8 @@
     "apple_alt_player": "dopeIPTV op %DEVICE%: een zender die speelt, met de zenderlijst over het beeld",
     "apple_alt_movie": "dopeIPTV op %DEVICE%: de pagina van een film met de inhoud en Afspelen",
     "apple_alt_channels": "dopeIPTV op %DEVICE%: de zenderlijst met wat er nu op is",
+    "apple_alt_guide": "dopeIPTV op %DEVICE%: de gids met de programma's van elk kanaal per uur",
+    "apple_alt_home": "dopeIPTV op %DEVICE%: Home, met wat er nu op je favorieten is",
     "apple_shot_prev": "Vorige afbeelding",
     "apple_shot_next": "Volgende afbeelding",
     "apple_does_h": "Wat het doet",

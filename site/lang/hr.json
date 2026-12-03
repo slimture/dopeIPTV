@@ -720,6 +720,8 @@
     "apple_alt_player": "dopeIPTV na %DEVICE%: kanal koji se reproducira, s popisom kanala preko slike",
     "apple_alt_movie": "dopeIPTV na %DEVICE%: stranica filma s radnjom i Reproduciraj",
     "apple_alt_channels": "dopeIPTV na %DEVICE%: popis kanala s onim što je sada na programu",
+    "apple_alt_guide": "dopeIPTV na %DEVICE%: vodič s programom svakog kanala iz sata u sat",
+    "apple_alt_home": "dopeIPTV na %DEVICE%: Početna, s onim što je sada na tvojim favoritima",
     "apple_shot_prev": "Prethodna slika",
     "apple_shot_next": "Sljedeća slika",
     "apple_does_h": "Što radi",

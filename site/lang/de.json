@@ -720,6 +720,8 @@
     "apple_alt_player": "dopeIPTV auf %DEVICE%: ein laufender Sender, die Senderliste über dem Bild",
     "apple_alt_movie": "dopeIPTV auf %DEVICE%: die Seite eines Films mit Handlung und Abspielen",
     "apple_alt_channels": "dopeIPTV auf %DEVICE%: die Senderliste mit dem, was gerade läuft",
+    "apple_alt_guide": "dopeIPTV auf %DEVICE%: der TV-Guide mit dem Programm jedes Senders Stunde für Stunde",
+    "apple_alt_home": "dopeIPTV auf %DEVICE%: Start, mit dem, was gerade auf deinen Favoriten läuft",
     "apple_shot_prev": "Vorheriges Bild",
     "apple_shot_next": "Nächstes Bild",
     "apple_does_h": "Das kann die App",

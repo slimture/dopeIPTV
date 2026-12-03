@@ -720,6 +720,8 @@
     "apple_alt_player": "%DEVICE% 上的 dopeIPTV：正在播放的频道，画面上方是频道列表",
     "apple_alt_movie": "%DEVICE% 上的 dopeIPTV：带有剧情简介和播放按钮的影片页面",
     "apple_alt_channels": "%DEVICE% 上的 dopeIPTV：显示正在播出节目的频道列表",
+    "apple_alt_guide": "%DEVICE% 上的 dopeIPTV：按小时列出每个频道节目的节目指南",
+    "apple_alt_home": "%DEVICE% 上的 dopeIPTV：显示收藏频道正在播出内容的主页",
     "apple_shot_prev": "上一张图片",
     "apple_shot_next": "下一张图片",
     "apple_does_h": "功能",

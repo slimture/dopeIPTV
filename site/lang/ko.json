@@ -720,6 +720,8 @@
     "apple_alt_player": "%DEVICE%의 dopeIPTV: 재생 중인 채널과 화면 위의 채널 목록",
     "apple_alt_movie": "%DEVICE%의 dopeIPTV: 줄거리와 재생 버튼이 있는 영화 페이지",
     "apple_alt_channels": "%DEVICE%의 dopeIPTV: 지금 방송 중인 프로그램이 보이는 채널 목록",
+    "apple_alt_guide": "%DEVICE%의 dopeIPTV: 채널마다 시간대별 프로그램이 보이는 편성표",
+    "apple_alt_home": "%DEVICE%의 dopeIPTV: 즐겨찾기에서 지금 방송 중인 프로그램이 보이는 홈",
     "apple_shot_prev": "이전 이미지",
     "apple_shot_next": "다음 이미지",
     "apple_does_h": "주요 기능",

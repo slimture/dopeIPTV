@@ -720,6 +720,8 @@
     "apple_alt_player": "dopeIPTV kwenye %DEVICE%: chaneli inayocheza, na orodha ya chaneli juu ya picha",
     "apple_alt_movie": "dopeIPTV kwenye %DEVICE%: ukurasa wa filamu wenye maelezo yake na Cheza",
     "apple_alt_channels": "dopeIPTV kwenye %DEVICE%: orodha ya chaneli pamoja na kinachoonyeshwa sasa",
+    "apple_alt_guide": "dopeIPTV kwenye %DEVICE%: mwongozo wenye vipindi vya kila chaneli saa kwa saa",
+    "apple_alt_home": "dopeIPTV kwenye %DEVICE%: Mwanzo, pamoja na kinachoonyeshwa sasa kwenye vipendwa vyako",
     "apple_shot_prev": "Picha iliyotangulia",
     "apple_shot_next": "Picha inayofuata",
     "apple_does_h": "Inachofanya",

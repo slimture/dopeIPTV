@@ -720,6 +720,8 @@
     "apple_alt_player": "dopeIPTV на %DEVICE%: канал в эфире и список каналов поверх изображения",
     "apple_alt_movie": "dopeIPTV на %DEVICE%: страница фильма с описанием и кнопкой воспроизведения",
     "apple_alt_channels": "dopeIPTV на %DEVICE%: список каналов с тем, что идёт сейчас",
+    "apple_alt_guide": "dopeIPTV на %DEVICE%: телегид с передачами каждого канала по часам",
+    "apple_alt_home": "dopeIPTV на %DEVICE%: Главная с тем, что сейчас идёт на избранных каналах",
     "apple_shot_prev": "Предыдущий снимок",
     "apple_shot_next": "Следующий снимок",
     "apple_does_h": "Что умеет приложение",

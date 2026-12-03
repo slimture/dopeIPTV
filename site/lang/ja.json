@@ -720,6 +720,8 @@
     "apple_alt_player": "%DEVICE% の dopeIPTV：再生中のチャンネルと、映像の上のチャンネル一覧",
     "apple_alt_movie": "%DEVICE% の dopeIPTV：あらすじと再生ボタンのある映画のページ",
     "apple_alt_channels": "%DEVICE% の dopeIPTV：いま放送中の番組が分かるチャンネル一覧",
+    "apple_alt_guide": "%DEVICE% の dopeIPTV：各チャンネルの番組が時間ごとに並ぶ番組表",
+    "apple_alt_home": "%DEVICE% の dopeIPTV：お気に入りでいま放送中の番組が並ぶホーム",
     "apple_shot_prev": "前の画像",
     "apple_shot_next": "次の画像",
     "apple_does_h": "できること",

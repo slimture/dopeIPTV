@@ -720,6 +720,8 @@
     "apple_alt_player": "dopeIPTV trên %DEVICE%: một kênh đang phát, danh sách kênh hiện trên hình",
     "apple_alt_movie": "dopeIPTV trên %DEVICE%: trang một bộ phim với nội dung và nút Phát",
     "apple_alt_channels": "dopeIPTV trên %DEVICE%: danh sách kênh cùng chương trình đang chiếu",
+    "apple_alt_guide": "dopeIPTV trên %DEVICE%: lịch phát với chương trình của từng kênh theo giờ",
+    "apple_alt_home": "dopeIPTV trên %DEVICE%: Trang chủ, với những gì đang chiếu trên mục yêu thích",
     "apple_shot_prev": "Ảnh trước",
     "apple_shot_next": "Ảnh tiếp theo",
     "apple_does_h": "Ứng dụng làm được gì",

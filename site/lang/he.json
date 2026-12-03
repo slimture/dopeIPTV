@@ -720,6 +720,8 @@
     "apple_alt_player": "dopeIPTV ב־%DEVICE%: ערוץ מתנגן, ורשימת הערוצים מעל התמונה",
     "apple_alt_movie": "dopeIPTV ב־%DEVICE%: עמוד של סרט עם העלילה וכפתור הפעלה",
     "apple_alt_channels": "dopeIPTV ב־%DEVICE%: רשימת הערוצים עם מה שמשודר עכשיו",
+    "apple_alt_guide": "dopeIPTV ב-%DEVICE%: המדריך עם התוכניות של כל ערוץ שעה אחר שעה",
+    "apple_alt_home": "dopeIPTV ב-%DEVICE%: בית, עם מה שמשודר עכשיו במועדפים שלך",
     "apple_shot_prev": "התמונה הקודמת",
     "apple_shot_next": "התמונה הבאה",
     "apple_does_h": "מה היא עושה",
