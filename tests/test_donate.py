@@ -133,7 +133,7 @@ def test_the_version_before_the_rhythm_is_carried_over():
           donate_card_until="0", donate_card_shown=str(now - DAY),
           donate_watch_min="900")
     rhythm.migrate(s, now)
-    # "I've already donated" was for good: a year from now.
+    # "I've already donated" was for good: as "I've left a tip" now.
     assert float(s[rhythm.K_UNTIL]) == now + rhythm.DONATED_S
     assert not any(k in s for k in rhythm.OLD_KEYS)
     # Watched before: not taken for a new user.
@@ -235,26 +235,28 @@ def test_muted_after_the_first_day_and_gone_after_the_week(tmp_path):
     assert w.heart() and w._donate_btn._rest == theme.HEART
 
 
-def test_not_right_now_is_three_months(tmp_path):
+def test_hide_is_two_months(tmp_path):
     w = _asking(tmp_path)
     w.hide_donate_heart()
     assert not w.heart()
+    assert rhythm.LATER_S == 60 * DAY
     assert float(w.settings.value(rhythm.K_UNTIL)) == w.clock + rhythm.LATER_S
-    for _ in range(3):                         # nothing in the months that follow
+    for _ in range(2):                         # nothing in the months that follow
         w.watch(6)
         w.later(29 * DAY)
         assert not w.heart()
     w.watch(6)
-    w.later(5 * DAY)                           # past the three months
+    w.later(5 * DAY)                           # past the two months
     assert w.heart()
 
 
-def test_ive_donated_is_a_year(tmp_path):
+def test_ive_left_a_tip_is_six_months(tmp_path):
     w = _asking(tmp_path)
     w.donated()
     assert not w.heart()
+    assert rhythm.DONATED_S == 182 * DAY
     assert float(w.settings.value(rhythm.K_UNTIL)) == w.clock + rhythm.DONATED_S
-    for _ in range(12):
+    for _ in range(6):
         w.watch(6)
         w.later(30 * DAY)
         assert not w.heart()

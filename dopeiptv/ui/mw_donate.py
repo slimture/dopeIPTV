@@ -11,8 +11,8 @@ next month.
 
 The heart (or its right-click menu) opens the support page on the website
 (with a ?ref= saying from where - the site's statistics read it)
-and ends the week; the right-click's "Hide for three months" puts it away
-for three months; "I've left a tip" for a year, taken at the person's word.
+and ends the week; the right-click's "Hide for two months" puts it away
+for two months; "I've left a tip" for six months, taken at the person's word.
 Settings, General can switch the asking off altogether. It is not
 drawn in full screen, in TV mode, in private viewing or for a kids
 profile - the week's days still count.
@@ -241,12 +241,12 @@ class _DonateMixin:
 
     # -- the answers -------------------------------------------------------------
     def donated(self) -> None:
-        """"I've left a tip": not asked for a year."""
+        """"I've left a tip": not asked for six months."""
         rhythm.put_away(self.settings, self._donate_time(), rhythm.DONATED_S)
         self._donate_heart_refresh()
 
     def hide_donate_heart(self) -> None:
-        """"Hide for three months"."""
+        """"Hide for two months"."""
         rhythm.put_away(self.settings, self._donate_time(), rhythm.LATER_S)
         self._donate_heart_refresh()
 

@@ -238,7 +238,7 @@
   "about_github": "GitHub",
   "about_all_releases": "Все выпуски",
   "donate_support": "Оставить чаевые",
-  "donate_hide": "Скрыть на три месяца",
+  "donate_hide": "Скрыть на два месяца",
   "about_checking": "Проверка обновлений…",
   "about_up_to_date": "У вас последняя версия.",
   "about_update_available": "Доступна новая версия: {version}",

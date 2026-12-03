@@ -460,7 +460,7 @@ class _BuildMixin(_BuildDetailMixin):
         donate_btn.setToolTip(tr("donate_support"))
         donate_btn.setAccessibleName(tr("donate_support"))
         donate_btn.clicked.connect(lambda: self.heart_clicked("app-heart"))
-        # Right-click: hide it for three months (mw_donate).
+        # Right-click: hide it for two months (mw_donate).
         donate_btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         donate_btn.customContextMenuRequested.connect(self._donate_heart_menu)
         self._bottom_rule = SideRule()
@@ -478,7 +478,7 @@ class _BuildMixin(_BuildDetailMixin):
         self._build_private_pill()
         self._build_heart_badge()
         self._fit_logo(False)
-        self._donate_heart_refresh()         # hidden for three months, maybe
+        self._donate_heart_refresh()         # hidden for two months, maybe
         self._apply_action_icons()
         # The nav's quiet status: a recording running, new episodes of a
         # followed series, what waits under Watch later.

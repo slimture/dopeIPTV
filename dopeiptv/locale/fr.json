@@ -238,7 +238,7 @@
   "about_github": "GitHub",
   "about_all_releases": "Versions",
   "donate_support": "Laisser un pourboire",
-  "donate_hide": "Masquer pendant trois mois",
+  "donate_hide": "Masquer pendant deux mois",
   "about_checking": "Recherche de mises à jour…",
   "about_up_to_date": "Vous avez la dernière version.",
   "about_update_available": "Une nouvelle version est disponible : {version}",

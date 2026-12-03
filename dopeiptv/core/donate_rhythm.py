@@ -10,8 +10,8 @@ in a calendar month while all of this holds:
   new user is first asked after about two weeks;
 - no period began this month, nor in the last ``GAP_DAYS`` days (one that
   began late in a month does not run into the next one);
-- nothing put it away: "Not right now" and "Hide for three months"
-  (``LATER_S``), "I've left a tip" (``DONATED_S``, taken at the person's word -
+- nothing put it away: "Not right now" and "Hide for two months"
+  (``LATER_S``), "I've left a tip" (``DONATED_S``, six months, taken at the person's word -
   the app has no way to know, and does not try).
 
 The window checks the rest: asking is switched on (Settings, General;
@@ -48,10 +48,10 @@ PERIOD_DAYS = 7
 GAP_DAYS = 21
 #: The first day of a period: the heart in its colour (and Home's card).
 BRIGHT_S = DAY
-#: "Not right now" / "Hide for three months".
-LATER_S = 90 * DAY
+#: "Not right now" / "Hide for two months".
+LATER_S = 60 * DAY
 #: "I've left a tip".
-DONATED_S = 365 * DAY
+DONATED_S = 182 * DAY
 
 #: Asking switched off in Settings ("false"); on when not stored.
 K_ASK = "donate_ask"
@@ -174,7 +174,7 @@ def end_period(settings: Settings, now: float) -> None:
 def migrate(settings: Settings, now: float, earliest: float = 0.0) -> None:
     """At every start, once each: the keys of the version before the
     rhythm become its snooze (the later of the heart's and the card's;
-    "I've already donated", which was for good, a year from now), and the
+    "I've already donated", which was for good, as "I've left a tip" now), and the
     first run is noted - at *earliest* (the first thing ever watched) when
     that was before, so someone who has used the app a while is not taken
     for new."""

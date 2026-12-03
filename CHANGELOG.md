@@ -51,6 +51,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Changed
 
+- The tip heart's right-click menu hides it for two months, not three,
+  and "I've left a tip" puts it away for six months, not a year. A heart
+  already put away keeps the end it was given.
 - Local files' folders are listed A-Z, the folders you added and the
   shares and discs the system mounts together, with Add folder last
   (#71). They were in the order they were added. The phone remote and

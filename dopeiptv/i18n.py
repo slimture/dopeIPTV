@@ -575,7 +575,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "donate_support": {"en": "Leave a tip"},
     "set_donate_ask": {"en": "Ask for a tip now and then"},
     "set_donate_ask_hint": {"en": "One week a month, once you have watched a few hours: a small heart by the logo. Turned off, it never asks - Leave a tip stays in the menu and in About."},
-    "donate_hide": {"en": "Hide for three months"},
+    "donate_hide": {"en": "Hide for two months"},
     "donate_did": {"en": "I've left a tip"},
     "set_feedback_tip_card": {"en": "Feedback and tips"},
     "about_checking": {"en": "Checking for updates…"},
