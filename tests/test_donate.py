@@ -389,6 +389,7 @@ from dopeiptv.core import privacy
 from dopeiptv.core.stores import PlaylistStore
 from dopeiptv.providers.client import DemoClient
 from dopeiptv.ui import main_window as mw_mod
+from dopeiptv.ui import mw_donate
 from dopeiptv.ui.main_window import MainWindow
 from dopeiptv.ui.theme import apply_theme, build_style
 
@@ -437,13 +438,23 @@ img = w.grab().toImage()
 c = host.mapTo(w, btn.geometry().center())
 assert img.pixelColor(c.x(), c.y()).red() > 150, "the heart is not drawn"
 
-# On the icon rail too, on the small logo.
+assert btn.width() == mw_donate.HEART_FULL[0] and btn.SIZE == mw_donate.HEART_FULL[1]
+# On the icon rail too, on the small logo - smaller there, so it covers
+# little of the rail's small mark.
 w._set_sidebar_collapsed(True)
 settle()
 assert on_the_logo(), ("rail", btn.geometry(), logo.geometry())
+assert btn.width() == mw_donate.HEART_RAIL[0] and btn.SIZE == mw_donate.HEART_RAIL[1]
+from PyQt6.QtCore import QRect
+g = logo.geometry()
+mark = QRect(g.left() + (g.width() - logo.LOGO_W) // 2, g.top() + (g.height() - logo.LOGO_H) // 2,
+             logo.LOGO_W, logo.LOGO_H)
+over = btn.geometry().intersected(mark)
+assert over.width() * over.height() <= btn.width() * btn.height() // 3, (over, mark)
 w._set_sidebar_collapsed(False)
 settle()
 assert on_the_logo()
+assert btn.width() == mw_donate.HEART_FULL[0] and btn.SIZE == mw_donate.HEART_FULL[1]
 
 # Private viewing: not drawn; back afterwards.
 privacy.set_private(True)

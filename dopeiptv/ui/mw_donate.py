@@ -40,6 +40,10 @@ BUNDLE_ICON_MS = 2000
 #: How long the seconds watched are taken as known (the household's logs
 #: are read again only after this, and only while a period could begin).
 WATCH_MEMO_S = 600.0
+#: The heart on the logo - its round button's side and the heart in it: the
+#: sidebar's, and the icon rail's smaller one for its smaller mark.
+HEART_FULL = (22, 12)
+HEART_RAIL = (16, 9)
 
 
 class _DonateMixin:
@@ -150,16 +154,25 @@ class _DonateMixin:
             btn.set_chip(QColor(P["side"]), QColor(P["side"]), QColor(P["border"]))
 
     def _place_logo_marks(self) -> None:
-        """The heart on the mark's lower right corner."""
+        """The heart on the mark's lower right corner - on the icon rail a
+        smaller one, its middle on the corner itself, so it covers little
+        of the rail's small mark."""
         logo = getattr(self, "_sidebar_logo", None)
         btn = getattr(self, "_donate_btn", None)
         if logo is None or btn is None or not btn.isVisible():
             return
+        rail = bool(getattr(self, "_chrome_rail", False))
+        side, heart = HEART_RAIL if rail else HEART_FULL
+        if btn.width() != side or btn.height() != side:
+            btn.setFixedSize(side, side)
+        if hasattr(btn, "set_heart_size"):
+            btn.set_heart_size(heart)
         g = logo.geometry()
         w, h = logo.LOGO_W, logo.LOGO_H
         x0 = g.left() + (g.width() - w) // 2
         y0 = g.top() + (g.height() - h) // 2
-        btn.move(x0 + w - btn.width() // 2 - 3, y0 + h - btn.height() // 2 - 1)
+        dx, dy = (0, 0) if rail else (3, 1)
+        btn.move(x0 + w - side // 2 - dx, y0 + h - side // 2 - dy)
         btn.raise_()
 
     def _donate_ink(self) -> str:

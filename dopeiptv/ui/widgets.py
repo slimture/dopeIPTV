@@ -416,6 +416,12 @@ class HeartButton(_ChipPainting, QPushButton):
         if not self.underMouse():
             self._paint(colour)
 
+    def set_heart_size(self, size: int) -> None:
+        """The heart drawn at *size* (the icon rail's smaller one)."""
+        if size != self.SIZE:
+            self.SIZE = size
+            self._paint(HEART if self.underMouse() else self._rest)
+
     def enterEvent(self, event) -> None:
         self._paint(HEART)
         super().enterEvent(event)
