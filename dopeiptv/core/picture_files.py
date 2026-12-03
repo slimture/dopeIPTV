@@ -20,6 +20,7 @@ No Qt, nothing read before :func:`read`.
 from __future__ import annotations
 
 import os
+import re
 import stat
 import threading
 from typing import Iterable
@@ -69,13 +70,30 @@ def trusted_folders(group: str | None = None) -> list[str]:
         return [f for kept in _roots.values() for f in kept]
 
 
-def local_path(address: object) -> str | None:
+#: A Windows path that starts at a drive (``M:\\...``, ``M:/...``).
+_DRIVE = re.compile(r"[A-Za-z]:[\\/]")
+
+
+def local_path(address: object, windows: bool | None = None) -> str | None:
     """The file a picture's address names - ``/...`` or ``file://...`` (as
-    the loader always read them) - or None for a web address."""
+    the loader always read them), and on Windows a path from a drive
+    (``M:\\Films\\poster.jpg``, ``M:/...``) or a share (``\\\\host\\share\\...``),
+    which is what Local files' folders give there - or None for a web
+    address. Only the trusted folders are read all the same (``read``).
+    *windows*: the system's own unless a test says."""
     text = str(address or "")
+    win = os.name == "nt" if windows is None else windows
     if text.startswith("file://"):
-        return text[len("file://"):]
-    return text if text.startswith("/") else None
+        path = text[len("file://"):]
+        # file:///C:/... is C:/... on Windows.
+        if win and path.startswith("/") and _DRIVE.match(path[1:]):
+            path = path[1:]
+        return path
+    if text.startswith("/"):
+        return text
+    if win and (_DRIVE.match(text) or text.startswith("\\\\")):
+        return text
+    return None
 
 
 def _inside(path: str, folders: list[str]) -> bool:

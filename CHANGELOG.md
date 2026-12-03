@@ -58,6 +58,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- Local files on Windows show the pictures on a drive letter (#67). A
+  cover beside a film or a show on `M:\` or `T:\` - `poster.jpg`,
+  `folder.jpg` and the rest -, an album's art and a frame from a video
+  were taken for a web address and never read; only a share written as
+  `//host/...` worked. A drive's path and a `\\host\share` path are
+  files there now, read from Local files' folders alone, as before.
 - The player's channel and episode arrows are skip arrows (⏮ ⏭), so
   the next one no longer looks like Play beside it (#66). The separate
   next-episode button is gone: ▶ already goes to the next episode, or to

@@ -38,7 +38,7 @@ from typing import Any
 
 from PyQt6 import sip
 
-from ..core import cast_watch, film_view as fv, series_view as sv
+from ..core import cast_watch, film_view as fv, picture_files, series_view as sv
 from ..core.log import log
 from ..core.privacy import for_log
 from ..i18n import tr
@@ -171,7 +171,8 @@ class _CastWatchMixin:
         for url in urls:
             for loader in loaders:
                 disk = getattr(loader, "disk_file", None)
-                if url.startswith("/") or (callable(disk) and disk(url) is not None):
+                if picture_files.local_path(url) is not None \
+                        or (callable(disk) and disk(url) is not None):
                     key = ctx.get("key")
                     loader.get(url, lambda _pm, key=key: self._cast_card_art_in(key))
                     return None, "poster" if poster else "logo"

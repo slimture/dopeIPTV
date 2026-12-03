@@ -94,6 +94,26 @@ def test_an_address_names_a_file_as_the_loader_always_read_them():
         assert picture_files.local_path(web) is None
 
 
+def test_on_windows_a_drive_or_a_share_is_a_file_too():
+    """Local files' folders on Windows give M:\\... and \\\\host\\share\\...;
+    a cover beside a film on M: was taken for a web address and never read
+    (#67), while //host/share/... - starting with a slash - was."""
+    win = picture_files.local_path
+    assert win("M:\\Films\\10,000 BC (2008)\\poster.jpg", windows=True) \
+        == "M:\\Films\\10,000 BC (2008)\\poster.jpg"
+    assert win("M:/Films/poster.jpg", windows=True) == "M:/Films/poster.jpg"
+    assert win("\\\\tor1\\movies\\a.jpg", windows=True) == "\\\\tor1\\movies\\a.jpg"
+    assert win("//tor1/movies/a.jpg", windows=True) == "//tor1/movies/a.jpg"
+    assert win("file:///C:/cache/frame.jpg", windows=True) == "C:/cache/frame.jpg"
+    # Never a web address, a drive-relative name or a scheme, there or here.
+    for no in ("http://x/a.png", "https://M:/x", "c:x.png", "a.png", "M:", ""):
+        assert win(no, windows=True) is None, no
+    # Elsewhere a drive's path names no file of this system.
+    assert win("M:\\Films\\poster.jpg", windows=False) is None
+    assert win("\\\\tor1\\movies\\a.jpg", windows=False) is None
+    assert win("file:///C:/x.png", windows=False) == "/C:/x.png"
+
+
 # -- SVG: what a picture names outside itself ----------------------------------------
 
 SVG_NS = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"'
