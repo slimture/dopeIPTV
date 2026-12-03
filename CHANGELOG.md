@@ -13,14 +13,18 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   twenty drawn ones, or an emoji - and a color, set with its name and
   lock in one Edit folder… window. The folders keep the order you give
   them, dragged on Home or with Move up and Move down, and that order is
-  the same in every list. TV, Movies and Series show your favorites
-  first: a Favorites row over the list, and ★ Favorites at the top of the
-  categories with the folders under it - a right click on a folder there
-  is its own menu, with Edit folder…, and "+ New folder…" ends the list
-  of folders. While a folder is shown, a pen in the header (and Edit
-  folder… on Home's folder) opens the same window. Home's folders can be a grid or a
-  list, the posters at the size Movies and Series use. TV mode and the
-  phone remote list the channel folders with their icons and colors.
+  the same in every list. TV, Movies and Series show ★ Favorites at the
+  top of the categories with the folders under it - a right click on a
+  folder there is its own menu, with Edit folder…, and "+ New folder…"
+  ends the list of folders. A Favorites row over the list can be turned
+  on too (Settings › Appearance › What the places show; off at first,
+  since the categories have them). While a folder is shown, a pen in the
+  header (and Edit folder… on Home's folder) opens the same window. A
+  favourite in a folder with an icon shows that icon, in the folder's
+  color, where the lists showed a star - on the phone remote too. Home's
+  folders can be a grid or a list, the posters at the size Movies and
+  Series use. TV mode and the phone remote list the channel folders with
+  their icons and colors.
 - Playlists made for Kodi, VLC, TiviMate or OTT Navigator are read more
   fully. A channel's own headers (#EXTVLCOPT, #KODIPROP, #EXTHTTP, Kodi's
   address|headers) are sent with that channel wherever it is opened; your

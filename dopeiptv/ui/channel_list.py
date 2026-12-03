@@ -883,7 +883,8 @@ class ChannelDelegate(QStyledItemDelegate):
                 row.logo = pm
             elif w.cover.should_fetch(url, it, kind):
                 w.logos.get(url, lambda _pm: w.listw.viewport().update())
-            row.favourite = bool(w.is_favorite_item(it, kind))
+            row.fav_look = self._fav_look(it, kind)
+            row.favourite = row.fav_look is not None
             row.archive = w._timeshift_days(it) > 0
             health_dot = getattr(w, "health_dot", None)
             row.health = health_dot(it, kind) if health_dot is not None else None
@@ -1102,12 +1103,49 @@ class ChannelDelegate(QStyledItemDelegate):
         painter.restore()
         return w + 8
 
-    def _paint_fav_star(self, painter, anchor: QRect, size: int) -> None:
-        """Gold star in the bottom-right corner of *anchor* - the same
-        favourite marker channels use, now on movie/series posters too.
+    #: A favourite's star where its folder gives it no colour of its own.
+    FAV_GOLD = "#FFD700"
+
+    def _fav_look(self, it, kind: str):
+        """The favourite's mark for *it* (mw_fav_folders' ``favorite_look``:
+        its folder's icon and colour), None for no favourite."""
+        look_of = getattr(self.window, "favorite_look", None)
+        if callable(look_of):
+            return look_of(it, kind)
+        if self.window.is_favorite_item(it, kind):
+            from ..core.fav_look import Look
+            return Look()
+        return None
+
+    def _paint_fav_mark(self, painter, box: QRect, look, pt: int) -> None:
+        """A favourite's mark at the right end of *box*: its folder's icon
+        in the folder's colour, else the star - in that colour, else gold."""
+        from . import fav_icons
+        hexv = fav_icons.accent_hex(look) if look is not None else ""
+        ink = QColor(hexv or self.FAV_GOLD)
+        if look is not None and look.icon:
+            side = min(box.height(), 16)
+            r = QRectF(box.right() + 1 - side, box.top() + (box.height() - side) / 2,
+                       side, side)
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            fav_icons.paint_icon(painter, r, look, ink)
+            painter.restore()
+            return
+        painter.setPen(ink)
+        f = QFont()
+        f.setPointSize(pt)
+        painter.setFont(f)
+        painter.drawText(box, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, "★")
+
+    def _paint_fav_star(self, painter, anchor: QRect, size: int, look=None) -> None:
+        """The favourite's mark in the bottom-right corner of *anchor* - its
+        folder's icon in the folder's colour, else the star (gold where the
+        folder has no colour) - on channel tiles and movie/series posters.
         Bottom-right so it clears the watched (top-right) and Watch Later
         (top-left) badges. A dark disc behind it keeps it readable on
         light posters."""
+        from . import fav_icons
         pad = 3
         x = anchor.right() - size - pad
         y = anchor.bottom() - size - pad
@@ -1116,12 +1154,19 @@ class ChannelDelegate(QStyledItemDelegate):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(0, 0, 0, 130))
         painter.drawEllipse(x, y, size, size)
-        painter.setPen(QColor("#FFD700"))
-        f = QFont()
-        f.setPointSize(max(9, int(size * 0.62)))
-        painter.setFont(f)
-        painter.drawText(QRect(x, y, size, size),
-                         Qt.AlignmentFlag.AlignCenter, "★")
+        hexv = fav_icons.accent_hex(look) if look is not None else ""
+        ink = QColor(hexv or self.FAV_GOLD)
+        if look is not None and look.icon:
+            side = size * 0.6
+            fav_icons.paint_icon(painter, QRectF(x + (size - side) / 2, y + (size - side) / 2,
+                                                 side, side), look, ink)
+        else:
+            painter.setPen(ink)
+            f = QFont()
+            f.setPointSize(max(9, int(size * 0.62)))
+            painter.setFont(f)
+            painter.drawText(QRect(x, y, size, size),
+                             Qt.AlignmentFlag.AlignCenter, "★")
         painter.restore()
 
     def _is_current(self, it, kind: str, key, in_group) -> bool:
@@ -1240,8 +1285,9 @@ class ChannelDelegate(QStyledItemDelegate):
                 painter, logo_rect, max(18, logo_sz // 5))
         if it.get("_new"):
             self._paint_new_badge(painter, logo_rect, max(18, logo_sz // 5))
-        if self.window.is_favorite_item(it, kind):
-            self._paint_fav_star(painter, logo_rect, max(18, logo_sz // 5))
+        fav_look = self._fav_look(it, kind)
+        if fav_look is not None:
+            self._paint_fav_star(painter, logo_rect, max(18, logo_sz // 5), fav_look)
 
         painter.setPen(
             QColor(_accent()) if playing
@@ -1351,7 +1397,8 @@ class ChannelDelegate(QStyledItemDelegate):
             self._paint_new_badge(painter, logo_rect, max(16, logo_sz // 4))
 
         num_w = 0
-        is_fav = self.window.is_favorite_item(it, kind)
+        fav_look = self._fav_look(it, kind)
+        is_fav = fav_look is not None
         # A live channel row shown in History counts as live for the number +
         # catch-up marker (History has no channel number, so the marker still
         # draws on its own).
@@ -1390,29 +1437,15 @@ class ChannelDelegate(QStyledItemDelegate):
             painter.setPen(QColor(P["muted3"]))
             painter.drawText(num_rect, va_right, num_str)
             if is_fav:
-                painter.setPen(QColor("#FFD700"))
-                fstar = QFont()
-                fstar.setPointSize(12)
-                painter.setFont(fstar)
                 star_rect = QRect(
                     num_rect.left() - 16, rect.top(), 16, rect.height())
-                painter.drawText(
-                    star_rect,
-                    Qt.AlignmentFlag.AlignVCenter
-                    | Qt.AlignmentFlag.AlignRight, "★")
+                self._paint_fav_mark(painter, star_rect, fav_look, 12)
         elif is_fav:
             num_w = 22
-            painter.setPen(QColor("#FFD700"))
-            fnum = QFont()
-            fnum.setPointSize(12)
-            painter.setFont(fnum)
             num_rect = QRect(
                 rect.right() - 12 - num_w, rect.top(),
                 num_w, rect.height())
-            painter.drawText(
-                num_rect,
-                Qt.AlignmentFlag.AlignVCenter
-                | Qt.AlignmentFlag.AlignRight, "★")
+            self._paint_fav_mark(painter, num_rect, fav_look, 12)
 
         # A web stream that is live (YouTube Live, Twitch): a LIVE pill
         # where a channel has its number.

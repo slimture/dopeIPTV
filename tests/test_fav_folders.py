@@ -221,6 +221,73 @@ def test_a_pages_own_button_comes_first_and_steps_aside_first():
     host.deleteLater()
 
 
+# -- a favourite's mark in the lists: its folder's icon in the star's place --------------
+
+def test_a_store_knows_a_titles_folders_in_the_persons_order(tmp_path):
+    from PyQt6.QtCore import QSettings
+    from dopeiptv.core.stores import FavoriteStore
+    st = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    favs = FavoriteStore(st)
+    favs.add("all", {"stream_id": 1})
+    favs.add("Sport", {"stream_id": 1})
+    favs.add("Barn", {"stream_id": 1})
+    favs.add("Barn", {"stream_id": 2})
+    assert favs.folders_of(1) == ["Barn", "Sport"]          # by name until ordered
+    assert favs.folders_of("2") == ["Barn"] and favs.folders_of(3) == []
+    st.setValue(fav_look.ORDER_KEY, fav_look.dump_order(["Sport", "Barn"]))
+    favs.version += 1                                     # what _fav_order_save does
+    assert favs.folders_of(1) == ["Sport", "Barn"]
+    favs.remove(1, "Sport")
+    assert favs.folders_of(1) == ["Barn"]                 # a change read at once
+    favs.set_group_look("Barn", icon="kids", accent="red")
+    assert favs.group_look("Barn") == Look("kids", "red")
+    favs.set_group_look("Barn", icon="")
+    assert favs.group_look("Barn") == Look("", "red")      # the look read again on a change
+
+
+def _mark_pixels(look) -> int:
+    """How many red pixels - the red accent's - a TV row's marks hold."""
+    from dopeiptv.ui import tv_place
+    img = QImage(700, 60, QImage.Format.Format_ARGB32)
+    img.fill(0)
+    p = QPainter(img)
+    row = tv_place.TvRow(name="SVT1", favourite=True, fav_look=look)
+    tv_place.paint_tv_row(p, QRect(0, 0, 700, 60), 0, 1, row, "compact", False)
+    p.end()
+    near = 0
+    for x in range(700):
+        for y in range(60):
+            c = img.pixelColor(x, y)
+            # Red the strongest by far (an edge's softening keeps that):
+            # never the warm star's amber, the name's ink or the ground.
+            if c.alpha() > 150 and c.red() > 140 and c.red() - max(c.green(), c.blue()) > 60:
+                near += 1
+    return near
+
+
+def test_a_tv_row_paints_its_folders_icon_in_the_stars_place():
+    assert _mark_pixels(Look("sport", "red")) > 8        # the folder's icon, in its colour
+    assert _mark_pixels(Look("", "red")) > 8             # no icon: the star, in its colour
+    assert _mark_pixels(None) == 0                        # no folder: the warm star
+    from dopeiptv.ui import tv_place
+    from PyQt6.QtGui import QFontMetrics
+    mfm = QFontMetrics(tv_place._font(tv_place.SMALL_PX, tv_place.BOLD))
+    assert tv_place._mark_w(mfm, tv_place.STAR, Look("sport")) >= tv_place._icon_side(mfm)
+    assert tv_place._mark_w(mfm, tv_place.STAR, None) == mfm.horizontalAdvance(tv_place.STAR)
+
+
+def test_the_phone_marks_a_favourite_with_its_folders_icon():
+    import re
+    from dopeiptv.core import phone_page
+    words = {k: k for k in phone_page.WORDS}
+    html = phone_page.render({"bg": "#17171C"}, {"bg": "#F5F5F7"}, words, "en")[0].decode()
+    script = re.search(r"<script>(.*)</script>", html, re.S).group(1)
+    body = re.search(r"function favMark\(.*?\) \{(.*?)\n\}", script, re.S).group(1)
+    assert "f.ids.includes(id)" in body and "x.svg || x.emoji" in body
+    assert "s.innerHTML = STAR" in body and "f.accent" in body
+    assert "b.append(favMark(String(c.id)))" in script
+
+
 def test_tv_modes_row_paints_a_folders_icon():
     from dopeiptv.ui.tv_widgets import TvList, TvRowDelegate
     lst = TvList()
@@ -295,6 +362,14 @@ w.favs.add("Nyheter", dict(chans[1]))
 w.favs.add("Barn", dict(chans[2]))
 w.favs.set_group_look("Sport", icon="sport", accent="red")
 w.favs.set_group_look("Nyheter", icon="⚽")
+# The lists mark a favourite with its folder's icon (its first that has one).
+assert w.favorite_look(dict(chans[0]), "live") == Look("sport", "red")
+assert w.favorite_look(dict(chans[1]), "live") == Look("⚽")
+assert w.favorite_look(dict(chans[2]), "live") == Look()      # no icon: the star
+assert w.favorite_look(dict(chans[3]), "live") is None        # no favourite
+w.favs.add("Nyheter", dict(chans[0]))
+assert w.favorite_look(dict(chans[0]), "live") == Look("⚽")  # first in the order: by name
+w.favs.remove(chans[0]["stream_id"], "Nyheter")
 
 # -- the folders in the person's order, everywhere ----------------------------------------
 assert w.favs.custom_groups() == ["Barn", "Nyheter", "Sport"]      # by name until ordered

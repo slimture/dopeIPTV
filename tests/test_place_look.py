@@ -101,7 +101,14 @@ def test_the_rows_their_keys_and_popular_right_now_in_its_own():
     assert places.ROWS["series_popular"].key == places.POPULAR_KEYS["series"]
     assert not places.ROWS["films_popular"].own
     s = S()
-    assert all(places.row_on(s, n) and places.row_shown(s, n) for n in names)
+    # The Favorites rows off until turned on (★ Favorites lists them in the
+    # category column already); every other row on.
+    off = {"tv_favs", "films_favs", "series_favs"}
+    assert all(places.row_on(s, n) and places.row_shown(s, n) for n in names - off)
+    assert not any(places.row_on(s, n) or places.row_shown(s, n) for n in off)
+    assert places.set_row(s, "tv_favs", True)
+    assert s["place_row_tv_favs"] == "true" and places.row_shown(s, "tv_favs")
+    assert not places.set_row(s, "films_favs", False)          # off already: nothing kept
     assert not places.row_on(s, "bogus") and not places.row_shown(s, "bogus")
     assert places.set_row(s, "tv_recent", False)
     assert s["place_row_tv_recent"] == "false" and not places.row_shown(s, "tv_recent")

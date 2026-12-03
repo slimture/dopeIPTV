@@ -261,7 +261,8 @@ by `core/places.retire_home` - "Open Home at startup" became `start_place`
   rows and TV compact - never stored over `films_view`, `place_series_view`,
   `tv_size`); the rows over the lists as chips (`place_row_tv_favs`,
   `place_row_films_favs`, `place_row_series_favs` - Favorites first in TV,
-  Movies and Series -, `place_row_tv_recent`,
+  Movies and Series, off by default: ★ Favorites in the categories has
+  them -, `place_row_tv_recent`,
   `place_row_films_continue`, `place_row_series_continue`,
   `place_row_local_continue`, `place_row_radio_favs`, `place_row_rec_now` -
   also hidden from a row's heading, "Hide this row"); link → Posters & info

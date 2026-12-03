@@ -150,6 +150,9 @@ class TvRow:
     now_at: float = 0.0
     playing: bool = False
     favourite: bool = False
+    #: The favourite's folder look (core/fav_look.Look): its icon in the
+    #: star's place, in the folder's colour - None or no icon: the star.
+    fav_look: Any = None
     archive: bool = False
     health: str | None = None
     tuner: bool = False
@@ -290,6 +293,42 @@ def _marks_after(r: TvRow) -> list[str]:
     return [m for m, on in ((STAR, r.favourite), (ARCHIVE, r.archive)) if on]
 
 
+def _icon_side(mfm: QFontMetrics) -> int:
+    """A folder's icon in the star's place: about the marks' height."""
+    return max(8, round(mfm.height() * 0.8))
+
+
+def _mark_w(mfm: QFontMetrics, m: str, look: Any = None) -> int:
+    """The width mark *m* takes after a name - the star's place as wide as
+    a folder's icon needs when its look has one."""
+    w = mfm.horizontalAdvance(m)
+    if m == STAR and look is not None and getattr(look, "icon", ""):
+        return max(w, _icon_side(mfm))
+    return w
+
+
+def _paint_mark(p: QPainter, box: QRect, m: str, look: Any, font: QFont,
+                mfm: QFontMetrics) -> None:
+    """Mark *m* in *box*: the favourite's folder icon in its colour where
+    its look has one, else the star - in the folder's colour, else the warm
+    one - and catch-up's rewind as ever."""
+    from . import fav_icons
+    hexv = fav_icons.accent_hex(look) if (m == STAR and look is not None) else ""
+    ink = QColor(hexv) if hexv else colour("warn")
+    if m == STAR and look is not None and getattr(look, "icon", ""):
+        side = _icon_side(mfm)
+        r = QRectF(box.x() + (box.width() - 1 - side) / 2,
+                   box.y() + (box.height() - side) / 2, side, side)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        fav_icons.paint_icon(p, r, look, ink)
+        p.restore()
+        return
+    p.setFont(font)
+    p.setPen(ink)
+    p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), m)
+
+
 #: The most of a name's line a source's name after it may take.
 SOURCE_SHARE = 0.4
 
@@ -306,8 +345,8 @@ def name_need(names: Iterable[str], marks: bool = True,
     if widest <= 0:
         return 0
     mfm = QFontMetrics(_font(SMALL_PX, BOLD))
-    after = (sum(mfm.horizontalAdvance(m) + MARK_GAP for m in (STAR, ARCHIVE))
-             + LOCK_W + MARK_GAP) if marks else 0
+    after = (mfm.horizontalAdvance(ARCHIVE) + max(mfm.horizontalAdvance(STAR), _icon_side(mfm))
+             + 2 * MARK_GAP + LOCK_W + MARK_GAP) if marks else 0
     sfm = QFontMetrics(_font(SMALL_PX))
     src = max((sfm.horizontalAdvance(t) for t in sources if t), default=0)
     after += src + 2 * MARK_GAP if src else 0
@@ -438,7 +477,7 @@ def _paint_name(p: QPainter, name_r: QRect, r: TvRow, rtl: bool, selected: bool,
     mark_f = _font(SMALL_PX, BOLD)
     mfm = QFontMetrics(mark_f)
     lock_w = LOCK_W + MARK_GAP if r.locked else 0
-    marks_w = (sum(mfm.horizontalAdvance(m) + MARK_GAP for m in marks) + lock_w
+    marks_w = (sum(_mark_w(mfm, m, r.fav_look) + MARK_GAP for m in marks) + lock_w
                + (NAME_SLACK if (marks or lock_w) else 0))
     # The source it is of, last (Every source, all together): its name cut
     # first to a share of the line, the channel's name keeps the rest.
@@ -469,13 +508,12 @@ def _paint_name(p: QPainter, name_r: QRect, r: TvRow, rtl: bool, selected: bool,
         p.setFont(mark_f)
         mx = tx - MARK_GAP - NAME_SLACK if rtl else tx + tw + MARK_GAP + NAME_SLACK
         for m in marks:
-            mw = mfm.horizontalAdvance(m)
-            p.setPen(colour("warn"))
+            mw = _mark_w(mfm, m, r.fav_look)
             box = QRect(mx - mw if rtl else mx, line.y(), mw + 1, line.height())
-            p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), m)
+            _paint_mark(p, box, m, r.fav_look, mark_f, mfm)
             mx += -(mw + MARK_GAP) if rtl else mw + MARK_GAP
     if lock_w:
-        before = sum(mfm.horizontalAdvance(m) + MARK_GAP for m in marks)
+        before = sum(_mark_w(mfm, m, r.fav_look) + MARK_GAP for m in marks)
         lx = (tx - MARK_GAP - NAME_SLACK - before - LOCK_W if rtl
               else tx + tw + MARK_GAP + NAME_SLACK + before)
         paint_lock(p, QRect(lx, line.y(), LOCK_W, line.height()), colour("muted"))

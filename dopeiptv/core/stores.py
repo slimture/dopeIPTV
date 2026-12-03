@@ -380,6 +380,24 @@ class FavoriteStore:
                 return True
         return False
 
+    def folders_of(self, ident: Any) -> list[str]:
+        """The folders of one's own that hold *ident*, in the person's order
+        (the default bucket left out) - from an index made again only once
+        the store changed (``version``), so a list asks it for every row it
+        paints."""
+        cached = getattr(self, "_folders_index", None)
+        if cached is None or cached[0] != self.version:
+            index: dict[str, list[str]] = {}
+            for g in self.group_names():
+                if g == FAV_DEFAULT_GROUP:
+                    continue
+                for x in self.groups.get(g, ()):
+                    names = index.setdefault(str(x.get(self.id_key)), [])
+                    if g not in names:
+                        names.append(g)
+            cached = self._folders_index = (self.version, index)
+        return list(cached[1].get(str(ident), ()))
+
     def remove_group(self, group: str) -> None:
         self.groups.pop(group, None)
         if group in self.locked_groups():
@@ -477,13 +495,18 @@ class FavoriteStore:
 
     def group_look(self, group: str) -> fav_look.Look:
         """Folder *group*'s icon and accent (core/fav_look.look_of: an old
-        colour read as the accent it was)."""
-        try:
-            data = json.loads(
-                self.settings.value(f"{self.key}_colors", "") or "{}")
-        except Exception:
-            data = {}
-        return fav_look.look_of(data.get(group) if isinstance(data, dict) else None)
+        colour read as the accent it was) - the stored text parsed again
+        only when it changed (a list asks for every favourite it paints)."""
+        raw = self.settings.value(f"{self.key}_colors", "") or "{}"
+        raw = raw if isinstance(raw, str) else "{}"
+        cached = getattr(self, "_looks_read", None)
+        if cached is None or cached[0] != raw:
+            try:
+                data = json.loads(raw)
+            except Exception:
+                data = {}
+            cached = self._looks_read = (raw, data if isinstance(data, dict) else {})
+        return fav_look.look_of(cached[1].get(group))
 
     def set_group_look(self, group: str, icon: str | None = None,
                        accent: str | None = None) -> None:

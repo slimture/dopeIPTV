@@ -88,28 +88,31 @@ JUST_LIST_KEY = "just_the_list"
 @dataclass(frozen=True)
 class Row:
     """A row over a place's list that can be hidden: its *name*, the
-    *place* it is on, the settings *key* that keeps it on or off (on by
-    default), the words of its heading (*words*, an i18n key), whether
-    that key is the profile's own (*own*; Popular right now keeps the
-    household's on Posters & info) and whether Just the list hides it
-    (*plain*: the rows over TV, Movies, Series and Local files; what
-    records now and the favourite stations stay)."""
+    *place* it is on, the settings *key* that keeps it on or off, the
+    words of its heading (*words*, an i18n key), whether that key is the
+    profile's own (*own*; Popular right now keeps the household's on
+    Posters & info), whether Just the list hides it (*plain*: the rows
+    over TV, Movies, Series and Local files; what records now and the
+    favourite stations stay) and whether it is on until the person says
+    otherwise (*default*: the Favorites rows are off - ★ Favorites in the
+    category column lists them already)."""
     name: str
     place: str
     key: str
     words: str
     own: bool = True
     plain: bool = True
+    default: bool = True
 
 
 #: Every row that can be hidden - one place to add another place's.
 ROWS: dict[str, Row] = {r.name: r for r in (
-    Row("tv_favs", "tv", "place_row_tv_favs", "nav_favorites"),
+    Row("tv_favs", "tv", "place_row_tv_favs", "nav_favorites", default=False),
     Row("tv_recent", "tv", "place_row_tv_recent", "tv_recent"),
-    Row("films_favs", "films", "place_row_films_favs", "nav_favorites"),
+    Row("films_favs", "films", "place_row_films_favs", "nav_favorites", default=False),
     Row("films_popular", "films", POPULAR_KEYS["vod"], "card_popular", own=False),
     Row("films_continue", "films", "place_row_films_continue", "card_continue"),
-    Row("series_favs", "series", "place_row_series_favs", "nav_favorites"),
+    Row("series_favs", "series", "place_row_series_favs", "nav_favorites", default=False),
     Row("series_popular", "series", POPULAR_KEYS["series"], "card_popular", own=False),
     Row("series_continue", "series", "place_row_series_continue", "card_continue"),
     Row("local_continue", "local", "place_row_local_continue", "card_continue"),
@@ -256,11 +259,11 @@ def just_list(settings: Any) -> bool:
 
 def row_on(settings: Any, name: str) -> bool:
     """Whether row *name* is on, as the person set it (Just the list aside):
-    on unless switched off. An unknown row is off."""
+    its *default* until switched. An unknown row is off."""
     row = ROWS.get(name)
     if row is None:
         return False
-    return _flag(settings.value(row.key, "true"), True)
+    return _flag(settings.value(row.key, "true" if row.default else "false"), row.default)
 
 
 def set_row(settings: Any, name: str, on: bool) -> bool:

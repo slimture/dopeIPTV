@@ -617,6 +617,7 @@ body.tv .nowActs{display:none}
 .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .star{flex:none;color:var(--accent)}
 .star svg{width:18px;height:18px}
+.star.emo{font-size:15px;line-height:1}
 .empty{color:var(--muted);text-align:center;padding:32px 16px}
 .list li.head{padding:14px clamp(10px,3.5vw,14px) 6px;color:var(--muted);font-size:12px;font-weight:700;
   letter-spacing:.4px;text-transform:uppercase;contain-intrinsic-size:auto 38px}
@@ -1317,6 +1318,20 @@ function takeFolders(list) {
   })).filter((f) => f.ids.length);
 }
 
+// A favourite's mark, as the app's lists draw it: the icon of its first
+// folder (in the person's order) that has one, in that folder's colour -
+// else the star, in its first folder's colour.
+function favMark(id) {
+  const s = document.createElement("span"); s.className = "star"; s.setAttribute("aria-hidden", "true");
+  const mine = folders.filter((f) => f.ids.includes(id));
+  const f = mine.find((x) => x.svg || x.emoji) || mine[0] || null;
+  if (f && f.svg) s.innerHTML = f.svg;
+  else if (f && f.emoji) { s.textContent = f.emoji; s.classList.add("emo"); }
+  else s.innerHTML = STAR;
+  if (f && f.accent) s.style.color = f.accent;
+  return s;
+}
+
 function folderChip(name, label, f) {
   const b = document.createElement("button");
   b.className = "tab"; b.setAttribute("role", "tab"); b.dataset.f = name;
@@ -1388,7 +1403,7 @@ function row(c) {
   }
   const name = document.createElement("span"); name.className = "name"; name.textContent = c.name;
   b.append(num, lg, name);
-  if (favSet.has(String(c.id))) { const s = document.createElement("span"); s.className = "star"; s.innerHTML = STAR; b.append(s); }
+  if (favSet.has(String(c.id))) b.append(favMark(String(c.id)));
   li.append(b);
   return li;
 }

@@ -138,6 +138,43 @@ class _FavFoldersMixin:
             out[n] = fav_look.first_look(raws)
         return out
 
+    # -- a favourite's mark in the lists ------------------------------------------------
+
+    #: A list kind -> the favourites section it marks (History's by its row's kind).
+    _MARK_SECTION = {"live": "chan", "fav": "chan", "vod": "movie", "series": "series",
+                     "radio": "radio", "web": "web"}
+    _MARK_IDENT = {"chan": "stream_id", "movie": "stream_id", "series": "series_id",
+                   "radio": "stationuuid", "web": "url"}
+
+    def favorite_look(self, item: dict, kind: str) -> Look | None:
+        """How a favourite is marked where its list paints the star: the
+        look of its first folder (in the person's order) that has an icon -
+        else of its first folder, for its colour -, a plain one for a
+        favourite in no folder of its own, None for a title that is no
+        favourite. A folder locked while the lock is shut never shows."""
+        if not item or not self.is_favorite_item(item, kind):
+            return None
+        if item.get("_xs"):
+            return Look()               # another source's: its own star
+        if kind == "history":
+            hk = item.get("_kind")
+            kind = {"movie": "vod", "series": "series"}.get(hk, hk)
+        section = self._MARK_SECTION.get(kind)
+        store = self._fav_store(section) if section else None
+        if store is None:
+            return Look()
+        names = store.folders_of(item.get(self._MARK_IDENT[section]))
+        if not names:
+            return Look()
+        if not getattr(self.parental, "session_unlocked", False):
+            shut = store.locked_groups()
+            names = [n for n in names if n not in shut]
+        looks = [store.group_look(n) for n in names]
+        for look in looks:
+            if look.icon:
+                return look
+        return looks[0] if looks else Look()
+
     # -- a folder's row in the category column -----------------------------------------
 
     #: How far a folder's row is set in under its heading.
