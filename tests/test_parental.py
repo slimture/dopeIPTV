@@ -93,13 +93,8 @@ def test_unlocking_a_category_asks_for_the_pin(settings, pin_ok):
     assert w.overrides.is_locked("vod", "20") is (not pin_ok)
 
 
-@pytest.mark.parametrize("pin_ok", [False, True])
-def test_unlocking_a_favorite_folder_asks_for_the_pin(settings, pin_ok):
-    w = _ctx(settings, pin_ok)
-    w.favs.ensure_group("Late")
-    w.favs.set_group_locked("Late", True)
-    MainWindow._set_fav_lock(w, "Late", False)
-    assert w.favs.is_locked("Late") is (not pin_ok)
+# Unlocking a favorite folder asks for the PIN in Edit folder… - see
+# tests/test_fav_folders.py, in the real window.
 
 
 @pytest.mark.parametrize("pin_ok", [False, True])

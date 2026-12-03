@@ -306,6 +306,22 @@ w.favs.set_group_locked("Barn", True)
 w.parental.session_unlocked = False
 assert "Barn" not in [n for n, _ in w._favorite_channel_folders()]
 assert "Barn" not in [f["name"] for f in w._phone_folders(here)]
+# Unlocking it in Edit folder… asks for the PIN first: without it the window
+# never opens and the folder stays locked.
+opened = []
+def _unlock(self):
+    opened.append(self.lock_box is not None and self.lock_box.isChecked())
+    self.lock_box.setChecked(False)
+    self._save()
+    return True
+fav_folder_dialog.FolderDialog.exec = _unlock
+w._request_unlock = lambda *a, **k: False
+w._edit_fav_folder("Barn")
+assert opened == [] and w.favs.is_locked("Barn")
+w._request_unlock = lambda *a, **k: True
+w._edit_fav_folder("Barn")
+assert opened == [True] and not w.favs.is_locked("Barn")
+assert "Barn" in [n for n, _ in w._favorite_channel_folders()]
 print("FAV_FOLDERS_OK", flush=True)
 os._exit(0)
 """
