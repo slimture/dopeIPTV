@@ -93,6 +93,19 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- Local files shows the covers of a big folder quickly (#67; thanks to
+  donchi40). Folders view read every subfolder again for its picture each
+  time a folder was opened - with 2,500 to 3,000 film folders on a share
+  that was 5 to 12 seconds of nothing, then every cover at once, again on
+  every visit. Now what each folder has is remembered, also between
+  starts, so going back to a folder shows its covers at once; it is looked
+  at again in the background once a run, and at once with Rescan. What is
+  not known yet is read six folders at a time and shown as it is found,
+  from the top of the list. A folder with a video in it is no longer
+  searched as a music album, which cost a round trip per file and a read
+  of every subfolder. And a cover on a share is read once and kept as a
+  small copy, so scrolling back and the next start do not read it whole
+  off the share again; a cover replaced since is copied anew.
 - A recording of an adaptive (HLS or DASH) channel over its own
   connection, and server mode's copy of one, fetch one picture quality -
   the best - and nothing more. An HLS channel whose qualities each carry

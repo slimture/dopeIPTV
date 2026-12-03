@@ -3,8 +3,9 @@
 downloads folder on a NAS or a shared disk, another computer's copy of the
 app, a hand that edited one), a series' episodes kept for offline
 (known_episodes), a recording's claim (core/rec_claims.parse - written by
-the other recorder, or planted) and Mine's folders' order (core/mitt -
-a backup restored brings it back). Each says "not one" or gives values of
+the other recorder, or planted), Mine's folders' order (core/mitt -
+a backup restored brings it back) and Local files' pictures found on the
+disk (core/local_art_cache.parse). Each says "not one" or gives values of
 their type and in range - never an exception, a hang or a RecursionError."""
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import os
 import random
 
 from dopeiptv.core import downloads as dl
+from dopeiptv.core import local_art_cache as lac
 from dopeiptv.core import mitt
 from dopeiptv.core import rec_claims as rc
 from dopeiptv.core.names import holds_login
@@ -162,3 +164,33 @@ def test_fuzz_mines_folder_orders():
         assert [k.split("|")[1][:4] for k in got] == [k.split("|")[1][:4] for k in want]
         return orders
     fz.fuzz("mine-folder-orders", target, _make(ORDERS), seeds=[json.dumps(ORDERS).encode(), b""])
+
+
+FOLDER_ART = json.loads(lac.dumps([
+    (lac.key("localdir", "/films/Alien (1979)"), lac.Found("/films/Alien (1979)/poster.jpg", False, True)),
+    (lac.key("localdir", "/tv/30 Rock/Season 1"), lac.Found("/tv/30 Rock/season01-poster.jpg")),
+    (lac.key("local", "/home/summer.mkv"), lac.Found("/home/summer.jpg")),
+    (lac.key("localdir", "/films/Bare"), lac.Found("", True, True))]))
+
+
+def test_fuzz_local_folder_pictures():
+    """Which picture each folder and video of Local files has, kept between
+    runs: entries of their form alone, each picture in or beside the folder
+    it is of - never another path."""
+    def target(data: bytes) -> object:
+        got = lac.parse(data)
+        assert isinstance(got, dict) and len(got) <= lac.MAX_ENTRIES
+        for k, found in got.items():
+            tag, sep, path = k.partition("\t")
+            assert sep and tag in ("d", "v", "e") and path and "\x00" not in path
+            assert isinstance(found, lac.Found)
+            assert isinstance(found.show, bool) and isinstance(found.video, bool)
+            if found.picture:
+                base = os.path.dirname(path.rstrip("/")) if tag == "d" else os.path.dirname(path)
+                rel = os.path.relpath(found.picture, base)
+                assert rel.split(os.sep)[0] != os.pardir and not os.path.isabs(rel), (k, found)
+                if tag != "d":
+                    assert os.path.dirname(found.picture) == os.path.dirname(path), (k, found)
+        return got
+    fz.fuzz("local-folder-pictures", target, _make(FOLDER_ART),
+            seeds=[json.dumps(FOLDER_ART).encode(), b""])

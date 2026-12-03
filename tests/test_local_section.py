@@ -1975,3 +1975,116 @@ def test_the_library_takes_the_pictures_its_walk_read(tmp_path, monkeypatch):
     assert w2._local_file_art[ep].endswith("x265-thumb.jpg")
     assert {r.get("name"): r for r in w2.rendered}["30 Rock"]["stream_icon"] == \
         str(rock / "poster.jpg")
+
+
+def _films(root):
+    """Three film folders as Radarr leaves them, one with no picture."""
+    for name, pic in (("Alien (1979)", "poster.jpg"), ("Heat (1995)", "folder.jpg"),
+                      ("Bare (2001)", None)):
+        d = root / name
+        d.mkdir(parents=True)
+        (d / f"{name}.mkv").write_bytes(b"x")
+        if pic:
+            (d / pic).write_bytes(b"x")
+
+
+def _reads(monkeypatch):
+    """The folders Local files' picture look reads, as it reads them."""
+    import dopeiptv.ui.mw_local_library as mll
+    read = []
+    real = mll._listing
+
+    def listing(d):
+        read.append(d)
+        return real(d)
+    monkeypatch.setattr(mll, "_listing", listing)
+    return read
+
+
+def test_the_pictures_found_are_shown_at_once_and_kept_for_the_next_start(tmp_path, monkeypatch):
+    """Donchi's 3,000 film folders on a share: every folder was read again
+    for its picture at each visit, 5-12 s. What was found is kept
+    (core/local_art_cache.py) - the same run reads no folder again, the next
+    start shows the pictures from the file before any folder is read, and
+    looks at each again once, in the background; a folder that cannot be
+    read then (a share away for a moment) keeps what was found."""
+    import dopeiptv.ui.mw_local_library as mll
+    root = tmp_path / "Films"
+    _films(root)
+    real = mll._listing
+    read = _reads(monkeypatch)
+    w, _f = _art_window(tmp_path, _Asks())
+    first = _listed(w, root)
+    assert first["Alien (1979)"]["stream_icon"] == str(root / "Alien (1979)" / "poster.jpg")
+    assert first["Heat (1995)"]["stream_icon"] == str(root / "Heat (1995)" / "folder.jpg")
+    assert first["Bare (2001)"]["_video_dir"]
+    assert sorted(read) == sorted(str(root / n) for n in first)
+    read.clear()
+    _listed(w, root)
+    assert read == []                               # the same run: nothing read again
+    w._art_cache_save(now=True)
+
+    # The next start, the share away: the pictures from the file all the same.
+    w2, _f2 = _art_window(tmp_path, _Asks())
+    tried = []
+    monkeypatch.setattr(mll, "_listing", lambda d: tried.append(d))
+    again = _listed(w2, root)
+    assert again["Alien (1979)"]["stream_icon"] == str(root / "Alien (1979)" / "poster.jpg")
+    assert again["Heat (1995)"]["stream_icon"] == str(root / "Heat (1995)" / "folder.jpg")
+    assert len(tried) == 3                          # each looked at again, once
+    # Back: what could not be read is tried again on the next visit.
+    monkeypatch.setattr(mll, "_listing", real)
+    read = _reads(monkeypatch)
+    _listed(w2, root)
+    assert len(read) == 3
+    read.clear()
+    _listed(w2, root)
+    assert read == []
+
+
+def test_a_picture_put_in_or_taken_away_shows_after_rescan(tmp_path, monkeypatch):
+    """Within FRESH_S a folder is taken as it was found; Rescan looks at its
+    folders again at once - a poster put in comes, one taken away goes."""
+    root = tmp_path / "Films"
+    _films(root)
+    w, _f = _art_window(tmp_path, _Asks())
+    _listed(w, root)
+    (root / "Bare (2001)" / "poster.jpg").write_bytes(b"x")
+    (root / "Alien (1979)" / "poster.jpg").unlink()
+    still = _listed(w, root)
+    assert still["Alien (1979)"]["stream_icon"] == str(root / "Alien (1979)" / "poster.jpg")
+    w._art_recheck(str(root))
+    now = _listed(w, root)
+    assert now["Bare (2001)"]["stream_icon"] == str(root / "Bare (2001)" / "poster.jpg")
+    alien = now["Alien (1979)"]["stream_icon"]
+    assert not alien or w._is_folder_tile(alien), alien
+
+
+def test_a_folder_with_a_video_in_it_is_no_album(tmp_path, monkeypatch):
+    """A film's folder with no poster used to be searched as a music album:
+    every name in it asked of the disk whether it was a folder (a round trip
+    each on a share), its subfolders read, an extra's picture taken for it,
+    and the folder named to the album search. None of that; a music folder
+    still gets the cover of its album folder."""
+    root = tmp_path / "Mixed"
+    film = root / "Movie (2000)"
+    (film / "Extras").mkdir(parents=True)
+    (film / "Movie (2000).mkv").write_bytes(b"x")
+    (film / "Extras" / "cover.jpg").write_bytes(b"x")
+    artist = root / "Artist"
+    (artist / "Album").mkdir(parents=True)
+    (artist / "Album" / "cover.jpg").write_bytes(b"x")
+    (artist / "Album" / "01.mp3").write_bytes(b"x")
+    asked_dirs = []
+    monkeypatch.setattr(os.path, "isdir", lambda p, _real=os.path.isdir: (
+        asked_dirs.append(p), _real(p))[1])
+    w, _f = _art_window(tmp_path, _Asks())
+    searched = []
+    w._local_fetch_album_art = lambda rows, *a: searched.extend(r["_path"] for r in rows)
+    shown = _listed(w, root)
+    icon = shown["Movie (2000)"]["stream_icon"]
+    assert not icon or w._is_folder_tile(icon), icon
+    assert shown["Movie (2000)"]["_video_dir"]
+    assert shown["Artist"]["stream_icon"] == str(artist / "Album" / "cover.jpg")
+    assert str(film) not in searched
+    assert not [p for p in asked_dirs if str(film) in str(p)], asked_dirs

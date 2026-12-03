@@ -225,7 +225,9 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         again. The library walks its folder again at once, the list as it
         is meanwhile and the progress as on a first visit; a walk of that
         folder still under way goes on. Nothing else is forgotten: posters,
-        art and thumbnails stay."""
+        art and thumbnails stay - the pictures beside the folders' videos
+        are looked at on the disk again (core/local_art_cache.py), what was
+        found shown meanwhile."""
         if self.mode != "local":
             return
         root = self._current_cat
@@ -242,6 +244,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             return
         key = self._local_current_key()
         log.info("local files: rescan of a folder")
+        self._art_recheck(root)
         self._load_local_items(root)
         self._local_select_key(key)
 
@@ -286,6 +289,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             os.unlink(self._library_cache_path())
         except OSError:
             pass
+        self._art_cache_clear()          # the pictures found beside them too
         self._local_scan_done = {}
         self._local_series_index = {}
         self._local_collection_index = {}
@@ -467,7 +471,10 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             self._local_want_key = None
         if fresh:
             self._local_enrich(fresh)
-            self._local_fetch_album_art(fresh)
+            # A folder's album search follows its look on the disk
+            # (_local_find_art): a folder with a video in it is none.
+            self._local_fetch_album_art(
+                [r for r in fresh if r.get("_kind") != "localdir"])
 
     def _local_listing_rows(self, url: str, item) -> list[dict] | None:
         """What a file plays on into while its folder is still being read
@@ -734,7 +741,8 @@ class _LocalFilesMixin(_LocalLibraryMixin):
                 state["shown"] = self.all_items
         if new:
             self._local_enrich(new)
-            self._local_fetch_album_art(new)
+            self._local_fetch_album_art(
+                [r for r in new if r.get("_kind") != "localdir"])
 
     def _local_hit_row(self, h) -> dict:
         row = _dir_row(h.path) if h.is_dir else _file_row(

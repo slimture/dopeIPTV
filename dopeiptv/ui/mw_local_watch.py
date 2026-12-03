@@ -393,7 +393,8 @@ class _LocalWatchMixin:
         new_rows = list(fresh.values())
         if new_rows:
             self._local_enrich(new_rows)
-            self._local_fetch_album_art(new_rows)
+            self._local_fetch_album_art(
+                [r for r in new_rows if r.get("_kind") != "localdir"])
 
     def _lw_place_head(self) -> None:
         head = getattr(self, "_lp_head", None)

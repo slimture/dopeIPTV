@@ -4175,13 +4175,16 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if walk is not None:
             walk.cancel()
         getattr(self, "_lw_shutdown", lambda: None)()
+        # What Local files found beside the videos, kept for the next start.
+        getattr(self, "_art_cache_save", lambda now=False: None)(now=True)
         # A guide parser is the app's own program: one still parsing held
         # dopeiptv.exe after the window had gone, and the Windows installer
         # could not replace it. Ended here; the worker waiting on it returns.
         from ..providers.epg import stop_parsers
         stop_parsers()
         for pool in (self.pool, self._logo_pool, self._art_pool,
-                     getattr(self, "_local_walk_threads", None)):
+                     getattr(self, "_local_walk_threads", None),
+                     getattr(self, "_local_art_threads", None)):
             if pool is None:
                 continue
             try:
@@ -4225,7 +4228,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             p is not None and p.activeThreadCount() > 0
             for p in (self.pool, self._logo_pool, self._art_pool,
                       getattr(self, "_sync_pool", None),
-                      getattr(self, "_local_walk_threads", None)))
+                      getattr(self, "_local_walk_threads", None),
+                      getattr(self, "_local_art_threads", None)))
         # macOS: QApplication.quit() enters AppKit's terminate cascade, whose
         # exit() finalizers run while Qt timers are still live - a timer then
         # fires into the half-destroyed QGuiApplication and segfaults (seen

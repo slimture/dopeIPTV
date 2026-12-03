@@ -177,6 +177,22 @@ def read(path: str, limit: int = LOCAL_PICTURE_MAX) -> bytes | None:
     return read_file(real, limit, False)
 
 
+def stamp(path: str) -> tuple[int, int] | None:
+    """(modified time in ns, size) of the picture file *path*, when it is one
+    in the trusted folders and a plain file - what a small copy of it is kept
+    by (core/workers.py ``LogoLoader``), so a picture changed since makes a
+    new copy. One look at the file, nothing read; None otherwise."""
+    if not trusted(path):
+        return None
+    try:
+        st = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
 def mount_parents() -> list[str]:
     """Where the system puts the shares and discs Local files lists
     (ui/mw_local.py ``_mounted_roots``): gvfs and /media/<user> on Linux,

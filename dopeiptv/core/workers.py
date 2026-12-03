@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import threading
 import time
@@ -734,6 +735,60 @@ class LogoLoader(QObject):
         h = hashlib.sha1(url.encode("utf-8"), usedforsecurity=False).hexdigest()
         return self.disk_dir / h[:2] / h[2:]
 
+    #: The person's own folders whose pictures get a small copy: Local files'
+    #: (their shares and discs) and the downloads' (core/picture_files.py).
+    COPY_GROUPS = ("local", "downloads")
+
+    def _local_copy(self, path: str, fit: int) -> Path | None:
+        """Where the small copy of the picture file *path* at *fit* is kept -
+        named by the file's path, modified time and size, so one changed
+        since is copied anew and the old copy ages out with the disk cache
+        (``_prune_disk_cache``) - or None: no disk cache, a picture not of
+        the person's own folders (``COPY_GROUPS``: the app's own are small
+        already, a picon's folder its own), or no file there. One look at
+        the file (picture_files.stamp), nothing read."""
+        if self.disk_dir is None or fit <= 0 \
+                or not any(picture_files.in_group(g, path) for g in self.COPY_GROUPS):
+            return None
+        st = picture_files.stamp(path)
+        if st is None:
+            return None
+        name = f"{os.path.normcase(os.path.abspath(path))}|{st[0]}|{st[1]}|{fit}"
+        h = hashlib.sha1(name.encode("utf-8", "surrogatepass"),
+                         usedforsecurity=False).hexdigest()
+        return self.disk_dir / "local" / h[:2] / h[2:]
+
+    @staticmethod
+    def _read_copy(copy: Path, fit: int) -> QImage | None:
+        """A small copy's picture, or None (none there; one cut short is
+        removed, and made again from the picture itself)."""
+        try:
+            data = copy.read_bytes()
+        except OSError:
+            return None
+        img = decode_image(data, fit) if data else None
+        if img is None:
+            copy.unlink(missing_ok=True)
+            return None
+        _img_dbg(f"copy hit {copy.name}")
+        return img
+
+    @staticmethod
+    def _write_copy(copy: Path, img: QImage) -> None:
+        """*img* - the picture as the cache keeps it, at its size - kept as a
+        small copy: JPEG, PNG for one with transparency; written beside it
+        and then moved into place, so a copy is whole or not there."""
+        try:
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            part = copy.with_name(f"{copy.name}.{threading.get_ident()}.part")
+            kind, quality = ("PNG", -1) if img.hasAlphaChannel() else ("JPG", 88)
+            if not img.save(str(part), kind, quality):
+                part.unlink(missing_ok=True)
+                return
+            os.replace(part, copy)
+        except OSError as e:
+            _img_dbg(f"copy not kept: {e}")
+
     def disk_file(self, url: str) -> Path | None:
         """The cached copy of *url* on disk, when there is one."""
         path = self._disk_path(url)
@@ -934,12 +989,24 @@ class LogoLoader(QObject):
                 return u, drawn_art.render(u, fit)
             local = picture_files.local_path(u)
             if local is not None:
+                # A picture of the person's own folders: its small copy
+                # when it is unchanged (``_local_copy``) - a cover on a
+                # share was read whole, and scaled down, every time it was
+                # shown again.
+                copy = self._local_copy(local, fit)
+                if copy is not None:
+                    img = self._read_copy(copy, fit)
+                    if img is not None:
+                        return u, img
                 data = picture_files.read(local)
                 if data is None:
                     _img_dbg(f"not a picture file the app reads {u}")
                     return u, None
-                return u, decode_image(data, fit, own=picture_files.in_group("picons", local),
-                                       sized=False)
+                img = decode_image(data, fit, own=picture_files.in_group("picons", local),
+                                   sized=False)
+                if copy is not None and img is not None:
+                    self._write_copy(copy, img)
+                return u, img
             # Disk cache read: validate by decoding it. If a previous
             # session was killed mid-write (e.g. crash on shutdown) the file
             # is truncated and does not decode - in that case unlink the bad

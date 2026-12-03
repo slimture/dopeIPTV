@@ -25,7 +25,7 @@ import threading
 import time
 
 from ..core.audiotags import cover_bytes, read_tags
-from ..core import local_art, offline, privacy
+from ..core import local_art, local_art_cache, offline, privacy
 from ..core import local_listing as local_order
 from ..core.local_watch import CAP as WATCH_CAP
 from ..core.log import log
@@ -153,6 +153,28 @@ def _str_map(value: object) -> dict[str, str]:
         return {}
     return {k: v for k, v in value.items()
             if isinstance(k, str) and isinstance(v, str) and k and v}
+
+
+def _listing(d: str) -> list | None:
+    """*d*'s entries in one read (os.scandir: a share tells most entries'
+    kind with their names, so asking which are folders costs nothing more),
+    or None when it cannot be read."""
+    try:
+        with os.scandir(d) as it:
+            return list(it)
+    except OSError:
+        return None
+
+
+def _is_dir(entry) -> bool:
+    """Whether a listing's entry is a folder (False for none, or one that
+    cannot be asked)."""
+    if entry is None:
+        return False
+    try:
+        return bool(entry.is_dir())
+    except OSError:
+        return False
 
 
 def _top_folder(path: str, base: str) -> str | None:
@@ -677,13 +699,14 @@ class _LocalLibraryMixin:
         return self._cover_in(d, depth=1)
 
     def _cover_in(self, d: str, depth: int = 0,
-                  names: list[str] | None = None) -> str:
+                  names: list[str] | None = None, is_dir=None) -> str:
         """Artwork for folder *d*: its own picture file (core/local_art.py:
         cover, folder, poster...), else the art embedded in a track inside
         it. An ARTIST folder holds no tracks of its own - only album folders
         - so with depth it borrows from the first album that has any, which
         is what left artist rows blank. *names*: *d*'s listing, read by the
-        caller already."""
+        caller already; *is_dir*: which of them are folders, as that listing
+        told it (each asked of the disk otherwise - a round trip on a share)."""
         if names is None:
             try:
                 names = os.listdir(d)
@@ -707,7 +730,8 @@ class _LocalLibraryMixin:
         if depth > 0:
             for n in names[:40]:
                 sub = os.path.join(d, n)
-                if n.startswith(".") or not os.path.isdir(sub):
+                if n.startswith(".") or not (is_dir(n) if is_dir is not None
+                                             else os.path.isdir(sub)):
                     continue
                 art = self._cover_in(sub, depth - 1)
                 if art:
@@ -1060,6 +1084,18 @@ class _LocalLibraryMixin:
 
     # -- the pictures already on the disk (#67) -------------------------------
 
+    #: Folders read at once for their pictures: a share answers each in a
+    #: round trip, so a few on their way are several times quicker than one.
+    ART_READERS = 6
+    #: Folders and videos one job looks at before it hands on what it found.
+    ART_CHUNK = 12
+    #: How often what was found is shown while a big folder is looked through.
+    ART_SHOW_MS = 300
+    #: How long the file of what was found waits after a change to be written.
+    ART_SAVE_MS = 4000
+
+    _ART_SAVE_LOCK = threading.Lock()
+
     def _art_wanted(self, row: dict) -> bool:
         """Is *row* one to look for a picture of its own for: a folder or a
         video with none yet, not looked for since it was listed."""
@@ -1075,94 +1111,240 @@ class _LocalLibraryMixin:
     def _local_find_art(self, rows: list[dict]) -> None:
         """The pictures already on the disk for *rows* first (#67) - beside
         a video, in a folder, a season's in its show's folder, as Sonarr,
-        Radarr, Kodi, Plex and Jellyfin leave them (core/local_art.py) -
-        read on the pool, each folder listed once; a folder found to be a
-        show's marked to be asked about as a show. Then TMDB for what is
-        still bare (``_local_resolve_posters``), then a frame. Nothing is
-        asked of anyone about a row that has a picture of its own."""
+        Radarr, Kodi, Plex and Jellyfin leave them (core/local_art.py); a
+        folder found to be a show's marked to be asked about as a show. What
+        was found before is shown at once (core/local_art_cache.py, kept
+        between runs) and looked at again in the background once a run; the
+        rest is read on a pool of its own, a few folders at once, the top of
+        the list first, and shown as it comes (``_art_read``). Then a music
+        folder's album search, TMDB for what is still bare
+        (``_local_resolve_posters``), then a frame. Nothing is asked of
+        anyone about a row that has a picture of its own."""
         want = [r for r in rows if self._art_wanted(r)]
         if not want or getattr(self, "pool", None) is None:
             self._local_resolve_posters(rows)
             return
-        asks = [(r["_key"], str(r["_path"]), r.get("_kind"), "_episode_of" in r)
-                for r in want]
+        cache = self._art_cache()
+        now = time.monotonic()
+        known: dict[str, local_art_cache.Found] = {}
+        asks: list[tuple[str, str, str, str | None, bool]] = []
         for r in want:
             r["_art_looked"] = True       # one look per row listed
+            episode = "_episode_of" in r
+            ak = local_art_cache.key(r.get("_kind") or "", str(r["_path"]), episode)
+            got = cache.get(ak)
+            if got is not None:
+                known[r["_key"]] = got
+            else:
+                r["_art_pending"] = True  # no frame for it before its look
+            if got is None or cache.due(ak, now):
+                asks.append((r["_key"], ak, str(r["_path"]), r.get("_kind"), episode))
+        if known:
+            self._disk_art_show([r for r in want if r["_key"] in known], known)
+        if asks:
+            self._art_read(asks)
+
+    def _art_threads(self):
+        """The pool the pictures are looked for on (``ART_READERS`` at once):
+        never the shared one, which the lists and the guide wait on."""
+        threads = getattr(self, "_local_art_threads", None)
+        if threads is None:
+            from PyQt6.QtCore import QThreadPool
+            threads = self._local_art_threads = QThreadPool()
+            threads.setMaxThreadCount(self.ART_READERS)
+        return threads
+
+    def _art_read(self, asks: list[tuple[str, str, str, str | None, bool]]) -> None:
+        """*asks* looked for on the disk, ``ART_CHUNK`` a job on the pictures'
+        own pool, in the order the list shows them; what each job finds kept
+        and shown (``_disk_art_came``). A newer listing lets go of what an
+        older one still waits for."""
+        threads = self._art_threads()
         gen = self._load_gen
         token = getattr(self, "_local_list_token", 0)
+        if getattr(self, "_local_art_era", None) != (gen, token):
+            self._local_art_era = (gen, token)
+            threads.clear()               # an older listing's, not begun yet
+            self._local_art_shown, self._local_art_gone = {}, {}
+            self._local_art_waiting = 0
+        place = {r.get("_key"): i for i, r in enumerate(self.all_items or [])
+                 if isinstance(r, dict)}
+        asks = sorted(asks, key=lambda a: place.get(a[0], len(place)))
         video_exts = self.VIDEO_EXTS
 
-        def done(found):
-            if gen != self._load_gen \
-                    or token != getattr(self, "_local_list_token", 0):
-                return                    # a newer listing looks again
-            self._apply_disk_art(rows, found or {})
-            self._local_resolve_posters(rows)
+        def stale() -> bool:
+            return gen != self._load_gen \
+                or token != getattr(self, "_local_list_token", 0)
 
-        def fail(e):
-            log.debug("local pictures not read: %r", e)
-            self._local_resolve_posters(rows)
+        chunks = [asks[at:at + self.ART_CHUNK] for at in range(0, len(asks), self.ART_CHUNK)]
+        self._local_art_waiting = getattr(self, "_local_art_waiting", 0) + len(chunks)
+        for chunk in chunks:
+            run_async(threads,
+                      lambda c=chunk: self._art_look(c, video_exts, stale),
+                      lambda found, g=gen, t=token: self._disk_art_came(found, g, t),
+                      lambda e, c=chunk, g=gen, t=token: self._art_failed(c, e, g, t))
 
-        run_async(self.pool, lambda: self._art_on_disk(asks, video_exts),
-                  done, fail)
-
-    def _art_on_disk(self, asks: list[tuple[str, str, str | None, bool]],
-                     video_exts: tuple[str, ...]) -> dict[str, dict]:
-        """Each asked row's own picture by its key, and a show's folder's
-        kind: on the pool, every folder listed once (a round trip on a
-        share). A folder: its own picture, a season's from its show's folder
-        (else the show's own), else as an album's (``_cover_in``). A video:
-        the picture beside it, a film alone in its folder the folder's."""
-        listed: dict[str, list[str] | None] = {}
-        names: dict[str, local_art.Names | None] = {}
-
-        def names_of(d: str) -> local_art.Names | None:
-            if d not in names:
-                try:
-                    listed[d] = os.listdir(d)
-                except OSError:
-                    listed[d] = None
-                raw = listed[d]
-                names[d] = local_art.Names(raw) if raw is not None else None
-            return names[d]
-
-        out: dict[str, dict] = {}
-        for key, path, kind, episode in asks:
-            info: dict = {}
-            if kind == "localdir":
-                here = names_of(path)
-                own = here.folder() if here is not None else None
-                if own:
-                    info["stream_icon"] = os.path.join(path, own)
-                else:
-                    base = path.rstrip(os.sep)
-                    season = local_art.season_number(os.path.basename(base))
-                    if season is not None:
-                        show = os.path.dirname(base)
-                        up = names_of(show) if show and show != base else None
-                        pic = (up.season(season) or up.folder()) if up else None
-                        if pic:
-                            info["stream_icon"] = os.path.join(show, pic)
-                    elif here is not None:
-                        art = self._cover_in(path, depth=1, names=listed[path])
-                        if art:
-                            info["stream_icon"] = art
-                if here is not None and here.is_show():
-                    info["_poster_kind"] = "tv"
-            elif kind == "local":
-                folder = os.path.dirname(path)
-                here = names_of(folder)
-                pic = (here.for_video(os.path.basename(path), episode, video_exts)
-                       if here is not None else None)
-                if pic:
-                    info["stream_icon"] = os.path.join(folder, pic)
-            out[key] = info
+    def _art_look(self, chunk: list[tuple[str, str, str, str | None, bool]],
+                  video_exts: tuple[str, ...], stale) -> dict:
+        """On the pictures' pool: what *chunk*'s rows have on the disk, by
+        row key - each folder read once (``_listing``); none once the list
+        it was asked for is gone (*stale*)."""
+        listed: dict[str, list | None] = {}
+        out: dict[str, tuple[str, local_art_cache.Found | None]] = {}
+        for row_key, ak, path, kind, episode in chunk:
+            if stale():
+                break
+            out[row_key] = (ak, self._art_one(path, kind, episode, video_exts, listed))
         return out
 
+    def _art_one(self, path: str, kind: str | None, episode: bool,
+                 video_exts: tuple[str, ...], listed: dict) -> local_art_cache.Found | None:
+        """What a folder or a video has on the disk: a folder its own picture,
+        a season's from its show's folder (else the show's own), else - with
+        no video in it - as an album's (``_cover_in``); a video the picture
+        beside it, a film alone in its folder the folder's. None when its
+        folder could not be read (a share away for a moment): what was found
+        before stays."""
+        def entries_of(d: str) -> list | None:
+            if d not in listed:
+                listed[d] = _listing(d)
+            return listed[d]
+
+        if kind == "localdir":
+            got = entries_of(path)
+            if got is None:
+                return None
+            names = [e.name for e in got]
+            here = local_art.Names(names)
+            show = here.is_show()
+            video = here.is_video_folder() or any(n.lower().endswith(video_exts) for n in names)
+            picture = ""
+            own = here.folder()
+            if own:
+                return local_art_cache.Found(os.path.join(path, own), show, video)
+            base = path.rstrip(os.sep)
+            season = local_art.season_number(os.path.basename(base))
+            if season is not None:
+                above = os.path.dirname(base)
+                up_got = entries_of(above) if above and above != base else None
+                up = local_art.Names([e.name for e in up_got]) if up_got is not None else None
+                pic = (up.season(season) or up.folder()) if up is not None else None
+                if pic:
+                    picture = os.path.join(above, pic)
+            elif not video:
+                kinds = {e.name: e for e in got}
+                picture = self._cover_in(path, depth=1, names=names,
+                                         is_dir=lambda n: _is_dir(kinds.get(n))) or ""
+            return local_art_cache.Found(picture, show, video)
+        folder = os.path.dirname(path)
+        got = entries_of(folder)
+        if got is None:
+            return None
+        here = local_art.Names([e.name for e in got])
+        pic = here.for_video(os.path.basename(path), episode, video_exts)
+        return local_art_cache.Found(os.path.join(folder, pic) if pic else "")
+
+    def _art_failed(self, chunk: list, err: object, gen: int, token: int) -> None:
+        log.debug("local pictures not read: %r", err)
+        keys = {a[0] for a in chunk}
+        for r in self.all_items or ():
+            if isinstance(r, dict) and r.get("_key") in keys:
+                r.pop("_art_pending", None)
+        self._disk_art_came({}, gen, token)
+
+    def _disk_art_came(self, found: dict, gen: int, token: int) -> None:
+        """A job's finds: kept (core/local_art_cache.py, written a moment
+        later) and, where they are not what the row shows already, shown
+        with the others that came meanwhile - at once when nothing more is
+        on its way or ``ART_SHOW_MS`` has passed since the last time, else
+        that long after it."""
+        if gen != self._load_gen or token != getattr(self, "_local_list_token", 0):
+            return
+        self._local_art_waiting = max(0, getattr(self, "_local_art_waiting", 1) - 1)
+        cache = self._art_cache()
+        now = time.monotonic()
+        pending = getattr(self, "_local_art_shown", None)
+        if pending is None:
+            pending = self._local_art_shown = {}
+        gone = getattr(self, "_local_art_gone", None)
+        if gone is None:
+            gone = self._local_art_gone = {}
+        changed = False
+        for row_key, (ak, got) in found.items():
+            if got is None:                 # not read: what was found stays
+                pending.setdefault(row_key, None)
+                continue
+            old = cache.get(ak)
+            if cache.put(ak, got, now):
+                changed = True
+                pending[row_key] = got
+                if old is not None and old.picture and old.picture != got.picture:
+                    gone[row_key] = old.picture    # shown, and no longer there
+            else:
+                pending.setdefault(row_key, None)   # as shown: only unmarked
+        if changed:
+            self._art_cache_save_soon()
+        since = (now - getattr(self, "_local_art_last_show", 0.0)) * 1000
+        if not self._local_art_waiting or since >= self.ART_SHOW_MS:
+            self._disk_art_flush()
+            return
+        timer = getattr(self, "_local_art_show_timer", None)
+        if timer is None:
+            from PyQt6.QtCore import QTimer
+            timer = self._local_art_show_timer = QTimer()
+            timer.setSingleShot(True)
+            timer.timeout.connect(self._disk_art_flush)
+        if not timer.isActive():
+            timer.start(max(1, int(self.ART_SHOW_MS - since)))
+
+    def _disk_art_flush(self) -> None:
+        self._local_art_last_show = time.monotonic()
+        timer = getattr(self, "_local_art_show_timer", None)
+        if timer is not None:
+            timer.stop()
+        pending = getattr(self, "_local_art_shown", None) or {}
+        gone = getattr(self, "_local_art_gone", None) or {}
+        self._local_art_shown, self._local_art_gone = {}, {}
+        if not pending:
+            return
+        rows = [r for r in self.all_items or ()
+                if isinstance(r, dict) and r.get("_key") in pending]
+        for r in rows:
+            if gone.get(r["_key"]) and r.get("stream_icon") == gone[r["_key"]]:
+                r["stream_icon"] = ""        # its picture taken away since
+        new = {k: v for k, v in pending.items() if v is not None}
+        for r in rows:
+            if r["_key"] not in new:
+                r.pop("_art_pending", None)
+        if new:
+            self._disk_art_show([r for r in rows if r["_key"] in new], new)
+
+    def _disk_art_show(self, rows: list[dict],
+                       found: dict[str, local_art_cache.Found]) -> None:
+        """*found* put on *rows* (``_apply_disk_art``), then for what is
+        still bare a music folder's album search - never a folder with a
+        video in it - and TMDB."""
+        info: dict[str, dict] = {}
+        for k, got in found.items():
+            entry: dict = {"_video_dir": got.video}
+            if got.picture:
+                entry["stream_icon"] = got.picture
+            if got.show:
+                entry["_poster_kind"] = "tv"
+            info[k] = entry
+        self._apply_disk_art(rows, info)
+        bare = [r for r in rows if r.get("_kind") == "localdir"
+                and not r.get("_video_dir")
+                and (not r.get("stream_icon") or self._is_folder_tile(r["stream_icon"]))]
+        if bare:
+            self._local_fetch_album_art(bare)
+        self._local_resolve_posters(rows)
+
     def _apply_disk_art(self, rows: list[dict], found: dict[str, dict]) -> None:
-        """What ``_art_on_disk`` found put on *rows* and the list's own:
+        """What ``_art_one`` found put on *rows* and the list's own:
         one's own picture over a guess (TMDB's, the album search's), a
-        folder with none its glyph, a show's folder's kind kept."""
+        folder with none its glyph, a show's folder's kind kept, a folder
+        with a video in it marked so."""
         if not found:
             return
         folder = self._folder_tile()
@@ -1176,8 +1358,11 @@ class _LocalLibraryMixin:
             if info is None:
                 continue
             r["_art_looked"] = True
+            r.pop("_art_pending", None)
             if info.get("_poster_kind"):
                 r["_poster_kind"] = info["_poster_kind"]
+            if info.get("_video_dir"):
+                r["_video_dir"] = True
             pic = info.get("stream_icon")
             if pic:
                 if r.get("stream_icon") != pic:
@@ -1189,6 +1374,92 @@ class _LocalLibraryMixin:
         model = getattr(self, "list_model", None)
         if hit and model is not None:
             model.refresh_all()
+
+    # -- what was found, kept between runs --------------------------------------
+
+    def _art_cache_path(self) -> str:
+        from ..core.workers import default_image_cache_dir
+        return str(default_image_cache_dir("meta") / "local_folder_art.json")
+
+    def _art_cache(self) -> local_art_cache.Cache:
+        """Which picture each folder and video has, as found: read from its
+        file the first time it is asked for this run (at most
+        ``local_art_cache.FILE_MAX``, checked entry by entry)."""
+        cache = getattr(self, "_local_art_cache", None)
+        if cache is None:
+            cache = self._local_art_cache = local_art_cache.Cache()
+            try:
+                with open(self._art_cache_path(), "rb") as fh:
+                    cache.load(fh.read(local_art_cache.FILE_MAX + 1))
+            except OSError:
+                pass
+            cache.dirty = False
+        return cache
+
+    def _art_cache_save_soon(self) -> None:
+        timer = getattr(self, "_local_art_save_timer", None)
+        if timer is None:
+            from PyQt6.QtCore import QTimer
+            timer = self._local_art_save_timer = QTimer()
+            timer.setSingleShot(True)
+            timer.setInterval(self.ART_SAVE_MS)
+            timer.timeout.connect(self._art_cache_save)
+        if not timer.isActive():
+            timer.start()
+
+    def _art_cache_save(self, now: bool = False) -> None:
+        """What was found written to its file - on the pool, or *now* (the
+        window closing) -, a copy made here and written in the order asked:
+        an older one never over a newer one, nothing after it was cleared."""
+        cache = getattr(self, "_local_art_cache", None)
+        if cache is None or not cache.dirty:
+            return
+        cache.dirty = False
+        entries = cache.snapshot()
+        path = self._art_cache_path()
+        seq = self._local_art_seq = getattr(self, "_local_art_seq", 0) + 1
+
+        def write() -> None:
+            text = local_art_cache.dumps(entries)
+            with self._ART_SAVE_LOCK:
+                if seq < getattr(self, "_local_art_written", 0) \
+                        or seq <= getattr(self, "_local_art_floor", 0):
+                    return
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                part = f"{path}.{threading.get_ident()}.part"
+                with open(part, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+                os.replace(part, path)
+                self._local_art_written = seq
+
+        pool = getattr(self, "pool", None)
+        if now or pool is None:
+            try:
+                write()
+            except OSError as e:
+                log.debug("local pictures' cache not written: %r", e)
+            return
+        run_async(pool, write, lambda _r: None,
+                  lambda e: log.debug("local pictures' cache not written: %r", e))
+
+    def _art_cache_clear(self) -> None:
+        """What was found forgotten, its file too (Settings > Advanced's
+        Clear library cache)."""
+        cache = getattr(self, "_local_art_cache", None)
+        if cache is not None:
+            cache.clear()
+            cache.dirty = False
+        self._local_art_floor = getattr(self, "_local_art_seq", 0)
+        try:
+            os.unlink(self._art_cache_path())
+        except OSError:
+            pass
+
+    def _art_recheck(self, folder: str) -> None:
+        """Rescan: what is in *folder* looked at on the disk again now."""
+        cache = getattr(self, "_local_art_cache", None)
+        if cache is not None and folder:
+            cache.recheck_under(folder)
 
     # -- TMDB artwork --------------------------------------------------------
 
@@ -1401,6 +1672,7 @@ class _LocalLibraryMixin:
             busy = self._local_thumb_busy = set()
         cand = [(r["_key"], r["_path"]) for r in rows
                 if r.get("_path") and not r.get("stream_icon")
+                and not r.get("_art_pending")     # its own picture still looked for
                 and r["_path"].lower().endswith(self.VIDEO_EXTS)
                 and r["_path"] not in bad and r["_path"] not in busy]
         todo = cand[:self._THUMB_BATCH]
