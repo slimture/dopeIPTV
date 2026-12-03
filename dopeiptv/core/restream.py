@@ -178,7 +178,7 @@ def ffmpeg_opener(ffmpeg: str, src: dict | None) -> Callable[..., Any]:
     a source on the internet - the home network."""
     import subprocess
 
-    from . import nerd, net_bridge
+    from . import manifest_pick, nerd, net_bridge
     from .dvr_ingest import USER_AGENT
     from .player_exec import NO_WINDOW, ffmpeg_protocols
 
@@ -190,7 +190,9 @@ def ffmpeg_opener(ffmpeg: str, src: dict | None) -> Callable[..., Any]:
             return decrypt_here.open_stream(src, url, ffmpeg)
         n = nerd.current()
         headers = n.headers(src) if n.on else {}
-        way = net_bridge.hand_over(src, url, headers, n)
+        # One picture quality, the best: the copy maps every picture and
+        # sound it is handed.
+        way = net_bridge.hand_over(src, url, headers, n, pick=manifest_pick.picker())
         if way is None:
             raise NotAStream(NO_PRIVATE_WAY)
         cmd = [ffmpeg, "-nostdin", "-loglevel", "error",

@@ -45,11 +45,13 @@ as it came. So a playlist's relative addresses ("seg_1.ts", "../key.bin",
 playlist is rewritten - but for one thing a feature may ask of an alias
 (its *pick*, core/manifest_pick.py): the manifest at the alias's own
 address, as its server sent it, with one picture quality, where ffmpeg
-reads an encrypted stream through a private list and would otherwise fetch
-every quality (FFmpeg's concat reader passes on nothing of what goes
-unused). Only that one answer, a 200 of at most ``PICK_MAX`` bytes that is
-not compressed (asked for so); every other answer, and every segment, as it
-came. The real query goes only with the alias's own path
+would otherwise fetch every quality - an encrypted stream read through a
+private list (FFmpeg's concat reader passes on nothing of what goes
+unused), a recording or server mode's copy of an adaptive channel (each
+variant's sound in its own segments, or every picture copied). Only that
+one answer, a 200 of at most ``PICK_MAX`` bytes that is not compressed
+(asked for so) and begins as a manifest does; every other answer - a TS
+channel's own bytes at once -, and every segment, as it came. The real query goes only with the alias's own path
 (a resolved relative address carries its own). The bridge sends the
 source's login from the address (basic at once, digest when the server asks
 for it, as core/http_login.py), and for an https address makes the TLS
@@ -680,13 +682,37 @@ def dechunk(raw: bytes | bytearray) -> bytes | None:
         i = start + size + 2
 
 
+#: The first bytes a manifest begins with (a UTF-8 mark and blanks before
+#: them): an HLS playlist's tag, XML's "<". What begins otherwise is a
+#: stream's own bytes, handed on as they come (_picked).
+_MANIFEST_STARTS = (b"#EXTM3U", b"<")
+_SNIFF = 16
+
+
+def _not_a_manifest(raw: bytes | bytearray, chunked: bool = False) -> bool:
+    """Whether what came of an answer is surely no manifest: its first
+    bytes, past a UTF-8 mark and blanks, begin neither an HLS playlist nor
+    XML - told once there are enough of them. *chunked*: the first chunk's
+    size line is not the answer's."""
+    data = bytes(raw[:_SNIFF + 256])
+    if chunked:
+        _size, sep, data = data.partition(b"\r\n")
+        if not sep:
+            return False
+    head = data.lstrip(b"\xef\xbb\xbf \t\r\n")
+    if len(head) < _SNIFF:
+        return False
+    return not head.startswith(_MANIFEST_STARTS)
+
+
 def _picked(client: socket.socket, up: socket.socket, head: bytes, more: bytes,
             pick: Any, close: bool = False) -> bool:
     """The answer to a manifest's request (*head* read, *more* after it)
     handed to *client* through *pick* (Alias.pick). True when it is all
     handed on - *up* closed with *close*; False when what was read went on
     as it came and the rest is to be piped: an answer that is no 200, a
-    compressed one, one over PICK_MAX."""
+    compressed one, one over PICK_MAX, one whose first bytes are no
+    manifest's (_not_a_manifest)."""
     code, fields = _answer_fields(head)
     encoding = fields.get(b"content-encoding", b"").lower()
     chunked = b"chunked" in fields.get(b"transfer-encoding", b"").lower()
@@ -699,6 +725,11 @@ def _picked(client: socket.socket, up: socket.socket, head: bytes, more: bytes,
     body: bytes | None = None
     whole = True
     while body is None:
+        if _not_a_manifest(raw, chunked):
+            # A stream's own bytes (a TS channel the recorder reads through
+            # the alias): on at once, never held back for a manifest.
+            client.sendall(head + b"\r\n\r\n" + bytes(raw))
+            return False
         if length is not None and len(raw) >= length:
             body = bytes(raw[:length])
             break

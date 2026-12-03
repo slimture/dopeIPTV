@@ -165,8 +165,9 @@ def reader(src: dict | None, url: str, exe: str, *, extra: list[str] | None = No
     if not keys:
         return None
     headers, agent = _headers(src, url, extras)
-    cap = nerd.current().hls_cap()
-    way = net_bridge.hand_over(src, url, headers, pick=lambda body: manifest_pick.pick(body, cap))
+    # What the player plays: within the person's cap.
+    way = net_bridge.hand_over(src, url, headers,
+                               pick=manifest_pick.picker(nerd.current().hls_cap()))
     if way is None or not way.bridged:
         if way is not None:
             way.close()

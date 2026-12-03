@@ -81,6 +81,13 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- A recording of an adaptive (HLS or DASH) channel over its own
+  connection, and server mode's copy of one, fetch one picture quality -
+  the best - and nothing more. An HLS channel whose qualities each carry
+  their own sound was fetched twice over for a recording (the best
+  picture's quality and the first sound's), and server mode fetched every
+  quality and copied each picture into what it served. A plain TS channel
+  comes as quickly as before.
 - A category's list that was slow to come no longer replaces the list of
   a category picked after it - picking ★ Favorites right after All could
   show All's channels under ★ Favorites.

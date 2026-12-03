@@ -1717,7 +1717,7 @@ class RecordingManager(QObject):
             j["_reader"] = reader
             env = reader.env
         elif web and not feed:
-            from . import net_bridge
+            from . import manifest_pick, net_bridge
             # The channel's own headers the bridge adds to what the recorder
             # asks (never in its arguments), the person's own over them.
             theirs = extras.header_dict() if extras is not None and extras.http else None
@@ -1729,7 +1729,10 @@ class RecordingManager(QObject):
             bridge = net_bridge.guard_for(src, url, proxy=self._proxy_for(src, url),
                                           headers=theirs)
             try:
-                read = bridge.alias(url, src) if bridge is not None else ""
+                # One picture quality of an adaptive channel, the best (as
+                # ffmpeg picks one): the recorder fetched the others too.
+                read = (bridge.alias(url, src, pick=manifest_pick.picker())
+                        if bridge is not None else "")
             except ValueError:
                 read = ""
             if bridge is None or not read:

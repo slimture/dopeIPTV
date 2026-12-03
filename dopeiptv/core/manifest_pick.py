@@ -1,12 +1,16 @@
 """One picture quality out of a stream's manifest, no Qt.
 
 What the app's bridge hands ffmpeg when ffmpeg reads an adaptive stream
-through a private list (core/net_bridge.py, ``Bridge.alias``'s *pick*; core/
-decrypt_here.py): an encrypted stream's keys go to ffmpeg as its concat
-list's options, never as its arguments, and FFmpeg's concat reader opens the
-stream's own reader with every version of it wanted - it never passes on
-which streams ffmpeg leaves unused. A DASH manifest with five qualities was
-downloaded five times over. So the manifest ffmpeg reads names one picture:
+(core/net_bridge.py, ``Bridge.alias``'s *pick*, ``picker``). Through a
+private list (core/decrypt_here.py) an encrypted stream's keys go to ffmpeg
+as its concat list's options, never as its arguments, and FFmpeg's concat
+reader opens the stream's own reader with every version of it wanted - it
+never passes on which streams ffmpeg leaves unused: a DASH manifest with
+five qualities was downloaded five times over. A recording of an HLS
+channel whose variants each carry their sound fetched two of them - the
+best picture's and the first sound's (core/recording.py) -, and server
+mode's copy every one, each picture copied (core/restream.py). So the
+manifest ffmpeg reads names one picture:
 
 - DASH (``pick_mpd``): of every video Representation in a Period the one the
   person's cap allows (core/hls_cap.py: the most lines, the most bits per
@@ -31,6 +35,7 @@ without are cut out where expat found them, nothing written anew.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 from .hls_cap import Cap
@@ -50,6 +55,13 @@ _SLACK = 16
 _VIDEO_CODECS = ("avc", "hvc", "hev", "vp8", "vp9", "vp09", "av01", "dvh", "dva", "mp4v")
 _AUDIO_CODECS = ("mp4a", "ac-3", "ec-3", "ac-4", "opus", "flac", "dtsc", "mp3")
 _TEXT_CODECS = ("stpp", "wvtt", "tx3g", "ttml")
+
+
+def picker(cap: Cap | None = None) -> Callable[[bytes], bytes | None]:
+    """A bridge alias's *pick* (core/net_bridge.py, ``Bridge.alias``):
+    *cap*'s quality - what the player plays, for the rewind buffer - else
+    the best, as ffmpeg itself picks a recording's picture."""
+    return lambda body: pick(body, cap)
 
 
 def pick(body: bytes, cap: Cap | None = None) -> bytes | None:
