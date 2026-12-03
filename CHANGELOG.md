@@ -32,6 +32,15 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   tvg-shift are read, and every guide the playlist names is used. Channels
   with ClearKey keys - given in the playlist or asked of a key server as
   the channel starts - play and record; the keys are kept in memory only.
+- Encrypted (ClearKey) channels rewind and cast. With ffmpeg 5 or later
+  the app decrypts such a channel itself into the rewind buffer - its
+  address and keys handed to ffmpeg privately, never in its command line,
+  on the one connection - so it can be wound back, recorded from the
+  buffer and cast to a Chromecast once it plays here. Only one picture
+  quality is fetched (the one the player would choose); before, a DASH
+  channel's every quality was downloaded at once while recording. An HLS
+  channel with its keys given apart from the playlist now plays and
+  records too.
   A channel only Widevine, PlayReady, FairPlay or WisePlay can open is
   shown with a lock, or hidden (Settings › Appearance), and never opened.
 - On a full account a scheduled recording wins after 30 seconds (#52,

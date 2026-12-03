@@ -741,6 +741,13 @@ class HomeServer:
                 return Busy(VPN, "no VPN up (Nerd's VPN guard)")
             if is_hls(url) and not _ffmpeg():
                 return Busy(NO_DATA, "an adaptive (HLS) channel needs ffmpeg to be restreamed")
+            from ..core import decrypt_here, stream_extras
+            extras = stream_extras.of(url)
+            if extras is not None and extras.encrypted and not decrypt_here.ready(url):
+                # Its bytes as they come would be noise to every device: the
+                # app's ffmpeg (5 or later) decrypts it, with its keys at hand.
+                return Busy(NO_DATA, "an encrypted channel is restreamed only once the app's "
+                            "ffmpeg can decrypt it")
             scheme = urlsplit(url).scheme.lower()
             if scheme not in ("http", "https"):
                 # A SAT>IP server's RTSP, a multicast udp:// - which the

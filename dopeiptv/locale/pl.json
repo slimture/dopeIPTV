@@ -3476,7 +3476,7 @@
   "diag_key_mismatch": "Klucze tego kanału nie pasują do jego strumienia - klucze z listy odtwarzania mogą być nieaktualne.",
   "diag_license_failed": "Serwer kluczy kanału nie podał kluczy - spróbuj później albo zapytaj dostawcę.",
   "diag_scrambled_stream": "Strumień tego kanału jest zaszyfrowany i nie jest znany klucz do niego - nie można go tu odtworzyć.",
-  "cast_err_clearkey": "Zaszyfrowanych kanałów nie można jeszcze przesyłać - oglądaj ten tutaj.",
+  "cast_err_clearkey": "Zaszyfrowany kanał trafia na Chromecasta z aplikacji: najpierw włącz go tutaj, potem przesyłaj.",
   "clearkey_fetching": "Pobieranie kluczy kanału…",
   "rec_reason_protected": "kanał jest chroniony przez DRM, którego dopeIPTV nie może użyć",
   "rec_reason_no_key": "kanał jest zaszyfrowany, a jego klucze nie są znane",

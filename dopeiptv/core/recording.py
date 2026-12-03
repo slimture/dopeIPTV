@@ -19,7 +19,7 @@ from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
 
 from . import rec_mp4
 from .log import log
-from .player_exec import (BRIDGED_PROTOCOLS, FFMPEG_PROTOCOLS, NO_WINDOW, address_scheme,
+from .player_exec import (FFMPEG_PROTOCOLS, NO_WINDOW, address_scheme,
                           carries_login, concat_list, drop_file, fetchable, ffmpeg_protocols,
                           find_player_executable, find_program, handed_privately, private_file)
 from .privacy import for_log
@@ -266,7 +266,7 @@ SCRAMBLED = "the box cannot decrypt this channel"
 
 #: What a job keeps only while this process runs - never in the settings.
 _TRANSIENT = ("proc", "recorder", "_asking", "_held", "_go_ahead", "_feed", "_classic",
-              "_alias", "_listed", "_elsewhere", "_claim_state", "_claim_info", "_opening",
+              "_alias", "_listed", "_reader", "_elsewhere", "_claim_state", "_claim_info", "_opening",
               "_since", "_own", "_from_claim", "_after_ran", "_was_elsewhere", "_carry_noted",
               "_carrying")
 #: What a later edit of a scheduled job changes (``edited`` says when).
@@ -1664,15 +1664,17 @@ class RecordingManager(QObject):
         url = str(j["url"])
         src = self._source_of(j)
         # What the playlist says of the channel (core/stream_extras.py): a
-        # DRM nothing here opens, a ClearKey stream's keys - in a private
-        # list, for ffmpeg 5 or later alone -, the headers its server wants.
-        from . import stream_extras
+        # DRM nothing here opens, a ClearKey stream's keys - decrypted by
+        # the app's own ffmpeg, 5 or later (core/decrypt_here.py) -, the
+        # headers its server wants.
+        from . import decrypt_here, stream_extras
         extras = stream_extras.of(url, use=True)
         keys = stream_extras.keys_for(url, extras)
+        decrypts = bool(keys) and decrypt_here.ready(url)
         old = kind == "ffmpeg" and keys and (ffmpeg_major(exe) or 99) < 5   # None: a git build
         why = (PROTECTED if extras is not None and extras.protected else
                NO_KEY if extras is not None and extras.clearkey and not keys else
-               KEYS_NEED_FFMPEG if keys and (kind != "ffmpeg" or old) else "")
+               KEYS_NEED_FFMPEG if keys and not decrypts and (kind != "ffmpeg" or old) else "")
         if why:
             j["status"] = "failed"
             j["error"] = why
@@ -1691,13 +1693,30 @@ class RecordingManager(QObject):
         #   ffmpeg's concat list, mpv's playlist (_goes_privately);
         # - a SAT>IP tuning, udp, a file - and an address an ffmpeg older
         #   than 5 would lose its options for - as before.
-        # A DASH or an encrypted stream is never read by the app: the
-        # recorder reads its manifest and segments itself, through the bridge.
+        # A DASH stream is never read by the app: the recorder reads its
+        # manifest and segments itself, through the bridge. An encrypted one
+        # the app decrypts comes over the feed - the app's own ffmpeg's
+        # MPEG-TS (core/decrypt_here.py) - but an HLS one, which the
+        # recorder reads itself through the same private list.
         feed = piped(url) and not j.get("_classic") and not stream_extras.skips_buffer(url)
         web = address_scheme(url) in ("http", "https")
         read, listed = url, ""
         env: dict[str, str] | None = None
-        if web and not feed:
+        reader = None
+        if web and not feed and keys:
+            # The keys in a private list with the alias it reads - options
+            # of the stream's own reader, never arguments -, one picture
+            # quality picked from the manifest (core/decrypt_here.reader).
+            if kind != "ffmpeg":
+                self._not_started(j, KEYS_NEED_FFMPEG)
+                return
+            reader = decrypt_here.reader(src, url, exe)
+            if reader is None:
+                self._not_started(j, NO_PRIVATE_FILE)
+                return
+            j["_reader"] = reader
+            env = reader.env
+        elif web and not feed:
             from . import net_bridge
             # The channel's own headers the bridge adds to what the recorder
             # asks (never in its arguments), the person's own over them.
@@ -1718,18 +1737,6 @@ class RecordingManager(QObject):
                 return
             j["_alias"] = (bridge, read)
             env = {**os.environ, **net_bridge.child_env(bridge)}
-            if keys:
-                # The keys in a private list with the alias it reads - an
-                # option of the stream's own reader, never an argument.
-                key_opts = [x for k, v in stream_extras.lavf_keys(keys, True).items()
-                            for x in (f"-{k}", v)]
-                listed = private_file(concat_list(read, [*self._input_options(url), *key_opts]),
-                                      _LIST_PREFIX, ".ffconcat")
-                if not listed:
-                    self._let_go(j)
-                    self._not_started(j, NO_PRIVATE_FILE)
-                    return
-                j["_listed"] = listed
         elif not web and self._goes_privately(kind, exe, url, j):
             listed = self._private_list(kind, exe, url, j)
             if not listed:
@@ -1762,11 +1769,10 @@ class RecordingManager(QObject):
             if feed:
                 # Its input only: no network protocol at all for ffmpeg.
                 way_in = ["-protocol_whitelist", "pipe", "-i", "pipe:0"]
-            elif listed and read != url:
+            elif reader is not None:
                 # An encrypted stream's list: the alias it names through the
                 # bridge, with the keys as its options.
-                way_in = ["-f", "concat", "-safe", "0", "-protocol_whitelist",
-                          "file," + BRIDGED_PROTOCOLS, "-i", listed]
+                way_in = list(reader.args)
             elif listed:
                 # The list on this computer, what it names a stream's.
                 way_in = ["-f", "concat", "-safe", "0", "-protocol_whitelist",
@@ -1804,6 +1810,9 @@ class RecordingManager(QObject):
                 j["_feed"].start()
                 log.info("record: %s - read by the app, handed to %s on its input",
                          for_log(j.get("title")), kind)
+            elif reader is not None:
+                log.info("record: %s - ffmpeg reads it through the app's bridge, its keys in "
+                         "a private list", for_log(j.get("title")))
             elif read != url:
                 log.info("record: %s - %s reads it through the app's bridge, under an alias",
                          for_log(j.get("title")), kind)
@@ -1850,6 +1859,9 @@ class RecordingManager(QObject):
         held = j.pop("_alias", None)
         if held is not None:
             held[0].forget(held[1])
+        reader = j.pop("_reader", None)
+        if reader is not None:
+            reader.close()
         listed = j.pop("_listed", None)
         if listed:
             drop_file(listed)
@@ -2287,7 +2299,8 @@ class RecordingManager(QObject):
         if path:
             self._note(path, self._words("rec_carried_note", time=_clock(at)))
         for key in ("proc", "recorder", "inplayer", "background", "_feed", "_own", "_since",
-                    "_alias", "_listed", "_classic", "_go_ahead", "_held", "_after_ran"):
+                    "_alias", "_listed", "_reader", "_classic", "_go_ahead", "_held",
+                    "_after_ran"):
             j.pop(key, None)
         j.update(status="scheduled", path="", error="", proc=None, _carrying=True, edited=at)
         j[self.CARRY] = {"at": at, "part": os.path.basename(path)[:255]}

@@ -201,6 +201,15 @@ class _CastMixin(_CastMomentMixin):
             self._cast_drop_feed()
         self._cast_release_buffer()
         feed = self._cast_buffer_feed(it) if live else None
+        # An encrypted channel: from the buffer the app decrypts it into,
+        # at live when the player is not behind - nothing else of it reaches
+        # a TV (core/decrypt_here.py).
+        clearkey = live and self._cast_decrypted(it)
+        if clearkey and feed is None:
+            feed = self._cast_clearkey_feed(it)
+            if feed is None:
+                self._show_toast(tr("cast_err_clearkey"), 6000)
+                return
         # Asked for in Settings > Casting: the buffer goes on recording while
         # the TV plays live, so the strip can go back in it - held before the
         # player stops (which would freeze it). A second connection, so
@@ -246,7 +255,7 @@ class _CastMixin(_CastMomentMixin):
         CastDialog(self, url, title, self._local_codecs(),
                    self._local_audio_index(), start,
                    self._local_tracks(it),
-                   probe=not self._busy_elsewhere(it), source=source,
+                   probe=not clearkey and not self._busy_elsewhere(it), source=source,
                    live=self._play_kind_for(it) == "live").exec()
         if not getattr(self, "_cast_device", None):
             if feed is not None:
@@ -378,17 +387,43 @@ class _CastMixin(_CastMomentMixin):
         return self._item_key(it) != self._playing_key
 
     def _cast_refused_row(self, it, url: str = "") -> bool:
-        """A channel no TV can be handed yet - encrypted with a key from the
-        playlist (ClearKey), or protected by a DRM nothing here opens
-        (core/playlist_extras.py) - said, and not cast."""
+        """A channel no TV can be handed - protected by a DRM nothing here
+        opens (core/playlist_extras.py), or encrypted with a key from the
+        playlist (ClearKey) and not playing here from the rewind buffer the
+        app decrypts it into (core/decrypt_here.py: cast from there to a
+        Chromecast, _cast_clearkey_feed) - said, and not cast."""
         from ..core import stream_extras
         extras = stream_extras.of(url) if url else None
         drm = (extras.protected if extras is not None else "") or str((it or {}).get("drm") or "")
         clearkey = bool((extras is not None and extras.clearkey) or (it or {}).get("clearkey"))
         if not drm and not clearkey:
             return False
+        if not drm and self._cast_decrypted(it):
+            return False
         self._show_toast(tr("diag_protected", drm=drm) if drm else tr("cast_err_clearkey"), 6000)
         return True
+
+    def _cast_decrypted(self, it) -> bool:
+        """Whether *it* plays here from the rewind buffer the app's own
+        ffmpeg decrypts an encrypted channel into - the one way such a
+        channel reaches a TV."""
+        session = self._playing_buffer(it)
+        if session is None:
+            return False
+        from ..core import decrypt_here
+        return decrypt_here.ready(str(getattr(session, "url", "") or ""))
+
+    def _cast_clearkey_feed(self, it):
+        """An encrypted channel playing from its decrypted buffer, as a
+        cast's pieces from its live edge on (Chromecast's converter reads
+        them): the buffer held streaming while the cast reads it - the
+        channel's one connection, the player's no more. None when there is
+        nothing in it yet."""
+        session = self._playing_buffer(it)
+        seg = session.live_segment() if session is not None else None
+        if seg is None:
+            return None
+        return self._buffer_feed(session, float(seg.t0))
 
     def cast_playing(self) -> None:
         """Send what the player is showing to a Chromecast.

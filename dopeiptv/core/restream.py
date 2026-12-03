@@ -182,7 +182,12 @@ def ffmpeg_opener(ffmpeg: str, src: dict | None) -> Callable[..., Any]:
     from .dvr_ingest import USER_AGENT
     from .player_exec import NO_WINDOW, ffmpeg_protocols
 
-    def opener(url: str, **_kw: Any) -> _Piped:
+    def opener(url: str, **_kw: Any) -> Any:
+        from . import decrypt_here
+        if decrypt_here.ready(url):
+            # Encrypted: decrypted by the same ffmpeg, its keys in a
+            # private list (core/decrypt_here.py).
+            return decrypt_here.open_stream(src, url, ffmpeg)
         n = nerd.current()
         headers = n.headers(src) if n.on else {}
         way = net_bridge.hand_over(src, url, headers, n)

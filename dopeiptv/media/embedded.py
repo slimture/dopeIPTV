@@ -2031,9 +2031,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             live_latency.apply(m, live and source is None)
             # A ClearKey stream's keys, for this stream alone - after the
             # low latency, which writes the same option; the last stream's
-            # taken out (core/stream_extras.py).
-            keys = () if web or outside else stream_extras.keys_for(url)
-            stream_extras.apply_keys(m, keys)
+            # taken out (core/stream_extras.py). None from the rewind
+            # buffer: the app's own ffmpeg decrypted what it holds (core/
+            # decrypt_here.py).
+            keys = () if web or outside or source is not None else stream_extras.keys_for(url)
+            stream_extras.apply_keys(m, keys, url)
             # Nerd: adaptive streams up to a picture size - the variant
             # is chosen once mpv has opened the stream (core/hls_cap.py).
             self._hls_cap = nerd.current().hls_cap()

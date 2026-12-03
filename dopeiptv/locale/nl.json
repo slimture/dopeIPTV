@@ -3476,7 +3476,7 @@
   "diag_key_mismatch": "De sleutels van deze zender passen niet bij zijn stream - de sleutels in de afspeellijst zijn mogelijk verouderd.",
   "diag_license_failed": "De sleutelserver van de zender gaf geen sleutels - probeer het later opnieuw of vraag het je provider.",
   "diag_scrambled_stream": "De stream van deze zender is versleuteld en er is geen sleutel voor bekend - hij kan hier niet worden afgespeeld.",
-  "cast_err_clearkey": "Versleutelde zenders kunnen nog niet worden gecast - kijk deze hier.",
+  "cast_err_clearkey": "Een versleutelde zender gaat vanuit de app naar een Chromecast: speel hem eerst hier af en cast hem dan.",
   "clearkey_fetching": "Sleutels van de zender opvragen…",
   "rec_reason_protected": "de zender is beveiligd met een DRM dat dopeIPTV niet kan gebruiken",
   "rec_reason_no_key": "de zender is versleuteld en de sleutels zijn niet bekend",

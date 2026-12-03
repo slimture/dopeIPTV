@@ -113,8 +113,14 @@ class DvrPlayerMixin:
         if not own_buffer(self._settings):
             return False
         parts = urlparse(url or "")
-        return (parts.scheme in ("http", "https")
-                and not parts.path.lower().endswith(".m3u8"))
+        if parts.scheme not in ("http", "https"):
+            return False
+        if parts.path.lower().endswith(".m3u8"):
+            # An HLS playlist the buffer cannot read - but for an encrypted
+            # one the app's own ffmpeg decrypts into it (core/decrypt_here).
+            from ..core import decrypt_here
+            return decrypt_here.ready(url)
+        return True
 
     def _dvr_space_bytes(self) -> int:
         try:

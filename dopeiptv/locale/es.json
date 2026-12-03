@@ -3476,7 +3476,7 @@
   "diag_key_mismatch": "Las claves de este canal no corresponden a su emisión: puede que las claves de la lista estén desactualizadas.",
   "diag_license_failed": "El servidor de claves del canal no dio ninguna clave: inténtalo más tarde o pregunta a tu proveedor.",
   "diag_scrambled_stream": "La emisión de este canal está cifrada y no se conoce ninguna clave: no se puede reproducir aquí.",
-  "cast_err_clearkey": "Los canales cifrados aún no se pueden enviar a otro dispositivo: mira este aquí.",
+  "cast_err_clearkey": "Un canal cifrado va a un Chromecast desde la app: reprodúcelo primero aquí y luego envíalo.",
   "clearkey_fetching": "Pidiendo las claves del canal…",
   "rec_reason_protected": "el canal está protegido con un DRM que dopeIPTV no puede usar",
   "rec_reason_no_key": "el canal está cifrado y no se conocen sus claves",

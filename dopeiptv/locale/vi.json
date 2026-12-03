@@ -3476,7 +3476,7 @@
   "diag_key_mismatch": "Khóa của kênh này không khớp với luồng phát - có thể khóa trong danh sách phát đã cũ.",
   "diag_license_failed": "Máy chủ khóa của kênh không trả về khóa nào - hãy thử lại sau hoặc hỏi nhà cung cấp.",
   "diag_scrambled_stream": "Luồng phát của kênh này đã được mã hóa và không có khóa nào - không thể phát ở đây.",
-  "cast_err_clearkey": "Chưa thể truyền các kênh được mã hóa - hãy xem kênh này tại đây.",
+  "cast_err_clearkey": "Kênh được mã hóa được gửi tới Chromecast từ ứng dụng: hãy phát kênh ở đây trước, rồi truyền.",
   "clearkey_fetching": "Đang yêu cầu khóa của kênh…",
   "rec_reason_protected": "kênh được bảo vệ bằng DRM mà dopeIPTV không dùng được",
   "rec_reason_no_key": "kênh đã được mã hóa và không có khóa",

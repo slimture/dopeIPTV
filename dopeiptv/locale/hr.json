@@ -3476,7 +3476,7 @@
   "diag_key_mismatch": "Ključevi ovog kanala ne odgovaraju njegovom streamu - ključevi s popisa možda su zastarjeli.",
   "diag_license_failed": "Poslužitelj ključeva kanala nije dao ključeve - pokušajte kasnije ili pitajte pružatelja usluge.",
   "diag_scrambled_stream": "Stream ovog kanala je šifriran i nije poznat ključ za njega - ovdje se ne može reproducirati.",
-  "cast_err_clearkey": "Šifrirani kanali još se ne mogu emitirati na drugi uređaj - gledajte ovaj ovdje.",
+  "cast_err_clearkey": "Šifrirani kanal ide na Chromecast iz aplikacije: najprije ga pokrenite ovdje, a zatim ga emitirajte.",
   "clearkey_fetching": "Traže se ključevi kanala…",
   "rec_reason_protected": "kanal je zaštićen DRM-om koji dopeIPTV ne može koristiti",
   "rec_reason_no_key": "kanal je šifriran, a njegovi ključevi nisu poznati",

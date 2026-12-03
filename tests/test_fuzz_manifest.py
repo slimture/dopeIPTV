@@ -1,0 +1,103 @@
+"""Fuzzing what the bridge picks one picture quality from (core/manifest_pick.py,
+tests/fuzz_util.py): a DASH manifest and an HLS master playlist as a
+provider sends them, mutated as a tree, as text and as bytes - never an
+exception, never more than it came with, an MPD that stays a document, a
+chunked answer read whole or refused (core/net_bridge.dechunk)."""
+from __future__ import annotations
+
+import warnings
+import xml.parsers.expat as expat
+
+from dopeiptv.core import manifest_pick, net_bridge
+from dopeiptv.core.hls_cap import Cap
+from tests import fuzz_util as fz
+from tests.test_manifest_pick import MASTER, MPD
+
+VOCAB = ("MPD", "Period", "AdaptationSet", "Representation", "BaseURL", "SegmentTemplate",
+         "contentType", "mimeType", "codecs", "bandwidth", "width", "height", "video", "audio",
+         "text", "image", "video/mp4", "audio/mp4", "text/vtt", "stpp")
+CAPS = (None, Cap(), Cap(height=720), Cap(bits=3_000_000), Cap(lowest=True), Cap(height=1, bits=1))
+
+
+def _parses(data: bytes) -> bool:
+    p = expat.ParserCreate()
+    with warnings.catch_warnings():         # a codec's own words on what it reads
+        warnings.simplefilter("ignore")
+        try:
+            p.Parse(data, True)
+        except (expat.ExpatError, ValueError, UnicodeError):
+            return False
+    return True
+
+
+def test_fuzz_mpd():
+    def target(value):
+        data, cap = value
+        out = manifest_pick.pick(data, cap)
+        assert out is None or isinstance(out, bytes)
+        if out is not None:
+            assert len(out) < len(data)                 # only ever cut
+            if b"\x00" not in data[:1024] and _parses(data):
+                assert _parses(out), "an MPD that was a document is no longer one"
+        return out
+
+    def make(rng):
+        data = fz.mutate_xml(rng, MPD, VOCAB) if rng.random() < 0.7 else fz.mutate_bytes(rng, MPD)
+        return data, rng.choice(CAPS)
+
+    fz.fuzz("manifest-mpd", target, make, seeds=[(MPD, c) for c in CAPS])
+
+
+def test_fuzz_master_playlist():
+    tokens = ("#EXT-X-STREAM-INF:", "#EXT-X-MEDIA:", "TYPE=AUDIO", "GROUP-ID=", "AUDIO=",
+              "BANDWIDTH=", "RESOLUTION=", "1920x1080", '"', ",", "\n", "\r\n", "#EXTM3U")
+
+    def target(value):
+        data, cap = value
+        out = manifest_pick.pick(data, cap)
+        assert out is None or isinstance(out, bytes)
+        if out is not None:
+            assert out.startswith(b"#EXTM3U") or out.lstrip(b"\xef\xbb\xbf").startswith(b"#EXTM3U")
+            variants = [line for line in out.split(b"\n")
+                        if line.startswith(b"#EXT-X-STREAM-INF:")]
+            assert len(variants) == 1
+            assert len(out) <= len(data) + 1
+        return out
+
+    text = MASTER.decode()
+
+    def make(rng):
+        made = fz.mutate_text(rng, text, tokens=tokens)
+        return made.encode("utf-8", "surrogatepass"), rng.choice(CAPS)
+
+    fz.fuzz("manifest-m3u8", target, make, seeds=[(MASTER, c) for c in CAPS])
+
+
+def test_fuzz_chunked_answers():
+    whole = b"3\r\nabc\r\n10\r\n" + b"x" * 16 + b"\r\n0\r\n\r\n"
+
+    def target(data):
+        try:
+            got = net_bridge.dechunk(data)
+        except ValueError:
+            return None
+        assert got is None or (isinstance(got, bytes) and len(got) <= len(data))
+        return got
+
+    fz.fuzz("dechunk", target, lambda rng: fz.mutate_bytes(rng, whole, tokens=(
+        "\r\n", "0", "f", ";", "ffffffffffffffff", "\r\n\r\n")), seeds=(whole,))
+
+
+def test_picking_takes_linear_time():
+    def big_mpd(n):
+        reps = b"".join(b'<Representation id="v%d" bandwidth="%d" height="720"/>' % (i, i)
+                        for i in range(n))
+        return (b'<MPD><Period><AdaptationSet mimeType="video/mp4">' + reps
+                + b"</AdaptationSet></Period></MPD>")
+
+    def big_master(n):
+        return b"#EXTM3U\n" + b"".join(b"#EXT-X-STREAM-INF:BANDWIDTH=%d\nv%d.m3u8\n" % (i, i)
+                                       for i in range(n))
+
+    fz.linear(manifest_pick.pick, big_mpd, 500)
+    fz.linear(manifest_pick.pick, big_master, 500)

@@ -501,3 +501,28 @@ def test_the_fuzzer_reproduces_its_inputs():
     with pytest.raises(fz.Finding):
         fz.fuzz("t", lambda d: 1 / 0, lambda rng: rng.random(), min_runs=1, seconds=0)
     assert random.Random(1).random() == random.Random(1).random()
+
+
+def test_a_variant_without_its_address_takes_none_of_the_next_with_it():
+    # core/manifest_pick.py: a variant left out went with every line up to
+    # the next address - the variant kept, after one with no address, too.
+    from dopeiptv.core import manifest_pick
+    body = (b"#EXTM3U\n"
+            b"#EXT-X-STREAM-INF:BANDWIDTH=900000\nlo.m3u8\n"
+            b"#EXT-X-STREAM-INF:BANDWIDTH=6000000\n"
+            b"#EXT-X-STREAM-INF:BANDWIDTH=3000000\nmid.m3u8\n")
+    out = manifest_pick.pick(body)
+    assert out is not None and out.count(b"#EXT-X-STREAM-INF") == 1
+    assert b"mid.m3u8" in out and b"lo.m3u8" not in out
+
+
+def test_only_hls_own_line_ends_split_a_master_playlist():
+    # core/manifest_pick.py: str.splitlines took "\u2028" for a line end, so
+    # an address holding one became an address and a variant of its own.
+    from dopeiptv.core import manifest_pick
+    body = ("#EXTM3U\n"
+            "#EXT-X-STREAM-INF:BANDWIDTH=900000\nlo.m3u8\u2028#EXT-X-STREAM-INF:BANDWIDTH=1\n"
+            "#EXT-X-STREAM-INF:BANDWIDTH=3000000\r\nmid.m3u8\r\n").encode()
+    out = manifest_pick.pick(body)
+    assert out is not None and b"lo.m3u8" not in out and b"mid.m3u8" in out
+    assert out.count(b"\n#EXT-X-STREAM-INF:") == 1

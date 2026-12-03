@@ -42,7 +42,14 @@ request to it is mapped back by position (``real_target``): a "~" at place i
 is the real folder i, the alias's own last part the real last part, the rest
 as it came. So a playlist's relative addresses ("seg_1.ts", "../key.bin",
 "/hls/x.ts") resolve exactly as they would against the real address, and no
-playlist is rewritten. The real query goes only with the alias's own path
+playlist is rewritten - but for one thing a feature may ask of an alias
+(its *pick*, core/manifest_pick.py): the manifest at the alias's own
+address, as its server sent it, with one picture quality, where ffmpeg
+reads an encrypted stream through a private list and would otherwise fetch
+every quality (FFmpeg's concat reader passes on nothing of what goes
+unused). Only that one answer, a 200 of at most ``PICK_MAX`` bytes that is
+not compressed (asked for so); every other answer, and every segment, as it
+came. The real query goes only with the alias's own path
 (a resolved relative address carries its own). The bridge sends the
 source's login from the address (basic at once, digest when the server asks
 for it, as core/http_login.py), and for an https address makes the TLS
@@ -161,6 +168,9 @@ HEAD_TIMEOUT = 10.0
 #: How long the server an alias stands for may take to answer a request's
 #: head (a login's challenge is read there).
 ANSWER_TIMEOUT = 20.0
+#: The largest manifest a pick is made from (core/manifest_pick.MAX_BYTES);
+#: a larger one is handed on as it came.
+PICK_MAX = 2 * 1024 * 1024
 _HOP = (b"proxy-connection", b"proxy-authorization", b"connection", b"keep-alive")
 #: The name in the bridge's login; its key is the password (Bridge.secret).
 USER = "dopeiptv"
@@ -392,6 +402,8 @@ class Alias:
     password: str = field(default="", repr=False)
     trust: str = CHECKED
     pin: str | None = None
+    #: The manifest at its own address with one picture (module docstring).
+    pick: Any = field(default=None, repr=False, compare=False)
 
     @property
     def path(self) -> str:
@@ -412,8 +424,10 @@ def _ascii(text: str) -> str:
     return quote(text, safe=_KEPT)
 
 
-def make_alias(url: str, token: str, trust: str = CHECKED, pin: str | None = None) -> Alias:
-    """The alias *token* stands for at *url* (http or https, a host)."""
+def make_alias(url: str, token: str, trust: str = CHECKED, pin: str | None = None,
+               pick: Any = None) -> Alias:
+    """The alias *token* stands for at *url* (http or https, a host); *pick*:
+    what its manifest is handed on through (Alias.pick)."""
     parts = urlsplit(url)
     scheme = parts.scheme.lower()
     port = parts.port
@@ -430,7 +444,7 @@ def make_alias(url: str, token: str, trust: str = CHECKED, pin: str | None = Non
                  port=port or (443 if scheme == "https" else 80), netloc=netloc,
                  dirs=tuple(segs[:-1]), last=segs[-1], neutral=_neutral(segs[-1]),
                  query=_ascii(parts.query), user=user, password=unquote(parts.password or ""),
-                 trust=trust, pin=pin)
+                 trust=trust, pin=pin, pick=pick)
 
 
 def real_target(alias: Alias, path: str, query: str = "") -> str:
@@ -596,6 +610,147 @@ def proxy_login(fields: bytes) -> bytes:
             scheme, _sp, word = value.strip().partition(b" ")
             return word.strip() if scheme.lower() == b"basic" else b""
     return b""
+
+
+#: What a pick asks for itself (``_identity``): the whole manifest, its own
+#: bytes - never a part, never compressed.
+_PICK_DROPS = (b"accept-encoding", b"range", b"if-range")
+
+
+def _whole_asked(fields: bytes) -> bool:
+    """Whether a request asks for its answer from the first byte on - no
+    Range, or FFmpeg's own "bytes=0-" -, so the whole of it, picked from,
+    stands in for it (Alias.pick)."""
+    for raw in fields.split(b"\r\n"):
+        name, sep, value = raw.partition(b":")
+        if sep and name.strip().lower() == b"range":
+            return value.strip().lower().replace(b" ", b"") == b"bytes=0-"
+    return True
+
+
+def _identity(fields: bytes) -> bytes:
+    """A request's headers asking for its whole answer, uncompressed: a pick
+    reads the manifest's own bytes (Alias.pick) - a server that honours
+    FFmpeg's "Range: bytes=0-" sends a part (206) otherwise."""
+    kept = [raw for raw in fields.split(b"\r\n")
+            if raw and raw.split(b":", 1)[0].strip().lower() not in _PICK_DROPS]
+    return b"\r\n".join([*kept, b"Accept-Encoding: identity"])
+
+
+def _answer_fields(head: bytes) -> tuple[int, dict[bytes, bytes]]:
+    """An answer's status and its headers (lower-case names, the first of
+    each name)."""
+    line, _sep, rest = head.partition(b"\r\n")
+    parts = line.split(b" ", 2)
+    code = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() and len(parts[1]) == 3 else 0
+    out: dict[bytes, bytes] = {}
+    for raw in rest.split(b"\r\n"):
+        name, sep, value = raw.partition(b":")
+        if sep:
+            out.setdefault(name.strip().lower(), value.strip())
+    return code, out
+
+
+_HEX = frozenset(b"0123456789abcdefABCDEF")
+
+
+def dechunk(raw: bytes | bytearray) -> bytes | None:
+    """A chunked body whole - None while it has not ended; ValueError for
+    one that is not chunked as HTTP has it."""
+    out = bytearray()
+    i = 0
+    while True:
+        eol = raw.find(b"\r\n", i)
+        if eol < 0:
+            return None
+        word = bytes(raw[i:eol]).split(b";", 1)[0].strip()
+        if not word or len(word) > 16 or any(c not in _HEX for c in word):
+            raise ValueError("not a chunk's size")
+        size = int(word, 16)
+        if size == 0:
+            # Its trailers, if any, end with an empty line.
+            end = raw.find(b"\r\n\r\n", eol)
+            return bytes(out) if end >= 0 else None
+        start = eol + 2
+        if len(raw) < start + size + 2:
+            return None
+        out += raw[start:start + size]
+        if raw[start + size:start + size + 2] != b"\r\n":
+            raise ValueError("a chunk that does not end")
+        i = start + size + 2
+
+
+def _picked(client: socket.socket, up: socket.socket, head: bytes, more: bytes,
+            pick: Any, close: bool = False) -> bool:
+    """The answer to a manifest's request (*head* read, *more* after it)
+    handed to *client* through *pick* (Alias.pick). True when it is all
+    handed on - *up* closed with *close*; False when what was read went on
+    as it came and the rest is to be piped: an answer that is no 200, a
+    compressed one, one over PICK_MAX."""
+    code, fields = _answer_fields(head)
+    encoding = fields.get(b"content-encoding", b"").lower()
+    chunked = b"chunked" in fields.get(b"transfer-encoding", b"").lower()
+    length = _length_of(fields.get(b"content-length")) if not chunked else None
+    raw = bytearray(more)
+    if code != 200 or encoding not in (b"", b"identity") or (length or 0) > PICK_MAX:
+        client.sendall(head + b"\r\n\r\n" + bytes(raw))
+        return False
+    deadline = time.monotonic() + ANSWER_TIMEOUT
+    body: bytes | None = None
+    whole = True
+    while body is None:
+        if length is not None and len(raw) >= length:
+            body = bytes(raw[:length])
+            break
+        if chunked and raw.endswith(b"\r\n\r\n"):
+            try:
+                body = dechunk(raw)
+            except ValueError:
+                whole = False
+                break
+            if body is not None:
+                break
+        if len(raw) > PICK_MAX + HEAD_MAX:
+            client.sendall(head + b"\r\n\r\n" + bytes(raw))
+            return False
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise socket.timeout("the manifest did not come in time")
+        up.settimeout(left)
+        data = up.recv(65536)
+        if not data:
+            if length is None and not chunked:
+                body = bytes(raw)
+            else:
+                whole = False
+            break
+        raw += data
+    if body is None or not whole:
+        # Cut short or not chunked as it says: handed on as it came, and
+        # the reader says what it makes of it.
+        client.sendall(head + b"\r\n\r\n" + bytes(raw))
+    else:
+        try:
+            chosen = pick(body)
+        except Exception as e:          # a pick never stands in the stream's way
+            log.debug("net bridge: the manifest not picked from (%s)", type(e).__name__)
+            chosen = None
+        out = chosen if isinstance(chosen, (bytes, bytearray)) and chosen else body
+        kind = fields.get(b"content-type", b"application/octet-stream")
+        client.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: " + kind
+                       + b"\r\nContent-Length: " + str(len(out)).encode("ascii")
+                       + b"\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" + bytes(out))
+    if close:
+        up.close()
+    return True
+
+
+def _length_of(value: bytes | None) -> int | None:
+    """A Content-Length's number, or None for none or one that is not."""
+    text = (value or b"").strip()
+    if not text or len(text) > 15 or not text.isdigit():
+        return None
+    return int(text)
 
 
 def _reply(sock: socket.socket, code: int, text: str) -> None:
@@ -811,13 +966,15 @@ class Bridge:
 
     # -- aliases ------------------------------------------------------------------
 
-    def alias(self, url: str, source: dict | None = None) -> str:
+    def alias(self, url: str, source: dict | None = None, pick: Any = None) -> str:
         """An address for a program the app starts that stands for *url*
         (http or https) through this bridge alone and names nothing of it:
         neither its host nor its folders, login or query (the module's
         docstring). *source*: whose stream it is, for its certificate's
-        check (core/nerd.checks_certificate). ValueError for an address
-        that is no http(s) one. Forget it once the program is done."""
+        check (core/nerd.checks_certificate). *pick*: the manifest at *url*
+        handed on through it (bytes -> bytes or None: as it came; core/
+        manifest_pick.py). ValueError for an address that is no http(s) one.
+        Forget it once the program is done."""
         from . import nerd
         parts = urlsplit(url)
         scheme = parts.scheme.lower()
@@ -827,7 +984,7 @@ class Bridge:
         pin = self.route.pin(parts.hostname, port) if scheme == "https" else None
         trust = (PINNED if pin else CHECKED if scheme == "https"
                  and nerd.checks_certificate(source, url) else UNCHECKED)
-        made = make_alias(url, secrets.token_hex(24), trust, pin)
+        made = make_alias(url, secrets.token_hex(24), trust, pin, pick)
         with self._lock:
             self._aliases[made.token] = made
             while len(self._aliases) > MAX_ALIASES:
@@ -1132,10 +1289,17 @@ class Bridge:
             _reply(client, 404, "no such stream")
             return None
         real = real_target(alias, u.path, u.query)
+        # The manifest a feature picks from (Alias.pick): its own address
+        # alone, asked for uncompressed.
+        pick = (alias.pick if alias.pick is not None and method.upper() == "GET"
+                and _without_dots(u.path or "/") == alias.path and not u.query
+                and _whole_asked(fields) else None)
+        if pick is not None:
+            fields = _identity(fields)
         up, proxied = self._upstream(alias)
         try:
             up.sendall(self._alias_request(alias, proxied, method, real, version, fields) + rest)
-            if alias.user is None or method.upper() not in ("GET", "HEAD"):
+            if pick is None and (alias.user is None or method.upper() not in ("GET", "HEAD")):
                 return up
             # The login: basic went with the request; a 401 that asks for
             # digest is answered once, on a new connection.
@@ -1144,9 +1308,11 @@ class Bridge:
             if got is None:
                 raise Refused("the server sent no answer")
             head, more = got
-            challenge = _digest_challenge(head)
+            challenge = _digest_challenge(head) if alias.user is not None else ""
             login = _digest(alias, challenge, method, real) if challenge else None
             if login is None:
+                if pick is not None:
+                    return None if _picked(client, up, head, more, pick, close=True) else up
                 client.sendall(head + b"\r\n\r\n" + more)
                 return up
         except BaseException:
@@ -1156,6 +1322,13 @@ class Bridge:
         up, proxied = self._upstream(alias)
         try:
             up.sendall(self._alias_request(alias, proxied, method, real, version, fields, login))
+            if pick is not None:
+                up.settimeout(ANSWER_TIMEOUT)
+                got = _read_head(up, ANSWER_TIMEOUT)
+                if got is None:
+                    raise Refused("the server sent no answer")
+                if _picked(client, up, got[0], got[1], pick, close=True):
+                    return None
         except BaseException:
             up.close()
             raise
@@ -1510,7 +1683,7 @@ _held_said: set[tuple[str, ...]] = set()
 
 
 def hand_over(source: dict | None, url: str, headers: dict[str, str] | None = None,
-              n: object = None, proxy: str | None = None) -> Handoff | None:
+              n: object = None, proxy: str | None = None, pick: Any = None) -> Handoff | None:
     """What a program the app starts is handed for the stream of *source*
     at *url*: an http(s) address as an alias of guard_for's bridge - which
     goes out through *proxy* (stream_proxy's when None) and adds the
@@ -1522,7 +1695,8 @@ def hand_over(source: dict | None, url: str, headers: dict[str, str] | None = No
     but a multicast group's (player_exec.handed_privately) in a private list
     instead: a token may stand in an rtsp or rtmp address's path. None when
     an address cannot be handed over that way - the program is then not
-    started, and the feature says why."""
+    started, and the feature says why. *pick*: the stream's manifest handed
+    on with one picture quality (Bridge.alias)."""
     if net_route.url_host(url) is None:
         if not player_exec.handed_privately(url):
             return Handoff(url)
@@ -1533,7 +1707,7 @@ def hand_over(source: dict | None, url: str, headers: dict[str, str] | None = No
     if bridge is None:
         return None
     try:
-        alias = bridge.alias(url, source)
+        alias = bridge.alias(url, source, pick=pick)
     except ValueError:
         return None
     _safe, held = split_headers(headers)

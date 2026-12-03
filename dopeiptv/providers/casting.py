@@ -30,6 +30,16 @@ from .dlna import host_of as dlna_host_of
 from .kodi import KodiDevice, KodiManager
 
 
+def _encrypted(url: str) -> bool:
+    """Whether *url* is a channel the playlist says is encrypted (core/
+    stream_extras.py)."""
+    if not url:
+        return False
+    from ..core import stream_extras
+    extras = stream_extras.of(url)
+    return extras is not None and extras.encrypted
+
+
 class CastHub:
     def __init__(self, chromecast: Any = None, dlna: Any = None,
                  kodi: Any = None, settings: Any = None) -> None:
@@ -350,6 +360,17 @@ class CastHub:
         person picks it knowingly, with its address in sight (the cast
         window), or not at all."""
         mgr = self._for(device_name)
+        # Before anything changes: an encrypted channel reaches a TV only as
+        # the pieces of the buffer the app decrypts it into, through a
+        # converter here (a Chromecast's) - never its address, which a TV, a
+        # Kodi or an Apple TV would play as it is (core/decrypt_here.py).
+        source_of = kwargs.get("source", args[6] if len(args) > 6 else None)
+        if _encrypted(str(source_of or "")) or _encrypted(url):
+            if (kwargs.get("feed") is None or not getattr(mgr, "TAKES_FEED", False)
+                    or self.is_airplay(device_name)):
+                log.info("cast: an encrypted channel goes to %s only from the app's decrypted "
+                         "buffer, through a Chromecast's converter - not cast", device_name)
+                raise LocalizedError("cast_err_clearkey")
         expect = str(kwargs.pop("expect", "") or "")
         if expect:
             now = self.ident(device_name)

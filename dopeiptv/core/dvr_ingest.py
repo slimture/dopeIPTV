@@ -297,8 +297,12 @@ class Ingest:
 
     @staticmethod
     def _default_open(url: str, **kw: Any) -> Any:
-        from . import nerd
-        return open_for(nerd.source(), url, **kw)
+        from . import decrypt_here, nerd
+        src = nerd.source()
+        if decrypt_here.ready(url):
+            # An encrypted channel: the app's own ffmpeg decrypts it.
+            return decrypt_here.open_stream(src, url)
+        return open_for(src, url, **kw)
 
     @staticmethod
     def _open_source(src: dict | None, url: str, **kw: Any) -> Any:
@@ -579,10 +583,13 @@ def open_for(src: dict | None, url: str, **kw: Any) -> Any:
 
 def opener_for(src: dict | None) -> Callable[..., Any]:
     """An Ingest opener for source *src* - a channel of a source that is
-    not the one on screen (server mode) keeps its own options."""
+    not the one on screen (server mode) keeps its own options; an encrypted
+    one the app decrypts read by its own ffmpeg (core/decrypt_here.py)."""
+    from . import decrypt_here
+
     def opener(url: str, **kw: Any) -> Any:
         return open_for(src, url, **kw)
-    return opener
+    return decrypt_here.opener(src, opener)
 
 
 def wait_until(predicate: Callable[[], bool], timeout: float,

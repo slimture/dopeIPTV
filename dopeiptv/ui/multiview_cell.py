@@ -495,7 +495,7 @@ class _MultiviewCell(QWidget):
                 # A ClearKey stream's keys, for this stream alone
                 # (core/stream_extras.py) - the last one's taken out.
                 from ..core import stream_extras
-                stream_extras.apply_keys(m, stream_extras.keys_for(url))
+                stream_extras.apply_keys(m, stream_extras.keys_for(url), url)
             except nerd.CertificateUnchecked as e:
                 log.warning("multiview: a stream whose certificate cannot be checked here is "
                             "not opened (%s)", e)

@@ -183,6 +183,8 @@ XML_ALLOWED = {
     ("providers/boxes.py", "parse_xml"): ("refuse_dtd", "a box's answer, its DTD dropped first"),
     ("providers/epg.py", "parse_xmltv"): ("refuse_entities", "a guide, checked as it is parsed"),
     ("services/share.py", "lineup_guide"): ("Prolog", "a cached guide, checked as it streams"),
+    ("core/manifest_pick.py", "_parse"): ("refuse_dtd", "a DASH manifest the bridge picks one "
+                                                        "picture quality from, checked first"),
     ("core/svg_safe.py", "_written_again"): ("", "an SVG written out again from what expat "
                                                  "read; its own EntityDeclHandler refuses an "
                                                  "entity that names another or is long"),
@@ -537,6 +539,8 @@ OWN_PROGRAMS = {
     "core/power_off.py": (None, "the system's own command that powers the computer off"),
     "core/rec_extras.py": (None, "the command the person wrote, run after a recording"),
     "core/rec_mp4.py": (None, "ffmpeg on a recording's file"),
+    "core/decrypt_here.py": ("stream_refusal", "ffmpeg on an encrypted channel the app decrypts "
+                                               "- an alias through the bridge besides"),
     "core/rec_view.py": (None, "ffmpeg and ffprobe on a recording's file"),
     "core/recording.py": ("stream_refusal", "the recorder on a stream"),
     "core/restream.py": ("stream_refusal", "ffmpeg on a channel server mode restreams"),

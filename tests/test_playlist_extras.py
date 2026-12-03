@@ -517,6 +517,15 @@ def recorder(tmp_path, monkeypatch):
         def poll(self):
             return None
 
+        def terminate(self):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            pass
+
     def private(text, prefix, suffix):
         path = str(tmp_path / f"{prefix}{len(lists)}{suffix}")
         lists[path] = text
@@ -528,6 +537,12 @@ def recorder(tmp_path, monkeypatch):
     monkeypatch.setattr(recording.RecordingManager, "recorder",
                         staticmethod(lambda: ("ffmpeg", "/usr/bin/ffmpeg")))
     monkeypatch.setattr(net_bridge, "_bridges", type(net_bridge._bridges)())
+    # The app's ffmpeg as one that decrypts (core/decrypt_here.py) - never run.
+    from dopeiptv.core import decrypt_here
+    monkeypatch.setattr(decrypt_here, "ffmpeg", lambda: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(decrypt_here, "version_of", lambda _exe: "7.1")
+    from dopeiptv.core import player_exec
+    monkeypatch.setattr(player_exec, "private_file", private)
     yield rm, seen, lists
     for b in list(net_bridge._bridges.values()):
         b.close()
@@ -539,10 +554,12 @@ def _job(url: str) -> dict:
             "start": time.time()}
 
 
-def test_a_clearkey_recording_keeps_its_keys_out_of_the_command_line(recorder):
+def test_a_clearkey_hls_recording_keeps_its_keys_out_of_the_command_line(recorder):
+    # An HLS channel the recorder reads itself: the app's private list with
+    # the alias through the bridge and the keys for each segment's reader.
     from dopeiptv.core.player_exec import BRIDGED_PROTOCOLS
     rm, seen, lists = recorder
-    url = "https://h.invalid/live/u/p/4.mpd"
+    url = "https://h.invalid/live/u/p/4.m3u8"
     se.note(url, px.Extras(clearkey=True, keys=((KID1, KEY1),), headers=(("X-Token", "s3cr3t"),)))
     j = _job(url)
     rm.jobs = [j]
@@ -552,12 +569,52 @@ def test_a_clearkey_recording_keeps_its_keys_out_of_the_command_line(recorder):
     text = " ".join(cmd)
     assert KEY1 not in text and KID1 not in text and "s3cr3t" not in text
     assert "h.invalid" not in text and "/u/p/" not in text
-    i = cmd.index("-i")
-    listed = cmd[i + 1]
+    listed = cmd[cmd.index("-i") + 1]
     assert cmd[cmd.index("-protocol_whitelist") + 1] == "file," + BRIDGED_PROTOCOLS
     body = lists[listed]
-    assert KEY1 in body and "cenc_decryption_key" in body
+    assert KEY1 in body and "seg_format_options" in body and "decryption_key" in body
     assert "h.invalid" not in body                      # the alias, never the address
+    rm._let_go(j)
+
+
+def _fake_feed(monkeypatch) -> list:
+    """The recorder's Feed as a stand-in that starts nothing: the addresses
+    it was made for."""
+    from dopeiptv.core import recording
+    fed: list = []
+
+    class FakeFeed:
+        alive = False
+        classic = False
+
+        def __init__(self, _proc, address, *_a, **_kw):
+            fed.append(address)
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+    monkeypatch.setattr(recording, "Feed", FakeFeed)
+    return fed
+
+
+def test_a_clearkey_dash_recording_takes_the_decrypted_feed(recorder, monkeypatch):
+    # A DASH channel the app decrypts: the recorder reads the app's own
+    # decrypted MPEG-TS on its input - no key, no address, no network for it.
+    rm, seen, _lists = recorder
+    fed = _fake_feed(monkeypatch)
+    url = "https://h.invalid/live/u/p/4.mpd"
+    se.note(url, px.Extras(clearkey=True, keys=((KID1, KEY1),)))
+    j = _job(url)
+    rm.jobs = [j]
+    rm._spawn(j)
+    assert seen and fed == [url], j.get("error")
+    cmd = seen[-1]
+    assert cmd[cmd.index("-i") + 1] == "pipe:0"
+    assert cmd[cmd.index("-protocol_whitelist") + 1] == "pipe"
+    assert KEY1 not in " ".join(cmd)
+    rm._stop_proc(j)
     rm._let_go(j)
 
 
@@ -578,9 +635,10 @@ def test_a_recording_that_cannot_be_decrypted_is_not_started(recorder, extras, w
 
 
 def test_keys_need_ffmpeg_5(recorder, monkeypatch):
-    from dopeiptv.core import recording
+    from dopeiptv.core import decrypt_here, recording
     rm, seen, _lists = recorder
     monkeypatch.setattr(recording, "ffmpeg_major", lambda _exe: 4)
+    monkeypatch.setattr(decrypt_here, "version_of", lambda _exe: "4.4.2")
     url = "https://h.invalid/y.mpd"
     se.note(url, px.Extras(clearkey=True, keys=((KID1, KEY1),)))
     j = _job(url)
@@ -589,6 +647,8 @@ def test_keys_need_ffmpeg_5(recorder, monkeypatch):
     assert not seen and j["error"] == recording.KEYS_NEED_FFMPEG
     # A git build says no version: new enough.
     monkeypatch.setattr(recording, "ffmpeg_major", lambda _exe: None)
+    monkeypatch.setattr(decrypt_here, "version_of", lambda _exe: "N-118000-gabcdef")
+    _fake_feed(monkeypatch)                 # decrypted by the app: over its feed
     j = _job(url)
     rm.jobs = [j]
     rm._spawn(j)

@@ -3476,7 +3476,7 @@
   "diag_key_mismatch": "此频道的密钥与其流不匹配——播放列表中的密钥可能已过期。",
   "diag_license_failed": "此频道的密钥服务器没有给出密钥——请稍后再试，或咨询你的提供商。",
   "diag_scrambled_stream": "此频道的流已加密，且没有已知的密钥——无法在这里播放。",
-  "cast_err_clearkey": "加密频道暂时还不能投屏——请在这里观看。",
+  "cast_err_clearkey": "加密频道由本应用发送到 Chromecast：请先在这里播放，然后再投屏。",
   "clearkey_fetching": "正在请求频道的密钥…",
   "rec_reason_protected": "此频道受 dopeIPTV 无法使用的 DRM 保护",
   "rec_reason_no_key": "此频道已加密，且密钥未知",
