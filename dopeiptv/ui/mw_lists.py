@@ -26,6 +26,7 @@ from ..core.log import log
 from ..core.stores import catalogue_cats, kept_place, lock_hides
 from ..core.workers import run_async
 from ..i18n import tr
+from .mw_fav_folders import fav_cat_group
 
 
 # Sentinel for "no pending category to reselect" - distinct from None, which
@@ -312,16 +313,15 @@ class _ListsMixin:
                 head = QListWidgetItem(label)
                 head.setData(Qt.ItemDataRole.UserRole, (section, None))
                 self.cat_list.addItem(head)
-                for g in store.custom_groups():
+                groups = store.custom_groups()          # in the person's order
+                looks = self._fav_folder_looks(store, groups)
+                for g in groups:
                     locked = (section == "chan" and store.is_locked(g)
                               and not self.parental.session_unlocked)
                     if locked and kids:
                         continue        # a kids profile: not there at all
-                    text = (f"    {g}  " + tr("cat_locked_suffix")
-                            if locked else f"    {g}")
-                    it = QListWidgetItem(text)
-                    it.setData(Qt.ItemDataRole.UserRole, (section, g))
-                    self.cat_list.addItem(it)
+                    self.cat_list.addItem(
+                        self._fav_folder_item((section, g), g, looks[g], locked))
 
             kids = self._profile_kids()
             add_fav_section("chan", tr("fav_channels"), self.favs)
@@ -405,6 +405,10 @@ class _ListsMixin:
                 every = self._xs_category_item()
                 if every is not None:
                     self.cat_list.addItem(every)
+            # ★ Favourites of this kind and its folders, in the person's
+            # order and with their icons (mw_fav_folders).
+            for fav_row in self._fav_cat_items():
+                self.cat_list.addItem(fav_row)
             # A synthetic "Continue watching" category, shown when there are
             # partly-watched titles of this section's kind (movies under
             # Movies, episodes under Series).
@@ -612,7 +616,8 @@ class _ListsMixin:
                 locked = (section == "chan" and group is not None
                           and self.favs.is_locked(group))
             elif self.mode in ("live", "vod", "series"):
-                locked = self.overrides.is_locked(self.mode, cat)
+                locked = (self._fav_cat_locked(cat) if fav_cat_group(cat) is not None
+                          else self.overrides.is_locked(self.mode, cat))
         if locked and not self.parental.session_unlocked:
             if not self._request_unlock():
                 self.cat_list.blockSignals(True)
@@ -805,6 +810,12 @@ class _ListsMixin:
                 [("fav_movies", "vod", "vod", movies),
                  ("fav_series", "series", "series", series)],
                 "watched")
+            return
+        if fav_cat_group(category_id) is not None and self.mode in ("live", "vod", "series"):
+            # ★ Favourites of this kind, or one of its folders - from the
+            # favourites kept (no network fetch).
+            self.all_items = self._fav_cat_rows(category_id)
+            self._apply_filter()
             return
         if category_id == XS_CATEGORY and self.mode == "live":
             # Every source's channels in one list (mw_every_source): each

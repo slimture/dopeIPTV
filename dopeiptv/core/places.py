@@ -17,7 +17,7 @@ the places show"): the sidebar's entries a person never uses taken out
 (``HIDEABLE``: never Mine, TV, Movies or Series - a hidden one still opens
 from its shortcut, the palette and the menus), the entries folded into a
 compact row of icons (``FOLDED_KEY``), the rows over a place's list
-(``ROWS``: Recently watched, Continue, Popular right now, what records now,
+(``ROWS``: Favourites, Recently watched, Continue, Popular right now, what records now,
 My stations - hidden from their heading or in Settings; Popular right now
 keeps its own keys on Posters & info, ``POPULAR_KEYS``), and "Just the
 list" (``JUST_LIST_KEY``), which hides the rows over TV, Movies, Series and
@@ -104,9 +104,12 @@ class Row:
 
 #: Every row that can be hidden - one place to add another place's.
 ROWS: dict[str, Row] = {r.name: r for r in (
+    Row("tv_favs", "tv", "place_row_tv_favs", "nav_favorites"),
     Row("tv_recent", "tv", "place_row_tv_recent", "tv_recent"),
+    Row("films_favs", "films", "place_row_films_favs", "nav_favorites"),
     Row("films_popular", "films", POPULAR_KEYS["vod"], "card_popular", own=False),
     Row("films_continue", "films", "place_row_films_continue", "card_continue"),
+    Row("series_favs", "series", "place_row_series_favs", "nav_favorites"),
     Row("series_popular", "series", POPULAR_KEYS["series"], "card_popular", own=False),
     Row("series_continue", "series", "place_row_series_continue", "card_continue"),
     Row("local_continue", "local", "place_row_local_continue", "card_continue"),

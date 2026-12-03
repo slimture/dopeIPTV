@@ -50,6 +50,8 @@ from .tv_place import TvPlaceTop, guide_now_next
 SIZE_KEY = view_size.TV_KEY
 #: The most cards Recently watched shows.
 RECENT_MAX = 12
+#: The most cards the Favourites row shows (the ★ category lists them all).
+FAVS_MAX = 40
 #: How often what is on is looked at again (the rows' bars, the cards' lines).
 TICK_MS = 30_000
 
@@ -85,9 +87,12 @@ class _PlaceTvMixin:
         # Recently watched plays a channel: one click only with autoplay on
         # (Settings > Playback), as in the list - else a click picks.
         top.recent.strip.click_plays = self._autoplay_preview
+        top.favs.strip.click_plays = self._autoplay_preview
         top.activated.connect(self._place_tv_play_card)
         top.menu.connect(self._place_tv_card_menu)
+        top.fav_menu.connect(self._place_tv_fav_menu)
         top.recent.set_line_of(self._place_tv_card_line)
+        top.favs.set_line_of(self._place_tv_card_line)
         # Recently watched hidden from its heading (mw_place_look), and the
         # header compact while Just the list is on.
         top.hide_requested.connect(self._place_row_hide)
@@ -213,6 +218,7 @@ class _PlaceTvMixin:
             self.listw.verticalScrollBar().setSingleStep(max(30, self.delegate.tv_row_h()))
         try:
             self._place_tv_header()
+            self._place_tv_favs()
             self._place_tv_recent()
         except Exception:
             log.exception("tv place: the header or recently watched not shown")
@@ -245,6 +251,7 @@ class _PlaceTvMixin:
             self.delegate.forget_guide()
             if self._place_tv_top is not None and self._place_tv_active():
                 self.listw.viewport().update()
+                self._place_tv_top.favs.refresh()
                 self._place_tv_top.recent.refresh()
         except Exception:
             log.exception("tv place: the guide's arrival not shown")
@@ -254,6 +261,7 @@ class _PlaceTvMixin:
             return
         self.listw.viewport().update()
         try:
+            self._place_tv_favs()
             self._place_tv_recent()
         except Exception:
             log.exception("tv place: recently watched not brought up to date")
@@ -341,6 +349,68 @@ class _PlaceTvMixin:
         want = kind == "grid"
         if self.grid_btn.isChecked() != want:
             self.grid_btn.setChecked(want)
+
+    # -- Favourites ---------------------------------------------------------------------
+
+    def _place_tv_fav_rows(self) -> list[dict]:
+        """The source's favourite channels as the lists may show them - in
+        their folders' order, the favourites in no folder first, none of a
+        folder locked while it is, of a hidden or locked category, hidden by
+        hand or for adults in a kids profile -, each as its list has it now
+        when a list showed it this session, at most FAVS_MAX."""
+        rows = self._favorite_channels()
+        if not rows:
+            return []
+        keep = self._catalog_filter("live")
+        known = self._place_tv_known if self._place_tv_known_of is self.client else None
+        out = []
+        for r in rows:
+            row = (known or {}).get(str(r.get("stream_id"))) or r
+            if keep(row):
+                out.append(row)
+            if len(out) >= FAVS_MAX:
+                break
+        return out
+
+    def _place_tv_favs(self) -> None:
+        """The Favourites row: hidden from its heading, by Just the list, or
+        while there are none."""
+        top = self._place_tv_top
+        if top is None:
+            return
+        shown = getattr(self, "_place_row_shown", None)
+        if callable(shown) and not shown("tv_favs"):
+            top.set_favs([])
+            return
+        cards = []
+        for row in self._place_tv_fav_rows():
+            name = self.channel_display_name(row)
+            nn = guide_now_next(self.xmltv, row) if self.xmltv.is_loaded() else None
+            cards.append(Card(key=str(row.get("stream_id")), title=name,
+                              line=nn.title if nn is not None else "",
+                              image=str(row.get("stream_icon") or ""),
+                              initials=initials_of(name, 3), data=row))
+        top.set_favs(cards)
+        top.set_playing(self._place_tv_playing_key())
+
+    def _place_tv_fav_menu(self, card: Card, pos: QPoint) -> None:
+        row = card.data if isinstance(card.data, dict) else None
+        if row is None:
+            return
+        m = QMenu(self)
+        m.addAction(tr("btn_play"), lambda: self._place_tv_play_card(card))
+        m.addAction(tr("phone_page_show_in_list"),
+                    lambda: self._reveal_channel_in_list(row))
+        m.addSeparator()
+        m.addAction(tr("ctx_remove_from_favorites"), lambda: self._place_tv_unfav(row))
+        m.exec(pos)
+        m.deleteLater()
+
+    def _place_tv_unfav(self, row: dict) -> None:
+        """A channel out of the favourites (every folder)."""
+        self.favs.remove(row.get("stream_id"))
+        self.list_model.refresh_all()
+        self._place_tv_favs()
 
     # -- Recently watched -------------------------------------------------------------
 

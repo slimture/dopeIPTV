@@ -190,7 +190,7 @@ w._maybe_pick_profile_at_start()
 pump(5)
 assert w._profile_must_pick and w._profile_picker is not None
 # The phone: nothing of the profile's listed or played, and it says why.
-assert w._phone_channels(rows) == {"channels": [], "favorites": [], "_icons": {}}
+assert w._phone_channels(rows) == {"channels": [], "favorites": [], "folders": [], "_icons": {}}
 st = w._phone_state()
 assert st["locked"] is True and st["note"] == tr("phone_page_locked"), st
 for action, params in (("_play", {"row": rows[0]}), ("next", {}), ("previous", {}),

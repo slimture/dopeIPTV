@@ -274,6 +274,7 @@ _HTML = """<!doctype html>
       <button class="tab" id="tabRadio" data-s="radio" role="tab" aria-selected="false"></button>
       <button class="tab" id="tabRec" data-s="rec" role="tab" aria-selected="false"></button>
     </div>
+    <div class="tabs folders" id="folders" role="tablist" hidden></div>
     <div class="crumb" id="crumb" hidden>
       <button class="back" id="crumbBack"><svg class="flip" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
       <span id="crumbTitle" dir="auto"></span>
@@ -579,6 +580,10 @@ body.tv .nowActs{display:none}
 .tab{flex:1 0 auto;min-width:44px;min-height:44px;padding:0 12px;border-radius:9px;color:var(--muted);font-weight:600;
   white-space:nowrap}
 .tab[aria-selected=true]{background:var(--sel);color:var(--text)}
+.folders .tab{display:flex;align-items:center;justify-content:center;gap:6px;flex:0 0 auto}
+.folders .ico{display:inline-flex;flex:none;width:18px;height:18px;align-items:center;justify-content:center;
+  font-size:16px;line-height:1}
+.folders .ico svg{width:18px;height:18px}
 .crumb{flex:1 1 100%;min-width:0;display:flex;align-items:center;gap:4px;min-height:44px}
 .crumb span{flex:1;min-width:0;font-weight:700;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .back{flex:none;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;
@@ -854,6 +859,10 @@ const LANG = document.documentElement.lang || "en";
 const LOCALE = (navigator.languages || []).find((l) => l.toLowerCase().split("-")[0] === LANG.toLowerCase()) || LANG;
 const clock = new Intl.DateTimeFormat(LOCALE, {hour: "2-digit", minute: "2-digit"});
 let channels = [], byId = new Map(), favs = [], favSet = new Set(), stamp = null, loading = false;
+// The channel folders over Favourites (each its name, icon, colour and
+// channels), in the person's order; the one picked ("" for every favourite).
+let folders = [], folder = "";
+try { folder = localStorage.getItem("favFolder") || ""; } catch (e) { /* private mode */ }
 let tab = "all", query = "", playingId = null, shown = 0, rows = [], st = {}, stAt = 0;
 let pollTimer = 0, fails = 0, volUntil = 0, volTimer = 0, gone = false, nowImgId = null, nowSeen = true;
 let tvOn = null, touchOn = false, etag = "", same = 0, quickUntil = 0;
@@ -1284,13 +1293,61 @@ async function loadChannels(want) {
     byId = new Map(channels.map((c) => [String(c.id), c]));
     favs = (d.favorites || []).map(String).filter((id) => byId.has(id));
     favSet = new Set(favs);
+    folders = takeFolders(d.folders);
+    if (folder && !folders.some((f) => f.name === folder)) folder = "";
+    drawFolders();
     loading = false;
     render();
   } catch (e) { stamp = null; loading = false; }
 }
 
+// Only what the app sends of a folder, checked: a name, the channels of the
+// list, the app's own drawn icon (numbers and paths alone) or an emoji as
+// text, a colour as #rrggbb.
+function takeFolders(list) {
+  if (!Array.isArray(list)) return [];
+  const svgOk = (v) => typeof v === "string" && /^<svg [^<]*>(<(path|circle|rect)[^<>]*\/>)*<\/svg>$/.test(v)
+    && !/script|on\w+=|href|url\(/i.test(v);
+  return list.filter((f) => f && typeof f.name === "string" && f.name).map((f) => ({
+    name: f.name.slice(0, 200),
+    ids: (Array.isArray(f.ids) ? f.ids : []).map(String).filter((id) => byId.has(id)),
+    svg: svgOk(f.svg) ? f.svg : "",
+    emoji: typeof f.emoji === "string" ? f.emoji.slice(0, 16) : "",
+    accent: typeof f.accent === "string" && /^#[0-9a-fA-F]{6}$/.test(f.accent) ? f.accent : "",
+  })).filter((f) => f.ids.length);
+}
+
+function folderChip(name, label, f) {
+  const b = document.createElement("button");
+  b.className = "tab"; b.setAttribute("role", "tab"); b.dataset.f = name;
+  b.setAttribute("aria-selected", String(name === folder));
+  const ico = document.createElement("span"); ico.className = "ico"; ico.setAttribute("aria-hidden", "true");
+  if (!f) ico.innerHTML = STAR;
+  else if (f.svg) ico.innerHTML = f.svg;
+  else ico.textContent = f.emoji;
+  if (f && f.accent && name !== folder) ico.style.color = f.accent;
+  const t = document.createElement("span"); t.textContent = label;
+  b.append(ico, t);
+  return b;
+}
+
+function drawFolders() {
+  const box = $("folders");
+  box.textContent = "";
+  const on = tab === "fav" && folders.length > 0;
+  hide(box, !on);
+  if (!on) return;
+  box.setAttribute("aria-label", W.favorites);
+  box.append(folderChip("", W.favorites, null));
+  for (const f of folders) box.append(folderChip(f.name, f.name, f));
+  const sel = box.querySelector('[aria-selected="true"]');
+  if (sel && sel.scrollIntoView) sel.scrollIntoView({block: "nearest", inline: "nearest"});
+  edges(box);
+}
+
 function filtered() {
-  const base = tab === "fav" ? favs.map((id) => byId.get(id)) : channels;
+  const open = tab === "fav" && folder ? folders.find((f) => f.name === folder) : null;
+  const base = tab === "fav" ? (open ? open.ids : favs).map((id) => byId.get(id)) : channels;
   const q = fold(query.trim());
   if (!q) return base;
   return base.filter((c) => c.key.includes(q) || (c.number != null && String(c.number) === q));
@@ -2095,6 +2152,7 @@ function setTab(t) {
   const on = $("tabs").querySelector('[aria-selected="true"]');
   if (on && on.scrollIntoView) on.scrollIntoView({block: "nearest", inline: "nearest"});
   hide($("list"), isLib()); hide($("lib"), !isLib()); hide($("empty"), isLib() || !$("empty").textContent);
+  drawFolders();
   if (isLib()) {
     if (!lib.stack[t]) lib.stack[t] = [{p: t, title: ""}];
     crumb(); libLoad(false);
@@ -2264,6 +2322,13 @@ function init() {
     clearTimeout(qTimer);
     qTimer = setTimeout(() => libLoad(false), tab === "radio" || tab === "local" ? 600 : 250);
   });
+  $("folders").addEventListener("click", (e) => {
+    const b = e.target.closest(".tab");
+    if (!b || b.dataset.f === undefined) return;
+    folder = b.dataset.f;
+    try { localStorage.setItem("favFolder", folder); } catch (err) { /* private mode */ }
+    drawFolders(); render();
+  });
   $("lib").addEventListener("click", libPressed);
   $("epList").addEventListener("click", epsPressed);
   $("seasons").addEventListener("click", (e) => {
@@ -2323,7 +2388,7 @@ function init() {
   }
   if ("ResizeObserver" in window) new ResizeObserver(dockRoom).observe($("dock"));
   window.addEventListener("resize", dockRoom);
-  for (const id of ["tabs", "seasons"]) {
+  for (const id of ["tabs", "seasons", "folders"]) {
     const row = $(id);
     row.addEventListener("scroll", () => edges(row), {passive: true});
     window.addEventListener("resize", () => edges(row));

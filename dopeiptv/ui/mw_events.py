@@ -134,7 +134,11 @@ class _EventsMixin:
             log.debug("events: favourites", exc_info=True)
 
     def _favorites_changed(self) -> None:
-        """FavoriteStore.on_change: told once the changes settle."""
+        """FavoriteStore.on_change: told once the changes settle - and the
+        category column's ★ Favourites follow (mw_fav_folders)."""
+        follow = getattr(self, "_fav_stores_changed", None)
+        if callable(follow):
+            follow()
         t = self._events_fav_timer
         if t is None:
             t = self._events_fav_timer = QTimer(self)

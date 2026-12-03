@@ -239,8 +239,8 @@ class _PlaceLookMixin:
         return view_size.poster_size(self.settings)
 
     def _poster_size_pick(self, size: str) -> None:
-        """Movies' or Series' size button: kept for both (the profile's
-        own) and shown in both."""
+        """Movies', Series' or Home's folders' size button: kept for all
+        three (the profile's own) and shown in each."""
         size = view_size.valid(size)
         if getattr(self, "_demo_kept", None) is None:   # the demo keeps nothing
             self.settings.setValue(view_size.POSTER_KEY, size)
@@ -258,6 +258,9 @@ class _PlaceLookMixin:
                 continue
             cards.set_size(size)
             page.header.set_size_key(size)
+        mitt_page = getattr(self, "_mitt_page", None)     # Home's folders' posters
+        if mitt_page is not None and not sip.isdeleted(mitt_page):
+            mitt_page.set_folder_size(size)
 
     def _places_look_changed(self, reason: str = "") -> None:
         """What the places show changed (Settings, a row's heading, a

@@ -7,6 +7,8 @@ MainWindow mixin; the single-row favorite actions stay in mw_context.
 
 from __future__ import annotations
 
+from typing import Any
+
 from PyQt6.QtCore import QItemSelectionModel, Qt, QTimer
 
 from ..core.stores import FAV_DEFAULT_GROUP
@@ -33,21 +35,22 @@ class _FavoritesMixin:
                 "series": self.series_favs, "radio": self.radio_favs,
                 "web": self.web_favs}.get(section)
 
-    def _favorite_channels(self) -> list[dict]:
+    def _favorite_channels(self, group: str | None = None) -> list[dict]:
         """The source's favourite channels, each once, in their folders'
-        order (the default bucket first) - none from a folder that is
-        locked while it is (the phone remote, Home Assistant's list), none
-        for adults in a kids profile, and none while who is watching waits
-        for a PIN at start."""
+        order (the default bucket first) - *group*'s alone when given -,
+        none from a folder that is locked while it is (the phone remote,
+        Home Assistant's list, TV mode), none for adults in a kids profile,
+        and none while who is watching waits for a PIN at start."""
         if getattr(self, "_profile_locked", lambda: False)():
             return []
         if getattr(self, "_offline", lambda: False)():
             return []                   # offline mode: every channel needs the network
         store = self.favs
-        locked = set() if self.parental.session_unlocked else store.locked_groups()
+        locked = set() if self.parental.session_unlocked else self._fav_locks()
         seen: set[str] = set()
         out: list[dict] = []
-        for group in [FAV_DEFAULT_GROUP] + store.custom_groups():
+        groups = [group] if group is not None else [FAV_DEFAULT_GROUP] + store.custom_groups()
+        for group in groups:
             if group in locked:
                 continue
             for it in store.groups.get(group, []):
@@ -57,6 +60,20 @@ class _FavoritesMixin:
                     out.append(it)
         kids = getattr(self, "_kids_keep", lambda _m: None)("live")
         return out if kids is None else [it for it in out if kids(it)]
+
+    def _favorite_channel_folders(self) -> list[tuple[str, Any]]:
+        """The channel folders TV mode and the phone remote list, in the
+        person's order: (name, its look - core/fav_look.Look), none that is
+        locked while the lock is shut, none with no channel to show."""
+        if getattr(self, "_profile_locked", lambda: False)() \
+                or getattr(self, "_offline", lambda: False)():
+            return []
+        store = self.favs
+        locked = set() if self.parental.session_unlocked else self._fav_locks()
+        names = [n for n in store.custom_groups()
+                 if n not in locked and self._favorite_channels(n)]
+        looks = self._fav_folder_looks(store, names)
+        return [(n, looks[n]) for n in names]
 
     def _row_content_kind(self, it: dict) -> tuple[str, dict]:
         """The kind a row's actions follow, and the row they act on.

@@ -510,6 +510,10 @@ class _SyncMixin:
                                             id_key="stream_id")
             self.series_favs = FavoriteStore(own, f"series_favorites_{pid}",
                                              id_key="series_id")
+            follow = getattr(self, "_fav_stores_changed", None)
+            if callable(follow):
+                self.movie_favs.on_change = self.series_favs.on_change = follow
+                follow()
         if history:
             self.history = HistoryStore(own, f"history_{pid}")
             resume_settings = getattr(self, "_resume_settings", None)

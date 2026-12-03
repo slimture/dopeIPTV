@@ -62,7 +62,7 @@ from PyQt6.QtCore import QObject, QPoint, QThreadPool, QTimer
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QApplication, QMenu
 
-from ..core import mitt, places, privacy, profiles, source_load
+from ..core import fav_look, mitt, places, privacy, profiles, source_load, view_size
 from ..core.log import log
 from ..core.privacy import for_log
 from ..core.stores import (
@@ -92,6 +92,8 @@ _KIND_WORD = {mitt.CHANNEL: "mitt_kind_channel", mitt.FILM: "mitt_kind_film",
 LOOSE = "__loose__"
 #: How often the page looks at what plays while it is on screen.
 TICK_MS = 1000
+#: Home's favourite folders as tiles and posters ("grid") or rows ("list").
+FOLDERS_VIEW_KEY = "mitt_folders_view"
 #: A change on the page drawn again after this long (a few at once: once).
 REFRESH_MS = 400
 
@@ -202,6 +204,9 @@ class _FavSnap:
     #: Per source, the kinds it does not load (core/source_load.py): none
     #: of their titles held.
     unloaded: dict = field(default_factory=dict)
+    #: The folders' own order, as kept (core/fav_look.ORDER_KEY) - parsed
+    #: on the worker.
+    folder_order: str = ""
 
 
 @dataclass
@@ -280,7 +285,8 @@ def _build_folders(snap: _FavSnap, lock: _LockTest | None = None
                 and lock(e.source, mitt.SECTION_MODE.get(str(e.row.get("_section"))), e.row))
 
     loose, named = mitt.fav_folders(stores, keep, FAV_DEFAULT_GROUP,
-                                    mitt.parse_folder_orders(snap.orders))
+                                    mitt.parse_folder_orders(snap.orders),
+                                    fav_look.parse_order(snap.folder_order))
     parsed = {(s.source, s.section): s.groups for s in stores}
     return (_Folders(snap.made_for, snap.gen, snap.stamp, loose, named,
                      {m: set(v) for m, v in lock.wanted.items()}), parsed)
@@ -521,10 +527,18 @@ class _MittMixin:
             page.folder_menu.connect(self._mitt_folder_menu)
             page.folder_drop.connect(self._mitt_folder_drop)
             page.folder_reorder.connect(self._mitt_folder_reorder)
+            page.folders_moved.connect(self._mitt_folders_moved)
+            page.folder_step.connect(self._mitt_folder_stepped)
+            page.folder_layout_changed.connect(self._mitt_folder_layout_picked)
+            # The posters' size is Movies' and Series' too (core/view_size).
+            page.folder_size_changed.connect(self._poster_size_pick)
+            page.set_folder_layout(self._mitt_folder_layout())
+            page.set_folder_size(view_size.poster_size(self.settings))
             page.tiles.guide = self._mitt_guide
             page.tiles.line_for = self._mitt_tile_line
             page.timeline.words_for = self._mitt_row_words
             page.folder_tiles.swatch_for = self._mitt_swatch
+            page.folder_tiles.look_for = self._mitt_look
             # New episodes only open a series' page: one click there; the rest
             # play, so one click plays only with autoplay (set_click_plays).
             page.rows["new"].strip.click_plays = None
@@ -768,8 +782,11 @@ class _MittMixin:
 
     def _mitt_fav_stamp(self) -> tuple:
         """The window's own favourites as they are now: another stamp once
-        any of them changed (the sidebar's menus, the lists' hearts)."""
-        return tuple((st.key, st.version, id(st)) for _s, _sec, st in self._mitt_own_stores())
+        any of them changed (the sidebar's menus, the lists' hearts) - or
+        the folders' own order did."""
+        order = str(self._own(self.settings).value(fav_look.ORDER_KEY, "") or "")
+        return (*((st.key, st.version, id(st)) for _s, _sec, st in self._mitt_own_stores()),
+                ("order", order))
 
     def _mitt_fav_snapshot(self, made_for: tuple | None = None, kids: Any = None,
                            shut: dict | None = None) -> _FavSnap:
@@ -814,7 +831,8 @@ class _MittMixin:
         return _FavSnap(made_for, self._mitt_fgen, stamp, copies, active, kids, shut, found,
                         self._mitt_offline(),
                         str(own.value(mitt.FOLDER_ORDER_KEY, "") or ""),
-                        self._mitt_unloaded())
+                        self._mitt_unloaded(),
+                        str(own.value(fav_look.ORDER_KEY, "") or ""))
 
     def _mitt_offline(self) -> tuple | None:
         """Offline mode: what is downloaded, for the worker to keep only what
@@ -1957,6 +1975,30 @@ class _MittMixin:
             return False
         return self._mitt_lock_real(name, locks)
 
+    # -- the folders' place and look ---------------------------------------------------
+
+    def _mitt_folders_moved(self, names: list) -> None:
+        """A folder dragged to its place among the tiles: the order kept for
+        every list of folders (ui/mw_fav_folders.py)."""
+        self._fav_folders_placed([n for n in names if isinstance(n, str)],
+                                 self._mitt_folder_names())
+
+    def _mitt_folder_stepped(self, card: Card, step: int) -> None:
+        """Alt with an arrow on a folder's tile: one place on."""
+        name = card.data if isinstance(card.data, str) else ""
+        if name:
+            self._fav_folder_step(name, step, self._mitt_folder_names())
+
+    def _mitt_folder_layout(self) -> str:
+        """Grid (tiles and posters) or List (rows) - the household's, as
+        Movies' own (FOLDERS_VIEW_KEY)."""
+        return "list" if str(self.settings.value(FOLDERS_VIEW_KEY, "") or "") == "list" \
+            else "grid"
+
+    def _mitt_folder_layout_picked(self, kind: str) -> None:
+        if getattr(self, "_demo_kept", None) is None:   # the demo keeps nothing
+            self.settings.setValue(FOLDERS_VIEW_KEY, "list" if kind == "list" else "grid")
+
     def _mitt_folder_names(self) -> list[str]:
         """The folders' names across every source - for a kids profile none
         that is locked."""
@@ -2054,6 +2096,16 @@ class _MittMixin:
             return QColor(fg), QColor("#ffffff")
         return None
 
+    def _mitt_look(self, card: Card) -> Any:
+        """A folder tile's look (its icon and colour, Edit folder…); the
+        favourites in no folder their heart."""
+        if card.key == LOOSE:
+            return fav_look.Look("heart")
+        name = card.data if isinstance(card.data, str) else None
+        folders = self._mitt_folders()
+        f = folders.named.get(name) if (name and folders is not None) else None
+        return f.look if f is not None else None
+
     def _mitt_folder_picked(self, card: Card) -> None:
         name = card.data if isinstance(card.data, str) else None
         if name and self._mitt_locked(name) and not self._request_unlock():
@@ -2121,27 +2173,16 @@ class _MittMixin:
         return True
 
     def _mitt_folder_menu(self, card: Card, pos: QPoint) -> None:
+        """A folder's menu: Edit folder… (its name, icon, colour and lock in
+        every source - mw_fav_folders), its place among the folders, and
+        Remove."""
         name = card.data if isinstance(card.data, str) else None
         if not name:
             return
         m = QMenu(self)
-        m.addAction(tr("ctx_rename_folder"), partial(self._mitt_folder_rename, name))
+        self._fav_folder_menu_items(m, name, self._mitt_folder_names())
+        m.addSeparator()
         m.addAction(tr("ctx_remove_folder", group=name), partial(self._mitt_folder_remove, name))
-        folders = self._mitt_folders()
-        f = folders.named.get(name) if folders is not None else None
-        if self._mitt_lock_real(name):
-            m.addAction(tr("ctx_unlock_group"), partial(self._mitt_folder_lock, name, False))
-        elif f is not None and any(sec == "chan" for _src, sec in f.places):
-            # Folders of channels lock (as the lists have it): in every
-            # source that holds this one.
-            m.addAction(tr("ctx_lock_group"), partial(self._mitt_folder_lock, name, True))
-        palette = ((tr("color_default"), ""), (tr("accent_blue"), "#4C8DFF"),
-                   (tr("accent_green"), "#2FBF71"), (tr("accent_orange"), "#FF9F43"),
-                   (tr("accent_red"), "#FF5C5C"), (tr("accent_purple"), "#8E6BFF"),
-                   (tr("accent_teal"), "#2AC3C3"), (tr("accent_pink"), "#FF5C8A"))
-        cm = m.addMenu(tr("ctx_set_bg_color"))
-        for label, hexv in palette:
-            cm.addAction(label, partial(self._mitt_folder_colour, name, hexv))
         m.exec(pos)
         m.deleteLater()
 
@@ -2186,7 +2227,7 @@ class _MittMixin:
 
     def _mitt_folder_lock(self, name: str, locked: bool) -> None:
         """Locked - or opened - in every source that holds it, the PIN
-        asked as the lists ask it (mw_context._set_fav_lock)."""
+        asked as the lists ask it (mw_fav_folders._edit_fav_folder)."""
         if locked and not self._ensure_pin_configured():
             return
         if not locked and not self._request_unlock():

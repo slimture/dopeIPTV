@@ -43,7 +43,7 @@ from typing import Any
 
 from .num import digits, number
 from .palette_match import fold, words
-from . import safe_json
+from . import fav_look, safe_json
 
 __all__ = [
     "ALL", "CHANNEL", "EPISODE", "FAV_SECTIONS", "FILM", "FILTERS", "FOLDER_ORDER_KEY", "LOCAL",
@@ -348,13 +348,16 @@ class Folder:
     """One folder as Mine shows it, whatever source and kind hold it: its
     titles in order (*entries*), how many of each section (*counts*),
     whether any store keeps it locked, its colour (the first store's that
-    gives one) and the stores that hold it (*places*: (source, section))."""
+    gives one), the stores that hold it (*places*: (source, section)) and
+    its *look* - its icon and accent, each the first store's that gives it
+    (core/fav_look.py)."""
     name: str
     entries: list[Entry] = field(default_factory=list)
     counts: dict[str, int] = field(default_factory=dict)
     locked: bool = False
     colour: dict[str, str] = field(default_factory=dict)
     places: list[tuple[str, str]] = field(default_factory=list)
+    look: fav_look.Look = field(default_factory=fav_look.Look)
 
 
 def folder_entry(source: str, section: str, group: str, row: Any) -> Entry | None:
@@ -385,8 +388,8 @@ def _colour(colours: Mapping[str, Any], name: str) -> dict[str, str]:
 
 
 def fav_folders(stores: Sequence[FavStore], keep: Callable[[Entry], bool] | None = None,
-                default: str = "all", orders: Mapping[str, Sequence[str]] | None = None
-                ) -> tuple[Folder, dict[str, Folder]]:
+                default: str = "all", orders: Mapping[str, Sequence[str]] | None = None,
+                folder_order: Sequence[str] = ()) -> tuple[Folder, dict[str, Folder]]:
     """Every store's favourites as Mine's folders: those in no folder
     (*default*) and every folder by name - one of a name across every
     source and kind ("Sport" of two sources is one folder). A folder lists
@@ -398,11 +401,12 @@ def fav_folders(stores: Sequence[FavStore], keep: Callable[[Entry], bool] | None
     (``interleaved``). *keep* says whether a title may be shown (a kids
     profile's test, the parental lock on categories): one it leaves out is
     neither listed nor counted. (The favourites in no folder, the folders
-    by name in the order of their names.)"""
+    by name in the person's order - *folder_order*, core/fav_look.ORDER_KEY;
+    one it does not name after those, by name.)"""
     names: set[str] = set()
     for st in stores:
         names.update(str(g) for g in (st.groups or {}) if g != default)
-    named = {n: Folder(n) for n in sorted(names, key=str.lower)}
+    named = {n: Folder(n) for n in fav_look.in_order(sorted(names, key=str.lower), folder_order)}
     loose = Folder(default)
     order = {s: i for i, (s, _k, _i) in enumerate(FAV_SECTIONS)}
     ranked = sorted(range(len(stores)), key=lambda i: (order.get(stores[i].section, 99), i))
@@ -436,6 +440,9 @@ def fav_folders(stores: Sequence[FavStore], keep: Callable[[Entry], bool] | None
         for name, folder in named.items():
             if not folder.colour:
                 folder.colour = _colour(st.colours, name)
+    for name, folder in named.items():
+        folder.look = fav_look.first_look(
+            st.colours.get(name) for st in stores if isinstance(st.colours, Mapping))
     for folder in (loose, *named.values()):
         kept = (orders or {}).get(folder.name)
         if kept:

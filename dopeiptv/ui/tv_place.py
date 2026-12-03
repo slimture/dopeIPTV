@@ -685,6 +685,8 @@ class TvPlaceTop(QWidget):
     filter_changed = pyqtSignal(str)
     activated = pyqtSignal(object)
     menu = pyqtSignal(object, QPoint)
+    #: A favourite channel's card's menu (the Favourites row).
+    fav_menu = pyqtSignal(object, QPoint)
     #: "Hide this row" from Recently watched's heading (its row's name).
     hide_requested = pyqtSignal(str)
 
@@ -712,6 +714,15 @@ class TvPlaceTop(QWidget):
         self._mirroring = False
         self.filter.textChanged.connect(self._typed)
         lay.addWidget(self.header)
+        # The favourite channels first, with what is on now (as Recently
+        # watched under it; ui/mw_place_tv's _place_tv_favs).
+        self.favs = ChannelCardRow(tr("nav_favorites"), loader)
+        self.favs.setObjectName("TvFavRow")
+        self.favs.activated.connect(self.activated)
+        self.favs.menu.connect(self.fav_menu)
+        self.favs.set_hide_key("tv_favs")
+        self.favs.hide_requested.connect(self.hide_requested)
+        lay.addWidget(self.favs)
         self.recent = ChannelCardRow(tr("tv_recent"), loader)
         self.recent.activated.connect(self.activated)
         self.recent.menu.connect(self.menu)
@@ -731,9 +742,11 @@ class TvPlaceTop(QWidget):
 
     def restyle(self) -> None:
         self.header.restyle()
+        self.favs.restyle()
         self.recent.restyle()
 
     def retranslate(self) -> None:
+        self.favs.set_title(tr("nav_favorites"))
         self.recent.set_title(tr("tv_recent"))
         self.filter.setPlaceholderText(tr("list_filter_placeholder"))
         self.filter.setAccessibleName(tr("list_filter_placeholder"))
@@ -800,16 +813,25 @@ class TvPlaceTop(QWidget):
             self._mirroring = False
 
     def set_recent(self, cards: list[Card]) -> None:
-        if [c.key for c in cards] == self.recent.keys():
-            old = {c.key: c for c in self.recent.cards()}
+        self._fill(self.recent, cards)
+
+    def set_favs(self, cards: list[Card]) -> None:
+        """The favourite channels' cards (none: the row hidden)."""
+        self._fill(self.favs, cards)
+
+    @staticmethod
+    def _fill(row: "ChannelCardRow", cards: list[Card]) -> None:
+        if [c.key for c in cards] == row.keys():
+            old = {c.key: c for c in row.cards()}
             for c in cards:
                 o = old.get(c.key)
                 if o is not None:
                     o.title, o.line, o.image, o.data = c.title, c.line, c.image, c.data
-            self.recent.setVisible(bool(cards))
-            self.recent.refresh()
+            row.setVisible(bool(cards))
+            row.refresh()
             return
-        self.recent.set_cards(cards)
+        row.set_cards(cards)
 
     def set_playing(self, key: str | None) -> None:
+        self.favs.set_playing(key)
         self.recent.set_playing(key)

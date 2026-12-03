@@ -208,6 +208,7 @@ files = [
     "dopeiptv/core/source_load.py",
     "dopeiptv/core/drawn_art.py",
     "dopeiptv/core/view_size.py",
+    "dopeiptv/core/fav_look.py",
     "dopeiptv/core/playlist_extras.py",
     "dopeiptv/core/stream_extras.py",
     "dopeiptv/providers/demo.py",

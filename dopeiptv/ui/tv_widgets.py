@@ -508,6 +508,20 @@ class TvRowDelegate(QStyledItemDelegate):
             p.drawText(QRectF(x, r.y(), px(64), r.height()),
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, str(num))
             x += px(80)
+        look = it.get("_look")
+        if look is not None:
+            # A favourite folder's icon (ui/fav_icons.py) - a folder for one
+            # with none: in its colour where it has one, on the accent in
+            # the row's own ink.
+            from ..core import fav_look
+            from . import fav_icons
+            side = px(40)
+            box = QRectF(x, r.y() + (r.height() - side) / 2, side, side)
+            tint = fav_icons.accent_hex(look)
+            pen = ink if focus or not tint else QColor(tint)
+            if not fav_icons.paint_icon(p, box, look, pen):
+                fav_icons.paint_drawn(p, box, fav_look.DEFAULT_ICON, pen)
+            x += side + px(16)
         if self._logos:
             box = QRectF(x, r.y() + px(8), px(96), r.height() - px(16))
             pm = self._images.get(it.get("stream_icon"))

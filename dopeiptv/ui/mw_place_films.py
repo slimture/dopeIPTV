@@ -49,6 +49,7 @@ from ..core import series_view as sv
 from ..core.log import log
 from ..core.profiles import adult_item
 from ..i18n import tr
+from .mw_fav_folders import fav_cat_group
 from .media_cards import (Card, CardDelegate, CardRow, CardView, PlacePage, header_filter, item_marks,
                           mirror_filter, size_options)
 from .mw_pane_follow import from_pane
@@ -60,6 +61,8 @@ VIEW_KEY = "films_view"
 VIEWS = ("poster", "list")
 #: The most titles on "Popular right now".
 POPULAR_MAX = 18
+#: The most cards the Favourites row shows (★ Favourites lists them all).
+FAVS_MAX = 40
 
 
 class _FilmDelegate(CardDelegate):
@@ -168,6 +171,7 @@ class _PlaceFilmsMixin:
     _pf_view: FilmCardView | None = None
     _pf_popular_row: CardRow | None = None
     _pf_continue_row: CardRow | None = None
+    _pf_favs_row: CardRow | None = None
     _pf_filter: QLineEdit | None = None
     _pf_syncing = False
     _pf_cat: Any = None
@@ -252,6 +256,13 @@ class _PlaceFilmsMixin:
         if callable(tools):
             tools(h)
         loader = self.logos
+        # The favourite films first (mw_fav_folders' ★ Favourites lists them
+        # all): a click picks, a double click plays, as Popular right now.
+        favs = CardRow(tr("nav_favorites"), loader, picture="poster")
+        favs.strip.click_plays = lambda: False
+        favs.strip.current_item_changed.connect(self._pf_strip_picked)
+        favs.activated.connect(self._pf_play_card)
+        favs.menu.connect(self._pf_row_menu)
         pop = CardRow(tr("card_popular"), loader, picture="poster")
         # A click picks (the detail column shows it), a double click plays.
         pop.strip.click_plays = lambda: False
@@ -266,12 +277,15 @@ class _PlaceFilmsMixin:
         cont.menu.connect(self._pf_row_menu)
         # Each hidden from its heading (mw_place_look; Popular right now in
         # its own key on Posters & info).
-        for row, name in ((pop, "films_popular"), (cont, "films_continue")):
+        for row, name in ((favs, "films_favs"), (pop, "films_popular"),
+                          (cont, "films_continue")):
             row.set_hide_key(name)
             row.hide_requested.connect(self._place_row_hide)
+        place.add_row(favs)
         place.add_row(pop)
         place.add_row(cont)
         self._pf_popular_row, self._pf_continue_row = pop, cont
+        self._pf_favs_row = favs
         view = FilmCardView(loader, self._pf_dress, self._pf_layout())
         view.tint = self._pf_tint
         view.marks = lambda card: item_marks(
@@ -473,7 +487,8 @@ class _PlaceFilmsMixin:
 
     def _pf_mark_playing(self) -> None:
         key = self._now_key("vod")          # here or on a TV
-        for w in (self._pf_view, self._pf_popular_row, self._pf_continue_row):
+        for w in (self._pf_view, self._pf_favs_row, self._pf_popular_row,
+                  self._pf_continue_row):
             if w is not None:
                 w.set_playing(key)
 
@@ -487,6 +502,9 @@ class _PlaceFilmsMixin:
             return tr("cat_continue")
         if cat == "__recent__":
             return tr("cat_recent")
+        group = fav_cat_group(cat)
+        if group is not None:
+            return group or tr("nav_favorites")
         raw = next((c.get("category_name") for c in (getattr(self, "_raw_categories", None) or [])
                     if str(c.get("category_id")) == str(cat)), None)
         try:
@@ -570,7 +588,40 @@ class _PlaceFilmsMixin:
         self._pf_set_row(cont, [] if quiet or cat == "__continue__" or not cont_on
                          else self._pf_continue_cards())
         self._pf_set_row(pop, [] if quiet else self._pf_popular_cards())
+        favs = self._pf_favs_row
+        if favs is not None:
+            favs_on = not callable(shown) or shown("films_favs")
+            # Not over ★ Favourites itself: the list is them.
+            on_fav = isinstance(cat, str) and cat.startswith("__fav__")
+            self._pf_set_row(favs, [] if quiet or on_fav or not favs_on
+                             else self._pf_fav_cards())
         self._pf_mark_playing()
+
+    def _pf_fav_cards(self) -> list[Card]:
+        """The favourite films, as the lists may show them (in their
+        folders' order, the favourites in no folder first; none of a folder
+        locked while it is), at most FAVS_MAX."""
+        store = getattr(self, "movie_favs", None)
+        if store is None:
+            return []
+        locked = () if self.parental.session_unlocked else tuple(self.favs.locked_groups())
+        keep = self._catalog_filter("vod")
+        out: list[Card] = []
+        seen: set[str] = set()
+        for r in store.items(None, exclude_groups=locked):
+            k = self._item_key(r)
+            if k is None or str(k) in seen or not keep(r):
+                continue
+            seen.add(str(k))
+            rating = fv.rating_of(r)
+            line = " · ".join(t for t in (fv.year_of(r), f"★ {rating:.1f}" if rating else "") if t)
+            out.append(Card(key=str(k), title=str(r.get("name") or r.get("title") or ""),
+                            line=line, image=self._pf_cover(r),
+                            pills=("seen",) if self.watched_source(r, "vod") else (),
+                            data=r))
+            if len(out) >= FAVS_MAX:
+                break
+        return out
 
     @staticmethod
     def _pf_set_row(row: CardRow, cards: list[Card]) -> None:
@@ -856,7 +907,8 @@ class _PlaceFilmsMixin:
         place = self._films_place
         if place is not None:
             place.header.set_title(self._pf_cat_name())
-            for row, title in ((self._pf_popular_row, "card_popular"),
+            for row, title in ((self._pf_favs_row, "nav_favorites"),
+                               (self._pf_popular_row, "card_popular"),
                                (self._pf_continue_row, "card_continue")):
                 if row is not None:
                     row.set_title(tr(title))

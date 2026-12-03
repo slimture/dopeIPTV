@@ -78,13 +78,26 @@ def _accent() -> str:
     return P.get("accent", "#4C8DFF")
 
 
+#: A row of the category column set in under its heading by this many
+#: pixels (a favourites folder under its section, mw_fav_folders): its icon
+#: is that much wider, the room on the side away from its words.
+INDENT_ROLE = Qt.ItemDataRole.UserRole + 7
+
+
 class CategoryColorDelegate(QStyledItemDelegate):
     """Paints a category/folder row's custom background. The list's stylesheet
     makes a plain QListWidgetItem.setBackground invisible, so fill it here
-    (under the normal text painting) for non-selected rows."""
+    (under the normal text painting) for non-selected rows. A row with an
+    ``INDENT_ROLE`` shows its icon at that width (ui/mw_fav_folders makes
+    it with the room in it)."""
 
     def initStyleOption(self, option, index) -> None:
         super().initStyleOption(option, index)
+        indent = index.data(INDENT_ROLE)
+        if isinstance(indent, int) and indent > 0 and not option.icon.isNull():
+            # The row's icon is drawn set in (its pixmap carries the room).
+            option.decorationSize = QSize(16 + indent, 16)
+            return
         code, label = category_flag(option.text)
         if code:
             option.text = label

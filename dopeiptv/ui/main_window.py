@@ -82,6 +82,7 @@ from .mw_commands import _CommandsMixin
 from .mw_box import _BoxMixin
 from .mw_donate import _DonateMixin
 from .mw_context import _ContextMenuMixin
+from .mw_fav_folders import _FavFoldersMixin
 from .mw_favorites import _FavoritesMixin
 from .mw_follow import _FollowMixin
 from .mw_pane_follow import _PaneFollowMixin, from_pane
@@ -164,7 +165,7 @@ class _CloseClock:
 
 
 class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
-                 _ContextMenuMixin, _FavoritesMixin, _DetailMixin, _DetailMediaMixin,
+                 _ContextMenuMixin, _FavoritesMixin, _FavFoldersMixin, _DetailMixin, _DetailMediaMixin,
                  _DetailChannelMixin, _PersonMixin, _RemindersMixin,
                  _BusyMixin, _UpdatesMixin, _SearchMixin, _SidebarMixin,
                  _NavMixin, _SourceLabelMixin, _ShortcutsMixin, _PaletteMixin, _OnboardingMixin, _SortMixin,

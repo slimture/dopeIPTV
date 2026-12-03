@@ -688,40 +688,14 @@ class _ContextMenuMixin:
             if store is None:      # the 'All' / Trakt rows manage nothing
                 return
             if group and group != FAV_DEFAULT_GROUP:
-                # A folder row: rename / remove (+ parental lock for channels).
-                m.addAction(
-                    tr("ctx_rename_folder"),
-                    lambda: self._rename_fav_folder(store, group))
+                # A folder row: Edit folder… (its name, icon, colour and
+                # lock - mw_fav_folders), its place among the folders, and
+                # Remove.
+                self._fav_folder_menu_items(m, group, store.custom_groups())
+                m.addSeparator()
                 m.addAction(
                     tr("ctx_remove_folder", group=group),
                     lambda: self._remove_fav_folder(store, group))
-                if section == "chan":
-                    if store.is_locked(group):
-                        m.addAction(tr("ctx_unlock_group"),
-                                    lambda: self._set_fav_lock(group, False))
-                    else:
-                        m.addAction(tr("ctx_lock_group"),
-                                    lambda: self._set_fav_lock(group, True))
-                _pal = ((tr("color_default"), ""),
-                        (tr("accent_blue"), "#4C8DFF"),
-                        (tr("accent_green"), "#2FBF71"),
-                        (tr("accent_orange"), "#FF9F43"),
-                        (tr("accent_red"), "#FF5C5C"),
-                        (tr("accent_purple"), "#8E6BFF"),
-                        (tr("accent_teal"), "#2AC3C3"),
-                        (tr("accent_pink"), "#FF5C8A"))
-                cmenu = m.addMenu(tr("ctx_set_color"))
-                for label, hexv in _pal:
-                    cmenu.addAction(
-                        label,
-                        lambda c=hexv, st=store, gr=group:
-                        self._set_folder_color(st, gr, color=c))
-                bmenu = m.addMenu(tr("ctx_set_bg_color"))
-                for label, hexv in _pal:
-                    bmenu.addAction(
-                        label,
-                        lambda c=hexv, st=store, gr=group:
-                        self._set_folder_color(st, gr, bgcolor=c))
             else:
                 # A section header row: make a new folder under it.
                 m.addAction(tr("ctx_new_folder"),
@@ -788,14 +762,6 @@ class _ContextMenuMixin:
         m.addAction(tr("menu_refresh_playlist"), self.refresh_playlist)
         m.exec(self.cat_list.mapToGlobal(pos))
 
-    def _set_folder_color(self, store, group: str, **fields) -> None:
-        store.set_group_color(group, **fields)
-        # Reload the list so the folder's items repaint with the new colour.
-        if self.mode == "fav":
-            self._load_items(self.cat_list.currentItem().data(
-                Qt.ItemDataRole.UserRole)
-                if self.cat_list.currentItem() else None)
-
     def _new_fav_folder(self, store) -> None:
         name, ok = message_box.get_text(
             self, tr("ctx_new_folder"), tr("prompt_folder_name"))
@@ -804,31 +770,12 @@ class _ContextMenuMixin:
             store.ensure_group(name)
             self._load_categories()
 
-    def _rename_fav_folder(self, store, group: str) -> None:
-        name, ok = message_box.get_text(
-            self, tr("ctx_rename_folder"), tr("prompt_folder_name"),
-            text=group)
-        name = (name or "").strip()
-        if ok and name and name != group and name != FAV_DEFAULT_GROUP:
-            store.rename_group(group, name)
-            self._load_categories()
-
     def _remove_fav_folder(self, store, group: str) -> None:
         # Removing a locked folder takes its lock with it - the PIN guards that
         # just as it guards unlocking.
         if store.is_locked(group) and not self._request_unlock():
             return
         store.remove_group(group)
-        self._load_categories()
-
-    def _set_fav_lock(self, group: str, locked: bool) -> None:
-        if locked and not self._ensure_pin_configured():
-            return
-        if not locked and not self._request_unlock():
-            return
-        self.favs.set_group_locked(group, locked)
-        if locked:
-            self.parental.lock_session()
         self._load_categories()
 
     def _rename_category(self, cid) -> None:

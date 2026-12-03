@@ -419,6 +419,9 @@ class _ProfilesMixin:
             s, f"movie_favorites_{pid}" if pid else "movie_favorites", id_key="stream_id")
         self.series_favs = FavoriteStore(
             s, f"series_favorites_{pid}" if pid else "series_favorites", id_key="series_id")
+        # A film or a series filed or taken out: the ★ Favourites of Movies
+        # and Series follow (mw_fav_folders).
+        self.movie_favs.on_change = self.series_favs.on_change = self._fav_stores_changed
         self.history = HistoryStore(own, f"history_{pid}" if pid else "history")
         self.resume = ResumeStore(self._own(self._resume_settings), pid)
         self.reminders = ReminderStore(s, pid)

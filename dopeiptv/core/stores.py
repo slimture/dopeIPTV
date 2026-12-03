@@ -16,7 +16,7 @@ from typing import Any
 
 from PyQt6.QtCore import QSettings
 
-from . import pins, privacy, site_out, source_load
+from . import fav_look, pins, privacy, site_out, source_load
 from .log import log, register_secrets
 from .names import collapse_repeats, renamed, source_name
 
@@ -295,7 +295,25 @@ class FavoriteStore:
                 pass
 
     def group_names(self) -> list[str]:
-        return sorted(self.groups, key=str.lower)
+        """The folders in the person's order (core/fav_look.ORDER_KEY, the
+        same everywhere they are listed), one it does not name after those
+        by name."""
+        return fav_look.in_order(self.groups, self.folder_order())
+
+    def folder_order(self) -> list[str]:
+        """The folders' order as kept for the profile these favourites are
+        of (core/fav_look.parse_order: read as from outside)."""
+        try:
+            raw = self.settings.value(fav_look.ORDER_KEY, "")
+        except Exception:
+            return []
+        if raw == self._order_raw:
+            return list(self._order)
+        self._order_raw, self._order = raw, fav_look.parse_order(raw)
+        return list(self._order)
+
+    _order_raw: Any = None
+    _order: list[str] = []
 
     def add(self, group: str, item: dict) -> None:
         items = self.groups.setdefault(group, [])
@@ -435,7 +453,8 @@ class FavoriteStore:
                 self.settings.value(f"{self.key}_colors", "") or "{}")
         except Exception:
             data = {}
-        return data.get(group, {}) if isinstance(data, dict) else {}
+        got = data.get(group) if isinstance(data, dict) else None
+        return dict(got) if isinstance(got, dict) else {}
 
     def set_group_color(self, group: str, **fields: Any) -> None:
         try:
@@ -445,11 +464,45 @@ class FavoriteStore:
             data = {}
         if not isinstance(data, dict):
             data = {}
-        entry = data.setdefault(group, {})
+        entry = data.get(group)
+        entry = dict(entry) if isinstance(entry, dict) else {}
         entry.update(fields)
-        if not any(entry.values()):
+        # What is emptied goes: the folder's dict keeps only what it has.
+        entry = {k: v for k, v in entry.items() if v}
+        if entry:
+            data[group] = entry
+        else:
             data.pop(group, None)
         self.settings.setValue(f"{self.key}_colors", json.dumps(data))
+
+    def group_look(self, group: str) -> fav_look.Look:
+        """Folder *group*'s icon and accent (core/fav_look.look_of: an old
+        colour read as the accent it was)."""
+        try:
+            data = json.loads(
+                self.settings.value(f"{self.key}_colors", "") or "{}")
+        except Exception:
+            data = {}
+        return fav_look.look_of(data.get(group) if isinstance(data, dict) else None)
+
+    def set_group_look(self, group: str, icon: str | None = None,
+                       accent: str | None = None) -> None:
+        """Folder *group*'s icon and/or accent (None leaves one as it is, ""
+        takes it away). An accent given takes the old text and background
+        colours' place: the folder's rows are no longer tinted by them."""
+        fields: dict[str, Any] = {}
+        if icon is not None:
+            fields["icon"] = fav_look.clean_icon(icon)
+        if accent is not None:
+            fields.update(accent=fav_look.clean_accent(accent), color="", bgcolor="")
+        if fields:
+            self.set_group_color(group, **fields)
+            self.version += 1
+            if self.on_change is not None:
+                try:
+                    self.on_change()
+                except Exception:
+                    pass
 
     def _drop_group_color(self, group: str) -> None:
         try:

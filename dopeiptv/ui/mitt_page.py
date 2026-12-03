@@ -60,14 +60,17 @@ from PyQt6.QtWidgets import (
 from ..i18n import tr
 from . import a11y
 from . import media_cards as mc
+from .list_place import layout_icon
 from .media_cards import Card, ChannelRow, NowNext
 from .theme import P, corner_radius
 
-__all__ = ["FolderItemsView", "FolderTileView", "Heading", "MittPage", "QueueView",
-           "TileView", "TimelineView"]
+__all__ = ["FolderItemsView", "FolderPosterView", "FolderTileView", "Heading", "MittPage",
+           "QueueView", "TileView", "TimelineView"]
 
 #: The drag between a folder's titles and the folders' tiles.
 MIME = "application/x-dopeiptv-mitt-favorites"
+#: A folder dragged to another place among the folders (its own order).
+FOLDER_MIME = "application/x-dopeiptv-mitt-folder"
 
 
 class Heading(Card):
@@ -79,6 +82,8 @@ class Heading(Card):
 TILE_H, TILE_MIN, TILE_GAP = 76, 230, 12
 TILE_LOGO, HEART = 48, 32
 FOLDER_H, FOLDER_MIN = 92, 200
+#: A folder as a row of the list (Home's folders tab, List).
+FOLDER_ROW_H = 56
 QUEUE_H, TIMELINE_H, FOLDER_ITEM_H = 64, 48, 58
 BTN = 32
 
@@ -920,7 +925,8 @@ class FolderTileDelegate(QStyledItemDelegate):
         m = v.metrics
         col = mc.left_column(option.rect.x(), m, v.viewport().width(), rtl)
         tile = mc.card_in_slot(option.rect, m, col)
-        tile.setHeight(FOLDER_H)
+        rows = v.rows_mode
+        tile.setHeight(FOLDER_ROW_H - 6 if rows else FOLDER_H)
         picked = card.key == v.current_key
         target = card.key == v.drop_key
         mc.begin_paint(p)
@@ -931,50 +937,213 @@ class FolderTileDelegate(QStyledItemDelegate):
         p.drawRoundedRect(QRectF(tile), radius, radius)
         if focus or target:
             mc.paint_ring(p, QRectF(tile), radius)
-        sw = QRect(tile.x() + 14, tile.y() + 14, 36, 36)
+        if rows:
+            side = tile.height() - 16
+            sw = QRect(tile.x() + 10, tile.y() + 8, side, side)
+        else:
+            sw = QRect(tile.x() + 14, tile.y() + 14, 36, 36)
         sw = mc._mirror(sw, tile, rtl)
-        fill, ink = v.swatch(card)
-        p.setBrush(fill)
-        p.drawRoundedRect(QRectF(sw), corner_radius(10), corner_radius(10))
-        glyph = "+" if card.key == FolderTileView.NEW else (card.initials
-                                                           or mc.initials_of(card.title))
-        _text(p, sw, glyph, mc.px_font(16 if glyph == "+" else 13, mc.BOLD), ink, rtl,
-              Qt.AlignmentFlag.AlignCenter)
+        look = v.look(card) if card.key != FolderTileView.NEW else None
+        if look:
+            # The folder's own icon on its colour (Edit folder…).
+            from .fav_folder_dialog import paint_badge
+            paint_badge(p, QRectF(sw), look, card.title, corner_radius(10))
+        else:
+            fill, ink = v.swatch(card)
+            p.setBrush(fill)
+            p.drawRoundedRect(QRectF(sw), corner_radius(10), corner_radius(10))
+            glyph = "+" if card.key == FolderTileView.NEW else (card.initials
+                                                               or mc.initials_of(card.title))
+            _text(p, sw, glyph, mc.px_font(16 if glyph == "+" else 13, mc.BOLD), ink, rtl,
+                  Qt.AlignmentFlag.AlignCenter)
         tf, lf = mc.px_font(mc.TITLE_PX, mc.BOLD), mc.px_font(mc.LINE_PX)
         tfm, lfm = QFontMetrics(tf), QFontMetrics(lf)
-        tr_ = QRect(tile.x() + 14, sw.bottom() + 10, tile.width() - 28, tfm.height())
-        _text(p, mc._mirror(tr_, tile, rtl), card.title, tf,
-              mc.colour("text2") if card.key == FolderTileView.NEW else
-              (mc.playing_ink() if picked else mc.colour("text")), rtl)
-        if card.line:
-            lr = QRect(tile.x() + 14, tr_.bottom() + 2, tile.width() - 28, lfm.height())
-            _text(p, mc._mirror(lr, tile, rtl), card.line, lf, mc.colour("muted"), rtl)
+        ink = (mc.colour("text2") if card.key == FolderTileView.NEW else
+               (mc.playing_ink() if picked else mc.colour("text")))
+        if rows:
+            # Badge, then the name and what it holds on one line each.
+            x = tile.x() + 10 + sw.width() + 12
+            w = max(10, tile.right() - 12 - x)
+            block = tfm.height() + (2 + lfm.height() if card.line else 0)
+            y = tile.y() + (tile.height() - block) // 2
+            _text(p, mc._mirror(QRect(x, y, w, tfm.height()), tile, rtl), card.title, tf,
+                  ink, rtl)
+            if card.line:
+                _text(p, mc._mirror(QRect(x, y + tfm.height() + 2, w, lfm.height()), tile, rtl),
+                      card.line, lf, mc.colour("muted"), rtl)
+        else:
+            tr_ = QRect(tile.x() + 14, sw.bottom() + 10, tile.width() - 28, tfm.height())
+            _text(p, mc._mirror(tr_, tile, rtl), card.title, tf, ink, rtl)
+            if card.line:
+                lr = QRect(tile.x() + 14, tr_.bottom() + 2, tile.width() - 28, lfm.height())
+                _text(p, mc._mirror(lr, tile, rtl), card.line, lf, mc.colour("muted"), rtl)
+        place = v.drop_place
+        if place is not None and place[0] == index.row():
+            # Where the folder dragged would go: a line at this tile's edge.
+            before = not place[1]
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(mc.colour("accent"))
+            if rows:
+                y = tile.top() - 3 if before else tile.bottom() + 1
+                p.drawRoundedRect(QRectF(tile.x() + 8, y, tile.width() - 16, 3), 1.5, 1.5)
+            else:
+                lead = before != rtl
+                x = tile.left() - 4 if lead else tile.right() + 1
+                p.drawRoundedRect(QRectF(x, tile.y() + 8, 3, tile.height() - 16), 1.5, 1.5)
         p.restore()
 
 
 class FolderTileView(mc.CardView):
-    """The favourite folders as tiles; the picked one marked, a tile the
-    dragged titles would go to lit (``dropped_on(card)``)."""
+    """The favourite folders as tiles - or rows (``set_rows``); the picked
+    one marked, a tile the dragged titles would go to lit
+    (``dropped_on(card)``). A folder dragged to another place among the
+    folders says the new order (``folders_moved(names)``), and Alt with an
+    arrow moves the current one a place (``folder_step(card, step)``); the
+    favourites in no folder stay first and New folder last."""
 
     OBJECT_NAME = "MittFolderView"
     NEW = "__new__"
     dropped_on = pyqtSignal(object)
+    folders_moved = pyqtSignal(list)
+    folder_step = pyqtSignal(object, int)
 
     def __init__(self, loader=None, parent=None) -> None:
         self.current_key = ""
         self.drop_key = ""
+        self.rows_mode = False
+        #: Where a folder dragged would go: (row, after it), or None.
+        self.drop_place: tuple[int, bool] | None = None
+        self._press: tuple[int, QPoint] | None = None
+        self._dragging_name = ""
+        #: The folder Alt with an arrow moved: still the current one once
+        #: the tiles come back in their new order.
+        self._keep_key = ""
         self.swatch_for: Callable[[Card], tuple[QColor, QColor] | None] | None = None
+        #: A folder's look (its icon and colour, core/fav_look), None for none.
+        self.look_for: Callable[[Card], Any] | None = None
         super().__init__(loader, "poster", parent)
         self.setItemDelegate(FolderTileDelegate(self))
         self.setAcceptDrops(True)
         self.viewport().setAcceptDrops(True)
 
     def _remeasure(self, force: bool = False) -> None:
-        m = tile_metrics(self.layout_width(), FOLDER_MIN, FOLDER_H)
+        if getattr(self, "rows_mode", False):
+            width = self.layout_width()
+            m = tile_metrics(width, max(2, width - 2), FOLDER_ROW_H - 6, 6)
+        else:
+            m = tile_metrics(self.layout_width(), FOLDER_MIN, FOLDER_H)
         if m != self.metrics or force:
             self.metrics = m
             self.setGridSize(QSize(m.slot_w, m.cell_h))
             self._relayout()
+
+    def set_rows(self, on: bool) -> None:
+        """The folders as rows of a list (else tiles)."""
+        on = bool(on)
+        if on != self.rows_mode:
+            self.rows_mode = on
+            self._remeasure(force=True)
+
+    @staticmethod
+    def named(card: Card | None) -> str:
+        """A tile's folder name ("" for the favourites in no folder and New
+        folder, which keep their places)."""
+        return card.data if card is not None and isinstance(card.data, str) else ""
+
+    def names(self) -> list[str]:
+        return [n for n in (self.named(c) for c in self.model_.items()) if n]
+
+    # -- a folder dragged among the folders ----------------------------------------
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton:
+            idx = self.indexAt(e.position().toPoint())
+            self._press = (idx.row(), e.position().toPoint()) if idx.isValid() else None
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e) -> None:
+        press = self._press
+        if press is not None and e.buttons() & Qt.MouseButton.LeftButton and \
+                (e.position().toPoint() - press[1]).manhattanLength() \
+                >= QApplication.startDragDistance():
+            self._press = None
+            card = self.model_.item_at(press[0])
+            if self.named(card):
+                self._start_folder_drag(card)
+                return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e) -> None:
+        self._press = None
+        super().mouseReleaseEvent(e)
+
+    def _start_folder_drag(self, card: Card) -> None:
+        self._dragging_name = self.named(card)
+        drag = QDrag(self)
+        data = QMimeData()
+        data.setData(FOLDER_MIME, b"1")
+        drag.setMimeData(data)
+        pm = QPixmap(220, 36)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        paint_chip(p, QRect(0, 0, 220, 36), card.title, mc.colour("accent"),
+                   mc.colour("on_accent"), mc.px_font(mc.SMALL_PX, mc.BOLD))
+        p.end()
+        drag.setPixmap(pm)
+        drag.setHotSpot(QPoint(16, 18))
+        try:
+            drag.exec(Qt.DropAction.MoveAction)
+        finally:
+            self._dragging_name = ""
+            self.drop_place = None
+            self.viewport().update()
+
+    def _folder_place(self, pos: QPoint) -> tuple[int, bool] | None:
+        """Where a folder dropped at *pos* goes: before or after the named
+        folder under it (by which half it is in)."""
+        idx = self.indexAt(pos)
+        card = self.model_.item_at(idx.row()) if idx.isValid() else None
+        if not self.named(card):
+            return None
+        r = self.visualRect(idx)
+        if self.rows_mode:
+            after = pos.y() > r.center().y()
+        else:
+            after = (pos.x() > r.center().x()) != (
+                self.layoutDirection() == Qt.LayoutDirection.RightToLeft)
+        return idx.row(), after
+
+    def moved_names(self, name: str, place: tuple[int, bool]) -> list[str]:
+        """The folders' names in the order a drop of *name* at *place* makes."""
+        target = self.named(self.model_.item_at(place[0]))
+        names = [n for n in self.names() if n != name]
+        if not target or target == name or target not in names:
+            return self.names()
+        at = names.index(target) + (1 if place[1] else 0)
+        names.insert(at, name)
+        return names
+
+    def keyPressEvent(self, e) -> None:
+        if e.modifiers() & Qt.KeyboardModifier.AltModifier:
+            rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
+            step = {Qt.Key.Key_Up: -1, Qt.Key.Key_Down: 1,
+                    Qt.Key.Key_Left: 1 if rtl else -1,
+                    Qt.Key.Key_Right: -1 if rtl else 1}.get(Qt.Key(e.key()))
+            card = self.model_.item_at(self.currentIndex().row()) \
+                if self.currentIndex().isValid() else None
+            if step is not None and self.named(card):
+                self._keep_key = card.key
+                self.folder_step.emit(card, step)
+                e.accept()
+                return
+        super().keyPressEvent(e)
+
+    def set_items(self, items) -> None:
+        super().set_items(items)
+        key, self._keep_key = self._keep_key, ""
+        row = self.row_of(key) if key else -1
+        if row >= 0:
+            self.setCurrentIndex(self.model_.index(row, 0))
 
     def wanted_urls(self, item) -> list[str]:
         return []
@@ -986,6 +1155,14 @@ class FolderTileView(mc.CardView):
                 return got
         return mc.surface(3.0), mc.colour("text2")
 
+    def look(self, card: Card) -> Any:
+        if self.look_for is not None:
+            try:
+                return self.look_for(card)
+            except Exception:
+                return None
+        return None
+
     def set_current(self, key: str) -> None:
         self.current_key = key or ""
         self.viewport().update()
@@ -996,12 +1173,23 @@ class FolderTileView(mc.CardView):
         return card if card is not None and card.key != self.NEW else None
 
     def dragEnterEvent(self, e) -> None:
-        if e.mimeData().hasFormat(MIME):
+        if e.mimeData().hasFormat(MIME) or (e.mimeData().hasFormat(FOLDER_MIME)
+                                            and e.source() is self):
             e.acceptProposedAction()
         else:
             e.ignore()
 
     def dragMoveEvent(self, e) -> None:
+        if e.mimeData().hasFormat(FOLDER_MIME):
+            place = self._folder_place(e.position().toPoint()) if e.source() is self else None
+            if place != self.drop_place:
+                self.drop_place = place
+                self.viewport().update()
+            if place is None:
+                e.ignore()
+            else:
+                e.acceptProposedAction()
+            return
         card = self._target(e.position().toPoint())
         key = card.key if card is not None and card.key != self.current_key else ""
         if key != self.drop_key:
@@ -1014,9 +1202,22 @@ class FolderTileView(mc.CardView):
 
     def dragLeaveEvent(self, e) -> None:
         self.drop_key = ""
+        self.drop_place = None
         self.viewport().update()
 
     def dropEvent(self, e) -> None:
+        if e.mimeData().hasFormat(FOLDER_MIME):
+            place, self.drop_place = self.drop_place, None
+            self.viewport().update()
+            name = self._dragging_name
+            if place is None or not name or e.source() is not self:
+                e.ignore()
+                return
+            e.acceptProposedAction()
+            order = self.moved_names(name, place)
+            if order != self.names():
+                self.folders_moved.emit(order)
+            return
         card = self._target(e.position().toPoint())
         self.drop_key = ""
         self.viewport().update()
@@ -1196,6 +1397,180 @@ class FolderItemsView(_RowList):
             return
         e.acceptProposedAction()
         self.reordered.emit(list(self._dragging) or self.selected_cards(), at)
+
+
+class FolderPosterDelegate(mc.CardDelegate):
+    """A folder's title as a poster card; a channel's logo fitted inside
+    its box rather than covering it."""
+
+    def picture_fits(self, card: Card, pm) -> bool:
+        return card.rank == FolderItemsView.LOGO
+
+
+class FolderPosterView(mc.CardView):
+    """A folder's titles as posters, at the size picked (the same as the
+    list's rows in every other way): dragged to another place among their
+    own kind's titles - whatever source they are of - (``reordered(cards,
+    index)``), or onto a folder's tile (the page's ``drag_cards``)."""
+
+    OBJECT_NAME = "MittFolderPosters"
+    reordered = pyqtSignal(list, int)
+    drag_started = pyqtSignal(list)
+
+    def __init__(self, loader=None, parent=None) -> None:
+        self.drop_at: int | None = None
+        self.can_reorder = True
+        self.groups: list[Any] = []
+        self._dragging: list[Card] = []
+        self._span: tuple[int, int] | None = None
+        self._press: tuple[int, QPoint] | None = None
+        super().__init__(loader, "poster", parent)
+        self.setItemDelegate(FolderPosterDelegate(self))
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.setAcceptDrops(True)
+        self.viewport().setAcceptDrops(True)
+
+    def _clicked(self, idx) -> None:
+        mods = QApplication.keyboardModifiers()
+        if mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+                   | Qt.KeyboardModifier.MetaModifier):
+            return                      # gathering cards for a move: nothing plays
+        super()._clicked(idx)
+
+    def selected_cards(self) -> list[Card]:
+        rows = sorted(i.row() for i in self.selectionModel().selectedRows())
+        cards = [self.model_.item_at(r) for r in rows]
+        return [c for c in cards if c is not None]
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton:
+            idx = self.indexAt(e.position().toPoint())
+            self._press = (idx.row(), e.position().toPoint()) if idx.isValid() else None
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e) -> None:
+        press = self._press
+        if press is not None and e.buttons() & Qt.MouseButton.LeftButton and \
+                (e.position().toPoint() - press[1]).manhattanLength() \
+                >= QApplication.startDragDistance():
+            self._press = None
+            self._start_drag(press[0])
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e) -> None:
+        self._press = None
+        super().mouseReleaseEvent(e)
+
+    def _start_drag(self, row: int) -> None:
+        cards = self.selected_cards()
+        card = self.model_.item_at(row)
+        if card is None:
+            return
+        if card not in cards:
+            cards = [card]
+        self._dragging = list(cards)
+        self._span = drop_span(self.groups, [self.row_of(c.key) for c in cards],
+                               self.model_.rowCount())
+        self.drag_started.emit(cards)
+        drag = QDrag(self)
+        data = QMimeData()
+        data.setData(MIME, b"1")
+        drag.setMimeData(data)
+        pm = QPixmap(220, 36)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        paint_chip(p, QRect(0, 0, 220, 36), card.title if len(cards) == 1
+                   else f"{card.title}  +{len(cards) - 1}", mc.colour("accent"),
+                   mc.colour("on_accent"), mc.px_font(mc.SMALL_PX, mc.BOLD))
+        p.end()
+        drag.setPixmap(pm)
+        drag.setHotSpot(QPoint(16, 18))
+        try:
+            drag.exec(Qt.DropAction.MoveAction)
+        finally:
+            self._dragging, self._span = [], None
+            self.drop_at = None
+            self.viewport().update()
+
+    def grid_place(self, pos: QPoint) -> int:
+        """Where a card dropped at *pos* goes: before the card under it, or
+        after it in its second half (in the reading direction); after the
+        last past the end."""
+        n = self.model_.rowCount()
+        idx = self.indexAt(pos)
+        if not idx.isValid():
+            return n
+        r = self.visualRect(idx)
+        rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
+        after = (pos.x() > r.center().x()) != rtl
+        return idx.row() + (1 if after else 0)
+
+    def drop_place(self, pos: QPoint) -> int | None:
+        """Where the titles dragged would go dropped at *pos*: a place among
+        their own kind's titles, else None (nothing offered)."""
+        at = self.grid_place(pos)
+        span = self._span
+        if span is None or not span[0] <= at <= span[1]:
+            return None
+        return at
+
+    def dragEnterEvent(self, e) -> None:
+        if e.mimeData().hasFormat(MIME) and e.source() is self and self.can_reorder:
+            e.acceptProposedAction()
+        else:
+            e.ignore()
+
+    def dragMoveEvent(self, e) -> None:
+        if not (e.mimeData().hasFormat(MIME) and e.source() is self and self.can_reorder):
+            e.ignore()
+            return
+        at = self.drop_place(e.position().toPoint())
+        if at != self.drop_at:
+            self.drop_at = at
+            self.viewport().update()
+        if at is None:
+            e.ignore()
+        else:
+            e.acceptProposedAction()
+
+    def dragLeaveEvent(self, e) -> None:
+        self.drop_at = None
+        self.viewport().update()
+
+    def dropEvent(self, e) -> None:
+        at, self.drop_at = self.drop_at, None
+        self.viewport().update()
+        if at is None or e.source() is not self:
+            e.ignore()
+            return
+        e.acceptProposedAction()
+        self.reordered.emit(list(self._dragging) or self.selected_cards(), at)
+
+    def paintEvent(self, e) -> None:
+        super().paintEvent(e)
+        at = self.drop_at
+        n = self.model_.rowCount()
+        if at is None or n == 0:
+            return
+        # A line at the edge of the card the titles would go before (or
+        # after the last).
+        row = min(at, n - 1)
+        r = self.visualRect(self.model_.index(row, 0))
+        if not r.isValid():
+            return
+        m = self.metrics
+        rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
+        col = mc.left_column(r.x(), m, self.viewport().width(), rtl)
+        card = mc.card_in_slot(r, m, col)
+        lead = (at <= row) != rtl
+        x = card.left() - 5 if lead else card.right() + 2
+        p = QPainter(self.viewport())
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(mc.colour("accent"))
+        p.drawRoundedRect(QRectF(x, card.top() + 6, 3, max(8, card.height() - 12)), 1.5, 1.5)
+        p.end()
 
 
 # -- the search field and the chips -----------------------------------------------------
@@ -1437,8 +1812,11 @@ class MittPage(QWidget):
     ``heart``, the queue's ``queue_nudged`` / ``queue_moved`` /
     ``queue_removed``, the filter's ``filter_changed``, the tabs'
     ``tab_changed``, a section's ``more``; the folders' ``folder_picked``,
-    ``folder_new``, ``folder_menu``, ``folder_drop(cards, folder)`` and
-    ``folder_reorder(cards, index)``; ``back``."""
+    ``folder_new``, ``folder_menu``, ``folder_drop(cards, folder)``,
+    ``folder_reorder(cards, index)``, ``folders_moved(names)`` (a folder
+    dragged to its place), ``folder_step(card, step)`` (Alt with an arrow),
+    ``folder_layout_changed`` (Grid / List: tiles and posters, or rows) and
+    ``folder_size_changed`` (the posters' size); ``back``."""
 
     activated = pyqtSignal(str, object)
     menu_requested = pyqtSignal(str, object, QPoint)
@@ -1457,6 +1835,10 @@ class MittPage(QWidget):
     folder_menu = pyqtSignal(object, QPoint)
     folder_drop = pyqtSignal(list, object)
     folder_reorder = pyqtSignal(list, int)
+    folders_moved = pyqtSignal(list)
+    folder_step = pyqtSignal(object, int)
+    folder_layout_changed = pyqtSignal(str)
+    folder_size_changed = pyqtSignal(str)
 
     #: How long typing rests before the filter runs.
     SEARCH_MS = 160
@@ -1477,6 +1859,17 @@ class MittPage(QWidget):
                      ("folders", tr("mitt_tab_folders"))], "overview")
         h.switch.setAccessibleName(tr("mitt_tabs_a11y"))
         h.view_changed.connect(self._tab_picked)
+        # The folders' Grid / List (tiles and posters, or rows) and the
+        # posters' size: in the header while the folders show.
+        self.folder_layout = "grid"
+        self.folder_size = "medium"
+        self.layout_switch = mc.Segmented(name=tr("card_view_switch_a11y"))
+        self.layout_switch.setFixedHeight(mc.PageHeader.CONTROL_H)
+        self.layout_switch.changed.connect(self._layout_picked)
+        h.add_widget(self.layout_switch)
+        self._set_layout_options()
+        self.layout_switch.hide()
+        h.size_changed.connect(self._size_picked)
 
         # -- the search field and the chips --------------------------------------------
         bar = QWidget()
@@ -1575,6 +1968,9 @@ class MittPage(QWidget):
         self.folder_items = FolderItemsView(posters)
         self.folder_items.setAccessibleName(tr("mitt_tab_folders"))
         fl.addWidget(self.folder_items)
+        self.folder_posters = FolderPosterView(posters)
+        self.folder_posters.setAccessibleName(tr("mitt_tab_folders"))
+        fl.addWidget(self.folder_posters)
         self.folder_empty = QLabel("")
         self.folder_empty.setWordWrap(True)
         self.folder_empty.setTextFormat(Qt.TextFormat.PlainText)
@@ -1604,16 +2000,20 @@ class MittPage(QWidget):
         self.queue.removed.connect(self.queue_removed)
         self._fit(self.folder_tiles)
         self._fit(self.folder_items)
+        self._fit(self.folder_posters)
         self.folder_tiles.activated.connect(self._folder_activated)
         self.folder_tiles.menu.connect(self._folder_menu)
         self.folder_tiles.back.connect(self.back)
         self.folder_tiles.dropped_on.connect(self._dropped_on)
-        self.folder_items.activated.connect(lambda it: self.activated.emit("folder", it))
-        self.folder_items.menu.connect(
-            lambda it, pos: self.menu_requested.emit("folder", it, pos))
-        self.folder_items.back.connect(self.back)
-        self.folder_items.drag_started.connect(self._drag_started)
-        self.folder_items.reordered.connect(self.folder_reorder)
+        self.folder_tiles.folders_moved.connect(self.folders_moved)
+        self.folder_tiles.folder_step.connect(self.folder_step)
+        for view in (self.folder_items, self.folder_posters):
+            view.activated.connect(lambda it: self.activated.emit("folder", it))
+            view.menu.connect(lambda it, pos: self.menu_requested.emit("folder", it, pos))
+            view.back.connect(self.back)
+            view.drag_started.connect(self._drag_started)
+            view.reordered.connect(self.folder_reorder)
+        self.folder_posters.hide()
         self._chain()
         self.restyle()
         self.retranslate()
@@ -1629,7 +2029,8 @@ class MittPage(QWidget):
         order: list[QWidget] = [self.field, *self.chips.buttons]
         order += [self.rows["continue"].strip, self.tiles, self.heads["live"].button,
                   self.rows["favorites"].strip, self.queue, self.rows["new"].strip,
-                  self.timeline, self.history_more, self.folder_tiles, self.folder_items]
+                  self.timeline, self.history_more, self.folder_tiles, self.folder_items,
+                  self.folder_posters]
         for a, b in zip(order, order[1:], strict=False):
             QWidget.setTabOrder(a, b)
 
@@ -1654,8 +2055,11 @@ class MittPage(QWidget):
         self.history_more.setStyleSheet(self.heads["history"].button.styleSheet())
         for row in self.rows.values():
             row.restyle()
-        for v in (self.tiles, self.queue, self.timeline, self.folder_tiles, self.folder_items):
+        for v in (self.tiles, self.queue, self.timeline, self.folder_tiles, self.folder_items,
+                  self.folder_posters):
             v.restyle()
+        self.layout_switch.restyle()
+        self._set_layout_icons()
         for lbl in (self.empty, self.folder_empty, self.folders_note):
             lbl.setStyleSheet(f"color:{P['muted']}; font-size:13px; background:transparent;")
         self.update()
@@ -1687,6 +2091,74 @@ class MittPage(QWidget):
         self.queue.setAccessibleDescription(tr("mitt_queue_keys"))
         self.timeline.setAccessibleName(tr("nav_history"))
         self.folder_tiles.setAccessibleName(tr("mitt_tab_folders"))
+        self._set_layout_options()
+        self._show_folder_controls()
+
+    # -- the folders' Grid / List and size ---------------------------------------------
+
+    def _set_layout_options(self) -> None:
+        self.layout_switch.set_options([("grid", tr("card_grid")), ("list", tr("card_list"))],
+                                       self.folder_layout)
+        for b, words in zip(self.layout_switch.buttons, (tr("card_grid"), tr("card_list")),
+                            strict=False):
+            b.setText("")
+            b.setToolTip(words)
+            b.setAccessibleName(words)
+            b.setIconSize(QSize(14, 14))
+        self._set_layout_icons()
+
+    def _set_layout_icons(self) -> None:
+        dpr = self.devicePixelRatioF() or 1.0
+        for b, kind in zip(self.layout_switch.buttons, ("grid", "list"), strict=False):
+            icon = QIcon()
+            icon.addPixmap(layout_icon(kind, P["muted"], 14, dpr), QIcon.Mode.Normal,
+                           QIcon.State.Off)
+            icon.addPixmap(layout_icon(kind, P["text"], 14, dpr), QIcon.Mode.Normal,
+                           QIcon.State.On)
+            b.setIcon(icon)
+
+    def set_folder_layout(self, kind: str) -> None:
+        """"grid": the folders as tiles and a folder's titles as posters;
+        "list": both as rows."""
+        kind = "list" if kind == "list" else "grid"
+        self.folder_layout = kind
+        if self.layout_switch.current() != kind:
+            self.layout_switch.set_current(kind)
+        self.folder_tiles.set_rows(kind == "list")
+        self._show_folder_view()
+        self._show_folder_controls()
+
+    def set_folder_size(self, size: str) -> None:
+        """The posters' size (core/view_size: Movies' and Series' too)."""
+        self.folder_size = size
+        self.folder_posters.set_size(size)
+        self._show_folder_controls()
+
+    def _layout_picked(self, kind: str) -> None:
+        self.set_folder_layout(kind)
+        self.folder_layout_changed.emit(self.folder_layout)
+
+    def _size_picked(self, size: str) -> None:
+        if self.tab() == "folders":
+            self.set_folder_size(size)
+            self.folder_size_changed.emit(size)
+
+    def _show_folder_controls(self) -> None:
+        """Grid / List while the folders show; the size only for posters."""
+        h = self.place.header
+        folders = self.tab() == "folders"
+        self.layout_switch.setVisible(folders)
+        if folders and self.folder_layout == "grid":
+            h.set_sizes(mc.size_options(), self.folder_size)
+            h.set_size_key(self.folder_size)
+        else:
+            h.set_sizes([])
+
+    def _show_folder_view(self) -> None:
+        grid = self.folder_layout == "grid"
+        cards = self.folder_items.model_.rowCount() > 0
+        self.folder_items.setVisible(cards and not grid)
+        self.folder_posters.setVisible(cards and grid)
 
     # -- what the window puts in -------------------------------------------------------
 
@@ -1721,7 +2193,7 @@ class MittPage(QWidget):
     def set_playing(self, keys: set[str]) -> None:
         """What plays, marked wherever it is on the page."""
         views = [r.strip for r in self.rows.values()]
-        views += [self.tiles, self.queue, self.timeline, self.folder_items]
+        views += [self.tiles, self.queue, self.timeline, self.folder_items, self.folder_posters]
         for v in views:
             key = next((k for k in keys if v.row_of(k) >= 0), "")
             v.set_playing(key)
@@ -1738,10 +2210,13 @@ class MittPage(QWidget):
         self.folder_items.setAccessibleName(title or tr("mitt_tab_folders"))
         self.folder_head.set_note(note)
         self.folder_head.setVisible(bool(title))
-        self.folder_items.set_items(cards)
-        self.folder_items.groups = list(groups) if len(groups) == len(cards) else []
-        self.folder_items.can_reorder = reorder
-        self.folder_items.setVisible(bool(cards))
+        kinds = list(groups) if len(groups) == len(cards) else []
+        for view in (self.folder_items, self.folder_posters):
+            view.set_items(cards)
+            view.groups = kinds
+            view.can_reorder = reorder
+            view.setAccessibleName(title or tr("mitt_tab_folders"))
+        self._show_folder_view()
         self.folder_empty.setText(empty)
         self.folder_empty.setVisible(bool(empty) and not cards)
 
@@ -1796,6 +2271,7 @@ class MittPage(QWidget):
         folders = key == "folders"
         self.overview.setVisible(not folders)
         self.folders.setVisible(folders)
+        self._show_folder_controls()
         self.place.scroll_to_top()
 
     # -- the views' signals --------------------------------------------------------------
@@ -1808,7 +2284,7 @@ class MittPage(QWidget):
         """One click plays only when *fn* says so (Settings > Playback's
         autoplay): every list here that plays, as the app's other lists -
         else a click picks and a double click or Enter plays."""
-        views = [self.tiles, self.queue, self.timeline, self.folder_items]
+        views = [self.tiles, self.queue, self.timeline, self.folder_items, self.folder_posters]
         views += [row.strip for row in self.rows.values()]
         for v in views:
             v.click_plays = fn

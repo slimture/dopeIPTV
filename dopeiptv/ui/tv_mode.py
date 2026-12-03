@@ -36,11 +36,13 @@ from PyQt6.QtWidgets import (
 )
 
 from ..core import tv_nav, view_size
+from ..core.fav_look import Look
 from ..core.log import log
 from ..core.profiles import adult_category, adult_item
 from ..core.workers import run_async
 from ..i18n import tr
 from . import a11y
+from .mw_fav_folders import FAV_CAT_PREFIX as FAV_PREFIX
 from .theme import P
 from .tv_widgets import (
     ColourLegend, TvGrid, TvList, TvShelf, TvTile, font,
@@ -472,7 +474,11 @@ class ChannelsScreen(TvScreen):
         w = self.w
         rows: list[dict] = []
         if w._favorite_channels():
-            rows.append({"name": tr("nav_favorites"), "_cat": "__fav__"})
+            rows.append({"name": tr("nav_favorites"), "_cat": "__fav__", "_look": Look("star")})
+            # The channel folders under it, each with its icon, in the
+            # person's order (ui/mw_favorites.py).
+            for name, look in getattr(w, "_favorite_channel_folders", list)():
+                rows.append({"name": name, "_cat": FAV_PREFIX + name, "_look": look})
         rows.append({"name": tr("cat_all"), "_cat": None})
         unlocked = w.parental.session_unlocked
         kids = _kids(w)
@@ -493,8 +499,16 @@ class ChannelsScreen(TvScreen):
         start = 0
         if rows[0].get("_cat") != "__fav__":
             start = self._window_category(rows)
+        else:
+            start = self._remembered_fav(rows)
         self.cats.set_items(rows, "cat", start)
         self.load_channels()
+
+    def _remembered_fav(self, rows: list[dict]) -> int:
+        """The favourite folder last opened here, while it is still listed,
+        else ★ Favourites."""
+        want = getattr(self, "_fav_folder", "")
+        return next((i for i, r in enumerate(rows) if want and r.get("_cat") == want), 0)
 
     def _window_category(self, rows: list[dict]) -> int:
         """The row of the category the window's TV list was last on (its
@@ -525,6 +539,10 @@ class ChannelsScreen(TvScreen):
         w = self.w
         if cat.get("_cat") == "__fav__":
             self._chans_in((gen, list(w._favorite_channels())))
+            return
+        if isinstance(cat.get("_cat"), str) and cat["_cat"].startswith(FAV_PREFIX):
+            self._fav_folder = cat["_cat"]
+            self._chans_in((gen, list(w._favorite_channels(cat["_cat"][len(FAV_PREFIX):]))))
             return
         self._reading = True
         self.note.setText(tr("status_loading_channels"))

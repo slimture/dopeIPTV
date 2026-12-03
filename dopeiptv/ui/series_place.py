@@ -104,8 +104,8 @@ class SeriesGrid(CardView):
 
 
 class SeriesPlace(PlacePage):
-    """The place: header (with the filter), Popular right now, Continue,
-    the grid. The window fills each part and listens to their signals."""
+    """The place: header (with the filter), Favourites, Popular right now,
+    Continue, the grid. The window fills each part and listens to their signals."""
 
     MARGIN_TOP = 6
 
@@ -115,8 +115,11 @@ class SeriesPlace(PlacePage):
         # The places' one filter, as wide as TV's and Movies' (it had a
         # size hint of its own and stood wider).
         self.filter = header_filter(self.header)
+        # The favourite series first (★ Favourites lists them all).
+        self.favs = CardRow(tr("nav_favorites"), loader, picture="poster")
         self.popular = CardRow(tr("card_popular"), loader, picture="poster")
         self.cont = CardRow(tr("card_continue"), loader, picture="poster")
+        self.add_row(self.favs)
         self.add_row(self.popular)
         self.add_row(self.cont)
         self.note = QLabel("")
@@ -141,6 +144,7 @@ class SeriesPlace(PlacePage):
     def retranslate(self) -> None:
         self.filter.setPlaceholderText(tr("list_filter_placeholder"))
         self.filter.setAccessibleName(tr("list_filter_placeholder"))
+        self.favs.set_title(tr("nav_favorites"))
         self.popular.set_title(tr("card_popular"))
         self.cont.set_title(tr("card_continue"))
 

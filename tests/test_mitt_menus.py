@@ -195,12 +195,19 @@ assert not w.movie_favs.is_favorite(40)
 page.set_tab("folders")
 w._mitt_render()
 barn = next(c for c in page.folder_tiles.items() if c.title == "Barn")
-from dopeiptv.ui import message_box
-message_box.get_text = lambda *a, **k: ("Kids", True)
-pick.append(tr("ctx_rename_folder"))
+# Edit folder…: the window renamed in, its lock offered for a folder of channels.
+from dopeiptv.ui import fav_folder_dialog
+seen = {}
+def _edit(self):
+    seen["lockable"] = self.lock_box is not None
+    self.name_field.setText("Kids")
+    self._save()
+    return True
+fav_folder_dialog.FolderDialog.exec = _edit
+pick.append(tr("ctx_edit_folder"))
 w._mitt_folder_menu(barn, QPoint(0, 0))
 assert "Kids" in w.favs.groups and "Barn" not in w.favs.groups
-assert any(t == tr("ctx_lock_group") for t in offered()), "a folder can be locked"
+assert seen["lockable"], "a folder of channels can be locked"
 
 # The folders are read again on Mine's worker: the tiles follow a moment later.
 settle(lambda: any(c.title == "Kids" for c in page.folder_tiles.items()))

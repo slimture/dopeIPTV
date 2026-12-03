@@ -419,7 +419,8 @@ class _PhoneMixin(_PhoneBrowseMixin, _PhoneRecMixin):
             for c in listed:
                 c["logo"] = bool(icons.get(str(c["id"])))
             self._phone_icons = icons
-            return {"channels": listed, "favorites": got["favorites"]}
+            return {"channels": listed, "favorites": got["favorites"],
+                    "folders": got.get("folders", [])}
         if action == "logo":
             ident = str(params.get("id") or "")
             icon = (self._phone_icons or {}).get(ident) or bridge.call("_now_icon", {"id": ident})
@@ -596,19 +597,47 @@ class _PhoneMixin(_PhoneBrowseMixin, _PhoneRecMixin):
         server's thread from _phone_shown)."""
         got = self._phone_shown(rows)
         listed, icons = _listed(got["rows"], got["numbers"], got["picons"])
-        return {"channels": listed, "favorites": got["favorites"], "_icons": icons}
+        return {"channels": listed, "favorites": got["favorites"],
+                "folders": got.get("folders", []), "_icons": icons}
 
     def _phone_shown(self, rows: list[dict]) -> dict[str, Any]:
         """What the lists show of *rows*, with what the server's thread
         needs to turn them into the phone's (_listed)."""
         if getattr(self, "_profile_locked", lambda: False)():
             # Who is watching is not said yet: no list of the profile's.
-            return {"rows": [], "numbers": {}, "picons": frozenset(), "favorites": []}
+            return {"rows": [], "numbers": {}, "picons": frozenset(), "favorites": [],
+                    "folders": []}
         shown = self._chno_rows(rows)
         here = {str(r.get("stream_id")) for r in shown}
         favs = [f.get("stream_id") for f in self._favorite_channels() if str(f.get("stream_id")) in here]
         return {"rows": shown, "numbers": channel_numbers.active(self._chno_pid()),
-                "picons": _picon_files(), "favorites": favs}
+                "picons": _picon_files(), "favorites": favs,
+                "folders": self._phone_folders(here)}
+
+    def _phone_folder_looks(self) -> list:
+        """The channel folders with their looks (mw_favorites), none where
+        the window has none to give."""
+        fn = getattr(self, "_favorite_channel_folders", None)
+        return list(fn()) if callable(fn) else []
+
+    def _phone_folders(self, here: set[str]) -> list[dict[str, Any]]:
+        """The channel folders as the page shows them over its favourites,
+        in the person's order: name, icon (our own drawn SVG - core/fav_look
+        - or the emoji, as text), colour (#rrggbb, or "") and the channels
+        of the list in it; none locked while the lock is shut, none empty."""
+        from ..core import fav_look
+        from . import fav_icons
+        out: list[dict[str, Any]] = []
+        for name, look in self._phone_folder_looks():
+            ids = [f.get("stream_id") for f in self._favorite_channels(name)
+                   if str(f.get("stream_id")) in here]
+            if not ids:
+                continue
+            out.append({"name": name, "ids": ids,
+                        "svg": fav_look.svg(look.icon if look.drawn else fav_look.DEFAULT_ICON)
+                        if not look.emoji else "",
+                        "emoji": look.emoji, "accent": fav_icons.accent_hex(look)})
+        return out
 
     # -- why a play the phone asked for did not start ------------------------------------
 
@@ -658,7 +687,12 @@ class _PhoneMixin(_PhoneBrowseMixin, _PhoneRecMixin):
         if version is not None and memo is not None and memo[0] == key:
             return memo[1]
         ids = ",".join(str(f.get("stream_id")) for f in self._favorite_channels())
-        raw = f"{pid}|{id(self.client)}|{active}|{locked}|{kids_ver}|{ids}"
+        # The folders too: a folder renamed, given another icon or colour, or
+        # moved lists the page's favourites again.
+        folders = "|".join(f"{n}\x1f{look.icon}\x1f{look.accent}\x1f"
+                           + ",".join(str(f.get("stream_id")) for f in self._favorite_channels(n))
+                           for n, look in self._phone_folder_looks())
+        raw = f"{pid}|{id(self.client)}|{active}|{locked}|{kids_ver}|{ids}|{folders}"
         stamp = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
         self._phone_stamp_memo = (key, stamp)
         return stamp

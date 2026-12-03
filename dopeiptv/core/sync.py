@@ -374,12 +374,18 @@ SETTINGS_ALLOW = frozenset({
     # How big TV and Movies / Series draw what they show (core/view_size.py).
     "tv_size", "poster_size",
     "start_place", "popular_movies", "popular_series", "follow_notify",
-    # The Movies place's grid or list (ui/mw_place_films.py).
-    "films_view",
+    # The Movies place's grid or list (ui/mw_place_films.py), and Home's
+    # favourite folders' (ui/mw_mitt.py).
+    "films_view", "mitt_folders_view",
     # What the places show (core/places.py), each profile its own.
     "places_hidden", "places_folded", "just_the_list",
     "place_row_tv_recent", "place_row_films_continue", "place_row_series_continue",
     "place_row_local_continue", "place_row_radio_favs", "place_row_rec_now",
+    "place_row_tv_favs", "place_row_films_favs", "place_row_series_favs",
+    # The favourites' folders in the person's order (core/fav_look.py): their
+    # names alone. A setting, not a favourites entry - an older app that does
+    # not know it leaves it alone instead of taking it for one removed.
+    "fav_folder_order",
     "stream_format", "cache_secs", "autoplay_preview", "autoplay_next_episode",
     "nextup_lead_secs", "seek_step", "auto_reconnect_live", "hide_upcoming_prompt",
     "live_rewind_minutes",

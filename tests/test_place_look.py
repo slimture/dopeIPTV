@@ -95,7 +95,8 @@ def test_folded_is_off_until_switched_on():
 def test_the_rows_their_keys_and_popular_right_now_in_its_own():
     names = set(places.ROWS)
     assert {"tv_recent", "films_continue", "series_continue", "local_continue",
-            "films_popular", "series_popular", "rec_now", "radio_favs"} == names
+            "films_popular", "series_popular", "rec_now", "radio_favs",
+            "tv_favs", "films_favs", "series_favs"} == names
     assert places.ROWS["films_popular"].key == places.POPULAR_KEYS["vod"]
     assert places.ROWS["series_popular"].key == places.POPULAR_KEYS["series"]
     assert not places.ROWS["films_popular"].own
@@ -109,7 +110,10 @@ def test_the_rows_their_keys_and_popular_right_now_in_its_own():
     assert places.set_row(s, "films_popular", False)
     assert s[places.POPULAR_KEYS["vod"]] == "false" and not places.popular_on(s, "vod")
     assert not any(k.startswith("place_row_films_popular") for k in s)
-    assert places.rows_of("films") == (places.ROWS["films_popular"], places.ROWS["films_continue"])
+    assert places.rows_of("films") == (places.ROWS["films_favs"], places.ROWS["films_popular"],
+                                       places.ROWS["films_continue"])
+    # The favourites first over TV, Movies and Series: what is one's own.
+    assert places.rows_of("tv")[0] is places.ROWS["tv_favs"]
 
 
 def test_just_the_list_hides_the_plain_rows_and_keeps_their_keys():

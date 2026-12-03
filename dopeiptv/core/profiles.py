@@ -100,6 +100,9 @@ OWN_KEYS = frozenset({
     # the favourites' folders in it: how several sources' titles go between
     # each other where the person dragged them.
     "watch_later_order", "mitt_folder_order",
+    # The favourites' folders in the person's own order, everywhere they are
+    # listed (core/fav_look.py).
+    "fav_folder_order",
     # Where each person left off: the app opens there (core/places.py) - and
     # on their last channel, when they want it so (core/start_channel.py).
     "last_place", "last_list_place", "start_last_channel",
@@ -110,6 +113,7 @@ OWN_KEYS = frozenset({
     "places_hidden", "places_folded", "just_the_list",
     "place_row_tv_recent", "place_row_films_continue", "place_row_series_continue",
     "place_row_local_continue", "place_row_radio_favs", "place_row_rec_now",
+    "place_row_tv_favs", "place_row_films_favs", "place_row_series_favs",
 })
 #: Families: the name itself or the name + "_<source id>" (and the
 #: favourites' "_locked" / "_colors" beside it).

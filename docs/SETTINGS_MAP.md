@@ -246,13 +246,22 @@ by `core/places.retire_home` - "Open Home at startup" became `start_place`
 - Chosen in the places' own headers, not on a page here (core/view_size.py; each
   this profile's and synced): `tv_size` (TV's size - Small, Medium, Large,
   Extra large; the old Compact / Airy, `tv_density`, read once as Medium /
-  Large and never written again) and `poster_size` (the one size Movies and
-  Series share); Grid / List as before (`films_view`, `place_series_view`)
+  Large and never written again) and `poster_size` (the one size Movies,
+  Series and Home's favourite folders share); Grid / List as before
+  (`films_view`, `place_series_view`; Home's favourite folders'
+  `mitt_folders_view`, the household's and synced)
+- The favourite folders' own order, chosen by dragging a folder (Home's
+  Favorite folders tab) or a folder's Move up / Move down, wherever folders
+  are listed (`fav_folder_order`, this profile's, synced); each folder's
+  icon and colour in its Edit folder… window, kept with the folder in the
+  favourites' own `*_colors` (synced and backed up with the folders)
 - What the places show (all of it this profile's; core/places.py,
   ui/mw_place_look.py): `just_the_list` (Just the list: no rows over TV,
   Movies, Series and Local files, compact headers, Movies and Series as
   rows and TV compact - never stored over `films_view`, `place_series_view`,
-  `tv_size`); the rows over the lists as chips (`place_row_tv_recent`,
+  `tv_size`); the rows over the lists as chips (`place_row_tv_favs`,
+  `place_row_films_favs`, `place_row_series_favs` - Favorites first in TV,
+  Movies and Series -, `place_row_tv_recent`,
   `place_row_films_continue`, `place_row_series_continue`,
   `place_row_local_continue`, `place_row_radio_favs`, `place_row_rec_now` -
   also hidden from a row's heading, "Hide this row"); link → Posters & info

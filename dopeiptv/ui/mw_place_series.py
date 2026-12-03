@@ -48,6 +48,7 @@ from ..core import source_load
 from ..core.log import log
 from ..i18n import tr
 from .media_cards import item_marks, mirror_filter, size_options
+from .mw_fav_folders import fav_cat_group
 from .mw_sort import ORDER_WORDS, order_words
 from .series_place import SeriesCard, SeriesPlace
 
@@ -57,6 +58,8 @@ VIEW_KEY = "place_series_view"
 #: many of the source's asked for, so a category still finds its own.
 POPULAR_MAX = 10
 POPULAR_ASK = 100
+#: The most cards the Favourites row shows (★ Favourites lists them all).
+FAVS_MAX = 40
 #: The detail pane follows the card chosen by the keyboard after this long
 #: (arrowing past a card asks nothing for it).
 SELECT_SYNC_MS = 350
@@ -170,6 +173,9 @@ class _PlaceSeriesMixin:
         grid.current_item_changed.connect(self._place_series_current)
         place.popular.activated.connect(self._place_series_open)
         place.popular.menu.connect(self._place_series_popular_menu)
+        # A favourite series opens its page, one click, as Popular right now.
+        place.favs.activated.connect(self._place_series_open)
+        place.favs.menu.connect(self._place_series_popular_menu)
         # Continue plays: one click only with autoplay on, as in the lists;
         # Popular right now opens a series' page - one click, as a card does.
         place.cont.strip.click_plays = self._autoplay_preview
@@ -177,7 +183,8 @@ class _PlaceSeriesMixin:
         place.cont.menu.connect(self._place_series_continue_menu)
         # Each hidden from its heading (mw_place_look; Popular right now in
         # its own key on Posters & info); compact while Just the list.
-        for row, name in ((place.popular, "series_popular"), (place.cont, "series_continue")):
+        for row, name in ((place.favs, "series_favs"), (place.popular, "series_popular"),
+                          (place.cont, "series_continue")):
             row.set_hide_key(name)
             row.hide_requested.connect(self._place_row_hide)
         self._place_look_adopt(place)
@@ -388,7 +395,7 @@ class _PlaceSeriesMixin:
         if place is None or sip.isdeleted(place) or not self._place_series_active():
             return
         place.grid.refresh_art()
-        for row in (place.popular, place.cont):
+        for row in (place.favs, place.popular, place.cont):
             changed = False
             for card in row.cards():
                 src = card.data.series if isinstance(card.data, sc.Entry) else card.data
@@ -416,6 +423,8 @@ class _PlaceSeriesMixin:
             title = tr("nav_series")        # All: the place's own name, as TV and Movies
         elif cat in _TITLE_KEYS:
             title = tr(_TITLE_KEYS[cat])
+        elif fav_cat_group(cat) is not None:
+            title = fav_cat_group(cat) or tr("nav_favorites")
         else:
             title = cur.text().strip() if cur is not None else tr("nav_series")
         h = place.header
@@ -514,6 +523,15 @@ class _PlaceSeriesMixin:
         except Exception:
             log.exception("series place: Popular right now was not shown")
         row_shown = getattr(self, "_place_row_shown", None)
+        favs_on = not callable(row_shown) or row_shown("series_favs")
+        on_fav = fav_cat_group(cat) is not None
+        try:
+            favs = (self._place_series_fav_cards()
+                    if favs_on and not on_fav and not self.search.text().strip() else [])
+        except Exception:
+            log.exception("series place: Favourites was not shown")
+            favs = []
+        self._place_series_put_row("favs", place.favs, favs)
         cont_on = not callable(row_shown) or row_shown("series_continue")
         try:
             cont = self._place_series_continue_cards() if show and cont_on else []
@@ -557,6 +575,36 @@ class _PlaceSeriesMixin:
             dy = place.grid.y() - y0
             if dy:
                 bar.setValue(v + dy)
+
+    # Favourites -----------------------------------------------------------------------
+
+    def _ps_rows_refresh(self) -> None:
+        """The favourites changed (mw_fav_folders): the rows again."""
+        if self._place_series is not None and self._place_series_active():
+            self._place_series_rows_soon()
+
+    def _place_series_fav_cards(self) -> list:
+        """The favourite series, as the lists may show them (in their
+        folders' order, the favourites in no folder first; none of a folder
+        locked while it is), at most FAVS_MAX."""
+        store = getattr(self, "series_favs", None)
+        if store is None:
+            return []
+        locked = () if self.parental.session_unlocked else tuple(self.favs.locked_groups())
+        keep = self._catalog_filter("series")
+        name = self._display_name_fn()
+        out, seen = [], set()
+        for r in store.items(None, exclude_groups=locked):
+            sid = r.get("series_id")
+            if sid is None or str(sid) in seen or not keep(r):
+                continue
+            seen.add(str(sid))
+            out.append(SeriesCard(key=series_key(r), title=name(r),
+                                  line=self._place_series_line(r),
+                                  image=self._place_series_art(r), data=r))
+            if len(out) >= FAVS_MAX:
+                break
+        return out
 
     # Popular right now ------------------------------------------------------------
 
@@ -811,6 +859,7 @@ class _PlaceSeriesMixin:
             ep_key = f"e:{now.key}"
         grid = place.grid
         grid.set_playing(ep_key if ep_key and grid.row_of(ep_key) >= 0 else sid_key)
+        place.favs.set_playing(sid_key)
         place.popular.set_playing(sid_key)
         place.cont.set_playing(sid_key)
 
@@ -866,6 +915,7 @@ class _PlaceSeriesMixin:
         if place is None or sip.isdeleted(place):
             return
         self._place_series_sigs = {}
+        place.favs.set_cards([])
         place.popular.set_cards([])
         place.cont.set_cards([])
         place.grid.set_items([])
