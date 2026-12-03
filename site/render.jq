@@ -810,6 +810,14 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   def apple_shot_path:
     if type == "string" and test("^/apple/shots/[A-Za-z0-9_-][A-Za-z0-9._-]{0,80}\\.(png|jpe?g|webp)$")
        and (test("\\.\\.") | not) then . else null end;
+  # A picture's address with the pictures' version (sync-releases.sh: their
+  # names and sizes), so one replaced under the same name is fetched anew -
+  # nginx lets browsers keep a .webp a week.
+  def apple_shot_v:
+    if . == null then null
+    else ($ARGS.named.pics_v // "") as $v
+      | if ($v | type) == "string" and ($v | test("^[A-Za-z0-9]{1,32}$")) then "\(.)?v=\($v)" else . end
+    end;
   # Its pictures per device (apple.json shots: Apple TV 16:9, iPad and
   # iPhone as they are held), each a link to the file - full size without
   # script, over the page with it (nav.js) - in the reader's theme, light
@@ -837,9 +845,10 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
                  [$g.shots | to_entries[] | .key as $i | .value as $s
                   | (if $s.alt != "" then t($s.alt) else t("apple_shot_alt") end
                      | gsub("%DEVICE%"; $g.name) | gsub("%N%"; fmt_count($i + 1)) | h) as $alt
-                  | "          <li><a class=\"ap-shot\" href=\"\($s.light | h)\"><span class=\"ap-frame\"><picture>"
-                    + (if $s.dark != null then "<source srcset=\"\($s.dark | h)\" media=\"(prefers-color-scheme: dark)\">" else "" end)
-                    + "<img src=\"\($s.light | h)\" alt=\"\($alt)\" loading=\"lazy\" decoding=\"async\"></picture></span></a></li>\n"] | add
+                  | ($s.light | apple_shot_v) as $light | ($s.dark | apple_shot_v) as $dark
+                  | "          <li><a class=\"ap-shot\" href=\"\($light | h)\"><span class=\"ap-frame\"><picture>"
+                    + (if $dark != null then "<source srcset=\"\($dark | h)\" media=\"(prefers-color-scheme: dark)\">" else "" end)
+                    + "<img src=\"\($light | h)\" alt=\"\($alt)\" loading=\"lazy\" decoding=\"async\"></picture></span></a></li>\n"] | add
                end)
             + "        </ul>\n"
             + "      </div>\n"] | add);

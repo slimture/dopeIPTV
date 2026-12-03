@@ -214,11 +214,13 @@ def test_its_pictures_come_from_its_own_folder_alone(release, tmp_path):
     page = _render(release, "apple", apple=apple, tmp=str(tmp_path))
     tv = re.search(r'<div class="ap-group ap-group-tv">.*?</ul>', page, re.S).group(0)
     assert tv.count('<a class="ap-shot"') == 2
-    assert ('<a class="ap-shot" href="/apple/shots/tv-guide-light.png"><span class="ap-frame"><picture>'
-            '<source srcset="/apple/shots/tv-guide-dark.png" media="(prefers-color-scheme: dark)">'
-            '<img src="/apple/shots/tv-guide-light.png" alt="dopeIPTV on Apple TV, picture 1"') in tv
+    # Each address carries the pictures' version (pics_v, "x" here), so a
+    # picture replaced under the same name is fetched anew.
+    assert ('<a class="ap-shot" href="/apple/shots/tv-guide-light.png?v=x"><span class="ap-frame"><picture>'
+            '<source srcset="/apple/shots/tv-guide-dark.png?v=x" media="(prefers-color-scheme: dark)">'
+            '<img src="/apple/shots/tv-guide-light.png?v=x" alt="dopeIPTV on Apple TV, picture 1"') in tv
     # The one whose dark picture was not its own keeps its light one alone.
-    assert '<img src="/apple/shots/ok.png" alt="dopeIPTV on Apple TV, picture 2"' in tv
+    assert '<img src="/apple/shots/ok.png?v=x" alt="dopeIPTV on Apple TV, picture 2"' in tv
     for word in ("javascript", "evil", "passwd", "/apple/shots/x.svg", "onerror", "data:image"):
         assert word not in page
     assert "apple_shots_soon" not in page
@@ -249,6 +251,14 @@ def test_its_pictures_as_delivered(release, tmp_path):
     assert "%DEVICE%" not in gallery
     # Every screen the Apple app's store shots have, three per device.
     assert [len(conf["shots"][d]) for d in ("tv", "ipad", "iphone")] == [3, 3, 3]
+
+
+def test_a_replaced_picture_gets_a_new_address():
+    """The pictures' version the sync works out counts the Apple app's too
+    (nginx lets browsers keep a .webp a week)."""
+    sync = open(os.path.join(ROOT, "sync-releases.sh"), encoding="utf-8").read()
+    line = next(x for x in sync.splitlines() if x.startswith("pics_v="))
+    assert "apple/shots" in line and "screenshots" in line and "help-shots" in line
 
 
 def test_a_row_that_does_not_fit_steps_with_a_mouse():
