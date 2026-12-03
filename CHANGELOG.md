@@ -15,7 +15,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   them, dragged on Home or with Move up and Move down, and that order is
   the same in every list. TV, Movies and Series show your favorites
   first: a Favorites row over the list, and ★ Favorites at the top of the
-  categories with the folders under it. Home's folders can be a grid or a
+  categories with the folders under it - a right click on a folder there
+  is its own menu, with Edit folder…. Home's folders can be a grid or a
   list, the posters at the size Movies and Series use. TV mode and the
   phone remote list the channel folders with their icons and colors.
 - Playlists made for Kodi, VLC, TiviMate or OTT Navigator are read more

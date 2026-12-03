@@ -269,6 +269,19 @@ at = data.index("__fav__")
 assert data[at + 1:at + 4] == ["__fav__:Sport", "__fav__:Nyheter", "__fav__:Barn"], data
 sport = w.cat_list.item(at + 1)
 assert not sport.icon().isNull(), "a folder's icon in the column"
+# A ★ row's right click is the folder's own menu, never a category's.
+menus = []
+QMenu.exec = lambda self, *a, **k: menus.append([x.text() for x in self.actions() if x.text()])
+w._cat_menu(w.cat_list.visualItemRect(sport).center())
+w._cat_menu(w.cat_list.visualItemRect(w.cat_list.item(at)).center())
+QMenu.exec = lambda self, *a, **k: None
+assert len(menus) == 2, menus
+folder_menu, head_menu = menus
+assert tr("ctx_edit_folder") in folder_menu, folder_menu
+assert tr("ctx_remove_folder", group="Sport") in folder_menu, folder_menu
+for word in (tr("ctx_rename_category"), tr("ctx_set_icon"), tr("ctx_hide_category")):
+    assert word not in folder_menu and word not in head_menu, (word, menus)
+assert tr("ctx_new_folder") in head_menu, head_menu
 w.cat_list.setCurrentRow(at + 1)
 settle(lambda: w.list_model.rowCount() == 1)
 assert w.list_model.item_at(0)["stream_id"] == chans[0]["stream_id"]

@@ -8,6 +8,7 @@ from __future__ import annotations
 from functools import partial
 
 from .dialogs import ContentManagerDialog
+from .mw_fav_folders import fav_cat_group
 from ..core import source_load
 from ..core.every_source import CATEGORY as XS_CATEGORY
 from ..core.stores import FAV_DEFAULT_GROUP
@@ -707,6 +708,26 @@ class _ContextMenuMixin:
             return
 
         if self.mode not in ("live", "vod", "series"):
+            return
+        group = fav_cat_group(data)
+        if group is not None:
+            # A ★ row is a favourites folder, never a category of the
+            # source's: its own menu - Edit folder… (its name, icon, colour
+            # and lock), its place and Remove; ★ Favourites itself a new one.
+            store = self._fav_cat_store()
+            if store is None:
+                return
+            if group:
+                self._fav_folder_menu_items(m, group, store.custom_groups())
+                m.addSeparator()
+                m.addAction(tr("ctx_remove_folder", group=group),
+                            lambda: self._remove_fav_folder(store, group))
+            else:
+                m.addAction(tr("ctx_new_folder"), lambda: self._new_fav_folder(store))
+            if self.mode == "live":
+                m.addSeparator()
+                m.addAction(tr("cat_show_in_guide"), lambda: self._guide_for_category(it))
+            m.exec(self.cat_list.mapToGlobal(pos))
             return
         # Every source is no category of the source's: nothing to rename,
         # hide or lock (its guide and the source's own entries stay).
