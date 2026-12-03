@@ -9,6 +9,24 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Added
 
+- Favorites you arrange yourself. Each folder can have an icon - one of
+  twenty drawn ones, or an emoji - and a color, set with its name and
+  lock in one Edit folder… window. The folders keep the order you give
+  them, dragged on Home or with Move up and Move down, and that order is
+  the same in every list. TV, Movies and Series show your favorites
+  first: a Favorites row over the list, and ★ Favorites at the top of the
+  categories with the folders under it. Home's folders can be a grid or a
+  list, the posters at the size Movies and Series use. TV mode and the
+  phone remote list the channel folders with their icons and colors.
+- Playlists made for Kodi, VLC, TiviMate or OTT Navigator are read more
+  fully. A channel's own headers (#EXTVLCOPT, #KODIPROP, #EXTHTTP, Kodi's
+  address|headers) are sent with that channel wherever it is opened; your
+  own Nerd headers still win. tvg-chno numbers the channels, #EXTGRP and
+  tvg-shift are read, and every guide the playlist names is used. Channels
+  with ClearKey keys - given in the playlist or asked of a key server as
+  the channel starts - play and record; the keys are kept in memory only.
+  A channel only Widevine, PlayReady, FairPlay or WisePlay can open is
+  shown with a lock, or hidden (Settings › Appearance), and never opened.
 - On a full account a scheduled recording wins after 30 seconds (#52,
   part 3, by Luca Merega). When every connection to the account is in use
   and what plays here holds the one the recording needs, the app asks:
