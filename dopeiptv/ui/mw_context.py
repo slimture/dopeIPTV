@@ -8,7 +8,7 @@ from __future__ import annotations
 from functools import partial
 
 from .dialogs import ContentManagerDialog
-from .mw_fav_folders import fav_cat_group
+from .mw_fav_folders import FAV_NEW, fav_cat_group
 from ..core import source_load
 from ..core.every_source import CATEGORY as XS_CATEGORY
 from ..core.stores import FAV_DEFAULT_GROUP
@@ -709,6 +709,10 @@ class _ContextMenuMixin:
 
         if self.mode not in ("live", "vod", "series"):
             return
+        if data == FAV_NEW:
+            m.addAction(tr("ctx_new_folder"), self._fav_new_folder_here)
+            m.exec(self.cat_list.mapToGlobal(pos))
+            return
         group = fav_cat_group(data)
         if group is not None:
             # A ★ row is a favourites folder, never a category of the
@@ -723,7 +727,7 @@ class _ContextMenuMixin:
                 m.addAction(tr("ctx_remove_folder", group=group),
                             lambda: self._remove_fav_folder(store, group))
             else:
-                m.addAction(tr("ctx_new_folder"), lambda: self._new_fav_folder(store))
+                m.addAction(tr("ctx_new_folder"), self._fav_new_folder_here)
             if self.mode == "live":
                 m.addSeparator()
                 m.addAction(tr("cat_show_in_guide"), lambda: self._guide_for_category(it))

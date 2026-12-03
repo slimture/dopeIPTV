@@ -35,6 +35,7 @@ from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import tr
 from ..providers.epg import prune_epg_caches
+from .mw_fav_folders import FAV_NEW
 from .epg_grid import EpgGrid, EpgGridDialog
 from .theme import P
 
@@ -161,6 +162,8 @@ class _GuideMixin:
         if item is None or self.series_ctx:
             return False
         data = item.data(Qt.ItemDataRole.UserRole)
+        if data == FAV_NEW:
+            return False                 # "+ New folder…" is no category
         if self.mode == "live":
             return True
         if self.mode == "fav":

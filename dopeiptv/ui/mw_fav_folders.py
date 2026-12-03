@@ -33,6 +33,9 @@ from ..i18n import tr
 #: it ("__fav__:" + its name) - TV's channels, Movies' films, Series' series.
 FAV_CAT = "__fav__"
 FAV_CAT_PREFIX = FAV_CAT + ":"
+#: The "+ New folder…" row under them: a button, not a category - a click
+#: or Enter asks for the new folder's name (``_fav_new_folder_here``).
+FAV_NEW = "__fav_new__"
 #: A list mode -> the favourites section its ★ Favourites are of.
 MODE_SECTION = {"live": "chan", "vod": "movie", "series": "series"}
 
@@ -45,6 +48,12 @@ def fav_cat_group(data: Any) -> str | None:
     if isinstance(data, str) and data.startswith(FAV_CAT_PREFIX):
         return data[len(FAV_CAT_PREFIX):]
     return None
+
+
+def is_fav_row(data: Any) -> bool:
+    """Whether a category column's row is one of the ★ block's: ★ Favourites,
+    a folder under it, or "+ New folder…"."""
+    return data == FAV_NEW or fav_cat_group(data) is not None
 
 
 def _looked(name: str, icon: str | None, accent: str | None, store: Any) -> None:
@@ -198,7 +207,96 @@ class _FavFoldersMixin:
             if locked and kids:
                 continue
             out.append(self._fav_folder_item(FAV_CAT_PREFIX + g, g, looks[g], locked))
+        out.append(self._fav_new_item())
         return out
+
+    def _fav_new_item(self):
+        """The "+ New folder…" row at the end of the ★ block: a plus where a
+        folder has its icon, set in as the folders are, in the muted ink."""
+        from PyQt6.QtCore import QPointF, Qt
+        from PyQt6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+        from PyQt6.QtWidgets import QListWidgetItem
+        from .channel_list import INDENT_ROLE
+        from .theme import P
+        text = tr("ctx_new_folder")
+        it = QListWidgetItem(text)
+        it.setData(Qt.ItemDataRole.UserRole, FAV_NEW)
+        it.setData(Qt.ItemDataRole.AccessibleTextRole, text)
+        ink = QColor(P.get("muted", "#8B8B96"))
+        it.setData(Qt.ItemDataRole.ForegroundRole, ink)
+        indent = self.FOLDER_INDENT
+        dpr = self.devicePixelRatioF() if hasattr(self, "devicePixelRatioF") else 1.0
+        pm = QPixmap(round((16 + indent) * dpr), round(16 * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        try:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            pen = QPen(ink)
+            pen.setWidthF(1.6)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            rtl = self.cat_list.layoutDirection() == Qt.LayoutDirection.RightToLeft
+            cx = (8 if rtl else indent + 8)
+            p.drawLine(QPointF(cx - 5, 8), QPointF(cx + 5, 8))
+            p.drawLine(QPointF(cx, 3), QPointF(cx, 13))
+        finally:
+            p.end()
+        it.setIcon(QIcon(pm))
+        it.setData(INDENT_ROLE, indent)
+        return it
+
+    def _fav_new_folder_here(self) -> None:
+        """"+ New folder…" under ★ Favourites: a folder of the list mode's
+        kind made with the name typed, and picked - an empty folder says how
+        to fill it. Cancelled: the category the list shows picked again."""
+        from PyQt6.QtCore import Qt
+        from . import message_box
+        store = self._fav_cat_store()
+        if store is None:
+            return
+        name, ok = message_box.get_text(self, tr("ctx_new_folder"), tr("prompt_folder_name"))
+        name = (name or "").strip()
+        cl = self.cat_list
+        if ok and name and name != FAV_DEFAULT_GROUP:
+            store.ensure_group(name)
+            log.info("favourites: a folder made under ★ Favourites")
+            self._fav_folders_changed()
+            want = FAV_CAT_PREFIX + name
+        else:
+            want = getattr(self, "_current_cat", None)
+        for i in range(cl.count()):
+            if cl.item(i).data(Qt.ItemDataRole.UserRole) == want:
+                if want == getattr(self, "_current_cat", None):
+                    # What the list shows already: only the row picked again.
+                    cl.blockSignals(True)
+                    cl.setCurrentRow(i)
+                    cl.blockSignals(False)
+                else:
+                    cl.setCurrentRow(i)
+                return
+
+    def _fav_edit_picked(self) -> None:
+        """The header's Edit folder: the ★ folder the list shows."""
+        group = fav_cat_group(getattr(self, "_current_cat", None))
+        if group:
+            self._edit_fav_folder(group)
+
+    def _fav_edit_tool_sync(self) -> None:
+        """The headers' Edit folder shown only while a ★ folder is the list
+        shown in TV, Movies or Series."""
+        from PyQt6 import sip
+        group = fav_cat_group(getattr(self, "_current_cat", None)) \
+            if getattr(self, "mode", None) in MODE_SECTION else None
+        off = not group
+        live = []
+        for header, btn in getattr(self, "_place_folder_tools", None) or ():
+            if sip.isdeleted(btn) or sip.isdeleted(header):
+                continue
+            live.append((header, btn))
+            if getattr(btn, "_off", None) != off:
+                header.set_off(btn, off)
+        self._place_folder_tools = live
 
     def _fav_locks(self) -> set[str]:
         """Every folder locked, whether the lock is shut or not: a folder of
@@ -266,7 +364,7 @@ class _FavFoldersMixin:
             return
         cl = self.cat_list
         rows = [i for i in range(cl.count())
-                if fav_cat_group(cl.item(i).data(Qt.ItemDataRole.UserRole)) is not None]
+                if is_fav_row(cl.item(i).data(Qt.ItemDataRole.UserRole))]
         cur = cl.currentItem()
         picked = cur.data(Qt.ItemDataRole.UserRole) if cur is not None else None
         at = rows[0] if rows else self._fav_cat_place()

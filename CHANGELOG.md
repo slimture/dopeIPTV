@@ -16,7 +16,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   the same in every list. TV, Movies and Series show your favorites
   first: a Favorites row over the list, and ★ Favorites at the top of the
   categories with the folders under it - a right click on a folder there
-  is its own menu, with Edit folder…. Home's folders can be a grid or a
+  is its own menu, with Edit folder…, and "+ New folder…" ends the list
+  of folders. While a folder is shown, a pen in the header (and Edit
+  folder… on Home's folder) opens the same window. Home's folders can be a grid or a
   list, the posters at the size Movies and Series use. TV mode and the
   phone remote list the channel folders with their icons and colors.
 - Playlists made for Kodi, VLC, TiviMate or OTT Navigator are read more
@@ -66,6 +68,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- A category's list that was slow to come no longer replaces the list of
+  a category picked after it - picking ★ Favorites right after All could
+  show All's channels under ★ Favorites.
 - Local files on Windows show the pictures on a drive letter (#67). A
   cover beside a film or a show on `M:\` or `T:\` - `poster.jpg`,
   `folder.jpg` and the rest -, an album's art and a frame from a video

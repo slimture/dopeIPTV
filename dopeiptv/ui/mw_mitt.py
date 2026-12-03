@@ -525,6 +525,7 @@ class _MittMixin:
             page.folder_picked.connect(self._mitt_folder_picked)
             page.folder_new.connect(self._mitt_folder_new)
             page.folder_menu.connect(self._mitt_folder_menu)
+            page.folder_edit.connect(self._mitt_folder_edit)
             page.folder_drop.connect(self._mitt_folder_drop)
             page.folder_reorder.connect(self._mitt_folder_reorder)
             page.folders_moved.connect(self._mitt_folders_moved)
@@ -2053,6 +2054,7 @@ class _MittMixin:
                                   else tr("mitt_folder_empty"))
         page.set_folder_items(title, self._mitt_counts(folder), cards, empty, True,
                               [mitt.section_of(c.data) for c in cards])
+        page.set_folder_edit(not loose and self._mitt_folder in names)
         self._mitt_mark()
 
     def _mitt_counts(self, folder: mitt.Folder | None) -> str:
@@ -2171,6 +2173,13 @@ class _MittMixin:
             self._mitt_after_folders()
             return False
         return True
+
+    def _mitt_folder_edit(self) -> None:
+        """The picked folder's Edit folder… - its name, icon, colour and
+        lock, in every source that holds it (mw_fav_folders)."""
+        name = getattr(self, "_mitt_folder", LOOSE)
+        if name and name != LOOSE:
+            self._edit_fav_folder(name)
 
     def _mitt_folder_menu(self, card: Card, pos: QPoint) -> None:
         """A folder's menu: Edit folder… (its name, icon, colour and lock in

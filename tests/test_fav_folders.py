@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import QApplication
 
 from dopeiptv.core import fav_look, profiles, sync
 from dopeiptv.core.fav_look import Look
+from dopeiptv.i18n import tr
 from dopeiptv.ui import fav_icons
 from dopeiptv.ui.fav_folder_dialog import FolderDialog
 from dopeiptv.ui.media_cards import Card
@@ -176,6 +177,50 @@ def test_home_shows_the_folders_as_grid_or_list_with_the_size_for_posters():
     assert page.layout_switch.isHidden() and not page.place.header._size_opts
 
 
+def test_homes_picked_folder_offers_edit_folder():
+    page = MittPage()
+    page.resize(900, 700)
+    page.set_tab("folders")
+    page.set_folder_items("Sport", "", [], "", True, [])
+    page.set_folder_edit(True)
+    btn = page.folder_head.button
+    assert not btn.isHidden() and btn.text() == tr("ctx_edit_folder")
+    assert btn.accessibleName() == tr("ctx_edit_folder")
+    asked = []
+    page.folder_edit.connect(lambda: asked.append(1))
+    btn.click()
+    assert asked == [1]
+    page.set_folder_edit(False)                 # the loose favourites: no folder to edit
+    assert btn.isHidden()
+
+
+def test_a_pages_own_button_comes_first_and_steps_aside_first():
+    from PyQt6.QtWidgets import QToolButton, QWidget
+    from dopeiptv.ui.media_cards import PageHeader
+    h = PageHeader("Sport")
+    side, edit = QToolButton(), QToolButton()
+    h.add_tail(side)
+    h.add_tail(edit, before=True)
+    lay = h._tail
+    assert [lay.itemAt(i).widget() for i in range(lay.count())] == [edit, side]
+    host = QWidget()
+    h.setParent(host)
+    host.show()
+    h.resize(2000, h.CONTROL_H)
+    h._fit_controls()
+    assert not edit.isHidden() and not side.isHidden()
+    for width in range(2000, 40, -10):           # narrower: the page's own goes first
+        h.resize(width, h.CONTROL_H)
+        h._fit_controls()
+        if side.isHidden():
+            assert edit.isHidden()
+    h.set_off(edit, True)
+    h.resize(2000, h.CONTROL_H)
+    h._fit_controls()
+    assert edit.isHidden() and not side.isHidden() and not h.stepped_aside(edit)
+    host.deleteLater()
+
+
 def test_tv_modes_row_paints_a_folders_icon():
     from dopeiptv.ui.tv_widgets import TvList, TvRowDelegate
     lst = TvList()
@@ -267,6 +312,7 @@ settle(lambda: "__fav__" in cat_data())
 data = cat_data()
 at = data.index("__fav__")
 assert data[at + 1:at + 4] == ["__fav__:Sport", "__fav__:Nyheter", "__fav__:Barn"], data
+assert data[at + 4] == "__fav_new__", "+ New folder… ends the ★ block"
 sport = w.cat_list.item(at + 1)
 assert not sport.icon().isNull(), "a folder's icon in the column"
 # A ★ row's right click is the folder's own menu, never a category's.
@@ -274,9 +320,11 @@ menus = []
 QMenu.exec = lambda self, *a, **k: menus.append([x.text() for x in self.actions() if x.text()])
 w._cat_menu(w.cat_list.visualItemRect(sport).center())
 w._cat_menu(w.cat_list.visualItemRect(w.cat_list.item(at)).center())
+w._cat_menu(w.cat_list.visualItemRect(w.cat_list.item(at + 4)).center())
 QMenu.exec = lambda self, *a, **k: None
-assert len(menus) == 2, menus
-folder_menu, head_menu = menus
+assert len(menus) == 3, menus
+folder_menu, head_menu, new_menu = menus
+assert new_menu == [tr("ctx_new_folder")], new_menu
 assert tr("ctx_edit_folder") in folder_menu, folder_menu
 assert tr("ctx_remove_folder", group="Sport") in folder_menu, folder_menu
 for word in (tr("ctx_rename_category"), tr("ctx_set_icon"), tr("ctx_hide_category")):
@@ -285,8 +333,49 @@ assert tr("ctx_new_folder") in head_menu, head_menu
 w.cat_list.setCurrentRow(at + 1)
 settle(lambda: w.list_model.rowCount() == 1)
 assert w.list_model.item_at(0)["stream_id"] == chans[0]["stream_id"]
+# The header's Edit folder… while a folder is the list, for that folder.
+edit_btn = [b for h, b in w._place_folder_tools if h is w._place_tv_top.header][0]
+assert not edit_btn._off and edit_btn.accessibleName()
+asked = []
+w._edit_fav_folder = asked.append
+edit_btn.click()
+del w._edit_fav_folder
+assert asked == ["Sport"], asked
 w.cat_list.setCurrentRow(at)
 settle(lambda: w.list_model.rowCount() == 3)
+assert edit_btn._off, "no folder to edit for ★ Favorites itself"
+# + New folder…: Enter asks for its name; the new folder is made and picked.
+from dopeiptv.ui import message_box
+message_box.get_text = lambda *a, **k: ("Musik", True)
+w._category_entered(w.cat_list.item(cat_data().index("__fav_new__")))
+settle(lambda: "__fav__:Musik" in cat_data())
+assert w.cat_list.currentItem().data(Qt.ItemDataRole.UserRole) == "__fav__:Musik"
+assert "Musik" in w.favs.custom_groups() and not edit_btn._off
+# Cancelled: the folder the list shows stays picked.
+message_box.get_text = lambda *a, **k: ("", False)
+w._category_entered(w.cat_list.item(cat_data().index("__fav_new__")))
+assert w.cat_list.currentItem().data(Qt.ItemDataRole.UserRole) == "__fav__:Musik"
+w.favs.remove_group("Musik")
+w._fav_folders_changed()
+settle(lambda: "__fav__:Musik" not in cat_data())
+w.cat_list.setCurrentRow(cat_data().index("__fav__"))
+settle(lambda: w.list_model.rowCount() == 3)
+# A list still on its way for an earlier pick never replaces the one
+# picked after it: All asked of a slow provider, then ★ Favorites.
+quick = w.client.live_streams
+def _slow(cat):
+    time.sleep(0.3)
+    return quick(cat)
+w.client.live_streams = _slow
+w.cat_list.setCurrentRow(0)
+w.cat_list.setCurrentRow(cat_data().index("__fav__"))
+settle(lambda: w.list_model.rowCount() == 3)
+end = time.time() + 1.0
+while time.time() < end:
+    app.processEvents()
+    time.sleep(0.01)
+assert w.list_model.rowCount() == 3, ("All's late answer put in", w.list_model.rowCount())
+w.client.live_streams = quick
 
 # -- the Favorites row over TV ---------------------------------------------------------------
 rows = w._place_tv_fav_rows()

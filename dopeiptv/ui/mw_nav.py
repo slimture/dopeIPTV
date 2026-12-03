@@ -524,6 +524,18 @@ class _NavMixin:
             fill()
             pr.drawRoundedRect(QRectF(s * 0.12, s * 0.20, s * 0.26, s * 0.60),
                                s * 0.10, s * 0.10)
+        elif kind == "pen":
+            # A pencil at a slant, its point at the lower left: edit this.
+            stroke()
+            body = QPainterPath()
+            body.moveTo(s * 0.64, s * 0.20)
+            body.lineTo(s * 0.80, s * 0.36)
+            body.lineTo(s * 0.40, s * 0.76)
+            body.lineTo(s * 0.18, s * 0.82)
+            body.lineTo(s * 0.24, s * 0.60)
+            body.closeSubpath()
+            pr.drawPath(body)
+            pr.drawLine(QPointF(s * 0.54, s * 0.30), QPointF(s * 0.70, s * 0.46))
         elif kind == "gridview":
             fill()
             cell = s * 0.20

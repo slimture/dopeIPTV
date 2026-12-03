@@ -52,6 +52,9 @@ class _PlaceLookMixin:
     _jl_views: dict | None = None
     #: The two buttons at the end of each place's header (``_place_header_tools``).
     _place_tools: list | None = None
+    #: Each header's Edit folder, as (header, button): shown only while a
+    #: ★ folder is the list (mw_fav_folders' ``_fav_edit_tool_sync``).
+    _place_folder_tools: list | None = None
     _jl_was: bool | None = None
 
     # -- the sidebar ----------------------------------------------------------------
@@ -164,7 +167,20 @@ class _PlaceLookMixin:
         if self._place_tools is None:
             self._place_tools = []
         self._place_tools.append(side)
+        # Edit folder… while a ★ folder is the list: before the category
+        # column's button, and the first of them to step aside.
+        edit = QToolButton()
+        edit.setObjectName("PlaceFolderTool")
+        edit.clicked.connect(self._fav_edit_picked)
+        header.add_tail(edit, before=True)
+        header.set_off(edit, True)
+        if self._place_folder_tools is None:
+            self._place_folder_tools = []
+        self._place_folder_tools.append((header, edit))
         self._place_tools_restyle()
+        sync = getattr(self, "_fav_edit_tool_sync", None)
+        if callable(sync):
+            sync()
 
     def _place_tools_restyle(self) -> None:
         """The button's mark in the theme's ink and its words - the strip's
@@ -179,6 +195,13 @@ class _PlaceLookMixin:
             side.setToolTip(self.side_btn.toolTip())
             side.setAccessibleName(a11y.without_key(self.side_btn.toolTip()))
         self._place_tools = live
+        for _header, edit in self._place_folder_tools or ():
+            if sip.isdeleted(edit):
+                continue
+            edit.setIcon(self._nav_icon("pen", 15))
+            edit.setIconSize(QSize(15, 15))
+            edit.setToolTip(tr("ctx_edit_folder"))
+            edit.setAccessibleName(tr("ctx_edit_folder").rstrip("…."))
 
     def _place_look_adopt(self, page) -> None:
         """A place's page just made: compact as Just the list says."""

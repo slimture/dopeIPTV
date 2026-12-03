@@ -2794,16 +2794,19 @@ class PageHeader(QWidget):
         """Whether *w* is hidden for want of room (it is wanted)."""
         return id(w) in self._stepped
 
-    def add_tail(self, w: QWidget) -> None:
+    def add_tail(self, w: QWidget, before: bool = False) -> None:
         """One of the window's own buttons at the header's end (hide the
         categories, give the player the room), styled as the sort; the last
-        to step aside on a narrow pane - the last added before the first."""
+        to step aside on a narrow pane - the last added before the first.
+        *before*: shown before those added already, still the first of them
+        to step aside (a page's own, such as a folder's Edit folder)."""
         if isinstance(w, QToolButton):
             w.setFixedSize(self.CONTROL_H, self.CONTROL_H)
             w.setStyleSheet(self._tool_css(w.objectName()))
             w.setCursor(Qt.CursorShape.PointingHandCursor)
         self._tails.append(w)
-        self._tail.addWidget(w, 0, Qt.AlignmentFlag.AlignVCenter)
+        self._tail.insertWidget(0 if before else self._tail.count(), w, 0,
+                                Qt.AlignmentFlag.AlignVCenter)
         self._fit_controls()
 
     def set_off(self, w: QWidget, off: bool) -> None:

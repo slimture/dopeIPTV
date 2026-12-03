@@ -26,7 +26,7 @@ from ..core.log import log
 from ..core.stores import catalogue_cats, kept_place, lock_hides
 from ..core.workers import run_async
 from ..i18n import tr
-from .mw_fav_folders import fav_cat_group
+from .mw_fav_folders import FAV_NEW, fav_cat_group
 
 
 # Sentinel for "no pending category to reselect" - distinct from None, which
@@ -587,6 +587,9 @@ class _ListsMixin:
         if self.mode == "local" and item.data(Qt.ItemDataRole.UserRole) == "__add__":
             self._local_add_folder()
             return
+        if item.data(Qt.ItemDataRole.UserRole) == FAV_NEW:
+            self._fav_new_folder_here()
+            return
         for clicked in (self._guide_category_clicked, self._sp_category_clicked,
                         self._search_category_clicked):
             clicked(item)
@@ -606,6 +609,13 @@ class _ListsMixin:
             # file window thrown up by a key that only moved was a trap.
             if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
                 self._local_add_folder()
+            return
+        if cat == FAV_NEW:
+            # "+ New folder…" under ★ Favourites, the same kind of button: a
+            # click asks for the name once the click is over, Enter too
+            # (_category_entered); the keyboard only comes to rest on it.
+            if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+                QTimer.singleShot(0, self._fav_new_folder_here)
             return
         locked = False
         if cat is not None:
@@ -672,6 +682,12 @@ class _ListsMixin:
         # user's grid/list choice. Doing it here (not via a sticky flag) fixes
         # the grid setting being "forgotten" when hopping between categories.
         self._current_cat = category_id
+        # Each pick its own: a list still on its way for an earlier pick is
+        # not put in over this one's (_stale_items).
+        self._items_gen = getattr(self, "_items_gen", 0) + 1
+        sync = getattr(self, "_fav_edit_tool_sync", None)
+        if callable(sync):
+            sync()                       # the headers' Edit folder (mw_fav_folders)
         self._sync_sort_box()            # show THIS category's sort order
         self._apply_list_layout(False)   # honour the user's grid/list choice
         if self.mode == "radio":
@@ -862,9 +878,13 @@ class _ListsMixin:
                 self._apply_filter()
                 return
             self._show_busy(tr("status_loading_recent"))
+            rigen = self._items_gen
+            self._busy_items_gen = rigen
 
             def recent_done(items):
                 if rgen != self._load_gen or self.mode != rmode:
+                    return
+                if self._stale_items(rigen):
                     return
                 self._hide_busy()
                 items = items or []
@@ -888,7 +908,7 @@ class _ListsMixin:
                 self._no_category_note(rmode)
 
             def recent_fail(msg):
-                if rgen != self._load_gen:
+                if rgen != self._load_gen or self._stale_items(rigen):
                     return
                 self._hide_busy()
                 self._error(msg)
@@ -902,9 +922,13 @@ class _ListsMixin:
               "series": self.client.series_list}[self.mode]
         mode = self.mode
         gen = self._load_gen
+        igen = self._items_gen
+        self._busy_items_gen = igen
 
         def done(items):
             if gen != self._load_gen or self.mode != mode:
+                return
+            if self._stale_items(igen):
                 return
             self._hide_busy()
             items = items or []
@@ -925,11 +949,21 @@ class _ListsMixin:
                 self._guide_keep_channels()
 
         def fail(msg):
-            if gen != self._load_gen:
+            if gen != self._load_gen or self._stale_items(igen):
                 return
             self._error(msg)
 
         run_async(self.pool, lambda: fn(category_id), done, fail)
+
+    def _stale_items(self, igen: int) -> bool:
+        """Whether the list loaded for pick *igen* came after another pick
+        (the list it would replace is that one's) - then its busy word goes
+        if no newer load took it over."""
+        if igen == getattr(self, "_items_gen", igen):
+            return False
+        if getattr(self, "_busy_items_gen", None) == igen:
+            self._hide_busy()
+        return True
 
     # -- grouped, headed "All / combined" views ------------------------------
 

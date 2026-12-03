@@ -1812,7 +1812,8 @@ class MittPage(QWidget):
     ``heart``, the queue's ``queue_nudged`` / ``queue_moved`` /
     ``queue_removed``, the filter's ``filter_changed``, the tabs'
     ``tab_changed``, a section's ``more``; the folders' ``folder_picked``,
-    ``folder_new``, ``folder_menu``, ``folder_drop(cards, folder)``,
+    ``folder_new``, ``folder_menu``, ``folder_edit`` (the picked folder's
+    Edit folder…), ``folder_drop(cards, folder)``,
     ``folder_reorder(cards, index)``, ``folders_moved(names)`` (a folder
     dragged to its place), ``folder_step(card, step)`` (Alt with an arrow),
     ``folder_layout_changed`` (Grid / List: tiles and posters, or rows) and
@@ -1833,6 +1834,8 @@ class MittPage(QWidget):
     folder_picked = pyqtSignal(object)
     folder_new = pyqtSignal(QPoint)
     folder_menu = pyqtSignal(object, QPoint)
+    #: The picked folder's own Edit folder… at the end of its heading.
+    folder_edit = pyqtSignal()
     folder_drop = pyqtSignal(list, object)
     folder_reorder = pyqtSignal(list, int)
     folders_moved = pyqtSignal(list)
@@ -1964,6 +1967,7 @@ class MittPage(QWidget):
         self.folder_tiles.setAccessibleName(tr("mitt_tab_folders"))
         fl.addWidget(self.folder_tiles)
         self.folder_head = _SectionHead("")
+        self.folder_head.button.clicked.connect(lambda _c=False: self.folder_edit.emit())
         fl.addWidget(self.folder_head)
         self.folder_items = FolderItemsView(posters)
         self.folder_items.setAccessibleName(tr("mitt_tab_folders"))
@@ -2201,6 +2205,11 @@ class MittPage(QWidget):
     def set_folders(self, cards: Sequence[Card], current: str) -> None:
         self.folder_tiles.set_items(cards)
         self.folder_tiles.set_current(current)
+
+    def set_folder_edit(self, on: bool) -> None:
+        """The picked folder's heading offers Edit folder… - a folder of
+        one's own, never the loose favourites."""
+        self.folder_head.set_button(tr("ctx_edit_folder") if on else "")
 
     def set_folder_items(self, title: str, note: str, cards: Sequence[Card],
                          empty: str, reorder: bool, groups: Sequence[Any] = ()) -> None:
