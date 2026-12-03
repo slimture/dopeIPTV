@@ -371,3 +371,107 @@ def test_the_keys_are_the_households(tmp_path):
     w._stats_log = None
     w.later(60)
     assert not w.heart()
+
+
+# -- in the real window ---------------------------------------------------------------
+
+_REAL = r"""
+import os, tempfile, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication
+
+_tmp = tempfile.mkdtemp()
+QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, _tmp)
+
+from dopeiptv.core import donate_rhythm as rhythm
+from dopeiptv.core import privacy
+from dopeiptv.core.stores import PlaylistStore
+from dopeiptv.providers.client import DemoClient
+from dopeiptv.ui import main_window as mw_mod
+from dopeiptv.ui.main_window import MainWindow
+from dopeiptv.ui.theme import apply_theme, build_style
+
+app = QApplication.instance() or QApplication([])
+settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
+store = PlaylistStore(settings)
+store.add({"id": "pa", "name": "Pirat", "kind": "xtream", "server": "http://pa.invalid",
+           "username": "u", "password": "p", "epg_url": "", "refresh": "never"})
+store.set_active("pa")
+apply_theme(settings)
+app.setStyleSheet(build_style())
+mw_mod.launch_player = lambda *a, **k: None
+w = MainWindow(DemoClient(), settings, store)
+w.cover.resolver = None
+w.resize(1300, 800)
+w.show()
+
+def settle(n=30):
+    for _ in range(n):
+        app.processEvents()
+        time.sleep(0.01)
+
+settle()
+btn, logo = w._donate_btn, w._sidebar_logo
+
+def on_the_logo():
+    near = logo.geometry().adjusted(-14, -14, 14, 14)
+    return btn.isVisible() and near.contains(btn.geometry()) \
+        and btn.parentWidget().rect().contains(btn.geometry())
+
+# A new copy: nothing asked.
+w._donate_minute()
+settle()
+assert not btn.isVisible(), "asked on the first run"
+
+# Used for real: first run 40 days ago, six hours watched - the heart on the
+# logo's corner, in its own colour the first day.
+w.settings.setValue(rhythm.K_FIRST, time.time() - 40 * rhythm.DAY)
+w._donate_watched_s = lambda: 6 * 3600.0
+w._donate_minute()
+settle()
+assert w._donate_phase() == rhythm.BRIGHT
+assert on_the_logo(), (btn.geometry(), logo.geometry())
+host = btn.parentWidget()
+img = w.grab().toImage()
+c = host.mapTo(w, btn.geometry().center())
+assert img.pixelColor(c.x(), c.y()).red() > 150, "the heart is not drawn"
+
+# On the icon rail too, on the small logo.
+w._set_sidebar_collapsed(True)
+settle()
+assert on_the_logo(), ("rail", btn.geometry(), logo.geometry())
+w._set_sidebar_collapsed(False)
+settle()
+assert on_the_logo()
+
+# Private viewing: not drawn; back afterwards.
+privacy.set_private(True)
+w._donate_minute()
+settle()
+assert not btn.isVisible(), "drawn in private viewing"
+privacy.set_private(False)
+w._donate_minute()
+settle()
+assert on_the_logo()
+
+# Hide for three months: gone.
+w.hide_donate_heart()
+settle()
+assert not btn.isVisible()
+print("HEART_OK", flush=True)
+os._exit(0)
+"""
+
+
+def test_the_heart_in_the_real_window():
+    """The whole window, the theme applied as app.py applies it: no heart on
+    a new copy, the heart on the logo's corner once the app is used for real
+    (on the icon rail too), none in private viewing, none once put away."""
+    import subprocess
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=root)
+    r = subprocess.run([sys.executable, "-c", _REAL], cwd=root, env=env,
+                       capture_output=True, text=True, timeout=180)
+    assert "HEART_OK" in r.stdout, (r.stdout[-3000:], r.stderr[-6000:])
