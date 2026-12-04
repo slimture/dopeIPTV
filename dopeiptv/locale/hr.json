@@ -2927,6 +2927,7 @@
   "set_guide_now_line_hint": "Tanka crta kroz vodič na trenutnom vremenu, preko emisija. Isključeno: traka emisije koja traje pokazuje koliko je odmakla.",
   "rec_held": "Vrijeme je za „{title}”, ali snimanje bi otvorilo još jednu vezu prema tvom davatelju. Čeka i samo počinje čim se veza oslobodi - ili pusti njegov kanal pa će se snimati odande.",
   "rec_held_click": "Klikni da ipak snimiš.",
+  "rec_held_now": "„{title}” čeka: snimanje sada otvara još jednu vezu prema tvom davatelju. Počinje samo čim se veza oslobodi.",
   "rec_held_what": "Snimanje „{title}” sada otvara još jednu vezu prema tvom davatelju, uz ono što se već reproducira s tvog računa.",
   "rec_held_wait": "Nastavi čekati",
   "rec_held_alone": "Snimke ovog izvora ne koriste drugu vezu dok dopeIPTV već koristi jednu. Da to dopustiš, uključi „Snimke smiju koristiti još jednu vezu” na njegovoj stranici u Postavke > Izvori.",

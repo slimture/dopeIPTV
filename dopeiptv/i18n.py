@@ -1449,6 +1449,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "rec_by_other_app": {"en": "recorded by dopeIPTV on another computer"},
     "rec_held": {"en":"“{title}” is due, but recording it would open one more connection to your provider. It waits and starts by itself once the connection is free - or play its channel and it is recorded from there."},
     "rec_held_click": {"en": "Click to record it anyway."},
+    "rec_held_now": {"en": "“{title}” is waiting: recording it now would open one more connection to your provider. It starts by itself once the connection is free."},
     "rec_held_what": {"en": "Recording “{title}” now opens one more connection to your provider, next to what already plays from your account."},
     "rec_held_wait": {"en": "Keep waiting"},
     "rec_held_alone": {"en": "This source's recordings use no other connection while dopeIPTV already uses one. To let them, turn on \"Recordings may use another connection\" on its page in Settings > Sources."},

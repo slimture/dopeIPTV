@@ -2927,6 +2927,7 @@
   "set_guide_now_line_hint": "Mstari mwembamba kwenye mwongozo kwenye saa ya sasa, juu ya vipindi. Ukizimwa, upau wa kipindi kinachoonyeshwa sasa huonyesha kimefika wapi.",
   "rec_held": "Muda wa “{title}” umefika, lakini kuirekodi kungefungua muunganisho mmoja zaidi kwa mtoa huduma wako. Inasubiri na itaanza yenyewe mara muunganisho utakapokuwa huru - au cheza chaneli yake ili irekodiwe kutoka hapo.",
   "rec_held_click": "Bofya ili uirekodi hata hivyo.",
+  "rec_held_now": "“{title}” inasubiri: kuirekodi sasa kungefungua muunganisho mmoja zaidi kwa mtoa huduma wako. Itaanza yenyewe mara muunganisho utakapokuwa huru.",
   "rec_held_what": "Kurekodi “{title}” sasa kunafungua muunganisho mmoja zaidi kwa mtoa huduma wako, kando ya kinachocheza tayari kutoka kwenye akaunti yako.",
   "rec_held_wait": "Endelea kusubiri",
   "rec_held_alone": "Rekodi za chanzo hiki hazitumii muunganisho mwingine wakati dopeIPTV tayari inatumia mmoja. Ili kuruhusu, washa “Rekodi zinaweza kutumia muunganisho mwingine” kwenye ukurasa wake katika Mipangilio > Vyanzo.",

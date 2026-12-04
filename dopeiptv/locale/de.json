@@ -2927,6 +2927,7 @@
   "set_guide_now_line_hint": "Eine dünne Linie durch den Guide bei der aktuellen Zeit, über den Sendungen. Aus zeigt der Balken der laufenden Sendung, wie weit sie ist.",
   "rec_held": "„{title}“ steht an, aber die Aufnahme würde eine weitere Verbindung zu deinem Anbieter öffnen. Sie wartet und startet von selbst, sobald die Verbindung frei ist - oder spiel den Sender ab, dann wird von dort aufgenommen.",
   "rec_held_click": "Klicke, um trotzdem aufzunehmen.",
+  "rec_held_now": "„{title}“ wartet: Die Aufnahme jetzt würde eine weitere Verbindung zu deinem Anbieter öffnen. Sie startet von selbst, sobald die Verbindung frei ist.",
   "rec_held_what": "„{title}“ jetzt aufzunehmen öffnet eine weitere Verbindung zu deinem Anbieter, neben dem, was schon von deinem Konto läuft.",
   "rec_held_wait": "Weiter warten",
   "rec_held_alone": "Die Aufnahmen dieser Quelle nutzen keine weitere Verbindung, solange dopeIPTV schon eine nutzt. Damit sie es dürfen, schalte „Aufnahmen dürfen eine weitere Verbindung nutzen“ auf der Seite der Quelle unter Einstellungen > Quellen ein.",

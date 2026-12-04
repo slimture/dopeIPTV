@@ -2927,6 +2927,7 @@
   "set_guide_now_line_hint": "Rehberde şu anki saatte, programların üstünde ince bir çizgi. Kapalıyken yayındaki programın çubuğu ne kadar ilerlediğini gösterir.",
   "rec_held": "“{title}” zamanı geldi, ancak kaydetmek sağlayıcına bir bağlantı daha açar. Kayıt bekler ve bağlantı boşalınca kendiliğinden başlar - ya da kanalını oynat, oradan kaydedilsin.",
   "rec_held_click": "Yine de kaydetmek için tıkla.",
+  "rec_held_now": "“{title}” bekliyor: şimdi kaydetmek sağlayıcına bir bağlantı daha açar. Bağlantı boşalınca kendiliğinden başlar.",
   "rec_held_what": "“{title}” şimdi kaydedilirse, hesabından zaten oynatılanın yanında sağlayıcına bir bağlantı daha açılır.",
   "rec_held_wait": "Beklemeye devam et",
   "rec_held_alone": "dopeIPTV zaten bir bağlantı kullanırken bu kaynağın kayıtları başka bir bağlantı kullanmaz. İzin vermek için Ayarlar > Kaynaklar altında kaynağın sayfasında “Kayıtlar başka bir bağlantı kullanabilir” seçeneğini aç.",

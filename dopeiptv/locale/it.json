@@ -2927,6 +2927,7 @@
   "set_guide_now_line_hint": "Una linea sottile nella guida all'ora attuale, sopra i programmi. Disattivata, la barra del programma in onda mostra a che punto è.",
   "rec_held": "È l'ora di «{title}», ma registrarlo aprirebbe un'altra connessione verso il tuo provider. Resta in attesa e parte da sola appena la connessione è libera - oppure riproduci il suo canale e viene registrato da lì.",
   "rec_held_click": "Fai clic per registrarlo comunque.",
+  "rec_held_now": "«{title}» è in attesa: registrarlo ora aprirebbe un'altra connessione verso il tuo provider. Parte da sola appena la connessione è libera.",
   "rec_held_what": "Registrare «{title}» ora apre un'altra connessione verso il tuo provider, oltre a ciò che è già in riproduzione dal tuo account.",
   "rec_held_wait": "Continua ad aspettare",
   "rec_held_alone": "Le registrazioni di questa sorgente non usano un'altra connessione finché dopeIPTV ne sta già usando una. Per permetterlo, attiva «Le registrazioni possono usare un'altra connessione» nella sua pagina in Impostazioni > Sorgenti.",

@@ -127,7 +127,11 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   already holds the account's one connection, said "Recording …" although
   the new recording was waiting for a free connection - as it should: its
   own note says it waits, with Record anyway. Now only that note is said,
-  and "Recording …" only once a recording really started.
+  and "Recording …" only once a recording really started. And since you
+  just asked for it, that note is a card you see at once - "“Film” is
+  waiting …" with Record anyway - gone once it records or ends, instead of
+  a count on the bell; a scheduled recording that comes due keeps the
+  bell's message (#73, by Luca Merega).
 - A ClearKey stream that is a finished file - a clip, a film - plays
   straight from its server with its keys: it seeks and shows its length.
   It went through the rewind buffer as a channel does, and when the clip
