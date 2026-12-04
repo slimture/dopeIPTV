@@ -213,6 +213,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Protected channels in the lists or not (Settings > Appearance).
         from ..core import stream_extras
         stream_extras.settle(settings)
+        # The categories' flags drawn or not (Settings > Appearance).
+        from . import category_flags
+        category_flags.settle(settings)
         # This install's id at Jellyfin, Emby and Plex lives in the settings.
         from ..providers import mediaserver
         mediaserver.install_device_store(settings)

@@ -64,6 +64,8 @@
   "setting_cat_sort_by": "Trier les catégories par",
   "setting_channel_numbers": "Afficher les numéros de chaîne",
   "setting_channel_numbers_hint": "Le numéro devant chaque chaîne dans la liste TV. Taper un numéro passe à sa chaîne dans tous les cas.",
+  "setting_category_flags": "Afficher les drapeaux dans les catégories",
+  "setting_category_flags_hint": "Un drapeau devant une catégorie qui porte le nom d'un pays (« SE | Sport », « Suède »). Désactivé, chaque catégorie s'appelle exactement comme le fournisseur l'écrit.",
   "setting_theme": "Thème",
   "setting_accent_color": "Couleur d'accent",
   "setting_language": "Langue",

@@ -1474,6 +1474,8 @@ class _SettingsMixin:
             self.list_model.refresh_all()
         if "category_order" in changed:
             self._cat_order_changed()
+        if "category_flags" in changed:
+            self._cat_flags_changed()
         if "list_show_protected" in changed:
             from ..core import stream_extras
             stream_extras.settle(self.settings)

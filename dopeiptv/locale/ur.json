@@ -64,6 +64,8 @@
   "setting_cat_sort_by": "زمروں کو ترتیب دیں بلحاظ",
   "setting_channel_numbers": "چینل نمبر دکھائیں",
   "setting_channel_numbers_hint": "ٹی وی فہرست میں ہر چینل سے پہلے کا نمبر۔ نمبر ٹائپ کرنے سے ہر حال میں اس کا چینل کھلتا ہے۔",
+  "setting_category_flags": "زمروں میں جھنڈے دکھائیں",
+  "setting_category_flags_hint": "کسی ملک کے نام والے زمرے سے پہلے جھنڈا (\"SE | Sport\"، \"Sweden\")۔ بند ہونے پر ہر زمرے کا نام بالکل ویسا ہی رہتا ہے جیسا فراہم کنندہ لکھتا ہے۔",
   "setting_theme": "تھیم",
   "setting_accent_color": "ایکسنٹ رنگ",
   "setting_language": "زبان",

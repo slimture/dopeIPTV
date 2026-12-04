@@ -64,6 +64,8 @@
   "setting_cat_sort_by": "Sortera kategorier efter",
   "setting_channel_numbers": "Visa kanalnummer",
   "setting_channel_numbers_hint": "Numret före varje kanal i TV-listan. Att knappa in ett nummer byter till kanalen oavsett.",
+  "setting_category_flags": "Visa flaggor i kategorierna",
+  "setting_category_flags_hint": "En flagga före en kategori som heter efter ett land (\"SE | Sport\", \"Sverige\"). Avslaget heter varje kategori precis som leverantören skriver den.",
   "setting_theme": "Tema",
   "setting_accent_color": "Accentfärg",
   "setting_language": "Språk",

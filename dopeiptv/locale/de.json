@@ -64,6 +64,8 @@
   "setting_cat_sort_by": "Kategorien sortieren nach",
   "setting_channel_numbers": "Kanalnummern zeigen",
   "setting_channel_numbers_hint": "Die Nummer vor jedem Sender in der TV-Liste. Eine eingetippte Nummer schaltet so oder so auf den Sender.",
+  "setting_category_flags": "Flaggen in den Kategorien anzeigen",
+  "setting_category_flags_hint": "Eine Flagge vor einer Kategorie, die nach einem Land benannt ist (\"SE | Sport\", \"Schweden\"). Aus: Jede Kategorie heißt genau so, wie der Anbieter sie schreibt.",
   "setting_theme": "Thema",
   "setting_accent_color": "Akzentfarbe",
   "setting_language": "Sprache",

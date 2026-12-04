@@ -212,6 +212,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "setting_cat_sort_by": {"en": "Sort categories by"},
     "setting_channel_numbers": {"en": "Show channel numbers"},
     "setting_channel_numbers_hint": {"en": "The number before each channel in the TV list. Typing a number zaps to its channel either way."},
+    "setting_category_flags": {"en": "Show flags in the categories"},
+    "setting_category_flags_hint": {"en": "A flag before a category named after a country (\"SE | Sport\", \"Sweden\"). Off, each category is named just as the provider writes it."},
     "setting_show_protected": {"en": "Show protected channels"},
     "setting_show_protected_hint": {"en": "Channels a playlist marks as protected with Widevine, PlayReady or FairPlay, shown with a lock. dopeIPTV can't play them; turned off, they are left out of the lists."},
     "protected_tip": {"en": "Protected with {drm} - dopeIPTV can't play it"},

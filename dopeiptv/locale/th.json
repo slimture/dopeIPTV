@@ -64,6 +64,8 @@
   "setting_cat_sort_by": "เรียงหมวดหมู่ตาม",
   "setting_channel_numbers": "แสดงหมายเลขช่อง",
   "setting_channel_numbers_hint": "หมายเลขหน้าช่องแต่ละช่องในรายการทีวี พิมพ์หมายเลขก็สลับไปยังช่องนั้นได้เสมอ",
+  "setting_category_flags": "แสดงธงในหมวดหมู่",
+  "setting_category_flags_hint": "ธงหน้าหมวดหมู่ที่ตั้งชื่อตามประเทศ (\"SE | Sport\", \"Sweden\") เมื่อปิด แต่ละหมวดหมู่จะใช้ชื่อตามที่ผู้ให้บริการเขียนไว้ทุกประการ",
   "setting_theme": "ธีม",
   "setting_accent_color": "สีเน้น",
   "setting_language": "ภาษา",

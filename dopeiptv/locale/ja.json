@@ -64,6 +64,8 @@
   "setting_cat_sort_by": "カテゴリーの並べ替え基準",
   "setting_channel_numbers": "チャンネル番号を表示",
   "setting_channel_numbers_hint": "テレビ一覧の各チャンネルの前に付く番号です。番号を入力すれば、表示しなくてもそのチャンネルに切り替わります。",
+  "setting_category_flags": "カテゴリーに国旗を表示",
+  "setting_category_flags_hint": "国名の付いたカテゴリーの前に国旗を表示します（「SE | Sport」「Sweden」など）。オフにすると、各カテゴリーはプロバイダーの表記どおりに表示されます。",
   "setting_theme": "テーマ",
   "setting_accent_color": "アクセントカラー",
   "setting_language": "言語",
