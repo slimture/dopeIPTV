@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "コメディ",
   "fav_icon_moon": "夜",
   "fav_folded": "折りたたみ",
-  "fav_unfolded": "展開"
+  "fav_unfolded": "展開",
+  "fav_carry_offer": "{source} には {other} のお気に入りチャンネル {total} 件のうち {found} 件があります。同じフォルダーにコピーしますか?",
+  "fav_carry_offer_all": "{source} には {other} のお気に入りチャンネル {total} 件がすべてあります。同じフォルダーにコピーしますか?",
+  "fav_carry_offer_one": "{source} には {other} のお気に入りチャンネルがあります。コピーしますか?",
+  "fav_carry_copy": "コピー",
+  "fav_carry_done": "お気に入りチャンネルを {n} 件コピーしました",
+  "fav_carry_done_one": "お気に入りチャンネルを 1 件コピーしました"
 }

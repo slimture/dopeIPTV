@@ -239,6 +239,14 @@ Platform notes that are easy to forget:
    nightly run does the same, so the releases page stays short and the
    downloads near the top; nothing is lost - each tag's
    `RELEASE_NOTES.md` and `CHANGELOG.md` have it all.
+   Which releases stay on GitHub (tidied by hand now and then - the tags
+   always stay, so every version's code is there): the first two
+   (`0.0.1-alpha`, the start, and `v0.4.3`, the first with files), the
+   first of every feature version (`vX.Y.0`), and every release of the two
+   newest feature versions. When a new `X.Y.0` comes out, the fixes of the
+   series that falls out of the two newest go (`gh release delete <tag>
+   --repo slimture/dopeIPTV --yes`, without `--cleanup-tag`); its `.0`
+   stays. Test builds keep the newest three by themselves (`nightly.yml`).
 5. The website picks up the new release by itself within 15 minutes.
 6. Add the new tag to `RELEASES` in `tools/upgrade_fixtures.py` and run
    `python3 tools/upgrade_fixtures.py vx.y.z` on `testing`: it starts that

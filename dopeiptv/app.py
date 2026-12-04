@@ -937,6 +937,8 @@ def main() -> int:
             if e is None:
                 # Its account running out: said from this login's answer.
                 w._expiry_check(pl, auth_ok[0])
+                # A source with no favourites of its own offered another's, once.
+                w._fav_carry_soon(pl)
             elif w._offline_unreached(e):
                 # No network after all (the system did not say so): offline
                 # mode, the downloads shown - never an error to click away.

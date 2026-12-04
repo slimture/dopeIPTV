@@ -272,6 +272,7 @@ files = [
     "dopeiptv/headless.py",
     "dopeiptv/launcher.py",
     "dopeiptv/services/failover.py",
+    "dopeiptv/services/fav_carry.py",
     "dopeiptv/services/search_sources.py",
     "dopeiptv/services/together.py",
     "dopeiptv/services/share.py",

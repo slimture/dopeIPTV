@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "कॉमेडी",
   "fav_icon_moon": "रात",
   "fav_folded": "संक्षिप्त",
-  "fav_unfolded": "विस्तृत"
+  "fav_unfolded": "विस्तृत",
+  "fav_carry_offer": "{source} में {other} के आपके {total} पसंदीदा चैनलों में से {found} हैं। क्या उन्हें उन्हीं फ़ोल्डरों में कॉपी करें?",
+  "fav_carry_offer_all": "{source} में {other} के आपके सभी {total} पसंदीदा चैनल हैं। क्या उन्हें उन्हीं फ़ोल्डरों में कॉपी करें?",
+  "fav_carry_offer_one": "{source} में {other} का आपका पसंदीदा चैनल है। क्या उसे कॉपी करें?",
+  "fav_carry_copy": "कॉपी करें",
+  "fav_carry_done": "{n} पसंदीदा चैनल कॉपी किए गए",
+  "fav_carry_done_one": "1 पसंदीदा चैनल कॉपी किया गया"
 }

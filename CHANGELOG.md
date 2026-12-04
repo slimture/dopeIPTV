@@ -9,6 +9,15 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Added
 
+- A source you add starts with no favourites of its own; when another of
+  your sources has favourite channels, dopeIPTV now offers them once, a
+  little after the new source's first login: "Nordic has 31 of your 34
+  favorite channels from Pirat. Copy them, in the same folders?". Copy
+  files the matching channels - found by their guide id, else their name -
+  into the same folders, with each folder's icon, colour and lock. Only
+  channels the new source's lists show are copied, nothing is asked of the
+  provider for it, and you are never asked twice for one source; never in
+  a kids profile or the demo.
 - Windows ships its own ffmpeg (FFmpeg 9.1, pinned by its checksum), as
   the other builds do: recordings saved as MP4, ClearKey channels that
   rewind, record and cast, a Chromecast's conversions - before, those

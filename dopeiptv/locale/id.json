@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "Komedi",
   "fav_icon_moon": "Malam",
   "fav_folded": "diciutkan",
-  "fav_unfolded": "diperluas"
+  "fav_unfolded": "diperluas",
+  "fav_carry_offer": "{source} punya {found} dari {total} saluran favorit Anda di {other}. Salin ke folder yang sama?",
+  "fav_carry_offer_all": "{source} punya semua {total} saluran favorit Anda di {other}. Salin ke folder yang sama?",
+  "fav_carry_offer_one": "{source} punya saluran favorit Anda di {other}. Salin?",
+  "fav_carry_copy": "Salin",
+  "fav_carry_done": "{n} saluran favorit disalin",
+  "fav_carry_done_one": "1 saluran favorit disalin"
 }

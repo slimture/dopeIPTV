@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "코미디",
   "fav_icon_moon": "밤",
   "fav_folded": "접힘",
-  "fav_unfolded": "펼쳐짐"
+  "fav_unfolded": "펼쳐짐",
+  "fav_carry_offer": "{source}에 {other}의 즐겨찾는 채널 {total}개 중 {found}개가 있습니다. 같은 폴더로 복사할까요?",
+  "fav_carry_offer_all": "{source}에 {other}의 즐겨찾는 채널 {total}개가 모두 있습니다. 같은 폴더로 복사할까요?",
+  "fav_carry_offer_one": "{source}에 {other}의 즐겨찾는 채널이 있습니다. 복사할까요?",
+  "fav_carry_copy": "복사",
+  "fav_carry_done": "즐겨찾는 채널 {n}개를 복사했습니다",
+  "fav_carry_done_one": "즐겨찾는 채널 1개를 복사했습니다"
 }

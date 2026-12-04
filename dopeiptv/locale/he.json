@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "קומדיה",
   "fav_icon_moon": "לילה",
   "fav_folded": "מכווץ",
-  "fav_unfolded": "מורחב"
+  "fav_unfolded": "מורחב",
+  "fav_carry_offer": "ב-{source} יש {found} מתוך {total} הערוצים המועדפים שלך מ-{other}. להעתיק אותם לאותן תיקיות?",
+  "fav_carry_offer_all": "ב-{source} יש את כל {total} הערוצים המועדפים שלך מ-{other}. להעתיק אותם לאותן תיקיות?",
+  "fav_carry_offer_one": "ב-{source} יש את הערוץ המועדף שלך מ-{other}. להעתיק אותו?",
+  "fav_carry_copy": "העתקה",
+  "fav_carry_done": "הועתקו {n} ערוצים מועדפים",
+  "fav_carry_done_one": "הועתק ערוץ מועדף אחד"
 }

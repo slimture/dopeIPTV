@@ -82,6 +82,7 @@ from .mw_commands import _CommandsMixin
 from .mw_box import _BoxMixin
 from .mw_donate import _DonateMixin
 from .mw_context import _ContextMenuMixin
+from .mw_fav_carry import _FavCarryMixin
 from .mw_fav_folders import _FavFoldersMixin
 from .mw_favorites import _FavoritesMixin
 from .mw_follow import _FollowMixin
@@ -165,7 +166,7 @@ class _CloseClock:
 
 
 class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
-                 _ContextMenuMixin, _FavoritesMixin, _FavFoldersMixin, _DetailMixin, _DetailMediaMixin,
+                 _ContextMenuMixin, _FavoritesMixin, _FavFoldersMixin, _FavCarryMixin, _DetailMixin, _DetailMediaMixin,
                  _DetailChannelMixin, _PersonMixin, _RemindersMixin,
                  _BusyMixin, _UpdatesMixin, _SearchMixin, _SidebarMixin,
                  _NavMixin, _SourceLabelMixin, _ShortcutsMixin, _PaletteMixin, _OnboardingMixin, _SortMixin,
@@ -1487,6 +1488,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.refresh_playlist(force=False)
         # Its account running out: said from this login's answer.
         self._expiry_check(pl, auth)
+        # A source with no favourites of its own offered another's, once.
+        self._fav_carry_soon(pl)
         if then is not None:
             then()
 

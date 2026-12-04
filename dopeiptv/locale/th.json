@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "ตลก",
   "fav_icon_moon": "กลางคืน",
   "fav_folded": "ยุบอยู่",
-  "fav_unfolded": "ขยายอยู่"
+  "fav_unfolded": "ขยายอยู่",
+  "fav_carry_offer": "{source} มี {found} จาก {total} ช่องโปรดของคุณใน {other} คัดลอกไปไว้ในโฟลเดอร์เดิมไหม",
+  "fav_carry_offer_all": "{source} มีช่องโปรดของคุณใน {other} ครบทั้ง {total} ช่อง คัดลอกไปไว้ในโฟลเดอร์เดิมไหม",
+  "fav_carry_offer_one": "{source} มีช่องโปรดของคุณใน {other} คัดลอกไหม",
+  "fav_carry_copy": "คัดลอก",
+  "fav_carry_done": "คัดลอกช่องโปรดแล้ว {n} ช่อง",
+  "fav_carry_done_one": "คัดลอกช่องโปรดแล้ว 1 ช่อง"
 }

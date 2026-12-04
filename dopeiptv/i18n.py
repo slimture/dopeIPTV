@@ -1064,6 +1064,12 @@ _STRINGS: dict[str, dict[str, str]] = {
     # The ★ Favourites row of the categories, read out folded or not.
     "fav_folded": {"en": "collapsed"},
     "fav_unfolded": {"en": "expanded"},
+    "fav_carry_offer": {"en": "{source} has {found} of your {total} favorite channels from {other}. Copy them, in the same folders?"},
+    "fav_carry_offer_all": {"en": "{source} has all {total} of your favorite channels from {other}. Copy them, in the same folders?"},
+    "fav_carry_offer_one": {"en": "{source} has your favorite channel from {other}. Copy it?"},
+    "fav_carry_copy": {"en": "Copy"},
+    "fav_carry_done": {"en": "{n} favorite channels copied"},
+    "fav_carry_done_one": {"en": "1 favorite channel copied"},
     "ctx_remove_from_favorites": {"en": "Remove from favorites"},
     "ctx_rename_channel": {"en": "Rename channel…"},
     "ctx_edit_channel": {"en": "Edit channel"},

@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "Comédie",
   "fav_icon_moon": "Nuit",
   "fav_folded": "réduit",
-  "fav_unfolded": "développé"
+  "fav_unfolded": "développé",
+  "fav_carry_offer": "{source} propose {found} de vos {total} chaînes favorites de {other}. Les copier dans les mêmes dossiers ?",
+  "fav_carry_offer_all": "{source} propose vos {total} chaînes favorites de {other}. Les copier dans les mêmes dossiers ?",
+  "fav_carry_offer_one": "{source} propose votre chaîne favorite de {other}. La copier ?",
+  "fav_carry_copy": "Copier",
+  "fav_carry_done": "{n} chaînes favorites copiées",
+  "fav_carry_done_one": "1 chaîne favorite copiée"
 }

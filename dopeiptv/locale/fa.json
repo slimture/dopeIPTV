@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "کمدی",
   "fav_icon_moon": "شب",
   "fav_folded": "جمع‌شده",
-  "fav_unfolded": "باز"
+  "fav_unfolded": "باز",
+  "fav_carry_offer": "{source} ‏{found} کانال از {total} کانال مورد علاقهٔ شما در {other} را دارد. در همان پوشه‌ها کپی شوند؟",
+  "fav_carry_offer_all": "{source} همهٔ {total} کانال مورد علاقهٔ شما در {other} را دارد. در همان پوشه‌ها کپی شوند؟",
+  "fav_carry_offer_one": "{source} کانال مورد علاقهٔ شما در {other} را دارد. کپی شود؟",
+  "fav_carry_copy": "کپی",
+  "fav_carry_done": "{n} کانال مورد علاقه کپی شد",
+  "fav_carry_done_one": "۱ کانال مورد علاقه کپی شد"
 }

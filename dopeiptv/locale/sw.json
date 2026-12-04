@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "Vichekesho",
   "fav_icon_moon": "Usiku",
   "fav_folded": "imekunjwa",
-  "fav_unfolded": "imefunguliwa"
+  "fav_unfolded": "imefunguliwa",
+  "fav_carry_offer": "{source} ina chaneli {found} kati ya chaneli zako {total} unazopenda kutoka {other}. Zinakili kwenye folda zilezile?",
+  "fav_carry_offer_all": "{source} ina chaneli zako zote {total} unazopenda kutoka {other}. Zinakili kwenye folda zilezile?",
+  "fav_carry_offer_one": "{source} ina chaneli yako unayoipenda kutoka {other}. Inakili?",
+  "fav_carry_copy": "Nakili",
+  "fav_carry_done": "Chaneli {n} unazopenda zimenakiliwa",
+  "fav_carry_done_one": "Chaneli 1 unayoipenda imenakiliwa"
 }

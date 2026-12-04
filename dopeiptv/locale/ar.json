@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "كوميديا",
   "fav_icon_moon": "ليل",
   "fav_folded": "مطوي",
-  "fav_unfolded": "موسّع"
+  "fav_unfolded": "موسّع",
+  "fav_carry_offer": "يضم {source} ‏{found} من قنواتك المفضلة البالغ عددها {total} في {other}. هل تريد نسخها في المجلدات نفسها؟",
+  "fav_carry_offer_all": "يضم {source} جميع قنواتك المفضلة البالغ عددها {total} في {other}. هل تريد نسخها في المجلدات نفسها؟",
+  "fav_carry_offer_one": "يضم {source} قناتك المفضلة في {other}. هل تريد نسخها؟",
+  "fav_carry_copy": "نسخ",
+  "fav_carry_done": "تم نسخ القنوات المفضلة: {n}",
+  "fav_carry_done_one": "تم نسخ قناة مفضلة واحدة"
 }

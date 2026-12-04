@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "Comedy",
   "fav_icon_moon": "Nacht",
   "fav_folded": "eingeklappt",
-  "fav_unfolded": "ausgeklappt"
+  "fav_unfolded": "ausgeklappt",
+  "fav_carry_offer": "{source} hat {found} deiner {total} Lieblingssender aus {other}. In dieselben Ordner kopieren?",
+  "fav_carry_offer_all": "{source} hat alle {total} deiner Lieblingssender aus {other}. In dieselben Ordner kopieren?",
+  "fav_carry_offer_one": "{source} hat deinen Lieblingssender aus {other}. Kopieren?",
+  "fav_carry_copy": "Kopieren",
+  "fav_carry_done": "{n} Lieblingssender kopiert",
+  "fav_carry_done_one": "1 Lieblingssender kopiert"
 }

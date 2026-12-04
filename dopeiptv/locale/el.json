@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "Κωμωδία",
   "fav_icon_moon": "Νύχτα",
   "fav_folded": "συμπτυγμένο",
-  "fav_unfolded": "αναπτυγμένο"
+  "fav_unfolded": "αναπτυγμένο",
+  "fav_carry_offer": "Το {source} έχει {found} από τα {total} αγαπημένα σας κανάλια του {other}. Να αντιγραφούν στους ίδιους φακέλους;",
+  "fav_carry_offer_all": "Το {source} έχει και τα {total} αγαπημένα σας κανάλια του {other}. Να αντιγραφούν στους ίδιους φακέλους;",
+  "fav_carry_offer_one": "Το {source} έχει το αγαπημένο σας κανάλι του {other}. Να αντιγραφεί;",
+  "fav_carry_copy": "Αντιγραφή",
+  "fav_carry_done": "Αντιγράφηκαν {n} αγαπημένα κανάλια",
+  "fav_carry_done_one": "Αντιγράφηκε 1 αγαπημένο κανάλι"
 }

@@ -104,6 +104,9 @@ OWN_KEYS = frozenset({
     # listed (core/fav_look.py), and which places' ★ Favourites are folded
     # away (ui/mw_fav_folders.py).
     "fav_folder_order", "fav_cat_folded",
+    # The sources each person was offered another's favourite channels for
+    # (services/fav_carry.py): asked once per source and profile.
+    "fav_carry_offered",
     # Where each person left off: the app opens there (core/places.py) - and
     # on their last channel, when they want it so (core/start_channel.py).
     "last_place", "last_list_place", "start_last_channel",

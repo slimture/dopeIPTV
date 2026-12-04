@@ -322,6 +322,23 @@ class FavoriteStore:
             items.append(item)
         self._save()
 
+    def add_all(self, found: Any) -> int:
+        """Every row of *found* (folder -> rows) filed in its folder, each
+        once there, saved once; how many were new."""
+        added = 0
+        for group, rows in found.items():
+            items = self.groups.setdefault(str(group), [])
+            have = {x.get(self.id_key) for x in items}
+            for item in rows:
+                ident = item.get(self.id_key) if isinstance(item, dict) else None
+                if ident is None or ident in have:
+                    continue
+                have.add(ident)
+                items.append(item)
+                added += 1
+        self._save()
+        return added
+
     def remove(self, ident: Any, group: str | None = None) -> None:
         for g in ([group] if group else list(self.groups)):
             if g not in self.groups:

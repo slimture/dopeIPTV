@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "Комедія",
   "fav_icon_moon": "Ніч",
   "fav_folded": "згорнуто",
-  "fav_unfolded": "розгорнуто"
+  "fav_unfolded": "розгорнуто",
+  "fav_carry_offer": "У {source} є {found} з ваших {total} улюблених каналів із {other}. Скопіювати їх у ті самі папки?",
+  "fav_carry_offer_all": "У {source} є всі ваші улюблені канали з {other} ({total}). Скопіювати їх у ті самі папки?",
+  "fav_carry_offer_one": "У {source} є ваш улюблений канал із {other}. Скопіювати його?",
+  "fav_carry_copy": "Копіювати",
+  "fav_carry_done": "Скопійовано улюблених каналів: {n}",
+  "fav_carry_done_one": "Скопійовано 1 улюблений канал"
 }

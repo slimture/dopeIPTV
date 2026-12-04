@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "Komedija",
   "fav_icon_moon": "Noć",
   "fav_folded": "skupljeno",
-  "fav_unfolded": "prošireno"
+  "fav_unfolded": "prošireno",
+  "fav_carry_offer": "{source} ima {found} od vaših {total} omiljenih kanala iz {other}. Kopirati ih u iste fascikle?",
+  "fav_carry_offer_all": "{source} ima svih {total} vaših omiljenih kanala iz {other}. Kopirati ih u iste fascikle?",
+  "fav_carry_offer_one": "{source} ima vaš omiljeni kanal iz {other}. Kopirati ga?",
+  "fav_carry_copy": "Kopiraj",
+  "fav_carry_done": "Kopirano omiljenih kanala: {n}",
+  "fav_carry_done_one": "Kopiran 1 omiljeni kanal"
 }

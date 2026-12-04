@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "Komedia",
   "fav_icon_moon": "Noc",
   "fav_folded": "zwinięte",
-  "fav_unfolded": "rozwinięte"
+  "fav_unfolded": "rozwinięte",
+  "fav_carry_offer": "{source} ma {found} z Twoich {total} ulubionych kanałów z {other}. Skopiować je do tych samych folderów?",
+  "fav_carry_offer_all": "{source} ma wszystkie Twoje ulubione kanały z {other} ({total}). Skopiować je do tych samych folderów?",
+  "fav_carry_offer_one": "{source} ma Twój ulubiony kanał z {other}. Skopiować go?",
+  "fav_carry_copy": "Kopiuj",
+  "fav_carry_done": "Skopiowano ulubione kanały: {n}",
+  "fav_carry_done_one": "Skopiowano 1 ulubiony kanał"
 }

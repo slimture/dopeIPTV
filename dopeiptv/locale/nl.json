@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "Comedy",
   "fav_icon_moon": "Nacht",
   "fav_folded": "ingeklapt",
-  "fav_unfolded": "uitgeklapt"
+  "fav_unfolded": "uitgeklapt",
+  "fav_carry_offer": "{source} heeft {found} van je {total} favoriete zenders uit {other}. Kopiëren naar dezelfde mappen?",
+  "fav_carry_offer_all": "{source} heeft al je {total} favoriete zenders uit {other}. Kopiëren naar dezelfde mappen?",
+  "fav_carry_offer_one": "{source} heeft je favoriete zender uit {other}. Kopiëren?",
+  "fav_carry_copy": "Kopiëren",
+  "fav_carry_done": "{n} favoriete zenders gekopieerd",
+  "fav_carry_done_one": "1 favoriete zender gekopieerd"
 }

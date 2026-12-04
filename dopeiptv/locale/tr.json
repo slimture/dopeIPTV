@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "Komedi",
   "fav_icon_moon": "Gece",
   "fav_folded": "daraltıldı",
-  "fav_unfolded": "genişletildi"
+  "fav_unfolded": "genişletildi",
+  "fav_carry_offer": "{source}, {other} kaynağındaki {total} favori kanalınızdan {found} tanesine sahip. Aynı klasörlere kopyalansın mı?",
+  "fav_carry_offer_all": "{source}, {other} kaynağındaki {total} favori kanalınızın hepsine sahip. Aynı klasörlere kopyalansın mı?",
+  "fav_carry_offer_one": "{source}, {other} kaynağındaki favori kanalınıza sahip. Kopyalansın mı?",
+  "fav_carry_copy": "Kopyala",
+  "fav_carry_done": "{n} favori kanal kopyalandı",
+  "fav_carry_done_one": "1 favori kanal kopyalandı"
 }

@@ -3519,5 +3519,11 @@
   "fav_icon_smile": "Komedi",
   "fav_icon_moon": "Natt",
   "fav_folded": "infälld",
-  "fav_unfolded": "utfälld"
+  "fav_unfolded": "utfälld",
+  "fav_carry_offer": "{source} har {found} av dina {total} favoritkanaler från {other}. Kopiera dem, i samma mappar?",
+  "fav_carry_offer_all": "{source} har alla dina {total} favoritkanaler från {other}. Kopiera dem, i samma mappar?",
+  "fav_carry_offer_one": "{source} har din favoritkanal från {other}. Kopiera den?",
+  "fav_carry_copy": "Kopiera",
+  "fav_carry_done": "{n} favoritkanaler kopierade",
+  "fav_carry_done_one": "1 favoritkanal kopierad"
 }
