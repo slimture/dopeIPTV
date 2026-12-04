@@ -49,7 +49,9 @@ KEY_OPTIONS = ("cenc_decryption_keys", "cenc_decryption_key", "decryption_keys",
 _lock = threading.Lock()
 _by_url: dict[str, Extras] = {}
 _used: set[Extras] = set()
-_fetched: dict[str, tuple[float, tuple[tuple[str, str], ...]]] = {}
+#: What a key server gave, by the address and the key server: two channels
+#: of one address with servers of their own never take each other's keys.
+_fetched: dict[tuple[str, str], tuple[float, tuple[tuple[str, str], ...]]] = {}
 _full_said = False
 _hide_protected = False
 
@@ -75,9 +77,11 @@ def note(url: str, extras: Extras | None) -> None:
 def forget(urls: Any) -> None:
     """The extras of *urls* gone (a list read anew)."""
     with _lock:
-        for u in urls or ():
+        gone = set(urls or ())
+        for u in gone:
             _by_url.pop(u, None)
-            _fetched.pop(u, None)
+        for k in [k for k in _fetched if k[0] in gone]:
+            del _fetched[k]
 
 
 def of(url: str, use: bool = False) -> Extras | None:
@@ -193,7 +197,7 @@ def keys_for(url: str, extras: Extras | None = None) -> tuple[tuple[str, str], .
     if e.keys:
         return e.keys
     with _lock:
-        got = _fetched.get(url)
+        got = _fetched.get((url, e.license_url))
     if got is not None and time.monotonic() - got[0] < LICENSE_KEEP_S:
         return got[1]
     return ()
@@ -373,7 +377,7 @@ def fetch_license(url: str, extras: Extras | None = None, http: Any = None,
         return ()
     _keep_secret([k for _kid, k in keys])
     with _lock:
-        _fetched[url] = (time.monotonic(), keys)
+        _fetched[(url, e.license_url)] = (time.monotonic(), keys)
     return keys
 
 

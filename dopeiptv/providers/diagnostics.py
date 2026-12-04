@@ -177,6 +177,9 @@ def body_reason(url: str, data: bytes) -> str | None:
     if ts_scramble.sync_offset(data) >= 0:
         return tr("diag_scrambled_stream") if ts_scramble.verdict(data) is True else None
     text = data.decode("utf-8", "replace")
+    from ..core import media_check
+    if "<MPD" in text and media_check.player_reads("dash") is False:
+        return tr("diag_no_dash")
     keys = stream_extras.keys_for(url)
     extras = stream_extras.of(url)
     drm = manifest_drm(text)

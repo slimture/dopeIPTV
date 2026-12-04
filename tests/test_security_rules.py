@@ -537,6 +537,7 @@ OWN_PROGRAMS = {
     "core/platform_macos.py": (None, "caffeinate"),
     "core/platform_windows.py": (None, "PowerShell for the Start menu's shortcut"),
     "core/power_off.py": (None, "the system's own command that powers the computer off"),
+    "core/media_check.py": (None, "ffmpeg asked which formats it reads - no address"),
     "core/rec_extras.py": (None, "the command the person wrote, run after a recording"),
     "core/rec_mp4.py": (None, "ffmpeg on a recording's file"),
     "core/decrypt_here.py": ("stream_refusal", "ffmpeg on an encrypted channel the app decrypts "

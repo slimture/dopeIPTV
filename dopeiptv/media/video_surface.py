@@ -132,6 +132,10 @@ def build_core(owner, tuned: bool = False):
     # terminal), then apply the rest tolerantly below.
     log.info("Creating mpv instance...")
     core = _create_core()
+    # What this player can read, once: a channel of a kind it cannot is
+    # said so, not "unsupported format" (core/media_check.py).
+    from ..core import media_check
+    media_check.note_player(core)
     # Best-effort options. Some minimal libmpv builds (notably the one
     # compiled inside our Flatpak) don't implement every option - e.g.
     # 'osc'. Passing them all to the constructor makes ONE unknown

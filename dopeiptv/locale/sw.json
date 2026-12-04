@@ -3474,6 +3474,7 @@
   "diag_protected": "Chaneli hii imelindwa kwa {drm}, ambayo vicheza video vyenye leseni pekee vinaweza kufungua - dopeIPTV haiwezi kuicheza.",
   "diag_no_key": "Chaneli hii imesimbwa kwa ClearKey, na orodha ya kucheza haitoi ufunguo wake.",
   "diag_key_mismatch": "Funguo za chaneli hii haziendani na mtiririko wake - huenda funguo za orodha ya kucheza zimepitwa na wakati.",
+  "diag_no_dash": "Chaneli hii ni mtiririko wa DASH (.mpd), na kicheza video cha nakala hii ya dopeIPTV kilijengwa bila kisomaji cha DASH, kwa hiyo hakiwezi kuifungua.",
   "diag_license_failed": "Seva ya funguo ya chaneli haikutoa funguo - jaribu tena baadaye, au muulize mtoa huduma wako.",
   "diag_scrambled_stream": "Mtiririko wa chaneli hii umesimbwa, na hakuna ufunguo wake unaojulikana - hauwezi kuchezwa hapa.",
   "cast_err_clearkey": "Chaneli iliyosimbwa hutumwa kwa Chromecast kutoka kwenye programu: icheze hapa kwanza, kisha uitume.",

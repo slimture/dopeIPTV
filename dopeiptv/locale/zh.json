@@ -3474,6 +3474,7 @@
   "diag_protected": "此频道受 {drm} 保护，只有获得授权的播放器才能打开——dopeIPTV 无法播放。",
   "diag_no_key": "此频道使用 ClearKey 加密，而播放列表没有提供它的密钥。",
   "diag_key_mismatch": "此频道的密钥与其流不匹配——播放列表中的密钥可能已过期。",
+  "diag_no_dash": "此频道是 DASH 流（.mpd），而这份 dopeIPTV 的播放器在构建时没有 DASH 读取器，因此无法打开它。",
   "diag_license_failed": "此频道的密钥服务器没有给出密钥——请稍后再试，或咨询你的提供商。",
   "diag_scrambled_stream": "此频道的流已加密，且没有已知的密钥——无法在这里播放。",
   "cast_err_clearkey": "加密频道由本应用发送到 Chromecast：请先在这里播放，然后再投屏。",

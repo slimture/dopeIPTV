@@ -3474,6 +3474,7 @@
   "diag_protected": "Ovaj kanal je zaštićen sa {drm}, koji mogu da otvore samo licencirani plejeri - dopeIPTV ne može da ga pusti.",
   "diag_no_key": "Ovaj kanal je šifrovan ClearKey zaštitom, a plejlista ne daje ključ za njega.",
   "diag_key_mismatch": "Ključevi ovog kanala ne odgovaraju njegovom strimu - ključevi iz plejliste su možda zastareli.",
+  "diag_no_dash": "Ovaj kanal je DASH strim (.mpd), a plejer ove kopije dopeIPTV-a napravljen je bez DASH čitača, pa ne može da ga otvori.",
   "diag_license_failed": "Server ključeva kanala nije dao ključeve - pokušajte kasnije ili pitajte provajdera.",
   "diag_scrambled_stream": "Strim ovog kanala je šifrovan i nijedan ključ za njega nije poznat - ovde ne može da se pusti.",
   "cast_err_clearkey": "Šifrovani kanal ide na Chromecast iz aplikacije: prvo ga pustite ovde, pa ga onda prebacite.",

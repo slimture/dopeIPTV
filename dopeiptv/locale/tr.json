@@ -3474,6 +3474,7 @@
   "diag_protected": "Bu kanal, yalnızca lisanslı oynatıcıların açabildiği {drm} ile korunuyor; dopeIPTV bunu oynatamaz.",
   "diag_no_key": "Bu kanal ClearKey ile şifrelenmiş ve oynatma listesi bunun için bir anahtar vermiyor.",
   "diag_key_mismatch": "Bu kanalın anahtarları yayınına uymuyor; oynatma listesindeki anahtarlar eskimiş olabilir.",
+  "diag_no_dash": "Bu kanal bir DASH akışı (.mpd) ve bu dopeIPTV kopyasının oynatıcısı DASH okuyucusu olmadan derlendi, bu yüzden onu açamıyor.",
   "diag_license_failed": "Kanalın anahtar sunucusu anahtar vermedi; daha sonra yeniden deneyin ya da sağlayıcınıza sorun.",
   "diag_scrambled_stream": "Bu kanalın yayını şifreli ve bilinen bir anahtarı yok; burada oynatılamaz.",
   "cast_err_clearkey": "Şifreli bir kanal uygulamadan Chromecast'e gider: önce burada oynatın, sonra yansıtın.",

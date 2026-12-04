@@ -189,6 +189,7 @@ def test_only_the_intel_mac_build_leaves_zeroconfs_speed_ups_out():
     # its Cython speed-ups cost minutes for nothing a person would notice.
     mac = RELEASE.split("\n  macos-dmg:\n", 1)[1]
     step = mac.split("      - name: Python build deps\n", 1)[1].split("      - name: ", 1)[0]
-    intel = step.split('if [ "${{ matrix.deps }}" = conda ]; then', 1)[1].split("\n          fi\n", 1)[0]
+    # Both Macs take conda-forge's libraries now: the Intel leg is told by its arch.
+    intel = step.split('if [ "${{ matrix.arch }}" = x86_64 ]; then', 1)[1].split("\n          fi\n", 1)[0]
     assert "export SKIP_CYTHON=1" in intel
     assert RELEASE.count("SKIP_CYTHON") == 1

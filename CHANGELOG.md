@@ -9,6 +9,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Added
 
+- Windows ships its own ffmpeg (FFmpeg 9.1, pinned by its checksum), as
+  the other builds do: recordings saved as MP4, ClearKey channels that
+  rewind, record and cast, a Chromecast's conversions - before, those
+  waited for an ffmpeg you installed yourself. Windows on ARM runs the
+  same program.
+
 - Favorites you arrange yourself. Each folder can have an icon - one of
   twenty drawn ones, or an emoji - and a color, set with its name and
   lock in one Edit folder… window. The folders keep the order you give
@@ -92,6 +98,19 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   line sets them apart from the provider's categories.
 
 ### Fixed
+
+- DASH channels (.mpd) play on Apple Silicon Macs. That build took its
+  ffmpeg and player from Homebrew, whose FFmpeg has no DASH reader, so no
+  .mpd channel played there - ClearKey's included - and the app said only
+  "unsupported format". It is built like the Intel Mac now, with
+  conda-forge's FFmpeg, and runs on macOS 14 again. Every build now checks
+  that its player and ffmpeg read DASH, HLS, MP4 and MPEG-TS, and stops if
+  one does not; a player without a DASH reader says so in plain words.
+- Two channels of one playlist at the same address with other ClearKey
+  keys no longer take each other's keys, and the keys a key server gives
+  belong to that server. When ffmpeg cannot read an encrypted channel, the
+  log says what ffmpeg said, and an ffmpeg without the stream's reader is
+  not tried at all.
 
 - Local files shows the covers of a big folder quickly (#67; thanks to
   donchi40). Folders view read every subfolder again for its picture each

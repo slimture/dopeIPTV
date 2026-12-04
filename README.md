@@ -105,7 +105,7 @@ General**. [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever) and
 AppImageLauncher do the same job if you prefer to manage it yourself.)
 
 **macOS** — two `.dmg` files: `macOS-arm64` for Apple Silicon (M-series,
-macOS 15 or later) and `macOS-x86_64` for Intel Macs (macOS 14 or later).
+macOS 14 or later) and `macOS-x86_64` for Intel Macs (macOS 14 or later).
 Not sure which Mac you have? Apple menu → About This Mac. (From 1.2.11 to
 1.3.0 there was no Intel build; it came back in 1.4.0, built with mpv and
 ffmpeg from conda-forge after Homebrew stopped building binary packages

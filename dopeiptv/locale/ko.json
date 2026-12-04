@@ -3474,6 +3474,7 @@
   "diag_protected": "이 채널은 {drm}(으)로 보호되어 있어 라이선스가 있는 플레이어만 열 수 있습니다. dopeIPTV에서는 재생할 수 없습니다.",
   "diag_no_key": "이 채널은 ClearKey로 암호화되어 있지만 재생 목록에 키가 없습니다.",
   "diag_key_mismatch": "이 채널의 키가 스트림과 맞지 않습니다. 재생 목록의 키가 오래되었을 수 있습니다.",
+  "diag_no_dash": "이 채널은 DASH 스트림(.mpd)인데, 이 dopeIPTV의 플레이어는 DASH 읽기 기능 없이 빌드되어 열 수 없습니다.",
   "diag_license_failed": "채널의 키 서버가 키를 주지 않았습니다. 나중에 다시 시도하거나 제공업체에 문의하세요.",
   "diag_scrambled_stream": "이 채널의 스트림은 암호화되어 있으며 알려진 키가 없습니다. 여기서는 재생할 수 없습니다.",
   "cast_err_clearkey": "암호화된 채널은 앱에서 Chromecast로 보내집니다. 먼저 여기서 재생한 다음 캐스트하세요.",

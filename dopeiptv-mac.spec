@@ -24,8 +24,8 @@ VERSION = os.environ.get("DOPEIPTV_VERSION", "0.0.0")
 
 
 def _find_ffmpeg():
-    # DOPEIPTV_FFMPEG: the Intel build's ffmpeg from conda-forge, which is
-    # not on PATH (see release.yml).
+    # DOPEIPTV_FFMPEG: the build's ffmpeg from conda-forge, which is not on
+    # PATH (see release.yml).
     exe = os.environ.get("DOPEIPTV_FFMPEG") or shutil.which("ffmpeg")
     return [(exe, ".")] if exe and os.path.exists(exe) else []
 
@@ -172,9 +172,8 @@ coll = COLLECT(
 #   CFBundleShortVersionString / CFBundleVersion - shown in About and Finder.
 #   LSMinimumSystemVersion - the oldest macOS this build runs on, so Finder
 #     refuses an older one instead of the app failing: release.yml names it
-#     per build (DOPEIPTV_MACOS_MIN, its matrix's macos_min - 15.0 for Apple
-#     Silicon, whose Homebrew bottles are macOS 15's, 14.0 for Intel, which
-#     PyQt6's wheel needs); 11.0 for a build made elsewhere, as before.
+#     per build (DOPEIPTV_MACOS_MIN, its matrix's macos_min - 14.0 for both,
+#     which PyQt6's Qt needs); 11.0 for a build made elsewhere, as before.
 #   NSHighResolutionCapable - Retina rendering (mandatory on modern macOS).
 app = BUNDLE(
     coll,

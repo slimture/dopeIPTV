@@ -66,6 +66,16 @@ def _libmpv_licenses():
 
 
 def _find_ffmpeg_win():
+    """ffmpeg.exe beside the app: DOPEIPTV_FFMPEG, the one packaging/
+    build-inputs.json names (release.yml fetches it by its SHA-256) - it
+    records, decrypts a ClearKey channel into the rewind buffer, converts
+    for a TV. A build that names one and has none stops; a local build
+    without one takes the PATH's, or ships none."""
+    named = os.environ.get("DOPEIPTV_FFMPEG")
+    if named:
+        if not os.path.isfile(named):
+            raise SystemExit(f"DOPEIPTV_FFMPEG={named}: no such file")
+        return [(named, ".")]
     exe = shutil.which("ffmpeg") or shutil.which("ffmpeg.exe")
     if exe:
         return [(exe, ".")]

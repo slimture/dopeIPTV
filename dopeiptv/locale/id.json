@@ -3474,6 +3474,7 @@
   "diag_protected": "Saluran ini dilindungi {drm}, yang hanya bisa dibuka pemutar berlisensi - dopeIPTV tidak bisa memutarnya.",
   "diag_no_key": "Saluran ini dienkripsi dengan ClearKey, dan playlist tidak memberikan kuncinya.",
   "diag_key_mismatch": "Kunci saluran ini tidak cocok dengan streamnya - kunci di playlist mungkin sudah usang.",
+  "diag_no_dash": "Saluran ini adalah stream DASH (.mpd), dan pemutar salinan dopeIPTV ini dibuat tanpa pembaca DASH, jadi tidak bisa membukanya.",
   "diag_license_failed": "Server kunci saluran tidak memberikan kunci - coba lagi nanti, atau tanyakan penyedia Anda.",
   "diag_scrambled_stream": "Stream saluran ini dienkripsi, dan kuncinya tidak diketahui - tidak bisa diputar di sini.",
   "cast_err_clearkey": "Saluran terenkripsi dikirim ke Chromecast dari aplikasi: putar dulu di sini, lalu cast.",

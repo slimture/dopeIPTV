@@ -3474,6 +3474,7 @@
   "diag_protected": "Ten kanał jest chroniony przez {drm}, który otwierają tylko licencjonowane odtwarzacze - dopeIPTV nie może go odtworzyć.",
   "diag_no_key": "Ten kanał jest zaszyfrowany przez ClearKey, a lista odtwarzania nie podaje do niego klucza.",
   "diag_key_mismatch": "Klucze tego kanału nie pasują do jego strumienia - klucze z listy odtwarzania mogą być nieaktualne.",
+  "diag_no_dash": "Ten kanał to strumień DASH (.mpd), a odtwarzacz tej kopii dopeIPTV zbudowano bez czytnika DASH, więc nie może go otworzyć.",
   "diag_license_failed": "Serwer kluczy kanału nie podał kluczy - spróbuj później albo zapytaj dostawcę.",
   "diag_scrambled_stream": "Strumień tego kanału jest zaszyfrowany i nie jest znany klucz do niego - nie można go tu odtworzyć.",
   "cast_err_clearkey": "Zaszyfrowany kanał trafia na Chromecasta z aplikacji: najpierw włącz go tutaj, potem przesyłaj.",

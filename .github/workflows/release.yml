@@ -843,14 +843,13 @@ jobs:
             *.deb
 
   # -------------------------------------------------- macOS .app + .dmg ---
-  # Apple Silicon (macos-15, arm64) with Homebrew's mpv, and Intel
-  # (macos-15-intel, x86_64) with conda-forge's - see the matrix below.
+  # Apple Silicon (macos-15, arm64) and Intel (macos-15-intel, x86_64), both
+  # with conda-forge's libraries and a libmpv built here - see the matrix
+  # below.
   #
-  # Nothing here sets a deployment target, so the minimum macOS a .dmg
-  # supports follows the runner it was built on (Homebrew bottles are built
-  # per OS version, so pinning the target alone would not buy compatibility
-  # back). That floor is macOS 15 for Apple Silicon; each leg names its own
-  # (macos_min), which the .app's Info.plist carries (dopeiptv-mac.spec).
+  # The oldest macOS a .dmg runs on is what its libraries and PyQt6's Qt
+  # need: macOS 14 for both. Each leg names its own (macos_min), which the
+  # .app's Info.plist carries (dopeiptv-mac.spec).
   #
   # Signed with Solecraft AB's Developer ID and notarised by Apple, so the
   # .dmg opens like any app from the web - when the repository has the
@@ -878,24 +877,33 @@ jobs:
           # 2026-10-05, gone entirely on 2026-11-02. Moved before it could
           # do what macos-13 did to 1.2.8 - fail quietly and drop a .dmg
           # from the release without anyone noticing.
+          #
+          # Both Macs take ffmpeg and every library libmpv needs from
+          # conda-forge, into an environment of their own (never on PATH -
+          # it has a Python of its own, which would shadow setup-python's);
+          # libmpv itself is built from mpv's source against them
+          # (conda-forge's own is broken for embedding), and the spec
+          # bundles libmpv and ffmpeg from there.
+          #
+          # Apple Silicon took Homebrew's mpv and ffmpeg until 1.7.2, whose
+          # ffmpeg has no DASH reader (its formula builds without libxml2):
+          # no .mpd channel played on an M-series Mac, ClearKey's included.
+          # conda-forge builds FFmpeg with libxml2 and the DASH reader, and
+          # --self-check now fails a build that has none.
           - runner: macos-15
             arch: arm64
-            deps: brew
+            deps: conda
             experimental: false
             # The oldest macOS the .dmg runs on, its Info.plist's
-            # LSMinimumSystemVersion (Finder refuses an older one): the
-            # Homebrew bottles bundled here are built for macOS 15 (above).
-            macos_min: '15.0'
+            # LSMinimumSystemVersion (Finder refuses an older one): conda-
+            # forge's libraries and libmpv (built for 11.0 below) run on
+            # older ones; PyQt6's wheels need macOS 14 (docs/MAINTAINING.md).
+            macos_min: '14.0'
           #
-          # Intel, back with conda-forge. Homebrew moved macOS x86_64 to
-          # Tier 3 in September 2026 - no CI, no new bottles: "brew install
-          # mpv" answers "no bottle available", which is why 1.2.11 dropped
-          # this .dmg. conda-forge still builds osx-64 packages: ffmpeg and
-          # every library libmpv needs come from there, into an environment
-          # of its own (never on PATH - it has a Python of its own, which
-          # would shadow setup-python's); libmpv itself is built from mpv's
-          # source against them (conda-forge's own is broken for
-          # embedding), and the spec bundles libmpv and ffmpeg from there. macos-15-intel is there until Aug
+          # Intel: Homebrew moved macOS x86_64 to Tier 3 in September 2026 -
+          # no CI, no new bottles: "brew install mpv" answers "no bottle
+          # available", which is why 1.2.11 dropped this .dmg. conda-forge
+          # still builds osx-64 packages. macos-15-intel is there until Aug
           # 2027; Apple has said Tahoe 26 is the last macOS for Intel.
           - runner: macos-15-intel
             arch: x86_64
@@ -1009,21 +1017,12 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6.3.0
         with:
           python-version: '3.12'
-      - name: System deps (mpv, ffmpeg, create-dmg)
-        if: matrix.deps == 'brew'
-        run: |
-          brew update
-          brew install mpv create-dmg
-          # A plain ffmpeg. There used to be a build from source here for
-          # libass, because a text subtitle had to be drawn into the picture
-          # and only libass could do it. That is gone: a text subtitle now
-          # travels to the receiver as a WebVTT rendition beside the picture,
-          # which any ffmpeg writes, and a picture-based one is drawn with
-          # overlay, which every build has. The check that followed went with
-          # it - there is nothing left for it to guarantee.
-          brew install ffmpeg
-      - name: System deps from conda-forge, libmpv built here (Intel)
+      - name: System deps from conda-forge, libmpv built here
         if: matrix.deps == 'conda'
+        env:
+          # micromamba for this Mac's CPU, as packaging/build-inputs.json
+          # names it.
+          MM_INPUT: micromamba-osx-${{ matrix.arch == 'arm64' && 'arm64' || '64' }}
         run: |
           # micromamba alone, into the runner's temp dir: an environment with
           # conda-forge's mpv - for the libraries libmpv needs, at versions
@@ -1033,7 +1032,7 @@ jobs:
           mkdir -p "$MM"
           # micromamba as packaging/build-inputs.json names it (conda-forge's
           # own package, checked by its SHA-256 - tools/build_inputs.py).
-          python3 tools/build_inputs.py fetch micromamba-osx-64 "${RUNNER_TEMP}/micromamba.tar.bz2"
+          python3 tools/build_inputs.py fetch "$MM_INPUT" "${RUNNER_TEMP}/micromamba.tar.bz2"
           tar -xjf "${RUNNER_TEMP}/micromamba.tar.bz2" -C "$MM" bin/micromamba
           ENVDIR="${RUNNER_TEMP}/mpvenv"
           MAMBA_ROOT_PREFIX="$MM/root" "$MM/bin/micromamba" create -y \
@@ -1100,7 +1099,7 @@ jobs:
           brew install create-dmg
       - name: Python build deps
         run: |
-          if [ "${{ matrix.deps }}" = conda ]; then
+          if [ "${{ matrix.arch }}" = x86_64 ]; then
             # PyObjC 13.0's CoreMedia for Intel binds a C function to macOS
             # 26's libswiftCoreMedia and does not load on macOS 15 - AirPlay
             # and the media controls with it (--self-check). The Intel build
@@ -1142,7 +1141,7 @@ jobs:
           DOPEIPTV_ICNS: ${{ github.workspace }}/build/dopeiptv.icns
           DOPEIPTV_MACOS_MIN: ${{ matrix.macos_min }}
         run: pyinstaller --noconfirm dopeiptv-mac.spec   # -> dist/dopeIPTV.app
-      - name: Make libmpv and ffmpeg self-contained (Intel)
+      - name: Make libmpv and ffmpeg self-contained
         if: matrix.deps == 'conda'
         # conda-forge's libraries find each other through @rpath; this copies
         # in what the bundle lacks and points every reference inside it.
@@ -1731,6 +1730,19 @@ jobs:
         id: v
         shell: bash
         run: echo "version=$(python -c 'import dopeiptv;print(dopeiptv.VERSION)')" >> "$GITHUB_OUTPUT"
+      - name: Fetch ffmpeg.exe
+        shell: bash
+        run: |
+          # The ffmpeg packaging/build-inputs.json names, by its SHA-256:
+          # FFmpeg 9.1 with its DASH reader (libxml2) and TLS. It records,
+          # decrypts a ClearKey channel into the rewind buffer and converts
+          # for a TV, as the other builds' own ffmpeg does - before 1.7.3
+          # Windows shipped none and those waited for one on the PATH. The
+          # ARM build ships the same x64 program: Windows 11 on ARM runs it
+          # emulated, and it copies streams rather than decoding them.
+          mkdir -p ffmpeg-win
+          python tools/build_inputs.py fetch ffmpeg-windows ffmpeg-win/ffmpeg.exe
+          echo "DOPEIPTV_FFMPEG=${GITHUB_WORKSPACE}/ffmpeg-win/ffmpeg.exe" >> "$GITHUB_ENV"
       - name: PyInstaller bundle
         shell: bash
         env:
@@ -1752,12 +1764,13 @@ jobs:
       - name: Audit - what the shipped DLLs import
         shell: bash
         run: |
-          # Every DLL that mpv-2.dll (and the loader) imports must be either
-          # Windows' own or in the bundle beside it. The self-check below
-          # cannot tell: mpv-2.dll loads on this runner whatever the image
-          # happens to have installed. Reading the import tables can.
+          # Every DLL that mpv-2.dll, the loader and ffmpeg.exe import must
+          # be either Windows' own or in the bundle beside it. The self-check
+          # below cannot tell: mpv-2.dll loads on this runner whatever the
+          # image happens to have installed. Reading the import tables can.
           python tools/win_dll_audit.py \
-            dist/dopeiptv/_internal/mpv-2.dll dist/dopeiptv/_internal/vulkan-1.dll
+            dist/dopeiptv/_internal/mpv-2.dll dist/dopeiptv/_internal/vulkan-1.dll \
+            dist/dopeiptv/_internal/ffmpeg.exe
       - name: Smoke test - self-check the frozen exe (libmpv + languages + media controls)
         shell: pwsh
         run: |

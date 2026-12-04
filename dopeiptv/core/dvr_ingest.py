@@ -272,6 +272,11 @@ class Ingest:
         self.url = url
         self.store = store
         self._open = opener or self._default_open
+        # The channel's own headers and keys as it was opened (core/
+        # stream_extras.py keeps them by address, so two channels of one
+        # list at one address with other keys took each other's): told
+        # again before each connection of its own.
+        self._extras = self._extras_now(url)
         # False: one connection, and the end of it is the end (an archive's
         # stretch, which a new connection would start again from its top).
         self.reconnects = reconnects
@@ -337,6 +342,20 @@ class Ingest:
                 from .net_adapter import session_for
                 return get_with_login(url, session_for(route).get, **kw)
         return get_with_login(url, **kw)
+
+    @staticmethod
+    def _extras_now(url: str) -> Any:
+        from . import stream_extras
+        return stream_extras.of(url)
+
+    def _own_extras(self) -> None:
+        """This channel's extras for its address again, should another
+        channel at the same address have been opened since."""
+        if self._extras is None:
+            return
+        from . import stream_extras
+        if stream_extras.of(self.url) is not self._extras:
+            stream_extras.note(self.url, self._extras)
 
     def start(self) -> None:
         self._thread.start()
@@ -407,6 +426,7 @@ class Ingest:
             block = bytearray()
             try:
                 self.connections += 1
+                self._own_extras()
                 resp = self._open(url=self.url, stream=True,
                                   timeout=self.TIMEOUT,
                                   headers={"User-Agent": USER_AGENT})

@@ -64,11 +64,27 @@
          "take": "zip:dopeiptv/_internal/mpv-2.dll"}
       ]
     },
+    "ffmpeg-windows": {
+      "what": "ffmpeg.exe for Windows (shipped beside the app, x64 and ARM - Windows 11 on ARM runs it emulated: a stream copied, not decoded): Gyan Doshi's FFmpeg 9.1 essentials build, with libxml2 (DASH) and GnuTLS. The versioned release on GitHub, which stays.",
+      "sha256": "ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07",
+      "sources": [
+        {"url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+         "sha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
+         "take": "zip:ffmpeg-9.1-essentials_build/bin/ffmpeg.exe"}
+      ]
+    },
     "micromamba-osx-64": {
       "what": "micromamba 2.10.0 for the Intel Mac build: installs conda-forge's libraries there (a build tool, not shipped). conda-forge's own package, which micro.mamba.pm hands out as 'latest'.",
       "sha256": "17b20c4271d65c030a5c86788f5ca86eb575187209f626edabdb8c6a875c6838",
       "sources": [
         {"url": "https://conda.anaconda.org/conda-forge/osx-64/micromamba-2.10.0-0.tar.bz2"}
+      ]
+    },
+    "micromamba-osx-arm64": {
+      "what": "micromamba 2.10.0 for the Apple Silicon Mac build, as for Intel: conda-forge's FFmpeg, whose DASH reader Homebrew's leaves out (a build tool, not shipped).",
+      "sha256": "acef4eaab19ec2174ad5a449e5aad981ca326270db819502ff096a92fc31caa6",
+      "sources": [
+        {"url": "https://conda.anaconda.org/conda-forge/osx-arm64/micromamba-2.10.0-0.tar.bz2"}
       ]
     },
     "ffmpeg-source": {

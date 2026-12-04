@@ -51,8 +51,10 @@ def test_ffmpeg_5_or_a_git_build_reads_keys_from_a_list():
 
 
 def test_ready_only_for_clearkey_with_its_keys_and_an_ffmpeg_that_can(monkeypatch):
+    from dopeiptv.core import media_check
     monkeypatch.setattr(decrypt_here, "ffmpeg", lambda: "/usr/bin/ffmpeg")
     monkeypatch.setattr(decrypt_here, "version_of", lambda _e: "7.1")
+    monkeypatch.setattr(media_check, "ffmpeg_reads", lambda _e, _k: True)
     url = "http://p.example/live/chan.mpd"
     assert not decrypt_here.ready(url)                              # nothing known of it
     stream_extras.note(url, Extras(clearkey=True))
@@ -69,6 +71,50 @@ def test_ready_only_for_clearkey_with_its_keys_and_an_ffmpeg_that_can(monkeypatc
     # Not encrypted: a DASH stream still plays without the buffer, as before.
     assert stream_extras.skips_buffer("http://p.example/other.mpd")
     assert not stream_extras.skips_buffer("http://p.example/live/1.ts")
+
+
+def test_an_ffmpeg_without_the_streams_reader_is_not_tried(monkeypatch):
+    """Homebrew's FFmpeg has no DASH reader (no libxml2): an Apple Silicon
+    Mac tried it, it said "invalid data", and the buffer gave the channel
+    up for ten minutes. Now it is not tried: the channel plays straight from
+    its server, and the log says why."""
+    from dopeiptv.core import media_check
+    monkeypatch.setattr(decrypt_here, "ffmpeg", lambda: "/opt/ffmpeg")
+    monkeypatch.setattr(decrypt_here, "version_of", lambda _e: "9.1")
+    asked = []
+    monkeypatch.setattr(media_check, "ffmpeg_reads",
+                        lambda exe, kind: asked.append((exe, kind)) or kind != "dash")
+    dash, hls = "http://p.example/live/chan.mpd", "http://p.example/live/chan.m3u8"
+    for url in (dash, hls):
+        stream_extras.note(url, Extras(clearkey=True, keys=((KID, KEY),)))
+    assert not decrypt_here.ready(dash) and stream_extras.skips_buffer(dash)
+    assert decrypt_here.ready(hls)
+    assert set(asked) == {("/opt/ffmpeg", "dash"), ("/opt/ffmpeg", "hls")}
+    assert decrypt_here.reader_kind("https://h/a/b.mpd?x=1") == "dash"
+    assert decrypt_here.reader_kind("https://h/live/1.m3u8") == "hls"
+    assert decrypt_here.reader_kind("https://h/live/1.ts") == ""
+
+
+def test_what_ffmpeg_says_is_kept_without_the_bridges_alias():
+    import io
+
+    class Pipe:
+        def __init__(self, data: bytes) -> None:
+            self.b = io.BytesIO(data)
+
+        def read(self, n: int) -> bytes:
+            return self.b.read(n)
+
+    said = decrypt_here.Said(Pipe(
+        b"[in#0] Impossible to open 'http://0123abcdef.stream.invalid/~/~/~.mpd'\n"
+        b"[in#0] Error opening input: Invalid data found when processing input\n"
+        + b"x" * (decrypt_here.SAID_MAX * 3)))
+    words = said.words()
+    assert ".stream.invalid" not in words and len(words) <= decrypt_here.SAID_MAX
+    short = decrypt_here.Said(Pipe(b"[in#0] Impossible to open 'http://abc.stream.invalid/~.mpd'\n"
+                                   b"Error opening input: Invalid data\n")).words()
+    assert short == "[in#0] Impossible to open 'http://<the stream> | Error opening input: Invalid data"
+    assert decrypt_here.Said(None).words() == ""
 
 
 def test_an_hls_streams_keys_go_to_its_segments_reader_too():
@@ -317,8 +363,11 @@ def test_a_clearkey_hls_channel_with_its_keys_apart_decrypted_for_real(tmp_path,
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
-def test_what_ffmpeg_cannot_read_is_given_up_and_played_as_before(tmp_path):
+def test_what_ffmpeg_cannot_read_is_given_up_and_played_as_before(tmp_path, caplog):
+    import logging
     from dopeiptv.core.dvr_ingest import NotAStream
+    if not shutil.which("ffmpeg"):
+        pytest.skip("no ffmpeg here")
 
     class H(SimpleHTTPRequestHandler):
         def __init__(self, *a, **kw):
@@ -333,11 +382,16 @@ def test_what_ffmpeg_cannot_read_is_given_up_and_played_as_before(tmp_path):
     url = f"http://127.0.0.1:{httpd.server_address[1]}/gone.mpd"
     stream_extras.note(url, Extras(clearkey=True, keys=((KID, KEY),)))
     try:
-        resp = decrypt_here.open_stream(None, url)
-        with pytest.raises(NotAStream) as e:
-            b"".join(resp.iter_content(65536))
-        resp.close()
+        with caplog.at_level(logging.INFO, logger="dopeiptv"):
+            resp = decrypt_here.open_stream(None, url)
+            with pytest.raises(NotAStream) as e:
+                b"".join(resp.iter_content(65536))
+            resp.close()
     finally:
         httpd.shutdown()
         httpd.server_close()
     assert str(e.value) == decrypt_here.NOT_DECRYPTED
+    # Why, in ffmpeg's own words - never the bridge's alias for the stream.
+    said = [r.getMessage() for r in caplog.records if "ffmpeg ended" in r.getMessage()]
+    assert said and "it said nothing" not in said[0], said
+    assert ".stream.invalid" not in said[0]

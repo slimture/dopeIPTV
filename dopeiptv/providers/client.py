@@ -1468,14 +1468,24 @@ class M3UClient(OfflineClient):
         stream_extras.forget(self._noted)
         found: dict[int, playlist_extras.Extras] = {}
         noted: list[str] = []
+        first: dict[str, playlist_extras.Extras] = {}
+        shared = 0
         for c, e in zip(channels, extras, strict=True):
             if e is None:
                 continue
             found[c["stream_id"]] = e
             url = c.get("_url") or ""
             if url:
+                if url in first and first[url] != e:
+                    shared += 1
+                first.setdefault(url, e)
                 stream_extras.note(url, e)
                 noted.append(url)
+        if shared:
+            # Each is told again as its channel is played (make_client's
+            # carry) and at its buffer's every connection (dvr_ingest).
+            log.info("playlist extras: %d channel(s) share an address with another of other "
+                     "headers or keys - each channel's own are used as it opens", shared)
         self._extras = found
         self._noted = noted
 

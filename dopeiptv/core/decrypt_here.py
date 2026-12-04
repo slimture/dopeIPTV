@@ -38,6 +38,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 from .log import log
 from .privacy import url_for_log
@@ -108,7 +109,39 @@ def ready(url: str) -> bool:
     if not stream_extras.keys_for(url, extras):
         return False
     exe = ffmpeg()
-    return bool(exe) and can_read(version_of(exe or ""))
+    if not exe or not can_read(version_of(exe)):
+        return False
+    kind = reader_kind(url)
+    from . import media_check
+    if kind and not media_check.ffmpeg_reads(exe, kind):
+        _say_once(f"no-{kind}", "decrypt here: this ffmpeg (%s) has no %s reader - "
+                  "the channel plays straight from its server", version_of(exe) or "?", kind)
+        return False
+    return True
+
+
+def reader_kind(url: str) -> str:
+    """The ffmpeg reader an encrypted stream at *url* needs: "dash" for a
+    DASH manifest, "hls" for an HLS playlist, "" for anything else."""
+    from . import stream_extras
+    if stream_extras.is_dash(url):
+        return "dash"
+    try:
+        path = urlsplit(url).path.lower()
+    except ValueError:
+        return ""
+    return "hls" if path.endswith(".m3u8") else ""
+
+
+_said: set[str] = set()
+
+
+def _say_once(key: str, msg: str, *args: Any) -> None:
+    with _lock:
+        if key in _said:
+            return
+        _said.add(key)
+    log.info(msg, *args)
 
 
 #: Why the buffer gives an encrypted channel up (NotAStream's words): the
@@ -211,16 +244,56 @@ def open_stream(src: dict | None, url: str, exe: str | None = None) -> Any:
            "-map", "0:v?", "-map", "0:a?", "-c", "copy", "-f", "mpegts", "pipe:1"]
     try:
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, env=way.env, creationflags=NO_WINDOW)
+                                stderr=subprocess.PIPE, env=way.env, creationflags=NO_WINDOW)
     except BaseException:
         way.close()
         raise
     log.info("decrypt here: %s - read by ffmpeg through the bridge, its keys in a private list",
              url_for_log(url))
-    return _decrypted(proc, way.close)
+    return _decrypted(proc, way.close, Said(proc.stderr))
 
 
-def _decrypted(proc: Any, done: Callable[[], None]) -> Any:
+#: How much of what ffmpeg says is kept for the log (its last words).
+SAID_MAX = 2000
+_ALIAS = re.compile(r"[\w.-]*\.stream\.invalid\S*")
+
+
+class Said:
+    """What ffmpeg writes to its error output, drained on a thread of its own
+    (a full pipe would stop it) and its last ``SAID_MAX`` characters kept -
+    for the log when it ended without a byte: why the channel could not be
+    read, which the log never said ("could not read" alone). The bridge's
+    alias in it is left out (``words``); the keys the log masks itself."""
+
+    def __init__(self, pipe: Any) -> None:
+        self._tail = ""
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+        if pipe is not None:
+            self._thread = threading.Thread(target=self._drain, args=(pipe,), daemon=True,
+                                            name="decrypt-said")
+            self._thread.start()
+
+    def _drain(self, pipe: Any) -> None:
+        try:
+            for chunk in iter(lambda: pipe.read(4096), b""):
+                text = chunk.decode("utf-8", "replace")
+                with self._lock:
+                    self._tail = (self._tail + text)[-SAID_MAX:]
+        except (OSError, ValueError):
+            pass
+
+    def words(self, wait: float = 1.0) -> str:
+        """The last of what ffmpeg said, on one line, the alias left out."""
+        if self._thread is not None:
+            self._thread.join(wait)
+        with self._lock:
+            text = self._tail
+        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+        return _ALIAS.sub("<the stream>", " | ".join(lines))[-SAID_MAX:]
+
+
+def _decrypted(proc: Any, done: Callable[[], None], said: Said | None = None) -> Any:
     """ffmpeg's output as the Ingest reads a provider's answer, which says
     NotAStream when ffmpeg ended without a byte and an error: its keys or
     its stream it could not read. On a first try the buffer then gives the
@@ -242,6 +315,9 @@ def _decrypted(proc: Any, done: Callable[[], None]) -> Any:
             except subprocess.TimeoutExpired:
                 return
             if code not in (0, None):
+                words = said.words() if said is not None else ""
+                log.info("decrypt here: ffmpeg ended (%s) without a byte: %s", code,
+                         words or "it said nothing")
                 raise NotAStream(NOT_DECRYPTED)
 
     return Decrypted(proc, done)

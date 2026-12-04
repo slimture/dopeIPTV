@@ -1,7 +1,8 @@
 """Each macOS .dmg says the oldest macOS it runs on in its Info.plist
 (LSMinimumSystemVersion), so Finder refuses an older Mac instead of the app
-failing there: Apple Silicon's Homebrew bottles are macOS 15's, Intel's
-PyQt6 wheel needs 14. release.yml names it per build, the spec writes it,
+failing there: both take their libraries from conda-forge (Apple Silicon
+from Homebrew, whose bottles were macOS 15's, until 1.7.2), and PyQt6's Qt
+needs 14. release.yml names it per build, the spec writes it,
 and the README says the same. Read as text: CI installs no YAML parser."""
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-WANT = {"arm64": "15.0", "x86_64": "14.0"}
+WANT = {"arm64": "14.0", "x86_64": "14.0"}
 
 
 def _legs() -> dict[str, str]:

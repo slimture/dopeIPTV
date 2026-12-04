@@ -148,9 +148,13 @@ were made (GitHub's artifact attestations: `gh attestation verify <file>
 
 Platform notes that are easy to forget:
 
-- macOS: the Apple Silicon build uses Homebrew's mpv on `macos-15`
-  (so it needs macOS 15+); the Intel build uses conda-forge's mpv and
-  ffmpeg on `macos-15-intel` (PyQt6's universal wheel needs macOS 14+).
+- macOS: both builds take ffmpeg and libmpv's libraries from conda-forge
+  and build libmpv against them - Apple Silicon on `macos-15`, Intel on
+  `macos-15-intel` - so both run on macOS 14+ (PyQt6's wheels). Apple
+  Silicon used Homebrew's mpv and ffmpeg until 1.7.2: Homebrew builds FFmpeg
+  without libxml2, so it has no DASH reader, and no .mpd channel played.
+  `--self-check` now fails any build whose player or ffmpeg lacks the DASH,
+  HLS, MP4 or MPEG-TS reader (`core/media_check.py`).
   GitHub keeps the Intel runner until about August 2027, and Apple has
   said macOS 26 is the last for Intel - plan to drop the Intel build then.
 - macOS builds are signed with Solecraft AB's Developer ID and notarised
@@ -434,8 +438,7 @@ Nothing a build runs or ships is "whatever is newest that day":
 - **Still as the package manager gives them** (their own signatures or
   checksums, not pinned here): apt's packages on Linux (libmpv and FFmpeg in
   the AppImage and .deb are Ubuntu's, with Ubuntu's security updates at
-  build time), Homebrew's mpv and ffmpeg (Apple Silicon), conda-forge's
-  libraries (Intel Mac), NSIS from Chocolatey (its version named in the
+  build time), conda-forge's libraries (both Macs), NSIS from Chocolatey (its version named in the
   Windows job, `NSIS_VERSION`; the feed asked again after a pause when it
   answers 504 - the runner images carry no NSIS any more), the Flatpak
   runtime and SDK from Flathub, and the container image of the Flatpak job.
@@ -894,8 +897,8 @@ needs a word with the maintainer first.
   "Keep teletext and subtitles" leaves such a recording a .ts when MP4 is
   on. Teletext subtitles need libmpv's FFmpeg built with libzvbi
   (`media/players.teletext_decoder`; else shown unavailable, and a track mpv
-  drops says so once): Ubuntu/Debian's has it (AppImage, .deb), Homebrew's
-  (the Mac app) does not, Windows' (zhongfly/mpv-winbuild) and the
+  drops says so once): Ubuntu/Debian's has it (AppImage, .deb), the Mac
+  app's (conda-forge's) is not checked, Windows' (zhongfly/mpv-winbuild) and the
   Flatpak's (ffmpeg-full) are not checked. mpv before 0.38 has no "any
   subtitle page" and defaults to page 100: without the PMT a page is
   guessed from the language. Checked with generated streams only (pages,

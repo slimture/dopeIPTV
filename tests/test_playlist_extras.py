@@ -500,7 +500,9 @@ def test_server_mode_leaves_encrypted_channels_out():
 def recorder(tmp_path, monkeypatch):
     from PyQt6.QtCore import QSettings
 
-    from dopeiptv.core import net_bridge, recording
+    from dopeiptv.core import media_check, net_bridge, recording
+    # The recorder's ffmpeg here is the fake below: it reads every format.
+    monkeypatch.setattr(media_check, "ffmpeg_reads", lambda _exe, _name: True)
     s = QSettings("dopeIPTV-test", "recextras")
     s.clear()
     s.setValue("recordings_dir", str(tmp_path))

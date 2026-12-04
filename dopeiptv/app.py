@@ -81,6 +81,40 @@ def _qt_modules_missing() -> list[str]:
     return missing
 
 
+def _media_readers_missing() -> str:
+    """Why this package's player or ffmpeg cannot read every kind of stream
+    the app opens (core/media_check.py), "" when both can. A package's own
+    ffmpeg - the frozen builds' and the Flatpak's - must be there: Windows
+    shipped none and Apple Silicon one without DASH (Homebrew's), and each
+    played less than the rest without a word."""
+    from .core import media_check
+    from .core.recording import RecordingManager
+    from .media.players import throwaway_mpv
+    problems = []
+    core = throwaway_mpv()
+    if core is not None:
+        try:
+            names = media_check.player_names(core)
+        except Exception as e:
+            names = frozenset()
+            problems.append(f"the player's readers could not be read ({e})")
+        finally:
+            core.terminate()
+        missing = media_check.mpv_lacks(names) if names else []
+        if missing:
+            problems.append("the player cannot read " + ", ".join(missing))
+    packaged = getattr(sys, "frozen", False) or bool(os.environ.get("FLATPAK_ID"))
+    exe = RecordingManager.ffmpeg()
+    if exe is None:
+        if packaged:
+            problems.append("this package has no ffmpeg")
+    else:
+        lacks = media_check.ffmpeg_lacks(exe)
+        if lacks:
+            problems.append(f"its ffmpeg ({exe}) has no " + ", ".join(lacks))
+    return "; ".join(problems)
+
+
 def _qt_message_filter(msg_type, context, message):
     msg_bytes = message.encode("utf-8", "replace") if isinstance(message, str) else message
     for pattern in _SUPPRESSED_QT_WARNINGS:
@@ -512,6 +546,11 @@ def main() -> int:
         from .core import host_libs
         log.info("self-check: embedded playback OK (%s libmpv loaded)",
                  "the system's" if host_libs.CHOSEN[0] else "bundled")
+        problem = _media_readers_missing()
+        if problem:
+            log.error("self-check: %s", problem)
+            return 1
+        log.info("self-check: the player and ffmpeg read DASH, HLS, MP4 and MPEG-TS")
         if sys.platform == "win32" and getattr(sys, "frozen", False):
             # libmpv hard-links vulkan-1.dll, which Windows does not ship:
             # graphics drivers do. The build machine has one, so the load
