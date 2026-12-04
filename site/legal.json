@@ -99,18 +99,18 @@
             }
         },
         "apple-privacy": {
-            "updated": "2026-12-03",
+            "updated": "2026-12-04",
             "sv": {
                 "title": "Integritetspolicy för dopeIPTV på iPhone, iPad och Apple TV",
                 "desc": "Hur dopeIPTV på iPhone, iPad och Apple TV hanterar dina uppgifter: vad appen sparar och var, vilka den pratar med, problemrapporter, köp och hur du tar bort dina uppgifter.",
                 "lede": "dopeIPTV är en spelare för en IPTV-tjänst du redan har. Solecraft AB, som gör appen, samlar inte in något om dig genom den. Det enda som når oss är en problemrapport, och bara när du skickar en.",
-                "updated": "Senast ändrad 3 december 2026"
+                "updated": "Senast ändrad 4 december 2026"
             },
             "en": {
                 "title": "Privacy policy for dopeIPTV on iPhone, iPad and Apple TV",
                 "desc": "How dopeIPTV on iPhone, iPad and Apple TV handles your data: what the app keeps and where, who it talks to, problem reports, purchases and how to remove your data.",
                 "lede": "dopeIPTV is a player for an IPTV service you already have. Solecraft AB, which makes it, collects nothing about you through the app. The one thing that reaches us is a problem report, and only when you send one.",
-                "updated": "Last changed 3 December 2026"
+                "updated": "Last changed 4 December 2026"
             }
         }
     }
