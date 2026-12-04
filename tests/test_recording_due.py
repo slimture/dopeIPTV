@@ -581,3 +581,57 @@ def test_its_channel_streamed_to_a_device_is_recorded_from_that_buffer(app, tmp_
     assert not spawned and job["status"] == "recording" and job.get("background")
     assert job["recorder"] is not None and buf.asked and buf.asked[0][0] == job["path"]
     assert w._home.restream.watched() == ["8"] and not w.toasts
+
+
+def test_a_held_record_now_is_said_on_a_card_until_it_records(app, tmp_path, monkeypatch):
+    """Record now on another channel while the account's one connection is
+    in use: held as a scheduled one is, but said on a decision card with
+    Record anyway - the person just asked for it - not a count on the bell.
+    The card goes once the recording starts; a scheduled one keeps the
+    bell's message."""
+    from dopeiptv.ui import mw_recording
+
+    dismissed: list[str] = []
+    monkeypatch.setattr(mw_recording, "hub_of",
+                        lambda _w: SimpleNamespace(dismiss_key=dismissed.append))
+    w, rec, spawned = _setup(tmp_path)
+    cards: list[dict] = []
+
+    def toast(text, _ms, on_click, label=None, decide=False, key=None):
+        cards.append({"text": text, "go": on_click, "label": label, "decide": decide, "key": key})
+    w._show_action_toast = toast
+    w.plays(A7, 7)
+    now = time.time()
+    job = rec.add_job(A8, "Film", now, now + H, channel="Film",
+                      extra={"source": "a", "source_kind": "xtream", "stream_key": "8",
+                             mw_recording.BY_HAND: True})
+    assert not spawned and job["_held"], "never a second connection silently"
+    assert len(cards) == 1 and cards[0]["decide"], "a card, not the bell"
+    assert cards[0]["text"] == tr("rec_held_now", title="Film")
+    assert cards[0]["label"] == tr("rec_record_anyway")
+    assert cards[0]["key"] == f"rec_held:{job['id']}"
+    w._rec_held_cards_settle()
+    assert not dismissed, "still waiting: the card stays"
+    w.answer = 0                                    # Record anyway, Go ahead anyway
+    cards[0]["go"]()
+    assert spawned == ["Film"]
+    w._rec_held_cards_settle()
+    assert dismissed == [f"rec_held:{job['id']}"], "recording: the card goes"
+    # A scheduled one held: the bell's message, as before.
+    late = _due(rec, "Late", A8, 8)
+    rec.jobs.remove(job)
+    _start_now(rec, late)
+    assert late["_held"] and len(cards) == 2 and not cards[1]["decide"]
+    assert tr("rec_held", title="Late") in cards[1]["text"]
+
+
+def test_record_now_marks_its_job_as_asked_for_by_hand(app, tmp_path):
+    from dopeiptv.ui import mw_recording
+
+    added: list[dict] = []
+    w = Window(SimpleNamespace(jobs=[], add_job=lambda *a, **k: added.append(k["extra"]),
+                               directory=lambda: str(tmp_path)))
+    w.client = SimpleNamespace(live_url=lambda sid, fmt: f"http://a.example.com/live/u/p/{sid}.ts")
+    w.channel_display_name = lambda it: it["name"]
+    w._record_in_background({"stream_id": 8, "name": "Film"}, "Film", time.time(), None, "")
+    assert added and added[0][mw_recording.BY_HAND] is True and added[0]["source"] == "a"

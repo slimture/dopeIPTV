@@ -130,6 +130,11 @@ def close_unanswered(dialog, until: float | None, stay=None) -> None:
     timer.start()
 
 
+#: A job started with Record now (_record_now), not scheduled: held, it is
+#: said on a decision card (_rec_note_held), as the person is there.
+BY_HAND = "by_hand"
+
+
 class _RecordingMixin(_TimeshiftMixin):
     """MainWindow mixin: recording, scheduling and timeshift/catch-up controls."""
     def _job_item(self, j: dict) -> dict:
@@ -179,6 +184,7 @@ class _RecordingMixin(_TimeshiftMixin):
         tv = getattr(self, "_tv_rec_changed", None)
         if callable(tv):
             tv()                        # TV mode's Record and REC mark (mw_tv)
+        self._rec_held_cards_settle()
         n = self.rec.active_count()
         self.rec_indicator.setText(
             f"● REC ({n})" if n > 1 else "● REC")
@@ -1027,11 +1033,34 @@ class _RecordingMixin(_TimeshiftMixin):
         title = str(j.get("title") or "")
         self._flash_status("● " + title + "  —  " + tr("rec_waiting_room"), 8000)
         toast = getattr(self, "_show_action_toast", None)
-        if callable(toast):
+        jid = str(j.get("id") or "")
+        if callable(toast) and j.get(BY_HAND):
+            # Asked for just now (Record now): a card over the line, not a
+            # count on the bell - the person is there, and waits to see it go.
+            # Taken away once it records, ends or is cancelled.
+            toast(tr("rec_held_now", title=title), 0,
+                  partial(self._rec_go_ahead, jid), label=tr("rec_record_anyway"),
+                  decide=True, key=f"rec_held:{jid}")
+            self.__dict__.setdefault("_rec_held_cards", set()).add(jid)
+        elif callable(toast):
             toast(tr("rec_held", title=title) + "\n" + tr("rec_held_click"), 15000,
-                  partial(self._rec_go_ahead, str(j.get("id") or "")))
+                  partial(self._rec_go_ahead, jid))
         if getattr(self, "_player_fs", False) and self.player:
             self.player.set_overlay_info(title + "  —  " + tr("rec_waiting_room"))
+
+    def _rec_held_cards_settle(self) -> None:
+        """The cards of held Record now recordings (_rec_note_held) taken
+        away once theirs is no longer waiting: recording, over, cancelled."""
+        cards = self.__dict__.get("_rec_held_cards")
+        if not cards:
+            return
+        waiting = {str(k.get("id") or "") for k in self.rec.jobs
+                   if k.get("status") == "scheduled" and k.get("_held")}
+        for jid in [c for c in cards if c not in waiting]:
+            cards.discard(jid)
+            dismiss = getattr(hub_of(self), "dismiss_key", None)
+            if callable(dismiss):
+                dismiss(f"rec_held:{jid}")
 
     def _rec_go_ahead(self, job_id: str) -> None:
         """Record anyway (the note, the row's menu): asked with what is in
@@ -1146,13 +1175,6 @@ class _RecordingMixin(_TimeshiftMixin):
                 return
             if idx != 1:
                 return  # cancel / dismissed
-        else:
-            # Nothing on screen, but a recording may hold the account's one
-            # connection already: a second one is asked about, as every
-            # other place that opens one asks (mw_connections).
-            ok = getattr(self, "_conn_ok_record", None)
-            if ok is not None and not ok():
-                return
 
         if not self._recorder_ready():
             return
@@ -1175,7 +1197,7 @@ class _RecordingMixin(_TimeshiftMixin):
         self.rec.add_job(url, title, now, stop_ts,
                          icon=it.get("stream_icon"),
                          channel=self.channel_display_name(it),
-                         extra=self._rec_source())
+                         extra=dict(self._rec_source(), **{BY_HAND: True}))
         hub_of(self).post("● " + tr("rec_started_to", title=title,
                                      length=length,
                                      folder=self.rec.directory()), ms=6000)
@@ -1227,7 +1249,7 @@ class _RecordingMixin(_TimeshiftMixin):
             self.rec.add_job(url, title, time.time(), stop_ts,
                              icon=it.get("stream_icon"),
                              channel=self.channel_display_name(it),
-                             extra=self._rec_source())
+                             extra=dict(self._rec_source(), **{BY_HAND: True}))
             hub_of(self).post("● " + tr("rec_started_to", title=title,
                                          length=length,
                                          folder=self.rec.directory()), ms=6000)

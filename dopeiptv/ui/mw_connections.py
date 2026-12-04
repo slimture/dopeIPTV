@@ -534,44 +534,6 @@ class _ConnectionsMixin:
             self._conn_server_room(uses, src)    # only once the person said so
         return go
 
-    def _conn_ok_record(self, source_id: str = "") -> bool:
-        """"Record now" on a channel the player does not show (the guide's
-        menu, a list's): a connection of its own to *source_id*'s account (the
-        source in use when not given), next to what the app holds there - a
-        recording already running among them. Nothing of the app's on it and
-        no limit known to be full: it goes ahead. Else asked first - over a
-        known limit, or with none known while something of the app's uses it
-        (most accounts allow one) - never opened silently. True to record."""
-        src = str(source_id or self._conn_source())
-        own, cap, v = 1, None, None
-        uses: list[Use] | None = None
-        try:
-            self._conn_seen()
-            uses = [u for u in self._conn_uses() if u.kind != "cast"]
-            listed, key = self._conn_by_account(uses, src)
-            own = connections.own_count(listed, key)
-            cap = self._conn_cap(key)
-            v = self._conn_ledger().check(key, listed, 1, limit=cap) if cap else None
-        except Exception as e:
-            log.debug("connections: the recording not counted: %s", e)
-            own, cap, v = 1, None, None
-        if v is None and (cap or not own):
-            self._conn_server_room(uses, src)
-            return True
-        self._conn_tell_phone(v)
-        parts = [tr("conn_what_rec"),
-                 self._conn_warning(v) if v is not None else tr("conn_rec_unknown")]
-        idx = self._choice_dialog(
-            tr("conn_title"), "\n\n".join(parts),
-            [(tr("conn_anyway"), "normal"), (tr("common_cancel"), "primary")])
-        go = idx == 0
-        log.info("connections: a recording over its own connection (%s) - %s",
-                 f"dopeIPTV {v.own} of {v.limit}" if v is not None else "limit unknown",
-                 "recorded anyway" if go else "not recorded")
-        if go:
-            self._conn_server_room(uses, src)     # only once the person said so
-        return go
-
     def _conn_ok_test(self, source_id: str = "") -> bool:
         """A test about to read a stream of *source_id* (the active source
         when not given) for a moment: one more connection to the account.
