@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="{{v:lang}}" dir="{{v:dir}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FFmpeg source · dopeIPTV for iPhone, iPad and Apple TV</title>
+<meta name="description" content="The FFmpeg source and build script for dopeIPTV on iPhone, iPad and Apple TV, under the GNU Lesser General Public License.">
+<link rel="canonical" href="{{v:canonical}}">
+{{b:banner}}<meta name="theme-color" content="#151517">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="dopeIPTV">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="FFmpeg source · dopeIPTV for iPhone, iPad and Apple TV">
+<meta property="og:description" content="The FFmpeg source and build script for dopeIPTV on iPhone, iPad and Apple TV, under the GNU Lesser General Public License.">
+<meta property="og:url" content="{{v:canonical}}">
+<meta property="og:image" content="https://dopeiptv.org/og-image.png?v=2">
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico?v=2" sizes="32x32">
+<link rel="icon" href="/favicon.png?v=2" sizes="512x512" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
+<link rel="stylesheet" href="{{v:css}}">
+</head>
+<body>
+{{b:nav}}
+<main id="top">
+  <!-- FFmpeg's source for the Apple app, as the LGPL asks (render.jq
+       page_apple_source; its releases in site/apple.json's source, their
+       files in public/apple/source/<version>/). The Apple app's
+       Acknowledgements screen links here. In English in every language,
+       as the app's acknowledgements are. -->
+  <section class="aps-top">
+    <div class="wrap">
+      <a class="aps-up" href="/apple/">{{h:apple_short}}</a>
+      <h1 lang="en" dir="ltr">FFmpeg source</h1>
+{{b:note}}    </div>
+  </section>
+
+  <section class="aps-main">
+    <div class="wrap aps-wrap apsrc" lang="en" dir="ltr">
+      <p class="apsrc-intro">dopeIPTV for iPhone, iPad and Apple TV includes FFmpeg (<a href="https://ffmpeg.org" rel="noopener">https://ffmpeg.org</a>) under the GNU Lesser General Public License, version 2.1 or later. FFmpeg is built unchanged from its official source release, without GPL or non-free parts, and linked as a separate dynamic library that can be replaced with one built from the same source. Below are the exact source and the script it was built with. They stay available for at least three years after the last version of the app that includes them.</p>
+
+{{b:releases}}
+      <section class="aps-sec aps-card" aria-labelledby="apsrc-licence">
+        <h2 id="apsrc-licence">The licence</h2>
+        <p>FFmpeg's licence for this build is the GNU Lesser General Public License, version 2.1 or later. A copy from the source is beside each release above; it can also be read at <a href="https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html" rel="noopener">gnu.org</a>.</p>
+      </section>
+
+      <p class="ap-legal"><a href="/apple/support/" lang="{{v:lang}}" dir="{{v:dir}}">{{h:apple_support_link}}</a> · <a href="/apple/privacy/" lang="{{v:lang}}" dir="{{v:dir}}">{{h:apple_privacy_link}}</a></p>
+    </div>
+  </section>
+</main>
+
+{{v:footer}}<script src="{{v:navjs}}" defer></script>
+</body>
+</html>

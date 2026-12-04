@@ -51,7 +51,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
 # payment terms, no tip dialog: the app links to them (its privacy policy;
 # the App Store's support and privacy addresses), and Apple's rules (3.1.1)
 # keep an app from leading to a way to pay other than its own.
-| ($page | IN("apple", "apple-support", "apple-privacy")) as $APPLE_PAGE
+| ($page | IN("apple", "apple-support", "apple-privacy", "apple-source")) as $APPLE_PAGE
 | ($SUPPORT_ON and ($APPLE_PAGE | not)) as $ASKS
 # The company behind dopeIPTV: in every footer and on the support page, as
 # Stripe's review and the Swedish E-Commerce Act ask.
@@ -80,6 +80,24 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
 # the Apple pages, and only once the app is there.
 | ($APPLE.app_id // "" | tostring
    | if $APPLE_STORE != "" and test("^[0-9]{6,12}$") then . else "" end) as $APPLE_ID
+# The FFmpeg releases the Apple app has included, the newest first, for
+# /apple/source/ (apple.json's source): only a release whose version, day,
+# key and files are what they should be, each file a plain name in its
+# release's folder with its size and SHA-256 - nothing else reaches the page.
+| ([($APPLE.source // []) | if type == "array" then .[] else empty end
+    | select(type == "object")
+    | select((.version | type) == "string" and (.version | test("^[0-9]{1,3}(\\.[0-9]{1,3}){0,2}$")))
+    | select((.added | type) == "string" and (.added | test("^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")))
+    | select((.key | type) == "string" and (.key | test("^[0-9A-F]{40}$")))
+    | . as $r
+    | [($r.files // []) | if type == "array" then .[] else empty end | select(type == "object")
+       | select((.name | type) == "string" and (.name | test("^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")))
+       | select(.kind | IN("source", "signature", "script", "licence"))
+       | select((.size | type) == "number" and .size > 0 and .size < 1073741824)
+       | select((.sha256 | type) == "string" and (.sha256 | test("^[0-9a-f]{64}$")))
+       | {name, kind, size: (.size | floor), sha256}] as $files
+    | select([$files[] | select(.kind == "source")] | length == 1)
+    | {version: $r.version, added: $r.added, key: $r.key, files: $files}]) as $APPLE_SOURCES
 
 # -- the PHP helpers ---------------------------------------------------------
 
@@ -260,11 +278,12 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
        elif $current == "transparency" then "/transparency/"
        elif $current == "apple" then "/apple/"
        elif $current == "apple-support" then "/apple/support/"
+       elif $current == "apple-source" then "/apple/source/"
        elif ($L.paths[$current] // null) != null then $L.paths[$current]
        elif ($L.pages | index($current)) != null then "/\($current)/"
        else "/" end) as $self
     # The Apple app's pages mark its row in the menu, whichever of them.
-    | (if ($current | IN("apple", "apple-support", "apple-privacy")) then "apple" else $current end) as $current
+    | (if ($current | IN("apple", "apple-support", "apple-privacy", "apple-source")) then "apple" else $current end) as $current
     | [[$base + "#features", t("nav_features"), "features"],
        [$base + "#download", t("nav_download"), ""],
        ["/help/", t("nav_help"), "help"]] as $links
@@ -980,6 +999,57 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
          report: aps_words("aps_report_p"),
          contact: (t("aps_contact_p") | h | gsub("%EMAIL%"; $mail))});
 
+# -- /apple/source/: FFmpeg's source, as the LGPL asks ------------------------------
+# The Apple app includes FFmpeg as a separate dynamic library; its
+# Acknowledgements screen links here. Each release it has included
+# ($APPLE_SOURCES, apple.json's source), the newest first, its files served
+# from public/apple/source/<version>/ with their size and SHA-256. Its words
+# are English in every language's header and footer, as the app's
+# acknowledgements are, its canonical the English page.
+
+  def apsrc_size($n):
+    if $n >= 1000000 then "\(($n / 100000 | round) / 10) MB"
+    elif $n >= 1000 then "\(($n / 1000 | round)) kB"
+    else "\($n) bytes" end;
+  def apsrc_day:
+    (split("-") | map(tonumber)) as [$y, $m, $d]
+    | "\($d) \(["January", "February", "March", "April", "May", "June", "July", "August",
+                 "September", "October", "November", "December"][$m - 1]) \($y)";
+  def apsrc_key: [range(0; 40; 4) as $i | .[$i:$i + 4]] | join(" ");
+  def apsrc_file($r; $kind; $what):
+    ([$r.files[] | select(.kind == $kind)] | first) as $f
+    | if $f == null then "" else
+        "/apple/source/\($r.version)/\($f.name)" as $href
+        | "          <li class=\"apsrc-file\">\n"
+          + "            <a class=\"apsrc-name\" href=\"\($href | h)\" download><span dir=\"ltr\">\($f.name | h)</span></a>\n"
+          + "            <span class=\"apsrc-what\">\($what | h) · \(apsrc_size($f.size) | h)</span>\n"
+          + "            <span class=\"apsrc-sum\"><span class=\"apsrc-alg\">SHA-256</span> <code dir=\"ltr\">\($f.sha256 | h)</code></span>\n"
+          + "          </li>\n" end;
+  def apsrc_release($r; $newest):
+    "      <section class=\"aps-sec apsrc-rel\" aria-labelledby=\"ffmpeg-\($r.version | gsub("\\."; "-"))\">\n"
+    + "        <h2 id=\"ffmpeg-\($r.version | gsub("\\."; "-"))\">FFmpeg \($r.version | h)</h2>\n"
+    + "        <p class=\"aps-note apsrc-since\">\(if $newest then "Added" else "In earlier versions of the app · added" end) <time datetime=\"\($r.added | h)\">\($r.added | apsrc_day | h)</time></p>\n"
+    + "        <ul class=\"apsrc-files\">\n"
+    + apsrc_file($r; "source"; "The source release from ffmpeg.org")
+    + apsrc_file($r; "script"; "The script it was built with")
+    + apsrc_file($r; "signature"; "FFmpeg's signature of the source")
+    + apsrc_file($r; "licence"; "The licence, from the source")
+    + "        </ul>\n"
+    + "        <p class=\"aps-note\">The source release is signed with FFmpeg's release signing key, "
+    + "<code class=\"apsrc-key\" dir=\"ltr\">\($r.key | apsrc_key | h)</code>; "
+    + "it is also at <a href=\"https://ffmpeg.org/releases/\" rel=\"noopener\">ffmpeg.org/releases</a>.</p>\n"
+    + "      </section>\n";
+  def page_apple_source:
+    "/apple/source/" as $path
+    | $tpl
+    | expand(common + {canonical: (url($path; "en") | h)};
+        {banner: apple_banner, nav: nav("apple-source"),
+         note: (if $lang == "en" then "" else
+           "      <p class=\"apsrc-only\">\(t("apsrc_only_en") | h)</p>\n" end),
+         releases: (if ($APPLE_SOURCES | length) == 0 then
+           "      <p class=\"aps-note\">The source is being prepared.</p>\n"
+           else ([$APPLE_SOURCES | to_entries[] | apsrc_release(.value; .key == 0)] | add) end)});
+
 # -- 404.php --------------------------------------------------------------------
 
   def page_404: $tpl | expand(common; {nav: nav("")});
@@ -1168,6 +1238,10 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
                 | "    <xhtml:link rel=\"alternate\" hreflang=\"\($alt | h)\" href=\"\(url($path; $alt) | h)\"/>\n"] | add)
             + "    <xhtml:link rel=\"alternate\" hreflang=\"x-default\" href=\"\($SITE + $path | h)\"/>\n"
             + "  </url>\n"] | add)
+      # FFmpeg's source for the Apple app, in English alone.
+      + (if ($APPLE_SOURCES | length) == 0 then "" else
+          "  <url>\n    <loc>\(url("/apple/source/"; "en") | h)</loc>\n"
+          + "    <lastmod>\($APPLE_SOURCES[0].added | h)</lastmod>\n  </url>\n" end)
       # The legal pages, in the languages they are written in.
       + ([($L.pages + ($L.apps // []))[] as $p | legal_langs[] as $code
           | legal_path($p) as $path
@@ -1199,5 +1273,6 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   elif $page == "transparency" then page_transparency
   elif $page == "apple" then page_apple
   elif $page == "apple-support" then page_apple_support
+  elif $page == "apple-source" then page_apple_source
   elif (($L.pages + ($L.apps // [])) | index($page)) != null then page_legal
   else error("render.jq: unknown page \($page)") end

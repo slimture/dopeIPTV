@@ -53,5 +53,39 @@
       }
     ]
   },
-  "slots": 3
+  "slots": 3,
+  "_source": "FFmpeg's source as the LGPL asks, at /apple/source/ (render.jq page_apple_source, templates/apple-source.html): the Apple app includes FFmpeg as a separate dynamic library, and its Acknowledgements screen links there. Each release it has included, the newest first: its version, the day it was added, and its files in public/apple/source/<version>/ - the source release from ffmpeg.org (checked against its SHA-256 and FFmpeg's release signing key, its signature beside it), the build script the Apple app built it with, the licence from the source. A release stays here at least three years after the last version of the app that includes it: a new one is added above it, never in its place. donate/test_apple_source.py checks each file's size and SHA-256 against the files.",
+  "source": [
+    {
+      "version": "9.1",
+      "added": "2026-12-04",
+      "key": "FCF986EA15E6E293A5644F10B4322F04D67658D8",
+      "files": [
+        {
+          "name": "ffmpeg-9.1.tar.xz",
+          "kind": "source",
+          "size": 12557532,
+          "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
+        },
+        {
+          "name": "ffmpeg-9.1.tar.xz.asc",
+          "kind": "signature",
+          "size": 520,
+          "sha256": "8c0bf6017492434e11766c6cc841b30e4a6b31e896eaf813de0acd05757fd50e"
+        },
+        {
+          "name": "ffmpeg-build.sh",
+          "kind": "script",
+          "size": 11448,
+          "sha256": "aa8ec306129401c14bacb30d2cdfa73df7f71dc3968442f7d00cb4b69a78dbb1"
+        },
+        {
+          "name": "COPYING.LGPLv2.1",
+          "kind": "licence",
+          "size": 26517,
+          "sha256": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30"
+        }
+      ]
+    }
+  ]
 }

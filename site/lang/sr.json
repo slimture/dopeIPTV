@@ -763,6 +763,7 @@
     "aps_report_p": "U aplikaciji: *Podešavanja*, *Pomoć i informacije*, *Prijavi problem*. Prikazuje od reči do reči šta se šalje, a nikada adresu vašeg provajdera, podatke za prijavu ni ono što gledate. Ako želite, naš odgovor možete pročitati na istom mestu.",
     "aps_contact_h": "Kontakt",
     "aps_contact_p": "Pišite nam na %EMAIL%.",
+    "apsrc_only_en": "Ova stranica postoji samo na engleskom.",
     "wl_h": "Isprobajte je pre nego što stigne u App Store",
     "wl_sub": "Testirajte dopeIPTV sa IPTV uslugom koju već imate i recite nam šta da poboljšamo. Poslaćemo vam pozivnicu kada bude mesta za vas.",
     "wl_legend": "Na čemu želite da testirate?",

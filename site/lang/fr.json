@@ -763,6 +763,7 @@
     "aps_report_p": "Dans l’app : *Paramètres*, *Aide et à propos*, *Signaler un problème*. Elle montre mot pour mot ce qui est envoyé, et jamais l’adresse de ton fournisseur, tes identifiants ni ce que tu as regardé. Si tu le souhaites, tu peux lire notre réponse au même endroit.",
     "aps_contact_h": "Contact",
     "aps_contact_p": "Écris-nous à %EMAIL%.",
+    "apsrc_only_en": "Cette page n'existe qu'en anglais.",
     "wl_h": "Essaie-la avant sa sortie sur l’App Store",
     "wl_sub": "Teste dopeIPTV avec le service IPTV que tu as déjà et dis-nous ce qu’il faut améliorer. Nous t’envoyons une invitation dès qu’une place se libère pour toi.",
     "wl_legend": "Sur quoi veux-tu la tester ?",

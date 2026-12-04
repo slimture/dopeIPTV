@@ -774,6 +774,7 @@
     "aps_report_p": "I appen: *Inställningar*, *Hjälp och om appen*, *Rapportera ett problem*. Där ser du ordagrant vad som skickas, och aldrig din leverantörs adress, din inloggning eller vad du har tittat på. Om du vill kan du läsa vårt svar på samma ställe.",
     "aps_contact_h": "Kontakt",
     "aps_contact_p": "Skriv till oss på %EMAIL%.",
+    "apsrc_only_en": "Sidan finns bara på engelska.",
     "wl_h": "Prova den innan den finns i App Store",
     "wl_sub": "Testa dopeIPTV med den IPTV-tjänst du redan har och berätta vad vi ska göra bättre. Vi skickar en inbjudan när det finns plats för dig.",
     "wl_legend": "Vad vill du testa på?",

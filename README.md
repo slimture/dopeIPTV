@@ -26,10 +26,13 @@ website/
 │   ├── i18n/               every page in every language, rendered by the sync (git-ignored)
 │   ├── releases.json       written by the sync (never committed)
 │   ├── files/              mirrored release assets land here (git-ignored)
-│   └── screenshots/        the app's pictures, <lang>/<name>.webp (from the app's tools/site_screenshots.py):
-│                           hero-1..5 (the first picture's slideshow), feat-<key> (the feature explorer)
+│   ├── screenshots/        the app's pictures, <lang>/<name>.webp (from the app's tools/site_screenshots.py):
+│   │                       hero-1..5 (the first picture's slideshow), feat-<key> (the feature explorer)
+│   └── apple/source/       FFmpeg's source for the Apple app, as the LGPL asks: per release <version>/ with the
+│                           source from ffmpeg.org, its signature, the build script and the licence (/apple/source/)
 ├── site/                   what the pages are made from - not web-served
-│   ├── templates/          index.html, help.html, features.html, apple.html, legal.html, 404.html and nav.html
+│   ├── templates/          index.html, help.html, features.html, apple.html, apple-support.html,
+│   │                       apple-source.html, legal.html, 404.html and nav.html
 │   ├── lang/*.json         the texts, one file per language (en.json is the source)
 │   ├── i18n.json           language names, which are right-to-left, ICU locales
 │   ├── help.json           the help page's sections and topics
@@ -39,7 +42,9 @@ website/
 │   ├── legal/{sv,en}/      their texts - Swedish governs, English is a translation
 │   ├── apple.json          dopeIPTV for iPhone, iPad and Apple TV, an app of its own: empty, the site says
 │                           it is coming (a line over the front page's headline, /apple/, the menu's row); its App Store
-│                           address there, and the same places point to the store
+│                           address there, and the same places point to the store; source, the FFmpeg releases
+│                           the app has included (each file's size and SHA-256), for /apple/source/ - a new one
+│                           added above, an old one kept at least three years after the last app that has it
 │   ├── formats.json        dates and numbers per language, as ICU 76.1 writes them
 │   ├── spots.json          where each feature picture shows its feature, per language (the same tool)
 │   └── render.jq           the renderer

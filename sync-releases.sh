@@ -615,6 +615,9 @@ for c in $codes; do
     render apple "$c" "$SITE/templates/apple.html" "$OUT/i18n/$c/apple/index.html"
     # Its support, the Support URL App Store Connect is given.
     render apple-support "$c" "$SITE/templates/apple-support.html" "$OUT/i18n/$c/apple/support/index.html"
+    # FFmpeg's source as the LGPL asks, the address its acknowledgements
+    # link to (its files in public/apple/source/<version>/, apple.json's source).
+    render apple-source "$c" "$SITE/templates/apple-source.html" "$OUT/i18n/$c/apple/source/index.html"
     render 404 "$c" "$SITE/templates/404.html" "$OUT/i18n/$c/404.html"
     if [ "$tpfile" != /dev/null ] && [ -f "$SITE/transparency/en.html" ]; then
         b=en

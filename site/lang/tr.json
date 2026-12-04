@@ -763,6 +763,7 @@
     "aps_report_p": "Uygulamada: *Ayarlar*, *Yardım ve hakkında*, *Sorun bildir*. Ne gönderileceğini kelimesi kelimesine gösterir; sağlayıcının adresi, giriş bilgilerin veya ne izlediğin asla gönderilmez. İstersen yanıtımızı aynı yerde okuyabilirsin.",
     "aps_contact_h": "İletişim",
     "aps_contact_p": "Bize %EMAIL% adresinden yaz.",
+    "apsrc_only_en": "Bu sayfa yalnızca İngilizce.",
     "wl_h": "App Store'a gelmeden önce dene",
     "wl_sub": "dopeIPTV'yi zaten sahip olduğun IPTV hizmetiyle test et ve neyi daha iyi yapmamız gerektiğini söyle. Sana yer açıldığında bir davet göndeririz.",
     "wl_legend": "Neyde test etmek istersin?",

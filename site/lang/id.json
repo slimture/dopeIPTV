@@ -763,6 +763,7 @@
     "aps_report_p": "Di aplikasi: *Pengaturan*, *Bantuan dan tentang*, *Laporkan masalah*. Aplikasi menampilkan kata demi kata apa yang dikirim, dan tidak pernah mengirim alamat penyedia, data masuk, atau apa yang Anda tonton. Jika mau, Anda bisa membaca jawaban kami di tempat yang sama.",
     "aps_contact_h": "Kontak",
     "aps_contact_p": "Tulis kepada kami di %EMAIL%.",
+    "apsrc_only_en": "Halaman ini hanya tersedia dalam bahasa Inggris.",
     "wl_h": "Coba sebelum tersedia di App Store",
     "wl_sub": "Uji dopeIPTV dengan layanan IPTV yang sudah Anda miliki dan beri tahu kami apa yang perlu diperbaiki. Kami mengirim undangan saat ada tempat untuk Anda.",
     "wl_legend": "Anda ingin menguji di perangkat apa?",

@@ -774,6 +774,7 @@
     "aps_report_p": "In the app: *Settings*, *Help and about*, *Report a problem*. It shows word for word what is sent, and never your provider's address, your sign-in or what you watched. If you choose to, you can read our answer in the same place.",
     "aps_contact_h": "Contact",
     "aps_contact_p": "Write to us at %EMAIL%.",
+    "apsrc_only_en": "This page is in English only.",
     "wl_h": "Try it before it's in the App Store",
     "wl_sub": "Test dopeIPTV with the IPTV service you already have and tell us what to make better. We send an invitation when there is a place for you.",
     "wl_legend": "What do you want to test on?",
