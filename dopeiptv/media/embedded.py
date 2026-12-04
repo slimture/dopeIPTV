@@ -26,6 +26,7 @@ from .audio_effects import AudioEffectsMixin
 from .audio_only import AudioOnlyMixin
 from .control_icons import _control_icon
 from .dvr_player import DvrPlayerMixin
+from .key_watch import KeyWatchMixin
 from .loading_overlay import LoadingMixin
 from .player_overlays import PlayerOverlaysMixin
 from .popout_mirror import PopoutMirrorMixin
@@ -424,7 +425,7 @@ def end_file_options(m, wait: float = FILE_END_WAIT) -> bool:
 
 
 class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
-                     AudioOnlyMixin, RewindBarMixin, DvrPlayerMixin,
+                     AudioOnlyMixin, KeyWatchMixin, RewindBarMixin, DvrPlayerMixin,
                      PopoutMirrorMixin, PlayerOverlaysMixin, AudioEffectsMixin,
                      SleepTimerMixin, StatsOverlayMixin, TracksMixin, QWidget):
     """Video pane with libmpv OpenGL rendering, control bar, and fullscreen overlay."""
@@ -439,6 +440,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     # (mpv's event thread) file-loaded with its path, or the track list
     # changed: media/audio_only.py.
     _ao_event = pyqtSignal(str, str)
+    # (mpv's event thread) the decoders' verdict on a ClearKey key, or its
+    # window past (negative): media/key_watch.py.
+    _kw_wrong = pyqtSignal(int)
+    # The stream's ClearKey key does not fit: its decoders said so.
+    keys_wrong = pyqtSignal()
     # The stream play() opened turned out to be sound with no picture
     # (True), or to have one after all (False): once per change.
     audio_only_changed = pyqtSignal(bool)
@@ -1047,6 +1053,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._init_loading()
         # Night mode: did a stream's sound start through its filter?
         self._ld_event.connect(self._night_on_event)
+        # A ClearKey key that does not fit, told by the decoders.
+        self._kw_init()
 
         # Top-left "am I live?" badge: red LIVE at the live edge, a neutral
         # TIMESHIFT pill when watching the catch-up archive. A sibling of the
@@ -2181,6 +2189,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             pass
         self._play_gen = getattr(self, "_play_gen", 0) + 1
         gen = self._play_gen
+        # A ClearKey stream: its decoders listened to for a key that does
+        # not fit (media/key_watch.py); any other, nothing listened to.
+        self._kw_arm(m, url)
         for delay in (250, 900):
             QTimer.singleShot(
                 delay, lambda g=gen: self._ensure_unpaused(g))
@@ -3024,6 +3035,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     def stop(self) -> None:
         self._reset_stream_info()
         self._ao_reset()
+        self._kw_stop()
         self._ld_clear()
         self._ld_armed = (None, False)
         self._ttx_reset()

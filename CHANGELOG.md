@@ -118,6 +118,16 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- A ClearKey stream that is a finished file - a clip, a film - plays
+  straight from its server with its keys: it seeks and shows its length.
+  It went through the rewind buffer as a channel does, and when the clip
+  ended the app opened it again from the start and the picture stood
+  still. The stream's manifest says which it is, read once before it
+  plays (a channel whose keys come from a key server has it read anyway).
+- A ClearKey key that does not fit - the right key id, the wrong key -
+  no longer plays as a mess of blocks: the picture's and sound's decoders
+  say so for nearly every frame, and the app stops the stream after a
+  few seconds and says the channel's keys don't fit its stream.
 - DASH channels (.mpd) play on Apple Silicon Macs. That build took its
   ffmpeg and player from Homebrew, whose FFmpeg has no DASH reader, so no
   .mpd channel played there - ClearKey's included - and the app said only

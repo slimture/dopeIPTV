@@ -101,3 +101,50 @@ def test_picking_takes_linear_time():
 
     fz.linear(manifest_pick.pick, big_mpd, 500)
     fz.linear(manifest_pick.pick, big_master, 500)
+
+
+def test_fuzz_on_demand_manifests():
+    """Whether a ClearKey stream is a finished file (core/stream_extras.py):
+    a DASH manifest and an HLS playlist mutated - an answer of its own kind
+    or None, never an exception; a version only at an http(s) address."""
+    from dopeiptv.core import stream_extras as se
+    from tests.test_clearkey_on_demand import MASTER as CK_MASTER
+    from tests.test_clearkey_on_demand import MEDIA_LIVE, MEDIA_VOD, STATIC
+
+    def mpd_target(data: bytes):
+        got = se.dash_on_demand(data)
+        assert got in (True, False, None)
+        return got
+
+    fz.fuzz("on-demand-mpd", mpd_target,
+            lambda rng: (fz.mutate_xml(rng, STATIC, ("MPD", "type", "static", "dynamic", "Period"))
+                         if rng.random() < 0.7 else fz.mutate_bytes(rng, STATIC)),
+            seeds=(STATIC,))
+    tokens = ("#EXTM3U", "#EXT-X-ENDLIST", "#EXT-X-PLAYLIST-TYPE:VOD", "#EXT-X-STREAM-INF:",
+              "file:///x", "http://h/", "//h/", "\n", "\r\n", " ", "﻿")
+
+    def hls_target(data: bytes):
+        text = data.decode("utf-8", "replace")
+        got = se.hls_on_demand(text)
+        assert got in (True, False, None)
+        variant = se.hls_variant(text, "https://cdn.example/a/chan.m3u8")
+        assert variant == "" or variant.lower().startswith(("http://", "https://"))
+        return got, variant
+
+    seeds = (CK_MASTER, MEDIA_VOD, MEDIA_LIVE)
+
+    def make(rng):
+        return fz.mutate_text(rng, rng.choice(seeds).decode(), tokens=tokens).encode(
+            "utf-8", "surrogatepass")
+
+    fz.fuzz("on-demand-m3u8", hls_target, make, seeds=seeds)
+
+
+def test_on_demand_takes_linear_time():
+    from dopeiptv.core import stream_extras as se
+
+    def run(text: str) -> None:
+        se.hls_on_demand(text)
+        se.hls_variant(text, "https://cdn.example/a/chan.m3u8")
+    fz.linear(run, lambda n: "#EXTM3U\n" + "#EXTINF:4,\nseg.ts\n" * n, 500)
+    fz.linear(run, lambda n: "#EXTM3U\n" + "#EXT-X-STREAM-INF:BANDWIDTH=1\n" * n, 500)

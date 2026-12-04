@@ -127,6 +127,7 @@ class _BuildDetailMixin:
             self.player.stop_btn.clicked.connect(self._trakt_stop_current)
             self.player.stop_btn.clicked.connect(self._simkl_stop_current)
             self.player.playback_error.connect(self._playback_error)
+            self.player.keys_wrong.connect(self._extras_keys_wrong)
             self.player.zap.connect(self._zap)
             self.player.popout_requested.connect(self._toggle_popout)
             # The bar's cast button: the cast window on what plays, the TV

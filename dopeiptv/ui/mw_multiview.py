@@ -235,7 +235,7 @@ class _MultiviewMixin:
         gate = getattr(self, "_extras_gate", None)
         if gate is not None and gate(url, title, partial(
                 self.add_to_multiview, url, title, cell, item=item, client=client,
-                guide=guide, playlist=playlist, start=start, source=source)):
+                guide=guide, playlist=playlist, start=start, source=source), look=False):
             return
         # Nerd's VPN guard, said as the docked player says it - before the
         # docked player lets its stream go for a cell that would stay black.

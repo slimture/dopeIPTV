@@ -20,7 +20,17 @@ it) - and ``skips_buffer`` keeps a DASH stream, which the rewind buffer
 cannot read, out of it, and an encrypted one unless the app's own ffmpeg
 decrypts it into the buffer (core/decrypt_here.py). A ClearKey key server
 is asked by ``fetch_license`` on a worker: the stream's key ids from its
-manifest, the server's keys for them, kept ``LICENSE_KEEP_S``."""
+manifest, the server's keys for them, kept ``LICENSE_KEEP_S``.
+
+Whether an encrypted stream is a finished file - on demand - or goes on:
+its manifest says it (a DASH manifest's type, static unless it says
+dynamic; an HLS playlist's end, ``#EXT-X-ENDLIST`` or a VOD type), read on
+a worker before it plays (``look_on_demand``, or the key server's ask,
+which reads the manifest anyway) and kept by its address
+(``on_demand``). A file is played straight from its server with its keys -
+seekable, its length known - never through the rewind buffer, which takes
+a stream to go on and opened a 60-second clip again from its start as it
+ended (core/decrypt_here.ready)."""
 from __future__ import annotations
 
 import base64
@@ -41,6 +51,11 @@ LICENSE_KEEP_S = 3600.0
 MANIFEST_MAX = 2 * 1024 * 1024
 #: How much of a key server's answer is read.
 ANSWER_MAX = 64 * 1024
+#: How long a manifest that could not be read is not asked again: the
+#: stream plays as a stream that goes on meanwhile.
+KIND_RETRY_S = 300.0
+#: The most streams whose kind (on demand or not) is kept.
+KINDS_MAX = 4096
 #: FFmpeg's options for the keys: DASH's, then MP4's, then what HLS hands
 #: each segment's reader (an fMP4 segment's MP4 reader takes them there).
 KEY_OPTIONS = ("cenc_decryption_keys", "cenc_decryption_key", "decryption_keys", "decryption_key",
@@ -52,6 +67,10 @@ _used: set[Extras] = set()
 #: What a key server gave, by the address and the key server: two channels
 #: of one address with servers of their own never take each other's keys.
 _fetched: dict[tuple[str, str], tuple[float, tuple[tuple[str, str], ...]]] = {}
+#: Whether a stream is a finished file, by its address: (when, True for a
+#: file, False for one that goes on, None for a manifest that could not be
+#: read).
+_kinds: dict[str, tuple[float, bool | None]] = {}
 _full_said = False
 _hide_protected = False
 
@@ -82,6 +101,8 @@ def forget(urls: Any) -> None:
             _by_url.pop(u, None)
         for k in [k for k in _fetched if k[0] in gone]:
             del _fetched[k]
+        for u in gone:
+            _kinds.pop(u, None)
 
 
 def of(url: str, use: bool = False) -> Extras | None:
@@ -118,6 +139,7 @@ def clear() -> None:
         _by_url.clear()
         _used.clear()
         _fetched.clear()
+        _kinds.clear()
         _full_said = False
 
 
@@ -355,10 +377,14 @@ def fetch_license(url: str, extras: Extras | None = None, http: Any = None,
     try:
         r = http.get(url, headers=hdrs, timeout=(8, 12), stream=True)
         r.raise_for_status()
-        kids = manifest_kids(_read(r, MANIFEST_MAX))
+        data = _read(r, MANIFEST_MAX)
+        kids = manifest_kids(data)
     except Exception as err:
         log.info("clearkey: the stream's key ids not read (%s)", type(err).__name__)
         return ()
+    # The manifest read anyway: whether it is a file, with no ask of its own.
+    if is_dash(url):
+        note_kind(url, dash_on_demand(data))
     if not kids:
         log.info("clearkey: the stream names no key id - its key server not asked")
         return ()
@@ -388,3 +414,119 @@ def missing_kids(keys: tuple[tuple[str, str], ...], kids: list[str]) -> list[str
         return []
     have = {kid for kid, _k in keys}
     return [k for k in kids if k not in have]
+
+
+# -- a file, or a stream that goes on ------------------------------------------------
+
+def on_demand(url: str) -> bool:
+    """Whether *url*'s manifest said it is a finished file (on demand)."""
+    with _lock:
+        got = _kinds.get(url)
+    return bool(got is not None and got[1])
+
+
+def kind_known(url: str) -> bool:
+    """Whether *url*'s kind is known: what its manifest said, or a manifest
+    that could not be read within KIND_RETRY_S (not asked again so soon)."""
+    with _lock:
+        got = _kinds.get(url)
+    if got is None:
+        return False
+    return got[1] is not None or time.monotonic() - got[0] < KIND_RETRY_S
+
+
+def note_kind(url: str, value: bool | None) -> None:
+    """*url* a file (True), a stream that goes on (False), or not known -
+    its manifest not read (None)."""
+    if not url:
+        return
+    with _lock:
+        _kinds.pop(url, None)
+        while len(_kinds) >= KINDS_MAX:
+            _kinds.pop(next(iter(_kinds)))
+        _kinds[url] = (time.monotonic(), value)
+
+
+def dash_on_demand(data: bytes) -> bool | None:
+    """Whether a DASH manifest is a finished file: its MPD's type, static
+    unless it says dynamic (the DASH standard's default). None for what is
+    no manifest. Read as from outside (core/safe_xml.py)."""
+    from . import safe_xml
+    try:
+        root = safe_xml.fromstring(data, "a manifest")
+    except Exception:
+        return None
+    if str(root.tag).rsplit("}", 1)[-1] != "MPD":
+        return None
+    return str(root.get("type") or "static").strip().lower() != "dynamic"
+
+
+def hls_variant(text: str, base: str) -> str:
+    """The first version an HLS master playlist names, as an http(s)
+    address on *base* - "" for a playlist that names none (a media
+    playlist), or a version at any other kind of address."""
+    from urllib.parse import urljoin
+    want = False
+    for line in text.splitlines():
+        s = line.strip()
+        if s.upper().startswith("#EXT-X-STREAM-INF"):
+            want = True
+        elif want and s and not s.startswith("#"):
+            try:
+                address = urljoin(base, s)
+                scheme = urlsplit(address).scheme.lower()
+            except ValueError:
+                return ""
+            return address if scheme in ("http", "https") else ""
+    return ""
+
+
+def hls_on_demand(text: str) -> bool | None:
+    """Whether an HLS media playlist is a finished file: it ends
+    (#EXT-X-ENDLIST) or says it is VOD. None for what is no playlist."""
+    if not text.lstrip("\ufeff").startswith("#EXTM3U"):
+        return None
+    for line in text.splitlines():
+        s = line.strip().upper()
+        if s == "#EXT-X-ENDLIST" or s.replace(" ", "") == "#EXT-X-PLAYLIST-TYPE:VOD":
+            return True
+    return False
+
+
+def _get(http: Any, url: str, headers: dict[str, str]) -> bytes:
+    r = http.get(url, headers=headers, timeout=(6, 8), stream=True)
+    r.raise_for_status()
+    return _read(r, MANIFEST_MAX)
+
+
+def look_on_demand(url: str, extras: Extras | None = None, http: Any = None,
+                   person: dict[str, str] | None = None) -> bool | None:
+    """(a worker) Whether *url* is a finished file, from its manifest - an
+    HLS master playlist's first version asked too -, noted (``note_kind``)
+    whatever came: None when it could not be read, and then not asked
+    again for KIND_RETRY_S. Never raises. *http* and *person* as for
+    fetch_license: the app's guarded requests, the person's own headers."""
+    verdict: bool | None = None
+    try:
+        e = extras if extras is not None else of(url, use=True)
+        if http is None:
+            from ._lazy_requests import requests as http
+        hdrs = merged(person, e.header_dict() if e is not None else {})
+        data = _get(http, url, hdrs)
+        if is_dash(url) or b"<MPD" in data[:4096]:
+            verdict = dash_on_demand(data)
+        else:
+            text = data.decode("utf-8", "replace")
+            variant = hls_variant(text, url)
+            if variant:
+                text = _get(http, variant, hdrs).decode("utf-8", "replace")
+            verdict = hls_on_demand(text)
+    except Exception as err:
+        log.info("clearkey: the stream's manifest not read (%s)", type(err).__name__)
+        verdict = None
+    note_kind(url, verdict)
+    if verdict is not None:
+        from .privacy import url_for_log
+        log.info("clearkey: %s is %s", url_for_log(url),
+                 "a file - played straight with its keys" if verdict else "a stream that goes on")
+    return verdict

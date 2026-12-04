@@ -29,7 +29,12 @@ FFmpeg 5 or later (the list's option lines; HLS segments' keys,
 ``seg_format_options``); several keys by key id from 8.1. Without one - no
 ffmpeg, an older one, no key yet, a DRM nothing here opens - the channel
 plays as before, straight from its server with its keys in the player and
-no rewind buffer (``ready``)."""
+no rewind buffer (``ready``). So does a finished file (a static DASH
+manifest, an HLS playlist that ends - core/stream_extras.on_demand): the
+buffer takes a stream to go on, and opened a 60-second clip again from its
+start as it ended, the picture standing still; straight from its server
+it seeks and has its length. Whether it is one is read before it plays
+(``wants_look``: its manifest, once)."""
 from __future__ import annotations
 
 import re
@@ -106,6 +111,9 @@ def ready(url: str) -> bool:
         return False
     if not str(url).lower().startswith(("http://", "https://")):
         return False
+    # A finished file plays straight from its server (the module's docstring).
+    if stream_extras.on_demand(url):
+        return False
     if not stream_extras.keys_for(url, extras):
         return False
     exe = ffmpeg()
@@ -118,6 +126,15 @@ def ready(url: str) -> bool:
                   "the channel plays straight from its server", version_of(exe) or "?", kind)
         return False
     return True
+
+
+def wants_look(url: str) -> bool:
+    """Whether *url*'s manifest is to be read before it plays: a stream the
+    app would decrypt into the buffer (``ready``) whose kind is not known -
+    a finished file plays straight from its server instead
+    (core/stream_extras.look_on_demand, on a worker)."""
+    from . import stream_extras
+    return not stream_extras.kind_known(url) and ready(url)
 
 
 def reader_kind(url: str) -> str:
