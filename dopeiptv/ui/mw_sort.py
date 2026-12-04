@@ -156,6 +156,19 @@ class _SortMixin:
             self._pending_cat_select = cur.data(Qt.ItemDataRole.UserRole)
         self._load_categories()
 
+    def _cat_flags_changed(self) -> None:
+        """Settings turned the categories' flags on or off: read again, and
+        the column, TV's header and the channel card drawn again."""
+        from . import category_flags
+        category_flags.settle(self.settings)
+        cl = getattr(self, "cat_list", None)
+        if cl is not None:
+            cl.doItemsLayout()
+            cl.viewport().update()
+        sync = getattr(self, "_place_tv_sync", None)
+        if callable(sync):
+            sync()
+
     def _sorted(self, items: list) -> list:
         order = self._current_sort_order()
         if order == "alpha_asc":

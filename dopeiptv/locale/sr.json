@@ -64,6 +64,8 @@
   "setting_cat_sort_by": "Sortiraj kategorije po",
   "setting_channel_numbers": "Prikaži brojeve kanala",
   "setting_channel_numbers_hint": "Broj ispred svakog kanala na TV listi. Upisan broj ionako prebacuje na njegov kanal.",
+  "setting_category_flags": "Prikaži zastave u kategorijama",
+  "setting_category_flags_hint": "Zastava ispred kategorije nazvane po državi (\"SE | Sport\", \"Švedska\"). Kada je isključeno, svaka kategorija se zove tačno kako je dobavljač piše.",
   "setting_theme": "Tema",
   "setting_accent_color": "Boja akcenta",
   "setting_language": "Jezik",

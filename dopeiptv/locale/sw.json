@@ -64,6 +64,8 @@
   "setting_cat_sort_by": "Panga aina kulingana na",
   "setting_channel_numbers": "Onyesha nambari za chaneli",
   "setting_channel_numbers_hint": "Nambari kabla ya kila chaneli kwenye orodha ya TV. Kuandika nambari hubadili kwenda chaneli yake kwa vyovyote.",
+  "setting_category_flags": "Onyesha bendera katika aina",
+  "setting_category_flags_hint": "Bendera kabla ya aina iliyopewa jina la nchi (\"SE | Sport\", \"Sweden\"). Ikizimwa, kila aina inaitwa kama mtoa huduma anavyoiandika.",
   "setting_theme": "Mandhari",
   "setting_accent_color": "Rangi ya lafudhi",
   "setting_language": "Lugha",

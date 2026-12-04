@@ -64,6 +64,8 @@
   "setting_cat_sort_by": "מיין קטגוריות לפי",
   "setting_channel_numbers": "הצגת מספרי ערוצים",
   "setting_channel_numbers_hint": "המספר שלפני כל ערוץ ברשימת הטלוויזיה. הקלדת מספר עוברת לערוץ שלו בכל מקרה.",
+  "setting_category_flags": "הצג דגלים בקטגוריות",
+  "setting_category_flags_hint": "דגל לפני קטגוריה שנקראת על שם מדינה (\"SE | Sport\", \"Sweden\"). כשהאפשרות כבויה, כל קטגוריה מוצגת בדיוק כפי שהספק כותב אותה.",
   "setting_theme": "ערכת נושא",
   "setting_accent_color": "צבע הדגשה",
   "setting_language": "שפה",

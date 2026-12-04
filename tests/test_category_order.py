@@ -178,6 +178,17 @@ assert provider_rows() == ["3", "2", "4", "1", NO_CATEGORY], provider_rows()
 menu2 = QMenu()
 w._cat_sort_menu(menu2)
 assert [a.isChecked() for a in menu2.actions()[0].menu().actions()] == [False, False, True]
+
+# The flags turned off in Settings: read again at once, the column drawn again.
+from dopeiptv.ui import category_flags
+assert category_flags.shown()
+settings.setValue(category_flags.SHOW_KEY, "false")
+w._cat_flags_changed()
+assert not category_flags.shown()
+assert category_flags.category_flag("SE | Sport") == (None, "SE | Sport")
+settings.setValue(category_flags.SHOW_KEY, "true")
+w._cat_flags_changed()
+assert category_flags.shown()
 print("CATEGORY_ORDER_OK", flush=True)
 os._exit(0)
 """
@@ -190,3 +201,33 @@ def test_the_category_column_in_the_order_chosen(tmp_path):
                           env=env, cwd=_REPO_ROOT, timeout=300)
     assert "CATEGORY_ORDER_OK" in proc.stdout, (
         f"stdout={proc.stdout[-3000:]!r}\nstderr={proc.stderr[-5000:]!r}")
+
+
+def test_the_categories_flags_can_be_turned_off():
+    """Settings > Appearance > Lists: "Show flags in the categories" - off,
+    no flag for any category and each named as the provider wrote it; a
+    radio country's flag is drawn as before (it is the row)."""
+    pytest.importorskip("PyQt6.QtGui")
+    from types import SimpleNamespace
+
+    from dopeiptv.core import sync
+    from dopeiptv.ui import category_flags as cf
+    values = {}
+    settings = SimpleNamespace(value=lambda k, d=None: values.get(k, d))
+    try:
+        cf.settle(settings)
+        assert cf.shown() and cf.shown_in(None)
+        assert cf.category_flag("SE | Sport")[0] == "se"
+        assert cf.category_flag("\U0001F1E9\U0001F1EA News") == ("de", "News")
+        values[cf.SHOW_KEY] = "false"
+        cf.settle(settings)
+        assert not cf.shown()
+        for name in ("SE | Sport", "\U0001F1E9\U0001F1EA News", "Sweden"):
+            assert cf.category_flag(name) == (None, name)
+        assert not cf.flag_icon("se").isNull()
+        values[cf.SHOW_KEY] = "true"
+        cf.settle(settings)
+        assert cf.category_flag("SE | Sport")[0] == "se"
+    finally:
+        cf.settle(None)
+    assert cf.SHOW_KEY in sync.SETTINGS_ALLOW

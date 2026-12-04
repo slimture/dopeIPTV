@@ -64,6 +64,8 @@
   "setting_cat_sort_by": "Categorieën sorteren op",
   "setting_channel_numbers": "Zendernummers tonen",
   "setting_channel_numbers_hint": "Het nummer voor elke zender in de tv-lijst. Een getypt nummer zapt hoe dan ook naar die zender.",
+  "setting_category_flags": "Vlaggen tonen in de categorieën",
+  "setting_category_flags_hint": "Een vlag voor een categorie die naar een land is genoemd (\"SE | Sport\", \"Zweden\"). Uit: elke categorie heet precies zoals de aanbieder hem schrijft.",
   "setting_theme": "Thema",
   "setting_accent_color": "Accentkleur",
   "setting_language": "Taal",

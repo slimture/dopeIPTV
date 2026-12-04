@@ -64,6 +64,8 @@
   "setting_cat_sort_by": "فرز الفئات حسب",
   "setting_channel_numbers": "إظهار أرقام القنوات",
   "setting_channel_numbers_hint": "الرقم قبل كل قناة في قائمة التلفاز. كتابة رقم تنقلك إلى قناته في كل الأحوال.",
+  "setting_category_flags": "إظهار الأعلام في الفئات",
+  "setting_category_flags_hint": "علم قبل الفئة التي تحمل اسم بلد (\"SE | Sport\" أو \"Sweden\"). عند الإيقاف، تظهر كل فئة باسمها كما يكتبه المزوّد تمامًا.",
   "setting_theme": "السمة",
   "setting_accent_color": "لون التمييز",
   "setting_language": "اللغة",

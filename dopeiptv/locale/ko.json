@@ -64,6 +64,8 @@
   "setting_cat_sort_by": "카테고리 정렬 기준",
   "setting_channel_numbers": "채널 번호 표시",
   "setting_channel_numbers_hint": "TV 목록에서 각 채널 앞에 붙는 번호입니다. 번호를 입력하면 어느 쪽이든 그 채널로 바뀝니다.",
+  "setting_category_flags": "카테고리에 국기 표시",
+  "setting_category_flags_hint": "국가 이름이 붙은 카테고리 앞에 국기를 표시합니다(\"SE | Sport\", \"Sweden\"). 끄면 각 카테고리가 제공업체가 쓴 이름 그대로 표시됩니다.",
   "setting_theme": "테마",
   "setting_accent_color": "강조 색상",
   "setting_language": "언어",

@@ -64,6 +64,8 @@
   "setting_cat_sort_by": "مرتب‌سازی دسته‌ها بر اساس",
   "setting_channel_numbers": "نمایش شمارهٔ کانال‌ها",
   "setting_channel_numbers_hint": "شمارهٔ پیش از هر کانال در فهرست تلویزیون. تایپ یک شماره در هر حال به کانال آن می‌رود.",
+  "setting_category_flags": "نمایش پرچم‌ها در دسته‌ها",
+  "setting_category_flags_hint": "پرچمی پیش از دسته‌ای که نام یک کشور را دارد (\"SE | Sport\"، \"Sweden\"). در حالت خاموش، هر دسته دقیقاً همان‌طور که ارائه‌دهنده می‌نویسد نام می‌گیرد.",
   "setting_theme": "زمینه",
   "setting_accent_color": "رنگ تأکید",
   "setting_language": "زبان",

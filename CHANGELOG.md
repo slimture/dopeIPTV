@@ -9,6 +9,11 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Added
 
+- Show flags in the categories (Settings › Appearance › Lists, on as
+  before): turned off, no flag stands before a category named after a
+  country, in the category column, TV's header or the channel card, and
+  each is named exactly as the provider writes it. Radio's countries keep
+  their flags.
 - Sort categories by (Settings › Appearance › Lists, and the category
   column's right-click menu): a playlist's categories in the provider's
   order, A to Z or Z to A by the name they are shown with. "Sort lists by"

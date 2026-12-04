@@ -64,6 +64,8 @@
   "setting_cat_sort_by": "श्रेणियों को इसके अनुसार क्रमबद्ध करें",
   "setting_channel_numbers": "चैनल नंबर दिखाएँ",
   "setting_channel_numbers_hint": "टीवी सूची में हर चैनल से पहले का नंबर। नंबर टाइप करने पर उसका चैनल हर हाल में खुलता है।",
+  "setting_category_flags": "श्रेणियों में झंडे दिखाएँ",
+  "setting_category_flags_hint": "किसी देश के नाम वाली श्रेणी से पहले एक झंडा (\"SE | Sport\", \"Sweden\")। बंद होने पर हर श्रेणी का नाम ठीक वैसा ही रहता है जैसा प्रदाता लिखता है।",
   "setting_theme": "थीम",
   "setting_accent_color": "एक्सेंट रंग",
   "setting_language": "भाषा",

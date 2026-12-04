@@ -104,8 +104,43 @@ def _name_flag(text: str) -> str | None:
     return None
 
 
-@lru_cache(maxsize=4096)
+#: Settings > Appearance > Lists: whether a category's flag is drawn (the
+#: household's, synced; on by default). Off, a category is named exactly as
+#: its provider wrote it - the column, TV's header, the channel card -, with
+#: no flag before it. Radio's countries keep theirs: there a flag is the row.
+SHOW_KEY = "category_flags"
+_shown = True
+
+
+def shown_in(settings) -> bool:
+    """Whether *settings* draw the categories' flags (on unless turned off)."""
+    if settings is None:
+        return True
+    return str(settings.value(SHOW_KEY, "true")).lower() not in ("false", "0")
+
+
+def settle(settings) -> None:
+    """The setting read again: at the start, and after Settings changed it."""
+    global _shown
+    _shown = shown_in(settings)
+
+
+def shown() -> bool:
+    return _shown
+
+
 def category_flag(text: str) -> tuple[str | None, str]:
+    """A bundled flag for a category's name and the words to show beside it
+    (a flag emoji taken out of them) - (None, *text*) for none, and always
+    while the flags are turned off (``settle``). Never alters the provider's
+    data."""
+    if not _shown:
+        return None, text
+    return _flag_of(text)
+
+
+@lru_cache(maxsize=4096)
+def _flag_of(text: str) -> tuple[str | None, str]:
     """Return a bundled flag and display text; never alter the provider data."""
     pair = _REGIONAL_PAIR.search(text)
     if pair:

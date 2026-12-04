@@ -64,6 +64,8 @@
   "setting_cat_sort_by": "Sắp xếp danh mục theo",
   "setting_channel_numbers": "Hiện số kênh",
   "setting_channel_numbers_hint": "Số trước mỗi kênh trong danh sách TV. Gõ một số vẫn chuyển sang kênh đó dù có hiện hay không.",
+  "setting_category_flags": "Hiện cờ trong danh mục",
+  "setting_category_flags_hint": "Lá cờ trước danh mục mang tên một quốc gia (\"SE | Sport\", \"Thụy Điển\"). Khi tắt, mỗi danh mục giữ đúng tên như nhà cung cấp viết.",
   "setting_theme": "Giao diện",
   "setting_accent_color": "Màu nhấn",
   "setting_language": "Ngôn ngữ",

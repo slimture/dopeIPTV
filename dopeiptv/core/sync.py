@@ -370,7 +370,7 @@ def unseal(key: bytes, blob: bytes) -> dict[str, Any]:
 SETTINGS_ALLOW = frozenset({
     "language",
     "theme", "accent", "accent_custom", "theme_follow_system", "theme_light",
-    "corner_style", "ui_scale", "view_density", "view_grid", "sort_order", "category_order",
+    "corner_style", "ui_scale", "view_density", "view_grid", "sort_order", "category_order", "category_flags",
     "tv_density",
     # How big TV and Movies / Series draw what they show (core/view_size.py).
     "tv_size", "poster_size",

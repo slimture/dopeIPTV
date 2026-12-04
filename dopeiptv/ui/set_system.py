@@ -474,6 +474,9 @@ def build_appearance(ctx: SettingsContext) -> None:
     from .channel_list import CHANNEL_NUMBERS_KEY, channel_numbers_shown
     numbers_box = c.toggle(tr("setting_channel_numbers"), channel_numbers_shown(win.settings),
                            tr("setting_channel_numbers_hint"))
+    from . import category_flags
+    flags_box = c.toggle(tr("setting_category_flags"), category_flags.shown_in(win.settings),
+                         tr("setting_category_flags_hint"))
     from ..core import stream_extras
     protected_box = c.toggle(tr("setting_show_protected"), stream_extras.shown_in(win.settings),
                              tr("setting_show_protected_hint"))
@@ -528,6 +531,8 @@ def build_appearance(ctx: SettingsContext) -> None:
             put(category_order.KEY, cat_sort_box.currentData())
         if numbers_box.isChecked() != channel_numbers_shown(win.settings):
             put(CHANNEL_NUMBERS_KEY, flag(numbers_box))
+        if flags_box.isChecked() != category_flags.shown_in(win.settings):
+            put(category_flags.SHOW_KEY, flag(flags_box))
         if protected_box.isChecked() != stream_extras.shown_in(win.settings):
             put(stream_extras.SHOW_KEY, flag(protected_box))
         # Written once switched: an untouched window stores nothing.
