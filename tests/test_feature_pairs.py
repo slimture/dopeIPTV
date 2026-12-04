@@ -1896,3 +1896,52 @@ def test_two_sources_of_one_account_count_against_its_one_limit():
     w.playlist_store._SERVERS = dict(_OneAccountTwice._SERVERS, b=("http://p.example.com:8080", "v"))
     assert w._conn_ok_multiview(None, "http://p.example.com:8080/live/v/p/9.ts", "b")
     assert len(w.asked) == 2
+
+
+def test_record_now_says_recording_only_once_it_started(monkeypatch):
+    """Record now on a channel the player does not show, with a recording
+    holding the account's one connection: the recorder holds the new one
+    (_rec_may_open) and its note says so, with Record anyway - the app
+    never also says "Recording ..." as if it had started (PR #73)."""
+    from dopeiptv.ui import mw_recording
+
+    posts = []
+    monkeypatch.setattr(mw_recording, "hub_of",
+                        lambda _w: SimpleNamespace(post=lambda text, **k: posts.append(text)))
+
+    class Rec:
+        def __init__(self, held):
+            self.held, self.jobs = held, []
+
+        def add_job(self, url, title, start, stop, **k):
+            job = {"id": "r2", "url": url, "title": title, "status": "scheduled"}
+            if self.held:
+                job["_held"] = True
+            else:
+                job["status"] = "recording"
+            self.jobs.append(job)
+            return job
+
+        def directory(self):
+            return "/recordings"
+
+    class W(mw_recording._RecordingMixin):
+        def __init__(self, held):
+            self.rec = Rec(held)
+            self.client = SimpleNamespace(live_url=lambda sid, ext: f"http://a.invalid/live/u/p/{sid}.ts")
+
+        def channel_display_name(self, it):
+            return it["name"]
+
+        def _rec_source(self):
+            return {"source": "a"}
+
+        def _conn_uses(self):
+            return []
+
+    it = {"stream_id": 8, "name": "Rai 2"}
+    W(held=True)._record_in_background(it, "Rai 2", 0.0, None, "until stopped")
+    assert posts == [], posts
+    W(held=False)._record_in_background(it, "Rai 2", 0.0, None, "until stopped")
+    assert len(posts) == 1 and "Rai 2" in posts[0]
+

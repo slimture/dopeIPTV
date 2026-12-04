@@ -1165,10 +1165,15 @@ class _RecordingMixin(_TimeshiftMixin):
         tuner_ok = getattr(self, "_tuner_ok", None)
         if tuner_ok is not None and not tuner_ok(url, self._conn_uses(), "tuner_what_rec"):
             return
-        self.rec.add_job(url, title, now, stop_ts,
-                         icon=it.get("stream_icon"),
-                         channel=self.channel_display_name(it),
-                         extra=self._rec_source())
+        job = self.rec.add_job(url, title, now, stop_ts,
+                               icon=it.get("stream_icon"),
+                               channel=self.channel_display_name(it),
+                               extra=self._rec_source())
+        # Held for want of a free connection (_rec_may_open), or failed at
+        # once: its own note said so - with Record anyway -, never
+        # "Recording" too, which told of a recording that had not started.
+        if isinstance(job, dict) and (job.get("_held") or job.get("status") == "failed"):
+            return
         hub_of(self).post("● " + tr("rec_started_to", title=title,
                                      length=length,
                                      folder=self.rec.directory()), ms=6000)
