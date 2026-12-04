@@ -70,6 +70,15 @@ def idle(secs):
         app.processEvents()
         time.sleep(0.01)
 
+def settle(cond, secs=10.0):
+    # A place's categories are read on the pool: under a full suite's load
+    # that took longer than any fixed wait (Movies' were still empty).
+    end = time.time() + secs
+    while time.time() < end and not cond():
+        app.processEvents()
+        time.sleep(0.02)
+    return cond()
+
 w.resize(1440, 900)
 w.show()
 idle(1.0)
@@ -151,10 +160,10 @@ assert w._current_cat == "__fav__", w._current_cat
 
 # Each place its own: Movies' block unfolded while TV's is folded.
 w._show_place("films")
-idle(0.6)
-assert "Klassiker" in texts(), texts()
+assert settle(lambda: "Klassiker" in texts()), texts()
 w._show_place("tv")
-idle(0.6)
+assert settle(lambda: any(is_head(w.cat_list.item(i)) for i in range(w.cat_list.count()))), texts()
+idle(0.3)
 assert "Sport" not in texts(), texts()
 
 # The folder the list remembers unfolds the block as it is read.
