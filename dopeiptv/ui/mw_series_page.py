@@ -53,6 +53,9 @@ SEASONS_KEY = "series_seasons"
 #: A series' episodes are asked for again after this long.
 CACHE_SECS = 10 * 60
 CACHE_MAX = 24
+#: What a series' answer holds, any of them: an answer with none is no
+#: series' (a panel's error object, the account's details while it is busy).
+SERIES_FIELDS = frozenset({"episodes", "info", "seasons"})
 #: How often the card of what plays is brought up to date.
 TICK_MS = 10_000
 #: The column under the video follows the card picked this long after
@@ -263,14 +266,24 @@ class _SeriesPageMixin:
             page.set_failed(tr("err_series_open"))
 
     def _sp_take_info(self, client, info) -> None:
-        """A series_info answer on the page (kept a few minutes)."""
+        """A series_info answer on the page - kept a few minutes once it has
+        episodes. One that is no series' answer at all (none of its fields:
+        a panel's error, the account's details while it is busy) is the
+        page's error with Retry, never "No episodes yet" kept for minutes;
+        one with no episodes is asked again the next time."""
         info = info if isinstance(info, dict) else {}
         series = self._sp_ctx or {}
         sid = series.get("series_id")
         cache = self._sp_cache if self._sp_cache is not None else {}
-        cache[(id(client), str(sid))] = (time.monotonic(), info)
-        while len(cache) > CACHE_MAX:
-            cache.pop(next(iter(cache)))
+        if info and not SERIES_FIELDS & set(info):
+            from ..providers.client import answer_shape
+            log.warning("series page: series_info(%s) answered no series (%s)",
+                        sid, answer_shape(info))
+            cache.pop((id(client), str(sid)), None)
+            page = self._series_page
+            if page is not None:
+                page.set_failed(tr("err_series_open"))
+            return
         self._sp_cache = cache
         # A series opened from a slim snapshot (Continue watching) does not
         # know its category; series_info usually does.
@@ -280,9 +293,17 @@ class _SeriesPageMixin:
         # The column under the video reads the same answer (its plot, cast,
         # genre): never asked of the provider a second time.
         info_cache = getattr(self, "_info_cache", None)
-        if isinstance(info_cache, dict) and sid is not None and client is self.client:
+        if isinstance(info_cache, dict) and sid is not None and client is self.client and extra:
             info_cache.setdefault(("series", sid), extra)
         episodes = self._episode_rows(info, series)
+        # Kept for the next look only with episodes: a series with none is
+        # asked again (a panel's answer of nothing may be a moment's).
+        if episodes:
+            cache[(id(client), str(sid))] = (time.monotonic(), info)
+            while len(cache) > CACHE_MAX:
+                cache.pop(next(iter(cache)))
+        else:
+            cache.pop((id(client), str(sid)), None)
         # A series with a download: its episodes kept for its page offline
         # (mw_offline) - those not downloaded then stand dimmed.
         keep = getattr(self, "_offline_keep_episodes", None)

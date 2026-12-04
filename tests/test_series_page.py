@@ -1171,6 +1171,37 @@ assert w._series_page.retry.isVisibleTo(w._series_page), "no way to try again"
 w._episode_rows = rows
 w._leave_series_page()
 
+# -- a panel's answer that is no series (its account's details while it is
+#    busy, an error object): the page's error with Retry, never "No episodes
+#    yet" kept for minutes; a series with no episodes asked again ------------------
+from dopeiptv.i18n import tr
+calls = []
+
+def busy(sid):
+    calls.append(sid)
+    return {"user_info": {"auth": 1, "status": "Active"}, "server_info": {}}
+
+w.client.series_info = busy
+w._open_series_page({"series_id": 170, "name": "Show 70"})
+settle(lambda: w._series_page.retry.isVisibleTo(w._series_page))
+assert w._series_page.note.text() == tr("err_series_open"), w._series_page.note.text()
+w._leave_series_page()
+w.client.series_info = lambda sid: (calls.append(sid), info)[1]
+w._open_series_page({"series_id": 170, "name": "Show 70"})
+settle(lambda: bool(w._sp_seasons))
+assert calls == [170, 170], calls
+w._leave_series_page()
+w.client.series_info = lambda sid: (calls.append(sid), {"info": {"name": "Show 71"},
+                                                         "episodes": []})[1]
+for _ in range(2):
+    w._open_series_page({"series_id": 171, "name": "Show 71"})
+    settle(lambda: w._series_page.note.text() == tr("sp_no_episodes")
+           and w._series_page.note.isVisibleTo(w._series_page))
+    w._leave_series_page()
+assert calls == [170, 170, 171, 171], calls
+# The column under the video kept nothing empty for it either.
+assert ("series", 170) not in w._info_cache or w._info_cache[("series", 170)], w._info_cache
+
 # -- a title TMDB matched before backdrops were kept: its details asked for
 #    again by its id, once, and the backdrop shown ---------------------------------
 asked = []
@@ -1299,3 +1330,16 @@ def test_a_backdrop_for_a_title_matched_before_backdrops_were_kept(app, tmp_path
     assert r.fill_backdrop("Unknown", "series", got.append) is False
     assert client.fetch_details_by_id.call_count == 1
     assert client.fetch_details_by_id.call_args[0] == (7, "series")
+
+
+def test_an_answer_that_is_no_list_is_named_by_its_fields_alone():
+    from dopeiptv.providers.client import answer_shape
+    assert answer_shape({"user_info": {"auth": 1}, "server_info": {}}) == \
+        "the account's details instead"
+    assert answer_shape({"error": "Too many requests", "code": 429}) == "an object with error, code"
+    assert answer_shape({}) == "an empty object"
+    assert answer_shape(None) == "NoneType" and answer_shape(7) == "int"
+    # Never a value; field names cut to what is safe to write.
+    shown = answer_shape({"<b>x</b>\n": "secret-value", "a" * 80: 1})
+    assert "secret" not in shown and "\n" not in shown and "<" not in shown
+    assert len(shown) < 80

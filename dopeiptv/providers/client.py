@@ -63,6 +63,24 @@ def list_rows(data: Any) -> list | None:
     return None
 
 
+_FIELD = re.compile(r"[^\w-]")
+
+
+def answer_shape(data: Any) -> str:
+    """What an answer that is not what was asked for is, for the log: its
+    type, an object's first field names - letters, digits, "_" and "-"
+    alone, each cut short - and never a value, which may hold anything;
+    the account's details where the list was asked for said so (a panel
+    that answers every action so while it is busy)."""
+    if isinstance(data, dict):
+        if isinstance(data.get("user_info"), dict):
+            return "the account's details instead"
+        names = [_FIELD.sub("", str(k))[:24] for k in list(data)[:6]]
+        named = ", ".join(n for n in names if n)
+        return f"an object with {named}" if named else "an empty object"
+    return type(data).__name__
+
+
 def guide_keys_of(rows: Any) -> frozenset[tuple[str, str]]:
     """The channels *rows* hold as the guide finds them: (guide id in
     lower case, name) per row - providers/epg.channel_key's rule."""
@@ -858,7 +876,7 @@ class XtreamClient(Mirrored, ListCache):
         refused = isinstance(ui, dict) and str(ui.get("auth", 0)) != "1"
         log.warning("xtream %s @ %s: no list in the answer (%s)",
                     params.get("action"), self.server,
-                    "the login was refused" if refused else type(data).__name__)
+                    "the login was refused" if refused else answer_shape(data))
         raise NoList("err_wrong_login" if refused else "err_unexpected_response")
 
     def live_categories(self) -> list[dict]:

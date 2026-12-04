@@ -128,6 +128,13 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   no longer plays as a mess of blocks: the picture's and sound's decoders
   say so for nearly every frame, and the app stops the stream after a
   few seconds and says the channel's keys don't fit its stream.
+- A series' page no longer says "No episodes yet" for ten minutes after a
+  provider's server answered with something else - an error, or the
+  account's details, as some do while they are busy. Such an answer is
+  the page's error with Try again, and is never kept: the next look asks
+  again (so did Refresh playlist, the one way out before). The column
+  under the video keeps no empty answer either, and the log names what
+  the server sent instead of a list (its field names, never a value).
 - DASH channels (.mpd) play on Apple Silicon Macs. That build took its
   ffmpeg and player from Homebrew, whose FFmpeg has no DASH reader, so no
   .mpd channel played there - ClearKey's included - and the app said only

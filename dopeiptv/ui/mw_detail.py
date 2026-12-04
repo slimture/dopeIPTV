@@ -691,7 +691,10 @@ class _DetailMixin:
         def done(info):
             if not isinstance(info, dict):
                 info = {}
-            self._info_cache[(kind, mid)] = info
+            # Kept only with something in it: an answer of nothing - a
+            # panel's error, a busy moment - is asked again next time.
+            if info:
+                self._info_cache[(kind, mid)] = info
             # Keep the metadata cache bounded so a long browse doesn't hold
             # every title's info in RAM. A miss just refetches (a few ms), so
             # dropping the oldest entries has no visible effect. dicts preserve
