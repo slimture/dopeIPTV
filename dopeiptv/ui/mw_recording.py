@@ -1146,6 +1146,13 @@ class _RecordingMixin(_TimeshiftMixin):
                 return
             if idx != 1:
                 return  # cancel / dismissed
+        else:
+            # Nothing on screen, but a recording may hold the account's one
+            # connection already: a second one is asked about, as every
+            # other place that opens one asks (mw_connections).
+            ok = getattr(self, "_conn_ok_record", None)
+            if ok is not None and not ok():
+                return
 
         if not self._recorder_ready():
             return

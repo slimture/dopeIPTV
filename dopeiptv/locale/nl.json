@@ -2709,6 +2709,8 @@
   "conn_what_cast_buffer": "Als de terugspoelbuffer blijft opnemen terwijl je cast, gebruikt dat nog een verbinding met je provider, naast die van het casten zelf.",
   "conn_limit_unknown": "Je provider zegt niet hoeveel verbindingen je account toestaat. De meeste staan er maar één toe, en dan kan de provider het casten weigeren of afbreken.",
   "conn_what_test": "Deze test leest een paar seconden een live zender, en dat opent nog een verbinding met je provider.",
+  "conn_what_rec": "Deze zender opnemen opent nog een verbinding met je provider.",
+  "conn_rec_unknown": "Er wordt al iets van dit account afgespeeld of opgenomen door dopeIPTV, en je provider zegt niet hoeveel verbindingen het toestaat. De meeste staan er maar één toe, en dan kan de provider het opnemen weigeren of afbreken wat er loopt.",
   "conn_test_unknown": "Er speelt al iets van dit account, en je provider zegt niet hoeveel verbindingen het toestaat. De meeste staan er maar één toe, en dan kan de provider afbreken wat er speelt.",
   "ct_skip_conn": "Niet geprobeerd – het zou nog een verbinding met je provider openen",
   "nerd_url_none": "Deze server stemt een zender alleen af om hem af te spelen, dus er is geen adres om te kopiëren.",

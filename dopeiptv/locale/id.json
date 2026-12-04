@@ -2709,6 +2709,8 @@
   "conn_what_cast_buffer": "Membiarkan buffer putar mundur terus merekam saat kamu mengirim memakai satu koneksi lagi ke penyediamu, di samping koneksi pengiriman itu sendiri.",
   "conn_limit_unknown": "Penyediamu tidak menyebutkan berapa koneksi yang diizinkan akunmu. Sebagian besar hanya mengizinkan satu, dan penyedia lalu bisa menolak pengiriman atau memutusnya.",
   "conn_what_test": "Tes ini membaca saluran langsung selama beberapa detik, dan itu membuka satu koneksi lagi ke penyediamu.",
+  "conn_what_rec": "Merekam saluran ini membuka satu koneksi lagi ke penyediamu.",
+  "conn_rec_unknown": "dopeIPTV sudah memutar atau merekam dari akun ini, dan penyediamu tidak menyebutkan berapa koneksi yang diizinkan. Sebagian besar hanya mengizinkan satu, dan penyedia lalu bisa menolak rekaman atau memutus yang sedang berjalan.",
   "conn_test_unknown": "Sesuatu dari akun ini sedang diputar, dan penyediamu tidak menyebutkan berapa koneksi yang diizinkan. Sebagian besar hanya mengizinkan satu, dan penyedia lalu bisa memutus yang sedang diputar.",
   "ct_skip_conn": "Tidak dicoba – itu akan membuka satu koneksi lagi ke penyediamu",
   "nerd_url_none": "Server ini hanya menyetel saluran untuk memutarnya, jadi tidak ada alamat untuk disalin.",

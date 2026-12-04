@@ -2753,6 +2753,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "conn_what_cast_buffer": {"en": "Keeping the rewind buffer recording while you cast uses one more connection to your provider, next to the cast's own."},
     "conn_limit_unknown": {"en": "Your provider does not say how many connections your account allows. Most allow only one, and then the provider may refuse the cast or cut it."},
     "conn_what_test": {"en": "This test reads a live channel for a few seconds, which opens one more connection to your provider."},
+    "conn_what_rec": {"en": "Recording this channel opens another connection to your provider."},
+    "conn_rec_unknown": {"en": "dopeIPTV is already playing or recording from this account, and your provider does not say how many connections it allows. Most allow only one, and then the provider may refuse the recording or cut what is already running."},
     "conn_test_unknown": {"en": "Something is already playing from this account, and your provider does not say how many connections it allows. Most allow only one, and then the provider may cut what is playing."},
     "ct_skip_conn": {"en": "Not tried - it would open another connection to your provider"},
     "ct_stream_rtsp": {"en": "{channel}: the server answers RTSP - the player reads the stream itself"},

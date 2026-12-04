@@ -2709,6 +2709,8 @@
   "conn_what_cast_buffer": "Manter o buffer de retrocesso gravando durante a transmissão usa mais uma conexão com o seu provedor, além da conexão da própria transmissão.",
   "conn_limit_unknown": "O seu provedor não informa quantas conexões a sua conta permite. A maioria permite só uma, e então o provedor pode recusar a transmissão ou cortá-la.",
   "conn_what_test": "Este teste lê um canal ao vivo por alguns segundos, o que abre mais uma conexão com o seu provedor.",
+  "conn_what_rec": "Gravar este canal abre mais uma conexão com o seu provedor.",
+  "conn_rec_unknown": "O dopeIPTV já está tocando ou gravando desta conta, e o seu provedor não informa quantas conexões permite. A maioria permite só uma, e então o provedor pode recusar a gravação ou cortar o que está em andamento.",
   "conn_test_unknown": "Algo desta conta já está tocando, e o seu provedor não informa quantas conexões permite. A maioria permite só uma, e então o provedor pode cortar o que está tocando.",
   "ct_skip_conn": "Não tentado – abriria mais uma conexão com o seu provedor",
   "nerd_url_none": "Este servidor só sintoniza um canal para reproduzi-lo, então não há endereço para copiar.",

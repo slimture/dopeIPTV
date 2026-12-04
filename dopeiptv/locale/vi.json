@@ -2709,6 +2709,8 @@
   "conn_what_cast_buffer": "Để bộ đệm tua lại tiếp tục ghi trong khi truyền sẽ dùng thêm một kết nối tới nhà cung cấp, bên cạnh kết nối của chính việc truyền.",
   "conn_limit_unknown": "Nhà cung cấp không cho biết tài khoản của bạn được phép bao nhiêu kết nối. Hầu hết chỉ cho phép một, và khi đó nhà cung cấp có thể từ chối hoặc cắt việc truyền.",
   "conn_what_test": "Bài kiểm tra này đọc một kênh trực tiếp trong vài giây, việc đó mở thêm một kết nối tới nhà cung cấp.",
+  "conn_what_rec": "Ghi hình kênh này sẽ mở thêm một kết nối tới nhà cung cấp.",
+  "conn_rec_unknown": "dopeIPTV đang phát hoặc ghi hình từ tài khoản này rồi, và nhà cung cấp không cho biết được phép bao nhiêu kết nối. Hầu hết chỉ cho phép một, và khi đó nhà cung cấp có thể từ chối ghi hình hoặc cắt nội dung đang chạy.",
   "conn_test_unknown": "Đang có nội dung phát từ tài khoản này, và nhà cung cấp không cho biết được phép bao nhiêu kết nối. Hầu hết chỉ cho phép một, và khi đó nhà cung cấp có thể cắt nội dung đang phát.",
   "ct_skip_conn": "Chưa thử – việc đó sẽ mở thêm một kết nối tới nhà cung cấp",
   "nerd_url_none": "Máy chủ này chỉ dò kênh khi phát, nên không có địa chỉ nào để sao chép.",
