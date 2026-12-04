@@ -242,7 +242,7 @@ by `core/places.retire_home` - "Open Home at startup" became `start_place`
 - App icon: `app_icon` (one of `ui/app_icon.LOOKS`; the household's, the
   blue one when never picked; on a Mac kept on the app itself too - what was
   put there noted in `_bundle_icon`, this computer's)
-- Lists: `view_density`, `sort_order`, `list_channel_numbers` (Show channel numbers, off by default), `list_show_protected` (Show protected channels - a channel only a DRM the app cannot use opens, with a lock; on by default)
+- Lists: `view_density`, `sort_order`, `category_order` (Sort categories by: Provider's order, A to Z, Z to A - the provider's categories alone, the app's own rows above them and Uncategorized last; also the category column's right-click Sort categories), `list_channel_numbers` (Show channel numbers, off by default), `list_show_protected` (Show protected channels - a channel only a DRM the app cannot use opens, with a lock; on by default)
 - Chosen in the places' own headers, not on a page here (core/view_size.py; each
   this profile's and synced): `tv_size` (TV's size - Small, Medium, Large,
   Extra large; the old Compact / Airy, `tv_density`, read once as Medium /

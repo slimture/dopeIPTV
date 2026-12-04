@@ -641,7 +641,19 @@ class _PlaceSeriesMixin:
         cards = [SeriesCard(key=series_key(r), title=name(r), line=self._place_series_line(r),
                             image=self._place_series_art(r), rank=n + 1, data=r)
                  for n, r in enumerate(picks)]
+        place.popular_title = self._place_series_popular_title(cat)
+        place.popular.set_title(place.popular_title)
         self._place_series_put_row("popular", place.popular, cards)
+
+    def _place_series_popular_title(self, cat) -> str:
+        """Popular right now's heading: in one of the provider's categories
+        that category's name, as the row shows only its series - never "in
+        All" nor one of the app's own lists."""
+        if cat is None or cat in _TITLE_KEYS or fav_cat_group(cat) is not None:
+            return tr("card_popular")
+        cur = self.cat_list.currentItem()
+        words = cur.text().strip() if cur is not None else ""
+        return tr("card_popular_in", category=words) if words else tr("card_popular")
 
     # Continue -------------------------------------------------------------------------
 

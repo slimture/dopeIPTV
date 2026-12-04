@@ -9,6 +9,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Added
 
+- Sort categories by (Settings › Appearance › Lists, and the category
+  column's right-click menu): a playlist's categories in the provider's
+  order, A to Z or Z to A by the name they are shown with. "Sort lists by"
+  orders only the list in the middle, so a long list of groups in a
+  random order had no way to be sorted (#72). The app's own rows stay on
+  top and Uncategorized last; TV mode and the phone remote follow it.
 - A source you add starts with no favourites of its own; when another of
   your sources has favourite channels, dopeIPTV now offers them once, a
   little after the new source's first login: "Nordic has 31 of your 34
@@ -85,6 +91,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Changed
 
+- Popular right now names the category it shows: "Popular right now in
+  Drama" in a category, the plain heading on All. Movies now shows a
+  category's own popular films there, as Series already did - before it
+  showed the whole source's under any category.
 - Flatpak: the freedesktop 26.08 runtime. Its FFmpeg 8.1 opens a ClearKey
   channel that needs several keys (25.08's FFmpeg 7.1 took one), on
   Python 3.14, with Kerberos 1.22.3 and the same Python packages as the

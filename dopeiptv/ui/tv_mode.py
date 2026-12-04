@@ -482,7 +482,9 @@ class ChannelsScreen(TvScreen):
         rows.append({"name": tr("cat_all"), "_cat": None})
         unlocked = w.parental.session_unlocked
         kids = _kids(w)
-        for c in cats or []:
+        # In the order the window's lists have them (#72).
+        order = getattr(w, "_ordered_categories", None)
+        for c in (order(list(cats or []), "live") if callable(order) else cats or []):
             cid = c.get("category_id")
             if w.overrides.is_hidden("live", cid):
                 continue

@@ -145,7 +145,7 @@ class SeriesPlace(PlacePage):
         self.filter.setPlaceholderText(tr("list_filter_placeholder"))
         self.filter.setAccessibleName(tr("list_filter_placeholder"))
         self.favs.set_title(tr("nav_favorites"))
-        self.popular.set_title(tr("card_popular"))
+        self.popular.set_title(getattr(self, "popular_title", "") or tr("card_popular"))
         self.cont.set_title(tr("card_continue"))
 
     def set_note(self, text: str) -> None:

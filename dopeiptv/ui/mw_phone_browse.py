@@ -34,7 +34,7 @@ import time
 from collections import OrderedDict
 from typing import Any
 
-from ..core import local_listing
+from ..core import category_order, local_listing
 from ..core import phone_browse as pb
 from ..core import search_all as sa
 from ..core import series_view as sv
@@ -194,7 +194,12 @@ class _PhoneBrowseMixin:
             from ..core.profiles import adult_category
             cat_ok = getattr(snap.get("keep"), "category_ok", None)
             out = []
-            for c in _source_cats(client, mode):
+
+            def named(c) -> str:
+                return shown.names.get(str(c.get("category_id"))) or str(c.get("category_name") or "")
+            # In the order the window's lists have them (#72).
+            for c in category_order.ordered(_source_cats(client, mode),
+                                            snap.get("cat_order", category_order.DEFAULT), named):
                 cid = c.get("category_id")
                 if cid is None or str(cid) in shown.excluded:
                     continue
@@ -563,8 +568,9 @@ class _PhoneBrowseMixin:
             unlocked = bool(getattr(self.parental, "session_unlocked", False))
             shown = Shown.of(self.overrides, self.channel_ov, locked=not unlocked, mode=mode)
             snap.update(shown=shown, keep=self._kids_keep(mode),
-                        section=tr("nav_movies" if mode == "vod" else "nav_series"))
-            snap["version"] = (snap["version"], shown.excluded, shown.hidden,
+                        section=tr("nav_movies" if mode == "vod" else "nav_series"),
+                        cat_order=self._cat_order_now())
+            snap["version"] = (snap["version"], snap["cat_order"], shown.excluded, shown.hidden,
                                tuple(sorted(shown.names.items())), tuple(sorted(shown.titles.items())))
         elif mode == "recent":
             hist = [h for h in self.history.items() if h.get("_url") or h.get("_kind") == "radio"]

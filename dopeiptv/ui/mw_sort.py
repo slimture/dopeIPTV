@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from ..core import category_order
 from ..i18n import tr
 
 #: The orders a list can be in, as their words name them (the sort button
@@ -103,6 +104,57 @@ class _SortMixin:
             except (TypeError, ValueError):
                 pass
         return 0
+
+    # -- the categories' own order (#72) ---------------------------------------------
+
+    def _cat_order_now(self) -> str:
+        """Settings > Appearance > Lists' "Sort categories by"
+        (core/category_order.py)."""
+        return category_order.order_of(self.settings.value(category_order.KEY, ""))
+
+    def _ordered_categories(self, cats: list, mode: str | None = None) -> list:
+        """The source's categories of *mode* (the list's own by default) in
+        the order chosen, each by the name it is shown with."""
+        mode = mode or self.mode
+
+        def shown(c) -> str:
+            return str(self.overrides.display_name(mode, c.get("category_id"),
+                                                   c.get("category_name", "")))
+        return category_order.ordered(cats, self._cat_order_now(), shown)
+
+    def _cat_sort_menu(self, menu) -> None:
+        """The category column's "Sort categories" with its three orders -
+        the setting itself, never a copy of it."""
+        from PyQt6.QtGui import QActionGroup
+        sub = menu.addMenu(tr("ctx_sort_categories"))
+        group = QActionGroup(sub)
+        group.setExclusive(True)
+        now = self._cat_order_now()
+        for order, key in ((category_order.DEFAULT, "sort_provider"),
+                           (category_order.AZ, "option_sort_az"),
+                           (category_order.ZA, "option_sort_za")):
+            act = sub.addAction(tr(key))
+            act.setCheckable(True)
+            act.setChecked(order == now)
+            group.addAction(act)
+            act.triggered.connect(lambda _c=False, o=order: self._cat_order_set(o))
+
+    def _cat_order_set(self, order: str) -> None:
+        if category_order.order_of(order) == self._cat_order_now():
+            return
+        self.settings.setValue(category_order.KEY, category_order.order_of(order))
+        self._cat_order_changed()
+
+    def _cat_order_changed(self) -> None:
+        """The categories shown again in their new order, the one picked
+        kept picked."""
+        if getattr(self, "mode", None) not in ("live", "vod", "series"):
+            return
+        from PyQt6.QtCore import Qt
+        cur = self.cat_list.currentItem()
+        if cur is not None:
+            self._pending_cat_select = cur.data(Qt.ItemDataRole.UserRole)
+        self._load_categories()
 
     def _sorted(self, items: list) -> list:
         order = self._current_sort_order()

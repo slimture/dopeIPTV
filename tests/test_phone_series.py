@@ -233,6 +233,7 @@ def _window(kids=False):
             self._last_playback = None
             self._playing_key = None
             self.prev_ok, self.next_ok = True, True
+            self.cat_order = "default"
 
         def _profile_locked(self):
             return False
@@ -242,6 +243,9 @@ def _window(kids=False):
 
         def _profile_kids(self):
             return self.kids
+
+        def _cat_order_now(self):
+            return self.cat_order
 
         def _kids_keep(self, mode):
             if not self.kids:
@@ -493,6 +497,23 @@ def test_films_by_category_as_the_computer_shows_them_a_page_at_a_time():
         w.overrides.data["vod"]["5"] = {"locked": True}
         assert ask(srv.port, "POST", f"/{TOKEN}/api/play_ref", {"ref": page["items"][0]["ref"]})[0] == 400
         assert set(bridge.asked) <= {"_pb_snap", "_pb_marks", "_pb_play"}
+    finally:
+        srv.stop()
+
+
+def test_the_categories_in_the_order_the_window_has_them():
+    """#72: "Sort categories by" orders the phone's categories as the
+    window's column; a new order is a new version, never a stale page."""
+    w = _window()
+    srv, _bridge = _serve(w)
+    try:
+        code, h, raw = ask(srv.port, "GET", f"/{TOKEN}/api/browse?p=vod")
+        assert [c["name"] for c in json.loads(raw)["items"]] == ["Drama", "XXX Adults"]
+        w.cat_order = "alpha_desc"
+        code, h2, raw = ask(srv.port, "GET", f"/{TOKEN}/api/browse?p=vod",
+                            headers={"If-None-Match": h["etag"]})
+        assert code == 200 and h2["etag"] != h["etag"]
+        assert [c["name"] for c in json.loads(raw)["items"]] == ["XXX Adults", "Drama"]
     finally:
         srv.stop()
 

@@ -403,6 +403,12 @@ def build_appearance(ctx: SettingsContext) -> None:
          ("alpha_desc", tr("option_sort_za")),
          ("recent", tr("option_sort_recent"))],
         win.settings.value("sort_order", "default"))
+    from ..core import category_order
+    cat_sort_box = win._combo(
+        [(category_order.DEFAULT, tr("sort_provider")),
+         (category_order.AZ, tr("option_sort_az")),
+         (category_order.ZA, tr("option_sort_za"))],
+        category_order.order_of(win.settings.value(category_order.KEY, "")))
     c = theme_card = look.card(tr("set_card_theme"))
     theme_mark = own()
     if theme_mark is not None:
@@ -464,6 +470,7 @@ def build_appearance(ctx: SettingsContext) -> None:
     c = look.card(tr("set_card_lists"))
     c.row(tr("setting_list_size"), density_box)
     c.row(tr("setting_sort_by"), sort_box)
+    c.row(tr("setting_cat_sort_by"), cat_sort_box)
     from .channel_list import CHANNEL_NUMBERS_KEY, channel_numbers_shown
     numbers_box = c.toggle(tr("setting_channel_numbers"), channel_numbers_shown(win.settings),
                            tr("setting_channel_numbers_hint"))
@@ -515,6 +522,10 @@ def build_appearance(ctx: SettingsContext) -> None:
         put("view_density", density_box.currentData())
         put("ui_scale", scale_box.currentData())
         put("sort_order", sort_box.currentData())
+        # Kept only once picked: OK with nothing touched writes nothing new.
+        if cat_sort_box.currentData() != category_order.order_of(
+                win.settings.value(category_order.KEY, "")):
+            put(category_order.KEY, cat_sort_box.currentData())
         if numbers_box.isChecked() != channel_numbers_shown(win.settings):
             put(CHANNEL_NUMBERS_KEY, flag(numbers_box))
         if protected_box.isChecked() != stream_extras.shown_in(win.settings):

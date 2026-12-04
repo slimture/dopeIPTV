@@ -46,6 +46,7 @@ from PyQt6.QtWidgets import QApplication, QLineEdit
 
 from ..core import film_view as fv
 from ..core import series_view as sv
+from ..core import source_load
 from ..core.log import log
 from ..core.profiles import adult_item
 from ..i18n import tr
@@ -59,8 +60,10 @@ from .theme import corner_radius
 #: Grid or list, the Movies place's own (a layout, for the household).
 VIEW_KEY = "films_view"
 VIEWS = ("poster", "list")
-#: The most titles on "Popular right now".
+#: The most titles on "Popular right now" - out of this many of the
+#: source's asked for, so a category still finds its own (as Series).
 POPULAR_MAX = 18
+POPULAR_ASK = 100
 #: The most cards the Favourites row shows (★ Favourites lists them all).
 FAVS_MAX = 40
 
@@ -587,6 +590,7 @@ class _PlaceFilmsMixin:
         cont_on = not callable(shown) or shown("films_continue")
         self._pf_set_row(cont, [] if quiet or cat == "__continue__" or not cont_on
                          else self._pf_continue_cards())
+        pop.set_title(self._pf_popular_title())
         self._pf_set_row(pop, [] if quiet else self._pf_popular_cards())
         favs = self._pf_favs_row
         if favs is not None:
@@ -665,6 +669,11 @@ class _PlaceFilmsMixin:
             return []
         # Looked at again here: a category hidden or locked since it was told.
         picked = [r for r in self._visible_catalog(got[1], "vod") if fv.is_movie(r)]
+        # In one of the provider's categories, its own films alone (as Series).
+        cat = self._pf_popular_cat()
+        if cat is not None:
+            picked = [r for r in picked if source_load.in_category(r, cat)]
+        picked = picked[:POPULAR_MAX]
         out: list[Card] = []
         for i, r in enumerate(picked, 1):
             k = self._item_key(r)
@@ -676,6 +685,23 @@ class _PlaceFilmsMixin:
                             pills=("seen",) if self.watched_source(r, "vod") else (),
                             data=r))
         return out
+
+    def _pf_popular_cat(self) -> Any:
+        """The provider's category the list shows, or None - All, the app's
+        own lists, ★ Favourites."""
+        cat = getattr(self, "_current_cat", None)
+        if cat is None or fav_cat_group(cat) is not None:
+            return None
+        if isinstance(cat, str) and cat.startswith("__"):
+            return None
+        return cat
+
+    def _pf_popular_title(self) -> str:
+        """Popular right now's heading: in one of the provider's categories
+        that category's name - never "in All"."""
+        if self._pf_popular_cat() is None:
+            return tr("card_popular")
+        return tr("card_popular_in", category=self._pf_cat_name())
 
     def _pf_popular_on(self) -> bool:
         on = getattr(self, "popular_on", None)
@@ -690,7 +716,7 @@ class _PlaceFilmsMixin:
             return
         self._pf_popular_gen += 1
         gen, client = self._pf_popular_gen, self.client
-        ask("vod", lambda rows: self._pf_popular_in(gen, client, rows), limit=POPULAR_MAX)
+        ask("vod", lambda rows: self._pf_popular_in(gen, client, rows), limit=POPULAR_ASK)
 
     def _pf_popular_in(self, gen: int, client, rows) -> None:
         if gen != self._pf_popular_gen or client is not self.client:
@@ -908,10 +934,11 @@ class _PlaceFilmsMixin:
         if place is not None:
             place.header.set_title(self._pf_cat_name())
             for row, title in ((self._pf_favs_row, "nav_favorites"),
-                               (self._pf_popular_row, "card_popular"),
                                (self._pf_continue_row, "card_continue")):
                 if row is not None:
                     row.set_title(tr(title))
+            if self._pf_popular_row is not None:
+                self._pf_popular_row.set_title(self._pf_popular_title())
             if self._pf_filter is not None:
                 self._pf_filter.setPlaceholderText(tr("list_filter_placeholder"))
                 self._pf_filter.setAccessibleName(tr("list_filter_placeholder"))

@@ -475,7 +475,9 @@ class _ListsMixin:
             for fav_row in self._fav_cat_items():
                 self.cat_list.addItem(fav_row)
             kids = self._profile_kids()      # once: a profile is read from the settings
-            for c in self._raw_categories:
+            # The provider's categories in the order chosen (#72): the
+            # app's own rows above stay where they are.
+            for c in self._ordered_categories(self._raw_categories, request_mode):
                 it = self._category_row(c, kids)
                 if it is not None:
                     self.cat_list.addItem(it)

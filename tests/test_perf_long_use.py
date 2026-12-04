@@ -162,6 +162,12 @@ def alive(types=False):
     return out
 
 
+# The table of interned names grown before anything is counted: it grows in
+# one block (about 2 MB at 2**17 slots) as the count of names crosses a step,
+# and a change that only added names (strings, a module) moved that step into
+# a round - growth once, never a leak. Kept, so the table stays this size.
+import sys
+_names = [sys.intern("perf-name-%%d" %% i) for i in range(150_000)]
 tracemalloc.start()
 result = {}
 for kind, (warm, per, rounds) in PLAN.items():

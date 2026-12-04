@@ -782,6 +782,7 @@ class _ContextMenuMixin:
                 m.addAction(tr("btn_epg_guide"), self._open_epg_guide)
             m.addAction(tr("btn_refresh_epg"), self._refresh_epg_now)
             m.addSeparator()
+        self._cat_sort_menu(m)
         m.addAction(tr("ctx_manage_categories"), self._open_content_manager)
         m.addSeparator()
         m.addAction(tr("menu_refresh_playlist"), self.refresh_playlist)

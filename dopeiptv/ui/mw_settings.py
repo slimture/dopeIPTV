@@ -1472,6 +1472,8 @@ class _SettingsMixin:
                       "list_channel_numbers"}:
             self._apply_view_settings()
             self.list_model.refresh_all()
+        if "category_order" in changed:
+            self._cat_order_changed()
         if "list_show_protected" in changed:
             from ..core import stream_extras
             stream_extras.settle(self.settings)

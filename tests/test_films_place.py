@@ -250,10 +250,12 @@ assert place.header.count.text() == tr("count_movies", n=20), place.header.count
 assert view.model_.rowCount() == w.list_model.rowCount()
 
 # Popular right now: what the source has, in the chart's order, ranked; never a
-# hidden category's copy. Continue: the film in progress.
-settle(lambda: w._pf_state()["popular"] == ["307", "302"], what="popular matched")
+# hidden category's copy - and in a category its own alone, named in the
+# heading (as Series). Continue: the film in progress.
+settle(lambda: w._pf_state()["popular"] == ["307"], what="popular matched")
 pop, cont = w._pf_popular_row, w._pf_continue_row
-assert [c.rank for c in pop.cards()] == [1, 2] and pop.isVisibleTo(place)
+assert [c.rank for c in pop.cards()] == [1] and pop.isVisibleTo(place)
+assert pop.heading.text() == tr("card_popular_in", category="Action"), pop.heading.text()
 assert w._pf_state()["continue"] == ["303"] and cont.isVisibleTo(place)
 assert abs(cont.cards()[0].progress - 0.25) < 0.01
 assert cont.cards()[0].line == tr("home_min_left", n=75)
