@@ -258,7 +258,12 @@ Platform notes that are easy to forget:
    more.
 
 Write release notes for people who use the app: what they can now do and
-where to find it, in plain words. The changelog can be technical.
+where to find it, in plain words. The changelog can be technical. End them
+with **Thanks**: everyone whose pull request, report or testing went into
+the release, by their GitHub login (`@login`, which notifies them - as it
+should) and what it gave, with the issue and pull request numbers - the
+issues and pull requests closed since the last tag show who. A thank-you
+in the middle of an item is not needed then.
 
 ## Keys, accounts and secrets
 
