@@ -193,3 +193,17 @@ def test_only_the_intel_mac_build_leaves_zeroconfs_speed_ups_out():
     intel = step.split('if [ "${{ matrix.arch }}" = x86_64 ]; then', 1)[1].split("\n          fi\n", 1)[0]
     assert "export SKIP_CYTHON=1" in intel
     assert RELEASE.count("SKIP_CYTHON") == 1
+
+
+def test_every_release_ends_a_stuck_app_on_both_windows_builds():
+    """The installer's two-minute wait for a stuck app is left to the x64
+    build only in a test build on arm64; a release runs it on both."""
+    step = RELEASE.split("      - name: Smoke test - install, update over it, start, and remove\n", 1)[1]
+    step = step.split("\n      - name: ", 1)[0]
+    assert "NIGHTLY: ${{ inputs.nightly_version }}" in step and "ARCH: ${{ matrix.arch }}" in step
+    assert step.count("$env:NIGHTLY") == 1 and step.count("$env:ARCH") == 1
+    guard = step.index('if ($env:NIGHTLY -and $env:ARCH -eq "arm64") {')
+    otherwise = step.index("} else {", guard)
+    stuck = step.index('"-n", "400"')
+    assert guard < otherwise < stuck < step.index("took -lt 110") < step.index("$reg = Get-ItemProperty $key")
+    assert step.count('"-n", "400"') == 1

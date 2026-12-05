@@ -191,7 +191,10 @@ Platform notes that are easy to forget:
   there whole; an app whose close is stuck is ended by its own handle after
   two minutes. The job holds that too: a file held for a moment (waited
   for), held all along (stopped, the old version still starts) and an
-  update over a process that never ends.
+  update over a process that never ends - that last one's two minutes on
+  both builds of a release, and of a test build on x64 alone (the
+  installer's lines are the same for arm64, and they were the longest wait
+  of every test build).
 - The system's media controls off Linux come through PyObjC (macOS, Now
   Playing) and PyWinRT (Windows, the SMTC): `requirements.txt` installs
   them with platform markers, the specs name their modules, and
