@@ -1155,7 +1155,7 @@ var iptvCurrency = (function () {
       });
     });
     var p = C().presets || [];
-    if (!chosen && p.length) { chosen = p[Math.min(1, p.length - 1)]; }
+    if (!chosen && p.length) { chosen = p[0]; }
     mark();
   }
   function currencies() {
@@ -1169,12 +1169,13 @@ var iptvCurrency = (function () {
     el.manyCur = list.length > 1;
   }
   // The support page's "%AMOUNT% is a good start" (render.jq .sway-hint):
-  // the amount the dialog chooses first, in the currency it opens in.
+  // the amount the dialog chooses first - the smallest of the round ones,
+  // 50 kr or 5 euro - in the currency it opens in.
   function showHint() {
     var hint = document.querySelector(".sway-hint"), p = cfg ? C().presets || [] : [];
-    if (hint && p.length) { hint.textContent = fmt(p[Math.min(1, p.length - 1)]); }
+    if (hint && p.length) { hint.textContent = fmt(p[0]); }
   }
-  // A new currency: its own round amounts, the second one chosen.
+  // A new currency: its own round amounts, the first one chosen.
   function setCurrency(c, mine) {
     if (!offered(c)) { return; }
     cur = c;
