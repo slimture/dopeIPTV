@@ -70,6 +70,21 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.7.3" date="2026-12-05">
+      <description>
+        <p>Favorites you arrange yourself, recordings that go on when you close the window, encrypted channels that rewind and record, and Local files' covers at once.</p>
+        <ul>
+          <li>Favorite folders with an icon and a color, in your own order, under Favorites in the categories</li>
+          <li>Your favorite channels offered for a new source, in the same folders</li>
+          <li>Close and keep recording, and power off when the recordings are done</li>
+          <li>A scheduled recording that wins on a full account after 30 seconds</li>
+          <li>Sort the categories A to Z, and turn their flags off</li>
+          <li>Encrypted (ClearKey) channels that play, rewind, record and cast</li>
+          <li>Playlists for Kodi, VLC and TiviMate read more fully</li>
+          <li>Local files: a big folder's covers at once, and the posters beside your videos first</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.7.2" date="2026-12-01">
       <description>
         <p>Load only what you watch, hardware decoding that works on more Linux systems and straight to the screen, less memory for large sources, and posters and logos that stay.</p>
