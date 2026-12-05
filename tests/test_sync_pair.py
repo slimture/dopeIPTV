@@ -114,6 +114,41 @@ def test_a_sync_code_and_a_pair_code_are_told_apart():
         assert sync_pair.code_kind(nothing) == ""
 
 
+# Fixed values for one code (AGENTS.md, rule 9): another version of the app,
+# or another implementation, makes the same slot, key and credential from it -
+# a code shown by one release is taken by the next. The three were computed
+# again here by hand (RFC 5869's HKDF over hmac); ChaCha20-Poly1305 itself is
+# held to RFC 8439's vectors in tests/test_sync.py.
+KAT_CODE = "K7PQM-2XDH9"
+KAT_SLOT = "f60adb42cb868ee69663b5e1c2e48d5d829812c56f923de3fe7ecd65c3d5d43f"
+KAT_KEY = "f3c1bb255b566af745c591ca5602617a804f12404b2eb4eb74c4c3701b900725"
+KAT_AUTH = "a80d42e5bcef9685551d5302bd852b6bfaf4bacaed6b17b2d381cfc0c17d015d"
+KAT_BLOB = ("01000102030405060708090a0b069a73e6f130ef267166423b4a1c7822639915"
+            "279a582e6489d8bcc5990fdcad729d6b799731adc79d2912151e04aca0")
+
+
+def test_a_code_gives_the_same_slot_key_and_credential_in_every_version(monkeypatch):
+    import hmac
+
+    def hkdf(ikm: bytes, salt: bytes, info: bytes) -> bytes:
+        prk = hmac.new(salt, ikm, hashlib.sha256).digest()
+        return hmac.new(prk, info + b"\x01", hashlib.sha256).digest()
+
+    salt = b"dopeIPTV sync pair v1"
+    seed = hashlib.pbkdf2_hmac("sha256", b"K7PQM2XDH9", salt, 600_000, 32)
+    assert hkdf(seed, salt, b"slot").hex() == KAT_SLOT
+    assert hkdf(seed, salt, b"key").hex() == KAT_KEY
+    assert hkdf(seed, salt, b"auth").hex() == KAT_AUTH
+    for typed in (KAT_CODE, "k7pqm 2xdh9", "K7PQM2XDH9"):
+        slot, key, auth = sync_pair.derive(sync_pair.parse_code(typed))
+        assert (slot, key.hex(), auth) == (KAT_SLOT, KAT_KEY, KAT_AUTH)
+    # The package, with the nonce held still: format byte, nonce, sealed bytes, tag.
+    monkeypatch.setattr(sync_pair.secrets, "token_bytes", lambda n: bytes(range(n)))
+    blob = sync_pair.seal(bytes.fromhex(KAT_KEY), KAT_SLOT, bytes(range(32, 64)))
+    assert blob.hex() == KAT_BLOB
+    assert sync_pair.unseal(bytes.fromhex(KAT_KEY), KAT_SLOT, bytes.fromhex(KAT_BLOB)) == bytes(range(32, 64))
+
+
 def test_the_slot_key_and_credential_are_its_own_and_none_says_anything_of_another():
     code = sync_pair.new_code()
     slot, key, auth = sync_pair.derive(code)

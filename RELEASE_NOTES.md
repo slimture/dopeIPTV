@@ -1,11 +1,12 @@
 ## dopeIPTV 1.7.3
 
-**Favorites you arrange yourself, recordings that go on when you close the window, encrypted channels that rewind and record - and Local files' covers at once.**
+**Favorites you arrange yourself, recordings that go on when you close the window, encrypted channels that rewind and record, a short code that adds another computer to sync - and Local files' covers at once.**
 
 ### Added
 
 - **Favorites you arrange yourself:** each folder can have an icon - one of twenty, or an emoji - and a color, set with its name and lock in one Edit folder… window. The folders keep the order you give them, in every list. TV, Movies and Series show ★ Favorites at the top of the categories with its folders under it - the arrow folds them away - and "+ New folder…" at the end. A favorite in a folder with an icon shows that icon where the lists showed a star, on the phone remote and in TV mode too.
 - **Your favorites on a new source:** add a source, and dopeIPTV offers once to copy the favorite channels it also has from another of your sources, into the same folders. Nothing is asked of your provider for it.
+- **Add another computer to sync with a short code:** Settings → Sync → Add another computer shows ten characters to type on the new computer - in the first-run guide or under Join with a code… - instead of the long sync code. It works once, for ten minutes, and dopeiptv.org only ever holds your sync code locked with it, in memory.
 - **Close and keep recording:** File → Close and keep recording closes the window and records what is scheduled in the background, and stops by itself once you open dopeIPTV again. **Power off when the recordings are done** turns the computer off once they have ended, after a minute's notice with Cancel - for this time only. Neither is in the Flatpak (#52).
 - **A scheduled recording wins on a full account:** when what plays here holds the one connection the recording needs, you are asked - Record now or Keep watching - and with no answer in 30 seconds the recording takes over. TV mode and the phone remote ask too (#52).
 - **Sort categories:** Settings → Appearance → Lists → Sort categories by - your provider's order, A to Z or Z to A; also on the category column's right-click menu (#72).

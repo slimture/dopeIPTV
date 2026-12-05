@@ -638,6 +638,9 @@ class _SyncMixin:
         if raw is None:
             return
         self._sync_gen += 1
+        # Another way in (Start, the long code, New code) wins over a pair
+        # code still being fetched: its answer, when it comes, is not used.
+        self._sync_pair_gen += 1
         self.settings.setValue(sync.K_CODE, sync.format_code(raw))
         self.settings.remove(sync.K_LAST)
         if self.settings.value(sync.K_CATS) is None:
@@ -692,7 +695,8 @@ class _SyncMixin:
         def taken(got: object) -> None:
             hub.finish(token)
             if gen != self._sync_pair_gen:
-                return          # given up meanwhile (the guide's Back, the window closing)
+                return          # given up meanwhile (the guide's Back, the window closing,
+                                # another way into sync)
             if isinstance(got, bytes) and len(got) == 32:
                 self._sync_begin(sync.format_code(got), joining=True)
                 done("")
@@ -708,6 +712,7 @@ class _SyncMixin:
 
     def _sync_forget(self) -> None:
         self._sync_gen += 1
+        self._sync_pair_gen += 1
         self.settings.remove(sync.K_CODE)
         self.settings.remove(sync.K_LAST)
         path = self._sync_path()

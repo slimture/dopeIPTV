@@ -29,9 +29,11 @@ person closes the window before (``cancel``).
 The honest limit: while the package waits, the sync code in it is guarded
 by the pair code's 50 bits and the stretching, not by its own 256 bits. A
 site that broke its word and kept the package could try codes against it
-- each try costs STRETCH rounds, on the order of a thousand years of one
-of today's graphics cards for one package (a year for a thousand of them),
-but a cost one can pay, where against the sync code there is none.
+- against its slot alone, which a guess's slot is checked against, the
+package then opened with the code found. Each try costs STRETCH rounds,
+on the order of a thousand years of one of today's graphics cards for one
+package (a year for a thousand of them), but a cost one can pay, where
+against the sync code there is none.
 Whoever sees the pair code within those minutes can join, as whoever sees
 the sync code can at any time.
 """
@@ -39,7 +41,6 @@ the sync code can at any time.
 from __future__ import annotations
 
 import base64
-import functools
 import hashlib
 import secrets
 import time
@@ -79,7 +80,6 @@ def parse_code(text: str) -> str | None:
     return together.parse_code(text)
 
 
-@functools.lru_cache(maxsize=8)
 def _stretched(code: str) -> bytes:
     shown = parse_code(code)
     if shown is None:
@@ -91,10 +91,11 @@ def _stretched(code: str) -> bytes:
     return hashlib.pbkdf2_hmac("sha256", raw.encode("ascii"), _SALT, STRETCH, 32)
 
 
-@functools.lru_cache(maxsize=8)
 def derive(code: str) -> tuple[str, bytes, str]:
     """(pair slot, key, credential) for a pair code, each from its own HKDF
-    label of the stretched code - one says nothing about the others."""
+    label of the stretched code - one says nothing about the others. Worked
+    out each time, never kept: a code given up leaves nothing of it behind
+    but what the log's mask holds to keep it out of a line."""
     seed = _stretched(code)
     auth = sync.hkdf(seed, _SALT, b"auth", 32).hex()
     register_secrets(auth)

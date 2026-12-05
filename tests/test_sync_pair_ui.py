@@ -165,6 +165,37 @@ def test_a_code_given_up_on_is_not_used(tmp_path, sites, qapp):
     a._sync_pool.waitForDone(2000)
 
 
+def test_another_way_into_sync_meanwhile_wins_over_a_code_on_its_way(tmp_path, sites, qapp):
+    """Start on this computer - or New code, the long code, Stop - while a
+    short code's package is still being fetched: its answer, when it comes,
+    is not used, and the sync begun here stays as it is."""
+    a = _win(tmp_path, "a", sites)
+    a._sync_start_here()
+    assert _settle(a)
+    for way in ("start", "forget"):
+        made = sync_pair.offer(sync.code_of(a.settings), sites[1].url)
+        b = _win(tmp_path, f"b-{way}", sites)
+        said: list[str] = []
+        assert b._sync_join_pair(made.code, said.append)
+        if way == "start":
+            b._sync_start_here()
+            own = b.settings.value(sync.K_CODE)
+            assert own and own != a.settings.value(sync.K_CODE)
+        else:
+            b._sync_forget()
+        b._sync_pool.waitForDone(20_000)
+        _until(lambda: False, 0.3)
+        assert said == []
+        if way == "start":
+            assert _settle(b) and b.settings.value(sync.K_CODE) == own
+        else:
+            assert not b._sync_on()
+        b._sync_forget()
+        b._sync_pool.waitForDone(2000)
+    a._sync_forget()
+    a._sync_pool.waitForDone(2000)
+
+
 def test_a_modified_build_shows_why_and_makes_nothing(tmp_path, sites, qapp, monkeypatch):
     a = _win(tmp_path, "a", sites)
     a.settings.setValue(sync.K_CODE, sync.new_code())

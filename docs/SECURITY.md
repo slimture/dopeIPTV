@@ -1210,10 +1210,18 @@ its sync code with a key from that short code (PBKDF2-HMAC-SHA256 in
 600 000 rounds, then HKDF, ChaCha20-Poly1305) and hands the sealed package
 to dopeiptv.org under a slot from the same code; the new computer takes it
 once with the code's credential. The site keeps it in its memory alone,
-gives it once and forgets it after ten minutes (`donate/sync_pair.py`).
+gives it once and forgets it after ten minutes - asked for or not, within
+a minute of them (`donate/sync_pair.py`, swept by `donate.py`'s loop). A
+package taken when the answer then never reaches the other computer is
+gone all the same: a new code is made. Anyone may hand packages over, so
+the site keeps a number at once and per address a day (10 000, 30): one
+who fills it from many addresses makes new short codes wait - the long
+code works as ever.
 While it waits, the sync code in it is guarded by the short code's 50 bits
 and the stretching - not by its own 256 bits. A site that broke its word
-and kept the package could try codes against it: each try costs 600 000
+and kept the package could try codes against it - against the slot alone,
+which a guess's own slot is checked against, then open the package with
+the code found: each try costs 600 000
 rounds of PBKDF2 - on the order of a thousand years of one of today's
 graphics cards for one package, a year for a thousand of them - but it is a
 cost one can pay, where against the sync code itself there is none. Whoever sees the short

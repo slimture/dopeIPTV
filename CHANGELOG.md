@@ -94,6 +94,19 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   On macOS, macOS asks whether dopeIPTV may control System Events as you
   choose it.
 
+- Add another computer (Settings › Sync, while sync is on): a short code
+  of ten characters, shown as two groups of five, to type on the next
+  computer in place of the 52-character sync code - under Join with a
+  code… or in the first-run guide's Bring step. It works once, for ten
+  minutes; the window counts down and says when the other computer has
+  taken it, and closed before, the code is taken back. The short code
+  never leaves the computer: stretched (PBKDF2, 600 000 rounds) and split
+  by HKDF, it gives the key that seals the sync code (ChaCha20-Poly1305)
+  and where dopeiptv.org keeps that sealed package - in its memory alone,
+  given once, gone after ten minutes. While it waits, the sync code in it
+  is guarded by the short code and the stretching rather than its own
+  256 bits (docs/SECURITY.md).
+
 ### Changed
 
 - Popular right now names the category it shows: "Popular right now in
