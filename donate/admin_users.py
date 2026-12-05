@@ -3,9 +3,10 @@
 
 For when no one can sign in any more (every passkey lost, a password
 forgotten) or for a first admin without the old password. Run as the
-service's user, in the jail:
+service's user, in the jail - the rc file's iptv_donate_user, iptv-service
+(iptv until its own user came, 5 December 2026):
 
-    su -m iptv -c 'python3 -I /usr/local/www/iptv/donate/admin_users.py list'
+    su -m iptv-service -c 'python3 -I /usr/local/www/iptv/donate/admin_users.py list'
     ... admin_users.py invite pontus "Pontus"   a one-time link, valid 7 days
     ... admin_users.py remove pontus            then invite again to start over
     ... admin_users.py signout pontus           ends that admin's sessions
