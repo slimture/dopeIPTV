@@ -282,6 +282,7 @@ HOSTS: dict[str, tuple[str, str]] = {
     "radio-browser.info": ("name", "radio"),
     "api.hdhomerun.com": ("talks", "hdhomerun"),
     "itunes.apple.com": ("talks", "itunes"),
+    "mzstatic.com": ("talks", "itunes"),
     "cph-p2p-msl.akamaized.net": ("talks", "demo"),
     "demo.unified-streaming.com": ("talks", "demo"),
     "test-streams.mux.dev": ("talks", "demo"),
