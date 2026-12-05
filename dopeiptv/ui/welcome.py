@@ -720,10 +720,12 @@ class WelcomeOverlay(QWidget):
         lay.setSpacing(7)
         self._b_title = QLabel(tr("onb_bring_title"), objectName="OnbTitle")
         self._b_title.setWordWrap(True)
-        self._b_sub = QLabel(tr("onb_bring_sub", page=tr("sync_title")), objectName="OnbSub")
+        self._b_sub = QLabel(tr("onb_bring_sub", page=tr("sync_title"), add=tr("sync_pair_row")),
+                             objectName="OnbSub")
         self._b_sub.setWordWrap(True)
         # Typed or pasted the way Settings > Sync takes it (any case, any
-        # separators); checked by the window with core/sync.parse_code.
+        # separators): the sync code or a pair code, told apart by the
+        # window (core/sync.parse_code, core/sync_pair.parse_code).
         self._b_code = QLineEdit()
         self._b_code.setPlaceholderText(tr("sync_code"))
         self._b_code.setAccessibleName(tr("sync_code"))
@@ -1447,7 +1449,7 @@ class WelcomeOverlay(QWidget):
         self._update_conn_kind()   # re-labels the form for its kind
         self._c_note.setText(self._no_sources_text())
         self._b_title.setText(tr("onb_bring_title"))
-        self._b_sub.setText(tr("onb_bring_sub", page=tr("sync_title")))
+        self._b_sub.setText(tr("onb_bring_sub", page=tr("sync_title"), add=tr("sync_pair_row")))
         self._b_code.setPlaceholderText(tr("sync_code"))
         self._b_go.setText(tr("onb_bring_go"))
         self._b_wait.setText(tr("onb_bring_fetching"))

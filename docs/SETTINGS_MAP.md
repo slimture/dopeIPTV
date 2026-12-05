@@ -198,7 +198,10 @@ by `core/places.retire_home` - "Open Home at startup" became `start_place`
 - Watched history: last sync, Sync now - one store, Trakt's and Simkl's
 
 **Sync between computers** (`sync`) - "Sync" in the sidebar, for everyone
-- (untitled): start or join, what syncs (`sync_cats`), the code, Sync now,
+- (untitled): start or join (Join takes the sync code or a short one-time
+  code from Add another computer), what syncs (`sync_cats`), the code, Add
+  another computer (an action while sync is on: a ten-character code for the
+  next computer, once, for ten minutes - ui/sync_pair_dialog.py), Sync now,
   connection settings from sync waiting to be reviewed (an action, shown
   only while any wait), a new code (the old one's copy deleted; the other
   computers join again), stop

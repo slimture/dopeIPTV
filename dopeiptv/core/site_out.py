@@ -281,8 +281,9 @@ def _fresh() -> bool:
 def sealed(data: bytes | str) -> bytes | str:
     """*data* - bytes sealed under a key dopeiptv.org never has, or their
     base64 - left out of the next request's check that carries them.
-    Returns *data*. Only core/sync.py and core/together.py call it, on
-    what their seal made (tests/test_site_out.py)."""
+    Returns *data*. Only core/sync.py, core/sync_pair.py and
+    core/together.py call it, on what their seal made
+    (tests/test_site_out.py)."""
     raw = data.encode("ascii") if isinstance(data, str) else bytes(data)
     now = time.monotonic()
     with _lock:

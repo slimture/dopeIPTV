@@ -152,7 +152,8 @@ class SyncError(Exception):
     code), read (the copy there could not be read with this code), newer (a
     newer app made it), modified (not asked: a modified build), stale (a
     computer new to the slot was handed a copy last saved more than
-    STALE_DAYS ago, at *saved*: asked about first)."""
+    STALE_DAYS ago, at *saved*: asked about first), pair (no package
+    under a pair code: mistyped, used or run out - core/sync_pair.py)."""
 
     def __init__(self, kind: str, size: int = 0, saved: int = 0) -> None:
         super().__init__(kind)
@@ -1362,25 +1363,21 @@ def live(doc: dict[str, Any], cat: str) -> dict[str, Any]:
 AUTH_HEADER = "X-Sync-Auth"
 
 
-class Remote:
-    """GET, PUT and DELETE of one slot on dopeiptv.org - with nothing about
-    the person: the app's name and version, and the ciphertext. Blocking: a
-    worker thread's."""
+class SiteCall:
+    """One address of dopeiptv.org's sync, asked the one way sync asks it:
+    https alone, never followed elsewhere, never from a modified build, with
+    nothing about the person - the app's name and version, the credential,
+    the sealed bytes. Remote's and core/sync_pair.py's. Blocking: a worker
+    thread's."""
 
-    def __init__(self, slot: str, endpoint: str | None = None,
-                 timeout: float = 20.0, auth: str = "") -> None:
-        self.url = (endpoint or ENDPOINT) + slot
+    def __init__(self, url: str, timeout: float = 20.0, auth: str = "") -> None:
+        self.url = url
         self.timeout = timeout
         from .. import __version__
         self.headers = {"User-Agent": f"dopeIPTV/{__version__}",
                         "Content-Type": "application/json", **build_check.headers()}
         if auth:
             self.headers[AUTH_HEADER] = auth
-
-    @classmethod
-    def of(cls, raw: bytes, endpoint: str | None = None, timeout: float = 20.0) -> Remote:
-        """The site's side of the code *raw*: its slot, with its credential."""
-        return cls(derive(raw)[0], endpoint, timeout, auth=auth_of(raw))
 
     def _call(self, method: str, body: dict | None = None) -> Any:
         from ._lazy_requests import requests
@@ -1412,6 +1409,21 @@ class Remote:
         if status in (429, 502, 503, 504):
             return SyncError("busy")
         return SyncError("net")
+
+
+class Remote(SiteCall):
+    """GET, PUT and DELETE of one slot on dopeiptv.org - with nothing about
+    the person: the app's name and version, and the ciphertext. Blocking: a
+    worker thread's."""
+
+    def __init__(self, slot: str, endpoint: str | None = None,
+                 timeout: float = 20.0, auth: str = "") -> None:
+        super().__init__((endpoint or ENDPOINT) + slot, timeout, auth)
+
+    @classmethod
+    def of(cls, raw: bytes, endpoint: str | None = None, timeout: float = 20.0) -> Remote:
+        """The site's side of the code *raw*: its slot, with its credential."""
+        return cls(derive(raw)[0], endpoint, timeout, auth=auth_of(raw))
 
     @staticmethod
     def _copy_of(r: Any) -> tuple[int, bytes] | None:

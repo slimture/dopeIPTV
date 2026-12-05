@@ -175,6 +175,9 @@ dopeiptv/
                        sent only on Send; the answers to feedback
     sync.py            Settings sync: the sync code, what syncs, merging, the
                        round trip to dopeiptv.org (end-to-end encrypted)
+    sync_pair.py       Add another computer: a short one-time code that hands
+                       the sync code over, sealed, through dopeiptv.org's
+                       memory for ten minutes at most
     backup.py          Full backup and restore (one JSON file, encrypted with
                        an optional password; a restore over everything is put
                        in place as the app next starts)
@@ -443,6 +446,8 @@ dopeiptv/
     mw_discord.py      Discord status ("Watching ...") from the player
     mw_sync.py         Settings sync in the window: when a round runs, its page
                        in Settings
+    sync_pair_dialog.py Add another computer's window: the code, its time left,
+                       whether the other computer took it
     mw_profiles.py     Profiles in the window: a switch with no restart, "Who's
                        watching?", the PIN, kids profiles
     profiles_ui.py     Profiles on screen: the avatar, the picker, the

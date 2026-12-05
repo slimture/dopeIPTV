@@ -258,7 +258,10 @@ is.
   and how many stay, never follow one.
 - Offer no update, or a late one.
 - Hand back an earlier sync copy, keep one back or lose it
-  ([below](#the-sync-server-can-hold-a-copy-back)); drop or delay Watch
+  ([below](#the-sync-server-can-hold-a-copy-back)); keep a pair code's
+  sealed package longer than its ten minutes and try codes against it
+  ([below](#a-pair-code-guards-the-sync-code-with-50-bits-for-ten-minutes));
+  drop or delay Watch
   together messages, and see who is in a room
   ([below](#the-watch-together-relay-sees-who-is-in-a-room)).
 - Read the feedback and error reports the person sends - they are for it -
@@ -270,7 +273,9 @@ is.
 **What it could not do.**
 
 - Read a sync copy or a room's messages: the keys come from codes it never
-  sees (`core/sync.py`, `core/together.py`: HKDF, ChaCha20-Poly1305).
+  sees (`core/sync.py`, `core/together.py`: HKDF, ChaCha20-Poly1305) - nor
+  the sync code a pair code hands over, short of guessing the pair code
+  (`core/sync_pair.py`).
 - Change a copy or a message unnoticed: the tag refuses it; in a room every
   message is signed by its member's own key (`core/ed25519.py`) and an
   unsigned one is dropped, so no member speaks as another; an earlier copy is
@@ -1197,6 +1202,28 @@ the other computers join again with the new one.
 *Why:* nothing else ties the computers together - no account. A code that
 may have been seen is replaced, not guarded.
 
+### A pair code guards the sync code with 50 bits for ten minutes
+
+Add another computer (`core/sync_pair.py`) shows a code of ten characters
+from a 31-character alphabet, about 50 bits. The computer that syncs seals
+its sync code with a key from that short code (PBKDF2-HMAC-SHA256 in
+600 000 rounds, then HKDF, ChaCha20-Poly1305) and hands the sealed package
+to dopeiptv.org under a slot from the same code; the new computer takes it
+once with the code's credential. The site keeps it in its memory alone,
+gives it once and forgets it after ten minutes (`donate/sync_pair.py`).
+While it waits, the sync code in it is guarded by the short code's 50 bits
+and the stretching - not by its own 256 bits. A site that broke its word
+and kept the package could try codes against it: each try costs 600 000
+rounds of PBKDF2 - on the order of a thousand years of one of today's
+graphics cards for one package, a year for a thousand of them - but it is a
+cost one can pay, where against the sync code itself there is none. Whoever sees the short
+code within those ten minutes can join, as whoever sees the sync code can at
+any time.
+
+*Why:* the sync code is 52 characters to copy by hand. The short code is
+for the moment the person sits between two computers; the long one stays
+for those who prefer it, and New code replaces both.
+
 ### Home means any private address
 
 The phone remote, and the remote API and server mode on the home network,
@@ -1439,7 +1466,8 @@ person outside the project is recorded there yet.
   `test_privacy_playback.py`, `test_privacy_logs.py`, `test_log_redaction.py`,
   `test_report.py`, `test_feedback_fit.py`, `test_remote.py`,
   `test_update_channel.py`, `test_welcome_sync.py`,
-  `test_sync.py`, `test_sync_edges.py`, `test_together.py`,
+  `test_sync.py`, `test_sync_edges.py`, `test_sync_pair.py`,
+  `test_sync_pair_ui.py`, `test_together.py`,
   `test_backup.py`, `test_backup_lock.py`, `test_restore_choices.py`,
   `test_kodi_plain_login.py`, `test_kids_allowed.py`, `test_dest_guard.py`,
   `test_build_check.py`, `test_selfupdate.py`,

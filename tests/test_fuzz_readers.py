@@ -1,7 +1,7 @@
 """Fuzzing the small readers of what comes from outside (tests/fuzz_util.py):
 numbers, dopeiptv:// links and command lines, stream addresses, the other
 networks' and backup addresses' lines, rewrite rules, catch-up and file
-name templates, a backup's file, a synced copy and a watch-together
+name templates, a backup's file, a synced copy, a pair code's package and a watch-together
 message once opened, HDHomeRun's and MQTT's packets, the phone remote's
 queries and lists, TMDB's people. Each holds to what it says it raises - most, nothing."""
 from __future__ import annotations
@@ -18,8 +18,8 @@ from datetime import datetime, timezone
 import pytest
 
 from dopeiptv.core import (backup, catchup, commands, hdhr, home_net, mirrors, mqtt, nerd, num,
-                           phone_browse, phone_remote, rec_extras, stream_address, sync, together,
-                           url_rewrite)
+                           phone_browse, phone_remote, rec_extras, stream_address, sync, sync_pair,
+                           together, url_rewrite)
 from dopeiptv.providers import hdhomerun, mdns
 from tests import fuzz_util as fz
 
@@ -395,6 +395,26 @@ def test_fuzz_synced_copy():
         sync.saved_at(doc)
         return doc
     fz.fuzz("sync-unseal", target, make, allowed=(sync.SyncError,), seeds=[_sync_blob(key, good)])
+
+
+def test_fuzz_pair_package():
+    """What the site hands back for a pair code (core/sync_pair.unseal): a
+    sync code sealed under the right key and slot, or anything at all - a
+    sync code of 32 bytes, else SyncError("read"), never another error."""
+    slot = "ab" * 32
+    key = bytes(range(32))
+    good = sync_pair.seal(key, slot, bytes(range(1, 33)))
+
+    def make(rng: random.Random) -> bytes:
+        if rng.random() < 0.3:
+            return rng.randbytes(rng.choice((0, 1, 13, 29, sync_pair.BLOB_LEN, 200)))
+        return fz.mutate_bytes(rng, good)
+
+    def target(blob: bytes) -> bytes:
+        raw = sync_pair.unseal(key, slot, blob)
+        assert len(raw) == 32
+        return raw
+    fz.fuzz("pair-unseal", target, make, allowed=(sync.SyncError,), seeds=[good])
 
 
 def test_fuzz_together_messages():

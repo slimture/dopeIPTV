@@ -195,6 +195,7 @@ files = [
     "dopeiptv/core/backup.py",
     "dopeiptv/core/reset.py",
     "dopeiptv/core/sync.py",
+    "dopeiptv/core/sync_pair.py",
     "dopeiptv/core/chacha20poly1305.py",
     "dopeiptv/core/together.py",
     "dopeiptv/core/discord_rpc.py",

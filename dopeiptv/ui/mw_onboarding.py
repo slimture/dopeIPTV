@@ -82,7 +82,8 @@ from .welcome import PAGE_CHOOSE, PAGE_WELCOME, WelcomeOverlay
 _FOLLOWED = ("sources", "history")
 #: The welcome's words for a sync that did not finish (mw_sync's kinds).
 _SYNC_MISS = {"net": "onb_sync_err_net", "none": "onb_sync_err_none",
-              "read": "sync_err_read", "newer": "sync_err_newer", "stale": "sync_err_stale"}
+              "read": "sync_err_read", "newer": "sync_err_newer", "stale": "sync_err_stale",
+              "pair": "sync_err_pair"}
 #: What plays from no source at all: kept as ever while the demo is in use.
 _OWN_KINDS = frozenset({"local", "radio", "web", "recording"})
 #: The places no source fills: the strip leaves them be.
@@ -504,12 +505,15 @@ class _OnboardingMixin:
         return {str(p.get("id")) for p in (store.playlists() if store is not None else [])}
 
     def _wizard_sync(self, code: str) -> None:
-        """The welcome's sync code: joined as Settings > Sync joins it, its
-        rounds on the sync thread; the welcome hears how it went."""
-        from ..core import build_check, sync
+        """The welcome's sync code - or the short one-time code the other
+        computer shows under Add another computer: joined as Settings > Sync
+        joins it, its rounds on the sync thread; the welcome hears how it
+        went."""
+        from ..core import build_check, sync, sync_pair
         ov = self._wizard_view()
         raw = sync.parse_code(code)
-        if raw is None:
+        pair = raw is None and sync_pair.parse_code(code) is not None
+        if raw is None and not pair:
             if ov is not None:
                 ov.sync_failed(tr("sync_code_bad"))
             return
@@ -522,6 +526,11 @@ class _OnboardingMixin:
             self._wsync_hooked = True
         self._wsync_before = frozenset(self._wizard_source_ids())
         self._wsync_pending = True
+        if pair:
+            # Its package first; the join then goes on as a sync code's.
+            self._wsync_joined = False
+            self._sync_join_pair(code, self._wizard_pair_taken)
+            return
         if sync.code_of(self.settings) == raw:
             # Syncing with it already (from Settings): one more round.
             self._wsync_joined = True
@@ -529,6 +538,16 @@ class _OnboardingMixin:
         else:
             self._wsync_joined = False
             self._sync_join(code)
+
+    def _wizard_pair_taken(self, kind: str) -> None:
+        """A pair code's package came - the join goes on, its rounds heard
+        by _wizard_sync_changed - or did not: why, in the guide."""
+        if not kind or not self._wsync_pending:
+            return
+        self._wsync_pending = False
+        ov = self._wizard_view()
+        if ov is not None:
+            ov.sync_failed(self._wizard_sync_miss(kind))
 
     def _wizard_sync_changed(self) -> None:
         if self._wsync_pending:
@@ -579,6 +598,7 @@ class _OnboardingMixin:
         if not self._wsync_pending:
             return
         self._wsync_pending = False
+        self._sync_pair_drop()          # a pair code still on its way: not used
         if not self._wsync_joined and self._sync_on():
             self._sync_forget()
 

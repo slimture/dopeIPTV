@@ -20,8 +20,11 @@ ui/sync_review.py: each one here beside the one from sync, Apply or Keep
 mine. Nothing of them is used before that answer.
 
 For everyone, and off until it is started here or joined with the code
-from another computer. The page says plainly what dopeiptv.org gets: bytes
-encrypted here, under a random number - nothing about the person.
+from another computer - or with a short one-time code that computer shows
+under Add another computer (core/sync_pair.py, ui/sync_pair_dialog.py):
+taken on the sync thread and joined as the sync code itself is. The page
+says plainly what dopeiptv.org gets: bytes encrypted here, under a random
+number - nothing about the person.
 """
 
 from __future__ import annotations
@@ -37,7 +40,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import ORG
-from ..core import build_check, offline, sync
+from ..core import build_check, offline, sync, sync_pair
 from ..core.log import log
 from ..core.workers import run_async
 from .notices import hub_of
@@ -90,6 +93,26 @@ def _work(remote: sync.Remote, key: bytes, doc: dict, snap: sync.Snapshot,
     except Exception:
         log.warning("sync: round failed", exc_info=True)
         return sync.SyncError("fail")
+
+
+def _pair_take(code: str, endpoint: str | None) -> object:
+    """A pair code's package taken on the sync thread: the sync code, or
+    the SyncError that said why not."""
+    try:
+        return sync_pair.take(code, endpoint)
+    except sync.SyncError as e:
+        return e
+    except Exception as e:  # noqa: BLE001 - said to the person, never a crash
+        log.info("sync: a pair code not taken (%s)", type(e).__name__)
+        return sync.SyncError("fail")
+
+
+def pair_why(kind: str) -> str:
+    """Why a pair code brought nothing, in the person's words."""
+    if kind == "modified":
+        return build_check.notice("sync")
+    return tr({"pair": "sync_err_pair", "net": "sync_pair_net",
+               "read": "sync_err_read"}.get(kind, "onb_sync_err_other"))
 
 
 def seen_by(keys: set[str], active: str | None) -> set[str]:
@@ -155,6 +178,8 @@ class _SyncMixin:
         #: and when the copy it joined was last saved (core/sync.saved_at).
         self._sync_stale_ok = False
         self._sync_joined_saved = 0
+        #: Which pair code's answer is still wanted (_sync_join_pair).
+        self._sync_pair_gen = 0
         self._sync_timer = QTimer(self)
         self._sync_timer.setInterval(TICK_MS)
         self._sync_timer.timeout.connect(self._sync_tick)
@@ -645,6 +670,42 @@ class _SyncMixin:
         self._sync_begin(text, joining=True)
         return True
 
+    def _sync_pair_endpoint(self) -> str | None:
+        """The site's /sync/pair/, beside the tests' stand-in for /sync/."""
+        return self._sync_endpoint + "pair/" if self._sync_endpoint else None
+
+    def _sync_join_pair(self, text: str, done) -> bool:
+        """Sync on with a one-time pair code from another computer: its
+        package taken on the sync thread (core/sync_pair.take), then joined
+        as with the sync code itself - every question a join asks as before.
+        *done* hears "" once joined, else the SyncError's kind; False for
+        text that is no pair code."""
+        code = sync_pair.parse_code(text)
+        if code is None:
+            return False
+        self._sync_pair_gen += 1
+        gen = self._sync_pair_gen
+        hub = hub_of(self)
+        token = hub.start(tr("sync_pair_fetching"), key="sync_pair", kind="sync", mine=True,
+                          timeout_ms=120_000)
+
+        def taken(got: object) -> None:
+            hub.finish(token)
+            if gen != self._sync_pair_gen:
+                return          # given up meanwhile (the guide's Back, the window closing)
+            if isinstance(got, bytes) and len(got) == 32:
+                self._sync_begin(sync.format_code(got), joining=True)
+                done("")
+                return
+            done(got.kind if isinstance(got, sync.SyncError) else "fail")
+
+        run_async(self._sync_pool, _pair_take, taken, None, code, self._sync_pair_endpoint())
+        return True
+
+    def _sync_pair_drop(self) -> None:
+        """A pair code still being fetched is given up: its answer is not used."""
+        self._sync_pair_gen += 1
+
     def _sync_forget(self) -> None:
         self._sync_gen += 1
         self.settings.remove(sync.K_CODE)
@@ -801,6 +862,14 @@ class _SyncCard(QObject):
             Qt.TextInteractionFlag.TextSelectableByMouse)
         card.shown_if(self.code_row, self._on)
 
+        # A short one-time code for the next computer, in place of the long one.
+        pair_btn = QPushButton(tr("sync_pair_show"))
+        pair_btn.clicked.connect(self.add_computer)
+        pair_btn.setEnabled(self.official)
+        card.shown_if(card.row(tr("sync_pair_row"), pair_btn, tr("sync_pair_hint"),
+                               search="sync add another computer short code pair"),
+                      self._on)
+
         self.now_btn = QPushButton(tr("sync_now"))
         self.now_btn.clicked.connect(self.sync_now)
         self.status_row = card.row(tr("sync_never"), self.now_btn, search="sync now")
@@ -872,9 +941,32 @@ class _SyncCard(QObject):
         text, ok = message_box.get_text(self.dlg, tr("sync_join_title"), tr("sync_join_prompt"))
         if not ok or not text.strip():
             return
-        if not self.win._sync_join(text):
+        if sync_pair.code_kind(text) == "pair":
+            self.win._sync_join_pair(text, self.pair_joined)
+        elif not self.win._sync_join(text):
             message_box.warning(self.dlg, tr("sync_join_title"), tr("sync_code_bad"))
         self.refresh()
+
+    def pair_joined(self, kind: str) -> None:
+        """A pair code's answer: joined, or why not - here while Settings
+        is open, else in the notices."""
+        if kind and (sip.isdeleted(self.dlg) or not self.dlg.isVisible()):
+            win = self.win
+            hub_of(win).post(pair_why(kind), level="warning", key="sync_pair",
+                             action=lambda: win.open_settings(at_page="sync"),
+                             action_label=tr("sync_nav"))
+        elif kind:
+            message_box.warning(self.dlg, tr("sync_join_title"), pair_why(kind))
+        if not sip.isdeleted(self.card):
+            self.refresh()
+
+    def add_computer(self) -> None:
+        """Add another computer: its window, with this computer's code."""
+        raw = sync.code_of(self.win.settings)
+        if raw is None:
+            return
+        from .sync_pair_dialog import PairDialog
+        PairDialog(self.dlg, raw, self.win._sync_pair_endpoint()).exec()
 
     def cats_changed(self, _on: bool = False) -> None:
         sync.set_chosen(self.win.settings,

@@ -24,10 +24,17 @@ PROVIDER = {"name": "Home IPTV", "kind": "xtream", "server": "http://iptv.exampl
             "username": "anna", "password": "pw", "epg_url": "", "refresh": "never"}
 
 
+_APP: list = []
+
+
 @pytest.fixture
 def qapp():
     from PyQt6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
+    if not _APP:
+        # Kept: a QApplication let go between tests takes Qt down with the
+        # windows the tests before left (a crash at a test's end, now and then).
+        _APP.append(QApplication.instance() or QApplication([]))
+    return _APP[0]
 
 
 class Site:
@@ -255,6 +262,50 @@ def test_a_good_code_without_sources_goes_to_connect_with_the_note(qapp, tmp_pat
     assert not ov._mac.isVisibleTo(page) and not ov._signin.isVisibleTo(page)
     ov.reset()
     assert not ov._c_note.isVisibleTo(page)
+
+
+def test_the_short_code_the_other_computer_shows_brings_it_over_too(qapp, tmp_path, site, monkeypatch):
+    """Add another computer's ten characters in place of the long code: its
+    package taken from the site's /sync/pair/ (a stand-in on 127.0.0.1),
+    then the join as the long code's - the sources load, the guide goes."""
+    from dopeiptv.core import sync_pair
+    from tests.test_sync_pair import PairSite
+    for var in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    code, pid = _other_computer(tmp_path, site, with_source=True)
+    pair = PairSite()
+    try:
+        made = sync_pair.offer(sync.parse_code(code), pair.url)
+        w, ov = _window(tmp_path)
+        w._sync_pair_endpoint = lambda: pair.url
+        assert ov._b_sub.text() == tr("onb_bring_sub", page=tr("sync_title"), add=tr("sync_pair_row"))
+        _ask(ov, made.code.lower())
+        assert ov._b_busy
+        assert _settle(w, 20)
+        assert not ov.isVisible() and w.switched == [pid]
+        assert w.settings.value(sync.K_CODE) == code and w._sync_on()
+        assert ov._b_code.text() == ""
+        # Taken once: nothing is kept there for anyone after.
+        assert pair.pairs[made.slot][1] is None
+    finally:
+        pair.close()
+
+
+def test_a_short_code_nobody_offers_is_said_and_sync_stays_off(qapp, tmp_path, site, monkeypatch):
+    from dopeiptv.core import sync_pair
+    from tests.test_sync_pair import PairSite
+    for var in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    pair = PairSite()
+    try:
+        w, ov = _window(tmp_path)
+        w._sync_pair_endpoint = lambda: pair.url
+        _ask(ov, sync_pair.new_code())
+        assert _settle(w, 20)
+        assert ov._b_err.text() == tr("sync_err_pair") and not w._sync_on()
+        assert ov._b_code.hasFocus() or not ov.isActiveWindow()
+    finally:
+        pair.close()
 
 
 def test_a_bad_code_nothing_there_and_no_network_are_said(qapp, tmp_path, site):
