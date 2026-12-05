@@ -28,6 +28,10 @@ device on the admin page (needs Python's cryptography package).
                           settings sync, for everyone (sync.py): ciphertext
                           kept per slot, nothing about the person; requests,
                           writes and new slots limited per address
+    GET/PUT/DELETE /sync/pair/<slot>[/state]
+                          a one-time pair code's package (sync_pair.py): the
+                          sealed sync code one computer hands another, in
+                          memory alone for ten minutes, given once
     GET/POST/DELETE /together/<room>
                           watch together (together.py): sealed messages passed
                           between the people in a room, in memory only; a
@@ -288,6 +292,10 @@ SYNC_PER_WINDOW = 120             # sync requests from one address in WINDOW (a 
 # half a minute after a change at the most, and a household has one slot.
 SYNC_WRITES_PER_WINDOW = 30       # PUTs and DELETEs from one address in WINDOW
 SYNC_NEW_PER_DAY = 20             # new slots from one address in a day
+# A pair code's package (sync_pair.py): the computer that made one looks
+# every five seconds whether it was taken, for ten minutes at the most.
+PAIR_PER_WINDOW = 300             # pair requests from one address in WINDOW
+PAIR_NEW_PER_DAY = 30             # packages one address hands over in a day
 DAY = 86400.0
 # Watch together: a member asks every 25 s or so, and again for each message
 # the others send - a room of eight on one address stays well under this.
@@ -1018,6 +1026,8 @@ FEEDBACK_REPLIES = "/feedback/replies"
 FEEDBACK_EXPORT = "/feedback/export"
 # Settings sync, for everyone (sync.py): GET, PUT and DELETE of one slot.
 SYNC = "/sync/"
+# A one-time pair code's package (sync_pair.py), under SYNC.
+SYNC_PAIR = "/sync/pair/"
 #: The owner's devices are told about sync's space at most this often.
 SYNC_WARN_EVERY = DAY
 _SYNC_WARNED = [0.0]
@@ -1685,6 +1695,56 @@ class Handler(BaseHTTPRequestHandler):
                 print(f"[donate] sync space: {type(e).__name__}", file=sys.stderr, flush=True)
         return self._send(status, body)
 
+    def _sync_pair(self) -> None:
+        """A one-time pair code's package (sync_pair.py): the sealed sync
+        code one computer hands another, in memory alone, given once.
+        Neither the slot, its credential nor the address is written or
+        logged; the address only in the limits' memory."""
+        if self._refused("sync"):
+            return
+        import sync_pair
+        rest = self.path.split("?", 1)[0][len(SYNC_PAIR):]
+        slot, _, tail = rest.partition("/")
+        if not sync_pair.SLOT.match(slot) or tail not in ("", "state") \
+                or (tail and self.command != "GET"):
+            return self._send(404, {"error": "not found"})
+        addr = self.headers.get("X-Real-IP") or "local"
+        if not _allowed("pair:" + addr, PAIR_PER_WINDOW):
+            return self._send(429, {"error": "slow down"})
+        auth = self.headers.get("X-Sync-Auth") or ""
+        if not sync_pair.AUTH.match(auth):
+            return self._send(400, {"error": "auth"})
+        pairs = sync_pair.PAIRS
+        if self.command == "GET" and tail == "state":
+            state = pairs.state(slot, auth)
+            return self._send(200, {"state": state}) if state else self._send(404, {"error": "none"})
+        if self.command == "GET":
+            blob = pairs.take(slot, auth)
+            if blob is None:
+                return self._send(404, {"error": "none"})
+            return self._send(200, {"blob": base64.b64encode(blob).decode("ascii")})
+        if self.command == "DELETE":
+            return self._send(200, {"deleted": pairs.delete(slot, auth)})
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length > sync_pair.MAX_BODY:
+            self.close_connection = True
+            return self._send(413, {"error": "too big"})
+        if length <= 0:
+            return self._send(400, {"error": "body"})
+        try:
+            data = json.loads(self.rfile.read(length))
+        except (ValueError, TypeError, RecursionError):
+            return self._send(400, {"error": "body"})
+        if not isinstance(data, dict):
+            return self._send(400, {"error": "body"})
+        if not _allowed("pair-new:" + addr, PAIR_NEW_PER_DAY, DAY):
+            return self._send(429, {"error": "slow down"})
+        status, body = pairs.put(slot, auth, data.get("blob"))
+        return self._send(status, body)
+
     def _together(self) -> None:
         """Watch together's relay (together.py): a room's sealed messages,
         in memory only. Neither the room, the member, the room's credential
@@ -1889,12 +1949,16 @@ class Handler(BaseHTTPRequestHandler):
         self._answer(self._on_delete)
 
     def _on_put(self) -> None:
+        if self.path.split("?", 1)[0].startswith(SYNC_PAIR):
+            return self._sync_pair()
         if self.path.split("?", 1)[0].startswith(SYNC):
             return self._sync()
         return self._send(404, {"error": "not found"})
 
     def _on_delete(self) -> None:
         path = self.path.split("?", 1)[0]
+        if path.startswith(SYNC_PAIR):
+            return self._sync_pair()
         if path.startswith(SYNC):
             return self._sync()
         if path.startswith(TOGETHER):
@@ -1903,6 +1967,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _on_get(self) -> None:
         path = self.path.split("?", 1)[0]
+        if path.startswith(SYNC_PAIR):
+            return self._sync_pair()
         if path.startswith(SYNC):
             return self._sync()
         if path.startswith(TOGETHER):
