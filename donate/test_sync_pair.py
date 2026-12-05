@@ -71,6 +71,25 @@ def test_a_package_goes_after_its_time_taken_or_not():
     assert pairs.put(SLOT, AUTH, _blob())[0] == 201
 
 
+def test_a_package_that_ran_out_is_let_go_with_no_request_at_all():
+    clock = Clock()
+    pairs = sync_pair.Pairs(clock)
+    pairs.put(SLOT, AUTH, _blob())
+    clock.t += sync_pair.TTL - 1
+    assert pairs.sweep() == 1
+    clock.t += 1
+    # Nothing asked of it: the minute's sweep alone lets the bytes go.
+    assert pairs.sweep() == 0 and pairs._kept == {}
+
+
+def test_the_services_minute_sweeps_the_pair_codes():
+    import donate
+    src = open(os.path.join(HERE, "donate.py"), encoding="utf-8").read()
+    loop = src[src.index("def _forget_loop"):src.index("def ", src.index("def _forget_loop") + 5)]
+    assert "sync_pair.PAIRS.sweep()" in loop
+    assert donate.FORGET_EVERY <= 60
+
+
 def test_what_is_not_a_package_is_refused():
     pairs = sync_pair.Pairs(Clock())
     for bad in (None, 5, "", "not base64!", _blob(sync_pair.MIN_BLOB - 1),

@@ -27,8 +27,10 @@ open a package.
 What is kept, per slot, in memory alone: the package (MIN_BLOB to MAX_BLOB
 bytes), the SHA-256 of its credential and when it goes; once taken, only
 that it was taken, until then. Nothing is written to disk and nothing is
-logged; a restart forgets every one. A slot goes TTL seconds after its
-PUT, taken or not. Anyone may hand one over, so there are limits: MAX_PAIRS
+logged; a restart forgets every one. A slot answers to nothing TTL seconds
+after its PUT, taken or not, and is gone from memory within a minute of
+it: every request sweeps, and donate.py's loop sweeps (``sweep``) when
+none comes. Anyone may hand one over, so there are limits: MAX_PAIRS
 at once (503), and per address (donate.py, in memory only).
 """
 
@@ -52,8 +54,10 @@ MIN_BLOB = 1 + 12 + 16
 MAX_BLOB = 256
 #: A PUT's body: the package in base64 and a little JSON around it.
 MAX_BODY = 1024
-#: Packages kept at once, every address together.
-MAX_PAIRS = 2000
+#: Packages kept at once, every address together - a few MB at most; one
+#: who fills it from many addresses makes new short codes wait (503), the
+#: long sync code works as ever.
+MAX_PAIRS = 10_000
 
 
 class Pairs:
@@ -124,6 +128,13 @@ class Pairs:
                 return False
             del self._kept[slot]
             return True
+
+    def sweep(self) -> int:
+        """What has run out let go now, requests or none (donate.py's
+        loop, every minute): how many are left."""
+        with self._lock:
+            self._sweep(self._clock())
+            return len(self._kept)
 
     def count(self) -> int:
         with self._lock:

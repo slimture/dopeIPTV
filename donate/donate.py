@@ -330,11 +330,19 @@ def _forget_quiet(now: float) -> int:
 
 def _forget_loop() -> None:
     """Every FORGET_EVERY: the quiet addresses forgotten, requests or none -
-    the limits' here, and the failed sign-in tries' (admin_auth)."""
+    the limits' here, and the failed sign-in tries' (admin_auth) - and the
+    pair codes' packages that ran out (sync_pair)."""
     while True:
         time.sleep(FORGET_EVERY)
         with _LOCK:
             _forget_quiet(time.monotonic())
+        try:
+            # A pair code's package gone within a minute of its ten, asked
+            # for or not (sync_pair.py).
+            import sync_pair
+            sync_pair.PAIRS.sweep()
+        except Exception as e:  # noqa: BLE001 - the loop keeps its minute
+            _fault(e, "the pair codes")
         try:
             import admin_auth
             admin_auth.forget()
