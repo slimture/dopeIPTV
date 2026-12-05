@@ -64,9 +64,15 @@ The quality gate - CI runs exactly this, so run it before every push:
 ```bash
 ruff check dopeiptv tests
 mypy
-QT_QPA_PLATFORM=offscreen python3 -m pytest -q
+QT_QPA_PLATFORM=offscreen python3 tools/test_parts.py   # the suite, 4 parts at once
 python3 dopeiptv.py --self-check          # libmpv loads, the GL player builds
 ```
+
+`tools/test_parts.py` runs the suite as four pytest processes at once, each
+with a short temporary folder of its own (a socket's path has room for about
+a hundred bytes), and prints each part's output once all have ended - the
+same tests as `python3 -m pytest -q` in one process, in about a third of the
+time.
 
 A test may only import what CI installs (`requirements.txt` + ruff, mypy,
 pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
@@ -74,11 +80,13 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
 ## The workflows
 
 - **`ci.yml`** - every push and pull request: ruff and mypy (job "Lint +
-  types"), pytest on Linux in six parts at once ("Tests 1/6" to "6/6",
-  each on a runner of its own: `DOPEIPTV_SHARD=k/6`, `tests/shard.py`),
-  "Lint + tests" green only when all of those are - the one check to look
-  at -, the same suite on Python 3.13, 3.14 and 3.15 in three parts each
-  ("Tests on Python 3.15 (a look ahead) 1/3"...: the Pythons a
+  types"), pytest on Linux in six jobs at once ("Tests 1/6" to "6/6",
+  each on a runner of its own and each running four parts at once - a
+  runner has four processors: `tools/test_parts.py --job k/6 --each 4`,
+  parts `DOPEIPTV_SHARD=1/24` to `24/24`, `tests/shard.py`), "Lint +
+  tests" green only when all of those are - the one check to look at -,
+  the same suite on Python 3.13, 3.14 and 3.15, one runner each with four
+  parts at once ("Tests on Python 3.15 (a look ahead)": the Pythons a
   distribution runs a pipx or source install on; it blocks nothing, a red
   one is a warning to look at before a distribution ships that Python),
   and - a job of its own - the audit of the Python packages the builds
@@ -86,9 +94,14 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
   versions, icons, paths workflows name - are tests in the suite.) A test
   file stays whole in one part; the parts are made even by
   `tests/shard_times.json`. When one part takes much longer than the
-  others, refresh it: run the suite with `--junitxml=run.xml` and
-  `python3 tools/shard_times.py run.xml`. A part runs locally the same way:
-  `DOPEIPTV_SHARD=2/6 QT_QPA_PLATFORM=offscreen pytest -q`. The system
+  others, refresh it: `tools/test_parts.py --junit DIR` writes each
+  part's junit file, and `python3 tools/shard_times.py DIR/*.xml` the times.
+  A CI job runs locally the same way:
+  `QT_QPA_PLATFORM=offscreen python3 tools/test_parts.py --job 2/6 --each 4`,
+  one part `DOPEIPTV_SHARD=5/24 QT_QPA_PLATFORM=offscreen pytest -q`.
+  Fewer runners for the tests also leave room for the test builds: an
+  account runs 20 jobs at once, and with 17 for the tests the Windows and
+  Mac builds waited about four minutes for a runner. The system
   libraries the tests need (about 77 MB from Ubuntu's mirror, one to eight
   minutes) are kept between runs by `actions/cache`, one copy per runner
   image and version of `ci.yml`: apt still reads its signed lists, a kept

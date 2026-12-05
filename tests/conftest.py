@@ -4,6 +4,8 @@ collection triggered on a pool or cast thread tore Qt objects down off the
 main thread, and the suite segfaulted under load in a QTimer's lambda."""
 import collections
 import gc
+import hashlib
+import json
 import os
 import tempfile
 import time
@@ -52,6 +54,15 @@ def pytest_collection_modifyitems(config, items):
     keep, drop = [], []
     for item in items:
         (keep if owner[shard.file_of(item.nodeid)] == k - 1 else drop).append(item)
+    note = os.environ.get("DOPEIPTV_SHARD_NOTE")
+    if note:
+        # What this part saw, for tools/test_parts.py: parts that collected
+        # different suites split them differently, and a test could run in
+        # none of them while every part is green.
+        ids = "\n".join(sorted(item.nodeid for item in items))
+        with open(note, "w", encoding="utf-8") as f:
+            json.dump({"collected": len(items), "kept": len(keep),
+                       "digest": hashlib.sha256(ids.encode("utf-8")).hexdigest()}, f)
     if drop:
         config.hook.pytest_deselected(items=drop)
     items[:] = keep

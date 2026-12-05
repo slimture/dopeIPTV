@@ -822,14 +822,18 @@ methods in `ui/channel_list.py`.
 ## Quality gate
 
 CI (`.github/workflows/ci.yml`) runs on every push/PR - the suite in six
-parts at once (`tests/shard.py`, "Lint + tests" the check that sums them
-up) - reproduce it locally before committing:
+jobs at once, each running four parts of it at once (`tools/test_parts.py`,
+`tests/shard.py`; "Lint + tests" the check that sums them up) - reproduce
+it locally before committing:
 
 ```bash
 ruff check dopeiptv tests     # lint (pyflakes + bugbear + comprehensions)
 mypy                          # types - scoped to the logic modules today
-QT_QPA_PLATFORM=offscreen pytest -q
+QT_QPA_PLATFORM=offscreen python3 tools/test_parts.py   # the suite, 4 parts at once
 ```
+
+`pytest -q` runs it all in one process, as before; the parts are the same
+tests in about a third of the time on four processors.
 
 - Prefer `print()` never; log through the shared logger:
   `from ..core.log import log` then `log.info/warning/error/debug(...)`.

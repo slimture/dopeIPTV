@@ -1,6 +1,6 @@
-"""The suite split into parts that run at once - CI's test jobs, one part
-each (.github/workflows/ci.yml, DOPEIPTV_SHARD=k/N; conftest.py keeps the
-part's tests).
+"""The suite split into parts that run at once - CI's test jobs, four parts
+each (.github/workflows/ci.yml, tools/test_parts.py, DOPEIPTV_SHARD=k/N;
+conftest.py keeps the part's tests).
 
 A test file stays whole in one part: its module fixtures run once, and a
 file's tests may lean on the order they are written in. Files go to the

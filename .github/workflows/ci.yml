@@ -1,7 +1,7 @@
 name: CI
 
 # Fast quality gate on every push and PR: lint (ruff, mypy) + the full pytest
-# suite, in six parts at once.
+# suite, in six jobs at once of four parts each.
 # This is the green check to look at BEFORE tagging a release - it catches the
 # class of breakage (undefined names, broken imports, failing tests) that used
 # to only surface once a build ran. Kept separate from release.yml, which only
@@ -50,16 +50,22 @@ jobs:
         run: mypy
 
   tests:
-    # The suite in six parts at once, each on a runner of its own
-    # (tests/shard.py): a test file stays whole in one part, the parts made
+    # The suite in six jobs at once, each on a runner of its own, and each
+    # running four parts of it at once (tools/test_parts.py): a runner has
+    # four processors and one pytest used one. 24 parts in all
+    # (tests/shard.py); a test file stays whole in one part, the parts made
     # even by what each file took on a whole run (tests/shard_times.json,
-    # tools/shard_times.py). One runner took about 17 minutes for all of it.
-    name: Tests ${{ matrix.shard }}/6
+    # tools/shard_times.py). One part at a time on one runner took about 25
+    # minutes for all of it. Fewer jobs also leave room for the test builds
+    # that start with every push to testing: an account runs 20 jobs at once,
+    # and the builds waited minutes for the tests' runners.
+    name: Tests ${{ matrix.job }}/6
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        job: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
         with:
@@ -132,8 +138,8 @@ jobs:
       - name: Pytest
         env:
           QT_QPA_PLATFORM: offscreen   # no display on the runner
-          DOPEIPTV_SHARD: ${{ matrix.shard }}/6
-        run: pytest -q --durations=15
+          JOB: ${{ matrix.job }}
+        run: python tools/test_parts.py --job "$JOB/6" --each 4 -- --durations=10
 
   lint-test:
     # The one check to look at, under the name it always had: green only
@@ -156,10 +162,12 @@ jobs:
     # the builds ship (3.12), which a distribution's own Python runs a pipx
     # or source install on - a crash report came from Fedora's 3.15, inside
     # the cyclic collector. It says what breaks there; it blocks nothing (not
-    # one of "Lint + tests"'s needs, and its failures are allowed). Three
-    # parts each, the system's packages from the mirror (the one cache is
-    # the test jobs').
-    name: Tests on Python ${{ matrix.python }} (a look ahead) ${{ matrix.part }}/3
+    # one of "Lint + tests"'s needs, and its failures are allowed). One
+    # runner per Python, four parts at once on it (tools/test_parts.py) -
+    # three runners rather than nine, so the test builds are not kept
+    # waiting for them; the system's packages from the mirror (the one cache
+    # is the test jobs').
+    name: Tests on Python ${{ matrix.python }} (a look ahead)
     runs-on: ubuntu-24.04
     continue-on-error: true
     timeout-minutes: 45
@@ -167,7 +175,6 @@ jobs:
       fail-fast: false
       matrix:
         python: ['3.13', '3.14', '3.15']
-        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
         with:
@@ -191,10 +198,10 @@ jobs:
       - name: Pytest
         env:
           QT_QPA_PLATFORM: offscreen
-          DOPEIPTV_SHARD: ${{ matrix.part }}/3
-          # A crash in the interpreter says where it was (the 3.15 report).
+          # A crash in the interpreter says where it was (the 3.15 report):
+          # every part's Python starts with it on.
           PYTHONFAULTHANDLER: "1"
-        run: python -X faulthandler -m pytest -q --durations=15
+        run: python -X faulthandler tools/test_parts.py --each 4 -- --durations=10
 
   audit:
     # Known vulnerabilities in the Python packages the builds ship: the exact
