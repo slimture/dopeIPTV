@@ -35,7 +35,7 @@
                "guide-mp4", "tv-reconn", "tv-reccap"]},
     {"k": "sources", "title": "fl_g_sources", "features": "sources",
      "icon": "<circle cx=\"12\" cy=\"12\" r=\"1.8\"/><path d=\"M8.6 8.6a4.8 4.8 0 0 0 0 6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M5.8 5.8a8.8 8.8 0 0 0 0 12.4M18.2 5.8a8.8 8.8 0 0 1 0 12.4\"/>",
-     "items": ["set-playlists", "sources-load", "start-pvr", "sources-find", "start-satip", "start-media",
+     "items": ["set-playlists", "sources-load", "sources-encrypted", "start-pvr", "sources-find", "start-satip", "start-media",
                "sources-e2", "set-bouquets", "more-mvcost"]},
     {"k": "cast", "title": "fl_g_cast", "features": "cast",
      "icon": "<rect x=\"3.5\" y=\"4.5\" width=\"17\" height=\"12\" rx=\"2.5\"/><path d=\"M8.5 20h7M12 16.5V20\"/>",
@@ -65,6 +65,7 @@
   ],
   "related": {
     "sources-load": ["set-playlists", "set-hide"],
+    "sources-encrypted": ["start-playlist", "watch-rewind", "tv-rec", "more-cast"],
     "watch-hwdec": ["fix-stutter", "watch-info", "nerd-player"],
     "watch-steamdeck": ["watch-tvmode", "watch-tvremote"],
     "watch-rewind": ["tv-ts", "tv-tsstart", "tv-rec"],
