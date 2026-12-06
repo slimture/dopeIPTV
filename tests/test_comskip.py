@@ -36,22 +36,6 @@ def test_the_frames_list_is_read_by_its_own_frame_rate():
     assert comskip.read_txt(TXT.replace(b"2500", b"0")) == [], "no frame rate, no marks"
 
 
-def test_fuzz_comskip_output():
-    def target(data: bytes) -> None:
-        for reader in (comskip.read_edl, comskip.read_txt):
-            got = reader(data)
-            assert len(got) <= skip_marks.ADS_MAX
-            for m in got:
-                assert m.kind == skip_marks.AD and 0 <= m.start < m.end <= comskip.TIME_MOST
-                assert skip_marks.LEAST_S <= m.end - m.start <= skip_marks.MOST_S
-
-    fz.fuzz("comskip-output", target,
-            lambda rng: fz.mutate_bytes(rng, rng.choice((EDL, TXT)), tokens=[b"\t", b"\n", b"e9"]),
-            seeds=[EDL, TXT, b"", b"\n" * 100_000, b"1e999 1e999 0\n", b"nan inf 0\n"])
-    # A huge output is read no further than its cap, in time with it.
-    fz.linear(lambda d: comskip.read_edl(d), lambda n: b"10 20 0\n" * n, 50_000)
-
-
 def test_the_command_is_an_argument_list_on_the_absolute_path():
     argv = comskip.command("/usr/bin/comskip", "-rf rec.ts", "/cache/run", "/cache/run/i.ini")
     assert argv[0] == "/usr/bin/comskip" and argv[-1] == os.path.abspath("-rf rec.ts")

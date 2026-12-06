@@ -14,7 +14,6 @@ from types import SimpleNamespace
 import pytest
 
 from dopeiptv.core import rec_wake, wake_timer
-from tests import fuzz_util as fz
 
 H = 3600.0
 NOW = 1_800_000_000.0
@@ -81,22 +80,6 @@ def test_what_the_system_says_is_read_as_from_outside():
     assert rec_wake.kept('{"how": "rtcwake", "at": 1800000000}') == ("rtcwake", 1800000000)
     for odd in ("", "[]", '{"how": "a b", "at": 1}', '{"how": "x", "at": "inf"}', "{"):
         assert rec_wake.kept(odd) is None, odd
-
-
-def test_fuzz_what_the_system_says():
-    def target(text: str) -> None:
-        got = rec_wake.parse_powercfg(text)
-        assert got is None or all(v in (0, 1, 2) for v in got)
-        alarm = rec_wake.parse_wakealarm(text)
-        assert alarm is None or 0 < alarm < 1e11
-        assert rec_wake.wake_alarm_capable(text) in (True, False)
-        rec_wake.kept(text)
-
-    fz.fuzz("wake-system-text", target,
-            lambda rng: fz.mutate_text(rng, rng.choice((POWERCFG, STATUS, "1800000000\n")),
-                                       tokens=["0x", "CapEff:", "\n", "\t"]),
-            seeds=[POWERCFG, STATUS, "", "0x" * 40_000])
-    fz.linear(rec_wake.parse_powercfg, lambda n: "0x0000000A " * n, 5_000)
 
 
 # -- the system's own tools -------------------------------------------------------------

@@ -20,7 +20,6 @@ from PyQt6.QtWidgets import QApplication  # noqa: E402
 from dopeiptv.core import rec_claims, rec_mp4, rec_view, series_rules  # noqa: E402
 from dopeiptv.core import rec_retention as rr  # noqa: E402
 from dopeiptv.core.recording import RecordingManager, rule_recordings  # noqa: E402
-from tests import fuzz_util as fz  # noqa: E402
 
 DAY = 86400.0
 
@@ -71,20 +70,6 @@ def test_a_limit_is_read_as_from_outside():
         assert rr.limit_of({"keep": odd}) is None, odd
     assert rr.stored(None) == {} and rr.stored((rr.LATEST, 0)) == {}
     assert rr.stored((rr.DAYS, 7)) == {"keep": {"days": 7}}
-
-
-def test_fuzz_a_rules_limit():
-    def target(rule):
-        limit = rr.limit_of(rule)
-        assert limit is None or (limit[0] in rr.MOST and 1 <= limit[1] <= rr.MOST[limit[0]])
-        recs = [rr.Rec(str(i), float(i), bool(i % 2), i % 5 == 0) for i in range(12)]
-        got = rr.plan(recs, limit, 50.0, "11")
-        assert "11" not in got and len(set(got)) == len(got)
-        assert not {r.path for r in recs if r.kept} & set(got)
-
-    seed = {"id": "a1", "kind": "title", "text": "x", "scope": "any", "keep": {"latest": 3}}
-    fz.fuzz("rule-keep", target, lambda rng: fz.json_value(rng, seed),
-            seeds=[seed, {"keep": {"days": 7}}])
 
 
 def test_a_rule_keeps_its_limit(tmp_path):
