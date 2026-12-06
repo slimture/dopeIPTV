@@ -795,9 +795,14 @@ device that answers there. A source of the home network's, or a playlist file,
 names what it likes - but a network share only on a host at home
 (`stream_address.share_refusal`, from the M3U reader and `make_client`'s
 wrappers): on Windows opening `smb://host/...`, `\\host\share\...` (and
-`\\?\UNC\host\...`, `//host/share`, a WebDAV `\\host@SSL\...`) or
-`file://host/...` signs in to that host with the person's account, a
-login hash handed over. At home is an address in the ranges
+`\\?\UNC\host\...`, `\??\UNC\host\...`, `\\?\GLOBALROOT\Device\Mup\host\...`,
+`//host/share`, a WebDAV `\\host@SSL\...`) or `file://host/...` signs in
+to that host with the person's account, a login hash handed over - also
+inside mpv's protocols that wrap a path (`appending://`, `mf://`,
+`archive://`, a disc's device after `dvd://`, `bd://`, `bluray://`,
+`cdda://`: `_WRAPS`), each judged as the path it wraps. A host is read
+with the full stops Windows takes for a dot (U+3002, U+FF0E, U+FF61), and
+one in another script is never at home. At home is an address in the ranges
 `core/home_net.is_home_client` counts - RFC 1918, the shared range
 100.64/10 that carrier NAT and Tailscale hand out, link-local, IPv6's
 unique local, this computer - or a name of the home (one label, a home

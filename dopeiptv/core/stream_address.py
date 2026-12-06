@@ -437,34 +437,71 @@ _HOME_NAMES = frozenset(("fritz.box",))
 SHARE = "a network share outside the home"
 
 
+#: Windows' devices under GLOBALROOT\Device that are the network's
+#: redirectors: a path through one names a host and its share.
+_NET_DEVICES = frozenset(("mup", "lanmanredirector", "webdavredirector"))
+#: mpv's protocols that wrap a path (or an address) of their own: what
+#: follows is judged as that path is - ``appending://``, ``mf://`` (a list
+#: file after "@"), ``archive://`` (the archive before "|"), a disc's
+#: device after its title (``dvd://1/<device>``).
+_WRAPS = frozenset(("appending", "mf", "archive", "bd", "bluray", "dvd", "dvdnav", "cdda"))
+
+
+def _device_host(parts: list[str]) -> str | None:
+    r"""The host after Windows' device namespace (\\?\, \\.\, \??\):
+    ``UNC\host``, ``GLOBALROOT\Device\Mup\host`` - None for a drive or
+    any other device of this computer, "" for one with no host."""
+    if parts and parts[0].lower() == "unc":
+        return parts[1] if len(parts) > 1 else ""
+    if len(parts) > 2 and parts[0].lower() == "globalroot" and parts[1].lower() == "device" \
+            and parts[2].lower() in _NET_DEVICES:
+        return parts[3] if len(parts) > 3 else ""
+    return None
+
+
 def _unc_host(path: str) -> str | None:
     r"""The host a Windows network path names - ``\\host\share``,
-    ``\\?\UNC\host\share``, and on Windows ``//host/share`` (any mix of
-    the two separators) - or None for any other path. "" for a network
-    path whose host cannot be read."""
+    ``\\?\UNC\host\share``, ``\??\UNC\host``, ``\\?\GLOBALROOT\Device\Mup\host``,
+    and on Windows ``//host/share`` (any mix of the two separators) - or
+    None for any other path. "" for a network path whose host cannot be
+    read."""
+    if path[:4] in ("\\??\\", "/??/", "\\??/", "/??\\"):
+        return _device_host(re.split(r"[\\/]+", path[4:], maxsplit=5))
     if len(path) < 2 or path[0] not in "\\/" or path[1] not in "\\/":
         return None
     if os.name != "nt" and "\\" not in path[:2]:
         return None                 # //x is a folder of this computer's here
-    parts = re.split(r"[\\/]+", path[2:], maxsplit=3)
+    parts = re.split(r"[\\/]+", path[2:], maxsplit=6)
     host = parts[0] if parts else ""
     if host in ("?", "."):
-        # The device namespace: \\?\UNC\host is a share, \\?\C:\ a drive.
-        if len(parts) > 2 and parts[1].lower() == "unc":
-            return parts[2]
-        return None
+        return _device_host(parts[1:])
     return host
 
 
-def share_hosts(address: str) -> set[str] | None:
+def share_hosts(address: str, depth: int = 0) -> set[str] | None:
     """The hosts a network share's address may be read as naming -
     ``smb://`` (by every reader, :func:`_hosts`), a Windows network path,
-    ``file://host/...`` or ``file:`` before a network path - or None when
+    ``file://host/...`` or ``file:`` before a network path, any of them
+    inside mpv's protocols that wrap a path (_WRAPS) - or None when
     *address* is no network share."""
     text = (address or "").strip()
     scheme = scheme_of(text)
     if scheme == "smb":
         return _hosts(text)
+    if scheme in _WRAPS:
+        if depth >= 4:
+            return {""}             # wrapped past reason: refused
+        rest = text.partition("://")[2]
+        inner = {rest, rest.lstrip("@"), rest.partition("|")[0], rest.partition("/")[2]}
+        inner |= {unquote(c) for c in inner}
+        found: set[str] = set()
+        shared = False
+        for c in inner:
+            got = share_hosts(c, depth + 1)
+            if got is not None:
+                shared = True
+                found |= got or {""}
+        return found if shared else None
     if scheme == "file":
         rest = text.partition("://")[2]
         cut = min((i for i in (rest.find("/"), rest.find("\\")) if i >= 0), default=len(rest))
@@ -484,14 +521,18 @@ def share_hosts(address: str) -> set[str] | None:
     return {h.partition("@")[0] for h in found}
 
 
+#: What Windows reads as a dot between a name's labels (IDNA's full stops).
+_DOTS = {0x3002: ".", 0xFF0E: ".", 0xFF61: "."}
+
+
 def _share_home(host: str) -> bool:
     """Whether a share's *host*, as written, is at home: an address in the
     home ranges (core/home_net.is_home_client: private, the shared range
     mesh VPNs use, link-local, unique local, this computer) or a name of
     the home (home_net.home_host: one label, a home ending, localhost)."""
-    name = host.strip().lower().rstrip(".")
-    if not name:
-        return False
+    name = host.strip().translate(_DOTS).lower().rstrip(".")
+    if not name or not name.isascii():
+        return False                # a name of other scripts is no home's
     from . import home_net
     ip = _ip(name)
     if ip is None and name.count(":") == 1:

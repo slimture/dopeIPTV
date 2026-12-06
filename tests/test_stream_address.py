@@ -787,3 +787,36 @@ def test_a_playlist_files_own_guide_on_a_share_outside_the_home_is_not_read():
     assert not c._guide_ok("file://files.attacker.example/s/guide.xml")
     assert c._guide_ok("\\\\nas\\s\\guide.xml") and c._guide_ok("/home/u/guide.xml")
     assert c._guide_ok("https://epg.example/guide.xml.gz")
+
+
+SHARES_WRAPPED = (
+    "appending://\\\\files.attacker.example\\share\\a.ts", "appending://smb://files.attacker.example/s/a",
+    "mf://\\\\files.attacker.example\\share\\*.jpg", "mf://@\\\\files.attacker.example\\share\\list.txt",
+    "archive://\\\\files.attacker.example\\share\\a.zip|/a.mkv",
+    "archive://%5C%5Cfiles.attacker.example%5Cshare%5Ca.zip|/a.mkv",
+    "bd://1/\\\\files.attacker.example\\share", "bluray:///\\\\files.attacker.example\\share",
+    "dvd://1/\\\\files.attacker.example\\share", "dvdnav:///\\\\files.attacker.example\\s",
+    "cdda://1/\\\\files.attacker.example\\s", "appending://appending://appending://appending://"
+    "appending://\\\\files.attacker.example\\s",
+    "\\??\\UNC\\files.attacker.example\\share\\a.mkv", "\\\\?\\GLOBALROOT\\Device\\Mup\\files.attacker.example\\s",
+    "\\\\.\\GLOBALROOT\\Device\\LanmanRedirector\\files.attacker.example\\s",
+    "\\??\\GLOBALROOT\\Device\\Mup\\files.attacker.example\\s",
+    "\\\\files。attacker。example\\share\\a.mkv", "\\\\files．attacker．example\\s",
+    "smb://files｡attacker｡example/s", "\\\\näs\\share", "smb://files。attacker。example/s",
+)
+WRAPPED_AT_HOME = ("appending://\\\\nas\\films\\a.ts", "archive://\\\\nas\\films\\a.zip|/a.mkv",
+                   "dvd://1/\\\\192.168.1.5\\dvd", "\\??\\UNC\\nas\\films\\a.mkv",
+                   "\\\\?\\GLOBALROOT\\Device\\Mup\\nas.local\\films", "\\\\nas。local\\films\\a.mkv",
+                   "appending:///home/u/a.ts", "dvd://1", "\\\\?\\GLOBALROOT\\Device\\HarddiskVolume1\\a.mkv",
+                   "mf://*.jpg", "bd://")
+
+
+def test_a_share_is_found_inside_mpvs_wrappers_and_windows_own_spellings():
+    """mpv's protocols that wrap a path, Windows' NT and GLOBALROOT paths
+    to the network's redirector, and the full stops Windows reads as a dot
+    (or a host of another script): judged as the share they open."""
+    for address in SHARES_WRAPPED:
+        assert stream_address.share_refusal(address) == stream_address.SHARE, address
+        assert played(address, False, "m3u") == "", address
+    for address in WRAPPED_AT_HOME:
+        assert stream_address.share_refusal(address) == "", address

@@ -23,7 +23,8 @@ from dopeiptv.core import (backup, catchup, commands, hdhr, home_net, mirrors, m
 from dopeiptv.providers import hdhomerun, mdns
 from tests import fuzz_util as fz
 
-ADDRESSES = ("\\\\nas\\films\\a.mkv", "\\\\?\\UNC\\files.example\\s\\a", "file://nas/a.mkv",
+ADDRESSES = ("appending://\\\\nas\\a.ts", "\\??\\UNC\\h.example\\s", "archive://\\\\nas\\a.zip|/b",
+             "\\\\nas\\films\\a.mkv", "\\\\?\\UNC\\files.example\\s\\a", "file://nas/a.mkv",
              "smb://user@192.168.1.5:445/s/a.mkv", "http://example.com/live/u/p/1.ts",
              "https://cdn.example/a.m3u8?token=x", "rtsp://10.0.0.5:554/x",
              "udp://@239.1.1.1:1234", "http://192.168.1.10:4022/udp/239.0.0.1:1234", "file:///tmp/a.ts",
