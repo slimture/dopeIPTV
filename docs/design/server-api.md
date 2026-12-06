@@ -1,9 +1,9 @@
 # dopeIPTV's server as the household's hub - design and API
 
 **Status: approved by the maintainer on 6 December 2026, with the
-decisions in section 18; built in the steps of section 17. Step 1 is
-built (section 17 says where it went its own way); nothing else marked
-*Proposed* is built yet.** This document is dedicated to the public domain
+decisions in section 18; built in the steps of section 17. Steps 1, 6
+and 7 are built (section 17 says where each went its own way); nothing
+else marked *Proposed* is built yet.** This document is dedicated to the public domain
 (CC0 1.0): anyone may implement the API from it; dopeIPTV's code stays
 GPL. Sections marked *Today* describe dopeIPTV 1.7.3 and
 the Docker image of server mode (`docs/DOCKER.md`, in the commit that adds
@@ -1104,7 +1104,57 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
 5. **Running the server from the app.** Its settings and devices with
    `admin`; handing it the household's sync code (13.1).
 6. **Automation.** The event stream, `/metrics`.
+   *Built:* `services/server_events.py` (`EventHub`: the ring of 256, the
+   streams, `view`, `serve`; `JobWatch`, `DiskWatch`), core/restream.py's
+   `on_event`, `GET /api/v1/events` in `services/server_api.py` and
+   `dopeiptvctl events`; `services/server_metrics.py` and `/metrics` on
+   both ports, a metrics token made with `POST /api/v1/devices`
+   (`{"kind": "metrics"}`), `dopeiptvctl metrics new`, or the server's
+   page. Where it went its own way, each the safer choice, for the
+   maintainer to confirm: `viewer.joined` and `viewer.left` go to `admin`
+   alone, and another device is told of a channel only its source and the
+   tuners in use (decision 4: a connection taken, never what); the
+   recorder's jobs and the disk are looked at every 5 s while a stream is
+   open and two minutes after, not hooked into the recorder (step 3's), so
+   a change shorter than that is not told, and the window as host tells no
+   recording event (its recorder is the window's); `recording.failed`
+   carries no error text, which may name an address; event ids start at
+   the clock in milliseconds so one kept from an earlier run is a `reset`;
+   a stream also ends within 5 s however its token stopped opening it;
+   `/metrics` needs the `metrics` scope itself - `admin` does not open it -
+   and takes the token from `Authorization` alone on 3675 too; its names
+   add `dopeiptv_channels_streaming`, `dopeiptv_disk_total_bytes`,
+   `dopeiptv_xtream_logins`, `dopeiptv_metrics_tokens` and
+   `dopeiptv_event_streams`, and `dopeiptv_build_info` has a `kind`;
+   `dopeiptv_recordings_scheduled` counts the held ones too; the metrics
+   and the Xtream output answer 503 while the API is off (`--no-api`, an
+   Intel Mac): their credentials are its devices.
 7. **The Xtream output**, live channels.
+   *Built:* `services/server_xtream.py` on 3675 (`player_api.php` with no
+   action, `get_live_categories`, `get_live_streams`, `get_short_epg`,
+   `get_simple_data_table`; `get.php`; `xmltv.php`; `/live/<user>/<pass>/
+   <id>.ts`), its logins in core/server_devices.py (`add_login`,
+   `by_login`, `login_form`) made with `POST /api/v1/devices`
+   (`{"kind": "xtream"}`), `dopeiptvctl xtream`, or the server's page
+   (`api/logins`), `nerd_server_xtream` on the page and Nerd's server card;
+   `services/server_api.device_lineup` is the API's and the output's one
+   lineup rule. Where it went its own way, for the maintainer to confirm:
+   a login is read without regard to case (the alphabet has no small
+   letters); `stream_icon` is empty until logos are served from the
+   server's cache - the guide names a channel's icon as `/xmltv.xml` does;
+   `stream_id` and `category_id` are numbers of the server's own (the
+   first 31 bits of SHA-256 of source and id, the next free one on a
+   clash), the same while the lineup is; `epg_channel_id` is the lineup
+   number, as `xmltv.php`'s channel ids are; `get_short_epg` answers from
+   the guide's texts on disk (providers/epg_texts.py), written once per
+   copy on a thread of its own - empty until they are; the films' and
+   series' actions answer empty lists; `active_cons` and `max_connections`
+   are the server's tuners in use and in all; a wrong login answers
+   `player_api.php` with `{"user_info": {"auth": 0}}` (as Xtream does,
+   200) and anything else 401; a kids login is possible (its kids profile
+   named), the kids rules on it; a login can be made from the server's
+   page opened from anywhere at home (it travels as plain http in every
+   request anyway); a revoked login's stream ends within 5 s.
 8. **More ways to pair.** QR, pairing by request, DNS-SD.
 9. **Later clients and more:** the native phone remote, the Apple apps, an
    Android TV app, the web player, films and recordings in the Xtream

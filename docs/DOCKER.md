@@ -154,6 +154,34 @@ and certificate are in `/config/dopeiptv/server-tls/` and never in a backup:
 after a move without `/config` every device pairs again. Start with
 `--no-api` (after the image's name) to leave the port closed.
 
+## Players, Prometheus and automation
+
+Two doors on the tuner's port (3675), each off until turned on on the
+server's page (its settings) and each with a login of its own, made inside
+the container and shown once:
+
+```sh
+docker exec dopeiptv dopeiptvctl xtream new "Living room TiviMate"   # --kids --profile NAME
+docker exec dopeiptv dopeiptvctl xtream                              # xtream revoke <ID>
+docker exec dopeiptv dopeiptvctl metrics new Prometheus              # metrics revoke <ID>
+docker exec dopeiptv dopeiptvctl events                              # follow the event stream
+```
+
+- **The Xtream output**: a player such as TiviMate or IPTV Smarters logs in
+  at `http://<the machine's address>:3675` with the user name and password
+  printed - live channels only, through the server's restream;
+  `player_api.php`, `get.php`, `xmltv.php` and `/live/...`.
+- **`/metrics`** for Prometheus, with the token printed as
+  `Authorization: Bearer` (in its scrape config `authorization:
+  credentials: <token>`) - counts alone. It answers on 3676 too, under the
+  API's TLS.
+- **The event stream** is the API's (`GET /api/v1/events` on 3676) for a
+  paired device that may record; `dopeiptvctl events` follows it here.
+
+Both are plain http on 3675, as the tuner: a login or token is readable by
+whoever reads your home network's traffic, and opens only what it is for.
+No new port; on the bridge network the two ports above are all.
+
 Never forward the server's port from the internet. To watch away from home,
 reach the home network over a VPN - WireGuard on the router or Tailscale -
 and list its addresses under the server's other networks.

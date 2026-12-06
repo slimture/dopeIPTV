@@ -390,8 +390,12 @@ while Nerd is on, and so are the link rows that lead to them.
   `nerd_server_tuners` (0: the account's limit), `nerd_server_port`,
   `nerd_server_sources` (the sources as chips; the categories in each are
   chosen on the server's page in a browser, which also changes the port, the
-  tuners and channels for adults), `nerd_server_adult` (channels for adults
-  in the lineup and the shared playlist; off), `nerd_server_open` (who uses
+  tuners, channels for adults and the two switches below), `nerd_server_adult` (channels for adults
+  in the lineup and the shared playlist; off), `nerd_server_xtream` (the
+  Xtream output for third-party players, live channels; off),
+  `nerd_server_metrics` (`/metrics` for Prometheus; off) - their logins and
+  tokens are made on the server's page or with `dopeiptvctl xtream` /
+  `metrics`, kept in `nerd_server_devices` -, `nerd_server_open` (who uses
   the tuner without its token: nobody - the address carries it -, the
   devices in `nerd_server_open_hosts`, or every device on this computer's
   networks; nobody for a new install); open the page, copy the tuner's and the playlist's
