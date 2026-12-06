@@ -46,9 +46,12 @@ TOTAL_S = 1.8
 #: the app's own (620 in all before: requests and what it brings were 129).
 #: About a fifth more than that - a Python or a PyQt6 of another version
 #: imports a few more or fewer of its own; one more library chain does not
-#: fit.
+#: fit. The app's own grow with what the window holds: 346 once the player
+#: had its own tools (speed, a picture saved, the sound output, chapters, the
+#: A-B loop - each a mixin of the player's, December 2026), so a little room
+#: over that; the whole count above is what keeps a library chain out.
 MODULES = 600
-OWN_MODULES = 340
+OWN_MODULES = 360
 
 _CHILD = r"""
 import os, sys, time

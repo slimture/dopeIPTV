@@ -230,6 +230,9 @@ def test_a_route_of_nerds_has_the_ceiling_too(server, small_ceiling):
 
         def pin(self, *a):
             return None
+
+        def spelled(self, *a):
+            return None
     s = requests.Session()
     s.max_response = 2 << 20
     assert net_adapter.mount(s, Route())

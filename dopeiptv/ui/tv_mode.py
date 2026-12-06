@@ -648,9 +648,9 @@ class OptionsScreen(TvScreen):
         self.tiles: dict[str, TvTile] = {}
         for key, label in (("audio", tr("opt_audio_track")),
                            ("subtitles", tr("opt_subtitles")),
-                           ("speed", tr("opt_speed")),
                            ("record", tr("rec_record")),
                            ("sleep", tr("opt_sleep_timer")),
+                           ("speed", tr("opt_speed")),
                            ("posters", tr("tv_poster_size")),
                            ("profile", tr("profile_who")),
                            ("start", tr("tv_start_in")),
