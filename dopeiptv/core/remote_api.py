@@ -311,7 +311,13 @@ def _make_handler(server: RemoteServer) -> type[BaseHTTPRequestHandler]:
             if turned == home_gate.TOO_OFTEN:
                 self._json(429, {"error": "too many requests - try again later"})
                 return
-            parts = urlsplit(self.path)
+            try:
+                parts = urlsplit(self.path)
+            except ValueError:
+                # "http://[x/": no address at all - answered, never raised
+                # out of the request (a line in the log for each).
+                self._json(400, {"error": "not an address"})
+                return
             path = parts.path.rstrip("/") or "/"
             query = parse_qs(parts.query, keep_blank_values=False)
             if not server.authorized(home_gate.given_token(self.headers, query), path):

@@ -392,3 +392,21 @@ def test_a_cast_file_s_address_has_a_long_token_and_no_other_opens_it(tmp_path, 
         assert used
     finally:
         share.stop()
+
+
+def _raw(port: int, line: bytes) -> bytes:
+    s = socket.create_connection(("127.0.0.1", port), timeout=5)
+    try:
+        s.sendall(line + b"\r\n\r\n")
+        return s.recv(4096)
+    finally:
+        s.close()
+
+
+def test_the_remote_api_answers_a_request_line_that_is_no_address(remote, caplog):
+    """urlsplit raises ValueError for "http://[x/": it came out of the
+    request's thread - no answer, and a line in the log for each."""
+    import logging
+    caplog.set_level(logging.INFO, logger="dopeiptv")
+    assert _raw(remote.port, b"GET http://[bad/ HTTP/1.0").split(b" ")[1] == b"400"
+    assert "a request failed" not in caplog.text

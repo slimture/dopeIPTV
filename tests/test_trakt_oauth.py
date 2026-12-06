@@ -599,3 +599,31 @@ def test_a_failed_watched_sync_lets_the_next_one_run(monkeypatch):
     w._watch_accounts = lambda: _TraktMixin._watch_accounts(w)
     _TraktMixin._maybe_sync_watched(w, force=True)
     assert w._watched_sync_running is False
+
+
+def test_loopback_answers_a_request_line_that_is_no_address_and_waits_on():
+    """urlparse raises ValueError for "http://[x/": the connection closed
+    with no answer. It is turned away like any other, and the wait goes on."""
+    import socket
+    port = _free_port()
+    out = {}
+    th = threading.Thread(target=lambda: out.setdefault(
+        "params", capture_oauth_redirect(port, timeout=20, state="S")))
+    th.start()
+    answer = b""
+    for _ in range(50):
+        try:
+            s = socket.create_connection(("127.0.0.1", port), timeout=5)
+        except OSError:
+            time.sleep(0.1)
+            continue
+        try:
+            s.sendall(b"GET http://[bad/ HTTP/1.0\r\n\r\n")
+            answer = s.recv(4096)
+        finally:
+            s.close()
+        break
+    assert answer.split(b" ")[1:2] == [b"400"]
+    assert _ask(port, "/callback?code=C&state=S")[0] == 200
+    th.join(10)
+    assert out["params"] == {"code": "C", "state": "S"}

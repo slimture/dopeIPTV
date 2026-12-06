@@ -847,3 +847,17 @@ def test_the_page_signs_as_the_server_checks():
     assert '"\\n"' in js_sign or '"\n"' in js_sign
     assert "location.hash" in js and 'localStorage.setItem("key"' in js
     assert "fetch(path, sent)" in js and js.count(" fetch(") == 1, "every request goes through signedFetch()"
+
+
+def test_a_request_line_that_is_no_address_is_answered(served):
+    """urlsplit raises ValueError for "http://[x/": it came out of the
+    request's thread, which closed the connection with no answer."""
+    import socket
+    srv = served()
+    s = socket.create_connection(("127.0.0.1", srv.port), timeout=5)
+    try:
+        s.sendall(b"GET http://[bad/ HTTP/1.0\r\n\r\n")
+        answer = s.recv(4096)
+    finally:
+        s.close()
+    assert answer.split(b" ")[1:2] == [b"400"]

@@ -495,7 +495,13 @@ def _make_handler(server: PhoneServer) -> type[BaseHTTPRequestHandler]:
         def _handle(self, method: str) -> None:
             who = self.client_address[0]
             lim = server.limiter
-            parts = urlsplit(self.path)
+            try:
+                parts = urlsplit(self.path)
+            except ValueError:
+                # "http://[x/": no address at all - answered, never raised
+                # out of the request.
+                self._text(400, "not an address")
+                return
             path = parts.path
             segs = path.split("/")
             # A list's pictures in a bucket of their own (a shut-out is one).

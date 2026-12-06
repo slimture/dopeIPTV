@@ -42,7 +42,11 @@ class _Handler(BaseHTTPRequestHandler):
     timeout = 5.0
 
     def do_GET(self) -> None:  # noqa: N802 (http.server API)
-        parsed = urlparse(self.path)
+        try:
+            parsed = urlparse(self.path)
+        except ValueError:              # "http://[x/": no address at all
+            self._answer(400, b"")
+            return
         if parsed.path not in ("/callback", "/"):
             self._answer(404, b"")
             return
