@@ -260,3 +260,21 @@ def test_a_deleted_recording_takes_its_marks_with_it(rec, tmp_path):
     assert rec.ad_marks(video)
     rec.delete_recording(video)
     assert not os.path.exists(comskip.kept_path(rec.comskip_folder(), video))
+
+
+def test_stopped_as_the_app_closes_what_runs_is_killed_at_once(tmp_path):
+    started = threading.Event()
+    procs = []
+
+    def popen(argv, cwd=None, **kw):
+        procs.append(FakeProc(argv, cwd, None, hang=True))
+        procs[-1].poll = lambda: None
+        started.set()
+        return procs[-1]
+
+    r = comskip.Runner(str(tmp_path / "c"), find=lambda: "/usr/bin/comskip", popen=popen)
+    r.add(_video(tmp_path))
+    assert started.wait(5)
+    r.stop()
+    assert procs[0].killed, "never left running behind the app"
+    assert not r.add(_video(tmp_path, "later.ts"))

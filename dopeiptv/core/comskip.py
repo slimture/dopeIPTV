@@ -357,6 +357,16 @@ class Runner:
         self._thread: threading.Thread | None = None
         self._held = False
         self._stop = threading.Event()
+        #: What runs now (killed by stop: never left behind as the app ends).
+        self._proc: Any = None
+
+    def _start(self, *args: Any, **kwargs: Any) -> Any:
+        proc = self._popen(*args, **kwargs)
+        with self._lock:
+            self._proc = proc
+        if self._stop.is_set():
+            _kill(proc)                 # stopped while it began
+        return proc
 
     def add(self, video: str) -> bool:
         """*video* looked through once its turn comes; False when it is
@@ -388,13 +398,24 @@ class Runner:
                 self._kick()
 
     def stop(self) -> None:
+        """The app closes: nothing more starts, and what runs is killed now
+        - its recording left without marks, nothing left running."""
         with self._lock:
             self._stop.set()
             self._queue.clear()
+            proc, self._proc = self._proc, None
+        if proc is not None:
+            try:
+                running = proc.poll() is None
+            except Exception:
+                running = True
+            if running:
+                _kill(proc)
 
     def _next(self) -> str:
         with self._lock:
             self._running = ""
+            self._proc = None
             if self._held or self._stop.is_set() or not self._queue:
                 return ""
             self._running = self._queue.popleft()
@@ -413,7 +434,7 @@ class Runner:
                 if known(self.folder, video):
                     continue
                 started = time.monotonic()
-                n, why = analyse(video, exe, self.folder, self._stop, self._popen)
+                n, why = analyse(video, exe, self.folder, self._stop, self._start)
                 if why:
                     log.info("comskip: a recording not looked through for adverts - %s", why)
                 else:
