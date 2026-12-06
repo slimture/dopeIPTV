@@ -229,3 +229,69 @@ def test_fuzz_dopeiptvctl_s_credential(tmp_path):
         return cred
     fz.fuzz("dopeiptvctl-credential", target, lambda rng: fz.json_body(rng, good),
             allowed=(ctl.CtlError,), seeds=[json.dumps(good).encode()])
+
+
+FOUND = {"dopeiptv": "server", "v": 1, "id": "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6",
+         "name": "dopeIPTV", "api": 3676}
+
+
+def test_fuzz_the_search_on_the_home_network():
+    """What a search reads (core/server_find.py): a question any device at
+    home sends the server, an answer any device sends a client - each
+    "not one" or values in range, never an exception."""
+    from dopeiptv.core import server_find
+
+    def target(data: bytes) -> object:
+        assert server_find.is_question(data) in (True, False)
+        got = server_find.read_answer(data, "192.168.1.20")
+        if got is not None:
+            assert len(got.sid) == 32 and 1 <= got.port <= 65535
+            assert 0 < len(got.name) <= server_find.NAME_MAX
+            assert not any(ord(c) < 32 for c in got.name)
+        return got
+
+    def make(rng: random.Random) -> bytes:
+        if rng.random() < 0.5:
+            return fz.json_body(rng, FOUND)
+        return fz.json_body(rng, {"dopeiptv": "discover", "v": 1})
+    fz.fuzz("server-find", target, make,
+            seeds=[json.dumps(FOUND).encode(), server_find.QUESTION, b"", b"x" * 600])
+
+
+JOB = {"source": "p1", "stream": "1", "title": "News", "start": 1767297600,
+       "stop": 1767301200, "programme": {"start": 1767297600, "stop": 1767301200}}
+
+
+def test_fuzz_a_recording_request():
+    """What a device asks of the server's recordings (services/server_rec.py):
+    a Range header, a job's times and text - each read within its bounds,
+    an ApiError of 422 or a value in range, never another exception."""
+    from dopeiptv.services import server_api as sa
+    from dopeiptv.services import server_rec as sr
+
+    def target(data: bytes) -> object:
+        text = data.decode("utf-8", "replace")
+        got = sr.read_range(text, 10_000)
+        assert got is None or got is False or (0 <= got[0] <= got[1] < 10_000)
+        try:
+            body = json.loads(data)
+        except (ValueError, RecursionError):
+            return got
+        from dopeiptv.core.safe_json import deeper_than
+        if not isinstance(body, dict) or deeper_than(body):
+            return got
+        try:
+            start, stop, _p = sr._times(body, 1767290000)
+            assert 0 < start < stop and stop - start <= sr.LENGTH_MAX
+        except sa.ApiError as e:
+            assert e.status == 422
+        t = sr._text(body.get("title"))
+        assert len(t) <= sr.TITLE_MAX and not any(ord(c) < 32 for c in t)
+        return got
+
+    def make(rng: random.Random) -> bytes:
+        if rng.random() < 0.3:
+            return fz.mutate_text(rng, "bytes=100-199").encode("utf-8", "surrogatepass")
+        return fz.json_body(rng, JOB)
+    fz.fuzz("server-recording-request", target, make,
+            seeds=[json.dumps(JOB).encode(), b"bytes=0-", b"bytes=-5"])

@@ -156,6 +156,15 @@ class HeadlessHost:
         rec = self.recorder
         return rec.status() if rec is not None else None
 
+    def rec_call(self, fn: Any) -> Any:
+        """(the API's threads) *fn* run on the main thread with the recorder
+        (services/server_rec.py); LookupError when there is none - its
+        claims could not be kept, so it records nothing."""
+        rec = self.recorder
+        if rec is None:
+            raise LookupError("no recorder")
+        return rec.call(fn)
+
     def sync_waiting(self) -> int:
         """How many connection settings from sync wait for a person (its
         page says so, and how to look at them: ``dopeiptv --sync-review``)."""

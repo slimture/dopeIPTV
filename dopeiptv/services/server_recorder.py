@@ -174,6 +174,16 @@ def _plan_source(client: Any, pl: dict, rules: list[dict], keep: Any, shift: flo
                             on_disk=on_disk)
 
 
+class _Call:
+    """A function the API asks the main thread to run (ServerRecorder.call)."""
+
+    def __init__(self, fn: Callable[[Any], Any]) -> None:
+        self.fn = fn
+        self.done = threading.Event()
+        self.result: Any = None
+        self.error: BaseException | None = None
+
+
 class ServerRecorder(QObject):
     """The server's recorder (headless.py makes one beside its HomeServer).
     Lives on the main thread, whose Qt event loop runs its ticks; what the
@@ -191,6 +201,10 @@ class ServerRecorder(QObject):
     NEXT_SHOWN = 8
 
     _found = pyqtSignal(object)
+    # (from the API's threads) a function to run here, with its answer back.
+    _asked = pyqtSignal(object)
+    #: How long the API waits for the main thread to answer it.
+    CALL_S = 10.0
 
     def __init__(self, settings: Any, server: Any, pool: Callable[[], Any],
                  claims: Any, guide_path: Callable[[str], str] | None = None,
@@ -213,6 +227,7 @@ class ServerRecorder(QObject):
         # Through Any: PyQt6's stubs differ between versions on connect's type
         # (as services/media_session.py does).
         cast(Any, self._found).connect(self._schedule, Qt.ConnectionType.QueuedConnection)
+        cast(Any, self._asked).connect(self._run_call, Qt.ConnectionType.QueuedConnection)
         # The sources' names for the page, read here (the settings are this
         # thread's) and kept for the server's threads.
         self._names: dict[str, str] = {}
@@ -643,6 +658,37 @@ class ServerRecorder(QObject):
                          len(done.added), pid)
         except Exception as e:
             log.warning("server: the series rules of source %s not scheduled: %s", pid, e)
+
+    # -- the API's recordings, jobs and rules (services/server_rec.py) ---------------------------
+    def call(self, fn: Callable[[Any], Any], timeout: float | None = None) -> Any:
+        """(any thread) *fn* run on the main thread with the recorder, its
+        settings and the household's series rules (server_rec.RecCtx); its
+        answer, or what it raised, handed back. TimeoutError when the main
+        thread does not answer in time."""
+        from PyQt6.QtCore import QThread
+        job = _Call(fn)
+        if QThread.currentThread() is self.thread():
+            self._run_call(job)
+        else:
+            self._asked.emit(job)
+            if not job.done.wait(self.CALL_S if timeout is None else timeout):
+                raise TimeoutError("the server's main thread did not answer")
+        if job.error is not None:
+            raise job.error
+        return job.result
+
+    def _run_call(self, job: "_Call") -> None:
+        from .server_rec import RecCtx
+        try:
+            self.settings.sync()
+            ctx = RecCtx(self.rec, self.settings,
+                         lambda pid: series_rules.SeriesRuleStore(self.settings, pid),
+                         self.plan_soon, rec_claims.SERVER)
+            job.result = job.fn(ctx)
+        except BaseException as e:      # handed back to the asking thread
+            job.error = e
+        finally:
+            job.done.set()
 
     # -- what the page says --------------------------------------------------------------------
     def status(self) -> dict:

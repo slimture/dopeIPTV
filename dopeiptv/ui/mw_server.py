@@ -127,6 +127,12 @@ class _WindowHost:
     def page(self) -> tuple[bytes, str]:
         return self.bridge.call("page", {})
 
+    def rec_call(self, fn: Any) -> Any:
+        """(the API's threads) *fn* run on the window's thread with its
+        recorder (services/server_rec.py) - the window records what the API
+        schedules while it hosts the server."""
+        return self.bridge.call("rec_call", {"fn": fn})
+
 
 def server_wanted(settings: Any) -> bool:
     from ..core import nerd
@@ -585,6 +591,8 @@ class _ServerMixin:
                     self.settings.setValue(key, value)
             self._server_sources_now()
             return read_config(self.settings)
+        if action == "rec_call":
+            return params["fn"](self._server_rec_ctx())
         if action == "page":
             from ..core import server_page
             from ..i18n import current_language, is_rtl
@@ -594,6 +602,27 @@ class _ServerMixin:
             return server_page.render(dark, light, {k: tr(k) for k in server_page.WORDS},
                                       current_language(), is_rtl())
         raise ValueError(action)
+
+    def _server_rec_ctx(self) -> Any:
+        """What the API's recordings, jobs and rules work on here: the
+        window's recorder and settings, a source's series rules - the
+        window's own store for its active source, so neither writes over
+        the other - and the window's look through the guide."""
+        from ..core import rec_claims
+        from ..core.series_rules import SeriesRuleStore
+        from ..services.server_rec import RecCtx
+
+        def rules(pid: str) -> Any:
+            own = getattr(self, "series_rules", None)
+            if own is not None and getattr(own, "_key", "") == f"series_rules_{pid}":
+                return own
+            return SeriesRuleStore(self.settings, pid)
+
+        def plan_soon() -> None:
+            check = getattr(self, "_check_series_rules", None)
+            if callable(check):
+                check()
+        return RecCtx(self.rec, self.settings, rules, plan_soon, rec_claims.WINDOW)
 
     def _server_filters(self, pid: str) -> tuple[set[str], set[str], dict[str, int]]:
         """Hidden and locked categories (never served - a locked one not

@@ -338,6 +338,9 @@ class ApiServer:
         #: The event stream's (step 6): what happens, told to the devices
         #: that follow it (services/server_events.py).
         self.events = server_events.EventHub(look=self._look_jobs)
+        #: Its answer to a search on the home network (core/server_find.py);
+        #: None while there is none.
+        self.finder: Any = None
 
     # -- on and off ------------------------------------------------------------------------
     @property
@@ -362,6 +365,9 @@ class ApiServer:
 
     def stop(self) -> None:
         httpd, self._httpd = self._httpd, None
+        finder, self.finder = self.finder, None
+        if finder is not None:
+            finder.stop()
         self.pairing.end()
         self.events.close()
         restream = getattr(self.home, "restream", None)
@@ -526,7 +532,8 @@ class ApiServer:
         if dev is not None and dev.may("watch"):
             from .. import __version__
             out["server"].update(version=__version__, kind=self.home.mark)
-            out["capabilities"] = self.capabilities()
+            from .server_rec import CAPABILITIES as REC_CAPABILITIES
+            out["capabilities"] = [*self.capabilities(), *REC_CAPABILITIES]
             out["device"] = _device_view(dev)
         return out
 
@@ -1167,7 +1174,10 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             api.revoke(did, dev)
             self._send(204, None)
         else:
-            raise ApiError(404, "not_found", "no such thing")
+            # Recordings, jobs and series rules (steps 2 and 3).
+            from . import server_rec
+            if not server_rec.answer(self, route, method, dev, q):
+                raise ApiError(404, "not_found", "no such thing")
 
 
 # -- started by a host -----------------------------------------------------------------------
@@ -1193,6 +1203,7 @@ def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = Non
         api = ApiServer(home, sd.DeviceStore(settings, lock), sid, where, port=at,
                         bind=getattr(home, "bind", "0.0.0.0"))
         api.start()
+        api.finder = start_finder(api)
         return api
     except server_identity.Unavailable as e:
         log.warning("server: its API is off - %s; the tuner and the page go on", e)
@@ -1203,3 +1214,17 @@ def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = Non
         log.warning("server: its API cannot listen on port %s (%s); the tuner and the page go on",
                     port if port is not None else "its port", e)
     return None
+
+
+def start_finder(api: ApiServer, port: int | None = None) -> Any:
+    """Its answer to a search of the home network for it (core/server_find.py,
+    section 7.6) on UDP 3676 - none for an API on loopback alone (a standby
+    server's), and none when the port is held (said in the log)."""
+    from ..core import server_find
+    if home_gate.this_computer(api.bind):
+        return None
+    finder = server_find.Responder(
+        lambda: (api.sid, api.name, api.port) if api.running else None,
+        port=server_find.PORT if port is None else port,
+        host="" if api.bind in ("0.0.0.0", "::") else api.bind)
+    return finder if finder.start() else None

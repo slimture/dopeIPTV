@@ -1,0 +1,728 @@
+"""The home server's recordings, recording jobs and series rules over its API
+(services/server_api.py; docs/design/server-api.md, sections 10.1 to 10.3 -
+steps 2 and 3 of its build order). No Qt.
+
+**Who records.** A job made here goes on the household's list of the
+server's own recorder - ``dopeiptv --server``'s (services/server_recorder.py),
+or the window's when the window hosts the server - and is recorded there
+alone: a desktop paired from another computer never holds it. Where a
+window and a server share the settings folder (one computer, or two that
+share it), core/rec_claims.py's claim per job is what makes one of them
+record it, as for every job of that list. A series rule made here is kept
+with the household's rules (``series_rules_<source id>``), which that
+recorder looks through.
+
+**What a request may do** (section 8.4; the maintainer's decision 3):
+``watch`` lists the finished recordings and plays them (``Range``), lists
+the jobs and the rules; ``record`` makes, changes and cancels jobs and makes
+and removes rules; deleting a recording needs ``admin``. A kids device gets
+none of it (``403 kids``): a kids profile plays no recording in the app
+(ui/mw_profiles.KIDS_NEVER), so its device does not either.
+
+**Recordings** are the recordings folder's video files, finished ones only
+(never one being recorded, saved as MP4 or written in the last
+``SETTLE_S``: ``finished``), each named by an id that says nothing of its
+path - ``r_`` and an HMAC-SHA256 of its path inside the folder under a key
+of the server's (``RecIds``: from its TLS key, so the ids stay the same from
+run to run, never in a backup) - found again only among those listed: a
+client never sends a path, and an id never reaches a file outside the
+folder (a link, a file outside it by any spelling, is not listed). The
+folder is walked off the host's thread, bounded (``WALK_MAX`` files,
+``DEPTH_MAX`` folders deep), and kept ``LIST_KEEP_S``. A file is served
+with ``Range`` (one range; a 416 for one past its end), opened without
+following a link.
+
+**Jobs**: with a programme its padding is Settings > Recording's, else the
+times as given; never longer than ``LENGTH_MAX`` nor further ahead than
+``AHEAD_MAX``; the channel one of the device's lineup (services/server_api's
+``lineup_for``), its address the server's own - a portal's asked as the
+recording starts (core/series_plan.links_later), as the window does. Less
+than the recordings' floor free: ``507 disk_full``. What plays privately is
+named to nobody (a job's ``private``). Rules: ``title`` or ``word``, one
+channel of the lineup or any, ``record`` alone (a reminder needs a screen).
+
+Everything a body says is checked (``_text``, core/num); the host's own
+objects - the recorder and its settings - are touched only on its thread,
+through its ``rec_call`` (a window's bridge, the headless recorder's own).
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import mimetypes
+import os
+import re
+import shutil
+import stat
+import threading
+import time
+import unicodedata
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from ..core import num
+from ..core.log import log
+from ..core.privacy import for_log
+
+#: What info's capabilities gain with this.
+CAPABILITIES = ("recordings", "rules")
+#: A file written within this many seconds is not finished yet.
+SETTLE_S = 10.0
+#: The folder walked no further than this.
+WALK_MAX = 10_000
+DEPTH_MAX = 8
+#: A listing kept this long (a player asks for a file range after range).
+LIST_KEEP_S = 15.0
+#: A job: never longer than this, nor starting further ahead.
+LENGTH_MAX = 24 * 3600
+AHEAD_MAX = 366 * 86400
+TITLE_MAX = 200
+#: What a file is read in.
+CHUNK = 256 * 1024
+_RID = re.compile(r"r_[0-9a-f]{20}")
+_JID = re.compile(r"[0-9A-Za-z_-]{1,64}")
+_RANGE = re.compile(r"bytes=(\d{0,18})-(\d{0,18})")
+#: A video file's type by its extension (the recorder's own extensions).
+TYPES = {".mp4": "video/mp4", ".ts": "video/mp2t", ".m2ts": "video/mp2t",
+         ".mkv": "video/x-matroska", ".webm": "video/webm", ".avi": "video/x-msvideo",
+         ".mov": "video/quicktime"}
+STATES = ("scheduled", "held", "recording", "done", "failed", "cancelled")
+
+
+def _api_error(*a: Any, **kw: Any) -> Exception:
+    from .server_api import ApiError
+    return ApiError(*a, **kw)
+
+
+@dataclass
+class RecCtx:
+    """What a function run on the host's thread is handed: the recorder
+    (core/recording.RecordingManager), the host's settings, a source's
+    series rules (core/series_rules.SeriesRuleStore - the window's own for
+    its active source), and how the rules are looked through soon."""
+    rec: Any
+    settings: Any
+    rules: Callable[[str], Any]
+    plan_soon: Callable[[], None] = field(default=lambda: None)
+    #: Who records here, for a job's ``by``: "server" or "window".
+    who: str = "server"
+
+
+def _text(value: Any, most: int = TITLE_MAX) -> str:
+    """Text from a body as it is kept: control, format and separator
+    characters out, runs of space one, at most *most* characters."""
+    if not isinstance(value, str):
+        return ""
+    kept = []
+    for ch in value[:most * 4]:
+        cat = unicodedata.category(ch)
+        if cat in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"):
+            continue
+        kept.append(" " if cat == "Zs" else ch)
+    return " ".join("".join(kept).split())[:most].strip()
+
+
+def _time(value: Any, name: str) -> int:
+    t = num.whole(value, None, lo=1, hi=10 ** 11) if type(value) in (int, float) else None
+    if t is None:
+        raise _api_error(422, "invalid", f"{name} is a time in seconds since 1970", field=name)
+    return t
+
+
+# -- the recordings' ids ----------------------------------------------------------------------
+
+class RecIds:
+    """A recording's id from its path inside the folder: ``r_`` and 20 hex
+    of an HMAC-SHA256 under a key of the server's."""
+
+    def __init__(self, secret: bytes) -> None:
+        self._key = hashlib.sha256(b"dopeIPTV server recording ids v1" + secret).digest()
+
+    def of(self, rel: str) -> str:
+        mac = hmac.new(self._key, rel.replace(os.sep, "/").encode("utf-8", "surrogateescape"),
+                       hashlib.sha256)
+        return "r_" + mac.hexdigest()[:20]
+
+
+def ids_of(api: Any) -> RecIds:
+    """The API's ids, made from its TLS key once (read 0600, no link)."""
+    have = getattr(api, "_rec_ids", None)
+    if isinstance(have, RecIds):
+        return have
+    from ..core import server_identity
+    ident = api.identity
+    secret = server_identity.read_private(ident.key_path) if ident is not None else None
+    if not secret:
+        raise _api_error(503, "starting", "the server is starting")
+    ids = RecIds(secret)
+    api._rec_ids = ids
+    return ids
+
+
+# -- the finished recordings -------------------------------------------------------------------
+
+def busy_paths(rec: Any) -> set[str]:
+    """(the host's thread) The files a recording writes now: being recorded,
+    here or by the other recorder, or saved as MP4 now or at the next start."""
+    out = {str(j.get("path") or "") for j in list(getattr(rec, "jobs", []))
+           if j.get("status") == "recording" or j.get("remux") == "running"
+           or (j.get("_elsewhere") and j.get("path"))}
+    out |= {str(p) for p in getattr(rec, "_remuxing", set())}
+    try:
+        from ..core import rec_mp4
+        out |= {str(e.get("ts") or "") for e in rec_mp4.Journal(rec.settings).items()}
+    except Exception as e:  # noqa: BLE001 - what it cannot read is not listed as busy
+        log.debug("server: the remuxes to come not read: %s", e)
+    out.discard("")
+    return {os.path.normcase(os.path.abspath(p)) for p in out}
+
+
+def _state(ctx: RecCtx) -> tuple[str, set[str]]:
+    return str(ctx.rec.directory()), busy_paths(ctx.rec)
+
+
+@dataclass(frozen=True)
+class Recording:
+    rid: str
+    path: str
+    rel: str
+    title: str
+    channel: str
+    start: int
+    size: int
+    ext: str
+
+    def view(self) -> dict[str, Any]:
+        folder = os.path.dirname(self.rel).replace(os.sep, "/")
+        return {"id": self.rid, "title": self.title, "channel": self.channel,
+                "start": self.start, "length": None, "size": self.size,
+                "format": self.ext.lstrip("."), "folder": folder}
+
+
+def finished(root: str, busy: set[str], ids: RecIds, now: float | None = None,
+             most: int = WALK_MAX) -> list[Recording]:
+    """The finished recordings under *root*, the newest first: video files,
+    no link, inside the folder by every spelling, not a download, not
+    *busy*, not written in the last SETTLE_S. Hidden folders left out,
+    DEPTH_MAX deep, *most* files at most."""
+    from ..core.recording import RecordingManager, _inside, read_info
+    now = time.time() if now is None else now
+    exts = RecordingManager.VIDEO_EXTS
+    try:
+        top = os.path.realpath(root)
+    except (OSError, ValueError):
+        return []
+    if not os.path.isdir(top):
+        return []
+    out: list[Recording] = []
+    seen = 0
+    for dirpath, dirs, names in os.walk(root, followlinks=False):
+        rel_dir = os.path.relpath(dirpath, root)
+        depth = 0 if rel_dir == "." else rel_dir.count(os.sep) + 1
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".")) if depth < DEPTH_MAX else []
+        for n in sorted(names):
+            seen += 1
+            if seen > most:
+                return sorted(out, key=lambda r: r.start, reverse=True)
+            ext = os.path.splitext(n)[1].lower()
+            if ext not in exts or n.startswith("."):
+                continue
+            p = os.path.join(dirpath, n)
+            if os.path.normcase(os.path.abspath(p)) in busy or os.path.exists(p + ".dl.json"):
+                continue
+            if not _inside(root, p):
+                continue
+            try:
+                st = os.lstat(p)
+            except OSError:
+                continue
+            if now - st.st_mtime < SETTLE_S:
+                continue
+            rel = os.path.relpath(p, root)
+            info = read_info(p)
+            start = int(info.get("start") or st.st_mtime)
+            out.append(Recording(ids.of(rel), p, rel,
+                                 str(info.get("title") or os.path.splitext(n)[0])[:TITLE_MAX],
+                                 str(info.get("channel") or ""), start, int(st.st_size), ext))
+    return sorted(out, key=lambda r: r.start, reverse=True)
+
+
+class _Listing:
+    """The last listing, kept LIST_KEEP_S (a player's ranges ask again)."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.at = -1e18
+        self.root = ""
+        self.items: list[Recording] = []
+
+
+def listing(api: Any, fresh: bool = False) -> list[Recording]:
+    """The finished recordings of *api*'s host: the folder and what is busy
+    asked on the host's thread, the folder walked on this one."""
+    keep: _Listing = api.__dict__.setdefault("_rec_listing", _Listing())
+    with keep.lock:
+        if not fresh and time.monotonic() - keep.at < LIST_KEEP_S:
+            return list(keep.items)
+    root, busy = call(api, _state)
+    items = finished(root, busy, ids_of(api))
+    with keep.lock:
+        keep.at, keep.root, keep.items = time.monotonic(), root, items
+    return list(items)
+
+
+def forget_listing(api: Any) -> None:
+    keep = api.__dict__.get("_rec_listing")
+    if isinstance(keep, _Listing):
+        with keep.lock:
+            keep.at = -1e18
+
+
+def call(api: Any, fn: Callable[[RecCtx], Any]) -> Any:
+    """*fn* run on the host's thread with its RecCtx; 503 when the host
+    records nothing (the server's claims could not be kept)."""
+    host = api.home.host
+    run = getattr(host, "rec_call", None)
+    if not callable(run):
+        raise _api_error(503, "unavailable", "this server records nothing")
+    try:
+        return run(fn)
+    except LookupError as e:
+        raise _api_error(503, "unavailable", "this server records nothing") from e
+
+
+# -- serving a file -------------------------------------------------------------------------
+
+def read_range(header: Any, size: int) -> tuple[int, int] | None | bool:
+    """A ``Range`` header for a file of *size* bytes: (first, last), None to
+    send it whole (no header, several ranges, or one that does not read),
+    False for one past its end (416)."""
+    if not isinstance(header, str) or not header.strip():
+        return None
+    m = _RANGE.fullmatch(header.strip().replace(" ", ""))
+    if m is None:
+        return None
+    a, b = m.group(1), m.group(2)
+    if not a and not b:
+        return None
+    if not a:
+        n = int(b)
+        if n == 0:
+            return False
+        return max(0, size - n), size - 1
+    first = int(a)
+    last = int(b) if b else size - 1
+    if first >= size or last < first:
+        return False
+    return first, min(last, size - 1)
+
+
+def serve_file(h: Any, item: Recording, head: bool) -> None:
+    """The recording *item* to handler *h*: whole or the range asked."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(item.path, flags)
+    except OSError as e:
+        raise _api_error(404, "not_found", "no such recording") from e
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise _api_error(404, "not_found", "no such recording")
+        size = int(st.st_size)
+        want = read_range(h.headers.get("Range"), size)
+        from .server_api import SAFE_HEADERS
+        base = {**SAFE_HEADERS, "X-dopeIPTV-Server": str(h.api.home.mark)}
+        if h.close_connection:
+            base["Connection"] = "close"
+        ctype = TYPES.get(item.ext) or mimetypes.types_map.get(item.ext) or "video/mp2t"
+        if want is False:
+            h.send_response(416)
+            for k, v in {**base, "Content-Range": f"bytes */{size}",
+                         "Content-Length": "0"}.items():
+                h.send_header(k, v)
+            h.end_headers()
+            return
+        first, last = want if isinstance(want, tuple) else (0, size - 1)
+        length = max(0, last - first + 1)
+        h.send_response(206 if isinstance(want, tuple) else 200)
+        extra = {"Content-Type": ctype, "Content-Length": str(length), "Accept-Ranges": "bytes"}
+        if isinstance(want, tuple):
+            extra["Content-Range"] = f"bytes {first}-{last}/{size}"
+        for k, v in {**base, **extra}.items():
+            h.send_header(k, v)
+        h.end_headers()
+        if head or length == 0:
+            return
+        os.lseek(fd, first, os.SEEK_SET)
+        left = length
+        from .server_api import ANSWER_S
+        while left > 0:
+            chunk = os.read(fd, min(CHUNK, left))
+            if not chunk:
+                break
+            h._idle_limit(ANSWER_S)
+            h.wfile.write(chunk)
+            left -= len(chunk)
+        if left > 0:
+            h.close_connection = True       # the file shrank under it: the length was a lie
+    finally:
+        os.close(fd)
+
+
+# -- the jobs ---------------------------------------------------------------------------------
+
+def job_state(j: dict) -> str:
+    status = str(j.get("status") or "")
+    if status == "scheduled":
+        return "held" if j.get("_held") else "scheduled"
+    return status if status in STATES else "failed"
+
+
+def job_view(j: dict, who: str = "server") -> dict[str, Any]:
+    """A job as a client is told it - what plays privately named to nobody."""
+    el = j.get("_elsewhere") or {}
+    private = bool(el.get("private") or j.get("_private"))
+    later = j.get("url_later") or {}
+    stream = j.get("stream_key") or (later.get("stream_id") if isinstance(later, dict) else None)
+    stop = j.get("stop")
+    return {"id": str(j.get("id") or ""),
+            "title": "" if private else str(j.get("title") or ""),
+            "channel": "" if private else str(j.get("channel") or ""),
+            "source": str(j.get("source") or "") or None,
+            "stream": None if private or stream in (None, "") else str(stream),
+            "start": int(num.number(j.get("start"), 0.0, lo=0, hi=1e11)),
+            "stop": int(num.number(stop, 0.0, lo=0, hi=1e11)) if stop else None,
+            "state": job_state(j), "by": str(el.get("who") or who),
+            "rule": str(j.get("rule") or "") or None, "private": private,
+            "error": "" if private else str(j.get("error") or "")}
+
+
+def _jobs(ctx: RecCtx) -> list[dict[str, Any]]:
+    return sorted((job_view(j, ctx.who) for j in list(ctx.rec.jobs)),
+                  key=lambda v: (v["start"], v["id"]))
+
+
+def _job_of(ctx: RecCtx, jid: str) -> dict:
+    j = next((k for k in ctx.rec.jobs if str(k.get("id")) == jid), None)
+    if j is None:
+        raise _api_error(404, "not_found", "no such job")
+    return j
+
+
+def _channel(api: Any, dev: Any, body: dict) -> Any:
+    source, stream = body.get("source"), body.get("stream")
+    if type(stream) is int:
+        stream = str(stream)
+    if not isinstance(source, str) or not source or len(source) > 64:
+        raise _api_error(422, "invalid", "source is a served source's id", field="source")
+    if not isinstance(stream, str) or not stream or len(stream) > 64:
+        raise _api_error(422, "invalid", "stream is a channel's id", field="stream")
+    if api.home.source(source) is None:
+        raise _api_error(404, "not_found", "no such source")
+    ch = next((c for c in api.lineup_for(dev) if c.source == source and c.stream == stream), None)
+    if ch is None:
+        raise _api_error(404, "not_found", "no such channel")
+    return ch
+
+
+def _times(body: dict, now: float) -> tuple[int, int, dict | None]:
+    """(start, stop, programme or None) of a job's body, checked."""
+    prog = body.get("programme")
+    if prog is not None:
+        if not isinstance(prog, dict):
+            raise _api_error(422, "invalid", "programme is {start, stop}", field="programme")
+        start, stop = _time(prog.get("start"), "programme.start"), \
+            _time(prog.get("stop"), "programme.stop")
+    else:
+        start, stop = _time(body.get("start"), "start"), _time(body.get("stop"), "stop")
+    if stop <= start or stop - start > LENGTH_MAX:
+        raise _api_error(422, "invalid", "stop comes after start, within a day", field="stop")
+    if stop <= now:
+        raise _api_error(422, "invalid", "stop is to come", field="stop")
+    if start > now + AHEAD_MAX:
+        raise _api_error(422, "invalid", "start is within a year", field="start")
+    return start, stop, ({"start": start, "stop": stop} if prog is not None else None)
+
+
+def _disk_ok(api: Any) -> None:
+    from ..core.recording import DISK_FLOOR
+    try:
+        root = call(api, lambda ctx: str(ctx.rec.directory()))
+        if not os.path.isdir(root):
+            return                      # made by the recorder as it records
+        free = shutil.disk_usage(root).free
+    except OSError:
+        return
+    if free < DISK_FLOOR:
+        raise _api_error(507, "disk_full", "less than the recordings' floor is free")
+
+
+def add_job(api: Any, dev: Any, body: dict, now: float | None = None) -> dict[str, Any]:
+    """``POST jobs``: a recording of a channel of *dev*'s lineup, on the
+    host's recorder."""
+    from ..core import series_plan, series_rules
+    from ..core.recording import RecordingManager
+    now = time.time() if now is None else now
+    ch = _channel(api, dev, body)
+    start, stop, prog = _times(body, now)
+    title = _text(body.get("title")) or ch.name
+    pl = api.home.source(ch.source) or {}
+    later = False
+    url = ""
+    try:
+        client = api.home.share._client(pl)
+        later = series_plan.links_later(client)
+        if not later:
+            url = str(client.live_url(ch.stream, "ts") or "")
+    except Exception as e:  # noqa: BLE001 - the source's client: said, never more
+        log.info("server: a recording not scheduled - its source cannot be read (%s)",
+                 type(e).__name__)
+        raise _api_error(503, "unavailable", "the source cannot be read now") from e
+    if not url and not later:
+        raise _api_error(503, "unavailable", "the channel has no address now")
+    _disk_ok(api)
+    extra: dict[str, Any] = {"source": ch.source, "source_kind": str(pl.get("kind") or "xtream"),
+                             "stream_key": ch.stream}
+    if later:
+        extra[RecordingManager.LATER] = {"source": ch.source, "stream_id": ch.stream}
+    if prog is not None:
+        extra.update(prog_start=prog["start"], prog_stop=prog["stop"])
+
+    def make(ctx: RecCtx) -> dict[str, Any]:
+        a, b = start, stop
+        if prog is not None:
+            before, after = series_rules.padding(ctx.settings)
+            a, b = (int(x) for x in series_rules.padded(start, stop, before, after, now))
+        j = ctx.rec.add_job(url, title, a, b, icon=ch.logo or "", channel=ch.name,
+                            extra=dict(extra))
+        return job_view(j, ctx.who)
+    made = call(api, make)
+    log.info("server: a recording scheduled by %s - %s", dev.name, for_log(title))
+    return made
+
+
+def change_job(api: Any, jid: str, body: dict, now: float | None = None) -> dict[str, Any]:
+    now = time.time() if now is None else now
+    start, stop, _prog = _times({"start": body.get("start"), "stop": body.get("stop")}, now)
+
+    def change(ctx: RecCtx) -> dict[str, Any]:
+        j = _job_of(ctx, jid)
+        if j.get("status") != "scheduled" or j.get("_elsewhere"):
+            raise _api_error(409, "conflict", "only a recording still to come changes its times")
+        ctx.rec.update_job_times(jid, float(start), float(stop))
+        return job_view(_job_of(ctx, jid), ctx.who)
+    return call(api, change)
+
+
+def cancel_job(api: Any, jid: str, dev: Any) -> None:
+    def cancel(ctx: RecCtx) -> str:
+        j = _job_of(ctx, jid)
+        title = str(j.get("title") or "")
+        if j.get("status") in ("scheduled", "recording"):
+            ctx.rec.cancel(jid)
+        else:
+            ctx.rec.remove_job(jid)
+        return title
+    title = call(api, cancel)
+    log.info("server: a recording cancelled by %s - %s", dev.name, for_log(title))
+
+
+# -- the rules --------------------------------------------------------------------------------
+
+def rule_view(rule: dict, source: str) -> dict[str, Any]:
+    from ..core import series_rules
+    ch = rule.get("channel") if rule.get("scope") == series_rules.THIS else None
+    return {"id": str(rule.get("id") or ""), "source": source,
+            "kind": "word" if rule.get("kind") == series_rules.WORD else "title",
+            "text": str(rule.get("text") or ""),
+            "channel": ({"stream": series_rules.stream_key(ch),
+                         "name": str((ch or {}).get("name") or "")} if ch else None),
+            "action": series_rules.action(rule), "new_only": series_rules.new_only(rule)}
+
+
+def rules(api: Any, source: str | None) -> list[dict[str, Any]]:
+    from ..core import series_rules
+    if source is not None and api.home.source(source) is None:
+        raise _api_error(404, "not_found", "no such source")
+    pids = [source] if source is not None else [str(p["id"]) for p in api.home.served()]
+
+    def read(ctx: RecCtx) -> list[dict[str, Any]]:
+        out = []
+        for pid in pids:
+            for r in ctx.rules(pid).rules():
+                if series_rules.action(r) == series_rules.RECORD:
+                    out.append(rule_view(r, pid))
+        return out
+    return call(api, read)
+
+
+def add_rule(api: Any, dev: Any, body: dict) -> dict[str, Any]:
+    from ..core import series_rules
+    source = body.get("source")
+    if not isinstance(source, str) or api.home.source(source) is None:
+        raise _api_error(404, "not_found", "no such source")
+    kind = {"title": series_rules.EXACT, "word": series_rules.WORD}.get(str(body.get("kind")))
+    if kind is None:
+        raise _api_error(422, "invalid", "kind is title or word", field="kind")
+    text = _text(body.get("text"))
+    if not text:
+        raise _api_error(422, "invalid", "text is the title or a word in it", field="text")
+    if body.get("action", "record") != "record":
+        raise _api_error(422, "invalid", "action is record (a reminder needs a screen)",
+                         field="action")
+    new_only = body.get("new_only", False)
+    if not isinstance(new_only, bool):
+        raise _api_error(422, "invalid", "new_only is true or false", field="new_only")
+    given = body.get("channel")
+    channel = None
+    if given is not None:
+        if not isinstance(given, dict):
+            raise _api_error(422, "invalid", "channel is {stream} or null", field="channel")
+        ch = _channel(api, dev, {"source": source, "stream": given.get("stream")})
+        channel = {"stream_id": ch.stream, "name": ch.name, "epg_channel_id": ch.epg_id,
+                   "num": ch.number}
+    rule = series_rules.make_rule(text, kind, channel, series_rules.RECORD, new_only=new_only)
+    if rule is None:
+        raise _api_error(422, "invalid", "the rule does not read", field="text")
+
+    def keep(ctx: RecCtx) -> dict[str, Any]:
+        kept = ctx.rules(source).add(rule)
+        if kept is None:
+            raise _api_error(422, "invalid", "the rule does not read", field="text")
+        try:
+            ctx.plan_soon()
+        except Exception as e:  # noqa: BLE001 - the look comes in twenty minutes anyway
+            log.debug("server: the rules not looked through at once: %s", e)
+        return rule_view(kept, source)
+    kept = call(api, keep)
+    log.info("server: a series rule made by %s - %s", dev.name, for_log(text))
+    return kept
+
+
+def remove_rule(api: Any, rid: str, dev: Any) -> None:
+    from ..core import series_rules
+    pids = [str(p["id"]) for p in api.home.served()]
+
+    def remove(ctx: RecCtx) -> bool:
+        for pid in pids:
+            store = ctx.rules(pid)
+            r = store.get(rid)
+            if r is not None and series_rules.action(r) == series_rules.RECORD:
+                return bool(store.remove(rid))
+        return False
+    if not call(api, remove):
+        raise _api_error(404, "not_found", "no such rule")
+    log.info("server: a series rule removed by %s", dev.name)
+
+
+# -- the routes -------------------------------------------------------------------------------
+
+def _no_kids(dev: Any) -> None:
+    if dev.kids:
+        raise _api_error(403, "kids", "not for a kids device")
+
+
+def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool:
+    """The routes of recordings, jobs and rules for handler *h*: whether
+    *route* was one of them (answered, or an ApiError raised)."""
+    from .server_api import paged
+    api = h.api
+    first, _, rest = route.partition("/")
+    if first == "recordings":
+        if not rest:
+            h._only(method, "GET")
+            h._need(dev, "watch")
+            _no_kids(dev)
+            items = listing(api)
+            folder = q.get("folder")
+            if folder is not None:
+                items = [r for r in items if r.view()["folder"] == folder]
+            h._send(200, paged([r.view() for r in items], [f"{r.rid}\t{r.size}" for r in items],
+                               q))
+            return True
+        rid, _, what = rest.partition("/")
+        if not _RID.fullmatch(rid) or what not in ("", "file"):
+            raise _api_error(404, "not_found", "no such thing")
+        if what == "file":
+            h._only(method, "GET", "HEAD")
+            h._need(dev, "watch")
+            _no_kids(dev)
+            item = next((r for r in listing(api) if r.rid == rid), None)
+            if item is None:
+                item = next((r for r in listing(api, fresh=True) if r.rid == rid), None)
+            if item is None:
+                raise _api_error(404, "not_found", "no such recording")
+            serve_file(h, item, head=method == "HEAD")
+            return True
+        h._only(method, "DELETE")
+        h._need(dev, "admin")
+        _no_kids(dev)
+        item = next((r for r in listing(api, fresh=True) if r.rid == rid), None)
+        if item is None:
+            raise _api_error(404, "not_found", "no such recording")
+
+        def delete(ctx: RecCtx) -> None:
+            if os.path.normcase(os.path.abspath(item.path)) in busy_paths(ctx.rec):
+                raise _api_error(409, "conflict", "it is being written")
+            try:
+                ctx.rec.delete_recording(item.path)
+            except OSError as e:
+                raise _api_error(409, "conflict", "it could not be deleted") from e
+        call(api, delete)
+        forget_listing(api)
+        log.info("server: a recording deleted by %s - %s", dev.name, for_log(item.title))
+        h._send(204, None)
+        return True
+    if first == "jobs":
+        if not rest:
+            h._only(method, "GET", "POST")
+            if method == "GET":
+                h._need(dev, "watch")
+                _no_kids(dev)
+                h._send(200, {"items": call(api, _jobs)})
+                return True
+            h._need(dev, "record")
+            _no_kids(dev)
+            body = h._read_body()
+            if body is None:
+                raise _api_error(400, "bad_request", "the body is a JSON object")
+            h._send(201, add_job(api, dev, body))
+            return True
+        if not _JID.fullmatch(rest):
+            raise _api_error(404, "not_found", "no such job")
+        h._only(method, "PATCH", "DELETE")
+        h._need(dev, "record")
+        _no_kids(dev)
+        if method == "DELETE":
+            cancel_job(api, rest, dev)
+            h._send(204, None)
+            return True
+        body = h._read_body()
+        if body is None:
+            raise _api_error(400, "bad_request", "the body is a JSON object")
+        h._send(200, change_job(api, rest, body))
+        return True
+    if first == "rules":
+        if not rest:
+            h._only(method, "GET", "POST")
+            if method == "GET":
+                h._need(dev, "watch")
+                _no_kids(dev)
+                h._send(200, {"items": rules(api, q.get("source"))})
+                return True
+            h._need(dev, "record")
+            _no_kids(dev)
+            body = h._read_body()
+            if body is None:
+                raise _api_error(400, "bad_request", "the body is a JSON object")
+            h._send(201, add_rule(api, dev, body))
+            return True
+        if not _JID.fullmatch(rest):
+            raise _api_error(404, "not_found", "no such rule")
+        h._only(method, "DELETE")
+        h._need(dev, "record")
+        _no_kids(dev)
+        remove_rule(api, rest, dev)
+        h._send(204, None)
+        return True
+    return False

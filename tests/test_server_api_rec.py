@@ -1,0 +1,373 @@
+"""The home server's recordings, jobs and series rules over its API
+(services/server_rec.py; docs/design/server-api.md 10.1-10.3, steps 2 and 3
+of its build order): finished recordings only, by an id that says nothing
+of their path and never reaches a file outside the folder, served with
+Range; jobs on the host's recorder, rules in the household's store; the
+scopes - watch lists and plays, record schedules, admin deletes - and
+nothing for a kids device; and the search on the home network
+(core/server_find.py)."""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import time
+
+import pytest
+
+from dopeiptv.core import server_find
+from dopeiptv.core.series_rules import SeriesRuleStore
+from dopeiptv.services import server_api as sa
+from dopeiptv.services import server_rec as sr
+from tests import test_server_api as base
+from tests.test_server_api import Client, _pair
+
+#: The API with its tuner and a fake host (tests/test_server_api.py's).
+served = base.served
+
+
+class FakeRec:
+    """What the API asks of a RecordingManager, on the host's thread."""
+
+    def __init__(self, root, settings):
+        self.root, self.settings = str(root), settings
+        self.jobs: list[dict] = []
+        self._remuxing: set[str] = set()
+        self.deleted: list[str] = []
+        self.n = 0
+
+    def directory(self):
+        return self.root
+
+    def add_job(self, url, title, start, stop, folder="", icon=None, channel="", extra=None):
+        self.n += 1
+        j = {"id": f"j{self.n}", "url": url, "title": title, "start": start, "stop": stop,
+             "status": "scheduled", "path": "", "stream_icon": icon or "", "channel": channel}
+        for k, v in (extra or {}).items():
+            j.setdefault(k, v)
+        self.jobs.append(j)
+        return j
+
+    def update_job_times(self, jid, start, stop, extra=None):
+        for j in self.jobs:
+            if j["id"] == jid:
+                j["start"], j["stop"] = start, stop
+
+    def cancel(self, jid):
+        for j in self.jobs:
+            if j["id"] == jid:
+                j["status"] = "cancelled"
+
+    def remove_job(self, jid):
+        self.jobs = [j for j in self.jobs if j["id"] != jid]
+
+    def delete_recording(self, path):
+        os.remove(path)
+        self.deleted.append(path)
+
+
+@pytest.fixture
+def rec(served, tmp_path):
+    home, api, host, settings = served
+    root = tmp_path / "recordings"
+    root.mkdir()
+    fake = FakeRec(root, settings)
+    planned = []
+
+    def rec_call(fn):
+        return fn(sr.RecCtx(fake, settings, lambda pid: SeriesRuleStore(settings, pid),
+                            lambda: planned.append(1), "server"))
+    host.rec_call = rec_call
+    return home, api, fake, planned
+
+
+def _old(path, data=b"x" * 5000, info=None):
+    path.write_bytes(data)
+    if info is not None:
+        path.with_name(path.name + ".info.json").write_text(json.dumps(info))
+    t = time.time() - 3600
+    os.utime(path, (t, t))
+    return path
+
+
+# -- recordings ---------------------------------------------------------------------------------
+
+def test_finished_recordings_are_listed_by_ids_that_say_nothing_of_their_path(rec, tmp_path):
+    _home, api, fake, _p = rec
+    root = tmp_path / "recordings"
+    (root / "News").mkdir()
+    _old(root / "News" / "news_2026.mp4", info={"title": "News at Nine", "channel": "One",
+                                                "start": 1767297420})
+    _old(root / "film.ts")
+    growing = root / "now.ts"
+    growing.write_bytes(b"x" * 10)                  # written a moment ago
+    busy = _old(root / "busy.ts")
+    fake.jobs.append({"id": "b", "status": "recording", "path": str(busy)})
+    _old(root / "dl.mp4")
+    (root / "dl.mp4.dl.json").write_text("{}")      # a download, no recording
+    outside = tmp_path / "secret.mp4"
+    _old(outside)
+    os.symlink(outside, root / "link.mp4")          # a link out of the folder
+    (root / ".hidden").mkdir()
+    _old(root / ".hidden" / "x.mp4")
+    token, _d = _pair(api, "watch")
+    status, _h, page = Client(api, token).call("GET", "/api/v1/recordings")
+    assert status == 200, page
+    titles = sorted(r["title"] for r in page["items"])
+    assert titles == ["News at Nine", "film"], titles
+    news = next(r for r in page["items"] if r["title"] == "News at Nine")
+    assert news["channel"] == "One" and news["start"] == 1767297420
+    assert news["folder"] == "News" and news["format"] == "mp4" and news["size"] == 5000
+    assert news["id"].startswith("r_") and "news" not in news["id"]
+    blob = json.dumps(page)
+    assert str(root) not in blob and "news_2026" not in blob
+    # The same ids from run to run: the server's own key, not a run's.
+    assert sr.RecIds(b"k").of("News/news_2026.mp4") == sr.RecIds(b"k").of("News/news_2026.mp4")
+    assert sr.RecIds(b"k").of("a.mp4") != sr.RecIds(b"j").of("a.mp4")
+    status, _h, only = Client(api, token).call("GET", "/api/v1/recordings?folder=News")
+    assert [r["title"] for r in only["items"]] == ["News at Nine"]
+
+
+def test_a_recording_is_played_with_range_and_an_id_reaches_nothing_else(rec, tmp_path):
+    _home, api, _fake, _p = rec
+    root = tmp_path / "recordings"
+    data = bytes(range(256)) * 40
+    _old(root / "a.mp4", data)
+    token, _d = _pair(api, "watch")
+    c = Client(api, token)
+    rid = c.call("GET", "/api/v1/recordings")[2]["items"][0]["id"]
+    import http.client
+
+    from dopeiptv.core import server_identity
+    ctx = server_identity.client_context(api.identity.cert_pem)
+
+    def raw(path, headers=None, method="GET"):
+        conn = http.client.HTTPSConnection("127.0.0.1", api.port, timeout=10, context=ctx)
+        conn.connect = lambda: setattr(conn, "sock", ctx.wrap_socket(
+            socket.create_connection(("127.0.0.1", api.port), 10),
+            server_hostname=server_identity.server_name(api.sid)))
+        try:
+            conn.request(method, path, headers={"Authorization": f"Bearer {token}",
+                                                **(headers or {})})
+            r = conn.getresponse()
+            return r.status, dict(r.getheaders()), r.read()
+        finally:
+            conn.close()
+    status, h, body = raw(f"/api/v1/recordings/{rid}/file")
+    assert status == 200 and body == data and h["Content-Type"] == "video/mp4"
+    assert h["Accept-Ranges"] == "bytes" and h["Cache-Control"] == "no-store"
+    status, h, body = raw(f"/api/v1/recordings/{rid}/file", {"Range": "bytes=100-199"})
+    assert status == 206 and body == data[100:200]
+    assert h["Content-Range"] == f"bytes 100-199/{len(data)}"
+    status, h, body = raw(f"/api/v1/recordings/{rid}/file", {"Range": "bytes=-10"})
+    assert status == 206 and body == data[-10:]
+    status, h, _b = raw(f"/api/v1/recordings/{rid}/file", {"Range": f"bytes={len(data)}-"})
+    assert status == 416 and h["Content-Range"] == f"bytes */{len(data)}"
+    status, h, body = raw(f"/api/v1/recordings/{rid}/file", method="HEAD")
+    assert status == 200 and h["Content-Length"] == str(len(data)) and body == b""
+    for bad in ("r_" + "0" * 20, "../a.mp4", "r_zz", "a.mp4"):
+        assert raw(f"/api/v1/recordings/{bad}/file")[0] == 404, bad
+
+
+def test_read_range():
+    assert sr.read_range(None, 100) is None
+    assert sr.read_range("bytes=0-9", 100) == (0, 9)
+    assert sr.read_range("bytes=90-", 100) == (90, 99)
+    assert sr.read_range("bytes=90-500", 100) == (90, 99)
+    assert sr.read_range("bytes=-5", 100) == (95, 99)
+    assert sr.read_range("bytes=-500", 100) == (0, 99)
+    assert sr.read_range("bytes=100-", 100) is False
+    assert sr.read_range("bytes=-0", 100) is False
+    assert sr.read_range("bytes=5-1", 100) is False
+    for whole in ("bytes=0-1,5-9", "items=0-1", "bytes=-", "bytes=x-1", "bytes=" + "9" * 30 + "-"):
+        assert sr.read_range(whole, 100) is None, whole
+
+
+def test_deleting_a_recording_needs_admin(rec, tmp_path):
+    _home, api, fake, _p = rec
+    root = tmp_path / "recordings"
+    _old(root / "a.mp4")
+    record, _r = _pair(api, "record")
+    admin, _a = _pair(api, "admin", kind="desktop")
+    rid = Client(api, record).call("GET", "/api/v1/recordings")[2]["items"][0]["id"]
+    status, _h, err = Client(api, record).call("DELETE", f"/api/v1/recordings/{rid}")
+    assert status == 403 and err["error"]["code"] == "scope"
+    assert Client(api, admin).call("DELETE", f"/api/v1/recordings/{rid}")[0] == 204
+    assert fake.deleted == [str(root / "a.mp4")]
+    assert Client(api, admin).call("GET", "/api/v1/recordings")[2]["items"] == []
+    assert Client(api, admin).call("DELETE", f"/api/v1/recordings/{rid}")[0] == 404
+
+
+def test_a_kids_device_gets_no_recordings_jobs_or_rules(rec, tmp_path):
+    _home, api, _fake, _p = rec
+    _old(tmp_path / "recordings" / "a.mp4")
+    kids, _k = _pair(api, "watch", kids=True)
+    c = Client(api, kids)
+    for path in ("/api/v1/recordings", "/api/v1/jobs", "/api/v1/rules"):
+        status, _h, err = c.call("GET", path)
+        assert status == 403 and err["error"]["code"] == "kids", path
+    status, _h, info = c.call("GET", "/api/v1/info")
+    assert "recordings" in info["capabilities"]
+
+
+# -- jobs --------------------------------------------------------------------------------------
+
+def test_a_job_is_made_on_the_host_s_recorder_with_its_padding(rec):
+    _home, api, fake, _p = rec
+    api.store.settings.setValue("rec_pad_before_min", 3)
+    api.store.settings.setValue("rec_pad_after_min", 5)
+    watch, _w = _pair(api, "watch")
+    record, _r = _pair(api, "record")
+    start = int(time.time()) + 3600
+    body = {"source": "p1", "stream": "1", "title": "News at Nine",
+            "programme": {"start": start, "stop": start + 1800}}
+    status, _h, err = Client(api, watch).call("POST", "/api/v1/jobs", body)
+    assert status == 403 and err["error"]["code"] == "scope"
+    status, _h, job = Client(api, record).call("POST", "/api/v1/jobs", body)
+    assert status == 201, job
+    assert job["start"] == start - 180 and job["stop"] == start + 1800 + 300
+    assert job["title"] == "News at Nine" and job["channel"] == "One"
+    assert job["state"] == "scheduled" and job["by"] == "server" and job["stream"] == "1"
+    j = fake.jobs[0]
+    assert j["url"] == "http://provider.invalid/live/1.ts" and j["source"] == "p1"
+    assert j["prog_start"] == start and j["stream_key"] == "1"
+    assert "url" not in job, "the provider's address never goes to a client"
+    status, _h, listed = Client(api, watch).call("GET", "/api/v1/jobs")
+    assert status == 200 and [x["id"] for x in listed["items"]] == [job["id"]]
+
+
+@pytest.mark.parametrize("body,field", [
+    ({"source": "p1", "stream": "1", "start": 10, "stop": 20}, "stop"),
+    ({"source": "p1", "stream": "1", "start": "a", "stop": 20}, "start"),
+    ({"source": "p1", "stream": "1", "start": True, "stop": 20}, "start"),
+    ({"source": "p1", "stream": 4, "start": 1, "stop": 2}, None),           # hidden by the tuner
+    ({"source": "zz", "stream": "1", "start": 1, "stop": 2}, None),
+    ({"source": "p1", "stream": ["1"], "start": 1, "stop": 2}, "stream"),
+    ({"source": "p1", "stream": "1", "programme": []}, "programme"),
+])
+def test_a_job_s_body_is_checked(rec, body, field):
+    _home, api, fake, _p = rec
+    record, _r = _pair(api, "record")
+    status, _h, err = Client(api, record).call("POST", "/api/v1/jobs", body)
+    assert status in (404, 422), (status, err)
+    if field:
+        assert err["error"]["field"] == field
+    assert fake.jobs == []
+
+
+def test_a_job_s_times_change_and_it_is_cancelled(rec):
+    _home, api, fake, _p = rec
+    record, _r = _pair(api, "record")
+    c = Client(api, record)
+    start = int(time.time()) + 3600
+    job = c.call("POST", "/api/v1/jobs", {"source": "p1", "stream": "2", "start": start,
+                                          "stop": start + 600})[2]
+    status, _h, moved = c.call("PATCH", f"/api/v1/jobs/{job['id']}",
+                               {"start": start + 60, "stop": start + 1200})
+    assert status == 200 and moved["start"] == start + 60 and moved["stop"] == start + 1200
+    fake.jobs[0]["status"] = "recording"
+    assert c.call("PATCH", f"/api/v1/jobs/{job['id']}",
+                  {"start": start, "stop": start + 1})[0] == 409
+    assert c.call("DELETE", f"/api/v1/jobs/{job['id']}")[0] == 204
+    assert fake.jobs[0]["status"] == "cancelled"
+    assert c.call("DELETE", "/api/v1/jobs/nope")[0] == 404
+
+
+def test_what_plays_privately_is_named_to_nobody_in_the_jobs(rec):
+    _home, api, fake, _p = rec
+    fake.jobs.append({"id": "x", "status": "recording", "title": "Secret", "channel": "Two",
+                      "start": 1, "stop": 2, "_private": True, "stream_key": "2"})
+    admin, _a = _pair(api, "admin")
+    got = Client(api, admin).call("GET", "/api/v1/jobs")[2]["items"][0]
+    assert got["private"] and got["title"] == got["channel"] == "" and got["stream"] is None
+
+
+def test_no_recorder_is_a_503(served):
+    _home, api, host, _s = served
+    record, _r = _pair(api, "record")
+    status, _h, err = Client(api, record).call("GET", "/api/v1/jobs")
+    assert status == 503 and err["error"]["code"] == "unavailable"
+
+
+# -- rules -------------------------------------------------------------------------------------
+
+def test_series_rules_are_made_listed_and_removed(rec):
+    _home, api, _fake, planned = rec
+    record, _r = _pair(api, "record")
+    c = Client(api, record)
+    status, _h, rule = c.call("POST", "/api/v1/rules", {"source": "p1", "kind": "title",
+                                                        "text": "News\x1b at  Nine",
+                                                        "channel": {"stream": "1"},
+                                                        "action": "record"})
+    assert status == 201, rule
+    assert rule["text"] == "News at Nine" and rule["channel"] == {"stream": "1", "name": "One"}
+    assert rule["kind"] == "title" and rule["action"] == "record" and planned
+    stored = SeriesRuleStore(api.store.settings, "p1").rules()
+    assert [r["id"] for r in stored] == [rule["id"]]
+    assert c.call("GET", "/api/v1/rules?source=p1")[2]["items"] == [rule]
+    for bad in ({"source": "p1", "kind": "x", "text": "a"},
+                {"source": "p1", "kind": "word", "text": ""},
+                {"source": "p1", "kind": "word", "text": "a", "action": "remind"},
+                {"source": "p1", "kind": "word", "text": "a", "channel": {"stream": "4"}}):
+        assert c.call("POST", "/api/v1/rules", bad)[0] in (404, 422), bad
+    assert c.call("DELETE", f"/api/v1/rules/{rule['id']}")[0] == 204
+    assert SeriesRuleStore(api.store.settings, "p1").rules() == []
+    assert c.call("DELETE", f"/api/v1/rules/{rule['id']}")[0] == 404
+
+
+# -- the search on the home network --------------------------------------------------------
+
+def test_the_search_finds_the_api_and_says_nothing_secret(served):
+    _home, api, _host, _s = served
+    api.bind = "0.0.0.0"
+    finder = sa.start_finder(api, port=0)
+    assert finder is not None
+    try:
+        found = server_find.search(wait=1.0, port=finder.port, targets=("127.0.0.1",))
+        assert len(found) == 1
+        f = found[0]
+        assert f.sid == api.sid and f.port == api.port and f.host == "127.0.0.1"
+        assert f.name == api.name
+    finally:
+        finder.stop()
+    api.bind = "127.0.0.1"
+    assert sa.start_finder(api, port=0) is None, "an API on loopback alone is not searched for"
+
+
+def test_the_finder_answers_the_question_alone_and_home_addresses_alone():
+    sent = []
+
+    class Sock:
+        def sendto(self, data, where):
+            sent.append((data, where))
+
+    r = server_find.Responder(lambda: ("a" * 32, "dopeIPTV", 3676), port=0)
+    assert not r.one(Sock(), server_find.QUESTION, "8.8.8.8", 5)
+    assert not r.one(Sock(), b'{"dopeiptv":"server","v":1}', "192.168.1.5", 5)
+    assert not r.one(Sock(), b"x" * 600, "192.168.1.5", 5)
+    assert r.one(Sock(), server_find.QUESTION, "192.168.1.5", 5)
+    got = server_find.read_answer(sent[0][0], "192.168.1.20")
+    assert got == server_find.Found("a" * 32, "dopeIPTV", "192.168.1.20", 3676)
+    for _ in range(10):
+        r.one(Sock(), server_find.QUESTION, "192.168.1.5", 5)
+    assert len(sent) <= server_find.BURST, "paced per address"
+
+
+@pytest.mark.parametrize("data,ip", [
+    (b'{"dopeiptv":"server","v":1,"id":"' + b"a" * 32 + b'","api":3676}', "8.8.8.8"),
+    (b'{"dopeiptv":"server","v":1,"id":"xyz","api":3676}', "10.0.0.2"),
+    (b'{"dopeiptv":"server","v":1,"id":"' + b"a" * 32 + b'","api":70000}', "10.0.0.2"),
+    (b'{"dopeiptv":"server","v":1,"id":"' + b"a" * 32 + b'","api":"3676"}', "10.0.0.2"),
+    (b"[" * 300, "10.0.0.2"),
+    (b"\xff", "10.0.0.2"),
+])
+def test_an_answer_is_read_as_from_outside(data, ip):
+    assert server_find.read_answer(data, ip) is None
+
+
+def test_an_answer_s_name_is_plain():
+    data = json.dumps({"dopeiptv": "server", "v": 1, "id": "b" * 32,
+                       "name": "<b>x</b>‮\x1b" + "y" * 200, "api": 3676}).encode()
+    got = server_find.read_answer(data, "10.0.0.2")
+    assert got is not None and "\x1b" not in got.name and "‮" not in got.name
+    assert len(got.name) <= server_find.NAME_MAX

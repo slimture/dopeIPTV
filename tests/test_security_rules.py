@@ -458,6 +458,8 @@ OWN_WAYS_OUT = {
     "core/remote_api.py": ("stream_refusal", "an address a device at home asks to play; its "
                                              "own test on this computer"),
     "core/rtsp.py": ("host_refusal", "RTSP OPTIONS to a SAT>IP server"),
+    "core/server_find.py": (None, "the home server's search: one datagram to the home "
+                                  "network, answers taken from home addresses alone"),
     "core/tv_input.py": (None, "lircd's socket on this computer"),
     "providers/cast_bridge.py": (None, "this computer's address on the home network"),
     "providers/cast_devices.py": (None, "a device at home added by its address"),
