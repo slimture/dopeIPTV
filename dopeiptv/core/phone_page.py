@@ -115,7 +115,7 @@ WORDS = ("channels", "favorites", "search", "nothing", "next", "paused", "offlin
          "nothing_here", "find", "skip_back", "skip_fwd", "seek", "tv_type",
          "tracks", "audio", "subtitles", "no_audio", "sleep", "off", "minutes", "sleep_left",
          "close", "rec", "rec_stop", "rec_this", "remind", "dont_ask", "cancel", "rec_anyway",
-         "rec_cancel", "rec_now", "keep_watching", "rec_ask", "rec_stop_ask", "more", "less", "live", "go_live", "behind")
+         "rec_cancel", "rec_now", "keep_watching", "rec_ask", "rec_stop_ask", "more", "less", "live", "go_live", "behind", "private")
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
@@ -1179,7 +1179,7 @@ function show(s) {
   hide($("icoPlay"), playing); hide($("icoPause"), !playing);
   const ch = s.channel || null, ep = !stopped && s.episode || null;
   // An episode: its series, and "S2 E5 · Title" under it.
-  const title = stopped ? W.nothing : (ch ? ch.name : ep && ep.series ? ep.series : s.title) || "";
+  const title = stopped ? W.nothing : s.private ? W.private : (ch ? ch.name : ep && ep.series ? ep.series : s.title) || "";
   $("nowTitle").textContent = title;
   $("nowPaused").textContent = W.paused; hide($("nowPaused"), s.state !== "paused");
   $("nowProg").textContent = stopped ? "" : (s.now ? s.now.title : ep ? ep.label : (ch ? "" : s.programme || ""));

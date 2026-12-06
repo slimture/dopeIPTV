@@ -39,7 +39,7 @@ import threading
 import time
 from typing import Any
 
-from ..core import channel_numbers
+from ..core import channel_numbers, privacy
 from ..core.log import log
 from ..core.phone_remote import (
     DEFAULT_PORT, LOGO_MAX, LOGO_TIMEOUT, PORT_KEY, BufferTold, PhoneServer, new_token, page_url,
@@ -204,7 +204,7 @@ def page_words() -> dict[str, str]:
             "rec_ask": tr("phone_rec_ask"), "rec_stop_ask": tr("phone_rec_stop_ask"),
             "more": tr("phone_page_more"), "less": tr("phone_page_less"),
             "live": tr("phone_page_live"), "go_live": tr("phone_page_go_live"),
-            "behind": tr("phone_page_behind"),
+            "behind": tr("phone_page_behind"), "private": tr("private_menu"),
             **tv_words()}
 
 
@@ -804,6 +804,14 @@ class _PhoneMixin(_PhoneBrowseMixin, _PhoneRecMixin):
         dvr = self._phone_dvr(p, kind == "live" and not casting, st["state"] == "playing")
         if dvr is not None:
             out["dvr"] = dvr
+        if st.get("private"):
+            # Private viewing: as the remote API's status (_remote_status)
+            # - that something plays, its controls, nothing of what: no
+            # channel, no episode, no guide looked up. The page says so.
+            out["private"] = True
+            if kind == "live" and self._phone_rec_item() is not None:
+                out["can_rec"] = True       # what plays, recorded - the window asks first
+            return out, None
         if kind == "live" and item.get("stream_id") is not None:
             out["channel"] = self._phone_channel(item, st.get("title") or "")
             if self._phone_rec_item() is not None:
@@ -909,10 +917,19 @@ class _PhoneMixin(_PhoneBrowseMixin, _PhoneRecMixin):
             for menu in old[1:]:
                 menu.deleteLater()
 
-        def entries(menu) -> list[dict]:
-            return [{"label": a.text().split("\t")[0], "on": a.isChecked(), "ok": a.isEnabled()}
-                    for a in self._phone_sheet_actions(menu)]
-        return {"stamp": stamp, "audio": entries(audio), "subs": entries(subs)}
+        private = privacy.playing_private()
+
+        def entries(menu, off_first: bool = False) -> list[dict]:
+            rows = []
+            for i, a in enumerate(self._phone_sheet_actions(menu)):
+                label = a.text().split("\t")[0]
+                if private and not (off_first and i == 0):
+                    # A track's own title can name what plays (a file's
+                    # tracks): while it plays privately only its number.
+                    label = tr("player_track_n", n=i if off_first else i + 1)
+                rows.append({"label": label, "on": a.isChecked(), "ok": a.isEnabled()})
+            return rows
+        return {"stamp": stamp, "audio": entries(audio), "subs": entries(subs, off_first=True)}
 
     @staticmethod
     def _phone_sheet_actions(menu) -> list:

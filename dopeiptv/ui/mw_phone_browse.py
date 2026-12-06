@@ -638,7 +638,10 @@ class _PhoneBrowseMixin:
             listed = None               # listed for another source or profile
         if self._profile_locked():
             return {"locked": True}
-        lp = getattr(self, "_last_playback", None) or {}
+        from ..core import privacy
+        # What plays privately is no series of the phone's, nor marked
+        # playing in one (the state names no episode then, mw_phone).
+        lp = {} if privacy.playing_private() else (getattr(self, "_last_playback", None) or {})
         series = None
         playing = ""
         ctx = lp.get("series_ctx") or {}

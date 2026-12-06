@@ -43,7 +43,11 @@ disagree, the code is what runs and the sentence is a bug: report it.
   no media of it to a disk: a rewind buffer, a cast's converted stream, a
   fetched subtitle only in memory that swap cannot carry to a disk
   (`core/memory_safe.py`), or not at all; a recording only once asked
-  ([below](#private-viewing-writes-nothing-to-a-disk)).
+  ([below](#private-viewing-writes-nothing-to-a-disk)). The remote API's
+  status and the phone remote's state then say only that something plays
+  (`private: true`) - no title, channel, programme, episode, nor a track's
+  own name in the phone's sheet of tracks (`ui/mw_remote._remote_status`,
+  `ui/mw_phone._phone_state_parts`, `_phone_tracks`).
 - **The household's settings and its sync copy.** On disk the settings
   files are this user's alone. The sync copy on dopeiptv.org is encrypted
   on the computer with a key the site never sees (`core/sync.py`). A

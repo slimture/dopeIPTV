@@ -129,6 +129,27 @@ def test_the_sheet_is_read_when_asked_and_a_pick_is_the_players_own():
     assert _window([], playing=False)._phone_do("tracks", {}) == {"stamp": "", "audio": [], "subs": []}
 
 
+def test_the_sheet_names_no_track_of_what_plays_privately():
+    """A track's own title can name what plays (a file's tracks): while it
+    plays privately the sheet numbers them - Off still Off, the one on
+    still marked, a pick still the player's own."""
+    from dopeiptv.core import privacy
+    picks = []
+    w = _window(picks)
+    privacy.set_private(True)
+    privacy.playback_started("movie", 1)
+    try:
+        sheet = w._phone_do("tracks", {})
+    finally:
+        privacy.set_private(False)
+        privacy.playback_stopped()
+    assert [(e["label"], e["on"]) for e in sheet["audio"]] == [("Track 1", True), ("Track 2", False)]
+    assert [e["label"] for e in sheet["subs"]] == ["Off", "Track 1", "Track 2", "Track 3"]
+    assert "Commentary" not in str(sheet) and "Dolby" not in str(sheet)
+    assert w._phone_do("track", {"stamp": sheet["stamp"], "kind": "subs", "i": 3}) == {"ok": True}
+    assert picks == [("sid", 3)]
+
+
 def test_the_state_carries_a_steady_stamp_and_never_reads_the_tracks():
     picks = []
     w = _window(picks)

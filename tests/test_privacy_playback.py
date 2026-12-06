@@ -682,6 +682,115 @@ def test_the_remote_api_says_that_something_plays_privately_not_what():
     assert "private" not in out
 
 
+def _phone_window(last):
+    pytest.importorskip("PyQt6.QtWidgets")
+    from PyQt6.QtWidgets import QApplication
+    _APP.append(QApplication.instance() or QApplication([]))
+    import time as _time
+
+    from dopeiptv.ui.mw_phone import _PhoneMixin
+    from dopeiptv.ui.mw_remote import _RemoteMixin
+
+    class Guide:
+        def is_loaded(self):
+            return True
+
+        def listings_for(self, item, n):
+            now = _time.time()
+            return [{"title": "Secret Show", "start_timestamp": now - 600, "stop_timestamp": now + 600},
+                    {"title": "Secret Later", "start_timestamp": now + 600, "stop_timestamp": now + 1200}]
+
+    class W(_PhoneMixin, _RemoteMixin):
+        player = SimpleNamespace(current_url="http://x/1.ts", _muted=False, sleep_left=lambda: 0.0)
+        xmltv = Guide()
+        playlist_store = None
+        _phone_item_memo = None
+        _last_playback = last
+
+        def mpris_snapshot(self):
+            return {"status": "Playing", "volume": 0.5, "title": "Hidden Channel", "kind": last["kind"],
+                    "artist": "Secret Show", "position": 120.0, "length": 2400.0}
+
+        def _phone_stamp(self):
+            return "s"
+
+        def _phone_sections(self):
+            return []
+
+        def _phone_note_now(self):
+            return ""
+
+        def _phone_rec_asks(self):
+            return True
+
+        def _phone_rec_state(self):
+            return None
+
+        def _phone_late_ask(self):
+            return None
+
+        def _phone_rec_item(self):
+            return None
+
+        def _chno_pid(self):
+            return "p"
+
+        def _phone_logo_address(self, icon, picons=None):
+            return "http://logos/x.png"
+
+        def _phone_episode(self, lp):
+            return {"series": "Secret Series", "label": "S2 E5 · Secret Episode"}
+    return W()
+
+
+_APP: list = []
+
+
+def test_the_phone_remote_says_that_something_plays_privately_not_what():
+    """As the remote API's status: while what plays is private, the phone's
+    state names no channel, no episode and no programme - the guide is not
+    even looked in - and says it is private; the commands work as ever."""
+    live = _phone_window({"kind": "live", "key": 7, "title": "Hidden Channel",
+                          "item": {"stream_id": 7, "name": "Hidden Channel", "stream_icon": "x"}})
+    st = live._phone_state()
+    assert st["channel"]["name"] == "Hidden Channel" and st["now"]["title"] == "Secret Show"
+    _began_private("live", 7, "Hidden Channel")
+    out, target = live._phone_state_parts()
+    assert target is None and out["private"] is True and out["state"] == "playing"
+    st = live._phone_state()
+    assert not {"channel", "now", "next", "episode"} & set(st)
+    assert st["title"] == "" and st["volume"] == 50 and st["duration"] == 0 and not st["seek"]
+    assert "Hidden" not in json.dumps(st) and "Secret" not in json.dumps(st)
+    privacy.playback_stopped()
+    ep = _phone_window({"kind": "episode", "key": 9, "title": "Secret Series"})
+    assert ep._phone_state()["episode"]["series"] == "Secret Series"
+    privacy.set_private(True)
+    privacy.playback_started("episode", 9)
+    st = ep._phone_state()
+    assert "episode" not in st and st["private"] is True and "Secret" not in json.dumps(st)
+
+
+def test_the_phone_remotes_episodes_view_marks_nothing_played_privately():
+    """A series' Episodes view on the phone neither finds the series that
+    plays privately by its id nor marks its episode playing."""
+    w = _phone_window({"kind": "episode", "key": 9, "title": "Secret Series",
+                       "series_ctx": {"series_id": "77", "name": "Secret Series"}})
+    w._playing_key = "77:9"
+    w._pb_era_kept = lambda: True
+    w._profile_locked = lambda: False
+    w._profile_kids = lambda: False
+    w.overrides = SimpleNamespace(is_locked=lambda kind, cat: False)
+    w.client = object()
+    w._kids_keep = lambda kind: None
+    got = w._pb_series("77", None)
+    assert got["series"]["name"] == "Secret Series" and got["playing"] == "77:9"
+    privacy.set_private(True)
+    privacy.playback_started("episode", 9)
+    assert w._pb_series("77", None) == {"series": None}
+    got = w._pb_series("77", {"series_id": "77", "name": "Secret Series"})
+    assert got["playing"] == ""
+
+
 def test_a_recording_begun_privately_is_not_named_when_it_ends_after_the_switch():
     from dopeiptv.core import events
     from dopeiptv.ui.mw_events import _EventsMixin
