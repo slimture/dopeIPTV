@@ -1018,11 +1018,14 @@ class XmltvGuide:
     def _download(self) -> bytes:
         """The source's guide - and the one added to it (``extra``) beside
         it as one guide. The added one failing leaves the source's own. The
-        source's own failing is a failure, whatever the added one says: the
-        copy on disk - both guides, from the last good read - then stays,
-        where the added guide alone in its place would take the guide from
-        every channel of the source's own until the next refresh. A source
-        with no guide of its own (NoGuideSource) has the added one alone."""
+        source's own failing while there is a copy on disk is a failure,
+        whatever the added one says: that copy - both guides, from the last
+        good read - then stays, where the added guide alone in its place
+        would take the guide from every channel of the source's own until
+        the next refresh. With no copy on disk yet there is nothing to
+        keep, and the added guide alone is the guide, so that something
+        shows. A source with no guide of its own (NoGuideSource) has the
+        added one alone."""
         if self.extra is None or self.live_unloaded():
             return self._download_own()
         own: bytes | None = None
@@ -1031,6 +1034,11 @@ class XmltvGuide:
             own = self._download_own()
         except NoGuideSource:
             pass
+        except Exception as e:
+            if self._has_copy():
+                raise
+            log.info("EPG: the source's own guide failed (%s) and none is kept yet; "
+                     "the one added alone", type(e).__name__)
         try:
             added = self.extra(self.progress_cb)
         except Exception as e:
@@ -1047,6 +1055,13 @@ class XmltvGuide:
             own = gunzip_gently(own)
         return (b'<?xml version="1.0" encoding="UTF-8"?>\n<tv>' + _tv_body(own) + b"\n"
                 + _tv_body(added) + b"</tv>\n")
+
+    def _has_copy(self) -> bool:
+        """Whether a copy of the guide is on disk (of any age)."""
+        try:
+            return self.cache_path is not None and self.cache_path.stat().st_size > 0
+        except OSError:
+            return False
 
     def _download_own(self) -> bytes:
         if self.live_unloaded():

@@ -183,14 +183,9 @@ def test_the_added_guide_sits_beside_the_sources_own():
     g._download_own = lambda: gzip.compress(own)
     by_id, _n, _m = epg.parse_xmltv_full(g._download(), 30000)
     assert set(by_id) == {"a.se", sd.channel_id("1").lower()}
-    # Its own failing is a failure (the copy on disk stays, below); a source
-    # with no guide of its own has the added alone; the added failing: its own.
-    asked = []
-    g.extra = lambda _p: asked.append(1) or added
-    g._download_own = lambda: (_ for _ in ()).throw(RuntimeError("down"))
-    with pytest.raises(RuntimeError, match="down"):
-        g._download()
-    assert asked == []                          # nor are they asked for a guide not kept
+    # Its own failing with a copy on disk is a failure, with none the added
+    # alone (both below); a source with no guide of its own has the added
+    # alone; the added failing: its own.
     g._download_own = lambda: (_ for _ in ()).throw(epg.NoGuideSource("none"))
     assert g._download() == added
     g2 = epg.XmltvGuide(Client(), None, extra=lambda _p: (_ for _ in ()).throw(sd.SdError("x")))
@@ -372,9 +367,43 @@ def test_the_sources_own_guide_failing_leaves_the_copy_of_both_on_disk(tmp_path)
     kept = path.read_bytes()
     text = gzip.decompress(kept) if kept[:2] == b"\x1f\x8b" else kept
     assert b"Own" in text and b"Added" in text
+    asked = []
+    g.extra = lambda _p: asked.append(1) or added
     g._download_own = lambda: (_ for _ in ()).throw(RuntimeError("the provider is down"))
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="the provider is down"):
         g.refresh_file()
     assert path.read_bytes() == kept
+    assert asked == []                          # nor are they asked for a guide not kept
     by_id, _n, _m = epg.parse_xmltv_full(text, 30000)
     assert set(by_id) == {"a.se", sd.channel_id("1").lower()}
+
+
+def test_the_sources_own_guide_failing_with_no_copy_yet_shows_the_added_alone(tmp_path):
+    """Nothing on disk to keep: the added guide alone, so that something
+    shows - and once that is kept, a failing own guide keeps it too."""
+    added = sd.to_xmltv([sd.Station("1", "B")], {"1": [sd.Airing("P1", NOW, 3600)]},
+                        {"P1": sd.Program("m", "Added")})
+
+    class Client:
+        epg_url = ""
+
+        def _ensure(self):
+            pass
+    path = tmp_path / "guide.xml"
+    asked = []
+    g = epg.XmltvGuide(Client(), "https://guide.invalid/x.xml", cache_path=str(path),
+                       extra=lambda _p: asked.append(1) or added)
+    g._download_own = lambda: (_ for _ in ()).throw(RuntimeError("the provider is down"))
+    assert g._download() == added
+    assert g.refresh_file() > 0 and len(asked) == 2
+    kept = path.read_bytes()
+    text = gzip.decompress(kept) if kept[:2] == b"\x1f\x8b" else kept
+    by_id, _n, _m = epg.parse_xmltv_full(text, 30000)
+    assert set(by_id) == {sd.channel_id("1").lower()}
+    with pytest.raises(RuntimeError):
+        g.refresh_file()                        # a copy is there now: it stays
+    assert path.read_bytes() == kept and len(asked) == 2
+    # Without a place on disk at all there is never a copy to keep.
+    g2 = epg.XmltvGuide(Client(), "https://guide.invalid/x.xml", extra=lambda _p: added)
+    g2._download_own = g._download_own
+    assert g2._download() == added
