@@ -319,6 +319,64 @@ def test_a_socket_folder_that_cannot_be_made_the_users_own_is_not_listened_in(
     server.close()
 
 
+@pytest.mark.skipif(os.name != "posix", reason="folder owners and modes")
+def test_a_second_start_hands_nothing_to_a_folder_not_the_users_own(app, monkeypatch, tmp_path):
+    """The sending side looks at the folder as the listening side does:
+    another account that made the folder (and a socket in it) first in a
+    temporary folder everyone shares never gets the command - an address
+    with a login in it - and the start opens a window of its own."""
+    from PyQt6.QtNetwork import QLocalServer
+
+    from dopeiptv.core import instance
+    d = tempfile.mkdtemp(prefix="dps")
+    try:
+        name = os.path.join(d, "s")
+        monkeypatch.setenv("DOPEIPTV_INSTANCE_SOCKET", name)
+        theirs = QLocalServer()
+        assert theirs.listen(name)          # a listener in the folder, as another account's
+        os.chmod(d, 0o777)
+        assert instance._send_refusal(name) and instance.send_to_running({"play": "x"}, 200) is False
+        assert not theirs.hasPendingConnections()
+        os.chmod(d, 0o700)
+        monkeypatch.setattr(instance.os, "getuid", lambda: os.stat(d).st_uid + 1)
+        assert "another account" in instance._send_refusal(name)
+        assert instance.send_to_running({"play": "x"}, 200) is False
+        assert not theirs.waitForNewConnection(100)[0]
+        monkeypatch.undo()
+        assert instance._send_refusal(name) == ""
+        link = tmp_path / "dpl"
+        link.symlink_to(d)
+        assert "another account" in instance._send_refusal(str(link / "s"))
+        theirs.close()
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="SO_PEERCRED")
+def test_a_second_start_hands_nothing_to_another_accounts_socket(app, monkeypatch):
+    """Linux: whoever answers is asked who they are (SO_PEERCRED); another
+    account's program gets nothing, though the folder looked right."""
+    from PyQt6.QtNetwork import QLocalServer, QLocalSocket
+
+    from dopeiptv.core import instance
+    d = tempfile.mkdtemp(prefix="dpp")
+    try:
+        name = os.path.join(d, "s")
+        server = QLocalServer()
+        assert server.listen(name)
+        sock = QLocalSocket()
+        sock.connectToServer(name)
+        assert sock.waitForConnected(2000)
+        assert instance._peer_refusal(sock) == ""
+        real = os.getuid()
+        monkeypatch.setattr(instance.os, "getuid", lambda: real + 1)
+        assert instance._peer_refusal(sock) == "another account's program answered"
+        sock.abort()
+        server.close()
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def test_a_windows_pipe_s_name_holds_a_word_only_its_user_can_read(monkeypatch, tmp_path):
     """Named pipes are the whole machine's: another account could make
     dopeiptv-<user> first and hear this one's commands. The name carries a

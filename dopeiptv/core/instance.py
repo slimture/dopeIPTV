@@ -149,14 +149,68 @@ def _folder_refusal(name: str) -> str:
     return ""
 
 
+def _send_refusal(name: str) -> str:
+    """Why a second start does not hand its command to the socket *name*:
+    the folder it lives in is not this user's alone - a directory, no link,
+    theirs, no group or other bits (only looked at: the listening side makes
+    it so, ``_folder_refusal``). "" for a Windows pipe's name, which carries
+    a word only this user can read (``_pipe_key``)."""
+    folder = os.path.dirname(name)
+    if os.name != "posix" or not folder:
+        return ""
+    try:
+        st = os.lstat(folder)
+    except OSError as e:
+        return f"{folder} is not there ({e.__class__.__name__})"
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        return f"{folder} is another account's"
+    if stat.S_IMODE(st.st_mode) & 0o077:
+        return f"{folder} is not this user's alone"
+    return ""
+
+
+def _peer_refusal(sock: "QLocalSocket") -> str:
+    """Linux: why the copy that answered is not this user's - the socket's
+    peer by SO_PEERCRED, another account's (root's too). "" where it is
+    this user's, or where the system says nothing of it (elsewhere the
+    folder's own check, ``_send_refusal``, stands alone)."""
+    import socket as _socket
+    import struct
+    if not sys.platform.startswith("linux") or not hasattr(_socket, "SO_PEERCRED"):
+        return ""
+    fd = int(sock.socketDescriptor())
+    if fd < 0:
+        return "no socket to ask who answered"
+    try:
+        with _socket.socket(fileno=os.dup(fd)) as peer:
+            raw = peer.getsockopt(_socket.SOL_SOCKET, _socket.SO_PEERCRED, struct.calcsize("3i"))
+        _pid, uid, _gid = struct.unpack("3i", raw)
+    except (OSError, struct.error) as e:
+        return f"who answered could not be asked ({e.__class__.__name__})"
+    return "" if uid == os.getuid() else "another account's program answered"
+
+
 def send_to_running(command: dict, timeout_ms: int = 800) -> bool:
     """Hand *command* to the copy running; False when there is none (or
-    Qt's network library could not load, UNAVAILABLE)."""
+    Qt's network library could not load, UNAVAILABLE) - and when its folder
+    is not this user's alone or (Linux) another account answers: the start
+    then opens a window of its own, the command never handed to whoever
+    made a folder or a socket in this user's place first."""
     if UNAVAILABLE:
         return False
+    name = server_name()
+    why = _send_refusal(name)
+    if why:
+        log.info("commands: not handed to a running copy - %s", why)
+        return False
     sock = QLocalSocket()
-    sock.connectToServer(server_name())
+    sock.connectToServer(name)
     if not sock.waitForConnected(timeout_ms):
+        return False
+    why = _peer_refusal(sock)
+    if why:
+        log.warning("commands: not handed to a running copy - %s", why)
+        sock.abort()
         return False
     sock.write(json.dumps(command).encode("utf-8") + b"\n")
     # Sent once nothing is left to write. Not waitForBytesWritten()'s
