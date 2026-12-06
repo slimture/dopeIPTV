@@ -228,11 +228,39 @@ class _MultiviewMixin:
                 start = p.playback_position()
         except Exception:
             start = 0.0
+        self._mv_note_docked(url, title)
         self.add_to_multiview(url, title, item=it,
                               client=getattr(self, "client", None),
                               guide=getattr(self, "xmltv", None),
                               playlist=self._active_playlist_name(),
                               start=start, source=self._mv_source(docked=True))
+
+    #: How many of the window's titles sent to cells are remembered at most.
+    MV_DOCKED_MAX = 16
+
+    def _mv_note_docked(self, url: str, title: str) -> None:
+        """What the window played as it went to a cell, for the hand back:
+        a film, an episode, a recording or a file goes on in the window as
+        that very title - its key, its series and what plays on after it,
+        its resume point and History - not as a nameless film. A cell is
+        handed nothing of it (_playing_item is a live channel's alone), so
+        it is kept here by the address the cell plays, until multiview
+        closes. A live channel needs none: it zaps by its own row."""
+        lp = getattr(self, "_last_playback", None) or {}
+        kind = str(lp.get("kind") or "")
+        if not kind or kind == "live" or lp.get("key") is None:
+            return
+        sent = getattr(self, "_mv_docked", None)
+        if not isinstance(sent, dict):
+            sent = self._mv_docked = {}
+        sent.pop(url, None)
+        sent[url] = {"kind": kind, "key": lp.get("key"),
+                     "title": lp.get("title") or title, "icon": lp.get("icon_url"),
+                     "item": lp.get("item"), "series_ctx": lp.get("series_ctx"),
+                     "ep_queue": list(lp.get("ep_queue") or []),
+                     "ep_index": lp.get("ep_index", -1)}
+        while len(sent) > self.MV_DOCKED_MAX:
+            sent.pop(next(iter(sent)))
 
     def add_to_multiview(self, url: str, title: str,
                          cell: int | None = None, item: dict | None = None,
@@ -357,6 +385,7 @@ class _MultiviewMixin:
         if self.settings.value("mv_remember_geo", "true") == "true" and keeps_sizes():
             self.settings.setValue("mv_geometry", win.saveGeometry())   # not gamescope's (#60)
         back = self._mv_hand_back_pick(win) if hand_back else None
+        self._mv_docked = {}
         self._multiview_win = None
         for c in win.cells:
             c.shutdown()
@@ -389,10 +418,13 @@ class _MultiviewMixin:
                 and not cell._ts_capable
         except Exception:
             finite = False
-        return {"url": getattr(cell, "_live_url", None) or cell.url,
+        url = getattr(cell, "_live_url", None) or cell.url
+        sent = (getattr(self, "_mv_docked", None) or {}).get(url)
+        return {"url": url,
                 "title": cell.title or "", "item": dict(cell._item or {}),
                 "client": cell._client, "finite": finite,
-                "pos": cell.resume_pos() if finite else 0.0}
+                "pos": cell.resume_pos() if finite else 0.0,
+                "sent": dict(sent) if isinstance(sent, dict) else None}
 
     def _mv_hand_back_due(self) -> None:
         back, self._mv_back = getattr(self, "_mv_back", None), None
@@ -402,7 +434,11 @@ class _MultiviewMixin:
                 or getattr(player, "current_url", None):
             return
         it = back["item"]
+        sent = back.get("sent")
         log.info("multiview: closed - the cell followed goes on in the window")
+        if sent:
+            self._mv_hand_back_title(back, sent)
+            return
         if not back["finite"]:
             if back["client"] is self.client and it.get("stream_id") is not None:
                 self.play_live_channel(it)       # a fresh address, as a zap
@@ -420,6 +456,35 @@ class _MultiviewMixin:
                                  key, kind, item=it or None)
         finally:
             self._sp_start_once = None
+
+    def _mv_hand_back_title(self, back: dict, sent: dict) -> None:
+        """The window's own title, sent to a cell, back in the window as it
+        was played (_mv_note_docked): an episode with its series as its
+        context and what plays on after it, a downloaded one from its file
+        (_dl_start), where the cell got to without the resume question."""
+        kind, key = str(sent.get("kind") or "movie"), sent.get("key")
+        it = sent.get("item") or back.get("item") or None
+        pos = float(back.get("pos") or 0.0)
+        self._sp_start_once = (key, pos) if pos > 0 else None
+        episode = kind == "episode"
+        saved = getattr(self, "series_ctx", None)
+        if episode:
+            self.series_ctx = sent.get("series_ctx") or saved
+            self._ep_queue_override = list(sent.get("ep_queue") or [])
+            self._ep_index_override = sent.get("ep_index", -1)
+        start = (getattr(self, "_dl_start", None) if kind in ("movie", "episode") else None) \
+            or self._start_playback
+        try:
+            start(back["url"], sent.get("title") or back.get("title") or "", sent.get("icon"),
+                  key, kind, item=it)
+        finally:
+            self._sp_start_once = None
+            if episode:
+                self.series_ctx = saved
+                # Taken by a start that went ahead; one that did not leaves
+                # nothing for the next episode played from a list.
+                self._ep_queue_override = None
+                self._ep_index_override = -1
 
     # -- saved sets ---------------------------------------------------------------------
 
