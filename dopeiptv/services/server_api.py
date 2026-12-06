@@ -711,7 +711,9 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             raise ApiError(415, "media_type", "a body is application/json")
         self._idle_limit(ANSWER_S)
         data = self.rfile.read(n)
+        self._body_done = True
         if len(data) != n:
+            self.close_connection = True
             raise ApiError(400, "bad_request", "the body ended early")
         self._body_done = True
         return read_body(data)
@@ -720,6 +722,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         self._body_done = False
         try:
             self._route(method)
+            self._drain()           # a body the answer did not need: not the next request
         except ApiError as e:
             try:
                 self._drain()
@@ -733,7 +736,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
                                      {"Retry-After": "5"}))
             except OSError:
                 pass
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+        except OSError:                 # the client went away, a TLS error on its way
             self.close_connection = True
         except Exception as e:  # noqa: BLE001 - one request, never the server
             log.warning("server API: a request failed: %s", type(e).__name__)

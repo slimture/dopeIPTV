@@ -688,3 +688,22 @@ def test_dopeiptvctl_s_command_as_this_copy_runs_it(monkeypatch):
     monkeypatch.delenv("APPIMAGE")
     monkeypatch.setenv("FLATPAK_ID", "io.github.slimture.dopeIPTV")
     assert hs.ctl_command("pair new") == "flatpak run io.github.slimture.dopeIPTV --ctl pair new"
+
+
+def test_a_body_an_answer_did_not_need_is_not_read_as_the_next_request(served):
+    _home, api, _host, _s = served
+    token, _d = _pair(api, "admin")
+    client = Client(api, token)
+    conn = _Conn(api.port, client.ctx, client.name)
+    sneaked = b"GET /api/v1/devices HTTP/1.1\r\nHost: x\r\n\r\n"
+    try:
+        conn.request("DELETE", "/api/v1/pairings", body=sneaked,
+                     headers={"Authorization": f"Bearer {token}", "Content-Type": "text/plain"})
+        r = conn.getresponse()
+        assert r.status == 204
+        r.read()
+        conn.request("GET", "/api/v1/devices/self", headers={"Authorization": f"Bearer {token}"})
+        r = conn.getresponse()
+        assert r.status == 200 and json.loads(r.read())["id"] == _d
+    finally:
+        conn.close()
