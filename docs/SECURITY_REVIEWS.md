@@ -835,3 +835,24 @@ recordings never analysed held.
 | Retention | A recording playing now, or the `.ts` an MP4 was made from, could be deleted on its own | medium | What plays is never deleted; the `.ts` goes only with its MP4 |
 | Wake | The wake stayed set after the app closed: the computer could start at night with nothing to record | medium | Taken away at close unless a server runs on; it wakes from sleep |
 | Wake | A systemd timer that had fired was never taken away | small | Its "not loaded" counts as gone |
+
+## December 2026 - the home server's API, steps 2, 3, 6 and 7
+
+The desktop as the home server's remote (pairing, the pinned key, the
+relay for its recordings, recording on the server) and the server's
+event stream, `/metrics` and Xtream output were each reviewed against
+the rules before they went in. Nothing let a device in without its
+token, and no token reached a log, an address or a program's arguments.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| API calls | A call that timed out on the host's thread still ran later: a job added, a file deleted after the 503 | high | Marked abandoned under a lock; the runner skips it |
+| One connection | A job scheduled on the server was not counted against what this computer plays | high | Asked first when the account's limit is 1 or unknown |
+| Per device | Jobs, rules and recordings were the whole household's for every device | medium | A device without admin sees and changes only what is on its own lineup |
+| Search on the network | `--no-discovery` left UDP 3676 answering; the answer was larger than the question; the port could be shared | medium | Closed with the flag, never larger than the question, its port its own |
+| Relay | Closed under a paused recording still loaded | medium | Held while the player has it |
+| Limits | No cap on jobs or rules over the API | medium | 500 jobs, 200 rules |
+| Events | A replay of more than the queue ended the stream as too slow; ids could repeat across runs | medium | `reset` past the queue; ids carry their run |
+| Xtream | Two reads of the lineup in one request gave a 500; a stream went on after the output was turned off or its channel left the login's lineup | medium | One lineup per request; a stream ends within seconds |
+| Backup | The Xtream and metrics switches came back without server mode | small | Kept as they are here unless server mode is brought on |
+| Small | The relay's key unmasked in the log; no overall deadline on the server link; a server recording cast with a loopback address; `/metrics` unpaced | small | Each fixed |
