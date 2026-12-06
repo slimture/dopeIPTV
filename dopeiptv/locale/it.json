@@ -3682,5 +3682,6 @@
   "strm_cats_loading": "Lettura delle categorie…",
   "strm_cats_failed": "Impossibile leggere le categorie.",
   "strm_cats_none": "Questa sorgente non elenca serie.",
-  "strm_series_note": "I film vengono scritti subito. Le serie secondo le categorie spuntate: i loro elenchi di episodi vengono letti in background, una serie ogni 2 secondi, e un'esportazione successiva - o il prossimo avvio - riprende da dove si era fermata. Ciò che non è spuntato resta com'è."
+  "strm_series_note": "I film vengono scritti subito. Le serie secondo le categorie spuntate: i loro elenchi di episodi vengono letti in background, una serie ogni 2 secondi, e un'esportazione successiva - o il prossimo avvio - riprende da dove si era fermata. Ciò che non è spuntato resta com'è.",
+  "strm_portals_out": "I portali Stalker e Ministra non sono offerti qui: i loro elenchi si leggono solo una pagina alla volta."
 }

@@ -3682,5 +3682,6 @@
   "strm_cats_loading": "Wczytywanie kategorii…",
   "strm_cats_failed": "Nie udało się wczytać kategorii.",
   "strm_cats_none": "To źródło nie ma seriali.",
-  "strm_series_note": "Filmy są zapisywane od razu. Seriale według zaznaczonych kategorii: ich listy odcinków są wczytywane w tle, jeden serial co 2 sekundy, a późniejszy eksport - lub następne uruchomienie - kontynuuje tam, gdzie przerwano. To, co nie jest zaznaczone, pozostaje bez zmian."
+  "strm_series_note": "Filmy są zapisywane od razu. Seriale według zaznaczonych kategorii: ich listy odcinków są wczytywane w tle, jeden serial co 2 sekundy, a późniejszy eksport - lub następne uruchomienie - kontynuuje tam, gdzie przerwano. To, co nie jest zaznaczone, pozostaje bez zmian.",
+  "strm_portals_out": "Portale Stalker i Ministra nie są tu dostępne: ich listy można czytać tylko strona po stronie."
 }

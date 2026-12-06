@@ -3682,5 +3682,6 @@
   "strm_cats_loading": "Kategorien werden gelesen…",
   "strm_cats_failed": "Die Kategorien konnten nicht gelesen werden.",
   "strm_cats_none": "Diese Quelle listet keine Serien.",
-  "strm_series_note": "Filme werden sofort geschrieben. Serien nach den angehakten Kategorien: Ihre Episodenlisten werden im Hintergrund gelesen, eine Serie alle 2 Sekunden, und ein späterer Export – oder der nächste Start – macht dort weiter, wo er aufgehört hat. Was nicht angehakt ist, bleibt, wie es ist."
+  "strm_series_note": "Filme werden sofort geschrieben. Serien nach den angehakten Kategorien: Ihre Episodenlisten werden im Hintergrund gelesen, eine Serie alle 2 Sekunden, und ein späterer Export – oder der nächste Start – macht dort weiter, wo er aufgehört hat. Was nicht angehakt ist, bleibt, wie es ist.",
+  "strm_portals_out": "Stalker- und Ministra-Portale werden hier nicht angeboten: Ihre Listen lassen sich nur Seite für Seite lesen."
 }

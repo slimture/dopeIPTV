@@ -2188,6 +2188,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "strm_forgotten": {"en": "Forgotten: the exported files stop playing."},
     "strm_source": {"en": "Source"},
     "strm_no_source": {"en": "There is no source with films or series to export."},
+    "strm_portals_out": {"en": "Stalker and Ministra portals are not offered here: their lists can only be read a page at a time."},
     "strm_server_off": {"en": "Server mode is off. The files play only while it is on and serves this source."},
     "strm_not_served": {"en": "Server mode does not serve this source. The files play only once it does."},
     "strm_open_server": {"en": "Open server mode's setting"},

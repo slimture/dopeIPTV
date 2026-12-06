@@ -3682,5 +3682,6 @@
   "strm_cats_loading": "Lecture des catégories…",
   "strm_cats_failed": "Les catégories n'ont pas pu être lues.",
   "strm_cats_none": "Cette source ne propose aucune série.",
-  "strm_series_note": "Les films sont écrits tout de suite. Les séries selon les catégories cochées : leurs listes d'épisodes sont lues en arrière-plan, une série toutes les 2 secondes, et une exportation ultérieure – ou le prochain démarrage – reprend là où elle s'est arrêtée. Ce qui n'est pas coché reste tel quel."
+  "strm_series_note": "Les films sont écrits tout de suite. Les séries selon les catégories cochées : leurs listes d'épisodes sont lues en arrière-plan, une série toutes les 2 secondes, et une exportation ultérieure – ou le prochain démarrage – reprend là où elle s'est arrêtée. Ce qui n'est pas coché reste tel quel.",
+  "strm_portals_out": "Les portails Stalker et Ministra ne sont pas proposés ici : leurs listes ne se lisent que page par page."
 }

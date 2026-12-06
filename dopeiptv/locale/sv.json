@@ -3682,5 +3682,6 @@
   "strm_cats_loading": "Läser kategorierna…",
   "strm_cats_failed": "Kategorierna kunde inte läsas.",
   "strm_cats_none": "Den här källan har inga serier.",
-  "strm_series_note": "Filmer skrivs direkt. Serier efter de kategorier som är ikryssade: deras avsnittslistor läses i bakgrunden, en serie varannan sekund, och en senare export – eller nästa start – fortsätter där den slutade. Det som inte är ikryssat förblir som det är."
+  "strm_series_note": "Filmer skrivs direkt. Serier efter de kategorier som är ikryssade: deras avsnittslistor läses i bakgrunden, en serie varannan sekund, och en senare export – eller nästa start – fortsätter där den slutade. Det som inte är ikryssat förblir som det är.",
+  "strm_portals_out": "Stalker- och Ministra-portaler erbjuds inte här: deras listor kan bara läsas en sida i taget."
 }

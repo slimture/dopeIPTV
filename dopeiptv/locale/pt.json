@@ -3682,5 +3682,6 @@
   "strm_cats_loading": "A ler as categorias…",
   "strm_cats_failed": "Não foi possível ler as categorias.",
   "strm_cats_none": "Esta fonte não tem séries.",
-  "strm_series_note": "Os filmes são escritos de imediato. As séries, conforme as categorias marcadas: as listas de episódios são lidas em segundo plano, uma série a cada 2 segundos, e uma exportação posterior - ou o próximo arranque - continua onde parou. O que não está marcado fica como está."
+  "strm_series_note": "Os filmes são escritos de imediato. As séries, conforme as categorias marcadas: as listas de episódios são lidas em segundo plano, uma série a cada 2 segundos, e uma exportação posterior - ou o próximo arranque - continua onde parou. O que não está marcado fica como está.",
+  "strm_portals_out": "Os portais Stalker e Ministra não são oferecidos aqui: as suas listas só podem ser lidas página a página."
 }

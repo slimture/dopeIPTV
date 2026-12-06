@@ -3682,5 +3682,6 @@
   "strm_cats_loading": "Membaca kategori…",
   "strm_cats_failed": "Kategori tidak dapat dibaca.",
   "strm_cats_none": "Sumber ini tidak memiliki serial.",
-  "strm_series_note": "Film ditulis seketika. Serial menurut kategori yang dicentang: daftar episodenya dibaca di latar belakang, satu serial setiap 2 detik, dan ekspor berikutnya - atau saat aplikasi dibuka lagi - melanjutkan dari tempat berhenti. Yang tidak dicentang tetap seperti apa adanya."
+  "strm_series_note": "Film ditulis seketika. Serial menurut kategori yang dicentang: daftar episodenya dibaca di latar belakang, satu serial setiap 2 detik, dan ekspor berikutnya - atau saat aplikasi dibuka lagi - melanjutkan dari tempat berhenti. Yang tidak dicentang tetap seperti apa adanya.",
+  "strm_portals_out": "Portal Stalker dan Ministra tidak ditawarkan di sini: daftarnya hanya dapat dibaca halaman demi halaman."
 }

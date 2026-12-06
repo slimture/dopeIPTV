@@ -14,8 +14,9 @@ A title is served only when the export the key belongs to wrote it
 manifests, by source, film id, series and episode id - a guessed id of
 another title is 404 before anything is asked of the provider, and a
 title a later export no longer holds stops being served); only from a
-source server mode serves, and only one its lists show - never one of a
-hidden or locked category, hidden by hand, or for adults unless server
+source server mode serves - never a Stalker / Ministra portal, whose
+catalogue is read a page at a time (``paged``: 404 before any request) -,
+and only one its lists show - never one of a hidden or locked category, hidden by hand, or for adults unless server
 mode's "channels for adults" lets them out (services/share.kept_out's
 rule, the host's ``catalogue_filters``); an episode only while its series
 is shown so - nothing more asked of the provider for it. Each read is a
@@ -60,6 +61,14 @@ _BY_EXT = {"mp4": "video/mp4", "m4v": "video/mp4", "mkv": "video/x-matroska",
 LIST_TTL = 600.0
 #: Bytes handed on at a time.
 CHUNK = 256 * 1024
+
+
+def paged(pl: Any) -> bool:
+    """Whether source *pl* lists its films and series a page at a time (a
+    Stalker / Ministra portal: its client's ``paged_lists``) - never
+    exported as .strm files nor served here: reading its catalogue is
+    hundreds of requests."""
+    return isinstance(pl, dict) and str(pl.get("kind") or "").strip().lower() == "stalker"
 
 
 def parse(path: str) -> tuple[str, str, str, str, str] | None:
@@ -149,8 +158,8 @@ class Catalogue:
     def _read(self, pid: str, mode: str) -> tuple[dict[str, dict], dict[str, str]]:
         key = (pid, mode)
         client = self._client_of(pid)
-        if client is None:
-            return {}, {}
+        if client is None or getattr(client, "paged_lists", False):
+            return {}, {}               # a portal's catalogue is never paged through
         if mode == "vod":
             rows, cats = client.vod_streams(None) or [], client.vod_categories() or []
             idk = "stream_id"
@@ -224,7 +233,8 @@ def serve(handler: Any, server: Any, path: str, method: str, export: str = "") -
             handler.send_header(k, v)
     asked = parse(path)
     pl = server.source(asked[0]) if asked is not None else None
-    if asked is None or pl is None:
+    if asked is None or pl is None or paged(pl):
+        # A portal's title is none: nothing of its catalogue is paged.
         handler._text(404, "no such title")
         return
     pid, kind, sid, ident, ext = asked

@@ -3682,5 +3682,6 @@
   "strm_cats_loading": "Kategoriler okunuyor…",
   "strm_cats_failed": "Kategoriler okunamadı.",
   "strm_cats_none": "Bu kaynakta dizi yok.",
-  "strm_series_note": "Filmler hemen yazılır. Diziler işaretlenen kategorilere göre: bölüm listeleri arka planda, her 2 saniyede bir dizi olmak üzere okunur ve sonraki bir dışa aktarma - ya da bir sonraki başlatma - kaldığı yerden devam eder. İşaretlenmeyen olduğu gibi kalır."
+  "strm_series_note": "Filmler hemen yazılır. Diziler işaretlenen kategorilere göre: bölüm listeleri arka planda, her 2 saniyede bir dizi olmak üzere okunur ve sonraki bir dışa aktarma - ya da bir sonraki başlatma - kaldığı yerden devam eder. İşaretlenmeyen olduğu gibi kalır.",
+  "strm_portals_out": "Stalker ve Ministra portalları burada sunulmaz: listeleri yalnızca sayfa sayfa okunabilir."
 }

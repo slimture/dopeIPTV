@@ -3682,5 +3682,6 @@
   "strm_cats_loading": "Čitanje kategorija…",
   "strm_cats_failed": "Kategorije nije bilo moguće pročitati.",
   "strm_cats_none": "Ovaj izvor nema serija.",
-  "strm_series_note": "Filmovi se upisuju odmah. Serije prema označenim kategorijama: njihovi spiskovi epizoda čitaju se u pozadini, jedna serija svake 2 sekunde, a kasniji izvoz - ili sledeće pokretanje - nastavlja tamo gde je stao. Ono što nije označeno ostaje kakvo jeste."
+  "strm_series_note": "Filmovi se upisuju odmah. Serije prema označenim kategorijama: njihovi spiskovi epizoda čitaju se u pozadini, jedna serija svake 2 sekunde, a kasniji izvoz - ili sledeće pokretanje - nastavlja tamo gde je stao. Ono što nije označeno ostaje kakvo jeste.",
+  "strm_portals_out": "Stalker i Ministra portali ovde nisu ponuđeni: njihovi spiskovi mogu da se čitaju samo stranicu po stranicu."
 }

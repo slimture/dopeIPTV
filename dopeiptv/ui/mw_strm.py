@@ -3,7 +3,8 @@ and Kodi, in the window (``_StrmMixin``; core/strm_export.py writes them,
 services/vod_serve.py serves what they point at).
 
 Nerd > Boxes and lists' "Export as .strm files…" asks which source and
-what of it - Movies, and the series of the categories ticked (none by
+what of it (never a Stalker / Ministra portal: its lists are read a page
+at a time, said in one line - ``_strm_portals_out``) - Movies, and the series of the categories ticked (none by
 default; the categories read on a worker, ``_strm_load_cats``, those of an
 unfinished round of that source ticked) -, says so first when server mode
 is off or does not serve that source - the files play only through it -
@@ -64,10 +65,20 @@ class _StrmMixin:
 
     def _strm_sources(self) -> list[dict]:
         """The sources that may have films or series: every one but the
-        local files'."""
+        local files' - and but a Stalker / Ministra portal, whose lists are
+        read a page at a time and never paged through (``paged_lists``):
+        an export would ask for hundreds of pages, and so would server mode
+        for each title played (services/vod_serve.paged)."""
+        from ..services.vod_serve import paged
         store = getattr(self, "playlist_store", None)
         return [p for p in (store.playlists() if store else [])
-                if p.get("id") and p.get("kind") != "local"]
+                if p.get("id") and p.get("kind") != "local" and not paged(p)]
+
+    def _strm_portals_out(self) -> bool:
+        """Whether a portal among the sources was left out of the export."""
+        from ..services.vod_serve import paged
+        store = getattr(self, "playlist_store", None)
+        return any(p.get("id") and paged(p) for p in (store.playlists() if store else []))
 
     def _strm_served(self, pid: str) -> tuple[bool, bool]:
         """(server mode on, it serves source *pid*)."""
@@ -96,8 +107,10 @@ class _StrmMixin:
 
     def _strm_ask(self, parent: QWidget, open_server: Callable[[], None] | None) -> None:
         sources = self._strm_sources()
+        left_out = self._strm_portals_out()
         if not sources:
-            message_box.information(parent, tr("strm_title"), tr("strm_no_source"))
+            message_box.information(parent, tr("strm_title"), tr("strm_no_source")
+                                    + ("\n\n" + tr("strm_portals_out") if left_out else ""))
             return
         d = QDialog(parent)
         d.setWindowTitle(tr("strm_title"))
@@ -120,6 +133,13 @@ class _StrmMixin:
         cats.setAccessibleName(tr("nav_series"))
         cats.setMinimumHeight(150)
         f.addRow(tr("nav_series"), cats)
+        if left_out:
+            out_note = QLabel(tr("strm_portals_out"))
+            out_note.setObjectName("strmPortalsOut")
+            out_note.setWordWrap(True)
+            out_note.setTextFormat(Qt.TextFormat.PlainText)
+            out_note.setStyleSheet(f"color:{P['muted2']}; font-size:11px;")
+            f.insertRow(1, "", out_note)
         note = QLabel(tr("strm_note") + "\n\n" + tr("strm_series_note"))
         note.setWordWrap(True)
         note.setTextFormat(Qt.TextFormat.PlainText)

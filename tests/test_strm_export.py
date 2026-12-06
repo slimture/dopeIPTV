@@ -507,6 +507,36 @@ def test_a_title_comes_with_the_servers_own_headers_and_no_size_that_is_not_its(
     assert e.value.code == 502
 
 
+def test_a_portals_title_is_none_before_anything_is_asked_of_it(vod_server):
+    """A Stalker / Ministra portal lists a page at a time: /vod/ never
+    pages its catalogue - its id, even one on record, is 404 before any
+    request (services/vod_serve.paged)."""
+    srv, host, files = vod_server
+    calls = []
+    client = host.client
+    for name in ("vod_streams", "series_list", "vod_categories", "series_categories", "vod_url"):
+        real = getattr(client, name)
+        setattr(client, name, lambda *a, _n=name, _r=real, **k: (calls.append(_n), _r(*a, **k))[1])
+    assert _open(srv, f"/vod/p1/m/1.mkv?token={KEY}", ).status == 200 and calls
+    del calls[:]
+    opened = files.opened
+    srv.vod._lists.clear()
+    host.sources = lambda: [{"id": "p1", "name": "Portal", "kind": "stalker",
+                             "server": "http://x.invalid"}]
+    for path in (f"/vod/p1/m/1.mkv?token={KEY}", f"/vod/p1/e/10/100.mp4?token={KEY}"):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            _open(srv, path)
+        assert e.value.code == 404, path
+    assert calls == [] and files.opened == opened
+
+    class Portal(_Client):
+        paged_lists = True
+    portal = Portal()
+    portal.vod_streams = portal.series_list = lambda *_a: calls.append("paged") or []
+    cat = vs.Catalogue(lambda _pid: portal, lambda _pid, _mode: (set(), set()), lambda: False)
+    assert cat.film("p1", "1") is None and cat.series("p1", "10") is None and calls == []
+
+
 def test_the_server_opens_only_what_an_export_wrote(vod_server, tmp_path):
     from dopeiptv.core import strm_served
     srv, host, files = vod_server

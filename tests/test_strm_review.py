@@ -240,3 +240,67 @@ def test_the_record_is_by_folder_and_another_folders_is_not_borrowed(tmp_path):
     assert strm_served.read_titles(record)["d" * 16] == {"p1": {("m", "3")}, "p2": {("m", "4")}}
     assert "c" * 16 not in strm_served.read_titles(record)
     assert strm_served.known(record, "/media/a") == {"p1": {("m", "1")}}
+
+
+def test_a_portal_is_not_offered_and_the_dialog_says_why(monkeypatch):
+    """No .strm export for a Stalker / Ministra portal (its lists are read
+    a page at a time): not among the sources to pick, one line saying so."""
+    from PyQt6.QtWidgets import QApplication, QComboBox, QDialog, QLabel
+
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui import message_box, mw_strm
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    class Store:
+        active_id = "x1"
+
+        def __init__(self, rows):
+            self.rows = rows
+
+        def playlists(self):
+            return list(self.rows)
+
+    class Win(mw_strm._StrmMixin):
+        def __init__(self, rows):
+            self.playlist_store = Store(rows)
+
+        def _strm_load_cats(self, *a, **k):
+            pass
+    xtream = {"id": "x1", "kind": "xtream", "name": "Mine"}
+    portal = {"id": "s1", "kind": "stalker", "name": "Portal"}
+    local = {"id": "l1", "kind": "local", "name": "Files"}
+    w = Win([xtream, portal, local])
+    assert w._strm_sources() == [xtream] and w._strm_portals_out()
+    assert not Win([xtream, local])._strm_portals_out()
+    seen = {}
+
+    def shown(self):
+        pick = self.findChild(QComboBox)
+        seen["picks"] = [pick.itemText(i) for i in range(pick.count())]
+        note = self.findChild(QLabel, "strmPortalsOut")
+        seen["note"] = note.text() if note is not None else None
+        return 0
+    monkeypatch.setattr(QDialog, "exec", shown)
+    w._strm_ask(None, None)
+    assert seen == {"picks": ["Mine"], "note": tr("strm_portals_out")}
+    seen.clear()
+    Win([xtream])._strm_ask(None, None)
+    assert seen == {"picks": ["Mine"], "note": None}
+    # Only a portal: nothing to pick, and why.
+    told = []
+    monkeypatch.setattr(message_box, "information", lambda _p, _t, text, **_k: told.append(text))
+    Win([portal])._strm_ask(None, None)
+    assert told and tr("strm_portals_out") in told[0] and tr("strm_no_source") in told[0]
+
+
+def test_every_locale_says_why_a_portal_is_left_out():
+    import glob
+
+    from dopeiptv import i18n
+    files = glob.glob(os.path.join(os.path.dirname(i18n.__file__), "locale", "*.json"))
+    assert len(files) == 26
+    for path in files:
+        with open(path, encoding="utf-8") as fh:
+            text = json.load(fh).get("strm_portals_out")
+        assert text and "Stalker" in text and "Ministra" in text, path
