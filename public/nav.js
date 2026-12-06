@@ -305,7 +305,8 @@ var iptvHit = (function () {
   // pages: a heart, how much, a link to the statistics. Dismissed - or the
   // admin page opened - they are seen and do not come back. /admin/news
   // answers only the signed-in admin; every other visitor's page asks
-  // nothing. In English, as the admin page is.
+  // nothing. In English, as the admin page is. The hint is taken away before
+  // Stripe.js is loaded (loadStripe), so Stripe never reads it.
   (function ownerNote() {
     if (!window.fetch || !/(?:^|;\s*)iptv_admin_hint=1(?:;|$)/.test(document.cookie)) { return; }
     var KEY = "dn-admin-seen", note = null, timer = 0;
@@ -920,6 +921,10 @@ var iptvCurrency = (function () {
   function loadStripe() {
     if (window.Stripe) { return Promise.resolve(window.Stripe); }
     if (!stripeLoading) {
+      // The owner's hint (iptv_admin_hint, readable by this page's scripts)
+      // goes before Stripe.js comes, which would read it here too: it would
+      // tell Stripe whose browser this is. Opening /admin/ gives it back.
+      document.cookie = "iptv_admin_hint=; Max-Age=0; Path=/; Secure; SameSite=Lax";
       stripeLoading = new Promise(function (ok, fail) {
         var s = document.createElement("script");
         s.src = STRIPE_JS;

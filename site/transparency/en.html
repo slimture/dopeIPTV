@@ -572,7 +572,7 @@ QT_QPA_PLATFORM=offscreen python3 -m pytest tests/test_report.py</code></pre>
 <p class="tp-know"><b>What we can know:</b> the pages you ask for – your IP address only in memory while they are counted, a minute at the most – and nothing at all of what the app's services carry.</p>
 <p>The only things written down:</p>
 <ul>
-<li><code>iptv.dope.rs-dl-counts.log</code> – how many download which file; no address, no time. Two days at the most.</li>
+<li><code>iptv.dope.rs-dl-counts.log</code> – how many download which file, each file once a day per address (a keyed hash of the two in our service's memory for that day alone); no address, no time. Two days at the most.</li>
 <li><code>error.log</code> – only faults that stop the web server, which is rare. Such a line can hold your address. A week at the most.</li>
 <li><code>iptv-service.log</code> and <code>iptv-sync.log</code> – the services' own, on how they are doing: no addresses and nothing you sent.</li>
 </ul>

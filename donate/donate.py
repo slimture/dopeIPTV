@@ -352,6 +352,7 @@ def _forget_loop() -> None:
         time.sleep(FORGET_EVERY)
         with _LOCK:
             _forget_quiet(time.monotonic())
+        DOWNLOADS_ONCE.sweep()               # yesterday's download marks, key and all
         try:
             # A pair code's package gone within a minute of its ten, asked
             # for or not (sync_pair.py).
@@ -668,6 +669,9 @@ CONFIRM_FIRST = ("invite", "passkey-options", "passkey-add", "password-remove", 
 CONFIRM_ASK = {"error": "Confirm it is you first.", "confirm": True}
 #: Tells the site's own pages that this browser is the owner's, so that only
 #: its pages ask /admin/news. No secret; the answer is the session's to give.
+#: Readable by the page's scripts - so nav.js takes it away before it loads
+#: Stripe.js, which would read it there too (the next visit to /admin/
+#: gives it back).
 HINT_COOKIE = "iptv_admin_hint"
 #: That this browser has signed in as an admin before (admin_auth's
 #: known_mark): the failures on that admin's name, from anywhere, never
@@ -924,12 +928,31 @@ def _save_subs(subs: list) -> None:
     os.replace(tmp, path)
 
 
+#: The browsers' push services, the only places a push goes: Google's (Chrome,
+#: Edge on Android, Samsung, Opera...), Mozilla's, Apple's, Microsoft's.
+PUSH_HOSTS = ("fcm.googleapis.com", "android.googleapis.com", "updates.push.services.mozilla.com")
+PUSH_SUFFIXES = (".push.apple.com", ".notify.windows.com")
+
+
+def push_host_ok(endpoint: str) -> bool:
+    """Whether *endpoint* is a browser push service's, over https on its
+    own port: no other address is ever kept or sent to."""
+    try:
+        u = urllib.parse.urlsplit(endpoint)
+        port = u.port
+    except ValueError:
+        return False
+    host = (u.hostname or "").lower()
+    return (u.scheme == "https" and not u.username and not u.password and port in (None, 443)
+            and (host in PUSH_HOSTS or host.endswith(PUSH_SUFFIXES)))
+
+
 def push_add(sub: dict, label: str) -> bool:
     """Keep one device's subscription (the same endpoint again replaces it)."""
     endpoint = str((sub or {}).get("endpoint") or "")
     keys = (sub or {}).get("keys") or {}
     try:
-        ok = (endpoint.startswith("https://") and len(endpoint) < 1200
+        ok = (push_host_ok(endpoint) and len(endpoint) < 1200
               and len(_unb64u(str(keys.get("p256dh") or ""))) == 65
               and len(_unb64u(str(keys.get("auth") or ""))) == 16)
     except (ValueError, TypeError):
@@ -994,6 +1017,9 @@ def push(title: str, body: str, url: str = "/admin/#payments", tag: str = "") ->
     sent, gone, why = 0, [], ""
     for s in subs:
         host = urllib.parse.urlsplit(s["endpoint"]).netloc
+        if not push_host_ok(s["endpoint"]):
+            why = f"{_plain(host, 60)} is no browser's push service - not sent"
+            continue
         try:
             req = urllib.request.Request(s["endpoint"], data=_encrypt(s["p256dh"], s["auth"], payload),
                                          method="POST", headers={
@@ -1123,6 +1149,51 @@ def _watch_donations() -> None:
         except Exception as e:  # noqa: BLE001 - the watcher keeps watching
             print(f"[donate] donation watcher: {e!r}", file=sys.stderr, flush=True)
         time.sleep(PUSH_EVERY)
+
+
+class DownloadsOnce:
+    """The public download counter's one count per asker, file and day
+    (nginx asks /dl-once before each /dl.php; its counter's log is written
+    only for a first). In memory alone: a keyed hash of the asker and the
+    file (the key random, this day's alone, never written), forgotten -
+    key and all - when the day (UTC) ends. Past MOST in a day nothing more
+    is counted that day, rather than remember more."""
+
+    MOST = 100_000
+    _NAME = re.compile(r"^[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,119}$")
+
+    def __init__(self, clock=time.time) -> None:
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._day = ""
+        self._key = b""
+        self._seen: set[bytes] = set()
+
+    def _today(self) -> None:
+        """A new day (UTC): the last one's key and marks gone. Under _lock."""
+        day = time.strftime("%Y-%m-%d", time.gmtime(self._clock()))
+        if day != self._day:
+            self._day, self._key, self._seen = day, secrets.token_bytes(32), set()
+
+    def sweep(self) -> None:
+        """The day's marks forgotten once it has ended, downloads or none
+        (the service's minute, _forget_loop)."""
+        with self._lock:
+            self._today()
+
+    def first(self, who: str, name: str, kind: str) -> bool:
+        if kind != "browser" or not who or who == "local" or not self._NAME.match(name):
+            return False
+        with self._lock:
+            self._today()
+            mark = hmac.new(self._key, f"{who}|{name}".encode("utf-8", "replace"), hashlib.sha256).digest()[:16]
+            if mark in self._seen or len(self._seen) >= self.MOST:
+                return False
+            self._seen.add(mark)
+            return True
+
+
+DOWNLOADS_ONCE = DownloadsOnce()
 
 
 # What /admin/ answers: the page's own files (admin.py STATIC) and its data.
@@ -1486,6 +1557,18 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self._write(data)
+
+    def _dl_once(self) -> None:
+        """nginx's auth_request for /dl.php: whether this is the first time
+        today this asker (asker.one: an IPv6 address by its /64) has fetched
+        this file with a browser - X-Count: 1, and the public counter counts
+        it; 0, and it does not. Always 204: the download never waits on it."""
+        first = DOWNLOADS_ONCE.first(self._asker(), self.headers.get("X-Dl-File") or "",
+                                     self.headers.get("X-Dl-Kind") or "")
+        self.send_response(204)
+        self.send_header("X-Count", "1" if first else "0")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _news(self) -> None:
         """The last two weeks' tips and monthly support, for the owner's note on the site's
@@ -2179,6 +2262,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        if path == "/dl-once":
+            return self._dl_once()
         if path == WAITLIST_LEAVE:
             return self._waitlist_leave(asked=True)
         if path == "/admin/news":
