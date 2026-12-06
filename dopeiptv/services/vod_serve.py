@@ -22,8 +22,12 @@ is shown so - nothing more asked of the provider for it. Each read is a
 connection of its own to the account, counted with the restream's channels
 (core/restream.Restreamer.hold): refused when the account's connections are
 taken, let go when the app's own viewing needs it. The provider's answer is
-handed on as it comes - a byte range asked passed on, its size and type
-said - and one that is no video (a page, a message) is refused. Nothing of
+handed on as it comes - asked for unpacked, a byte range asked passed on,
+its size and type said (no size for one that came packed all the same: it
+is unpacked as it is read) - with server mode's own headers (nosniff, no
+referrer, no frame), and one that is no video (a page, a message) is
+refused. A source's list is read once for the titles asked at the same
+time (``Catalogue._rows``). Nothing of
 the provider's address reaches the device; while offline mode is on a
 title on the internet is not opened at all.
 """
@@ -212,6 +216,12 @@ def serve(handler: Any, server: Any, path: str, method: str, export: str = "") -
     export wrote (``server.strm_wrote``)."""
     from ..core import nerd, offline
     from ..core.dvr_ingest import _hard_close, open_for
+    from .home_server import MARK, SAFE_HEADERS
+
+    def own_headers() -> None:
+        # As every answer of server mode's: nosniff, no referrer, no frame.
+        for k, v in {**SAFE_HEADERS, MARK: server.mark}.items():
+            handler.send_header(k, v)
     asked = parse(path)
     pl = server.source(asked[0]) if asked is not None else None
     if asked is None or pl is None:
@@ -237,6 +247,8 @@ def serve(handler: Any, server: Any, path: str, method: str, export: str = "") -
         handler.send_response(200)
         handler.send_header("Content-Type", _BY_EXT.get(ext, "application/octet-stream"))
         handler.send_header("Accept-Ranges", "bytes")
+        handler.send_header("Cache-Control", "no-store")
+        own_headers()
         handler.end_headers()
         return
     client = server._client_of(pid)
@@ -266,7 +278,8 @@ def serve(handler: Any, server: Any, path: str, method: str, export: str = "") -
     try:
         src = dict(pl.get("options") or {}, _kind=pl.get("kind") or "xtream",
                    _server=str(pl.get("server") or ""))
-        headers = {}
+        # The bytes as they are: a size and a range mean the file's own.
+        headers = {"Accept-Encoding": "identity"}
         rng = asked_range(handler.headers.get("Range"))
         if rng:
             headers["Range"] = rng
@@ -287,16 +300,26 @@ def serve(handler: Any, server: Any, path: str, method: str, export: str = "") -
                      (r.headers.get("Content-Type") or "")[:40])
             handler._text(502, "the provider sent no video")
             return
+        # A provider that packs the answer all the same: it is unpacked as
+        # it is read, so its size is not the size sent - left out - and a
+        # range of the packed bytes is no range of the title's.
+        packed = str(r.headers.get("Content-Encoding") or "").strip().lower() not in ("", "identity")
+        if packed and r.status_code == 206:
+            log.info("server: the provider answered a title's range packed")
+            handler._text(502, "the provider sent no video")
+            return
         handler.send_response(r.status_code)
         handler.send_header("Content-Type", ctype)
-        handler.send_header("Accept-Ranges", "bytes")
-        size = digits(str(r.headers.get("Content-Length") or "").strip())
-        if size is not None:
-            handler.send_header("Content-Length", str(size))
+        if not packed:
+            handler.send_header("Accept-Ranges", "bytes")
+            size = digits(str(r.headers.get("Content-Length") or "").strip())
+            if size is not None:
+                handler.send_header("Content-Length", str(size))
         span = str(r.headers.get("Content-Range") or "").strip()
         if r.status_code == 206 and _CONTENT_RANGE.fullmatch(span):
             handler.send_header("Content-Range", span)
         handler.send_header("Cache-Control", "no-store")
+        own_headers()
         handler.send_header("Connection", "close")
         handler.end_headers()
         try:

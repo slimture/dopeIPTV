@@ -281,6 +281,8 @@ class _Files(ThreadingHTTPServer):
     def __init__(self) -> None:
         self.body = bytes(range(256)) * 2000
         self.opened = 0
+        self.gzip = False
+        self.asked: list[dict] = []
         self.lock = threading.Lock()
         self.hold = threading.Event()
         super().__init__(("127.0.0.1", 0), _FileHandler)
@@ -301,6 +303,17 @@ class _FileHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/html")
             self.end_headers()
             self.wfile.write(b"<html>expired</html>")
+            return
+        srv.asked.append(dict(self.headers))
+        if srv.gzip:
+            import gzip
+            packed = gzip.compress(srv.body)
+            self.send_response(206 if self.headers.get("Range") else 200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(packed)))
+            self.end_headers()
+            self.wfile.write(packed)
             return
         body, code = srv.body, 200
         rng = self.headers.get("Range")
@@ -467,6 +480,31 @@ def test_keys_that_could_not_be_read_count_no_wrong_token(vod_server, monkeypatc
     with pytest.raises(urllib.error.HTTPError) as e:
         _open(srv, f"/vod/p1/m/1.mkv?token={KEY}")
     assert e.value.code == 503 and counted == []
+
+
+def test_a_title_comes_with_the_servers_own_headers_and_no_size_that_is_not_its(vod_server):
+    """The video answer as every answer of server mode's (nosniff, no
+    referrer, no frame); the provider asked for the bytes as they are, and
+    one that packs them all the same handed on unpacked without the packed
+    size - a range of packed bytes refused."""
+    from dopeiptv.services import home_server as hs
+    srv, _host, files = vod_server
+    for method in ("GET", "HEAD"):
+        req = urllib.request.Request(f"http://127.0.0.1:{srv.port}/vod/p1/m/1.mkv?token={KEY}",
+                                     method=method)
+        r = OPENER.open(req, timeout=10)
+        for k, v in hs.SAFE_HEADERS.items():
+            assert r.headers[k] == v, (method, k)
+        assert r.headers[hs.MARK] and r.headers["Cache-Control"] == "no-store"
+        r.read()
+    assert files.asked[-1]["Accept-Encoding"] == "identity"
+    files.gzip = True
+    r = _open(srv, f"/vod/p1/m/1.mkv?token={KEY}")
+    assert r.headers["Content-Length"] is None and r.headers["Content-Encoding"] is None
+    assert r.read() == files.body
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _open(srv, f"/vod/p1/m/1.mkv?token={KEY}", {"Range": "bytes=10-"})
+    assert e.value.code == 502
 
 
 def test_the_server_opens_only_what_an_export_wrote(vod_server, tmp_path):
