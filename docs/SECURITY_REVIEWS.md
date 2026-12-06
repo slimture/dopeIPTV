@@ -655,3 +655,25 @@ before it was fixed; each fix has a test that fails without it.
 | Website | IPv6 each address counted alone; the release mirror took any signed list under any tag; an admin's name locked their password sign-in; card testing; admin changes without a fresh sign-in; the counter, the owner's hint to Stripe, any push endpoint (D) | low / info | Fixed on the website branch and the server repository: /64 everywhere, the app's version rule and no older release, a known browser never locked out, an hourly ceiling on payments, a passkey or password again before account changes and `__Host-` cookie, a file counted once a day per visitor, the hint gone before Stripe loads, the browsers' push services alone |
 | Website | The waiting list takes anyone's address | low | Written in the privacy policy: not checked to be yours, removed on request, looked over before anyone is invited |
 | CodeQL | Alerts in the tests (fake servers, sockets for a test) and five in the app: NextPVR's MD5, sockets on every interface in server mode, mDNS and HDHomeRun, a surrogate range in boxes.py | answered | The tests left out of the analysis (`.github/codeql/codeql-config.yml`); the five are the protocols' own or by design, as in November's round |
+
+## December 2026 - a check of those fixes (testing at d528774)
+
+Before the fixes above went out, a fresh reviewer was given them alone -
+each fix, its test and the attacker it answered - and asked to break them
+again, with proofs run against 127.0.0.1 as before. It found one fix that
+still leaked a login and nine that could be got round; each one below has
+a test that fails without its fix.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| Backup | A restore filled a "without logins" mark wherever it stood once the playlist was the same account - a file could put this computer's password into another server's address, a web stream or a picture of its own | high | `backup`: a mark filled only on its account's own host and port |
+| Backup | A login shorter than six characters, or of digits alone, was looked for only as a whole path piece or query value, and the last look judged the same way - beside the user name in a CDN path, after a dash, encoded in a proxy's query, as base64 of the address, it stayed | medium | Found as a token anywhere a login can be, in each encoded form; the last look the same |
+| Playlist files | A share outside the home slipped past inside mpv's wrapping protocols (appending://, mf://, archive://, a disc's device), as an NT path (`\??\UNC\`, `\\?\GLOBALROOT\Device\Mup\`) and with ideographic or full-width dots in its host | medium | Each read as mpv and Windows read it; the share judged on its host |
+| Rewrite rules | A bare host in a rule's replace text was the person's whatever port and protocol the source wrote - telnet or ssh at home from a source on the internet | medium | A place is the person's only when the rule fixes its port or scheme too |
+| Plex | A plex.direct name was spelled to its address with no lookup over plain http too, and a source on the internet could name one over http | medium | Spelled only where TLS runs over the connection; plain http to plex.direct from an internet source refused |
+| Jellyfin, Emby | A server typed without a scheme fell back to plain http when 443 did not answer, and the password went in the clear | medium | Plain http to a server on the internet only once the person says so, before anything is sent |
+| Bridge | The playlist rewrite missed forms FFmpeg reads as an address (a bare CR or NUL ending a line, an unquoted or later `URI=`, a line past 4095 bytes, a host past the cap) - each a tunnel nobody checked for the recorder, a cast's converter or server mode's copy | medium | Lines read as FFmpeg reads them; a bridge handed to a program that checks no certificate refuses a tunnel to any https host it should check (the player's unchanged) |
+| Bridge | A scheme-relative `//host/x` in a playlist or redirect went on over plain http; another host's alias took "foreign" from its parent alone, so the stream's own server named through a host alias handed the source's headers on one level down | medium | `//host` takes the real address's scheme; foreign judged against the stream's own server however deep |
+| Player | Behind Nerd's or the source's proxy, the player skipped the route's bridge and a pinned certificate was compared nowhere | medium | The pinned host read through the route's bridge going on through the proxy |
+| Bridge | A playlist read whole lost the server's own headers - a CDN's segment cookie with them; a host alias long gone still counted toward its stream's cap | low | The server's head kept but for framing and range; only live aliases counted |
+| Player | On a libmpv older than 0.36 the open guard refused the rewind buffer's own reopen for a source on the internet | low (stability) | The reopen told to the guard as the app's own |
