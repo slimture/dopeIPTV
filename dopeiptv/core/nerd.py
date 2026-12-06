@@ -566,7 +566,8 @@ class Nerd:
     def player_route(self, source: dict | None = None, url: str = "",
                      opened: str = "", guard: bool = True) -> tuple[str, bool]:
         """(the proxy the player takes a stream through, whether that is the
-        bridge checking a certificate the source pins for it). An http(s)
+        route's bridge for a host whose certificate the source pins - the
+        player then reads an alias of it, apply_stream). An http(s)
         stream of a source on the internet goes through the app's bridge
         (core/net_bridge.player_proxy), Nerd on or off, so that what mpv
         fetches itself - an HLS playlist's segments, its keys, a redirect -
@@ -830,10 +831,17 @@ def apply_stream(mpv: Any, source: dict | None, was_applied: bool, url: str = ""
     the next stream with the defaults again. Returns whether Nerd or such a
     channel's headers are in force. *opened*: the address mpv opens, when
     not *url* (the rewind buffer's). No source (a web page, an address from
-    outside the lists): none of a channel's either."""
+    outside the lists): none of a channel's either.
+
+    A host whose certificate the source pins is read through an alias of
+    the route's bridge (core/net_bridge.py): the bridge makes the TLS
+    connection and compares the pin on it; mpv is handed the alias in the
+    address's place (opened_for) and checks every other host's
+    certificate itself."""
     from . import stream_extras
     n = current()
     px, pinned = n.player_route(source, url, opened, guard)
+    _alias_for(mpv, source, opened or url, pinned, n)
     extras = stream_extras.of(url, use=True) if source is not None and url else None
     theirs = extras is not None and extras.http
     if n.on or was_applied or theirs:
@@ -854,6 +862,61 @@ def apply_stream(mpv: Any, source: dict | None, was_applied: bool, url: str = ""
 #: The cores whose http-proxy the app set to a proxy or a bridge: the next
 #: stream that needs none gets none again (_apply_proxy).
 _proxied: set[int] = set()
+
+#: Each core's alias for the pinned host it plays (apply_stream): the
+#: address it stands for, the alias, its bridge.
+_aliased: dict[int, tuple[str, str, Any]] = {}
+_alias_watched: set[int] = set()
+
+
+def _forget_alias(key: int) -> None:
+    held = _aliased.pop(key, None)
+    if held is not None:
+        try:
+            held[2].forget(held[1])
+        except Exception as e:
+            log.debug("nerd: an alias not forgotten: %s", e)
+
+
+def _drop_watch(key: int) -> None:
+    _forget_alias(key)
+    _alias_watched.discard(key)
+
+
+def _alias_for(mpv: Any, source: dict | None, target: str, pinned: bool, n: "Nerd") -> None:
+    """The alias *mpv* opens in *target*'s place, made where the route's
+    bridge is to check the pin there (*pinned*): the bridge compares the
+    fingerprint on the connection the stream comes over, never on one of
+    its own before it. The last stream's alias on this core forgotten.
+    Without one the player opens *target* itself, and the bridge refuses a
+    tunnel to a pinned host: never played unchecked."""
+    key = id(mpv)
+    _forget_alias(key)
+    if not pinned:
+        return
+    from . import net_bridge
+    bridge = net_bridge.route_bridge(source, target, n)
+    if bridge is None:
+        return
+    try:
+        alias = bridge.alias(target, source)
+    except ValueError as e:
+        log.info("nerd: no alias for a pinned stream (%s)", e)
+        return
+    _aliased[key] = (target, alias, bridge)
+    if key not in _alias_watched:
+        try:
+            weakref.finalize(mpv, _drop_watch, key)
+            _alias_watched.add(key)
+        except TypeError:
+            pass
+
+
+def opened_for(mpv: Any, address: str) -> str:
+    """What *mpv* is to open for *address*: the alias apply_stream made for
+    it - a host whose certificate the source pins -, else *address*."""
+    held = _aliased.get(id(mpv))
+    return held[1] if held is not None and held[0] == address else address
 
 
 def _apply_proxy(mpv: Any, px: str, nerd_way: bool) -> None:
@@ -906,7 +969,7 @@ def checks_certificate(source: dict | None, url: str, n: "Nerd | None" = None) -
     Not for a source the person let play unchecked (TLS_UNCHECKED), and
     for a server at home only with Nerd's strict check (its certificate is
     often its own). A host whose certificate the source pins is the
-    bridge's to check (_apply_tls)."""
+    bridge's to check, on its own connection (_apply_tls)."""
     n = n or current()
     text = str(url or "")
     if not text.lower().startswith("https://") or tls_unchecked(source):
@@ -941,17 +1004,19 @@ def strict_tls_mpv() -> list[tuple[str, str]]:
     return [("tls-verify", "yes"), *([("tls-ca-file", ca)] if ca else [])]
 
 
-def strict_tls_recorder(kind: str, url: str = "", source: dict | None = None) -> list[str]:
+def strict_tls_recorder(kind: str, url: str = "", source: dict | None = None,
+                        pinned: bool = False) -> list[str]:
     """The recorder's (ffmpeg or mpv) arguments for *url*'s certificate, as
-    the player checks it (checks_certificate): checked, or - for a source
-    the person let play unchecked - not checked, said outright (a newer
-    mpv checks by default). [] when it changes nothing, and for ffmpeg
-    always for an address that is not https (an input option no protocol
-    takes stops ffmpeg)."""
+    the player checks it (checks_certificate; with *pinned* - the bridge
+    reads the pinned host, the recorder every other one - always):
+    checked, or - for a source the person let play unchecked - not
+    checked, said outright (a newer mpv checks by default). [] when it
+    changes nothing, and for ffmpeg always for an address that is not https
+    (an input option no protocol takes stops ffmpeg)."""
     https = str(url or "").lower().startswith("https://")
     if kind == "ffmpeg" and not https:
         return []
-    if checks_certificate(source, url):
+    if (pinned and not tls_unchecked(source)) or checks_certificate(source, url):
         ca = ca_file()
         if kind == "ffmpeg":
             return ["-tls_verify", "1", *(["-ca_file", ca] if ca else [])]
@@ -974,13 +1039,15 @@ def _forget_tls(key: int) -> None:
 
 def _apply_tls(mpv: Any, source: dict | None, address: str, pinned: bool, n: "Nerd") -> None:
     """tls-verify (and the authorities to check against) for the stream mpv
-    opens next at *address*: checked where checks_certificate says; off for
-    a host whose certificate the source pins - the bridge checks it against
-    the pin before the tunnel opens (core/net_bridge.py), a pinned home
-    server's certificate signed by no authority mpv knows - and for a
-    source the person let play unchecked; else the core's own setting
-    (0.37 checks nothing by default, a newer mpv everything). A tls-verify
-    typed in Nerd's mpv options is the person's and left alone.
+    opens next at *address*: checked where checks_certificate says, and
+    for a stream to a host whose certificate the source pins (*pinned*):
+    mpv reads that host through the bridge's alias over plain http - the
+    bridge compares the pin on the connection (core/net_bridge.py) - and
+    every other host it reaches (a segment, a redirect) through a tunnel
+    whose TLS is its own, checked here; off for a source the person let
+    play unchecked; else the core's own setting (0.37 checks nothing by
+    default, a newer mpv everything). A tls-verify typed in Nerd's mpv
+    options is the person's and left alone.
 
     Where the certificate is to be checked, a core that does not take the
     check - tls-verify or tls-ca-file refused, or tls-verify not on after -
@@ -990,8 +1057,8 @@ def _apply_tls(mpv: Any, source: dict | None, address: str, pinned: bool, n: "Ne
         return
     key = id(mpv)
     https = str(address).lower().startswith("https://")
-    loose = pinned or (https and tls_unchecked(source))
-    need = not loose and checks_certificate(source, address, n)
+    loose = https and tls_unchecked(source)
+    need = not loose and (pinned or checks_certificate(source, address, n))
     if key not in _tls_own:
         try:
             _tls_own[key] = (mpv["tls-verify"], mpv["tls-ca-file"])

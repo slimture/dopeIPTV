@@ -712,19 +712,30 @@ certificate to check ([below](#a-provider-on-plain-http)).
 (host and port), the person sees the certificate first and pins exactly
 that one by its SHA-256 (`core/cert_pin.py`, `ui/cert_trust.py`). The
 app's own requests to it accept that certificate and no other
-(`core/net_adapter.py`). The player and the recorder go through the
-loopback bridge, which checks the fingerprint before every tunnel to that
-server and again every ten minutes, and refuses the tunnel when it differs
-(`core/net_bridge.py`, `PIN_RECHECK`); on such a route every other https
-host - a redirect, an HLS segment elsewhere - is checked against the
-system's authorities before its tunnel opens. A changed certificate is
-noted and offered for review (`cert_pin.PinMismatch`,
-`cert_trust.offer_review`). Its limits: it holds only while Nerd is on
-(`net_route.route_for`); it covers https, not rtmp, rtsp or udp; with a
-proxy of Nerd's for the player the stream goes through that proxy and the
-guard's bridge, not the route's - the pin is not checked there
-(`nerd.player_route`); and a cast cannot carry it - the app asks first
-(`ui/mw_cast._cast_pin_ok`).
+(`core/net_adapter.py`). The player, a multiview cell and the recorder
+read that server through an alias of the loopback bridge (`nerd.opened_for`,
+`net_bridge.Bridge.alias`): the bridge makes the TLS connection itself and
+compares the fingerprint on that very connection, every time, and refuses
+it when it differs (`net_bridge.Bridge._upstream`) - never a check of its
+own on one connection that vouches for the next. A tunnel to the pinned
+server is refused (`_pinned_tunnel`): in a tunnel the TLS is the
+player's, and the bridge cannot see the certificate there. Every other
+https host of such a stream - a redirect, an HLS segment elsewhere - is a
+tunnel whose certificate the player checks itself against the authorities
+(`nerd._apply_tls`: tls-verify on), and so does the recorder's mpv
+(`strict_tls_recorder`'s *pinned*). A changed certificate is noted and
+offered for review (`cert_pin.PinMismatch`, `cert_trust.offer_review`).
+Its limits: it holds only while Nerd is on (`net_route.route_for`); it
+covers https, not rtmp, rtsp or udp; an address on the pinned server that
+a playlist or a redirect names in full (`https://server/...`) is a tunnel,
+so it does not play - only what is named relative to the stream's own
+address goes through its alias; the recorder's ffmpeg reads the alias over
+plain http and so takes no TLS option - another https host it reaches
+itself is checked only as its own default says (FFmpeg 6 does not check
+by default); with a proxy of Nerd's for the player the stream goes
+through that proxy and the guard's bridge, not the route's - the pin is
+not checked there (`nerd.player_route`); and a cast cannot carry it - the
+app asks first (`ui/mw_cast._cast_pin_ok`).
 
 ### A provider on plain http
 

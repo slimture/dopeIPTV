@@ -2024,18 +2024,18 @@ class RecordingManager(QObject):
         checks it (core/nerd.strict_tls_recorder). Through the bridge
         (*bridged*) ffmpeg reads the alias over plain http to the bridge,
         which makes the TLS connection itself with the stream's own check
-        (core/net_bridge.Alias.trust) - and refuses a TLS option it has no
+        (core/net_bridge.Alias.trust: by the pin on that very connection
+        where the source pins the host) - and refuses a TLS option it has no
         use for - so it takes none; mpv's apply to what else it opens (an
-        HLS segment on another https host, through a tunnel), and where the
-        source pins the stream's host the bridge checks the pin and mpv the
-        chain no more (net_bridge.checks_pin)."""
+        HLS segment on another https host, through a tunnel): checked as the
+        player checks it, and always on a stream to a pinned host
+        (net_bridge.checks_pin), whose other hosts nothing else checks."""
         from . import net_bridge
         from .nerd import strict_tls_recorder
         if bridged and kind == "ffmpeg":
             return []
-        if bridged and net_bridge.checks_pin(src, url):
-            return ["--tls-verify=no"]
-        return strict_tls_recorder(kind, url, src)
+        return strict_tls_recorder(kind, url, src,
+                                   pinned=bridged and net_bridge.checks_pin(src, url))
 
     def _source_of(self, j: dict) -> dict | None:
         """The source a recording was made from, as core/nerd.set_source

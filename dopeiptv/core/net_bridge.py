@@ -10,8 +10,8 @@ playlist's segments, its keys and the redirects they meet themselves, so a
 playlist the provider wrote could send them to this computer's own services,
 a link-local host (a cloud's metadata service, the router's own address) or
 a device at home. Every connection the bridge opens - a CONNECT tunnel, a
-plain http request, each hop of a redirect the client follows, a pin's or a
-certificate's check - is judged by its host as written first (no lookup),
+plain http request, each hop of a redirect the client follows, an alias's
+server - is judged by its host as written first (no lookup),
 then by where the connected socket landed, before a byte is sent: a name
 whose answer changes between the two (DNS rebinding) is caught there. By
 where the stream's source is (core/stream_address.py):
@@ -95,21 +95,18 @@ that open nothing (``SAFE_HEADERS``) go, in the program's own arguments
 (``split_headers``); the rest are left out of such a hop, said once in the
 log. No header that may hold a token stands in a program's arguments.
 
-A pinned certificate cannot be read inside the tunnel (TLS 1.3 sends it
-encrypted). Before a tunnel to a pinned host opens, the bridge makes a TLS
-connection of its own to it and checks the fingerprint - again after
-PIN_RECHECK seconds - and refuses the tunnel when it differs. That check is
-the trust for a pinned host: a home server's own certificate is signed by
-no authority, and a newer ffmpeg or mpv checks the chain by default (FFmpeg
-9 and mpv 0.42 here; FFmpeg 6 and mpv 0.37 did not), so for a stream to a
-pinned host - and only there - they are told not to (checks_pin).
-
-That leaves the rest of such a stream unchecked by them: a redirect, or an
-HLS segment on another host, comes through the bridge too. So on a route
-with a pin every other https host is checked here before its tunnel opens,
-as the player would check it - a TLS connection of its own, the system's
-authorities, for that name; again after TRUST_RECHECK seconds - and the
-tunnel is refused when that fails. Only the pinned host goes by its pin.
+A pinned certificate cannot be read inside a tunnel (TLS 1.3 sends it
+encrypted), and a check on a connection of the bridge's own says nothing of
+the next one: whoever stands on the way can let the first through to the
+real server and answer the tunnel with a certificate of their own. So a
+pinned host is never tunnelled to. The player and the recorder read it
+through an alias (checks_pin): the bridge makes the TLS connection itself
+and compares the fingerprint on that very connection, each time
+(``_upstream``). A CONNECT to a pinned host and port - a playlist's or a
+redirect's address that names it in full - is refused, said once. Every
+other https host of such a stream is a tunnel whose TLS the player or the
+recorder makes and checks itself, against the authorities, as for any
+stream (core/nerd.py ``_apply_tls``).
 
 Only this computer connects (127.0.0.1), each route and policy has a bridge
 of its own on a port of its own, and what is not a proxy's request (a web
@@ -153,8 +150,6 @@ from . import cert_pin, dest_guard, doh, net_route, offline, player_exec, stream
 from .log import log
 from .net_route import Route
 
-PIN_RECHECK = 600.0
-TRUST_RECHECK = 600.0
 CONNECT_TIMEOUT = 10.0
 HEAD_MAX = 64 * 1024
 #: Connections a bridge serves at once - the player's and the recorder's
@@ -928,9 +923,8 @@ def _via(head: bytes, absolute: str, login: bytes | None) -> bytes:
 
 class Bridge:
     """One route's and policy's proxy on 127.0.0.1. *cafile*: the
-    authorities another host than the pinned one, and an alias's server the
-    player would check, are checked against, in place of the system's and
-    certifi's. *policy*: where its connections may land (HOME_POLICY - the
+    authorities an alias's server the player would check is checked
+    against, in place of certifi's. *policy*: where its connections may land (HOME_POLICY - the
     least any bridge checks - when none is given). *upstream*: the person's
     http proxy every connection goes through (the module's docstring), ""
     for none; ValueError for one it cannot go through. *headers*: the
@@ -948,9 +942,7 @@ class Bridge:
         #: a bridge a stream reads is not the one let go (bridge_for).
         self.busy = 0
         self.active_at = time.monotonic()
-        self._trust_ctx: ssl.SSLContext | None = None
         self._checked_ctx: ssl.SSLContext | None = None
-        self._trust_ok: dict[tuple[str, int], float] = {}
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._sock.bind(("127.0.0.1", 0))
         self._sock.listen(64)
@@ -971,7 +963,6 @@ class Bridge:
         #: Connections not made for where they would land (Policy).
         self.guarded = 0
         self.failures: list[str] = []        # the last few, for the log and the tests
-        self._pins_ok: dict[tuple[str, int], float] = {}
         #: A name asked for through the person's proxy, looked up here
         #: (``_proxied``): (when, why) per host and port.
         self._proxied_seen: dict[tuple[str, int], tuple[float, str]] = {}
@@ -1210,59 +1201,21 @@ class Bridge:
             raise
         return sock
 
-    def _peer_certificate(self, host: str, port: int) -> bytes:
-        """The certificate *host*:*port* shows, read unchecked (the pin is
-        what judges it) over a guarded connection."""
-        sock = self._open(host, port)
-        try:
-            with _unchecked_context().wrap_socket(
-                    sock, server_hostname=None if _is_ip(host) else host) as tls:
-                der = tls.getpeercert(binary_form=True)
-        finally:
-            sock.close()
-        if not der:
-            raise ssl.SSLError("the server showed no certificate")
-        return der
-
-    def _check_pin(self, host: str, port: int) -> None:
-        pinned = self.route.pin(host, port)
-        if pinned is None:
-            if self.route.pins:
-                self._check_trust(host, port)
-            return
-        now = time.monotonic()
+    def _pinned_tunnel(self, host: str, port: int) -> None:
+        """A CONNECT to a host and port the route pins: refused - the TLS
+        in a tunnel is the client's, and no check of the bridge's own on
+        another connection vouches for it (the module's docstring). Said
+        once per host."""
+        key = (_name(host), "pinned")
         with self._lock:
-            if self._pins_ok.get((host, port), 0.0) > now:
-                return
-        got = cert_pin.fingerprint(self._peer_certificate(host, port))
-        if got != pinned:
-            cert_pin.record_mismatch(host, port, got)
-            raise Refused(str(cert_pin.PinMismatch(host, port, pinned, got)))
-        cert_pin.clear_mismatch(host, port)
-        with self._lock:
-            self._pins_ok[(host, port)] = now + PIN_RECHECK
-
-    def _check_trust(self, host: str, port: int) -> None:
-        """Another host than the pinned one, on a route with a pin: the
-        player checks no certificate in a stream to the pinned host, so this
-        host's is checked here (the module's docstring)."""
-        now = time.monotonic()
-        with self._lock:
-            if self._trust_ok.get((host, port), 0.0) > now:
-                return
-            if self._trust_ctx is None:
-                self._trust_ctx = cert_pin.trust_context(self.cafile)
-            ctx = self._trust_ctx
-        sock = self._open(host, port)
-        try:
-            with ctx.wrap_socket(sock, server_hostname=host):
-                pass
-        except ssl.SSLCertVerificationError as e:
-            raise Refused(f"its certificate is not trusted ({e.verify_message or e})") from e
-        finally:
-            sock.close()
-        with self._lock:
-            self._trust_ok[(host, port)] = now + TRUST_RECHECK
+            first = key not in self._said and len(self._said) < _SAID_MAX
+            if first:
+                self._said.add(key)
+        if first:
+            log.warning("net bridge: %s:%s has a pinned certificate - an address that names it "
+                        "in full is not tunnelled to, only its alias is read (the bridge "
+                        "compares the pin on that connection)", _shown(host), port)
+        raise Refused(f"{_shown(host)}:{port} is pinned: only through its alias")
 
     def _checked(self) -> ssl.SSLContext:
         """What an alias's server is checked against where the player would
@@ -1395,7 +1348,8 @@ class Bridge:
                 where = f"{_shown(host)}:{port}"
                 if host.endswith(ALIAS_HOST):
                     raise Refused("an alias is asked for over plain http")
-                self._check_pin(host, port)
+                if self.route.pin(host, port) is not None:
+                    self._pinned_tunnel(host, port)
                 up = self._open(host, port)
                 client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
             else:
@@ -1517,25 +1471,14 @@ def describe(route: Route) -> str:
 
 def checks_pin(source: dict | None, url: str, n: object = None) -> bool:
     """Does the bridge check a certificate *source* pins for the stream at
-    *url* (https, to the pinned host and port)? Then that check is the trust
-    for it, and the player and the recorder are told not to check the chain
-    themselves (see the module's docstring)."""
+    *url* (https, to the pinned host and port)? Then the player and the
+    recorder read it through an alias of the route's bridge, which makes
+    the TLS connection and compares the pin on it, and check every other
+    host's certificate themselves (see the module's docstring)."""
     route = net_route.route_for(source, n)
     where = net_route.url_host(url)
     return (route.active and where is not None and where[0] == "https"
             and route.pin(where[1], where[2]) is not None)
-
-
-def recorder_options(kind: str, address: str, pinned: bool) -> list[str]:
-    """What a recorder (ffmpeg or mpv) going through the bridge at *address*
-    is told in its command line: only that the bridge checks the stream's
-    pinned certificate (*pinned*). The bridge's address - its key in it -
-    goes in the recorder's environment (``recorder_env``), which only this
-    user can read: every account on a Linux computer reads a process's
-    command line, and with the key one could use the bridge."""
-    if not address or not pinned:
-        return []
-    return ["-tls_verify", "0"] if kind == "ffmpeg" else ["--tls-verify=no"]
 
 
 def recorder_env(address: str) -> dict[str, str]:
@@ -1751,19 +1694,25 @@ def hand_over(source: dict | None, url: str, headers: dict[str, str] | None = No
     return Handoff(alias, {**os.environ, **child_env(bridge)}, bridge)
 
 
-def address_for(source: dict | None, url: str, n: object = None) -> str:
-    """The bridge's address for a stream of *source* at *url*, or "" when
+def route_bridge(source: dict | None, url: str, n: object = None) -> Bridge | None:
+    """The route's bridge for a stream of *source* at *url*, or None when
     its route changes nothing there (the player connects as it always did).
     The bridge guards where the stream's connections land as guard_for's."""
     route = net_route.route_for(source, n)
     where = net_route.url_host(url)
     if not route.active or where is None:
-        return ""
+        return None
     scheme, host, port = where
     if not route.bridges(scheme, host, port):
-        return ""
+        return None
     try:
-        return bridge_for(route, policy_for(source, url)).address
+        return bridge_for(route, policy_for(source, url))
     except OSError as e:
         log.warning("net bridge: not started (%s) - the player connects itself", e)
-        return ""
+        return None
+
+
+def address_for(source: dict | None, url: str, n: object = None) -> str:
+    """route_bridge's address (its key in it), "" for none."""
+    bridge = route_bridge(source, url, n)
+    return bridge.address if bridge is not None else ""

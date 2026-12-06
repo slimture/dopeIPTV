@@ -346,6 +346,18 @@ WEB_FILE_OPTIONS = {"demuxer-lavf-o": "", "demuxer-lavf-analyzeduration": "0",
 LOOP_FILE_OPTIONS = {"loop-file": "inf"}
 
 
+def _opened_for(m, address: str) -> str:
+    """What *m* opens for *address*: the address itself, or the bridge's
+    alias apply_stream made for a host whose certificate the source pins
+    (core/nerd.opened_for)."""
+    try:
+        from ..core import nerd
+        return nerd.opened_for(m, address)
+    except Exception as e:
+        log.debug("play: the address opened as it is (%s)", e)
+        return address
+
+
 def rtsp_file_options(url: str | None) -> dict[str, str]:
     """A SAT>IP source's RTSP transport for *url* alone (core/rtsp.py): TCP
     or UDP as the playing source says. {} for every other address, which
@@ -2152,14 +2164,17 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             m["start"] = str(float(start)) if start and start > 1 else "none"
         except Exception:
             pass
+        # What mpv opens: the address, or the bridge's alias for a host
+        # whose certificate the source pins (core/nerd.opened_for).
+        opened = _opened_for(m, source or url)
         try:
-            self._arm_stream_info(m, source or url)
+            self._arm_stream_info(m, opened)
         except Exception as e:
             log.debug("Stream info unavailable: %s", e)
         # Whether it is sound alone - known once mpv lists its tracks.
         # Only read here: the window draws the visualiser for it.
         try:
-            self._ao_arm(m, source or url)
+            self._ao_arm(m, opened)
         except Exception as e:
             log.debug("audio-only check unavailable: %s", e)
         # The loading indicator: from this load's start-file to its
@@ -2172,9 +2187,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         elif rtsp_opts:
             self._own_file_options = load_with_options(m, url, rtsp_opts)
         elif self._loop_this and not source:
-            self._own_file_options = load_with_options(m, url, LOOP_FILE_OPTIONS)
+            self._own_file_options = load_with_options(m, opened, LOOP_FILE_OPTIONS)
         else:
-            m.play(source or url)
+            m.play(opened)
         self.current_url = url
         # Unpause AGAIN, after the load. keep-open=yes pauses mpv when a
         # file ends, and that pause is PLAYER state, not file state: it

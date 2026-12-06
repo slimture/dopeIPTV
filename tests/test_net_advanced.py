@@ -660,13 +660,14 @@ def _bridge_case(servers, tmp_path, pin_right=True):
 
 
 def _recorder(bridge, source, url):
-    """ffmpeg as the recorder runs it through the bridge: its command, and
-    the environment that holds the bridge's address."""
-    pinned = net_bridge.checks_pin(source, url, on())
+    """ffmpeg as the recorder runs it through the bridge: an alias in its
+    command (core/recording.py), the bridge's address in its environment,
+    no TLS option - the bridge makes the TLS connection to the stream's own
+    server, by the pin where the source pins it."""
     import os
     env = {**os.environ, **net_bridge.recorder_env(bridge.address)}
-    return (["ffmpeg", "-loglevel", "error", *net_bridge.recorder_options("ffmpeg", bridge.address, pinned),
-             "-i", url, "-c", "copy", "-f", "null", "-"], env)
+    return (["ffmpeg", "-loglevel", "error", "-i", bridge.alias(url, source),
+             "-c", "copy", "-f", "null", "-"], env)
 
 
 def test_what_the_recorder_is_told_for_the_bridge():
@@ -679,12 +680,17 @@ def test_what_the_recorder_is_told_for_the_bridge():
                                      nerd.Nerd(S(nerd_enabled="false")))
     px = "http://dopeiptv:key@127.0.0.1:5"
     # The bridge's address - its key in it - never in the command line.
-    assert net_bridge.recorder_options("ffmpeg", px, True) == ["-tls_verify", "0"]
-    assert net_bridge.recorder_options("ffmpeg", px, False) == []
-    assert net_bridge.recorder_options("mpv", px, True) == ["--tls-verify=no"]
-    assert net_bridge.recorder_options("mpv", "", True) == []
     assert net_bridge.recorder_env(px) == {"http_proxy": px, "no_proxy": ""}
     assert net_bridge.recorder_env("") == {}
+    # mpv reads the pinned host through an alias and checks every other
+    # host it reaches itself - never told not to (an outside review of
+    # 1.7.1: the bridge's own check of the pin vouched for nothing else).
+    nerd.install(S(nerd_enabled="true"))
+    assert nerd.strict_tls_recorder("mpv", "https://nas.example:8443/s/2.ts", pin,
+                                    pinned=True)[0] == "--tls-verify=yes"
+    loose = {**pin, nerd.TLS_UNCHECKED: "true"}
+    assert nerd.strict_tls_recorder("mpv", "https://nas.example:8443/s/2.ts", loose,
+                                    pinned=True) == ["--tls-verify=no"]
 
 
 def test_ffmpeg_through_the_bridge_http_and_https_with_the_name_kept(servers, tmp_path, at_home):
@@ -750,60 +756,154 @@ def _connect(bridge, target: str, login: str | None = None) -> str:
         return s.recv(4096).split(b"\r\n", 1)[0].decode()
 
 
-def test_another_host_than_the_pinned_one_is_checked_before_its_tunnel(servers, tmp_path, at_home):
-    """The player checks no certificate in a stream to a pinned host, and
-    every connection of that stream comes through the bridge: any other
-    https host is checked there as the player would, and refused when the
-    check fails - only the pinned host goes by its pin."""
+def test_a_pinned_host_is_never_tunnelled_to_and_other_hosts_are_the_clients(
+        servers, tmp_path, at_home):
+    """The TLS inside a tunnel is the client's: the bridge cannot see the
+    certificate there, and a check of its own on another connection says
+    nothing of it. So a pinned host and port is refused a tunnel - its alias
+    is read, the pin compared on that very connection - and every other
+    host is a tunnel whose certificate the client checks itself (an outside
+    review of 1.7.1: the bridge used to probe it once and pass the tunnel)."""
     ca, route, _source, home, other, cdn = _pinned_and_others(servers, tmp_path)
     bridge = net_bridge.Bridge(route, cafile=ca[0])
     try:
-        assert _connect(bridge, f"nas.example:{home.port}").startswith("HTTP/1.1 200")
-        assert _connect(bridge, f"other.example:{other.port}").startswith("HTTP/1.1 502")
-        assert any("other.example" in f and "not trusted" in f for f in bridge.failures)
+        assert _connect(bridge, f"nas.example:{home.port}").startswith("HTTP/1.1 502")
+        assert any("pinned" in f for f in bridge.failures)
+        # Nothing of the bridge's own reached the server: no probe of it.
+        assert home.sni == [] and home.requests == []
+        assert _connect(bridge, f"other.example:{other.port}").startswith("HTTP/1.1 200")
         assert _connect(bridge, f"cdn.example:{cdn.port}").startswith("HTTP/1.1 200")
-        assert cdn.sni == ["cdn.example"]                 # checked for its own name
-        assert _connect(bridge, f"cdn.example:{cdn.port}").startswith("HTTP/1.1 200")
-        assert len(cdn.sni) == 1                          # and then kept a while
+        assert other.sni == [] and cdn.sni == []           # the client's TLS, not the bridge's
         # The pinned host on another port is another host.
-        assert _connect(bridge, f"nas.example:{other.port}").startswith("HTTP/1.1 502")
+        assert _connect(bridge, f"nas.example:{other.port}").startswith("HTTP/1.1 200")
     finally:
         bridge.close()
-    # The system's authorities by default: the test's own is none of them.
-    system = net_bridge.Bridge(route)
+
+
+class _Path:
+    """Someone on the way to a pinned server: the first connection goes on
+    to the real one, every later one gets a certificate of their own -
+    what a check of the bridge's own before the tunnel cannot see."""
+
+    def __init__(self, real_port: int, theirs: tuple[str, str]):
+        self.real_port = real_port
+        self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.ctx.load_cert_chain(*theirs)
+        self.read: list[bytes] = []
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(8)
+        self.port = self.sock.getsockname()[1]
+        self.n = 0
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self):
+        while True:
+            try:
+                c, _ = self.sock.accept()
+            except OSError:
+                return
+            self.n += 1
+            threading.Thread(target=self._one, args=(c, self.n), daemon=True).start()
+
+    def _one(self, c, n):
+        try:
+            if n == 1:
+                up = socket.create_connection(("127.0.0.1", self.real_port))
+                net_bridge.pipe(c, up)
+                up.close()
+                return
+            tls = self.ctx.wrap_socket(c, server_side=True)
+            tls.settimeout(5)
+            self.read.append(tls.recv(4096))
+            tls.close()
+        except OSError:
+            pass
+        finally:
+            c.close()
+
+    def close(self):
+        self.sock.close()
+
+
+def test_the_pin_is_compared_on_every_connection_its_stream_comes_over(servers, tmp_path, at_home):
+    """Each request to a pinned host's alias is a TLS connection the bridge
+    makes and compares the pin on - the first one passed through to the
+    real server says nothing of the next (an outside review of 1.7.1)."""
+    nas_cert = _make_cert(tmp_path, "nas.example", "n")
+    theirs = _make_cert(tmp_path, "nas.example", "x")
+    home = servers(Origin, nas_cert)
+    path = _Path(home.port, theirs)
+    dns = servers(FakeDoh, {"nas.example": ["127.0.0.1"]})
+    source = {"dns": "custom", "dns_url": dns.url,
+              **cert_pin.pin_options("nas.example", path.port, _fp(nas_cert))}
+    route = net_route.route_for(source, on())
+    bridge = net_bridge.Bridge(route)
     try:
-        assert _connect(system, f"cdn.example:{cdn.port}").startswith("HTTP/1.1 502")
+        alias = bridge.alias(f"https://nas.example:{path.port}/live/USER/PASS/1.ts", source)
+        assert urlsplit_host(alias).endswith(".stream.invalid")
+        answers = [_through(bridge, alias) for _ in range(3)]
+        assert answers[0].startswith("HTTP/1.0 200") or answers[0].startswith("HTTP/1.1 200")
+        assert all(a.startswith("HTTP/1.1 502") for a in answers[1:]), answers
+        assert not any(path.read)                          # no request reached them
+        assert home.requests[0]["path"] == "/live/USER/PASS/1.ts"
     finally:
-        system.close()
-    # A route with no pin: the player checks every certificate itself, as before.
-    plain = net_bridge.Bridge(Route(servers=route.servers), cafile=ca[0])
-    try:
-        assert _connect(plain, f"other.example:{other.port}").startswith("HTTP/1.1 200")
-    finally:
-        plain.close()
+        bridge.close()
+        path.close()
+
+
+def urlsplit_host(url: str) -> str:
+    from urllib.parse import urlsplit
+    return urlsplit(url).hostname or ""
+
+
+def _through(bridge, url: str) -> str:
+    """A player's GET of *url* through the bridge: the answer's status line."""
+    with socket.create_connection(("127.0.0.1", bridge.port), timeout=15) as s:
+        s.sendall(f"GET {url} HTTP/1.1\r\nHost: {urlsplit_host(url)}\r\n{_login(bridge)}\r\n".encode())
+        return s.recv(4096).split(b"\r\n", 1)[0].decode()
 
 
 @pytest.mark.parametrize("to, plays", [("other", False), ("cdn", True)])
-def test_a_redirect_from_the_pinned_host_goes_no_further_unchecked(servers, tmp_path, at_home, to, plays):
-    """ffmpeg records the pinned host with -tls_verify 0 through the bridge;
-    the pinned server sends it on to another https host. One whose
-    certificate nobody signed is refused; one an authority signed plays."""
-    if shutil.which("ffmpeg") is None:
-        pytest.skip("no ffmpeg here")
-    ca, route, source, home, other, cdn = _pinned_and_others(servers, tmp_path, redirect_to=to)
-    bridge = net_bridge.Bridge(route, cafile=ca[0])
+def test_a_redirect_from_the_pinned_host_goes_no_further_unchecked(
+        servers, tmp_path, at_home, monkeypatch, to, plays):
+    """The player reads the pinned host through its alias and the server
+    sends it on to another https host, which it reaches through a tunnel
+    and checks itself: one whose certificate nobody signed is refused, one
+    an authority it trusts signed plays."""
     try:
-        cmd, env = _recorder(bridge, source, f"https://nas.example:{home.port}/live/5.ts")
-        r = subprocess.run(cmd, capture_output=True, timeout=60, env=env)
+        import mpv
+        m = mpv.MPV(vo="null", ao="null", terminal=False, keep_open="yes")
+    except Exception as e:
+        pytest.skip(f"libmpv not available: {e}")
+    ca, route, source, home, other, cdn = _pinned_and_others(servers, tmp_path, redirect_to=to)
+    # The test's servers are all on this computer, standing for the home
+    # network (at_home): the source lets its addresses lead there.
+    source = {**source, "home_addresses": True}
+    monkeypatch.setattr(nerd, "ca_file", lambda: ca[0])
+    nerd.install(S(nerd_enabled="true"))
+    try:
+        url = f"https://nas.example:{home.port}/live/5.ts"
+        nerd.apply_stream(m, source, False, url=url)
+        assert m["tls-verify"] is True and m["tls-ca-file"] == ca[0]
+        opened = nerd.opened_for(m, url)
+        assert urlsplit_host(opened).endswith(".stream.invalid")
+        m.command("loadfile", opened)
+        end = time.monotonic() + 20
+        reached = cdn if plays else other
+        while time.monotonic() < end and not (home.requests and (reached.requests or other.sni)):
+            time.sleep(0.1)
         assert home.requests and home.requests[0]["path"] == "/live/5.ts"
+        time.sleep(1)
         if plays:
-            assert r.returncode == 0, r.stderr[-400:]
             assert cdn.requests and cdn.requests[0]["path"] == "/live/5.ts"
         else:
-            assert r.returncode != 0 and other.requests == []
-            assert any("other.example" in f and "not trusted" in f for f in bridge.failures)
+            assert other.requests == []                   # the TLS failed in mpv
     finally:
-        bridge.close()
+        m.terminate()
+        for b in list(net_bridge._bridges.values()):
+            b.close()
+        net_bridge._bridges.clear()
 
 
 def test_real_mpv_plays_through_the_bridge(servers, tmp_path, at_home):
@@ -819,15 +919,24 @@ def test_real_mpv_plays_through_the_bridge(servers, tmp_path, at_home):
     try:
         url = f"https://nas.example:{home.port}/live/3.ts"
         assert nerd.apply_stream(m, source, False, url=url)
-        assert _is_the_bridge(m["http-proxy"]) and m["tls-verify"] is False
-        m.command("loadfile", url)
+        # The pinned host through the bridge's alias, the pin compared on
+        # that connection; mpv checks whatever else it reaches itself.
+        assert _is_the_bridge(m["http-proxy"]) and m["tls-verify"] is True
+        opened = nerd.opened_for(m, url)
+        assert opened != url and urlsplit_host(opened).endswith(".stream.invalid")
+        assert "live" not in opened and str(home.port) not in opened
+        m.command("loadfile", opened)
         end = time.monotonic() + 20
         while time.monotonic() < end and not home.requests:
             time.sleep(0.1)
         assert home.requests and "nas.example" in home.sni
+        assert home.requests[0] == {"path": "/live/3.ts", "host": f"nas.example:{home.port}"}
         # The next stream is not to the pinned host: one on the internet is
         # checked (core/nerd.checks_certificate), one at home as the core does.
+        bridge_now = _bridge_at(m["http-proxy"])
         nerd.apply_stream(m, source, True, url="https://provider.example/live/4.ts")
+        assert nerd.opened_for(m, "https://provider.example/live/4.ts").startswith("https://provider")
+        assert bridge_now.aliases == 0                     # the last one forgotten
         assert m["tls-verify"] is True
         nerd.apply_stream(m, source, True, url="https://192.168.1.5/live/4.ts")
         assert m["tls-verify"] == own
@@ -895,8 +1004,9 @@ def test_a_recording_goes_through_the_bridge(monkeypatch, tmp_path):
     monkeypatch.setattr(recording.RecordingManager, "recorder", staticmethod(lambda: ("mpv", "/usr/bin/mpv")))
     mgr._spawn(dict(pinned, id="m"))
     # What else mpv opens (a segment on another host, through the tunnel)
-    # is the bridge's to check, as before.
-    assert "--tls-verify=no" in calls[-1] and not any(a.startswith("--http-proxy=") for a in calls[-1])
+    # mpv checks itself: the bridge checks only what it makes the TLS of.
+    assert "--tls-verify=yes" in calls[-1] and "--tls-verify=no" not in calls[-1]
+    assert not any(a.startswith("--http-proxy=") for a in calls[-1])
     assert _is_the_bridge(envs[-1]["http_proxy"])
     mgr._spawn(dict(job, id="n"))
     assert "--tls-verify=no" not in calls[-1]

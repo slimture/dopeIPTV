@@ -308,14 +308,18 @@ nothing - while Nerd is off or nothing is set.
   Through a proxy, ffmpeg asks `CONNECT host:port` for https and does TLS
   itself (name intact); plain http comes as an absolute address, sent on
   with `Connection: close` so every request is resolved for its own host.
-  mpv does not check certificates (`tls-verify` is off by default), so for a
-  pinned source the bridge makes a TLS connection of its own before it opens
-  a tunnel and refuses it when the fingerprint differs (rechecked every
-  ten minutes). A newer mpv or ffmpeg is told not to check that stream's
-  chain itself (`checks_pin`), which would cover its redirects and HLS
-  segments on other hosts too - so on a route with a pin the bridge checks
-  every other https host against the system's authorities, for its name,
-  before that tunnel opens, and refuses it when the check fails.
+  The certificate inside a tunnel is the client's TLS, which the bridge
+  cannot read (TLS 1.3 encrypts it), and a check on a connection of the
+  bridge's own says nothing of the tunnel opened after it - whoever is on
+  the way lets the one through and answers the other. So a pinned server
+  is read through an alias, for the player too (`nerd.opened_for`): the
+  bridge makes that TLS connection and compares the fingerprint on it,
+  every time (`Bridge._upstream`), and a CONNECT to the pinned host and
+  port is refused (`_pinned_tunnel`). Every other https host - a redirect,
+  a segment elsewhere - is a tunnel whose certificate the player checks
+  itself (`tls-verify` on for such a stream). An address on the pinned
+  server written out in full in a playlist or a redirect therefore does
+  not play.
 - **Not covered**: rtmp / rtsp / udp streams and multiview cells use the
   system's resolver; names only the home network knows are never sent to a
   public DNS; a custom DoH server's own name is resolved by the system (the

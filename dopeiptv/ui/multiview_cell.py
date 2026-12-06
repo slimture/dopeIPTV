@@ -511,12 +511,14 @@ class _MultiviewCell(QWidget):
             except Exception as e:
                 log.debug("multiview: Nerd's stream options not set: %s", e)
             # A SAT>IP source's RTSP transport, for this stream alone.
-            from ..media.embedded import load_with_options, rtsp_file_options
+            from ..media.embedded import _opened_for, load_with_options, rtsp_file_options
             opts = rtsp_file_options(url)
             if opts:
                 load_with_options(m, url, opts)
             else:
-                m.play(url)
+                # The bridge's alias for a host whose certificate the source
+                # pins (core/nerd.opened_for), else the address itself.
+                m.play(_opened_for(m, url))
         except Exception as e:
             log.warning("multiview cell play failed: %s: %s",
                         type(e).__name__, e)
