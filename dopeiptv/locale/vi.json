@@ -3656,7 +3656,7 @@
   "strm_export_row": "Phim lẻ và phim bộ dạng tệp",
   "strm_export_btn": "Xuất thành tệp .strm…",
   "strm_title": "Xuất thành tệp .strm",
-  "strm_note": "Phim lẻ và phim bộ của bạn dưới dạng tệp .strm mà máy chủ đa phương tiện thêm vào thư viện. Mỗi tệp phát qua chế độ máy chủ của dopeIPTV trên máy tính này, nên chế độ đó phải bật và phục vụ nguồn. Các tệp chứa địa chỉ danh sách phát của chế độ máy chủ và mã thông báo của nó: ai đọc được chúng đều có thể xem qua đó từ mạng gia đình.",
+  "strm_note": "Phim lẻ và phim bộ của bạn dưới dạng tệp .strm mà máy chủ đa phương tiện thêm vào thư viện. Mỗi tệp phát qua chế độ máy chủ của dopeIPTV trên máy tính này, nên chế độ đó phải bật và phục vụ nguồn.",
   "strm_source": "Nguồn",
   "strm_no_source": "Không có nguồn nào có phim lẻ hoặc phim bộ để xuất.",
   "strm_server_off": "Chế độ máy chủ đang tắt. Các tệp chỉ phát khi chế độ này bật và phục vụ nguồn này.",
@@ -3672,5 +3672,11 @@
   "strm_failed": "Không thể ghi các tệp .strm.",
   "strm_busy": "Đang có một lần xuất.",
   "strm_stopped": "Đã dừng xuất.",
-  "srv_state_file": "một phim hoặc một tập, đang đọc từ nhà cung cấp"
+  "srv_state_file": "một phim hoặc một tập, đang đọc từ nhà cung cấp",
+  "strm_key_note": "Các tệp mang một khóa riêng mở các tựa đã xuất qua chế độ máy chủ: ai đọc được chúng đều có thể phát các tựa đó từ mạng gia đình. \"Quên khóa của tệp .strm\" trong cài đặt chế độ máy chủ khiến mọi tệp ngừng hoạt động.",
+  "strm_forget": "Quên khóa của tệp .strm",
+  "strm_forget_hint": "Mọi tệp .strm đã xuất sẽ ngừng phát cho đến khi lần xuất tiếp theo ghi khóa mới.",
+  "strm_forget_ask": "Quên khóa? Mọi tệp .strm đã xuất sẽ ngừng phát cho đến khi bạn xuất lại.",
+  "strm_forget_yes": "Quên khóa",
+  "strm_forgotten": "Đã quên: các tệp đã xuất ngừng phát."
 }

@@ -3656,7 +3656,7 @@
   "strm_export_row": "Filmer och serier som filer",
   "strm_export_btn": "Exportera som .strm-filer…",
   "strm_title": "Exportera som .strm-filer",
-  "strm_note": "Dina filmer och serier som .strm-filer som en mediaserver lägger till i sitt bibliotek. Var och en spelas genom dopeIPTV:s serverläge på den här datorn, så det måste vara på och servera källan. Filerna innehåller serverlägets spellisteadress och dess token: den som kan läsa dem kan titta genom den från hemnätverket.",
+  "strm_note": "Dina filmer och serier som .strm-filer som en mediaserver lägger till i sitt bibliotek. Var och en spelas genom dopeIPTV:s serverläge på den här datorn, så det måste vara på och servera källan.",
   "strm_source": "Källa",
   "strm_no_source": "Det finns ingen källa med filmer eller serier att exportera.",
   "strm_server_off": "Serverläget är av. Filerna spelas bara medan det är på och serverar den här källan.",
@@ -3672,5 +3672,11 @@
   "strm_failed": ".strm-filerna kunde inte skrivas.",
   "strm_busy": "En export pågår redan.",
   "strm_stopped": "Exporten stoppades.",
-  "srv_state_file": "en film eller ett avsnitt, läses från leverantören"
+  "srv_state_file": "en film eller ett avsnitt, läses från leverantören",
+  "strm_key_note": "Filerna har en egen nyckel som öppnar de exporterade titlarna genom serverläget: den som kan läsa dem kan spela titlarna från hemnätverket. ”Glöm .strm-filernas nyckel” i serverlägets inställningar får varje fil att sluta fungera.",
+  "strm_forget": "Glöm .strm-filernas nyckel",
+  "strm_forget_hint": "Ingen exporterad .strm-fil spelas förrän nästa export skriver en ny nyckel.",
+  "strm_forget_ask": "Glömma nyckeln? Ingen exporterad .strm-fil spelas förrän du exporterar igen.",
+  "strm_forget_yes": "Glöm nyckeln",
+  "strm_forgotten": "Glömd: de exporterade filerna slutar spelas."
 }

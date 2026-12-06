@@ -117,6 +117,22 @@ class HeadlessHost:
         with self._lock:
             return catalogue_filters(self.settings, pid, mode)
 
+    def strm_keys(self) -> dict[str, str]:
+        """The .strm files' keys as kept (their hashes), read again from
+        the file: the window may have exported or forgotten them meanwhile."""
+        from .core import strm_served
+        with self._lock:
+            try:
+                self.settings.sync()
+            except Exception as e:
+                log.debug("server: the settings not read again: %s", e)
+            return strm_served.read_keys(self.settings)
+
+    def forget_strm(self) -> None:
+        from .core import strm_served
+        with self._lock:
+            strm_served.forget(self.settings)
+
     def app_use(self, pid: str) -> tuple[int, list[str]]:
         """The connections this computer's recordings hold to *pid*: the
         restream counts them before it opens one for a device."""

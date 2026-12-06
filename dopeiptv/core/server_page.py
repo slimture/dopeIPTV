@@ -42,6 +42,7 @@ from .phone_page import _js_literal, _sha, css_vars
 #: The words the page shows (i18n keys, as the server passes them).
 WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shared",
          "srv_state_streaming", "srv_state_connecting", "srv_state_reconnecting", "srv_state_file",
+         "strm_forget", "strm_forget_hint", "strm_forget_ask", "strm_forget_yes", "strm_forgotten",
          "srv_addresses", "srv_addr_tuner", "srv_addr_tuner_hint", "srv_addr_guide",
          "srv_addr_playlist", "problem_copy", "problem_copied", "settings_title",
          "nerd_remote_port", "srv_port_hint", "srv_tuners", "srv_tuners_hint", "srv_sources",
@@ -153,6 +154,8 @@ _HTML = """<!doctype html>
       <div class="row"><div class="what"><b id="lAdult"></b><small id="lAdultHint"></small></div>
         <label class="check"><input type="checkbox" id="adult"></label></div>
       <div class="row end"><span class="note" id="savedNote" hidden></span><button class="btn primary" id="save"></button></div>
+      <div class="row"><div class="what"><b id="lStrm"></b><small id="lStrmHint"></small></div>
+        <span class="note" id="strmNote" hidden></span><button class="btn" id="strmForget"></button></div>
     </div>
   </section>
   <section><h2 id="hStart"></h2>
@@ -501,6 +504,15 @@ async function pairEnd() {
 }
 
 let pollTimer = null;
+
+async function forgetStrm() {
+  if (!confirm(W.strm_forget_ask)) return;
+  try {
+    await api("api/forget_strm", {});
+    $("strmNote").textContent = W.strm_forgotten; $("strmNote").hidden = false;
+  } catch (e) { banner(W.srv_offline); }
+}
+
 async function poll() {
   if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
   try { showStatus(await api("api/status")); banner(""); }
@@ -545,6 +557,9 @@ function init() {
   $("hAsk").textContent = W.srv_ask_title; $("lAskCode").textContent = W.srv_ask_code;
   $("lAskHow").textContent = W.srv_ask_how; $("askAgain").textContent = W.srv_ask_again;
   $("askAgain").addEventListener("click", ask);
+  $("lStrm").textContent = W.strm_forget; $("lStrmHint").textContent = W.strm_forget_hint;
+  $("strmForget").textContent = W.strm_forget_yes;
+  $("strmForget").addEventListener("click", forgetStrm);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && started) poll(); });
   start();
 }

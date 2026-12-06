@@ -11,6 +11,12 @@ a time; what it did said when it ends. Only what the source's lists show,
 as server mode hands a title out (services/share.kept_out with its
 "channels for adults"): the window's thread reads which categories and
 rows are hidden or locked, the worker the lists.
+
+The files carry a key of their own (core/strm_served.py: never server
+mode's playlist token), the folder's own from an export before while its
+hash is kept, else a new one (``_strm_key``); said once, before the first
+export, that whoever can read the files can play those titles through
+server mode from home (``TOLD``).
 """
 from __future__ import annotations
 
@@ -26,6 +32,11 @@ from ..i18n import tr
 from . import file_pick, message_box
 from .notices import activity
 from .theme import P
+
+
+#: The household's: said once that the files open their titles to whoever
+#: can read them.
+TOLD = "nerd_strm_told"
 
 
 class _StrmMixin:
@@ -125,19 +136,33 @@ class _StrmMixin:
         folder = file_pick.folder(parent, tr("strm_pick_folder"))
         if not folder:
             return
+        if str(self.settings.value(TOLD, "") or "") != "true":
+            message_box.information(parent, tr("strm_title"), tr("strm_key_note"))
+            self.settings.setValue(TOLD, "true")
         self._strm_start(pl, folder, films.isChecked(), series.isChecked())
 
-    def _strm_base(self) -> tuple[str, str]:
-        """(the way to server mode from the home network, its playlist
-        token) as a .strm file's address takes them."""
+    def _strm_base(self) -> str:
+        """The way to server mode from the home network, as a .strm file's
+        address takes it."""
         from ..core.remote_api import lan_addresses
         from ..services.home_server import read_config
-        cfg = read_config(self.settings)
         srv = getattr(self, "_home", None)
         if srv is not None:
-            return srv.base(), cfg.token
+            return srv.base()
         ip = (lan_addresses() or ["127.0.0.1"])[0]
-        return f"http://{ip}:{cfg.port}", cfg.token
+        return f"http://{ip}:{read_config(self.settings).port}"
+
+    def _strm_key(self, folder: str) -> tuple[str, str]:
+        """(export id, key) for the files in *folder*: those they carry while
+        their key's hash is kept - the files go on working -, else new, its
+        hash kept (core/strm_served.py)."""
+        from ..core import strm_export, strm_served
+        held = strm_export.read_export(folder)
+        if held is not None and strm_served.key_for(self.settings, *held):
+            return held
+        export_id, key = strm_served.new_export_id(), strm_served.new_key()
+        strm_served.keep_key(self.settings, export_id, key)
+        return export_id, key
 
     def _strm_keep(self, pid: str) -> Callable[[Any], Callable[[str, dict], bool]]:
         """Which rows of source *pid* are exported - as server mode hands a
@@ -167,7 +192,8 @@ class _StrmMixin:
     def _strm_start(self, pl: dict, folder: str, films: bool, series: bool) -> None:
         from ..core import strm_export
         from ..services import vod_serve
-        base, token = self._strm_base()
+        base = self._strm_base()
+        export_id, token = self._strm_key(folder)
         pid = str(pl["id"])
         keep_of = self._strm_keep(pid)
         holder: dict[str, Any] = {}
@@ -185,7 +211,8 @@ class _StrmMixin:
             def addr(kind: str, ident: str, ext: str, sid: str) -> str:
                 return vod_serve.address(base, token, pid, kind, ident, ext, sid)
             export = strm_export.Export(folder, pid, client, addr, keep_of(client),
-                                        films=films, series=series, progress=progress)
+                                        films=films, series=series, progress=progress,
+                                        export=(export_id, token))
             holder["export"] = export
             try:
                 return export.run()

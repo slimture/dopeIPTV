@@ -3656,7 +3656,7 @@
   "strm_export_row": "Film dan serial sebagai berkas",
   "strm_export_btn": "Ekspor sebagai berkas .strm…",
   "strm_title": "Ekspor sebagai berkas .strm",
-  "strm_note": "Film dan serial Anda sebagai berkas .strm yang ditambahkan server media ke pustakanya. Masing-masing diputar melalui mode server dopeIPTV di komputer ini, jadi mode itu harus aktif dan menyajikan sumbernya. Berkas berisi alamat daftar putar mode server beserta tokennya: siapa pun yang dapat membacanya dapat menonton melaluinya dari jaringan rumah.",
+  "strm_note": "Film dan serial Anda sebagai berkas .strm yang ditambahkan server media ke pustakanya. Masing-masing diputar melalui mode server dopeIPTV di komputer ini, jadi mode itu harus aktif dan menyajikan sumbernya.",
   "strm_source": "Sumber",
   "strm_no_source": "Tidak ada sumber dengan film atau serial untuk diekspor.",
   "strm_server_off": "Mode server mati. Berkas hanya dapat diputar selama mode itu aktif dan menyajikan sumber ini.",
@@ -3672,5 +3672,11 @@
   "strm_failed": "Berkas .strm tidak dapat ditulis.",
   "strm_busy": "Ekspor sedang berjalan.",
   "strm_stopped": "Ekspor dihentikan.",
-  "srv_state_file": "film atau episode, dibaca dari penyedia"
+  "srv_state_file": "film atau episode, dibaca dari penyedia",
+  "strm_key_note": "Berkas membawa kunci sendiri yang membuka judul yang diekspor melalui mode server: siapa pun yang dapat membacanya dapat memutar judul itu dari jaringan rumah. \"Lupakan kunci berkas .strm\" di setelan mode server membuat semua berkas berhenti berfungsi.",
+  "strm_forget": "Lupakan kunci berkas .strm",
+  "strm_forget_hint": "Setiap berkas .strm yang diekspor berhenti diputar hingga ekspor berikutnya menulis kunci baru.",
+  "strm_forget_ask": "Lupakan kunci? Setiap berkas .strm yang diekspor berhenti diputar sampai Anda mengekspor lagi.",
+  "strm_forget_yes": "Lupakan kunci",
+  "strm_forgotten": "Dilupakan: berkas yang diekspor berhenti diputar."
 }

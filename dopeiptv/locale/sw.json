@@ -3656,7 +3656,7 @@
   "strm_export_row": "Filamu na mfululizo kama faili",
   "strm_export_btn": "Hamisha kama faili za .strm…",
   "strm_title": "Hamisha kama faili za .strm",
-  "strm_note": "Filamu na mfululizo wako kama faili za .strm ambazo seva ya midia huongeza kwenye maktaba yake. Kila moja huchezwa kupitia hali ya seva ya dopeIPTV kwenye kompyuta hii, kwa hivyo lazima iwe imewashwa na kutoa chanzo hicho. Faili zina anwani ya orodha ya hali ya seva na tokeni yake: yeyote anayeweza kuzisoma anaweza kutazama kupitia hiyo kutoka mtandao wa nyumbani.",
+  "strm_note": "Filamu na mfululizo wako kama faili za .strm ambazo seva ya midia huongeza kwenye maktaba yake. Kila moja huchezwa kupitia hali ya seva ya dopeIPTV kwenye kompyuta hii, kwa hivyo lazima iwe imewashwa na kutoa chanzo hicho.",
   "strm_source": "Chanzo",
   "strm_no_source": "Hakuna chanzo chenye filamu au mfululizo wa kuhamisha.",
   "strm_server_off": "Hali ya seva imezimwa. Faili huchezwa tu ikiwa imewashwa na inatoa chanzo hiki.",
@@ -3672,5 +3672,11 @@
   "strm_failed": "Faili za .strm hazikuweza kuandikwa.",
   "strm_busy": "Uhamishaji tayari unaendelea.",
   "strm_stopped": "Uhamishaji umesimamishwa.",
-  "srv_state_file": "filamu au kipindi, kinasomwa kutoka kwa mtoa huduma"
+  "srv_state_file": "filamu au kipindi, kinasomwa kutoka kwa mtoa huduma",
+  "strm_key_note": "Faili zina ufunguo wake ambao hufungua mada zilizohamishwa kupitia hali ya seva: yeyote anayeweza kuzisoma anaweza kucheza mada hizo kutoka mtandao wa nyumbani. \"Sahau ufunguo wa faili za .strm\" katika mipangilio ya hali ya seva hufanya kila faili iache kufanya kazi.",
+  "strm_forget": "Sahau ufunguo wa faili za .strm",
+  "strm_forget_hint": "Kila faili ya .strm iliyohamishwa huacha kucheza hadi uhamishaji unaofuata uandike ufunguo mpya.",
+  "strm_forget_ask": "Sahau ufunguo? Kila faili ya .strm iliyohamishwa itaacha kucheza hadi uhamishe tena.",
+  "strm_forget_yes": "Sahau ufunguo",
+  "strm_forgotten": "Imesahaulika: faili zilizohamishwa zinaacha kucheza."
 }

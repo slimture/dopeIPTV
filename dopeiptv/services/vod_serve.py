@@ -2,8 +2,9 @@
 reads (core/strm_export.py writes them): Jellyfin, Emby or Kodi plays a
 title through dopeIPTV, never from the provider's address with its login.
 
-Two addresses, under the playlist's token as the restream's are
-(services/home_server.py checks it first):
+Two addresses, opened by the .strm files' own key alone - never the
+playlist's token (core/strm_served.py; services/home_server.py compares it
+first, and that key opens nothing else):
 
 - ``/vod/<source>/m/<film id>.<ext>``
 - ``/vod/<source>/e/<series id>/<episode id>.<ext>``
@@ -195,7 +196,7 @@ def address(base: str, token: str, pid: str, kind: str, ident: str, ext: str,
             series: str = "") -> str:
     """The address a media server's .strm file plays a film (*kind* "m")
     or an episode ("e", of *series*) at: server mode's own, *base* the way
-    to it (http://<address>:<port>), under the playlist's *token*."""
+    to it (http://<address>:<port>), under *token* - the files' own key."""
     from urllib.parse import quote
     part = f"e/{quote(series, safe='')}" if kind == "e" else "m"
     return (f"{base}/vod/{quote(pid, safe='')}/{part}/{quote(ident, safe='')}."
@@ -209,14 +210,11 @@ def address_of(client: Any, kind: str, ident: str, ext: str) -> str:
     return str(client.episode_url(ident, ext) or "")
 
 
-def serve(handler: Any, server: Any, path: str, method: str) -> None:
-    """Answer *path* (a /vod/ address, its token checked) on *handler*."""
+def serve(handler: Any, server: Any, path: str, method: str, export: str = "") -> None:
+    """Answer *path* (a /vod/ address; its key, export *export*'s, its Host
+    and that no web page asks, checked) on *handler*."""
     from ..core import nerd, offline
     from ..core.dvr_ingest import _hard_close, open_for
-    from ..core.home_gate import cross_site
-    if cross_site(handler.headers):
-        handler._text(403, "not for a web page")
-        return
     asked = parse(path)
     pl = server.source(asked[0]) if asked is not None else None
     if asked is None or pl is None:

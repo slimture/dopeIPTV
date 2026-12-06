@@ -19,7 +19,8 @@ asked here, so the three cannot drift apart:
 * through what - a request a proxy says it forwarded is not this
   computer's own, whatever address it comes from (``forwarded``);
 * with what - the token, compared in constant time with every token that
-  opens the door (``given_token``, ``token_ok``), a wrong one counted
+  opens the door (``given_token``, ``token_ok``; a token kept only as its
+  hash, the .strm files' keys, ``hashed_token``), a wrong one counted
   towards the shut-out, never this computer's nor a web page's
   (``wrong_token``).
 
@@ -28,6 +29,7 @@ these.
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
 import ipaddress
 import threading
@@ -251,6 +253,21 @@ def token_ok(given: str, *tokens: str) -> bool:
         if t:
             ok |= hmac.compare_digest(got, t.encode("utf-8"))
     return ok
+
+
+def hashed_token(given: str, hashes: Mapping[str, str]) -> str | None:
+    """Which of *hashes* (a name -> the SHA-256 hex of its token: a token
+    kept only as its hash - the .strm files' keys, core/strm_served.py)
+    *given* is, compared in constant time with every one of them; None for
+    none, and for an empty token."""
+    if not given:
+        return None
+    got = hashlib.sha256(given.encode("utf-8", "replace")).hexdigest().encode("ascii")
+    found = None
+    for name, want in hashes.items():
+        if hmac.compare_digest(got, str(want).encode("ascii", "replace")) and found is None:
+            found = name
+    return found
 
 
 def wrong_token(limiter: RateLimiter, who: str, headers: Any, *, here: bool,

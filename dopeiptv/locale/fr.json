@@ -3656,7 +3656,7 @@
   "strm_export_row": "Films et séries en fichiers",
   "strm_export_btn": "Exporter en fichiers .strm…",
   "strm_title": "Exporter en fichiers .strm",
-  "strm_note": "Vos films et séries en fichiers .strm qu'un serveur multimédia ajoute à sa bibliothèque. Chacun se lit via le mode serveur de dopeIPTV sur cet ordinateur, qui doit donc être activé et servir la source. Les fichiers contiennent l'adresse de la playlist du mode serveur et son jeton : quiconque peut les lire peut regarder par ce biais depuis le réseau domestique.",
+  "strm_note": "Vos films et séries en fichiers .strm qu'un serveur multimédia ajoute à sa bibliothèque. Chacun se lit via le mode serveur de dopeIPTV sur cet ordinateur, qui doit donc être activé et servir la source.",
   "strm_source": "Source",
   "strm_no_source": "Aucune source ne contient de films ou de séries à exporter.",
   "strm_server_off": "Le mode serveur est désactivé. Les fichiers ne se lisent que lorsqu'il est activé et sert cette source.",
@@ -3672,5 +3672,11 @@
   "strm_failed": "Les fichiers .strm n'ont pas pu être écrits.",
   "strm_busy": "Une exportation est déjà en cours.",
   "strm_stopped": "L'exportation a été arrêtée.",
-  "srv_state_file": "un film ou un épisode, lu chez le fournisseur"
+  "srv_state_file": "un film ou un épisode, lu chez le fournisseur",
+  "strm_key_note": "Les fichiers portent une clé qui leur est propre et qui ouvre les titres exportés via le mode serveur : quiconque peut les lire peut lire ces titres depuis le réseau domestique. « Oublier la clé des fichiers .strm » dans les réglages du mode serveur rend chaque fichier inutilisable.",
+  "strm_forget": "Oublier la clé des fichiers .strm",
+  "strm_forget_hint": "Aucun fichier .strm exporté ne se lit plus jusqu'à ce que la prochaine exportation écrive une nouvelle clé.",
+  "strm_forget_ask": "Oublier la clé ? Aucun fichier .strm exporté ne se lira plus tant que vous n'aurez pas exporté à nouveau.",
+  "strm_forget_yes": "Oublier la clé",
+  "strm_forgotten": "Oubliée : les fichiers exportés ne se lisent plus."
 }

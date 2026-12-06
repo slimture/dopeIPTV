@@ -3656,7 +3656,7 @@
   "strm_export_row": "Películas y series como archivos",
   "strm_export_btn": "Exportar como archivos .strm…",
   "strm_title": "Exportar como archivos .strm",
-  "strm_note": "Tus películas y series como archivos .strm que un servidor multimedia añade a su biblioteca. Cada uno se reproduce a través del modo servidor de dopeIPTV en este equipo, así que debe estar activado y servir la fuente. Los archivos contienen la dirección de la lista del modo servidor y su token: quien pueda leerlos puede ver a través de él desde la red doméstica.",
+  "strm_note": "Tus películas y series como archivos .strm que un servidor multimedia añade a su biblioteca. Cada uno se reproduce a través del modo servidor de dopeIPTV en este equipo, así que debe estar activado y servir la fuente.",
   "strm_source": "Fuente",
   "strm_no_source": "No hay ninguna fuente con películas o series para exportar.",
   "strm_server_off": "El modo servidor está desactivado. Los archivos solo se reproducen mientras esté activado y sirva esta fuente.",
@@ -3672,5 +3672,11 @@
   "strm_failed": "No se pudieron escribir los archivos .strm.",
   "strm_busy": "Ya hay una exportación en curso.",
   "strm_stopped": "Se detuvo la exportación.",
-  "srv_state_file": "una película o un episodio, leído del proveedor"
+  "srv_state_file": "una película o un episodio, leído del proveedor",
+  "strm_key_note": "Los archivos llevan una clave propia que abre los títulos exportados a través del modo servidor: quien pueda leerlos puede reproducir esos títulos desde la red doméstica. «Olvidar la clave de los archivos .strm» en los ajustes del modo servidor hace que todos dejen de funcionar.",
+  "strm_forget": "Olvidar la clave de los archivos .strm",
+  "strm_forget_hint": "Ningún archivo .strm exportado se reproduce hasta que la próxima exportación escriba una clave nueva.",
+  "strm_forget_ask": "¿Olvidar la clave? Ningún archivo .strm exportado se reproducirá hasta que vuelvas a exportar.",
+  "strm_forget_yes": "Olvidar la clave",
+  "strm_forgotten": "Olvidada: los archivos exportados dejan de reproducirse."
 }

@@ -1,9 +1,11 @@
 """A source's films and series as .strm files for Jellyfin, Emby and Kodi.
 
 Each file holds one address: server mode's own for the title on this
-computer (services/vod_serve.py, under the playlist's token) - never the
-provider's address with its login - so the media server plays through
-dopeIPTV, and the account's connections are counted as the app's own.
+computer (services/vod_serve.py), under the files' own key
+(core/strm_served.py: never the playlist's token, kept in the manifest
+for the next export) - never the provider's address with its login - so
+the media server plays through dopeIPTV, and the account's connections are
+counted as the app's own.
 
 The folder picked gets, in the layout the media servers read::
 
@@ -181,10 +183,9 @@ def _parts_of(rel: Any) -> tuple[str, ...] | None:
     return parts
 
 
-def read_manifest(root: str) -> dict[str, dict[str, set[tuple[str, ...]]]]:
-    """The folder's manifest: per source id, the files and folders written
-    ({"files": {parts}, "dirs": {parts}}) - read as from outside: bounded,
-    no link followed, each path checked; {} for none or one damaged."""
+def _raw_manifest(root: str) -> dict:
+    """The folder's manifest as JSON - read as from outside: bounded, no
+    link followed; {} for none or one damaged."""
     from . import safe_json
     try:
         fd = os.open(os.path.join(root, MANIFEST), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
@@ -204,7 +205,30 @@ def read_manifest(root: str) -> dict[str, dict[str, set[tuple[str, ...]]]]:
         data = safe_json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError, RecursionError):
         return {}
-    sources = data.get("sources") if isinstance(data, dict) else None
+    return data if isinstance(data, dict) else {}
+
+
+def read_export(root: str) -> tuple[str, str] | None:
+    """(export id, key) the folder's files carry (core/strm_served.py), or
+    None for a folder no export wrote or a manifest that says another
+    shape of it."""
+    from . import strm_served
+    ex = _raw_manifest(root).get("export")
+    if not isinstance(ex, dict):
+        return None
+    eid, key = ex.get("id"), ex.get("key")
+    if (isinstance(eid, str) and re.fullmatch(r"[0-9a-f]{16}", eid)
+            and strm_served.valid_key(key)):
+        return eid, str(key)
+    return None
+
+
+def read_manifest(root: str) -> dict[str, dict[str, set[tuple[str, ...]]]]:
+    """The folder's manifest: per source id, the files and folders written
+    ({"files": {parts}, "dirs": {parts}}) - read as from outside: bounded,
+    no link followed, each path checked; {} for none or one damaged."""
+    data = _raw_manifest(root)
+    sources = data.get("sources")
     out: dict[str, dict[str, set[tuple[str, ...]]]] = {}
     for pid, entry in (sources.items() if isinstance(sources, dict) else ()):
         if not isinstance(entry, dict) or not isinstance(pid, str) or len(pid) > 128:
@@ -220,11 +244,17 @@ def read_manifest(root: str) -> dict[str, dict[str, set[tuple[str, ...]]]]:
     return out
 
 
-def _write_manifest(root: str, manifest: dict[str, dict[str, set[tuple[str, ...]]]]) -> None:
-    data = {"app": "dopeIPTV", "version": MANIFEST_VERSION,
-            "sources": {pid: {"files": sorted(_rel(p) for p in e["files"]),
-                              "dirs": sorted(_rel(p) for p in e["dirs"])}
-                        for pid, e in manifest.items()}}
+def _write_manifest(root: str, manifest: dict[str, dict[str, set[tuple[str, ...]]]],
+                    export: tuple[str, str] | None = None) -> None:
+    data: dict[str, Any] = {
+        "app": "dopeIPTV", "version": MANIFEST_VERSION,
+        "sources": {pid: {"files": sorted(_rel(p) for p in e["files"]),
+                          "dirs": sorted(_rel(p) for p in e["dirs"])}
+                    for pid, e in manifest.items()}}
+    if export is not None:
+        # The key the files carry: a later export takes it again while
+        # its hash is kept (core/strm_served.py).
+        data["export"] = {"id": export[0], "key": export[1]}
     body = json.dumps(data, ensure_ascii=False, indent=1).encode("utf-8")
     path = os.path.join(root, MANIFEST)
     tmp = path + ".part"
@@ -369,8 +399,11 @@ class Export:
 
     def __init__(self, root: str, pid: str, client: Any, address: Address, keep: Keep,
                  films: bool = True, series: bool = True,
-                 progress: Progress | None = None, pause: float = SERIES_PAUSE_S) -> None:
+                 progress: Progress | None = None, pause: float = SERIES_PAUSE_S,
+                 export: tuple[str, str] | None = None) -> None:
         self.root, self.pid, self.client = root, str(pid), client
+        #: (export id, key) the files carry - kept in the manifest.
+        self.export = export
         self.address, self.keep = address, keep
         self.films, self.series = films, series
         self.progress = progress or (lambda _d, _t, _w: None)
@@ -468,7 +501,7 @@ class Export:
                 folder.remove_dir(parts)
         still = {d for d in dirs if folder.inside(d) and os.path.isdir(folder.inside(d) or "")}
         manifest[self.pid] = {"files": written | kept, "dirs": still}
-        _write_manifest(folder.root, manifest)
+        _write_manifest(folder.root, manifest, self.export)
         log.info("strm: %d written, %d as they were, %d removed, %d left alone, %d series not "
                  "read", out.written, out.unchanged, out.removed, out.skipped, failed)
         return out

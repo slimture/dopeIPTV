@@ -897,8 +897,11 @@ Server for the home, off by default; `dopeiptv --server` without a window,
   into TS by ffmpeg (one connection, ffmpeg's).
 - **Films and episodes** (`services/vod_serve.py`): `/vod/<source>/m/<id>.<ext>`
   and `/vod/<source>/e/<series>/<episode>.<ext>`, what the .strm files
-  `core/strm_export.py` writes point at - under the playlist's token, a
-  home name in Host, no web page; only a title the served source's lists
+  `core/strm_export.py` writes point at - under the files' own key
+  (`core/strm_served.py`: one per export folder, kept as its hash; the
+  playlist's token does not open them nor the key anything else; "Forget
+  the .strm files' key" makes every file stop working until the next
+  export), a home name in Host, no web page; only a title the served source's lists
   show (the host's `catalogue_filters`); the provider's answer handed on as
   it comes, a range passed on, no video refused. Each read holds a
   connection counted with the channels (`Restreamer.hold`): in the tuners,

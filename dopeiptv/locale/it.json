@@ -3656,7 +3656,7 @@
   "strm_export_row": "Film e serie come file",
   "strm_export_btn": "Esporta come file .strm…",
   "strm_title": "Esporta come file .strm",
-  "strm_note": "I tuoi film e serie come file .strm che un media server aggiunge alla sua libreria. Ognuno si riproduce tramite la modalità server di dopeIPTV su questo computer, che deve quindi essere attiva e servire la fonte. I file contengono l'indirizzo della playlist della modalità server e il suo token: chiunque possa leggerli può guardare attraverso di essa dalla rete di casa.",
+  "strm_note": "I tuoi film e serie come file .strm che un media server aggiunge alla sua libreria. Ognuno si riproduce tramite la modalità server di dopeIPTV su questo computer, che deve quindi essere attiva e servire la fonte.",
   "strm_source": "Fonte",
   "strm_no_source": "Non c'è nessuna fonte con film o serie da esportare.",
   "strm_server_off": "La modalità server è disattivata. I file si riproducono solo mentre è attiva e serve questa fonte.",
@@ -3672,5 +3672,11 @@
   "strm_failed": "Non è stato possibile scrivere i file .strm.",
   "strm_busy": "È già in corso un'esportazione.",
   "strm_stopped": "L'esportazione è stata interrotta.",
-  "srv_state_file": "un film o un episodio, letto dal fornitore"
+  "srv_state_file": "un film o un episodio, letto dal fornitore",
+  "strm_key_note": "I file portano una chiave propria che apre i titoli esportati tramite la modalità server: chiunque possa leggerli può riprodurre quei titoli dalla rete di casa. «Dimentica la chiave dei file .strm» nelle impostazioni della modalità server smette di farli funzionare tutti.",
+  "strm_forget": "Dimentica la chiave dei file .strm",
+  "strm_forget_hint": "Nessun file .strm esportato si riproduce finché la prossima esportazione non scrive una nuova chiave.",
+  "strm_forget_ask": "Dimenticare la chiave? Nessun file .strm esportato si riprodurrà finché non esporti di nuovo.",
+  "strm_forget_yes": "Dimentica la chiave",
+  "strm_forgotten": "Dimenticata: i file esportati non si riproducono più."
 }

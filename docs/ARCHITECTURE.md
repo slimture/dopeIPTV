@@ -125,6 +125,7 @@ dopeiptv/
                        episode a device reads counted with them (hold)
     strm_export.py     A source's films and series as .strm files for a media
                        server, pointing at server mode; its folder's manifest
+    strm_served.py     What the .strm files open: their own key, kept as its hash
     hdhr.py            Server mode as an HDHomeRun tuner: discover, lineup,
                        device.xml, the UDP 65001 answer
     server_page.py     Server mode's page in a browser (HTML/CSS/JS in one, a

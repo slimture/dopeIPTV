@@ -3656,7 +3656,7 @@
   "strm_export_row": "Films en series als bestanden",
   "strm_export_btn": "Exporteren als .strm-bestanden…",
   "strm_title": "Exporteren als .strm-bestanden",
-  "strm_note": "Je films en series als .strm-bestanden die een mediaserver aan zijn bibliotheek toevoegt. Elk speelt af via de servermodus van dopeIPTV op deze computer, die dus aan moet staan en de bron moet aanbieden. De bestanden bevatten het afspeellijstadres van de servermodus en zijn token: wie ze kan lezen, kan er vanaf het thuisnetwerk mee kijken.",
+  "strm_note": "Je films en series als .strm-bestanden die een mediaserver aan zijn bibliotheek toevoegt. Elk speelt af via de servermodus van dopeIPTV op deze computer, die dus aan moet staan en de bron moet aanbieden.",
   "strm_source": "Bron",
   "strm_no_source": "Er is geen bron met films of series om te exporteren.",
   "strm_server_off": "De servermodus staat uit. De bestanden spelen alleen af zolang hij aan staat en deze bron aanbiedt.",
@@ -3672,5 +3672,11 @@
   "strm_failed": "De .strm-bestanden konden niet worden geschreven.",
   "strm_busy": "Er loopt al een export.",
   "strm_stopped": "De export is gestopt.",
-  "srv_state_file": "een film of aflevering, gelezen van de provider"
+  "srv_state_file": "een film of aflevering, gelezen van de provider",
+  "strm_key_note": "De bestanden hebben een eigen sleutel die de geëxporteerde titels via de servermodus opent: wie ze kan lezen, kan die titels vanaf het thuisnetwerk afspelen. „De sleutel van de .strm-bestanden vergeten” in de instellingen van de servermodus laat elk bestand ophouden te werken.",
+  "strm_forget": "De sleutel van de .strm-bestanden vergeten",
+  "strm_forget_hint": "Geen enkel geëxporteerd .strm-bestand speelt nog af totdat de volgende export een nieuwe sleutel schrijft.",
+  "strm_forget_ask": "De sleutel vergeten? Geen enkel geëxporteerd .strm-bestand speelt nog af totdat je opnieuw exporteert.",
+  "strm_forget_yes": "Sleutel vergeten",
+  "strm_forgotten": "Vergeten: de geëxporteerde bestanden spelen niet meer af."
 }

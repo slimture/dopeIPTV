@@ -134,6 +134,9 @@ _LEFT_OUT = frozenset({
     # Server mode's token (whoever has it watches through this computer) and
     # its HDHomeRun device id: two computers with one id confuse Plex.
     "nerd_server_token", "nerd_server_admin_token", "nerd_server_device_id",
+    # The .strm files' keys (core/strm_served.py): the files point at this
+    # computer, and the next export there writes a new one.
+    "nerd_server_strm_keys",
     # Its API's id and paired devices (services/server_api.py): a backup
     # leaves the server's identity out - its key and certificate are files
     # beside the settings no backup reads - and every device pairs again

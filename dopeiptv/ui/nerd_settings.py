@@ -1384,6 +1384,21 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
                            "address URL copy browser tuner playlist token")))
     c.widget(line, tr("nerd_card_server"))
     c.note(tr("srv_addr_tuner_hint"))
+    # The .strm files' own key (core/strm_served.py): forgotten, every file
+    # exported stops working until the next export writes a new one.
+    forget_btn = QPushButton(tr("strm_forget_yes"), objectName="Danger")
+    forget_btn.setAccessibleName(tr("strm_forget"))
+
+    def forget_keys() -> None:
+        from ..core import strm_served
+        from . import message_box
+        if message_box.confirm(page, tr("strm_forget"), tr("strm_forget_ask"), default_yes=False,
+                               danger=True, yes=tr("strm_forget_yes")):
+            strm_served.forget(settings)
+            message_box.information(page, tr("strm_forget"), tr("strm_forgotten"))
+    forget_btn.clicked.connect(lambda _c=False: forget_keys())
+    c.row(tr("strm_forget"), forget_btn, tr("strm_forget_hint"),
+          search="strm key Jellyfin Emby Kodi forget files")
 
     def values() -> dict[str, str]:
         picked = {pid: chosen.get(pid, []) for pid, chip in chips if chip.isChecked()}

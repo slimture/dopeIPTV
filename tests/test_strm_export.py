@@ -24,6 +24,8 @@ from tests import fuzz_util as fz
 
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 BASE, TOKEN = "http://192.168.1.5:3675", "tok-" + "x" * 20
+#: The .strm files' own key, and the export it is of (core/strm_served.py).
+KEY, EXPORT = "k" * 32, "0123456789abcdef"
 
 
 class _Client:
@@ -72,7 +74,7 @@ def _keep(mode, row):
 
 
 def _addr(kind, ident, ext, sid):
-    return vs.address(BASE, TOKEN, "p1", kind, ident, ext, sid)
+    return vs.address(BASE, KEY, "p1", kind, ident, ext, sid)
 
 
 def _export(root, client=None, pid="p1", **kw):
@@ -94,14 +96,14 @@ def test_the_layout_the_media_servers_read_and_only_what_the_lists_show(tmp_path
     assert files.pop(se.MANIFEST)
     assert files == {
         "Movies/Inception (2010)/Inception (2010).strm":
-            f"{BASE}/vod/p1/m/1.mkv?token={TOKEN}\n",
+            f"{BASE}/vod/p1/m/1.mkv?token={KEY}\n",
         "Movies/Inception (2010) (2)/Inception (2010) (2).strm":
-            f"{BASE}/vod/p1/m/4.mp4?token={TOKEN}\n",
+            f"{BASE}/vod/p1/m/4.mp4?token={KEY}\n",
         "Movies/Night  Day 2 (2014)/Night  Day 2 (2014).strm":
-            f"{BASE}/vod/p1/m/3.mp4?token={TOKEN}\n",
-        "Shows/The Show/Season 01/The Show S01E01.strm": f"{BASE}/vod/p1/e/10/100.mp4?token={TOKEN}\n",
-        "Shows/The Show/Season 01/The Show S01E02.strm": f"{BASE}/vod/p1/e/10/101.mp4?token={TOKEN}\n",
-        "Shows/The Show/Season 02/The Show S02E01.strm": f"{BASE}/vod/p1/e/10/200.mp4?token={TOKEN}\n",
+            f"{BASE}/vod/p1/m/3.mp4?token={KEY}\n",
+        "Shows/The Show/Season 01/The Show S01E01.strm": f"{BASE}/vod/p1/e/10/100.mp4?token={KEY}\n",
+        "Shows/The Show/Season 01/The Show S01E02.strm": f"{BASE}/vod/p1/e/10/101.mp4?token={KEY}\n",
+        "Shows/The Show/Season 02/The Show S02E01.strm": f"{BASE}/vod/p1/e/10/200.mp4?token={KEY}\n",
     }, files
     assert (got.films, got.episodes, got.failed_series, got.removed) == (3, 3, 1, 0)
     # Nothing of the provider's address, nor its login, in any file.
@@ -210,8 +212,8 @@ def test_a_vod_address_reads_back_and_nothing_else_does():
                 "/vod/p1/e/1.mp4", "/vod/p1/m/a b.mp4", "/vod/p1/m/1.toolong", "/stream/p1/1",
                 "/vod/p1/e/x/y/z.mp4", "/vod/p%2F1/m/1.mp4"):
         assert vs.parse(bad) is None, bad
-    assert vs.address(BASE, TOKEN, "p 1", "e", "8", "mp4", "7") == \
-        f"{BASE}/vod/p%201/e/7/8.mp4?token={TOKEN}"
+    assert vs.address(BASE, KEY, "p 1", "e", "8", "mp4", "7") == \
+        f"{BASE}/vod/p%201/e/7/8.mp4?token={KEY}"
     assert vs.content_type("video/x-matroska; charset=x", "mkv") == "video/x-matroska"
     assert vs.content_type("", "mkv") == "video/x-matroska"
     assert vs.content_type("text/html", "mp4") is None
@@ -328,6 +330,10 @@ def vod_server(tmp_path):
         def catalogue_filters(self, pid, mode):
             return ({"9"}, set())
 
+        def strm_keys(self):
+            from dopeiptv.core import strm_served
+            return {EXPORT: strm_served.key_hash(KEY)}
+
         def app_use(self, pid):
             return self.app, []
 
@@ -358,27 +364,53 @@ def _open(srv, path, headers=None):
 
 def test_the_server_hands_a_title_out_under_its_token_and_its_range(vod_server):
     srv, _host, files = vod_server
-    r = _open(srv, f"/vod/p1/m/1.mkv?token={TOKEN}")
+    r = _open(srv, f"/vod/p1/m/1.mkv?token={KEY}")
     assert r.status == 200 and r.headers["Content-Type"] == "video/mp4"
     assert r.read() == files.body
-    r = _open(srv, f"/vod/p1/m/1.mkv?token={TOKEN}", {"Range": "bytes=1000-"})
+    r = _open(srv, f"/vod/p1/m/1.mkv?token={KEY}", {"Range": "bytes=1000-"})
     assert r.status == 206 and r.headers["Content-Range"] == f"bytes 1000-{len(files.body) - 1}/{len(files.body)}"
     assert r.read() == files.body[1000:]
-    for path, code in (("/vod/p1/m/1.mkv", 401), (f"/vod/p1/m/2.mp4?token={TOKEN}", 404),
-                       (f"/vod/p9/m/1.mp4?token={TOKEN}", 404), (f"/vod/p1/m/4.mp4?token={TOKEN}", 502),
-                       (f"/vod/p1/e/10/999.mp4?token={TOKEN}", 404)):
+    for path, code in (("/vod/p1/m/1.mkv", 401), (f"/vod/p1/m/2.mp4?token={KEY}", 404),
+                       (f"/vod/p9/m/1.mp4?token={KEY}", 404), (f"/vod/p1/m/4.mp4?token={KEY}", 502),
+                       (f"/vod/p1/e/10/999.mp4?token={KEY}", 404)):
         with pytest.raises(urllib.error.HTTPError) as e:
             _open(srv, path)
         assert e.value.code == code, path
     with pytest.raises(urllib.error.HTTPError) as e:
-        _open(srv, f"/vod/p1/m/1.mkv?token={TOKEN}", {"Sec-Fetch-Site": "cross-site"})
+        _open(srv, f"/vod/p1/m/1.mkv?token={KEY}", {"Sec-Fetch-Site": "cross-site"})
     assert e.value.code == 403
     assert srv.restream.in_use("p1") == 0           # every read let go
 
 
+def test_the_files_key_opens_the_titles_alone_and_the_playlist_token_none_of_them(vod_server,
+                                                                                    monkeypatch):
+    from dopeiptv.services import home_server as hs
+    srv, _host, _files = vod_server
+    counted = []
+    real = hs.home_gate.wrong_token
+    monkeypatch.setattr(hs.home_gate, "wrong_token",
+                        lambda *a, **k: (counted.append(a[1]), real(*a, **k))[1])
+    # The playlist's token opens no title.
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _open(srv, f"/vod/p1/m/1.mkv?token={TOKEN}")
+    assert e.value.code == 401 and counted == ["127.0.0.1"]
+    # The files' key opens nothing but the titles: no stream, playlist, guide or page.
+    for path in (f"/stream/p1/1?token={KEY}", f"/playlist.m3u?token={KEY}", f"/xmltv.xml?token={KEY}",
+                 f"/?token={KEY}", f"/api/status?token={KEY}", f"/t/{KEY}/discover.json"):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            _open(srv, path)
+        assert e.value.code in (401, 404), path
+    assert _open(srv, "/vod/p1/m/1.mkv", {"X-Dopeiptv-Token": KEY}).status == 200
+    # Forgotten: nothing opens.
+    _host.strm_keys = lambda: {}
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _open(srv, f"/vod/p1/m/1.mkv?token={KEY}")
+    assert e.value.code == 401
+
+
 def test_a_title_is_one_connection_counted_and_the_apps_own_viewing_wins(vod_server):
     srv, host, files = vod_server
-    r = _open(srv, f"/vod/p1/m/3.mp4?token={TOKEN}")       # holds on after its first bytes
+    r = _open(srv, f"/vod/p1/m/3.mp4?token={KEY}")       # holds on after its first bytes
     assert r.read(1000)
     deadline = time.monotonic() + 5
     while srv.restream.in_use("p1") != 1 and time.monotonic() < deadline:
@@ -386,7 +418,7 @@ def test_a_title_is_one_connection_counted_and_the_apps_own_viewing_wins(vod_ser
     assert srv.restream.in_use("p1") == 1 and srv.restream.status()["channels"][0]["state"] == "file"
     # The account's one connection is taken: another title waits.
     with pytest.raises(urllib.error.HTTPError) as e:
-        _open(srv, f"/vod/p1/m/1.mkv?token={TOKEN}")
+        _open(srv, f"/vod/p1/m/1.mkv?token={KEY}")
     assert e.value.code == 503
     # Not let go for a scheduled recording; for the app's own viewing, at once.
     assert srv.restream.make_room("p1", 1, idle_only=True) == 0
@@ -394,7 +426,7 @@ def test_a_title_is_one_connection_counted_and_the_apps_own_viewing_wins(vod_ser
     assert srv.restream.in_use("p1") == 0
     host.app = 1                                    # the app holds it now
     with pytest.raises(urllib.error.HTTPError) as e:
-        _open(srv, f"/vod/p1/m/1.mkv?token={TOKEN}")
+        _open(srv, f"/vod/p1/m/1.mkv?token={KEY}")
     assert e.value.code == 503
 
 
@@ -437,6 +469,8 @@ QDialog.exec = dialog
 answer = [2]
 message_box.choose = lambda parent, title, text, options, **k: (asked.append(text), answer[0])[1]
 file_pick.folder = lambda parent, title, start="": out
+told = []
+message_box.information = lambda parent, title, text, **k: told.append(text)
 # Server mode off: said, and its setting offered first.
 w._strm_export(None, lambda: opened.append(1))
 assert asked == [tr("strm_server_off")] and opened == [1] and not os.listdir(out)
@@ -453,6 +487,36 @@ assert "Inception (2010)" in written and "Hidden film" not in " ".join(written),
 assert os.path.exists(os.path.join(out, ".dopeiptv-strm.json"))
 text = open(os.path.join(out, "Movies", "Inception (2010)", "Inception (2010).strm")).read()
 assert "/vod/" in text and "token=" in text and "x.invalid" not in text, text
+# Said once that whoever reads the files can play them; the key the files'
+# own - in the settings as its hash alone.
+import json, re
+from dopeiptv.core import strm_export, strm_served
+from dopeiptv.services.home_server import K_TOKEN
+assert told == [tr("strm_key_note")], told
+key = re.search(r"token=([A-Za-z0-9_-]+)", text).group(1)
+eid, held = strm_export.read_export(out)
+assert held == key and len(key) >= 32 and key != str(s.value(K_TOKEN, "") or "")
+assert strm_served.read_keys(s) == {eid: strm_served.key_hash(key)}
+s.sync()
+assert key not in open(s.fileName()).read()
+def export():
+    w._strm_export(None, lambda: opened.append(1))
+    deadline = time.monotonic() + 20
+    while w._strm_job is not None and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    assert w._strm_job is None
+    return open(os.path.join(out, "Movies", "Inception (2010)", "Inception (2010).strm")).read()
+# A later export keeps the key, so the files go on working; not said again.
+assert key in export() and told == [tr("strm_key_note")]
+assert strm_served.read_keys(s) == {eid: strm_served.key_hash(key)}
+# Forgotten: the next export writes a new key.
+strm_served.forget(s)
+assert strm_served.read_keys(s) == {}
+again = export()
+assert key not in again
+new_eid, new_key = strm_export.read_export(out)
+assert new_key in again and strm_served.read_keys(s) == {new_eid: strm_served.key_hash(new_key)}
 # Nerd > Boxes and lists has the card and its button.
 from dopeiptv.ui.settings_ui import SettingsShell
 s.setValue("nerd_enabled", "true")
@@ -465,8 +529,89 @@ def settings(self):
 QDialog.exec = settings
 w.open_settings()
 assert tr("strm_export_btn") in seen, seen
+# Server mode's settings forget the files' key: every file stops working.
+assert strm_served.read_keys(s)
+message_box.confirm = lambda *a, **k: True
+def forget(self):
+    shell = self.findChild(SettingsShell)
+    shell.show_page("nerd_serve")
+    btn = [b for b in self.findChildren(QPushButton) if b.text() == tr("strm_forget_yes")]
+    assert len(btn) == 1, [b.text() for b in self.findChildren(QPushButton)]
+    btn[0].click()
+    return 1
+QDialog.exec = forget
+w.open_settings()
+assert strm_served.read_keys(s) == {} and told[-1] == tr("strm_forgotten")
 print("STRM_OK", flush=True)
 """
+
+
+def test_the_page_forgets_the_files_key(vod_server):
+    import json as _json
+    srv, host, _files = vod_server
+    gone = []
+    host.forget_strm = lambda: gone.append(1)
+    req = urllib.request.Request(f"http://127.0.0.1:{srv.port}/api/forget_strm", data=b"{}",
+                                 method="POST", headers={"X-Dopeiptv-Token": TOKEN,
+                                                         "Content-Type": "application/json"})
+    assert _json.loads(OPENER.open(req, timeout=5).read())["ok"] and gone == [1]
+    # The files' key does not open the page's API.
+    req = urllib.request.Request(f"http://127.0.0.1:{srv.port}/api/forget_strm", data=b"{}",
+                                 method="POST", headers={"X-Dopeiptv-Token": KEY})
+    with pytest.raises(urllib.error.HTTPError) as e:
+        OPENER.open(req, timeout=5)
+    assert e.value.code == 401 and gone == [1]
+    from dopeiptv.core import server_page
+    assert 'api("api/forget_strm"' in open(server_page.__file__).read()
+
+
+def test_a_key_is_found_by_its_hash_alone_in_constant_time():
+    from dopeiptv.core import home_gate, strm_served
+    key = strm_served.new_key()
+    assert len(key) >= 32 and strm_served.valid_key(key)
+    hashes = {"a" * 16: strm_served.key_hash("other-" + "x" * 30), "b" * 16: strm_served.key_hash(key)}
+    assert home_gate.hashed_token(key, hashes) == "b" * 16
+    assert home_gate.hashed_token("", hashes) is None
+    assert home_gate.hashed_token(key[:-1], hashes) is None
+    assert home_gate.hashed_token(strm_served.key_hash(key), hashes) is None    # the hash opens nothing
+    assert home_gate.hashed_token(key, {"c" * 16: "not hex"}) is None
+
+
+def test_the_settings_keep_the_keys_as_hashes_at_most_their_number(tmp_path):
+    from PyQt6.QtCore import QSettings
+    from dopeiptv.core import strm_served
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    keys = []
+    for i in range(strm_served.KEYS_MAX + 3):
+        k = strm_served.new_key()
+        keys.append((f"{i:016x}", k))
+        strm_served.keep_key(s, f"{i:016x}", k)
+    kept = strm_served.read_keys(s)
+    assert len(kept) == strm_served.KEYS_MAX and "0" * 16 not in kept    # the oldest let go
+    eid, k = keys[-1]
+    assert strm_served.key_for(s, eid, k) and not strm_served.key_for(s, eid, keys[-2][1])
+    assert not strm_served.key_for(s, keys[0][0], keys[0][1])
+    s.sync()
+    text = open(s.fileName()).read()
+    assert not any(k in text for _e, k in keys)
+    for bad in ("x", "[]", '{"zz": "1"}', '{"0123456789abcdef": 5}', "{" * 5000):
+        s.setValue(strm_served.KEYS, bad)
+        assert strm_served.read_keys(s) == {}
+    strm_served.keep_key(s, eid, k)
+    strm_served.forget(s)
+    assert strm_served.read_keys(s) == {} and not strm_served.key_for(s, eid, k)
+
+
+def test_an_export_folder_says_its_key_as_read_from_outside(tmp_path):
+    import json as _json
+    m = tmp_path / se.MANIFEST
+    assert se.read_export(str(tmp_path)) is None
+    for bad in ("x", "[]", _json.dumps({"export": "x"}), _json.dumps({"export": {"id": "z", "key": "k"}}),
+                _json.dumps({"export": {"id": "0123456789abcdef", "key": "short"}}), "[" * 100000):
+        m.write_text(bad)
+        assert se.read_export(str(tmp_path)) is None, bad
+    m.write_text(_json.dumps({"export": {"id": "0123456789abcdef", "key": KEY}}))
+    assert se.read_export(str(tmp_path)) == ("0123456789abcdef", KEY)
 
 
 def test_the_window_exports_from_nerd_boxes_and_lists():
@@ -496,3 +641,8 @@ def test_film_names_and_episodes_read_as_from_outside():
     for _ in range(200):
         name = se.film_name({"name": fz.mutate_text(rng, "Some / film: name?", 3)})
         assert name and "/" not in name and "\\" not in name
+
+
+def test_no_backup_carries_the_files_keys():
+    from dopeiptv.core import backup, strm_served
+    assert strm_served.KEYS in backup._LEFT_OUT

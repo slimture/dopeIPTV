@@ -992,12 +992,25 @@ class HomeServer:
             log.debug("server: what %s's lists leave out not known (%s)", pid, e)
             return None
 
-    def vod_address(self, base: str, pid: str, kind: str, ident: str, ext: str,
-                    series: str = "") -> str:
-        """The address a media server's .strm file plays a film (*kind* "m")
-        or an episode ("e", of *series*) at, under the playlist's token."""
-        from .vod_serve import address
-        return address(base, self.config.token, pid, kind, ident, ext, series)
+    def strm_keys(self) -> dict[str, str]:
+        """The .strm files' keys as kept - export id -> its key's hash
+        (core/strm_served.py, the host's ``strm_keys``); none from a host
+        that cannot say: no file opens anything."""
+        ask = getattr(self.host, "strm_keys", None)
+        if not callable(ask):
+            return {}
+        try:
+            got = ask()
+        except Exception as e:
+            log.debug("server: the .strm files' keys not read (%s)", e)
+            return {}
+        return dict(got) if isinstance(got, dict) else {}
+
+    def forget_strm(self) -> None:
+        """Server mode's page's "Forget the .strm files' key" (the host's)."""
+        forget = getattr(self.host, "forget_strm", None)
+        if callable(forget):
+            forget()
 
     def _others(self, pid: str) -> int:
         """Connections to *pid* that are not the server's: the app's own.
@@ -1445,6 +1458,9 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     self._page_wait()
                     return
                 given = home_gate.given_token(self.headers, query)
+                if path.startswith("/vod/"):
+                    self._vod(path, method, given, who)
+                    return
                 admin = path.startswith("/api/")
                 if not self._authorized(given, admin) and not (admin and self._session()):
                     # Only a try at the token counts: a browser asks for
@@ -1466,14 +1482,6 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                                "audio/x-mpegurl; charset=utf-8")
                 elif path in ("/xmltv.xml", "/guide.xml") and reading:
                     self._chunks("application/xml; charset=utf-8", server.guide())
-                elif path.startswith("/vod/") and reading:
-                    if not tuner_host_ok(self.headers.get("Host")):
-                        # Not a home name: a web page's own, rebound here.
-                        server.refused_name(self.headers.get("Host"))
-                        self._text(403, "ask the server by this computer's address")
-                    else:
-                        from .vod_serve import serve
-                        serve(self, server, path, method)
                 elif path.startswith("/stream/") and reading:
                     bits = path.split("/")
                     ch = server.channel(unquote(bits[2]), unquote(bits[3])) if len(bits) == 4 else None
@@ -1495,6 +1503,34 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     self._json(500, {"error": type(e).__name__})
                 except OSError:
                     pass
+
+        def _vod(self, path: str, method: str, given: str, who: str) -> None:
+            """A film or an episode a .strm file asks for: opened by the
+            files' own key alone (core/strm_served.py), never the playlist's
+            token - nor does that key open anything else."""
+            if method not in ("GET", "HEAD"):
+                self._text(405, "use GET")
+                return
+            if cross_site(self.headers):
+                self._text(403, "not for a web page")
+                return
+            if not tuner_host_ok(self.headers.get("Host")):
+                # Not a home name: a web page's own, rebound here.
+                server.refused_name(self.headers.get("Host"))
+                self._text(403, "ask the server by this computer's address")
+                return
+            export = home_gate.hashed_token(given, server.strm_keys())
+            if export is None:
+                if given:
+                    home_gate.wrong_token(server.limiter, who, self.headers, here=_loopback(who),
+                                          said="server: an address on the network kept "
+                                               "guessing the .strm files' key")
+                time.sleep(0.25)
+                self._text(401, "the address needs the key of the .strm files (export them "
+                                "again: dopeIPTV > Settings > Nerd > Boxes and lists)")
+                return
+            from .vod_serve import serve
+            serve(self, server, path, method, export)
 
         def _hdhomerun(self, path: str, method: str, base: str) -> None:
             cfg = server.config
@@ -1542,6 +1578,9 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 self._json(200, {"ok": True, "port": int(changes.get(K_PORT) or server.port)})
             elif action == "pair" and method in ("GET", "HEAD", "POST"):
                 self._pair(method)
+            elif action == "forget_strm" and method == "POST":
+                server.forget_strm()
+                self._json(200, {"ok": True})
             elif action == "categories" and method in ("GET", "HEAD"):
                 pl = next((p for p in server.host.sources() or []
                            if str(p.get("id")) == (query.get("source") or [""])[0]), None)

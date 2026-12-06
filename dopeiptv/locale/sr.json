@@ -3656,7 +3656,7 @@
   "strm_export_row": "Filmovi i serije kao datoteke",
   "strm_export_btn": "Izvezi kao .strm datoteke…",
   "strm_title": "Izvoz kao .strm datoteke",
-  "strm_note": "Tvoji filmovi i serije kao .strm datoteke koje medijski server dodaje u svoju biblioteku. Svaka se pušta kroz dopeIPTV-ov serverski režim na ovom računaru, pa on mora biti uključen i služiti izvor. Datoteke sadrže adresu liste serverskog režima i njegov token: ko god može da ih pročita, može kroz njega da gleda iz kućne mreže.",
+  "strm_note": "Tvoji filmovi i serije kao .strm datoteke koje medijski server dodaje u svoju biblioteku. Svaka se pušta kroz dopeIPTV-ov serverski režim na ovom računaru, pa on mora biti uključen i služiti izvor.",
   "strm_source": "Izvor",
   "strm_no_source": "Nema izvora sa filmovima ili serijama za izvoz.",
   "strm_server_off": "Serverski režim je isključen. Datoteke se puštaju samo dok je uključen i služi ovaj izvor.",
@@ -3672,5 +3672,11 @@
   "strm_failed": "Datoteke .strm nisu mogle da se zapišu.",
   "strm_busy": "Izvoz je već u toku.",
   "strm_stopped": "Izvoz je zaustavljen.",
-  "srv_state_file": "film ili epizoda, čita se od dobavljača"
+  "srv_state_file": "film ili epizoda, čita se od dobavljača",
+  "strm_key_note": "Datoteke nose sopstveni ključ koji otvara izvezene naslove kroz serverski režim: ko god može da ih pročita, može te naslove da pusti iz kućne mreže. „Zaboravi ključ .strm datoteka” u podešavanjima serverskog režima zaustavlja svaku datoteku.",
+  "strm_forget": "Zaboravi ključ .strm datoteka",
+  "strm_forget_hint": "Nijedna izvezena .strm datoteka se ne pušta dok sledeći izvoz ne zapiše novi ključ.",
+  "strm_forget_ask": "Zaboraviti ključ? Nijedna izvezena .strm datoteka se neće puštati dok ponovo ne izvezeš.",
+  "strm_forget_yes": "Zaboravi ključ",
+  "strm_forgotten": "Zaboravljeno: izvezene datoteke se više ne puštaju."
 }

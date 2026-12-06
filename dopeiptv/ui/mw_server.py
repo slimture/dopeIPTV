@@ -83,6 +83,12 @@ class _WindowHost:
     def catalogue_filters(self, pid: str, mode: str) -> tuple[set[str], set[str]]:
         return self.bridge.call("catalogue_filters", {"pid": pid, "mode": mode})
 
+    def strm_keys(self) -> dict[str, str]:
+        return self.bridge.call("strm_keys", {})
+
+    def forget_strm(self) -> None:
+        self.bridge.call("forget_strm", {})
+
     def app_session(self, pid: str, sid: str) -> Any:
         w = self.win
         p = getattr(w, "player", None)
@@ -549,6 +555,13 @@ class _ServerMixin:
         if action == "names":
             from ..core.stores import CategoryOverrides
             return CategoryOverrides(self.settings, f"category_overrides_{pid}").names("live")
+        if action == "strm_keys":
+            from ..core import strm_served
+            return strm_served.read_keys(self.settings)
+        if action == "forget_strm":
+            from ..core import strm_served
+            strm_served.forget(self.settings)
+            return None
         if action == "catalogue_filters":
             from ..services.share import catalogue_filters
             return catalogue_filters(self.settings, pid, str(params.get("mode") or ""))

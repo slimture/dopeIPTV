@@ -328,8 +328,9 @@ while Nerd is on, and so are the link rows that lead to them.
 - Multicast (udpxy): `nerd_udpxy`
 - Failover: `nerd_failover`
 - Guide: how to give a source several guides, a channel its guide by hand
-- For Jellyfin, Emby and Kodi: Export as .strm files… (a source, Movies and Series, a folder -
-  nothing stored; the folder keeps its own `.dopeiptv-strm.json`)
+- For Jellyfin, Emby and Kodi: Export as .strm files… (a source, Movies and Series, a folder;
+  the folder keeps its own `.dopeiptv-strm.json`; the files' key kept as its hash in
+  `nerd_server_strm_keys`, the note before the first export `nerd_strm_told`)
 - Channel numbers: `nerd_numbers_keep`; number all, clear (`nerd_chno_<source id>`)
 
 **Player** (`nerd_player`)
@@ -365,6 +366,9 @@ while Nerd is on, and so are the link rows that lead to them.
   guide's and streams'), `nerd_server_admin_token` (the page's and its
   `api/`; opened from here with no secret, the browser allowed in the window), `nerd_server_device_id` (made once, never in a
   backup)
+- Forget the .strm files' key (`nerd_server_strm_keys` emptied: every file
+  exported for Jellyfin, Emby and Kodi stops playing until the next export;
+  also on the server's page)
 - Webhooks: `nerd_hooks`, `nerd_hooks_urls`, `nerd_hooks_header`
 - MQTT: `nerd_mqtt`, `nerd_mqtt_host`, `nerd_mqtt_port`, `nerd_mqtt_tls`,
   `nerd_mqtt_user` + `nerd_mqtt_pass`, `nerd_mqtt_client`, `nerd_mqtt_prefix`,

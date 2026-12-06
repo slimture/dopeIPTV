@@ -3656,7 +3656,7 @@
   "strm_export_row": "Filmler ve diziler dosya olarak",
   "strm_export_btn": ".strm dosyaları olarak dışa aktar…",
   "strm_title": ".strm dosyaları olarak dışa aktar",
-  "strm_note": "Filmleriniz ve dizileriniz, bir medya sunucusunun kitaplığına eklediği .strm dosyaları olarak. Her biri bu bilgisayardaki dopeIPTV sunucu modu üzerinden oynatılır; bu yüzden açık olmalı ve kaynağı sunmalıdır. Dosyalar sunucu modunun çalma listesi adresini ve belirtecini içerir: onları okuyabilen herkes ev ağından bunun üzerinden izleyebilir.",
+  "strm_note": "Filmleriniz ve dizileriniz, bir medya sunucusunun kitaplığına eklediği .strm dosyaları olarak. Her biri bu bilgisayardaki dopeIPTV sunucu modu üzerinden oynatılır; bu yüzden açık olmalı ve kaynağı sunmalıdır.",
   "strm_source": "Kaynak",
   "strm_no_source": "Dışa aktarılacak film veya dizisi olan bir kaynak yok.",
   "strm_server_off": "Sunucu modu kapalı. Dosyalar yalnızca açıkken ve bu kaynağı sunarken oynatılır.",
@@ -3672,5 +3672,11 @@
   "strm_failed": ".strm dosyaları yazılamadı.",
   "strm_busy": "Zaten süren bir dışa aktarma var.",
   "strm_stopped": "Dışa aktarma durduruldu.",
-  "srv_state_file": "sağlayıcıdan okunan bir film ya da bölüm"
+  "srv_state_file": "sağlayıcıdan okunan bir film ya da bölüm",
+  "strm_key_note": "Dosyalar, dışa aktarılan başlıkları sunucu modu üzerinden açan kendi anahtarlarını taşır: onları okuyabilen herkes bu başlıkları ev ağından oynatabilir. Sunucu modu ayarlarındaki \".strm dosyalarının anahtarını unut\" her dosyanın çalışmasını durdurur.",
+  "strm_forget": ".strm dosyalarının anahtarını unut",
+  "strm_forget_hint": "Bir sonraki dışa aktarma yeni bir anahtar yazana kadar dışa aktarılan hiçbir .strm dosyası oynatılmaz.",
+  "strm_forget_ask": "Anahtar unutulsun mu? Yeniden dışa aktarana kadar dışa aktarılan hiçbir .strm dosyası oynatılmaz.",
+  "strm_forget_yes": "Anahtarı unut",
+  "strm_forgotten": "Unutuldu: dışa aktarılan dosyalar artık oynatılmıyor."
 }
