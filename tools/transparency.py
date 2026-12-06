@@ -85,7 +85,12 @@ CODE: dict[str, list[dict]] = {
                   {"repo": "app", "path": "dopeiptv/providers/metadata.py",
                    "from": r"^class TmdbClient:", "to": r"^    BASE = "},
                   {"repo": "app", "path": "dopeiptv/providers/metadata.py",
-                   "names": ["PosterResolver.clean_title", "PosterResolver._ensure_fetch", "PosterResolver.get_full"]}]},
+                   "names": ["PosterResolver.clean_title", "PosterResolver._ensure_fetch", "PosterResolver.get_full"]},
+                  # A title's trailer (after 1.7.3): its YouTube id from the
+                  # same answer, or asked by the TMDB id when chosen.
+                  {"repo": "app", "path": "dopeiptv/providers/metadata.py",
+                   "names": ["TRAILER_PAGE", "trailer_of", "trailer_url", "TmdbClient.trailer",
+                             "PosterResolver.trailer_for"]}]},
     ],
     "reports": [
         {"id": "scrub", "repo": "app", "path": "dopeiptv/core/report.py",
@@ -171,6 +176,15 @@ CODE: dict[str, list[dict]] = {
                    "from": r"^// The session the person allowed this browser", "to": r"^let session = token"},
                   {"repo": "app", "path": "dopeiptv/core/server_page.py",
                    "from": r"^async function api\(path, body\)", "to": r'^  else if \(session\) opts\.headers'}]},
+        # Films and series as .strm files: a key of their own, kept as its
+        # hash, opening /vod/ alone, and only what the app's own record of
+        # an export holds.
+        {"id": "strm", "repo": "app", "path": "dopeiptv/core/strm_served.py",
+         "names": ["KEYS", "TITLES", "new_key", "key_hash", "key_for", "forget", "Served.wrote"],
+         "with": [{"repo": "app", "path": "dopeiptv/core/home_gate.py", "names": ["hashed_token"]},
+                  {"repo": "app", "path": "dopeiptv/services/home_server.py",
+                   "from": r"^        def _vod\(self", "to": r"^            serve\(self, server, path, method, export\)"},
+                  {"repo": "app", "path": "dopeiptv/services/vod_serve.py", "names": ["paged"]}]},
     ],
     "together": [
         {"id": "key", "repo": "app", "path": "dopeiptv/core/together.py",
@@ -309,7 +323,14 @@ TESTS: dict[str, list[tuple[str, str]]] = {
         "test_the_session_is_kept_per_port_never_a_cookie",
         "test_a_browser_on_the_network_is_not_told_where_the_app_is_kept")]
     + [("tests/test_server_page_ask.py", n) for n in (
-        "test_only_the_first_local_browser_after_the_press_is_asked_about_at_once",)],
+        "test_only_the_first_local_browser_after_the_press_is_asked_about_at_once",)]
+    + [("tests/test_strm_export.py", n) for n in (
+        "test_the_files_key_opens_the_titles_alone_and_the_playlist_token_none_of_them",
+        "test_the_server_opens_only_what_an_export_wrote",
+        "test_a_portals_title_is_none_before_anything_is_asked_of_it",
+        "test_no_backup_carries_the_files_keys")]
+    + [("tests/test_strm_review.py", n) for n in (
+        "test_a_manifest_adds_no_title_to_what_the_server_opens",)],
     "together": [("tests/test_together.py", n) for n in (
         "test_an_unsigned_message_never_speaks_for_anyone",
         "test_an_old_frame_handed_again_after_a_rejoin_is_ignored",
@@ -372,6 +393,7 @@ HOSTS: dict[str, tuple[str, str]] = {
     "rumble.com": ("name", "web"),
     "dailymotion.com": ("name", "web"),
     "bilibili.com": ("name", "web"),
+    "www.youtube.com": ("talks", "trailer"),
     "tv4.se": ("name", "example"),
     "schemas.xmlsoap.org": ("name", "xml"),
     "purl.org": ("name", "xml"),
