@@ -444,10 +444,11 @@ def rule_recordings(root: str, rule_id: str, watched: AbstractSet[str] = frozens
     (RecordingManager.VIDEO_EXTS, no download, inside *root*, no link
     followed), when it began (its sidecar's, else the file's time), whether
     it is in *watched*, whether the person marked it Keep; *leave* (being
-    recorded or saved as MP4) left out, however their paths are spelt -
-    and every file but *newest* (the one just done) written to in the last
-    *fresh* seconds: it may be being recorded by someone *leave* does not
-    know of. At most *most* sidecars read."""
+    recorded, saved as MP4 or playing), however their paths are spelt, and
+    every file but *newest* (the one just done) written to in the last
+    *fresh* seconds - it may be being recorded by someone *leave* does not
+    know of - marked busy (``Rec.busy``): neither counted nor deleted, nor
+    the other parts of their airing. At most *most* sidecars read."""
     from .rec_retention import Rec
     out: list = []
     if not rule_id or not root or not os.path.isdir(root):
@@ -465,7 +466,7 @@ def rule_recordings(root: str, rule_id: str, watched: AbstractSet[str] = frozens
                 return out
             video = os.path.join(dirpath, n[:-len(".info.json")])
             same = _same_file(video)
-            if (same in left or os.path.splitext(video)[1].lower()
+            if (os.path.splitext(video)[1].lower()
                     not in RecordingManager.VIDEO_EXTS or os.path.exists(video + ".dl.json")
                     or not _inside(root, video)):
                 continue
@@ -476,13 +477,13 @@ def rule_recordings(root: str, rule_id: str, watched: AbstractSet[str] = frozens
                 written = os.path.getmtime(video)
             except OSError:
                 continue
-            if same != last and abs(now - written) < fresh:
-                continue                # being written, for all this one knows
+            # Busy: in *leave*, or being written for all this one knows.
+            busy = same in left or (same != last and abs(now - written) < fresh)
             start = float(info.get("start") or 0)
             if start <= 0:
                 start = written
             out.append(Rec(video, start, video in watched, info.get("keep") is True,
-                           float(info.get("airing") or 0)))
+                           float(info.get("airing") or 0), busy))
     return out
 
 
@@ -660,6 +661,10 @@ class RecordingManager(QObject):
         # a connection of its own - OPEN, RIDE or HOLD. None: it opens, as
         # before (no window to count the account's connections).
         self.may_open: Callable[[dict], str] | None = None
+        #: (the window's) The files of this computer that play now - the
+        #: docked player's, a multiview cell's, a cast's: a series rule's
+        #: retention leaves them, and their parts, alone. None: no player.
+        self.playing: Callable[[], Any] | None = None
         self._address_in.connect(self._address_came,
                                  Qt.ConnectionType.QueuedConnection)
         # Recordings saved as MP4 (rec_mp4): the .ts files being copied now,
@@ -2146,7 +2151,8 @@ class RecordingManager(QObject):
 
     def _busy_paths(self) -> set[str]:
         """The files a retention leaves alone: being recorded, being saved
-        as MP4 now or at the next start."""
+        as MP4 now or at the next start, playing now (``playing``; raises
+        when that cannot be said - nothing is deleted then)."""
         out = {str(j.get("path") or "") for j in self.jobs
                if j.get("status") == "recording" or j.get("remux") == "running"}
         out |= self._remuxing
@@ -2154,6 +2160,13 @@ class RecordingManager(QObject):
             out |= {str(e.get("ts") or "") for e in rec_mp4.Journal(self.settings).items()}
         except Exception:
             pass
+        if self.playing is not None:
+            try:
+                out |= {str(p) for p in (self.playing() or ()) if isinstance(p, str)}
+            except Exception as e:
+                # Not known what plays: nothing of the rule's deleted now.
+                log.debug("record: what plays not known: %s", e)
+                raise
         out.discard("")
         return out
 

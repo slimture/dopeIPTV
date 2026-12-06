@@ -13,7 +13,8 @@ without one, one of another rule, or one a recording started by hand made.
 **What goes** (``plan``), once a recording of the rule is done:
 
 - never one the person marked Keep (its sidecar's ``keep``) - neither
-  counted nor deleted;
+  counted nor deleted - nor one in use (``Rec.busy``: being recorded,
+  saved as MP4, played now), nor the other parts of either;
 - never the one just done, nor one still being recorded or saved as MP4
   (the caller leaves those out), nor one written to in the last minutes
   (core/recording.RETAIN_FRESH_S: someone may be recording it);
@@ -68,12 +69,15 @@ def stored(limit: tuple[str, int] | None) -> dict[str, dict[str, int]]:
 class Rec:
     """One of a rule's recordings: its file, when it began, whether anyone
     watched it, whether the person marked it Keep, the airing it is of
-    (its programme's start; 0 - not known: a recording by itself)."""
+    (its programme's start; 0 - not known: a recording by itself), whether
+    it is in use now."""
     path: str
     start: float
     watched: bool = False
     kept: bool = False
     airing: float = 0.0
+    #: Being recorded, saved as MP4, played or written to now.
+    busy: bool = False
 
 
 def _wholes(recs: list[Rec]) -> list[list[Rec]]:
@@ -91,7 +95,10 @@ def plan(recs: Iterable[Rec], limit: tuple[str, int] | None, now: float,
     if limit is None:
         return []
     kind, n = limit
-    counted = _wholes([r for r in recs if not r.kept])
+    # A recording with a part marked Keep or in use: neither counted nor
+    # deleted, no part of it.
+    counted = [w for w in _wholes(list(recs))
+               if not any(r.kept or (r.busy and r.path != newest) for r in w)]
     pool = [w for w in counted if all(r.path != newest for r in w)]
 
     def began(w: list[Rec]) -> float:

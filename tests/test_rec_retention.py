@@ -78,8 +78,12 @@ def test_the_parts_of_one_airing_are_one_recording():
     assert rr.plan([first, rest, *old, lone], (rr.LATEST, 1), now, "new-2") == [
         "lone", "old-1", "old-2"], "half watched is not watched; both parts go together"
     assert rr.plan([first, rest, *old], (rr.DAYS, 1), now, "new-2") == ["old-1", "old-2"]
+    # A part marked Keep, or in use, keeps the whole recording.
     kept = rr.Rec("old-1", now - 3 * DAY, kept=True, airing=now - 3 * DAY)
-    assert rr.plan([first, rest, kept, old[1]], (rr.LATEST, 1), now, "new-2") == ["old-2"]
+    assert rr.plan([first, rest, kept, old[1], lone], (rr.LATEST, 1), now, "new-2") == ["lone"]
+    busy = rr.Rec("old-1", now - 3 * DAY, airing=now - 3 * DAY, busy=True)
+    assert rr.plan([first, rest, busy, old[1], lone], (rr.LATEST, 1), now, "new-2") == ["lone"]
+    assert rr.plan([first, rest, busy, old[1]], (rr.DAYS, 1), now, "new-2") == []
 
 
 def test_a_limit_is_read_as_from_outside():
@@ -231,7 +235,9 @@ def test_a_busy_file_is_left_alone_however_its_path_is_spelt(app, tmp_path):
     recording = _recording(rec, root / "sub", "now.ts", rid, 2)
     odd = os.path.join(str(root), ".", "sub", "..", "sub", "now.ts")
     got = rule_recordings(str(root), rid, leave={odd})
-    assert [r.path for r in got] == [old] and os.path.exists(recording)
+    assert {r.path: r.busy for r in got} == {old: False, recording: True}
+    assert rr.plan(got, (rr.LATEST, 1), time.time(), "") == []
+    assert rr.plan([*got, rr.Rec("x", 1.0)], (rr.LATEST, 1), time.time(), "") == ["x"]
 
 
 def test_the_first_part_of_the_recording_just_done_stays(app, tmp_path):
@@ -255,6 +261,67 @@ def test_the_first_part_of_the_recording_just_done_stays(app, tmp_path):
     rec._after({**job, "path": rest})
     assert _wait(app, lambda: removed)
     assert removed == [old] and os.path.exists(first) and os.path.exists(rest)
+
+
+def _part(rec, root, name, rid, airing, age_days):
+    path = str(root / name)
+    with open(path, "wb") as f:
+        f.write(b"\x47" * 188)
+    began = time.time() - age_days * DAY
+    rec._info_at_start(path, {"rule": rid, "channel": "One", "prog_start": airing}, began)
+    os.utime(path, (began + 1800,) * 2)
+    return path
+
+
+def test_what_plays_now_is_never_deleted_nor_its_other_part(app, tmp_path):
+    """The window says which files play (RecordingManager.playing): the
+    watched recording on screen stays, and the other part of it."""
+    s, rec, rid, root = _setup(tmp_path, (rr.LATEST, 1))
+    airing = time.time() - 3 * DAY
+    playing = _part(rec, root, "playing.ts", rid, airing, 3)
+    other = _part(rec, root, "its rest.ts", rid, airing, 2.98)
+    old = _recording(rec, root, "old.ts", rid, 5)
+    new = _recording(rec, root, "new.ts", rid, 0)
+    s.setValue("rec_watched", json.dumps({playing: 1, other: 1}))
+    rec.playing = lambda: [os.path.join(str(root), ".", "playing.ts")]
+    removed: list = []
+    rec.files_removed.connect(removed.extend)
+    rec._after({"id": "n", "status": "done", "path": new, "rule": rid, "source": "a"})
+    assert _wait(app, lambda: removed)
+    assert removed == [old] and os.path.exists(playing) and os.path.exists(other)
+    # Nothing plays any more: the next recording done takes them both.
+    rec.playing = lambda: []
+    del removed[:]
+    rec._after({"id": "m", "status": "done", "path": new, "rule": rid, "source": "a"})
+    assert _wait(app, lambda: len(removed) == 2) and sorted(removed) == sorted([playing, other])
+
+
+def test_when_what_plays_cannot_be_said_nothing_is_deleted(app, tmp_path, caplog):
+    s, rec, rid, root = _setup(tmp_path, (rr.LATEST, 1))
+    old = _recording(rec, root, "old.ts", rid, 5)
+    new = _recording(rec, root, "new.ts", rid, 0)
+
+    def broken():
+        raise RuntimeError("the player is half torn down")
+
+    rec.playing = broken
+    rec._after({"id": "n", "status": "done", "path": new, "rule": rid, "source": "a"})
+    _wait(app, lambda: False, 0.4)
+    assert os.path.exists(old)
+
+
+def test_the_window_says_the_files_that_play():
+    from types import SimpleNamespace as NS
+    from dopeiptv.ui.mw_recording import _RecordingMixin
+    film = os.path.abspath(os.path.join(os.sep, "rec", "Film.ts"))
+    w = NS(player=NS(current_url=film),
+           _multiview_win=NS(cells=[NS(url="http://a.example.com/1.ts"), NS(url=film + "2")]),
+           _cast_ctx={"row_url": "http://192.168.1.5:8000/x.m3u8", "row_source": film + "3"},
+           cast=NS(active=object()))
+    assert _RecordingMixin._rec_playing_files(w) == [film, film + "2", film + "3"]
+    w = NS(player=NS(current_url="http://127.0.0.1:5000/live"), _multiview_win=None,
+           _cast_ctx={"row_source": film}, cast=NS(active=None))
+    assert _RecordingMixin._rec_playing_files(w) == []
 
 
 def test_only_one_recorder_deletes_at_a_time(app, tmp_path):

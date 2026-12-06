@@ -335,6 +335,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # started by hand - recorded from the player when it plays that
         # channel, held (never a second connection silently) when no room.
         self.rec.may_open = self._rec_may_open
+        self.rec.playing = self._rec_playing_files
         self.rec.jobs_changed.connect(self._recordings_changed)
         self.rec.recording_stopped.connect(self._on_recording_stopped)
         self.rec.files_removed.connect(self._rec_files_removed)

@@ -1772,6 +1772,32 @@ class _RecordingMixin(_TimeshiftMixin):
         if self.mode == "rec":
             self._load_items(cur.data(Qt.ItemDataRole.UserRole) if cur else None)
 
+    def _rec_playing_files(self) -> list[str]:
+        """(RecordingManager.playing) The files of this computer that play
+        now - the docked player's, each multiview cell's, a cast's: a
+        series rule's retention leaves them alone (core/rec_retention.py).
+        Raises when the player cannot say: nothing is deleted then."""
+        found: list[object] = []
+        p = getattr(self, "player", None)
+        if p is not None:
+            found.append(getattr(p, "current_url", None))
+        win = getattr(self, "_multiview_win", None)
+        found.extend(getattr(c, "url", None) for c in (getattr(win, "cells", None) or []))
+        ctx = getattr(self, "_cast_ctx", None) or {}
+        cast = getattr(self, "cast", None)
+        if ctx and getattr(cast, "active", None) is not None:
+            found.extend((ctx.get("row_url"), ctx.get("row_source")))
+        out = []
+        for url in found:
+            if not isinstance(url, str) or not url:
+                continue
+            if url.lower().startswith("file:"):
+                from ..core.commands import file_url_path
+                url = file_url_path(url) or ""
+            if url and not connections.is_network(url) and os.path.isabs(url):
+                out.append(url)
+        return out
+
     def _rec_files_removed(self, paths: list) -> None:
         """A series rule's retention deleted *paths* (core/recording.py):
         the marks read again - it took them off every profile's - and the
