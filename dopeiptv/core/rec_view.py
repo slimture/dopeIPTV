@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from .mitt import EARLIER, day_group
-from .rec_mp4 import parse_probe
+from .rec_mp4 import FILES_ONLY, parse_probe
 
 __all__ = ["Probe", "WatchedMarks", "day_of", "elapsed_text", "frame_path", "length_of",
            "pending", "probe", "seek_for", "shown_title"]
@@ -206,13 +206,15 @@ def probe(ffmpeg: str, thumbs_dir: str, path: str, run: Runner = _run) -> Probe:
     if have and length > 0:
         return Probe(fp, length)
     if length <= 0 and ffmpeg:
-        _rc, text = run([ffmpeg, "-hide_banner", "-nostdin", "-i", path], PROBE_TIMEOUT_S)
+        _rc, text = run([ffmpeg, "-hide_banner", "-nostdin", *FILES_ONLY, "-i", path],
+                        PROBE_TIMEOUT_S)
         length = _num(parse_probe(text).duration)
         if length > 0:
             _write_length(lp, length)
     if not have and ffmpeg:
         for ss in (seek_for(length), 1.0):
-            run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-ss", f"{ss:g}", "-i", path,
+            run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", *FILES_ONLY,
+                 "-ss", f"{ss:g}", "-i", path,
                  "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "4", "-y", fp],
                 PROBE_TIMEOUT_S)
             # A seek past a short one's end makes no frame at all.
@@ -240,7 +242,7 @@ def thumb_at(ffmpeg: str, thumbs_dir: str, path: str, secs: float, run: Runner =
         return out
     # A recording's bytes came from a provider: whatever they turn out to be
     # (a playlist that names addresses), ffmpeg reads files alone for it.
-    run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+    run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", *FILES_ONLY,
          "-ss", f"{secs:g}", "-i", path,
          "-frames:v", "1", "-vf", "scale=320:-2", "-q:v", "5", "-y", out], PROBE_TIMEOUT_S)
     try:

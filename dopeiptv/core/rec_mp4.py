@@ -121,12 +121,18 @@ def target(src: str, exists: Callable[[str], bool] = os.path.exists) -> str:
     return path
 
 
+#: Before the input of every ffmpeg that reads a recording: its bytes came
+#: from a provider, and whatever they turn out to be - a playlist that names
+#: addresses - ffmpeg reads files alone for it. What it writes is untouched.
+FILES_ONLY = ("-protocol_whitelist", "file")
+
+
 def command(ffmpeg: str, src: str, out: str, hevc: bool = False) -> list[str]:
     """ffmpeg's remux of *src* into *out*: every video and audio stream
     copied as it is, timestamps made where the stream lacks them, the index
     at the front. HEVC tagged hvc1, the tag Apple's players need."""
     cmd = [ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
-           "-fflags", "+genpts", "-i", src,
+           "-fflags", "+genpts", *FILES_ONLY, "-i", src,
            "-map", "0:v?", "-map", "0:a?", "-c", "copy"]
     if hevc:
         cmd += ["-tag:v", "hvc1"]
@@ -138,7 +144,7 @@ def command(ffmpeg: str, src: str, out: str, hevc: bool = False) -> list[str]:
 def probe_command(ffmpeg: str, path: str) -> list[str]:
     """ffmpeg asked what *path* holds (its length and streams, on stderr;
     it exits with an error for having no output, which is expected)."""
-    return [ffmpeg, "-hide_banner", "-nostdin", "-i", path]
+    return [ffmpeg, "-hide_banner", "-nostdin", *FILES_ONLY, "-i", path]
 
 
 @dataclass(frozen=True)

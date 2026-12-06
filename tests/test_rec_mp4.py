@@ -435,3 +435,29 @@ def test_a_real_remux_is_whole_and_starts_with_its_index(tmp_path, monkeypatch):
     p = rec_mp4.parse_probe(said)
     assert p.kinds >= {"video", "audio"} and p.duration == pytest.approx(6.0, abs=0.5)
     assert not os.path.exists(src)
+
+
+def test_every_ffmpeg_that_reads_a_recording_reads_files_alone(tmp_path):
+    # A recording's bytes came from a provider: whatever they turn out to
+    # be (a playlist that names addresses), ffmpeg is kept to the file
+    # protocol for it - said before the input it is for, and nothing of
+    # what the remux writes changed.
+    from dopeiptv.core import rec_view
+
+    def files_only(argv):
+        at = argv.index("-protocol_whitelist")
+        return argv[at + 1] == "file" and at < argv.index("-i")
+    assert files_only(rec_mp4.probe_command("ffmpeg", "in.ts"))
+    cmd = rec_mp4.command("ffmpeg", "in.ts", "out.mp4.part", hevc=True)
+    assert files_only(cmd)
+    assert cmd[cmd.index("-i") + 1:] == [
+        "in.ts", "-map", "0:v?", "-map", "0:a?", "-c", "copy", "-tag:v", "hvc1",
+        "-max_muxing_queue_size", "9999", "-movflags", "+faststart", "-f", "mp4", "out.mp4.part"]
+    ran = []
+
+    def run(argv, timeout):
+        ran.append(argv)
+        return 1, ""
+    rec_view.probe("ffmpeg", str(tmp_path / "thumbs"), str(tmp_path / "rec.ts"), run=run)
+    rec_view.thumb_at("ffmpeg", str(tmp_path / "thumbs"), str(tmp_path / "rec.ts"), 5.0, run=run)
+    assert len(ran) >= 3 and all(files_only(argv) for argv in ran)
