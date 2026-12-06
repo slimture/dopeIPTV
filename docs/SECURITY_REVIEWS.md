@@ -751,3 +751,47 @@ What stays, written down as a limit on the transparency page: the session
 crosses the home network in plain http, the code is what the person
 compares, and another program here that asks before the person's own
 browser is the one the question shows.
+
+## December 2026 - films and series as .strm files, the trailer and the guide's new fields
+
+A reviewer took the round that writes a source's films and series as `.strm`
+files for Jellyfin, Emby and Kodi and serves them at `/vod/`, the trailer in
+the detail form and the guide's categories and episode numbers, as someone
+who can write the export folder (a share), a device at home, a media server
+mid-scan and a hostile provider. The key of its own (192 bits, only its hash
+kept, constant-time, counted when wrong), the leaks (no provider address,
+login or key in a file, log, header or redirect), the hidden, locked and
+adult rules on `/vod/`, the one-connection rule, the parser's bounds and the
+trailer's strict YouTube key held.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| Export | A provider's passing empty answer for one series deleted every file of a series still listed | medium | Its files kept, the series counted as not read |
+| Export | The manifest in the export folder could make the app overwrite or delete any `.strm` file it named | medium | Only a file holding one of the app's own `/vod/` addresses is touched; `:` and control characters refused in a name |
+| `/vod/` | Someone who can write the export folder could widen what `/vod/` serves through its manifest | medium | The maintainer's answer: the app's own record (0600, beside the settings, matched by folder) decides; the manifest only narrows it; Forget removes the keys alone |
+| `/vod/` | While the window was busy the keys read as none, so a media server's right key counted as wrong - ten shut it out mid-scan | medium | Keys that cannot be read answer 503 with Retry-After, nothing counted |
+| Portals | The export and `/vod/` would page a Stalker portal's whole catalogue | medium | The maintainer's answer: no export for a portal, said in the dialog; `/vod/` answers 404 for one before any request |
+| Export | Files written in place - a media server could read an empty one, a crash left one the app no longer took for its own | small | Written beside it and moved over it |
+| `/vod/` | Two first requests each fetched the whole list; the provider's size passed on for a body unpacked on the way | small | One fetch shared; `identity` asked for, no size for a packed answer, the server's own headers |
+| Export | A film phase cut short was not finished on the next round; films kept a dead key after a new one | small | Finished when carried on; films re-addressed with no provider request |
+
+## December 2026 - player round 2: skip marks, timeline pictures, clips, multiview sets, the refresh rate, deinterlacing
+
+The round's seven features were reviewed with playback first: what mpv is
+told for anyone who chose nothing new (play_ops' existing scenarios word for
+word as before), observers and references to the core, the window's thread,
+what a failure leaves playing, and the programs started.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| Refresh rate | Closing the app in full screen never put the screen's rate back: the app leaves through `os._exit`, so `atexit` never ran | high (stability) | Put back as the window closes, waited for a moment at most |
+| Refresh rate | An estimated frame rate that moved could switch the screen's mode every second | medium | Acted on only after three steady looks, once per stream |
+| Refresh rate | `xrandr --query` probed the outputs again - a frozen picture on some drivers as a stream starts | medium | `--query --current` |
+| Refresh rate | The pop-out full screen on another monitor switched the main window's screen; moving the video left the first one switched | medium | The screen the video is on, and the one left put back |
+| Deinterlacing | The player held its mpv core strongly for deinterlacing - a crash in libmpv on close | medium (stability) | Weak references, as every other listener |
+| Recordings | ffmpeg read a recording - whose bytes came from a provider - with no protocol limit (rule 8): a playlist dressed as a `.ts` could make it fetch | small | `-protocol_whitelist file` on every ffmpeg and ffprobe that reads one |
+| Refresh rate | The leftover rate after a crash was put back on the window's thread at start; Xwayland taken for X11 | small | On its own thread; a Wayland session never switched |
+
+Left as built on purpose: a clip of what plays privately is saved only after
+a question with Cancel as its default, with no title, channel or sidecar, as
+Save a picture and a recording are.
