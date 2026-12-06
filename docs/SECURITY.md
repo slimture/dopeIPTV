@@ -660,10 +660,14 @@ from `secrets`, good for two minutes - while it looks again with a request
 of its own (24 random bytes, kept only as their hash). The window asks
 "Allow the browser that shows 7K3F?" (ui/message_box.py: Deny the default,
 and Escape's) - at once when the person just pressed *Open in the browser*,
-and then only about a browser of this computer: one on the network that
-was waiting already, or asks in those two minutes, never rides the question
-the person expects -, else on a card that asks on a click; never in a kids
-profile. Without a
+and then only about the browser opened from there: the first of this
+computer's browsers to ask after that press (`PageKeys.expect`,
+`Asking.opened`). One on the network that was waiting already or asks in
+those two minutes, and a second browser of this computer - another
+program's, another account's - that asks after it, never ride the question
+the person expects nor take that browser's place: they wait on a card that
+asks on a click, and the question says when a second one of this computer
+asked -, else on a card that asks on a click; never in a kids profile. Without a
 window, `dopeiptvctl page` (`docker exec -it dopeiptv dopeiptvctl page`)
 shows each waiting browser's address and code and asks y/N, No the
 default; it answers through the server's API with this run's own
@@ -691,7 +695,9 @@ a rebinding page's name gets nothing. The session opens the page and its
 `api/` alone - never the playlist, the guide or a stream. What is left: the
 code is what the person compares - someone at home who asks at the same
 moment shows another code, and allowing a browser without looking lets it
-in; the page is plain http, so the session crosses the home network
+in; another account of this computer whose ask lands between the press
+and the person's own browser's is the one the question shows, with a code
+the person's browser does not show; the page is plain http, so the session crosses the home network
 readable, as the token always did; a script running in the page's own
 origin could read it, as it could the token in the address; and the token itself, typed or
 bookmarked, still opens the page.

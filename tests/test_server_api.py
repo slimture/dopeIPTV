@@ -1153,12 +1153,24 @@ def test_the_window_asks_allow_or_deny_deny_the_default(served, monkeypatch):
     assert asked == [] and len(cards) == 1, "not opened from here: a card, nothing modal"
     assert "192.168.1.20" in cards[0][0][0] and code not in cards[0][0][0]
     import time
+    # Opened from here: still no question by itself for a browser on the
+    # network (tests/test_server_page_ask.py) - on a click of its card.
+    home.page_keys.expect(60)
     win._page_armed = time.monotonic() + 60
     win._server_page_asked()
+    assert asked == [] and len(cards) == 2
+    win._server_page_review()
     title, text, kw = asked[0]
     assert title == tr("srv_allow_title", code=code) and "192.168.1.20" in text
     assert kw == {"default_yes": False, "yes": tr("srv_allow"), "no": tr("srv_deny")}
     assert home.page_keys.wait(request), "allowed: its session"
+    # The browser opened from here: asked about at once.
+    home.page_keys.expect(60)
+    win._page_armed = time.monotonic() + 60
+    request, code = home.page_keys.ask("127.0.0.1", here=True)
+    win._server_page_asked()
+    assert asked[-1][0] == tr("srv_allow_title", code=code) and len(asked) == 2
+    assert home.page_keys.wait(request)
     answer[0] = False
     request, code = home.page_keys.ask("127.0.0.1")
     win._server_page_review()

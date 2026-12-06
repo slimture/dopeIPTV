@@ -3631,6 +3631,7 @@
   "srv_ask_again": "Yêu cầu lại",
   "srv_allow_title": "Cho phép trình duyệt đang hiện {code}?",
   "srv_allow_text": "Một trình duyệt tại {where} muốn mở trang của máy chủ, nơi thay đổi những gì máy chủ chia sẻ. Chỉ cho phép nếu đó là trình duyệt của bạn và nó hiện đúng mã này.",
+  "srv_allow_second": "Một trình duyệt khác trên máy tính này cũng đã yêu cầu. Chỉ cho phép trình duyệt hiển thị mã này.",
   "srv_allow": "Cho phép",
   "srv_deny": "Từ chối",
   "srv_allow_card": "Một trình duyệt tại {where} muốn mở trang của máy chủ.",

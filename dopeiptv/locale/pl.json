@@ -3631,6 +3631,7 @@
   "srv_ask_again": "Poproś ponownie",
   "srv_allow_title": "Zezwolić przeglądarce, która pokazuje {code}?",
   "srv_allow_text": "Przeglądarka pod adresem {where} chce otworzyć stronę serwera, na której zmienia się to, co serwer udostępnia. Zezwól tylko wtedy, gdy jest twoja i pokazuje ten kod.",
+  "srv_allow_second": "Inna przeglądarka na tym komputerze też o to poprosiła. Zezwól tylko tej, która pokazuje ten kod.",
   "srv_allow": "Zezwól",
   "srv_deny": "Odmów",
   "srv_allow_card": "Przeglądarka pod adresem {where} chce otworzyć stronę serwera.",

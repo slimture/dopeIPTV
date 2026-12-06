@@ -3631,6 +3631,7 @@
   "srv_ask_again": "Minta lagi",
   "srv_allow_title": "Izinkan browser yang menampilkan {code}?",
   "srv_allow_text": "Sebuah browser di {where} meminta membuka halaman server, tempat apa yang dibagikan server diubah. Izinkan hanya jika itu milik Anda dan menampilkan kode ini.",
+  "srv_allow_second": "Browser lain di komputer ini juga meminta. Izinkan hanya yang menampilkan kode ini.",
   "srv_allow": "Izinkan",
   "srv_deny": "Tolak",
   "srv_allow_card": "Sebuah browser di {where} meminta membuka halaman server.",

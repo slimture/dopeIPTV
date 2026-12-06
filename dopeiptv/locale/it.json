@@ -3631,6 +3631,7 @@
   "srv_ask_again": "Chiedi di nuovo",
   "srv_allow_title": "Consentire il browser che mostra {code}?",
   "srv_allow_text": "Un browser a {where} chiede di aprire la pagina del server, dove si cambia ciò che il server condivide. Consentilo solo se è tuo e mostra questo codice.",
+  "srv_allow_second": "Anche un altro browser su questo computer l'ha chiesto. Consenti solo quello che mostra questo codice.",
   "srv_allow": "Consenti",
   "srv_deny": "Nega",
   "srv_allow_card": "Un browser a {where} chiede di aprire la pagina del server.",

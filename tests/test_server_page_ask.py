@@ -33,6 +33,51 @@ def window(monkeypatch):
     return w, asked
 
 
+def _pressed(w) -> None:
+    """Open in the browser, as _server_open_page arms it (no browser started)."""
+    w._home.page_keys.expect(hs.ASK_S)
+    w._page_armed = time.monotonic() + hs.ASK_S
+
+
+def test_only_the_first_local_browser_after_the_press_is_asked_about_at_once(window):
+    """Another program or account of this computer asks from loopback too.
+    Asking after the person's browser it took that one's place (one ask per
+    address): the question then showed its code, or allowed nothing. The
+    browser opened from here is the first to ask after the press - it keeps
+    its place and its question, which says a second one asked; the second
+    waits on the card like a browser on the network."""
+    from dopeiptv.i18n import tr
+    w, asked = window
+    keys = w._home.page_keys
+    stale_request, _stale = keys.ask("127.0.0.1", here=True)   # from before the press
+    _pressed(w)
+    mine_request, mine = keys.ask("127.0.0.1", here=True)      # the browser just opened
+    assert keys.wait(stale_request) is None, "one from before the press gave way, as ever"
+    other_request, other = keys.ask("127.0.0.1", here=True)    # another program, a moment later
+    assert keys.wait(mine_request) == "", "not pushed out by the second"
+    assert [(a.code, a.opened) for a in keys.pending()] == [(mine, True), (other, False)]
+    w._server_page_asked()
+    assert len(asked) == 1 and mine in asked[0][0] and other not in asked[0][0]
+    assert tr("srv_allow_second") in asked[0][1], "it says a second one asked"
+    assert keys.wait(mine_request), "the browser opened from here is in"
+    assert keys.wait(other_request) == "", "the second still waits, unanswered"
+    assert len(w.cards) == 1, "on a card, asked about on a click"
+    # A third, later still: it takes the second's place, never the question.
+    _third_request, third = keys.ask("127.0.0.1", here=True)
+    w._server_page_asked()
+    assert len(asked) == 1 and [a.code for a in keys.pending()] == [third]
+    # A forwarded ask from loopback (a proxy's) is never the one opened here.
+    _pressed(w)
+    keys.ask("127.0.0.1", here=False)
+    assert not any(a.opened for a in keys.pending())
+    # Alone, the question says nothing of a second.
+    keys2 = w._home.page_keys = hs.PageKeys()
+    _pressed(w)
+    _r, only = keys2.ask("127.0.0.1", here=True)
+    w._server_page_asked()
+    assert only in asked[-1][0] and tr("srv_allow_second") not in asked[-1][1]
+
+
 def test_open_in_the_browser_asks_at_once_only_about_this_computer_s_browser(window):
     """The person pressed Open in the browser here: the question that pops
     up is about the browser they opened - never about a device on the
@@ -41,7 +86,7 @@ def test_open_in_the_browser_asks_at_once_only_about_this_computer_s_browser(win
     w, asked = window
     keys = w._home.page_keys
     _r, theirs = keys.ask("192.168.1.66")       # a device at home, waiting already
-    w._page_armed = time.monotonic() + hs.ASK_S
+    _pressed(w)
     w._server_page_asked()
     assert asked == [], "no question pops up for a device's ask"
     assert len(w.cards) == 1 and "192.168.1.66" in w.cards[0], "it gets the card"

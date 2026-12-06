@@ -3631,6 +3631,7 @@
   "srv_ask_again": "Omba tena",
   "srv_allow_title": "Ruhusu kivinjari kinachoonyesha {code}?",
   "srv_allow_text": "Kivinjari kilicho {where} kinaomba kufungua ukurasa wa seva, ambapo kile seva inachoshiriki hubadilishwa. Kiruhusu tu ikiwa ni chako na kinaonyesha msimbo huu.",
+  "srv_allow_second": "Kivinjari kingine kwenye kompyuta hii kimeomba pia. Ruhusu tu kile kinachoonyesha msimbo huu.",
   "srv_allow": "Ruhusu",
   "srv_deny": "Kataa",
   "srv_allow_card": "Kivinjari kilicho {where} kinaomba kufungua ukurasa wa seva.",

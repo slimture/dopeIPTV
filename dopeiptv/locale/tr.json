@@ -3631,6 +3631,7 @@
   "srv_ask_again": "Yeniden iste",
   "srv_allow_title": "{code} kodunu gösteren tarayıcıya izin verilsin mi?",
   "srv_allow_text": "{where} adresindeki bir tarayıcı, sunucunun neyi paylaştığının değiştirildiği sunucu sayfasını açmak istiyor. Yalnızca sizinse ve bu kodu gösteriyorsa izin verin.",
+  "srv_allow_second": "Bu bilgisayardaki başka bir tarayıcı da istedi. Yalnızca bu kodu gösterene izin ver.",
   "srv_allow": "İzin ver",
   "srv_deny": "Reddet",
   "srv_allow_card": "{where} adresindeki bir tarayıcı sunucunun sayfasını açmak istiyor.",

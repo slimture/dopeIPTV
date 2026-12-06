@@ -361,6 +361,10 @@ class _ServerMixin:
         srv = self._home
         if srv is None or not srv.running:
             return False
+        # From this moment: the first browser of this computer to ask is
+        # the one opened here (PageKeys.expect) - it alone is asked about
+        # at once.
+        srv.page_keys.expect(ASK_S)
         self._page_armed = time.monotonic() + ASK_S
         open_url(f"http://127.0.0.1:{srv.port}/")
         return True
@@ -380,7 +384,6 @@ class _ServerMixin:
         click. Never in a kids profile: the page runs the server."""
         import time
 
-        from ..core import home_gate
         from .notices import hub_of
         srv = self._home
         if srv is None or self._page_asking:
@@ -390,11 +393,12 @@ class _ServerMixin:
         if not waiting:
             hub_of(self).dismiss_key("server-page-ask")
             return
-        if time.monotonic() < self._page_armed \
-                and any(home_gate.this_computer(a.who) for a in waiting):
-            # Only the browser of this computer - the one just opened from
-            # here: a device on the network that waits, or asks in these two
-            # minutes, never rides the question the person expects.
+        if time.monotonic() < self._page_armed and any(a.opened for a in waiting):
+            # Only the browser opened from here - the first of this
+            # computer's to ask since Open in the browser was pressed: a
+            # device on the network that waits, and a second browser of this
+            # computer (another program's, another account's) that asks in
+            # these two minutes, never ride the question the person expects.
             self._server_page_review(here=True)
             srv = self._home
             waiting = srv.page_keys.pending() if srv is not None else []
@@ -406,8 +410,10 @@ class _ServerMixin:
 
     def _server_page_review(self, here: bool = False) -> None:
         """Each browser waiting, one after another: "Allow the browser that
-        shows 7K3F?" - Deny the default, and Escape's. *here*: this
-        computer's own alone (the others keep waiting, on their card)."""
+        shows 7K3F?" - Deny the default, and Escape's. *here*: the one
+        opened from here alone (``Asking.opened``; the others keep waiting,
+        on their card) - and its question says so when another browser of
+        this computer asked meanwhile."""
         from ..core import home_gate
         from ..services.home_server import ASKS_MAX
         from . import message_box
@@ -425,14 +431,18 @@ class _ServerMixin:
                 kids = getattr(self, "_profile_kids", None)
                 if callable(kids) and kids():
                     break
-                ask = next((a for a in srv.page_keys.pending() if a.code not in seen
-                            and (not here or home_gate.this_computer(a.who))), None)
+                waiting = srv.page_keys.pending()
+                ask = next((a for a in waiting if a.code not in seen
+                            and (not here or a.opened)), None)
                 if ask is None:
                     break
                 seen.add(ask.code)
+                text = tr("srv_allow_text", where=_where(ask.who))
+                if home_gate.this_computer(ask.who) and any(
+                        a.code != ask.code and home_gate.this_computer(a.who) for a in waiting):
+                    text += "\n\n" + tr("srv_allow_second")
                 allow = message_box.confirm(
-                    self, tr("srv_allow_title", code=ask.code),
-                    tr("srv_allow_text", where=_where(ask.who)), default_yes=False,
+                    self, tr("srv_allow_title", code=ask.code), text, default_yes=False,
                     yes=tr("srv_allow"), no=tr("srv_deny"))
                 if srv.page_keys.decide(ask.code, allow):
                     log.info("server: a browser at %s %s on its page", ask.who,

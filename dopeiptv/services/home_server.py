@@ -166,6 +166,9 @@ class Asking:
     code: str
     who: str
     left: int
+    #: The first browser of this computer to ask after the app opened the
+    #: page (PageKeys.expect): the one the window's own question is about.
+    opened: bool = False
 
 
 def new_code() -> str:
@@ -188,7 +191,9 @@ class PageKeys:
         self.clock = clock
         self.on_ask: Callable[[str], None] | None = None
         self._lock = threading.Lock()
-        self._asks: dict[str, list[Any]] = {}      # hash -> [code, who, until, allowed]
+        # hash -> [code, who, until, allowed, opened]
+        self._asks: dict[str, list[Any]] = {}
+        self._expect_until = 0.0
         self._sessions: dict[str, float] = {}
 
     @staticmethod
@@ -204,6 +209,17 @@ class PageKeys:
         while len(self._sessions) > SESSIONS_MAX:
             del self._sessions[min(self._sessions, key=self._sessions.__getitem__)]
 
+    def expect(self, seconds: float = ASK_S) -> None:
+        """The app opens the page in a browser of this computer now: the
+        first of this computer's browsers to ask within *seconds* is that
+        one (``Asking.opened``) - it alone, and a later ask from this
+        computer neither takes its place nor its mark. One marked before is
+        an ordinary one again."""
+        with self._lock:
+            self._expect_until = self.clock() + seconds
+            for a in self._asks.values():
+                a[4] = False
+
     def ask(self, who: str, here: bool = False) -> tuple[str, str] | None:
         """A browser at *who* asks: (its request, its code) - the one before
         from that address gone -, None while ASKS_MAX others wait. Never
@@ -212,16 +228,21 @@ class PageKeys:
         now = self.clock()
         with self._lock:
             self._settle(now)
-            for k in [k for k, a in self._asks.items() if a[1] == who]:
+            # The one the app opened stays: another program of this
+            # computer that asks after it does not push it out.
+            for k in [k for k, a in self._asks.items() if a[1] == who and not a[4]]:
                 del self._asks[k]
             if len(self._asks) >= ASKS_MAX and not here:
                 return None
+            opened = here and now < self._expect_until
+            if opened:
+                self._expect_until = 0.0
             taken = {a[0] for a in self._asks.values()}
             code = new_code()
             while code in taken:
                 code = new_code()
             request = secrets.token_urlsafe(24)
-            self._asks[self._key(request)] = [code, who, now + ASK_S, False]
+            self._asks[self._key(request)] = [code, who, now + ASK_S, False, opened]
         hear = self.on_ask
         if hear is not None:
             try:
@@ -235,8 +256,8 @@ class PageKeys:
         now = self.clock()
         with self._lock:
             self._settle(now)
-            return [Asking(a[0], a[1], max(0, int(a[2] - now))) for a in self._asks.values()
-                    if not a[3]]
+            return [Asking(a[0], a[1], max(0, int(a[2] - now)), bool(a[4]))
+                    for a in self._asks.values() if not a[3]]
 
     def decide(self, code: Any, allow: bool) -> bool:
         """The person's answer for the browser showing *code*: allowed, it

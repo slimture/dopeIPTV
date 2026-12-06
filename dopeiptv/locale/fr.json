@@ -3631,6 +3631,7 @@
   "srv_ask_again": "Redemander",
   "srv_allow_title": "Autoriser le navigateur qui affiche {code} ?",
   "srv_allow_text": "Un navigateur à {where} demande à ouvrir la page du serveur, où l'on change ce que le serveur partage. Ne l'autorise que s'il est à toi et affiche ce code.",
+  "srv_allow_second": "Un autre navigateur sur cet ordinateur l'a demandé aussi. N'autorise que celui qui affiche ce code.",
   "srv_allow": "Autoriser",
   "srv_deny": "Refuser",
   "srv_allow_card": "Un navigateur à {where} demande à ouvrir la page du serveur.",

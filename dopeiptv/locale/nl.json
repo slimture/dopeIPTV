@@ -3631,6 +3631,7 @@
   "srv_ask_again": "Opnieuw vragen",
   "srv_allow_title": "De browser toestaan die {code} toont?",
   "srv_allow_text": "Een browser op {where} vraagt de pagina van de server te openen, waar wordt veranderd wat de server deelt. Sta hem alleen toe als hij van jou is en deze code toont.",
+  "srv_allow_second": "Een andere browser op deze computer vroeg het ook. Sta alleen de browser toe die deze code toont.",
   "srv_allow": "Toestaan",
   "srv_deny": "Weigeren",
   "srv_allow_card": "Een browser op {where} vraagt de pagina van de server te openen.",

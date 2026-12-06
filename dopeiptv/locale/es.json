@@ -3631,6 +3631,7 @@
   "srv_ask_again": "Volver a pedir",
   "srv_allow_title": "¿Permitir el navegador que muestra {code}?",
   "srv_allow_text": "Un navegador en {where} pide abrir la página del servidor, donde se cambia lo que el servidor comparte. Permítelo solo si es tuyo y muestra este código.",
+  "srv_allow_second": "Otro navegador de este ordenador también lo ha pedido. Permite solo el que muestra este código.",
   "srv_allow": "Permitir",
   "srv_deny": "Denegar",
   "srv_allow_card": "Un navegador en {where} pide abrir la página del servidor.",

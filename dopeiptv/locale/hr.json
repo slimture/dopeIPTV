@@ -3631,6 +3631,7 @@
   "srv_ask_again": "Zatraži ponovno",
   "srv_allow_title": "Dopustiti preglednik koji prikazuje {code}?",
   "srv_allow_text": "Preglednik na {where} traži da otvori stranicu poslužitelja, na kojoj se mijenja što poslužitelj dijeli. Dopustite ga samo ako je vaš i prikazuje ovaj kod.",
+  "srv_allow_second": "Još jedan preglednik na ovom računalu također je zatražio. Dopusti samo onaj koji prikazuje ovaj kôd.",
   "srv_allow": "Dopusti",
   "srv_deny": "Odbij",
   "srv_allow_card": "Preglednik na {where} traži da otvori stranicu poslužitelja.",

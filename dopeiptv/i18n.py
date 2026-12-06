@@ -2114,6 +2114,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "srv_ask_again": {"en": "Ask again"},
     "srv_allow_title": {"en": "Allow the browser that shows {code}?"},
     "srv_allow_text": {"en": "A browser at {where} asks to open the server's page, where what the server shares is changed. Allow it only if it is yours and shows this code."},
+    "srv_allow_second": {"en": "Another browser on this computer asked too. Allow only the one that shows this code."},
     "srv_allow": {"en": "Allow"},
     "srv_deny": {"en": "Deny"},
     "srv_allow_card": {"en": "A browser at {where} asks to open the server's page."},

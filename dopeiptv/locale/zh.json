@@ -3631,6 +3631,7 @@
   "srv_ask_again": "重新请求",
   "srv_allow_title": "允许显示 {code} 的浏览器吗？",
   "srv_allow_text": "{where} 上的一个浏览器请求打开服务器的页面，在那里可以更改服务器共享的内容。只有当它是你的浏览器并显示此代码时才允许。",
+  "srv_allow_second": "这台电脑上的另一个浏览器也发出了请求。只允许显示此代码的那个浏览器。",
   "srv_allow": "允许",
   "srv_deny": "拒绝",
   "srv_allow_card": "{where} 上的一个浏览器请求打开服务器的页面。",

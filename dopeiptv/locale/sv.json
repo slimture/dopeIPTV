@@ -3631,6 +3631,7 @@
   "srv_ask_again": "Fråga igen",
   "srv_allow_title": "Tillåta webbläsaren som visar {code}?",
   "srv_allow_text": "En webbläsare på {where} vill öppna serverns sida, där det ändras vad servern delar. Tillåt den bara om den är din och visar den här koden.",
+  "srv_allow_second": "En annan webbläsare på den här datorn frågade också. Tillåt bara den som visar den här koden.",
   "srv_allow": "Tillåt",
   "srv_deny": "Neka",
   "srv_allow_card": "En webbläsare på {where} vill öppna serverns sida.",
