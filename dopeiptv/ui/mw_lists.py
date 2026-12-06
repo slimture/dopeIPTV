@@ -314,7 +314,8 @@ class _ListsMixin:
             self.cat_list.blockSignals(True)
             for label, data in [(tr("rec_all_recordings"), None),
                                 (tr("rec_active_scheduled"), "__jobs__"),
-                                (tr("rec_upcoming"), "__upcoming__")]:
+                                (tr("rec_upcoming"), "__upcoming__"),
+                                *getattr(self, "_hs_rec_categories", list)()]:
                 item = QListWidgetItem(label)
                 item.setData(Qt.ItemDataRole.UserRole, data)
                 self.cat_list.addItem(item)
@@ -762,6 +763,9 @@ class _ListsMixin:
             self._local_remember_place()
             return
         if self.mode == "rec":
+            if category_id == "__server__":
+                self._hs_rec_load()         # the home server's (mw_home_server)
+                return
             if category_id == "__jobs__":
                 self.all_items = [self._job_item(j)
                                   for j in reversed(self.rec.jobs)]

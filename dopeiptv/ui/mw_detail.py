@@ -844,7 +844,11 @@ class _DetailMixin:
             m.exec(global_pos)
 
     def _record_programme(self, ch, post, start_ts, stop_ts) -> None:
-        if not self._within_storage_cap():
+        # The local storage cap is this computer's: a programme the server
+        # records is not held by it.
+        takes = getattr(self, "_hs_takes", None)
+        if not (callable(takes) and takes(str(self._rec_source().get("source") or ""))) \
+                and not self._within_storage_cap():
             return
         from ..core import series_rules
         from ..core.recording import RecordingManager
@@ -865,20 +869,28 @@ class _DetailMixin:
             return
         if not self._rec_private_ok():
             return
-        # A portal's link would be long dead by then: such a recording asks
-        # for its address when it starts.
-        url, extra = self._scheduled_address(ch)
-        if not url and RecordingManager.LATER not in extra:
+
+        def here() -> None:
+            # A portal's link would be long dead by then: such a recording
+            # asks for its address when it starts.
+            url, extra = self._scheduled_address(ch)
+            if not url and RecordingManager.LATER not in extra:
+                return
+            start, stop = series_rules.padded(start_ts, stop_ts, before, after, now)
+            # The programme's own times and channel go with the job, so a
+            # series rule knows this airing is recorded already.
+            extra.update({"stream_key": series_rules.stream_key(ch),
+                          "prog_start": start_ts, "prog_stop": stop_ts})
+            self.rec.add_job(url, title, start, stop,
+                             icon=ch.get("stream_icon"),
+                             channel=self.channel_display_name(ch),
+                             extra=extra)
+        # Paired with a server at home that serves this source: it records
+        # the programme, padded as its own settings say (mw_home_server).
+        there = getattr(self, "_hs_record_programme", None)
+        if callable(there) and there(ch, title, start_ts, stop_ts, here):
             return
-        start, stop = series_rules.padded(start_ts, stop_ts, before, after, now)
-        # The programme's own times and channel go with the job, so a
-        # series rule knows this airing is recorded already.
-        extra.update({"stream_key": series_rules.stream_key(ch),
-                      "prog_start": start_ts, "prog_stop": stop_ts})
-        self.rec.add_job(url, title, start, stop,
-                         icon=ch.get("stream_icon"),
-                         channel=self.channel_display_name(ch),
-                         extra=extra)
+        here()
 
     def _refresh_progress(self) -> None:
         e = self._current_epg

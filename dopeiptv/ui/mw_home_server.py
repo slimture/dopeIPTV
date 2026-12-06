@@ -1,0 +1,684 @@
+"""MainWindow mixin: the desktop as a remote of a dopeIPTV server at home
+(docs/design/server-api.md, steps 2 and 3 of its build order;
+core/server_link.py speaks to it, core/server_relay.py plays from it).
+
+**Before pairing** nothing of it shows but its page in Settings, under
+SERVICES (the maintainer's decision 6): Find (core/server_find.py, only as
+the person presses it), an address, the code the server shows and a name
+for this computer there - Pair. **Once paired** that page says which
+server, its key and what this computer may there; its status - channels at
+once, what records and comes next, its disk - and, for a computer that may
+run the server, its devices, asked every ``STATUS_EVERY_MS`` only while the
+page is on screen (``_HsShown``: no timer runs while it is not); Pair again
+and Forget (the pairing taken away on the server too, where it answers).
+
+**The server's recordings** are a folder of their own in Recordings ("On
+dopeIPTV", ``CATEGORY``), asked of the server as it is opened - never by
+itself -, each card saying it is on the server; played from it through the
+app's own relay on loopback (``Range``, finished recordings alone, the
+server's rule), with their resume points and watched marks this profile's
+under the server's id and the recording's (decision 10); deleted from it
+with ``admin`` alone, asked first. A kids profile, and a computer paired as
+a child's device, see none of it (a kids profile plays no recording:
+mw_profiles' KIDS_NEVER - decisions 3 and 4).
+
+**Recording on the server** (step 3): while this computer may record there
+and Record on the server is on (``home_server_record``, the default once
+paired), a programme to come of a source the server serves (``_hs_takes``:
+its id among the server's, as last asked) is scheduled on the server -
+padded there as its Settings > Recording says - and a series rule made in
+"Record series…" goes there too (its box, ticked by default); the record
+menu offers Schedule on the server first. A server that does not take it
+says why, and recording on this computer is offered then. What plays now is
+recorded here as before (the player's own stream: no connection more).
+Only one recorder records a job: the server's alone for what is made there
+(services/server_rec.py) - this window never holds it.
+
+Everything the server says is plain text; the token is never logged; the
+window's thread never waits for the network (core/workers.run_async).
+"""
+from __future__ import annotations
+
+import json
+import time
+from typing import Any, Callable
+
+from PyQt6 import sip
+from PyQt6.QtCore import QEvent, QObject, QTimer
+from PyQt6.QtWidgets import QComboBox, QLabel, QLineEdit, QMenu, QPushButton
+
+from ..core import server_link as sl
+from ..core.log import log
+from ..core.privacy import for_log
+from ..core.workers import run_async
+from ..i18n import tr
+from . import message_box
+from .notices import hub_of
+from .qt_i18n import format_when
+
+#: The Recordings place's folder of the server's recordings.
+CATEGORY = "__server__"
+#: How often the Home server page asks the server how it is, while shown.
+STATUS_EVERY_MS = 15_000
+#: How long the server's sources, as last asked, stand before they are asked
+#: again (as the record menu or the guide's Record needs them).
+SOURCES_KEEP_S = 600.0
+_ERRORS = {sl.ADDRESS: "hs_err_address", sl.UNREACHABLE: "hs_err_unreachable",
+           sl.NOT_SERVER: "hs_err_not_server", sl.CODE: "hs_err_code",
+           sl.EXPIRED: "hs_err_expired", sl.REFUSED: "hs_err_refused",
+           sl.WRONG_SERVER: "hs_err_wrong_server", sl.WRONG_KEY: "hs_err_wrong_key",
+           sl.GONE: "hs_err_gone", sl.SCOPE: "hs_err_scope", sl.KIDS: "hs_err_scope",
+           sl.BUSY: "hs_err_busy", sl.DISK_FULL: "hs_err_disk_full"}
+
+
+def error_words(code: str) -> str:
+    """What a LinkError's code is said as."""
+    return tr(_ERRORS.get(code, "hs_err_other"))
+
+
+def _try(fn: Callable[[], Any]) -> Callable[[], tuple[str, Any]]:
+    """*fn* for a worker: ("ok", its answer) or ("err", a LinkError's code)."""
+    def run() -> tuple[str, Any]:
+        try:
+            return "ok", fn()
+        except sl.LinkError as e:
+            return "err", e.code
+    return run
+
+
+class _HsShown(QObject):
+    """Calls *on_show* and *on_hide* as the widget it watches is shown and
+    hidden (the Home server page's status: asked only while it is seen)."""
+
+    def __init__(self, widget: Any, on_show: Callable[[], None],
+                 on_hide: Callable[[], None]) -> None:
+        super().__init__(widget)
+        self._show, self._hide = on_show, on_hide
+        widget.installEventFilter(self)
+
+    def eventFilter(self, obj: Any, ev: Any) -> bool:  # noqa: N802 - Qt's name
+        t = ev.type()
+        if t == QEvent.Type.Show:
+            self._show()
+        elif t == QEvent.Type.Hide:
+            self._hide()
+        return False
+
+
+class _HomeServerMixin:
+    """MainWindow mixin: the home server's remote."""
+
+    _hs_cache: tuple[str, str, Any] | None = None
+    _hs_relay: Any = None
+    _hs_rows: list | None = None
+    _hs_rows_sid: str = ""
+    _hs_sources_at: float = 0.0
+    _hs_loading: bool = False
+
+    # -- the pairing ------------------------------------------------------------------
+    def _hs_paired(self) -> sl.Paired | None:
+        """The server this computer paired with, as the settings hold it."""
+        raw = str(self.settings.value(sl.K_PAIRED, "") or "")
+        tok = str(self.settings.value(sl.K_TOKEN, "") or "")
+        have = self._hs_cache
+        if have is not None and have[0] == raw and have[1] == tok:
+            return have[2]
+        paired = sl.load(self.settings) if raw else None
+        self._hs_cache = (raw, tok, paired)
+        return paired
+
+    def _hs_set(self, paired: sl.Paired | None) -> None:
+        """Paired with *paired* from now on, or with none: kept or forgotten,
+        the relay told, the server's recordings asked again."""
+        if paired is None:
+            sl.forget(self.settings)
+        else:
+            sl.save(self.settings, paired)
+            self.settings.remove(sl.K_SOURCES)
+        self._hs_cache = None
+        self._hs_rows, self._hs_rows_sid, self._hs_sources_at = None, "", 0.0
+        relay = self._hs_relay
+        if relay is not None:
+            if paired is None:
+                relay.close()
+                self._hs_relay = None
+            else:
+                relay.paired = paired
+        if getattr(self, "mode", "") == "rec":
+            try:
+                self._load_categories()
+            except Exception as e:  # noqa: BLE001 - the list as it was
+                log.debug("home server: Recordings not drawn again: %s", e)
+
+    def _hs_kids_here(self) -> bool:
+        kids = getattr(self, "_profile_kids", None)
+        return bool(callable(kids) and kids())
+
+    # -- the sources the server serves ------------------------------------------------------
+    def _hs_served(self) -> set[str]:
+        raw = self.settings.value(sl.K_SOURCES, "")
+        try:
+            ids = json.loads(raw) if isinstance(raw, str) and 0 < len(raw) < 16384 else []
+        except ValueError:
+            ids = []
+        return {str(i) for i in ids if isinstance(i, str)} if isinstance(ids, list) else set()
+
+    def _hs_keep_sources(self, items: list[tuple[str, str]]) -> None:
+        self.settings.setValue(sl.K_SOURCES, json.dumps([sid for sid, _n in items[:200]]))
+        self._hs_sources_at = time.monotonic()
+
+    def _hs_sources_soon(self, force: bool = False) -> None:
+        """The server's sources asked again, off this thread, when what was
+        last asked is old (or *force*)."""
+        paired = self._hs_paired()
+        if paired is None or (not force and time.monotonic() - self._hs_sources_at
+                              < SOURCES_KEEP_S):
+            return
+        self._hs_sources_at = time.monotonic()
+
+        def done(got: tuple[str, Any]) -> None:
+            if got[0] == "ok" and self._hs_paired() == paired:
+                self._hs_keep_sources(got[1])
+        run_async(self.pool, _try(lambda: sl.sources(paired)), done, lambda _m: None)
+
+    def _hs_takes(self, source: str) -> bool:
+        """Whether a recording of *source* goes to the server: paired, may
+        record there, Record on the server on, the source one it serves."""
+        paired = self._hs_paired()
+        if paired is None or not paired.may("record") or not sl.record_here(self.settings):
+            return False
+        self._hs_sources_soon()
+        return bool(source) and source in self._hs_served()
+
+    # -- Recordings: the server's ---------------------------------------------------------------
+    def _hs_rec_categories(self) -> list[tuple[str, str]]:
+        """The Recordings place's folder of the server's recordings: only
+        while paired, not as a child's device, not in a kids profile."""
+        paired = self._hs_paired()
+        if paired is None or paired.kids or self._hs_kids_here():
+            return []
+        return [(tr("hs_rec_category", name=paired.name), CATEGORY)]
+
+    def _hs_rec_rows(self, paired: sl.Paired, recs: list[sl.Recording]) -> list[dict]:
+        return [{"name": r.title, "_key": f"srv:{paired.sid}:{r.id}", "_srv": r.id,
+                 "_srv_fmt": r.format, "_channel": r.channel, "_start": r.start,
+                 "_size": r.size, "added": str(r.start), "stream_icon": "",
+                 "_desc": "", "_kind": "srvrec", "_filename": r.title} for r in recs]
+
+    def _hs_rec_load(self) -> None:
+        """The server's recordings in the list: what was last asked at once,
+        then asked again off this thread."""
+        paired = self._hs_paired()
+        if paired is None or paired.kids or self._hs_kids_here():
+            self.all_items = []
+            self._apply_filter()
+            return
+        rows = self._hs_rows if self._hs_rows_sid == paired.sid else None
+        self.all_items = list(rows or [])
+        self._apply_filter()
+        if not rows:
+            self._set_status(tr("hs_rec_loading"))
+        if self._hs_loading:
+            return
+        self._hs_loading = True
+
+        def done(got: tuple[str, Any]) -> None:
+            self._hs_loading = False
+            if self._hs_paired() != paired:
+                return
+            if got[0] != "ok":
+                self._set_status(error_words(got[1]), error=True)
+                return
+            self._hs_rows, self._hs_rows_sid = self._hs_rec_rows(paired, got[1]), paired.sid
+            if getattr(self, "mode", "") == "rec" and getattr(self, "_current_cat", None) == CATEGORY:
+                self.all_items = list(self._hs_rows)
+                self._apply_filter()
+                if not self._hs_rows:
+                    self._set_status(tr("hs_rec_none"))
+
+        def failed(_msg: str) -> None:
+            self._hs_loading = False
+        run_async(self.pool, _try(lambda: sl.recordings(paired)), done, failed)
+
+    def _hs_rec_dress(self, card: Any, it: dict) -> None:
+        """A server recording's card: its title, channel, day and size, and
+        that it is on the server; how far it was watched, Watched."""
+        import math
+
+        from ..core import rec_view
+        from .list_place import line_of
+        from .mw_place_rec import day_text, size_text
+        from .series_cards import minutes_text
+        key = str(it.get("_key") or "")
+        card.title = rec_view.shown_title(str(it.get("name") or card.title))
+        card.image = ""
+        card.fit = True
+        parts = [str(it.get("_channel") or "")]
+        start = it.get("_start")
+        if isinstance(start, int) and start > 0:
+            parts.append(day_text(start))
+        pos, dur = self._rp_resume(key)
+        if dur > 0:
+            parts.append(minutes_text(max(1, math.ceil(dur / 60))))
+        parts.append(size_text(it.get("_size")))
+        parts.append(tr("hs_rec_where"))
+        card.line = line_of(parts)
+        card.pills = ("seen",) if self._rec_watched().has(key) else ()
+        card.progress = pos / dur if pos > 60 and dur > pos else None
+
+    def _hs_relay_for(self, paired: sl.Paired) -> Any:
+        relay = self._hs_relay
+        if relay is None or not relay.running:
+            from ..core.server_relay import Relay
+            relay = self._hs_relay = Relay(paired)
+        relay.paired = paired
+        return relay
+
+    def _hs_rec_play(self, it: dict, external: bool = False, player: str | None = None) -> None:
+        """A recording of the server played from it, through the relay - as
+        the app's own recordings play: its resume point, nothing in History."""
+        paired = self._hs_paired()
+        rid = str(it.get("_srv") or "")
+        if paired is None or not rid:
+            return
+        title = str(it.get("name") or tr("rec_status_recording"))
+        try:
+            url = self._hs_relay_for(paired).url(rid, str(it.get("_srv_fmt") or "ts"))
+        except OSError as e:
+            log.info("home server: no relay for a recording (%s)", e)
+            self._set_status(error_words(sl.UNREACHABLE), error=True)
+            return
+        if external or player == "vlc":
+            if self._kids_may_play("recording", it):
+                from ..media.players import launch_player
+                launch_player(player or "mpv", url, title, self)
+            return
+        self._start_playback(url, title, None, str(it.get("_key") or ""), "recording",
+                             record=False)
+
+    def _hs_rec_menu(self, it: dict, at: Any) -> None:
+        paired = self._hs_paired()
+        m = QMenu(self)
+        m.addAction(tr("common_watch"), lambda: self._hs_rec_play(it))
+        key = str(it.get("_key") or "")
+        marks = self._rec_watched()
+        m.addAction(tr("rec_mark_unwatched" if marks.has(key) else "rec_mark_watched"),
+                    lambda: self._rec_toggle_watched({"_path": key}))
+        if paired is not None and paired.may("admin"):
+            m.addSeparator()
+            m.addAction(tr("hs_rec_delete"), lambda: self._hs_rec_delete(it))
+        m.exec(at)
+
+    def _hs_rec_delete(self, it: dict) -> None:
+        """A recording deleted from the server (admin), asked first."""
+        paired = self._hs_paired()
+        rid = str(it.get("_srv") or "")
+        if paired is None or not rid or not paired.may("admin"):
+            return
+        title = str(it.get("name") or "")
+        if not message_box.confirm(self, tr("hs_rec_delete").rstrip("…."),
+                                   tr("hs_rec_delete_q", title=title), danger=True,
+                                   default_yes=False):
+            return
+
+        def done(got: tuple[str, Any]) -> None:
+            if got[0] != "ok":
+                message_box.warning(self, tr("hs_title"), error_words(got[1]))
+                return
+            log.info("home server: a recording deleted on it - %s", for_log(title))
+            self._rec_watched().unmark(str(it.get("_key") or ""))
+            if self._hs_rows is not None:
+                self._hs_rows = [r for r in self._hs_rows if r.get("_srv") != rid]
+            hub_of(self).note(tr("hs_rec_deleted"))
+            if getattr(self, "mode", "") == "rec" and getattr(self, "_current_cat", None) == CATEGORY:
+                self.all_items = list(self._hs_rows or [])
+                self._apply_filter()
+        run_async(self.pool, _try(lambda: sl.delete_recording(paired, rid)), done,
+                  lambda _m: None)
+
+    # -- recording on the server ------------------------------------------------------------
+    def _hs_send(self, job: Callable[[], Any], ok: Callable[[Any], None],
+                 here: Callable[[], None] | None, question: str, here_words: str) -> None:
+        """*job* on a worker; *ok* with its answer, else why - and, with
+        *here*, recording on this computer offered (No the default)."""
+        def done(got: tuple[str, Any]) -> None:
+            if got[0] == "ok":
+                ok(got[1])
+                return
+            why = error_words(got[1])
+            log.info("home server: it did not take a recording (%s)", got[1])
+            if here is None:
+                message_box.warning(self, tr("hs_title"), why)
+                return
+            if message_box.confirm(self, tr("hs_title"), tr(question, why=why),
+                                   yes=tr(here_words), no=tr("common_cancel"),
+                                   default_yes=False):
+                here()
+
+        def failed(_msg: str) -> None:
+            done(("err", sl.BAD_ANSWER))
+        run_async(self.pool, _try(job), done, failed)
+
+    def _hs_record_programme(self, ch: dict, title: str, start_ts: float, stop_ts: float,
+                             here: Callable[[], None]) -> bool:
+        """A programme to come recorded on the server (padded there), when it
+        takes the active source's recordings - True: sent, *here* offered
+        should it not take it. False: record it here."""
+        source = str(self._rec_source().get("source") or "")
+        if ch.get("stream_id") is None or not self._hs_takes(source):
+            return False
+        paired = self._hs_paired()
+        assert paired is not None
+        stream = str(ch["stream_id"])
+
+        def ok(job: Any) -> None:
+            hub_of(self).post(tr("hs_rec_scheduled", title=title,
+                                 when=format_when(job.start or start_ts)), ms=6000)
+        self._hs_send(lambda: sl.add_job(paired, source, stream, title, int(start_ts),
+                                         int(stop_ts), programme=True),
+                      ok, here, "hs_rec_failed_q", "hs_rec_here_btn")
+        return True
+
+    def _hs_schedule(self, it: dict, title: str, start_ts: int, stop_ts: int,
+                     here: Callable[[], None]) -> None:
+        """The record menu's Schedule on the server: those times, as given."""
+        source = str(self._rec_source().get("source") or "")
+        paired = self._hs_paired()
+        if paired is None or it.get("stream_id") is None:
+            here()
+            return
+        stream = str(it["stream_id"])
+
+        def ok(job: Any) -> None:
+            hub_of(self).post(tr("hs_rec_scheduled", title=title,
+                                 when=format_when(job.start or start_ts)), ms=6000)
+        self._hs_send(lambda: sl.add_job(paired, source, stream, title, start_ts, stop_ts),
+                      ok, here, "hs_rec_failed_q", "hs_rec_here_btn")
+
+    def _hs_rule(self, kind: str, words: str, ch: dict | None, new_only: bool,
+                 here: Callable[[], None]) -> None:
+        """A series rule made on the server (record)."""
+        from ..core import series_rules
+        source = str(self._rec_source().get("source") or "")
+        paired = self._hs_paired()
+        if paired is None:
+            here()
+            return
+        stream = series_rules.stream_key(ch) if ch is not None else None
+        api_kind = "word" if kind == series_rules.WORD else "title"
+
+        def ok(_rid: Any) -> None:
+            self._show_toast(tr("hs_series_added", title=words), 4000)
+        self._hs_send(lambda: sl.add_rule(paired, source, api_kind, words, stream or None,
+                                          new_only),
+                      ok, here, "hs_series_failed_q", "hs_series_here_btn")
+
+    # -- Settings > Home server -------------------------------------------------------------
+    def _build_home_server_page(self, ctx: Any) -> None:
+        """The Home server page (ui/set_services.build_home_server)."""
+        from .settings_ui import hbox
+        page, d = ctx.pages["home_server"], ctx.dialog
+        state: dict[str, Any] = {"form": False, "busy": False}
+
+        # -- the server and pairing
+        c = page.card(tr("hs_card_server"))
+        intro = c.note(tr("hs_intro"))
+        found = QComboBox()
+        found.setVisible(False)
+        find_btn = QPushButton(tr("hs_find"))
+        find_row = c.row(tr("hs_find_row"), hbox(found, find_btn, stretch=False),
+                         tr("hs_find_hint"), stretch_control=True, search="discover")
+        address = QLineEdit()
+        address.setPlaceholderText("192.168.1.20 · nas.local")
+        addr_row = c.row(tr("hs_address"), address, tr("hs_address_hint"))
+        code = QLineEdit()
+        code.setPlaceholderText("K7PQM-2XDH9")
+        code_row = c.row(tr("hs_code"), code, tr("hs_code_hint"))
+        name = QLineEdit(tr("hs_name_default"))
+        name.setMaxLength(64)
+        name_row = c.row(tr("hs_name"), name)
+        pair_btn = QPushButton(tr("hs_pair"), objectName="Primary")
+        pair_says = QLabel()
+        pair_says.setWordWrap(True)
+        from PyQt6.QtCore import Qt
+        pair_says.setTextFormat(Qt.TextFormat.PlainText)
+        pair_row = c.layout_row(hbox(pair_btn, pair_says), search=tr("hs_pair"))
+        again_btn = QPushButton(tr("hs_pair_again"))
+        forget_btn = QPushButton(tr("hs_forget"))
+        server_row = c.row(tr("hs_title"), hbox(again_btn, forget_btn, stretch=False), " ",
+                           search="paired server")
+        record = c.toggle(tr("hs_record"), sl.record_here(self.settings), tr("hs_record_hint"))
+        record_row = record.parentWidget()
+
+        # -- its status, and its devices (admin)
+        s = page.card(tr("hs_card_status"))
+        status = QLabel(tr("hs_status_asking"))
+        status.setTextFormat(Qt.TextFormat.PlainText)
+        status.setWordWrap(True)
+        status_row = s.widget(status, search="tuners recordings disk")
+        dc = page.card(tr("hs_card_devices"))
+        devices = QLabel("")
+        devices.setTextFormat(Qt.TextFormat.PlainText)
+        devices.setWordWrap(True)
+        devices_row = dc.widget(devices, search="devices paired")
+
+        def paired_now() -> sl.Paired | None:
+            return self._hs_paired()
+
+        def form_shown() -> bool:
+            return paired_now() is None or bool(state["form"])
+
+        for row in (find_row, addr_row, code_row, name_row, pair_row):
+            c.shown_if(row, form_shown)
+        c.shown_if(intro.parentWidget(), lambda: paired_now() is None)
+        c.shown_if(server_row, lambda: paired_now() is not None and not state["form"])
+        c.shown_if(record_row, lambda: (p := paired_now()) is not None and p.may("record")
+                   and not state["form"])
+        s.shown_if(status_row, lambda: paired_now() is not None)
+        dc.shown_if(devices_row, lambda: (p := paired_now()) is not None and p.may("admin"))
+
+        def alive() -> bool:
+            return not sip.isdeleted(page) and not sip.isdeleted(status)
+
+        def scopes_words(p: sl.Paired) -> str:
+            if p.kids:
+                return tr("hs_scope_kids")
+            return tr("hs_scope_admin" if p.may("admin") else "hs_scope_record"
+                      if p.may("record") else "hs_scope_watch")
+
+        def redraw() -> None:
+            p = paired_now()
+            if p is not None:
+                server_row.label.setText(p.name)
+                server_row.hint_label.setText(tr("hs_server_hint", address=p.address,
+                                                 pin=p.pin_text, scopes=scopes_words(p)))
+                if not address.text().strip():
+                    address.setText(p.address)
+            for card in (c, s, dc):
+                card.refresh()
+
+        def say(text: str, error: bool = False) -> None:
+            if sip.isdeleted(pair_says):
+                return
+            from .theme import P
+            pair_says.setText(text)
+            pair_says.setStyleSheet(f"color:{P['error' if error else 'muted']}; font-size:12px;")
+
+        # -- Find
+        def do_find() -> None:
+            find_btn.setEnabled(False)
+            say(tr("hs_finding"))
+            from ..core import server_find
+
+            def done(got: list) -> None:
+                if sip.isdeleted(found):
+                    return
+                find_btn.setEnabled(True)
+                found.clear()
+                for f in got:
+                    found.addItem(f"{f.name} - {f.address}", f.address)
+                found.setVisible(bool(got))
+                say(tr("hs_found_n", n=len(got)) if got else tr("hs_found_none"))
+                if got:
+                    address.setText(got[0].address)
+
+            def failed(_m: str) -> None:
+                if not sip.isdeleted(find_btn):
+                    find_btn.setEnabled(True)
+                    say(tr("hs_found_none"))
+            run_async(self.pool, server_find.search, done, failed)
+
+        def found_picked(_i: int) -> None:
+            where = found.currentData()
+            if isinstance(where, str):
+                address.setText(where)
+
+        find_btn.clicked.connect(do_find)
+        found.activated.connect(found_picked)
+
+        # -- Pair
+        def do_pair() -> None:
+            if state["busy"]:
+                return
+            given_code, where = code.text(), address.text()
+            who = name.text().strip() or tr("hs_name_default")
+            code.clear()                # the code is a secret for its minutes: not kept
+            old = paired_now()
+            state["busy"] = True
+            pair_btn.setEnabled(False)
+            say(tr("hs_pairing"))
+
+            def work() -> sl.Paired:
+                new = sl.pair(where, given_code, who)
+                if old is not None and (old.sid != new.sid or old.device != new.device):
+                    try:
+                        sl.revoke_self(old)         # its old device, where it answers
+                    except sl.LinkError as e:
+                        log.info("home server: the old pairing not taken away there (%s)",
+                                 e.code)
+                return new
+
+            def done(got: tuple[str, Any]) -> None:
+                state["busy"] = False
+                if not alive():
+                    if got[0] == "ok":
+                        self._hs_set(got[1])
+                    return
+                pair_btn.setEnabled(True)
+                if got[0] != "ok":
+                    say(error_words(got[1]), error=True)
+                    return
+                self._hs_set(got[1])
+                state["form"] = False
+                say(tr("hs_paired_ok", name=got[1].name))
+                self._hs_sources_soon(force=True)
+                redraw()
+                ask_now()
+
+            def failed(_m: str) -> None:
+                done(("err", sl.BAD_ANSWER))
+            run_async(self.pool, _try(work), done, failed)
+
+        pair_btn.clicked.connect(do_pair)
+        code.returnPressed.connect(do_pair)
+
+        def do_again() -> None:
+            state["form"] = True
+            say("")
+            redraw()
+            code.setFocus()
+
+        def do_forget() -> None:
+            p = paired_now()
+            if p is None:
+                return
+            if not message_box.confirm(d, tr("hs_forget_q_title"),
+                                       tr("hs_forget_q", name=p.name), danger=True,
+                                       default_yes=False, yes=tr("hs_forget")):
+                return
+            self._hs_set(None)
+            state["form"] = False
+            redraw()
+
+            def done(got: tuple[str, Any]) -> None:
+                if got[0] != "ok" and alive():
+                    message_box.information(d, tr("hs_title"),
+                                            tr("hs_forgot_offline", name=p.name))
+            run_async(self.pool, _try(lambda: sl.revoke_self(p)), done, lambda _m: None)
+
+        again_btn.clicked.connect(do_again)
+        forget_btn.clicked.connect(do_forget)
+
+        # -- the status, while the page is on screen
+        timer = QTimer(page)
+        timer.setInterval(STATUS_EVERY_MS)
+
+        def status_words(st: sl.Status, p: sl.Paired) -> str:
+            from ..core.recording import format_size
+            lines = [tr("hs_status_tuners", used=st.in_use, total=st.total)]
+            for head, rows in (("hs_status_now", st.now), ("hs_status_next", st.next[:3])):
+                for title, channel, _state, start, private in rows:
+                    what = tr("hs_status_private") if private else (title or channel)
+                    if head == "hs_status_next" and start:
+                        what += " · " + format_when(start, "ddd HH:mm")
+                    lines.append(tr(head, what=what))
+            if st.free is not None and st.disk_total:
+                lines.append(tr("hs_status_disk", free=format_size(st.free),
+                                total=format_size(st.disk_total)))
+            return "\n".join(lines)
+
+        def ask_now() -> None:
+            p = paired_now()
+            if p is None or state.get("asking"):
+                return
+            state["asking"] = True
+
+            def work() -> tuple[Any, Any, Any]:
+                st = sl.status(p)
+                devs = sl.devices(p) if p.may("admin") else None
+                try:
+                    srcs = sl.sources(p)
+                except sl.LinkError:
+                    srcs = None
+                return st, devs, srcs
+
+            def done(got: tuple[str, Any]) -> None:
+                state["asking"] = False
+                if not alive() or paired_now() != p:
+                    return
+                if got[0] != "ok":
+                    status.setText(error_words(got[1]))
+                    return
+                st, devs, srcs = got[1]
+                status.setText(status_words(st, p))
+                if srcs is not None:
+                    self._hs_keep_sources(srcs)
+                if devs is not None:
+                    devices.setText("\n".join(
+                        f"{x.name} · {x.kind} · {', '.join(x.scopes)}"
+                        + (" · " + tr("hs_this_computer") if x.id == p.device else "")
+                        for x in devs))
+
+            def failed(_m: str) -> None:
+                state["asking"] = False
+            run_async(self.pool, _try(work), done, failed)
+
+        timer.timeout.connect(ask_now)
+
+        def shown() -> None:
+            redraw()
+            if paired_now() is not None:
+                ask_now()
+                timer.start()
+
+        def hidden() -> None:
+            timer.stop()
+
+        _HsShown(page, shown, hidden)
+        redraw()
+
+        def commit(put: Callable[[str, str], None], _changed: set, _final: bool) -> None:
+            want = "true" if record.isChecked() else "false"
+            if want != ("true" if sl.record_here(self.settings) else "false"):
+                put(sl.K_RECORD, want)
+        ctx.page_commits["home_server"] = commit

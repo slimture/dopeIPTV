@@ -43,7 +43,7 @@ w = MainWindow(DemoClient(), s, PlaylistStore(s))
 GROUPS = [
     ("set_grp_watch", ["playback", "audio", "guide", "multiview", "recording", "casting", "tv"]),
     ("set_grp_content", ["playlists", "mine", "local", "metadata"]),
-    ("set_grp_accounts", ["history", "sync", "integrations"]),
+    ("set_grp_accounts", ["history", "sync", "integrations", "home_server"]),
     ("set_sec_system", ["general", "privacy", "appearance", "shortcuts", "profiles", "parental", "advanced"]),
     ("nerd_page", ["nerd", "nerd_net", "nerd_boxes", "nerd_player", "nerd_serve", "nerd_diag"]),
 ]

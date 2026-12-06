@@ -242,7 +242,8 @@ def layout(self):
     assert keys[:7] == ["playback", "audio", "guide", "multiview", "recording", "casting",
                         "tv"], keys
     assert keys[7:11] == ["playlists", "mine", "local", "metadata"], keys
-    assert keys[14:17] == ["general", "privacy", "appearance"], keys
+    assert keys[11:15] == ["history", "sync", "integrations", "home_server"], keys
+    assert keys[15:18] == ["general", "privacy", "appearance"], keys
     nerd_pages = ["nerd_net", "nerd_boxes", "nerd_player", "nerd_serve", "nerd_diag"]
     assert keys[-6:] == ["nerd"] + nerd_pages, keys
     at = {k: i for i, (k, _f) in enumerate(rows) if k}

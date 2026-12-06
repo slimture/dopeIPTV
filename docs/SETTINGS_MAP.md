@@ -245,6 +245,24 @@ by `core/places.retire_home` - "Open Home at startup" became `start_place`
   `discord_presence_detail`
 - radio-browser.info: `radio_report_clicks`
 
+**Home server** (`home_server`) - a dopeIPTV server at home, this app as its
+remote (ui/mw_home_server.py; docs/design/server-api.md, steps 2 and 3; its
+one way in before pairing - the maintainer's decision 6)
+- Server at home: before pairing - Find on my network (an action: the search
+  of core/server_find.py, only as pressed), Address, Pairing code, This
+  computer's name there, Pair (actions; the code is never kept); once paired
+  - the server, its key and what this computer may there, Pair again and
+  Forget (actions; the pairing kept as `home_server` and `home_server_token` -
+  the token a secret, in the settings file alone, never synced or in a
+  backup), `home_server_record` (Record on the server: a served source's
+  scheduled recordings and series rules made on the server; on by default,
+  only for a pairing that may record; this computer's, never synced or in a
+  backup); `home_server_sources` (no row: the server's sources as last asked)
+- Status: channels at once, what records and comes next, its disk - asked
+  only while the page is on screen
+- Paired devices: the server's devices (only for a pairing that may run the
+  server)
+
 ## SYSTEM
 
 **General** (`general`)

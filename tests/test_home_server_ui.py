@@ -1,0 +1,185 @@
+"""The desktop as the home server's remote, in the window (ui/mw_home_server.py)
+against the real API: Settings > Home server pairs by the code (the code not
+kept), asks the status only while the page shows, Forget takes the pairing
+away there too; the server's recordings in Recordings as a folder of their
+own, each card saying it is on the server, played through the relay; a
+programme recorded on the server; none of it for a kids profile."""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+
+from tests import test_server_api as base
+from tests import test_server_link as link
+from tests.test_server_api_rec import _old
+
+served = base.served
+server = link.server
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+_CHILD = r"""
+import json, os, sys, tempfile, time, urllib.request
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PyQt6.QtCore import QSettings, Qt
+from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QLineEdit, QPushButton
+
+port, code, data_len = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+_tmp = tempfile.mkdtemp()
+QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, _tmp)
+from dopeiptv.core._lazy_requests import requests as rq
+def offline(*_a, **_k):
+    raise OSError("offline in the test")
+rq.get = offline
+from dopeiptv.core import server_link as sl
+_pair = sl.pair
+sl.pair = lambda a, c, n, kind="desktop": _pair(a, c, n, kind, rounds=1000)
+from dopeiptv.i18n import tr
+from dopeiptv.providers.client import DemoClient
+from dopeiptv.ui import message_box
+from dopeiptv.ui import main_window as mw_mod
+from dopeiptv.ui.main_window import MainWindow
+from dopeiptv.ui.settings_ui import SettingsShell
+
+app = QApplication.instance() or QApplication([])
+settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
+settings.setValue("home_enabled", "false")
+mw_mod.launch_player = lambda *a, **k: None
+w = MainWindow(DemoClient(), settings)
+w.cover.resolver = None
+w.resize(1300, 860)
+w.show()
+
+def settle(cond, secs=20, what=""):
+    end = time.time() + secs
+    while not cond() and time.time() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    app.processEvents()
+    assert cond(), "timed out: " + what
+
+# -- nothing of it before pairing but its page -----------------------------------------
+assert w._hs_paired() is None and w._hs_rec_categories() == []
+assert not w._hs_takes("p1")
+
+# -- Settings > Home server: pairing by the code ---------------------------------------
+def pair_page(dlg):
+    dlg.show()
+    shell = dlg.findChild(SettingsShell)
+    page = next(p for p in shell.pages if p.key == "home_server")
+    shell.show_page("home_server")
+    settle(lambda: page.isVisible(), what="the page")
+    address, code_edit, name = page.findChildren(QLineEdit)[:3]
+    assert address.isVisibleTo(page) and code_edit.isVisibleTo(page)
+    buttons = {b.text(): b for b in page.findChildren(QPushButton)}
+    assert not buttons[tr("hs_forget")].isVisibleTo(page), "no Forget before pairing"
+    address.setText(f"127.0.0.1:{port}")
+    code_edit.setText(code)
+    buttons[tr("hs_pair")].click()
+    assert code_edit.text() == "", "the code is not kept in the field"
+    settle(lambda: w._hs_paired() is not None, what="paired")
+    labels = [l for l in page.findChildren(QLabel) if l.textFormat() == Qt.TextFormat.PlainText]
+    settle(lambda: any(tr("hs_status_tuners", used=0, total=2).split(":")[0] in l.text()
+                       for l in labels), what="the status")
+    assert not code_edit.isVisibleTo(page) and buttons[tr("hs_forget")].isVisibleTo(page)
+    dlg.hide()
+    return 0
+
+QDialog.exec = pair_page
+w.open_settings(at_page="home_server")
+p = w._hs_paired()
+assert p is not None and p.may("admin") and p.host == "127.0.0.1"
+assert str(settings.value("home_server_token")).startswith("dpt1_")
+assert p.token not in str(settings.value("home_server"))
+
+# -- Recordings: the server's, as a folder of their own -------------------------------------
+assert w._show_place("rec") is True
+cats = [w.cat_list.item(i) for i in range(w.cat_list.count())]
+srv = next(c for c in cats if c.data(Qt.ItemDataRole.UserRole) == "__server__")
+assert srv.text() == tr("hs_rec_category", name=p.name)
+w.cat_list.setCurrentItem(srv)
+settle(lambda: w.list_model.rowCount() == 1, what="the server's recordings")
+it = w.all_items[0]
+assert it["_srv"].startswith("r_") and it["name"] == "News"
+from dopeiptv.ui.media_cards import is_heading
+settle(lambda: w._rp_page is not None and any(not is_heading(c) for c in w._rp_page.view.items()),
+       what="its card")
+card = next(c for c in w._rp_page.view.items() if not is_heading(c))
+w._rp_dress(card)
+assert tr("hs_rec_where") in card.line, card.line
+played = []
+w._start_playback = lambda url, title, icon, key, kind, **k: played.append((url, key, kind))
+w.play_item(it)
+assert played and played[0][2] == "recording" and played[0][1].startswith("srv:" + p.sid)
+url = played[0][0]
+assert url.startswith("http://127.0.0.1:") and p.token not in url
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+with opener.open(urllib.request.Request(url, headers={"Range": "bytes=0-9"}), timeout=10) as r:
+    assert r.status == 206 and len(r.read()) == 10
+
+# -- a programme recorded on the server ---------------------------------------------------
+w._rec_source = lambda: {"source": "p1", "source_kind": "xtream"}
+settle(lambda: "p1" in w._hs_served(), what="the served sources")
+assert w._hs_takes("p1")
+here = []
+start = int(time.time()) + 7200
+assert w._hs_record_programme({"stream_id": 1, "name": "One"}, "News at Nine", start,
+                              start + 1800, lambda: here.append(1))
+settle(lambda: any(j.get("title") == "News at Nine"
+                   for j in sl.request(p, "GET", "/api/v1/jobs").get("items", [])),
+       what="the job on the server")
+assert not here
+settings.setValue(sl.K_RECORD, "false")
+assert not w._hs_takes("p1"), "Record on the server turned off"
+settings.setValue(sl.K_RECORD, "true")
+
+# -- a kids profile sees none of it ---------------------------------------------------------
+w._profile_kids = lambda: True
+assert w._hs_rec_categories() == []
+del w._profile_kids
+
+# -- Forget: taken away on the server too ---------------------------------------------------
+message_box.confirm = lambda *a, **k: True
+
+def forget_page(dlg):
+    dlg.show()
+    shell = dlg.findChild(SettingsShell)
+    page = next(p for p in shell.pages if p.key == "home_server")
+    shell.show_page("home_server")
+    buttons = {b.text(): b for b in page.findChildren(QPushButton)}
+    buttons[tr("hs_forget")].click()
+    settle(lambda: w._hs_paired() is None, what="forgotten")
+    dlg.hide()
+    return 0
+
+QDialog.exec = forget_page
+w.open_settings(at_page="home_server")
+assert settings.value("home_server_token") in (None, "")
+gone = None
+for _ in range(200):
+    try:
+        sl.status(p)
+    except sl.LinkError as e:
+        gone = e.code
+        break
+    app.processEvents()
+    time.sleep(0.02)
+assert gone == sl.GONE, gone
+print("HOME_SERVER_UI_OK", flush=True)
+os._exit(0)
+"""
+
+
+def test_the_window_pairs_lists_plays_records_and_forgets(server):
+    api, _fake, root = server
+    data = bytes(range(256)) * 40
+    _old(root / "news.mp4", data, info={"title": "News", "channel": "One",
+                                        "start": int(time.time()) - 7200})
+    offer = api.new_pairing(("admin",), False, by="a test")
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    out = subprocess.run([sys.executable, "-c", _CHILD, str(api.port), offer.code,
+                          str(len(data))], cwd=_REPO_ROOT, env=env, capture_output=True,
+                         text=True, timeout=240)
+    assert "HOME_SERVER_UI_OK" in out.stdout, out.stdout[-2000:] + out.stderr[-4000:]
+    assert offer.code not in out.stdout + out.stderr

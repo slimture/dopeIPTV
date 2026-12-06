@@ -165,6 +165,9 @@ PAGES: tuple[tuple[str, str, str, str, str, Callable[[SettingsContext], None]], 
     ("sync", "sync_title", "set_page_sync_sub", "sync", "sync_nav", set_services.build_sync),
     ("integrations", "set_page_integrations", "set_page_integrations_sub", "plug", "",
      set_services.build_integrations),
+    # A dopeIPTV server at home, the app as its remote (mw_home_server): its
+    # one way in before pairing (docs/design/server-api.md, decision 6).
+    ("home_server", "hs_title", "hs_page_sub", "box", "", set_services.build_home_server),
     ("general", "set_page_general", "set_page_general_sub", "gear", "", set_system.build_general),
     # What the app keeps of what is watched, and everything in one file:
     # private viewing, clearing history and the backup were General's.
@@ -198,7 +201,7 @@ NERD_PAGES = (
 GROUPS = (
     ("set_grp_watch", ("playback", "audio", "guide", "multiview", "recording", "casting", "tv")),
     ("set_grp_content", ("playlists", "mine", "local", "metadata")),
-    ("set_grp_accounts", ("history", "sync", "integrations")),
+    ("set_grp_accounts", ("history", "sync", "integrations", "home_server")),
     ("set_sec_system", ("general", "privacy", "appearance", "shortcuts", "profiles",
                         "parental", "advanced")),
 )

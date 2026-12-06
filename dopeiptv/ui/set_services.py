@@ -1,5 +1,5 @@
-"""Settings' SERVICES pages: Watch history, Sync and Integrations (their
-rows and keys: docs/SETTINGS_MAP.md).
+"""Settings' SERVICES pages: Watch history, Sync, Integrations and Home
+server (their rows and keys: docs/SETTINGS_MAP.md).
 
 Each ``build_<page>(ctx)`` fills its page the first time it is needed
 (SettingsShell.ensure_built), never as the window opens, and leaves what
@@ -127,6 +127,13 @@ def build_sync(ctx: SettingsContext) -> None:
     win, d, sync_page = ctx.win, ctx.dialog, ctx.pages["sync"]
     if hasattr(win, "_build_sync_card"):
         win._build_sync_card(sync_page, d)
+
+
+def build_home_server(ctx: SettingsContext) -> None:
+    """Home server: a dopeIPTV server at home - paired with, its status and
+    devices, and whether it records (mw_home_server; the maintainer's
+    decision 6: a page of its own under SERVICES)."""
+    ctx.win._build_home_server_page(ctx)
 
 
 def build_integrations(ctx: SettingsContext) -> None:

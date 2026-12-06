@@ -127,6 +127,15 @@ class _SeriesMixin:
         new_only.setToolTip(tr("series_new_only_hint"))
         new_only.setAccessibleDescription(tr("series_new_only_hint"))
         f.addRow("", new_only)
+        # Paired with a server at home that serves this source: the rule
+        # kept there, which records it while this computer is off
+        # (mw_home_server) - ticked by default.
+        on_server = None
+        paired = getattr(self, "_hs_paired", lambda: None)()
+        if paired is not None and self._hs_takes(str(self._rec_source().get("source") or "")):
+            on_server = QCheckBox(tr("hs_series_on_server", name=paired.name))
+            on_server.setChecked(True)
+            f.addRow("", on_server)
         # What it records: which goes first when the account holds one of
         # two (core/rec_priority.py).
         opts = self._series_options_rows(f, None)
@@ -143,10 +152,15 @@ class _SeriesMixin:
             # The box's own rule has its own duplicate settings.
             new_only.setVisible(not box_btn.isChecked())
             # A reminder or the box's rule records nothing here.
-            opts.shown(not on and not box_btn.isChecked())
+            opts.shown(not on and not box_btn.isChecked()
+                       and not (on_server is not None and on_server.isChecked()))
+            if on_server is not None:
+                on_server.setVisible(not on and not box_btn.isChecked())
 
         remind_btn.toggled.connect(say)
         box_btn.toggled.connect(say)
+        if on_server is not None:
+            on_server.toggled.connect(say)
         say()
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                               | QDialogButtonBox.StandardButton.Cancel)
@@ -167,19 +181,29 @@ class _SeriesMixin:
             new_only=new_only.isChecked())
         if rule is None:
             return None
-        kept = self.series_rules.add(rule)
-        if kept is None:
-            return None
-        if what == series_rules.RECORD:
-            self._series_options_keep(kept["id"], opts)
-            kept = self.series_rules.get(kept["id"]) or kept
-        log.info("[series] rule: %s %s %r on %s", series_rules.action(kept),
-                 kept["kind"], for_log(kept["text"]),
-                 series_rules.rule_key(kept) or "any channel")
-        self._show_toast(tr("series_remind_added" if what == series_rules.REMIND
-                            else "series_added", title=kept["text"]), 4000)
-        self._check_series_rules()
-        return kept
+
+        def here() -> dict | None:
+            kept = self.series_rules.add(rule)
+            if kept is None:
+                return None
+            if what == series_rules.RECORD:
+                self._series_options_keep(kept["id"], opts)
+                kept = self.series_rules.get(kept["id"]) or kept
+            log.info("[series] rule: %s %s %r on %s", series_rules.action(kept),
+                     kept["kind"], for_log(kept["text"]),
+                     series_rules.rule_key(kept) or "any channel")
+            self._show_toast(tr("series_remind_added" if what == series_rules.REMIND
+                                else "series_added", title=kept["text"]), 4000)
+            self._check_series_rules()
+            return kept
+        if what == series_rules.RECORD and on_server is not None and on_server.isChecked():
+            # On the server: sent, and said once it is kept there - or kept
+            # here, should the person say so when it is not.
+            self._hs_rule(rule["kind"], rule["text"],
+                          ch if where.currentData() == series_rules.THIS else None,
+                          new_only.isChecked(), here)
+            return {"id": "", "text": rule["text"], "kind": rule["kind"], "server": True}
+        return here()
 
     def _series_options_rows(self, form, rule: dict | None) -> "_RuleOptions":
         """The rows of what a recording rule does with what it records - its

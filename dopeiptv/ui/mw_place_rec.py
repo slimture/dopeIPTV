@@ -293,6 +293,9 @@ class _PlaceRecMixin:
         if it.get("_kind") == "recjob":
             self._rp_dress_job(card, it)
             return
+        if it.get("_srv"):
+            self._hs_rec_dress(card, it)        # the home server's (mw_home_server)
+            return
         path = str(it.get("_path") or "")
         busy = self._rp_busy_paths()
         found = self._rp_probed().get(path)
@@ -478,6 +481,9 @@ class _PlaceRecMixin:
             return tr("rec_active_scheduled")
         if cat == UPCOMING:
             return tr("rec_upcoming")
+        if cat == "__server__":
+            shown = self._hs_rec_categories()
+            return shown[0][0] if shown else tr("nav_recordings")
         if isinstance(cat, str) and cat:
             return cat
         return tr("nav_recordings")

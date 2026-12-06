@@ -602,6 +602,12 @@ class _RecordingMixin(_TimeshiftMixin):
                 tr("rec_record_now_duration", duration=tr(dur_key)),
                 lambda mins=mins: self._record_now(it, mins))
         rec_menu.addSeparator()
+        # Paired with a server at home that serves this source: it records
+        # what is scheduled, first in the menu (mw_home_server).
+        takes = getattr(self, "_hs_takes", None)
+        if callable(takes) and takes(str(self._rec_source().get("source") or "")):
+            rec_menu.addAction(tr("hs_rec_on_server"),
+                               lambda: self._schedule_recording(it, on_server=True))
         rec_menu.addAction(tr("rec_schedule_recording"),
                            lambda: self._schedule_recording(it))
         rec_menu.addAction(tr("rec_manage_scheduled"),
@@ -1291,10 +1297,12 @@ class _RecordingMixin(_TimeshiftMixin):
                                          length=length,
                                          folder=self.rec.directory()), ms=6000)
 
-    def _schedule_recording(self, it) -> None:
-        if not self._recorder_ready() or it.get("stream_id") is None:
+    def _schedule_recording(self, it, on_server: bool = False) -> None:
+        """A recording of *it* at the times asked - on this computer, or
+        (*on_server*) on the paired server at home (mw_home_server)."""
+        if it.get("stream_id") is None or not (on_server or self._recorder_ready()):
             return
-        if not self._within_storage_cap():
+        if not on_server and not self._within_storage_cap():
             return
         if not self._rec_private_ok():
             return
@@ -1318,8 +1326,11 @@ class _RecordingMixin(_TimeshiftMixin):
         f.addRow(tr("playlist_name"), name_edit)
         f.addRow(tr("field_start"), start_edit)
         f.addRow(tr("field_stop"), stop_edit)
-        f.addRow(tr("field_save_in"), folder_box)
-        hint = QLabel(tr("rec_schedule_hint", folder=self.rec.directory()))
+        if not on_server:
+            f.addRow(tr("field_save_in"), folder_box)
+        paired = getattr(self, "_hs_paired", lambda: None)() if on_server else None
+        hint = QLabel(tr("hs_rec_schedule_hint", name=paired.name) if paired is not None
+                      else tr("rec_schedule_hint", folder=self.rec.directory()))
         hint.setStyleSheet(f"color:{P['muted2']}; font-size:11px;")
         hint.setWordWrap(True)
         f.addRow(hint)
@@ -1338,19 +1349,27 @@ class _RecordingMixin(_TimeshiftMixin):
                 self, tr("rec_schedule_recording").rstrip("."),
                 tr("msg_stop_time_future"))
             return
-        url, extra = self._scheduled_address(it)
-        # Its channel, as a programme's recording keeps it: what plays is
-        # recorded from the player when it is this channel (_rec_plays).
-        extra.setdefault("stream_key", str(it["stream_id"]))
         title = (name_edit.text().strip()
                  or self.channel_display_name(it))
-        self.rec.add_job(url, title, start_ts, stop_ts,
-                         folder_box.currentData(),
-                         icon=it.get("stream_icon"),
-                         channel=self.channel_display_name(it),
-                         extra=extra)
-        hub_of(self).post(tr("rec_scheduled_for", title=title,
-                              when=format_when(start_ts)), ms=6000)
+        folder = folder_box.currentData()
+
+        def here() -> None:
+            if on_server and not (self._recorder_ready() and self._within_storage_cap()):
+                return
+            url, extra = self._scheduled_address(it)
+            # Its channel, as a programme's recording keeps it: what plays is
+            # recorded from the player when it is this channel (_rec_plays).
+            extra.setdefault("stream_key", str(it["stream_id"]))
+            self.rec.add_job(url, title, start_ts, stop_ts, folder,
+                             icon=it.get("stream_icon"),
+                             channel=self.channel_display_name(it),
+                             extra=extra)
+            hub_of(self).post(tr("rec_scheduled_for", title=title,
+                                  when=format_when(start_ts)), ms=6000)
+        if on_server:
+            self._hs_schedule(it, title, start_ts, stop_ts, here)
+        else:
+            here()
 
     def _edit_job_times(self, job_id: str) -> None:
         job = next((j for j in self.rec.jobs if j["id"] == job_id), None)
@@ -1688,6 +1707,10 @@ class _RecordingMixin(_TimeshiftMixin):
         """A recording's menu, or a recording to come's - at the list's
         *pos*, or at the screen's point *at* (a card of the Recordings
         place)."""
+        if it.get("_srv"):
+            from PyQt6.QtGui import QCursor
+            self._hs_rec_menu(it, at if at is not None else QCursor.pos())
+            return
         m = QMenu(self)
         if it.get("_kind") == "recjob":
             status = it.get("_status")
