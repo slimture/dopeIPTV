@@ -849,7 +849,7 @@ Server for the home, off by default; `dopeiptv --server` without a window,
   sources, settings and guides (never a profile's own) - each served
   source's guide downloaded again once it is six hours old, one try an
   hour (`services/guide_keeper.py`; in the window, the sources other than
-  the active one, whose guide the window keeps) -, the usual log; Ctrl+C / SIGTERM stop it cleanly. The page in a browser shows
+  the active one, whose guide the window keeps) -, the usual log; Ctrl+C / SIGTERM - and its terminal closing, SIGHUP - stop it cleanly. The page in a browser shows
   the command to start it with the computer. Run it or the window's
   server, not both: two processes cannot count each other's connections.
 - **Recordings without a window** (`services/server_recorder.py`,
