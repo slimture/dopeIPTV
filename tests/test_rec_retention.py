@@ -324,6 +324,37 @@ def test_the_window_says_the_files_that_play():
     assert _RecordingMixin._rec_playing_files(w) == []
 
 
+def test_a_ts_its_mp4_was_saved_from_goes_with_the_mp4_and_never_alone(app, tmp_path):
+    """Windows could not remove the .ts as the MP4 was made (open
+    elsewhere): it lies beside the MP4, under whose sidecar it is. The rule
+    deletes it with its MP4 - never by itself, never one with a sidecar of
+    its own, never another rule's."""
+    s, rec, rid, root = _setup(tmp_path, (rr.LATEST, 1))
+    old = _recording(rec, root, "old.mp4", rid, 5)
+    left = str(root / "old.ts")
+    mine = _recording(rec, root, "second.mp4", "zz99", 5)       # another rule's MP4
+    others_ts = str(root / "second.ts")
+    own = _recording(rec, root, "third.mp4", rid, 4, keep=True)  # kept: its .ts stays
+    kept_ts = str(root / "third.ts")
+    for path in (left, others_ts, kept_ts):
+        with open(path, "wb") as f:
+            f.write(b"\x47" * 188)
+        os.utime(path, (time.time() - 5 * DAY,) * 2)
+    with_info = _recording(rec, root, "fourth.ts", "", 5)        # a recording of its own
+    _recording(rec, root, "fourth.mp4", rid, 5.5)
+    new = _recording(rec, root, "new.mp4", rid, 0)
+    removed: list = []
+    rec.files_removed.connect(removed.extend)
+    rec._after({"id": "n", "status": "done", "path": new, "rule": rid, "source": "a"})
+    assert _wait(app, lambda: len(removed) == 2)
+    assert sorted(removed) == sorted([old, str(root / "fourth.mp4")])
+    assert not os.path.exists(left), "gone with its MP4"
+    for path in (others_ts, kept_ts, with_info, mine, own):
+        assert os.path.exists(path), path
+    assert rule_recordings(str(root), rid) and all(
+        not r.path.endswith(".ts") for r in rule_recordings(str(root), rid)), "never by itself"
+
+
 def test_only_one_recorder_deletes_at_a_time(app, tmp_path):
     folder = str(tmp_path / "claims")
     window = rec_claims.Claims(folder, rec_claims.WINDOW)

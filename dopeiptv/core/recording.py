@@ -2222,6 +2222,7 @@ class RecordingManager(QObject):
                                         "keeps not deleted: %s", rule_id, e.strerror or e)
                             continue
                         removed.append(path)
+                        self._drop_remux_source(root, path, held)
         except Exception:
             log.warning("record: series rule %s - what it no longer keeps not looked at",
                         rule_id, exc_info=True)
@@ -2230,6 +2231,27 @@ class RecordingManager(QObject):
                 self._retained.emit(rule_id, removed)
             except RuntimeError:        # the app closed meanwhile
                 pass
+
+    def _drop_remux_source(self, root: str, mp4: str, held: AbstractSet[str]) -> None:
+        """(the retention's thread) The .ts recording *mp4*, just deleted,
+        was saved from, where it could not be removed then (open elsewhere,
+        on Windows: rec_mp4.remux keeps both): gone with its MP4, whose
+        sidecar it was under - never by itself. Only the file of that very
+        name with no sidecar of its own, inside the folder, not busy nor
+        written to lately."""
+        stem, ext = os.path.splitext(mp4)
+        ts = stem + ".ts"
+        if ext.lower() != ".mp4" or rec_mp4.target(ts) != mp4:
+            return
+        try:
+            if (os.path.lexists(self.info_path(ts)) or _same_file(ts) in held
+                    or not _inside(root, ts)
+                    or abs(time.time() - os.path.getmtime(ts)) < RETAIN_FRESH_S):
+                return
+            os.remove(ts)
+            log.info("record: the .ts a deleted MP4 was saved from deleted with it")
+        except OSError as e:
+            log.debug("record: an MP4's .ts not deleted with it: %s", e.strerror or e)
 
     def _retained_in(self, rule_id: str, removed: list) -> None:
         """(window's thread) What the retention deleted, forgotten here: its
