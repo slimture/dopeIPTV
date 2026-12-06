@@ -614,3 +614,44 @@ entry's temporary file; both fixed on testing, the rest answered:
 | PINs | Four digits are few | low | Answered as before: 4 to 12 digits, six or more suggested, waits that grow after two wrong tries |
 | Offline mode, first run, recordings | Not a firewall; a stop between requests; connection accounting across the window and server mode | low | Answered as before; recordings, the restream and the window's playback are counted against the account's one limit (`core/connections.py`, `services/server_recorder.py`) |
 | File dialogs | No finding (10/10 for the change) | - | - |
+
+## December 2026 - four attackers' reviews after 1.7.3 (testing at 2fcd88e)
+
+After 1.7.3 four AI reviewers were each given one attacker to be, with the
+code and nothing sent outside the computer - each proof ran the app's own
+code against 127.0.0.1: **A** someone on the network path, **B** a hostile
+source or file, **C** someone after what is on the person's own computer
+and home network, **D** someone on the internet against dopeiptv.org, its
+service and the server around it (the private server repository too). No
+critical finding; nothing let D into the admin page or anyone's sync copy,
+pair package, room or feedback. Every finding was checked against the code
+before it was fixed; each fix has a test that fails without it.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| Backup | A backup "without logins" put this computer's logins back into a playlist by its id alone, whatever server the file named (B) | high | `backup.same_account`: back only into the same kind, user name and server, and every backup address one of this computer's |
+| Backup | A playlist's risky options passed the restore window unseen when they were not text (a rewrite list, `tls_unchecked: true`); `home_addresses` was in no risky list, here or in sync (B) | medium | Counted whatever their type; `home_addresses` risky in both, with its words |
+| Backup | A backup "without logins" still held them inside addresses: History, scheduled recordings, saved web addresses, a Plex token in a picture, the webhooks (C) | medium | Every value looked through: a source's login a mark put back only into the same account here, any other one removed, `nerd_hooks_urls` left out; no file written while a known login is still in it (`LoginStayed`) |
+| Player | A pinned certificate was compared on a probe connection, kept ten minutes, and the stream went over another that nobody checked (A) | medium | The pinned host read through an alias, the pin compared on the very connection the stream comes over; the addresses its playlist names in full read by the bridge too (`core/hls_rewrite.py`), so every https host the player or recorder fetches through it is checked on its own connection |
+| Player | mpv followed a playlist the channel's address answered with, to rtsp, rtmp, mmsh, gopher - past the bridge and the app's judging (B) | medium | `media/open_guard.py`: mpv's on_load hook judges every entry by the source's own rule; the mpv recorder reads with `--demuxer=lavf` |
+| Player | mpv's yt-dlp hook ran on any http address that failed to load, outside the bridge (B) | medium | The hook takes `ytdl://` alone; the person's own address that fails is tried through yt-dlp once, as before |
+| Player | A rewrite rule switched the source's judging off for every address it touched (B, Nerd) | medium | The source's word judged as the source's always; only a host the person typed into the rule is theirs |
+| Plex | A plain-http twin of each local https connection, proven by the server's public id - the token in clear (A) | medium | No twin, none kept; plex.direct names reached at the address they spell, no DNS, the certificate checked |
+| Recordings | A recording's sidecar kept the channel picture's address with its token, 0644 on a shared folder (C); it was read with plain json.load (B) | medium / low | No address with a login kept, one from before removed as the folder is read; read as from outside (64 KiB, no link, depth, types) and fuzzed |
+| Phone remote | It named what plays during private viewing - channel, programme, episode, a recording's title (C) | medium | Nothing of what plays while private; a track keeps its language alone |
+| Website | A handful of addresses could use up a budget everyone shares: feedback, rooms, sync, the waiting list (D) | medium | A share per network a day (an IPv4 address by its /24, IPv6 by its /64); rooms where one member spoke make way |
+| Bridge | The rest of a kept-alive connection was piped as it came - the bridge's key and an alias's token to the server (A) | low | Each request read, checked and sent on its own connection |
+| Sources | A box's or media server's login on plain http to the internet without a word (A) | low | The note for every kind that sends a login; a media server asked over https first |
+| Webhooks | A redirect followed anywhere, the token with it (A) | low | No redirect followed |
+| Player | The environment's `no_proxy` sent hosts past the bridge (B) | low-medium | Kept from libmpv (POSIX); Windows written down as a limit |
+| Recordings | A title in the command after a recording could be read as an option (B) | low | A filled-in argument is never an option |
+| Remote API | The shared playlist carried the token that drives the player (C) | low-medium | A token of its own for the playlist, guide and streams; a playlist saved before must be fetched again |
+| Cache | A portal's lists and an M3U's address map, with logins, at 0644 in 0755 folders (C) | low | The cache folder 0700, those files 0600 |
+| PINs | Tries over the phone remote and the remote API counted apart, in memory (C) | low | The window's own kept count |
+| Second start | A command handed to whoever owned the socket's folder (C) | low | The folder this user's alone, and the peer's uid on Linux |
+| Private viewing | A failed catch-up try saved which channel and when (C) | low | Kept in memory while private |
+| Kids profile | A web page, and other titles, to an external player without the kids profile's door (C) | low | Every external player asks it first |
+| Playlist files | A playlist file could name smb:// on any host - a Windows sign-in sent there (B) | low | A network share only on a host at home |
+| Website | IPv6 each address counted alone; the release mirror took any signed list under any tag; an admin's name locked their password sign-in; card testing; admin changes without a fresh sign-in; the counter, the owner's hint to Stripe, any push endpoint (D) | low / info | Fixed on the website branch and the server repository: /64 everywhere, the app's version rule and no older release, a known browser never locked out, an hourly ceiling on payments, a passkey or password again before account changes and `__Host-` cookie, a file counted once a day per visitor, the hint gone before Stripe loads, the browsers' push services alone |
+| Website | The waiting list takes anyone's address | low | Written in the privacy policy: not checked to be yours, removed on request, looked over before anyone is invited |
+| CodeQL | Alerts in the tests (fake servers, sockets for a test) and five in the app: NextPVR's MD5, sockets on every interface in server mode, mDNS and HDHomeRun, a surrogate range in boxes.py | answered | The tests left out of the analysis (`.github/codeql/codeql-config.yml`); the five are the protocols' own or by design, as in November's round |
