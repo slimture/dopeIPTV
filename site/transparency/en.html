@@ -12,7 +12,7 @@
 <li><b>Your provider</b> gets them each time the app logs in or opens a channel – that is how it knows it is you.</li>
 </ol>
 <p>Nothing else gets them by itself. From the moment the app first uses your login, its log writes your user name and password as <code>***</code> wherever they turn up – in a stream's address, in an error from the video player, in a line written long after. An error report takes out the server, the user name and the password before you even see it (<a href="#reports">part 7</a>). The update check carries none of it (<a href="#updates">part 3</a>), and the list of every address in the app's code (<a href="#hosts">part 4</a>) shows where else the app goes. A Jellyfin or Emby password is sent once to that server, and only the token it answers with is kept.</p>
-<p>From version 1.6.12 this does not rest on each feature getting it right. Every request the app makes passes one check before a byte of it is sent, and a request for dopeiptv.org that holds one of your logins is not sent: a source's user name, password, token or MAC address, a login in its addresses or its own headers, and your other sign-ins – Trakt, Simkl, OpenSubtitles, a Kodi's password, the sync code. The check looks in the address, the headers and the body, in each form a login can take there – as typed, URL-encoded, in JSON, as HTTP Basic's Base64 – and in a redirect's next step too. What it does not read is what the app has already locked with a key we never get: your sync copy and Watch together's messages. And a log line the log's filter cannot clean is left out, never written as it was.</p>
+<p>From version 1.6.12 this does not rest on each feature getting it right. Every request the app makes passes one check before a byte of it is sent, and a request for dopeiptv.org that holds one of your logins is not sent: a source's user name, password, token or MAC address, a login in its addresses or its own headers, and your other sign-ins – Trakt, Simkl, OpenSubtitles, a Kodi's password, the sync code – and from version 1.7.4 Schedules Direct's. The check looks in the address, the headers and the body, in each form a login can take there – as typed, URL-encoded, in JSON, as HTTP Basic's Base64 – and in a redirect's next step too. What it does not read is what the app has already locked with a key we never get: your sync copy and Watch together's messages. And a log line the log's filter cannot clean is left out, never written as it was.</p>
 <p>On its way to your provider it is guarded too. The app checks the certificate of every https stream from the internet, in its player and its recorder, so someone between you and your provider who answers with a certificate of their own gets neither the stream nor the login in its address – unless you let a source play without the check, which the app asks you only when that source's certificate did not check out. From version 1.7.4 three things more: the recorder, a cast's converter and server mode's copy of a channel, which check no certificate themselves, reach every https address a stream's playlist names only through the app's own bridge, which checks it – or not at all; a certificate you trust for a source yourself (Nerd) is compared on the very connection the stream comes over, every time; and a source's own headers (Nerd), which can hold a token, go only to its stream's own server – another server its playlist names gets only those that open nothing.</p>
 <p>Where your login does leave your computer, it is because you sent it there:</p>
 <ul>
@@ -26,6 +26,8 @@
 <li>The settings file is not encrypted: anyone who can sign in as you, an administrator of the computer, or a program you run yourself can read it – as they could most of what is yours on the computer. On Windows and macOS the settings are kept where the system keeps each user's own.</li>
 <li>Your provider gets your login with every request – that is how a login works. With a provider on plain <code>http://</code>, it crosses the network unencrypted, and anyone who can see your traffic can read it. The app says so under the address as you type it – from version 1.7.4 for every kind of source that sends a login – and from then on a Jellyfin or Emby password goes over plain http to a server on the internet only once you say so.</li>
 <li>A TV you cast to, or a player you give the shared playlist, gets the stream's address – with many providers, your login with it.</li>
+<li>Schedules Direct (a guide you can add from version 1.7.4) takes the SHA-1 of your password as the password, so that is what the app keeps instead of the password – treated as a login: yours alone, never logged, synced or put in a backup without a password. Whoever reads it can sign in to their API with it, and a weak password can be found from it.</li>
+<li>A private podcast feed – one for paying listeners – is often opened by a token in its address, which the app cannot tell from any other address. It is kept with your subscriptions, and a backup without a password keeps them, token and all: with such a feed, give the backup a password.</li>
 <li>On Linux and macOS other user accounts on the same computer can see a program's command line while it runs. From version 1.6.11 no program the app starts is given a stream's address there: the app reads a recording's stream itself, or – like a cast's converter and server mode's copy of a channel – through its own bridge under a stand-in name that says nothing of it, and VLC, mpv and the recorder get any other network address in a file only you can read. What can still stand on a command line is a multicast group's address and a SAT&gt;IP tuning, which hold no login, and – with an ffmpeg older than version 5 – a recording of an rtsp, srt or rtmp stream. In versions before 1.6.11 every recording and outside player got the address on its command line. A server without a window takes its sources from its terminal (<code>dopeiptv --pair</code>, <code>dopeiptv --restore</code>, from version 1.7.4): the code and the backup's password are typed there, never on its command line.</li>
 <li>Up to version 1.7.3 a login could still be read where this page did not say. Another account on the computer could read the cache's copy of a portal's lists and of a playlist's channel addresses, and a recording's note kept its channel picture's address – a Plex token in it – beside the recording, at its folder's own modes; a backup without a password kept a login written inside an address. A certificate you trusted for a source was compared on a check of its own, which someone on the way could let through and then answer the stream with a certificate of their own; a recording made with ffmpeg took the certificate of a segment on another server unchecked; and the app could reach a Plex server at home over plain http, its token in the clear. From version 1.7.4 none of these.</li>
 <li>The check before a request to us knows the logins you gave the app. One of five characters or fewer it finds only where it stands as a word of its own, so that ordinary words you write in feedback are not taken for one. And a copy of the app someone has changed can leave the check out – though such a copy does not use our services at all (<a href="#builds">part 5</a>).</li>
@@ -50,6 +52,8 @@
 <!--tp:code logins notprivate-->
 <p>A backup without a password, from version 1.7.4: every value in it looked through and a login the app knows taken out wherever it stands – the file not written if one stayed – and, put back, a login filled in only for the same account:</p>
 <!--tp:code logins backup-->
+<p>Schedules Direct, from version 1.7.4: what is kept of its login – the user name and the SHA-1 their API asks for, never the password –, only for a source it is turned on for, and how seldom they are asked:</p>
+<!--tp:code logins sd-->
 <p>And from version 1.6.12, the check every request takes before it goes – a request for dopeiptv.org that holds one of your logins is not sent, and from 1.7.0 nothing is sent while your settings cannot be read to check it – with where the one way out of the app asks it, and the tests that try it:</p>
 <!--tp:code logins guard-->
 <!--tp:tests logins-->
@@ -85,6 +89,7 @@
 <li><strong>YouTube</strong> gets a trailer you choose to play – from version 1.7.4, at the foot of a film's or a series' <em>More</em> menu –, fetched through yt-dlp as any web page you open: it sees your address and which trailer. Its address is made from TMDB's answer alone, and it is never offered for a kids profile, for a title you watch privately, with TMDB off or offline.</li>
 <li><strong>Trakt and Simkl</strong> get what you watch only if you sign in to them – that is what they are for.</li>
 <li><strong>OpenSubtitles</strong> gets what you search for, when you search for subtitles, and <strong>radio-browser.info</strong> the station you play only if you turn that on.</li>
+<li><strong>Podcasts</strong>, from version 1.7.4: Apple's podcast search gets the words you type – nothing else, no country – only when you search, and a podcast's own server sees that you read its feed or play an episode, as it would from a web browser. A feed is read only when you open or add it, never by itself. Podcasts are not offered to a kids profile, and nothing of an episode played privately is kept.</li>
 </ul>
 <h3 id="watching-limits">What it does not protect against</h3>
 <ul class="tp-limits">
@@ -104,6 +109,8 @@
 <h3>The code</h3>
 <p>The request to The Movie Database – over HTTPS, the title and the year, and nothing else of yours –, the key every copy shares, the title cleaned of the provider's tags before it is sent, and the lookup that asks once per title and never about what plays privately – with, from version 1.7.4, the trailer taken from that answer, or asked by the title's TMDB id only when you choose it:</p>
 <!--tp:code watching tmdb-->
+<p>And the podcast search, from version 1.7.4 – the words typed, cut to their length, and nothing else:</p>
+<!--tp:code watching podcasts-->
 <h3>Check it yourself</h3>
 <blockquote class="tp-ask" data-for="watching"><p>Below is code from dopeIPTV, an open-source TV player – the request it makes to The Movie Database to find a poster. Explain in plain English what it sends. Then review it critically: does anything in it say who the person is or more than the title they look at? Point out weaknesses and what the code does not protect against. Do not guess: say so if something depends on code that is not included here.</p></blockquote>
 <!--tp:copy watching-->
@@ -172,7 +179,8 @@
 <tr><td><!--tp:hosts talks plex--></td><td>Plex: signing in, when you add a Plex server.</td></tr>
 <tr><td><!--tp:hosts talks radio--></td><td>radio-browser.info: the station lists, while you use Radio. Which station you play is told only if you turn that on.</td></tr>
 <tr><td><!--tp:hosts talks hdhomerun--></td><td>SiliconDust: the guide for an HDHomeRun tuner you add.</td></tr>
-<tr><td><!--tp:hosts talks itunes--></td><td>Apple's iTunes Search: missing cover art for your own music (artist and album), and the covers it names from Apple's picture server. You can turn it off.</td></tr>
+<tr><td><!--tp:hosts talks sd--></td><td>Schedules Direct: a paid guide with your own account (from version 1.7.4) – asked only for a source you turn it on for, at most every 12 hours, and not again for an hour after it failed.</td></tr>
+<tr><td><!--tp:hosts talks itunes--></td><td>Apple's iTunes Search: missing cover art for your own music (artist and album), and the covers it names from Apple's picture server – you can turn that off – and, from version 1.7.4, the podcasts for the words you search for, with their pictures. A podcast's feed and episodes come from its own server, when you open them.</td></tr>
 <tr><td><!--tp:hosts talks demo--></td><td>Mux, Unified Streaming, Apple and Google (the Shaka Player project’s copy of Sintel) – up to 1.7.0 Akamai and Bitmovin too: the demo channels, only when you play them.</td></tr>
 <tr><td><!--tp:hosts talks dns--></td><td>Cloudflare, Quad9 or Google: only if you turn on the app's own DNS (Nerd settings) and choose one of them. (<code>8.8.8.8</code> is also in the casting code, where nothing is sent to it – see below.)</td></tr>
 </tbody>
@@ -194,7 +202,7 @@
 <h3>Names in the code that are not connections</h3>
 <ul class="tp-names">
 <li><!--tp:hosts name web--> – addresses the app recognises when <em>you</em> open one, to hand it to yt-dlp.</li>
-<li><!--tp:hosts name xml--> – names that DLNA's XML format requires; nothing is fetched from them.</li>
+<li><!--tp:hosts name xml--> – names that XML formats require – DLNA's, and podcast feeds'; nothing is fetched from them.</li>
 <li><!--tp:hosts name file--> – the name of a file on an Enigma2 box: its list of bouquets.</li>
 <li><!--tp:hosts name radio--> – a heading in the app's settings.</li>
 <li><!--tp:hosts name suffix--> – the ending of a home network's name (Tailscale's) that the app's home server accepts.</li>
@@ -343,7 +351,7 @@ QT_QPA_PLATFORM=offscreen python3 -m pytest tests/test_report.py</code></pre>
 <summary>Read more</summary>
 <div class="tp-read-body">
 <p class="tp-promise">An error report is cleaned on your computer of what the app recognizes as yours or as what you watch, you read all of its text first – and nothing leaves at all until you press Send.</p>
-<p class="tp-know"><b>What we can know:</b> what you choose to send – the report after its cleaning, which you read first, with the app's version and your system (Linux, Windows or macOS) – and an answer's place in the line, by a code only your computer has. Never your IP address in what we keep.</p>
+<p class="tp-know"><b>What we can know:</b> what you choose to send – the report after its cleaning, which you read first, with the app's version and your system (Linux, Windows or macOS), and from version 1.7.4 the video player's and FFmpeg's versions, what decodes the picture and a Sharpen setting that is not 0 – and an answer's place in the line, by a code only your computer has. Never your IP address in what we keep.</p>
 <ol class="tp-flow">
 <li><b>The app</b> writes the report and cleans it on your computer.</li>
 <li><b>You</b> read all of it, change or delete anything, and decide whether to send it.</li>

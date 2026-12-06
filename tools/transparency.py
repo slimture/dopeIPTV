@@ -60,6 +60,10 @@ CODE: dict[str, list[dict]] = {
         # it, and one put back only into the same account (after 1.7.3).
         {"id": "backup", "repo": "app", "path": "dopeiptv/core/backup.py",
          "names": ["without_logins", "LoginStayed", "same_account"]},
+        # Schedules Direct's login (after 1.7.3): the SHA-1 their API takes,
+        # kept as a login, and how seldom they are asked.
+        {"id": "sd", "repo": "app", "path": "dopeiptv/providers/schedules_direct.py",
+         "names": ["HOST", "USER_KEY", "HASH_KEY", "SOURCE_OPTION", "FRESH_S", "RETRY_S", "password_hash"]},
         {"id": "notprivate", "repo": "app", "path": "dopeiptv/core/settings_files.py",
          "names": ["ACCEPTED_KEY", "accepted_mark", "not_private", "accepted_marks", "with_accepted",
                    "waiting", "_theirs"],
@@ -91,6 +95,9 @@ CODE: dict[str, list[dict]] = {
                   {"repo": "app", "path": "dopeiptv/providers/metadata.py",
                    "names": ["TRAILER_PAGE", "trailer_of", "trailer_url", "TmdbClient.trailer",
                              "PosterResolver.trailer_for"]}]},
+        # Podcasts (after 1.7.3): Apple's search, the words typed alone.
+        {"id": "podcasts", "repo": "app", "path": "dopeiptv/providers/podcasts.py",
+         "names": ["SEARCH_HOST", "SEARCH_URL", "QUERY_MAX", "search"]},
     ],
     "reports": [
         {"id": "scrub", "repo": "app", "path": "dopeiptv/core/report.py",
@@ -367,6 +374,7 @@ HOSTS: dict[str, tuple[str, str]] = {
     "api.radio-browser.info": ("talks", "radio"),
     "radio-browser.info": ("name", "radio"),
     "api.hdhomerun.com": ("talks", "hdhomerun"),
+    "json.schedulesdirect.org": ("talks", "sd"),
     "itunes.apple.com": ("talks", "itunes"),
     "mzstatic.com": ("talks", "itunes"),
     "cph-p2p-msl.akamaized.net": ("talks", "demo"),
@@ -395,6 +403,9 @@ HOSTS: dict[str, tuple[str, str]] = {
     "bilibili.com": ("name", "web"),
     "www.youtube.com": ("talks", "trailer"),
     "tv4.se": ("name", "example"),
+    "svt1.se": ("name", "example"),
+    "svt1hd.se": ("name", "example"),
+    "www.itunes.com": ("name", "xml"),
     "schemas.xmlsoap.org": ("name", "xml"),
     "purl.org": ("name", "xml"),
     "homeassistant.local": ("name", "example"),
