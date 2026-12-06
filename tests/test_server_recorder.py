@@ -335,6 +335,55 @@ def test_the_restream_counts_what_the_server_records(served):
     assert "/live/u/p/2.ts" not in p.connections
 
 
+def _priority_job(mgr, sid, title, base, level):
+    now = time.time()
+    return mgr.add_job(f"{base}/live/u/p/{sid}.ts", title, now - 1, now + H, channel=title,
+                       icon="", extra={"source": "p1", "source_kind": "xtream",
+                                       "stream_key": str(sid), "priority": level})
+
+
+def test_a_higher_priority_takes_the_connection_of_a_lower_one_recording(served):
+    """One connection: the lower one's part is kept as a recording of its
+    own, the higher one records, the lower one's rest waits held."""
+    p = served.provider
+    low = _priority_job(served.mgr, 1, "Low", p.base, -1)
+    assert low["status"] == "recording"
+    assert spin(lambda: _size(low["path"]) > 188 * 100)
+    part = low["path"]
+    high = _priority_job(served.mgr, 2, "High", p.base, 1)
+    assert spin(lambda: (served.mgr.tick() or True) and high["status"] == "recording", 10)
+    assert low["status"] == "scheduled" and low["_held"] and low["path"] == ""
+    assert _size(part) > 188 * 100, "what it recorded is kept"
+    assert spin(lambda: p.connections.get("/live/u/p/2.ts") == 1)
+    assert spin(lambda: p.open_now == 1, 5), "never two connections"
+    assert p.connections.get("/live/u/p/1.ts") == 1, "the lower one took nothing back"
+    # The higher one over: the rest of the lower one records, a file of its own.
+    served.mgr.cancel(high["id"])
+    assert spin(lambda: (served.mgr.tick() or True) and low["status"] == "recording", 10)
+    assert low["path"] and low["path"] != part and os.path.exists(part)
+
+
+def test_a_lower_one_a_device_watches_too_is_not_stopped_for_nothing(served):
+    """A device tuned to the channel the lower one records: its one
+    connection stays for the device whether the recording stops or not -
+    so it is not stopped, and the higher one waits as any held one."""
+    p = served.provider
+    low = _priority_job(served.mgr, 1, "Low", p.base, -1)
+    assert spin(lambda: _size(low["path"]) > 188 * 100)
+    recorder, path = low["recorder"], low["path"]
+    r = _watch(served.srv, f"/stream/p1/1?token={TOKEN}")
+    try:
+        high = _priority_job(served.mgr, 2, "High", p.base, 1)
+        for _ in range(3):
+            served.mgr.tick()
+        assert low["status"] == "recording" and low["recorder"] is recorder
+        assert recorder.alive and "carry" not in low and low["path"] == path
+        assert high["status"] == "scheduled" and high["_held"]
+        assert "/live/u/p/2.ts" not in p.connections
+    finally:
+        r.close()
+
+
 def test_a_recording_never_cuts_off_a_device_that_watches(served):
     """The server's own recording makes room only of channels nobody
     watches (the restream's make_room, idle_only): a device watching keeps

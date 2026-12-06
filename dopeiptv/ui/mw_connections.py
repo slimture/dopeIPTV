@@ -267,6 +267,8 @@ class _ConnectionsMixin:
                     uses.append(Use("recording", str(j.get("source") or ""),
                                     str(j.get("url") or "")))
                 continue
+            if j.get("_giving"):
+                continue    # counted as gone: would its going make room? (rec_priority)
             if (j.get("status") == "recording" and not j.get("inplayer")
                     and j.get("recorder") is None and connections.is_network(j.get("url"))):
                 uses.append(Use("recording", str(j.get("source") or ""), str(j.get("url"))))

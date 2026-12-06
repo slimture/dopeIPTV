@@ -425,6 +425,7 @@ class ServerRecorder(QObject):
         to open one, and the window's over its own (its claims)."""
         n = 0
         urls: list[str] = []
+        giving: list[dict] = []
         for j in list(self.rec.jobs):
             src = str(j.get("source") or "")
             if src and src != pid:
@@ -435,6 +436,11 @@ class ServerRecorder(QObject):
                     n += 1
                 continue
             status = j.get("status")
+            if j.get("_giving"):
+                # Counted as gone: would its going make room for one of a
+                # higher priority? (RecordingManager._way_without)
+                giving.append(j)
+                continue
             if status == "scheduled" and (j.get("_opening") or j.get("_asking") is not None):
                 n += 1
             elif (status == "recording" and j.get("proc") is not None
@@ -444,10 +450,28 @@ class ServerRecorder(QObject):
         pool = self._pool()
         for s in (pool.sessions if pool is not None else []):
             if (s.streaming and str(getattr(s, "source", "") or "") in (pid, "")
-                    and not s.held_only_by(SERVER) and (s.recording or s.held)):
+                    and not s.held_only_by(SERVER) and (s.recording or s.held)
+                    and not any(self._ends_with(v, s) for v in giving)):
                 n += 1
                 urls.append(str(s.url))
         return n, urls
+
+    @staticmethod
+    def _ends_with(v: dict, s: Any) -> bool:
+        """Whether buffer session *s* - its connection - ends once recording
+        *v* stops: the one *v* opened for itself (_open_shared), no device
+        watching it, no other recording reading it."""
+        rec = v.get("recorder")
+        its = rec is not None and getattr(rec, "session", None) is s
+        if not its:
+            return False
+        real = getattr(rec, "_real", None)
+        try:
+            if any(r is not real and r.alive and not r.stopping for r in list(s.recorders)):
+                return False
+            return bool(s.only_held_by(HOLD_PREFIX + str(v.get("id"))))
+        except Exception:
+            return False
 
     def session_for(self, pid: str, sid: str) -> DvrSession | None:
         """The buffer session a recording of the server keeps streaming for

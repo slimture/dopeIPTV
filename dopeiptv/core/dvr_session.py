@@ -216,6 +216,11 @@ class DvrSession:
         with self._lock:
             return who in self._holds
 
+    def only_held_by(self, who: str) -> bool:
+        """*who*'s hold and no other's - whoever records from it."""
+        with self._lock:
+            return self._holds == {who}
+
     def held_only_by(self, who: str) -> bool:
         """*who* alone keeps it streaming: no other hold, no recording (the
         server mode's restream, which the app's own count leaves out)."""

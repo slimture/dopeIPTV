@@ -18,7 +18,10 @@ records here over a connection of its own. That one stops: what it
 recorded stays a recording of its own, and the rest of it waits, held -
 "a higher-priority recording uses the connection" (``HELD``) - and starts,
 into a recording of its own, if room comes before its stop
-(core/recording.py's ``_yield``). Never one started by hand (``BY_HAND``),
+(core/recording.py's ``_yield``). Only when its going makes the room
+(``_way_without``: asked of those who count, with it left out) - never
+stopped for nothing while the player, a device or a box's own recording
+holds the connection too. Never one started by hand (``BY_HAND``),
 one riding what the player plays or a device watches (no connection of its
 own), or one the other recorder makes: the claims say whose each is
 (core/rec_claims.py), and only its own recorder stops it.

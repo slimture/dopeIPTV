@@ -500,7 +500,7 @@ SCRAMBLED = "the box cannot decrypt this channel"
 _TRANSIENT = ("proc", "recorder", "_asking", "_held", "_go_ahead", "_feed", "_classic",
               "_alias", "_listed", "_reader", "_elsewhere", "_claim_state", "_claim_info", "_opening",
               "_since", "_own", "_from_claim", "_after_ran", "_was_elsewhere", "_carry_noted",
-              "_carrying", "_held_why", "_private", "_yielding")
+              "_carrying", "_held_why", "_private", "_yielding", "_giving", "_gave_to")
 #: What a later edit of a scheduled job changes (``edited`` says when).
 _EDITABLE = ("start", "stop", "title", "folder", "prog_start", "prog_stop", "url",
              "edited", "priority")
@@ -2878,6 +2878,8 @@ class RecordingManager(QObject):
                                  self.NO_ROOM)
                     else:
                         j["error"] = "stop time passed before the app could start it"
+                elif self._gives_still(j):
+                    continue            # the one it gave way to starts first
                 else:
                     # One of a lower priority recording over a connection of
                     # its own may give it (core/rec_priority.py): no "waits
@@ -2888,6 +2890,18 @@ class RecordingManager(QObject):
                         j["_held"] = j["_yielding"] = True
                     way = self._way_in(j)
                     j.pop("_yielding", None)
+                    if way == self.HOLD and victim is not None:
+                        # Only when its going makes the room: the player, a
+                        # device or a box's own recording may hold it too.
+                        without = self._way_without(victim, j)
+                        if without != self.OPEN:
+                            victim = None
+                            if without == self.RIDE:
+                                way = without       # made one of what plays meanwhile
+                            else:
+                                if not was_held:
+                                    j.pop("_held", None)
+                                way = self._way_in(j)   # held as any other: said, asked
                     if way == self.HOLD and victim is not None:
                         self._yield(victim, j)
                     elif way == self.HOLD:
@@ -3017,6 +3031,48 @@ class RecordingManager(QObject):
         else:
             j.pop("_held_why", None)
 
+    #: How long a recording that gave way lets the higher one start first.
+    GIVE_S = 60.0
+
+    def _gives_still(self, j: dict) -> bool:
+        """Whether *j*, which gave its connection to one of a higher
+        priority (_yield), still waits for that one to start: while it is
+        due and has not begun, for GIVE_S at most - else *j* would take the
+        room back first (the server: by riding the buffer its own connection
+        still fills for a moment)."""
+        given = j.get("_gave_to")
+        if not isinstance(given, tuple):
+            return False
+        by = next((k for k in self.jobs if k.get("id") == given[0]), None)
+        if (by is not None and by.get("status") == "scheduled" and not by.get("_elsewhere")
+                and 0 <= time.monotonic() - given[1] < self.GIVE_S):
+            return True
+        j.pop("_gave_to", None)
+        return False
+
+    def _way_without(self, v: dict, j: dict) -> str:
+        """How *j*, due and held, would start were recording *v* not there
+        (may_open asked with *v* marked ``_giving``, which those who count
+        leave out, and *j* ``_yielding``: nothing said, nothing stopped):
+        OPEN - *v*'s going makes the room -, RIDE - made one of what plays
+        meanwhile -, else HOLD: *v* is not stopped for nothing. HOLD too
+        when nobody can say."""
+        if self.may_open is None:
+            return self.HOLD
+        v["_giving"] = j["_yielding"] = True
+        try:
+            way = self.may_open(j)
+        except Exception as e:
+            log.debug("record: the room without a lower-priority recording not counted: %s", e)
+            way = self.HOLD
+        finally:
+            v.pop("_giving", None)
+            j.pop("_yielding", None)
+            j.pop("_opening", None)     # asked, not opened: the next tick counts it
+        if way == self.RIDE:
+            return self.RIDE if j.get("status") == "recording" else self.HOLD
+        return self.HOLD if way == self.HOLD else self.OPEN
+
     #: Why a recording stopped to give its connection to one of a higher
     #: priority (recording_stopped's reason).
     YIELDED = "a higher-priority recording took the connection"
@@ -3048,11 +3104,14 @@ class RecordingManager(QObject):
                 self._note(path, self._words("rec_priority_note", time=_clock(at)))
             for key in ("proc", "recorder", "inplayer", "background", "_feed", "_own",
                         "_since", "_alias", "_listed", "_reader", "_classic", "_go_ahead",
-                        "_after_ran", "_carry_noted"):
+                        "_after_ran", "_carry_noted", "_opening"):
+                # _opening: the server counts a scheduled job that has it
+                # as a connection being opened - this one's just ended.
                 v.pop(key, None)
             v.update(status="scheduled", path="", error="", proc=None, _held=True,
                      _held_why=rec_priority.HELD, edited=at)
             v[self.CARRY] = {"at": at, "part": os.path.basename(path)[:255], "priority": True}
+            v["_gave_to"] = (by.get("id"), time.monotonic())
             log.info("record: %s stopped for %s, of a higher priority - what it recorded is "
                      "kept; the rest waits for a free connection", for_log(v.get("title")),
                      for_log(by.get("title")))

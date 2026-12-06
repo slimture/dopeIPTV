@@ -117,6 +117,8 @@ def _setup(tmp_path, limit=1):
     rec._timer.stop()
     rec.recorder = lambda: ("ffmpeg", "/bin/true")
     opened: list[str] = []
+    asked: list[dict] = []
+    others = [0]                # connections something else of the app's holds
 
     def spawn(j):
         opened.append(j["title"])
@@ -124,9 +126,12 @@ def _setup(tmp_path, limit=1):
         j.update(status="recording", proc=Proc(), _own=True, path=path, _since=time.time())
 
     def may_open(j):
+        asked.append(dict(j))
         mine = [k for k in rec.jobs if k.get("status") == "recording" and k.get("_own")
-                and k.get("source") == j.get("source")]
-        return rec.OPEN if len(mine) < limit else rec.HOLD
+                and k.get("source") == j.get("source") and not k.get("_giving")]
+        return rec.OPEN if len(mine) + others[0] < limit else rec.HOLD
+
+    rec.asked, rec.others = asked, others
 
     rec._spawn = spawn
     rec.may_open = may_open
@@ -190,6 +195,75 @@ def test_a_higher_one_takes_the_place_of_a_lower_one_whose_part_is_kept(app, tmp
     rec.cancel(high["id"])
     rec.tick()                              # room again: the rest of it records
     assert opened[-1] == "low" and low["status"] == "recording"
+
+
+def test_a_lower_one_is_not_stopped_when_its_going_makes_no_room(app, tmp_path):
+    """Two connections: the player holds one, a low recording the other.
+    Then the source's limit drops to what the player holds alone (or the
+    box's own recording, a device's channel: anything but the low one fills
+    it): stopping the low one would lose its rest and start nothing."""
+    rec, opened = _setup(tmp_path, limit=1)
+    low = _job(rec, "low", rp.LOW)
+    _due(low)
+    rec.tick()
+    assert opened == ["low"]
+    rec.others[0] = 1           # the player holds the account's one connection too
+    stopped: list = []
+    rec.recording_stopped.connect(lambda t, why: stopped.append((t, why)))
+    high = _job(rec, "high", rp.HIGH)
+    _due(high)
+    del rec.asked[:]
+    rec.tick()
+    assert low["status"] == "recording" and not low["proc"].stopped and not stopped
+    assert high["status"] == "scheduled" and high["_held"] and opened == ["low"]
+    assert "_giving" not in low and "_yielding" not in high
+    # Asked last as any held recording is - said, and offered Record anyway.
+    assert not rec.asked[-1].get("_yielding") and not rec.asked[-1].get("_held")
+    assert [bool(a.get("_yielding")) for a in rec.asked] == [True, True, False]
+    rec.others[0] = 0           # the player stopped: now its going makes the room
+    rec.tick()
+    assert low["proc"] is None and stopped == [("low", RecordingManager.YIELDED)]
+
+
+def test_one_made_of_what_plays_meanwhile_stops_nothing(app, tmp_path):
+    rec, opened = _setup(tmp_path)
+    low = _job(rec, "low", rp.LOW)
+    _due(low)
+    rec.tick()
+    high = _job(rec, "high", rp.HIGH)
+    _due(high)
+    calls = []
+
+    def may_open(j):
+        calls.append(1)
+        if len(calls) == 2:     # asked again: its channel plays by now
+            j.update(status="recording", inplayer=True, path="x", recorder=None)
+            return rec.RIDE
+        return rec.HOLD
+
+    rec.may_open = may_open
+    rec.tick()
+    assert low["status"] == "recording" and not low["proc"].stopped
+    assert high["status"] == "recording" and len(calls) == 2
+
+
+def test_who_cannot_say_stops_nothing(app, tmp_path):
+    rec, opened = _setup(tmp_path)
+    low = _job(rec, "low", rp.LOW)
+    _due(low)
+    rec.tick()
+    high = _job(rec, "high", rp.HIGH)
+    _due(high)
+    inner = rec.may_open
+
+    def may_open(j):
+        if any(k.get("_giving") for k in rec.jobs):
+            raise RuntimeError("the box did not answer")
+        return inner(j)
+
+    rec.may_open = may_open
+    rec.tick()
+    assert low["status"] == "recording" and not low["proc"].stopped and high["_held"]
 
 
 def test_equal_priorities_never_stop_a_recording(app, tmp_path):
@@ -257,6 +331,31 @@ def test_a_held_rows_words_say_a_higher_priority_holds_the_connection():
     assert words == tr("rec_held_priority")
     assert _RecordingMixin._rec_wait_words(SimpleNamespace(), {}) == tr("rec_waiting_room")
     assert rec_reason(RecordingManager.YIELDED) == tr("rec_reason_yielded")
+
+
+def test_the_window_counts_one_about_to_give_way_as_gone():
+    """Asked whether a lower one's going makes the room, the window leaves
+    its connection out of the count (RecordingManager._way_without)."""
+    from dopeiptv.ui.mw_connections import _ConnectionsMixin
+
+    class W(_ConnectionsMixin):
+        player = None
+        _multiview_win = None
+        _failover_source = None
+        _playing_src = None
+        playlist_store = SimpleNamespace(active_id="a", playlists=lambda: [])
+        cast = SimpleNamespace(active=None)
+
+        def __init__(self, jobs):
+            self.rec = SimpleNamespace(jobs=jobs)
+
+    low = {"id": "l", "status": "recording", "source": "a", "_own": True,
+           "url": "http://a.example.com/1.ts", "proc": object()}
+    other = dict(low, id="o", url="http://a.example.com/2.ts")
+    w = W([low, other])
+    assert len(w._conn_uses()) == 2
+    low["_giving"] = True
+    assert [u.url for u in w._conn_uses()] == ["http://a.example.com/2.ts"]
 
 
 def test_the_rule_editor_sets_the_priority_of_a_rule_and_what_it_scheduled(app, tmp_path,
