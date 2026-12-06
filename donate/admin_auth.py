@@ -578,8 +578,16 @@ def blocked(*keys: str) -> bool:
         return any(len(_fails.get(k[:100], ())) >= FAIL_LIMIT for k in keys if k)
 
 
+def _at(addr: str) -> str:
+    """The failed tries' key for an address: by asker.one, as every limit
+    of the service counts - an IPv6 address by its /64, whose addresses are
+    all one asker's (counted alone, each had ten tries of its own)."""
+    import asker
+    return "a:" + asker.one(addr)
+
+
 def _guard(addr: str, user: str = "") -> None:
-    if blocked("a:" + addr, "u:" + user if user else ""):
+    if blocked(_at(addr), "u:" + user if user else ""):
         raise AuthError("Too many tries. Wait a quarter of an hour and try again.", "held back after 10 failures")
 
 
@@ -621,7 +629,7 @@ def login_passkey(cred: dict, addr: str) -> str:
             _save(data)
         return user
     except AuthError:
-        _failed("a:" + addr)
+        _failed(_at(addr))
         raise
 
 
@@ -647,7 +655,7 @@ def login_password(user: str, password: str, addr: str) -> dict:
     # The same work for a name that does not exist: no faster "no".
     stored = (rec or {}).get("password") or _dummy_hash(users)
     if not check_password(password, stored) or not rec or not rec.get("password"):
-        _failed("a:" + addr, "u:" + user)
+        _failed(_at(addr), "u:" + user)
         why = ("no admin by that name" if not rec else
                f"{user} has no password" if not rec.get("password") else f"wrong password for {user}")
         raise AuthError("That name and password do not match.", why)
@@ -685,7 +693,7 @@ def login_code(ticket: str, code: str, addr: str) -> str:
         totp = (rec or {}).get("totp") or {}
         step = totp_match(totp.get("secret", ""), code, int(totp.get("last", 0))) if totp else None
         if step is None:
-            _failed("a:" + addr, "u:" + user)
+            _failed(_at(addr), "u:" + user)
             raise AuthError("That code is not right. Codes change every 30 seconds.", f"wrong code for {user}")
         totp["last"] = step
         _save(data)

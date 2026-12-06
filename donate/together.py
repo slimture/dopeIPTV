@@ -57,12 +57,17 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import ipaddress
+import os
 import re
 import secrets
+import sys
 import threading
 import time
 from collections import deque
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import asker  # noqa: E402
 
 ROOM = re.compile(r"^[0-9a-f]{64}$")
 MEMBER = re.compile(r"^[0-9a-f]{16,64}$")
@@ -107,16 +112,8 @@ def _seal(auth: str) -> str:
 def where(addr: str) -> str:
     """An address as the limits count it: an IPv6 address by its /64 - a
     connection is given a whole /64, and every address in it is the same
-    asker's."""
-    try:
-        ip = ipaddress.ip_address(addr)
-    except ValueError:
-        return addr
-    if isinstance(ip, ipaddress.IPv6Address):
-        if ip.ipv4_mapped is not None:
-            return str(ip.ipv4_mapped)
-        return str(ipaddress.ip_network(f"{ip}/64", strict=False))
-    return str(ip)
+    asker's (asker.py, which every limit of the service counts through)."""
+    return asker.one(addr)
 
 
 class _Room:

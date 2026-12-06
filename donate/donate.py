@@ -1148,6 +1148,14 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return data if isinstance(data, dict) else {}
 
+    def _asker(self) -> str:
+        """Who asks, as every limit here counts them: the visitor's address
+        (X-Real-IP, which the front proxy sets) by asker.one - an IPv6
+        address by its /64. "local" without one (a Unix socket has no peer
+        address)."""
+        import asker
+        return asker.one(self.headers.get("X-Real-IP") or "local")
+
     def _user(self) -> str:
         """The signed-in admin: the one this request's signed session cookie
         names - or "". nginx's X-Admin-User proves nothing on its own:
@@ -1387,7 +1395,7 @@ class Handler(BaseHTTPRequestHandler):
         if data is None:
             return self._send(400, {"error": "bad request"})
         auth = _auth()
-        addr = self.headers.get("X-Real-IP") or "local"     # a Unix socket has no peer address
+        addr = self._asker()
         token = str(data.get("token") or "")
         try:
             if action == "signout":
@@ -1580,7 +1588,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.headers.get("X-Dopeiptv-Report") != "1":
             return self._send(400, {"error": "not from the app"})
-        addr = self.headers.get("X-Real-IP") or "local"
+        addr = self._asker()
         # Many people can share one address; a report is one press of Send.
         if not _allowed("fb:" + addr, FEEDBACK_PER_WINDOW):
             return self._send(429, {"error": "slow down"})
@@ -1618,7 +1626,7 @@ class Handler(BaseHTTPRequestHandler):
         those only. Nothing is kept of who asked."""
         if self.headers.get("X-Dopeiptv-Report") != "1":
             return self._send(400, {"error": "not from the app"})
-        addr = self.headers.get("X-Real-IP") or "local"
+        addr = self._asker()
         if not _allowed("rp:" + addr, 60):
             return self._send(429, {"error": "slow down"})
         data = self._body(4096)
@@ -1657,7 +1665,7 @@ class Handler(BaseHTTPRequestHandler):
         slot = self.path.split("?", 1)[0][len(SYNC):]
         if not sync.SLOT.match(slot):
             return self._send(404, {"error": "not found"})
-        addr = self.headers.get("X-Real-IP") or "local"
+        addr = self._asker()
         if not _allowed("sync:" + addr, SYNC_PER_WINDOW):
             return self._send(429, {"error": "slow down"})
         if self.command != "GET" and not _allowed("sync-w:" + addr, SYNC_WRITES_PER_WINDOW):
@@ -1716,7 +1724,7 @@ class Handler(BaseHTTPRequestHandler):
         if not sync_pair.SLOT.match(slot) or tail not in ("", "state") \
                 or (tail and self.command != "GET"):
             return self._send(404, {"error": "not found"})
-        addr = self.headers.get("X-Real-IP") or "local"
+        addr = self._asker()
         if not _allowed("pair:" + addr, PAIR_PER_WINDOW):
             return self._send(429, {"error": "slow down"})
         auth = self.headers.get("X-Sync-Auth") or ""
@@ -1758,7 +1766,7 @@ class Handler(BaseHTTPRequestHandler):
         in memory only. Neither the room, the member, the room's credential
         nor the address is kept beyond memory or logged (the rate limit
         holds the address; the room, its credential's hash). An IPv6
-        address counts by its /64."""
+        address counts by its /64, as everywhere here (_asker)."""
         if self._refused("together"):
             return
         import together
@@ -1773,7 +1781,7 @@ class Handler(BaseHTTPRequestHandler):
         auth = (self.headers.get(together.AUTH_HEADER) or "").strip().lower()
         if auth and not together.AUTH.match(auth):
             return self._send_quiet(400, {"error": "auth"})
-        addr = together.where(self.headers.get("X-Real-IP") or "local")
+        addr = self._asker()
         if not _allowed("tg:" + addr, TOGETHER_PER_WINDOW):
             return self._send_quiet(429, {"error": "slow down"})
         # Asking for a room that is not there makes it: without a limit of
@@ -1870,7 +1878,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if form is None or not self._same_site():
             return again("email", "wl_err_failed", 400)
-        if not _allowed("wl:" + (self.headers.get("X-Real-IP") or "local"), WAITLIST_PER_WINDOW):
+        if not _allowed("wl:" + self._asker(), WAITLIST_PER_WINDOW):
             return again("email", "wl_err_busy", 429)
         try:
             if _waitlist().closed(time.time(), waitlist.in_store(site)):
@@ -1927,7 +1935,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._html(200, waitlist.page(public, lang, waitlist.leave_form(w, lang, code)))
         if not self._same_site():
             return self._html(400, waitlist.page(public, lang, waitlist.said(w, "wl_leave_h", "wl_err_failed", False)))
-        if not _allowed("wl:" + (self.headers.get("X-Real-IP") or "local"), WAITLIST_PER_WINDOW):
+        if not _allowed("wl:" + self._asker(), WAITLIST_PER_WINDOW):
             return self._html(429, waitlist.page(public, lang, waitlist.said(w, "wl_leave_h", "wl_err_busy", False)))
         try:
             _waitlist().leave(code, time.time(), waitlist.in_store(site))
@@ -2040,7 +2048,7 @@ class Handler(BaseHTTPRequestHandler):
         origin = (self.headers.get("Origin") or "").rstrip("/")
         if origin != ORIGIN:
             return self._send(403, {"error": "origin"})
-        addr = self.headers.get("X-Real-IP") or "local"     # a Unix socket has no peer address
+        addr = self._asker()
         if not _allowed(addr):
             return self._send(429, {"error": "slow down"})
         try:
