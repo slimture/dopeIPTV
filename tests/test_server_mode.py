@@ -1717,3 +1717,45 @@ def test_an_exception_in_a_timer_of_the_server_does_not_end_it(tmp_path):
     done = subprocess.run([sys.executable, "-c", _MAIN_HOOKS], cwd=str(tmp_path), env=env,
                           capture_output=True, text=True, timeout=60)
     assert "hooked" in done.stdout, done.stderr
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGHUP"), reason="SIGHUP")
+def test_headless_stops_as_asked_when_its_terminal_closes(tmp_path):
+    """SIGHUP - the terminal or the ssh session it was started from closes -
+    ended it at once, as the system does by default: no recording ended
+    with what it held, no buffer wiped. It stops as SIGTERM stops it."""
+    proc = subprocess.Popen([sys.executable, str(ROOT / "dopeiptv.py"), "--server", "--port", "0",
+                             "--no-discovery"], cwd=str(tmp_path), env=_env(tmp_path),
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    lines: list[str] = []
+    try:
+        end = time.monotonic() + 30
+        up = False
+        while time.monotonic() < end and proc.poll() is None and not up:
+            line = proc.stderr.readline()
+            lines.append(line)
+            up = "server: listening on port" in line
+        assert up, "".join(lines)
+        proc.send_signal(signal.SIGHUP)
+        out = proc.communicate(timeout=20)[1]
+        assert proc.returncode == 0, out
+        assert "server: done" in out
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+def test_headless_leaves_a_hangup_ignored_as_nohup_set_it():
+    from dopeiptv import headless
+    if not hasattr(signal, "SIGHUP"):
+        pytest.skip("SIGHUP")
+    sigs = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+    before = [signal.getsignal(s) for s in sigs]
+    try:
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        headless.stop_signals(lambda *_a: None)
+        assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+    finally:
+        for s, was in zip(sigs, before, strict=True):
+            signal.signal(s, was)

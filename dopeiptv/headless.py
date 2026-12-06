@@ -14,7 +14,8 @@ the household's scheduled recordings and series rules, each job claimed by
 one recorder alone (core/rec_claims.py), counted with the tuner's channels
 against the account's limit (``HeadlessHost.app_use``).
 
-Ctrl+C or SIGTERM stops it: every recording ends with what it holds, every
+Ctrl+C, SIGTERM or the terminal it was started from closing (SIGHUP,
+unless ``nohup`` has it ignored) stops it: every recording ends with what it holds, every
 viewer is let go, every provider connection closed, the buffers wiped.
 
 ``--port N`` listens on N this time (the setting stays); ``--no-discovery``
@@ -333,6 +334,19 @@ def keep_running() -> None:
     sys.unraisablehook = lambda args: hook(args.exc_type, args.exc_value, args.exc_traceback)
 
 
+def stop_signals(handler: Any) -> None:
+    """The signals that stop the server, handed to *handler*: Ctrl+C,
+    SIGTERM and - where there is one - SIGHUP, which the system sends as
+    the terminal or the ssh session it was started from closes and which
+    otherwise ends the process at once, nothing ended as it should. One
+    set to be ignored (``nohup``) stays ignored."""
+    signal.signal(signal.SIGINT, handler)
+    signal.signal(signal.SIGTERM, handler)
+    hup = getattr(signal, "SIGHUP", None)
+    if hup is not None and signal.getsignal(hup) is not signal.SIG_IGN:
+        signal.signal(hup, handler)
+
+
 def _arg(argv: list[str], name: str) -> str | None:
     if name in argv:
         i = argv.index(name)
@@ -457,8 +471,7 @@ def main(argv: list[str] | None = None) -> int:
         log.info("server: stopping (signal %d)", signum)
         stop.set()
     # Before it listens: a stop asked while it starts is a stop.
-    signal.signal(signal.SIGINT, ask_stop)
-    signal.signal(signal.SIGTERM, ask_stop)
+    stop_signals(ask_stop)
     try:
         server.start()
     except OSError as e:
