@@ -725,3 +725,29 @@ address as "this computer" (a rootless container's forwarder can make
 every client look like it), a kids device and "Only what a grown-up
 allows", a category renamed to an adult name in the app, and the page's
 token handed to the browser in its address.
+
+## December 2026 - the maintainer's decisions and the page opened by approval (testing at 7e717c9)
+
+The maintainer's answers to the two reviews above were built - power off
+handed to a running server with a taken or refused answer, a standby server
+that cannot record ending at once, a crashed recorder's job taken over at
+the next start, a kids device bound to a kids profile, the pairing code
+shown to loopback alone, and the server's page opened with no secret in its
+address: a browser shows a short code and waits until the person allows it,
+and its session is kept per port in the tab, sent in a header of its own,
+never a cookie. Each part was reviewed again as it was built, as a device
+or web page at home and as another program or account on the server's
+computer.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| Recordings | A recorder that started took over a crashed one's recording that rode what played privately, by its title - into the log, the server's page and paired devices | medium (privacy) | A private claim is left alone, as a closing window never carries a private recording on |
+| Server page | A browser that asked to open the page, with no token, was told the command that allows it with this copy's full path - often holding the person's name | medium (privacy) | A browser on the network gets each program by its name alone |
+| Server page | Four devices at home asking in turn held every waiting place and spent the shared budget, so this computer's own browser got 503 or 429 | medium | This computer's browser has a place and a budget of its own |
+| Server page | After Open in the browser the window asked at once about whichever browser had waited longest - a device at home could have its code in the question the person expected for their own | medium | Only this computer's browser is asked about at once; one on the network waits on its card |
+| Server page | Another program or account on the computer asking from loopback after the person's browser took that one's place in the question | low-medium | The first browser of this computer to ask after the press keeps its place; a second waits on the card and the question says one more asked |
+
+What stays, written down as a limit on the transparency page: the session
+crosses the home network in plain http, the code is what the person
+compares, and another program here that asks before the person's own
+browser is the one the question shows.
