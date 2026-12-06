@@ -151,6 +151,31 @@ def keep_ytdl_to_own(core) -> bool:
         log.warning("mpv: its ytdl hook not kept to the app's own web streams (%s)", e)
         return False
 
+
+#: How many decoded frames in a row may fail on the graphics card before mpv
+#: drops to the processor for that stream: mpv's own default.
+SOFTWARE_FALLBACK = "3"
+#: An option's older name, tried when a libmpv refuses the newer one: 0.38
+#: renamed vd-lavc-software-fallback hwdec-software-fallback, and 0.37
+#: knows only the old name.
+_OLDER_NAMES: dict[str, tuple[str, ...]] = {
+    "hwdec-software-fallback": ("vd-lavc-software-fallback",),
+}
+
+
+def set_soft(core, name: str, value) -> bool:
+    """*value* as option *name* on *core*, else as an older name of it
+    (_OLDER_NAMES): one this libmpv refuses is skipped and logged, never
+    fatal. Whether one took."""
+    for each in (name, *_OLDER_NAMES.get(name, ())):
+        try:
+            core[each] = value
+            return True
+        except Exception as e:
+            log.debug("mpv option %r skipped: %s", each, e)
+    return False
+
+
 def build_core(owner, tuned: bool = False):
     """The player's mpv core with the app's options: what every video
     surface plays with (owner: its hwdec_pref, EXTRA_OPTS and
@@ -193,13 +218,17 @@ def build_core(owner, tuned: bool = False):
                                      getattr(_libmpv, "MPV_VERSION", None)),
             # Safety net for those who opt into hardware decoding: if the
             # hardware DECODER fails (unsupported codec on this GPU, a
-            # corrupt stream, a driver hiccup), drop to software after a
-            # single failed frame instead of showing garbage. Note this only
-            # catches decoder failures - it does NOT catch render-path GL
-            # errors (e.g. the nvidia-open INVALID_ENUM where the decoder
-            # succeeds but the texture upload corrupts), which is why
-            # software stays the default rather than hardware+fallback.
-            "hwdec_software_fallback": "1",
+            # corrupt stream, a driver hiccup), drop to software after
+            # SOFTWARE_FALLBACK failed frames in a row instead of showing
+            # garbage - not after one: a single bad frame (a live stream's
+            # corrupt packet) sent the whole stream to the processor. Note
+            # this only catches decoder failures - it does NOT catch
+            # render-path GL errors (e.g. the nvidia-open INVALID_ENUM
+            # where the decoder succeeds but the texture upload corrupts),
+            # which is why software stays the default rather than
+            # hardware+fallback. An older libmpv knows it by its older
+            # name (_OLDER_NAMES).
+            "hwdec_software_fallback": SOFTWARE_FALLBACK,
             # (No 'osc' option: the on-screen controller is a feature of
             # the standalone mpv GUI and doesn't exist in the libmpv/render
             # build we use - setting it only logged a harmless skip.)
@@ -256,10 +285,7 @@ def build_core(owner, tuned: bool = False):
         soft["video-timing-offset"] = 0
     soft.update(owner.EXTRA_OPTS)
     for key, val in soft.items():
-        try:
-            core[key.replace("_", "-")] = val
-        except Exception as e:
-            log.debug("mpv option %r skipped: %s", key, e)
+        set_soft(core, key.replace("_", "-"), val)
     # The Nerd page's options last (nothing while Nerd is off); one this
     # libmpv rejects is skipped, never fatal.
     try:
