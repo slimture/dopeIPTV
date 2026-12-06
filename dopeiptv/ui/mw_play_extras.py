@@ -3,9 +3,13 @@ knows (_play_open, once the player took the stream).
 
 Where to skip: a media server's marks for a film's or an episode's intro,
 recap and credits (providers/mediaserver.marks_of, read from what loading
-the title brought - never a request of its own), handed to the player's
-"Skip intro" (media/skip_intro.py). A file's chapters the player reads
-itself.
+the title brought), handed to the player's "Skip intro"
+(media/skip_intro.py) at once; then the server - a media server at home,
+never an IPTV provider - is asked once, off the window's thread, for its
+own marks of that title as it starts playing (mediaserver.fetch_marks:
+Jellyfin's media segments, Plex's item with its markers), handed over too
+while the same stream still plays. Nothing is asked for a private
+playback. A file's chapters the player reads itself.
 
 The pictures along its timeline (media/thumbs.py): a media server's - its
 trickplay tiles or index file (mediaserver.thumbs_of), fetched from that
@@ -19,10 +23,12 @@ may keep a stream from playing.
 """
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
 from ..core import privacy
 from ..core.log import log
+from ..core.workers import run_async
 
 
 class _PlayExtrasMixin:
@@ -39,6 +45,11 @@ class _PlayExtrasMixin:
                 marks = list(fn(kind, key) or [])
             if marks:
                 p.set_skip_marks(marks)
+            ask = getattr(client, "fetch_marks", None)
+            if (kind in ("movie", "episode") and callable(ask) and key is not None
+                    and not privacy.playback_private(kind, key)):
+                run_async(self.pool, partial(ask, kind, key),
+                          partial(self._extras_marks_in, url, kind, key), self._extras_marks_failed)
         except Exception as e:
             log.debug("play extras: the marks to skip not handed over: %s", e)
         try:
@@ -47,6 +58,22 @@ class _PlayExtrasMixin:
                 p.set_thumbs(src)
         except Exception as e:
             log.debug("play extras: no pictures on the timeline: %s", e)
+
+    def _extras_marks_in(self, url: str, kind: str, key: Any, marks: Any) -> None:
+        """The server's own marks came: to the player while that same
+        stream plays (and is not private meanwhile)."""
+        p = getattr(self, "player", None)
+        if (p is None or not marks or getattr(p, "current_url", None) != url
+                or privacy.playback_private(kind, key)):
+            return
+        try:
+            p.set_skip_marks(list(marks))
+        except Exception as e:
+            log.debug("play extras: the server's marks not handed over: %s", e)
+
+    @staticmethod
+    def _extras_marks_failed(_err: Any = None) -> None:
+        log.debug("play extras: the server's marks not asked: %s", _err)
 
     @staticmethod
     def _timeline_thumbs(url: str, key: Any, kind: str, item: Any, client: Any):

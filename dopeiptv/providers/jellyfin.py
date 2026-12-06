@@ -271,6 +271,9 @@ class JellyfinClient(MediaServerClient):
         self.session.headers.update(auth_headers(self.FLAVOR, self.device, self.token))
         self._route_ok: dict[str, int] = {}
         self._policy: dict = {}
+        # Media segments (10.10 and later): False once the server said it has
+        # none to ask (an older server, Emby).
+        self._segments_ok = True
 
     def url(self, path: str) -> str:
         return self.server + _prefix(self.FLAVOR) + (path if path.startswith("/") else "/" + path)
@@ -589,6 +592,22 @@ class JellyfinClient(MediaServerClient):
         return {"cast": ", ".join(str(p["Name"]) for p in people if p.get("Type") == "Actor"),
                 "director": ", ".join(str(p["Name"]) for p in people if p.get("Type") == "Director"),
                 **{"_" + k: v for k, v in marks.items()}}
+
+    def _item_marks(self, ms_id: str, secs: float | None) -> list:
+        """Jellyfin 10.10's media segments of one title - Intro, Recap,
+        Outro - asked once as it starts playing; [] for none, and an older
+        server (a 404) not asked again."""
+        if not self._segments_ok:
+            return []
+        try:
+            js = self.json(f"/MediaSegments/{quote(ms_id, safe='')}", timeout=(4.0, 15.0))
+        except requests.HTTPError as e:
+            if getattr(e.response, "status_code", 0) in (400, 404, 405, 501):
+                self._segments_ok = False
+                log.info("%s: the server has no media segments to ask", self.LOG_NAME)
+            return []
+        items_ = js.get("Items") if isinstance(js, dict) else None
+        return skip_marks.from_jellyfin_segments(items_, secs)
 
     # -- live TV -----------------------------------------------------------------
 

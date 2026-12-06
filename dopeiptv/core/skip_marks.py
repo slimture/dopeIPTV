@@ -1,10 +1,11 @@
 """Where a title's intro, recap and credits are, so the player can offer to
 skip them. No Qt.
 
-Two kinds of source say it. A media server marks them on the item it
-already sends: Plex's ``Marker`` elements (``from_plex``: "intro" and
-"credits", milliseconds) and Jellyfin's chapters - its own and the ones the
-Intro Skipper plugin adds (``from_jellyfin``: ticks of 100 ns). And any file
+Two kinds of source say it. A media server: Plex's ``Marker`` elements
+(``from_plex``: "intro" and "credits", milliseconds), Jellyfin's media
+segments (``from_jellyfin_segments``: 10.10 and later, Intro, Recap and
+Outro) and its chapters - its own and the ones the Intro Skipper plugin adds
+(``from_jellyfin``: ticks of 100 ns). And any file
 may carry chapters whose titles say so (``from_chapters``: core/chapters.py's
 list, mpv's): "Intro", "Opening", "Recap", "Previously on", "Credits",
 "End credits", "Outro" - the whole title, so "The Opening Night" is no
@@ -56,6 +57,7 @@ _TITLES: dict[str, frozenset[str]] = {
 }
 _WORD = re.compile(r"[^\W_]+")
 _PLEX_KINDS = {"intro": INTRO, "credits": CREDITS}
+_SEGMENT_KINDS = {"intro": INTRO, "recap": RECAP, "outro": CREDITS}
 
 
 class Mark(NamedTuple):
@@ -166,6 +168,24 @@ def from_jellyfin(raw: Any, duration: Any = None) -> list[Mark]:
             continue
         listed.append({"time": ticks / TICKS, "title": entry.get("Name")})
     return from_chapters(_chapters.parse(listed, duration), duration)
+
+
+def from_jellyfin_segments(raw: Any, duration: Any = None) -> list[Mark]:
+    """Jellyfin's media segments (``/MediaSegments/<item>``' ``Items``: a
+    ``Type`` and ``StartTicks`` / ``EndTicks``) as stretches - Intro, Recap
+    and Outro; Preview, Commercial and the rest left out."""
+    if not isinstance(raw, list):
+        return []
+    out: list[tuple[str, float, float]] = []
+    for entry in raw[:RAW_MAX]:
+        if not isinstance(entry, dict):
+            continue
+        kind = _SEGMENT_KINDS.get(str(entry.get("Type") or "").casefold())
+        a, b = _number(entry.get("StartTicks")), _number(entry.get("EndTicks"))
+        if kind is None or a is None or b is None:
+            continue
+        out.append((kind, a / TICKS, b / TICKS))
+    return clean(out, duration)
 
 
 def from_plex(raw: Any, duration: Any = None) -> list[Mark]:

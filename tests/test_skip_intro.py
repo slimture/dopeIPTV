@@ -101,7 +101,7 @@ def test_jellyfin_brings_them_on_the_requests_that_load_the_title():
     assert "Chapters" not in jellyfin.EPISODE_FIELDS
 
 
-def test_plex_brings_them_on_the_requests_that_load_the_title():
+def test_plex_asks_no_list_for_them():
     from dopeiptv.providers import plex
     c = plex.PlexClient("http://192.168.1.6:32400", "tok")
     asked = []
@@ -113,13 +113,85 @@ def test_plex_brings_them_on_the_requests_that_load_the_title():
                  "Media": [{"Part": [{"key": "/library/parts/9/file.mkv"}]}]}]
     c._metadata = fake_metadata
     eps = c._episodes_of("12")
-    assert asked[0][1].get("includeMarkers") == "1"
-    assert eps[0]["skip"] == [["intro", 5.0, 65.0]]
+    assert "includeMarkers" not in asked[0][1]       # asked of the item as it plays
+    assert eps[0]["skip"] == [["intro", 5.0, 65.0]]  # an answer that brings them is read
     film = c._film({"ratingKey": "5", "title": "F", "duration": 6000000,
                     "Marker": [{"type": "credits", "startTimeOffset": 5800000,
                                 "endTimeOffset": 6000000}]}, "1")
     assert film["skip"] == [["credits", 5800.0, 6000.0]]
     assert "skip" not in c._film({"ratingKey": "6", "title": "G"}, "1")
+
+
+class _Http(Exception):
+    pass
+
+
+def test_jellyfin_is_asked_for_its_segments_once_as_a_title_starts():
+    from dopeiptv.core._lazy_requests import requests
+    from dopeiptv.providers import jellyfin
+    c = jellyfin.JellyfinClient("http://192.168.1.5:8096", "tok", "u1")
+    asked = []
+    answer = {"Items": [{"Type": "Intro", "StartTicks": 40 * sm.TICKS, "EndTicks": 100 * sm.TICKS},
+                        {"Type": "Outro", "StartTicks": 2500 * sm.TICKS, "EndTicks": 2600 * sm.TICKS},
+                        {"Type": "Commercial", "StartTicks": 0, "EndTicks": 30 * sm.TICKS},
+                        {"Type": "Recap", "StartTicks": "x"}, "junk"]}
+
+    def fake_json(path, params=None, timeout=None, method="GET", body=None):
+        asked.append(path)
+        if path.startswith("/MediaSegments/"):
+            return answer
+        return {"Items": [{"Id": "e" * 32, "Name": "Pilot", "RunTimeTicks": 2600 * sm.TICKS,
+                           "Chapters": [{"StartPositionTicks": 0, "Name": "Recap"},
+                                        {"StartPositionTicks": 30 * sm.TICKS, "Name": "Act"}]}]}
+    c.json = fake_json
+    row = c._episode_row(c._episodes_of("s" * 32)[0])
+    asked.clear()
+    got = c.fetch_marks("episode", row["id"])
+    assert asked == ["/MediaSegments/" + "e" * 32]
+    assert got == [["recap", 0.0, 30.0], ["intro", 40.0, 100.0], ["credits", 2500.0, 2600.0]]
+    assert c.marks_of("episode", row["id"]) == got
+    assert c.fetch_marks("episode", row["id"]) == got and len(asked) == 1     # once a title
+    assert c.fetch_marks("episode", 999) == [] and c.fetch_marks("live", row["id"]) == []
+
+    # An older server (or Emby): a 404, none, and never asked again.
+    c2 = jellyfin.JellyfinClient("http://192.168.1.5:8096", "tok", "u1")
+    calls = []
+
+    def missing(path, params=None, timeout=None, method="GET", body=None):
+        calls.append(path)
+        if path.startswith("/MediaSegments/"):
+            err = requests.HTTPError("404")
+            err.response = SimpleNamespace(status_code=404)
+            raise err
+        return {"Items": [{"Id": i * 32, "Name": "E", "RunTimeTicks": 0} for i in "ab"]}
+    c2.json = missing
+    eps = [c2._episode_row(e) for e in c2._episodes_of("s" * 32)]
+    calls.clear()
+    assert c2.fetch_marks("episode", eps[0]["id"]) == []
+    assert c2.fetch_marks("episode", eps[1]["id"]) == []
+    assert calls == ["/MediaSegments/" + "a" * 32]
+
+
+def test_plex_is_asked_for_the_items_markers_once_as_it_starts():
+    from dopeiptv.providers import plex
+    c = plex.PlexClient("http://192.168.1.6:32400", "tok")
+    asked = []
+
+    def fake_mc(path, params=None, timeout=None, method="GET"):
+        asked.append((path, dict(params or {})))
+        return {"Metadata": [{"ratingKey": "5", "Marker": [
+            {"type": "intro", "startTimeOffset": 0, "endTimeOffset": 50000},
+            {"type": "credits", "startTimeOffset": 5800000, "endTimeOffset": 6000000}]}]}
+    c.mc = fake_mc
+    c._take_media({"movies": [{"key": "5", "title": "F", "category": "1", "url": "http://x/f.mkv",
+                               "secs": 6000}], "series": [], "movie_libraries": [("1", "Films")],
+                   "series_libraries": [], "resume": []})
+    sid = c._movies[0]["stream_id"]                  # the list as loaded, nothing asked
+    got = c.fetch_marks("movie", sid)
+    assert asked == [("/library/metadata/5", {"includeMarkers": "1"})]
+    assert got == [["intro", 0.0, 50.0], ["credits", 5800.0, 6000.0]]
+    c.fetch_marks("movie", sid)
+    assert len(asked) == 1
 
 
 def test_the_window_hands_a_servers_marks_to_the_player():
@@ -137,6 +209,33 @@ def test_the_window_hands_a_servers_marks_to_the_player():
     w.client = object()
     run("http://x/1.mkv", 1, "movie", {})
     assert got == [[["intro", 10, 40]]]
+
+
+def test_the_server_is_asked_as_it_starts_never_for_a_private_playback(monkeypatch):
+    from dopeiptv.core import privacy
+    from dopeiptv.ui import mw_play_extras as mpe
+    monkeypatch.setattr(mpe, "run_async", lambda pool, fn, done, fail=None: done(fn()))
+    got, asked = [], []
+    client = SimpleNamespace(marks_of=lambda kind, key: [],
+                             fetch_marks=lambda kind, key: asked.append((kind, key))
+                             or [["intro", 5, 50]])
+    p = SimpleNamespace(set_skip_marks=got.append, current_url="http://x/1.mkv")
+    w = SimpleNamespace(player=p, client=client, pool=None)
+    for name in ("_player_extras", "_extras_marks_in", "_extras_marks_failed"):
+        setattr(w, name, getattr(mpe._PlayExtrasMixin, name).__get__(w))
+    w._player_extras("http://x/1.mkv", 1, "movie", {})
+    assert asked == [("movie", 1)] and got == [[["intro", 5, 50]]]
+    w._player_extras("http://x/live.ts", 2, "live", {})          # never for live TV
+    assert asked == [("movie", 1)]
+    # Another stream by the time it came: not handed over.
+    p.current_url = "http://x/other.mkv"
+    w._player_extras("http://x/1.mkv", 1, "movie", {})
+    assert len(got) == 1
+    # Private: nothing asked at all.
+    monkeypatch.setattr(privacy, "playback_private", lambda kind, key: True)
+    p.current_url = "http://x/1.mkv"
+    w._player_extras("http://x/1.mkv", 1, "movie", {})
+    assert len(asked) == 2 and len(got) == 1
 
 
 def test_the_remotes_ok_takes_it_over_the_picture():

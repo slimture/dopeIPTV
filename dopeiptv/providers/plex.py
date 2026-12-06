@@ -430,9 +430,10 @@ class PlexClient(MediaServerClient):
     @staticmethod
     def _play_marks(m: dict, secs: float) -> dict:
         """What the player offers to skip, from the item's Marker elements
-        where the request asked for them (includeMarkers), and its part's
-        index pictures for the timeline: {"skip": rows, "trick": spec}, each
-        only when there is one."""
+        where an answer brings them, and its part's index pictures for the
+        timeline: {"skip": rows, "trick": spec}, each only when there is
+        one. The markers themselves are asked of the item as it starts
+        playing (``_item_marks``), never of a list."""
         out: dict = {}
         marks = skip_marks.from_plex(m.get("Marker"), secs or None)
         if marks:
@@ -487,8 +488,7 @@ class PlexClient(MediaServerClient):
                      if d.get("type") == "show" and d.get("key")]
         movies = [self._film(m, lib) for lib, _n in movie_libs
                   for m in self._metadata(f"/library/sections/{quote(lib)}/all",
-                                          {"type": "1", "includeGuids": "1",
-                                           "includeMarkers": "1"}) if m.get("ratingKey")]
+                                          {"type": "1", "includeGuids": "1"}) if m.get("ratingKey")]
         series = [self._series(m, lib) for lib, _n in show_libs
                   for m in self._metadata(f"/library/sections/{quote(lib)}/all",
                                           {"type": "2", "includeGuids": "1"}) if m.get("ratingKey")]
@@ -499,7 +499,7 @@ class PlexClient(MediaServerClient):
 
     def _resume_list(self) -> list[dict]:
         try:
-            rows = rows_of(self.mc("/library/onDeck", {"includeMarkers": "1"}).get("Metadata"))
+            rows = rows_of(self.mc("/library/onDeck").get("Metadata"))
         except LocalizedError:
             raise
         except Exception as e:
@@ -516,9 +516,16 @@ class PlexClient(MediaServerClient):
         return out
 
     def _episodes_of(self, series_key: str) -> list[dict]:
-        rows = self._metadata(f"/library/metadata/{quote(series_key)}/allLeaves",
-                              {"includeGuids": "1", "includeMarkers": "1"})
+        rows = self._metadata(f"/library/metadata/{quote(series_key)}/allLeaves", {"includeGuids": "1"})
         return [self._episode(m) for m in rows if m.get("ratingKey")]
+
+    def _item_marks(self, ms_id: str, secs: float | None) -> list:
+        """Plex's intro and credits markers of one title, from its own
+        metadata with includeMarkers - asked once as it starts playing."""
+        mc = self.mc(f"/library/metadata/{quote(ms_id, safe='')}", {"includeMarkers": "1"},
+                     timeout=(4.0, 15.0))
+        meta = next(iter(rows_of(mc.get("Metadata"))), {})
+        return skip_marks.from_plex(meta.get("Marker"), secs)
 
     # -- live TV & DVR (the server owner's Plex Pass) ---------------------------
 

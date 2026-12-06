@@ -1,6 +1,6 @@
 """Fuzzing what the player reads from outside besides the stream
 (tests/fuzz_util.py): a media server's marks of a title's intro, recap and
-credits - Jellyfin's chapters, Plex's markers - and a file's chapters by
+credits - Jellyfin's chapters and media segments, Plex's markers - and a file's chapters by
 their titles; the pictures along a timeline - Jellyfin's trickplay
 description, Plex's BIF file; multiview's saved sets as a synced copy or a
 backup brings them; xrandr's list of modes and what a crashed run left to
@@ -20,6 +20,8 @@ JELLY = [{"StartPositionTicks": 0, "Name": "Prologue"},
          {"StartPositionTicks": 12_000_000_000, "Name": "End Credits"}]
 PLEX = [{"type": "intro", "startTimeOffset": 12000, "endTimeOffset": 70500},
         {"type": "credits", "startTimeOffset": 1250000, "endTimeOffset": 1320000, "final": True}]
+SEGMENTS = [{"Type": "Intro", "StartTicks": 300_000_000, "EndTicks": 900_000_000},
+            {"Type": "Outro", "StartTicks": 12_000_000_000, "EndTicks": 13_000_000_000}]
 DURATIONS = (None, 0, -5, 1300.0, "1300", float("nan"), float("inf"), 10 ** 400, True, "x")
 
 
@@ -33,9 +35,9 @@ def _held(marks: list) -> None:
 
 def test_fuzz_skip_marks():
     def make(rng: random.Random) -> tuple:
-        which = rng.randrange(4)
+        which = rng.randrange(5)
         base = (JELLY, PLEX, skip_marks.rows([skip_marks.Mark("intro", 3.0, 60.0)]),
-                [{"title": "Intro", "time": 1.0}, {"title": "x", "time": 40.0}])[which]
+                [{"title": "Intro", "time": 1.0}, {"title": "x", "time": 40.0}], SEGMENTS)[which]
         return which, fz.json_value(rng, base), rng.choice(DURATIONS)
 
     def target(data: tuple) -> None:
@@ -46,8 +48,10 @@ def test_fuzz_skip_marks():
             got = skip_marks.from_plex(raw, duration)
         elif which == 2:
             got = skip_marks.clean(raw, duration)
-        else:
+        elif which == 3:
             got = skip_marks.from_chapters(chapters.parse(raw, duration), duration)
+        else:
+            got = skip_marks.from_jellyfin_segments(raw, duration)
         _held(got)
         skip_marks.at(got, 30)
         skip_marks.merged(got, got)

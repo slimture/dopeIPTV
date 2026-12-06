@@ -28,7 +28,10 @@ Neutral items, as a kind hands them over:
 
 "skip" is where the server marks a title's intro, recap and credits
 (core/skip_marks.py's rows), read from what the request loading the title
-brings anyway: the player offers to skip them (``marks_of``). "trick" is
+brings anyway: the player offers to skip them (``marks_of``). As a title
+starts playing the server is asked once for its own marks of it
+(``fetch_marks``: the kind's ``_item_marks`` - Jellyfin's media segments,
+Plex's item with its markers), never for a list's rows. "trick" is
 how its pictures along the timeline are had (core/trickplay.py's spec;
 ``thumbs_of``, fetched by ``thumb_bytes``). A film's page's details may bring
 both too (``_details``' "_skip", "_trick").
@@ -268,6 +271,9 @@ class MediaServerClient(BoxClient):
         self._live_lock = threading.Lock()
         self._info_cache: dict[int, dict] = {}
         self._reporter = _Reporter(self._send, self.LOG_NAME)
+        # The titles the server was asked for its marks this session.
+        self._marks_asked: set[str] = set()
+        self._marks_lock = threading.Lock()
 
     # -- requests -------------------------------------------------------------
 
@@ -325,6 +331,11 @@ class MediaServerClient(BoxClient):
     def _send(self, job: tuple) -> None:
         """One queued report or mark, on the reporter's thread."""
         raise NotImplementedError
+
+    def _item_marks(self, ms_id: str, secs: float | None) -> list:
+        """The server's own marks of one title (core/skip_marks.Mark), asked
+        once as it starts playing; [] where the kind has no way to."""
+        return []
 
     def _live_open(self, row: dict) -> str:
         """The address of a live channel that has to be opened first."""
@@ -708,31 +719,55 @@ class MediaServerClient(BoxClient):
             row = None
         return str((row or {}).get("_url") or "")
 
+    def _play_row(self, kind: str, key: Any) -> dict | None:
+        try:
+            if kind in ("movie", "vod"):
+                return self._movie_by_id.get(int(key))
+            if kind == "episode":
+                return self._episodes.get(int(key))
+        except (TypeError, ValueError):
+            pass
+        return None
+
     def marks_of(self, kind: str, key: Any) -> list:
         """Where the server marks a film's or an episode's intro, recap and
         credits (core/skip_marks.py's rows; [] for none known)."""
-        row: dict | None = None
+        return list((self._play_row(kind, key) or {}).get("_skip") or [])
+
+    #: The titles remembered as asked, at most.
+    MARKS_ASKED_MAX = 5000
+
+    def fetch_marks(self, kind: str, key: Any) -> list:
+        """(a worker's thread, as the title starts playing) The server asked
+        for its own marks of this film or episode - one request, once a
+        session per title - and what it says put first, beside what loading
+        it brought: the rows to skip ([] for none). Never raises."""
+        row = self._play_row(kind, key)
+        ms = str((row or {}).get("_ms_id") or "")
+        if row is None or not ms:
+            return []
+        with self._marks_lock:
+            if ms in self._marks_asked:
+                return list(row.get("_skip") or [])
+            if len(self._marks_asked) >= self.MARKS_ASKED_MAX:
+                self._marks_asked.clear()
+            self._marks_asked.add(ms)
+        secs = float(row.get("_server_dur") or 0) or None
         try:
-            if kind in ("movie", "vod"):
-                row = self._movie_by_id.get(int(key))
-            elif kind == "episode":
-                row = self._episodes.get(int(key))
-        except (TypeError, ValueError):
-            row = None
-        return list((row or {}).get("_skip") or [])
+            got = list(self._item_marks(ms, secs) or [])
+        except Exception as e:          # noqa: BLE001 - none, as for any other trouble
+            log.debug("%s: no marks for a title (%s)", self.LOG_NAME, type(e).__name__)
+            got = []
+        marks = skip_marks.merged(skip_marks.clean(skip_marks.rows(got), secs),
+                                  skip_marks.clean(row.get("_skip"), secs))
+        if marks:
+            row["_skip"] = skip_marks.rows(marks)
+        return list(row.get("_skip") or [])
 
     def thumbs_of(self, kind: str, key: Any) -> dict | None:
         """How a film's or an episode's pictures along its timeline are had
         (core/trickplay.py's spec), or None."""
-        row: dict | None = None
-        try:
-            if kind in ("movie", "vod"):
-                row = self._movie_by_id.get(int(key))
-            elif kind == "episode":
-                row = self._episodes.get(int(key))
-        except (TypeError, ValueError):
-            row = None
-        return trickplay.clean_spec((row or {}).get("_trick"))
+        return trickplay.clean_spec((self._play_row(kind, key) or {}).get("_trick"))
 
     def thumb_bytes(self, path: str, query: dict, most: int) -> bytes | None:
         """A tile or an index file of the timeline's pictures from this
