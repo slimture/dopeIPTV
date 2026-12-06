@@ -586,9 +586,49 @@ def _at(addr: str) -> str:
     return "a:" + asker.one(addr)
 
 
-def _guard(addr: str, user: str = "") -> None:
-    if blocked(_at(addr), "u:" + user if user else ""):
+def _guard(addr: str, user: str = "", known: bool = False) -> None:
+    """Held back after FAIL_LIMIT failures in FAIL_WINDOW: from the address
+    - and, unless the browser is *known* to have signed in as *user* before
+    (known_browser), for the name too, from anywhere. A guesser elsewhere
+    is held back exactly as before, and the admin's own browser is never
+    locked out by them."""
+    if blocked(_at(addr), "u:" + user if user and not known else ""):
         raise AuthError("Too many tries. Wait a quarter of an hour and try again.", "held back after 10 failures")
+
+
+# -- a browser that has signed in before ----------------------------------------------
+# Ten failures on an admin's name, from anywhere, held that name's password
+# sign-in back for everyone - its admin too, for as long as someone who knew
+# the name (the name shown works too) went on. A browser that has signed in
+# as that admin carries a mark of it (donate.py sets it as each sign-in
+# ends); with it, the name's failures do not hold it back - only its own
+# address's do, and the password and code are asked as ever. Signed with
+# the session key, bound to the admin and their epoch: signing out
+# everywhere, or a removal, leaves every mark worth nothing.
+def _sign_known(user: str, epoch: int, nonce: str) -> str:
+    msg = "\n".join(("known", user, str(epoch), nonce)).encode()
+    return hmac.new(_CFG["key"], msg, hashlib.sha256).hexdigest()
+
+
+def known_mark(user: str) -> str:
+    """The mark that this browser has signed in as *user*."""
+    rec = _users().get(user)
+    if not rec:
+        raise AuthError("unknown admin")
+    epoch, nonce = int(rec.get("epoch", 1)), secrets.token_hex(8)
+    return f"{user}.{epoch}.{nonce}.{_sign_known(user, epoch, nonce)}"
+
+
+def known_browser(value: str, user: str) -> bool:
+    """Whether *value* is a mark this service made for *user* that still
+    holds (their epoch the same)."""
+    parts = value.split(".") if isinstance(value, str) and len(value) <= 200 else []
+    if len(parts) != 4 or not user or parts[0] != user or not _NUMBER.match(parts[1]) \
+            or not SID_RE.match(parts[2]):
+        return False
+    rec = _users().get(user)
+    return bool(rec) and int(rec.get("epoch", 1)) == int(parts[1]) \
+        and hmac.compare_digest(parts[3], _sign_known(user, int(parts[1]), parts[2]))
 
 
 # -- signing in ------------------------------------------------------------------------
@@ -643,13 +683,14 @@ def _named(name: str, users: dict) -> str:
     return hits[0] if len(hits) == 1 else name
 
 
-def login_password(user: str, password: str, addr: str) -> dict:
+def login_password(user: str, password: str, addr: str, known: str = "") -> dict:
     """{"user"} when signed in, or {"ticket"} when an authenticator code is
     needed next; AuthError for anything wrong (one message for both a wrong
-    name and a wrong password)."""
+    name and a wrong password). *known*: the browser's mark of an earlier
+    sign-in (known_browser), if it sent one."""
     users = _load()["users"]
     user = _named(user, users)
-    _guard(addr, user)
+    _guard(addr, user, known_browser(known, user))
     rec = users.get(user)
     password = str(password or "")
     # The same work for a name that does not exist: no faster "no".
@@ -680,13 +721,13 @@ def login_password(user: str, password: str, addr: str) -> dict:
     return {"user": user}
 
 
-def login_code(ticket: str, code: str, addr: str) -> str:
+def login_code(ticket: str, code: str, addr: str, known: str = "") -> str:
     with _LOCK:
         hit = _tickets.get(str(ticket or ""))
     if not hit or hit[0] < _now():
         raise AuthError("That took too long. Sign in again.")
     user = hit[1]
-    _guard(addr, user)
+    _guard(addr, user, known_browser(known, user))
     with _LOCK:
         data = _load()
         rec = data["users"].get(user)

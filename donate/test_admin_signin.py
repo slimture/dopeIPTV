@@ -305,6 +305,53 @@ def test_what_is_kept_beside_the_statistics_is_the_services_alone():
     assert mode("feedback.jsonl") == 0o600 and mode("visits", "2026-11-19.json") == 0o600
 
 
+def test_guessing_an_admins_name_elsewhere_never_locks_out_their_own_browser():
+    # Ten failures on a name, from anywhere, held its password sign-in back
+    # for everyone - the admin too, for as long as someone who knew the name
+    # (the name shown works as well) went on. A browser that has signed in
+    # as that admin before is not held back by them; a guesser is, as before.
+    donate, _stats = _donate()
+    _admin(donate)
+    srv = _serve(donate)
+    site = {"Origin": donate.ORIGIN}
+    try:
+        status, _body, r = _call(srv, "POST", "/admin/auth/password", {"user": "pontus", "password": PASSWORD}, site)
+        assert status == 200
+        marks = [v for k, v in r.getheaders() if k == "Set-Cookie" and v.startswith(donate.KNOWN_COOKIE + "=")]
+        assert len(marks) == 1
+        assert "Path=/admin/auth/" in marks[0] and "HttpOnly" in marks[0] and "Secure" in marks[0] \
+            and "SameSite=Strict" in marks[0] and donate.KNOWN_COOKIE.startswith("__Secure-")
+        mark = marks[0].split(";")[0]
+        # Someone else, from addresses of their own, guesses at the name shown.
+        for i in range(donate._auth().FAIL_LIMIT):
+            _call(srv, "POST", "/admin/auth/password", {"user": "Pontus", "password": f"guess {i} xxxxxxxx"},
+                  {**site, "X-Real-IP": f"198.51.100.{i}"})
+        # The guesser is held back, from anywhere - as before.
+        status, body, _r = _call(srv, "POST", "/admin/auth/password", {"user": "pontus", "password": PASSWORD},
+                                 {**site, "X-Real-IP": "198.51.100.99"})
+        assert status == 400 and "Too many tries" in body["error"]
+        # So is a browser with a mark made up, or another admin's.
+        forged = mark.rsplit(".", 1)[0] + "." + "0" * 64
+        status, body, _r = _call(srv, "POST", "/admin/auth/password", {"user": "pontus", "password": PASSWORD},
+                                 {**site, "Cookie": forged})
+        assert status == 400 and "Too many tries" in body["error"]
+        # The admin's own browser signs in - with the right password only.
+        status, body, _r = _call(srv, "POST", "/admin/auth/password", {"user": "pontus", "password": "not it at all"},
+                                 {**site, "Cookie": mark})
+        assert status == 400 and "do not match" in body["error"]
+        status, body, _r = _call(srv, "POST", "/admin/auth/password", {"user": "pontus", "password": PASSWORD},
+                                 {**site, "Cookie": mark})
+        assert status == 200 and body["ok"]
+        # Signed out everywhere, a mark of before is worth nothing.
+        donate._auth().sign_out_everywhere("pontus")
+        status, body, _r = _call(srv, "POST", "/admin/auth/password", {"user": "pontus", "password": PASSWORD},
+                                 {**site, "Cookie": mark})
+        assert status == 400 and "Too many tries" in body["error"]
+    finally:
+        srv.shutdown()
+        sys.modules.pop("admin_auth", None)
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     for name, fn in tests:

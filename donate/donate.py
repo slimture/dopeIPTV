@@ -615,6 +615,12 @@ SESSION_SECS = 400 * 86400
 #: Tells the site's own pages that this browser is the owner's, so that only
 #: its pages ask /admin/news. No secret; the answer is the session's to give.
 HINT_COOKIE = "iptv_admin_hint"
+#: That this browser has signed in as an admin before (admin_auth's
+#: known_mark): the failures on that admin's name, from anywhere, never
+#: hold its password sign-in back. Sent to the sign-in alone; kept through
+#: signing out (it is no session), worth nothing after signing out
+#: everywhere.
+KNOWN_COOKIE = "__Secure-iptv_admin_known"
 #: How far back the owner's note on the site looks.
 NEWS_DAYS = 14
 
@@ -1239,12 +1245,27 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", f"{HINT_COOKIE}=1; Max-Age={SESSION_SECS}; Path=/; "
                                            "Secure; SameSite=Lax")
 
+    def _known(self) -> str:
+        """This browser's mark of an earlier sign-in (KNOWN_COOKIE), or ""."""
+        for part in (self.headers.get("Cookie") or "").split(";")[:40]:
+            name, _, value = part.strip().partition("=")
+            if name == KNOWN_COOKIE:
+                return value
+        return ""
+
     def _signed_in(self, user: str) -> None:
         data = json.dumps({"ok": True, "next": "/admin/"}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
         self._session_headers(session_cookie(user))
+        try:
+            mark = _auth().known_mark(user)
+        except Exception as e:  # noqa: BLE001 - signed in all the same
+            _fault(e, "a browser's mark could not be made")
+        else:
+            self.send_header("Set-Cookie", f"{KNOWN_COOKIE}={mark}; Max-Age={SESSION_SECS}; "
+                                           "Path=/admin/auth/; Secure; HttpOnly; SameSite=Strict")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self._write(data)
@@ -1469,13 +1490,14 @@ class Handler(BaseHTTPRequestHandler):
             if action == "passkey":
                 return self._signed_in(auth.login_passkey(data.get("credential") or {}, addr))
             if action == "password":
-                got = auth.login_password(str(data.get("user") or ""), str(data.get("password") or ""), addr)
+                got = auth.login_password(str(data.get("user") or ""), str(data.get("password") or ""), addr,
+                                          self._known())
                 if "ticket" in got:
                     return self._send(200, {"code": True, "ticket": got["ticket"]})
                 return self._signed_in(got["user"])
             if action == "code":
                 return self._signed_in(auth.login_code(str(data.get("ticket") or ""),
-                                                       str(data.get("code") or ""), addr))
+                                                       str(data.get("code") or ""), addr, self._known()))
         except auth.AuthError as e:
             # What went wrong, for whoever reads the service's log: never what
             # was typed (a password in the name field would land there), and
