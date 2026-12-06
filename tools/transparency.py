@@ -4,7 +4,7 @@ page shows of the app's and the site's own code, taken from that code.
     python3 tools/transparency.py --app PATH --ref v1.6.7 [--out site/transparency.json]
 
 PATH is a checkout of the app at --ref (a tag; a commit while the page is
-being written). The site's own code - donate/ and the few other files
+being written - then the version shown names that commit too). The site's own code - donate/ and the few other files
 CODE names - is this checkout's, at its commit (--site-ref, HEAD by
 default), which must be on GitHub: every excerpt links to its lines there.
 Nothing on the page is copied by hand:
@@ -56,6 +56,10 @@ CODE: dict[str, list[dict]] = {
          "from": r"^\s+# From here on these two strings are masked", "to": r"^\s+register_secrets\(username, password\)",
          "with": [{"repo": "app", "path": "dopeiptv/core/log.py",
                    "names": ["register_secrets", "redact", "redact_text", "_RedactFilter"]}]},
+        # A backup without a password: no login the app knows, anywhere in
+        # it, and one put back only into the same account (after 1.7.3).
+        {"id": "backup", "repo": "app", "path": "dopeiptv/core/backup.py",
+         "names": ["without_logins", "LoginStayed", "same_account"]},
         {"id": "notprivate", "repo": "app", "path": "dopeiptv/core/settings_files.py",
          "names": ["ACCEPTED_KEY", "accepted_mark", "not_private", "accepted_marks", "with_accepted",
                    "waiting", "_theirs"],
@@ -137,6 +141,22 @@ CODE: dict[str, list[dict]] = {
         {"id": "pairs", "repo": "site", "path": "donate/sync_pair.py",
          "names": ["TTL", "MAX_PAIRS", "Pairs._entry", "Pairs.put", "Pairs.take"],
          "with": [{"repo": "site", "path": "donate/donate.py", "names": ["Handler._sync_pair"]}]},
+    ],
+    # The home server's API (from the release after 1.7.3): pairing by a
+    # code, a device's token kept as its hash, the server's own key and TLS,
+    # and the gate every request passes.
+    "home": [
+        {"id": "pair", "repo": "app", "path": "dopeiptv/core/server_pair.py",
+         "names": ["SALT", "ROUNDS", "TTL", "WRONG_MAX", "new_code", "keys", "device_proof",
+                   "server_proof", "Pairing.take", "answer_ok"]},
+        {"id": "tokens", "repo": "app", "path": "dopeiptv/core/server_devices.py",
+         "names": ["TOKEN_PREFIX", "TOKEN_BYTES", "new_token", "token_hash", "allows", "DeviceStore.by_token"],
+         "with": [{"repo": "app", "path": "dopeiptv/services/server_api.py",
+                   "names": ["kids_lineup", "ApiServer.lineup_for"]}]},
+        {"id": "tls", "repo": "app", "path": "dopeiptv/core/server_identity.py",
+         "names": ["_new_key", "_new_certificate", "pin_of", "server_context"]},
+        {"id": "gate", "repo": "app", "path": "dopeiptv/services/server_api.py",
+         "names": ["bearer", "_Listener.verify_request", "_Handler._route", "_Handler._device"]},
     ],
     "together": [
         {"id": "key", "repo": "app", "path": "dopeiptv/core/together.py",
@@ -250,7 +270,25 @@ TESTS: dict[str, list[tuple[str, str]]] = {
         "test_rfc_8439_aead",
         "test_hkdf_rfc_5869_case_1",
         "test_slot_and_key_come_from_the_code_alone_and_apart",
-        "test_a_sealed_snapshot_opens_with_its_key_only")],
+        "test_a_sealed_snapshot_opens_with_its_key_only")]
+    # The written protocol's own vectors (docs/SYNC_PROTOCOL.md, after 1.7.3).
+    + [("tests/test_sync_vectors.py", n) for n in (
+        "test_vectors",
+        "test_seal_byte_for_byte")],
+    # The home server's pairing against its vectors, and its gate.
+    "home": [("tests/test_server_pair.py", n) for n in (
+        "test_the_vectors",
+        "test_someone_in_between_with_their_own_key_cannot_pair",
+        "test_three_wrong_proofs_end_the_code",
+        "test_a_device_paired_is_found_by_its_token_and_its_token_is_never_stored",
+        "test_a_kids_device_is_never_more_than_watch")]
+    + [("tests/test_server_api.py", n) for n in (
+        "test_an_address_outside_the_home_is_closed_without_a_word",
+        "test_a_request_that_says_it_was_forwarded_is_refused",
+        "test_a_foreign_host_and_a_web_page_are_refused",
+        "test_a_kids_device_takes_its_kids_profile_s_allowed_list",
+        "test_only_an_admin_device_sees_what_others_watch_and_a_private_one_by_nobody",
+        "test_the_page_shows_a_code_only_on_this_computer")],
     "together": [("tests/test_together.py", n) for n in (
         "test_an_unsigned_message_never_speaks_for_anyone",
         "test_an_old_frame_handed_again_after_a_rejoin_is_ignored",
@@ -680,8 +718,21 @@ def main(argv: list[str]) -> int:
         raise SystemExit("donate/ or a file the page shows has changes not committed: "
                          "the links would not match")
     with open(os.path.join(app, "dopeiptv/__init__.py"), encoding="utf-8") as fh:
-        version = re.search(r'__version__ = "([^"]+)"', fh.read())
-    data = {"ref": a.ref, "commit": commit, "version": version.group(1) if version else "",
+        found = re.search(r'__version__ = "([^"]+)"', fh.read())
+    version = found.group(1) if found else ""
+    # Written between two releases, from a commit past the last tag: the page
+    # says which, as the app's own BUILD_VERSION does from a checkout
+    # ("1.7.3 (v1.7.3-95-g1354fad)"), never the release's number alone.
+    try:
+        released = git(app, "rev-parse", f"v{version}^{{commit}}") if version else ""
+    except subprocess.CalledProcessError:
+        released = ""
+    if version and released != commit:
+        try:
+            version += f" ({git(app, 'describe', '--tags', '--always', commit)})"
+        except subprocess.CalledProcessError:
+            version += f" ({commit[:12]})"
+    data = {"ref": a.ref, "commit": commit, "version": version,
             "site_ref": site_ref, "made": time.strftime("%Y-%m-%d"),
             "code": code_of(app, a.ref, site, site_ref),
             "tests": tests_of(app, a.ref),

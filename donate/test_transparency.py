@@ -94,7 +94,7 @@ def test_each_copy_button_has_its_question_and_each_proof_is_folded():
 def test_every_part_is_its_question_its_answer_and_one_read_more():
     for lang, text in _words().items():
         parts = re.findall(r'<section class="tp-part">\n(.*?)\n</section>', text, re.S)
-        assert len(parts) == len(re.findall(r'<h2 id="', text)) == 11, lang
+        assert len(parts) == len(re.findall(r'<h2 id="', text)) == 12, lang
         for part in parts:
             m = re.match(r'<h2 id="([a-z]+)">([^<]+)</h2>\n<p class="tp-answer"><strong class="tp-verdict[^"]*">[^<]+</strong> '
                          r'[^\n]+</p>\n<details class="tp-read">\n<summary>[^<]+</summary>\n<div class="tp-read-body">\n'

@@ -2695,7 +2695,7 @@ section.legal-main { padding: 18px 0 84px; }
 }
 @media (prefers-reduced-motion: reduce) { .legal-tabbar { transition: none; } }
 /* Audit us on a computer: the contents beside the overview - the same
-   eleven questions - quiet until the first part is reached (nav.js), whole
+   twelve questions - quiet until the first part is reached (nav.js), whole
    again under the pointer or the keyboard. */
 @media (min-width: 1001px) {
   .legal-side .legal-tocbox { transition: opacity .3s ease; }
@@ -2757,7 +2757,7 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
    in a line, with everything else behind one Read more - the promise, what
    we can know, how it works, the limits it names, and the code folded once
    more inside. No icons, no part numbers, no counts: the page reads as a
-   list of eleven answers. The AI's box and how to read the page at its end. */
+   list of twelve answers. The AI's box and how to read the page at its end. */
 .legal .tp-part { padding: 22px 0 20px; border-top: 1px solid var(--line); }
 .legal .tp-part:first-child { padding-top: 2px; border-top: 0; }
 .legal .tp-part > h2 { position: static; display: block; min-height: 0; margin: 0 0 6px; padding: 0;
