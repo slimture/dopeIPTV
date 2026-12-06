@@ -380,6 +380,7 @@ class _ServerMixin:
         click. Never in a kids profile: the page runs the server."""
         import time
 
+        from ..core import home_gate
         from .notices import hub_of
         srv = self._home
         if srv is None or self._page_asking:
@@ -389,16 +390,25 @@ class _ServerMixin:
         if not waiting:
             hub_of(self).dismiss_key("server-page-ask")
             return
-        if time.monotonic() < self._page_armed:
-            self._server_page_review()
-            return
+        if time.monotonic() < self._page_armed \
+                and any(home_gate.this_computer(a.who) for a in waiting):
+            # Only the browser of this computer - the one just opened from
+            # here: a device on the network that waits, or asks in these two
+            # minutes, never rides the question the person expects.
+            self._server_page_review(here=True)
+            srv = self._home
+            waiting = srv.page_keys.pending() if srv is not None else []
+            if not waiting:
+                return
         self._show_action_toast(tr("srv_allow_card", where=_where(waiting[-1].who)), 0,
                                 self._server_page_review, label=tr("srv_allow_review"),
                                 decide=True, key="server-page-ask")
 
-    def _server_page_review(self) -> None:
+    def _server_page_review(self, here: bool = False) -> None:
         """Each browser waiting, one after another: "Allow the browser that
-        shows 7K3F?" - Deny the default, and Escape's."""
+        shows 7K3F?" - Deny the default, and Escape's. *here*: this
+        computer's own alone (the others keep waiting, on their card)."""
+        from ..core import home_gate
         from ..services.home_server import ASKS_MAX
         from . import message_box
         from .notices import hub_of
@@ -415,7 +425,8 @@ class _ServerMixin:
                 kids = getattr(self, "_profile_kids", None)
                 if callable(kids) and kids():
                     break
-                ask = next((a for a in srv.page_keys.pending() if a.code not in seen), None)
+                ask = next((a for a in srv.page_keys.pending() if a.code not in seen
+                            and (not here or home_gate.this_computer(a.who))), None)
                 if ask is None:
                     break
                 seen.add(ask.code)

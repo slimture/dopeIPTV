@@ -660,7 +660,10 @@ from `secrets`, good for two minutes - while it looks again with a request
 of its own (24 random bytes, kept only as their hash). The window asks
 "Allow the browser that shows 7K3F?" (ui/message_box.py: Deny the default,
 and Escape's) - at once when the person just pressed *Open in the browser*,
-else on a card that asks on a click; never in a kids profile. Without a
+and then only about a browser of this computer: one on the network that
+was waiting already, or asks in those two minutes, never rides the question
+the person expects -, else on a card that asks on a click; never in a kids
+profile. Without a
 window, `dopeiptvctl page` (`docker exec -it dopeiptv dopeiptvctl page`)
 shows each waiting browser's address and code and asks y/N, No the
 default; it answers through the server's API with this run's own
