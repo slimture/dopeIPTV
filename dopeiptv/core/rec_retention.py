@@ -17,6 +17,10 @@ without one, one of another rule, or one a recording started by hand made.
 - never the one just done, nor one still being recorded or saved as MP4
   (the caller leaves those out), nor one written to in the last minutes
   (core/recording.RETAIN_FRESH_S: someone may be recording it);
+- a recording in parts - carried on by the other recorder, cut by a crash,
+  stopped for one of a higher priority and gone on with - is one: its parts
+  name one airing (``Rec.airing``), are counted once and go together, never
+  one without the other; the parts of the one just done never;
 - LATEST: as many as the rule holds past its newest N - the watched ones
   first, the oldest of them first; an unwatched one only when the watched
   ones cannot make up the number, the oldest first;
@@ -63,11 +67,21 @@ def stored(limit: tuple[str, int] | None) -> dict[str, dict[str, int]]:
 @dataclass(frozen=True)
 class Rec:
     """One of a rule's recordings: its file, when it began, whether anyone
-    watched it, whether the person marked it Keep."""
+    watched it, whether the person marked it Keep, the airing it is of
+    (its programme's start; 0 - not known: a recording by itself)."""
     path: str
     start: float
     watched: bool = False
     kept: bool = False
+    airing: float = 0.0
+
+
+def _wholes(recs: list[Rec]) -> list[list[Rec]]:
+    """*recs* as whole recordings: the parts of one airing together."""
+    out: dict[object, list[Rec]] = {}
+    for r in recs:
+        out.setdefault(("a", r.airing) if r.airing > 0 else ("p", r.path), []).append(r)
+    return list(out.values())
 
 
 def plan(recs: Iterable[Rec], limit: tuple[str, int] | None, now: float,
@@ -77,15 +91,23 @@ def plan(recs: Iterable[Rec], limit: tuple[str, int] | None, now: float,
     if limit is None:
         return []
     kind, n = limit
-    counted = [r for r in recs if not r.kept]
-    pool = [r for r in counted if r.path != newest]
+    counted = _wholes([r for r in recs if not r.kept])
+    pool = [w for w in counted if all(r.path != newest for r in w)]
+
+    def began(w: list[Rec]) -> float:
+        return min(r.start for r in w)
+
+    def seen(w: list[Rec]) -> bool:
+        return all(r.watched for r in w)
+
     if kind == LATEST:
         excess = len(counted) - n
         if excess <= 0:
             return []
-        watched = sorted((r for r in pool if r.watched), key=lambda r: r.start)
-        unwatched = sorted((r for r in pool if not r.watched), key=lambda r: r.start)
-        return [r.path for r in (watched + unwatched)[:excess]]
+        watched = sorted((w for w in pool if seen(w)), key=began)
+        unwatched = sorted((w for w in pool if not seen(w)), key=began)
+        return [r.path for w in (watched + unwatched)[:excess] for r in w]
     edge = now - n * _DAY
-    old = [r for r in pool if r.start < edge]
-    return [r.path for r in sorted(old, key=lambda r: (not r.watched, r.start))]
+    # Every part past the edge: the parts of one airing began the same day.
+    old = [w for w in pool if max(r.start for r in w) < edge]
+    return [r.path for w in sorted(old, key=lambda w: (not seen(w), began(w))) for r in w]

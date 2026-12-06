@@ -61,6 +61,27 @@ def test_n_days_deletes_what_began_before_watched_first():
     assert rr.plan(recs, None, now, "new") == [], "no limit: everything kept"
 
 
+def test_the_parts_of_one_airing_are_one_recording():
+    """A recording carried on, cut by a crash or stopped for a higher
+    priority is in parts: counted once, never one part without the other,
+    and the parts of the one just done never."""
+    now = 10 * 365 * DAY
+    first = rr.Rec("new-1", now - 3600, airing=now - 3700)
+    rest = rr.Rec("new-2", now - 1800, airing=now - 3700)
+    old = [rr.Rec("old-1", now - 3 * DAY, airing=now - 3 * DAY),
+           rr.Rec("old-2", now - 3 * DAY + 900, True, airing=now - 3 * DAY)]
+    lone = R("lone", 5)
+    assert rr.plan([first, rest], (rr.LATEST, 1), now, "new-2") == []
+    assert rr.plan([first, rest, lone], (rr.LATEST, 1), now, "new-2") == ["lone"]
+    assert rr.plan([first, rest, *old], (rr.LATEST, 2), now, "new-2") == []
+    assert rr.plan([first, rest, *old, lone], (rr.LATEST, 2), now, "new-2") == ["lone"]
+    assert rr.plan([first, rest, *old, lone], (rr.LATEST, 1), now, "new-2") == [
+        "lone", "old-1", "old-2"], "half watched is not watched; both parts go together"
+    assert rr.plan([first, rest, *old], (rr.DAYS, 1), now, "new-2") == ["old-1", "old-2"]
+    kept = rr.Rec("old-1", now - 3 * DAY, kept=True, airing=now - 3 * DAY)
+    assert rr.plan([first, rest, kept, old[1]], (rr.LATEST, 1), now, "new-2") == ["old-2"]
+
+
 def test_a_limit_is_read_as_from_outside():
     assert rr.limit_of({"keep": {"latest": 5}}) == (rr.LATEST, 5)
     assert rr.limit_of({"keep": {"days": 30}}) == (rr.DAYS, 30)
@@ -211,6 +232,29 @@ def test_a_busy_file_is_left_alone_however_its_path_is_spelt(app, tmp_path):
     odd = os.path.join(str(root), ".", "sub", "..", "sub", "now.ts")
     got = rule_recordings(str(root), rid, leave={odd})
     assert [r.path for r in got] == [old] and os.path.exists(recording)
+
+
+def test_the_first_part_of_the_recording_just_done_stays(app, tmp_path):
+    """Keep the latest one; the newest episode gave way to a higher
+    priority and went on in a file of its own: both parts are the latest."""
+    s, rec, rid, root = _setup(tmp_path, (rr.LATEST, 1))
+    old = _recording(rec, root, "old.ts", rid, 3)
+    job = {"id": "n", "status": "done", "rule": rid, "source": "a", "title": "News",
+           "channel": "One", "prog_start": time.time() - 7200, "start": time.time() - 7500}
+    first, rest = str(root / "first.ts"), str(root / "rest.ts")
+    for path, began in ((first, time.time() - 7200), (rest, time.time() - 3600)):
+        with open(path, "wb") as f:
+            f.write(b"\x47" * 188)
+        rec._info_at_start(path, job, began)
+        os.utime(path, (began + 1800,) * 2)
+    assert rec.read_info(first)["airing"] == rec.read_info(rest)["airing"] == int(job["prog_start"])
+    rec.write_info(first, "A title", "")            # an edit keeps it
+    assert rec.read_info(first)["airing"] == int(job["prog_start"])
+    removed: list = []
+    rec.files_removed.connect(removed.extend)
+    rec._after({**job, "path": rest})
+    assert _wait(app, lambda: removed)
+    assert removed == [old] and os.path.exists(first) and os.path.exists(rest)
 
 
 def test_only_one_recorder_deletes_at_a_time(app, tmp_path):

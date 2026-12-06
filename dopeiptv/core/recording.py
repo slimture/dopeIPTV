@@ -340,8 +340,9 @@ def _read_info_file(path: str) -> tuple[dict, bool]:
     ``kept_icon`` leaves out (the file is to be written again without it).
     ``{}`` for a file that is not one: missing, a link, larger than
     INFO_MAX, not UTF-8 JSON, nested past safe_json's depth. Also the
-    series rule that scheduled it (``rule``, an id of its form) and the
-    person's Keep (``keep``: true alone)."""
+    series rule that scheduled it (``rule``, an id of its form), the
+    person's Keep (``keep``: true alone) and the airing it is of or a part
+    of (``airing``: its programme's start)."""
     from . import safe_json
     from .num import number
     try:
@@ -387,6 +388,9 @@ def _read_info_file(path: str) -> tuple[dict, bool]:
         out["rule"] = rule
     if data.get("keep") is True:
         out["keep"] = True
+    airing = int(number(data.get("airing"), 0.0, lo=0, hi=_INFO_START_MAX))
+    if airing > 0:
+        out["airing"] = airing
     return out, bool(isinstance(raw_icon, str) and raw_icon.strip() and not icon)
 
 
@@ -477,7 +481,8 @@ def rule_recordings(root: str, rule_id: str, watched: AbstractSet[str] = frozens
             start = float(info.get("start") or 0)
             if start <= 0:
                 start = written
-            out.append(Rec(video, start, video in watched, info.get("keep") is True))
+            out.append(Rec(video, start, video in watched, info.get("keep") is True,
+                           float(info.get("airing") or 0)))
     return out
 
 
@@ -794,7 +799,8 @@ class RecordingManager(QObject):
                    icon: str | None = None, channel: str | None = None,
                    start: float | None = None,
                    episode: tuple[str, str] | None = None,
-                   rule: str | None = None, keep: bool | None = None) -> None:
+                   rule: str | None = None, keep: bool | None = None,
+                   airing: float | None = None) -> None:
         """Save a title/description/icon sidecar next to the recording.
 
         *icon* is the channel logo URL, kept so the Recordings list can show
@@ -806,12 +812,16 @@ class RecordingManager(QObject):
         says them. *episode*: (the programme's title, its episode's key) as
         the guide said them, for a series rule's "only new episodes"; None
         keeps what is there too. *rule*: the series rule that scheduled it,
-        and *keep*: the person's Keep (core/rec_retention.py) - None keeps
-        what is there. When title, description, icon, channel, rule and Keep
+        *keep*: the person's Keep, and *airing*: the start of the programme
+        it is of - the same for every part of a recording that was carried
+        on or gave way, which a rule's retention counts as one
+        (core/rec_retention.py) - None keeps what is there. When title, description, icon, channel, rule and Keep
         are all empty the sidecar is removed so the filename is used again."""
         sidecar = self.info_path(video_path)
         old = (self.read_info(video_path)
-               if None in (icon, channel, start, episode, rule, keep) else {})
+               if None in (icon, channel, start, episode, rule, keep, airing) else {})
+        if airing is None:
+            airing = float(old.get("airing") or 0)
         if rule is None:
             rule = str(old.get("rule") or "")
         if keep is None:
@@ -845,6 +855,8 @@ class RecordingManager(QObject):
             data["rule"] = rule
         if keep:
             data["keep"] = True
+        if rule and isinstance(airing, (int, float)) and 1 <= airing <= _INFO_START_MAX:
+            data["airing"] = int(airing)
         if programme and code:
             data["programme"], data["episode"] = programme, code
         if 1 <= start <= _INFO_START_MAX:
@@ -867,7 +879,19 @@ class RecordingManager(QObject):
         if j.get("stream_icon") or j.get("channel") or episode[1] or rule:
             self.write_info(path, "", "", icon=j.get("stream_icon") or "",
                             channel=j.get("channel") or "", start=start,
-                            episode=episode if episode[1] else None, rule=rule)
+                            episode=episode if episode[1] else None, rule=rule,
+                            airing=self._airing_of(j) if rule else 0.0)
+
+    @staticmethod
+    def _airing_of(j: dict) -> float:
+        """The airing job *j* records: its programme's start, else its own -
+        the same in every part of it."""
+        from .num import number
+        for key in ("prog_start", "start"):
+            at = number(j.get(key), None, lo=1, hi=_INFO_START_MAX)
+            if at is not None:
+                return float(at)
+        return 0.0
 
     def drop_info(self, video_path: str) -> None:
         """The sidecar of a recording that was deleted, gone with it - and
