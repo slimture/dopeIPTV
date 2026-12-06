@@ -61,8 +61,9 @@ by the pin where the route pins that host, and otherwise - a server at
 home, a source the person let play unchecked - not checked, exactly the
 trust the recorder had when it read the address itself.
 
-**What a playlist names in full** (``_host_alias``, core/hls_rewrite.py).
-An address an alias's HLS playlist writes out whole - a segment, a key, a
+**What a playlist names in full** (``_host_alias``, core/hls_rewrite.py,
+core/dash_rewrite.py). An address an alias's HLS playlist or DASH manifest
+writes out whole - a segment, a key, a
 variant, on a CDN or on the stream's own server - and a redirect's
 Location would have the program reach that host itself, through a tunnel
 whose TLS it makes and checks itself: ffmpeg reading an alias takes no TLS
@@ -77,8 +78,10 @@ judged where it lands as any (``Policy``), with that host's own trust - the
 pin where the route pins it, else as the player would check it - and to a
 host other than the stream's own only the source's headers that open
 nothing (``SAFE_HEADERS``: as a tunnel there had them). What it cannot
-rewrite - compressed, too large, no HLS playlist - goes on as it came, and
-the client reaches what it names as before. A relative redirect goes back
+rewrite - compressed, too large, neither an HLS playlist nor an MPD it reads
+- goes on as it came, and the client reaches what it names as before but
+through a bridge handed to a program that checks no certificate itself
+(*sealed*), which refuses the tunnel. A relative redirect goes back
 as it came; the client follows it through the bridge, judged as any
 connection.
 
@@ -175,8 +178,8 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
-from . import (cert_pin, dest_guard, doh, hls_rewrite, net_route, offline, player_exec,
-               stream_address)
+from . import (cert_pin, dash_rewrite, dest_guard, doh, hls_rewrite, net_route, offline,
+               player_exec, stream_address)
 from .log import log
 from .net_route import Route
 
@@ -1660,11 +1663,14 @@ class Bridge:
                     chosen = None
                 if isinstance(chosen, (bytes, bytearray)) and chosen:
                     base = bytes(chosen)
+            def alias_of(url: str) -> str | None:
+                return self._host_alias(alias, url)
             try:
-                made = hls_rewrite.rewrite(base, lambda url: self._host_alias(alias, url),
-                                           alias.scheme)
+                made = (hls_rewrite.rewrite(base, alias_of, alias.scheme)
+                        if hls_rewrite.is_playlist(base)
+                        else dash_rewrite.rewrite(base, alias_of, alias.scheme))
             except Exception as e:          # as it came: read as it always was
-                log.debug("net bridge: a playlist not rewritten (%s)", type(e).__name__)
+                log.debug("net bridge: a manifest not rewritten (%s)", type(e).__name__)
                 made = None
             return made if made is not None else (base if base is not body else None)
 

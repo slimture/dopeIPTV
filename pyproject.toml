@@ -299,6 +299,7 @@ files = [
     "dopeiptv/services/notify.py",
     "dopeiptv/services/popular.py",
     "dopeiptv/core/hls_rewrite.py",
+    "dopeiptv/core/dash_rewrite.py",
     "dopeiptv/media/open_guard.py",
     "dopeiptv/media/subtitle_text.py",
     "dopeiptv/media/video_macos.py",

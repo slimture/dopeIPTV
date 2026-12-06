@@ -1404,6 +1404,132 @@ def test_the_recorder_reads_segments_on_another_https_host_with_the_bridges_chec
         bridge.close()
 
 
+class FileOrigin:
+    """Serves the files of *folder* by name at /dash/<name> - over https with
+    *cert* -, or *mpd* at any address ending .mpd; records each request's
+    path and the TLS server name."""
+
+    def __init__(self, folder: Path, cert: tuple[str, str] | None = None, mpd: bytes = b""):
+        self.requests: list[str] = []
+        self.sni: list[str | None] = []
+        self.mpd = mpd
+        me = self
+
+        class H(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                me.requests.append(self.path)
+                name = self.path.split("?", 1)[0].rsplit("/", 1)[-1]
+                if name.endswith(".mpd") and me.mpd:
+                    body, kind = me.mpd, "application/dash+xml"
+                elif self.path.startswith("/dash/") and (folder / name).is_file():
+                    body, kind = (folder / name).read_bytes(), "video/mp4"
+                else:
+                    body, kind = b"no", "text/plain"
+                    self.send_response(404)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except OSError:
+                    pass
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        if cert is not None:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(*cert)
+
+            def sni(_sock, name, _ctx):
+                me.sni.append(name)
+            ctx.sni_callback = sni
+            self.httpd.socket = ctx.wrap_socket(self.httpd.socket, server_side=True)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def _dash_segments(folder: Path) -> list[str]:
+    """A two-second DASH clip's init and media segments, made by ffmpeg."""
+    r = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi",
+                        "-i", "testsrc=d=2:s=64x48:r=10", "-c:v", "mpeg4", "-f", "dash",
+                        "-seg_duration", "1", "-use_template", "1", "-use_timeline", "0",
+                        "-init_seg_name", "init.m4s", "-media_seg_name", "chunk-$Number%05d$.m4s",
+                        str(folder / "made.mpd")], capture_output=True, timeout=60)
+    if r.returncode or not (folder / "init.m4s").is_file():
+        pytest.skip(f"ffmpeg made no DASH clip here: {r.stderr[-200:]!r}")
+    return sorted(p.name for p in folder.iterdir() if p.name.startswith("chunk-"))
+
+
+@pytest.mark.parametrize("case", ["cdn", "other", "unread"])
+def test_the_recorder_reads_a_dash_streams_segments_on_another_https_host_through_the_bridge(
+        servers, tmp_path, at_home, case):
+    """A DASH stream whose manifest names another https host in full - its
+    BaseURL and its init segment's address: the bridge reads it
+    (core/dash_rewrite.py), so ffmpeg - which checks no certificate - gets
+    that host through a host's alias the bridge connects to with the
+    authorities' check, its bridge sealed as hand_over's is: a host an
+    authority signed plays, one a certificate nobody signed stands in for is
+    refused, no request reaching it. A manifest it does not rewrite (in
+    another encoding) is refused for ffmpeg: no tunnel to that host."""
+    plays = case == "cdn"
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("no ffmpeg here")
+    clip = tmp_path / "clip"
+    clip.mkdir()
+    chunks = _dash_segments(clip)
+    ca = _make_ca(tmp_path)
+    cert = (_make_cert(tmp_path, "cdn.example", "o") if case == "other"
+            else _make_signed(tmp_path, ca, "cdn.example", "c"))
+    cdn = servers(FileOrigin, clip, cert)
+    base = f"https://cdn.example:{cdn.port}/dash/"
+    encoding = "ISO-8859-1" if case == "unread" else "utf-8"
+    mpd = f"""<?xml version="1.0" encoding="{encoding}"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-live:2011"
+  type="static" mediaPresentationDuration="PT2.0S" minBufferTime="PT2.0S">
+ <BaseURL>{base}</BaseURL>
+ <Period id="0" start="PT0.0S">
+  <AdaptationSet id="0" contentType="video" segmentAlignment="true">
+   <Representation id="0" mimeType="video/mp4" codecs="mp4v.20" bandwidth="200000" width="64" height="48">
+    <SegmentTemplate timescale="1000000" duration="1000000" initialization="{base}init.m4s"
+      media="chunk-$Number%05d$.m4s" startNumber="1"/>
+   </Representation>
+  </AdaptationSet>
+ </Period>
+</MPD>""".encode()
+    provider = servers(FileOrigin, clip, None, mpd)
+    dns = servers(FakeDoh, {"provider.example": ["127.0.0.1"], "cdn.example": ["127.0.0.1"]})
+    source = {"dns": "custom", "dns_url": dns.url}
+    bridge = net_bridge.Bridge(net_route.route_for(source, on()), cafile=ca[0], sealed=True)
+    try:
+        cmd, env = _recorder(bridge, source, f"http://provider.example:{provider.port}/live/chan.mpd")
+        r = subprocess.run(cmd, capture_output=True, timeout=90, env=env)
+        if plays:
+            assert r.returncode == 0, r.stderr[-400:]
+            assert cdn.requests[:1] == ["/dash/init.m4s"]
+            asked = [p for p in cdn.requests if "chunk" in p]
+            assert asked[:len(chunks)] == [f"/dash/{c}" for c in chunks]   # one past the end, maybe
+            assert set(cdn.sni) == {"cdn.example"}
+        else:
+            assert r.returncode != 0 and cdn.requests == []
+            why = "certificate verify failed" if case == "other" else "no tunnel"
+            assert any(why in f for f in bridge.failures), bridge.failures
+    finally:
+        bridge.close()
+
+
 def test_a_redirects_address_is_read_by_the_bridge_too(servers, tmp_path, at_home):
     ca = _make_ca(tmp_path)
     cdn = servers(Origin, _make_signed(tmp_path, ca, "cdn.example", "c"))

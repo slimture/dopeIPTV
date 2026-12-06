@@ -185,6 +185,8 @@ XML_ALLOWED = {
     ("services/share.py", "lineup_guide"): ("Prolog", "a cached guide, checked as it streams"),
     ("core/manifest_pick.py", "_parse"): ("refuse_dtd", "a DASH manifest the bridge picks one "
                                                         "picture quality from, checked first"),
+    ("core/dash_rewrite.py", "_edits"): ("refuse_dtd", "a DASH manifest whose addresses the "
+                                                       "bridge rewrites, checked first"),
     ("core/svg_safe.py", "_written_again"): ("", "an SVG written out again from what expat "
                                                  "read; its own EntityDeclHandler refuses an "
                                                  "entity that names another or is long"),

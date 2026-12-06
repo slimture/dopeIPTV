@@ -754,9 +754,10 @@ the recorder's mpv (`strict_tls_recorder`'s *pinned*). A changed
 certificate is noted and offered for review (`cert_pin.PinMismatch`,
 `cert_trust.offer_review`). Its limits: it holds only while Nerd is on
 (`net_route.route_for`); it covers https, not rtmp, rtsp or udp; an address
-on the pinned server named in full anywhere but an HLS playlist or a
-redirect - a DASH manifest's, a playlist over 2 MB or sent compressed -
-is a tunnel, so it does not play, and the recorder's ffmpeg, which takes
+on the pinned server named in full anywhere but an HLS playlist, a DASH
+manifest's addresses or a redirect - a manifest over 2 MB or sent
+compressed, an MPD in another encoding than UTF-8 - is a tunnel, so it
+does not play, and the recorder's ffmpeg, which takes
 no TLS option for the alias it reads over plain http, is refused a tunnel
 to another https host (`_sealed_tunnel`); behind a proxy - Nerd's or the
 source's own - the player reads the pinned host through the route's
@@ -911,7 +912,14 @@ to the app's bridge (`core/net_bridge.py`):
   or not, after a comma and blanks; a scheme-relative `//host/...`, which
   the client would resolve against the alias's plain http, on the real
   address's scheme - in a redirect's `Location` too; no regular expression, at most
-  `PICK_MAX` read, one alias per host and `HOSTS_MAX` hosts a stream): the
+  `PICK_MAX` read, one alias per host and `HOSTS_MAX` hosts a stream) -
+  and every DASH manifest the same way (`core/dash_rewrite.py`, where
+  FFmpeg's DASH reader takes an address: every BaseURL's text at any level
+  and Location's, and the media, initialization, sourceURL and index of a
+  segment's elements, names in any case and with any prefix; read by
+  expat with no DTD and so no entity of its own, UTF-8 alone, bounded in
+  size, depth and elements, each value put back escaped where it was,
+  every other byte the server's own): the
   bridge makes that connection, judged where it lands (`Policy`), with
   that host's own trust - the pin, the authorities as the player would
   check them, or unchecked where the player would not check either; to
@@ -922,14 +930,13 @@ to the app's bridge (`core/net_bridge.py`):
   cast's converter, server mode's copy (`hand_over`, `guard_for`'s
   *sealed*) - refuses a tunnel to any https host whose certificate is to
   be checked (`_sealed_tunnel`), so an address the rewrite did not put in
-  its form - in a compressed or too large playlist, a DASH manifest, past
-  `HOSTS_MAX` - is refused, never fetched unchecked; a home server or a
+  its form - in a compressed or too large manifest, an MPD in another
+  encoding or past a bound, an attribute FFmpeg reads that it does not
+  know of, past `HOSTS_MAX` - is refused, never fetched unchecked; a home server or a
   source let play unchecked is tunnelled to as before. The player's own
   bridge tunnels as before: mpv checks every tunnel's certificate itself.
   A stream that played only because a segment's certificate went
-  unchecked now fails there; so does a recording, a cast or a ClearKey
-  channel decrypted here (core/decrypt_here.py) of a DASH stream whose
-  manifest names another https host in full - DASH is not rewritten.
+  unchecked now fails there.
 * **A playlist a stream answers with.** A channel's address may answer with
   an M3U or PLS list, and mpv expands it and opens its entries itself - over
   rtsp, rtmp, mmsh, srt and whatever else it calls safe for a list from the

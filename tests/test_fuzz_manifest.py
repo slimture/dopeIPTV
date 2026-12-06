@@ -4,13 +4,14 @@ provider sends them, mutated as a tree, as text and as bytes - never an
 exception, never more than it came with, an MPD that stays a document, a
 chunked answer read whole or refused (core/net_bridge.dechunk), a
 request's length a number or refused (net_bridge.body_length), a playlist's
-absolute addresses rewritten line for line or not at all (hls_rewrite)."""
+absolute addresses rewritten line for line or not at all (hls_rewrite), an
+MPD's rewritten into a document still or not at all (dash_rewrite)."""
 from __future__ import annotations
 
 import warnings
 import xml.parsers.expat as expat
 
-from dopeiptv.core import hls_rewrite, manifest_pick, net_bridge
+from dopeiptv.core import dash_rewrite, hls_rewrite, manifest_pick, net_bridge
 from dopeiptv.core.hls_cap import Cap
 from tests import fuzz_util as fz
 from tests.test_manifest_pick import MASTER, MPD
@@ -191,3 +192,36 @@ def test_fuzz_hls_rewrite():
     fz.fuzz("hls-rewrite", target, lambda rng: fz.mutate_bytes(rng, seed, tokens=(
         "URI=\"", "https://", "http://", "#EXTM3U", "\r\n", "\"", ",", ":", "\xef\xbb\xbf",
         "HTTPS://", "#EXT-X-MAP:URI=\"", "//", "\r", "\x00", ", URI=")), seeds=(seed,))
+
+
+def test_fuzz_dash_rewrite():
+    """The bridge's rewrite of an MPD's absolute addresses: bytes or None,
+    never another exception (net_bridge.Bridge._hand_on hands on what it
+    cannot read), never out of proportion; what was a document stays one,
+    each address it took a value it was handed."""
+    from tests.test_dash_rewrite import MPD as ADDRESSED
+    alias = "http://" + "t" * 48 + ".stream.invalid/x?a=1&b='2\"<>"
+
+    def alias_of(url):
+        return alias if len(url) < 4096 else None
+
+    def target(data):
+        out = dash_rewrite.rewrite(data, alias_of, "https")
+        if out is not None:
+            assert isinstance(out, bytes) and len(out) <= hls_rewrite.OUT_MAX
+            assert _parses(out), "an MPD rewritten is no longer a document"
+        return out
+
+    seeds = (ADDRESSED, MPD)
+
+    def make(rng):
+        seed = rng.choice(seeds)
+        if rng.random() < 0.6:
+            return fz.mutate_xml(rng, seed, (*VOCAB, "Location", "SegmentURL", "Initialization",
+                                             "media", "sourceURL", "initialization", "index",
+                                             "https://cdn.example/", "//cdn.example/x"))
+        return fz.mutate_bytes(rng, seed, tokens=(
+            "https://", "//", "&amp;", "&#x68;", "<![CDATA[", "]]>", "<!--", "-->", "'", '"',
+            "<BaseURL>", "</BaseURL>", " media=\"", "<!DOCTYPE MPD [", "\xef\xbb\xbf"))
+
+    fz.fuzz("dash-rewrite", target, make, seeds=seeds)
