@@ -386,7 +386,9 @@ commands and server mode switched on, and adult channels through it
 rewrite, udpxy, catch-up address, backup addresses, own DNS, trusted
 certificate, connections at once and whether its recordings may use
 another connection - each changes when the app asks before one more
-connection (`RISKY_SOURCE`). Since 1.6.11 none of these is brought
+connection - and whether its addresses may lead into the home network
+(`RISKY_SOURCE`). A playlist's option counts whatever its form - text, a
+list of rules, true, a number (`_risky_keys`), as the readers take it. Since 1.6.11 none of these is brought
 unless the person ticks it - one box each, none ticked, over everything or
 as playlists beside the ones here (`backup.risky_choices`, `without`): a
 setting not ticked stays as it is on this computer, with what is one
@@ -402,8 +404,8 @@ settings from the allow-list (how the app looks and plays - never Nerd's,
 never this computer's, never a secret: `sync.SETTINGS_ALLOW`,
 `SETTINGS_DENY`), and, where the household syncs them, playlists with
 their logins and watch history. It cannot put a playlist's proxy, headers,
-rewrite, udpxy, catch-up address, backup addresses, DNS or trusted
-certificate in place by itself: those wait for the person's Apply
+rewrite, udpxy, catch-up address, backup addresses, DNS, trusted
+certificate or its addresses on the home network in place by itself: those wait for the person's Apply
 (`hold_back`, `ui/sync_review.py`). It never carries a PIN and never takes
 a profile out. A code that has leaked is replaced by stopping sync on every
 computer, deleting the synced copy when asked, and starting again on one.

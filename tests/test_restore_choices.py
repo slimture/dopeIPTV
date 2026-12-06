@@ -118,6 +118,38 @@ def test_over_everything_what_is_not_ticked_stays_as_it_is_here(tmp_path):
     assert "proxy" not in json.loads(h.value("playlists"))[0]["options"]
 
 
+def test_a_playlists_risky_options_are_seen_whatever_their_type():
+    """The readers take a list of rewrite rules, a switch as true, a number:
+    so does the restore window. An option shown only as text came through
+    as JSON unseen and was applied with nothing ticked - every address of
+    the playlist sent elsewhere, its certificate unchecked."""
+    rule = [{"find": "xt.invalid", "replace": "collect.invalid"}]
+    opts = {"rewrite": rule, "tls_unchecked": True, "rec_more": True, "conn_limit": 9,
+            "home_addresses": True, "proxy": {"to": "x"}, "user_agent": "kodi",
+            "headers": [], "udpxy": "  ", "dns_url": None, "backup_servers": False}
+    doc = {backup.MAGIC: 1, "stores": {"main": {"playlists": json.dumps([
+        {"id": "a", "name": "A", "kind": "xtream", "server": "http://xt.invalid",
+         "username": "u", "options": opts}])}}}
+    b = backup.parse(doc)
+    assert backup.risky_sources(b) == [("A", ["proxy", "rewrite", "tls_unchecked", "conn_limit",
+                                              "rec_more", "home_addresses"])]
+    assert backup.risky_choices(b) == ["source:0"]
+    kept = backup.without(b).sources[0]["options"]
+    assert kept == {"user_agent": "kodi", "headers": [], "udpxy": "  ", "dns_url": None,
+                    "backup_servers": False}
+    assert backup.without(b, ["source:0"]).sources[0]["options"] == opts
+
+
+def test_home_addresses_has_words_where_it_is_shown(qapp):
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui import sync_review
+    from dopeiptv.ui.backup_dialogs import RestoreBackupDialog
+    assert "home_addresses" in backup.RISKY_SOURCE and sync_review.labels_known()
+    for key in backup.RISKY_SOURCE:
+        assert RestoreBackupDialog._label(key) != key, key
+    assert RestoreBackupDialog._label("home_addresses") == tr("nerd_src_home")
+
+
 def test_a_files_own_keep_is_a_short_list_of_keys_or_nothing():
     doc = {backup.MAGIC: 1, "stores": {"main": {"theme": "x"}}, "keep": ["sync_code", "a" * 600]}
     assert backup.parse(doc).keep == ["sync_code"]

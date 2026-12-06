@@ -187,10 +187,12 @@ SYNC_CODE = "sync_code"
 #: Shown as set, never its token.
 SIGN_INS = ("trakt_access_token", "simkl_access_token")
 #: A playlist's own options that do the same for its connections (its
-#: backup addresses, a certificate trusted for it, its own DNS server).
+#: backup addresses, a certificate trusted for it, its own DNS server), and
+#: that let its addresses lead into the home network (home_addresses,
+#: core/stream_address.HOME_OPTION).
 RISKY_SOURCE = ("proxy", "headers", "rewrite", "udpxy", "catchup_template",
                 "backup_servers", "dns_url", "cert_pin", "tls_unchecked", "conn_limit",
-                "rec_more")
+                "rec_more", "home_addresses")
 #: A playlist's options that are one setting with one of RISKY_SOURCE (as
 #: core/sync.py holds them back together): left out with it.
 _SOURCE_WITH = {"cert_pin": ("cert_pin_for",), "catchup_template": ("catchup_mode",),
@@ -1072,11 +1074,25 @@ def risky(b: Backup) -> list[tuple[str, str]]:
     return out
 
 
+def _set(value: Any) -> bool:
+    """Whether an option's *value* says anything: whatever its type - the
+    readers take a list of rewrite rules, a switch as true or "true", a
+    number - anything but None, False, blank text or an empty list or set."""
+    if value is None or value is False:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, (list, tuple, dict)):
+        return bool(value)
+    return True
+
+
 def _risky_keys(options: Any) -> list[str]:
-    """The RISKY_SOURCE options a playlist's *options* set."""
+    """The RISKY_SOURCE options a playlist's *options* set - of any type
+    (_set): one shown only as text came through as a list or true unseen."""
     if not isinstance(options, dict):
         return []
-    return [k for k in RISKY_SOURCE if isinstance(options.get(k), str) and options[k].strip()]
+    return [k for k in RISKY_SOURCE if _set(options.get(k))]
 
 
 def _risky_rows(b: Backup) -> list[tuple[int, str, list[str]]]:

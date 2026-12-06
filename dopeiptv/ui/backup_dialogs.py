@@ -292,7 +292,9 @@ class RestoreBackupDialog(QDialog):
                      "dns_url": ("nerd_card_dns", "nerd_dns_url"),
                      "cert_pin": ("cert_row",),
                      "conn_limit": ("src_conn_limit",),
-                     "rec_more": ("src_rec_more",)}
+                     "rec_more": ("src_rec_more",),
+                     "tls_unchecked": ("src_tls_unchecked",),
+                     "home_addresses": ("nerd_src_home",)}
 
     #: What is shown as on, not with a value: the switches that let others
     #: in, and the sync a backup joins this computer to (never its code).

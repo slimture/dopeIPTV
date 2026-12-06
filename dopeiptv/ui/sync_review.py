@@ -30,7 +30,8 @@ _LABELS = {"proxy": "nerd_proxy", "headers": "nerd_headers", "rewrite": "nerd_sr
            "udpxy": "nerd_card_udpxy", "catchup_template": "nerd_src_catchup",
            "backup_servers": "nerd_src_mirrors", "dns_url": "nerd_card_dns",
            "cert_pin": "cert_row", "tls_unchecked": "src_tls_unchecked",
-           "conn_limit": "src_conn_limit", "rec_more": "src_rec_more"}
+           "conn_limit": "src_conn_limit", "rec_more": "src_rec_more",
+           "home_addresses": "nerd_src_home"}
 # A place to break after each of these, and inside a long run without one:
 # an address is one word, and would set the window's width.
 _BREAK_AFTER = re.compile(r"([/?&=,;:|])(?=\S)")
