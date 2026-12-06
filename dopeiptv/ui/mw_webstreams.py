@@ -187,7 +187,7 @@ class _WebStreamsMixin:
             pl.set_ytdl_path(ytdlp.hook_path(found))
             self._start_playback(ytdlp.mpv_address(url), name, item.get("stream_icon"),
                                  url, "web", record=False, item=item)
-            self._web_started(found, url)
+            self._web_started(found, url, offer=not item.get("_trailer"))
             return
         # No hook in this libmpv (built without Lua): yt-dlp is asked here.
         self._show_busy(tr("web_opening"))
@@ -206,7 +206,7 @@ class _WebStreamsMixin:
                 "_live": bool(item.get("_live") or info.get("live"))}
         self._start_playback(info["url"], title, item.get("stream_icon"), url, "web",
                              record=False, item=item)
-        self._web_started(found, url)
+        self._web_started(found, url, offer=not item.get("_trailer"))
 
     def _web_resolve_failed(self, gen: int, msg) -> None:
         if gen != self._web_gen:
@@ -220,15 +220,16 @@ class _WebStreamsMixin:
         text = tr("web_play_failed")
         self._show_stream_error(f"{text} ({detail})" if detail else text)
 
-    def _web_started(self, found: ytdlp.Found, url: str) -> None:
+    def _web_started(self, found: ytdlp.Found, url: str, offer: bool = True) -> None:
         """After a page started: the managed copy's daily look for a newer
-        release, and the offer to keep the address."""
+        release, and (*offer*: not for a title's trailer) the offer to keep
+        the address."""
         if found.managed and ytdlp.update_due(
                 self.settings.value(ytdlp.SETTING_CHECKED, 0)):
             self.settings.setValue(ytdlp.SETTING_CHECKED, int(time.time()))
             run_async(self.pool, ytdlp.update, self._ytdlp_updated,
                       self._ytdlp_update_failed)
-        if not self.web_favs.is_favorite(url):
+        if offer and not self.web_favs.is_favorite(url):
             self._show_action_toast(tr("web_save_offer"), 6000,
                                     partial(self._web_fav_add, url))
 

@@ -3649,5 +3649,7 @@
   "genre_other": "其他",
   "guide_premiere": "首播",
   "series_new_only": "仅限新剧集",
-  "series_new_only_hint": "跳过节目指南标为重播的播出，以及此规则已录制或已提醒过、或已在您录制中的剧集。"
+  "series_new_only_hint": "跳过节目指南标为重播的播出，以及此规则已录制或已提醒过、或已在您录制中的剧集。",
+  "detail_trailer": "预告片",
+  "detail_trailer_none": "TMDB 没有此作品的预告片。"
 }

@@ -417,10 +417,14 @@ class _DetailMixin:
                 self.poster_art.get(fallback_url, logo)
             return
         kind = kind or ("vod" if self.mode == "vod" else "series")
+        asked = (title, kind)
 
         def apply(details: dict) -> None:
             if key != self._current_key:
                 return
+            # The name and kind TMDB's answer is kept under (the trailer
+            # asked by them: mw_detail_media._md_trailer).
+            self._tmdb_asked = asked
             self._apply_media_card(details)
             url = details.get("poster_url") or fallback_url
             if url:

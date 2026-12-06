@@ -165,6 +165,10 @@ class _ContextMenuMixin:
                     m.addAction(
                         tr("ctx_copy_stream_url"),
                         lambda: QApplication.clipboard().setText(url))
+        # From the detail form's More: what only it adds (its trailer).
+        extras = getattr(self, "_md_menu_extras", None)
+        if extras is not None:
+            extras(m)
         m.exec(at)
 
     # -- the menu's parts ------------------------------------------------------------

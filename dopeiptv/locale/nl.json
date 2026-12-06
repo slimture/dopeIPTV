@@ -3649,5 +3649,7 @@
   "genre_other": "Overig",
   "guide_premiere": "Première",
   "series_new_only": "Alleen nieuwe afleveringen",
-  "series_new_only_hint": "Slaat een uitzending over die volgens de gids al eerder is uitgezonden, en een aflevering die deze regel al heeft opgenomen of waaraan hij je heeft herinnerd, of die tussen je opnames staat."
+  "series_new_only_hint": "Slaat een uitzending over die volgens de gids al eerder is uitgezonden, en een aflevering die deze regel al heeft opgenomen of waaraan hij je heeft herinnerd, of die tussen je opnames staat.",
+  "detail_trailer": "Trailer",
+  "detail_trailer_none": "TMDB kent geen trailer voor deze titel."
 }

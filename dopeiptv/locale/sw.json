@@ -3649,5 +3649,7 @@
   "genre_other": "Nyingine",
   "guide_premiere": "Onyesho la kwanza",
   "series_new_only": "Vipindi vipya pekee",
-  "series_new_only_hint": "Huruka matangazo ambayo mwongozo unasema yalionyeshwa awali, na kipindi ambacho sheria hii imeshakirekodi au kukukumbusha, au kilicho kati ya rekodi zako."
+  "series_new_only_hint": "Huruka matangazo ambayo mwongozo unasema yalionyeshwa awali, na kipindi ambacho sheria hii imeshakirekodi au kukukumbusha, au kilicho kati ya rekodi zako.",
+  "detail_trailer": "Kionjo",
+  "detail_trailer_none": "TMDB haijui kionjo cha jina hili."
 }

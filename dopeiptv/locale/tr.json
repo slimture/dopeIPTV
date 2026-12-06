@@ -3649,5 +3649,7 @@
   "genre_other": "Diğer",
   "guide_premiere": "İlk gösterim",
   "series_new_only": "Yalnızca yeni bölümler",
-  "series_new_only_hint": "Rehberin daha önce gösterildi dediği bir yayını ve bu kuralın zaten kaydettiği ya da hatırlattığı veya kayıtlarınız arasında olan bir bölümü atlar."
+  "series_new_only_hint": "Rehberin daha önce gösterildi dediği bir yayını ve bu kuralın zaten kaydettiği ya da hatırlattığı veya kayıtlarınız arasında olan bir bölümü atlar.",
+  "detail_trailer": "Fragman",
+  "detail_trailer_none": "TMDB bu başlık için bir fragman bilmiyor."
 }

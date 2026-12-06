@@ -3649,5 +3649,7 @@
   "genre_other": "Övrigt",
   "guide_premiere": "Premiär",
   "series_new_only": "Bara nya avsnitt",
-  "series_new_only_hint": "Hoppar över en sändning som guiden säger har visats förut, och ett avsnitt som regeln redan har spelat in eller påmint dig om, eller som finns bland dina inspelningar."
+  "series_new_only_hint": "Hoppar över en sändning som guiden säger har visats förut, och ett avsnitt som regeln redan har spelat in eller påmint dig om, eller som finns bland dina inspelningar.",
+  "detail_trailer": "Trailer",
+  "detail_trailer_none": "TMDB känner inte till någon trailer för den här titeln."
 }

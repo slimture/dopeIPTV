@@ -3649,5 +3649,7 @@
   "genre_other": "Sonstiges",
   "guide_premiere": "Premiere",
   "series_new_only": "Nur neue Folgen",
-  "series_new_only_hint": "Lässt eine Ausstrahlung aus, die laut TV-Guide schon gezeigt wurde, und eine Folge, die diese Regel schon aufgenommen oder an die sie dich erinnert hat oder die unter deinen Aufnahmen ist."
+  "series_new_only_hint": "Lässt eine Ausstrahlung aus, die laut TV-Guide schon gezeigt wurde, und eine Folge, die diese Regel schon aufgenommen oder an die sie dich erinnert hat oder die unter deinen Aufnahmen ist.",
+  "detail_trailer": "Trailer",
+  "detail_trailer_none": "TMDB kennt keinen Trailer zu diesem Titel."
 }

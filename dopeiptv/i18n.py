@@ -1807,6 +1807,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "detail_next_at": {"en": "Next: {title} at {time}"},
     "detail_epg_times_wrong": {"en": "The provider's guide for this channel ends before now - these are the last programmes in it."},
     "detail_rating_tmdb": {"en": "Rating on TMDB"},
+    "detail_trailer": {"en": "Trailer"},
+    "detail_trailer_none": {"en": "TMDB knows no trailer for this title."},
     "detail_rating_provider": {"en": "Rating from your provider"},
     "person_titles": {"en": "{n} titles in your playlist"},
     "person_titles_one": {"en": "1 title in your playlist"},

@@ -3649,5 +3649,7 @@
   "genre_other": "Khác",
   "guide_premiere": "Công chiếu",
   "series_new_only": "Chỉ tập mới",
-  "series_new_only_hint": "Bỏ qua buổi phát mà lịch phát cho biết đã chiếu trước đó, và tập mà quy tắc này đã ghi hoặc đã nhắc bạn, hoặc đã có trong các bản ghi của bạn."
+  "series_new_only_hint": "Bỏ qua buổi phát mà lịch phát cho biết đã chiếu trước đó, và tập mà quy tắc này đã ghi hoặc đã nhắc bạn, hoặc đã có trong các bản ghi của bạn.",
+  "detail_trailer": "Đoạn giới thiệu",
+  "detail_trailer_none": "TMDB không biết đoạn giới thiệu nào cho tựa này."
 }

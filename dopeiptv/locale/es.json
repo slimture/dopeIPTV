@@ -3649,5 +3649,7 @@
   "genre_other": "Otros",
   "guide_premiere": "Estreno",
   "series_new_only": "Solo episodios nuevos",
-  "series_new_only_hint": "Omite una emisión que la guía dice que ya se emitió, y un episodio que esta regla ya grabó o te recordó, o que está entre tus grabaciones."
+  "series_new_only_hint": "Omite una emisión que la guía dice que ya se emitió, y un episodio que esta regla ya grabó o te recordó, o que está entre tus grabaciones.",
+  "detail_trailer": "Tráiler",
+  "detail_trailer_none": "TMDB no conoce ningún tráiler de este título."
 }

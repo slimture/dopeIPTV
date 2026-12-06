@@ -3649,5 +3649,7 @@
   "genre_other": "Lainnya",
   "guide_premiere": "Tayang perdana",
   "series_new_only": "Hanya episode baru",
-  "series_new_only_hint": "Melewatkan tayangan yang menurut panduan pernah ditayangkan, serta episode yang sudah direkam atau diingatkan oleh aturan ini, atau yang ada di antara rekaman Anda."
+  "series_new_only_hint": "Melewatkan tayangan yang menurut panduan pernah ditayangkan, serta episode yang sudah direkam atau diingatkan oleh aturan ini, atau yang ada di antara rekaman Anda.",
+  "detail_trailer": "Cuplikan",
+  "detail_trailer_none": "TMDB tidak mengetahui cuplikan untuk judul ini."
 }

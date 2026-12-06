@@ -3649,5 +3649,7 @@
   "genre_other": "Ostalo",
   "guide_premiere": "Premijera",
   "series_new_only": "Samo nove epizode",
-  "series_new_only_hint": "Preskače emitiranje za koje vodič kaže da je već prikazano, i epizodu koju je ovo pravilo već snimilo ili te podsjetilo na nju, ili koja je među tvojim snimkama."
+  "series_new_only_hint": "Preskače emitiranje za koje vodič kaže da je već prikazano, i epizodu koju je ovo pravilo već snimilo ili te podsjetilo na nju, ili koja je među tvojim snimkama.",
+  "detail_trailer": "Najava",
+  "detail_trailer_none": "TMDB ne zna za najavu ovog naslova."
 }

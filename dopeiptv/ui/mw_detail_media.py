@@ -17,9 +17,13 @@ what the column shows).
   button decides (``_overlay_state``), so what plays reads Pause; Continue
   goes on from where it stopped without the question; Download as the
   button under the poster did; Favorite and Watch later through the list's
-  own paths; Cast; More - the list's own menu, or the series page's; IMDb
-  in the browser; a cast member's titles as a page in the middle pane
-  (mw_person) - nothing plays by itself.
+  own paths; Cast; More - the list's own menu, or the series page's, with
+  the title's trailer at its foot for a film or a series where TMDB knows
+  one (``_md_menu_extras``, ``_md_trailer``: played through the web-stream
+  path, mw_webstreams - never a primary button, nothing asked before it is
+  chosen, none while the title plays privately, for a kids profile or with
+  TMDB off); IMDb in the browser; a cast member's titles as a page in the
+  middle pane (mw_person) - nothing plays by itself.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ from PyQt6.QtCore import QLocale, QPoint, Qt
 from PyQt6.QtWidgets import QMenu
 
 from ..core import film_view as fv
+from ..core import offline, privacy
 from ..core import series_view as sv
 from ..core import tagless
 from ..core.log import log
@@ -405,15 +410,95 @@ class _DetailMediaMixin:
             else:
                 self._sp_more_menu(at)
             return
-        if self._md_elsewhere:
-            self._md_menu_elsewhere(it, kind, at)
+        # The menu shown from here gets what only the form offers at its
+        # foot (_md_menu_extras): the trailer.
+        self._md_menu_open = True
+        try:
+            if self._md_elsewhere:
+                self._md_menu_elsewhere(it, kind, at)
+                return
+            row = -1
+            idx = self.listw.currentIndex()
+            if idx.isValid() and str(self._item_key(self.list_model.item_at(idx.row()))) \
+                    == str(self._item_key(it)):
+                row = idx.row()
+            self._context_menu(None, item=it, row=row, at=at)
+        finally:
+            self._md_menu_open = False
+
+    def _md_menu_extras(self, m: QMenu) -> None:
+        """(a menu about to show) What the form's More adds to the list's or
+        the series page's menu - nothing for a menu opened elsewhere."""
+        if not getattr(self, "_md_menu_open", False):
             return
-        row = -1
-        idx = self.listw.currentIndex()
-        if idx.isValid() and str(self._item_key(self.list_model.item_at(idx.row()))) \
-                == str(self._item_key(it)):
-            row = idx.row()
-        self._context_menu(None, item=it, row=row, at=at)
+        if self._md_trailer_offered():
+            m.addSeparator()
+            m.addAction(tr("detail_trailer"), self._md_trailer)
+
+    def _md_trailer_title(self) -> str:
+        """The title TMDB was asked about for what the form shows."""
+        td = getattr(self, "_tmdb_details", None) or {}
+        return str(td.get("title") or self._detail_name or "")
+
+    def _md_trailer_offered(self) -> bool:
+        """Whether More offers the trailer: a film or a series TMDB found,
+        whose answer names a trailer (or, cached before it named one, may) -
+        never for a kids profile (no web page plays there), with TMDB off,
+        or for a title playing privately (nothing asked about it)."""
+        if self._md_kind not in ("vod", "series") or self.tmdb is None:
+            return False
+        td = getattr(self, "_tmdb_details", None)
+        if not isinstance(td, dict) or not isinstance(td.get("tmdb_id"), int):
+            return False
+        if "trailer" in td and not td.get("trailer"):
+            return False
+        kids = getattr(self, "_profile_kids", None)
+        if callable(kids) and kids():
+            return False
+        names = {self._md_trailer_title(), str(self._detail_name or "")}
+        return not any(privacy.title_private(n) for n in names if n)
+
+    def _md_trailer(self) -> None:
+        """The trailer chosen: offline mode refuses it as it refuses a web
+        page; else its YouTube page played in the app's player through the
+        web-stream path - TMDB asked for it first only for a title cached
+        before its details named it."""
+        if offline.on():
+            self._offline_refused("a web page")
+            return
+        td = getattr(self, "_tmdb_details", None) or {}
+        title = self._md_trailer_title()
+        kind = self._md_kind
+        key = td.get("trailer")
+        if isinstance(key, str) and key:
+            self._play_trailer(key, title)
+            return
+
+        def got(found: str | None, wanted: Any = td) -> None:
+            if found:
+                if wanted is getattr(self, "_tmdb_details", None):
+                    wanted["trailer"] = found
+                self._play_trailer(found, title)
+            else:
+                self._show_toast(tr("detail_trailer_none"), 4000)
+
+        # By the name and kind TMDB's answer is kept under (_load_detail_poster).
+        asked = getattr(self, "_tmdb_asked", None) or (title, kind)
+        tmdb = self.tmdb
+        if tmdb is None or not tmdb.trailer_for(asked[0], asked[1], got):
+            self._show_toast(tr("detail_trailer_none"), 4000)
+
+    def _play_trailer(self, key: str, title: str) -> None:
+        """A trailer's YouTube page in the app's player (mw_webstreams):
+        named after its title, never offered to be kept as a web address."""
+        from ..providers.metadata import trailer_url
+        url = trailer_url(key)
+        if url is None:
+            return
+        name = f"{title} · {tr('detail_trailer')}" if title else tr("detail_trailer")
+        log.info("detail: a trailer played through the web-stream path")
+        self._play_web(url, name, {"url": url, "name": name, "_kind": "web", "_key": url,
+                                   "_named": True, "_trailer": True})
 
     def _md_menu_elsewhere(self, it: dict, kind: str, at: QPoint) -> None:
         """A film or a series shown from a cast member's page: play or open
@@ -424,6 +509,7 @@ class _DetailMediaMixin:
             m.addAction(tr("ctx_cast_to_chromecast"), lambda: self._open_cast_dialog(it))
         elif kind == "series":
             m.addAction(tr("sp_episodes"), lambda: self._open_series_page(it))
+        self._md_menu_extras(m)
         if not m.isEmpty():
             m.exec(at)
 

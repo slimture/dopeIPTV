@@ -1,5 +1,12 @@
 """TMDB metadata lookup: resolves movie/series poster, rating, IMDb id and
-cast by title, with a persistent cache so each title is only searched once."""
+cast by title, with a persistent cache so each title is only searched once.
+
+The details' answer also names the title's trailer on YouTube, when TMDB
+knows one (``trailer_of``: the videos the same request returns, a key of
+YouTube's own form alone); a title cached before that is asked once, when
+its trailer is chosen (``PosterResolver.trailer_for``) - never while it
+plays privately or offline mode is on. Nothing of the trailer itself is
+fetched here: the window plays its page through yt-dlp when it is chosen."""
 
 from __future__ import annotations
 
@@ -25,6 +32,42 @@ _BRACKETED = re.compile(r"[\[({][^\])}]*[\])}]")
 _YEAR_LEFT = re.compile(r"(?:(?<!\s)\s++)?\(?\b(19|20)\d{2}\b\)?\s*+")
 #: A cast member's part, as long as the detail column keeps it.
 ROLE_MAX = 80
+#: A YouTube video's id as TMDB gives it: YouTube's own form, nothing else.
+_YOUTUBE_KEY = re.compile(r"[A-Za-z0-9_-]{6,20}")
+#: How many of TMDB's videos are looked at for a trailer.
+VIDEOS_MAX = 60
+#: Where a trailer's YouTube id plays.
+TRAILER_PAGE = "https://www.youtube.com/watch?v="
+
+
+def trailer_of(videos: object) -> str | None:
+    """The YouTube id of a title's trailer in TMDB's videos answer
+    (``{"results": [{"site", "type", "key", "official"}...]}``) - an
+    official trailer first, then any trailer, then a teaser - or None. Read
+    as from outside: a key of YouTube's own form alone."""
+    results = videos.get("results") if isinstance(videos, dict) else None
+    if not isinstance(results, list):
+        return None
+    best: tuple[int, str] | None = None
+    for v in results[:VIDEOS_MAX]:
+        if not isinstance(v, dict) or v.get("site") != "YouTube":
+            continue
+        key = v.get("key")
+        if not isinstance(key, str) or not _YOUTUBE_KEY.fullmatch(key):
+            continue
+        kind = v.get("type")
+        rank = (0 if kind == "Trailer" and v.get("official") is True
+                else 1 if kind == "Trailer" else 2 if kind == "Teaser" else None)
+        if rank is not None and (best is None or rank < best[0]):
+            best = (rank, key)
+    return best[1] if best else None
+
+
+def trailer_url(key: str) -> str | None:
+    """The page a trailer's YouTube id plays at, or None for no such id."""
+    if isinstance(key, str) and _YOUTUBE_KEY.fullmatch(key):
+        return TRAILER_PAGE + key
+    return None
 
 
 def _role(value: object) -> str:
@@ -88,6 +131,8 @@ def bundled_tmdb_key() -> str:
 #: A lookup's answer when its title began to play privately before the
 #: request went: nothing was asked.
 _PRIVATE: dict = {"private": True}
+#: The same for a trailer asked of TMDB.
+_PRIVATE_TRAILER = object()
 
 
 def picture_urls(details: Any) -> list[str]:
@@ -229,7 +274,7 @@ class TmdbClient:
         r2 = requests.get(
             f"{self.BASE}/{endpoint}/{tid}",
             params={"api_key": self.api_key,
-                    "append_to_response": "external_ids,credits"},
+                    "append_to_response": "external_ids,credits,videos"},
             timeout=10)
         r2.raise_for_status()
         d = r2.json()
@@ -265,6 +310,7 @@ class TmdbClient:
             "overview": d.get("overview") or "",
             "genres": genres,
             "release_date": release,
+            "trailer": trailer_of(d.get("videos")),
         }
 
     def person_credits(self, person_id: int) -> list[str]:
@@ -352,7 +398,7 @@ class TmdbClient:
         r = requests.get(
             f"{self.BASE}/{endpoint}/{tmdb_id}",
             params={"api_key": self.api_key,
-                    "append_to_response": "external_ids,credits"},
+                    "append_to_response": "external_ids,credits,videos"},
             timeout=10)
         r.raise_for_status()
         d = r.json()
@@ -388,7 +434,17 @@ class TmdbClient:
             "overview": d.get("overview") or "",
             "genres": genres,
             "release_date": release,
+            "trailer": trailer_of(d.get("videos")),
         }
+
+    def trailer(self, tmdb_id: int, kind: str) -> str | None:
+        """The YouTube id of a title's trailer, asked of TMDB by its id (a
+        title cached before the details named it) - None for none."""
+        endpoint = "movie" if kind == "vod" else "tv"
+        r = requests.get(f"{self.BASE}/{endpoint}/{int(tmdb_id)}/videos",
+                         params={"api_key": self.api_key}, timeout=10)
+        r.raise_for_status()
+        return trailer_of(r.json())
 
     def season_episodes(self, tmdb_id: int, season: int) -> dict[int, dict]:
         """A season of a show by its TMDB id: episode number -> {"still",
@@ -816,6 +872,50 @@ class PosterResolver(QObject):
     @staticmethod
     def _key(title: str, kind: str) -> str:
         return f"{kind}:{title.strip().lower()}"
+
+    def trailer_for(self, title: str, kind: str,
+                    callback: Callable[[str | None], None]) -> bool:
+        """*title*'s trailer (its YouTube id, or None) handed to *callback*:
+        at once when TMDB's details named it, else asked of TMDB once, by
+        its id, on the pool - and kept. False, and nothing asked, for a
+        title TMDB has no answer for, one that plays privately, or while
+        offline mode is on."""
+        if not title or privacy.title_private(title) or offline.on():
+            return False
+        key = self._key(title, kind)
+        details = self._cache.get(key)
+        if not isinstance(details, dict):
+            return False
+        tid = details.get("tmdb_id")
+        if not isinstance(tid, int) or isinstance(tid, bool):
+            return False
+        if "trailer" in details:
+            got = details.get("trailer")
+            callback(got if isinstance(got, str) and trailer_url(got) else None)
+            return True
+
+        def fetch(t: int = tid, k: str = kind) -> object:
+            # Asked again just before the request: it began to play
+            # privately meanwhile, nothing is sent.
+            if privacy.title_private(title) or offline.on():
+                return _PRIVATE_TRAILER
+            return self.client.trailer(t, k)
+
+        def done(got: Any) -> None:
+            if got is _PRIVATE_TRAILER:
+                callback(None)
+                return
+            kept = self._cache.get(key)
+            if isinstance(kept, dict):
+                kept["trailer"] = got if isinstance(got, str) else None
+                self._save()
+            callback(got if isinstance(got, str) else None)
+
+        def fail(_msg: Any) -> None:
+            callback(None)
+
+        run_async(self.pool, fetch, done, fail)
+        return True
 
     @staticmethod
     def clean_title(raw: str) -> tuple[str, int | None]:

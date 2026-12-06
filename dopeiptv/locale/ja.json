@@ -3649,5 +3649,7 @@
   "genre_other": "その他",
   "guide_premiere": "初放送",
   "series_new_only": "新しいエピソードのみ",
-  "series_new_only_hint": "番組表で再放送とされている放送と、このルールがすでに録画またはお知らせしたエピソードや、録画済みのエピソードを除外します。"
+  "series_new_only_hint": "番組表で再放送とされている放送と、このルールがすでに録画またはお知らせしたエピソードや、録画済みのエピソードを除外します。",
+  "detail_trailer": "予告編",
+  "detail_trailer_none": "TMDB にはこのタイトルの予告編がありません。"
 }

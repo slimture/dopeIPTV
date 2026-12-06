@@ -3649,5 +3649,7 @@
   "genre_other": "Autre",
   "guide_premiere": "Première",
   "series_new_only": "Nouveaux épisodes uniquement",
-  "series_new_only_hint": "Ignore une diffusion que le guide indique comme déjà diffusée, et un épisode que cette règle a déjà enregistré ou rappelé, ou qui figure parmi vos enregistrements."
+  "series_new_only_hint": "Ignore une diffusion que le guide indique comme déjà diffusée, et un épisode que cette règle a déjà enregistré ou rappelé, ou qui figure parmi vos enregistrements.",
+  "detail_trailer": "Bande-annonce",
+  "detail_trailer_none": "TMDB ne connaît pas de bande-annonce pour ce titre."
 }

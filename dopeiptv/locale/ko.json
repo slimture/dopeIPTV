@@ -3649,5 +3649,7 @@
   "genre_other": "기타",
   "guide_premiere": "첫 방송",
   "series_new_only": "새 에피소드만",
-  "series_new_only_hint": "편성표에 재방송으로 표시된 방송과, 이 규칙이 이미 녹화했거나 알려 준 에피소드, 또는 녹화 목록에 있는 에피소드는 건너뜁니다."
+  "series_new_only_hint": "편성표에 재방송으로 표시된 방송과, 이 규칙이 이미 녹화했거나 알려 준 에피소드, 또는 녹화 목록에 있는 에피소드는 건너뜁니다.",
+  "detail_trailer": "예고편",
+  "detail_trailer_none": "TMDB에 이 작품의 예고편이 없습니다."
 }

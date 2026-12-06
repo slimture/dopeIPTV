@@ -3649,5 +3649,7 @@
   "genre_other": "Inne",
   "guide_premiere": "Premiera",
   "series_new_only": "Tylko nowe odcinki",
-  "series_new_only_hint": "Pomija emisję, którą przewodnik oznacza jako powtórkę, oraz odcinek, który ta reguła już nagrała lub o którym przypomniała, albo który jest wśród twoich nagrań."
+  "series_new_only_hint": "Pomija emisję, którą przewodnik oznacza jako powtórkę, oraz odcinek, który ta reguła już nagrała lub o którym przypomniała, albo który jest wśród twoich nagrań.",
+  "detail_trailer": "Zwiastun",
+  "detail_trailer_none": "TMDB nie zna zwiastuna tego tytułu."
 }

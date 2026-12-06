@@ -1134,6 +1134,10 @@ class _SeriesPageMixin:
             m.addAction(tr("ctx_match_tmdb"), partial(self._sp_match_tmdb, ctx))
         # Download this season, Download all episodes (mw_downloads).
         self._dl_series_menu(m)
+        # From the detail form's More: what only it adds (its trailer).
+        extras = getattr(self, "_md_menu_extras", None)
+        if extras is not None:
+            extras(m)
         m.exec(pos)
         self._sp_refresh()
 
