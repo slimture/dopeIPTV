@@ -461,6 +461,46 @@ def test_a_pin_holds_through_a_proxy_too(servers, tmp_path):
         proxy.close()
 
 
+@pytest.mark.parametrize("whose", ["nerd", "source"])
+def test_the_player_compares_a_pin_behind_the_persons_proxy_too(servers, tmp_path, at_home,
+                                                               monkeypatch, whose):
+    """A pinned source behind Nerd's proxy or its own: the player reads the
+    pinned host through an alias of the route's bridge, which goes on
+    through that proxy and compares the pin on the stream's connection, as
+    a recording does (core/nerd.py player_route, net_bridge.route_bridge's
+    *upstream*) - the proxy no longer takes the pin out of it."""
+    monkeypatch.setattr(net_bridge, "_bridges", type(net_bridge._bridges)())
+    cert = _make_cert(tmp_path, "nas.example", "pp")
+    other = _make_cert(tmp_path, "nas.example", "po")
+    home = servers(Origin, cert)
+    dns = servers(FakeDoh, {"nas.example": ["127.0.0.1"]})
+    # The person's proxy: CONNECT, finding the name as a proxy does.
+    proxy = net_bridge.Bridge(Route(servers=(dns.url,)))
+    url = f"https://nas.example:{home.port}/live/u/p/1.ts"
+    try:
+        for fp, ok in ((_fp(cert), True), (_fp(other), False)):
+            source = {**cert_pin.pin_options("nas.example", home.port, fp)}
+            n = on(nerd_proxy=proxy.address) if whose == "nerd" else on()
+            if whose == "source":
+                source["proxy"] = proxy.address
+            px, pinned = n.player_route(source, url)
+            bridge = net_bridge.bridge_at(px)
+            assert pinned and bridge is not None and bridge.route.pin("nas.example", home.port)
+            assert bridge._up is not None and bridge._up.port == proxy.port
+            core = object.__new__(type("Core", (), {}))
+            nerd._alias_for(core, source, url, pinned, px)
+            alias = nerd.opened_for(core, url)
+            assert urlsplit_host(alias).endswith(".stream.invalid")
+            served = proxy.served
+            answer = _through(bridge, alias)
+            assert answer.startswith("HTTP/1.0 200" if ok else "HTTP/1.1 502") \
+                or (ok and answer.startswith("HTTP/1.1 200")), answer
+            assert proxy.served > served                # through the person's proxy
+            nerd._forget_alias(id(core))
+    finally:
+        proxy.close()
+
+
 def test_an_ip_version_of_the_sources_own(servers, monkeypatch):
     import requests
     origin = servers(Origin)

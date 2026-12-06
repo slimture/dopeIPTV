@@ -2126,10 +2126,14 @@ def hand_over(source: dict | None, url: str, headers: dict[str, str] | None = No
     return Handoff(alias, {**os.environ, **child_env(bridge)}, bridge)
 
 
-def route_bridge(source: dict | None, url: str, n: object = None) -> Bridge | None:
+def route_bridge(source: dict | None, url: str, n: object = None,
+                 upstream: str = "") -> Bridge | None:
     """The route's bridge for a stream of *source* at *url*, or None when
     its route changes nothing there (the player connects as it always did).
-    The bridge guards where the stream's connections land as guard_for's."""
+    The bridge guards where the stream's connections land as guard_for's.
+    *upstream*: the person's http proxy it goes on through ("" none) - for
+    a host the route pins (checks_pin), whose pin only the bridge compares;
+    None for one a bridge cannot go through."""
     route = net_route.route_for(source, n)
     where = net_route.url_host(url)
     if not route.active or where is None:
@@ -2138,13 +2142,27 @@ def route_bridge(source: dict | None, url: str, n: object = None) -> Bridge | No
     if not route.bridges(scheme, host, port):
         return None
     try:
-        return bridge_for(route, policy_for(source, url))
+        return bridge_for(route, policy_for(source, url), upstream)
+    except ValueError as e:
+        log.warning("net bridge: not through that proxy (%s)", e)
+        return None
     except OSError as e:
         log.warning("net bridge: not started (%s) - the player connects itself", e)
         return None
 
 
-def address_for(source: dict | None, url: str, n: object = None) -> str:
+def address_for(source: dict | None, url: str, n: object = None, upstream: str = "") -> str:
     """route_bridge's address (its key in it), "" for none."""
-    bridge = route_bridge(source, url, n)
+    bridge = route_bridge(source, url, n, upstream)
     return bridge.address if bridge is not None else ""
+
+
+def bridge_at(address: str) -> Bridge | None:
+    """The bridge whose address (its key in it) is *address*, while it
+    runs; None for any other - the player's alias made on the very bridge
+    it goes through (core/nerd.py ``_alias_for``)."""
+    if not address:
+        return None
+    with _lock:
+        return next((b for b in _bridges.values() if not b.closed and b.address == address),
+                    None)

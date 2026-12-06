@@ -758,10 +758,13 @@ on the pinned server named in full anywhere but an HLS playlist or a
 redirect - a DASH manifest's, a playlist over 2 MB or sent compressed -
 is a tunnel, so it does not play, and the recorder's ffmpeg, which takes
 no TLS option for the alias it reads over plain http, is refused a tunnel
-to another https host (`_sealed_tunnel`); with a proxy of Nerd's for the player the
-stream goes through that proxy and the guard's bridge, not the route's -
-the pin is not checked there (`nerd.player_route`); and a cast cannot carry
-it - the app asks first (`ui/mw_cast._cast_pin_ok`).
+to another https host (`_sealed_tunnel`); behind a proxy - Nerd's or the
+source's own - the player reads the pinned host through the route's
+bridge going on through that proxy, as a recording does, so the pin is
+compared there too (`nerd.player_route`, `net_bridge.route_bridge`'s
+*upstream*), but the proxy finds the server's address, not the route's
+DNS; and a cast cannot carry it - the app asks first
+(`ui/mw_cast._cast_pin_ok`).
 
 ### A provider on plain http
 

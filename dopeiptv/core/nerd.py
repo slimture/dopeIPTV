@@ -583,15 +583,27 @@ class Nerd:
         # reach it.
         px = (self.proxy(source, url)
               if self.flag("nerd_proxy_player", True) and not _is_loopback(target) else "")
-        if not px and (self.on or str((source or {}).get("_kind") or "") == "plex"):
-            # The source's own DNS, IP version or pinned certificate - or a
-            # Plex server's plex.direct name, which its route connects to
-            # the address it spells, Nerd or not (core/net_route.py): the
-            # player through the route's bridge - never where a proxy takes
-            # the stream, whose DNS that is. It guards as player_proxy's.
-            routed = net_bridge.address_for(source, target, self)
-            if routed:
-                return routed, net_bridge.checks_pin(source, target, self)
+        if self.on or str((source or {}).get("_kind") or "") == "plex":
+            if not px:
+                # The source's own DNS, IP version or pinned certificate - or
+                # a Plex server's plex.direct name, which its route connects
+                # to the address it spells, Nerd or not (core/net_route.py):
+                # the player through the route's bridge. It guards as
+                # player_proxy's.
+                routed = net_bridge.address_for(source, target, self)
+                if routed:
+                    return routed, net_bridge.checks_pin(source, target, self)
+            elif net_bridge.checks_pin(source, target, self):
+                # A pinned host behind the person's proxy: the route's bridge
+                # going on through that proxy (as FFmpeg would take it), the
+                # player reading an alias of it - the pin compared on the
+                # connection the stream comes over, as a recording's
+                # (hand_over). The proxy's DNS finds the server, not the
+                # route's.
+                routed = net_bridge.address_for(source, target, self,
+                                                upstream=net_bridge.effective_proxy(px, target))
+                if routed:
+                    return routed, True
         if not guard:
             return px, False
         return net_bridge.player_proxy(source, target, px, self), False
@@ -841,7 +853,7 @@ def apply_stream(mpv: Any, source: dict | None, was_applied: bool, url: str = ""
     from . import stream_extras
     n = current()
     px, pinned = n.player_route(source, url, opened, guard)
-    _alias_for(mpv, source, opened or url, pinned, n)
+    _alias_for(mpv, source, opened or url, pinned, px)
     extras = stream_extras.of(url, use=True) if source is not None and url else None
     theirs = extras is not None and extras.http
     if n.on or was_applied or theirs:
@@ -883,11 +895,12 @@ def _drop_watch(key: int) -> None:
     _alias_watched.discard(key)
 
 
-def _alias_for(mpv: Any, source: dict | None, target: str, pinned: bool, n: "Nerd") -> None:
+def _alias_for(mpv: Any, source: dict | None, target: str, pinned: bool, px: str) -> None:
     """The alias *mpv* opens in *target*'s place, made where the route's
-    bridge is to check the pin there (*pinned*): the bridge compares the
-    fingerprint on the connection the stream comes over, never on one of
-    its own before it. The last stream's alias on this core forgotten.
+    bridge is to check the pin there (*pinned*) - on the very bridge *px*
+    names, the one mpv goes through (player_route's): the bridge compares
+    the fingerprint on the connection the stream comes over, never on one
+    of its own before it. The last stream's alias on this core forgotten.
     Without one the player opens *target* itself, and the bridge refuses a
     tunnel to a pinned host: never played unchecked."""
     key = id(mpv)
@@ -895,7 +908,7 @@ def _alias_for(mpv: Any, source: dict | None, target: str, pinned: bool, n: "Ner
     if not pinned:
         return
     from . import net_bridge
-    bridge = net_bridge.route_bridge(source, target, n)
+    bridge = net_bridge.bridge_at(px)
     if bridge is None:
         return
     try:
