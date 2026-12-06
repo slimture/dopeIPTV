@@ -26,6 +26,7 @@ from .ab_loop import AbLoopMixin
 from .audio_effects import AudioEffectsMixin
 from .audio_only import AudioOnlyMixin
 from .chapters import ChaptersMixin
+from .clip import ClipMixin
 from .control_icons import _control_icon
 from .dvr_player import DvrPlayerMixin
 from .key_watch import KeyWatchMixin
@@ -458,8 +459,8 @@ def end_file_options(m, wait: float = FILE_END_WAIT) -> bool:
 class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                      AudioOnlyMixin, KeyWatchMixin, RewindBarMixin, DvrPlayerMixin,
                      PopoutMirrorMixin, PlayerOverlaysMixin, AudioEffectsMixin,
-                     SleepTimerMixin, SpeedMixin, SnapshotMixin, SoundOutputMixin, AbLoopMixin,
-                     ChaptersMixin, SkipIntroMixin, ThumbsMixin, StatsOverlayMixin, TracksMixin,
+                     SleepTimerMixin, SpeedMixin, SnapshotMixin, ClipMixin, SoundOutputMixin,
+                     AbLoopMixin, ChaptersMixin, SkipIntroMixin, ThumbsMixin, StatsOverlayMixin, TracksMixin,
                      QWidget):
     """Video pane with libmpv OpenGL rendering, control bar, and fullscreen overlay."""
 
@@ -587,8 +588,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # The window's "Find subtitles online…" (None: not offered), the
         # same way: the player shows the entry, the window knows the site.
         self.find_subtitles = None
-        # A picture of what plays, saved where the window says (snapshot).
+        # A picture of what plays, saved where the window says (snapshot),
+        # and the last 30 seconds of a live channel as a clip (clip).
         self._snapshot_init()
+        self._clip_init()
         # Nerd's A-B loop (ab_loop), and a title's chapters (chapters).
         self._ab_init()
         self._chapters_init()
@@ -2743,8 +2746,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
              ((tr("option_tonemap_auto"), "auto"), ("Hable", "hable"),
               ("Mobius", "mobius"), ("Reinhard", "reinhard"),
               ("BT.2390", "bt.2390"), (tr("option_tonemap_clip"), "clip")))
-        # A picture of what plays, saved (never for sound alone).
+        # A picture of what plays, saved (never for sound alone), and the
+        # last 30 seconds of a live channel from its rewind buffer.
         self._picture_entry(menu)
+        self._clip_entry(menu)
 
 
         # -- elsewhere: the window's (casting, multiview, Watch together) ------

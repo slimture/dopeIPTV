@@ -3688,5 +3688,14 @@
   "skip_recap": "Pular resumo",
   "skip_credits": "Pular créditos",
   "setting_skip_intro": "Mostrar Pular abertura",
-  "setting_skip_intro_hint": "Sobre a abertura, um resumo ou os créditos de um filme ou episódio - onde um servidor de mídia ou os capítulos do arquivo os marcam - um botão pula para o fim deles. Nada é pulado sozinho."
+  "setting_skip_intro_hint": "Sobre a abertura, um resumo ou os créditos de um filme ou episódio - onde um servidor de mídia ou os capítulos do arquivo os marcam - um botão pula para o fim deles. Nada é pulado sozinho.",
+  "clip_save": "Salvar os últimos 30 segundos",
+  "sc_clip": "Salvar os últimos 30 segundos de um canal ao vivo",
+  "clip_name": "{title} - clipe",
+  "clip_name_private": "Clipe",
+  "clip_saved": "Clipe salvo",
+  "clip_saved_in": "Últimos 30 segundos salvos em {folder}",
+  "clip_failed": "Não foi possível salvar o clipe",
+  "clip_private_title": "Salvar um clipe enquanto assiste em privado?",
+  "clip_private_body": "Você está assistindo em privado. O clipe é salvo na sua pasta de gravações e fica lá depois que a visualização privada termina - sem o título nem o canal no nome."
 }

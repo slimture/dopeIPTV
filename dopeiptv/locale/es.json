@@ -3688,5 +3688,14 @@
   "skip_recap": "Saltar resumen",
   "skip_credits": "Saltar créditos",
   "setting_skip_intro": "Mostrar «Saltar intro»",
-  "setting_skip_intro_hint": "Sobre la intro, un resumen o los créditos de una película o un episodio - donde un servidor multimedia o los capítulos del archivo los marcan - un botón salta a su final. Nunca se salta nada solo."
+  "setting_skip_intro_hint": "Sobre la intro, un resumen o los créditos de una película o un episodio - donde un servidor multimedia o los capítulos del archivo los marcan - un botón salta a su final. Nunca se salta nada solo.",
+  "clip_save": "Guardar los últimos 30 segundos",
+  "sc_clip": "Guardar los últimos 30 segundos de un canal en directo",
+  "clip_name": "{title} - clip",
+  "clip_name_private": "Clip",
+  "clip_saved": "Clip guardado",
+  "clip_saved_in": "Últimos 30 segundos guardados en {folder}",
+  "clip_failed": "No se pudo guardar el clip",
+  "clip_private_title": "¿Guardar un clip mientras ves en privado?",
+  "clip_private_body": "Estás viendo en privado. El clip se guarda en tu carpeta de grabaciones y se queda allí cuando termina la visualización privada, sin el título ni el canal en el nombre."
 }

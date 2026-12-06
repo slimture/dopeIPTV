@@ -3688,5 +3688,14 @@
   "skip_recap": "Ruka muhtasari",
   "skip_credits": "Ruka maelezo ya mwisho",
   "setting_skip_intro": "Onyesha Ruka utangulizi",
-  "setting_skip_intro_hint": "Juu ya utangulizi, muhtasari au maelezo ya mwisho ya filamu au kipindi - pale seva ya midia au sura za faili zinapoviweka alama - kitufe kinaruka hadi mwisho wake. Hakuna kinachorukwa chenyewe."
+  "setting_skip_intro_hint": "Juu ya utangulizi, muhtasari au maelezo ya mwisho ya filamu au kipindi - pale seva ya midia au sura za faili zinapoviweka alama - kitufe kinaruka hadi mwisho wake. Hakuna kinachorukwa chenyewe.",
+  "clip_save": "Hifadhi sekunde 30 za mwisho",
+  "sc_clip": "Hifadhi sekunde 30 za mwisho za chaneli mubashara",
+  "clip_name": "{title} - kipande",
+  "clip_name_private": "Kipande",
+  "clip_saved": "Kipande kimehifadhiwa",
+  "clip_saved_in": "Sekunde 30 za mwisho zimehifadhiwa katika {folder}",
+  "clip_failed": "Kipande hakikuweza kuhifadhiwa",
+  "clip_private_title": "Hifadhi kipande ukitazama kwa faragha?",
+  "clip_private_body": "Unatazama kwa faragha. Kipande kinahifadhiwa katika folda yako ya rekodi na kinabaki hapo baada ya utazamaji wa faragha kuisha - bila jina au chaneli."
 }

@@ -3688,5 +3688,14 @@
   "skip_recap": "Terugblik overslaan",
   "skip_credits": "Aftiteling overslaan",
   "setting_skip_intro": "Intro overslaan tonen",
-  "setting_skip_intro_hint": "Over de intro, een terugblik of de aftiteling van een film of aflevering - waar een mediaserver of de hoofdstukken van het bestand ze markeren - springt een knop naar hun einde. Er wordt nooit vanzelf iets overgeslagen."
+  "setting_skip_intro_hint": "Over de intro, een terugblik of de aftiteling van een film of aflevering - waar een mediaserver of de hoofdstukken van het bestand ze markeren - springt een knop naar hun einde. Er wordt nooit vanzelf iets overgeslagen.",
+  "clip_save": "De laatste 30 seconden bewaren",
+  "sc_clip": "De laatste 30 seconden van een live zender bewaren",
+  "clip_name": "{title} - fragment",
+  "clip_name_private": "Fragment",
+  "clip_saved": "Fragment bewaard",
+  "clip_saved_in": "De laatste 30 seconden bewaard in {folder}",
+  "clip_failed": "Het fragment kon niet worden bewaard",
+  "clip_private_title": "Een fragment bewaren tijdens privé kijken?",
+  "clip_private_body": "Je kijkt privé. Het fragment wordt in je opnamemap bewaard en blijft daar na het privé kijken - zonder titel of zender in de naam."
 }

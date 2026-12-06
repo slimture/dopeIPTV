@@ -220,6 +220,7 @@ class _ShortcutsMixin:
             "speed_faster": self._shortcut_speed_faster,
             "speed_normal": self._shortcut_speed_normal,
             "snapshot": self._shortcut_snapshot,
+            "clip": self._shortcut_clip,
             "chapter_prev": self._shortcut_chapter_prev,
             "chapter_next": self._shortcut_chapter_next,
             "frame_back": self._shortcut_frame_back,

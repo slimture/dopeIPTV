@@ -3688,5 +3688,14 @@
   "skip_recap": "Pomiń streszczenie",
   "skip_credits": "Pomiń napisy końcowe",
   "setting_skip_intro": "Pokazuj „Pomiń czołówkę”",
-  "setting_skip_intro_hint": "Nad czołówką, streszczeniem lub napisami końcowymi filmu lub odcinka - tam, gdzie oznacza je serwer multimediów lub rozdziały pliku - przycisk przeskakuje na ich koniec. Nic nie jest pomijane samo."
+  "setting_skip_intro_hint": "Nad czołówką, streszczeniem lub napisami końcowymi filmu lub odcinka - tam, gdzie oznacza je serwer multimediów lub rozdziały pliku - przycisk przeskakuje na ich koniec. Nic nie jest pomijane samo.",
+  "clip_save": "Zapisz ostatnie 30 sekund",
+  "sc_clip": "Zapisz ostatnie 30 sekund kanału na żywo",
+  "clip_name": "{title} - klip",
+  "clip_name_private": "Klip",
+  "clip_saved": "Klip zapisany",
+  "clip_saved_in": "Ostatnie 30 sekund zapisano w {folder}",
+  "clip_failed": "Nie udało się zapisać klipu",
+  "clip_private_title": "Zapisać klip podczas prywatnego oglądania?",
+  "clip_private_body": "Oglądasz prywatnie. Klip zostanie zapisany w folderze nagrań i pozostanie tam po zakończeniu prywatnego oglądania - bez tytułu ani kanału w nazwie."
 }

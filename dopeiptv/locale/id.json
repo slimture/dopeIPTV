@@ -3688,5 +3688,14 @@
   "skip_recap": "Lewati ringkasan",
   "skip_credits": "Lewati kredit",
   "setting_skip_intro": "Tampilkan Lewati intro",
-  "setting_skip_intro_hint": "Di atas intro, ringkasan, atau kredit film atau episode - jika server media atau bab berkas menandainya - sebuah tombol melompat ke akhirnya. Tidak ada yang dilewati dengan sendirinya."
+  "setting_skip_intro_hint": "Di atas intro, ringkasan, atau kredit film atau episode - jika server media atau bab berkas menandainya - sebuah tombol melompat ke akhirnya. Tidak ada yang dilewati dengan sendirinya.",
+  "clip_save": "Simpan 30 detik terakhir",
+  "sc_clip": "Simpan 30 detik terakhir saluran langsung",
+  "clip_name": "{title} - klip",
+  "clip_name_private": "Klip",
+  "clip_saved": "Klip disimpan",
+  "clip_saved_in": "30 detik terakhir disimpan di {folder}",
+  "clip_failed": "Klip tidak dapat disimpan",
+  "clip_private_title": "Simpan klip saat menonton secara pribadi?",
+  "clip_private_body": "Anda sedang menonton secara pribadi. Klip disimpan di folder rekaman dan tetap di sana setelah tontonan pribadi berakhir - tanpa judul atau saluran pada namanya."
 }

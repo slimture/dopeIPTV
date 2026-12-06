@@ -3688,5 +3688,14 @@
   "skip_recap": "Özeti atla",
   "skip_credits": "Jeneriği atla",
   "setting_skip_intro": "Girişi atla düğmesini göster",
-  "setting_skip_intro_hint": "Bir filmin ya da bölümün girişi, özeti veya jeneriği üzerinde - bir medya sunucusunun ya da dosyanın bölümlerinin işaretlediği yerde - bir düğme sonlarına atlar. Hiçbir şey kendiliğinden atlanmaz."
+  "setting_skip_intro_hint": "Bir filmin ya da bölümün girişi, özeti veya jeneriği üzerinde - bir medya sunucusunun ya da dosyanın bölümlerinin işaretlediği yerde - bir düğme sonlarına atlar. Hiçbir şey kendiliğinden atlanmaz.",
+  "clip_save": "Son 30 saniyeyi kaydet",
+  "sc_clip": "Canlı kanalın son 30 saniyesini kaydet",
+  "clip_name": "{title} - klip",
+  "clip_name_private": "Klip",
+  "clip_saved": "Klip kaydedildi",
+  "clip_saved_in": "Son 30 saniye {folder} klasörüne kaydedildi",
+  "clip_failed": "Klip kaydedilemedi",
+  "clip_private_title": "Gizli izlerken klip kaydedilsin mi?",
+  "clip_private_body": "Gizli izliyorsunuz. Klip kayıtlar klasörünüze kaydedilir ve gizli izleme bittikten sonra da orada kalır - adında başlık ya da kanal olmadan."
 }

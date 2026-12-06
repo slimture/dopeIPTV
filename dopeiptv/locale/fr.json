@@ -3688,5 +3688,14 @@
   "skip_recap": "Passer le récap",
   "skip_credits": "Passer le générique",
   "setting_skip_intro": "Afficher « Passer l'intro »",
-  "setting_skip_intro_hint": "Sur l'intro, un récap ou le générique d'un film ou d'un épisode - là où un serveur multimédia ou les chapitres du fichier les marquent - un bouton saute à leur fin. Rien n'est jamais passé tout seul."
+  "setting_skip_intro_hint": "Sur l'intro, un récap ou le générique d'un film ou d'un épisode - là où un serveur multimédia ou les chapitres du fichier les marquent - un bouton saute à leur fin. Rien n'est jamais passé tout seul.",
+  "clip_save": "Enregistrer les 30 dernières secondes",
+  "sc_clip": "Enregistrer les 30 dernières secondes d'une chaîne en direct",
+  "clip_name": "{title} - extrait",
+  "clip_name_private": "Extrait",
+  "clip_saved": "Extrait enregistré",
+  "clip_saved_in": "Les 30 dernières secondes enregistrées dans {folder}",
+  "clip_failed": "L'extrait n'a pas pu être enregistré",
+  "clip_private_title": "Enregistrer un extrait en visionnage privé ?",
+  "clip_private_body": "Vous regardez en privé. L'extrait est enregistré dans votre dossier d'enregistrements et y reste après la fin du visionnage privé - sans le titre ni la chaîne dans son nom."
 }

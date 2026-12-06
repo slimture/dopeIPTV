@@ -341,13 +341,14 @@ hand costs nothing either.
 | `T` | Teletext (while a live channel plays) |
 | `[` / `]` / `=` | Slower / faster / normal speed (a film, an episode, a recording, your own file, a programme from the archive) |
 | `S` | Save a picture of what plays (to Pictures/dopeIPTV) |
+| `C` | Save the last 30 seconds of a live channel as a clip among your recordings (from its rewind buffer) |
 | `Alt`+`←` / `Alt`+`→` | Previous / next chapter (where the title has chapters) |
 | `,` / `.` | One frame back / forward while paused (Nerd) |
 | `F5` | Rescan Local files (while it shows) |
 | `Delete` | Remove the selected item (recordings / history) |
 | `Esc` | Leave fullscreen / close a dialog |
 
-Single keys (`M`, `N`, `P`, `R`, `I`, `T`, `S`, `[`, `]`, `=`, `,`, `.`) act on the
+Single keys (`M`, `N`, `P`, `R`, `I`, `T`, `S`, `C`, `[`, `]`, `=`, `,`, `.`) act on the
 player and are ignored while you're typing in the search box. On a Mac, `Ctrl` is `⌘`. Every one of
 these but `Ctrl`+`O`, `Ctrl`+`L`, `Ctrl`+`Shift`+`N`, `Ctrl`+`Shift`+`Del`,
 `Delete` and `Esc` can be changed under **Settings → Keyboard shortcuts**

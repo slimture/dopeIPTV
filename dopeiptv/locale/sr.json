@@ -3688,5 +3688,14 @@
   "skip_recap": "Preskoči rezime",
   "skip_credits": "Preskoči odjavnu špicu",
   "setting_skip_intro": "Prikaži „Preskoči uvod“",
-  "setting_skip_intro_hint": "Preko uvoda, rezimea ili odjavne špice filma ili epizode - gde ih medija server ili poglavlja datoteke označe - dugme skače na njihov kraj. Ništa se nikad ne preskače samo od sebe."
+  "setting_skip_intro_hint": "Preko uvoda, rezimea ili odjavne špice filma ili epizode - gde ih medija server ili poglavlja datoteke označe - dugme skače na njihov kraj. Ništa se nikad ne preskače samo od sebe.",
+  "clip_save": "Sačuvaj poslednjih 30 sekundi",
+  "sc_clip": "Sačuvaj poslednjih 30 sekundi kanala uživo",
+  "clip_name": "{title} - isečak",
+  "clip_name_private": "Isečak",
+  "clip_saved": "Isečak sačuvan",
+  "clip_saved_in": "Poslednjih 30 sekundi sačuvano u {folder}",
+  "clip_failed": "Isečak nije moguće sačuvati",
+  "clip_private_title": "Sačuvati isečak tokom privatnog gledanja?",
+  "clip_private_body": "Gledate privatno. Isečak se čuva u fascikli snimaka i ostaje tamo kada se privatno gledanje završi - bez naslova ili kanala u nazivu."
 }

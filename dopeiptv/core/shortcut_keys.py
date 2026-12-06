@@ -43,6 +43,9 @@ ACTIONS: tuple[tuple[str, str, str], ...] = (
     ("speed_normal", "=", "sc_speed_normal"),
     # A picture of what plays, saved (media/snapshot.py): mpv's own key.
     ("snapshot", "S", "sc_snapshot"),
+    # The last 30 seconds of a live channel, from its rewind buffer, as a
+    # clip among the recordings (media/clip.py).
+    ("clip", "C", "sc_clip"),
     # A title's chapters (media/chapters.py). Not PgUp / PgDn, mpv's: the
     # keys are the whole window's, and they page every list.
     ("chapter_prev", "Alt+Left", "sc_chapter_prev"),

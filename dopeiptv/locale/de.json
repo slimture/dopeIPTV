@@ -3688,5 +3688,14 @@
   "skip_recap": "Rückblick überspringen",
   "skip_credits": "Abspann überspringen",
   "setting_skip_intro": "„Intro überspringen“ anzeigen",
-  "setting_skip_intro_hint": "Über dem Intro, einem Rückblick oder dem Abspann eines Films oder einer Folge – wo ein Medienserver oder die Kapitel der Datei sie markieren – springt eine Schaltfläche an ihr Ende. Von selbst wird nie etwas übersprungen."
+  "setting_skip_intro_hint": "Über dem Intro, einem Rückblick oder dem Abspann eines Films oder einer Folge – wo ein Medienserver oder die Kapitel der Datei sie markieren – springt eine Schaltfläche an ihr Ende. Von selbst wird nie etwas übersprungen.",
+  "clip_save": "Die letzten 30 Sekunden speichern",
+  "sc_clip": "Die letzten 30 Sekunden eines Live-Senders speichern",
+  "clip_name": "{title} - Clip",
+  "clip_name_private": "Clip",
+  "clip_saved": "Clip gespeichert",
+  "clip_saved_in": "Die letzten 30 Sekunden gespeichert in {folder}",
+  "clip_failed": "Der Clip konnte nicht gespeichert werden",
+  "clip_private_title": "Clip beim privaten Ansehen speichern?",
+  "clip_private_body": "Du siehst privat. Der Clip wird in deinem Aufnahmeordner gespeichert und bleibt dort, wenn das private Ansehen endet – ohne Titel oder Sender im Namen."
 }

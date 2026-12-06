@@ -3688,5 +3688,14 @@
   "skip_recap": "跳过前情提要",
   "skip_credits": "跳过片尾",
   "setting_skip_intro": "显示“跳过片头”",
-  "setting_skip_intro_hint": "在影片或剧集的片头、前情提要或片尾处 - 若媒体服务器或文件章节标出了它们 - 一个按钮可跳到其结尾。绝不会自动跳过。"
+  "setting_skip_intro_hint": "在影片或剧集的片头、前情提要或片尾处 - 若媒体服务器或文件章节标出了它们 - 一个按钮可跳到其结尾。绝不会自动跳过。",
+  "clip_save": "保存最后 30 秒",
+  "sc_clip": "保存直播频道的最后 30 秒",
+  "clip_name": "{title} - 片段",
+  "clip_name_private": "片段",
+  "clip_saved": "片段已保存",
+  "clip_saved_in": "最后 30 秒已保存到 {folder}",
+  "clip_failed": "无法保存片段",
+  "clip_private_title": "在私密观看时保存片段?",
+  "clip_private_body": "您正在私密观看。片段会保存到录像文件夹,并在私密观看结束后保留在那里 - 名称中不含标题或频道。"
 }

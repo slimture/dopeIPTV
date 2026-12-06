@@ -3688,5 +3688,14 @@
   "skip_recap": "Hoppa över återblick",
   "skip_credits": "Hoppa över eftertexter",
   "setting_skip_intro": "Visa Hoppa över intro",
-  "setting_skip_intro_hint": "Över intro, återblick eller eftertexter i en film eller ett avsnitt - där en mediaserver eller filens kapitel markerar dem - hoppar en knapp till slutet av dem. Inget hoppas någonsin över av sig självt."
+  "setting_skip_intro_hint": "Över intro, återblick eller eftertexter i en film eller ett avsnitt - där en mediaserver eller filens kapitel markerar dem - hoppar en knapp till slutet av dem. Inget hoppas någonsin över av sig självt.",
+  "clip_save": "Spara de senaste 30 sekunderna",
+  "sc_clip": "Spara de senaste 30 sekunderna av en livekanal",
+  "clip_name": "{title} - klipp",
+  "clip_name_private": "Klipp",
+  "clip_saved": "Klippet sparat",
+  "clip_saved_in": "De senaste 30 sekunderna sparade i {folder}",
+  "clip_failed": "Klippet kunde inte sparas",
+  "clip_private_title": "Spara ett klipp i privat läge?",
+  "clip_private_body": "Du tittar privat. Klippet sparas i din inspelningsmapp och ligger kvar där när privat läge är slut - utan titeln eller kanalen i namnet."
 }

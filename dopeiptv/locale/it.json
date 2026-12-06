@@ -3688,5 +3688,14 @@
   "skip_recap": "Salta riassunto",
   "skip_credits": "Salta titoli di coda",
   "setting_skip_intro": "Mostra «Salta intro»",
-  "setting_skip_intro_hint": "Sopra l'intro, un riassunto o i titoli di coda di un film o di un episodio - dove un server multimediale o i capitoli del file li segnano - un pulsante salta alla loro fine. Niente viene mai saltato da solo."
+  "setting_skip_intro_hint": "Sopra l'intro, un riassunto o i titoli di coda di un film o di un episodio - dove un server multimediale o i capitoli del file li segnano - un pulsante salta alla loro fine. Niente viene mai saltato da solo.",
+  "clip_save": "Salva gli ultimi 30 secondi",
+  "sc_clip": "Salva gli ultimi 30 secondi di un canale in diretta",
+  "clip_name": "{title} - clip",
+  "clip_name_private": "Clip",
+  "clip_saved": "Clip salvata",
+  "clip_saved_in": "Ultimi 30 secondi salvati in {folder}",
+  "clip_failed": "Impossibile salvare la clip",
+  "clip_private_title": "Salvare una clip durante la visione privata?",
+  "clip_private_body": "Stai guardando in privato. La clip viene salvata nella cartella delle registrazioni e vi resta dopo la fine della visione privata, senza titolo né canale nel nome."
 }

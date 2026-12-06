@@ -3688,5 +3688,14 @@
   "skip_recap": "요약 건너뛰기",
   "skip_credits": "엔딩 크레딧 건너뛰기",
   "setting_skip_intro": "인트로 건너뛰기 표시",
-  "setting_skip_intro_hint": "영화나 에피소드의 인트로, 요약, 크레딧 위에 - 미디어 서버나 파일의 챕터가 표시한 곳에서 - 버튼이 그 끝으로 건너뜁니다. 저절로 건너뛰는 일은 없습니다."
+  "setting_skip_intro_hint": "영화나 에피소드의 인트로, 요약, 크레딧 위에 - 미디어 서버나 파일의 챕터가 표시한 곳에서 - 버튼이 그 끝으로 건너뜁니다. 저절로 건너뛰는 일은 없습니다.",
+  "clip_save": "마지막 30초 저장",
+  "sc_clip": "실시간 채널의 마지막 30초 저장",
+  "clip_name": "{title} - 클립",
+  "clip_name_private": "클립",
+  "clip_saved": "클립 저장됨",
+  "clip_saved_in": "마지막 30초를 {folder}에 저장함",
+  "clip_failed": "클립을 저장할 수 없습니다",
+  "clip_private_title": "비공개 시청 중에 클립을 저장할까요?",
+  "clip_private_body": "비공개로 시청 중입니다. 클립은 녹화 폴더에 저장되며 비공개 시청이 끝난 뒤에도 남습니다 - 이름에 제목이나 채널은 없습니다."
 }

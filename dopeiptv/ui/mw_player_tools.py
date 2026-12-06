@@ -21,6 +21,16 @@ A title's chapters (media/chapters.py): the keys to the next and the
 previous one where it has some, the chapter gone to said in the picture's
 corner.
 
+The last 30 seconds of a live channel (media/clip.py): the options menu's
+entry and its key, only while the app's rewind buffer holds them. Copied
+out of the buffer off the window's thread (core/dvr_clip.py: no connection
+of its own), named as a recording (RecordingManager.build_path) in the
+recordings folder with its sidecar, then made an MP4 through the
+recordings' own remux (core/rec_mp4.remux; with no ffmpeg, or one that
+fails, the .ts stays). Said in the picture's corner and in a message with
+Open folder. While what plays is private it is asked first, as a picture
+is, and then named without its title or channel: no sidecar at all.
+
 Nerd's frame stepping (media/ab_loop.py): its keys one frame back and
 forward while paused, for what can be sought.
 
@@ -33,12 +43,14 @@ Mixed into MainWindow; thin dispatch into self.player.
 from __future__ import annotations
 
 import os
+import shutil
 
 from PyQt6.QtCore import QStandardPaths
 from PyQt6.QtGui import QKeySequence
 
-from ..core import play_speed, privacy, snapshot
+from ..core import dvr_clip, play_speed, privacy, rec_mp4, recording, snapshot
 from ..core.log import log
+from ..core.workers import run_async
 from ..core.xdg import open_folder
 from ..i18n import tr
 
@@ -46,7 +58,7 @@ from ..i18n import tr
 SAY_MS = 1200
 #: The rebindable actions of the player's tools: in the command palette only
 #: where they apply (_player_tool_applies).
-TOOL_ACTIONS = frozenset({"speed_slower", "speed_faster", "speed_normal", "snapshot",
+TOOL_ACTIONS = frozenset({"speed_slower", "speed_faster", "speed_normal", "snapshot", "clip",
                           "chapter_prev", "chapter_next", "frame_back", "frame_next"})
 #: How long "Picture saved" is said in the picture's corner (ms).
 SAVED_MS = 1500
@@ -59,6 +71,8 @@ class _PlayerToolsMixin:
         p.save_picture = self._save_picture
         p.picture_key = lambda: self._tool_key_text("snapshot")
         p.picture_taken.connect(self._picture_taken)
+        p.save_clip = self._save_clip
+        p.clip_key = lambda: self._tool_key_text("clip")
         p.sound_device_gone.connect(self._sound_device_gone)
 
     def _tool_key_text(self, sid: str) -> str:
@@ -77,6 +91,8 @@ class _PlayerToolsMixin:
             return bool(p.speed_offered() and not p.speed_locked())
         if sid == "snapshot":
             return bool(p.picture_offered())
+        if sid == "clip":
+            return p.clip_source() is not None
         if sid in ("chapter_prev", "chapter_next"):
             return bool(p.chapter_list())
         if sid in ("frame_back", "frame_next"):
@@ -207,6 +223,87 @@ class _PlayerToolsMixin:
             p.show_number_entry(tr("snap_failed"), 3000)
         else:
             self._flash_status(tr("snap_failed"))
+
+    # -- the last 30 seconds as a clip ---------------------------------------------------
+
+    def _shortcut_clip(self) -> None:
+        if self._typing() or not self._player_up():
+            return
+        if self.player.clip_source() is not None:
+            self._save_clip()
+
+    def _save_clip(self) -> None:
+        """The menu's entry and the key: the last 30 seconds before what is
+        on screen, from the rewind buffer, into the recordings folder."""
+        p = getattr(self, "player", None)
+        got = p.clip_source() if p is not None else None
+        if got is None:
+            return
+        store, until = got
+        private = privacy.playing_private()
+        if private:
+            idx = self._choice_dialog(
+                tr("clip_private_title"), tr("clip_private_body"),
+                [(tr("snap_private_go"), "normal"), (tr("common_cancel"), "primary")])
+            log.info("clip: %s while watching privately", "asked and saved" if idx == 0
+                     else "not saved")
+            if idx != 0:
+                return
+        title = "" if private else p.title_lbl.text().strip()
+        item = {} if private else (getattr(self, "_playing_item", None) or {})
+        name = tr("clip_name", title=title) if title else tr("clip_name_private")
+        channel = str(item.get("name") or "") if isinstance(item, dict) else ""
+        icon = str(item.get("stream_icon") or "") if isinstance(item, dict) else ""
+        try:
+            if shutil.disk_usage(self.rec.directory()).free < recording.DISK_FLOOR:
+                raise OSError("too little room in the recordings folder")
+            path = self.rec.build_path(name, channel=channel)
+        except OSError as e:
+            log.warning("clip: no file in the recordings folder: %s", e)
+            self._clip_failed()
+            return
+        ff = self.rec.ffmpeg() or ""
+        rec = self.rec
+
+        def job() -> str:
+            if dvr_clip.save(store, path, until) <= 0:
+                raise OSError("nothing written")
+            if not private:
+                rec.write_info(path, name, "", icon=icon, channel=channel,
+                               start=until - dvr_clip.CLIP_S)
+            if not ff:
+                return path
+            return rec_mp4.remux(path, ff).path
+
+        def failed(err) -> None:
+            log.warning("clip: not saved: %s", err)
+            try:
+                if os.path.isfile(path) and os.path.getsize(path) == 0:
+                    os.remove(path)
+            except OSError:
+                pass
+            self._clip_failed()
+        run_async(self.pool, job, self._clip_saved, failed)
+
+    def _clip_saved(self, path: str) -> None:
+        folder = os.path.dirname(path)
+        log.info("clip saved (%s)", os.path.splitext(path)[1].lstrip(".") or "file")
+        p = getattr(self, "player", None)
+        if p is not None and p.current_url:
+            p.show_number_entry(tr("clip_saved"), SAVED_MS)
+        self._show_action_toast(tr("clip_saved_in", folder=os.path.basename(folder) or folder), 0,
+                                lambda: open_folder(folder), label=tr("btn_open_folder"),
+                                key="clip")
+        reload = getattr(self, "_rec_reload", None)
+        if callable(reload):
+            reload()
+
+    def _clip_failed(self) -> None:
+        p = getattr(self, "player", None)
+        if p is not None and p.current_url:
+            p.show_number_entry(tr("clip_failed"), 3000)
+        else:
+            self._flash_status(tr("clip_failed"))
 
     # -- the sound output --------------------------------------------------------------
 

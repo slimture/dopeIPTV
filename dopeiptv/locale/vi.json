@@ -3688,5 +3688,14 @@
   "skip_recap": "Bỏ qua phần tóm tắt",
   "skip_credits": "Bỏ qua phần giới thiệu cuối",
   "setting_skip_intro": "Hiện nút Bỏ qua phần mở đầu",
-  "setting_skip_intro_hint": "Trên phần mở đầu, phần tóm tắt hoặc phần giới thiệu cuối của phim hay tập phim - nơi máy chủ đa phương tiện hoặc các chương của tệp đánh dấu chúng - một nút sẽ nhảy tới cuối phần đó. Không bao giờ tự động bỏ qua."
+  "setting_skip_intro_hint": "Trên phần mở đầu, phần tóm tắt hoặc phần giới thiệu cuối của phim hay tập phim - nơi máy chủ đa phương tiện hoặc các chương của tệp đánh dấu chúng - một nút sẽ nhảy tới cuối phần đó. Không bao giờ tự động bỏ qua.",
+  "clip_save": "Lưu 30 giây vừa qua",
+  "sc_clip": "Lưu 30 giây vừa qua của kênh trực tiếp",
+  "clip_name": "{title} - đoạn trích",
+  "clip_name_private": "Đoạn trích",
+  "clip_saved": "Đã lưu đoạn trích",
+  "clip_saved_in": "Đã lưu 30 giây vừa qua vào {folder}",
+  "clip_failed": "Không thể lưu đoạn trích",
+  "clip_private_title": "Lưu đoạn trích khi đang xem riêng tư?",
+  "clip_private_body": "Bạn đang xem riêng tư. Đoạn trích được lưu trong thư mục ghi hình và vẫn ở đó sau khi chế độ xem riêng tư kết thúc - không có tiêu đề hay tên kênh trong tên tệp."
 }

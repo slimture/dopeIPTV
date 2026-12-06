@@ -3064,6 +3064,16 @@ _STRINGS: dict[str, dict[str, str]] = {
     "chapter_n": {"en": "Chapter {n}"},
     "sc_chapter_prev": {"en": "Previous chapter"},
     "sc_chapter_next": {"en": "Next chapter"},
+    # The last 30 seconds as a clip (media/clip.py, core/dvr_clip.py)
+    "clip_save": {"en": "Save the last 30 seconds"},
+    "sc_clip": {"en": "Save the last 30 seconds of a live channel"},
+    "clip_name": {"en": "{title} - clip"},
+    "clip_name_private": {"en": "Clip"},
+    "clip_saved": {"en": "Clip saved"},
+    "clip_saved_in": {"en": "The last 30 seconds saved in {folder}"},
+    "clip_failed": {"en": "The clip could not be saved"},
+    "clip_private_title": {"en": "Save a clip while watching privately?"},
+    "clip_private_body": {"en": "You are watching privately. The clip is saved in your recordings folder and stays there after private viewing ends - named without the title or the channel."},
     # Skip intro (media/skip_intro.py, core/skip_marks.py)
     "skip_intro": {"en": "Skip intro"},
     "skip_recap": {"en": "Skip recap"},
