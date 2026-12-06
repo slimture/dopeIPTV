@@ -35,8 +35,11 @@ With a sync code it keeps the household's sources and settings in step
 (services/server_sync.py: at the start and every half hour, on a thread of
 its own; not in ``--standby``, nor while the app's window runs), and a code
 ``dopeiptv --pair`` stored in another process is taken up at its next look.
-``--pair`` itself - from a terminal, where a computer without a window
-gets its sources - is dopeiptv/terminal.py's, after the same start's steps.
+``--pair`` and ``--restore <file>`` - from a terminal, where a computer
+without a window gets its sources - are dopeiptv/terminal.py's, after the
+same start's steps.
+A restore that waits (core/backup.stage) is put in place as it starts,
+before anything reads the settings, unless the app's window runs.
 """
 from __future__ import annotations
 
@@ -53,7 +56,7 @@ from .core.log import configure_logging, log, register_secrets
 #: The terminal's commands (dopeiptv/terminal.py), started after the
 #: start's own steps; launcher.py and dopeiptv.py come here for them as for
 #: --server (core/commands.WITHOUT_WINDOW).
-TERMINAL = ("--pair",)
+TERMINAL = ("--pair", "--restore")
 
 
 class HeadlessHost:
@@ -279,6 +282,29 @@ def standby_look(recorder: Any, lifetime: Any, clock: Any = None) -> bool:
     return False
 
 
+def restore_at_start(settings: Any) -> bool | None:
+    """A restore that waits (core/backup.stage: the window's, or one put
+    there while a server ran) put in place now, before anything reads the
+    settings - unless the app's window runs: it holds its stores in memory
+    and would write them over it, and puts it in place itself as it starts
+    again. None when none was put in place, else whether it went in."""
+    from .core import backup, rec_claims
+    if not os.path.exists(backup.pending_path()):
+        return None
+    claims = rec_claims.for_settings(settings, rec_claims.SERVER)
+    try:
+        window = claims is None or claims.present(rec_claims.WINDOW)
+    except OSError:
+        window = True
+    if window:
+        log.info("restore: a backup waits - the app's window runs (or may: not known), "
+                 "so it is put in place as that starts again")
+        return None
+    ok = backup.put_back_waiting()
+    settings.sync()
+    return ok
+
+
 def _arg(argv: list[str], name: str) -> str | None:
     if name in argv:
         i = argv.index(name)
@@ -344,6 +370,8 @@ def main(argv: list[str] | None = None) -> int:
                       "settings to a drive that keeps permissions, or start once with "
                       "--settings-not-private to go on with it as it is", path)
         return 2
+    if not terminal:
+        restore_at_start(settings)
     from .core import nerd
     from .i18n import set_language
     set_language(str(settings.value("language", "en") or "en"))

@@ -3560,5 +3560,9 @@
   "cli_joined": "Đã tham gia. Máy chủ hiện có {n} nguồn:",
   "cli_joined_one": "Đã tham gia. Máy chủ hiện có 1 nguồn:",
   "cli_joined_none": "Đã tham gia – nhưng bản sao đồng bộ không có nguồn nào. Trên một máy tính đang đồng bộ, bật \"Danh sách phát\" trong Cài đặt → Đồng bộ giữa các máy tính: máy chủ sẽ nhận chúng trong vòng nửa giờ.",
-  "cli_held_take": "Dùng chúng ngay bây giờ? Nếu không, chúng sẽ chờ và không được dùng."
+  "cli_held_take": "Dùng chúng ngay bây giờ? Nếu không, chúng sẽ chờ và không được dùng.",
+  "cli_restore_usage": "Hãy nêu tệp sao lưu: dopeiptv --restore <tệp>",
+  "cli_bring": "Mang mục này theo?",
+  "cli_restore_go": "Thay mọi thứ ở đây bằng bản sao lưu này?",
+  "cli_restore_staged": "Bản sao lưu sẽ được áp dụng vào lần tới máy chủ – hoặc cửa sổ dopeIPTV – khởi động: hãy khởi động lại ngay (trong Docker: docker restart dopeiptv)."
 }

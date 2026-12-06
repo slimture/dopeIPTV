@@ -3560,5 +3560,9 @@
   "cli_joined": "Katıldı. Sunucuda artık {n} kaynak var:",
   "cli_joined_one": "Katıldı. Sunucuda artık 1 kaynak var:",
   "cli_joined_none": "Katıldı – ama eşitlenen kopyada hiç kaynak yok. Eşitleyen bir bilgisayarda Ayarlar → Bilgisayarlar arasında eşitle altında \"Oynatma listeleri\"ni aç: sunucu onları yarım saat içinde alır.",
-  "cli_held_take": "Şimdi kullanılsın mı? Kullanılmazsa bekler ve kullanılmaz."
+  "cli_held_take": "Şimdi kullanılsın mı? Kullanılmazsa bekler ve kullanılmaz.",
+  "cli_restore_usage": "Yedek dosyasını belirt: dopeiptv --restore <dosya>",
+  "cli_bring": "Bu da getirilsin mi?",
+  "cli_restore_go": "Buradaki her şey bu yedekle değiştirilsin mi?",
+  "cli_restore_staged": "Yedek, sunucu – ya da dopeIPTV penceresi – bir sonraki açılışında yerine konur: şimdi yeniden başlat (Docker'da: docker restart dopeiptv)."
 }

@@ -70,8 +70,8 @@ def own_arguments(argv: list[str]) -> list[str]:
 
 
 #: What starts without a window (dopeiptv/headless.py): server mode, and the
-#: terminal's command that brings a source to it (dopeiptv/terminal.py).
-WITHOUT_WINDOW = ("--server", "--pair")
+#: terminal's commands that bring a source to it (dopeiptv/terminal.py).
+WITHOUT_WINDOW = ("--server", "--pair", "--restore")
 
 
 def without_window(argv: list[str]) -> bool:

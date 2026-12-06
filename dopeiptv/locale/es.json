@@ -3560,5 +3560,9 @@
   "cli_joined": "Unido. El servidor tiene ahora {n} fuentes:",
   "cli_joined_one": "Unido. El servidor tiene ahora 1 fuente:",
   "cli_joined_none": "Unido, pero la copia sincronizada no tiene fuentes. En un ordenador que sincronice, activa «Listas de reproducción» en Ajustes → Sincronizar entre ordenadores: el servidor las tomará en menos de media hora.",
-  "cli_held_take": "¿Usarlos ahora? Si no, esperan y no se usan."
+  "cli_held_take": "¿Usarlos ahora? Si no, esperan y no se usan.",
+  "cli_restore_usage": "Indica el archivo de la copia de seguridad: dopeiptv --restore <archivo>",
+  "cli_bring": "¿Traer esto?",
+  "cli_restore_go": "¿Sustituir todo lo de aquí por esta copia de seguridad?",
+  "cli_restore_staged": "La copia de seguridad se pondrá en su sitio la próxima vez que se inicie el servidor (o la ventana de dopeIPTV): reinícialo ahora (en Docker: docker restart dopeiptv)."
 }

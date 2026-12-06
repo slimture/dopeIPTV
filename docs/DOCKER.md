@@ -56,14 +56,26 @@ network in the clear:
   only once you type yes. From then on the server keeps them in step by
   itself, at its start and every half hour - no restart needed.
 - **A backup** - make one in the app (Settings > Privacy and data), put the
-  file in the config folder and restart the container; the server reads it
-  once, as a restore in the app would, and asks its password on the page if
-  it has one. Nothing of it goes to the internet.
+  file in the config folder (`/srv/dopeiptv/config` above), then:
+
+  ```sh
+  docker exec -it dopeiptv /opt/dopeiptv/dopeiptv --restore /config/<its name>
+  ```
+
+  It asks for the backup's password, if it has one, without showing it;
+  shows what the backup holds, and asks about each thing in it that runs a
+  program, lets other devices in or sends your connections elsewhere (a
+  command after a recording, server mode's channels for adults, other
+  networks, a sync code, a source's proxy...) - each comes only if you type
+  yes. Then it puts the backup back over everything, as the app's Replace
+  everything does. The running server holds its recordings in memory, so
+  the backup goes in place when it starts again: `docker restart dopeiptv`.
+  Nothing of it goes to the internet.
 
 Why a terminal and not the server's page: the page is plain http on your
-home network, so a code typed there would cross it readable by anyone who
-listens; and a code in the command line would be readable by every account
-on the machine (`ps`). Typed into `docker exec -it`, it goes from your
+home network, so a code or a password typed there would cross it readable
+by anyone who listens; and one in the command line would be readable by
+every account on the machine (`ps`). Typed into `docker exec -it`, it goes from your
 keyboard to the app and nowhere else - never into a log.
 
 ## The folders

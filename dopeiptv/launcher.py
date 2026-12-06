@@ -1,7 +1,7 @@
 """The ``dopeiptv`` command an installed package runs (pyproject's script):
 the window, or - with ``--server`` - server mode without one, which must
-not import a widget (dopeiptv/headless.py); ``--pair`` the same way, from a
-terminal (dopeiptv/terminal.py). dopeiptv.py does the same for a checkout
+not import a widget (dopeiptv/headless.py); ``--pair`` and ``--restore`` the
+same way, from a terminal (dopeiptv/terminal.py). dopeiptv.py does the same for a checkout
 and the frozen builds. A start by a dopeiptv:// link reads the link and
 nothing after it (core/commands.own_arguments): no link starts server mode
 or a terminal's command."""

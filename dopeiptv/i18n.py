@@ -2676,6 +2676,11 @@ _STRINGS: dict[str, dict[str, str]] = {
     "cli_joined_one": {"en": "Joined. The server has 1 source now:"},
     "cli_joined_none": {"en": "Joined - but the synced copy holds no sources. On a computer that syncs, turn on Playlists under Settings → Sync between computers: the server takes them within half an hour."},
     "cli_held_take": {"en": "Use them now? If not, they wait and are not used."},
+    # dopeiptv --restore <file> on a terminal (dopeiptv/terminal.py).
+    "cli_restore_usage": {"en": "Name the backup file: dopeiptv --restore <file>"},
+    "cli_bring": {"en": "Bring this one?"},
+    "cli_restore_go": {"en": "Replace everything here with this backup?"},
+    "cli_restore_staged": {"en": "The backup goes in place the next time the server - or dopeIPTV's window - starts: restart it now (in Docker: docker restart dopeiptv)."},
     "sync_joined_saved": {"en": "Joined - the synced copy was last saved {when}."},
     "sync_held": {"en": "Sync brought new connection settings for {name}: {what}. They change where the streams go and are not in use until you say so."},
     "sync_held_review": {"en": "Review"},

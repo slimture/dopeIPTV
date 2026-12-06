@@ -3560,5 +3560,9 @@
   "cli_joined": "C'est fait. Le serveur a maintenant {n} sources :",
   "cli_joined_one": "C'est fait. Le serveur a maintenant 1 source :",
   "cli_joined_none": "C'est fait – mais la copie synchronisée ne contient aucune source. Sur un ordinateur qui synchronise, active « Listes de lecture » dans Paramètres → Synchroniser entre ordinateurs : le serveur les prendra dans la demi-heure.",
-  "cli_held_take": "Les utiliser maintenant ? Sinon, ils attendent et ne servent pas."
+  "cli_held_take": "Les utiliser maintenant ? Sinon, ils attendent et ne servent pas.",
+  "cli_restore_usage": "Indique le fichier de sauvegarde : dopeiptv --restore <fichier>",
+  "cli_bring": "Le reprendre ?",
+  "cli_restore_go": "Tout remplacer ici par cette sauvegarde ?",
+  "cli_restore_staged": "La sauvegarde sera mise en place au prochain démarrage du serveur – ou de la fenêtre de dopeIPTV : redémarre-le maintenant (dans Docker : docker restart dopeiptv)."
 }

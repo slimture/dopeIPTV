@@ -1,7 +1,7 @@
-"""``dopeiptv --pair``: a source brought to a computer without a window - a
-NAS, a container, a server in a cupboard - from its terminal (headless.py
-runs it after the start's own steps: the settings this user's alone, the
-build's verdict asked for).
+"""``dopeiptv --pair`` and ``dopeiptv --restore <file>``: a source brought to
+a computer without a window - a NAS, a container, a server in a cupboard -
+from its terminal (headless.py runs them after the start's own steps: the
+settings this user's alone, the build's verdict asked for).
 
 It asks for the short code another computer shows under Settings > Sync
 between computers > Add another computer (core/sync_pair.py) - or the long
@@ -20,7 +20,26 @@ address rewrite...) are shown and taken only with a typed yes; otherwise
 they wait, as a running server leaves them. A running ``dopeiptv
 --server`` takes the code up at its next look and keeps in step.
 
-Every word from outside - a source's name, a value sync brought - is shown
+``--restore`` reads a backup (core/backup.read_any) - in Docker a file the
+person put in /config -, asks for its password without echo when it has
+one (getpass) and opens it as the window does (Locked.unlock: a wrong
+password asked again, a file that is no backup said why), shows what it
+holds and what it leaves as it is here (core/restore_words, the window's
+words), and each risky thing it would bring - a command after a recording,
+server mode's adult channels, other networks, a sync code, a source's
+proxy... (core/backup.risky_choices) - is brought only with a typed yes,
+none by default (backup.without). Then, asked once more, it goes back over
+everything here, as the window's "Replace everything" does: at once when
+neither a ``dopeiptv --server`` nor the app's window runs on this computer
+- else it is staged (backup.stage) and goes in place as either starts next
+(core/backup.put_back_waiting, before anything reads the settings): a
+running server or window holds its recordings and stores in memory and
+would write them over a restore made under it. Either way sync, if it is
+on, joins again as a new computer (core/sync.rejoin). Nothing of the
+backup goes to the internet.
+
+Every word from outside - a source's name, a value sync brought, a
+backup's settings - is shown
 with its control characters escaped (``printable``): a name that carries a
 terminal's escape sequence moves no cursor and colours nothing.
 """
@@ -39,6 +58,7 @@ from .i18n import tr
 
 #: The commands this module answers (headless.py starts them).
 PAIR = "--pair"
+RESTORE = "--restore"
 
 
 class Console:
@@ -256,9 +276,127 @@ def _held(settings: Any, lock: Any, state: Any, console: Console) -> None:
         settings.sync()
 
 
+def others_run(settings: Any) -> bool:
+    """Whether a ``dopeiptv --server`` or the app's window runs on this
+    computer (their presence among the recordings' claims) - True when that
+    cannot be known: a restore then waits for their next start."""
+    from .core import rec_claims
+    claims = rec_claims.for_settings(settings, rec_claims.SERVER)
+    if claims is None:
+        return True
+    try:
+        return claims.present(rec_claims.SERVER) or claims.present(rec_claims.WINDOW)
+    except OSError:
+        return True
+
+
+def _when(created: str) -> str:
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(created).astimezone().strftime("%Y-%m-%d %H:%M")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return printable(created) or "?"
+
+
+def _unlock(locked: Any, console: Console) -> Any:
+    """A backup with a password opened with the one typed, without its
+    echo; a wrong one - or a changed file, never told apart - said and asked
+    again. None when none was typed or what it opened is no backup."""
+    from .core import backup, restore_words
+    console.say(tr("restore_pw_ask"))
+    while True:
+        password = console.secret(tr("login_password") + ": ")
+        if not password:
+            console.say(tr("cli_nothing_changed"))
+            return None
+        console.say(tr("restore_unlocking"))
+        try:
+            return locked.unlock(password)
+        except backup.BackupError as e:
+            if e.reason != "password":
+                log.warning("restore: what the password opened is refused (%s)", e.reason)
+                console.say(restore_words.refusal(e.reason, e.detail))
+                return None
+            log.info("restore: the password did not open the backup")
+            console.say(tr("restore_pw_wrong"))
+        finally:
+            password = None
+
+
+def restore(settings: Any, console: Console, file: str | None, *, others: bool | None = None,
+            pending: str | None = None, state: Path | None = None,
+            stores: Any = None) -> int:
+    """``dopeiptv --restore <file>``: the backup in *file* put back over
+    everything here. 0 when it is in place or waits for the next start, 1
+    when not (said why), 2 for no file named. *others*: whether a server or
+    the window runs (asked of the claims when None); *pending*, *state*,
+    *stores*: the tests' stand-ins for the waiting file, sync's state and the
+    settings files."""
+    from .core import backup, restore_words, sync
+    if not file:
+        console.say(tr("cli_restore_usage"))
+        return 2
+    try:
+        got = backup.read_any(file)
+    except backup.BackupError as e:
+        log.warning("restore: %s", e)
+        console.say(restore_words.refusal(e.reason, e.detail))
+        return 1
+    b = _unlock(got, console) if isinstance(got, backup.Locked) else got
+    if b is None:
+        return 1
+    if not backup.replaceable(b):
+        console.say(tr("restore_cannot_replace"))
+        return 1
+    console.say(tr("restore_made", version=printable(b.app_version or "?"),
+                   date=_when(b.created)))
+    console.say(tr("restore_holds"))
+    for line in restore_words.holds(backup.summary(b)):
+        console.say("  • " + line)
+    syncing = sync.code_of(settings) is not None
+    for note in restore_words.notes(b, len(backup.missing_paths(b)), syncing):
+        console.say(note)
+    # What runs something, lets others in or sends the connections
+    # elsewhere: each asked on its own, none brought unless yes is typed.
+    lines = restore_words.risky_lines([(k, printable(v)) for k, v in backup.risky(b)],
+                                      [(printable(n), keys) for n, keys in backup.risky_sources(b)])
+    choices = backup.risky_choices(b)
+    take: list[str] = []
+    if lines and len(lines) == len(choices):
+        console.say()
+        console.say(tr("restore_risky"))
+        for key, line in zip(choices, lines, strict=True):
+            console.say("  • " + line)
+            if yes(console, tr("cli_bring")):
+                take.append(key)
+    b = backup.without(b, take)
+    if not yes(console, tr("cli_restore_go")):
+        console.say(tr("cli_nothing_changed"))
+        return 1
+    try:
+        path = backup.stage(b, pending)
+    except (OSError, ValueError) as e:
+        log.warning("restore: not staged: %s", e)
+        console.say(tr("pl_export_failed", error=e))
+        return 1
+    if others if others is not None else others_run(settings):
+        console.say(tr("cli_restore_staged"))
+        return 0
+    ok = backup.put_back_waiting(path, state, stores)
+    settings.sync()
+    if not ok:
+        console.say(tr("restore_invalid"))
+        return 1
+    console.say(tr("restore_done_start"))
+    return 0
+
+
 def main(argv: list[str], settings: Any, lock: Any = None,
          console: Console | None = None) -> int:
     """The command *argv* asks for, on the settings the start opened."""
     console = console or Console()
     lock = lock if lock is not None else threading.RLock()
+    if RESTORE in argv:
+        i = argv.index(RESTORE)
+        return restore(settings, console, argv[i + 1] if i + 1 < len(argv) else None)
     return pair(settings, lock, console)

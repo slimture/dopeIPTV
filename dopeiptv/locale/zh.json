@@ -3560,5 +3560,9 @@
   "cli_joined": "已加入。服务器现在有 {n} 个来源：",
   "cli_joined_one": "已加入。服务器现在有 1 个来源：",
   "cli_joined_none": "已加入——但同步的副本里没有任何来源。在一台正在同步的电脑上，打开 设置 → 在电脑之间同步 中的“播放列表”：服务器会在半小时内取得它们。",
-  "cli_held_take": "现在使用它们吗？如果不用，它们会保留等待，不会被使用。"
+  "cli_held_take": "现在使用它们吗？如果不用，它们会保留等待，不会被使用。",
+  "cli_restore_usage": "请指定备份文件：dopeiptv --restore <文件>",
+  "cli_bring": "带上这一项吗？",
+  "cli_restore_go": "用这份备份替换这里的一切吗？",
+  "cli_restore_staged": "备份将在服务器（或 dopeIPTV 的窗口）下次启动时生效：请现在重启它（在 Docker 中：docker restart dopeiptv）。"
 }

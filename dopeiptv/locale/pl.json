@@ -3560,5 +3560,9 @@
   "cli_joined": "Dołączono. Źródła na serwerze ({n}):",
   "cli_joined_one": "Dołączono. Serwer ma teraz 1 źródło:",
   "cli_joined_none": "Dołączono – ale zsynchronizowana kopia nie zawiera źródeł. Na komputerze, który synchronizuje, włącz „Playlisty” w Ustawienia → Synchronizacja między komputerami: serwer pobierze je w ciągu pół godziny.",
-  "cli_held_take": "Użyć ich teraz? Jeśli nie, czekają i nie są używane."
+  "cli_held_take": "Użyć ich teraz? Jeśli nie, czekają i nie są używane.",
+  "cli_restore_usage": "Podaj plik kopii zapasowej: dopeiptv --restore <plik>",
+  "cli_bring": "Przenieść to?",
+  "cli_restore_go": "Zastąpić wszystko tutaj tą kopią zapasową?",
+  "cli_restore_staged": "Kopia zapasowa zostanie przywrócona przy następnym uruchomieniu serwera – lub okna dopeIPTV: uruchom go teraz ponownie (w Dockerze: docker restart dopeiptv)."
 }

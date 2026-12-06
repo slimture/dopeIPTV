@@ -3560,5 +3560,9 @@
   "cli_joined": "Pridruženo. Poslužitelj sada ima {n} izvora:",
   "cli_joined_one": "Pridruženo. Poslužitelj sada ima 1 izvor:",
   "cli_joined_none": "Pridruženo – ali sinkronizirana kopija nema izvora. Na računalu koje sinkronizira uključi „Popisi” pod Postavke → Sinkronizacija među računalima: poslužitelj će ih preuzeti unutar pola sata.",
-  "cli_held_take": "Upotrijebiti ih sada? Ako ne, čekaju i ne koriste se."
+  "cli_held_take": "Upotrijebiti ih sada? Ako ne, čekaju i ne koriste se.",
+  "cli_restore_usage": "Navedi datoteku sigurnosne kopije: dopeiptv --restore <datoteka>",
+  "cli_bring": "Donijeti i ovo?",
+  "cli_restore_go": "Zamijeniti sve ovdje ovom sigurnosnom kopijom?",
+  "cli_restore_staged": "Sigurnosna kopija stupa na mjesto kad se poslužitelj – ili prozor dopeIPTV-a – sljedeći put pokrene: ponovno ga pokreni sada (u Dockeru: docker restart dopeiptv)."
 }

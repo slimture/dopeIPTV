@@ -3560,5 +3560,9 @@
   "cli_joined": "Meegedaan. De server heeft nu {n} bronnen:",
   "cli_joined_one": "Meegedaan. De server heeft nu 1 bron:",
   "cli_joined_none": "Meegedaan – maar de gesynchroniseerde kopie bevat geen bronnen. Zet op een computer die synchroniseert 'Afspeellijsten' aan onder Instellingen → Synchroniseren tussen computers: de server neemt ze binnen een half uur over.",
-  "cli_held_take": "Nu gebruiken? Zo niet, dan wachten ze en worden ze niet gebruikt."
+  "cli_held_take": "Nu gebruiken? Zo niet, dan wachten ze en worden ze niet gebruikt.",
+  "cli_restore_usage": "Geef het back-upbestand op: dopeiptv --restore <bestand>",
+  "cli_bring": "Deze meenemen?",
+  "cli_restore_go": "Alles hier vervangen door deze back-up?",
+  "cli_restore_staged": "De back-up wordt teruggezet zodra de server – of het venster van dopeIPTV – de volgende keer start: start hem nu opnieuw (in Docker: docker restart dopeiptv)."
 }

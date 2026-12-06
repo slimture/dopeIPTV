@@ -407,19 +407,10 @@ def _put_restore_in_place() -> bool | None:
     other computers' newer data."""
     try:
         from .core import backup
-        ok = backup.apply_pending()
+        return backup.put_back_waiting()
     except Exception as e:
         log.warning("restore: not put in place: %s", e)
         return None
-    if ok:
-        try:
-            from .core import sync
-            from .ui.mw_sync import state_path
-            if sync.rejoin(state_path()):
-                log.info("restore: sync joins again as this computer's first round")
-        except Exception as e:
-            log.warning("restore: sync state not reset: %s", e)
-    return ok
 
 
 def _move_m3u_ids(settings, store) -> None:

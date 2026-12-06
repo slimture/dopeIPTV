@@ -1720,3 +1720,28 @@ def apply_pending(stores: Mapping[str, Settings | None] | None = None,
     except OSError as e:
         log.warning("restore: the waiting backup stays (%s)", e)
     return ok
+
+
+def put_back_waiting(path: str | None = None, state: Any = None,
+                     stores: Mapping[str, Settings | None] | None = None) -> bool | None:
+    """A restore stage() left put in place (apply_pending, into *stores* -
+    the app's own files by default) - by the window's start and ``dopeiptv
+    --server``'s, before anything reads the settings, and by ``dopeiptv
+    --restore`` when neither runs - and, once it went in, sync joins again
+    as this computer's first round (core/sync.rejoin; *state*: its state
+    file, else the one beside the settings): the older backup never removes
+    or overwrites what the other computers changed since. None when none
+    waited, else whether it went in. Never raises."""
+    try:
+        ok = apply_pending(stores, path=path)
+    except Exception as e:
+        log.warning("restore: not put in place: %s", e)
+        return None
+    if ok:
+        try:
+            from . import sync
+            if sync.rejoin(state if state is not None else sync.state_path()):
+                log.info("restore: sync joins again as this computer's first round")
+        except Exception as e:
+            log.warning("restore: sync state not reset: %s", e)
+    return ok

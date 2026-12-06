@@ -3560,5 +3560,9 @@
   "cli_joined": "Fatto. Ora il server ha {n} sorgenti:",
   "cli_joined_one": "Fatto. Ora il server ha 1 sorgente:",
   "cli_joined_none": "Fatto, ma la copia sincronizzata non contiene sorgenti. Su un computer che sincronizza, attiva «Playlist» in Impostazioni → Sincronizza tra computer: il server le prende entro mezz'ora.",
-  "cli_held_take": "Usarle adesso? Altrimenti restano in attesa e non vengono usate."
+  "cli_held_take": "Usarle adesso? Altrimenti restano in attesa e non vengono usate.",
+  "cli_restore_usage": "Indica il file del backup: dopeiptv --restore <file>",
+  "cli_bring": "Portare anche questo?",
+  "cli_restore_go": "Sostituire tutto qui con questo backup?",
+  "cli_restore_staged": "Il backup va al suo posto al prossimo avvio del server (o della finestra di dopeIPTV): riavvialo adesso (in Docker: docker restart dopeiptv)."
 }

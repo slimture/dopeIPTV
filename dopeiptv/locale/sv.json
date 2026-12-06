@@ -3560,5 +3560,9 @@
   "cli_joined": "Klart. Servern har nu {n} källor:",
   "cli_joined_one": "Klart. Servern har nu 1 källa:",
   "cli_joined_none": "Klart – men den synkade kopian innehåller inga källor. Slå på ”Spellistor” under Inställningar → Synka mellan datorer på en dator som synkar: servern tar dem inom en halvtimme.",
-  "cli_held_take": "Använda dem nu? Annars väntar de och används inte."
+  "cli_held_take": "Använda dem nu? Annars väntar de och används inte.",
+  "cli_restore_usage": "Ange säkerhetskopians fil: dopeiptv --restore <fil>",
+  "cli_bring": "Ta med den här?",
+  "cli_restore_go": "Ersätta allt här med den här säkerhetskopian?",
+  "cli_restore_staged": "Säkerhetskopian läggs på plats nästa gång servern – eller dopeIPTV:s fönster – startar: starta om den nu (i Docker: docker restart dopeiptv)."
 }

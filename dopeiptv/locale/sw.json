@@ -3560,5 +3560,9 @@
   "cli_joined": "Umejiunga. Seva sasa ina vyanzo {n}:",
   "cli_joined_one": "Umejiunga. Seva sasa ina chanzo 1:",
   "cli_joined_none": "Umejiunga – lakini nakala iliyosawazishwa haina vyanzo. Kwenye kompyuta inayosawazisha, washa \"Orodha za kucheza\" kwenye Mipangilio → Sawazisha kati ya kompyuta: seva itavichukua ndani ya nusu saa.",
-  "cli_held_take": "Uvitumie sasa? Usipovitumia, vinasubiri na havitumiki."
+  "cli_held_take": "Uvitumie sasa? Usipovitumia, vinasubiri na havitumiki.",
+  "cli_restore_usage": "Taja faili ya nakala rudufu: dopeiptv --restore <faili>",
+  "cli_bring": "Ulete hiki?",
+  "cli_restore_go": "Badilisha kila kitu hapa kwa nakala rudufu hii?",
+  "cli_restore_staged": "Nakala rudufu itawekwa mahali pake wakati ujao seva – au dirisha la dopeIPTV – litakapoanza: iwashe upya sasa (kwenye Docker: docker restart dopeiptv)."
 }

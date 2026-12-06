@@ -3560,5 +3560,9 @@
   "cli_joined": "Bergabung. Server kini punya {n} sumber:",
   "cli_joined_one": "Bergabung. Server kini punya 1 sumber:",
   "cli_joined_none": "Bergabung – tetapi salinan sinkron tidak berisi sumber. Di komputer yang menyinkronkan, nyalakan \"Daftar putar\" di Pengaturan → Sinkronkan antarkomputer: server mengambilnya dalam setengah jam.",
-  "cli_held_take": "Gunakan sekarang? Jika tidak, pengaturan itu menunggu dan tidak dipakai."
+  "cli_held_take": "Gunakan sekarang? Jika tidak, pengaturan itu menunggu dan tidak dipakai.",
+  "cli_restore_usage": "Sebutkan berkas cadangannya: dopeiptv --restore <berkas>",
+  "cli_bring": "Bawa yang ini?",
+  "cli_restore_go": "Ganti semua yang ada di sini dengan cadangan ini?",
+  "cli_restore_staged": "Cadangan dipasang saat server – atau jendela dopeIPTV – mulai lagi berikutnya: mulai ulang sekarang (di Docker: docker restart dopeiptv)."
 }

@@ -3560,5 +3560,9 @@
   "cli_joined": "참여했습니다. 이제 서버에 소스가 {n}개 있습니다:",
   "cli_joined_one": "참여했습니다. 이제 서버에 소스가 1개 있습니다:",
   "cli_joined_none": "참여했지만 동기화된 사본에 소스가 없습니다. 동기화하는 컴퓨터에서 설정 → 컴퓨터 간 동기화의 '재생 목록'을 켜세요. 30분 안에 서버가 가져옵니다.",
-  "cli_held_take": "지금 사용할까요? 아니면 대기한 채 사용되지 않습니다."
+  "cli_held_take": "지금 사용할까요? 아니면 대기한 채 사용되지 않습니다.",
+  "cli_restore_usage": "백업 파일을 지정하세요: dopeiptv --restore <파일>",
+  "cli_bring": "이것도 가져올까요?",
+  "cli_restore_go": "여기 있는 모든 것을 이 백업으로 바꿀까요?",
+  "cli_restore_staged": "백업은 다음에 서버(또는 dopeIPTV 창)가 시작될 때 적용됩니다. 지금 다시 시작하세요(Docker에서는 docker restart dopeiptv)."
 }
