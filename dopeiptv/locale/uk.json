@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "Коли запис завершено",
   "nerd_rec_post": "Команда",
   "nerd_rec_post_hint": "Запускається сама після кожного запису, напр. comskip \"{path}\". Також: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "Їх не читає жодна оболонка, якщо ви самі її не напишете: у sh -c '… {title}' назва читається як код оболонки.",
   "nerd_applies_rec": "Діє з наступного запису.",
   "nerd_ck_title_tpl": "Шаблон імені файлу",
   "nerd_ck_title_recdir": "Тека записів",

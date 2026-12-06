@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "录像完成时",
   "nerd_rec_post": "命令",
   "nerd_rec_post_hint": "每次录像后单独运行，例如 comskip \"{path}\"。还有：{title} {channel} {folder} {file}。",
+  "nerd_rec_post_shell": "除非你自己写一个 shell，否则不会经过任何 shell：在 sh -c '… {title}' 中，标题会被当作 shell 代码读取。",
   "nerd_applies_rec": "从下一次录像开始生效。",
   "nerd_ck_title_tpl": "文件名模板",
   "nerd_ck_title_recdir": "录像文件夹",

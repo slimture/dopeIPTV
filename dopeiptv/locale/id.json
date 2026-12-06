@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "Saat rekaman selesai",
   "nerd_rec_post": "Perintah",
   "nerd_rec_post_hint": "Berjalan sendiri setelah tiap rekaman, mis. comskip \"{path}\". Juga: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "Tidak ada shell yang membacanya kecuali Anda menulisnya sendiri: dalam sh -c '… {title}' judul dibaca sebagai kode shell.",
   "nerd_applies_rec": "Berlaku mulai rekaman berikutnya.",
   "nerd_ck_title_tpl": "Templat nama file",
   "nerd_ck_title_recdir": "Folder rekaman",

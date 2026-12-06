@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "Rekodi ikimalizika",
   "nerd_rec_post": "Amri",
   "nerd_rec_post_hint": "Huendeshwa yenyewe baada ya kila rekodi, k.m. comskip \"{path}\". Pia: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "Hakuna shell inayozisoma isipokuwa uandike moja: ndani ya sh -c '… {title}' kichwa husomwa kama msimbo wa shell.",
   "nerd_applies_rec": "Inaanza kufanya kazi kuanzia rekodi inayofuata.",
   "nerd_ck_title_tpl": "Kiolezo cha jina la faili",
   "nerd_ck_title_recdir": "Folda ya rekodi",

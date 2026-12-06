@@ -1052,7 +1052,8 @@ def _build_recordings(ctx: _Ctx) -> Callable[[], dict[str, str]]:
         return (lambda: rec_extras.check_post(cmd)) if cmd else None
     post_line = check(post_job, tr("nerd_ck_title_post"), test=True,
                       test_text=tr("nerd_ck_test_post"))
-    c.row(tr("nerd_rec_post"), post, tr("nerd_rec_post_hint"), stretch_control=True,
+    c.row(tr("nerd_rec_post"), post, tr("nerd_rec_post_hint") + " " + tr("nerd_rec_post_shell"),
+          stretch_control=True,
           search="command script comskip post-processing after recording", below=post_line)
     c.note(tr("nerd_applies_rec"))
 

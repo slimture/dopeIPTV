@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "כשהקלטה מסתיימת",
   "nerd_rec_post": "פקודה",
   "nerd_rec_post_hint": "רצה לבדה אחרי כל הקלטה, למשל comskip \"{path}\". גם: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "שום shell לא קורא אותם, אלא אם כתבת אחד: ב-sh -c '… {title}' הכותרת נקראת כקוד shell.",
   "nerd_applies_rec": "נכנס לתוקף מההקלטה הבאה.",
   "nerd_ck_title_tpl": "תבנית שם קובץ",
   "nerd_ck_title_recdir": "תיקיית הקלטות",

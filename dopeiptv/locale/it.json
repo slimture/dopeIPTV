@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "Quando una registrazione è finita",
   "nerd_rec_post": "Comando",
   "nerd_rec_post_hint": "Parte da solo dopo ogni registrazione, ad es. comskip \"{path}\". Anche: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "Nessuna shell li legge, a meno che non ne scrivi una: in sh -c '… {title}' il titolo viene letto come codice shell.",
   "nerd_applies_rec": "Ha effetto dalla prossima registrazione.",
   "nerd_ck_title_tpl": "Modello del nome file",
   "nerd_ck_title_recdir": "Cartella delle registrazioni",

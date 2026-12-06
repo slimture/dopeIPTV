@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "Al terminar una grabación",
   "nerd_rec_post": "Comando",
   "nerd_rec_post_hint": "Se ejecuta por su cuenta tras cada grabación, p. ej. comskip \"{path}\". También: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "Ningún shell los lee salvo que escribas uno: en sh -c '… {title}' el título se lee como código de shell.",
   "nerd_applies_rec": "Surte efecto desde la próxima grabación.",
   "nerd_ck_title_tpl": "Plantilla de nombre de archivo",
   "nerd_ck_title_recdir": "Carpeta de grabaciones",

@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "عند انتهاء تسجيل",
   "nerd_rec_post": "الأمر",
   "nerd_rec_post_hint": "يعمل وحده بعد كل تسجيل، مثل comskip \"{path}\". وأيضًا: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "لا تقرؤها أي صدفة (shell) إلا إذا كتبت واحدة: في sh -c '… {title}' يُقرأ العنوان كشيفرة shell.",
   "nerd_applies_rec": "يسري من التسجيل التالي.",
   "nerd_ck_title_tpl": "قالب اسم الملف",
   "nerd_ck_title_recdir": "مجلد التسجيلات",

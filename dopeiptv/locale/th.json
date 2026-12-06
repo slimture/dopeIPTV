@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "เมื่อบันทึกเสร็จ",
   "nerd_rec_post": "คำสั่ง",
   "nerd_rec_post_hint": "ทำงานเองหลังการบันทึกแต่ละครั้ง เช่น comskip \"{path}\" รวมถึง: {title} {channel} {folder} {file}",
+  "nerd_rec_post_shell": "ไม่มีเชลล์ใดอ่านค่าเหล่านี้ เว้นแต่คุณจะเขียนเอง: ใน sh -c '… {title}' ชื่อจะถูกอ่านเป็นโค้ดเชลล์",
   "nerd_applies_rec": "มีผลตั้งแต่การบันทึกครั้งถัดไป",
   "nerd_ck_title_tpl": "แม่แบบชื่อไฟล์",
   "nerd_ck_title_recdir": "โฟลเดอร์บันทึก",

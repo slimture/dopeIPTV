@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "Bir kayıt bitince",
   "nerd_rec_post": "Komut",
   "nerd_rec_post_hint": "Her kayıttan sonra kendi başına çalışır, ör. comskip \"{path}\". Ayrıca: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "Siz yazmadıkça hiçbir kabuk bunları okumaz: sh -c '… {title}' içinde başlık kabuk kodu olarak okunur.",
   "nerd_applies_rec": "Bir sonraki kayıttan itibaren geçerli.",
   "nerd_ck_title_tpl": "Dosya adı şablonu",
   "nerd_ck_title_recdir": "Kayıt klasörü",

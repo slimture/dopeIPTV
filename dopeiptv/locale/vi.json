@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "Khi ghi hình xong",
   "nerd_rec_post": "Lệnh",
   "nerd_rec_post_hint": "Tự chạy sau mỗi bản ghi, ví dụ comskip \"{path}\". Ngoài ra: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "Không shell nào đọc chúng trừ khi bạn tự viết một shell: trong sh -c '… {title}' tiêu đề được đọc như mã shell.",
   "nerd_applies_rec": "Có hiệu lực từ bản ghi tiếp theo.",
   "nerd_ck_title_tpl": "Mẫu tên tệp",
   "nerd_ck_title_recdir": "Thư mục ghi hình",

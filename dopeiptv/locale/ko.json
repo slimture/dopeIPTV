@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "녹화가 끝나면",
   "nerd_rec_post": "명령",
   "nerd_rec_post_hint": "녹화마다 따로 실행됩니다(예: comskip \"{path}\"). 그 밖에: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "직접 쓰지 않는 한 셸은 이를 읽지 않습니다. sh -c '… {title}' 안에서는 제목이 셸 코드로 읽힙니다.",
   "nerd_applies_rec": "다음 녹화부터 적용됩니다.",
   "nerd_ck_title_tpl": "파일 이름 템플릿",
   "nerd_ck_title_recdir": "녹화 폴더",

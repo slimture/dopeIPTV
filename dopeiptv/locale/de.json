@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "Wenn eine Aufnahme fertig ist",
   "nerd_rec_post": "Befehl",
   "nerd_rec_post_hint": "Läuft nach jeder Aufnahme für sich, z. B. comskip \"{path}\". Auch: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "Keine Shell liest sie, außer du schreibst eine: In sh -c '… {title}' wird der Titel als Shell-Code gelesen.",
   "nerd_applies_rec": "Wirkt ab der nächsten Aufnahme.",
   "nerd_ck_title_tpl": "Vorlage für Dateinamen",
   "nerd_ck_title_recdir": "Aufnahmeordner",

@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "Als een opname klaar is",
   "nerd_rec_post": "Opdracht",
   "nerd_rec_post_hint": "Draait na elke opname op zichzelf, bijv. comskip \"{path}\". Ook: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "Geen shell leest ze, tenzij je er zelf een schrijft: in sh -c '… {title}' wordt de titel als shellcode gelezen.",
   "nerd_applies_rec": "Gaat in vanaf de volgende opname.",
   "nerd_ck_title_tpl": "Sjabloon voor bestandsnamen",
   "nerd_ck_title_recdir": "Opnamemap",

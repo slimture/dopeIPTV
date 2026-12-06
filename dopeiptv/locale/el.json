@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "Όταν τελειώνει μια εγγραφή",
   "nerd_rec_post": "Εντολή",
   "nerd_rec_post_hint": "Εκτελείται μόνη της μετά από κάθε εγγραφή, π.χ. comskip \"{path}\". Επίσης: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "Κανένα shell δεν τα διαβάζει, εκτός αν γράψετε ένα: στο sh -c '… {title}' ο τίτλος διαβάζεται ως κώδικας shell.",
   "nerd_applies_rec": "Ισχύει από την επόμενη εγγραφή.",
   "nerd_ck_title_tpl": "Πρότυπο ονόματος αρχείου",
   "nerd_ck_title_recdir": "Φάκελος εγγραφών",

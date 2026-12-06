@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "جب ریکارڈنگ مکمل ہو",
   "nerd_rec_post": "کمانڈ",
   "nerd_rec_post_hint": "ہر ریکارڈنگ کے بعد خود چلتی ہے، مثلاً comskip \"{path}\"۔ نیز: {title} {channel} {folder} {file}۔",
+  "nerd_rec_post_shell": "کوئی شیل انہیں نہیں پڑھتا جب تک آپ خود نہ لکھیں: sh -c '… {title}' میں عنوان شیل کوڈ کے طور پر پڑھا جاتا ہے۔",
   "nerd_applies_rec": "اگلی ریکارڈنگ سے لاگو ہوتا ہے۔",
   "nerd_ck_title_tpl": "فائل نام کا سانچہ",
   "nerd_ck_title_recdir": "ریکارڈنگ فولڈر",

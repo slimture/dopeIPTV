@@ -143,6 +143,28 @@ def test_placeholders_are_filled_per_argument_never_through_a_shell(tmp_path):
         rec_extras.post_argv('echo "unclosed', "/r/a.ts", "t")
 
 
+def test_a_title_filled_in_is_never_an_option_of_the_program():
+    """A guide's title that looks like an option (--script=..., /s on
+    Windows), filled into an argument the person wrote as none, starts
+    with a space; a file name made of one with ./ so it still names the
+    file beside {folder}. An option the person wrote stays theirs."""
+    post = rec_extras.post_argv
+    assert post("mpv {title}", "/rec/a.ts", "--script=/tmp/x.lua", windows=False) == \
+        ["mpv", " --script=/tmp/x.lua"]
+    assert post("notify-send {channel}{title}", "/rec/a.ts", "-u critical", "", windows=False) == \
+        ["notify-send", " -u critical"]
+    assert post("tool {folder} {file}", "/rec/--hint=x 2026.ts", "t", windows=False) == \
+        ["tool", "/rec", "./--hint=x 2026.ts"]
+    assert post("tool --name={title} -v {path}", "/rec/-a.ts", "-x", windows=False) == \
+        ["tool", "--name=-x", "-v", "/rec/-a.ts"]
+    assert post("tool {title}", "/rec/a.ts", "/s", windows=False) == ["tool", "/s"]
+    assert post(r"C:\tool.exe {title}", r"C:\rec\a.ts", "/s", windows=True) == [r"C:\tool.exe", " /s"]
+    assert post(r"C:\tool.exe {title}", r"C:\rec\a.ts", "Nyheterna", windows=True) == \
+        [r"C:\tool.exe", "Nyheterna"]
+    assert rec_extras.post_command(r"C:\x.bat {title}", r"C:\rec\a.ts", "-s", windows=True, env={}) == \
+        r'C:\x.bat " -s"'
+
+
 def test_the_command_runs_for_a_finished_recording(tmp_path):
     rec = tmp_path / "Nyheterna.ts"
     rec.write_bytes(b"\x47" * 188)

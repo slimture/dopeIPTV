@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "Kad snimka završi",
   "nerd_rec_post": "Naredba",
   "nerd_rec_post_hint": "Pokreće se sama nakon svake snimke, npr. comskip \"{path}\". Također: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "Nijedna ljuska (shell) ih ne čita, osim ako je sami napišete: u sh -c '… {title}' naslov se čita kao kôd ljuske.",
   "nerd_applies_rec": "Vrijedi od sljedeće snimke.",
   "nerd_ck_title_tpl": "Predložak naziva datoteke",
   "nerd_ck_title_recdir": "Mapa snimki",

@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "録画が終わったとき",
   "nerd_rec_post": "コマンド",
   "nerd_rec_post_hint": "録画のたびに単独で実行されます（例：comskip \"{path}\"）。ほかに：{title} {channel} {folder} {file}。",
+  "nerd_rec_post_shell": "自分で書かない限りシェルは使われません。sh -c '… {title}' ではタイトルがシェルのコードとして読まれます。",
   "nerd_applies_rec": "次の録画から反映されます。",
   "nerd_ck_title_tpl": "ファイル名のテンプレート",
   "nerd_ck_title_recdir": "録画フォルダー",

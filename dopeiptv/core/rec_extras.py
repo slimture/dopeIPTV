@@ -220,7 +220,26 @@ def post_argv(command: str, path: str, title: str, channel: str = "",
         title, channel = _words_for_cmd(title, env), _words_for_cmd(channel, env)
     values = fields(title, channel)
     values.update(path=path, folder=os.path.dirname(path), file=os.path.basename(path))
-    return [re.sub(r"\{(\w*)\}", lambda m: values.get(m.group(1), m.group(0)), a) for a in argv]
+    return [_not_an_option(a, re.sub(r"\{(\w*)\}", lambda m: values.get(m.group(1), m.group(0)), a),
+                           win)
+            for a in argv]
+
+
+def _not_an_option(written: str, arg: str, windows: bool) -> str:
+    """*arg* - the argument the person *written* became - never read as an
+    option where what they wrote is none: a guide's title such as
+    ``--script=/tmp/x.lua`` (or ``/s`` on Windows) filled into ``{title}``,
+    or a file name made of one into ``{file}``, would otherwise be an
+    option of their program. Such an argument starts with a space - what a
+    person reads unchanged, and no option to getopt, argparse, mpv or a
+    Windows program - or, where it starts with the file's name, with
+    ``./`` so it still names that file beside ``{folder}``."""
+    leads = ("-", "/") if windows else ("-",)
+    if not arg.startswith(leads) or written.startswith(leads):
+        return arg
+    if written.startswith("{file}") and arg.startswith("-"):
+        return (".\\" if windows else "./") + arg
+    return " " + arg
 
 
 def post_command(command: str, path: str, title: str, channel: str = "",

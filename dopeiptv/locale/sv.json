@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "När en inspelning är klar",
   "nerd_rec_post": "Kommando",
   "nerd_rec_post_hint": "Körs för sig efter varje inspelning, t.ex. comskip \"{path}\". Även: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "Inget skal läser dem om du inte skriver ett: i sh -c '… {title}' läses titeln som skalkod.",
   "nerd_applies_rec": "Gäller från nästa inspelning.",
   "nerd_ck_title_tpl": "Namnmall för filer",
   "nerd_ck_title_recdir": "Inspelningsmapp",

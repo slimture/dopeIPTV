@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "Gdy nagranie się skończy",
   "nerd_rec_post": "Polecenie",
   "nerd_rec_post_hint": "Uruchamia się samo po każdym nagraniu, np. comskip \"{path}\". Także: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "Żadna powłoka ich nie czyta, chyba że sam ją wpiszesz: w sh -c '… {title}' tytuł jest czytany jako kod powłoki.",
   "nerd_applies_rec": "Działa od następnego nagrania.",
   "nerd_ck_title_tpl": "Szablon nazwy pliku",
   "nerd_ck_title_recdir": "Folder nagrań",

@@ -2155,6 +2155,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "nerd_card_rec_after": {"en": "When a recording is done"},
     "nerd_rec_post": {"en": "Command"},
     "nerd_rec_post_hint": {"en": "Runs on its own after each recording, e.g. comskip \"{path}\". Also: {title} {channel} {folder} {file}."},
+    "nerd_rec_post_shell": {"en": "No shell reads them unless you write one: in sh -c '… {title}' the title is read as shell code."},
     "nerd_applies_rec": {"en": "Takes effect from the next recording."},
     "nerd_ck_title_tpl": {"en": "File name template"},
     "nerd_ck_title_recdir": {"en": "Recording folder"},

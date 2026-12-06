@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "जब रिकॉर्डिंग पूरी हो",
   "nerd_rec_post": "कमांड",
   "nerd_rec_post_hint": "हर रिकॉर्डिंग के बाद अपने आप चलती है, जैसे comskip \"{path}\"। ये भी: {title} {channel} {folder} {file}।",
+  "nerd_rec_post_shell": "कोई shell इन्हें नहीं पढ़ता, जब तक आप खुद न लिखें: sh -c '… {title}' में शीर्षक shell कोड की तरह पढ़ा जाता है।",
   "nerd_applies_rec": "अगली रिकॉर्डिंग से लागू होता है।",
   "nerd_ck_title_tpl": "फ़ाइल नाम का साँचा",
   "nerd_ck_title_recdir": "रिकॉर्डिंग फ़ोल्डर",

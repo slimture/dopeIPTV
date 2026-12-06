@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "وقتی ضبطی تمام شد",
   "nerd_rec_post": "فرمان",
   "nerd_rec_post_hint": "بعد از هر ضبط خودش اجرا می‌شود، مثلاً comskip \"{path}\". همچنین: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "هیچ پوسته‌ای (shell) آن‌ها را نمی‌خواند مگر خودتان یکی بنویسید: در sh -c '… {title}' عنوان به‌صورت کد shell خوانده می‌شود.",
   "nerd_applies_rec": "از ضبط بعدی اعمال می‌شود.",
   "nerd_ck_title_tpl": "الگوی نام فایل",
   "nerd_ck_title_recdir": "پوشهٔ ضبط",

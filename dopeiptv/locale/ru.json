@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "Когда запись закончена",
   "nerd_rec_post": "Команда",
   "nerd_rec_post_hint": "Запускается сама после каждой записи, напр. comskip \"{path}\". Также: {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "Их не читает никакая оболочка, если вы сами её не напишете: в sh -c '… {title}' название читается как код оболочки.",
   "nerd_applies_rec": "Действует со следующей записи.",
   "nerd_ck_title_tpl": "Шаблон имени файла",
   "nerd_ck_title_recdir": "Папка записей",

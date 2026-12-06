@@ -1497,6 +1497,7 @@
   "nerd_card_rec_after": "Quand un enregistrement est terminé",
   "nerd_rec_post": "Commande",
   "nerd_rec_post_hint": "S'exécute seule après chaque enregistrement, p. ex. comskip \"{path}\". Aussi : {title} {channel} {folder} {file}.",
+  "nerd_rec_post_shell": "Aucun shell ne les lit, sauf si vous en écrivez un : dans sh -c '… {title}', le titre est lu comme du code shell.",
   "nerd_applies_rec": "Prend effet au prochain enregistrement.",
   "nerd_ck_title_tpl": "Modèle de nom de fichier",
   "nerd_ck_title_recdir": "Dossier d'enregistrement",
