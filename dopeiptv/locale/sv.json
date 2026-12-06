@@ -3564,5 +3564,9 @@
   "cli_restore_usage": "Ange säkerhetskopians fil: dopeiptv --restore <fil>",
   "cli_bring": "Ta med den här?",
   "cli_restore_go": "Ersätta allt här med den här säkerhetskopian?",
-  "cli_restore_staged": "Säkerhetskopian läggs på plats nästa gång servern – eller dopeIPTV:s fönster – startar: starta om den nu (i Docker: docker restart dopeiptv)."
+  "cli_restore_staged": "Säkerhetskopian läggs på plats nästa gång servern – eller dopeIPTV:s fönster – startar: starta om den nu (i Docker: docker restart dopeiptv).",
+  "srv_add_title": "Lägg till en källa",
+  "srv_add_hint": "Servern har ingen källa än. Hämta dina från en terminal på datorn den körs på – i Docker skriver du docker exec -it dopeiptv före kommandot. Den här sidan frågar aldrig efter en kod eller ett lösenord: den är vanlig http i ditt hemnätverk.",
+  "srv_add_pair": "Går med i din synk: skriv den korta kod som dopeIPTV visar under Inställningar → Synka mellan datorer → Lägg till en dator, så kommer dina källor med sina inställningar, krypterade hela vägen.",
+  "srv_add_restore": "Lägger tillbaka en säkerhetskopia gjord i dopeIPTV (Inställningar → Integritet och data): lägg till filens sökväg efter – i Docker en fil i inställningsmappen, /config/<dess namn>. Den frågar efter säkerhetskopians lösenord, om den har ett."
 }

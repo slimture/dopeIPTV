@@ -3564,5 +3564,9 @@
   "cli_restore_usage": "Podaj plik kopii zapasowej: dopeiptv --restore <plik>",
   "cli_bring": "Przenieść to?",
   "cli_restore_go": "Zastąpić wszystko tutaj tą kopią zapasową?",
-  "cli_restore_staged": "Kopia zapasowa zostanie przywrócona przy następnym uruchomieniu serwera – lub okna dopeIPTV: uruchom go teraz ponownie (w Dockerze: docker restart dopeiptv)."
+  "cli_restore_staged": "Kopia zapasowa zostanie przywrócona przy następnym uruchomieniu serwera – lub okna dopeIPTV: uruchom go teraz ponownie (w Dockerze: docker restart dopeiptv).",
+  "srv_add_title": "Dodaj źródło",
+  "srv_add_hint": "Serwer nie ma jeszcze żadnego źródła. Przenieś swoje z terminala na komputerze, na którym działa – w Dockerze poprzedź polecenie docker exec -it dopeiptv. Ta strona nigdy nie prosi o kod ani hasło: to zwykły http w Twojej sieci domowej.",
+  "srv_add_pair": "Dołącza do Twojej synchronizacji: wpisz krótki kod, który dopeIPTV pokazuje w Ustawienia → Synchronizacja między komputerami → Dodaj kolejny komputer, a Twoje źródła przyjdą z ustawieniami, zaszyfrowane od końca do końca.",
+  "srv_add_restore": "Przywraca kopię zapasową zrobioną w dopeIPTV (Ustawienia → Prywatność i dane): dopisz za poleceniem ścieżkę pliku – w Dockerze plik w folderze konfiguracji, /config/<jego nazwa>. Pyta o hasło kopii, jeśli je ma."
 }

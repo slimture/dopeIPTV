@@ -75,8 +75,10 @@ network in the clear:
 Why a terminal and not the server's page: the page is plain http on your
 home network, so a code or a password typed there would cross it readable
 by anyone who listens; and one in the command line would be readable by
-every account on the machine (`ps`). Typed into `docker exec -it`, it goes from your
-keyboard to the app and nowhere else - never into a log.
+every account on the machine (`ps`). Typed into `docker exec -it`, it goes
+from your keyboard to the app and nowhere else - never into a log. Until a
+source has come, the server's page shows these two commands, as this copy
+runs them.
 
 ## The folders
 

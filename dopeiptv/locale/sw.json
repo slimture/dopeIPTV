@@ -3564,5 +3564,9 @@
   "cli_restore_usage": "Taja faili ya nakala rudufu: dopeiptv --restore <faili>",
   "cli_bring": "Ulete hiki?",
   "cli_restore_go": "Badilisha kila kitu hapa kwa nakala rudufu hii?",
-  "cli_restore_staged": "Nakala rudufu itawekwa mahali pake wakati ujao seva – au dirisha la dopeIPTV – litakapoanza: iwashe upya sasa (kwenye Docker: docker restart dopeiptv)."
+  "cli_restore_staged": "Nakala rudufu itawekwa mahali pake wakati ujao seva – au dirisha la dopeIPTV – litakapoanza: iwashe upya sasa (kwenye Docker: docker restart dopeiptv).",
+  "srv_add_title": "Ongeza chanzo",
+  "srv_add_hint": "Seva bado haina chanzo. Leta vyanzo vyako kutoka kwenye terminal ya kompyuta inayoendesha seva – kwenye Docker, weka docker exec -it dopeiptv kabla ya amri. Ukurasa huu kamwe hauombi msimbo wala nenosiri: ni http ya kawaida kwenye mtandao wako wa nyumbani.",
+  "srv_add_pair": "Hujiunga na usawazishaji wako: andika msimbo mfupi ambao dopeIPTV inaonyesha kwenye Mipangilio → Sawazisha kati ya kompyuta → Ongeza kompyuta nyingine, na vyanzo vyako vinakuja na mipangilio yake, vikiwa vimesimbwa mwisho hadi mwisho.",
+  "srv_add_restore": "Inarejesha nakala rudufu iliyotengenezwa kwenye dopeIPTV (Mipangilio → Faragha na data): ongeza njia ya faili baada yake – kwenye Docker ni faili katika folda ya mipangilio, /config/<jina lake>. Huuliza nenosiri la nakala, kama inalo."
 }

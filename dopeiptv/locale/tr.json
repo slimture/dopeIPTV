@@ -3564,5 +3564,9 @@
   "cli_restore_usage": "Yedek dosyasını belirt: dopeiptv --restore <dosya>",
   "cli_bring": "Bu da getirilsin mi?",
   "cli_restore_go": "Buradaki her şey bu yedekle değiştirilsin mi?",
-  "cli_restore_staged": "Yedek, sunucu – ya da dopeIPTV penceresi – bir sonraki açılışında yerine konur: şimdi yeniden başlat (Docker'da: docker restart dopeiptv)."
+  "cli_restore_staged": "Yedek, sunucu – ya da dopeIPTV penceresi – bir sonraki açılışında yerine konur: şimdi yeniden başlat (Docker'da: docker restart dopeiptv).",
+  "srv_add_title": "Kaynak ekle",
+  "srv_add_hint": "Sunucunun henüz kaynağı yok. Kaynaklarını sunucunun çalıştığı bilgisayardaki bir terminalden getir – Docker'da komutun önüne docker exec -it dopeiptv ekle. Bu sayfa asla kod ya da parola istemez: ev ağındaki düz http'dir.",
+  "srv_add_pair": "Eşitlemene katılır: dopeIPTV'nin Ayarlar → Bilgisayarlar arasında eşitle → Başka bir bilgisayar ekle altında gösterdiği kısa kodu yaz; kaynakların ayarlarıyla birlikte, uçtan uca şifreli olarak gelir.",
+  "srv_add_restore": "dopeIPTV'de yapılmış bir yedeği geri yükler (Ayarlar → Gizlilik ve veriler): ardından dosyanın yolunu ekle – Docker'da yapılandırma klasöründeki bir dosya, /config/<adı>. Yedeğin parolası varsa onu sorar."
 }

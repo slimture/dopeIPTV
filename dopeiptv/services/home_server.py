@@ -373,6 +373,14 @@ def launch_command() -> str:
     return f'"{sys.executable}" "{os.path.join(root, "dopeiptv.py")}" --server'
 
 
+def terminal_command(flag: str) -> str:
+    """One of the terminal's commands that bring a source to a server
+    without a window (dopeiptv/terminal.py: ``--pair``, ``--restore``), as
+    this copy of the app runs - shown on the server's page while it has no
+    source, never run from it."""
+    return launch_command().rsplit(" --server", 1)[0] + " " + flag
+
+
 # -- what the server asks of the app -------------------------------------------------------
 
 class Host(Protocol):
@@ -857,6 +865,9 @@ class HomeServer:
         served = {str(p["id"]) for p in self.served()}
         return {"port": self.port, "tuners": self.config.tuners, "auto_tuners": self.auto_tuners(),
                 "adult": self.config.adult, "command": launch_command(),
+                # How a source comes in from a terminal, said while there is none.
+                "add": {"pair": terminal_command("--pair"),
+                        "restore": terminal_command("--restore")},
                 # A source without a name is told by its address - without
                 # the login an M3U's address carries in it.
                 "sources": [{"id": str(p["id"]),

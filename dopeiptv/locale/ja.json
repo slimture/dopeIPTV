@@ -3564,5 +3564,9 @@
   "cli_restore_usage": "バックアップファイルを指定してください：dopeiptv --restore <ファイル>",
   "cli_bring": "これも取り込みますか？",
   "cli_restore_go": "ここにあるものをすべてこのバックアップで置き換えますか？",
-  "cli_restore_staged": "バックアップは、次にサーバー（または dopeIPTV のウィンドウ）が起動したときに反映されます。今すぐ再起動してください（Docker では docker restart dopeiptv）。"
+  "cli_restore_staged": "バックアップは、次にサーバー（または dopeIPTV のウィンドウ）が起動したときに反映されます。今すぐ再起動してください（Docker では docker restart dopeiptv）。",
+  "srv_add_title": "ソースを追加",
+  "srv_add_hint": "サーバーにはまだソースがありません。サーバーが動いているパソコンのターミナルから持ち込んでください。Docker ではコマンドの前に docker exec -it dopeiptv を付けます。このページがコードやパスワードを尋ねることはありません。ホームネットワーク上の暗号化されていない http だからです。",
+  "srv_add_pair": "同期に参加します。dopeIPTV の 設定 → パソコン間で同期 → 別のパソコンを追加 に表示される短いコードを入力すると、ソースとその設定がエンドツーエンドで暗号化されて届きます。",
+  "srv_add_restore": "dopeIPTV で作ったバックアップを復元します（設定 → プライバシーとデータ）。後ろにファイルのパスを付けてください。Docker では設定フォルダー内のファイル、/config/<ファイル名> です。パスワード付きのバックアップならパスワードを尋ねます。"
 }

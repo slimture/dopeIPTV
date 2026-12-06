@@ -3564,5 +3564,9 @@
   "cli_restore_usage": "Indique o arquivo do backup: dopeiptv --restore <arquivo>",
   "cli_bring": "Trazer este?",
   "cli_restore_go": "Substituir tudo aqui por este backup?",
-  "cli_restore_staged": "O backup entra em vigor na próxima vez que o servidor – ou a janela do dopeIPTV – iniciar: reinicie-o agora (no Docker: docker restart dopeiptv)."
+  "cli_restore_staged": "O backup entra em vigor na próxima vez que o servidor – ou a janela do dopeIPTV – iniciar: reinicie-o agora (no Docker: docker restart dopeiptv).",
+  "srv_add_title": "Adicionar uma fonte",
+  "srv_add_hint": "O servidor ainda não tem nenhuma fonte. Traga as suas de um terminal no computador onde ele roda – no Docker, coloque docker exec -it dopeiptv antes do comando. Esta página nunca pede um código ou uma senha: ela é http simples na sua rede doméstica.",
+  "srv_add_pair": "Entra na sua sincronização: digite o código curto que o dopeIPTV mostra em Configurações → Sincronizar entre computadores → Adicionar outro computador, e suas fontes chegam com as configurações, criptografadas de ponta a ponta.",
+  "srv_add_restore": "Restaura um backup feito no dopeIPTV (Configurações → Privacidade e dados): acrescente depois o caminho do arquivo – no Docker, um arquivo na pasta de configuração, /config/<o nome dele>. Ele pede a senha do backup, se houver."
 }

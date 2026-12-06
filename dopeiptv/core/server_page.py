@@ -4,8 +4,11 @@ which address, the provider connection of each channel, and without a window
 what it records, waits to record and records next (services/server_recorder.py;
 what the window plays privately unnamed) - the addresses to
 give Plex, Jellyfin, VLC or Kodi, and its few settings: port, channels at
-once, the sources and categories it serves; and how to start it with the
-computer.
+once, the sources and categories it serves; how to start it with the
+computer; and, while it has no source, the two commands that bring one from
+a terminal (dopeiptv/terminal.py: ``--pair``, ``--restore``) with a line on
+what each does - shown, never run, and nothing typed here: the page is plain
+http on the home network, no place for a code or a password.
 
 HTML, CSS and JavaScript in one answer, nothing from anywhere else (a home
 network may have no internet), styled as the app is - flat surfaces,
@@ -34,7 +37,8 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "srv_start_hint", "srv_offline", "srv_no_sources", "common_loading", "srv_minutes",
          "private_menu", "srv_adult", "srv_adult_hint", "nav_recordings",
          "rec_status_recording", "rec_waiting_room", "rec_upcoming", "rec_no_upcoming",
-         "srv_rec_by_app", "notice_more")
+         "srv_rec_by_app", "notice_more", "srv_add_title", "srv_add_hint", "srv_add_pair",
+         "srv_add_restore")
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
@@ -74,6 +78,13 @@ _HTML = """<!doctype html>
 <main>
   <header><h1 id="title"></h1><span class="pill" id="usage"></span></header>
   <div class="banner" id="banner" role="status" hidden></div>
+  <section id="sAdd" hidden><h2 id="hAdd"></h2>
+    <div class="card">
+      <div class="row col"><small id="lAddHint"></small></div>
+      <div class="row col"><small id="lAddPair"></small><code class="block" id="cPair" dir="ltr"></code></div>
+      <div class="row col"><small id="lAddRestore"></small><code class="block" id="cRestore" dir="ltr"></code></div>
+    </div>
+  </section>
   <section><h2 id="hWatch"></h2><div class="card" id="watch"></div></section>
   <section id="sRec" hidden><h2 id="hRec"></h2><div class="card" id="recs"></div></section>
   <section><h2 id="hAddr"></h2>
@@ -276,6 +287,10 @@ function showSettings(s) {
   $("port").value = s.port; $("tuners").value = s.tuners; $("adult").checked = !!s.adult;
   $("lTunersHint").textContent = W.srv_tuners_hint;
   $("cmd").textContent = s.command;
+  // No source yet: how one comes in, from a terminal on this computer.
+  $("sAdd").hidden = s.sources.length > 0;
+  $("cPair").textContent = (s.add || {}).pair || "";
+  $("cRestore").textContent = (s.add || {}).restore || "";
   const box = $("sources");
   box.textContent = "";
   if (!s.sources.length) { box.appendChild(el("div", "empty", W.srv_no_sources)); return; }
@@ -319,6 +334,8 @@ function init() {
   $("hWatch").textContent = W.srv_watching; $("hAddr").textContent = W.srv_addresses;
   $("hRec").textContent = W.nav_recordings;
   $("hSet").textContent = W.settings_title; $("hStart").textContent = W.srv_start;
+  $("hAdd").textContent = W.srv_add_title; $("lAddHint").textContent = W.srv_add_hint;
+  $("lAddPair").textContent = W.srv_add_pair; $("lAddRestore").textContent = W.srv_add_restore;
   $("lTuner").textContent = W.srv_addr_tuner; $("lTunerHint").textContent = W.srv_addr_tuner_hint;
   $("lPlaylist").textContent = W.srv_addr_playlist; $("lGuide").textContent = W.srv_addr_guide;
   $("lPort").textContent = W.nerd_remote_port; $("lPortHint").textContent = W.srv_port_hint;

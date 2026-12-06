@@ -3564,5 +3564,9 @@
   "cli_restore_usage": "Sebutkan berkas cadangannya: dopeiptv --restore <berkas>",
   "cli_bring": "Bawa yang ini?",
   "cli_restore_go": "Ganti semua yang ada di sini dengan cadangan ini?",
-  "cli_restore_staged": "Cadangan dipasang saat server – atau jendela dopeIPTV – mulai lagi berikutnya: mulai ulang sekarang (di Docker: docker restart dopeiptv)."
+  "cli_restore_staged": "Cadangan dipasang saat server – atau jendela dopeIPTV – mulai lagi berikutnya: mulai ulang sekarang (di Docker: docker restart dopeiptv).",
+  "srv_add_title": "Tambah sumber",
+  "srv_add_hint": "Server belum punya sumber. Bawa sumber Anda dari terminal di komputer tempat server berjalan – di Docker, tambahkan docker exec -it dopeiptv sebelum perintahnya. Halaman ini tidak pernah meminta kode atau kata sandi: ini http biasa di jaringan rumah Anda.",
+  "srv_add_pair": "Bergabung dengan sinkron Anda: ketik kode pendek yang ditampilkan dopeIPTV di Pengaturan → Sinkronkan antarkomputer → Tambah komputer lain, dan sumber Anda beserta pengaturannya datang, terenkripsi ujung ke ujung.",
+  "srv_add_restore": "Memulihkan cadangan yang dibuat di dopeIPTV (Pengaturan → Privasi dan data): tambahkan jalur berkasnya di belakang – di Docker berkas di folder konfigurasi, /config/<namanya>. Kata sandi cadangan ditanyakan jika ada."
 }

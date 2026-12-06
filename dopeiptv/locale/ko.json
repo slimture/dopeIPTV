@@ -3564,5 +3564,9 @@
   "cli_restore_usage": "백업 파일을 지정하세요: dopeiptv --restore <파일>",
   "cli_bring": "이것도 가져올까요?",
   "cli_restore_go": "여기 있는 모든 것을 이 백업으로 바꿀까요?",
-  "cli_restore_staged": "백업은 다음에 서버(또는 dopeIPTV 창)가 시작될 때 적용됩니다. 지금 다시 시작하세요(Docker에서는 docker restart dopeiptv)."
+  "cli_restore_staged": "백업은 다음에 서버(또는 dopeIPTV 창)가 시작될 때 적용됩니다. 지금 다시 시작하세요(Docker에서는 docker restart dopeiptv).",
+  "srv_add_title": "소스 추가",
+  "srv_add_hint": "서버에 아직 소스가 없습니다. 서버가 실행 중인 컴퓨터의 터미널에서 소스를 가져오세요. Docker에서는 명령 앞에 docker exec -it dopeiptv를 붙이세요. 이 페이지는 코드나 비밀번호를 절대 묻지 않습니다. 홈 네트워크의 일반 http이기 때문입니다.",
+  "srv_add_pair": "동기화에 참여합니다. dopeIPTV의 설정 → 컴퓨터 간 동기화 → 다른 컴퓨터 추가에 표시되는 짧은 코드를 입력하면 소스와 그 설정이 종단 간 암호화되어 옵니다.",
+  "srv_add_restore": "dopeIPTV에서 만든 백업을 복원합니다(설정 → 개인정보 및 데이터). 뒤에 파일 경로를 붙이세요. Docker에서는 설정 폴더의 파일, /config/<파일 이름>입니다. 백업에 비밀번호가 있으면 묻습니다."
 }

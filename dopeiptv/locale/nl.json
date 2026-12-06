@@ -3564,5 +3564,9 @@
   "cli_restore_usage": "Geef het back-upbestand op: dopeiptv --restore <bestand>",
   "cli_bring": "Deze meenemen?",
   "cli_restore_go": "Alles hier vervangen door deze back-up?",
-  "cli_restore_staged": "De back-up wordt teruggezet zodra de server – of het venster van dopeIPTV – de volgende keer start: start hem nu opnieuw (in Docker: docker restart dopeiptv)."
+  "cli_restore_staged": "De back-up wordt teruggezet zodra de server – of het venster van dopeIPTV – de volgende keer start: start hem nu opnieuw (in Docker: docker restart dopeiptv).",
+  "srv_add_title": "Een bron toevoegen",
+  "srv_add_hint": "De server heeft nog geen bron. Haal de jouwe op via een terminal op de computer waarop hij draait – zet in Docker docker exec -it dopeiptv voor de opdracht. Deze pagina vraagt nooit om een code of wachtwoord: het is gewoon http op je thuisnetwerk.",
+  "srv_add_pair": "Doet mee met je synchronisatie: typ de korte code die dopeIPTV toont onder Instellingen → Synchroniseren tussen computers → Nog een computer toevoegen, en je bronnen komen met hun instellingen, end-to-end versleuteld.",
+  "srv_add_restore": "Zet een back-up terug die in dopeIPTV is gemaakt (Instellingen → Privacy en gegevens): zet het pad van het bestand erachter – in Docker een bestand in de configuratiemap, /config/<de naam>. Heeft de back-up een wachtwoord, dan wordt erom gevraagd."
 }

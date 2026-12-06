@@ -444,6 +444,31 @@ def test_the_page_is_served_with_its_csp(server):
     assert [c["name"] for c in cats["categories"]] == ["News"], "never hidden, locked or adult"
 
 
+def test_the_page_says_how_a_source_comes_in_and_takes_nothing_typed(server, monkeypatch):
+    """While the server has no source its page shows the terminal's two
+    commands (dopeiptv/terminal.py) with a line each - shown, never run, and
+    nothing typed there: the page is plain http on the home network."""
+    from dopeiptv.i18n import tr
+    html, _csp = server_page.render({"bg": "#101010"}, {"bg": "#ffffff"},
+                                    {k: tr(k) for k in server_page.WORDS})
+    text = html.decode("utf-8")
+    section = re.search(r'<section id="sAdd" hidden>(.*?)</section>', text, re.S)
+    assert section, "hidden until the settings say there is no source"
+    assert not re.search(r"<(input|textarea|form|button)", section.group(1)), "nothing typed here"
+    assert 'id="cPair"' in section.group(1) and 'id="cRestore"' in section.group(1)
+    assert '$("sAdd").hidden = s.sources.length > 0;' in text
+    for key in ("srv_add_title", "srv_add_hint", "srv_add_pair", "srv_add_restore"):
+        assert key in server_page.WORDS
+    # The commands as this copy runs them: the server's own with the flag.
+    monkeypatch.setenv("APPIMAGE", "/opt/My Apps/dopeIPTV.AppImage")
+    assert hs.terminal_command("--pair") == '"/opt/My Apps/dopeIPTV.AppImage" --pair'
+    monkeypatch.delenv("APPIMAGE")
+    view = json.loads(_get(server[0], "/api/settings", {"X-Dopeiptv-Token": TOKEN}).read())
+    assert view["add"] == {"pair": hs.terminal_command("--pair"),
+                           "restore": hs.terminal_command("--restore")}
+    assert view["add"]["pair"].endswith(" --pair") and "--server" not in view["add"]["pair"]
+
+
 def test_the_page_changes_only_valid_settings(server):
     srv, host, _p, _pool = server
     body = json.dumps({"tuners": 2, "sources": {"p1": ["1"], "nope": []}}).encode()

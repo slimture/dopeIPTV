@@ -3564,5 +3564,9 @@
   "cli_restore_usage": "请指定备份文件：dopeiptv --restore <文件>",
   "cli_bring": "带上这一项吗？",
   "cli_restore_go": "用这份备份替换这里的一切吗？",
-  "cli_restore_staged": "备份将在服务器（或 dopeIPTV 的窗口）下次启动时生效：请现在重启它（在 Docker 中：docker restart dopeiptv）。"
+  "cli_restore_staged": "备份将在服务器（或 dopeIPTV 的窗口）下次启动时生效：请现在重启它（在 Docker 中：docker restart dopeiptv）。",
+  "srv_add_title": "添加来源",
+  "srv_add_hint": "服务器还没有任何来源。请在运行它的电脑上通过终端带来你的来源——在 Docker 中，在命令前加上 docker exec -it dopeiptv。此页面从不索要代码或密码：它在你的家庭网络上是未加密的 http。",
+  "srv_add_pair": "加入你的同步：输入 dopeIPTV 在 设置 → 在电脑之间同步 → 添加另一台电脑 中显示的短代码，你的来源及其设置就会到来，端到端加密。",
+  "srv_add_restore": "恢复在 dopeIPTV 中做的备份（设置 → 隐私和数据）：在后面加上文件路径——在 Docker 中是配置文件夹里的文件，/config/<文件名>。备份如有密码，会询问密码。"
 }

@@ -3564,5 +3564,9 @@
   "cli_restore_usage": "Navedi datoteku rezervne kopije: dopeiptv --restore <datoteka>",
   "cli_bring": "Doneti i ovo?",
   "cli_restore_go": "Zameniti sve ovde ovom rezervnom kopijom?",
-  "cli_restore_staged": "Rezervna kopija stupa na mesto kad se server – ili prozor dopeIPTV-a – sledeći put pokrene: ponovo ga pokreni sada (u Dockeru: docker restart dopeiptv)."
+  "cli_restore_staged": "Rezervna kopija stupa na mesto kad se server – ili prozor dopeIPTV-a – sledeći put pokrene: ponovo ga pokreni sada (u Dockeru: docker restart dopeiptv).",
+  "srv_add_title": "Dodaj izvor",
+  "srv_add_hint": "Server još nema izvora. Donesi svoje iz terminala na računaru na kom radi – u Dockeru stavi docker exec -it dopeiptv ispred komande. Ova stranica nikad ne traži kôd ni lozinku: to je običan http u tvojoj kućnoj mreži.",
+  "srv_add_pair": "Pridružuje se tvojoj sinhronizaciji: ukucaj kratak kôd koji dopeIPTV prikazuje pod Podešavanja → Sinhronizacija između računara → Dodaj još jedan računar i tvoji izvori stižu sa svojim podešavanjima, šifrovani s kraja na kraj.",
+  "srv_add_restore": "Vraća rezervnu kopiju napravljenu u dopeIPTV-u (Podešavanja → Privatnost i podaci): iza komande dodaj putanju datoteke – u Dockeru datoteku u fascikli podešavanja, /config/<njen naziv>. Pita za lozinku kopije, ako je ima."
 }
