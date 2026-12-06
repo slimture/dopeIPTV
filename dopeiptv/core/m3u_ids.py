@@ -149,13 +149,13 @@ def map_path(cache_dir: str, pid: str) -> str:
 
 
 def save_map(path: str, rows: list[tuple[int, int, str, str]]) -> None:
-    """The map of a source read by place, for the next start."""
-    tmp = f"{path}.tmp"
+    """The map of a source read by place, for the next start - this user's
+    alone (core/source_files.write_private): it holds every channel's
+    address, a login in it."""
+    from .source_files import write_private
     try:
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"v": 1, "rows": rows}, fh, ensure_ascii=False,
-                      separators=(",", ":"))
-        os.replace(tmp, path)
+        write_private(path, json.dumps({"v": 1, "rows": rows}, ensure_ascii=False,
+                                       separators=(",", ":")).encode("utf-8"))
     except OSError as e:
         log.debug("m3u ids: map not written: %s", e)
 

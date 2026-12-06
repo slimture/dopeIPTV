@@ -364,27 +364,17 @@ class ListCache:
         """(worker thread) Keep one list's reply on disk, as it came: bytes
         out, nothing to encode. Whole or not at all; the file's time is
         the fetch's."""
-        import os
+        from ..core.source_files import write_private
         path = self._list_file(key)
         if path is None:
             return
-        # Unique temp per writer: the same list fetched twice at once must
-        # not have one writer's replace consume the other's file.
-        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.part"
+        # This user's alone (0600, in a 0700 folder): a portal's lists and
+        # known links name its MAC or a play token. A temp of its own per
+        # writer: the same list fetched twice at once must not have one
+        # writer's replace consume the other's file; none left if it fails.
         try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            try:
-                with open(tmp, "wb") as fh:
-                    fh.write(body)
-                os.utime(tmp, (t, t))
-                os.replace(tmp, path)
-                self._retire_single_file()
-            finally:
-                # Never leave a crumb if the write or replace failed.
-                try:
-                    os.unlink(tmp)
-                except OSError:
-                    pass
+            write_private(path, body, t)
+            self._retire_single_file()
         except Exception as e:
             log.warning("%s list cache: could not write %s: %s",
                         self.LOG_NAME, path, e)
@@ -1696,11 +1686,11 @@ def _list_cache_path(playlist: dict) -> str | None:
     pid = (playlist or {}).get("id")
     if not pid:
         return None
-    from ..core.source_files import file_part
+    from ..core.source_files import file_part, private_dir
     from .epg import _epg_cache_dir
     try:
         d = _epg_cache_dir()
-        d.mkdir(parents=True, exist_ok=True)
+        private_dir(str(d))
         return str(d / f"lists_{file_part(pid)}.json")
     except Exception:
         return None

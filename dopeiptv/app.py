@@ -790,6 +790,10 @@ def main() -> int:
     # A Reset all's folders emptied again, now that their names are known
     # and before anything opens them (core/reset.finish).
     _finish_reset()
+    # The cache holds the providers' lists, a portal's links with its MAC:
+    # this user's alone before anything writes there.
+    from .core.source_files import private_cache
+    private_cache()
     # The window's app_id: "dopeiptv", or the name of the entry this run was
     # started from when that is a copy of ours (see launched_app_id).
     try:

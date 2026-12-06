@@ -301,6 +301,8 @@ def main(argv: list[str] | None = None) -> int:
     app = QCoreApplication.instance() or QCoreApplication([APP_NAME])
     from .core import settings_files
     settings_files.protect()            # the logins and tokens: this user's alone
+    from .core.source_files import private_cache
+    private_cache()                     # the providers' lists in the cache too
     settings = QSettings(ORG, ORG)
     if settings_files.not_private() and "--settings-not-private" in argv:
         value = settings.value(settings_files.ACCEPTED_KEY, "")

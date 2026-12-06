@@ -215,7 +215,7 @@ the person can: their files, their session bus, the ports on 127.0.0.1.
 
 - A program running as the person reads what the person can: [below](#logins-are-in-the-settings-files-not-a-keyring).
 - An address that is not http(s) and holds a login the app does not see as one, and the page yt-dlp is given, are still arguments: [below](#programs-started-by-the-app-show-their-arguments).
-- The cache and the logs keep the system's folder modes: [below](#the-cache-and-the-logs-keep-the-folder-modes-the-system-gives).
+- What the cache holds keeps the system's file modes, in a folder of this user's: [below](#what-the-cache-holds-keeps-the-systems-file-modes-in-a-folder-of-this-users).
 - Any program on the session bus can drive the app: [below](#any-program-on-the-session-bus-can-drive-the-app).
 - Any program running as the person can write the recordings' claims, and
   server mode opens a recording's connection by itself: [below](#server-mode-records-unattended).
@@ -1069,13 +1069,23 @@ whose folder is itself "~" is read under the real folder at that place
 (`real_target`'s one difference from the real address). The docked player and multiview are
 libmpv inside the app, not a program of their own.
 
-### The cache and the logs keep the folder modes the system gives
+### What the cache holds keeps the system's file modes, in a folder of this user's
 
-Only the settings files are narrowed. The cache - pictures, guides, the
-rewind buffer kept on disk, a cast's working files - and the log files are
-where the system keeps a user's cache and state, with the modes it gives
-them (`core/dvr_store.py`, `core/log.log_dir`). Where the home folder lets
-another account in, it can read them. The log is scrubbed of logins and
+The cache folder is narrowed to this user (0700) at every start, the
+window's and `--server`'s - only a folder of the app's own (its name says
+dopeiptv), this user's and no link (`core/source_files.private_cache`);
+one that is not is left as it is, and said in the log. What in it holds a
+provider's login is written this user's alone, 0600, never through a link
+(`core/source_files.write_private`): a source's lists as they came and
+the links a portal knows - they name its MAC or a play token - and a
+playlist's map of its channels' addresses (`providers/client._save_list`,
+`core/m3u_ids.save_map`). The rest - pictures, guides, the rewind buffer
+kept on disk, a cast's working files - keeps the modes the system gives,
+inside that folder (`core/dvr_store.py` makes its own 0700); the logs are
+0600 in a 0700 folder (`core/log.py`). Where the cache folder is not the
+app's own and the home folder lets another account in, it can read them.
+A file written before this keeps its old mode until it is written again;
+the folder shuts it. The log is scrubbed of logins and
 tokens (`core/log.py`), keeps a private playback's titles out
 (`privacy.for_log`), and a private channel's rewind buffer is deleted when
 it is left. A channel private from its start keeps its buffer only in
