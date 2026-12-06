@@ -925,3 +925,45 @@ def test_a_media_servers_name_typed_without_https_is_asked_over_https_first(monk
         asked.clear()
         assert jellyfin.sign_in(typed, "me", "pw")["server"] == base
         assert all(not u.endswith("/System/Info/Public") for _m, u, _b in asked), typed
+
+
+def test_a_plex_direct_name_is_spelled_for_https_alone(monkeypatch):
+    """A Plex server on the internet could name http://192-168-1-1.x.plex.direct/
+    and reach the router with no DNS in between. The name is connected to
+    the address it spells only where TLS goes over the connection - the
+    certificate proves the server; plain http to such a name is left to
+    DNS, as before."""
+    from dopeiptv.core import net_adapter, net_route
+    on = net_route.Route(plex_direct=True)
+    name = "127-0-0-1.h.plex.direct"
+    assert on.changes(name, 443, "https") and on.bridges("https", name, 443)
+    assert not on.changes(name, 80, "http") and not on.bridges("http", name, 80)
+    assert on.spelled(name) == "127.0.0.1" and on.spelled(name, secure=False) is None
+    asked: list[object] = []
+
+    def system(addr, *_a, **_k):
+        asked.append(addr[0])
+        raise OSError("no DNS here")
+    monkeypatch.setattr(net_route.socket, "create_connection", system)
+    with pytest.raises(OSError):
+        net_route.open_connection(on, name, 9, 1.0, secure=False)
+    assert asked == [name], "the name is DNS's to look up"
+    # The app's own requests: the spelled way for https alone.
+    calls: list[tuple[str, bool]] = []
+    real = net_route.open_connection
+
+    def record(route, host, port, *a, secure=True, **k):
+        calls.append((host, secure))
+        raise OSError("stop")
+    monkeypatch.setattr(net_route, "open_connection", record)
+    from dopeiptv.core._lazy_requests import requests as lazy
+    s = lazy.Session()
+    s.trust_env = False                 # the test machine's proxy is not asked
+    net_adapter.mount(s, on)
+    for url in (f"https://{name}:9/", f"http://{name}:9/"):
+        try:
+            s.get(url, timeout=1)
+        except Exception:  # noqa: BLE001 - only where it went is asked
+            pass
+    assert (name, True) in calls and all(secure for _h, secure in calls)
+    monkeypatch.setattr(net_route, "open_connection", real)

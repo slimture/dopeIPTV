@@ -33,12 +33,14 @@ def _classes(route: Route, resolve: bool) -> dict[str, type]:
 
     def new_conn(conn: Any, base: Any) -> socket.socket:
         host = str(conn.host)
+        secure = base is HTTPSConnection
         if (not resolve or getattr(conn, "_tunnel_host", None) or getattr(conn, "proxy", None)
-                or not route.changes(host, conn.port, "http")):
+                or not (route.changes(host, conn.port, "http") or route.spelled(host, secure))):
             return dest_guard.check_peer(conn, base._new_conn(conn))
         try:
             return dest_guard.check_peer(conn, net_route.open_connection(
-                route, host, conn.port, conn.timeout, conn.source_address, conn.socket_options))
+                route, host, conn.port, conn.timeout, conn.source_address, conn.socket_options,
+                secure=secure))
         except (socket.timeout, TimeoutError) as e:
             raise ConnectTimeoutError(conn, f"Connection to {host} timed out. "
                                             f"(connect timeout={conn.timeout})") from e

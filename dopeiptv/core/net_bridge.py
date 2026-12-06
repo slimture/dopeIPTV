@@ -1320,18 +1320,20 @@ class Bridge:
                     "Addresses on my home network" if e.internet and e.why == dest_guard.HOME else "")
             log.warning("net bridge: %s - not connected%s", e, hint)
 
-    def _open(self, host: str, port: int) -> socket.socket:
+    def _open(self, host: str, port: int, secure: bool = True) -> socket.socket:
         """A connection to *host*:*port* on this bridge's route, where its
         policy lets it land: judged as written, then by the socket's peer
         before a byte is sent (Guarded otherwise) - or, through the person's
-        proxy, a tunnel it opens there."""
+        proxy, a tunnel it opens there. *secure*: TLS goes over it (a
+        CONNECT tunnel, an https alias) - not for plain http, whose
+        plex.direct name the route leaves to DNS."""
         why = (self._offline(host, port) or self.policy.written(host, port)
                or self._proxied(host, port))
         if why:
             raise Guarded(host, port, why, self.policy.internet)
         if self._up is not None:
             return self._tunnel(host, port)
-        sock = net_route.open_connection(self.route, host, port, CONNECT_TIMEOUT)
+        sock = net_route.open_connection(self.route, host, port, CONNECT_TIMEOUT, secure=secure)
         try:
             peer = str(sock.getpeername()[0])
             why = offline.peer_refusal(peer) or self.policy.landed(host, port, peer)
@@ -1348,7 +1350,7 @@ class Bridge:
         it is to the person's proxy - the request then goes there in its
         absolute form, ``_via``)."""
         if self._up is None:
-            return self._open(host, port), False
+            return self._open(host, port, secure=False), False
         why = (self._offline(host, port) or self.policy.written(host, port)
                or self._proxied(host, port))
         if why:

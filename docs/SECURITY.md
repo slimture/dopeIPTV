@@ -167,7 +167,11 @@ requests they send it.
   https: `providers/plex._twins`). A router that drops DNS answers naming
   a home address does not need it: a Plex source's route connects a
   plex.direct name to the address the name spells, no lookup, over https
-  with its certificate checked (`core/net_route.plex_direct_address`), the
+  alone with its certificate checked - the certificate proves the server;
+  plain http to such a name is left to DNS as before, so a server cannot
+  name http://192-168-1-1.x.plex.direct/ to reach a device at home past a
+  router that drops such answers (`core/net_route.plex_direct_address`,
+  `Route.spelled`'s *secure*), the
   player through the bridge for it, Nerd or not (`nerd.player_route`). The
   probe of a server's identity sends nothing that tells this install apart.
   A server plex.tv lists only over plain http (its secure connections off)

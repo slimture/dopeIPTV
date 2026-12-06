@@ -12,7 +12,8 @@ the proxy's to make - its DNS, its IP version - so a route only changes the
 ones that are not. Names only a home network knows (nerd.is_home_host) are
 always the system's to look up: no public DNS knows "nas.local".
 
-A Plex source's route, Nerd or not, connects a plex.direct name to the
+A Plex source's route, Nerd or not, connects a plex.direct name - over
+https alone, where the name's certificate proves the server - to the
 address the name itself spells (``plex_direct``, ``plex_direct_address``:
 ``192-168-1-20.<hash>.plex.direct`` -> 192.168.1.20, which is all Plex's
 own DNS answers for it), with no lookup - so a network whose router drops
@@ -58,10 +59,12 @@ class Route:
     def active(self) -> bool:
         return self.resolves or bool(self.pins) or self.plex_direct
 
-    def spelled(self, host: str) -> str | None:
-        """The address *host* spells when this route takes it so (a
-        plex.direct name on a Plex source's route), else None."""
-        return plex_direct_address(host) if self.plex_direct else None
+    def spelled(self, host: str, secure: bool = True) -> str | None:
+        """The address *host* spells when this route takes it so - a
+        plex.direct name on a Plex source's route, for https alone (*secure*:
+        the certificate proves the server; plain http to such a name is left
+        to DNS, as before) - else None."""
+        return plex_direct_address(host) if self.plex_direct and secure else None
 
     def pin(self, host: str, port: int | None) -> str | None:
         h = (host or "").strip("[]").lower()
@@ -94,7 +97,7 @@ class Route:
         h = (host or "").strip("[]").lower()
         if scheme == "https" and self.pin(h, port):
             return True
-        if self.spelled(h):
+        if self.spelled(h, scheme == "https"):
             return True
         if not self.resolves or not h or is_ip(h) or h == "localhost":
             return False
@@ -109,7 +112,7 @@ class Route:
         h = (host or "").strip("[]").lower()
         if scheme == "https" and self.pin(h, port):
             return True
-        if self.spelled(h):
+        if self.spelled(h, scheme == "https"):
             return True
         if not self.resolves or not h or h == "localhost" or (is_ip(h) and ipaddress.ip_address(
                 h.split("%", 1)[0]).is_loopback):
@@ -251,12 +254,15 @@ def lookup(route: Route, host: str, port: int, fam: int) -> list[str]:
 
 
 def open_connection(route: Route | None, host: str, port: int, timeout: Any = None,
-                    source_address: Any = None, socket_options: Any = None) -> socket.socket:
+                    source_address: Any = None, socket_options: Any = None,
+                    secure: bool = True) -> socket.socket:
     """A TCP connection to *host*:*port* as *route* says: its names looked up
     by its DNS, over its IP version, each address in turn. Without a route
-    (or one that changes nothing for this host): as the system does it."""
+    (or one that changes nothing for this host): as the system does it.
+    *secure*: TLS goes over it (https, a CONNECT tunnel) - a plex.direct
+    name is connected to the address it spells only then."""
     h = (host or "").strip("[]")
-    spelled = route.spelled(h) if route is not None else None
+    spelled = route.spelled(h, secure) if route is not None else None
     if spelled:
         # Its own address, written in its name: no lookup to be dropped.
         family: int = socket.AF_INET6 if ":" in spelled else socket.AF_INET
