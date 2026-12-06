@@ -451,9 +451,10 @@ def test_the_files_key_opens_the_titles_alone_and_the_playlist_token_none_of_the
     with pytest.raises(urllib.error.HTTPError) as e:
         _open(srv, f"/vod/p1/m/1.mkv?token={TOKEN}")
     assert e.value.code == 401 and counted == ["127.0.0.1"]
-    # The files' key opens nothing but the titles: no stream, playlist, guide or page.
+    # The files' key opens nothing but the titles: no stream, playlist, guide or
+    # the page's API (the page itself holds no secret and asks for a session).
     for path in (f"/stream/p1/1?token={KEY}", f"/playlist.m3u?token={KEY}", f"/xmltv.xml?token={KEY}",
-                 f"/?token={KEY}", f"/api/status?token={KEY}", f"/t/{KEY}/discover.json"):
+                 f"/api/status?token={KEY}", f"/api/settings?token={KEY}", f"/t/{KEY}/discover.json"):
         with pytest.raises(urllib.error.HTTPError) as e:
             _open(srv, path)
         assert e.value.code in (401, 404), path
