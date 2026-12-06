@@ -3697,5 +3697,20 @@
   "clip_saved_in": "Sekunde 30 za mwisho zimehifadhiwa katika {folder}",
   "clip_failed": "Kipande hakikuweza kuhifadhiwa",
   "clip_private_title": "Hifadhi kipande ukitazama kwa faragha?",
-  "clip_private_body": "Unatazama kwa faragha. Kipande kinahifadhiwa katika folda yako ya rekodi na kinabaki hapo baada ya utazamaji wa faragha kuisha - bila jina au chaneli."
+  "clip_private_body": "Unatazama kwa faragha. Kipande kinahifadhiwa katika folda yako ya rekodi na kinabaki hapo baada ya utazamaji wa faragha kuisha - bila jina au chaneli.",
+  "mv_layout_13": "1 kubwa + 3 ndogo",
+  "mv_layout_15": "1 kubwa + 5 ndogo",
+  "mv_to_big": "Hamisha kwenye nafasi kubwa",
+  "mv_big_place": "Nafasi kubwa",
+  "mv_set_save": "Hifadhi seti hii…",
+  "mv_set_save_title": "Hifadhi seti hii",
+  "mv_set_name": "Jina:",
+  "mv_set_default": "Seti {n}",
+  "mv_sets": "Seti zilizohifadhiwa",
+  "mv_set_remove": "Ondoa seti",
+  "mv_set_saved": "Seti imehifadhiwa: {name}",
+  "mv_set_empty": "Hakuna chaneli hapa ya kuweka kwenye seti",
+  "mv_set_private": "Seti hazihifadhiwi ukitazama kwa faragha",
+  "mv_set_other_source": "Chaneli {n} za seti ni za chanzo kingine - hamia huko ili kuziongeza",
+  "mv_set_none_found": "Hakuna chaneli ya seti kwenye orodha sasa"
 }

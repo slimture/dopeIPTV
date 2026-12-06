@@ -178,6 +178,7 @@ files = [
     "dopeiptv/core/skip_marks.py",
     "dopeiptv/core/trickplay.py",
     "dopeiptv/core/dvr_clip.py",
+    "dopeiptv/core/mv_layout.py",
     "dopeiptv/core/rec_mp4.py",
     "dopeiptv/core/rec_view.py",
     "dopeiptv/core/downloads.py",

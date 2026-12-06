@@ -3697,5 +3697,20 @@
   "clip_saved_in": "Les 30 dernières secondes enregistrées dans {folder}",
   "clip_failed": "L'extrait n'a pas pu être enregistré",
   "clip_private_title": "Enregistrer un extrait en visionnage privé ?",
-  "clip_private_body": "Vous regardez en privé. L'extrait est enregistré dans votre dossier d'enregistrements et y reste après la fin du visionnage privé - sans le titre ni la chaîne dans son nom."
+  "clip_private_body": "Vous regardez en privé. L'extrait est enregistré dans votre dossier d'enregistrements et y reste après la fin du visionnage privé - sans le titre ni la chaîne dans son nom.",
+  "mv_layout_13": "1 grande + 3 petites",
+  "mv_layout_15": "1 grande + 5 petites",
+  "mv_to_big": "Mettre à la grande place",
+  "mv_big_place": "La grande place",
+  "mv_set_save": "Enregistrer cet ensemble…",
+  "mv_set_save_title": "Enregistrer cet ensemble",
+  "mv_set_name": "Nom :",
+  "mv_set_default": "Ensemble {n}",
+  "mv_sets": "Ensembles enregistrés",
+  "mv_set_remove": "Supprimer un ensemble",
+  "mv_set_saved": "Ensemble enregistré : {name}",
+  "mv_set_empty": "Aucune chaîne ici à garder dans un ensemble",
+  "mv_set_private": "Les ensembles ne sont pas enregistrés en visionnage privé",
+  "mv_set_other_source": "{n} chaînes de l'ensemble viennent d'une autre source - passez-y pour les ajouter",
+  "mv_set_none_found": "Aucune chaîne de l'ensemble n'est dans les listes maintenant"
 }

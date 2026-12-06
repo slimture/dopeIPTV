@@ -3697,5 +3697,20 @@
   "clip_saved_in": "Son 30 saniye {folder} klasörüne kaydedildi",
   "clip_failed": "Klip kaydedilemedi",
   "clip_private_title": "Gizli izlerken klip kaydedilsin mi?",
-  "clip_private_body": "Gizli izliyorsunuz. Klip kayıtlar klasörünüze kaydedilir ve gizli izleme bittikten sonra da orada kalır - adında başlık ya da kanal olmadan."
+  "clip_private_body": "Gizli izliyorsunuz. Klip kayıtlar klasörünüze kaydedilir ve gizli izleme bittikten sonra da orada kalır - adında başlık ya da kanal olmadan.",
+  "mv_layout_13": "1 büyük + 3 küçük",
+  "mv_layout_15": "1 büyük + 5 küçük",
+  "mv_to_big": "Büyük yere taşı",
+  "mv_big_place": "Büyük yer",
+  "mv_set_save": "Bu seti kaydet…",
+  "mv_set_save_title": "Bu seti kaydet",
+  "mv_set_name": "Ad:",
+  "mv_set_default": "Set {n}",
+  "mv_sets": "Kayıtlı setler",
+  "mv_set_remove": "Bir seti kaldır",
+  "mv_set_saved": "Set kaydedildi: {name}",
+  "mv_set_empty": "Burada sete eklenecek kanal yok",
+  "mv_set_private": "Gizli izlerken setler kaydedilmez",
+  "mv_set_other_source": "Setin {n} kanalı başka bir kaynaktan - eklemek için o kaynağa geçin",
+  "mv_set_none_found": "Setin kanallarından hiçbiri şu an listelerde yok"
 }

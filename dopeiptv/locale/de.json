@@ -3697,5 +3697,20 @@
   "clip_saved_in": "Die letzten 30 Sekunden gespeichert in {folder}",
   "clip_failed": "Der Clip konnte nicht gespeichert werden",
   "clip_private_title": "Clip beim privaten Ansehen speichern?",
-  "clip_private_body": "Du siehst privat. Der Clip wird in deinem Aufnahmeordner gespeichert und bleibt dort, wenn das private Ansehen endet – ohne Titel oder Sender im Namen."
+  "clip_private_body": "Du siehst privat. Der Clip wird in deinem Aufnahmeordner gespeichert und bleibt dort, wenn das private Ansehen endet – ohne Titel oder Sender im Namen.",
+  "mv_layout_13": "1 groß + 3 klein",
+  "mv_layout_15": "1 groß + 5 klein",
+  "mv_to_big": "Auf den großen Platz",
+  "mv_big_place": "Der große Platz",
+  "mv_set_save": "Diese Zusammenstellung speichern…",
+  "mv_set_save_title": "Diese Zusammenstellung speichern",
+  "mv_set_name": "Name:",
+  "mv_set_default": "Zusammenstellung {n}",
+  "mv_sets": "Gespeicherte Zusammenstellungen",
+  "mv_set_remove": "Zusammenstellung entfernen",
+  "mv_set_saved": "Zusammenstellung gespeichert: {name}",
+  "mv_set_empty": "Hier ist kein Sender, der sich speichern lässt",
+  "mv_set_private": "Beim privaten Ansehen werden keine Zusammenstellungen gespeichert",
+  "mv_set_other_source": "{n} Sender der Zusammenstellung sind aus einer anderen Quelle – wechsle zu ihr, um sie hinzuzufügen",
+  "mv_set_none_found": "Keiner der Sender der Zusammenstellung ist jetzt in den Listen"
 }

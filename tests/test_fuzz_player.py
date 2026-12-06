@@ -2,15 +2,15 @@
 (tests/fuzz_util.py): a media server's marks of a title's intro, recap and
 credits - Jellyfin's chapters, Plex's markers - and a file's chapters by
 their titles; the pictures along a timeline - Jellyfin's trickplay
-description, Plex's BIF file. Each holds to what it says it raises:
-nothing."""
+description, Plex's BIF file; multiview's saved sets as a synced copy or a
+backup brings them. Each holds to what it says it raises: nothing."""
 from __future__ import annotations
 
 import math
 import random
 import struct
 
-from dopeiptv.core import chapters, skip_marks, trickplay
+from dopeiptv.core import chapters, mv_layout, skip_marks, trickplay
 from tests import fuzz_util as fz
 
 JELLY = [{"StartPositionTicks": 0, "Name": "Prologue"},
@@ -94,3 +94,23 @@ def test_fuzz_timeline_pictures():
                 assert t is not None and t.n >= 0 and 0 <= t.x < spec["width"] * spec["cols"]
                 assert 0 <= t.y < spec["height"] * spec["rows"]
     fz.fuzz("timeline_pictures", target, make)
+
+
+SETS = [{"name": "Evening", "layout": "1+3",
+         "cells": [{"source": "s1", "stream": "12", "name": "One"}, None,
+                   {"source": "s2", "stream": 13, "name": "Two"}, None]}]
+
+
+def test_fuzz_multiview_sets():
+    def make(rng: random.Random) -> object:
+        got = fz.json_value(rng, SETS)
+        return fz.to_json(got) if rng.random() < 0.5 else got
+
+    def target(raw: object) -> None:
+        sets = mv_layout.parse_sets(raw)
+        assert len(sets) <= mv_layout.SETS_MAX
+        for st in sets:
+            assert 0 < len(st["name"]) <= mv_layout.NAME_MAX
+            assert len(st["cells"]) == mv_layout.count(st["layout"]) and any(st["cells"])
+        assert mv_layout.parse_sets(mv_layout.dump_sets(sets)) == sets
+    fz.fuzz("multiview_sets", target, make)

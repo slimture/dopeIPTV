@@ -3697,5 +3697,20 @@
   "clip_saved_in": "30 detik terakhir disimpan di {folder}",
   "clip_failed": "Klip tidak dapat disimpan",
   "clip_private_title": "Simpan klip saat menonton secara pribadi?",
-  "clip_private_body": "Anda sedang menonton secara pribadi. Klip disimpan di folder rekaman dan tetap di sana setelah tontonan pribadi berakhir - tanpa judul atau saluran pada namanya."
+  "clip_private_body": "Anda sedang menonton secara pribadi. Klip disimpan di folder rekaman dan tetap di sana setelah tontonan pribadi berakhir - tanpa judul atau saluran pada namanya.",
+  "mv_layout_13": "1 besar + 3 kecil",
+  "mv_layout_15": "1 besar + 5 kecil",
+  "mv_to_big": "Pindahkan ke tempat besar",
+  "mv_big_place": "Tempat besar",
+  "mv_set_save": "Simpan set ini…",
+  "mv_set_save_title": "Simpan set ini",
+  "mv_set_name": "Nama:",
+  "mv_set_default": "Set {n}",
+  "mv_sets": "Set tersimpan",
+  "mv_set_remove": "Hapus set",
+  "mv_set_saved": "Set disimpan: {name}",
+  "mv_set_empty": "Tidak ada saluran di sini untuk disimpan dalam set",
+  "mv_set_private": "Set tidak disimpan saat menonton secara pribadi",
+  "mv_set_other_source": "{n} saluran set berasal dari sumber lain - beralih ke sumber itu untuk menambahkannya",
+  "mv_set_none_found": "Tidak ada saluran set yang ada di daftar sekarang"
 }

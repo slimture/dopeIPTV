@@ -571,3 +571,15 @@ def test_a_chapters_time_or_length_past_what_a_float_holds_is_no_number():
     assert chapters.parse([{"time": 10 ** 400}], 100) == []
     assert chapters.fractions([], 10 ** 400) == []
     assert chapters.current([], 10 ** 400) is None
+
+
+def test_a_saved_sets_name_cut_at_a_space_reads_back_the_same():
+    """Found by multiview_sets: a name or a channel's name cut to its
+    length right after a space kept the space, so the set read back from
+    what was written differed from what was kept."""
+    from dopeiptv.core import mv_layout
+    long_name = "ab " * 100
+    sets = mv_layout.parse_sets([{"name": long_name, "layout": "2",
+                                  "cells": [{"stream": "1", "name": "x " * 150}]}])
+    assert not sets[0]["name"].endswith(" ") and not sets[0]["cells"][0]["name"].endswith(" ")
+    assert mv_layout.parse_sets(mv_layout.dump_sets(sets)) == sets

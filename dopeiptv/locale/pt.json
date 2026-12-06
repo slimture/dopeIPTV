@@ -3697,5 +3697,20 @@
   "clip_saved_in": "Últimos 30 segundos salvos em {folder}",
   "clip_failed": "Não foi possível salvar o clipe",
   "clip_private_title": "Salvar um clipe enquanto assiste em privado?",
-  "clip_private_body": "Você está assistindo em privado. O clipe é salvo na sua pasta de gravações e fica lá depois que a visualização privada termina - sem o título nem o canal no nome."
+  "clip_private_body": "Você está assistindo em privado. O clipe é salvo na sua pasta de gravações e fica lá depois que a visualização privada termina - sem o título nem o canal no nome.",
+  "mv_layout_13": "1 grande + 3 pequenas",
+  "mv_layout_15": "1 grande + 5 pequenas",
+  "mv_to_big": "Mover para o lugar grande",
+  "mv_big_place": "O lugar grande",
+  "mv_set_save": "Salvar este conjunto…",
+  "mv_set_save_title": "Salvar este conjunto",
+  "mv_set_name": "Nome:",
+  "mv_set_default": "Conjunto {n}",
+  "mv_sets": "Conjuntos salvos",
+  "mv_set_remove": "Remover um conjunto",
+  "mv_set_saved": "Conjunto salvo: {name}",
+  "mv_set_empty": "Não há canal aqui para guardar num conjunto",
+  "mv_set_private": "Os conjuntos não são salvos enquanto assiste em privado",
+  "mv_set_other_source": "{n} canais do conjunto são de outra fonte - mude para ela para adicioná-los",
+  "mv_set_none_found": "Nenhum canal do conjunto está nas listas agora"
 }

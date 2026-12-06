@@ -3697,5 +3697,20 @@
   "clip_saved_in": "Últimos 30 segundos guardados en {folder}",
   "clip_failed": "No se pudo guardar el clip",
   "clip_private_title": "¿Guardar un clip mientras ves en privado?",
-  "clip_private_body": "Estás viendo en privado. El clip se guarda en tu carpeta de grabaciones y se queda allí cuando termina la visualización privada, sin el título ni el canal en el nombre."
+  "clip_private_body": "Estás viendo en privado. El clip se guarda en tu carpeta de grabaciones y se queda allí cuando termina la visualización privada, sin el título ni el canal en el nombre.",
+  "mv_layout_13": "1 grande + 3 pequeñas",
+  "mv_layout_15": "1 grande + 5 pequeñas",
+  "mv_to_big": "Mover al lugar grande",
+  "mv_big_place": "El lugar grande",
+  "mv_set_save": "Guardar este conjunto…",
+  "mv_set_save_title": "Guardar este conjunto",
+  "mv_set_name": "Nombre:",
+  "mv_set_default": "Conjunto {n}",
+  "mv_sets": "Conjuntos guardados",
+  "mv_set_remove": "Quitar un conjunto",
+  "mv_set_saved": "Conjunto guardado: {name}",
+  "mv_set_empty": "No hay ningún canal que guardar en un conjunto",
+  "mv_set_private": "Los conjuntos no se guardan mientras ves en privado",
+  "mv_set_other_source": "{n} canales del conjunto son de otra fuente: cambia a ella para añadirlos",
+  "mv_set_none_found": "Ninguno de los canales del conjunto está ahora en las listas"
 }

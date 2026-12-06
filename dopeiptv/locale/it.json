@@ -3697,5 +3697,20 @@
   "clip_saved_in": "Ultimi 30 secondi salvati in {folder}",
   "clip_failed": "Impossibile salvare la clip",
   "clip_private_title": "Salvare una clip durante la visione privata?",
-  "clip_private_body": "Stai guardando in privato. La clip viene salvata nella cartella delle registrazioni e vi resta dopo la fine della visione privata, senza titolo né canale nel nome."
+  "clip_private_body": "Stai guardando in privato. La clip viene salvata nella cartella delle registrazioni e vi resta dopo la fine della visione privata, senza titolo né canale nel nome.",
+  "mv_layout_13": "1 grande + 3 piccole",
+  "mv_layout_15": "1 grande + 5 piccole",
+  "mv_to_big": "Sposta nel posto grande",
+  "mv_big_place": "Il posto grande",
+  "mv_set_save": "Salva questo gruppo…",
+  "mv_set_save_title": "Salva questo gruppo",
+  "mv_set_name": "Nome:",
+  "mv_set_default": "Gruppo {n}",
+  "mv_sets": "Gruppi salvati",
+  "mv_set_remove": "Rimuovi un gruppo",
+  "mv_set_saved": "Gruppo salvato: {name}",
+  "mv_set_empty": "Nessun canale qui da tenere in un gruppo",
+  "mv_set_private": "I gruppi non si salvano durante la visione privata",
+  "mv_set_other_source": "{n} canali del gruppo sono di un'altra sorgente: passa a quella per aggiungerli",
+  "mv_set_none_found": "Nessun canale del gruppo è ora negli elenchi"
 }

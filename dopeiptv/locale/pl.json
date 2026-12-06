@@ -3697,5 +3697,20 @@
   "clip_saved_in": "Ostatnie 30 sekund zapisano w {folder}",
   "clip_failed": "Nie udało się zapisać klipu",
   "clip_private_title": "Zapisać klip podczas prywatnego oglądania?",
-  "clip_private_body": "Oglądasz prywatnie. Klip zostanie zapisany w folderze nagrań i pozostanie tam po zakończeniu prywatnego oglądania - bez tytułu ani kanału w nazwie."
+  "clip_private_body": "Oglądasz prywatnie. Klip zostanie zapisany w folderze nagrań i pozostanie tam po zakończeniu prywatnego oglądania - bez tytułu ani kanału w nazwie.",
+  "mv_layout_13": "1 duże + 3 małe",
+  "mv_layout_15": "1 duże + 5 małych",
+  "mv_to_big": "Przenieś na duże miejsce",
+  "mv_big_place": "Duże miejsce",
+  "mv_set_save": "Zapisz ten zestaw…",
+  "mv_set_save_title": "Zapisz ten zestaw",
+  "mv_set_name": "Nazwa:",
+  "mv_set_default": "Zestaw {n}",
+  "mv_sets": "Zapisane zestawy",
+  "mv_set_remove": "Usuń zestaw",
+  "mv_set_saved": "Zestaw zapisany: {name}",
+  "mv_set_empty": "Brak kanału do zapisania w zestawie",
+  "mv_set_private": "Zestawy nie są zapisywane podczas prywatnego oglądania",
+  "mv_set_other_source": "{n} kanałów zestawu pochodzi z innego źródła - przełącz się na nie, aby je dodać",
+  "mv_set_none_found": "Żadnego kanału zestawu nie ma teraz na listach"
 }

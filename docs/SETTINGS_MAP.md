@@ -63,7 +63,11 @@ has two profiles or more.
 - Guide data: Refresh guide, Clear guide cache
 
 **Multiview** (`multiview`)
-- Window: `mv_frameless` (inverted), `mv_on_top`, `mv_remember_geo`, `mv_cells`
+- Window: `mv_frameless` (inverted), `mv_on_top`, `mv_remember_geo`, `mv_cells` (the
+  layout: 2, 4, 6 or 9 in a grid, or "1+3" / "1+5" - one big cell and three or five
+  small ones; core/mv_layout.py)
+- (no row) `mv_sets`: multiview's saved sets, made and opened from a cell's menu
+  (this profile's; synced as the other multiview settings)
 - Behavior: `mv_stop_docked`, `mv_new_unmuted`, `mv_conflict_mode`
 - Controls: `mv_autohide_secs`, `mv_seek_step_min`, show the tips again (`mv_info_seen`)
 

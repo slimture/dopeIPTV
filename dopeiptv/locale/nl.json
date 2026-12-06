@@ -3697,5 +3697,20 @@
   "clip_saved_in": "De laatste 30 seconden bewaard in {folder}",
   "clip_failed": "Het fragment kon niet worden bewaard",
   "clip_private_title": "Een fragment bewaren tijdens privé kijken?",
-  "clip_private_body": "Je kijkt privé. Het fragment wordt in je opnamemap bewaard en blijft daar na het privé kijken - zonder titel of zender in de naam."
+  "clip_private_body": "Je kijkt privé. Het fragment wordt in je opnamemap bewaard en blijft daar na het privé kijken - zonder titel of zender in de naam.",
+  "mv_layout_13": "1 groot + 3 klein",
+  "mv_layout_15": "1 groot + 5 klein",
+  "mv_to_big": "Naar de grote plek",
+  "mv_big_place": "De grote plek",
+  "mv_set_save": "Deze set bewaren…",
+  "mv_set_save_title": "Deze set bewaren",
+  "mv_set_name": "Naam:",
+  "mv_set_default": "Set {n}",
+  "mv_sets": "Bewaarde sets",
+  "mv_set_remove": "Een set verwijderen",
+  "mv_set_saved": "Set bewaard: {name}",
+  "mv_set_empty": "Hier is geen zender om in een set te bewaren",
+  "mv_set_private": "Sets worden niet bewaard tijdens privé kijken",
+  "mv_set_other_source": "{n} zenders van de set komen van een andere bron - schakel ernaar over om ze toe te voegen",
+  "mv_set_none_found": "Geen van de zenders van de set staat nu in de lijsten"
 }

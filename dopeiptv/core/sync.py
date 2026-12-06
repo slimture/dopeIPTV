@@ -409,7 +409,7 @@ SETTINGS_ALLOW = frozenset({
     "guide_genre_colours",
     "mv_frameless", "mv_on_top", "mv_remember_geo", "mv_stop_docked",
     "mv_new_unmuted", "mv_conflict_mode", "mv_autohide_secs", "mv_seek_step_min",
-    "mv_cells",
+    "mv_cells", "mv_sets",
     "metadata_source", "detail_cast", "music_art_online", "check_updates", "radio_report_clicks",
     # Under this system's name, between computers of one system (entry_of).
     shortcut_keys.SETTING,

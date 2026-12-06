@@ -3697,5 +3697,20 @@
   "clip_saved_in": "De senaste 30 sekunderna sparade i {folder}",
   "clip_failed": "Klippet kunde inte sparas",
   "clip_private_title": "Spara ett klipp i privat läge?",
-  "clip_private_body": "Du tittar privat. Klippet sparas i din inspelningsmapp och ligger kvar där när privat läge är slut - utan titeln eller kanalen i namnet."
+  "clip_private_body": "Du tittar privat. Klippet sparas i din inspelningsmapp och ligger kvar där när privat läge är slut - utan titeln eller kanalen i namnet.",
+  "mv_layout_13": "1 stor + 3 små",
+  "mv_layout_15": "1 stor + 5 små",
+  "mv_to_big": "Flytta till den stora platsen",
+  "mv_big_place": "Den stora platsen",
+  "mv_set_save": "Spara den här uppsättningen…",
+  "mv_set_save_title": "Spara den här uppsättningen",
+  "mv_set_name": "Namn:",
+  "mv_set_default": "Uppsättning {n}",
+  "mv_sets": "Sparade uppsättningar",
+  "mv_set_remove": "Ta bort en uppsättning",
+  "mv_set_saved": "Uppsättningen sparad: {name}",
+  "mv_set_empty": "Här finns ingen kanal att spara i en uppsättning",
+  "mv_set_private": "Uppsättningar sparas inte i privat läge",
+  "mv_set_other_source": "{n} av uppsättningens kanaler kommer från en annan källa - byt till den för att lägga till dem",
+  "mv_set_none_found": "Ingen av uppsättningens kanaler finns i listorna nu"
 }

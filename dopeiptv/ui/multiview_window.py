@@ -1,14 +1,18 @@
 """The multiview grid's own window (``_MultiviewWindow``): 2, 4, 6 or 9
-cells (ui/multiview_cell.py) in a top-level window of its own, frameless
-and on top as Settings say, dragged and resized by its cells, a cell's
-menu, the focused cell's keys; closing it hands control back to the main
-window so every cell's mpv is let go cleanly (ui/mw_multiview.py).
+cells, or one big cell with three or five small ones (core/mv_layout.py),
+(ui/multiview_cell.py) in a top-level window of its own, frameless and on
+top as Settings say, dragged and resized by its cells - a small cell
+dragged onto the big one takes its place instead (``cell_drag_move``,
+``cell_drop``) -, a cell's menu - its saved sets among it (the owner's,
+ui/mw_multiview.py) -, the focused cell's keys; closing it hands control
+back to the main window so every cell's mpv is let go cleanly.
 """
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QApplication, QGridLayout, QMenu, QWidget
 
+from ..core import mv_layout
 from ..i18n import tr
 from ..media.video_thread import WindowChanges
 from .widgets import (
@@ -25,7 +29,7 @@ class _MultiviewWindow(WindowChanges, QWidget):
     MIN_W = 480      # a grid of cells needs more room than a single video
     MIN_H = 300
 
-    def __init__(self, owner) -> None:
+    def __init__(self, owner, layout: str | None = None) -> None:
         super().__init__()
         self._owner = owner
         self.setWindowTitle(tr("mv_title"))
@@ -34,17 +38,18 @@ class _MultiviewWindow(WindowChanges, QWidget):
         grid = QGridLayout(self)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(2)
-        # Grid size from Settings: 2 (1x2), 4 (2x2), 6 (2x3) or 9 (3x3)
-        # windows. Applied when the multiview window is (re)created.
-        try:
-            count = int(owner.settings.value("mv_cells", 4))
-        except (TypeError, ValueError):
-            count = 4
-        if count not in (2, 4, 6, 9):
-            count = 4
-        cols = {2: 2, 4: 2, 6: 3, 9: 3}[count]
+        # The layout from Settings - 2 (1x2), 4 (2x2), 6 (2x3) or 9 (3x3)
+        # windows, or one big and three or five small - unless a saved set
+        # asks for its own. Applied when the window is (re)created.
+        self.layout_name = mv_layout.parse(
+            layout if layout is not None else owner.settings.value("mv_cells", 4))
+        places = mv_layout.places(self.layout_name)
+        for r in range(max(p[0] + p[2] for p in places)):
+            grid.setRowStretch(r, 1)
+        for c in range(max(p[1] + p[3] for p in places)):
+            grid.setColumnStretch(c, 1)
         self.cells: list[_MultiviewCell] = []
-        for i in range(count):
+        for i, (row, col, rows, cols_) in enumerate(places):
             c = _MultiviewCell(i + 1, self)
             c.focus_requested.connect(self._focus_cell)
             c.context_requested.connect(self._cell_context_menu)
@@ -52,8 +57,9 @@ class _MultiviewWindow(WindowChanges, QWidget):
             c.maximize_requested.connect(self._toggle_max)
             c.video.video_key_press.connect(
                 lambda ev, cell=c: self._cell_key(cell, ev))
-            grid.addWidget(c, i // cols, i % cols)
+            grid.addWidget(c, row, col, rows, cols_)
             self.cells.append(c)
+        self._cell_drag: _MultiviewCell | None = None
         self._focused: _MultiviewCell | None = None
         self._cursor_hidden = False
         # Frameless windows have no grips: the cells' edges are the handles
@@ -66,7 +72,9 @@ class _MultiviewWindow(WindowChanges, QWidget):
         # not the window: a plain child of the window renders *behind* the
         # sibling QOpenGLWidgets (so it was invisible); a child of the GL widget
         # composites on top, the same trick the cell's title/border use.
-        self._close_host = self.cells[cols - 1].video   # top-right cell
+        right = max(range(len(places)), key=lambda i: (places[i][0] == 0,
+                                                       places[i][1] + places[i][3]))
+        self._close_host = self.cells[right].video   # top-right cell
         self._close_btn = _CloseButton(self._close_host)
         self._close_btn.setToolTip(tr("mv_close"))
         self._close_btn.setAccessibleName(tr("mv_close"))      # a drawn ✕
@@ -126,6 +134,46 @@ class _MultiviewWindow(WindowChanges, QWidget):
             step_min = 5.0
         for c in self.cells:
             c._ts_step_sec = max(60, int(step_min * 60))
+
+    # -- the big place -----------------------------------------------------------
+
+    def big_cell(self) -> "_MultiviewCell | None":
+        """The big place's cell, or None in a grid."""
+        n = mv_layout.big(self.layout_name)
+        return self.cells[n] if n is not None else None
+
+    def drags_to_big(self, cell: "_MultiviewCell") -> bool:
+        """Whether a drag of *cell* moves it to the big place (a small cell
+        of a layout that has one) rather than the window."""
+        big = self.big_cell()
+        return big is not None and cell is not big and cell.url is not None
+
+    def cell_drag_move(self, cell: "_MultiviewCell", gpos) -> None:
+        """A small cell dragged: the big place lit while the pointer is over it."""
+        self._cell_drag = cell
+        big = self.big_cell()
+        if big is not None:
+            big.set_drop_hint(self._cell_at(gpos) is big)
+
+    def cell_drop(self, cell: "_MultiviewCell", gpos) -> bool:
+        """The drag let go: onto the big place, the two swap. True when it
+        was a cell's drag at all."""
+        if self._cell_drag is not cell:
+            self._cell_drag = None
+            return False
+        self._cell_drag = None
+        big = self.big_cell()
+        if big is not None:
+            big.set_drop_hint(False)
+            if self._cell_at(gpos) is big:
+                self._swap_cells(cell, big)
+        return True
+
+    def _cell_at(self, gpos) -> "_MultiviewCell | None":
+        for c in self.cells:
+            if c.rect().contains(c.mapFromGlobal(gpos)):
+                return c
+        return None
 
     # -- window flags --------------------------------------------------------
 
@@ -204,12 +252,15 @@ class _MultiviewWindow(WindowChanges, QWidget):
         if cell.url is not None:
             m.addAction(tr("mv_unmute") if cell.is_muted() else tr("mv_mute"),
                         lambda: cell.set_muted(not cell.is_muted()))
+            big = self.big_cell()
+            if big is not None and cell is not big:
+                m.addAction(tr("mv_to_big"), lambda: self._swap_cells(cell, big))
             move = m.addMenu(tr("mv_move"))
             for other in self.cells:
                 if other is cell:
                     continue
                 move.addAction(
-                    tr("mv_cell", n=other.number),
+                    tr("mv_big_place") if other is big else tr("mv_cell", n=other.number),
                     lambda _c=False, o=other: self._swap_cells(cell, o))
             # Audio / subtitle track choice, only when the stream actually
             # offers alternatives (single-track streams keep the menu clean).
@@ -251,6 +302,11 @@ class _MultiviewWindow(WindowChanges, QWidget):
         bar = m.addAction(tr("popout_show_titlebar") if frameless
                           else tr("popout_hide_titlebar"))
         bar.triggered.connect(lambda: self._set_frameless(not frameless))
+        # Saved sets: this one kept, or one of them opened (the owner's).
+        sets_menu = getattr(self._owner, "_mv_sets_menu", None)
+        if callable(sets_menu):
+            m.addSeparator()
+            sets_menu(m)
         m.addSeparator()
         link = getattr(self._owner, "add_settings_link", None)
         if callable(link):

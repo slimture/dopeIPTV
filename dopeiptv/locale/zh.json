@@ -3697,5 +3697,20 @@
   "clip_saved_in": "最后 30 秒已保存到 {folder}",
   "clip_failed": "无法保存片段",
   "clip_private_title": "在私密观看时保存片段?",
-  "clip_private_body": "您正在私密观看。片段会保存到录像文件夹,并在私密观看结束后保留在那里 - 名称中不含标题或频道。"
+  "clip_private_body": "您正在私密观看。片段会保存到录像文件夹,并在私密观看结束后保留在那里 - 名称中不含标题或频道。",
+  "mv_layout_13": "1 大 + 3 小",
+  "mv_layout_15": "1 大 + 5 小",
+  "mv_to_big": "移到大画面",
+  "mv_big_place": "大画面",
+  "mv_set_save": "保存此组合…",
+  "mv_set_save_title": "保存此组合",
+  "mv_set_name": "名称:",
+  "mv_set_default": "组合 {n}",
+  "mv_sets": "已保存的组合",
+  "mv_set_remove": "删除组合",
+  "mv_set_saved": "组合已保存:{name}",
+  "mv_set_empty": "这里没有可保存到组合的频道",
+  "mv_set_private": "私密观看时不保存组合",
+  "mv_set_other_source": "组合中有 {n} 个频道来自另一个来源 - 切换到该来源即可添加",
+  "mv_set_none_found": "组合中的频道现在都不在列表中"
 }

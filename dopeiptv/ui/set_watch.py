@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
     QComboBox, QLabel, QListWidget, QListWidgetItem, QPushButton,
 )
 
-from ..core import channel_volume, night_mode, rec_mp4
+from ..core import channel_volume, mv_layout, night_mode, rec_mp4
 from ..core.local_buffer import own_buffer
 from ..core.recording import format_size
 from ..core.workers import dir_size_bytes, run_async
@@ -431,15 +431,16 @@ def build_multiview(ctx: SettingsContext) -> None:
                             is_on("mv_on_top", "false"))
     mv_geo_box = c.toggle(tr("mv_set_remember_geo"),
                           is_on("mv_remember_geo", "true"))
+    # The grids, and one big cell with three or five small ones
+    # (core/mv_layout.py): a grid stored as its number, as it always was.
     mv_cells_box = QComboBox()
     for n, label in ((2, "2  (1 × 2)"), (4, "4  (2 × 2)"),
-                     (6, "6  (2 × 3)"), (9, "9  (3 × 3)")):
+                     (6, "6  (2 × 3)"), (9, "9  (3 × 3)"),
+                     ("1+3", tr("mv_layout_13")), ("1+5", tr("mv_layout_15"))):
         mv_cells_box.addItem(label, n)
-    try:
-        cur_cells = int(win.settings.value("mv_cells", 4))
-    except (TypeError, ValueError):
-        cur_cells = 4
-    mv_cells_box.setCurrentIndex(max(0, mv_cells_box.findData(cur_cells)))
+    cur_layout = mv_layout.parse(win.settings.value("mv_cells", 4))
+    mv_cells_box.setCurrentIndex(max(0, mv_cells_box.findData(
+        int(cur_layout) if cur_layout in mv_layout.GRIDS else cur_layout)))
     c.row(tr("mv_set_cells"), mv_cells_box)
     c = mv.card(tr("mv_sec_behavior"))
     mv_stop_box = c.toggle(tr("mv_set_stop_docked"),

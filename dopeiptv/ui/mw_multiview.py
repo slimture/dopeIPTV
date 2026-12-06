@@ -14,6 +14,16 @@ default (drag a cell to move it), with right-click "Always on top" and
 movement; a seek bar shows position/pause for seekable (timeshift/catch-up)
 cells. Space pauses the focused cell; Left/Right seek it.
 
+Layouts beside the grids: one big cell and three or five small ones
+(core/mv_layout.py), a small cell dragged onto the big one or moved there
+from its menu. Saved sets (``_mv_sets_menu``, in a cell's menu): "Save this
+set…" keeps the layout and each cell's channel by its source and stream id
+- never while watching privately -, a set's name opens the grid in its
+layout with those channels again, looked up among what the lists show
+(hidden, locked, a kids profile's); a cell of another source than the one
+in use is left out and said. The sets are a profile's own setting
+(``mv_layout.SETS_KEY``), synced as the other multiview settings are.
+
 Heads-up for the user: each cell is a separate stream = a separate connection
 to the provider. On a low connection-limit account the extra cells will be
 refused (the same 458 / "all connections in use" the diagnosis reports).
@@ -27,7 +37,9 @@ from functools import partial
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QMenu
 
+from ..core import mv_layout, privacy
 from ..core.log import log
+from ..core.workers import run_async
 from ..i18n import tr
 from ..media import players
 from . import message_box
@@ -107,11 +119,7 @@ class _MultiviewMixin:
         mvw = getattr(self, "_multiview_win", None)
         if mvw is not None:
             return len(mvw.cells)
-        try:
-            count = int(self.settings.value("mv_cells", 4))
-        except (TypeError, ValueError):
-            count = 4
-        return count if count in (2, 4, 6, 9) else 4
+        return mv_layout.count(self.settings.value("mv_cells", 4))
 
     def _mv_source(self, docked: bool = False) -> str:
         """The source (id) a cell's stream is from: the active one's, or -
@@ -124,13 +132,14 @@ class _MultiviewMixin:
         pl = store.active() if store else None
         return (pl or {}).get("name") or ""
 
-    def _ensure_multiview_window(self):
-        """Create the multiview window if needed, then bring it to the front.
+    def _ensure_multiview_window(self, layout: str | None = None):
+        """Create the multiview window if needed - in *layout* (a saved set's)
+        or Settings' -, then bring it to the front.
         raise_ + activateWindow is the reliable cross-platform way back to it -
         on macOS separate app windows don't cycle with Cmd+Tab."""
         self._maybe_show_multiview_info()
         if self._multiview_win is None:
-            self._multiview_win = _MultiviewWindow(self)
+            self._multiview_win = _MultiviewWindow(self, layout)
             geo = (self.settings.value("mv_geometry")
                    if self.settings.value("mv_remember_geo", "true") == "true"
                    else None)
@@ -327,11 +336,8 @@ class _MultiviewMixin:
         win = self._multiview_win
         if win is None:
             return
-        try:
-            count = int(self.settings.value("mv_cells", 4))
-        except (TypeError, ValueError):
-            count = 4
-        if count in (2, 4, 6, 9) and count != len(win.cells):
+        if mv_layout.parse(self.settings.value("mv_cells", 4)) != win.layout_name \
+                and not getattr(win, "from_set", False):
             self._close_multiview()
             return
         win.apply_settings()
@@ -412,6 +418,104 @@ class _MultiviewMixin:
                                  key, kind, item=it or None)
         finally:
             self._sp_start_once = None
+
+    # -- saved sets ---------------------------------------------------------------------
+
+    def _mv_sets(self) -> list[dict]:
+        return mv_layout.parse_sets(self.settings.value(mv_layout.SETS_KEY, ""))
+
+    def _mv_sets_menu(self, menu) -> None:
+        """A cell's menu: "Save this set…", and the sets kept - each opens."""
+        win = self._multiview_win
+        menu.addAction(tr("mv_set_save"), self._mv_save_set).setEnabled(
+            win is not None and any(c.url for c in win.cells))
+        sets = self._mv_sets()
+        if not sets:
+            return
+        sub = menu.addMenu(tr("mv_sets"))
+        for st in sets:
+            # A name the person typed: "&" is a word, not Qt's mark.
+            sub.addAction(st["name"].replace("&", "&&"),
+                          lambda _c=False, n=st["name"]: self._mv_open_set(n))
+        sub.addSeparator()
+        rm = sub.addMenu(tr("mv_set_remove"))
+        for st in sets:
+            rm.addAction(st["name"].replace("&", "&&"),
+                         lambda _c=False, n=st["name"]: self._mv_remove_set(n))
+
+    def _mv_save_set(self) -> None:
+        """The grid's layout and each cell's channel kept under a name the
+        person gives - never what plays privately."""
+        win = self._multiview_win
+        if win is None:
+            return
+        if privacy.private():
+            self._show_toast(tr("mv_set_private"), 4000)
+            return
+        cells: list = []
+        for c in win.cells:
+            it = c._item if isinstance(getattr(c, "_item", None), dict) else {}
+            sid = it.get("stream_id")
+            key = self._item_key(it) if it else None
+            if c.url is None or sid is None or privacy.playback_private("live", key):
+                cells.append(None)
+                continue
+            cells.append({"source": str(getattr(c, "source_id", "") or ""), "stream": str(sid),
+                          "name": c.title or str(it.get("name") or "")})
+        if not any(cells):
+            self._show_toast(tr("mv_set_empty"), 4000)
+            return
+        sets = self._mv_sets()
+        name, ok = message_box.get_text(win, tr("mv_set_save_title"), tr("mv_set_name"),
+                                        tr("mv_set_default", n=len(sets) + 1),
+                                        max_length=mv_layout.NAME_MAX)
+        if not ok or not name.strip():
+            return
+        kept = mv_layout.with_set(sets, name, win.layout_name, cells)
+        self.settings.setValue(mv_layout.SETS_KEY, mv_layout.dump_sets(kept))
+        log.info("multiview: a set of %d channels kept", sum(1 for c in cells if c))
+        self._show_toast(tr("mv_set_saved", name=kept[0]["name"]), 3000)
+
+    def _mv_remove_set(self, name: str) -> None:
+        self.settings.setValue(mv_layout.SETS_KEY,
+                               mv_layout.dump_sets(mv_layout.without(self._mv_sets(), name)))
+
+    def _mv_open_set(self, name: str) -> None:
+        """A saved set: the grid in its layout, its channels of the source
+        in use looked up among what the lists show (off the window's thread)
+        and added to their cells."""
+        st = next((x for x in self._mv_sets() if x["name"] == name), None)
+        if st is None or not self._multiview_available():
+            return
+        here = self._mv_source()
+        wanted = {i: c for i, c in enumerate(st["cells"]) if c}
+        mine = {i: c for i, c in wanted.items() if not c["source"] or c["source"] == here}
+        other = len(wanted) - len(mine)
+        if other:
+            self._show_toast(tr("mv_set_other_source", n=other), 6000)
+        if not mine:
+            return
+        from .mw_commands import _rows_job
+        client, gen = self.client, getattr(self, "_profile_gen", 0)
+
+        def found(rows) -> None:
+            if client is not self.client or gen != getattr(self, "_profile_gen", 0):
+                return
+            by_id = {str(r.get("stream_id")): r for r in self._chno_rows(list(rows or []))
+                     if isinstance(r, dict)}
+            hits = {i: by_id[c["stream"]] for i, c in mine.items() if c["stream"] in by_id}
+            if not hits:
+                self._show_toast(tr("mv_set_none_found"), 4000)
+                return
+            if self._multiview_win is not None:
+                self._close_multiview()
+            win = self._ensure_multiview_window(st["layout"])
+            win.from_set = True
+            for i, it in sorted(hits.items()):
+                self._add_channel_to_multiview(it, cell=i)
+
+        run_async(self.pool, _rows_job(self, client), found,
+                  lambda _e=None: self._show_toast(tr("mv_set_none_found"), 4000))
 
     def _close_multiview_if_active(self) -> None:
         if self._multiview_win is not None:

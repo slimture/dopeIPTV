@@ -112,6 +112,8 @@ OWN_KEYS = frozenset({
     "last_place", "last_list_place", "start_last_channel",
     # The recordings each person watched to their end (core/rec_view.py).
     "rec_watched",
+    # Multiview's saved sets (core/mv_layout.py): each person's channels.
+    "mv_sets",
     # What the places show (core/places.py): the sidebar's entries hidden or
     # folded, the rows over the lists, Just the list.
     "places_hidden", "places_folded", "just_the_list",

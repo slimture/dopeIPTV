@@ -3697,5 +3697,20 @@
   "clip_saved_in": "마지막 30초를 {folder}에 저장함",
   "clip_failed": "클립을 저장할 수 없습니다",
   "clip_private_title": "비공개 시청 중에 클립을 저장할까요?",
-  "clip_private_body": "비공개로 시청 중입니다. 클립은 녹화 폴더에 저장되며 비공개 시청이 끝난 뒤에도 남습니다 - 이름에 제목이나 채널은 없습니다."
+  "clip_private_body": "비공개로 시청 중입니다. 클립은 녹화 폴더에 저장되며 비공개 시청이 끝난 뒤에도 남습니다 - 이름에 제목이나 채널은 없습니다.",
+  "mv_layout_13": "큰 화면 1 + 작은 화면 3",
+  "mv_layout_15": "큰 화면 1 + 작은 화면 5",
+  "mv_to_big": "큰 자리로 옮기기",
+  "mv_big_place": "큰 자리",
+  "mv_set_save": "이 세트 저장…",
+  "mv_set_save_title": "이 세트 저장",
+  "mv_set_name": "이름:",
+  "mv_set_default": "세트 {n}",
+  "mv_sets": "저장된 세트",
+  "mv_set_remove": "세트 삭제",
+  "mv_set_saved": "세트 저장됨: {name}",
+  "mv_set_empty": "세트에 담을 채널이 없습니다",
+  "mv_set_private": "비공개 시청 중에는 세트를 저장하지 않습니다",
+  "mv_set_other_source": "세트의 채널 {n}개는 다른 소스의 것입니다 - 추가하려면 그 소스로 바꾸세요",
+  "mv_set_none_found": "세트의 채널이 지금 목록에 하나도 없습니다"
 }

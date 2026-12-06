@@ -667,6 +667,16 @@ class _MultiviewCell(QWidget):
         if self._overlays_on:
             self._border.raise_()
 
+    def set_drop_hint(self, on: bool) -> None:
+        """The big place lit while a small cell is dragged over it (the
+        window's cell_drag_move); off, its own frame again."""
+        if not on:
+            self.set_focused(self._focused)
+            return
+        self._border.setStyleSheet("background:transparent; border:3px dashed #ffffff;")
+        self._border.show()
+        self._border.raise_()
+
     def set_muted(self, muted: bool) -> None:
         self._muted = muted
         if self.video.mpv is not None and self.url is not None:
@@ -1011,7 +1021,9 @@ class _MultiviewCell(QWidget):
             # left-click - e.g. to grab and drag the frameless window - never
             # mutes by accident.
             self.focus_requested.emit(self)
-            if self._window_frameless():
+            # A drag moves the frameless window - or, a small cell of a
+            # layout with a big place, the cell to it (the window's).
+            if self._window_frameless() or (grid is not None and grid.drags_to_big(self)):
                 self._drag_from = event.position().toPoint()
 
     def _on_move(self, event) -> None:
@@ -1028,9 +1040,12 @@ class _MultiviewCell(QWidget):
         d = self._drag_from
         if d is not None and (event.buttons() & Qt.MouseButton.LeftButton):
             if (event.position().toPoint() - d).manhattanLength() > 6:
+                if grid is not None and grid.drags_to_big(self):
+                    grid.cell_drag_move(self, gpos)
+                    return
                 self._drag_from = None
                 handle = self.window().windowHandle()
-                if handle is not None:
+                if handle is not None and self._window_frameless():
                     handle.startSystemMove()
             return
         if grid is not None:
@@ -1041,3 +1056,4 @@ class _MultiviewCell(QWidget):
         grid = self._grid()
         if grid is not None:
             grid.resizing = None
+            grid.cell_drop(self, event.globalPosition().toPoint())
