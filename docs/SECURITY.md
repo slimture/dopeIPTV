@@ -393,9 +393,16 @@ putting it back keeps the logins of the computer it is put back on - a
 playlist that is there too keeps its own, but only when the file's is the
 same account: the same kind, user name and server, and no backup address
 that is not one of its own (`same_account`, `_logins_from_here`) - and its
-marks take that computer's own login of the same account, so History,
-recordings and favourites play there as before; anywhere else they take
-nothing (`_filled`). A file whose playlist of the same id names another
+marks take that computer's own login of the same account - only inside
+an address that goes to that account's own host and port as that computer
+has them (its server, its backup addresses, a Plex server's connections:
+`_own_places`, every reading of the host), never into the playlists
+themselves - so History, recordings and favourites on the source's own
+server play there as before; anywhere else a mark takes nothing
+(`_filled`): a file that names the playlist exactly cannot carry its
+login to another playlist's server, a web stream or a picture of its
+choosing. A row on another host than its source's (an M3U's streams on a
+CDN, a portal's elsewhere) comes back without its login. A file whose playlist of the same id names another
 server takes no login from here, so a backup sent back "fixed" never
 hands that server the password, token or MAC. The honest limits: a
 source's user name stays (the playlist keeps it); a login shorter than

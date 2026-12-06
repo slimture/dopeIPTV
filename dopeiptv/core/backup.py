@@ -684,7 +684,7 @@ class LoginStayed(ValueError):
 #: how it was written there - as it was (raw), percent-encoded (q), a
 #: form's encoding (qp). A restore puts back that computer's own login of
 #: the same account (same_account), and nothing otherwise.
-_MARK = re.compile(r"\{dopeiptv-login~([A-Za-z0-9_-]{1,64})~([A-Za-z0-9_.-]{1,80})~(raw|q|qp)\}")
+_MARK = re.compile(r"\{dopeiptv-login~([A-Za-z0-9_-]{1,64})~([A-Za-z0-9_.-]{1,80})~(raw|qq|qp|q)\}")
 #: A source's id a mark may name: one the app makes (8 hex digits,
 #: "default") and the like - nothing a URL or JSON reads otherwise.
 _ID_OK = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -1011,11 +1011,52 @@ class _Plain:
         return self._values.get(key, default)
 
 
+#: The port an address goes to when it names none, by its scheme.
+_PORTS = {"http": 80, "https": 443, "rtsp": 554, "rtsps": 322, "rtmp": 1935, "ftp": 21}
+
+
+def _host_port(url: str) -> tuple[str, int] | None:
+    """(host, port) an address goes to - lower case, the scheme's own port
+    when it names none - or None when it cannot be read as one."""
+    from urllib.parse import urlsplit
+    try:
+        parts = urlsplit(url.strip())
+        host, port = (parts.hostname or "").lower().rstrip("."), parts.port
+    except ValueError:
+        return None
+    if not host:
+        return None
+    port = port if port is not None else _PORTS.get(parts.scheme.lower())
+    return (host, port) if port is not None else None
+
+
+def _own_places(h: Mapping[str, Any]) -> set[tuple[str, int]]:
+    """Where this computer's playlist *h* sends its login itself: its
+    server, its backup addresses, a Plex server's own connections - as
+    (host, port)."""
+    got = h.get("options")
+    opts: Mapping[str, Any] = got if isinstance(got, Mapping) else {}
+    texts = [str(h.get("server") or "")] + sorted(_lines(opts.get("backup_servers")))
+    texts += str(opts.get("connections") or "").split()
+    from .mirrors import normalize
+    out = set()
+    for text in texts:
+        got = _host_port(normalize(text) if text and "://" not in text else text)
+        if got is not None:
+            out.add(got)
+    return out
+
+
 def _filled(incoming: Mapping[str, Any], here: Any) -> Callable[[str], str]:
     """What puts the logins back into a string of a backup without logins
     (its marks, _MARK): this computer's own login of each source that is
     the same account here (same_account; *incoming* the file's app
-    settings, *here* this computer's playlists as text), "" for any other."""
+    settings, *here* this computer's playlists as text) - and only inside
+    an address that goes to one of that account's own places as this
+    computer has them (_own_places: every reading of its host, and its
+    port). A mark anywhere else - another playlist's server, a web stream,
+    a picture on another host, no address at all - is "": a file cannot
+    carry this computer's login to an address of its choosing."""
     from urllib.parse import quote, quote_plus
     try:
         mine = json.loads(here) if isinstance(here, str) and here.strip() else []
@@ -1031,23 +1072,44 @@ def _filled(incoming: Mapping[str, Any], here: Any) -> Callable[[str], str]:
             except BackupError:
                 pass
     table: dict[str, dict[str, str]] = {}
+    places: dict[str, set[tuple[str, int]]] = {}
     for p in theirs:
         sid = str(p.get("id") or "")
         h = by_id.get(sid)
         if h is not None and same_account(_unmark(p), h):
             table[sid] = dict(_Logins.named(h))
+            places[sid] = _own_places(h)
 
-    def fill(m: re.Match[str]) -> str:
-        sid, name, form = m.groups()
-        value = table.get(sid, {}).get(name, "")
-        if not value:
-            return ""
-        return quote(value, safe="") if form == "q" else \
-            quote_plus(value, safe="") if form == "qp" else value
+    def in_address(url: str) -> str:
+        from .stream_address import hosts_of
+        where = _host_port(url)
+        readings = hosts_of(url)
 
-    return lambda text: _MARK.sub(fill, text) if "{dopeiptv-login~" in text else text
+        def fill(m: re.Match[str]) -> str:
+            sid, name, form = m.groups()
+            own = places.get(sid, set())
+            if where is None or where not in own or not readings <= {h for h, _p in own}:
+                return ""
+            value = table.get(sid, {}).get(name, "")
+            if not value:
+                return ""
+            if form == "qq":
+                return quote(quote(value, safe=""), safe="")
+            return quote(value, safe="") if form == "q" else \
+                quote_plus(value, safe="") if form == "qp" else value
 
+        return _MARK.sub(fill, url)
 
+    def text_filled(text: str) -> str:
+        if "{dopeiptv-login~" not in text:
+            return text
+        if "://" in text and not any(c.isspace() for c in text):
+            text = in_address(text)
+        else:
+            text = _URL.sub(lambda m: in_address(m.group(0)), text)
+        return _MARK.sub("", text)          # what is in no address at all
+
+    return text_filled
 def _unmark(value: Any) -> Any:
     """*value* with the marks of a backup without logins taken out."""
     return _map_json(value, lambda t: _MARK.sub("", t) if "{dopeiptv-login~" in t else t, 0)
@@ -1612,7 +1674,10 @@ def restore(b: Backup, stores: Mapping[str, Settings | None],
         incoming = {k: v for k, v in b.stores.get(name, {}).items()
                     if covered(name, k)}
         if fill is not None:
-            incoming = {k: _map_strings(v, fill) for k, v in incoming.items()}
+            # Never into the playlists themselves: their logins come back
+            # by _logins_from_here, field by field, for the same account.
+            incoming = {k: _unmark(v) if _base(k) == "playlists" else _map_strings(v, fill)
+                        for k, v in incoming.items()}
         keep_here: set[str] = set()
         if name == "main" and b.keep:
             # The risky settings not ticked (without): this computer's own
