@@ -56,6 +56,32 @@ servers at home, a full **EPG**, rewinding live TV, and an
 
 See [FEATURES.md](docs/FEATURES.md) for the full feature list.
 
+What has been tried on real hardware, and by whom, is in
+[COMPATIBILITY.md](docs/COMPATIBILITY.md) - have a box or server that is
+not verified yet? A short report helps.
+
+## What dopeIPTV will not do
+
+Written down so nobody has to ask:
+
+- **No channels.** dopeIPTV plays what you bring - your provider, your
+  boxes, your files. It ships no channel lists and recommends no provider;
+  the demo plays a few free, legal test streams and nothing else.
+- **No breaking of encryption.** No card sharing or softcam, and no way
+  around Widevine, PlayReady or FairPlay: a channel protected that way is
+  recognised and not played. ClearKey keys that your own source hands over
+  are used as the source means them to be - that is no circumvention.
+- **No plugins inside the app.** Code from elsewhere running in the app
+  could do anything the app can. Automation is done from outside - webhooks,
+  MQTT and Home Assistant, the remote API - and the server's API and event
+  stream are made for that.
+- **No server on the internet.** dopeIPTV's servers answer the home network
+  only; away from home you reach them over your own VPN, never through an
+  open port.
+- **No tracking.** No account, no ads, no analytics of what you watch -
+  docs/SECURITY.md and the site's "Audit us" page say exactly what does
+  leave your computer, and why.
+
 ## Dependencies
 
 dopeIPTV's embedded player is built around **libmpv** and its Record/Cast

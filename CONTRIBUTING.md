@@ -63,6 +63,10 @@ python3 dopeiptv.py --self-check       # libmpv loads, GL player constructs
 - **Platform-specific code** lives behind `sys.platform` checks or in
   `core/platform_macos.py` / `core/platform_windows.py`, and must be a
   no-op everywhere else.
+- **What it will not do** - no channels, no breaking of encryption, no
+  plugins inside the app, no server on the internet, no tracking - is
+  README's "What dopeIPTV will not do"; a pull request towards any of them
+  is closed with a link there.
 - **Persisted data is untrusted.** Anything read back from QSettings/JSON
   must survive corrupt or hand-edited input (see `tests/test_robustness.py`
   for the pattern).
