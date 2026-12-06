@@ -8,6 +8,7 @@ Tests; and the window, whose playback path tells both receivers."""
 from __future__ import annotations
 
 import json
+import logging
 import os
 import socket
 import subprocess
@@ -19,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from dopeiptv.core import events, mqtt
+from dopeiptv.core.log import log
 from dopeiptv.core.nerd_check import FAIL, OK, WARN
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -545,6 +547,60 @@ def test_a_webhook_is_tried_again_on_a_server_error_not_on_a_refusal(receiver, m
         assert len(r.got) == 7                                     # three tries, then given up
     finally:
         sink.close(0)
+
+
+def test_a_webhook_follows_no_redirect(caplog):
+    """A webhook's answer that redirects - here to another port of this
+    computer - is not followed: nothing reaches the redirect's target, the
+    token header least of all; the 302 is the answer, never tried again,
+    and said once (rule 5: urllib went around core/dest_guard)."""
+    seen: list = []
+
+    class Inner(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):                 # noqa: N802
+            seen.append((self.path, self.headers.get("X-Token")))
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        do_POST = do_GET
+
+    inner = ThreadingHTTPServer(("127.0.0.1", 0), Inner)
+    target = f"http://127.0.0.1:{inner.server_address[1]}/admin/reboot?now=1"
+    asked: list = []
+
+    class Hook(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):                # noqa: N802
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            asked.append(self.path)
+            self.send_response(int(self.path.rsplit("/", 1)[1]))
+            self.send_header("Location", target)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    hook = ThreadingHTTPServer(("127.0.0.1", 0), Hook)
+    for srv in (inner, hook):
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        base = f"http://localhost:{hook.server_address[1]}/api/webhook/hook-id/"
+        with caplog.at_level(logging.WARNING, logger=log.name):
+            for code in (301, 302, 303, 307, 308):
+                assert events.post(base + str(code), {"event": "play"}, ("X-Token", "HOOK-TOKEN")) == (code, "")
+        assert seen == [] and len(asked) == 5
+        said = [r.getMessage() for r in caplog.records if "redirect" in r.getMessage()]
+        assert len(said) == 1 and "hook-id" not in said[0] and "HOOK-TOKEN" not in said[0]
+        check = events.check_hooks([base + "302"], ("X-Token", "HOOK-TOKEN"))
+        assert check.state == FAIL and "a redirect, not followed" in check.detail and seen == []
+    finally:
+        for srv in (inner, hook):
+            srv.shutdown()
+            srv.server_close()
 
 
 def test_a_dead_webhook_holds_up_neither_the_others_nor_the_broker(receiver, broker, monkeypatch):

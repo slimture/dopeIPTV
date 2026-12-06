@@ -239,7 +239,9 @@ provider.
   server at home checked only as mpv's own default does: [below](#every-internet-streams-certificate-is-checked-since-1611).
 - The app's servers speak plain http on the home network: [below](#the-home-networks-servers-speak-plain-http).
 - Searches for devices (SSDP, mDNS, broadcasts) are plain by their nature,
-  and a webhook goes over whatever address the person typed.
+  and a webhook goes over whatever address the person typed - to that
+  address alone: it follows no redirect, which would carry its token
+  header to wherever the answer pointed (`core/events._NoRedirect`).
 
 ### dopeiptv.org itself
 

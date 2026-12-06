@@ -387,10 +387,34 @@ def https_context() -> ssl.SSLContext:
         return _tls
 
 
+_redirects_told: set[str] = set()
+_redirects_lock = threading.Lock()
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A webhook follows no redirect: urllib would follow one to any http(s)
+    address - this computer's services, a device at home - as a GET that
+    still carries the webhook's token header, around the app's own checks
+    (core/dest_guard.redirect_refusal). The answer stays the redirect's
+    status (a 3xx, never tried again), said once per webhook."""
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any,
+                         newurl: str) -> None:
+        shown = shown_url(req.full_url)
+        with _redirects_lock:
+            told = shown in _redirects_told
+            _redirects_told.add(shown)
+        if not told:
+            log.warning("events: %s answered with a redirect (HTTP %s) - a webhook follows "
+                        "none; set its address to where it leads", shown, code)
+        return None
+
+
 def opener_for(url: str) -> urllib.request.OpenerDirector:
     """The opener a webhook is POSTed with: HTTPS checked as https_context
-    says, and a home system asked directly (no proxy)."""
-    handlers: list[Any] = [urllib.request.HTTPSHandler(context=https_context())]
+    says, a home system asked directly (no proxy), no redirect followed
+    (``_NoRedirect``)."""
+    handlers: list[Any] = [urllib.request.HTTPSHandler(context=https_context()), _NoRedirect()]
     try:
         host = urlsplit(url).hostname or ""
     except ValueError:
@@ -1062,7 +1086,10 @@ def check_hooks(urls: list[str], header: tuple[str, str] | None,
             lines.append(f"POST {shown_url(url)}  →  HTTP {code} ({ms} ms)")
         else:
             denied += code in (401, 403)
-            lines.append(f"POST {shown_url(url)}  →  " + (f"HTTP {code}" if code else err))
+            said = f"HTTP {code}" if code else err
+            if 300 <= code < 400:
+                said += " - a redirect, not followed: use the address it leads to"
+            lines.append(f"POST {shown_url(url)}  →  " + said)
     lines += ["", "Headers sent:", "  Content-Type: application/json; charset=utf-8"]
     if header is not None:
         lines.append(f"  {header[0]}: {MASK}")
