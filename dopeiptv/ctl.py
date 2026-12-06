@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import IO, Any
 
-from .core import safe_json, server_identity
+from .core import num, safe_json, server_identity
 
 #: An answer is read no further than this.
 ANSWER_MAX = 4 * 1024 * 1024
@@ -182,9 +182,8 @@ def _plain(value: Any) -> str:
 
 
 def _size(n: Any) -> str:
-    try:
-        f = float(n)
-    except (TypeError, ValueError):
+    f = num.number(n, None, lo=0, hi=1e18)
+    if f is None:
         return "?"
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if f < 1000 or unit == "TB":
@@ -194,9 +193,8 @@ def _size(n: Any) -> str:
 
 
 def _span(seconds: Any) -> str:
-    try:
-        s = max(0, int(seconds))
-    except (TypeError, ValueError):
+    s = num.whole(seconds, None, lo=0, hi=10 ** 10)
+    if s is None:
         return "?"
     h, m = divmod(s // 60, 60)
     return f"{h} h {m} min" if h else f"{m} min"
@@ -209,32 +207,40 @@ def _when(t: Any) -> str:
         return "?"
 
 
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _rows(value: Any) -> list[dict[str, Any]]:
+    """The objects of a list in an answer, at most 1000; [] for no list."""
+    return [r for r in value[:1000] if isinstance(r, dict)] if isinstance(value, list) else []
+
+
 def show_status(st: Any, out: IO[str]) -> None:
     if not isinstance(st, dict):
         raise CtlError("The server's answer does not read.")
-    srv = st.get("server") or {}
-    tuners = st.get("tuners") or {}
+    srv = _dict(st.get("server"))
+    tuners = _dict(st.get("tuners"))
     out.write(f"{_plain(srv.get('name'))} - up {_span(srv.get('uptime'))} "
               f"(server {_plain(str(srv.get('id') or '')[:8])})\n")
     out.write(f"Tuners: {_plain(tuners.get('in_use'))} of {_plain(tuners.get('total'))} in use\n")
-    for s in tuners.get("sources") or []:
-        if isinstance(s, dict):
-            out.write(f"  {_plain(s.get('source'))}: {_plain(s.get('in_use'))} of "
-                      f"{_plain(s.get('limit'))}\n")
+    for s in _rows(tuners.get("sources")):
+        out.write(f"  {_plain(s.get('source'))}: {_plain(s.get('in_use'))} of "
+                  f"{_plain(s.get('limit'))}\n")
     if "channels" in st:
-        chans = [c for c in st.get("channels") or [] if isinstance(c, dict)]
+        chans = _rows(st.get("channels"))
         out.write("Watching now:" + ("" if chans else " nothing") + "\n")
         for c in chans:
             if c.get("private"):
                 out.write("  (private)\n")
                 continue
-            n = c.get("viewers") or 0
-            out.write(f"  {_plain(c.get('name'))} ({_plain(c.get('source'))}) - {_plain(n)} "
+            n = c.get("viewers") if type(c.get("viewers")) is int else 0
+            out.write(f"  {_plain(c.get('name'))} ({_plain(c.get('source'))}) - {n} "
                       f"viewer{'' if n == 1 else 's'}, {_span(c.get('since'))}\n")
     recs = st.get("recordings")
     if isinstance(recs, dict):
-        for head, rows in (("Recording now", recs.get("now")), ("Next", recs.get("next"))):
-            rows = [r for r in rows or [] if isinstance(r, dict)]
+        for head, given in (("Recording now", recs.get("now")), ("Next", recs.get("next"))):
+            rows = _rows(given)
             if not rows:
                 continue
             out.write(f"{head}:\n")
@@ -245,9 +251,9 @@ def show_status(st: Any, out: IO[str]) -> None:
                     "waiting for room" if state == "held" else _when(r.get("start"))
                 out.write(f"  {title} - {_plain(tail)}\n")
         more = recs.get("more")
-        if isinstance(more, int) and more > 0:
+        if type(more) is int and 0 < more < 10 ** 9:
             out.write(f"  and {more} more\n")
-    disk = (st.get("disk") or {}).get("recordings")
+    disk = _dict(st.get("disk")).get("recordings")
     if isinstance(disk, dict):
         out.write(f"Recordings: {_size(disk.get('free'))} free of {_size(disk.get('total'))}\n")
 
@@ -260,11 +266,11 @@ def show_devices(page: Any, out: IO[str]) -> None:
         out.write("No paired devices - pair one with: dopeiptvctl pair new\n")
         return
     rows = [("ID", "NAME", "KIND", "MAY", "KIDS", "LAST SEEN")]
-    for d in items:
-        if isinstance(d, dict):
-            rows.append((_plain(d.get("id")), _plain(d.get("name")), _plain(d.get("kind")),
-                         _plain(",".join(str(s) for s in d.get("scopes") or [])),
-                         "yes" if d.get("kids") else "no", _plain(d.get("seen") or "-")))
+    for d in _rows(items):
+        scopes: list[Any] = d["scopes"] if isinstance(d.get("scopes"), list) else []
+        rows.append((_plain(d.get("id")), _plain(d.get("name")), _plain(d.get("kind")),
+                     _plain(",".join(str(s) for s in scopes[:8])),
+                     "yes" if d.get("kids") is True else "no", _plain(d.get("seen") or "-")))
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     for r in rows:
         out.write("  ".join(v.ljust(w) for v, w in zip(r, widths, strict=True)).rstrip() + "\n")
@@ -274,11 +280,12 @@ def show_pairing(made: Any, cred: Credential, out: IO[str]) -> None:
     if not isinstance(made, dict) or not isinstance(made.get("code"), str):
         raise CtlError("The server's answer does not read.")
     from .core.remote_api import lan_addresses
-    scopes = ", ".join(str(s) for s in made.get("scopes") or [])
+    given: list[Any] = made["scopes"] if isinstance(made.get("scopes"), list) else []
+    scopes = ", ".join(str(s) for s in given[:8])
     out.write(f"Pairing code: {_plain(made['code'])}\n")
     out.write(f"Type it on the device within 10 minutes (until {_when(made.get('expires'))}); "
               "it works once.\n")
-    kids = " - a child's device" if made.get("kids") else ""
+    kids = " - a child's device" if made.get("kids") is True else ""
     out.write(f"It may: {_plain(scopes)}{kids}\n")
     where = ", ".join(f"{a}:{cred.port}" for a in lan_addresses()) or f"this computer, port {cred.port}"
     out.write(f"The server: {where}\n")

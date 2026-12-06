@@ -123,3 +123,75 @@ def test_fuzz_the_api_s_query_cursor_and_body():
             return f"cursor={raw}&limit={fz.odd_value(rng)}".encode("utf-8", "surrogatepass")
         return fz.json_body(rng, {"scopes": ["watch"], "kids": False, "end": True})
     fz.fuzz("server-api-request", target, make, seeds=[query.encode(), b"{}", b""])
+
+
+STATUS = {"server": {"id": "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", "name": "dopeIPTV on nas",
+                     "uptime": 86400},
+          "tuners": {"total": 2, "in_use": 1,
+                     "sources": [{"source": "a1b2c3d4", "limit": 2, "in_use": 1}]},
+          "channels": [{"source": "a1b2c3d4", "stream": "1", "name": "One", "viewers": 2,
+                        "since": 420, "private": False, "shared": False}, {"private": True}],
+          "recordings": {"now": [{"title": "News", "state": "recording"}],
+                         "next": [{"title": "Film", "state": "scheduled", "start": 1767297600}],
+                         "more": 3},
+          "disk": {"recordings": {"free": 120394752000, "total": 2000398934016,
+                                  "floor": 1073741824}}}
+DEVICE_PAGE = {"items": [{"id": "d_7f3a9c2e1b4d5a60", "name": "TV", "kind": "apple-tv",
+                          "scopes": ["watch"], "kids": False, "seen": "2026-12-06"}],
+               "next": None, "total": 1}
+MADE = {"code": "K7PQM-2XDH9", "expires": 1767226200, "scopes": ["watch"], "kids": False}
+
+
+def test_fuzz_what_dopeiptvctl_prints_of_an_answer():
+    """dopeiptvctl prints what the server answered: an answer of any shape
+    is "does not read" (CtlError) or lines with no control character in
+    them - never another exception."""
+    import io
+
+    from dopeiptv import ctl
+    cred = ctl.Credential(3676, "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", bytes(32), "", "dpl1_x")
+
+    def target(data: bytes) -> object:
+        try:
+            doc = json.loads(data)
+        except (ValueError, RecursionError):
+            return None
+        from dopeiptv.core.safe_json import deeper_than
+        if deeper_than(doc):
+            return None
+        out = io.StringIO()
+        for show in (lambda: ctl.show_status(doc, out), lambda: ctl.show_devices(doc, out),
+                     lambda: ctl.show_pairing(doc, cred, out)):
+            try:
+                show()
+            except ctl.CtlError:
+                pass
+        text = out.getvalue()
+        assert not any(ord(c) < 32 and c != "\n" for c in text), text[:200]
+        return text
+
+    def make(rng: random.Random) -> bytes:
+        return fz.json_body(rng, rng.choice((STATUS, DEVICE_PAGE, MADE)))
+    fz.fuzz("dopeiptvctl-print", target, make,
+            seeds=[json.dumps(STATUS).encode(), json.dumps(DEVICE_PAGE).encode(),
+                   json.dumps(MADE).encode()])
+
+
+def test_fuzz_dopeiptvctl_s_credential(tmp_path):
+    from dopeiptv import ctl
+    from dopeiptv.core import server_identity as si
+    from dopeiptv.services import server_api as sa
+    folder = str(tmp_path / "tls")
+    ident = si.load("3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", folder,
+                    datetime(2026, 12, 6, tzinfo=timezone.utc))
+    good = {"v": 1, "port": 3676, "server": ident.sid, "pin": ident.pin_text,
+            "token": "dpl1_" + "A" * 43}
+    path = os.path.join(folder, sa.LOCAL_FILE)
+
+    def target(data: bytes) -> object:
+        si.write_private(path, data)
+        cred = ctl.read_credential(folder)
+        assert 1 <= cred.port <= 65535 and len(cred.pin) == 32 and len(cred.sid) == 32
+        return cred
+    fz.fuzz("dopeiptvctl-credential", target, lambda rng: fz.json_body(rng, good),
+            allowed=(ctl.CtlError,), seeds=[json.dumps(good).encode()])

@@ -535,3 +535,17 @@ def test_a_backups_favourites_nested_past_what_json_reads_count_nothing():
     deep = "{" + '"":[{' * 1200 + "}]" * 1200 + "}"
     b = backup.parse({backup.MAGIC: 1, "stores": {"main": {"favorites": deep, "theme": "x"}}})
     assert backup.summary(b)["favorites"] == 0 and backup.replaceable(b)
+
+
+def test_dopeiptvctl_prints_a_size_or_a_time_that_is_no_number_as_unknown():
+    """Found by dopeiptvctl-print: a disk's size of -1e999 in a status (an
+    infinity once read) ended dopeiptvctl with an OverflowError; said as
+    "?" instead, and a time likewise."""
+    import io
+
+    from dopeiptv import ctl
+    out = io.StringIO()
+    ctl.show_status({"disk": {"recordings": {"total": -1e999, "free": float("nan")}},
+                     "server": {"uptime": 1e999}, "tuners": []}, out)
+    text = out.getvalue()
+    assert "Recordings: ? free of ?" in text and "up ?" in text
