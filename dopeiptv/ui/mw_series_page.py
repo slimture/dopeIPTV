@@ -993,10 +993,14 @@ class _SeriesPageMixin:
             self._sp_start_once = None
 
     def _sp_play_external(self, ep: dict, player: str) -> None:
+        # An external player starts past the playback path's door: a kids
+        # profile is asked here, the episode with its series as context.
         if self._sp_local is not None:
             path = ep.get("_path")
-            if path:
+            if path and self._kids_may_play("local", ep):
                 launch_player(player, path, ep.get("name") or "", self)
+            return
+        if not self._kids_may_play("episode", {**ep, "_series_ctx": self._sp_ctx}):
             return
         # A portal's address is asked for off the window's thread (as the
         # list's Open externally does).

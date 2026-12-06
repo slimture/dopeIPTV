@@ -1304,9 +1304,11 @@ person's choice, not a rule - and an old PIN of four goes on working.
 A kids profile plays only what its lists show - never a file on this
 computer, a recording, an address opened by hand, or a row of a category
 the source does not list - however it is asked (`_start_playback`'s one
-door, `ui/mw_profiles._kids_may_play`; a web page asked it first, since
-1.7.4, before an external player or yt-dlp's offer - `mw_webstreams
-._play_web`), and is left for a grown-up's
+door, `ui/mw_profiles._kids_may_play`; since 1.7.4 every external player
+the app starts asks it too, with the kind it plays - the lists' Open
+externally, a recording, a file, a station, Mine's titles, a series page's
+episodes, a web page, before yt-dlp's offer -, held by
+tests/test_kids_external.py), and is left for a grown-up's
 profile and opens Settings only with a grown-up's PIN. A new one is made
 only once a grown-up's PIN exists; one made before 1.6.9, in a household
 with no grown-up's PIN, is left freely so nobody is locked in, until a

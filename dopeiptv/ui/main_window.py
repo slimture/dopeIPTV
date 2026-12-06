@@ -1874,7 +1874,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 return
             title = it.get("name") or tr("rec_status_recording")
             if external or player == "vlc":
-                launch_player(player or "mpv", path, title, self)
+                # Past the playback path's door: a kids profile asked here.
+                if self._kids_may_play("recording", it):
+                    launch_player(player or "mpv", path, title, self)
                 return
             self._start_playback(path, title, None, path, "recording",
                                  record=False)
@@ -1894,7 +1896,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 return
             title = it.get("name") or os.path.basename(path)
             if external or player == "vlc":
-                launch_player(player or "mpv", path, title, self)
+                if self._kids_may_play("local", it):
+                    launch_player(player or "mpv", path, title, self)
                 return
             self._start_playback(path, title, it.get("stream_icon"), path,
                                  "local", record=True, item=it)
@@ -1934,6 +1937,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # embedded player refusing the stream.
             log.info("play: external requested (player=%r external=%r) %s",
                      player, external, for_log(title))
+            # An external player starts past the playback path's door: a
+            # kids profile is asked here, as _start_playback asks it.
+            if not self._kids_may_play(kind, it, key):
+                return
             if not self._confirm_external_while_playing():
                 return
             if kind not in ("local", "recording") and self._vpn_guard_blocks(url):
@@ -2313,7 +2320,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 return
             title = it.get("name") or it.get("title") or "dopeIPTV"
             if external or player == "vlc":
-                if not self._vpn_guard_blocks(url):
+                if self._kids_may_play("episode", it) and not self._vpn_guard_blocks(url):
                     launch_player(player or "mpv", url, title, self)
                 return
             # No autoplay-queue from this flat list: pin an empty override so

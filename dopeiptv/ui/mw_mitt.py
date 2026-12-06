@@ -1873,7 +1873,9 @@ class _MittMixin:
                 return
             url = self._mitt_title_url(e.row, e.kind)
             kind = "episode" if e.kind == mitt.EPISODE else "movie"
-        if not url or not self._confirm_external_while_playing():
+        # Past the playback path's door: a kids profile asked here.
+        if not url or not self._kids_may_play(kind, e.row) \
+                or not self._confirm_external_while_playing():
             return
         if kind not in ("local",) and self._vpn_guard_blocks(url):
             return

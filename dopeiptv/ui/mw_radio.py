@@ -268,7 +268,9 @@ class _RadioMixin:
         title = it.get("name") or url
         uuid = str(it.get("stationuuid") or str(it.get("_key") or "")[len("radio:"):])
         if external or player == "vlc":
-            launch_player(player or "mpv", url, title, self)
+            # Past the playback path's door: a kids profile asked here.
+            if self._kids_may_play("radio", it):
+                launch_player(player or "mpv", url, title, self)
         else:
             # Where it was played from, for the jump to what plays: Radio's
             # list (and a country, language or genre open there), else My
