@@ -761,6 +761,10 @@ class _RecordingMixin(_TimeshiftMixin):
         if why is None:
             self._rec_dl_room(j)
             return RecordingManager.OPEN
+        if j.get("_yielding"):
+            # One of a lower priority gives its connection first
+            # (core/rec_priority.py): nothing stopped here, nothing said.
+            return RecordingManager.HOLD
         win = self._rec_win(j, why)
         if win is not None:
             return win

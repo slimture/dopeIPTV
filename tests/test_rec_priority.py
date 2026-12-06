@@ -295,3 +295,28 @@ def test_the_rule_editor_sets_the_priority_of_a_rule_and_what_it_scheduled(app, 
     assert Win()._edit_series_rule(rule["id"], parent=parent)
     assert seen == [[]], "every control named for a screen reader"
     assert rp.of(store.get(rule["id"])) == rp.HIGH and rp.of(job) == rp.HIGH
+
+
+def test_while_a_lower_one_gives_way_the_window_asks_and_stops_nothing():
+    from dopeiptv.ui.mw_recording import _RecordingMixin
+
+    class W(_RecordingMixin):
+        def __init__(self):
+            self.asked = []
+
+        def _rec_plays(self, j):
+            return False
+
+        def _rec_held_why(self, j, give_way=False):
+            return (object(), None, False, False)
+
+        def _rec_win(self, j, why):
+            self.asked.append("win")
+            return None
+
+        def _rec_note_held(self, j):
+            self.asked.append("note")
+
+    w = W()
+    assert w._rec_may_open({"_yielding": True}) == RecordingManager.HOLD and w.asked == []
+    assert w._rec_may_open({}) == RecordingManager.HOLD and w.asked == ["win", "note"]

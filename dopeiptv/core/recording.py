@@ -475,7 +475,7 @@ SCRAMBLED = "the box cannot decrypt this channel"
 _TRANSIENT = ("proc", "recorder", "_asking", "_held", "_go_ahead", "_feed", "_classic",
               "_alias", "_listed", "_reader", "_elsewhere", "_claim_state", "_claim_info", "_opening",
               "_since", "_own", "_from_claim", "_after_ran", "_was_elsewhere", "_carry_noted",
-              "_carrying", "_held_why", "_private")
+              "_carrying", "_held_why", "_private", "_yielding")
 #: What a later edit of a scheduled job changes (``edited`` says when).
 _EDITABLE = ("start", "stop", "title", "folder", "prog_start", "prog_stop", "url",
              "edited", "priority")
@@ -1931,10 +1931,11 @@ class RecordingManager(QObject):
         """(window's thread) What the system said, kept and logged."""
         from . import rec_wake, wake_timer
         self._wake_busy = False
-        self._wake_last_why = why
+        again, self._wake_last_why = why and why == self._wake_last_why, why
         if why:
-            log.warning("record: the wake before the next recording not %s - %s",
-                        "taken away" if not at else "set", why)
+            (log.debug if again else log.warning)(
+                "record: the wake before the next recording not %s - %s",
+                "taken away" if not at else "set", why)
         elif at:
             self.settings.setValue(rec_wake.KEPT_KEY, wake_timer.kept_value(how, at))
             log.info("record: the computer wakes at %s for the next recording (%s)",
@@ -2832,8 +2833,9 @@ class RecordingManager(QObject):
                     victim = self._victim_for(j)
                     was_held = bool(j.get("_held"))
                     if victim is not None:
-                        j["_held"] = True
+                        j["_held"] = j["_yielding"] = True
                     way = self._way_in(j)
+                    j.pop("_yielding", None)
                     if way == self.HOLD and victim is not None:
                         self._yield(victim, j)
                     elif way == self.HOLD:
