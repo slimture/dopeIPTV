@@ -3741,5 +3741,16 @@
   "gm_keep_ticked": "Tieni quelli spuntati",
   "gm_keep_all": "Tieni tutti",
   "gm_kept": "Canali della guida tenuti: {n}",
-  "gm_failed": "Non è stato possibile abbinare i canali alla guida."
+  "gm_failed": "Non è stato possibile abbinare i canali alla guida.",
+  "sd_hint": "Un servizio di guida a pagamento (schedulesdirect.org) per il Nord America e oltre, con un account tuo; le sue lineup si scelgono sul suo sito. Attivalo per una sorgente nella pagina della sorgente, scheda Guida. Si tengono solo il nome utente e un hash della password, e il servizio viene interrogato solo per una sorgente in cui è attivo.",
+  "sd_sign_out": "Esci",
+  "sd_signed_in_as": "Accesso effettuato come {user}.",
+  "sd_signed_in": "Accesso come {user}: {n} lineup, l’account scade il {date}.",
+  "sd_no_lineup": "Accesso come {user}, ma l’account non ha ancora una lineup: scegline una su schedulesdirect.org.",
+  "sd_failed": "Accesso non riuscito: {msg}",
+  "sd_need_both": "Inserisci il nome utente e la password.",
+  "sd_signed_out": "Disconnesso.",
+  "sd_source": "Aggiungi la guida di Schedules Direct",
+  "sd_source_hint": "I suoi programmi accanto alla guida di questa sorgente, dall’account in Impostazioni › Guida. I canali si abbinano per id della guida o nome, o con Abbina i canali alla guida (Nerd).",
+  "sd_source_signin": "Accedi prima a Schedules Direct in Impostazioni › Guida."
 }

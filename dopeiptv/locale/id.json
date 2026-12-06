@@ -3741,5 +3741,16 @@
   "gm_keep_ticked": "Simpan yang dicentang",
   "gm_keep_all": "Simpan semua",
   "gm_kept": "Saluran panduan disimpan: {n}",
-  "gm_failed": "Saluran tidak dapat dicocokkan dengan panduan."
+  "gm_failed": "Saluran tidak dapat dicocokkan dengan panduan.",
+  "sd_hint": "Layanan panduan berbayar (schedulesdirect.org) untuk Amerika Utara dan lainnya, dengan akun Anda sendiri; lineup-nya dipilih di situs webnya. Aktifkan untuk sebuah sumber di halaman sumber itu, tab Panduan. Hanya nama pengguna dan hash kata sandi yang disimpan, dan layanan hanya ditanya untuk sumber yang mengaktifkannya.",
+  "sd_sign_out": "Keluar",
+  "sd_signed_in_as": "Masuk sebagai {user}.",
+  "sd_signed_in": "Masuk sebagai {user}: {n} lineup, akun berlaku hingga {date}.",
+  "sd_no_lineup": "Masuk sebagai {user}, tetapi akun belum punya lineup: pilih satu di schedulesdirect.org.",
+  "sd_failed": "Tidak masuk: {msg}",
+  "sd_need_both": "Masukkan nama pengguna dan kata sandi.",
+  "sd_signed_out": "Sudah keluar.",
+  "sd_source": "Tambahkan panduan Schedules Direct",
+  "sd_source_hint": "Acaranya di samping panduan sumber ini, dari akun di Pengaturan › Panduan. Saluran cocok menurut id panduan atau namanya, atau lewat Cocokkan saluran dengan panduan (Nerd).",
+  "sd_source_signin": "Masuk ke Schedules Direct di Pengaturan › Panduan terlebih dulu."
 }

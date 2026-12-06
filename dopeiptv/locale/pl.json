@@ -3741,5 +3741,16 @@
   "gm_keep_ticked": "Zachowaj zaznaczone",
   "gm_keep_all": "Zachowaj wszystkie",
   "gm_kept": "Zachowane kanały przewodnika: {n}",
-  "gm_failed": "Nie udało się dopasować kanałów do przewodnika."
+  "gm_failed": "Nie udało się dopasować kanałów do przewodnika.",
+  "sd_hint": "Płatna usługa przewodnika (schedulesdirect.org) dla Ameryki Północnej i nie tylko, z własnym kontem; jej listy kanałów wybiera się na jej stronie. Włącz ją dla źródła na jego stronie, karta Przewodnik. Zapisywane są tylko nazwa użytkownika i skrót hasła, a usługa jest pytana tylko dla źródła, dla którego jest włączona.",
+  "sd_sign_out": "Wyloguj",
+  "sd_signed_in_as": "Zalogowano jako {user}.",
+  "sd_signed_in": "Zalogowano jako {user}: list kanałów: {n}, konto ważne do {date}.",
+  "sd_no_lineup": "Zalogowano jako {user}, ale konto nie ma jeszcze listy kanałów: wybierz ją na schedulesdirect.org.",
+  "sd_failed": "Nie zalogowano: {msg}",
+  "sd_need_both": "Wpisz nazwę użytkownika i hasło.",
+  "sd_signed_out": "Wylogowano.",
+  "sd_source": "Dodaj przewodnik Schedules Direct",
+  "sd_source_hint": "Jego programy obok przewodnika tego źródła, z konta w Ustawienia › Przewodnik. Kanały dopasowują się po identyfikatorze lub nazwie albo przez Dopasuj kanały do przewodnika (Nerd).",
+  "sd_source_signin": "Najpierw zaloguj się do Schedules Direct w Ustawienia › Przewodnik."
 }

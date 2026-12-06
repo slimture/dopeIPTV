@@ -475,6 +475,12 @@ class SourceFields:
             options.pop("tls_unchecked", None)
             if tls.isChecked():
                 options["tls_unchecked"] = "true"
+        # A source's page: Schedules Direct's guide beside its own.
+        sd = getattr(self, "sd_box", None)
+        if sd is not None:
+            options.pop("sd_guide", None)
+            if sd.isChecked():
+                options["sd_guide"] = "true"
         # What a provider's whole lists load (core/source_load.py): its
         # page's chips, else what was stored - none for another kind.
         from ..core import source_load

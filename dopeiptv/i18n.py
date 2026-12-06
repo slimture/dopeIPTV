@@ -3993,6 +3993,17 @@ _STRINGS: dict[str, dict[str, str]] = {
     "gm_keep_all": {"en": "Keep all"},
     "gm_kept": {"en": "Guide channels kept: {n}"},
     "gm_failed": {"en": "The channels could not be matched to the guide."},
+    "sd_hint": {"en": "A paid guide service (schedulesdirect.org) for North America and more, with an account of your own; its lineups are chosen on its website. Turn it on for a source on that source's page, Guide tab. Only the user name and a hash of the password are kept, and the service is asked only for a source it is on for."},
+    "sd_sign_out": {"en": "Sign out"},
+    "sd_signed_in_as": {"en": "Signed in as {user}."},
+    "sd_signed_in": {"en": "Signed in as {user}: {n} lineups, the account runs until {date}."},
+    "sd_no_lineup": {"en": "Signed in as {user}, but the account has no lineup yet: choose one on schedulesdirect.org."},
+    "sd_failed": {"en": "Not signed in: {msg}"},
+    "sd_need_both": {"en": "Enter the user name and the password."},
+    "sd_signed_out": {"en": "Signed out."},
+    "sd_source": {"en": "Add Schedules Direct's guide"},
+    "sd_source_hint": {"en": "Its programmes beside this source's own guide, from the account on Settings › Guide. The channels match by their guide id or name, or by Match channels to the guide (Nerd)."},
+    "sd_source_signin": {"en": "Sign in to Schedules Direct on Settings › Guide first."},
 }
 
 

@@ -660,7 +660,9 @@ class HomeServer:
         #: The served sources' guides kept fresh; the window keeps its active
         #: source's itself (a host's ``guides_kept``).
         self.guides = GuideKeeper(self._guide_sources, self.share._client,
-                                  kept=getattr(host, "guides_kept", None), guide_path=guide_path)
+                                  kept=getattr(host, "guides_kept", None), guide_path=guide_path,
+                                  settings=getattr(host, "settings", None)
+                                  or getattr(getattr(host, "win", None), "settings", None))
         self.limiter = RateLimiter()
         #: How often one address may ask what needs no token.
         self.tuner_rate = RateLimiter(rate=TUNER_RATE, burst=TUNER_BURST)

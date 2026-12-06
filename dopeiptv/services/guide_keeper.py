@@ -33,8 +33,12 @@ class GuideKeeper:
                  kept: Callable[[], set[str]] | None = None,
                  guide_path: Callable[[str], str] | None = None,
                  max_age: float | None = None,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic,
+                 settings: Any = None) -> None:
         self._sources = sources
+        #: The settings Schedules Direct's login is read from, for a source
+        #: whose guide has it added (providers/schedules_direct.py).
+        self._settings = settings
         self._client = client
         self._kept = kept
         self._guide_path = guide_path
@@ -114,8 +118,12 @@ class GuideKeeper:
         from ..providers.epg import XmltvGuide
         pid = str(pl.get("id") or "")
         try:
+            extra = None
+            if self._settings is not None:
+                from ..providers import schedules_direct
+                extra = schedules_direct.guide_part(pl, self._settings)
             guide = XmltvGuide(self._client(pl), pl.get("epg_url") or None,
-                               cache_path=str(self.path(pid)))
+                               cache_path=str(self.path(pid)), extra=extra)
             if stop is not None and stop.is_set():
                 return False
             size = guide.refresh_file()

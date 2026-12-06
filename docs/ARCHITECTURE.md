@@ -84,6 +84,8 @@ dopeiptv/
                        channel at a time (Every source's row picked)
     epg_meta.py        A programme's categories, episode and new / repeat
                        marks from XMLTV, read bounded and packed compactly
+    schedules_direct.py Schedules Direct's guide with the person's own account:
+                       only what changed asked again, written as XMLTV
     metadata.py        TMDB client, PosterResolver (cover art)
     trakt.py           Trakt.tv sync (watched, watchlist)
     simkl.py           Simkl sync (scrobbles, watched, Plan to watch)
@@ -670,6 +672,7 @@ dopeiptv/
                        today, Tomorrow, painted
     guide_match_dialog.py  The guide channels suggested for a source's channels,
                        ticked, kept
+    sd_settings.py     Settings > Guide's Schedules Direct card: sign in, out
     reminders.py       Reminders manager dialog
     calendar_export.py Export to calendar… (an .ics, the subscription addresses)
     phone_remote.py    Phone remote… dialog: the code (QrView), the address

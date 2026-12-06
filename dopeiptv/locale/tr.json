@@ -3741,5 +3741,16 @@
   "gm_keep_ticked": "İşaretlileri sakla",
   "gm_keep_all": "Hepsini sakla",
   "gm_kept": "Saklanan rehber kanalları: {n}",
-  "gm_failed": "Kanallar rehberle eşleştirilemedi."
+  "gm_failed": "Kanallar rehberle eşleştirilemedi.",
+  "sd_hint": "Kuzey Amerika ve daha fazlası için ücretli bir rehber hizmeti (schedulesdirect.org), kendi hesabınla; kanal dizilimleri kendi sitesinde seçilir. Bir kaynak için o kaynağın sayfasında, Rehber sekmesinde aç. Yalnızca kullanıcı adı ve parolanın bir özeti saklanır; hizmete yalnızca açık olduğu bir kaynak için sorulur.",
+  "sd_sign_out": "Oturumu kapat",
+  "sd_signed_in_as": "{user} olarak oturum açıldı.",
+  "sd_signed_in": "{user} olarak oturum açıldı: {n} kanal dizilimi, hesap {date} tarihine kadar geçerli.",
+  "sd_no_lineup": "{user} olarak oturum açıldı, ama hesabın henüz kanal dizilimi yok: schedulesdirect.org'da bir tane seç.",
+  "sd_failed": "Oturum açılmadı: {msg}",
+  "sd_need_both": "Kullanıcı adını ve parolayı gir.",
+  "sd_signed_out": "Oturum kapatıldı.",
+  "sd_source": "Schedules Direct rehberini ekle",
+  "sd_source_hint": "Programları bu kaynağın kendi rehberinin yanında, Ayarlar › Rehber'deki hesaptan. Kanallar rehber kimliği ya da adıyla, veya Kanalları rehberle eşleştir (Nerd) ile eşleşir.",
+  "sd_source_signin": "Önce Ayarlar › Rehber'de Schedules Direct'e oturum aç."
 }

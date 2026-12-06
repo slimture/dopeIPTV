@@ -3741,5 +3741,16 @@
   "gm_keep_ticked": "Aangevinkte houden",
   "gm_keep_all": "Alles houden",
   "gm_kept": "Gidszenders bewaard: {n}",
-  "gm_failed": "De zenders konden niet aan de gids worden gekoppeld."
+  "gm_failed": "De zenders konden niet aan de gids worden gekoppeld.",
+  "sd_hint": "Een betaalde gidsdienst (schedulesdirect.org) voor Noord-Amerika en meer, met een eigen account; de lineups kies je op de website. Zet hem aan voor een bron op de pagina van die bron, tabblad Gids. Alleen de gebruikersnaam en een hash van het wachtwoord worden bewaard, en de dienst wordt alleen gevraagd voor een bron waarvoor hij aan staat.",
+  "sd_sign_out": "Afmelden",
+  "sd_signed_in_as": "Aangemeld als {user}.",
+  "sd_signed_in": "Aangemeld als {user}: {n} lineups, het account loopt tot {date}.",
+  "sd_no_lineup": "Aangemeld als {user}, maar het account heeft nog geen lineup: kies er een op schedulesdirect.org.",
+  "sd_failed": "Niet aangemeld: {msg}",
+  "sd_need_both": "Vul de gebruikersnaam en het wachtwoord in.",
+  "sd_signed_out": "Afgemeld.",
+  "sd_source": "Gids van Schedules Direct toevoegen",
+  "sd_source_hint": "De programma's ervan naast de eigen gids van deze bron, met het account bij Instellingen › Gids. De zenders passen op hun gids-id of naam, of via Zenders aan de gids koppelen (Nerd).",
+  "sd_source_signin": "Meld je eerst aan bij Schedules Direct via Instellingen › Gids."
 }

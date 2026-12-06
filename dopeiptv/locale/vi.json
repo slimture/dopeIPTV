@@ -3741,5 +3741,16 @@
   "gm_keep_ticked": "Giữ những mục đã đánh dấu",
   "gm_keep_all": "Giữ tất cả",
   "gm_kept": "Kênh lịch đã giữ: {n}",
-  "gm_failed": "Không thể ghép các kênh với lịch phát sóng."
+  "gm_failed": "Không thể ghép các kênh với lịch phát sóng.",
+  "sd_hint": "Một dịch vụ lịch phát sóng trả phí (schedulesdirect.org) cho Bắc Mỹ và hơn nữa, với tài khoản của riêng bạn; danh sách kênh của nó được chọn trên trang web của nó. Bật nó cho một nguồn ở trang của nguồn đó, thẻ Lịch phát sóng. Chỉ tên người dùng và mã băm của mật khẩu được giữ, và dịch vụ chỉ được hỏi cho nguồn đã bật nó.",
+  "sd_sign_out": "Đăng xuất",
+  "sd_signed_in_as": "Đã đăng nhập là {user}.",
+  "sd_signed_in": "Đã đăng nhập là {user}: {n} danh sách kênh, tài khoản còn hạn đến {date}.",
+  "sd_no_lineup": "Đã đăng nhập là {user}, nhưng tài khoản chưa có danh sách kênh: hãy chọn một trên schedulesdirect.org.",
+  "sd_failed": "Chưa đăng nhập: {msg}",
+  "sd_need_both": "Nhập tên người dùng và mật khẩu.",
+  "sd_signed_out": "Đã đăng xuất.",
+  "sd_source": "Thêm lịch phát sóng của Schedules Direct",
+  "sd_source_hint": "Các chương trình của nó bên cạnh lịch phát sóng của nguồn này, từ tài khoản ở Cài đặt › Lịch phát sóng. Các kênh khớp theo id lịch hoặc tên, hoặc bằng Ghép kênh với lịch phát sóng (Nerd).",
+  "sd_source_signin": "Hãy đăng nhập Schedules Direct ở Cài đặt › Lịch phát sóng trước."
 }

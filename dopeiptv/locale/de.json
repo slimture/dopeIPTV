@@ -3741,5 +3741,16 @@
   "gm_keep_ticked": "Angehakte behalten",
   "gm_keep_all": "Alle behalten",
   "gm_kept": "Guide-Sender übernommen: {n}",
-  "gm_failed": "Die Sender konnten dem Guide nicht zugeordnet werden."
+  "gm_failed": "Die Sender konnten dem Guide nicht zugeordnet werden.",
+  "sd_hint": "Ein kostenpflichtiger Guide-Dienst (schedulesdirect.org) für Nordamerika und mehr, mit eigenem Konto; seine Lineups wählst du auf seiner Website. Schalte ihn für eine Quelle auf deren Seite ein, Reiter Guide. Gespeichert werden nur der Benutzername und ein Hash des Passworts, und der Dienst wird nur für eine Quelle gefragt, für die er an ist.",
+  "sd_sign_out": "Abmelden",
+  "sd_signed_in_as": "Angemeldet als {user}.",
+  "sd_signed_in": "Angemeldet als {user}: {n} Lineups, das Konto läuft bis {date}.",
+  "sd_no_lineup": "Angemeldet als {user}, aber das Konto hat noch kein Lineup: wähle eines auf schedulesdirect.org.",
+  "sd_failed": "Nicht angemeldet: {msg}",
+  "sd_need_both": "Gib den Benutzernamen und das Passwort ein.",
+  "sd_signed_out": "Abgemeldet.",
+  "sd_source": "Guide von Schedules Direct hinzufügen",
+  "sd_source_hint": "Seine Sendungen neben dem eigenen Guide dieser Quelle, vom Konto unter Einstellungen › Guide. Die Sender passen über ihre Guide-ID oder ihren Namen, oder über Sender dem Guide zuordnen (Nerd).",
+  "sd_source_signin": "Melde dich zuerst unter Einstellungen › Guide bei Schedules Direct an."
 }

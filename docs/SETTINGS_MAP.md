@@ -65,6 +65,9 @@ has two profiles or more.
   off; its switch and legend also in the guide's own menu)
 - Time offsets: `replay_delay_min`, `epg_delay_min`
 - Guide data: Refresh guide, Clear guide cache
+- Schedules Direct: `sd_username`, `sd_password_sha1` (the SHA-1 its API takes, never the
+  password; stored once Sign in has been answered, gone with Sign out; never synced, not in a
+  backup without a password); turned on per source on its page, Guide (`sd_guide`)
 
 **Multiview** (`multiview`)
 - Window: `mv_frameless` (inverted), `mv_on_top`, `mv_remember_geo`, `mv_cells` (the
@@ -169,7 +172,8 @@ or "Shared" and where the shared one lives. Nerd's rows only while it is on.
   server's, for everyone: `transport` (RTSP over TCP - the default, not
   stored -, UDP or HTTP), `http_port` (with HTTP), `tuners` (0: as the
   server says)
-- Guide: `epg_url`; Nerd: `epg_shift` (on top of Guide's shared
+- Guide: `epg_url`, `sd_guide` (Schedules Direct's guide added - once signed in on Guide);
+  Nerd: `epg_shift` (on top of Guide's shared
   `epg_delay_min`), `picons` (Enigma2), `cloud_guide` (HDHomeRun); picons →
   Nerd › Boxes and lists (shared: `nerd_picon_dir`); channel numbers
   (`nerd_chno_<source id>`) → Nerd › Boxes and lists; a channel's guide by hand

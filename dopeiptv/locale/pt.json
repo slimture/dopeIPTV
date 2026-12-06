@@ -3741,5 +3741,16 @@
   "gm_keep_ticked": "Manter os marcados",
   "gm_keep_all": "Manter todos",
   "gm_kept": "Canais do guia guardados: {n}",
-  "gm_failed": "Não foi possível associar os canais ao guia."
+  "gm_failed": "Não foi possível associar os canais ao guia.",
+  "sd_hint": "Um serviço de guia pago (schedulesdirect.org) para a América do Norte e mais, com uma conta tua; as suas listas de canais escolhem-se no site. Ativa-o para uma fonte na página dessa fonte, separador Guia. Só se guardam o nome de utilizador e um hash da palavra-passe, e o serviço só é consultado para uma fonte onde está ativo.",
+  "sd_sign_out": "Terminar sessão",
+  "sd_signed_in_as": "Sessão iniciada como {user}.",
+  "sd_signed_in": "Sessão iniciada como {user}: {n} listas de canais, a conta é válida até {date}.",
+  "sd_no_lineup": "Sessão iniciada como {user}, mas a conta ainda não tem lista de canais: escolhe uma em schedulesdirect.org.",
+  "sd_failed": "Sessão não iniciada: {msg}",
+  "sd_need_both": "Escreve o nome de utilizador e a palavra-passe.",
+  "sd_signed_out": "Sessão terminada.",
+  "sd_source": "Adicionar o guia da Schedules Direct",
+  "sd_source_hint": "Os seus programas ao lado do guia desta fonte, a partir da conta em Definições › Guia. Os canais correspondem pelo id do guia ou pelo nome, ou com Associar canais ao guia (Nerd).",
+  "sd_source_signin": "Inicia primeiro sessão na Schedules Direct em Definições › Guia."
 }

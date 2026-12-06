@@ -399,6 +399,9 @@ def build_guide(ctx: SettingsContext) -> None:
     c = guide.card(tr("set_card_guide_data"))
     c.layout_row(hbox(refresh_epg_btn, clear_epg_btn),
                  tr("setting_epg_cache"))
+    # A guide service of the person's own (providers/schedules_direct.py).
+    from .sd_settings import build_card
+    build_card(guide, win)
 
     def commit_guide(put, changed: set, final: bool) -> None:
         # Stored once it is chosen: OK with nothing touched writes

@@ -541,6 +541,8 @@ def for_file(doc: Mapping[str, Any], password: str = "") -> Mapping[str, Any]:
 LOGIN_SETTINGS = ("trakt_access_token", "trakt_refresh_token", "trakt_client_secret",
                   "simkl_access_token", "simkl_refresh_token", "simkl_token_expires",
                   "os_password", "os_api_key", "tmdb_api_key", SYNC_CODE,
+                  # Schedules Direct's: the hash its API takes as the password.
+                  "sd_password_sha1",
                   "nerd_mqtt_pass", "nerd_hooks_header",
                   # A webhook's address is itself what opens it (Home
                   # Assistant's /api/webhook/<id>).

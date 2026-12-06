@@ -3741,5 +3741,16 @@
   "gm_keep_ticked": "Zadrži označene",
   "gm_keep_all": "Zadrži sve",
   "gm_kept": "Zadržani kanali vodiča: {n}",
-  "gm_failed": "Kanale nije bilo moguće upariti sa vodičem."
+  "gm_failed": "Kanale nije bilo moguće upariti sa vodičem.",
+  "sd_hint": "Plaćena usluga vodiča (schedulesdirect.org) za Severnu Ameriku i više, sa tvojim nalogom; njeni lineupi biraju se na njenom sajtu. Uključi je za izvor na stranici tog izvora, kartica Vodič. Čuvaju se samo korisničko ime i heš lozinke, a usluga se pita samo za izvor za koji je uključena.",
+  "sd_sign_out": "Odjava",
+  "sd_signed_in_as": "Prijavljen kao {user}.",
+  "sd_signed_in": "Prijavljen kao {user}: {n} lineupa, nalog važi do {date}.",
+  "sd_no_lineup": "Prijavljen kao {user}, ali nalog još nema lineup: izaberi ga na schedulesdirect.org.",
+  "sd_failed": "Nisi prijavljen: {msg}",
+  "sd_need_both": "Upiši korisničko ime i lozinku.",
+  "sd_signed_out": "Odjavljen.",
+  "sd_source": "Dodaj vodič usluge Schedules Direct",
+  "sd_source_hint": "Njegove emisije uz sopstveni vodič ovog izvora, sa naloga u Podešavanja › Vodič. Kanali se poklapaju po ID-u vodiča ili imenu, ili preko Upari kanale sa vodičem (Nerd).",
+  "sd_source_signin": "Najpre se prijavi na Schedules Direct u Podešavanja › Vodič."
 }

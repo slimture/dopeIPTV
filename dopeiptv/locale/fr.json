@@ -3741,5 +3741,16 @@
   "gm_keep_ticked": "Garder les cochées",
   "gm_keep_all": "Tout garder",
   "gm_kept": "Chaînes du guide gardées : {n}",
-  "gm_failed": "Les chaînes n’ont pas pu être associées au guide."
+  "gm_failed": "Les chaînes n’ont pas pu être associées au guide.",
+  "sd_hint": "Un service de guide payant (schedulesdirect.org) pour l’Amérique du Nord et au-delà, avec ton propre compte ; ses lineups se choisissent sur son site. Active-le pour une source sur la page de cette source, onglet Guide. Seuls le nom d’utilisateur et un hash du mot de passe sont gardés, et le service n’est interrogé que pour une source où il est activé.",
+  "sd_sign_out": "Se déconnecter",
+  "sd_signed_in_as": "Connecté en tant que {user}.",
+  "sd_signed_in": "Connecté en tant que {user} : {n} lineups, le compte court jusqu’au {date}.",
+  "sd_no_lineup": "Connecté en tant que {user}, mais le compte n’a pas encore de lineup : choisis-en un sur schedulesdirect.org.",
+  "sd_failed": "Pas connecté : {msg}",
+  "sd_need_both": "Saisis le nom d’utilisateur et le mot de passe.",
+  "sd_signed_out": "Déconnecté.",
+  "sd_source": "Ajouter le guide de Schedules Direct",
+  "sd_source_hint": "Ses programmes à côté du guide de cette source, depuis le compte de Réglages › Guide. Les chaînes correspondent par leur identifiant de guide ou leur nom, ou via Associer les chaînes au guide (Nerd).",
+  "sd_source_signin": "Connecte-toi d’abord à Schedules Direct dans Réglages › Guide."
 }

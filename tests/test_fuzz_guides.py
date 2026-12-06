@@ -53,3 +53,52 @@ def test_fuzz_guide_match_suggest():
 def test_guide_match_keys_are_linear():
     fz.linear(lambda t: [gm.loose_key(x) for x in t],
               lambda n: [f"SE| Channel {'+' * (i % 7)}{i} HD (UK)" for i in range(n)], 2000)
+
+
+# -- Schedules Direct's answers (providers/schedules_direct.py) ---------------------------
+
+SD_STATUS = {"code": 0, "account": {"expires": "2027-06-01T00:00:00Z", "messages": []},
+             "lineups": [{"lineup": "USA-NY-X", "modified": "2026-01-01T00:00:00Z"}],
+             "systemStatus": [{"status": "Online"}]}
+SD_LINEUP = {"map": [{"stationID": "10001", "channel": "7"}],
+             "stations": [{"stationID": "10001", "name": "WABC", "callsign": "WABC", "affiliate": "ABC"}]}
+SD_MD5 = {"10001": {"2027-01-15": {"code": 0, "md5": "abc"}, "2027-01-16": {"code": 7020}}}
+SD_SCHED = [{"stationID": "10001", "metadata": {"startDate": "2027-01-15", "md5": "abc"},
+             "programs": [{"programID": "EP0001", "airDateTime": "2027-01-15T18:00:00Z",
+                           "duration": 3600, "md5": "p1", "new": True}]}]
+SD_PROGS = [{"programID": "EP0001", "md5": "p1", "titles": [{"title120": "Show"}],
+             "episodeTitle150": "Pilot", "genres": ["Sports"], "showType": "Series",
+             "descriptions": {"description1000": [{"description": "D"}]},
+             "metadata": [{"Gracenote": {"season": 1, "episode": 2}}], "originalAirDate": "2020-01-01"}]
+SD_READERS = (("status", "read_status", SD_STATUS), ("lineup", "read_lineup", SD_LINEUP),
+              ("md5", "read_md5s", SD_MD5), ("sched", "read_schedules", SD_SCHED),
+              ("progs", "read_programs", SD_PROGS), ("token", "read_token", {"code": 0, "token": "abcdefgh12"}))
+
+
+def test_fuzz_schedules_direct_answers():
+    from dopeiptv.providers import schedules_direct as sd
+    for name, fn, seed in SD_READERS:
+        reader = getattr(sd, fn)
+        fz.fuzz(f"sd_{name}", reader, lambda rng, seed=seed: fz.json_value(rng, seed),
+                allowed=(sd.SdError,), check=fz.bounded(), seeds=[seed, None, [], {}, "x", 7])
+
+
+def test_fuzz_schedules_direct_cache_and_xmltv():
+    import gzip
+    import json
+
+    from dopeiptv.providers import epg
+    from dopeiptv.providers import schedules_direct as sd
+    good = sd.Cache(account="a", fetched=1.8e9)
+    good.lineups["L"] = ("m", [sd.Station("1", "A", "", "", ("7",))])
+    good.days["1"] = {"2027-01-15": ("d", [sd.Airing("P", 1.8e9, 60, "pm", True)])}
+    good.programs["P"] = sd.Program("pm", "T", "S", "D", ("Sports",), 1, 2, "2020-01-01")
+    doc = json.loads(gzip.decompress(good.to_json()))
+
+    def target(data):
+        c = sd.Cache.from_json(data)
+        xml = sd.to_xmltv(c.stations(), {sid: [a for d in days.values() for a in d[1]]
+                                         for sid, days in c.days.items()}, c.programs)
+        epg.parse_xmltv_full(xml, 100000)           # what it writes always parses
+        return c
+    fz.fuzz("sd_cache", target, lambda rng: fz.json_body(rng, doc), check=fz.bounded())

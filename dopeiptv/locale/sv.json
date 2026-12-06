@@ -3741,5 +3741,16 @@
   "gm_keep_ticked": "Behåll de förbockade",
   "gm_keep_all": "Behåll alla",
   "gm_kept": "Guidekanaler sparade: {n}",
-  "gm_failed": "Kanalerna kunde inte matchas mot guiden."
+  "gm_failed": "Kanalerna kunde inte matchas mot guiden.",
+  "sd_hint": "En betald guidetjänst (schedulesdirect.org) för Nordamerika med mera, med ett eget konto; dess kanalutbud väljs på dess webbplats. Slå på den för en källa på källans sida, fliken Guide. Bara användarnamnet och en hash av lösenordet sparas, och tjänsten tillfrågas bara för en källa den är påslagen för.",
+  "sd_sign_out": "Logga ut",
+  "sd_signed_in_as": "Inloggad som {user}.",
+  "sd_signed_in": "Inloggad som {user}: {n} kanalutbud, kontot gäller till {date}.",
+  "sd_no_lineup": "Inloggad som {user}, men kontot har inget kanalutbud än: välj ett på schedulesdirect.org.",
+  "sd_failed": "Inte inloggad: {msg}",
+  "sd_need_both": "Ange användarnamnet och lösenordet.",
+  "sd_signed_out": "Utloggad.",
+  "sd_source": "Lägg till guiden från Schedules Direct",
+  "sd_source_hint": "Dess program bredvid källans egen guide, från kontot under Inställningar › Guide. Kanalerna matchas på guide-id eller namn, eller med Matcha kanaler mot guiden (Nerd).",
+  "sd_source_signin": "Logga först in på Schedules Direct under Inställningar › Guide."
 }

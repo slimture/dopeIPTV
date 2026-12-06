@@ -497,6 +497,17 @@ class _GuideMixin:
             return
         self._load_guide()
 
+    def _guide_extra(self, pl: dict | None):
+        """The guide added to a source's own - Schedules Direct's, where it
+        is turned on for the source and an account is signed in
+        (providers/schedules_direct.guide_part) -, else None; the module is
+        not even imported for a source without it."""
+        opts = (pl or {}).get("options") if isinstance(pl, dict) else None
+        if not (isinstance(opts, dict) and str(opts.get("sd_guide") or "").lower() == "true"):
+            return None
+        from ..providers import schedules_direct
+        return schedules_direct.guide_part(pl, self.settings)
+
     def _guide_keep_channels(self) -> None:
         """The guide kept to the source's own channels (XmltvGuide.keep_
         channels), on the pool: its channel list read again, a guide channel

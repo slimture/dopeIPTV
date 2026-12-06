@@ -838,8 +838,12 @@ class XmltvGuide:
                  custom_url: str | None = None,
                  cache_path: str | None = None,
                  progress_cb: Callable[[int], None] | None = None,
-                 trim: bool = False) -> None:
+                 trim: bool = False,
+                 extra: Callable[[Callable[[int], None] | None], bytes] | None = None) -> None:
         self.client = client
+        #: Another guide added to the source's own, as XMLTV - Schedules
+        #: Direct's (providers/schedules_direct.guide_part); None for none.
+        self.extra = extra
         #: Keep in memory only the programmes of the source's own channels
         #: (keep_channels) - the window's guide; the copy on disk stays whole.
         self.trim = trim
@@ -903,7 +907,7 @@ class XmltvGuide:
         does not load Live TV (core/source_load.py)."""
         if self.live_unloaded():
             return False
-        if self.custom_url:
+        if self.custom_url or self.extra is not None:
             return True
         c = self.client
         if c is None:
@@ -1012,6 +1016,37 @@ class XmltvGuide:
         return getter(getattr(self.client, "net_route", None))(url, **kw)
 
     def _download(self) -> bytes:
+        """The source's guide - and the one added to it (``extra``) beside
+        it as one guide. One of the two failing leaves the other; both
+        failing is a failure."""
+        if self.extra is None or self.live_unloaded():
+            return self._download_own()
+        own: bytes | None = None
+        added: bytes | None = None
+        try:
+            own = self._download_own()
+        except NoGuideSource:
+            pass
+        except Exception as e:
+            log.info("EPG: the source's own guide failed (%s); the one added still read", e)
+        try:
+            added = self.extra(self.progress_cb)
+        except Exception as e:
+            log.info("EPG: the guide added to the source's failed (%s)", type(e).__name__)
+            if own is None:
+                raise RuntimeError(f"the added guide failed: {e}") from None
+        if not added:
+            if own is None:
+                raise RuntimeError("no guide")
+            return own
+        if not own:
+            return added
+        if own[:2] == b"\x1f\x8b":
+            own = gunzip_gently(own)
+        return (b'<?xml version="1.0" encoding="UTF-8"?>\n<tv>' + _tv_body(own) + b"\n"
+                + _tv_body(added) + b"</tv>\n")
+
+    def _download_own(self) -> bytes:
         if self.live_unloaded():
             raise NoGuideSource("Live TV is not loaded for this source")
         url = self._effective_url()

@@ -756,6 +756,18 @@ class SourcePage(SourceFields, QScrollArea):
         c = self._card("guide")
         c.row(tr("playlist_custom_epg_url"), self.epg_url,
               tr("nerd_epg_multi") if self._nerd_on else "", stretch_control=True, search="EPG XMLTV")
+        # Schedules Direct's guide beside this source's own, from the
+        # household's account (Settings > Guide; providers/schedules_direct.py).
+        signed_in = bool(self._settings is not None
+                         and self._settings.value("sd_username", "")
+                         and self._settings.value("sd_password_sha1", ""))
+        on = str(self._options.get("sd_guide") or "").lower() == "true"
+        self.sd_box = ToggleSwitch(on)
+        self.sd_box.setAccessibleName(tr("sd_source"))
+        self.sd_box.setEnabled(signed_in or on)
+        c.row(tr("sd_source"), self.sd_box,
+              tr("sd_source_hint") if signed_in else tr("sd_source_signin"),
+              search="Schedules Direct guide EPG XMLTV lineup")
         if self.nerd_panel is None:
             return
         p = self.nerd_panel

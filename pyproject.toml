@@ -100,6 +100,7 @@ follow_imports = "silent"
 files = [
     "dopeiptv/providers/client.py",
     "dopeiptv/providers/epg.py",
+    "dopeiptv/providers/schedules_direct.py",
     "dopeiptv/providers/epg_index.py",
     "dopeiptv/providers/epg_texts.py",
     "dopeiptv/providers/epg_meta.py",

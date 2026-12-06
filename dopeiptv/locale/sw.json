@@ -3741,5 +3741,16 @@
   "gm_keep_ticked": "Hifadhi zilizowekwa alama",
   "gm_keep_all": "Hifadhi zote",
   "gm_kept": "Chaneli za mwongozo zilizohifadhiwa: {n}",
-  "gm_failed": "Chaneli hazikuweza kulinganishwa na mwongozo."
+  "gm_failed": "Chaneli hazikuweza kulinganishwa na mwongozo.",
+  "sd_hint": "Huduma ya mwongozo ya kulipia (schedulesdirect.org) kwa Amerika Kaskazini na zaidi, kwa akaunti yako mwenyewe; orodha zake za chaneli huchaguliwa kwenye tovuti yake. Iwashe kwa chanzo kwenye ukurasa wa chanzo hicho, kichupo cha Mwongozo. Jina la mtumiaji na hashi ya nenosiri pekee ndivyo huhifadhiwa, na huduma huulizwa tu kwa chanzo ilichowashiwa.",
+  "sd_sign_out": "Toka",
+  "sd_signed_in_as": "Umeingia kama {user}.",
+  "sd_signed_in": "Umeingia kama {user}: orodha {n} za chaneli, akaunti inadumu hadi {date}.",
+  "sd_no_lineup": "Umeingia kama {user}, lakini akaunti bado haina orodha ya chaneli: chagua moja kwenye schedulesdirect.org.",
+  "sd_failed": "Hujaingia: {msg}",
+  "sd_need_both": "Weka jina la mtumiaji na nenosiri.",
+  "sd_signed_out": "Umetoka.",
+  "sd_source": "Ongeza mwongozo wa Schedules Direct",
+  "sd_source_hint": "Vipindi vyake kando ya mwongozo wa chanzo hiki, kutoka akaunti iliyo kwenye Mipangilio › Mwongozo. Chaneli hulingana kwa kitambulisho au jina, au kwa Linganisha chaneli na mwongozo (Nerd).",
+  "sd_source_signin": "Kwanza ingia kwenye Schedules Direct katika Mipangilio › Mwongozo."
 }

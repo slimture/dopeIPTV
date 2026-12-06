@@ -1,0 +1,257 @@
+"""Schedules Direct (providers/schedules_direct.py): signed in with the
+password's SHA-1 alone, a token once, only what changed asked again (md5s
+first), nothing within FRESH_S, an offline service or a refused account
+said; their answers read as from outside; the guide written as XMLTV the
+guide machinery reads, beside a source's own (XmltvGuide's extra); the
+login kept as a secret is kept (never in a backup without a password,
+never synced, never sent to dopeiptv.org)."""
+from __future__ import annotations
+
+import gzip
+import json
+import time
+
+import pytest
+
+from dopeiptv.core import genres
+from dopeiptv.providers import epg, epg_meta
+from dopeiptv.providers import schedules_direct as sd
+from tests import fuzz_util as fz
+
+PW = "secret password"
+HASH = sd.password_hash(PW)
+NOW = 1_800_000_000.0           # 2027-01-15
+
+
+class FakeSd:
+    """Their API, as their documentation describes it."""
+
+    def __init__(self):
+        self.md5 = {"10001": "aaa", "10002": "bbb"}
+        self.lineup_modified = "2026-01-01T00:00:00Z"
+        self.online = True
+        self.refuse = False
+        self.asked: list[tuple[str, object]] = []
+
+    def __call__(self, asked):
+        path = asked.path.replace("/20141201", "")
+        body = json.loads(asked.body) if asked.body else None
+        self.asked.append((path, body))
+        assert asked.url.startswith("https://json.schedulesdirect.org/20141201/")
+        assert PW not in asked.body.decode("utf-8", "replace") if asked.body else True
+        if path == "/token":
+            if self.refuse or body != {"username": "me", "password": HASH}:
+                return 403, json.dumps({"code": 4003, "message": "Invalid user"})
+            return json.dumps({"code": 0, "token": "tok123456789"})
+        assert asked.headers.get("token") == "tok123456789"
+        if path == "/status":
+            return json.dumps({"code": 0, "account": {"expires": "2027-06-01T00:00:00Z"},
+                               "lineups": [{"lineup": "USA-NY-X", "modified": self.lineup_modified}],
+                               "systemStatus": [{"status": "Online" if self.online else "Offline"}]})
+        if path == "/lineups/USA-NY-X":
+            return json.dumps({"map": [{"stationID": "10001", "channel": "7"}],
+                               "stations": [{"stationID": "10001", "name": "WABC", "callsign": "WABC",
+                                             "affiliate": "ABC"},
+                                            {"stationID": "10002", "name": "ESPN", "callsign": "ESPN"},
+                                            {"stationID": "bad id!", "name": "x"}]})
+        if path == "/schedules/md5":
+            return json.dumps({row["stationID"]: {d: {"code": 0, "md5": self.md5[row["stationID"]]}
+                                                  for d in row["date"]} for row in body})
+        if path == "/schedules":
+            out = []
+            for row in body:
+                for d in row["date"]:
+                    start = d + "T18:00:00Z"
+                    pid = "SH0001" if row["stationID"] == "10002" else "EP0002"
+                    out.append({"stationID": row["stationID"],
+                                "metadata": {"startDate": d, "md5": self.md5[row["stationID"]]},
+                                "programs": [{"programID": pid, "airDateTime": start, "duration": 3600,
+                                              "md5": "p" + pid, "new": pid == "SH0001"}]})
+            return json.dumps(out)
+        if path == "/programs":
+            progs = {"SH0001": {"programID": "SH0001", "md5": "pSH0001",
+                                "titles": [{"title120": "Monday Night Football"}],
+                                "genres": ["Football"], "showType": "Sports event",
+                                "descriptions": {"description1000": [{"description": "<b>Big</b> & game"}]}},
+                     "EP0002": {"programID": "EP0002", "md5": "pEP0002",
+                                "titles": [{"title120": "The Show"}], "episodeTitle150": "Pilot",
+                                "metadata": [{"Gracenote": {"season": 2, "episode": 5}}],
+                                "originalAirDate": "2020-01-01", "showType": "Series"}}
+            return json.dumps([progs[p] for p in body if p in progs] + [{"programID": "X", "code": 6001}])
+        return 404, "{}"
+
+
+@pytest.fixture(autouse=True)
+def _no_tokens():
+    sd._TOKENS.clear()
+    yield
+    sd._TOKENS.clear()
+
+
+def _guide(tmp_path, fake, clock=lambda: NOW):
+    return sd.SdGuide("me", HASH, folder=tmp_path, clock=clock,
+                      client=sd.SdClient("me", HASH, clock=clock))
+
+
+def test_the_hash_is_their_sha1():
+    import hashlib
+    assert HASH == hashlib.sha1(PW.encode()).hexdigest()
+    assert sd.is_hash(HASH) and not sd.is_hash(PW)
+    with pytest.raises(sd.SdLoginError):
+        sd.SdClient("me", PW)                   # never the password itself
+
+
+def test_a_whole_read_then_only_what_changed(tmp_path):
+    fake = FakeSd()
+    with fz.FakeNet(fake):
+        data = _guide(tmp_path, fake).xmltv()
+    paths = [p for p, _b in fake.asked]
+    assert paths.count("/token") == 1
+    assert paths[:3] == ["/token", "/status", "/lineups/USA-NY-X"]
+    progs_asked = [b for p, b in fake.asked if p == "/programs"]
+    assert sorted(sum(progs_asked, [])) == ["EP0002", "SH0001"]
+    # The guide as the guide machinery reads it.
+    by_id, by_name, meta = epg.parse_xmltv_full(data, 7)
+    football = sd.channel_id("10002").lower()
+    assert football in by_id and by_name["espn"] == football
+    assert by_name["7wabc"] == sd.channel_id("10001").lower()
+    titles = by_id[football][2]
+    assert "Monday Night Football" in titles and by_id[football][3][0] == "Big & game"
+    facts = epg_meta.entry_fields(meta[football][0])
+    assert genres.genre_of_entry(facts) == genres.SPORT and facts.get("new")
+    show = epg_meta.entry_fields(meta[sd.channel_id("10001").lower()][0])
+    assert (show["season"], show["episode"]) == (2, 5) and show.get("repeat")
+    assert (tmp_path / "cache.json.gz").exists()
+
+    # Within FRESH_S: nothing asked at all.
+    fake.asked.clear()
+    with fz.FakeNet(fake):
+        assert _guide(tmp_path, fake, lambda: NOW + 3600).xmltv() == data
+    assert fake.asked == []
+
+    # A day on: one station changed - only its days and nothing else.
+    fake.md5["10002"] = "ccc"
+    with fz.FakeNet(fake):
+        _guide(tmp_path, fake, lambda: NOW + sd.FRESH_S + 1).xmltv()
+    paths = [p for p, _b in fake.asked]
+    assert "/lineups/USA-NY-X" not in paths            # its lineup did not change
+    asked = [b for p, b in fake.asked if p == "/schedules"]
+    assert all(row["stationID"] == "10002" for row in asked[0])
+    assert "/programs" not in paths                     # the programmes' md5s did not change
+
+
+def test_an_offline_service_and_a_refused_account(tmp_path):
+    fake = FakeSd()
+    fake.online = False
+    with fz.FakeNet(fake), pytest.raises(sd.SdError) as e:
+        _guide(tmp_path, fake).xmltv()
+    assert e.value.code == sd.OFFLINE_CODE
+    sd._TOKENS.clear()                  # the token of the read before kept for the run
+    fake = FakeSd()
+    fake.refuse = True
+    with fz.FakeNet(fake), pytest.raises(sd.SdLoginError) as e:
+        sd.SdClient("me", HASH).status()
+    assert PW not in str(e.value) and HASH not in str(e.value)
+
+
+def test_nothing_is_asked_unless_it_is_on_and_signed_in():
+    class S(dict):
+        def value(self, k, d=None):
+            return self.get(k, d)
+    on = {"options": {"sd_guide": "true"}}
+    assert sd.guide_part(on, S()) is None                                  # not signed in
+    assert sd.guide_part({"options": {}}, S(sd_username="me", sd_password_sha1=HASH)) is None
+    assert callable(sd.guide_part(on, S(sd_username="me", sd_password_sha1=HASH)))
+    assert sd.guide_part(on, S(sd_username="me", sd_password_sha1="plain")) is None
+
+
+def test_the_added_guide_sits_beside_the_sources_own():
+    own = (b'<?xml version="1.0"?><tv><channel id="a.se"><display-name>A</display-name></channel>'
+           b'<programme channel="a.se" start="20270115180000 +0000" stop="20270115190000 +0000">'
+           b"<title>Own</title></programme></tv>")
+    added = sd.to_xmltv([sd.Station("1", "B")], {"1": [sd.Airing("P1", NOW, 3600)]},
+                        {"P1": sd.Program("m", "Added")})
+
+    class Client:
+        epg_url = ""
+
+        def _ensure(self):
+            pass
+    g = epg.XmltvGuide(Client(), "https://guide.invalid/x.xml", extra=lambda _p: added)
+    g._download_own = lambda: gzip.compress(own)
+    by_id, _n, _m = epg.parse_xmltv_full(g._download(), 30000)
+    assert set(by_id) == {"a.se", sd.channel_id("1").lower()}
+    # Its own failing: the added alone; the added failing: its own alone.
+    g._download_own = lambda: (_ for _ in ()).throw(RuntimeError("down"))
+    assert g._download() == added
+    g2 = epg.XmltvGuide(Client(), None, extra=lambda _p: (_ for _ in ()).throw(sd.SdError("x")))
+    g2._download_own = lambda: own
+    assert g2._download() == own
+    assert g2.has_source()
+
+
+def test_the_login_is_kept_as_a_secret():
+    from dopeiptv.core import backup, sync
+    assert "sd_password_sha1" in backup.LOGIN_SETTINGS
+    assert not sync.syncable("sd_password_sha1") and not sync.syncable("sd_username")
+
+
+def test_xmltv_holds_only_escaped_words():
+    nasty = '</title><script>&"\x00\x1b'
+    data = sd.to_xmltv([sd.Station("1", nasty, nasty)], {"1": [sd.Airing("P", NOW, 60)]},
+                       {"P": sd.Program("m", nasty, nasty, nasty, (nasty,))})
+    epg.refuse_entities(data)
+    by_id, _n, _m = epg.parse_xmltv_full(data, 30000)
+    # Parsed as words (the guide's own pass takes the tags out of them).
+    assert by_id[sd.channel_id("1").lower()][2][0] == '&"'
+    assert b"<script>" not in data
+
+
+def test_the_cache_read_back_as_from_outside(tmp_path):
+    c = sd.Cache(account="x", fetched=NOW)
+    c.lineups["L"] = ("m", [sd.Station("1", "A", "", "", ("7",))])
+    c.days["1"] = {"2027-01-15": ("d", [sd.Airing("P", NOW, 60, "pm", True)])}
+    c.programs["P"] = sd.Program("pm", "T", "S", "D", ("Sports",), 1, 2, "2020-01-01")
+    back = sd.Cache.from_json(c.to_json())
+    assert back == c
+    assert sd.Cache.from_json(b"not a cache") == sd.Cache()
+    assert sd.Cache.from_json(gzip.compress(b'{"v": 1, "days": {"1": {"2027-01-15": [1, 2]}}}')).days == {}
+
+
+def test_the_settings_card_keeps_the_hash_alone(tmp_path, monkeypatch):
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PyQt6.QtCore import QSettings, QThreadPool
+    from PyQt6.QtWidgets import QApplication, QLineEdit, QPushButton
+
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui import a11y, sd_settings
+    from dopeiptv.ui.settings_ui import SettingsPage
+    app = QApplication.instance() or QApplication([])
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+
+    class Win:
+        settings = s
+        pool = QThreadPool()
+    page = SettingsPage("guide", "Guide", "")
+    sd_settings.build_card(page, Win())
+    user, pw = page.findChildren(QLineEdit)[:2]
+    sign_in = next(b for b in page.findChildren(QPushButton) if b.text() == tr("ms_sign_in"))
+    sign_out = next(b for b in page.findChildren(QPushButton) if b.text() == tr("sd_sign_out"))
+    assert not sign_out.isEnabled() and not a11y.unnamed(page)
+    fake = FakeSd()
+    user.setText("me")
+    pw.setText(PW)
+    with fz.FakeNet(fake):
+        sign_in.click()
+        assert pw.text() == ""                  # the password goes no further
+        end = time.monotonic() + 5
+        while s.value(sd.HASH_KEY) is None and time.monotonic() < end:
+            app.processEvents()
+            time.sleep(0.01)
+    assert s.value(sd.USER_KEY) == "me" and s.value(sd.HASH_KEY) == HASH
+    s.sync()
+    assert PW not in (tmp_path / "s.ini").read_text(encoding="utf-8")
+    assert sign_out.isEnabled()
+    sign_out.click()
+    assert s.value(sd.HASH_KEY) is None and s.value(sd.USER_KEY) is None

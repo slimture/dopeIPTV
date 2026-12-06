@@ -298,7 +298,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.xmltv = XmltvGuide(
             client, (active_pl or {}).get("epg_url") or None,
             cache_path=epg_cache_path(pid) if pid else None,
-            progress_cb=self._guide_progress(0), trim=True)
+            progress_cb=self._guide_progress(0), trim=True,
+            extra=self._guide_extra(active_pl))
         self.xmltv.delay_minutes = self._epg_delay_minutes()
         # The household's profiles (core/profiles.py); each store below is
         # the profile's in use, pinned to it.
@@ -1365,7 +1366,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.xmltv = XmltvGuide(
             self.client, (pl or {}).get("epg_url") or None,
             cache_path=epg_cache_path(pid) if pid else None,
-            progress_cb=self._guide_progress(0), trim=True)
+            progress_cb=self._guide_progress(0), trim=True,
+            extra=self._guide_extra(pl))
         # The new guide keeps the guide offset (Settings, and a source's own
         # with Nerd); a refresh used to drop it until the app restarted.
         self.xmltv.delay_minutes = self._epg_delay_minutes()
