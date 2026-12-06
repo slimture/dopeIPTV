@@ -658,6 +658,8 @@ now = time.time()
 info = {"title": "News", "channel": "One", "source": "p1", "stream_key": "1",
         "start": now - 600, "stop": now + float(sys.argv[5]), "path": "/rec/News 2100.ts",
         "folder": "Series/News", "rule": "r1"}
+if len(sys.argv) > 6:
+    info.update(title="Secret film", private=True)
 print(c.take(sys.argv[3], info)[0], flush=True)
 c.write(sys.argv[3], rc.RECORDING, info)
 print("recording", flush=True)
@@ -665,17 +667,43 @@ time.sleep(120)
 """
 
 
-def _cut_off(folder: str, jid: str, who: str = rc.SERVER, stop_in: float = H, kill: bool = True):
+def _cut_off(folder: str, jid: str, who: str = rc.SERVER, stop_in: float = H, kill: bool = True,
+             private: bool = False):
     """A recorder that was recording job *jid* - off the list by then - and
     ended without a word (killed), or still runs."""
     proc = subprocess.Popen([sys.executable, "-c", _CUT_OFF, str(ROOT), folder, jid, who,
-                             str(stop_in)], stdout=subprocess.PIPE, text=True)
+                             str(stop_in)] + (["private"] if private else []),
+                            stdout=subprocess.PIPE, text=True)
     assert proc.stdout.readline().strip() == rc.TAKEN
     assert proc.stdout.readline().strip() == "recording"
     if kill:
         proc.send_signal(signal.SIGKILL)
         proc.wait(10)
     return proc
+
+
+@pytest.mark.skipif(os.name != "posix", reason="SIGKILL")
+def test_a_recording_of_what_played_privately_is_not_gone_on_with(app, tmp_path, caplog):
+    """Its claim says private: the window that made it named it to nobody.
+    A recorder that starts after the crash - private viewing over by then -
+    would put it on the list by its title, log it and show it on the
+    server's page and to paired devices. As a closing window never hands
+    such a recording to the server (core/rec_close.carriable), it is left."""
+    path = tmp_path / "s.ini"
+    _stored(path)
+    folder = rc.folder_for(QSettings(str(path), QSettings.Format.IniFormat))
+    _cut_off(folder, "p1", who=rc.WINDOW, private=True)
+    spawned: list = []
+    with caplog.at_level("DEBUG"):
+        server = _manager(path, rc.SERVER, spawned)
+    try:
+        assert not [j for j in server.jobs if j["id"] == "p1" and not j.get("_elsewhere")]
+        assert not [j for j in server.jobs if j.get("status") == "scheduled"]
+        assert "Secret film" not in caplog.text
+        server.tick()
+        assert not spawned and not server.claims.mine("p1")
+    finally:
+        server.shutdown()
 
 
 @pytest.mark.skipif(os.name != "posix", reason="SIGKILL")

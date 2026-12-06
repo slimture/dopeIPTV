@@ -1038,12 +1038,18 @@ class RecordingManager(QObject):
         recording of its own, said in its info as a carried one's is. Its
         address is asked as it starts (its claim holds none). Never one a
         live recorder holds (rec_claims.dead_recordings), none already known
-        here, none that ended. How many."""
+        here, none that ended, none of what played privately (its claim's
+        ``private``: it stays unnamed). How many."""
         now = time.time()
         known = {str(j["id"]) for j in self.jobs}
         taken = 0
         for c in self.claims.dead_recordings():
             if c.job.startswith("mp4:") or c.job in known:
+                continue
+            if c.info.get("private"):
+                # It rode what played privately: named to nobody then, and
+                # not now - on the list it would be, by its title (as a
+                # closing window never carries one on: rec_close.carriable).
                 continue
             stop, start = c.info.get("stop"), c.info.get("start")
             if not (_a_time(stop) and _a_time(start)) or stop - now < self.TAKE_OVER_LEAST_S:
