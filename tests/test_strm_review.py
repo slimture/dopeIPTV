@@ -103,3 +103,4 @@ def test_an_older_manifests_episodes_keep_their_names(tmp_path):
     before = set(_files(tmp_path))
     _export(tmp_path)
     assert set(_files(tmp_path)) == before
+

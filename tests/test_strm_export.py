@@ -452,6 +452,23 @@ def test_the_files_key_opens_the_titles_alone_and_the_playlist_token_none_of_the
     assert e.value.code == 401
 
 
+def test_keys_that_could_not_be_read_count_no_wrong_token(vod_server, monkeypatch):
+    """The window answers the server's question on its own thread: busy,
+    it says nothing in time - a media server's right key is then neither
+    refused as wrong nor counted towards its lock-out."""
+    from dopeiptv.services import home_server as hs
+    srv, host, _f = vod_server
+    counted = []
+    monkeypatch.setattr(hs.home_gate, "wrong_token", lambda *a, **k: counted.append(a[1]))
+
+    def busy():
+        raise TimeoutError("the app is busy")
+    host.strm_keys = busy
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _open(srv, f"/vod/p1/m/1.mkv?token={KEY}")
+    assert e.value.code == 503 and counted == []
+
+
 def test_the_server_opens_only_what_an_export_wrote(vod_server, tmp_path):
     from dopeiptv.core import strm_served
     srv, host, files = vod_server

@@ -994,18 +994,19 @@ class HomeServer:
             log.debug("server: what %s's lists leave out not known (%s)", pid, e)
             return None
 
-    def strm_keys(self) -> dict[str, str]:
+    def strm_keys(self) -> dict[str, str] | None:
         """The .strm files' keys as kept - export id -> its key's hash
         (core/strm_served.py, the host's ``strm_keys``); none from a host
-        that cannot say: no file opens anything."""
+        that cannot say: no file opens anything. None when the host did
+        not answer now (the window busy): no key is right or wrong then."""
         ask = getattr(self.host, "strm_keys", None)
         if not callable(ask):
             return {}
         try:
             got = ask()
         except Exception as e:
-            log.debug("server: the .strm files' keys not read (%s)", e)
-            return {}
+            log.debug("server: the .strm files' keys not read (%s)", type(e).__name__)
+            return None
         return dict(got) if isinstance(got, dict) else {}
 
     def strm_wrote(self, export: str, pid: str, title: tuple[str, ...]) -> bool:
@@ -1540,7 +1541,13 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 server.refused_name(self.headers.get("Host"))
                 self._text(403, "ask the server by this computer's address")
                 return
-            export = home_gate.hashed_token(given, server.strm_keys())
+            keys = server.strm_keys()
+            if keys is None:
+                # Not known now: a media server's right key is never
+                # counted as a wrong one for it.
+                self._text(503, "the app is busy - try again", {"Retry-After": "5"})
+                return
+            export = home_gate.hashed_token(given, keys)
             if export is None:
                 if given:
                     home_gate.wrong_token(server.limiter, who, self.headers, here=_loopback(who),
