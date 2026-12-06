@@ -94,14 +94,16 @@ def address(v: Any, base: str = "") -> str:
     return s
 
 
-def refusal(url: str, home_ok: bool = False) -> str:
+def refusal(url: str, home_ok: bool = False, note: bool = True) -> str:
     """Why an address from outside may not be fetched or played: this
     computer, a link-local host, or (unless *home_ok*) the home network;
-    "" when it may. Read as written; its name is noted so it never resolves
-    home either."""
+    "" when it may. Read as written; with *note* (it is about to be fetched
+    or played, or is a picture the lists fetch) its name is noted so it
+    never resolves home either - a list's addresses not fetched are not, so
+    a search never fills the guard's names (dest_guard.OUTSIDE_MAX)."""
     from ..core import dest_guard, stream_address
     why = stream_address.host_refusal(url, home=not home_ok)
-    if not why and not home_ok:
+    if not why and not home_ok and note:
         dest_guard.note_outside(url)
     return why
 
@@ -154,7 +156,7 @@ def read_search(obj: Any) -> list[Podcast]:
             continue
         feed = address(r.get("feedUrl"))
         title = text(r.get("collectionName") or r.get("trackName"))
-        if not feed or not title or feed in seen or refusal(feed):
+        if not feed or not title or feed in seen or refusal(feed, note=False):
             continue
         seen.add(feed)
         image = address(r.get("artworkUrl600") or r.get("artworkUrl100"))
@@ -277,10 +279,10 @@ def parse_feed(data: bytes, url: str, home_ok: bool = False) -> Feed:
     if channel is None:
         raise ValueError("no podcast in the feed")
 
-    def allowed(a: str) -> str:
-        return a if a and not refusal(a, home_ok) else ""
+    def allowed(a: str, note: bool = False) -> str:
+        return a if a and not refusal(a, home_ok, note) else ""
     title = text(_child_text(channel, "title")) or text(urlsplit(url).hostname or "")
-    image = allowed(_image_of(channel, url))
+    image = allowed(_image_of(channel, url), True)
     episodes: list[Episode] = []
     seen: set[str] = set()
     for item in channel.iter("item"):
@@ -304,7 +306,7 @@ def parse_feed(data: bytes, url: str, home_ok: bool = False) -> Feed:
             published=_date(_child_text(item, "pubDate")),
             duration=duration_of(_child_text(item, _ITUNES + "duration")),
             desc=plain(_child_text(item, _ITUNES + "summary", "description")),
-            image=allowed(_image_of(item, url)),
+            image=allowed(_image_of(item, url), True),
             size=num.whole(enc.get("length"), 0, lo=0, hi=1 << 40),
             kind=text(enc.get("type"), 40)))
     episodes.sort(key=lambda e: -e.published)

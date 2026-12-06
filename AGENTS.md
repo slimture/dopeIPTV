@@ -611,7 +611,7 @@ row in the table above; in short:
   equaliser in `mw_queue`, their place
   of the new look in `mw_place_local`, and what changes on disk read
   again by itself in `mw_local_watch`), `mw_radio`
-  (internet radio; its place of the new look in `mw_place_radio`), `mw_webstreams` (YouTube, Twitch through yt-dlp),
+  (internet radio; its place of the new look in `mw_place_radio`, its Podcasts list in `mw_podcasts`), `mw_webstreams` (YouTube, Twitch through yt-dlp),
   `mw_guide` (the Guide page and its pop-out window; the guide's data
   loaded), `mw_series_page`
   (a series' own page in the middle pane), `mw_place_films` (the Movies
