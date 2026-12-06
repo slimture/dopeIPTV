@@ -51,7 +51,8 @@ An address the person's own rewrite rules made, or their udpxy
 (providers/client.py ``_nerd_lists``): the source's word is judged first,
 always, as the source's; what a rule made of it is judged at the source's
 level too, but for a host the person typed into a rule's own replace text
-(their proxy at home), which is their word (:func:`refused_hosts`).
+with its port (their proxy at home) for a media protocol, which is their
+word (:func:`refused_hosts`).
 
 A source's pictures (logos, posters, stills) are fetched by the app itself,
 so a source on the internet that lists one on this computer or a link-local

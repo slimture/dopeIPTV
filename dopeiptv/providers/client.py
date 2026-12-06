@@ -2006,19 +2006,30 @@ def _nerd_lists(client, source: dict, pid: str | None) -> None:
 
     persons, paths = _rule_hosts(source)
 
+    def theirs_place(out: str) -> bool:
+        """Whether *out* goes where a replace text of the person's sends it:
+        a media protocol, every reading of its host and its port one they
+        typed (the scheme too where they typed it)."""
+        scheme = stream_address.scheme_of(out)
+        port = _port_of(out)
+        hosts = stream_address.hosts_of(out)
+        if scheme not in stream_address.MEDIA or port is None or not hosts:
+            return False
+        return all(any(h == host and port == p and s in ("", scheme) for s, host, p in persons)
+                   for h in hosts)
+
     def persons_own(raw: str, out: str) -> bool:
         """Whether a rule replaced where *raw* goes by the person's own:
-        *out*'s scheme and every host (as each reader reads it) another
-        than *raw*'s and hosts they typed into a replace text, or *out* a
-        path that begins as a replace text does - a provider's acestream://
-        on the engine here, a copy on their disk. The source's host then
-        never reaches the player."""
+        *out* where a replace text of theirs sends it (theirs_place), its
+        scheme and host another than *raw*'s - or a path that begins as a
+        replace text does - a provider's acestream:// on the engine here, a
+        copy on their disk. The source's host then never reaches the
+        player."""
         scheme = stream_address.scheme_of(out)
         if not scheme:
             return any(out.startswith(p) for p in paths)
-        hosts = stream_address.hosts_of(out)
-        return (bool(hosts) and hosts <= persons
-                and (scheme, hosts) != (stream_address.scheme_of(raw), stream_address.hosts_of(raw)))
+        return theirs_place(out) and (scheme, stream_address.hosts_of(out)) != (
+            stream_address.scheme_of(raw), stream_address.hosts_of(raw))
 
     def handed(raw: Any, udpxy: bool = False) -> Any:
         """What is played for the address the source gave: through the
@@ -2046,10 +2057,8 @@ def _nerd_lists(client, source: dict, pid: str | None) -> None:
         if not ruled:
             return stream_address.played(out, remote, kind)
         level = internet
-        if internet:
-            refused = stream_address.refused_hosts(out, home=not home_ok)
-            if refused and refused <= persons:
-                level = False
+        if internet and stream_address.refused_hosts(out, home=not home_ok) and theirs_place(out):
+            level = False
         return stream_address.played(out, remote, kind, internet=level, home_ok=home_ok)
 
     extras_of = getattr(client, "stream_extras", None)
@@ -2112,18 +2121,38 @@ def _nerd_lists(client, source: dict, pid: str | None) -> None:
         _keep_pictures(client, home=not home_ok)
 
 
-def _rule_hosts(source: dict) -> tuple[set[str], list[str]]:
+#: The port an address goes to when it names none, by its scheme.
+_SCHEME_PORTS = {"http": 80, "https": 443, "rtsp": 554, "rtsps": 322, "rtmp": 1935, "rtmps": 443,
+                 "rtmpt": 80, "rtmpts": 443, "mms": 1755, "mmst": 1755, "mmsh": 80, "mmshttp": 80}
+
+
+def _port_of(url: str) -> int | None:
+    """The port *url* goes to - named, or its scheme's own - None when it
+    cannot be read or the scheme has no port of its own."""
+    from urllib.parse import urlsplit
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    return port if port is not None else _SCHEME_PORTS.get(parts.scheme.lower())
+
+
+def _rule_hosts(source: dict) -> tuple[set[tuple[str, str, int]], list[str]]:
     """What the person typed into their own rewrite rules' replace text:
-    the host a replace text begins with - an address's (their proxy, their
-    relay, the engine here), or an IP address or a dotted name with its
-    port - lower case, no trailing dot; and a replace text that is a path
-    (a folder of theirs). In a regular expression's only what comes before
-    its first group (\\1): a group's text is the source's. What a rule
-    sends there is their word, not the source's."""
+    where a replace text sends an address - (its scheme, "" when it names
+    none; its host, lower case, no trailing dot; its port) - only when the
+    text fixed the port too, by naming it or its scheme (their proxy,
+    their relay, the engine here: http://192.168.1.5:8000/, 10.0.0.7:8000);
+    a bare host hands on whatever port and protocol the source wrote and is
+    no place of theirs. And a replace text that is a path (a folder of
+    theirs). In a regular expression only what comes before its first group
+    (\\1): a group's text is the source's. What a rule sends there is their
+    word, not the source's."""
     from urllib.parse import urlsplit
 
     from ..core.url_rewrite import rules_of
-    hosts: set[str] = set()
+    places: set[tuple[str, str, int]] = set()
     paths: list[str] = []
     for rule in rules_of(source):
         text = rule.replace.strip()
@@ -2135,18 +2164,22 @@ def _rule_hosts(source: dict) -> tuple[set[str], list[str]]:
         if text.startswith(("/", "\\", "~")) or re.match(r"[A-Za-z]:[\\/]", text):
             paths.append(text)
             continue
-        _scheme, sep, rest = text.partition("://")
-        if sep and not whole and not any(c in rest for c in "/?#"):
-            continue                # the host may go on in a group's text
+        scheme, sep, rest = text.partition("://")
+        if not whole and not any(c in rest if sep else c in text for c in "/?#"):
+            continue                # the host or port may go on in a group's text
         try:
-            host = (urlsplit(text) if sep else urlsplit("http://" + text)).hostname or ""
+            parts = urlsplit(text) if sep else urlsplit("http://" + text)
+            host, port = (parts.hostname or "").lower().rstrip("."), parts.port
         except ValueError:
             continue
-        host = host.lower().rstrip(".")
         if not host or (not sep and not (_is_ip(host) or ("." in host and not host.startswith(".")))):
             continue                # ".m3u8", "https:" - no host the person named
-        hosts.add(host)
-    return hosts, paths
+        if port is None and sep:
+            port = _SCHEME_PORTS.get(scheme.lower())
+        if port is None:
+            continue                # a bare host: the port is the source's
+        places.add((scheme.lower() if sep else "", host, port))
+    return places, paths
 
 
 def _is_ip(host: str) -> bool:

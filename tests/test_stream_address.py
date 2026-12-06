@@ -820,3 +820,39 @@ def test_a_share_is_found_inside_mpvs_wrappers_and_windows_own_spellings():
         assert played(address, False, "m3u") == "", address
     for address in WRAPPED_AT_HOME:
         assert stream_address.share_refusal(address) == "", address
+
+
+def test_a_bare_host_in_a_rule_hands_the_source_no_port_or_protocol(warnings):
+    """provider.example -> 192.168.1.5 sent whatever port and protocol the
+    source wrote to the person's host: telnet, ssh, a raw socket. Only a
+    replace text that fixes the port - by naming it or its scheme - is a
+    place of theirs, and only for the media protocols."""
+    from dopeiptv.core import nerd, url_rewrite
+    from tests.test_nerd import S
+    nerd.install(S(nerd_enabled="true"))
+    try:
+        cases = (
+            ([url_rewrite.Rule("provider.example", "192.168.1.5")],
+             ("http://provider.example:8080/live/1.ts", "http://provider.example:22/",
+              "tcp://provider.example:23/x", "rtsp://provider.example:554/x"), ("", "", "", "")),
+            ([url_rewrite.Rule("provider.example:8080", "127.0.0.1")],
+             ("http://provider.example:8080/live/1.ts", "http://provider.example:8080:631/admin"), ("", "")),
+            ([url_rewrite.Rule("provider.example:8080", "10.0.0.7:8000")],
+             ("http://provider.example:8080/1.ts", "tcp://provider.example:8080/x",
+              "http://provider.example:8080:23/"), ("http://10.0.0.7:8000/1.ts", "", "")),
+            ([url_rewrite.Rule("http://provider.example:8080", "http://192.168.1.5")],
+             ("http://provider.example:8080/1.ts", "http://provider.example:80801/x"),
+             ("http://192.168.1.5/1.ts", "")),
+            ([url_rewrite.Rule(r"^http://provider\.example:8080/(.*)$", r"http://192.168.1.5:\1", regex=True)],
+             ("http://provider.example:8080/22/x",), ("",)),
+        )
+        for rules, raws, outs in cases:
+            for raw, out in zip(raws, outs, strict=True):
+                c = _Fake(raw)
+                client_mod._nerd_lists(c, _ruled(rules), "p1")
+                assert c.live_url(1) == out, (rules, raw, c.live_url(1))
+        assert client_mod._rule_hosts(_ruled([url_rewrite.Rule("x", "192.168.1.5")]))[0] == set()
+        assert client_mod._rule_hosts(_ruled([url_rewrite.Rule("x", "https://nas.local/")]))[0] == \
+            {("https", "nas.local", 443)}
+    finally:
+        nerd.install(None)
