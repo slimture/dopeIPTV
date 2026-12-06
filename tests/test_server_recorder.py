@@ -1039,3 +1039,46 @@ def test_dopeiptv_server_records_with_no_window_and_no_widget(tmp_path, provider
     assert re.search(r"record: Night news - read into the server's buffer", r.stderr)
     s.sync()
     assert "abc123" not in (s.value("recording_jobs") or "")
+
+
+# -- the API's recordings, jobs and rules (services/server_rec.py) --------------------------
+
+def test_the_api_s_work_runs_on_the_recorder_s_thread(served):
+    """ServerRecorder.call: a function from the API's threads run on the
+    main thread with the recorder, its answer - or what it raised - handed
+    back; without a recorder, HeadlessHost.rec_call says so."""
+    import threading
+
+    from PyQt6.QtCore import QThread
+
+    from dopeiptv.headless import HeadlessHost
+    seen: dict = {}
+
+    def work(ctx):
+        seen["main"] = QThread.currentThread() is served.rec.thread()
+        seen["who"] = ctx.who
+        assert ctx.rules("p1").rules() == []
+        now = time.time()
+        return ctx.rec.add_job("http://x.invalid/1.ts", "Later", now + 3600, now + 7200,
+                               extra={"source": "p1"})
+
+    def bad(_ctx):
+        raise ValueError("said back")
+
+    out: dict = {}
+
+    def run():
+        out["job"] = served.rec.call(work)
+        try:
+            served.rec.call(bad)
+        except ValueError as e:
+            out["error"] = str(e)
+    t = threading.Thread(target=run)
+    t.start()
+    assert spin(lambda: not t.is_alive(), 10)
+    assert seen == {"main": True, "who": rc.SERVER}
+    assert out["job"]["title"] == "Later" and out["job"] in served.mgr.jobs
+    assert out["error"] == "said back"
+    host = HeadlessHost(served.settings)
+    with pytest.raises(LookupError):
+        host.rec_call(work)
