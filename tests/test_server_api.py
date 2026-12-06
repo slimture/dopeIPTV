@@ -668,6 +668,36 @@ def test_the_page_shows_a_code_only_on_this_computer(served, monkeypatch):
     assert e.value.code == 401
 
 
+@pytest.mark.parametrize("header", ["X-Forwarded-For", "Forwarded", "Via", "X-Real-IP",
+                                    "X-Forwarded-Proto"])
+def test_the_page_behind_a_proxy_on_this_computer_shows_no_code(served, header):
+    """A reverse proxy on the server's computer asks from loopback for every
+    device on the network: a request that says it was forwarded is not this
+    computer's own, and gets no code over plain http (7.5)."""
+    home, api, _host, _s = served
+
+    def ask(method, body=None):
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{home.port}/api/pair",
+            data=None if body is None else json.dumps(body).encode(), method=method,
+            headers={"X-Dopeiptv-Token": ADMIN, "Content-Type": "application/json",
+                     header: "203.0.113.9"})
+        try:
+            with OPENER.open(req, timeout=10) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    assert ask("POST", {"scope": "admin"})[0] == 403
+    assert api.pairing.live() is None, "none was made"
+    live = _page(home, "POST", {"scope": "watch"})[1]["code"]
+    status, state = ask("GET")
+    assert status == 200 and state["here"] is False and "code" not in state
+    assert "pair new" in state["command"]
+    assert ask("POST", {"end": True})[0] == 403
+    assert api.pairing.live().code == live, "nor ended from there"
+
+
 def test_the_page_says_when_there_is_no_api(served):
     home, api, _host, _s = served
     home.api = None

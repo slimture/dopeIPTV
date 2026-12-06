@@ -16,6 +16,8 @@ asked here, so the three cannot drift apart:
   web page's, never use up the phone's budget);
 * from where - a web page of another site, by the browser's own headers
   (``cross_site``);
+* through what - a request a proxy says it forwarded is not this
+  computer's own, whatever address it comes from (``forwarded``);
 * with what - the token, compared in constant time with every token that
   opens the door (``given_token``, ``token_ok``), a wrong one counted
   towards the shut-out, never this computer's nor a web page's
@@ -89,6 +91,22 @@ def cross_site(headers: Any, host: str | None = None) -> bool:
         return True
     origin = (headers.get("Origin") or "").strip().lower()
     return bool(origin) and (host is None or origin != "http://" + host.strip().lower())
+
+
+#: Headers a proxy adds to say a request was forwarded.
+FORWARDED = ("forwarded", "via", "x-real-ip", "x-client-ip", "true-client-ip")
+
+
+def forwarded(headers: Any) -> bool:
+    """Whether a request says a proxy forwarded it (``Forwarded``, ``Via``,
+    ``X-Forwarded-*``, ``X-Real-IP``...): its address is then the proxy's -
+    a reverse proxy on this computer makes every asker look like loopback -
+    so nothing that is for this computer alone is given it."""
+    for name in headers.keys():
+        low = str(name).strip().lower()
+        if low in FORWARDED or low.startswith("x-forwarded-"):
+            return True
+    return False
 
 
 def this_computer(who: str) -> bool:

@@ -119,8 +119,8 @@ RENEW_LOOK_S = 3600.0
 LOCAL_FILE = "local.json"
 LOCAL_PREFIX = "dpl1_"
 LOCAL_ID = "local"
-#: Headers that say a request was forwarded (decision 13).
-FORWARDED = ("forwarded", "via", "x-real-ip", "x-client-ip", "true-client-ip")
+#: Headers that say a request was forwarded (decision 13): the gate's.
+FORWARDED = home_gate.FORWARDED
 #: What the server can do, for ``info`` with a token (grows with the steps).
 CAPABILITIES = ("watch",)
 SAFE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
@@ -163,12 +163,8 @@ def server_name() -> str:
 
 
 def forwarded(headers: Any) -> bool:
-    """Whether a request says it was forwarded by a proxy."""
-    for name in headers.keys():
-        low = str(name).strip().lower()
-        if low in FORWARDED or low.startswith("x-forwarded-"):
-            return True
-    return False
+    """Whether a request says it was forwarded by a proxy (the gate's)."""
+    return home_gate.forwarded(headers)
 
 
 def bearer(headers: Any) -> str:

@@ -1232,7 +1232,11 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
         def _here(self) -> bool:
             """Whether this request came from this computer itself: loopback,
             or the very address it reached us at - nothing of it crossed the
-            network."""
+            network. Never one a proxy says it forwarded: behind a reverse
+            proxy on this computer every device on the network asks from
+            loopback, and the code would cross the network after all."""
+            if home_gate.forwarded(self.headers):
+                return False
             who = str(self.client_address[0])
             own = _own(self)
             return _loopback(who) or (bool(own) and _plain_address(who) == _plain_address(own))
