@@ -5,10 +5,13 @@ A look every ``LOOK_MS`` while the setting is on (``_refresh_tick``): a
 video that fills the screen - full screen, TV mode, the pop-out's full
 screen - with a frame rate mpv knows (its container's, else its filters'
 estimate) has the screen it is on switched to a rate that is a whole
-multiple of it, once per stream; out of full screen, stopped, or the
-setting turned off, the screen is put back as it was. The app's end puts it
-back too (core/refresh_rate registers that at exit), and a start after a
-run that could not puts back what that run left (``_refresh_arm``). The
+multiple of it, once per stream - a rate mpv only estimates once it has
+stood still (``refresh_rate.Steady``), once; out of full screen, stopped,
+on another screen, or the setting turned off, the screen is put back as it
+was. The window's close puts it back too (``_refresh_shutdown``, waited
+for a moment: the app leaves through os._exit, so nothing registered at
+exit runs), and a start after a run that could not puts back what that run
+left (``_refresh_arm``, on the switching thread). The
 switching itself runs on a thread of its own, one step after another in
 the order asked (xrandr may take a moment), never the window's. macOS and
 Wayland are not switched, said once; a switch that fails is said once and
@@ -54,14 +57,22 @@ class _RefreshMixin:
     def _refresh_arm(self) -> None:
         """The window is up: what a run before left switched put back; the
         look started."""
+        self._rr_failed = set()
+        self._rr_steady = refresh_rate.Steady()
+        self._rr_jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="refresh-rate")
         try:
             marker = self._refresh_marker()
             if marker and os.path.exists(marker) and sys.platform.startswith("linux"):
-                refresh_rate.restore_left(marker, shutil.which("xrandr") or "")
+                xrandr = shutil.which("xrandr") or ""
+
+                def left() -> None:
+                    try:
+                        refresh_rate.restore_left(marker, xrandr)
+                    except Exception as e:
+                        log.debug("refresh rate: what the last run left not put back: %s", e)
+                self._refresh_job(left)
         except Exception as e:
             log.debug("refresh rate: what the last run left not looked at: %s", e)
-        self._rr_failed = set()
-        self._rr_jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="refresh-rate")
         self._rr_timer = QTimer(self)
         self._rr_timer.setInterval(LOOK_MS)
         self._rr_timer.timeout.connect(self._refresh_tick)
@@ -93,19 +104,21 @@ class _RefreshMixin:
             self._rr_told = True
         return self._rr_display
 
-    def _refresh_fps(self) -> float | None:
+    def _refresh_fps(self) -> tuple[float | None, bool]:
+        """The frame rate, and whether it is the container's own (else
+        mpv's estimate, which moves)."""
         p = getattr(self, "player", None)
         m = getattr(getattr(p, "video", None), "mpv", None)
         if m is None:
-            return None
+            return None, False
         for prop in ("container_fps", "estimated_vf_fps"):
             try:
                 fps = refresh_rate.fps_ok(getattr(m, prop))
             except Exception:
                 fps = None
             if fps is not None:
-                return fps
-        return None
+                return fps, prop == "container_fps"
+        return None, False
 
     def _refresh_screen(self) -> str:
         p = getattr(self, "player", None)
@@ -130,22 +143,45 @@ class _RefreshMixin:
             if display is not None and self._rr_done is not None:
                 self._refresh_job(display.restore)
             self._rr_done = None
+            steady = getattr(self, "_rr_steady", None)
+            if steady is not None:
+                steady.reset()
+            self._rr_steady_url = None
             return
-        fps = self._refresh_fps()
+        fps, own = self._refresh_fps()
         if fps is None:
             return
-        key = (p.current_url, round(fps, 3))
-        if key == self._rr_done:
+        screen = self._refresh_screen()
+        done = self._rr_done
+        if own:
+            key = (p.current_url, screen, round(fps, 3))
+        else:
+            # An estimate: once per stream and screen, once it stands still.
+            key = (p.current_url, screen, None)
+            if key == done:
+                return
+            steady = getattr(self, "_rr_steady", None)
+            if steady is None:
+                steady = self._rr_steady = refresh_rate.Steady()
+            if getattr(self, "_rr_steady_url", None) != p.current_url:
+                self._rr_steady_url = p.current_url
+                steady.reset()
+            fps = steady.feed(fps)
+            if fps is None:
+                return
+        if key == done:
             return
         self._rr_done = key
         display = self._refresh_display()
-        screen = self._refresh_screen()
-        if display is None or not screen or (screen, key[1]) in self._rr_failed:
+        if display is not None and done is not None and done[1] != screen:
+            self._refresh_job(display.restore)      # the screen it left, as it was
+        rate = round(fps, 3)
+        if display is None or not screen or (screen, rate) in self._rr_failed:
             return
 
         def follow() -> None:
             if display.follow(screen, fps) is False:
-                on_gui_thread(self._refresh_failed, screen, key[1])
+                on_gui_thread(self._refresh_failed, screen, rate)
         self._refresh_job(follow)
 
     def _refresh_job(self, fn) -> None:
@@ -157,6 +193,26 @@ class _RefreshMixin:
             jobs.submit(fn)
         except RuntimeError:
             pass            # shut down: the app is closing
+
+    def _refresh_shutdown(self, wait: float = 6.0) -> None:
+        """The window closes: no more looks, and a screen still switched put
+        back before the app is gone - waited for at most *wait* seconds
+        (after that the file beside the settings puts it back at the next
+        start)."""
+        timer = getattr(self, "_rr_timer", None)
+        if timer is not None:
+            timer.stop()
+        jobs, display = self._rr_jobs, self._rr_display
+        self._rr_jobs = None
+        if jobs is None:
+            return
+        try:
+            if display is not None:
+                jobs.submit(display.restore).result(timeout=wait)
+        except Exception as e:
+            log.warning("refresh rate: the screen not put back as the window closed (%s)",
+                        type(e).__name__)
+        jobs.shutdown(wait=False, cancel_futures=True)
 
     def _refresh_failed(self, screen: str, fps: float) -> None:
         if (screen, fps) not in self._rr_failed:

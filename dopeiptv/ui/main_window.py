@@ -4184,6 +4184,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self.player.shutdown()
         # Now that the player has let go of an in-player recording's file.
         self.rec.after_shutdown()
+        # A screen whose refresh rate followed the video, as it was (mw_refresh).
+        getattr(self, "_refresh_shutdown", lambda: None)()
         clock.mark("player")
         # The app exits via os._exit (here on stuck workers, and always after
         # the event loop - see app.main), which skips QSettings' auto-sync on

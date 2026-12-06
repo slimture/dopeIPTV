@@ -17,6 +17,7 @@ Where it can be done:
   that is not put back before the app ends - closed, or crashed - is put
   back at exit (``atexit``) and, should that not run, at the next start
   from a small file beside the settings (``MARKER``, ``restore_left``).
+  The window puts it back as it closes (the app leaves without ``atexit``).
 - Windows: ChangeDisplaySettingsEx with CDS_FULLSCREEN (``WinDisplay``) - a
   mode Windows itself puts back as the app ends, however it ends; only a
   mode EnumDisplaySettings lists.
@@ -105,6 +106,28 @@ def pick(rates: list[float], fps: Any, current: float) -> float | None:
     return min(good, key=lambda r: (round(_error(r, f), 4) > 0.0005, abs(r - current), -r))
 
 
+class Steady:
+    """A frame rate mpv only estimates (no container's): taken once it has
+    stood still - within ``TOLERANCE`` - for ``LOOKS`` looks in a row, so an
+    estimate still settling, or one that never does, switches nothing."""
+
+    LOOKS = 3
+
+    def __init__(self) -> None:
+        self.value: float | None = None
+        self.count = 0
+
+    def feed(self, fps: float) -> float | None:
+        if self.value is not None and abs(fps - self.value) <= TOLERANCE * self.value:
+            self.count += 1
+        else:
+            self.value, self.count = fps, 1
+        return self.value if self.count >= self.LOOKS else None
+
+    def reset(self) -> None:
+        self.value, self.count = None, 0
+
+
 # -- X11: xrandr -------------------------------------------------------------------------
 
 def parse_xrandr(text: Any) -> dict[str, Output]:
@@ -186,7 +209,9 @@ class Xrandr:
         self._atexit = False
 
     def outputs(self) -> dict[str, Output]:
-        code, text = self.run([self.xrandr, "--query"], 10.0)
+        # --current: the X server's own list, no output probed again (a
+        # probe freezes the picture a moment on some drivers).
+        code, text = self.run([self.xrandr, "--query", "--current"], 10.0)
         return parse_xrandr(text) if code == 0 else {}
 
     def _set(self, output: str, mode: Mode) -> bool:
@@ -412,6 +437,7 @@ def why_not(platform: str = sys.platform, qt_platform: str = "",
         return NOT_MAC
     if platform.startswith("win"):
         return ""
-    if qt_platform != "xcb" or where.get("WAYLAND_DISPLAY"):
+    if (qt_platform != "xcb" or where.get("WAYLAND_DISPLAY")
+            or str(where.get("XDG_SESSION_TYPE") or "").lower() == "wayland"):
         return NOT_WAYLAND
     return "" if xrandr else NOT_TOOL

@@ -168,7 +168,7 @@ def _window(monkeypatch, on=True):
                         _rr_failed=set(), _flash_status=lambda t: said.append(t),
                         _rr_jobs=SimpleNamespace(submit=lambda fn: fn()))
     for name in ("_refresh_look", "_refresh_wanted", "_refresh_display", "_refresh_fps",
-                 "_refresh_job", "_refresh_failed"):
+                 "_refresh_job", "_refresh_failed", "_refresh_shutdown"):
         setattr(w, name, getattr(mw_refresh._RefreshMixin, name).__get__(w))
     w._refresh_screen = lambda: "HDMI-1"
     return w, flags, asked, said, player, core, display
@@ -182,6 +182,9 @@ def test_the_window_follows_a_video_that_fills_the_screen(monkeypatch):
     player.current_url = "http://x/2.ts"                    # another stream
     core.container_fps = None
     core.estimated_vf_fps = 23.976
+    w._refresh_look()
+    w._refresh_look()
+    assert len(asked) == 1                                  # an estimate: not at once
     w._refresh_look()
     assert asked[-1] == ("follow", "HDMI-1", 23.976)
     player._fs_ui = False                                   # out of full screen: put back
@@ -197,6 +200,7 @@ def test_the_window_follows_a_video_that_fills_the_screen(monkeypatch):
     assert len(asked) == n
     # A switch that fails: said once, not tried again for that screen and rate.
     flags[rr.SETTING] = True
+    core.container_fps = 23.976
     display.follow = lambda screen, fps: asked.append("fail") or False
     w._refresh_look()
     player.current_url = "http://x/3.ts"
@@ -213,3 +217,54 @@ def test_where_it_is_not_done_it_is_said_once(monkeypatch):
     w._refresh_look()
     w._refresh_look()
     assert said == [tr("refresh_not_mac")] and asked == []
+
+
+def test_an_estimate_that_moves_switches_nothing_and_a_still_one_once(monkeypatch):
+    w, flags, asked, said, player, core, display = _window(monkeypatch)
+    core.container_fps = None
+    for fps in (24.1, 25.3, 23.2, 29.9, 25.0, 31.0, 24.0, 26.0):   # never still
+        core.estimated_vf_fps = fps
+        w._refresh_look()
+    assert asked == []
+    for fps in (25.0, 25.01, 24.99, 25.02, 24.98, 25.0):
+        core.estimated_vf_fps = fps
+        w._refresh_look()
+    assert asked == [("follow", "HDMI-1", 25.0)]            # once for the stream
+    core.estimated_vf_fps = 50.0                            # it moves later: nothing more
+    for _ in range(5):
+        w._refresh_look()
+    assert len(asked) == 1
+    s = rr.Steady()
+    assert [s.feed(f) for f in (25.0, 25.0, 30.0, 30.0, 30.01)] == [None, None, None, None, 30.0]
+
+
+def test_another_screen_puts_the_one_it_left_back(monkeypatch):
+    w, flags, asked, said, player, core, display = _window(monkeypatch)
+    w._refresh_look()
+    w._refresh_screen = lambda: "DP-2"
+    w._refresh_look()
+    assert asked == [("follow", "HDMI-1", 25.0), ("restore",), ("follow", "DP-2", 25.0)]
+
+
+def test_the_windows_close_puts_the_screen_back(monkeypatch):
+    # The app leaves through os._exit: nothing registered at exit runs, so
+    # the window's close itself puts back a screen still switched.
+    from concurrent.futures import ThreadPoolExecutor
+    w, flags, asked, said, player, core, display = _window(monkeypatch)
+    w._rr_jobs = ThreadPoolExecutor(max_workers=1)
+    w._refresh_look()
+    w._refresh_shutdown()
+    assert asked[-1] == ("restore",) and w._rr_jobs is None
+    w._refresh_look()                                       # after it: nothing asked
+    assert asked[-1] == ("restore",) and len(asked) == 2
+    import inspect
+    from dopeiptv.ui import main_window
+    assert "_refresh_shutdown" in inspect.getsource(main_window.MainWindow.closeEvent)
+
+
+def test_xrandr_is_asked_without_a_probe_and_never_under_a_wayland_session():
+    run = Runner()
+    rr.Xrandr("/usr/bin/xrandr", "", run).outputs()
+    assert run.calls == [["/usr/bin/xrandr", "--query", "--current"]]
+    assert rr.why_not("linux", "xcb", {"XDG_SESSION_TYPE": "wayland"}, "/x") == rr.NOT_WAYLAND
+    assert rr.why_not("linux", "xcb", {"XDG_SESSION_TYPE": "x11"}, "/x") == ""
