@@ -1,9 +1,12 @@
 """Stats for nerds over the picture (I, or the options menu).
 
-What mpv says of the stream playing - its tracks, decoding, A/V sync,
-dropped and mistimed frames, bitrate, cache and network speed - read once
-a second while they show; with Nerd on also the picture's colour and scan,
-the sound's output, the source, its user agent and proxy (_nerd_stats);
+What mpv says of the stream playing - its tracks, what decodes the picture
+now (core/player_info.decoder: the processor, the graphics card copying
+back or directly), Sharpen while it is not 0, A/V sync, dropped and
+mistimed frames, bitrate, cache and network speed, and the libmpv that
+plays it - read once a second while they show; with Nerd on also the
+picture's colour and scan, the sound's output, the source, its user agent
+and proxy (_nerd_stats);
 and the lines the window adds (a box's signal, ``stats_extra``).
 ``_StatsLabel`` draws them: names quiet, values in fixed-width digits, the
 largest type that fits the picture in one column or two, a click for the
@@ -216,11 +219,10 @@ class StatsOverlayMixin:
                 pass
             return "—"
 
-        hwdec = prop("hwdec-current")
-        if not hwdec or hwdec == "—":
-            hwdec = prop("hwdec")
-        if not hwdec or hwdec in ("—", "no"):
-            hwdec = "software"
+        # What decodes the picture now, as Settings and Diagnostics say it
+        # (core/player_info, hwdec.in_use): nothing while no picture plays.
+        from ..core import player_info
+        hwdec = player_info.decoder_short(*player_info.decoder(m))
         dropped = prop("frame-drop-count", lambda v: str(int(v)))
         vo_drops = prop("vo-drop-frame-count", lambda v: str(int(v)))
         if dropped != "—" and vo_drops != "—":
@@ -244,9 +246,24 @@ class StatsOverlayMixin:
             ("Net", prop('cache-speed', lambda v: f'{v / 1024:.0f} KB/s' if v else '0 KB/s')),
             ("Format", prop('file-format')),
             ("Protocol", prop('stream-path', lambda v: v.split('://')[0] if '://' in str(v) else str(v))),
+            ("mpv", self._stats_version(m)),
         ]
+        sharp = player_info.sharpen(m)
+        if sharp is not None:
+            # It adds grain on compressed TV: said beside the decoder.
+            stream.insert(3, ("Sharpen", f"{sharp:.1f}"))
         self._stats_groups = [stream, self._nerd_stats(prop), list(self.stats_extra)]
         self._place_stats()
+
+    def _stats_version(self, m) -> str:
+        """The libmpv that plays, read once per core (core/player_info)."""
+        kept = getattr(self, "_stats_ver", None)
+        if kept is not None and kept[0] == id(m):
+            return kept[1]
+        from ..core import player_info
+        text = player_info.version(m)
+        self._stats_ver = (id(m), text)
+        return text
 
     def _nerd_stats(self, prop) -> list[str]:
         """More for a nerd, with Nerd on: the picture's colour and scan,

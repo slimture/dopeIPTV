@@ -227,12 +227,17 @@ def system_lines() -> list[str]:
         lines.append(qt_line(qVersion(), QT_VERSION_STR, PYQT_VERSION_STR))
     except Exception:
         pass
+    api = None
     try:
         import mpv  # type: ignore[import-not-found]
+        api = getattr(mpv, "MPV_VERSION", None)
         lines.append(f"python-mpv {getattr(mpv, '__version__', '?')}")
     except Exception:
         lines.append("libmpv: not loaded")
-    from . import host_libs, video_mode
+    from . import host_libs, player_info, video_mode
+    # The libmpv that plays, what decodes the picture now, Sharpen when it
+    # is on - as Nerd > Diagnostics says them (core/player_info).
+    lines += player_info.lines(api=api)
     lines.append(video_mode.line())
     if host_libs.line():
         lines.append(host_libs.line())

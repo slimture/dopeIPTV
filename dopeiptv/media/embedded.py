@@ -17,7 +17,9 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget, QWidgetAction, QPushButton,
 )
 
-from ..core import channel_prefs, deinterlace, hwdec, night_mode, stream_address, stream_extras
+from ..core import (
+    channel_prefs, deinterlace, hwdec, night_mode, player_info, stream_address, stream_extras,
+)
 from ..core.log import log
 from ..core.nerd import CertificateUnchecked
 from ..core.privacy import for_log, url_for_log
@@ -700,6 +702,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._video_swapped = False
         self._wire_video(self.video)
         self._ov_surface = self.video   # overlays anchor here (see __init__)
+        # Nerd > Diagnostics and the error report read this player's core
+        # as they are asked (core/player_info: what plays and how; display
+        # only, nothing set).
+        player_info.watch(self)
         # Continuous seek while an arrow key is held down.
         self._seek_hold_dir = 0
         self._seek_hold_timer = QTimer(self)

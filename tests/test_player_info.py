@@ -1,0 +1,181 @@
+"""What plays and how (core/player_info.py): the libmpv the player runs,
+what decodes the picture now and Sharpen while it is on - in Stats for
+nerds, Nerd > Diagnostics and the error report. Display only: nothing is
+ever set on the core."""
+from __future__ import annotations
+
+import gc
+
+import pytest
+
+from dopeiptv.core import hwdec, player_info
+
+
+class Core:
+    """A core as python-mpv's: properties as attributes; any set is noted."""
+
+    def __init__(self, **props):
+        object.__setattr__(self, "_props", props)
+        object.__setattr__(self, "sets", [])
+
+    def __getattr__(self, name):
+        props = object.__getattribute__(self, "_props")
+        if name in props:
+            value = props[name]
+            if isinstance(value, Exception):
+                raise value
+            return value
+        return None
+
+    def __setattr__(self, name, value):
+        self.sets.append((name, value))
+
+    def __setitem__(self, key, value):
+        self.sets.append((key, value))
+
+    def command(self, *args):
+        self.sets.append(("command", args))
+
+
+PICTURE = {"w": 1920, "h": 1080}
+
+
+def test_the_libmpv_as_a_report_says_it():
+    core = Core(mpv_version="mpv 0.37.0", ffmpeg_version="6.1.1-3ubuntu5")
+    assert player_info.version(core, (2, 2)) == "mpv 0.37.0, FFmpeg 6.1.1-3ubuntu5 (client API 2.2)"
+    assert player_info.version(core) == "mpv 0.37.0, FFmpeg 6.1.1-3ubuntu5"
+    assert player_info.version(None, (2, 5)) == "not started yet (client API 2.5)"
+    assert player_info.version(None, None) == "not started yet"
+    assert player_info.version(Core(mpv_version=RuntimeError("gone"))) == "not started yet"
+    # What mpv says is kept printable and short.
+    odd = Core(mpv_version="mpv\x1b[31m 9" + "x" * 500)
+    text = player_info.version(odd)
+    assert "\x1b" not in text and len(text) <= player_info.TEXT_MAX
+
+
+def test_what_decodes_now_is_hwdec_in_use():
+    assert player_info.decoder(Core(video_params=PICTURE, hwdec_current="no")) == (hwdec.CPU, "")
+    assert player_info.decoder(Core(video_params=PICTURE, hwdec_current="vaapi-copy")) == (
+        hwdec.COPY, "vaapi-copy")
+    assert player_info.decoder(Core(video_params=PICTURE, hwdec_current="nvdec")) == (
+        hwdec.ZERO_COPY, "nvdec")
+    # No picture (nothing plays, sound alone) or mpv not saying yet: idle.
+    assert player_info.decoder(Core(hwdec_current="vaapi")) == (hwdec.IDLE, "")
+    assert player_info.decoder(Core(video_params=PICTURE)) == (hwdec.IDLE, "")
+    assert player_info.decoder(None) == (hwdec.IDLE, "")
+    assert player_info.decoder_words(hwdec.CPU, "") == "the processor (software)"
+    assert player_info.decoder_words(hwdec.COPY, "vaapi-copy") == \
+        "the graphics card, copying back (vaapi-copy)"
+    assert player_info.decoder_words(hwdec.ZERO_COPY, "nvdec") == "the graphics card, directly (nvdec)"
+    assert player_info.decoder_words(hwdec.IDLE, "") == "nothing (no picture playing)"
+    assert player_info.decoder_short(hwdec.CPU, "") == "software"
+    assert player_info.decoder_short(hwdec.COPY, "vaapi-copy") == "vaapi-copy (GPU, copy-back)"
+    assert player_info.decoder_short(hwdec.ZERO_COPY, "d3d11va") == "d3d11va (GPU, direct)"
+    assert player_info.decoder_short(hwdec.IDLE, "") == "—"
+
+
+def test_sharpen_only_while_it_is_on():
+    assert player_info.sharpen(Core(sharpen=0.0)) is None
+    assert player_info.sharpen(Core(sharpen=0.01)) is None
+    assert player_info.sharpen(Core(sharpen=0.5)) == 0.5
+    assert player_info.sharpen(Core(sharpen="1.5")) == 1.5
+    assert player_info.sharpen(Core()) is None                   # a libmpv without it
+    assert player_info.sharpen(Core(sharpen=float("nan"))) is None
+    assert player_info.sharpen(Core(sharpen=99.0)) is None       # no value Settings gives
+    assert player_info.sharpen(None) is None
+
+
+def test_the_lines_read_the_watched_players_core_and_set_nothing():
+    core = Core(mpv_version="mpv 0.38.0", ffmpeg_version="n7.1", video_params=PICTURE,
+                hwdec_current="vaapi", sharpen=0.0)
+
+    class Video:
+        mpv = core
+
+    class Player:
+        video = Video()
+    p = Player()
+    player_info.watch(p)
+    assert player_info.lines(api=(2, 3)) == [
+        "mpv: mpv 0.38.0, FFmpeg n7.1 (client API 2.3)",
+        "Decoding now: the graphics card, directly (vaapi)"]
+    core._props["sharpen"] = 0.7
+    assert player_info.lines()[-1] == "Sharpen: 0.7 (adds grain on compressed TV)"
+    assert core.sets == []                                        # display only
+    # Held weakly: a player gone is no core.
+    del p
+    gc.collect()
+    assert player_info.watched_core() is None
+    assert player_info.lines() == ["mpv: not started yet",
+                                   "Decoding now: nothing (no picture playing)"]
+    player_info.watch(5)                                          # nothing to hold weakly: kept as was
+    assert player_info.watched_core() is None
+
+
+def test_stats_for_nerds_say_it(monkeypatch):
+    from dopeiptv.core import nerd
+    from dopeiptv.media.stats_overlay import StatsOverlayMixin
+    monkeypatch.setattr(nerd, "current", lambda: nerd.Nerd(None))
+
+    class Shown:
+        def isVisible(self):
+            return True
+
+        def hide(self):
+            pass
+
+        def isActive(self):
+            return True
+
+    core = Core(mpv_version="mpv 0.37.0", ffmpeg_version="6.1.1", video_params=PICTURE,
+                hwdec_current="vaapi-copy", sharpen=0.0, track_list=[])
+
+    class Player(StatsOverlayMixin):
+        stats_extra: list = []
+        _stats_overlay = Shown()
+        _stats_timer = Shown()
+
+        def __init__(self):
+            self.video = type("V", (), {"mpv": core})()
+
+        def _place_stats(self):
+            pass
+
+    p = Player()
+    p._update_stats_text()
+    rows = dict(p._stats_groups[0])
+    assert rows["HW dec"] == "vaapi-copy (GPU, copy-back)"
+    assert rows["mpv"] == "mpv 0.37.0, FFmpeg 6.1.1"
+    assert "Sharpen" not in rows                                   # 0: not said
+    core._props["sharpen"] = 1.2
+    core._props["video_params"] = None                             # sound alone now
+    p._update_stats_text()
+    names = [k for k, _v in p._stats_groups[0]]
+    rows = dict(p._stats_groups[0])
+    assert rows["Sharpen"] == "1.2" and names.index("Sharpen") == names.index("HW dec") + 1
+    assert rows["HW dec"] == "—"
+    assert core.sets == []                                        # display only
+
+
+def test_diagnostics_and_the_report_carry_the_lines(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from dopeiptv.core import report
+    pytest.importorskip("PyQt6.QtWidgets")
+    # Imported before mpv is stood in for: the player's own import of it
+    # stays the real one.
+    from dopeiptv.ui import nerd_settings
+    core = Core(mpv_version="mpv 0.37.0", ffmpeg_version="6.1.1", video_params=PICTURE,
+                hwdec_current="no", sharpen=0.4)
+    p = SimpleNamespace(video=SimpleNamespace(mpv=core))
+    monkeypatch.setattr(player_info, "_watched", [lambda: p])
+    monkeypatch.setitem(sys.modules, "mpv", SimpleNamespace(__version__="1.0.7", MPV_VERSION=(2, 2)))
+    text = "\n".join(report.system_lines())
+    assert "mpv: mpv 0.37.0, FFmpeg 6.1.1 (client API 2.2)" in text
+    assert "Decoding now: the processor (software)" in text
+    assert "Sharpen: 0.4 (adds grain on compressed TV)" in text
+    diag = nerd_settings.diagnostics(None)
+    assert "mpv: mpv 0.37.0, FFmpeg 6.1.1 (client API 2.2)" in diag
+    assert "Decoding now: the processor (software)" in diag and "python-mpv: 1.0.7" in diag
+    assert core.sets == []

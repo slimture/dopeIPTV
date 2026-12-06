@@ -1799,9 +1799,10 @@ def video_path_text() -> str:
 
 
 def diagnostics(settings: Any) -> str:
-    """What a bug report needs, without a single secret: versions, the
-    system, which Nerd options are set (their names, and values only where
-    they cannot carry a login)."""
+    """What a bug report needs, without a single secret: versions - the
+    libmpv that plays among them -, what decodes the picture now and
+    Sharpen when it is on, the system, which Nerd options are set (their
+    names, and values only where they cannot carry a login)."""
     from .. import __version__
     lines = [f"dopeIPTV {__version__}", f"Python {platform.python_version()} on {platform.platform()}",
              f"Frozen: {bool(getattr(sys, 'frozen', False))}"]
@@ -1812,12 +1813,17 @@ def diagnostics(settings: Any) -> str:
         lines.append(qt_line(qVersion(), QT_VERSION_STR, PYQT_VERSION_STR))
     except ImportError:
         pass
+    api = None
     try:
         import mpv
-        lines.append(f"libmpv: {getattr(mpv, '__version__', '?')} (python-mpv)")
+        api = getattr(mpv, "MPV_VERSION", None)
+        lines.append(f"python-mpv: {getattr(mpv, '__version__', '?')}")
     except Exception as e:
         lines.append(f"libmpv: not loaded ({type(e).__name__})")
-    from ..core import host_libs, video_mode
+    # The libmpv that plays, what decodes the picture now, Sharpen when it
+    # is on (core/player_info: read from the player's core, nothing set).
+    from ..core import host_libs, player_info, video_mode
+    lines += player_info.lines(api=api)
     lines.append(video_mode.line())
     if host_libs.line():
         lines.append(host_libs.line())
