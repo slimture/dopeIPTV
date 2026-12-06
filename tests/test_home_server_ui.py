@@ -23,7 +23,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _CHILD = r"""
 import json, os, sys, tempfile, time, urllib.request
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PyQt6.QtCore import QSettings, Qt
+from PyQt6.QtCore import QSettings, Qt, QTimer
 from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QLineEdit, QPushButton
 
 port, code, data_len = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
@@ -84,7 +84,10 @@ def pair_page(dlg):
     settle(lambda: any(tr("hs_status_tuners", used=0, total=2).split(":")[0] in l.text()
                        for l in labels), what="the status")
     assert not code_edit.isVisibleTo(page) and buttons[tr("hs_forget")].isVisibleTo(page)
+    timer = page.findChild(QTimer, "hs_status_timer")
+    assert timer.isActive(), "asked on after pairing while the page shows"
     dlg.hide()
+    assert not timer.isActive(), "not while the page is not on screen"
     return 0
 
 QDialog.exec = pair_page
@@ -165,8 +168,11 @@ def forget_page(dlg):
     shell = dlg.findChild(SettingsShell)
     page = next(p for p in shell.pages if p.key == "home_server")
     shell.show_page("home_server")
+    timer = page.findChild(QTimer, "hs_status_timer")
+    settle(lambda: page.isVisible() and timer.isActive(), what="asked while shown")
     buttons = {b.text(): b for b in page.findChildren(QPushButton)}
     buttons[tr("hs_forget")].click()
+    assert not timer.isActive(), "Forget stops the asking"
     settle(lambda: w._hs_paired() is None, what="forgotten")
     dlg.hide()
     return 0

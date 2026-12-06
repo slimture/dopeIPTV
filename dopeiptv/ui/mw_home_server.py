@@ -692,6 +692,8 @@ class _HomeServerMixin:
                 self._hs_sources_soon(force=True)
                 redraw()
                 ask_now()
+                if page.isVisible():
+                    timer.start()       # asked on while it stays on screen
 
             def failed(_m: str) -> None:
                 done(("err", sl.BAD_ANSWER))
@@ -715,6 +717,7 @@ class _HomeServerMixin:
                                        default_yes=False, yes=tr("hs_forget")):
                 return
             self._hs_set(None)
+            timer.stop()                # nothing more to ask
             state["form"] = False
             redraw()
 
@@ -728,7 +731,7 @@ class _HomeServerMixin:
         forget_btn.clicked.connect(do_forget)
 
         # -- the status, while the page is on screen
-        timer = QTimer(page)
+        timer = QTimer(page, objectName="hs_status_timer")
         timer.setInterval(STATUS_EVERY_MS)
 
         def status_words(st: sl_types.Status, p: sl_types.Paired) -> str:
@@ -793,7 +796,10 @@ class _HomeServerMixin:
             timer.stop()
 
         _HsShown(page, shown, hidden)
-        redraw()
+        if page.isVisible():
+            shown()                     # built while on screen: its Show came before
+        else:
+            redraw()
 
         def commit(put: Callable[[str, str], None], _changed: set, _final: bool) -> None:
             want = "true" if record.isChecked() else "false"
