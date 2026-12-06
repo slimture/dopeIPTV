@@ -163,6 +163,17 @@ def test_systemds_timer_only_with_its_capability():
     assert any(a.startswith("--on-calendar=") and a.endswith(" UTC") for a in made)
 
 
+def test_a_systemd_timer_that_fired_is_gone_already():
+    """Its recording done and none to come: the timer went as it fired, and
+    systemctl has nothing to stop (exit 5). That is taken away - else the
+    wake stayed "set" and was tried again at every change of the jobs."""
+    gone = Ran({"systemctl": (5, b"Failed to stop dopeiptv-wake.timer: Unit not loaded.")})
+    assert wake_timer.clear(wake_timer.SYSTEMD, NOW, gone) == ""
+    assert gone.calls and gone.calls[0][1:] == ["--user", "stop", "dopeiptv-wake.timer"]
+    assert wake_timer.clear(wake_timer.SYSTEMD, NOW, Ran({"systemctl": (1, b"no bus")})) \
+        .startswith("exit 1")
+
+
 # -- the recorder keeps it --------------------------------------------------------------
 
 

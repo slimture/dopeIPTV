@@ -53,6 +53,9 @@ NOT_ALLOWED, NO_TOOL = "not-allowed", "no-tool"
 TASK_PATH = "\\dopeIPTV\\"
 TASK_NAME = "Wake for a recording"
 UNIT = "dopeiptv-wake"
+#: systemctl's exit code for a unit that is not loaded: a timer that
+#: fired - its recording done - is there no more to stop.
+SYSTEMD_NOT_LOADED = 5
 #: The RTC used.
 RTC = "rtc0"
 #: How long one of these programs may take.
@@ -262,6 +265,8 @@ def clear(how: str, at: float | None = None, runner: Runner = subprocess.run) ->
     elif how == SYSTEMD:
         ctl = shutil.which("systemctl") or "systemctl"
         rc, out = _run([ctl, "--user", "stop", f"{UNIT}.timer"], runner)
+        if rc == SYSTEMD_NOT_LOADED:
+            return ""                   # it fired, or was never there: gone already
     else:
         return ""
     return "" if rc == 0 else f"exit {rc}: {out.strip()[:300]}"
