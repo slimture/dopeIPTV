@@ -852,6 +852,22 @@ Server for the home, off by default; `dopeiptv --server` without a window,
   the active one, whose guide the window keeps) -, the usual log; Ctrl+C / SIGTERM - and its terminal closing, SIGHUP - stop it cleanly. The page in a browser shows
   the command to start it with the computer. Run it or the window's
   server, not both: two processes cannot count each other's connections.
+- **Its API for paired devices** (`services/server_api.py`, December
+  2026; `docs/design/server-api.md`, built step by step from its section
+  17): https on port 3676 beside the tuner, TLS alone with the server's own
+  P-256 key and certificate (`core/server_identity.py`, in `server-tls/`
+  beside the settings, made with `cryptography` - its one use), devices
+  with a token each kept as its hash (`core/server_devices.py`), pairing by
+  a code (`core/server_pair.py`; its test vectors in
+  `tests/test_server_pair.py`), and `dopeiptvctl` on the server's own
+  computer (`dopeiptv/ctl.py`; `dopeiptv --ctl` in the AppImage, the
+  Flatpak and the frozen builds, `/usr/bin/dopeiptvctl` in the .deb). The
+  window offers it too while server mode is on; `--no-api` leaves it off
+  without a window. The release lock and the Flatpak's wheels must carry
+  `cryptography` with `cffi` and `pycparser` - the release build refuses a
+  package the lock does not name -: regenerate them (the `uv pip compile`
+  line in `packaging/requirements-release.in`, `packaging/flatpak/FLATHUB.md`'s
+  recipe) whenever its pin moves.
 - **Recordings without a window** (`services/server_recorder.py`,
   November 2026): `--server` records the household's scheduled jobs and
   series rules while no window runs - the window's presence, its jobs and

@@ -1,7 +1,8 @@
 # dopeIPTV's server as the household's hub - design and API
 
 **Status: approved by the maintainer on 6 December 2026, with the
-decisions in section 18; built in the steps of section 17. Nothing marked
+decisions in section 18; built in the steps of section 17. Step 1 is
+built (section 17 says where it went its own way); nothing else marked
 *Proposed* is built yet.** This document is dedicated to the public domain
 (CC0 1.0): anyone may implement the API from it; dopeIPTV's code stays
 GPL. Sections marked *Today* describe dopeIPTV 1.7.3 and
@@ -1073,6 +1074,22 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    pairing by code from the page, `status`, `sources`, `channels`,
    revocation; `dopeiptvctl` on the server's computer (`status`, `devices`,
    `pair new`). Enthusiasts can read the server from here.
+   *Built:* `core/server_identity.py` (the id, the key and certificate,
+   the TLS), `core/server_devices.py`, `core/server_pair.py`,
+   `services/server_api.py` (the listener and `info`, `pair`, `pairings`,
+   `devices`, `devices/self`, `devices/self/token`, `devices/<id>`,
+   `status`, `sources`, `categories`, `channels`) and `dopeiptv/ctl.py`.
+   Where it went its own way, each the safer choice, for the maintainer
+   to confirm: the server's page shows a pairing code only when it is
+   opened on the server's own computer (loopback, or the address it was
+   reached at) - the page is plain http, and 7.5 sends no code over it;
+   a kids device may hold `watch` alone; `logo` is `null` until the
+   server serves logos from its cache; `pairings` answers without `qr`
+   (step 8); a status' `in_use` counts the restream's channels, not the
+   window's own connections; `info` with a token that opens nothing
+   answers `401`, so a revoked device learns it; dopeiptvctl on the
+   server's computer uses a credential of each run over loopback (0600
+   beside the key) rather than a local socket; its words are English.
 2. **The desktop as a remote, reading.** Connect to a server (typed address
    and UDP), pairing, the *Home server* page with the status; the server's
    recordings listed and played.

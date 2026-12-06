@@ -64,10 +64,13 @@ disagree, the code is what runs and the sentence is a bug: report it.
   becomes a program, an option, a file read or a file written that the
   person did not ask for.
 - **The home network.** The app's servers for it - the phone remote, the
-  remote API, server mode - are off until turned on, and a cast's run only
-  while it does. They answer home addresses only, take a long token on
-  every request but server mode's tuner's, and do not let a web page or a
-  stranger use them as a way in or out.
+  remote API, server mode and its API - are off until turned on, and a
+  cast's run only while it does. They answer home addresses only, take a
+  long token on every request but server mode's tuner's, and do not let a
+  web page or a stranger use them as a way in or out. Server mode's API
+  (port 3676, `services/server_api.py`) is TLS alone, with a key of the
+  server's own that a paired device pins, and a token per device
+  ([below](#the-servers-api-what-pairing-and-its-key-leave)).
 - **The update path.** Only what dopeIPTV's release key signed is
   installed, only a signed file that names the release offered - an
   older release's file under a newer tag is refused, since the
@@ -147,6 +150,10 @@ requests they send it.
 | Reaching the app's servers from the internet | `core/home_net.is_home_client`: loopback, the private ranges, link-local and IPv6 ULA, never a public address |
 | Making a playlist's addresses name a host of its choosing, so the token goes there | `home_net.host_for_addresses` (`core/remote_api.py`, `services/home_server.py`) |
 | A cast's own server (a file for a DLNA TV, the converter, the AirPlay bridge) | A 144-bit token in the path, compared in constant time, one stream, stopped with the cast (`providers/dlna.py`, `providers/cast_bridge.py`, `providers/airplay_bridge.py`) |
+| Guessing a paired device's token or the pairing code of server mode's API | A token is 32 bytes from `secrets`, kept on the server only as its SHA-256 and compared in constant time with every device's (`core/server_devices.py`: `token_hash`, `DeviceStore.by_token`) - a stolen device list opens nothing; taken only from `Authorization: Bearer`, never a query or a cookie (`services/server_api.bearer`). The code: one at a time, ten characters (about 49.5 bits), ten minutes, gone after three wrong proofs, and every wrong proof and token counts towards the address's lock-out, with a budget per address, per device and for every address together (`core/server_pair.Pairing`, `server_api._route`) |
+| Putting a key of their own in at pairing, in between the device and the server | `core/server_pair.py`: the device's proof and the server's are bound to the key on that TLS connection (F, the pin of its SubjectPublicKeyInfo) and the device as sent; the code is never sent, and someone in between can neither pair nor answer. The server's page - plain http - shows a code only when it is opened on the server's own computer (`home_server._pair`, `_here`), never over the network, where a code read on its way would let them pair in the device's place |
+| Driving server mode's API from behind a reverse proxy, so the internet looks like the home network | `services/server_api.forwarded`: a request with `Forwarded`, `Via`, `X-Forwarded-*`, `X-Real-IP` is refused (`403 proxied`) whatever it carries (the maintainer's decision 13) |
+| A paired `watch` or kids device seeing or changing more | A scope on every endpoint (`core/server_devices.allows`: watch within record within admin); only an `admin` device sees what others watch, a private playback named to nobody (`server_api.ApiServer.status`); a kids device is never more than `watch`, never gets a channel for adults - whatever `nerd_server_adult` says - nor one of no category, and no recordings (`server_api.kids_lineup`) |
 | Learning what the household records from server mode's page | Its `api/status` - where `dopeiptv --server` lists what it records, waits for and records next (`services/server_recorder.status`) - needs the page's own token (`K_ADMIN`), never the playlist's; a recording the window makes of what plays privately is not named there (its claim's `private`); nothing there can start, stop or change a recording |
 
 **What is left.**
@@ -231,6 +238,8 @@ the person can: their files, their session bus, the ports on 127.0.0.1.
 | A socket of its own where Discord or lircd would be | `core/discord_rpc.py`: a socket this user owns only; `core/tv_input.lirc_socket_ok`: lircd's when root or this user owns it, or in a folder nobody else can write to |
 | Reading a media server's token off the session bus | `services/media_session.art_for_bus`: no address with a login on the bus |
 | A file planted in the cache | The guide's index is plain data with no code path - a header, texts and arrays' bytes checked against it (`providers/epg.read_index_blob`); no pickle anywhere in the app (`tests/test_security_rules.py`); pictures from disk only in the app's folders (`core/picture_files.py`) |
+| Taking server mode's API key, or standing in for its API on its port | `core/server_identity.py`: the key and the certificate in `server-tls/` beside the settings, the folder 0700 and this user's - one another account owns, or that cannot be narrowed, is refused and the API does not start -, each file 0600, written whole through a file of its own (`O_EXCL`, then moved), read without following a link and no further than 64 KiB; a key that does not read is never replaced unasked. dopeiptvctl trusts that very certificate, checks the name in it and the pin of its key (`client_context`, `pinned`): a program that took port 3676 first is not believed |
+| Using dopeiptvctl's credential from another account, or from the network | `services/server_api.py`: a token made for each run of the server (`dpl1_`, 256 bits from `secrets`), written 0600 into that same folder, its hash alone kept, opening `admin` only from loopback (`local_device`), gone with its run; whoever can read the settings is the server's admin already |
 | Stopping a scheduled recording, or keeping the server from one, with a planted claim | `core/rec_claims.py`: the recordings' claims live in a folder of the app's own beside the settings (`recording-claims`), 0700 and this user's - one another account owns, or that cannot be narrowed, is refused, and then the server records nothing; every file in it 0600, opened without following a link (`O_NOFOLLOW`), at most 16 KiB, read as from outside (`parse`: a damaged one is nobody's); a claim is named by a hash of its job's id, so no id names a path, and it carries no stream address - a login never goes into one |
 
 **What is left.**
@@ -241,6 +250,8 @@ the person can: their files, their session bus, the ports on 127.0.0.1.
 - Any program on the session bus can drive the app: [below](#any-program-on-the-session-bus-can-drive-the-app).
 - Any program running as the person can write the recordings' claims, and
   server mode opens a recording's connection by itself: [below](#server-mode-records-unattended).
+- Any program running as the person can read server mode's API key and
+  dopeiptvctl's credential: [below](#the-servers-api-what-pairing-and-its-key-leave).
 - An administrator of the computer can read and change everything.
 
 ### Someone on the network path
@@ -258,6 +269,7 @@ provider.
 | Changing DNS answers | Nerd's own DNS over HTTPS, the presets reached by IP (`core/doh.py`) |
 | Watching while a VPN has dropped | Nerd's VPN guard starts nothing while it is down (`core/nerd.py`, `vpn_blocks`) |
 | Reading the MQTT broker's traffic | TLS on 8883, the broker's certificate checked (`core/mqtt.py`) |
+| Reading or changing what a paired device and server mode's API say | TLS alone on port 3676 with the server's own key, pinned at pairing; TLS 1.3 preferred, TLS 1.2 only with ECDHE and AEAD suites, no compression, renegotiation or session tickets (`core/server_identity.server_context`); the handshake on the connection's own thread within ten seconds (`services/server_api._Listener.finish_request`) |
 
 **What is left.**
 
@@ -355,7 +367,7 @@ GitHub Action, a build runner, GitHub itself - or the release key.
 | A download swapped on GitHub or on the site | The signed `SHA256SUMS` (`tools/sign_sums.py`) checked by the app and by the site; GitHub's artifact attestations: `gh attestation verify <file> --repo slimture/dopeIPTV` |
 | A changed or added file in a package | The signed build manifest (`core/build_check.py`, `tools/build_manifest.py`): such a build calls itself modified and uses no service of the site |
 | A Mac app that is not ours as the next update | `core/macupdate.py`: Solecraft AB's Team ID and Apple's notarisation checked before anything is replaced |
-| A new dependency slipped in | AGENTS.md rule 10: a reason in its commit and a pinned version |
+| A new dependency slipped in | AGENTS.md rule 10: a reason in its commit and a pinned version. The newest, PyCA's `cryptography` (exactly 51.0.1 in `requirements.txt`), makes server mode's API key and certificate and nothing else: imported in those two functions alone (`core/server_identity.py`, `_new_key`, `_new_certificate`; a test fails on any other import of it), and without it - or with one that does not load - only the API does not start |
 | A changed yt-dlp download, or its checksum list swapped beside it | `tools/ytdlp_pin.py` in `release.yml`'s `ytdlp-pin` job: the release's `SHA2-256SUMS` checked with `gpgv` against yt-dlp's own key (`packaging/yt-dlp-signing-key.asc`, its fingerprint in `core/ytdlp_pin.py`), the SHA-256s written into the app's signed release; the app installs only those bytes and runs only a copy it marked itself (`core/ytdlp.py`: `install`, `own_copy`) |
 | A changed package or tool in a build job that changes a release's files | The build jobs have read rights alone and hand their files on; the publish job, which builds, installs and starts nothing of theirs, attaches them (`release.yml`, `publish`; `tests/test_nightly_workflow.py`) |
 | The update key taken from a build job that ran a changed package or tool | The build jobs never get it: they sign their manifest with `DOPEIPTV_BUILD_KEY`, which signs nothing else (`tools/build_manifest.py`, `BUILD_KEYS`) |
@@ -592,7 +604,8 @@ Some are decisions; some are open work, said so.
 ### The home network's servers speak plain http
 
 The phone remote, server mode, the remote API on the home network and a
-cast's servers speak http, not https. The phone remote's key never crosses
+cast's servers speak http, not https - all but server mode's API, which is
+TLS alone ([above](#the-servers-api-what-pairing-and-its-key-leave)). The phone remote's key never crosses
 the network - its requests are signed, each once (`core/phone_remote.py`) -
 so someone who only listens can neither use nor replay them; but what they
 carry does cross it: whoever reads the home network's traffic (an open
@@ -632,6 +645,52 @@ the playlist cannot change what is served.
 
 *Why:* a playlist of its own per device is not built; the playlist token
 is for watching only.
+
+### The server's API: what pairing and its key leave
+
+Server mode's API (`services/server_api.py`, port 3676) is TLS alone, with
+an ECDSA P-256 key of the server's own and a self-signed certificate over it
+(`core/server_identity.py`, made with PyCA's `cryptography` - its one use);
+a paired device pins the key, not the certificate, so a renewed certificate
+keeps every pairing. Each device has a token of its own, kept on the server
+only as its hash, revoked alone (`core/server_devices.py`). What is left:
+
+- **Trying codes offline.** Someone who can change the home network's
+  traffic and sees a device's pairing proof can try codes against it -
+  each try costs 600 000 rounds of PBKDF2, and the code is dead ten
+  minutes after it was made: by the measure of sync's pair code
+  ([below](#a-pair-code-guards-the-sync-code-with-50-bits-for-ten-minutes)),
+  a graphics card works for centuries to find one.
+- **The code on the page.** The server's page is plain http, so it shows a
+  code only when it is opened on the server's own computer - by loopback,
+  or by the address the page was reached at, which never leaves the
+  computer. Opened from another device it says how to make one with
+  `dopeiptvctl pair new` on that computer instead. In Docker's bridge
+  network the page is never "this computer" (`docker exec dopeiptv
+  dopeiptvctl pair new` is the way).
+- **The key on disk.** A program running as the server's user reads the
+  key (0600 in a 0700 folder, never in a backup or a synced copy) and can
+  then stand in for the server at home until the key is replaced - and
+  every device pairs again. Likewise dopeiptvctl's credential of the run,
+  which opens `admin` from loopback: whoever reads the settings files is
+  the server's admin already.
+- **A device's name is its own word.** Shown as plain text, control
+  characters out; it proves nothing about the device.
+- **A kids device has no profile.** It gets the lineup without anything
+  for adults, of no category, or locked, and no recordings - not a kids
+  profile's "Only what a grown-up allows", which belongs to a profile.
+- **Home means any private address** for the API too
+  ([below](#home-means-any-private-address)); a request that says it came
+  through a reverse proxy is refused, but a proxy that hides it would
+  make the internet look like home.
+- **Logos** are not handed out yet (`logo` is `null`): a client is never
+  sent to a logo's host.
+
+*Why:* a certificate a device's system trusts would need a public name per
+computer; pinning the server's own key at pairing gives the same assurance
+on the home network and over a VPN. The code's strength holds only for the
+minutes it lives; the proofs bound to the key keep someone in between from
+pairing in the device's place without knowing it.
 
 ### The tuner without its token, when the person lets a device in
 
