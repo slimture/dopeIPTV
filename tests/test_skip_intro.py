@@ -241,11 +241,28 @@ def test_the_server_is_asked_as_it_starts_never_for_a_private_playback(monkeypat
 def test_the_remotes_ok_takes_it_over_the_picture():
     from dopeiptv.ui.mw_tv import _TvMixin
     taken = []
-    p = SimpleNamespace(skip_offered=lambda: True, skip_take=lambda: taken.append(1) or True)
+    shown = {"pill": True}
+    said = []
+
+    def reveal():
+        shown["pill"] = True
+        said.append("pill back")
+    p = SimpleNamespace(skip_offered=lambda: shown["pill"], skip_reveal=reveal,
+                        skip_take=lambda: taken.append(1) or True)
     w = SimpleNamespace(player=p, _last_playback={"kind": "movie"}, _chan_buffer="",
-                        _tv_info=None, _tv_held=False)
-    _TvMixin._tv_watch_action.__get__(w)("ok")
-    assert taken == [1]
+                        _tv_info=None, _tv_held=False,
+                        _tv_show_info=lambda: said.append("info"))
+    ok = _TvMixin._tv_watch_action.__get__(w)
+    ok("ok")
+    assert taken == [1] and said == []
+    # The pill faded: OK shows the info bar as it always did and brings the
+    # pill back - nothing skipped; the next OK skips. (The phone remote's OK
+    # comes this same way: tv_command -> _tv_input -> _tv_watch_action.)
+    shown["pill"] = False
+    ok("ok")
+    assert taken == [1] and said == ["pill back", "info"]
+    ok("ok")
+    assert taken == [1, 1] and said == ["pill back", "info"]
 
 
 _CHILD = r"""
@@ -325,9 +342,25 @@ p.set_next_available(False)
 # It fades, and a move over the picture brings it back while it lasts.
 at(40)
 p._skip_fade.timeout.emit()
-assert p.skip_btn.isHidden() and p.skip_offered()
+# Faded: Enter and OK skip nothing, they bring it back (skip_reveal) - and
+# skip once it is on screen again.
+assert p.skip_btn.isHidden() and not p.skip_offered()
+assert p.skip_reveal() and not p.skip_btn.isHidden() and p.skip_offered()
+assert not p.skip_reveal()                       # on screen: nothing to bring back
+p._skip_fade.timeout.emit()
+assert p.skip_btn.isHidden() and not p.skip_offered()
 p._pointer_over_picture()
-assert not p.skip_btn.isHidden()
+assert not p.skip_btn.isHidden() and p.skip_offered()
+# Enter on the picture with the pill faded: no seek, the pill back; again: skipped.
+p._skip_fade.timeout.emit()
+n = len(core.cmds)
+enter = lambda: QApplication.sendEvent(p.video, QKeyEvent(          # noqa: E731
+    QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier))
+enter()
+assert len(core.cmds) == n and not p.skip_btn.isHidden()
+enter()
+assert core.cmds[n:] == [("seek", 90.0, "absolute")]
+at(40)
 # Never on live TV.
 p.set_seek_mode("live")
 at(40)

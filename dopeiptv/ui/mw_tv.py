@@ -852,6 +852,10 @@ class _TvMixin:
                 return
             if action == "ok" and p.skip_offered() and p.skip_take():
                 return                          # "Skip intro" (media/skip_intro.py)
+            if action == "ok":
+                # Its pill faded: back for the rest of the stretch, and OK
+                # does what it always did - the next OK skips.
+                p.skip_reveal()
             if self._tv_info is not None and self._tv_info.isVisible() and action == "ok":
                 self._tv_hide_info()
                 return

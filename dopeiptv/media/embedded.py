@@ -1303,13 +1303,16 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self._place_floating_bars()
         if (event.type() == QEvent.Type.KeyPress
                 and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
-                and (obj is self.video or obj is getattr(self, "_mirror", None))
-                and self.skip_offered()):
-            # Enter on the picture takes "Skip intro" while it is offered
-            # (media/skip_intro.py); any other time it goes on as before.
+                and (obj is self.video or obj is getattr(self, "_mirror", None))):
+            # Enter on the picture takes "Skip intro" while its pill is on
+            # screen (media/skip_intro.py); faded, the pill comes back and
+            # Enter goes on as before, as at any other time.
+            if self.skip_offered():
+                if not event.isAutoRepeat():
+                    self.skip_take()
+                return True
             if not event.isAutoRepeat():
-                self.skip_take()
-            return True
+                self.skip_reveal()
         if obj is not self.video and obj is getattr(self, "_mirror", None):
             return super().eventFilter(obj, event)
         if obj in getattr(self, "_local_buffer_controls", ()):

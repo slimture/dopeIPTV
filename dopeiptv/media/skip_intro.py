@@ -6,9 +6,11 @@ server's own marks (``set_skip_marks``, from the window as the title starts)
 or a chapter of the file's whose title says so (media/chapters.py's list,
 read once per stream) - a small pill over the picture offers to skip it:
 "Skip intro", "Skip recap", "Skip credits", in the "Next episode" card's
-look and corner. A click, Enter on the picture, or the remote's OK (TV mode,
-the phone remote through it) goes to the stretch's end. It fades after
-``SHOW_MS``; a move over the picture brings it back while the stretch lasts.
+look and corner. A click - or, only while the pill is on screen, Enter on
+the picture or the remote's OK (TV mode, the phone remote through it) -
+goes to the stretch's end. It fades after ``SHOW_MS``; a move over the
+picture brings it back while the stretch lasts, and so does Enter or OK,
+which then does what it always did (``skip_reveal``): the next one skips.
 Never anything skipped by itself, never on live TV or a programme from the
 archive (its bar is the programme's), and not at all while Settings >
 Playback's "Show Skip intro" is off. Credits give way to the "Next episode"
@@ -133,8 +135,18 @@ class SkipIntroMixin:
             self._skip_fade.start()
 
     def skip_offered(self) -> bool:
-        """Whether a stretch can be skipped now (Enter, the remote's OK)."""
-        return self._skip_now is not None and self.current_url is not None
+        """Whether Enter or the remote's OK skips now: in a marked stretch
+        with the pill on screen - never once it has faded."""
+        return (self._skip_now is not None and self.current_url is not None
+                and not self.skip_btn.isHidden())
+
+    def skip_reveal(self) -> bool:
+        """Enter or OK with the pill faded: the pill back for the rest of
+        the stretch, nothing skipped. True when it came back."""
+        if self._skip_now is None or self.current_url is None or not self.skip_btn.isHidden():
+            return False
+        self._skip_show()
+        return True
 
     def skip_take(self) -> bool:
         """Go to the end of the stretch the pill offers; True when asked."""
