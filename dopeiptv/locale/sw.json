@@ -3780,5 +3780,10 @@
   "rec_held_priority": "Imesimamishwa: rekodi yenye kipaumbele cha juu zaidi inatumia muunganisho",
   "rec_reason_yielded": "rekodi yenye kipaumbele cha juu zaidi ilichukua muunganisho",
   "rec_priority_note": "Ilisimamishwa saa {time} ili rekodi yenye kipaumbele cha juu zaidi itumie muunganisho. Sehemu iliyobaki inarekodiwa kama rekodi yake yenyewe muunganisho ukiwa huru kwa wakati.",
-  "rec_priority_rest_note": "Inaendelea kuanzia saa {time}, rekodi yenye kipaumbele cha juu zaidi ilipochukua muunganisho; sehemu iliyotangulia ni rekodi \"{part}\"."
+  "rec_priority_rest_note": "Inaendelea kuanzia saa {time}, rekodi yenye kipaumbele cha juu zaidi ilipochukua muunganisho; sehemu iliyotangulia ni rekodi \"{part}\".",
+  "series_keep": "Hifadhi",
+  "series_keep_all": "Kila rekodi",
+  "series_keep_latest": "{n} za karibuni",
+  "series_keep_hint": "Rekodi mpya ya kanuni hii ikikamilika, rekodi zake za zamani zaidi ya hapa zinafutwa - zilizotazamwa kwanza, isiyotazamwa pale tu hilo lisipotosha. Rekodi iliyowekwa alama Hifadhi haifutwi kamwe.",
+  "rec_keep": "Hifadhi - kanuni ya mfululizo haitaifuta kamwe"
 }

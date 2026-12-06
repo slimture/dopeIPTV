@@ -165,6 +165,7 @@ files = [
     "dopeiptv/core/series_rules.py",
     "dopeiptv/core/series_plan.py",
     "dopeiptv/core/rec_priority.py",
+    "dopeiptv/core/rec_retention.py",
     "dopeiptv/core/rec_claims.py",
     "dopeiptv/core/rec_close.py",
     "dopeiptv/core/standby.py",

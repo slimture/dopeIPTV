@@ -92,7 +92,9 @@ has two profiles or more.
 - Padding: `rec_pad_before_min`, `rec_pad_after_min`
 - Series recordings: the rules (`series_rules_<source id>`), add a word, Edit… (a
   recording rule's priority - `priority` in the rule, core/rec_priority.py: which
-  records when the account holds one of two; also in "Record series…"), delete;
+  records when the account holds one of two - and how many of its recordings it
+  keeps - `keep` in the rule, every one by default, core/rec_retention.py; both
+  also in "Record series…"), delete;
   on an Enigma2 box with AutoTimer also the box's own rules (kept on the box,
   no key here) - new, edit, on/off, preview, run now - each row saying who
   records it

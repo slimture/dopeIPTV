@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
@@ -14,6 +15,7 @@ import sys
 import threading
 import time
 import uuid
+from collections.abc import Set as AbstractSet
 from datetime import datetime
 from typing import Any, Callable
 from urllib.parse import urlsplit
@@ -284,6 +286,9 @@ _INFO_START_MAX = 1e11
 _EPISODE = re.compile(r"[0-9]{0,4}:[0-9]{1,4}(?::[0-9]{1,4})?")
 #: The most recordings ``episodes_on_disk`` reads the sidecars of.
 EPISODES_SCAN_MAX = 5000
+#: A series rule's id as a recording's sidecar keeps it (the rule that
+#: scheduled it: what its retention deletes, core/rec_retention.py).
+_RULE_ID = re.compile(r"[0-9A-Za-z_-]{1,64}")
 
 
 def kept_icon(icon: object) -> str:
@@ -330,7 +335,9 @@ def _read_info_file(path: str) -> tuple[dict, bool]:
     icon (``kept_icon``), each of its type - and whether its icon held what
     ``kept_icon`` leaves out (the file is to be written again without it).
     ``{}`` for a file that is not one: missing, a link, larger than
-    INFO_MAX, not UTF-8 JSON, nested past safe_json's depth."""
+    INFO_MAX, not UTF-8 JSON, nested past safe_json's depth. Also the
+    series rule that scheduled it (``rule``, an id of its form) and the
+    person's Keep (``keep``: true alone)."""
     from . import safe_json
     from .num import number
     try:
@@ -371,6 +378,11 @@ def _read_info_file(path: str) -> tuple[dict, bool]:
     programme = _info_text(data.get("programme"), INFO_TITLE_MAX)
     if isinstance(episode, str) and _EPISODE.fullmatch(episode) and programme:
         out["episode"], out["programme"] = episode, programme
+    rule = data.get("rule")
+    if isinstance(rule, str) and _RULE_ID.fullmatch(rule):
+        out["rule"] = rule
+    if data.get("keep") is True:
+        out["keep"] = True
     return out, bool(isinstance(raw_icon, str) and raw_icon.strip() and not icon)
 
 
@@ -394,6 +406,58 @@ def episodes_on_disk(root: str, most: int = EPISODES_SCAN_MAX) -> set[tuple[str,
             info = _read_info_file(os.path.join(dirpath, n))[0]
             if info.get("episode"):
                 out.add((norm(info["programme"]), info["episode"]))
+    return out
+
+
+def _inside(root: str, path: str) -> bool:
+    """*path* a file of the recordings folder *root* on disk too: no link
+    in its place, and where it resolves to inside *root*."""
+    try:
+        if os.path.islink(path) or not stat.S_ISREG(os.lstat(path).st_mode):
+            return False
+        top = os.path.realpath(root)
+        return os.path.commonpath([top, os.path.realpath(path)]) == top
+    except (OSError, ValueError):
+        return False
+
+
+def rule_recordings(root: str, rule_id: str, watched: AbstractSet[str] = frozenset(),
+                    leave: AbstractSet[str] = frozenset(),
+                    most: int = EPISODES_SCAN_MAX) -> list:
+    """(off the window's thread) Series rule *rule_id*'s recordings under
+    *root*, as its retention sees them (core/rec_retention.Rec): those whose
+    sidecar names the rule - no other file -, a recording's own file
+    (RecordingManager.VIDEO_EXTS, no download, inside *root*, no link
+    followed), when it began (its sidecar's, else the file's time), whether
+    it is in *watched*, whether the person marked it Keep; *leave* (being
+    recorded or saved as MP4) left out. At most *most* sidecars read."""
+    from .rec_retention import Rec
+    out: list = []
+    if not rule_id or not root or not os.path.isdir(root):
+        return out
+    seen = 0
+    for dirpath, _dirs, names in os.walk(root):
+        for n in names:
+            if not n.endswith(".info.json"):
+                continue
+            seen += 1
+            if seen > most:
+                return out
+            video = os.path.join(dirpath, n[:-len(".info.json")])
+            if (video in leave or os.path.splitext(video)[1].lower()
+                    not in RecordingManager.VIDEO_EXTS or os.path.exists(video + ".dl.json")
+                    or not _inside(root, video)):
+                continue
+            info = _read_info_file(os.path.join(dirpath, n))[0]
+            if info.get("rule") != rule_id:
+                continue
+            start = float(info.get("start") or 0)
+            if start <= 0:
+                try:
+                    start = os.path.getmtime(video)
+                except OSError:
+                    continue
+            out.append(Rec(video, start, video in watched, info.get("keep") is True))
     return out
 
 
@@ -470,6 +534,10 @@ class RecordingManager(QObject):
 
     jobs_changed = pyqtSignal()
     recording_stopped = pyqtSignal(str, str)
+    #: Recordings a series rule's retention deleted (their paths).
+    files_removed = pyqtSignal(list)
+    # (from the retention's thread) the rule, the files it deleted.
+    _retained = pyqtSignal(str, list)
     # (from the thread that asked) job id, its address ("" for none), why not.
     _address_in = pyqtSignal(str, str, str)
     # (from a remux's thread) the .ts, the file it is now, why not an MP4
@@ -574,6 +642,7 @@ class RecordingManager(QObject):
         #: The carried jobs whose claims wait for let_go_carried().
         self._carried: list[str] = []
         self._remuxed.connect(self._remux_done, Qt.ConnectionType.QueuedConnection)
+        self._retained.connect(self._retained_in, Qt.ConnectionType.QueuedConnection)
         if claims is not None:
             self._share_start()
         if rec_mp4.Journal(settings).items():
@@ -632,6 +701,8 @@ class RecordingManager(QObject):
                         "stream_icon": info.get("icon", ""),
                         "_channel": info.get("channel", ""),
                         "_start": info.get("start") or 0,
+                        # The person's Keep: a series rule never deletes it.
+                        "_keep": info.get("keep") is True,
                         "_filename": os.path.splitext(n)[0]})
         out.sort(key=lambda f: f["added"], reverse=True)
         return out
@@ -683,7 +754,8 @@ class RecordingManager(QObject):
     def write_info(self, video_path: str, title: str, description: str,
                    icon: str | None = None, channel: str | None = None,
                    start: float | None = None,
-                   episode: tuple[str, str] | None = None) -> None:
+                   episode: tuple[str, str] | None = None,
+                   rule: str | None = None, keep: bool | None = None) -> None:
         """Save a title/description/icon sidecar next to the recording.
 
         *icon* is the channel logo URL, kept so the Recordings list can show
@@ -694,10 +766,17 @@ class RecordingManager(QObject):
         it began) likewise: None keeps what is there - the Recordings place
         says them. *episode*: (the programme's title, its episode's key) as
         the guide said them, for a series rule's "only new episodes"; None
-        keeps what is there too. When title, description, icon and channel
+        keeps what is there too. *rule*: the series rule that scheduled it,
+        and *keep*: the person's Keep (core/rec_retention.py) - None keeps
+        what is there. When title, description, icon, channel, rule and Keep
         are all empty the sidecar is removed so the filename is used again."""
         sidecar = self.info_path(video_path)
-        old = self.read_info(video_path) if None in (icon, channel, start, episode) else {}
+        old = (self.read_info(video_path)
+               if None in (icon, channel, start, episode, rule, keep) else {})
+        if rule is None:
+            rule = str(old.get("rule") or "")
+        if keep is None:
+            keep = old.get("keep") is True
         if icon is None:
             icon = old.get("icon", "")
         if channel is None:
@@ -713,7 +792,8 @@ class RecordingManager(QObject):
         channel = _info_text(channel, INFO_CHANNEL_MAX)
         # Never an address with a login or a token in it (kept_icon).
         icon = kept_icon(icon)
-        if not title and not description and not icon and not channel and not code:
+        rule = rule if isinstance(rule, str) and _RULE_ID.fullmatch(rule) else ""
+        if not (title or description or icon or channel or code or rule or keep):
             try:
                 os.remove(sidecar)
             except OSError:
@@ -722,6 +802,10 @@ class RecordingManager(QObject):
         data: dict[str, Any] = {"title": title, "description": description, "icon": icon}
         if channel:
             data["channel"] = channel
+        if rule:
+            data["rule"] = rule
+        if keep:
+            data["keep"] = True
         if programme and code:
             data["programme"], data["episode"] = programme, code
         if 1 <= start <= _INFO_START_MAX:
@@ -737,12 +821,14 @@ class RecordingManager(QObject):
 
     def _info_at_start(self, path: str, j: dict, start: float) -> None:
         """A job's sidecar as its recording starts: its channel's logo and
-        name, when it began, and the episode a series rule found it as."""
+        name, when it began, the episode a series rule found it as and the
+        rule (its retention, core/rec_retention.py)."""
         episode = (str(j.get("title") or ""), str(j.get("episode") or ""))
-        if j.get("stream_icon") or j.get("channel") or episode[1]:
+        rule = str(j.get("rule") or "")
+        if j.get("stream_icon") or j.get("channel") or episode[1] or rule:
             self.write_info(path, "", "", icon=j.get("stream_icon") or "",
                             channel=j.get("channel") or "", start=start,
-                            episode=episode if episode[1] else None)
+                            episode=episode if episode[1] else None, rule=rule)
 
     def drop_info(self, video_path: str) -> None:
         """The sidecar of a recording that was deleted, gone with it."""
@@ -1670,6 +1756,11 @@ class RecordingManager(QObject):
         path = j.get("path") or ""
         if not self._has_data(path):
             return
+        if j.get("rule"):
+            try:
+                self._retain(j)
+            except Exception:           # never in a recording's way
+                log.warning("record: a series rule's retention not looked at", exc_info=True)
         if rec_mp4.enabled(self.settings) and rec_mp4.wanted(path):
             self._remux(path, j.get("title") or "", j.get("channel") or "", j)
             return
@@ -1702,6 +1793,134 @@ class RecordingManager(QObject):
             if proc is not None:
                 # Counted while it runs: the power off when done waits for it.
                 self._post_procs = [*getattr(self, "_post_procs", []), (time.monotonic(), proc)]
+
+    # -- deleting a recording, and a series rule's retention ---------------------------------
+
+    def remove_files(self, path: str) -> None:
+        """Recording *path* off the disk with what goes with it: its sidecar
+        and the MP4 a remux left half-made (not one being made now). OSError
+        when the recording itself cannot be removed - then nothing else goes."""
+        os.remove(path)
+        extras = [self.info_path(path)]
+        if path not in self._remuxing:
+            extras.append(rec_mp4.part_path(path))
+        for extra in extras:
+            try:
+                os.remove(extra)
+            except OSError:
+                pass
+
+    def delete_recording(self, path: str) -> None:
+        """(window's thread) Recording *path* deleted - the window's Delete
+        and a series rule's retention alike: its files (remove_files), its
+        MP4 still to be made forgotten, its finished jobs off the list. The
+        watched marks are the caller's (a profile's own, or every
+        profile's). OSError as remove_files."""
+        self.remove_files(path)
+        self._forget_file(path)
+
+    def _forget_file(self, path: str) -> None:
+        journal = rec_mp4.Journal(self.settings)
+        if journal.get(path):
+            journal.done(path)
+        self.prune_path(path)
+
+    def set_keep(self, path: str, keep: bool) -> None:
+        """The person's Keep on recording *path*: a series rule's retention
+        never deletes it (its sidecar's ``keep``)."""
+        info = self.read_info(path)
+        self.write_info(path, str(info.get("title") or ""), str(info.get("description") or ""),
+                        keep=bool(keep))
+
+    def is_kept(self, path: str) -> bool:
+        return self.read_info(path).get("keep") is True
+
+    def _busy_paths(self) -> set[str]:
+        """The files a retention leaves alone: being recorded, being saved
+        as MP4 now or at the next start."""
+        out = {str(j.get("path") or "") for j in self.jobs
+               if j.get("status") == "recording" or j.get("remux") == "running"}
+        out |= self._remuxing
+        try:
+            out |= {str(e.get("ts") or "") for e in rec_mp4.Journal(self.settings).items()}
+        except Exception:
+            pass
+        out.discard("")
+        return out
+
+    def _retain(self, j: dict) -> None:
+        """(window's thread) A recording of job *j*, of a series rule, is
+        done: what the rule no longer keeps (core/rec_retention.py) deleted
+        off this thread, the one just done never. Nothing as the app
+        closes - the next recording of the rule does it."""
+        from . import rec_retention, rec_view, series_rules
+        if self._closing or self._shut:
+            return
+        rule_id, source = str(j.get("rule") or ""), str(j.get("source") or "")
+        try:
+            self.settings.sync()        # a rule edited by the other recorder's window
+        except Exception as e:
+            log.debug("record: the settings not read again: %s", e)
+        rule = series_rules.SeriesRuleStore(self.settings, source or None).get(rule_id)
+        limit = rec_retention.limit_of(rule)
+        if limit is None:
+            return
+        claims = self.claims if self.claims is not None and not self._no_claims else None
+        if self.claims is not None and claims is None:
+            return                      # the claims are off: the other may delete too
+        args = (rule_id, limit, self.directory(), rec_view.watched_anywhere(self.settings),
+                self._busy_paths(), str(j.get("path") or ""), claims)
+        threading.Thread(target=self._retain_work, args=args, name="rec-retention",
+                         daemon=True).start()
+
+    def _retain_work(self, rule_id: str, limit: tuple[str, int], root: str, watched: set[str],
+                     busy: set[str], newest: str, claims: Any) -> None:
+        """(a thread of its own) The deleting, one recorder at a time (the
+        claims' tidy_lock - none had, none deleted); handed back."""
+        from . import rec_retention
+        removed: list[str] = []
+        try:
+            lock = claims.tidy_lock() if claims is not None else contextlib.nullcontext(True)
+            with lock as go:
+                if not go:
+                    log.info("record: series rule %s - the other recorder deletes what the "
+                             "rules no longer keep now; left to it", rule_id)
+                else:
+                    # The one just done counted, never deleted (plan's newest).
+                    recs = rule_recordings(root, rule_id, watched, busy - {newest})
+                    for path in rec_retention.plan(recs, limit, time.time(), newest):
+                        if path in busy or path == newest or not _inside(root, path):
+                            continue
+                        try:
+                            self.remove_files(path)
+                        except OSError as e:
+                            log.warning("record: series rule %s - a recording it no longer "
+                                        "keeps not deleted: %s", rule_id, e.strerror or e)
+                            continue
+                        removed.append(path)
+        except Exception:
+            log.warning("record: series rule %s - what it no longer keeps not looked at",
+                        rule_id, exc_info=True)
+        if removed:
+            try:
+                self._retained.emit(rule_id, removed)
+            except RuntimeError:        # the app closed meanwhile
+                pass
+
+    def _retained_in(self, rule_id: str, removed: list) -> None:
+        """(window's thread) What the retention deleted, forgotten here: its
+        MP4 still to be made, its jobs, every profile's watched mark."""
+        from . import rec_view
+        for path in removed:
+            self._forget_file(str(path))
+        try:
+            rec_view.unmark_everywhere(self.settings, [str(p) for p in removed])
+        except Exception as e:
+            log.debug("record: the watched marks not taken off: %s", e)
+        log.info("record: series rule %s keeps fewer - %d older recording(s) deleted: %s",
+                 rule_id, len(removed),
+                 ", ".join(for_log(os.path.basename(str(p))) for p in removed))
+        self.files_removed.emit(list(removed))
 
     # -- saved as MP4 (rec_mp4) ------------------------------------------------
 

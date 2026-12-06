@@ -3780,5 +3780,10 @@
   "rec_held_priority": "Na čekanju: snimka višeg prioriteta koristi vezu",
   "rec_reason_yielded": "snimka višeg prioriteta preuzela je vezu",
   "rec_priority_note": "Zaustavljeno u {time} kako bi snimka višeg prioriteta mogla koristiti vezu. Ostatak se snima kao zasebna snimka ako se veza na vrijeme oslobodi.",
-  "rec_priority_rest_note": "Nastavlja se od {time}, gdje je snimka višeg prioriteta preuzela vezu; dio prije toga je snimka „{part}”."
+  "rec_priority_rest_note": "Nastavlja se od {time}, gdje je snimka višeg prioriteta preuzela vezu; dio prije toga je snimka „{part}”.",
+  "series_keep": "Zadrži",
+  "series_keep_all": "Svaku snimku",
+  "series_keep_latest": "Najnovijih {n}",
+  "series_keep_hint": "Kad nova snimka ovog pravila završi, njegove starije snimke preko toga brišu se - prvo pogledane, nepogledana samo ako to nije dovoljno. Snimka označena za zadržavanje nikad se ne briše.",
+  "rec_keep": "Zadrži - pravilo serije je nikad ne briše"
 }

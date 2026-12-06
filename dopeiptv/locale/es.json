@@ -3780,5 +3780,10 @@
   "rec_held_priority": "En espera: una grabación de mayor prioridad usa la conexión",
   "rec_reason_yielded": "una grabación de mayor prioridad tomó la conexión",
   "rec_priority_note": "Se detuvo a las {time} para que una grabación de mayor prioridad pudiera usar la conexión. El resto se graba como una grabación aparte si una conexión queda libre a tiempo.",
-  "rec_priority_rest_note": "Continúa desde las {time}, donde una grabación de mayor prioridad tomó la conexión; la parte anterior es la grabación «{part}»."
+  "rec_priority_rest_note": "Continúa desde las {time}, donde una grabación de mayor prioridad tomó la conexión; la parte anterior es la grabación «{part}».",
+  "series_keep": "Conservar",
+  "series_keep_all": "Todas las grabaciones",
+  "series_keep_latest": "Las {n} más recientes",
+  "series_keep_hint": "Cuando termina una grabación nueva de esta regla, se borran las más antiguas que pasen de esto: primero las vistas, una sin ver solo si eso no basta. Una grabación marcada como Conservar nunca se borra.",
+  "rec_keep": "Conservar: nunca la borra una regla de serie"
 }

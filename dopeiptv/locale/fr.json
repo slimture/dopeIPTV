@@ -3780,5 +3780,10 @@
   "rec_held_priority": "En attente : un enregistrement de priorité plus haute utilise la connexion",
   "rec_reason_yielded": "un enregistrement de priorité plus haute a pris la connexion",
   "rec_priority_note": "Arrêté à {time} pour qu'un enregistrement de priorité plus haute puisse utiliser la connexion. La suite est enregistrée à part si une connexion se libère à temps.",
-  "rec_priority_rest_note": "Reprend à {time}, là où un enregistrement de priorité plus haute a pris la connexion ; la partie précédente est l'enregistrement « {part} »."
+  "rec_priority_rest_note": "Reprend à {time}, là où un enregistrement de priorité plus haute a pris la connexion ; la partie précédente est l'enregistrement « {part} ».",
+  "series_keep": "Conserver",
+  "series_keep_all": "Tous les enregistrements",
+  "series_keep_latest": "Les {n} plus récents",
+  "series_keep_hint": "Quand un nouvel enregistrement de cette règle est terminé, les plus anciens au-delà sont supprimés - d'abord ceux déjà vus, un non vu seulement si cela ne suffit pas. Un enregistrement marqué Conserver n'est jamais supprimé.",
+  "rec_keep": "Conserver - jamais supprimé par une règle de série"
 }

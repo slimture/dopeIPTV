@@ -299,6 +299,45 @@ class WatchedMarks:
         self._settings.setValue(WATCHED_KEY, json.dumps(marks, sort_keys=True))
 
 
+def _watched_keys(settings: Any) -> list[str]:
+    """Every profile's own watched marks' key in the settings file as it is
+    (core/profiles.raw), and the one from before profiles."""
+    from . import profiles
+    raw = profiles.raw(settings)
+    try:
+        keys = [str(k) for k in raw.allKeys()]
+    except Exception:
+        keys = []
+    out = [k for k in keys if k == WATCHED_KEY or (
+        k.endswith("/" + WATCHED_KEY) and (profiles.split_key(k) or ("", ""))[1] == WATCHED_KEY)]
+    return sorted(set(out))
+
+
+def watched_anywhere(settings: Any) -> set[str]:
+    """The recordings any profile watched (a series rule's retention deletes
+    a watched one before one nobody watched yet)."""
+    from . import profiles
+    raw = profiles.raw(settings)
+    out: set[str] = set()
+    for key in _watched_keys(settings):
+        out.update(parse(raw.value(key, "")))
+    return out
+
+
+def unmark_everywhere(settings: Any, paths: Iterable[str]) -> None:
+    """Deleted recordings *paths* out of every profile's watched marks."""
+    from . import profiles
+    gone = set(paths)
+    if not gone:
+        return
+    raw = profiles.raw(settings)
+    for key in _watched_keys(settings):
+        marks = parse(raw.value(key, ""))
+        kept = {p: w for p, w in marks.items() if p not in gone}
+        if len(kept) != len(marks):
+            raw.setValue(key, json.dumps(kept, sort_keys=True))
+
+
 def parse(raw: Any) -> dict[str, int]:
     """The marks as kept, anything malformed left out."""
     try:

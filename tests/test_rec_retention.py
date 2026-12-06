@@ -1,0 +1,259 @@
+"""A series rule keeps its latest N recordings, or those of N days
+(core/rec_retention.py): once one of its recordings is done the older ones
+past the limit are deleted - watched ones first, an unwatched one only when
+the limit cannot otherwise be met, one marked Keep never, nothing but the
+rule's own recordings inside the recordings folder - by one recorder at a
+time, through the delete path the window's Delete takes."""
+from __future__ import annotations
+
+import json
+import os
+import time
+
+import pytest
+
+pytest.importorskip("PyQt6.QtWidgets")
+
+from PyQt6.QtCore import QSettings  # noqa: E402
+from PyQt6.QtWidgets import QApplication  # noqa: E402
+
+from dopeiptv.core import rec_claims, rec_mp4, rec_view, series_rules  # noqa: E402
+from dopeiptv.core import rec_retention as rr  # noqa: E402
+from dopeiptv.core.recording import RecordingManager, rule_recordings  # noqa: E402
+from tests import fuzz_util as fz  # noqa: E402
+
+DAY = 86400.0
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+# -- the plan ---------------------------------------------------------------------------
+
+
+def R(name, age_days, watched=False, kept=False, now=10 * 365 * DAY):
+    return rr.Rec(name, now - age_days * DAY, watched, kept)
+
+
+def test_latest_n_deletes_the_watched_ones_first_then_the_oldest_unwatched():
+    now = 10 * 365 * DAY
+    recs = [R("new", 0), R("w1", 1, watched=True), R("u2", 2), R("u3", 3), R("w4", 4, True)]
+    assert rr.plan(recs, (rr.LATEST, 5), now, "new") == []
+    assert rr.plan(recs, (rr.LATEST, 3), now, "new") == ["w4", "w1"], "watched ones first, oldest first"
+    assert rr.plan(recs, (rr.LATEST, 2), now, "new") == ["w4", "w1", "u3"]
+    assert rr.plan(recs, (rr.LATEST, 1), now, "new") == ["w4", "w1", "u3", "u2"], "never the newest"
+
+
+def test_one_marked_keep_is_neither_counted_nor_deleted():
+    now = 10 * 365 * DAY
+    recs = [R("new", 0), R("k", 9, watched=True, kept=True), R("u", 5)]
+    assert rr.plan(recs, (rr.LATEST, 2), now, "new") == []
+    assert rr.plan(recs, (rr.LATEST, 1), now, "new") == ["u"]
+    assert rr.plan(recs, (rr.DAYS, 1), now, "new") == ["u"]
+
+
+def test_n_days_deletes_what_began_before_watched_first():
+    now = 10 * 365 * DAY
+    recs = [R("new", 0), R("u10", 10), R("w8", 8, True), R("w2", 2, True), R("u3", 3)]
+    assert rr.plan(recs, (rr.DAYS, 7), now, "new") == ["w8", "u10"]
+    assert rr.plan(recs, (rr.DAYS, 30), now, "new") == []
+    assert rr.plan(recs, None, now, "new") == [], "no limit: everything kept"
+
+
+def test_a_limit_is_read_as_from_outside():
+    assert rr.limit_of({"keep": {"latest": 5}}) == (rr.LATEST, 5)
+    assert rr.limit_of({"keep": {"days": 30}}) == (rr.DAYS, 30)
+    for odd in ({"latest": 0}, {"latest": -1}, {"latest": 1000}, {"days": 4000},
+                {"latest": True}, {"latest": 5.0}, {"latest": "5"}, {"weeks": 2},
+                {"latest": 5, "days": 3}, [], "5", None, {"latest": 10 ** 400}):
+        assert rr.limit_of({"keep": odd}) is None, odd
+    assert rr.stored(None) == {} and rr.stored((rr.LATEST, 0)) == {}
+    assert rr.stored((rr.DAYS, 7)) == {"keep": {"days": 7}}
+
+
+def test_fuzz_a_rules_limit():
+    def target(rule):
+        limit = rr.limit_of(rule)
+        assert limit is None or (limit[0] in rr.MOST and 1 <= limit[1] <= rr.MOST[limit[0]])
+        recs = [rr.Rec(str(i), float(i), bool(i % 2), i % 5 == 0) for i in range(12)]
+        got = rr.plan(recs, limit, 50.0, "11")
+        assert "11" not in got and len(set(got)) == len(got)
+        assert not {r.path for r in recs if r.kept} & set(got)
+
+    seed = {"id": "a1", "kind": "title", "text": "x", "scope": "any", "keep": {"latest": 3}}
+    fz.fuzz("rule-keep", target, lambda rng: fz.json_value(rng, seed),
+            seeds=[seed, {"keep": {"days": 7}}])
+
+
+def test_a_rule_keeps_its_limit(tmp_path):
+    s = QSettings(str(tmp_path / "r.ini"), QSettings.Format.IniFormat)
+    store = series_rules.SeriesRuleStore(s, "a")
+    rule = store.add(series_rules.make_rule("News"))
+    assert store.set_keep(rule["id"], (rr.LATEST, 3)) and not store.set_keep(rule["id"], (rr.LATEST, 3))
+    assert rr.limit_of(series_rules.SeriesRuleStore(s, "a").get(rule["id"])) == (rr.LATEST, 3)
+    assert store.set_keep(rule["id"], None) and rr.limit_of(store.get(rule["id"])) is None
+
+
+# -- the recorder ---------------------------------------------------------------------
+
+
+def _setup(tmp_path, limit=(rr.LATEST, 2), claims=None):
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    root = tmp_path / "rec"
+    root.mkdir()
+    s.setValue("recordings_dir", str(root))
+    store = series_rules.SeriesRuleStore(s, "a")
+    rule = store.add(series_rules.make_rule("News"))
+    store.set_keep(rule["id"], limit)
+    rec = RecordingManager(s, claims=claims)
+    rec._timer.stop()
+    return s, rec, rule["id"], root
+
+
+def _recording(rec, folder, name, rule, age_days, keep=None):
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(str(folder), name)
+    with open(path, "wb") as f:
+        f.write(b"\x47" * 188)
+    rec.write_info(path, "", "", channel="One", start=time.time() - age_days * DAY,
+                   rule=rule, keep=keep)
+    return path
+
+
+def _wait(app, cond, secs=5.0):
+    end = time.monotonic() + secs
+    while not cond() and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    return cond()
+
+
+def test_a_rules_older_recordings_past_its_limit_go_with_what_goes_with_them(app, tmp_path):
+    s, rec, rid, root = _setup(tmp_path)
+    old = _recording(rec, root, "News 1.ts", rid, 3)
+    watched = _recording(rec, root / "sub", "News 2.ts", rid, 2)
+    mid = _recording(rec, root, "News 3.ts", rid, 1)
+    other = _recording(rec, root, "Other.ts", "zz99", 9)
+    plain = _recording(rec, root, "By hand.ts", "", 9)
+    kept = _recording(rec, root, "News kept.ts", rid, 9, keep=True)
+    new = _recording(rec, root, "News 4.ts", rid, 0)
+    # Watched in one profile, and in the marks from before profiles.
+    s.setValue("profiles/p1/rec_watched", json.dumps({watched: 1, other: 2}))
+    s.setValue("rec_watched", json.dumps({old: 3}))
+    done_job = {"id": "x", "status": "done", "path": old, "title": "News"}
+    rec.jobs.append(done_job)
+    removed: list = []
+    rec.files_removed.connect(removed.extend)
+    rec._after({"id": "n", "status": "done", "path": new, "rule": rid, "source": "a",
+                "title": "News"})
+    assert _wait(app, lambda: removed)
+    # 4 of the rule's (the kept one not counted), 2 past its 2: the two
+    # watched ones, the oldest first; the unwatched one and the new stay.
+    assert removed == [old, watched]
+    for path in removed:
+        assert not os.path.exists(path) and not os.path.exists(path + ".info.json")
+    assert os.path.exists(new) and os.path.exists(new + ".info.json"), "never the one just done"
+    for path in (other, plain, kept):
+        assert os.path.exists(path), path
+    assert old not in rec_view.watched_anywhere(s) and watched not in rec_view.watched_anywhere(s)
+    assert other in rec_view.watched_anywhere(s), "another's mark stays"
+    assert done_job not in rec.jobs, "its job off the list"
+    assert os.path.exists(mid)
+
+
+def test_unwatched_ones_go_only_when_the_limit_needs_them(app, tmp_path):
+    s, rec, rid, root = _setup(tmp_path, (rr.LATEST, 3))
+    a = _recording(rec, root, "a.ts", rid, 4)
+    b = _recording(rec, root, "b.ts", rid, 3)
+    w = _recording(rec, root, "w.ts", rid, 1)
+    new = _recording(rec, root, "new.ts", rid, 0)
+    s.setValue("profiles/p2/rec_watched", json.dumps({w: 1}))
+    removed: list = []
+    rec.files_removed.connect(removed.extend)
+    rec._after({"id": "n", "status": "done", "path": new, "rule": rid, "source": "a"})
+    assert _wait(app, lambda: removed)
+    assert removed == [w], "the watched one, though newer than the unwatched"
+    assert os.path.exists(a) and os.path.exists(b)
+
+
+def test_nothing_outside_the_folder_nor_a_link_nor_what_is_busy(app, tmp_path):
+    s, rec, rid, root = _setup(tmp_path, (rr.LATEST, 1))
+    outside = tmp_path / "elsewhere"
+    far = _recording(rec, outside, "far.ts", rid, 9)
+    os.symlink(far, str(root / "link.ts"))
+    with open(str(root / "link.ts.info.json"), "w") as f:
+        json.dump({"title": "", "description": "", "icon": "", "rule": rid}, f)
+    saving = _recording(rec, root, "saving.ts", rid, 8)
+    rec_mp4.Journal(s).add(saving, "News", "One")
+    recording = _recording(rec, root, "now.ts", rid, 7)
+    rec.jobs.append({"id": "r", "status": "recording", "path": recording})
+    gone = _recording(rec, root, "gone.ts", rid, 6)
+    new = _recording(rec, root, "new.ts", rid, 0)
+    removed: list = []
+    rec.files_removed.connect(removed.extend)
+    rec._after({"id": "n", "status": "done", "path": new, "rule": rid, "source": "a"})
+    assert _wait(app, lambda: removed)
+    assert removed == [gone]
+    for path in (far, str(root / "link.ts"), saving, recording, new):
+        assert os.path.lexists(path), path
+
+
+def test_only_one_recorder_deletes_at_a_time(app, tmp_path):
+    folder = str(tmp_path / "claims")
+    window = rec_claims.Claims(folder, rec_claims.WINDOW)
+    server = rec_claims.Claims(folder, rec_claims.SERVER)
+    s, rec, rid, root = _setup(tmp_path, (rr.LATEST, 1), claims=window)
+    old = _recording(rec, root, "old.ts", rid, 3)
+    new = _recording(rec, root, "new.ts", rid, 0)
+    with server.tidy_lock() as got:
+        assert got
+        with window.tidy_lock() as again:
+            assert not again, "held by the other"
+        rec._after({"id": "n", "status": "done", "path": new, "rule": rid, "source": "a"})
+        _wait(app, lambda: False, 0.5)
+        assert os.path.exists(old), "the other deletes now: left to it"
+    rec.jobs.clear()
+    removed: list = []
+    rec.files_removed.connect(removed.extend)
+    rec._after({"id": "m", "status": "done", "path": new, "rule": rid, "source": "a"})
+    assert _wait(app, lambda: removed) and removed == [old]
+    rec.shutdown()
+
+
+def test_no_limit_or_no_rule_deletes_nothing(app, tmp_path):
+    s, rec, rid, root = _setup(tmp_path, None)
+    old = _recording(rec, root, "old.ts", rid, 300)
+    new = _recording(rec, root, "new.ts", rid, 0)
+    rec._after({"id": "n", "status": "done", "path": new, "rule": rid, "source": "a"})
+    rec._after({"id": "m", "status": "done", "path": new, "source": "a"})
+    _wait(app, lambda: False, 0.3)
+    assert os.path.exists(old)
+    assert rule_recordings(str(root), rid) and rule_recordings(str(root), "") == []
+
+
+def test_a_sidecar_keeps_its_rule_and_keep_through_edits(app, tmp_path):
+    s, rec, rid, root = _setup(tmp_path)
+    path = _recording(rec, root, "x.ts", rid, 1)
+    rec.set_keep(path, True)
+    rec.write_info(path, "A new title", "Words")
+    info = rec.read_info(path)
+    assert info["rule"] == rid and info["keep"] is True and info["title"] == "A new title"
+    assert rec.is_kept(path) and next(f for f in rec.files() if f["_path"] == path)["_keep"]
+    rec.set_keep(path, False)
+    assert not rec.is_kept(path) and rec.read_info(path)["rule"] == rid
+
+
+def test_the_windows_delete_takes_the_same_path(app, tmp_path):
+    s, rec, rid, root = _setup(tmp_path)
+    path = _recording(rec, root, "x.ts", rid, 1)
+    with open(rec_mp4.part_path(path), "wb") as f:
+        f.write(b"half")
+    rec_mp4.Journal(s).add(path, "x", "One")
+    rec.jobs.append({"id": "d", "status": "done", "path": path})
+    rec.delete_recording(path)
+    assert not any(os.path.exists(p) for p in (path, path + ".info.json", rec_mp4.part_path(path)))
+    assert not rec_mp4.Journal(s).get(path) and not rec.jobs
+    with pytest.raises(OSError):
+        rec.delete_recording(path)

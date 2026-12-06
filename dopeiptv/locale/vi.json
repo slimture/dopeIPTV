@@ -3780,5 +3780,10 @@
   "rec_held_priority": "Đang chờ: một bản ghi có mức ưu tiên cao hơn đang dùng kết nối",
   "rec_reason_yielded": "một bản ghi có mức ưu tiên cao hơn đã lấy kết nối",
   "rec_priority_note": "Đã dừng lúc {time} để một bản ghi có mức ưu tiên cao hơn dùng kết nối. Phần còn lại được ghi thành một bản ghi riêng nếu kịp có kết nối trống.",
-  "rec_priority_rest_note": "Tiếp tục từ {time}, nơi một bản ghi có mức ưu tiên cao hơn đã lấy kết nối; phần trước đó là bản ghi \"{part}\"."
+  "rec_priority_rest_note": "Tiếp tục từ {time}, nơi một bản ghi có mức ưu tiên cao hơn đã lấy kết nối; phần trước đó là bản ghi \"{part}\".",
+  "series_keep": "Giữ lại",
+  "series_keep_all": "Mọi bản ghi",
+  "series_keep_latest": "{n} bản mới nhất",
+  "series_keep_hint": "Khi một bản ghi mới của quy tắc này xong, các bản cũ hơn vượt quá mức này sẽ bị xóa - bản đã xem trước, bản chưa xem chỉ khi vẫn chưa đủ. Bản ghi được đánh dấu Giữ không bao giờ bị xóa.",
+  "rec_keep": "Giữ - quy tắc phim bộ không bao giờ xóa"
 }

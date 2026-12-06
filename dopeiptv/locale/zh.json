@@ -3780,5 +3780,10 @@
   "rec_held_priority": "等待中：一个优先级更高的录制正在使用该连接",
   "rec_reason_yielded": "一个优先级更高的录制占用了该连接",
   "rec_priority_note": "于 {time} 停止，以便优先级更高的录制使用该连接。如果连接及时空出，其余部分会另存为一个录像。",
-  "rec_priority_rest_note": "从 {time} 继续，即优先级更高的录制占用连接之处；之前的部分是录像“{part}”。"
+  "rec_priority_rest_note": "从 {time} 继续，即优先级更高的录制占用连接之处；之前的部分是录像“{part}”。",
+  "series_keep": "保留",
+  "series_keep_all": "所有录像",
+  "series_keep_latest": "最近 {n} 个",
+  "series_keep_hint": "此规则的新录像完成时，超出此数的较旧录像会被删除——先删已看过的，只有不够时才删未看的。标记为保留的录像绝不会被删除。",
+  "rec_keep": "保留——系列规则绝不删除"
 }

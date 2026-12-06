@@ -30,7 +30,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout, QLabel, QLineEdit, QRadioButton,
 )
 
-from ..core import rec_priority, series_plan, series_rules
+from ..core import rec_priority, rec_retention, series_plan, series_rules
 from ..core.log import log
 from ..core.recording import episodes_on_disk
 from ..core.privacy import for_log
@@ -47,13 +47,25 @@ _find = series_plan.find
 links_later = series_plan.links_later
 
 
+def keep_words(limit: tuple[str, int]) -> str:
+    """How many recordings a rule keeps (core/rec_retention.py), in words."""
+    kind, n = limit
+    return tr("series_keep_latest", n=n) if kind == rec_retention.LATEST else tr("stats_days", n=n)
+
+
 class _RuleOptions:
     """The rule editor's rows of what a recording rule does with what it
     records: shown or hidden together (a reminder records nothing)."""
 
-    def __init__(self, rows: list, priority) -> None:
+    def __init__(self, rows: list, priority, keep) -> None:
         self.rows = rows
         self.priority = priority
+        self.keep = keep
+
+    def limit(self) -> tuple[str, int] | None:
+        """How many recordings the editor says to keep (None: every one)."""
+        kind, _, n = str(self.keep.currentData() or "").partition(":")
+        return rec_retention.limit_of({rec_retention.KEY: {kind: int(n)}}) if n.isdigit() else None
 
     def shown(self, on: bool) -> None:
         for lbl, field in self.rows:
@@ -171,20 +183,41 @@ class _SeriesMixin:
 
     def _series_options_rows(self, form, rule: dict | None) -> "_RuleOptions":
         """The rows of what a recording rule does with what it records - its
-        priority - added to *form*, filled from *rule* (None: a new one)."""
+        priority, how many of them it keeps - added to *form*, filled from
+        *rule* (None: a new one)."""
         from .mw_recording import priority_box
         lbl = QLabel(tr("rec_priority"))
         box = priority_box(rec_priority.of(rule or {}))
         lbl.setBuddy(box)
         form.addRow(lbl, box)
-        return _RuleOptions([(lbl, box)], box)
+        # How many of its recordings it keeps (core/rec_retention.py).
+        keep_lbl = QLabel(tr("series_keep"))
+        keep = QComboBox()
+        keep.addItem(tr("series_keep_all"), "")
+        for n in rec_retention.LATEST_CHOICES:
+            keep.addItem(tr("series_keep_latest", n=n), f"{rec_retention.LATEST}:{n}")
+        for n in rec_retention.DAYS_CHOICES:
+            keep.addItem(tr("stats_days", n=n), f"{rec_retention.DAYS}:{n}")
+        now = rec_retention.limit_of(rule or {})
+        code = f"{now[0]}:{now[1]}" if now else ""
+        if now is not None and keep.findData(code) < 0:
+            keep.addItem(keep_words(now), code)     # one a backup or a hand edit brought
+        keep.setCurrentIndex(max(0, keep.findData(code)))
+        keep.setAccessibleName(tr("series_keep"))
+        keep.setToolTip(tr("series_keep_hint"))
+        keep.setAccessibleDescription(tr("series_keep_hint"))
+        keep_lbl.setBuddy(keep)
+        form.addRow(keep_lbl, keep)
+        return _RuleOptions([(lbl, box), (keep_lbl, keep)], box, keep)
 
     def _series_options_keep(self, rule_id: str, opts: "_RuleOptions") -> None:
         """What the rule editor says of rule *rule_id* kept: its priority -
-        and the recordings it has scheduled that have not started carry it
-        from now on."""
+        the recordings it has scheduled that have not started carry it from
+        now on - and how many of its recordings it keeps (applied as its
+        next one is done)."""
         level = int(opts.priority.currentData())
         self.series_rules.set_priority(rule_id, level)
+        self.series_rules.set_keep(rule_id, opts.limit())
         for j in list(self.rec.jobs):
             if j.get("rule") == rule_id and j.get("status") == "scheduled":
                 self.rec.set_priority(j["id"], level)
@@ -213,7 +246,8 @@ class _SeriesMixin:
         if not d.exec():
             return False
         self._series_options_keep(rule_id, opts)
-        log.info("[series] rule %s: priority %d", rule_id, int(opts.priority.currentData()))
+        log.info("[series] rule %s: priority %d, keeps %s", rule_id,
+                 int(opts.priority.currentData()), opts.limit() or "every recording")
         return True
 
     def _autotimer_offered(self) -> bool:
@@ -281,6 +315,9 @@ class _SeriesMixin:
         if level != rec_priority.NORMAL:
             from .mw_recording import priority_words
             label = f"{label} · {tr('rec_priority')}: {priority_words(level)}"
+        limit = rec_retention.limit_of(rule)
+        if limit is not None:
+            label = f"{label} · {tr('series_keep')}: {keep_words(limit)}"
         return label
 
     def _delete_series_rule(self, rule_id: str) -> None:

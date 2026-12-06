@@ -3780,5 +3780,10 @@
   "rec_held_priority": "Bekletiliyor: daha yüksek öncelikli bir kayıt bağlantıyı kullanıyor",
   "rec_reason_yielded": "daha yüksek öncelikli bir kayıt bağlantıyı aldı",
   "rec_priority_note": "Daha yüksek öncelikli bir kayıt bağlantıyı kullanabilsin diye {time} itibarıyla durduruldu. Zamanında bir bağlantı boşalırsa geri kalanı ayrı bir kayıt olarak kaydedilir.",
-  "rec_priority_rest_note": "Daha yüksek öncelikli bir kaydın bağlantıyı aldığı {time} anından devam eder; önceki bölüm \"{part}\" kaydıdır."
+  "rec_priority_rest_note": "Daha yüksek öncelikli bir kaydın bağlantıyı aldığı {time} anından devam eder; önceki bölüm \"{part}\" kaydıdır.",
+  "series_keep": "Sakla",
+  "series_keep_all": "Her kaydı",
+  "series_keep_latest": "Son {n}",
+  "series_keep_hint": "Bu kuralın yeni bir kaydı bitince, bunu aşan eski kayıtları silinir - önce izlenenler, izlenmemiş biri yalnızca bu yetmezse. Sakla olarak işaretlenen bir kayıt asla silinmez.",
+  "rec_keep": "Sakla - bir dizi kuralı asla silmez"
 }

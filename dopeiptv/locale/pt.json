@@ -3780,5 +3780,10 @@
   "rec_held_priority": "Em espera: uma gravação de prioridade mais alta usa a conexão",
   "rec_reason_yielded": "uma gravação de prioridade mais alta assumiu a conexão",
   "rec_priority_note": "Parada às {time} para que uma gravação de prioridade mais alta pudesse usar a conexão. O restante é gravado como uma gravação separada se uma conexão ficar livre a tempo.",
-  "rec_priority_rest_note": "Continua a partir das {time}, onde uma gravação de prioridade mais alta assumiu a conexão; a parte anterior é a gravação \"{part}\"."
+  "rec_priority_rest_note": "Continua a partir das {time}, onde uma gravação de prioridade mais alta assumiu a conexão; a parte anterior é a gravação \"{part}\".",
+  "series_keep": "Manter",
+  "series_keep_all": "Todas as gravações",
+  "series_keep_latest": "As {n} mais recentes",
+  "series_keep_hint": "Quando uma nova gravação desta regra termina, as mais antigas além deste limite são apagadas - primeiro as vistas, uma não vista só se isso não bastar. Uma gravação marcada como Manter nunca é apagada.",
+  "rec_keep": "Manter - nunca apagada por uma regra de série"
 }

@@ -3780,5 +3780,10 @@
   "rec_held_priority": "Wstrzymane: nagranie o wyższym priorytecie używa połączenia",
   "rec_reason_yielded": "nagranie o wyższym priorytecie przejęło połączenie",
   "rec_priority_note": "Zatrzymano o {time}, aby nagranie o wyższym priorytecie mogło użyć połączenia. Reszta zostanie nagrana jako osobne nagranie, jeśli połączenie zwolni się na czas.",
-  "rec_priority_rest_note": "Ciąg dalszy od {time}, gdzie połączenie przejęło nagranie o wyższym priorytecie; wcześniejsza część to nagranie „{part}”."
+  "rec_priority_rest_note": "Ciąg dalszy od {time}, gdzie połączenie przejęło nagranie o wyższym priorytecie; wcześniejsza część to nagranie „{part}”.",
+  "series_keep": "Zachowaj",
+  "series_keep_all": "Każde nagranie",
+  "series_keep_latest": "Najnowsze: {n}",
+  "series_keep_hint": "Gdy nowe nagranie tej reguły się skończy, jej starsze nagrania ponad ten limit są usuwane - najpierw obejrzane, nieobejrzane tylko wtedy, gdy to nie wystarczy. Nagranie oznaczone jako Zachowaj nigdy nie jest usuwane.",
+  "rec_keep": "Zachowaj - reguła serialu nigdy go nie usunie"
 }

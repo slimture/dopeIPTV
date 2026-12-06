@@ -337,6 +337,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.rec.may_open = self._rec_may_open
         self.rec.jobs_changed.connect(self._recordings_changed)
         self.rec.recording_stopped.connect(self._on_recording_stopped)
+        self.rec.files_removed.connect(self._rec_files_removed)
         # A box's channel it cannot decrypt, said as the recording's reason.
         self.rec.recording_stopped.connect(self._box_rec_stopped)
         # Events pushed out (Nerd): they only watch.

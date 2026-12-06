@@ -822,6 +822,21 @@ class SeriesRuleStore:
         self._save()
         return True
 
+    def set_keep(self, rule_id: str, limit: tuple[str, int] | None) -> bool:
+        """How many of its recordings rule *rule_id* keeps
+        (core/rec_retention.py; None: every one). Whether it changed."""
+        from . import rec_retention
+        rule = next((r for r in self._rules if r["id"] == rule_id), None)
+        if rule is None:
+            return False
+        want = rec_retention.stored(limit)
+        if rec_retention.limit_of(rule) == rec_retention.limit_of(want):
+            return False
+        rule.pop(rec_retention.KEY, None)
+        rule.update(want)
+        self._save()
+        return True
+
     def remove(self, rule_id: str) -> bool:
         """Drop a rule and what it scheduled from the memory: a rule made
         again for the same title schedules its airings anew."""

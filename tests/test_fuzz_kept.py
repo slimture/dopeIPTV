@@ -39,7 +39,8 @@ EPISODES = {"format": 1, "source": "a1b2c3d4", "series_id": "77",
             "episodes": [{"id": "501", "season": 1, "episode": 2, "title": "Piloten"},
                          {"id": 502, "season": "1", "episode": "3", "title": "Två"}]}
 REC_INFO = {"title": "Nyheterna", "description": "Kvällens nyheter.\n\nDel två.", "channel": "SVT1",
-            "icon": "https://logos.example/svt1.png", "start": 1_780_000_000}
+            "icon": "https://logos.example/svt1.png", "start": 1_780_000_000,
+            "programme": "Nyheterna", "episode": "2:5", "rule": "a1b2c3d4e5", "keep": True}
 CLAIM = {"v": 1, "job": "j1", "who": "window", "state": "recording", "pid": 4242,
          "host": "kontoret", "started": "boot+1234",
          "info": {"title": "News", "channel": "One", "start": 1.7e9, "stop": 1.7e9 + 3600,
@@ -102,7 +103,11 @@ def test_fuzz_recording_sidecars(tmp_path):
         with open(path, "wb") as f:
             f.write(data)
         info = rec.read_info(video)
-        assert isinstance(info, dict) and set(info) <= {*texts, "icon", "start"}, info
+        assert isinstance(info, dict) and set(info) <= {*texts, "icon", "start", "programme",
+                                                         "episode", "rule", "keep"}, info
+        # The rule its retention deletes by, and the person's Keep.
+        assert "rule" not in info or rec._RULE_ID.fullmatch(info["rule"]), info
+        assert "keep" not in info or info["keep"] is True, info
         for k, most in texts.items():
             assert k not in info or (isinstance(info[k], str) and 0 < len(info[k]) <= most), k
         assert "start" not in info or (type(info["start"]) is int and 0 < info["start"] <= 1e11)

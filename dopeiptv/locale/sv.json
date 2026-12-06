@@ -3780,5 +3780,10 @@
   "rec_held_priority": "Väntar: en inspelning med högre prioritet använder anslutningen",
   "rec_reason_yielded": "en inspelning med högre prioritet tog anslutningen",
   "rec_priority_note": "Stoppades {time} så att en inspelning med högre prioritet kunde använda anslutningen. Resten spelas in som en egen inspelning om en anslutning blir ledig i tid.",
-  "rec_priority_rest_note": "Fortsätter från {time}, där en inspelning med högre prioritet tog anslutningen; delen före är inspelningen ”{part}”."
+  "rec_priority_rest_note": "Fortsätter från {time}, där en inspelning med högre prioritet tog anslutningen; delen före är inspelningen ”{part}”.",
+  "series_keep": "Behåll",
+  "series_keep_all": "Varje inspelning",
+  "series_keep_latest": "De senaste {n}",
+  "series_keep_hint": "När en ny inspelning av regeln är klar tas dess äldre utöver detta bort - sedda först, en osedd bara när det inte räcker. En inspelning märkt Behåll tas aldrig bort.",
+  "rec_keep": "Behåll - tas aldrig bort av en serieregel"
 }

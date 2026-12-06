@@ -1547,10 +1547,8 @@ class _RecordingMixin(_TimeshiftMixin):
             return
         for it in items:
             try:
-                os.remove(it["_path"])
-                self.rec.drop_info(it["_path"])
+                self.rec.delete_recording(it["_path"])
                 self._rec_watched().unmark(it["_path"])
-                self.rec.prune_path(it["_path"])
             except OSError as e:
                 self._set_status(tr("rec_delete_failed", error=e),
                                  error=True)
@@ -1576,10 +1574,8 @@ class _RecordingMixin(_TimeshiftMixin):
             return
         for it in items:
             try:
-                os.remove(it["_path"])
-                self.rec.drop_info(it["_path"])
+                self.rec.delete_recording(it["_path"])
                 self._rec_watched().unmark(it["_path"])
-                self.rec.prune_path(it["_path"])
             except OSError as e:
                 self._set_status(tr("rec_delete_failed", error=e),
                                  error=True)
@@ -1722,6 +1718,12 @@ class _RecordingMixin(_TimeshiftMixin):
             m.addAction(tr("rec_mark_unwatched") if self._rec_watched().has(it.get("_path") or "")
                         else tr("rec_mark_watched"),
                         partial(self._rec_toggle_watched, it))
+            # Keep: a series rule's retention never deletes it
+            # (core/rec_retention.py).
+            keep = m.addAction(tr("rec_keep"))
+            keep.setCheckable(True)
+            keep.setChecked(bool(it.get("_keep")))
+            keep.toggled.connect(partial(self._rec_set_keep, items))
             m.addAction(tr("btn_open_folder"),
                         partial(self._rec_open_folder_of, it))
             m.addSeparator()
@@ -1753,6 +1755,29 @@ class _RecordingMixin(_TimeshiftMixin):
         m.addAction(tr("rec_change_folder"),
                     lambda: self._choose_rec_dir())
         m.exec(at if at is not None else self.listw.viewport().mapToGlobal(pos))
+
+    def _rec_set_keep(self, items: list[dict], on: bool) -> None:
+        """Keep, or not, on the recordings picked: a series rule's retention
+        never deletes one kept (its sidecar's ``keep``)."""
+        for it in items:
+            path = str(it.get("_path") or "")
+            if path:
+                self.rec.set_keep(path, on)
+                it["_keep"] = bool(on)
+        cur = self.cat_list.currentItem()
+        if self.mode == "rec":
+            self._load_items(cur.data(Qt.ItemDataRole.UserRole) if cur else None)
+
+    def _rec_files_removed(self, paths: list) -> None:
+        """A series rule's retention deleted *paths* (core/recording.py):
+        the marks read again - it took them off every profile's - and the
+        list shown again."""
+        marks = getattr(self, "_rp_marks", None)
+        if marks is not None:
+            marks.reload()
+        if getattr(self, "mode", None) == "rec":
+            cur = self.cat_list.currentItem()
+            self._load_items(cur.data(Qt.ItemDataRole.UserRole) if cur else None)
 
     def _rec_open_folder_of(self, it) -> None:
         """The folder a recording is in, in the system's file manager."""

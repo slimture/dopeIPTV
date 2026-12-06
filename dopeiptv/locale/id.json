@@ -3780,5 +3780,10 @@
   "rec_held_priority": "Ditahan: rekaman berprioritas lebih tinggi memakai koneksi",
   "rec_reason_yielded": "rekaman berprioritas lebih tinggi mengambil koneksi",
   "rec_priority_note": "Dihentikan pada {time} agar rekaman berprioritas lebih tinggi dapat memakai koneksi. Sisanya direkam sebagai rekaman tersendiri jika koneksi kosong tepat waktu.",
-  "rec_priority_rest_note": "Berlanjut dari {time}, saat rekaman berprioritas lebih tinggi mengambil koneksi; bagian sebelumnya adalah rekaman \"{part}\"."
+  "rec_priority_rest_note": "Berlanjut dari {time}, saat rekaman berprioritas lebih tinggi mengambil koneksi; bagian sebelumnya adalah rekaman \"{part}\".",
+  "series_keep": "Simpan",
+  "series_keep_all": "Semua rekaman",
+  "series_keep_latest": "{n} terbaru",
+  "series_keep_hint": "Saat rekaman baru dari aturan ini selesai, rekaman lamanya yang melebihi batas ini dihapus - yang sudah ditonton lebih dulu, yang belum ditonton hanya jika itu tidak cukup. Rekaman bertanda Simpan tidak pernah dihapus.",
+  "rec_keep": "Simpan - tidak pernah dihapus aturan serial"
 }

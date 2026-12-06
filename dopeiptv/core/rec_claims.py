@@ -81,6 +81,9 @@ POWER_TAKEN, POWER_REFUSED = "taken", "refused"
 POWER_OFF_FRESH_S = 120.0
 JOBS_LOCK = "jobs.lock"
 JOBS_STAMP = "jobs.stamp"
+#: Deleting what a series rule no longer keeps (core/recording.py's
+#: retention): one recorder of the household at a time.
+TIDY_LOCK = "retention.lock"
 #: A claim of another computer not touched for this long is nobody's.
 STALE_S = 90.0
 #: A finished claim, and a stop asked of nobody, is kept this long.
@@ -941,6 +944,31 @@ class Claims:
         try:
             return os.read(fd, 64).decode("ascii", "replace").strip()
         finally:
+            os.close(fd)
+
+    @contextlib.contextmanager
+    def tidy_lock(self) -> Iterator[bool]:
+        """What series rules no longer keep deleted by one recorder at a
+        time - the window's or the server's, whichever finished a recording
+        of the rule (core/recording.py): yields whether this one may, the
+        lock held meanwhile (from any thread). False while the other holds
+        it, and when there is no lock to be had: nothing is deleted then."""
+        try:
+            self.ensure()
+            fd = _open(self._path(TIDY_LOCK))
+        except OSError as e:
+            log.debug("record: the retention's lock not to be had: %s", e)
+            yield False
+            return
+        try:
+            got = _lock(fd)
+        except OSError:
+            got = False
+        try:
+            yield got
+        finally:
+            if got:
+                _unlock(fd)
             os.close(fd)
 
     # -- tidying ---------------------------------------------------------------------------------
