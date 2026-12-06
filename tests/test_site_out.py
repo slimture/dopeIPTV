@@ -255,10 +255,16 @@ def test_in_the_app_no_settings_to_read_sends_nothing():
 
 
 def test_the_window_and_the_server_ask_for_it_first_thing():
+    """Right after logging is set up - before the build check, a source, a
+    server, sync or anything else that could send a request."""
     for name in ("app.py", "headless.py"):
         src = (Path(site_out.__file__).parents[1] / name).read_text(encoding="utf-8")
         start = src.index("configure_logging()\n")
-        assert "site_out.require_settings()" in src[start:start + 300], name
+        asked = src.index("site_out.require_settings()", start)
+        between = src[start:asked]
+        assert len(between) < 600, name
+        for step in ("build_check", "requests", "sync", "HomeServer", "make_client", "updates"):
+            assert step not in between, (name, step)
 
 
 def test_the_codes_that_open_a_copy_or_a_room_never_go():
