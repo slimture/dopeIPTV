@@ -440,6 +440,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "standby_starting": {"en": "Starting standby…"},
     "standby_offline": {"en": "Standby is not started while dopeIPTV works offline: it would go online to record."},
     "standby_failed": {"en": "Standby could not start, so dopeIPTV stays open. Your recordings go on here as before."},
+    "standby_still_records": {"en": "Standby is still recording, so it goes on until that recording is done."},
     "power_off_menu": {"en": "Power off when recordings are done"},
     "power_off_on": {"en": "The computer will power off when the recordings are done"},
     "power_off_title": {"en": "Power off the computer?"},

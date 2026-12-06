@@ -3306,6 +3306,7 @@
   "standby_starting": "Démarrage de la veille…",
   "standby_offline": "La veille ne démarre pas tant que dopeIPTV travaille hors ligne : il devrait se connecter pour enregistrer.",
   "standby_failed": "La veille n'a pas pu démarrer, dopeIPTV reste donc ouvert. Vos enregistrements continuent ici comme avant.",
+  "standby_still_records": "La veille enregistre encore et continue jusqu'à la fin de cet enregistrement.",
   "power_off_menu": "Éteindre quand les enregistrements sont terminés",
   "power_off_on": "L'ordinateur s'éteindra quand les enregistrements seront terminés",
   "power_off_title": "Éteindre l'ordinateur ?",

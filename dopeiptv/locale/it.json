@@ -3306,6 +3306,7 @@
   "standby_starting": "Avvio dello standby…",
   "standby_offline": "Lo standby non viene avviato mentre dopeIPTV lavora offline: andrebbe online per registrare.",
   "standby_failed": "Impossibile avviare lo standby, quindi dopeIPTV resta aperto. Le registrazioni proseguono qui come prima.",
+  "standby_still_records": "Lo standby sta ancora registrando e prosegue finché quella registrazione non è terminata.",
   "power_off_menu": "Spegni quando le registrazioni sono finite",
   "power_off_on": "Il computer si spegnerà quando le registrazioni saranno finite",
   "power_off_title": "Spegnere il computer?",

@@ -3306,6 +3306,7 @@
   "standby_starting": "正在启动待机…",
   "standby_offline": "dopeIPTV 离线工作时不会启动待机：为了录制，它必须联网。",
   "standby_failed": "无法启动待机，因此 dopeIPTV 保持打开。你的录制将像之前一样在此继续。",
+  "standby_still_records": "待机仍在录制，将持续到该录制完成。",
   "power_off_menu": "录制完成后关机",
   "power_off_on": "录制完成后，电脑将关机",
   "power_off_title": "要关闭电脑吗？",

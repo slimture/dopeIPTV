@@ -3306,6 +3306,7 @@
   "standby_starting": "Stand-by wordt gestart…",
   "standby_offline": "Stand-by wordt niet gestart terwijl dopeIPTV offline werkt: het zou dan online moeten gaan om op te nemen.",
   "standby_failed": "Stand-by kon niet worden gestart, dus dopeIPTV blijft open. Je opnames gaan hier gewoon door.",
+  "standby_still_records": "Stand-by neemt nog op en gaat door tot die opname klaar is.",
   "power_off_menu": "Uitschakelen als de opnames klaar zijn",
   "power_off_on": "De computer wordt uitgeschakeld als de opnames klaar zijn",
   "power_off_title": "Computer uitschakelen?",

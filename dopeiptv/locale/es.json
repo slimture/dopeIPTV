@@ -3306,6 +3306,7 @@
   "standby_starting": "Iniciando el modo de espera…",
   "standby_offline": "El modo de espera no se inicia mientras dopeIPTV trabaja sin conexión: tendría que conectarse a internet para grabar.",
   "standby_failed": "No se pudo iniciar el modo de espera, así que dopeIPTV sigue abierto. Tus grabaciones continúan aquí como antes.",
+  "standby_still_records": "El modo de espera aún está grabando y sigue hasta que termine esa grabación.",
   "power_off_menu": "Apagar cuando terminen las grabaciones",
   "power_off_on": "El equipo se apagará cuando terminen las grabaciones",
   "power_off_title": "¿Apagar el equipo?",

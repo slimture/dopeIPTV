@@ -3306,6 +3306,7 @@
   "standby_starting": "Pokretanje mirovanja…",
   "standby_offline": "Mirovanje se ne pokreće dok dopeIPTV radi izvan mreže: za snimanje bi se morao spojiti na internet.",
   "standby_failed": "Mirovanje se nije moglo pokrenuti pa dopeIPTV ostaje otvoren. Snimanje se ovdje nastavlja kao i prije.",
+  "standby_still_records": "Mirovanje još snima i nastavlja dok ta snimka ne završi.",
   "power_off_menu": "Isključi kad snimanja završe",
   "power_off_on": "Računalo će se isključiti kad snimanja završe",
   "power_off_title": "Isključiti računalo?",

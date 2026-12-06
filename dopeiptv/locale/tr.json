@@ -3306,6 +3306,7 @@
   "standby_starting": "Bekleme başlatılıyor…",
   "standby_offline": "dopeIPTV çevrimdışı çalışırken bekleme başlatılmaz: kayıt için çevrimiçi olması gerekir.",
   "standby_failed": "Bekleme başlatılamadı, bu yüzden dopeIPTV açık kalıyor. Kayıtların burada eskisi gibi sürüyor.",
+  "standby_still_records": "Bekleme hâlâ kayıt yapıyor ve o kayıt bitene kadar sürüyor.",
   "power_off_menu": "Kayıtlar bitince bilgisayarı kapat",
   "power_off_on": "Kayıtlar bitince bilgisayar kapatılacak",
   "power_off_title": "Bilgisayar kapatılsın mı?",

@@ -33,7 +33,7 @@ from PyQt6 import sip
 from PyQt6.QtCore import QTimer
 from PyQt6.QtGui import QAction
 
-from ..core import offline, power_off, standby
+from ..core import offline, power_off, rec_claims, standby
 from ..core.log import log
 from ..core.workers import on_gui_thread
 from ..i18n import tr
@@ -49,6 +49,8 @@ STANDBY_PORT_LOOK_MS = 50
 #: tried again this often, this many times.
 STANDBY_RETRY_MS = 10_000
 STANDBY_RETRIES = 18
+#: How often a standby server left to finish its recording is looked at.
+STANDBY_KEPT_LOOK_MS = 10_000
 #: How long a server that runs is given to take the power off asked of it.
 POWER_HAND_WAIT_S = 10.0
 
@@ -57,6 +59,7 @@ class _StandbyMixin:
     """MainWindow mixin: standby and power off when done."""
 
     _standby_proc: Any = None
+    _standby_kept_timer: Any = None
     _standby_timer: Any = None
     _standby_until = 0.0
     _power_off_on = False
@@ -267,8 +270,65 @@ class _StandbyMixin:
     def _standby_done(self) -> None:
         """The window closes: the server carries on what records here, and
         the power off is the server's now."""
+        chosen = self._power_off_on
         self._power_off_set(False)
-        self.close()
+        if self.close() is False:
+            self._standby_kept_open(chosen)
+
+    # -- the window stays after all ("Keep dopeIPTV open") --------------------------------
+    def _standby_kept_open(self, power_off_chosen: bool = False) -> None:
+        """The closing was turned down - the question about the recordings
+        answered Keep dopeIPTV open: the window is the recorder again. Its
+        power off choice is its own again, the standby server it started is
+        ended (it has nothing to stand in for; it never ends by itself while
+        this window is there) and server mode's own server started again.
+        One that records already is left to finish - said, and looked at
+        again every STANDBY_KEPT_LOOK_MS. A server the person runs
+        themselves is never touched."""
+        if power_off_chosen and not self._power_off_on and not self._profile_kids():
+            self._power_off_set(True)
+        if self._standby_proc is None:
+            return
+        if self._standby_kept_look():
+            return
+        self._flash_status(tr("standby_still_records"), 8000)
+        t = self._standby_kept_timer = QTimer(self)
+        t.setInterval(STANDBY_KEPT_LOOK_MS)
+        t.timeout.connect(self._standby_kept_look)
+        t.start()
+
+    def _standby_kept_look(self) -> bool:
+        """The standby server this window started, ended unless it records:
+        True once it is gone (server mode's own server asked for again)."""
+        proc = self._standby_proc
+        if proc is not None and proc.poll() is None:
+            if self._standby_records():
+                return False
+            log.info("standby: the window stays open - the standby server it started is ended")
+            try:
+                proc.terminate()
+            except Exception as e:
+                log.debug("standby: the server not ended: %s", e)
+        self._standby_proc = None
+        t, self._standby_kept_timer = self._standby_kept_timer, None
+        if t is not None and not sip.isdeleted(t):
+            t.stop()
+            t.deleteLater()
+        self._standby_resume_server()
+        return True
+
+    def _standby_records(self) -> bool:
+        """Whether a server records something now (its claims) - not known
+        counts as recording: never ended under one."""
+        claims = getattr(getattr(self, "rec", None), "claims", None)
+        if claims is None:
+            return False
+        try:
+            return any(c.who == rec_claims.SERVER and c.state == rec_claims.RECORDING
+                       and not c.job.startswith("mp4:") for c in claims.others())
+        except Exception as e:
+            log.debug("standby: whether the server records not known: %s", e)
+            return True
 
     # -- power off when done --------------------------------------------------------------
     def _power_off_toggled(self, on: bool) -> None:

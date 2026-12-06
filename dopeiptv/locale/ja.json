@@ -3306,6 +3306,7 @@
   "standby_starting": "スタンバイを開始しています…",
   "standby_offline": "オフラインで作業中は、dopeIPTV はスタンバイを開始しません。録画のためにオンラインになってしまうためです。",
   "standby_failed": "スタンバイを開始できなかったため、dopeIPTV は開いたままです。録画はこれまでどおりここで続きます。",
+  "standby_still_records": "スタンバイはまだ録画中のため、その録画が終わるまで続きます。",
   "power_off_menu": "録画が終わったら電源を切る",
   "power_off_on": "録画が終わるとコンピューターの電源が切れます",
   "power_off_title": "コンピューターの電源を切りますか？",

@@ -3306,6 +3306,7 @@
   "standby_starting": "Đang bắt đầu chế độ chờ…",
   "standby_offline": "Chế độ chờ không bắt đầu khi dopeIPTV đang làm việc ngoại tuyến: để ghi hình, ứng dụng sẽ phải kết nối mạng.",
   "standby_failed": "Không thể bắt đầu chế độ chờ nên dopeIPTV vẫn mở. Các bản ghi của bạn vẫn tiếp tục ở đây như trước.",
+  "standby_still_records": "Chế độ chờ vẫn đang ghi và sẽ tiếp tục cho đến khi bản ghi đó xong.",
   "power_off_menu": "Tắt máy khi ghi hình xong",
   "power_off_on": "Máy tính sẽ tắt khi ghi hình xong",
   "power_off_title": "Tắt máy tính?",

@@ -3306,6 +3306,7 @@
   "standby_starting": "Startar standby…",
   "standby_offline": "Standby startas inte medan dopeIPTV arbetar offline: det skulle då behöva gå online för att spela in.",
   "standby_failed": "Standby kunde inte startas, så dopeIPTV förblir öppet. Dina inspelningar fortsätter här som förut.",
+  "standby_still_records": "Standby spelar fortfarande in och fortsätter tills den inspelningen är klar.",
   "power_off_menu": "Stäng av datorn när inspelningarna är klara",
   "power_off_on": "Datorn stängs av när inspelningarna är klara",
   "power_off_title": "Stäng av datorn?",

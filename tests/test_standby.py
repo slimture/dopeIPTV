@@ -330,8 +330,15 @@ class _Win(mw_standby._StandbyMixin, QObject):
     def _rec_close_server(self):
         return self.server
 
+    #: What the closing's question about the recordings answers: False -
+    #: "Keep dopeIPTV open" (closeEvent ignored, QWidget.close() False).
+    closes = True
+
     def close(self):
+        if not self.closes:
+            return False
         self.closed += 1
+        return True
 
     def _flash_status(self, text, ms=4000):
         self.notes.append(text)
@@ -423,6 +430,48 @@ def test_a_server_that_runs_takes_it_at_once(app, monkeypatch):
     monkeypatch.setattr(standby, "start", lambda **kw: pytest.fail("nothing started"))
     w._standby_close()
     assert w.closed == 1
+
+
+def test_keep_open_after_a_standby_close_ends_the_standby_server(app, monkeypatch, said):
+    """The standby server stays for as long as the window that started it
+    is there: a window kept open after all - its question answered Keep
+    dopeIPTV open - had a server beside it for good, and its own server
+    mode stayed stopped."""
+    w = _Win()
+    w.closes = False
+    w._home = object()                  # server mode on: stopped for standby
+    proc = _Proc()
+    monkeypatch.setattr(standby, "start", lambda argv=None, **_kw: proc)
+    w._power_off_set(True)
+    w._standby_close()
+    w.server = True
+    w._standby_look()                   # the server is there: the window closes - but is kept
+    assert w.closed == 0 and proc.terminated and w._standby_proc is None
+    assert w.restarted == 1, "server mode's own server again"
+    assert w._power_off_on, "and its power off choice is its own again"
+    assert not said and w._standby_kept_timer is None
+    w._power_off_set(False)
+    # One that records already is left to finish, said, and ended after.
+    w = _Win()
+    w.closes = False
+    proc = _Proc()
+    monkeypatch.setattr(standby, "start", lambda argv=None, **_kw: proc)
+    recording = [SimpleNamespace(who="server", state="recording", job="j1")]
+    w.rec.claims = SimpleNamespace(others=lambda: list(recording))
+    w._standby_close()
+    w.server = True
+    w._standby_look()
+    assert not proc.terminated and w.notes[-1] == mw_standby.tr("standby_still_records")
+    assert w._standby_kept_timer is not None
+    recording.clear()
+    w._standby_kept_look()
+    assert proc.terminated and w._standby_kept_timer is None
+    # A server the person runs themselves is never ended.
+    w = _Win()
+    w.closes = False
+    w.server = True
+    w._standby_close()
+    assert w.closed == 0 and w._standby_proc is None
 
 
 class _Asks:

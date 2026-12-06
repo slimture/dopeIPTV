@@ -3306,6 +3306,7 @@
   "standby_starting": "Inaanzisha hali ya kusubiri…",
   "standby_offline": "Hali ya kusubiri haianzi wakati dopeIPTV inafanya kazi nje ya mtandao: ingelazimika kuunganishwa mtandaoni ili kurekodi.",
   "standby_failed": "Hali ya kusubiri haikuweza kuanza, kwa hiyo dopeIPTV inabaki wazi. Rekodi zako zinaendelea hapa kama kawaida.",
+  "standby_still_records": "Hali ya kusubiri bado inarekodi na inaendelea hadi rekodi hiyo ikamilike.",
   "power_off_menu": "Zima kompyuta rekodi zikikamilika",
   "power_off_on": "Kompyuta itazimwa rekodi zikikamilika",
   "power_off_title": "Zima kompyuta?",

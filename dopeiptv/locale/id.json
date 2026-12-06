@@ -3306,6 +3306,7 @@
   "standby_starting": "Memulai mode siaga…",
   "standby_offline": "Mode siaga tidak dimulai selama dopeIPTV bekerja offline: mode itu harus online untuk merekam.",
   "standby_failed": "Mode siaga tidak dapat dimulai, jadi dopeIPTV tetap terbuka. Rekaman Anda tetap berjalan di sini seperti sebelumnya.",
+  "standby_still_records": "Mode siaga masih merekam dan berlanjut sampai rekaman itu selesai.",
   "power_off_menu": "Matikan saat rekaman selesai",
   "power_off_on": "Komputer akan dimatikan saat rekaman selesai",
   "power_off_title": "Matikan komputer?",
