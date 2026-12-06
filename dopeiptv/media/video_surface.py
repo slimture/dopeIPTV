@@ -103,23 +103,53 @@ _UNUSED_SCRIPTS: tuple[dict[str, str], ...] = (
 )
 
 
+#: mpv's ytdl hook takes a page only when the app asks for it: the address
+#: the app gives the person's own web stream (core/ytdlp.mpv_address,
+#: "ytdl://..."). Its other way in - any http(s) address that fails to load
+#: handed to yt-dlp (its "full hook", on_load_fail) - is shut by excluding
+#: every address from it: a provider's address that answers with no stream
+#: had yt-dlp fetch it, past the bridge and the guard, through the person's
+#: own yt-dlp settings. Its pattern (a Lua pattern on what follows
+#: "http(s)://") matches every address. Set before the core starts, so the
+#: hook reads it as it loads - libmpv loads its scripts before the first
+#: file. (mpv's ytdl option per file loads the script after that file's
+#: hooks have run, and switched at run time it comes too late as often as
+#: not: measured on libmpv 0.37, the hook missed most files.)
+YTDL_OWN_ONLY = "ytdl_hook-exclude=."
+
+
 def _create_core():
     """The player's mpv core, without mpv's unused built-in scripts where
-    this libmpv knows the options to leave them out - and a hook on what it
+    this libmpv knows the options to leave them out - its ytdl hook for the
+    app's own web streams alone (YTDL_OWN_ONLY) - and a hook on what it
     opens by itself after the file the app gave it (media/open_guard.py)."""
     last: Exception | None = None
-    for extra in _UNUSED_SCRIPTS:
-        try:
-            core = _libmpv.MPV(vo="libmpv", terminal=False, **extra)
-        except Exception as e:      # an option this libmpv does not have
-            last = e
-            continue
-        if extra:
-            log.debug("mpv: without its own %s", ", ".join(
-                k[5:].replace("_", "-") for k in extra))
-        open_guard.install(core)
-        return core
+    for own in ({"script_opts": YTDL_OWN_ONLY}, {}):
+        for extra in _UNUSED_SCRIPTS:
+            try:
+                core = _libmpv.MPV(vo="libmpv", terminal=False, **own, **extra)
+            except Exception as e:      # an option this libmpv does not have
+                last = e
+                continue
+            if extra:
+                log.debug("mpv: without its own %s", ", ".join(
+                    k[5:].replace("_", "-") for k in extra))
+            if not own:
+                keep_ytdl_to_own(core)
+            open_guard.install(core)
+            return core
     raise last or RuntimeError("mpv could not be created")
+
+
+def keep_ytdl_to_own(core) -> bool:
+    """YTDL_OWN_ONLY on *core* again - after options that may have replaced
+    its script-opts (Nerd's mpv options). Whether it took."""
+    try:
+        core.command("change-list", "script-opts", "append", YTDL_OWN_ONLY)
+        return True
+    except Exception as e:
+        log.warning("mpv: its ytdl hook not kept to the app's own web streams (%s)", e)
+        return False
 
 def build_core(owner, tuned: bool = False):
     """The player's mpv core with the app's options: what every video
@@ -234,7 +264,9 @@ def build_core(owner, tuned: bool = False):
     # libmpv rejects is skipped, never fatal.
     try:
         from ..core import nerd
-        nerd.apply_core(core, picker=owner.variant_picker)
+        took = nerd.apply_core(core, picker=owner.variant_picker)
+        if any(str(k).startswith("script-opts") for k in took):
+            keep_ytdl_to_own(core)
     except Exception as e:
         log.warning("nerd options not applied: %s", e)
     return core

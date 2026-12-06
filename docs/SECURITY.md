@@ -910,7 +910,14 @@ once in the log - never no playback.
   a program of its own that opens the page and resolves it itself, which
   the bridge does not see, and an address the person typed is no
   provider's; what it resolves to - and the list it makes of a page - is
-  played as it always was.
+  played as it always was. mpv's ytdl hook takes nothing else: the address
+  the app gives such a page (`ytdl://`) alone, never - as libmpv's default
+  had it - any http(s) address that fails to load (its "full hook",
+  shut by `video_surface.YTDL_OWN_ONLY` since 1.7.4: a provider's channel
+  that answered with no stream had yt-dlp fetch it, past the bridge). A
+  source's own `ytdl://` is refused where it is handed out
+  (`stream_address`), and in a list a stream answers with by the open
+  guard, before the hook runs.
 - **A libmpv older than 0.36** has no `playlist-path`: the open guard tells
   the app's own file from a list's entries by the address the player said
   it loads. A python-mpv or libmpv without hooks gets none, said once in
