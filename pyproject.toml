@@ -65,6 +65,7 @@ Support = "https://dopeiptv.org/support/"
 
 [project.scripts]
 dopeiptv = "dopeiptv.launcher:main"
+dopeiptvctl = "dopeiptv.ctl:main"
 
 [tool.setuptools.packages.find]
 include = ["dopeiptv*"]
@@ -288,6 +289,7 @@ files = [
     "dopeiptv/headless.py",
     "dopeiptv/terminal.py",
     "dopeiptv/launcher.py",
+    "dopeiptv/ctl.py",
     "dopeiptv/services/failover.py",
     "dopeiptv/services/fav_carry.py",
     "dopeiptv/services/search_sources.py",

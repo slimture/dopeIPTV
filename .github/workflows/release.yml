@@ -505,6 +505,13 @@ jobs:
           exec /opt/dopeiptv/dopeiptv "$@"
           EOF
           chmod +x "$root/usr/bin/dopeiptv"
+          # dopeiptvctl: the home server's API from this computer's terminal
+          # (dopeiptv/ctl.py), the bundle's own command with --ctl.
+          cat > "$root/usr/bin/dopeiptvctl" <<'EOF'
+          #!/bin/sh
+          exec /opt/dopeiptv/dopeiptv --ctl "$@"
+          EOF
+          chmod +x "$root/usr/bin/dopeiptvctl"
           install -m644 dopeiptv.desktop "$root/usr/share/applications/dopeiptv.desktop"
           install -Dm644 AppDir/usr/share/metainfo/io.github.slimture.dopeIPTV.metainfo.xml \
             "$root/usr/share/metainfo/io.github.slimture.dopeIPTV.metainfo.xml"

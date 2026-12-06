@@ -1,0 +1,360 @@
+"""``dopeiptvctl``: the home server's API (services/server_api.py) from a
+terminal on the server's own computer - ``status``, ``devices`` (``list``,
+``revoke ID``) and ``pair new`` (docs/design/server-api.md, sections 13.2
+and 17). Installed beside ``dopeiptv`` as a command of its own, and run by
+the app itself as ``dopeiptv --ctl ...`` where there is no such command (an
+AppImage, the Flatpak, a frozen build; ``docker exec dopeiptv dopeiptvctl``
+in the image).
+
+It speaks to the running server over loopback alone, with the credential
+the server writes for each of its runs beside its key (server_api.LOCAL_FILE:
+0600 in the 0700 folder beside the settings) - whoever can read the
+settings file is the server's admin already. It trusts that server's very
+certificate, read from the same folder, checks the name in it and then the
+pin of its key (core/server_identity.client_context, ``pinned``): a program
+that took the port in the server's place is not believed. Nothing secret is
+ever in its arguments (AGENTS.md rule 8): it takes none.
+
+What the server says is printed with its control characters written out
+(terminal.printable); ``--json`` prints the API's own answer for scripts.
+Exit status: 0 done, 1 the server refused, 2 no server to ask (or a usage
+error, argparse's own). No Qt but QtCore for where the settings are; no
+widget, no player, no network beyond 127.0.0.1.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import binascii
+import http.client
+import json
+import os
+import re
+import socket
+import ssl
+import sys
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import IO, Any
+
+from .core import safe_json, server_identity
+
+#: An answer is read no further than this.
+ANSWER_MAX = 4 * 1024 * 1024
+#: Seconds for each step of a call (pair new waits for PBKDF2 on the server).
+TIMEOUT = 60.0
+_PIN = re.compile(r"sha256/[A-Za-z0-9+/]{43}=")
+_SID = re.compile(r"[0-9a-f]{32}")
+_TOKEN = re.compile(r"dpl1_[A-Za-z0-9_-]{43}")
+
+
+class CtlError(Exception):
+    """What the command says instead of an answer, and its exit status."""
+
+    def __init__(self, message: str, status: int = 2) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+@dataclass(frozen=True)
+class Credential:
+    """dopeiptvctl's credential of the server's run, as read and checked."""
+    port: int
+    sid: str
+    pin: bytes
+    cert_pem: str
+    token: str = field(repr=False)
+
+
+def settings_folder() -> str:
+    """The server's identity folder for this user's settings (as the server
+    finds it: core/server_identity.folder_for)."""
+    from PyQt6.QtCore import QSettings
+
+    from . import ORG
+    return server_identity.folder_for(QSettings(ORG, ORG))
+
+
+def read_credential(folder: str) -> Credential:
+    """The credential in *folder*, every field checked - CtlError for none
+    (the server's API does not run here) or one that does not read."""
+    from .services.server_api import LOCAL_FILE
+    try:
+        raw = server_identity.read_private(os.path.join(folder, LOCAL_FILE), 4096)
+        cert = server_identity.read_private(os.path.join(folder, server_identity.CERT_FILE))
+    except server_identity.IdentityError as e:
+        raise CtlError(f"The server's credential cannot be read: {e}") from None
+    if raw is None or cert is None:
+        raise CtlError("The server's API does not run on this computer for this user: start "
+                       "dopeiptv --server, or turn server mode on in the app (Settings > Nerd > "
+                       "Remote and automation).")
+    try:
+        doc = safe_json.loads(raw.decode("utf-8"))
+        pem = cert.decode("ascii")
+        ssl.PEM_cert_to_DER_cert(pem)
+    except (ValueError, UnicodeDecodeError):
+        raise CtlError("The server's credential does not read - start the server again.") from None
+    if not isinstance(doc, dict):
+        raise CtlError("The server's credential does not read - start the server again.")
+    port, sid, pin, token = doc.get("port"), doc.get("server"), doc.get("pin"), doc.get("token")
+    if not (type(port) is int and 1 <= port <= 65535 and isinstance(sid, str)
+            and _SID.fullmatch(sid) and isinstance(pin, str) and _PIN.fullmatch(pin)
+            and isinstance(token, str) and _TOKEN.fullmatch(token)):
+        raise CtlError("The server's credential does not read - start the server again.")
+    try:
+        pin_raw = base64.b64decode(pin[len("sha256/"):], validate=True)
+    except (binascii.Error, ValueError):
+        raise CtlError("The server's credential does not read - start the server again.") from None
+    return Credential(port, sid, pin_raw, pem, token)
+
+
+class _Connection(http.client.HTTPSConnection):
+    """The server on this computer, by loopback: its certificate and name
+    checked, then its key's pin."""
+
+    def __init__(self, cred: Credential) -> None:
+        self._tls = server_identity.client_context(cred.cert_pem)
+        super().__init__("127.0.0.1", cred.port, timeout=TIMEOUT, context=self._tls)
+        self._cred = cred
+
+    def connect(self) -> None:
+        sock = socket.create_connection(("127.0.0.1", self._cred.port), self.timeout)
+        try:
+            tls = self._tls.wrap_socket(sock, server_hostname=server_identity.server_name(
+                self._cred.sid))
+        except BaseException:
+            sock.close()
+            raise
+        if not server_identity.pinned(tls, self._cred.pin):
+            tls.close()
+            raise ssl.SSLError("the server shows another key")
+        self.sock = tls
+
+
+def call(cred: Credential, method: str, path: str, body: Any = None) -> tuple[int, Any]:
+    """One request to the API: (its status, its answer as JSON or None).
+    CtlError when the server cannot be asked."""
+    conn = _Connection(cred)
+    headers = {"Authorization": f"Bearer {cred.token}", "Accept": "application/json"}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    try:
+        conn.request(method, path, body=data, headers=headers)
+        r = conn.getresponse()
+        raw = r.read(ANSWER_MAX + 1)
+        status = r.status
+    except ssl.SSLCertVerificationError:
+        raise CtlError("Something on the server's port shows another certificate than the "
+                       "server's own - not asked.") from None
+    except ssl.SSLError as e:
+        raise CtlError(f"The server's connection failed ({e.reason or e}) - not asked.") from None
+    except (ConnectionRefusedError, socket.timeout, TimeoutError):
+        raise CtlError(f"The server does not answer on port {cred.port} - is it running?") from None
+    except (OSError, http.client.HTTPException) as e:
+        raise CtlError(f"The server could not be asked ({type(e).__name__}).") from None
+    finally:
+        conn.close()
+    if len(raw) > ANSWER_MAX:
+        raise CtlError("The server's answer is larger than any is.")
+    if not raw:
+        return status, None
+    try:
+        return status, safe_json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise CtlError("The server's answer does not read.") from None
+
+
+def _ok(status: int, answer: Any, *expected: int) -> Any:
+    if status in expected:
+        return answer
+    err = answer.get("error") if isinstance(answer, dict) else None
+    message = err.get("message") if isinstance(err, dict) else None
+    raise CtlError(f"The server said no ({status}): {message or 'no reason given'}", 1)
+
+
+# -- what it prints --------------------------------------------------------------------------
+
+def _plain(value: Any) -> str:
+    from .terminal import printable
+    return printable("" if value is None else value)
+
+
+def _size(n: Any) -> str:
+    try:
+        f = float(n)
+    except (TypeError, ValueError):
+        return "?"
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if f < 1000 or unit == "TB":
+            return f"{f:.1f} {unit}" if unit != "B" else f"{int(f)} B"
+        f /= 1000
+    return "?"
+
+
+def _span(seconds: Any) -> str:
+    try:
+        s = max(0, int(seconds))
+    except (TypeError, ValueError):
+        return "?"
+    h, m = divmod(s // 60, 60)
+    return f"{h} h {m} min" if h else f"{m} min"
+
+
+def _when(t: Any) -> str:
+    try:
+        return datetime.fromtimestamp(int(t)).strftime("%a %H:%M")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return "?"
+
+
+def show_status(st: Any, out: IO[str]) -> None:
+    if not isinstance(st, dict):
+        raise CtlError("The server's answer does not read.")
+    srv = st.get("server") or {}
+    tuners = st.get("tuners") or {}
+    out.write(f"{_plain(srv.get('name'))} - up {_span(srv.get('uptime'))} "
+              f"(server {_plain(str(srv.get('id') or '')[:8])})\n")
+    out.write(f"Tuners: {_plain(tuners.get('in_use'))} of {_plain(tuners.get('total'))} in use\n")
+    for s in tuners.get("sources") or []:
+        if isinstance(s, dict):
+            out.write(f"  {_plain(s.get('source'))}: {_plain(s.get('in_use'))} of "
+                      f"{_plain(s.get('limit'))}\n")
+    if "channels" in st:
+        chans = [c for c in st.get("channels") or [] if isinstance(c, dict)]
+        out.write("Watching now:" + ("" if chans else " nothing") + "\n")
+        for c in chans:
+            if c.get("private"):
+                out.write("  (private)\n")
+                continue
+            n = c.get("viewers") or 0
+            out.write(f"  {_plain(c.get('name'))} ({_plain(c.get('source'))}) - {_plain(n)} "
+                      f"viewer{'' if n == 1 else 's'}, {_span(c.get('since'))}\n")
+    recs = st.get("recordings")
+    if isinstance(recs, dict):
+        for head, rows in (("Recording now", recs.get("now")), ("Next", recs.get("next"))):
+            rows = [r for r in rows or [] if isinstance(r, dict)]
+            if not rows:
+                continue
+            out.write(f"{head}:\n")
+            for r in rows:
+                title = "(private)" if r.get("private") else _plain(r.get("title") or r.get("channel"))
+                state = r.get("state")
+                tail = "recording" if state == "recording" else \
+                    "waiting for room" if state == "held" else _when(r.get("start"))
+                out.write(f"  {title} - {_plain(tail)}\n")
+        more = recs.get("more")
+        if isinstance(more, int) and more > 0:
+            out.write(f"  and {more} more\n")
+    disk = (st.get("disk") or {}).get("recordings")
+    if isinstance(disk, dict):
+        out.write(f"Recordings: {_size(disk.get('free'))} free of {_size(disk.get('total'))}\n")
+
+
+def show_devices(page: Any, out: IO[str]) -> None:
+    items = page.get("items") if isinstance(page, dict) else None
+    if not isinstance(items, list):
+        raise CtlError("The server's answer does not read.")
+    if not items:
+        out.write("No paired devices - pair one with: dopeiptvctl pair new\n")
+        return
+    rows = [("ID", "NAME", "KIND", "MAY", "KIDS", "LAST SEEN")]
+    for d in items:
+        if isinstance(d, dict):
+            rows.append((_plain(d.get("id")), _plain(d.get("name")), _plain(d.get("kind")),
+                         _plain(",".join(str(s) for s in d.get("scopes") or [])),
+                         "yes" if d.get("kids") else "no", _plain(d.get("seen") or "-")))
+    widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
+    for r in rows:
+        out.write("  ".join(v.ljust(w) for v, w in zip(r, widths, strict=True)).rstrip() + "\n")
+
+
+def show_pairing(made: Any, cred: Credential, out: IO[str]) -> None:
+    if not isinstance(made, dict) or not isinstance(made.get("code"), str):
+        raise CtlError("The server's answer does not read.")
+    from .core.remote_api import lan_addresses
+    scopes = ", ".join(str(s) for s in made.get("scopes") or [])
+    out.write(f"Pairing code: {_plain(made['code'])}\n")
+    out.write(f"Type it on the device within 10 minutes (until {_when(made.get('expires'))}); "
+              "it works once.\n")
+    kids = " - a child's device" if made.get("kids") else ""
+    out.write(f"It may: {_plain(scopes)}{kids}\n")
+    where = ", ".join(f"{a}:{cred.port}" for a in lan_addresses()) or f"this computer, port {cred.port}"
+    out.write(f"The server: {where}\n")
+    out.write(f"Its key: {server_identity.pin_text(cred.pin)}\n")
+
+
+# -- the command -----------------------------------------------------------------------------
+
+def _parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="dopeiptvctl",
+                                description="The dopeIPTV home server's API, on its own computer.")
+    p.add_argument("--json", action="store_true", help="print the API's own answer")
+    sub = p.add_subparsers(dest="command", required=True)
+    sub.add_parser("status", help="tuners, what is watched, recordings, the disk")
+    dev = sub.add_parser("devices", help="the paired devices; revoke one")
+    dev.add_argument("action", nargs="?", choices=("list", "revoke"), default="list")
+    dev.add_argument("id", nargs="?", help="the device to revoke")
+    pair = sub.add_parser("pair", help="a code to pair a device with")
+    pair.add_argument("action", choices=("new",))
+    pair.add_argument("--scope", choices=("watch", "record", "admin"), default="watch")
+    pair.add_argument("--kids", action="store_true", help="a child's device: watch alone, "
+                                                          "nothing for adults, no recordings")
+    return p
+
+
+def run(args: argparse.Namespace, cred: Credential, out: IO[str]) -> int:
+    if args.command == "status":
+        st = _ok(*call(cred, "GET", "/api/v1/status"), 200)
+        if args.json:
+            out.write(json.dumps(st, indent=2) + "\n")
+        else:
+            show_status(st, out)
+    elif args.command == "devices" and args.action == "revoke":
+        if not args.id or not re.fullmatch(r"d_[0-9a-f]{16}", args.id):
+            raise CtlError("Name the device to revoke by its ID (dopeiptvctl devices).")
+        _ok(*call(cred, "DELETE", f"/api/v1/devices/{args.id}"), 204)
+        out.write(f"Revoked {args.id}: its token opens nothing from now on.\n")
+    elif args.command == "devices":
+        items: list[Any] = []
+        cursor: Any = ""
+        for _ in range(20):
+            page = _ok(*call(cred, "GET", "/api/v1/devices?limit=500"
+                                           + (f"&cursor={cursor}" if cursor else "")), 200)
+            if not isinstance(page, dict):
+                break
+            items += [d for d in page.get("items") or [] if isinstance(d, dict)]
+            cursor = page.get("next")
+            if not isinstance(cursor, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", cursor):
+                break
+        doc = {"items": items}
+        if args.json:
+            out.write(json.dumps(doc, indent=2) + "\n")
+        else:
+            show_devices(doc, out)
+    elif args.command == "pair":
+        made = _ok(*call(cred, "POST", "/api/v1/pairings",
+                         {"scopes": ["watch" if args.kids else args.scope], "kids": args.kids}),
+                   201)
+        if args.json:
+            out.write(json.dumps(made, indent=2) + "\n")
+        else:
+            show_pairing(made, cred, out)
+    return 0
+
+
+def main(argv: list[str] | None = None, folder: str | None = None,
+         out: IO[str] | None = None, err: IO[str] | None = None) -> int:
+    out = out or sys.stdout or open(os.devnull, "w")
+    err = err or sys.stderr or out
+    args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
+    try:
+        where = folder or settings_folder()
+        return run(args, read_credential(where), out)
+    except CtlError as e:
+        err.write(f"dopeiptvctl: {e}\n")
+        return e.status
+    except server_identity.IdentityError as e:
+        err.write(f"dopeiptvctl: the server's folder cannot be found ({e})\n")
+        return 2

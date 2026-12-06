@@ -441,6 +441,7 @@ WAYS_OUT = {"create_connection", "getaddrinfo", "gethostbyname", "urlopen", "bui
 #: and why it reaches only this computer or the home network.
 OWN_WAYS_OUT = {
     "core/conn_test.py": ("host_refusal", "Test connection: the source's host asked first"),
+    "ctl.py": (None, "dopeiptvctl: the home server's API on this computer, by 127.0.0.1 alone"),
     "core/dest_guard.py": ("refusal", "a redirect's target looked up only once offline mode "
                                       "let it on; check_peer judges every connection"),
     "core/discord_rpc.py": (None, "Discord's own socket on this computer"),

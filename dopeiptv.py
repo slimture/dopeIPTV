@@ -23,9 +23,15 @@ if sys.argv[1:2] == ["--build-files"]:
 # its argument on Windows) and must never be read as an option below - nor
 # by Qt (dopeiptv/core/commands.py, own_arguments). No link starts server
 # mode.
-from dopeiptv.core.commands import own_arguments, without_window
+from dopeiptv.core.commands import ctl_arguments, own_arguments, without_window
 
 sys.argv[1:] = own_arguments(sys.argv[1:])
+
+# dopeiptvctl as the app's own command (dopeiptv/ctl.py): the home server's
+# API from this computer's terminal - no window, no player, nothing heavy.
+if ctl_arguments(sys.argv[1:]) is not None:
+    from dopeiptv.ctl import main as ctl_main
+    sys.exit(ctl_main(ctl_arguments(sys.argv[1:])))
 
 # Optionally re-exec with a custom memory allocator (jemalloc/mimalloc)
 # preloaded, before anything heavy is imported. Strict no-op unless a library

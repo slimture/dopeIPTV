@@ -46,10 +46,15 @@ ENV HOME=/config \
     QT_QPA_PLATFORM=offscreen \
     DOPEIPTV_RECORDINGS=/recordings
 
+# dopeiptvctl, the server's API from inside the container (dopeiptv/ctl.py):
+# docker exec dopeiptv dopeiptvctl pair new
+RUN printf '#!/bin/sh\nexec /opt/dopeiptv/dopeiptv --ctl "$@"\n' > /usr/local/bin/dopeiptvctl \
+ && chmod 0755 /usr/local/bin/dopeiptvctl
+
 USER dopeiptv
 VOLUME ["/config", "/cache", "/recordings"]
 # The server's own port (services/home_server.py DEFAULT_PORT) and the
 # HDHomeRun discovery Plex, Jellyfin and Emby look for (core/hdhr.py).
-EXPOSE 3675/tcp 65001/udp
+EXPOSE 3675/tcp 3676/tcp 65001/udp
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/bin/tini", "--", "/opt/dopeiptv/dopeiptv", "--server"]

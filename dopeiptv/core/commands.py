@@ -75,6 +75,17 @@ def own_arguments(argv: list[str]) -> list[str]:
 WITHOUT_WINDOW = ("--server", "--pair", "--restore", "--sync-review")
 
 
+#: dopeiptvctl as the app's own command (dopeiptv/ctl.py), where no
+#: ``dopeiptvctl`` is installed: ``dopeiptv --ctl status``. Only first.
+CTL = "--ctl"
+
+
+def ctl_arguments(argv: list[str]) -> list[str] | None:
+    """dopeiptvctl's arguments when *argv* - the person's own, as
+    own_arguments leaves it - starts with ``--ctl``; else None."""
+    return list(argv[1:]) if argv[:1] == [CTL] else None
+
+
 def without_window(argv: list[str]) -> bool:
     """Whether *argv* - the person's own, as own_arguments leaves it - asks
     for a start without a window."""

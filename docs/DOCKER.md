@@ -115,9 +115,28 @@ computer:
 - the server lets in the devices of your home network by the networks the
   machine itself is on - inside Docker's own network it sees only that one.
 
-On Docker's bridge network, publish the port (`-p 3675:3675`) and type the
-tuner's address into Plex or Jellyfin by hand; devices are then let in by
-their token alone.
+On Docker's bridge network, publish the ports (`-p 3675:3675 -p 3676:3676`)
+and type the tuner's address into Plex or Jellyfin by hand; devices are then
+let in by their token alone.
+
+## Paired devices: the API on port 3676
+
+Beside the tuner the server runs its API for the apps that pair with it -
+https on port 3676, its own key, a token per device
+(`docs/design/server-api.md`). A device pairs with a code made inside the
+container:
+
+```sh
+docker exec dopeiptv dopeiptvctl pair new            # --scope record|admin, --kids
+docker exec dopeiptv dopeiptvctl devices             # devices revoke <ID>
+docker exec dopeiptv dopeiptvctl status
+```
+
+The code works once, for ten minutes; the server's page shows one only when
+it is opened on the server's own computer, never over the network. Its key
+and certificate are in `/config/dopeiptv/server-tls/` and never in a backup:
+after a move without `/config` every device pairs again. Start with
+`--no-api` (after the image's name) to leave the port closed.
 
 Never forward the server's port from the internet. To watch away from home,
 reach the home network over a VPN - WireGuard on the router or Tailscale -
