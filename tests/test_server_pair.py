@@ -108,8 +108,15 @@ def test_revoked_or_replaced_its_old_token_opens_nothing():
 
 def test_a_kids_device_is_never_more_than_watch():
     store = sd.DeviceStore(FakeSettings())
-    dev, _t = store.add("Kids' TV", "android-tv", ["admin"], kids=True)
+    dev, _t = store.add("Kids' TV", "android-tv", ["admin"], kids=True, profile="k1d5a0b1")
     assert dev.scopes == ("watch",) and dev.kids and not dev.may("record")
+    assert dev.profile == "k1d5a0b1" and dev.public()["profile"] == "k1d5a0b1"
+    for bad in ("", "../x", "x" * 40):
+        with pytest.raises(ValueError):
+            store.add("Kids' TV", "android-tv", ["watch"], kids=True, profile=bad)
+    grown, _t = store.add("TV", "android-tv", ["watch"], profile="k1d5a0b1")
+    assert grown.profile == "", "only a kids device belongs to a profile"
+    assert store.get(store.new_token_for(dev.id) and dev.id).profile == "k1d5a0b1"
     stored = json.loads(store.settings.values[sd.K_DEVICES])
     stored[0]["scopes"] = ["admin"]
     assert sd.parse_devices(json.dumps(stored))[0].scopes == ("watch",)

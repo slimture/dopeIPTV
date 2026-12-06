@@ -7,7 +7,11 @@ synced, never in a backup): ``id`` (``d_`` and 16 hex digits from
 ``secrets``), ``name`` (what the device said, at most NAME_MAX characters,
 control and format characters taken out - always shown as plain text),
 ``kind`` (KINDS), ``scopes``, ``kids``, ``token_sha256``, ``created`` and
-``seen`` - the *day* it last asked, nothing finer, and no address.
+``seen`` - the *day* it last asked, nothing finer, and no address - and,
+for a kids device, ``profile``: the kids profile it belongs to
+(core/profiles.py), whose "Only what a grown-up allows" its lineup takes
+(services/server_api.py); a kids device without one, or whose profile is
+gone, gets nothing.
 
 The token: 32 bytes from ``secrets``, handed to the device once as
 ``dpt1_<base64url>`` (48 characters: the prefix lets a secret scanner find
@@ -34,7 +38,7 @@ import secrets
 import threading
 import time
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Callable
 
@@ -52,6 +56,8 @@ _TOKEN = re.compile(r"dpt1_[A-Za-z0-9_-]{43}")
 _ID = re.compile(r"d_[0-9a-f]{16}")
 _HASH = re.compile(r"[0-9a-f]{64}")
 _DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+#: A profile's id as core/profiles makes them (and "me").
+_PROFILE = re.compile(r"[A-Za-z0-9_-]{1,32}")
 NAME_MAX = 64
 #: Devices a server keeps; one more is refused (``Full``).
 MAX_DEVICES = 64
@@ -137,6 +143,8 @@ class Device:
     token_sha256: str
     created: int
     seen: str = ""
+    #: A kids device's kids profile (its id); "" for any other device.
+    profile: str = ""
     #: The one this computer's dopeiptvctl holds (services/server_api.py):
     #: never stored, never listed.
     local: bool = field(default=False, compare=False)
@@ -145,12 +153,13 @@ class Device:
         """What a client is told of it - never its token's hash."""
         return {"id": self.id, "name": self.name, "kind": self.kind,
                 "scopes": list(self.scopes), "kids": self.kids, "created": self.created,
-                "seen": self.seen or None}
+                "seen": self.seen or None, "profile": self.profile or None}
 
     def stored(self) -> dict[str, Any]:
         return {"id": self.id, "name": self.name, "kind": self.kind,
                 "scopes": list(self.scopes), "kids": self.kids,
-                "token_sha256": self.token_sha256, "created": self.created, "seen": self.seen}
+                "token_sha256": self.token_sha256, "created": self.created, "seen": self.seen,
+                "profile": self.profile}
 
     def may(self, need: str) -> bool:
         return allows(self.scopes, need)
@@ -175,8 +184,10 @@ def parse_one(obj: Any) -> Device | None:
     created = num.whole(obj.get("created"), 0, lo=0, hi=_TIME_MAX)
     seen = obj.get("seen")
     seen = seen if isinstance(seen, str) and _DAY.fullmatch(seen) else ""
+    profile = obj.get("profile")
+    profile = profile if kids and isinstance(profile, str) and _PROFILE.fullmatch(profile) else ""
     return Device(did, name or "Device", clean_kind(obj.get("kind")), scopes, kids, digest,
-                  created, seen)
+                  created, seen, profile)
 
 
 def parse_devices(raw: Any) -> list[Device]:
@@ -259,12 +270,16 @@ class DeviceStore:
             pass
         self._raw, self._list = (raw if raw else self.settings.value(K_DEVICES, "")), list(devices)
 
-    def add(self, name: Any, kind: Any, scopes: Any, kids: bool = False) -> tuple[Device, str]:
-        """A device paired: (its record, its token - handed out once).
-        ValueError for no scope; Full when the server keeps MAX_DEVICES."""
+    def add(self, name: Any, kind: Any, scopes: Any, kids: bool = False,
+            profile: str = "") -> tuple[Device, str]:
+        """A device paired: (its record, its token - handed out once). A kids
+        device names its kids *profile*. ValueError for no scope, or a kids
+        device without a profile; Full when the server keeps MAX_DEVICES."""
         sc = clean_scopes(scopes)
         if kids:
             sc = ("watch",) if any(s in LADDER for s in sc) else ()
+            if not (isinstance(profile, str) and _PROFILE.fullmatch(profile)):
+                raise ValueError("a kids device belongs to a kids profile")
         if not sc:
             raise ValueError("no scope")
         with self.lock:
@@ -277,7 +292,8 @@ class DeviceStore:
                 did = "d_" + secrets.token_hex(8)
             token = new_token()
             dev = Device(did, clean_name(name, "Device"), clean_kind(kind), sc, bool(kids),
-                         token_hash(token), int(self.clock()), today(self.clock))
+                         token_hash(token), int(self.clock()), today(self.clock),
+                         profile if kids else "")
             self._write(have + [dev])
         return dev, token
 
@@ -297,8 +313,7 @@ class DeviceStore:
             for i, d in enumerate(have):
                 if d.id == did:
                     token = new_token()
-                    have[i] = Device(d.id, d.name, d.kind, d.scopes, d.kids, token_hash(token),
-                                     d.created, d.seen)
+                    have[i] = replace(d, token_sha256=token_hash(token))
                     self._write(have)
                     return token
         return None
@@ -310,7 +325,6 @@ class DeviceStore:
             have = self.devices()
             for i, d in enumerate(have):
                 if d.id == did and d.seen != day:
-                    have[i] = Device(d.id, d.name, d.kind, d.scopes, d.kids, d.token_sha256,
-                                     d.created, day)
+                    have[i] = replace(d, seen=day)
                     self._write(have)
                     return

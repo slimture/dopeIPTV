@@ -165,6 +165,8 @@ class Offer:
     k_device: bytes
     k_server: bytes
     wrong: int = 0
+    #: A kids device's kids profile (its id).
+    profile: str = ""
 
     def left(self, now: float) -> int:
         return max(0, int(self.expires - now))
@@ -190,12 +192,14 @@ class Pairing:
         self._lock = threading.Lock()
         self._offer: Offer | None = None
 
-    def new(self, scopes: tuple[str, ...], kids: bool = False) -> Offer:
-        """A new code for a device with *scopes* (and *kids*) - the one
-        before ends. Slow (ROUNDS of PBKDF2): never the window's thread."""
+    def new(self, scopes: tuple[str, ...], kids: bool = False, profile: str = "") -> Offer:
+        """A new code for a device with *scopes* (and *kids*, of the kids
+        *profile*) - the one before ends. Slow (ROUNDS of PBKDF2): never the
+        window's thread."""
         code = new_code()
         k_device, k_server = keys(code, self.sid, self.rounds)
-        offer = Offer(code, tuple(scopes), bool(kids), self.clock() + self.ttl, k_device, k_server)
+        offer = Offer(code, tuple(scopes), bool(kids), self.clock() + self.ttl, k_device, k_server,
+                      profile=profile if kids else "")
         with self._lock:
             self._offer = offer
         return offer

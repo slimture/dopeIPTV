@@ -29,6 +29,9 @@ from dopeiptv.services import server_api as sa
 
 SID = "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6"
 TOKEN = "tok-" + "x" * 20
+#: The household's profiles: a grown-up's and a kids profile.
+KIDS_ID = "k1d5a0b1"
+PROFILES = [{"id": "me", "name": "Me"}, {"id": KIDS_ID, "name": "Lisa", "kids": True}]
 ADMIN = "adm-" + "y" * 20
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -120,6 +123,7 @@ def served(tmp_path):
                          guide_path=lambda pid: str(tmp_path / f"epg_{pid}.xml"))
     home.start()
     settings = FakeSettings()
+    settings.values["profiles_list"] = json.dumps(PROFILES)
     store = sd.DeviceStore(settings)
     api = sa.ApiServer(home, store, SID, str(tmp_path / "server-tls"), port=0, bind="127.0.0.1",
                        rounds=1000)
@@ -168,8 +172,9 @@ class Client:
             conn.close()
 
 
-def _pair(api, scope="watch", kids=False, name="TV", kind="apple-tv"):
-    offer = api.new_pairing((scope,), kids, by="a test")
+def _pair(api, scope="watch", kids=False, name="TV", kind="apple-tv", profile=""):
+    offer = api.new_pairing((scope,), kids, by="a test",
+                            profile=profile or (KIDS_ID if kids else ""))
     c = Client(api)
     c.call("GET", "/api/v1/info")
     body, k_server, n_d = sp.device_request(offer.code, bytes.fromhex(api.sid), c.last_pin,
@@ -818,3 +823,78 @@ def test_in_a_container_the_page_names_dopeiptvctl_through_docker_exec(served, m
     status, state = _page(home, "GET")
     assert status == 200 and not state["here"] and "code" not in state
     assert state["command"] == "docker exec dopeiptv dopeiptvctl pair new"
+
+
+# -- a kids device belongs to a kids profile ---------------------------------------------------
+
+def _profiles(settings, **lisa):
+    settings.values["profiles_list"] = json.dumps(
+        [{"id": "me", "name": "Me"}, {"id": KIDS_ID, "name": "Lisa", "kids": True, **lisa}])
+
+
+def test_a_kids_device_takes_its_kids_profile_s_allowed_list(served):
+    home, api, _host, settings = served
+    kids, did = _pair(api, "watch", kids=True)
+    c = Client(api, kids)
+    assert api.store.get(did).profile == KIDS_ID
+    assert c.call("GET", "/api/v1/devices/self")[2]["profile"] == KIDS_ID
+    assert {ch["name"] for ch in c.call("GET", "/api/v1/channels")[2]["items"]} == \
+        {"One", "Two", "Three"}
+    # "Only what a grown-up allows": nothing of the source chosen - nothing.
+    _profiles(settings, only_allowed=True, allowed={"p1": {"vod": ["1"]}})
+    assert c.call("GET", "/api/v1/channels")[2]["items"] == []
+    assert c.call("GET", "/api/v1/categories?source=p1")[2]["items"] == []
+    _profiles(settings, only_allowed=True, allowed={"p1": {"live": ["1", "3"]}})
+    assert {ch["name"] for ch in c.call("GET", "/api/v1/channels")[2]["items"]} == \
+        {"One", "Two", "Three"}, "category 3 is for adults: the kids rules still hold"
+    _profiles(settings, only_allowed=False, allowed={"p1": {"live": []}})
+    assert len(c.call("GET", "/api/v1/channels")[2]["items"]) == 3
+    grown, _g = _pair(api, "watch")
+    assert len(Client(api, grown).call("GET", "/api/v1/channels")[2]["items"]) == 4
+
+
+def test_a_kids_device_whose_profile_is_gone_gets_nothing(served):
+    home, api, _host, settings = served
+    kids, _did = _pair(api, "watch", kids=True)
+    c = Client(api, kids)
+    assert c.call("GET", "/api/v1/channels")[2]["items"]
+    settings.values["profiles_list"] = json.dumps([{"id": KIDS_ID, "name": "Lisa"}])
+    assert c.call("GET", "/api/v1/channels")[2]["items"] == [], "no longer a kid's: nothing"
+    settings.values["profiles_list"] = json.dumps([{"id": "me", "name": "Me"}])
+    assert c.call("GET", "/api/v1/channels")[2]["items"] == []
+    assert c.call("GET", "/api/v1/categories?source=p1")[2]["items"] == []
+    # A kids device kept from before a profile was named: nothing either.
+    raw = json.loads(settings.values[sd.K_DEVICES])
+    for d in raw:
+        d["profile"] = ""
+    settings.values[sd.K_DEVICES] = json.dumps(raw)
+    _profiles(settings)
+    assert c.call("GET", "/api/v1/channels")[2]["items"] == []
+
+
+def test_pairing_a_kids_device_names_a_kids_profile(served):
+    _home, api, _host, settings = served
+    admin, _a = _pair(api, "admin")
+    a = Client(api, admin)
+    assert a.call("GET", "/api/v1/profiles")[2] == {"items": [{"id": KIDS_ID, "name": "Lisa"}]}
+    watch, _w = _pair(api, "watch")
+    assert Client(api, watch).call("GET", "/api/v1/profiles")[0] == 403
+    for bad in ({"scopes": ["watch"], "kids": True}, {"scopes": ["watch"], "kids": True,
+                                                       "profile": "me"},
+                {"scopes": ["watch"], "kids": True, "profile": "nope"},
+                {"scopes": ["watch"], "kids": True, "profile": 5}):
+        status, _h, err = a.call("POST", "/api/v1/pairings", bad)
+        assert status == 422 and err["error"]["field"] == "profile", bad
+    status, _h, made = a.call("POST", "/api/v1/pairings",
+                              {"scopes": ["admin"], "kids": True, "profile": KIDS_ID})
+    assert status == 201 and made["profile"] == KIDS_ID and made["scopes"] == ["watch"]
+    assert api.pairing.live().profile == KIDS_ID
+    with pytest.raises(ValueError):
+        api.new_pairing(("watch",), True, by="a test", profile="me")
+    # The page, on loopback: the household's kids profiles, and a kids code
+    # names one.
+    status, state = _page(_home, "GET")
+    assert state["profiles"] == [{"id": KIDS_ID, "name": "Lisa"}]
+    assert _page(_home, "POST", {"scope": "watch", "kids": True})[0] == 400
+    status, state = _page(_home, "POST", {"scope": "watch", "kids": True, "profile": KIDS_ID})
+    assert status == 200 and state["kids"] and api.pairing.live().profile == KIDS_ID

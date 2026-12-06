@@ -3620,5 +3620,7 @@
   "srv_pair_new": "Onyesha msimbo",
   "srv_pair_end": "Maliza",
   "srv_pair_left": "Halali kwa {time}",
-  "srv_pair_elsewhere": "Msimbo huonyeshwa tu kwenye ukurasa huu ukifunguliwa kupitia localhost (127.0.0.1) kwenye kompyuta ya seva yenyewe: ukurasa huu ni http isiyosimbwa, na mtu atakayesoma msimbo njiani angeweza kuoanisha badala ya kifaa. Kwenye kompyuta hiyo, endesha hiki:"
+  "srv_pair_elsewhere": "Msimbo huonyeshwa tu kwenye ukurasa huu ukifunguliwa kupitia localhost (127.0.0.1) kwenye kompyuta ya seva yenyewe: ukurasa huu ni http isiyosimbwa, na mtu atakayesoma msimbo njiani angeweza kuoanisha badala ya kifaa. Kwenye kompyuta hiyo, endesha hiki:",
+  "srv_pair_profile": "Wasifu wa mtoto",
+  "srv_pair_no_kids": "Bado hakuna wasifu wa mtoto - kifaa cha mtoto ni cha mmoja wao: uunde katika dopeIPTV chini ya Mipangilio › Wasifu."
 }

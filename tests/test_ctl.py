@@ -52,9 +52,17 @@ def test_pair_new_makes_a_code_a_device_pairs_with(served):  # noqa: F811
     offer = api.pairing.live()
     assert offer is not None and offer.code == shown and offer.scopes == ("record",)
     assert "within 10 minutes" in out and api.identity.pin_text in out
-    code, out, _e = _run(api, "--json", "pair", "new", "--scope", "admin", "--kids")
+    code, _o, err = _run(api, "pair", "new", "--kids")
+    assert code == 2 and "--profile" in err and "Lisa" in err
+    code, _o, err = _run(api, "pair", "new", "--kids", "--profile", "Nobody")
+    assert code == 2 and "No kids profile is called Nobody" in err
+    code, out, _e = _run(api, "pair", "new", "--kids", "--profile", "lisa")
+    assert code == 0 and "the kids profile Lisa's" in out
+    code, out, _e = _run(api, "--json", "pair", "new", "--scope", "admin", "--kids",
+                         "--profile", "Lisa")
     made = json.loads(out)
-    assert made["scopes"] == ["watch"] and made["kids"] is True
+    assert made["scopes"] == ["watch"] and made["kids"] is True and made["profile"] == "k1d5a0b1"
+    assert api.pairing.live().profile == "k1d5a0b1"
     assert api.pairing.live().code == made["code"], "one code at a time: the new one"
     assert sp.raw_code(made["code"])
 

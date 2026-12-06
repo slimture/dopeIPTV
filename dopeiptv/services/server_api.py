@@ -398,9 +398,30 @@ class ApiServer:
         log.info("server API: %s refused - %s", who[:64], text)
 
     # -- pairing ---------------------------------------------------------------------------
-    def new_pairing(self, scopes: tuple[str, ...], kids: bool, by: str) -> sp.Offer:
-        """A new pairing code (the one before ends). Slow: PBKDF2."""
-        offer = self.pairing.new(("watch",) if kids else scopes, kids)
+    def kids_profiles(self) -> list[Any]:
+        """The household's kids profiles (core/profiles.py), as its settings
+        have them now: what a kids device belongs to."""
+        from ..core.profiles import ProfileStore
+        with self.store.lock:
+            try:
+                self.store.settings.sync()
+            except Exception:  # noqa: BLE001 - a store of a test's has none
+                pass
+            store = ProfileStore(self.store.settings)
+        return [p for p in store.profiles() if p.kids]
+
+    def kids_profile(self, pid: str) -> Any:
+        """The kids profile *pid*, or None - gone, or no longer for a kid."""
+        return next((p for p in self.kids_profiles() if p.id == pid), None) if pid else None
+
+    def new_pairing(self, scopes: tuple[str, ...], kids: bool, by: str,
+                    profile: str = "") -> sp.Offer:
+        """A new pairing code (the one before ends). Slow: PBKDF2. A kids
+        device's names the kids *profile* it belongs to - ValueError for
+        none or one that is not the household's kids profile."""
+        if kids and self.kids_profile(profile) is None:
+            raise ValueError("a kids device belongs to one of the household's kids profiles")
+        offer = self.pairing.new(("watch",) if kids else scopes, kids, profile)
         log.info("server: a pairing code made by %s (%s%s), %d min", by, ", ".join(offer.scopes),
                  ", kids" if kids else "", sp.TTL // 60)
         return offer
@@ -427,8 +448,8 @@ class ApiServer:
             raise ApiError(401, "pair_refused", "the proof did not check out")
         try:
             dev, token = self.store.add(device.get("name"), device.get("kind"), offer.scopes,
-                                        offer.kids)
-        except sd.Full as e:
+                                        offer.kids, offer.profile)
+        except (sd.Full, ValueError) as e:
             raise ApiError(409, "conflict", str(e)) from e
         register_secrets(token)
         n_s = secrets.token_bytes(sp.NONCE_LEN)
@@ -441,8 +462,19 @@ class ApiServer:
 
     # -- what is served --------------------------------------------------------------------
     def lineup_for(self, dev: sd.Device) -> list[Any]:
+        """What *dev* is served: the tuner's lineup; for a kids device the
+        kids rules and its kids profile's "Only what a grown-up allows" on
+        top - nothing at all once that profile is gone (or no longer a
+        kid's)."""
         chans = self.home.lineup()
-        return kids_lineup(chans) if dev.kids else list(chans)
+        if not dev.kids:
+            return list(chans)
+        profile = self.kids_profile(dev.profile)
+        if profile is None:
+            return []
+        return [c for c in kids_lineup(chans)
+                if (allowed := profile.allowed_for(c.source, "live")) is None
+                or c.category in allowed]
 
     def info(self, dev: sd.Device | None) -> dict[str, Any]:
         out: dict[str, Any] = {"server": {"id": self.sid, "name": self.name}, "api": ["v1"],
@@ -896,9 +928,20 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
                     or scopes[0] not in sd.LADDER:
                 raise ApiError(422, "invalid", "scopes is one of watch, record, admin",
                                field="scopes")
-            offer = api.new_pairing((scopes[0],), kids, by=dev.name)
+            profile = body.get("profile", "")
+            if kids and (not isinstance(profile, str) or api.kids_profile(profile) is None):
+                raise ApiError(422, "invalid", "a kids device names one of the household's kids "
+                               "profiles (GET /api/v1/profiles)", field="profile")
+            offer = api.new_pairing((scopes[0],), kids, by=dev.name,
+                                    profile=profile if kids else "")
             self._send(201, {"code": offer.code, "expires": int(offer.expires),
-                             "scopes": list(offer.scopes), "kids": offer.kids})
+                             "scopes": list(offer.scopes), "kids": offer.kids,
+                             "profile": offer.profile or None})
+        elif route == "profiles":
+            self._only(method, "GET")
+            self._need(dev, "admin")
+            self._send(200, {"items": [{"id": p.id, "name": p.name}
+                                       for p in api.kids_profiles()]})
         elif route == "devices":
             self._only(method, "GET")
             self._need(dev, "admin")

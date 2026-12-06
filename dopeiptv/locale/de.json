@@ -3620,5 +3620,7 @@
   "srv_pair_new": "Code zeigen",
   "srv_pair_end": "Beenden",
   "srv_pair_left": "Gültig für {time}",
-  "srv_pair_elsewhere": "Ein Code erscheint nur auf dieser Seite, wenn sie über localhost (127.0.0.1) auf dem Computer des Servers selbst geöffnet ist: Diese Seite ist unverschlüsseltes http, und wer einen Code unterwegs mitliest, könnte sich an Stelle des Geräts koppeln. Führe auf diesem Computer Folgendes aus:"
+  "srv_pair_elsewhere": "Ein Code erscheint nur auf dieser Seite, wenn sie über localhost (127.0.0.1) auf dem Computer des Servers selbst geöffnet ist: Diese Seite ist unverschlüsseltes http, und wer einen Code unterwegs mitliest, könnte sich an Stelle des Geräts koppeln. Führe auf diesem Computer Folgendes aus:",
+  "srv_pair_profile": "Kinderprofil",
+  "srv_pair_no_kids": "Noch kein Kinderprofil – das Gerät eines Kindes gehört zu einem: Lege es in dopeIPTV unter Einstellungen › Profile an."
 }

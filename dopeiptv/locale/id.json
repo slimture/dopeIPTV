@@ -3620,5 +3620,7 @@
   "srv_pair_new": "Tampilkan kode",
   "srv_pair_end": "Akhiri",
   "srv_pair_left": "Berlaku {time}",
-  "srv_pair_elsewhere": "Kode hanya ditampilkan di halaman ini jika dibuka lewat localhost (127.0.0.1) di komputer server itu sendiri: halaman ini http tanpa enkripsi, dan orang yang membaca kode di jalan bisa berpasangan menggantikan perangkat. Di komputer itu, jalankan ini:"
+  "srv_pair_elsewhere": "Kode hanya ditampilkan di halaman ini jika dibuka lewat localhost (127.0.0.1) di komputer server itu sendiri: halaman ini http tanpa enkripsi, dan orang yang membaca kode di jalan bisa berpasangan menggantikan perangkat. Di komputer itu, jalankan ini:",
+  "srv_pair_profile": "Profil anak",
+  "srv_pair_no_kids": "Belum ada profil anak - perangkat anak termasuk dalam salah satunya: buat di dopeIPTV lewat Pengaturan › Profil."
 }

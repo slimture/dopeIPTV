@@ -3620,5 +3620,7 @@
   "srv_pair_new": "Kod göster",
   "srv_pair_end": "Bitir",
   "srv_pair_left": "{time} geçerli",
-  "srv_pair_elsewhere": "Kod yalnızca bu sayfa sunucunun kendi bilgisayarında localhost (127.0.0.1) üzerinden açıldığında gösterilir: bu sayfa şifresiz http'dir ve kodu yolda okuyan biri cihazın yerine eşleşebilir. O bilgisayarda şunu çalıştırın:"
+  "srv_pair_elsewhere": "Kod yalnızca bu sayfa sunucunun kendi bilgisayarında localhost (127.0.0.1) üzerinden açıldığında gösterilir: bu sayfa şifresiz http'dir ve kodu yolda okuyan biri cihazın yerine eşleşebilir. O bilgisayarda şunu çalıştırın:",
+  "srv_pair_profile": "Çocuk profili",
+  "srv_pair_no_kids": "Henüz çocuk profili yok - bir çocuğun cihazı bunlardan birine aittir: dopeIPTV'de Ayarlar › Profiller altında oluşturun."
 }

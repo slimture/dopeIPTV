@@ -3620,5 +3620,7 @@
   "srv_pair_new": "Hiện mã",
   "srv_pair_end": "Kết thúc",
   "srv_pair_left": "Còn hiệu lực {time}",
-  "srv_pair_elsewhere": "Mã chỉ hiện trên trang này khi trang được mở qua localhost (127.0.0.1) trên chính máy tính của máy chủ: trang này là http không mã hóa, và ai đọc được mã trên đường truyền có thể ghép nối thay cho thiết bị. Trên máy tính đó, hãy chạy lệnh này:"
+  "srv_pair_elsewhere": "Mã chỉ hiện trên trang này khi trang được mở qua localhost (127.0.0.1) trên chính máy tính của máy chủ: trang này là http không mã hóa, và ai đọc được mã trên đường truyền có thể ghép nối thay cho thiết bị. Trên máy tính đó, hãy chạy lệnh này:",
+  "srv_pair_profile": "Hồ sơ trẻ em",
+  "srv_pair_no_kids": "Chưa có hồ sơ trẻ em nào - thiết bị của trẻ thuộc về một hồ sơ: hãy tạo trong dopeIPTV ở Cài đặt › Hồ sơ."
 }

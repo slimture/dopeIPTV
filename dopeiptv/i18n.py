@@ -2102,6 +2102,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "srv_pair_kids": {"en": "A child's device - nothing for adults, no recordings"},
     "srv_pair_new": {"en": "Show a code"},
     "srv_pair_end": {"en": "End it"},
+    "srv_pair_profile": {"en": "Kids profile"},
+    "srv_pair_no_kids": {"en": "No kids profile yet - a child's device belongs to one: make it in dopeIPTV under Settings › Profiles."},
     "srv_pair_left": {"en": "Valid for {time}"},
     "srv_pair_elsewhere": {"en": "A code is shown only on this page opened by localhost (127.0.0.1) on the server's own computer: this page is plain http, and a code read on its way would let someone else pair in the device's place. On that computer, run this:"},
     "srv_minutes": {"en": "{n} min"},

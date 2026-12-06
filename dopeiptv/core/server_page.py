@@ -48,7 +48,7 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "srv_add_restore", "srv_sync_held", "srv_sync_held_one", "srv_pair_title",
          "srv_pair_hint", "srv_pair_scope", "srv_pair_watch", "srv_pair_record",
          "srv_pair_admin", "srv_pair_kids", "srv_pair_new", "srv_pair_end", "srv_pair_left",
-         "srv_pair_elsewhere")
+         "srv_pair_elsewhere", "srv_pair_profile", "srv_pair_no_kids")
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
@@ -116,8 +116,10 @@ _HTML = """<!doctype html>
       <div id="pairHere">
         <div class="row"><div class="what"><b id="lPairScope"></b></div>
           <select id="pairScope"><option value="watch" id="oWatch"></option><option value="record" id="oRecord"></option><option value="admin" id="oAdmin"></option></select></div>
-        <div class="row"><div class="what"><b id="lPairKids"></b></div>
+        <div class="row"><div class="what"><b id="lPairKids"></b><small id="lPairNoKids" hidden></small></div>
           <label class="check"><input type="checkbox" id="pairKids"></label></div>
+        <div class="row" id="pairProfileRow" hidden><div class="what"><b id="lPairProfile"></b></div>
+          <select id="pairProfile"></select></div>
         <div class="row" id="pairCodeRow" hidden><div class="what"><code class="code" id="pairCode" dir="ltr"></code><small id="pairLeft"></small></div>
           <button class="btn" id="pairEnd"></button></div>
         <div class="row end"><button class="btn primary" id="pairNew"></button></div>
@@ -374,6 +376,17 @@ function showPair(p) {
   $("pairHere").hidden = !p.here;
   $("pairElsewhere").hidden = !!p.here;
   $("cPairCmd").textContent = p.command || "";
+  // A kids device belongs to one of the household's kids profiles.
+  const profiles = p.profiles || [], sel = $("pairProfile"), was = sel.value;
+  sel.textContent = "";
+  for (const k of profiles) {
+    const o = el("option", "", k.name); o.value = k.id; sel.appendChild(o);
+  }
+  if (was) sel.value = was;
+  $("pairKids").disabled = !profiles.length;
+  if (!profiles.length) $("pairKids").checked = false;
+  $("lPairNoKids").hidden = profiles.length > 0;
+  kidsChanged();
   pair = p.code ? {code: p.code, until: Date.now() + p.left * 1000} : null;
   drawPair();
 }
@@ -387,9 +400,16 @@ function drawPair() {
     {time: Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")});
   if (!pairTimer) pairTimer = setInterval(drawPair, 1000);
 }
+function kidsChanged() {
+  const kids = $("pairKids").checked;
+  $("pairScope").disabled = kids;
+  $("pairProfileRow").hidden = !kids;
+}
 async function pairNew() {
   const kids = $("pairKids").checked;
-  try { showPair(await api("api/pair", {scope: kids ? "watch" : $("pairScope").value, kids: kids})); }
+  const body = {scope: kids ? "watch" : $("pairScope").value, kids: kids};
+  if (kids) body.profile = $("pairProfile").value;
+  try { showPair(await api("api/pair", body)); }
   catch (e) { banner(W.srv_offline); }
 }
 async function pairEnd() {
@@ -431,7 +451,8 @@ function init() {
   $("oRecord").textContent = W.srv_pair_record; $("oAdmin").textContent = W.srv_pair_admin;
   $("lPairKids").textContent = W.srv_pair_kids; $("pairNew").textContent = W.srv_pair_new;
   $("pairEnd").textContent = W.srv_pair_end; $("lPairElsewhere").textContent = W.srv_pair_elsewhere;
-  $("pairKids").addEventListener("change", () => { $("pairScope").disabled = $("pairKids").checked; });
+  $("lPairProfile").textContent = W.srv_pair_profile; $("lPairNoKids").textContent = W.srv_pair_no_kids;
+  $("pairKids").addEventListener("change", kidsChanged);
   $("pairNew").addEventListener("click", pairNew);
   $("pairEnd").addEventListener("click", pairEnd);
   api("api/pair").then(showPair).catch(() => {});

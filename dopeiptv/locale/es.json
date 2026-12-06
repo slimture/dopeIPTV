@@ -3620,5 +3620,7 @@
   "srv_pair_new": "Mostrar un código",
   "srv_pair_end": "Terminar",
   "srv_pair_left": "Válido durante {time}",
-  "srv_pair_elsewhere": "El código solo se muestra en esta página abierta mediante localhost (127.0.0.1) en el propio ordenador del servidor: esta página es http sin cifrar, y quien leyera el código por el camino podría emparejarse en lugar del dispositivo. En ese ordenador, ejecuta esto:"
+  "srv_pair_elsewhere": "El código solo se muestra en esta página abierta mediante localhost (127.0.0.1) en el propio ordenador del servidor: esta página es http sin cifrar, y quien leyera el código por el camino podría emparejarse en lugar del dispositivo. En ese ordenador, ejecuta esto:",
+  "srv_pair_profile": "Perfil infantil",
+  "srv_pair_no_kids": "Aún no hay ningún perfil infantil: el dispositivo de un niño pertenece a uno. Créalo en dopeIPTV, en Ajustes › Perfiles."
 }

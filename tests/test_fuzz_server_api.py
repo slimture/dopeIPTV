@@ -23,7 +23,7 @@ DEVICES = [{"id": "d_7f3a9c2e1b4d5a60", "name": "Living room Apple TV", "kind": 
             "created": 1767225600, "seen": "2026-12-06"},
            {"id": "d_0123456789abcdef", "name": "MacBook", "kind": "desktop",
             "scopes": ["admin"], "kids": True, "token_sha256": "ab" * 32, "created": 5,
-            "seen": ""}]
+            "seen": "", "profile": "k1d5a0b1"}]
 PAIR = {"nonce": sp.b64(bytes(range(32))), "proof": sp.b64(bytes(range(32, 64))),
         "device": {"name": "Living room Apple TV", "kind": "apple-tv"}}
 
@@ -38,6 +38,8 @@ def test_fuzz_the_stored_devices():
         for d in got:
             assert d.scopes and set(d.scopes) <= set(sd.SCOPES)
             assert not d.kids or d.scopes == ("watch",)
+            assert d.profile == "" or (d.kids and 0 < len(d.profile) <= 32
+                                       and d.profile.replace("-", "").replace("_", "").isalnum())
             assert 0 < len(d.name) <= sd.NAME_MAX and d.kind in sd.KINDS
             assert isinstance(d.created, int) and 0 <= d.created <= 10 ** 11
             json.dumps(d.public())

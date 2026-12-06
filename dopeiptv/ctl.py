@@ -276,7 +276,7 @@ def show_devices(page: Any, out: IO[str]) -> None:
         out.write("  ".join(v.ljust(w) for v, w in zip(r, widths, strict=True)).rstrip() + "\n")
 
 
-def show_pairing(made: Any, cred: Credential, out: IO[str]) -> None:
+def show_pairing(made: Any, cred: Credential, out: IO[str], profile: str = "") -> None:
     if not isinstance(made, dict) or not isinstance(made.get("code"), str):
         raise CtlError("The server's answer does not read.")
     from .core.remote_api import lan_addresses
@@ -286,6 +286,8 @@ def show_pairing(made: Any, cred: Credential, out: IO[str]) -> None:
     out.write(f"Type it on the device within 10 minutes (until {_when(made.get('expires'))}); "
               "it works once.\n")
     kids = " - a child's device" if made.get("kids") is True else ""
+    if kids and profile:
+        kids += f", the kids profile {_plain(profile)}'s"
     out.write(f"It may: {_plain(scopes)}{kids}\n")
     where = ", ".join(f"{a}:{cred.port}" for a in lan_addresses()) or f"this computer, port {cred.port}"
     out.write(f"The server: {where}\n")
@@ -308,7 +310,29 @@ def _parser() -> argparse.ArgumentParser:
     pair.add_argument("--scope", choices=("watch", "record", "admin"), default="watch")
     pair.add_argument("--kids", action="store_true", help="a child's device: watch alone, "
                                                           "nothing for adults, no recordings")
+    pair.add_argument("--profile", metavar="NAME",
+                      help="the kids profile a child's device belongs to (its name)")
     return p
+
+
+def _kids_profile(cred: Credential, given: str) -> tuple[str, str]:
+    """(id, name) of the household's kids profile *given* names - by its
+    name, any case, or its id. CtlError naming them for none or another."""
+    page = _ok(*call(cred, "GET", "/api/v1/profiles"), 200)
+    items = [p for p in _rows(_dict(page).get("items"))
+             if isinstance(p.get("id"), str) and isinstance(p.get("name"), str)]
+    names = ", ".join(_plain(p["name"]) for p in items)
+    if not items:
+        raise CtlError("A child's device belongs to a kids profile, and the household has none "
+                       "yet: make one in dopeIPTV under Settings > Profiles.")
+    if not given:
+        raise CtlError(f"A child's device belongs to a kids profile: name it with --profile "
+                       f"({names}).")
+    want = given.strip().casefold()
+    found = [p for p in items if p["id"] == given or p["name"].casefold() == want]
+    if len(found) != 1:
+        raise CtlError(f"No kids profile is called {_plain(given)} - the household's: {names}.")
+    return found[0]["id"], found[0]["name"]
 
 
 def run(args: argparse.Namespace, cred: Credential, out: IO[str]) -> int:
@@ -341,13 +365,16 @@ def run(args: argparse.Namespace, cred: Credential, out: IO[str]) -> int:
         else:
             show_devices(doc, out)
     elif args.command == "pair":
-        made = _ok(*call(cred, "POST", "/api/v1/pairings",
-                         {"scopes": ["watch" if args.kids else args.scope], "kids": args.kids}),
-                   201)
+        kids = bool(args.kids or args.profile)
+        body: dict[str, Any] = {"scopes": ["watch" if kids else args.scope], "kids": kids}
+        name = ""
+        if kids:
+            body["profile"], name = _kids_profile(cred, args.profile or "")
+        made = _ok(*call(cred, "POST", "/api/v1/pairings", body), 201)
         if args.json:
             out.write(json.dumps(made, indent=2) + "\n")
         else:
-            show_pairing(made, cred, out)
+            show_pairing(made, cred, out, name)
     return 0
 
 

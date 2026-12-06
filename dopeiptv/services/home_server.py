@@ -1289,13 +1289,18 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     if scope not in ("watch", "record", "admin") \
                             or not isinstance(body.get("kids", False), bool):
                         raise ValueError('"scope" is watch, record or admin; "kids" true or false')
-                    api.new_pairing((scope,), bool(body.get("kids")), by="the server's page")
+                    profile = body.get("profile", "")
+                    api.new_pairing((scope,), bool(body.get("kids")), by="the server's page",
+                                    profile=profile if isinstance(profile, str) else "")
             state: dict[str, Any] = {"running": api is not None, "here": here,
                                      "command": ctl_command("pair new")}
             offer = api.pairing.live() if api is not None and here else None
             if offer is not None:
                 state.update(code=offer.code, left=offer.left(time.time()),
                              scope=offer.scopes[0] if offer.scopes else "", kids=offer.kids)
+            if api is not None and here:
+                # Which kids profile a kids device belongs to.
+                state["profiles"] = [{"id": p.id, "name": p.name} for p in api.kids_profiles()]
             if api is not None:
                 state["port"] = api.port
             self._json(200, state)
