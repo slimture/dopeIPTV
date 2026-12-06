@@ -9,13 +9,17 @@ first, and that key opens nothing else):
 - ``/vod/<source>/m/<film id>.<ext>``
 - ``/vod/<source>/e/<series id>/<episode id>.<ext>``
 
-A title is served only from a source server mode serves, and only one its
-lists show - never one of a hidden or locked category, hidden by hand, or
-for adults unless server mode's "channels for adults" lets them out
-(services/share.kept_out's rule, the host's ``catalogue_filters``); an
-episode only of the series its address names (that series' episodes asked
-of the provider once and kept a while). Each read is a connection of its
-own to the account, counted with the restream's channels
+A title is served only when the export the key belongs to wrote it
+(core/strm_served.Served: the films and episodes in that export's
+manifests, by source, film id, series and episode id - a guessed id of
+another title is 404 before anything is asked of the provider, and a
+title a later export no longer holds stops being served); only from a
+source server mode serves, and only one its lists show - never one of a
+hidden or locked category, hidden by hand, or for adults unless server
+mode's "channels for adults" lets them out (services/share.kept_out's
+rule, the host's ``catalogue_filters``); an episode only while its series
+is shown so - nothing more asked of the provider for it. Each read is a
+connection of its own to the account, counted with the restream's channels
 (core/restream.Restreamer.hold): refused when the account's connections are
 taken, let go when the app's own viewing needs it. The provider's answer is
 handed on as it comes - a byte range asked passed on, its size and type
@@ -28,7 +32,6 @@ from __future__ import annotations
 import re
 import threading
 import time
-from collections import OrderedDict
 from typing import Any, Callable
 from urllib.parse import unquote, urlsplit
 
@@ -49,10 +52,8 @@ _BY_EXT = {"mp4": "video/mp4", "m4v": "video/mp4", "mkv": "video/x-matroska",
            "avi": "video/x-msvideo", "ts": "video/mp2t", "mov": "video/quicktime",
            "webm": "video/webm", "mpg": "video/mpeg", "mpeg": "video/mpeg",
            "wmv": "video/x-ms-wmv", "flv": "video/x-flv"}
-#: How long a source's films and series, and a series' episodes, are kept.
+#: How long a source's films and series lists are kept.
 LIST_TTL = 600.0
-#: The series whose episodes are kept at once.
-SERIES_KEPT = 64
 #: Bytes handed on at a time.
 CHUNK = 256 * 1024
 
@@ -116,7 +117,6 @@ class Catalogue:
         self._clock = clock
         self._lock = threading.Lock()
         self._lists: dict[tuple[str, str], tuple[float, dict[str, dict], dict[str, str]]] = {}
-        self._series: OrderedDict[tuple[str, str], tuple[float, dict[str, dict]]] = OrderedDict()
 
     def _rows(self, pid: str, mode: str) -> tuple[dict[str, dict], dict[str, str]]:
         key = (pid, mode)
@@ -157,39 +157,15 @@ class Catalogue:
             return None
         return row
 
-    def episode(self, pid: str, sid: str, eid: str) -> tuple[dict, dict] | None:
-        """Episode *eid* of series *sid* of source *pid* (the episode, its
-        series), the series as its lists show it, or None."""
+    def series(self, pid: str, sid: str) -> dict | None:
+        """Series *sid* of source *pid*, as its lists show it, or None. Its
+        episodes are not asked of the provider: which of them may be handed
+        out is what an export wrote (core/strm_served.Served)."""
         rows, names = self._rows(pid, "series")
-        series = rows.get(sid)
-        if series is None or not self._allowed(pid, "series", series, names, sid):
+        row = rows.get(sid)
+        if row is None or not self._allowed(pid, "series", row, names, sid):
             return None
-        episodes = self._episodes(pid, sid)
-        ep = episodes.get(eid)
-        return (ep, series) if ep is not None else None
-
-    def _episodes(self, pid: str, sid: str) -> dict[str, dict]:
-        key = (pid, sid)
-        with self._lock:
-            held = self._series.get(key)
-            if held is not None and self._clock() - held[0] < LIST_TTL:
-                self._series.move_to_end(key)
-                return held[1]
-        client = self._client_of(pid)
-        info = client.series_info(sid) if client is not None else {}
-        out: dict[str, dict] = {}
-        seasons = info.get("episodes") if isinstance(info, dict) else None
-        if isinstance(seasons, dict):
-            seasons = list(seasons.values())
-        for season in seasons if isinstance(seasons, list) else []:
-            for ep in season if isinstance(season, list) else []:
-                if isinstance(ep, dict) and _ID.fullmatch(_row_id(ep, "id")):
-                    out[_row_id(ep, "id")] = ep
-        with self._lock:
-            self._series[key] = (self._clock(), out)
-            while len(self._series) > SERIES_KEPT:
-                self._series.popitem(last=False)
-        return out
+        return row
 
 
 def address(base: str, token: str, pid: str, kind: str, ident: str, ext: str,
@@ -212,7 +188,8 @@ def address_of(client: Any, kind: str, ident: str, ext: str) -> str:
 
 def serve(handler: Any, server: Any, path: str, method: str, export: str = "") -> None:
     """Answer *path* (a /vod/ address; its key, export *export*'s, its Host
-    and that no web page asks, checked) on *handler*."""
+    and that no web page asks, checked) on *handler*: only a title that
+    export wrote (``server.strm_wrote``)."""
     from ..core import nerd, offline
     from ..core.dvr_ingest import _hard_close, open_for
     asked = parse(path)
@@ -221,9 +198,13 @@ def serve(handler: Any, server: Any, path: str, method: str, export: str = "") -
         handler._text(404, "no such title")
         return
     pid, kind, sid, ident, ext = asked
+    title = ("m", ident) if kind == "m" else ("e", sid, ident)
+    if not export or not server.strm_wrote(export, pid, title):
+        handler._text(404, "no such title")
+        return
     cat = server.vod
     try:
-        found = cat.film(pid, ident) if kind == "m" else cat.episode(pid, sid, ident)
+        found = cat.film(pid, ident) if kind == "m" else cat.series(pid, sid)
     except Exception as e:
         log.info("server: a title's list not read (%s)", type(e).__name__)
         handler._text(502, "the source's list could not be read")
@@ -231,7 +212,7 @@ def serve(handler: Any, server: Any, path: str, method: str, export: str = "") -
     if found is None:
         handler._text(404, "no such title")
         return
-    name = str((found.get("name") if kind == "m" else found[0].get("title")) or "")
+    name = str(found.get("name") or "")
     if method == "HEAD":
         handler.send_response(200)
         handler.send_header("Content-Type", _BY_EXT.get(ext, "application/octet-stream"))

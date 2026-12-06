@@ -89,6 +89,9 @@ class _WindowHost:
     def forget_strm(self) -> None:
         self.bridge.call("forget_strm", {})
 
+    def strm_titles_path(self) -> str:
+        return self.bridge.call("strm_titles_path", {})
+
     def app_session(self, pid: str, sid: str) -> Any:
         w = self.win
         p = getattr(w, "player", None)
@@ -562,6 +565,9 @@ class _ServerMixin:
             from ..core import strm_served
             strm_served.forget(self.settings)
             return None
+        if action == "strm_titles_path":
+            from ..core import strm_served
+            return strm_served.path_for(self.settings)
         if action == "catalogue_filters":
             from ..services.share import catalogue_filters
             return catalogue_filters(self.settings, pid, str(params.get("mode") or ""))

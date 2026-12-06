@@ -683,6 +683,8 @@ class HomeServer:
         from .vod_serve import Catalogue
         self.vod = Catalogue(self._client_of, self._catalogue_filters,
                              lambda: self.config.adult)
+        #: What the exports wrote (core/strm_served.Served), made on first use.
+        self._strm_served: Any = None
         self._httpd: _Server | None = None
         self._thread: threading.Thread | None = None
         self._udp: hdhr.Responder | None = None
@@ -1005,6 +1007,25 @@ class HomeServer:
             log.debug("server: the .strm files' keys not read (%s)", e)
             return {}
         return dict(got) if isinstance(got, dict) else {}
+
+    def strm_wrote(self, export: str, pid: str, title: tuple[str, ...]) -> bool:
+        """Whether export *export* wrote *title* of source *pid* - what the
+        exports wrote read from the host's file (core/strm_served.Served,
+        read again only once it changed); nothing from a host that cannot
+        say where it is."""
+        served = self._strm_served
+        if served is None:
+            from ..core import strm_served
+            where = getattr(self.host, "strm_titles_path", None)
+            try:
+                path = str(where() or "") if callable(where) else ""
+            except Exception:
+                log.debug("server: where the exports' titles are not known", exc_info=True)
+                return False
+            if not path:
+                return False
+            served = self._strm_served = strm_served.Served(path)
+        return served.wrote(export, pid, title)
 
     def forget_strm(self) -> None:
         """Server mode's page's "Forget the .strm files' key" (the host's)."""

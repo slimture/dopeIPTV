@@ -773,7 +773,7 @@ class Export:
             try:
                 self.saved(self._state)
             except Exception:
-                log.debug("strm: told of the manifest, the listener failed", exc_info=True)
+                log.info("strm: what the export wrote not kept for server mode", exc_info=True)
 
 
 def _ours(text: str) -> bool:

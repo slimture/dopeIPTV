@@ -364,7 +364,7 @@ class _StrmMixin:
         """Export *pl*'s films (*films*) and the series of *cats* into
         *folder*: the folder's key and round read on a worker, then the
         export on one - one request to the provider at a time."""
-        from ..core import strm_export
+        from ..core import strm_export, strm_served
         from ..services import vod_serve
         base = self._strm_base()
         pid = str(pl["id"])
@@ -406,16 +406,25 @@ class _StrmMixin:
                 job.finish()
                 return
             export_id, token = self._strm_key(held)
+            # What it writes is what server mode opens under its key
+            # (core/strm_served.py): the titles file beside the settings,
+            # written from the worker each time the folder's manifest is.
+            titles = strm_served.path_for(self.settings)
+            kept = set(strm_served.read_keys(self.settings)) | {export_id}
 
             def addr(kind: str, ident: str, ext: str, sid: str) -> str:
                 return vod_serve.address(base, token, pid, kind, ident, ext, sid)
+
+            def saved(state: dict[str, Any]) -> None:
+                strm_served.keep_titles(titles, export_id,
+                                        {p: k.titles() for p, k in state.items()}, kept)
 
             def work() -> Any:
                 from ..providers.client import make_client
                 client = make_client(pl)
                 export = strm_export.Export(folder, pid, client, addr, keep_of(client),
                                             films=films, cats=cats, progress=progress,
-                                            export=(export_id, token))
+                                            export=(export_id, token), saved=saved)
                 holder["export"] = export
                 self._strm_export_now = export
                 if holder.get("stop"):

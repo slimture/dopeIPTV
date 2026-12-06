@@ -133,6 +133,12 @@ class HeadlessHost:
         with self._lock:
             strm_served.forget(self.settings)
 
+    def strm_titles_path(self) -> str:
+        """Where what the .strm exports wrote is kept (core/strm_served.py)."""
+        from .core import strm_served
+        with self._lock:
+            return strm_served.path_for(self.settings)
+
     def app_use(self, pid: str) -> tuple[int, list[str]]:
         """The connections this computer's recordings hold to *pid*: the
         restream counts them before it opens one for a device."""

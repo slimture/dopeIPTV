@@ -125,7 +125,8 @@ dopeiptv/
                        episode a device reads counted with them (hold)
     strm_export.py     A source's films and series as .strm files for a media
                        server, pointing at server mode; its folder's manifest
-    strm_served.py     What the .strm files open: their own key, kept as its hash
+    strm_served.py     What the .strm files open: their own key, kept as its hash,
+                       and only the titles each export wrote
     hdhr.py            Server mode as an HDHomeRun tuner: discover, lineup,
                        device.xml, the UDP 65001 answer
     server_page.py     Server mode's page in a browser (HTML/CSS/JS in one, a
@@ -392,8 +393,9 @@ dopeiptv/
                        XMLTV (for the remote API and server mode)
     home_server.py     Server mode: the restream, the HDHomeRun API and
                        discovery, the playlist, the guide, the page and its API
-    vod_serve.py       Server mode's films and episodes for .strm files (/vod/),
-                       what the source's lists show, one connection each
+    vod_serve.py       Server mode's films and episodes for .strm files (/vod/):
+                       what an export wrote and the source's lists show, one
+                       connection each
     guide_keeper.py    Server mode's guides kept fresh, one source at a time
     server_recorder.py --server records what is scheduled while no window runs:
                        counted with the restream, a watched channel from its
