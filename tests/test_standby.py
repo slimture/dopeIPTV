@@ -239,9 +239,16 @@ def test_the_standby_server_ends_once_the_window_is_back():
     assert not life.ends(False, False, 5)
     assert not life.ends(True, True, 600), "it records: until that ends"
     assert life.ends(True, False, 700)
+    # The window that started it, still there - its question about the
+    # recordings unanswered, say: never, however long. It carries on to
+    # this server what it records once it does close.
     kept_open = standby.Lifetime(grace=120)
     assert not kept_open.ends(True, False, 0)
-    assert kept_open.ends(True, False, 130), "the window never closed"
+    assert not kept_open.ends(True, False, 130)
+    assert not kept_open.ends(True, False, 100_000)
+    assert not kept_open.ends(False, False, 100_010), "now it closed"
+    assert not kept_open.ends(True, False, 100_020), "back within the grace: from when it went"
+    assert kept_open.ends(True, False, 100_130)
 
     class Rec:
         def __init__(self):
@@ -255,7 +262,7 @@ def test_the_standby_server_ends_once_the_window_is_back():
     r, life = Rec(), standby.Lifetime()
     assert not headless.standby_look(r, life, lambda: 0)
     r.window = True
-    assert headless.standby_look(r, life, lambda: 10)
+    assert headless.standby_look(r, life, lambda: 10 + standby.Lifetime.GRACE_S)
     assert not headless.standby_look(None, standby.Lifetime())
 
 

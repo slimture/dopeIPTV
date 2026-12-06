@@ -100,10 +100,13 @@ def start(popen: Callable[..., Any] = subprocess.Popen,
 class Lifetime:
     """How long a ``--standby`` server lives (headless.py): it is the
     window's stand-in, never a server of its own. It ends once a window runs
-    again and it records nothing itself - or once that recording ends - and
-    when the window that started it never closed (the person kept it open)
-    within ``grace`` seconds, the same. Until no window has run, the one
-    that started it is still closing (``away``)."""
+    again and it records nothing itself - or once that recording ends -
+    but never while the window that started it is still there: until no
+    window has run (``away``), the one that runs is that one, closing - or
+    asking about its recordings, however long that goes unanswered - and
+    what it records is carried on to this server only as it closes. A
+    window that runs within ``grace`` seconds of that one going
+    (``gone_at``) is waited out to the end of them."""
 
     GRACE_S = 120.0
 
@@ -111,13 +114,16 @@ class Lifetime:
         self.grace = grace
         self.started: float | None = None
         self.away = False
+        #: When the presence of the window that started it went.
+        self.gone_at: float | None = None
 
     def ends(self, window: bool, recording: bool, now: float) -> bool:
         if self.started is None:
             self.started = now
         if not window:
-            self.away = True
+            if not self.away:
+                self.away, self.gone_at = True, now
             return False
-        if recording:
-            return False
-        return self.away or now - self.started >= self.grace
+        if not self.away or recording:
+            return False                # the one that started it, or it records
+        return now - (self.gone_at or 0.0) >= self.grace
