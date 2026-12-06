@@ -17,6 +17,7 @@ import time
 from ..providers.client import b64, epg_times
 from ..i18n import tr
 from ..core.log import log
+from ..core import privacy
 from ..core.privacy import for_log, url_for_log
 from .notices import hub_of
 from ..core.workers import run_async
@@ -97,10 +98,20 @@ class _TimeshiftMixin:
             self._ts_broken_pid = pid
         return self._ts_broken
 
+    def _ts_held(self, kind: str) -> dict:
+        """What a channel's archive taught while it played privately - its
+        failure ("broken": {key: when}) or a shorter depth ("depth": {key:
+        (minutes, when)}) - for this source, in memory for this run alone:
+        never written to the settings, which would say which channel's
+        archive was tried and when (core/privacy)."""
+        pid = ((self.playlist_store.active() or {}).get("id", "")
+               if getattr(self, "playlist_store", None) else "")
+        return self.__dict__.setdefault("_ts_held_maps", {}).setdefault((kind, pid), {})
+
     def _ts_broken_set(self) -> set:
         """Channel keys still considered broken (failure within the TTL)."""
         now = time.time()
-        return {k for k, ts in self._ts_broken_map().items()
+        return {k for k, ts in {**self._ts_broken_map(), **self._ts_held("broken")}.items()
                 if ts == 0.0 or now - ts < self.TS_BROKEN_TTL}
 
     def _save_ts_broken(self) -> None:
@@ -114,10 +125,12 @@ class _TimeshiftMixin:
         if it is None:
             return
         key = str(self._item_key(it))
-        m = self._ts_broken_map()
-        if key:
-            m[key] = time.time()
+        if key and privacy.playing_private():
+            self._ts_held("broken")[key] = time.time()      # this run alone, never saved
+        elif key:
+            self._ts_broken_map()[key] = time.time()
             self._save_ts_broken()
+        if key:
             # Redraw so the amber ◀◀ marker drops immediately.
             self.listw.viewport().update()
             # If this is the channel on screen, drop the in-player timeshift
@@ -149,6 +162,7 @@ class _TimeshiftMixin:
         self._ts_broken_pid = pid
         self._ts_depth = {}
         self._ts_depth_pid = pid
+        self.__dict__.pop("_ts_held_maps", None)
         if hasattr(self, "listw"):
             self.listw.viewport().update()
 
@@ -190,18 +204,32 @@ class _TimeshiftMixin:
         """A catch-up request at *minutes* back failed: the real archive is
         shorter. Record it (only ever tightening) so the menu/requests shrink."""
         key = str(self._item_key(it))
-        m = self._ts_depth_map()
-        cur = m.get(key)
+        private = privacy.playing_private()
+        m = self._ts_held("depth") if private else self._ts_depth_map()
+        cur = self._ts_depth_of(key)
         if cur is None or minutes < cur[0]:
             m[key] = (int(minutes), time.time())
-            self._save_ts_depth()
+            if not private:
+                self._save_ts_depth()       # while private: this run alone (_ts_held)
             if hasattr(self, "listw"):
                 self.listw.viewport().update()
+
+    def _ts_depth_of(self, key: str) -> tuple | None:
+        """The shallowest depth learned for *key* - saved, or learned while it
+        played privately (_ts_held)."""
+        found = [d for d in (self._ts_depth_map().get(key), self._ts_held("depth").get(key))
+                 if d is not None]
+        return min(found, key=lambda d: d[0]) if found else None
 
     def _confirm_ts_depth(self, it, minutes: int) -> None:
         """A catch-up request at *minutes* back worked: if a stale (shorter) cap
         was learned, the archive actually reaches this deep, so drop it."""
         key = str(self._item_key(it))
+        held = self._ts_held("depth")
+        if key in held and minutes >= held[key][0]:
+            del held[key]
+        if privacy.playing_private():
+            return                          # the settings untouched while private
         m = self._ts_depth_map()
         cur = m.get(key)
         if cur is not None and minutes >= cur[0]:
@@ -216,7 +244,7 @@ class _TimeshiftMixin:
         if not days:
             return 0
         full = days * 1440
-        cur = self._ts_depth_map().get(str(self._item_key(it)))
+        cur = self._ts_depth_of(str(self._item_key(it)))
         if cur and (cur[1] == 0.0 or time.time() - cur[1] < self.TS_DEPTH_TTL):
             full = min(full, cur[0])
         return max(self.TS_MARGIN_MIN, full - self.TS_MARGIN_MIN)
@@ -236,6 +264,8 @@ class _TimeshiftMixin:
         cap, so its ◀◀ marker, full menu and archive depth come back. Used from
         the live channel's context menu."""
         key = str(self._item_key(it))
+        self._ts_held("broken").pop(key, None)
+        self._ts_held("depth").pop(key, None)
         m = self._ts_broken_map()
         if key in m:
             del m[key]

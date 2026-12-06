@@ -890,3 +890,41 @@ def test_tmdbs_trace_names_no_title_played_privately(caplog):
     privacy.set_private(True)
     metadata._tmdb_trace("NOMATCH", "another film", "Another Film")
     assert "Another Film" not in caplog.text and "<private>" in caplog.text
+
+
+def test_a_channels_archive_tried_privately_is_never_written_to_the_settings():
+    """A failed catch-up try, or a shorter archive learned, while viewing
+    privately is kept in memory for this run alone: the settings never say
+    which channel's archive was tried, and when - not later either, when
+    another channel's failure is saved."""
+    pytest.importorskip("PyQt6.QtWidgets")
+    from dopeiptv.ui.mw_timeshift import _TimeshiftMixin
+
+    class W(_TimeshiftMixin):
+        settings = _S()
+        listw = SimpleNamespace(viewport=lambda: SimpleNamespace(update=lambda: None))
+        playlist_store = SimpleNamespace(active=lambda: {"id": "0a1b2c3d"})
+
+        def _item_key(self, it):
+            return it["stream_id"]
+
+        def _sync_player_buttons(self):
+            pass
+
+    w = W()
+    secret = {"stream_id": 4242, "name": "Hidden Channel", "tv_archive": 1, "tv_archive_duration": 3}
+    other = {"stream_id": 7, "name": "Open Channel", "tv_archive": 1, "tv_archive_duration": 3}
+    privacy.set_private(True)
+    privacy.playback_started("live", 4242)
+    w._mark_ts_broken(secret)
+    w._learn_ts_maxdepth(secret, 120)
+    assert dict(w.settings) == {}
+    assert "4242" in w._ts_broken_set() and w._ts_depth_of("4242")[0] == 120
+    assert w._effective_ts_minutes(dict(secret, stream_id=4243)) > 120
+    privacy.set_private(False)
+    privacy.playback_stopped()
+    w._mark_ts_broken(other)
+    w._learn_ts_maxdepth(other, 90)
+    saved = json.dumps(dict(w.settings))
+    assert "7:" in saved and "4242" not in saved
+    assert "4242" in w._ts_broken_set()                 # still known this run
