@@ -2,7 +2,8 @@
 tests/fuzz_util.py): a DASH manifest and an HLS master playlist as a
 provider sends them, mutated as a tree, as text and as bytes - never an
 exception, never more than it came with, an MPD that stays a document, a
-chunked answer read whole or refused (core/net_bridge.dechunk)."""
+chunked answer read whole or refused (core/net_bridge.dechunk), a
+request's length a number or refused (net_bridge.body_length)."""
 from __future__ import annotations
 
 import warnings
@@ -86,6 +87,25 @@ def test_fuzz_chunked_answers():
 
     fz.fuzz("dechunk", target, lambda rng: fz.mutate_bytes(rng, whole, tokens=(
         "\r\n", "0", "f", ";", "ffffffffffffffff", "\r\n\r\n")), seeds=(whole,))
+
+
+def test_fuzz_a_requests_length():
+    """What a client's request says of its body's length, as the bridge
+    reads it to tell the next request from it (net_bridge.body_length): a
+    whole number, or refused - never another exception."""
+    head = b"Host: x\r\nContent-Length: 12\r\nAccept: */*"
+
+    def target(data):
+        try:
+            got = net_bridge.body_length(data)
+        except net_bridge.Refused:
+            return None
+        assert isinstance(got, int) and 0 <= got < 10 ** 15
+        return got
+
+    fz.fuzz("request-length", target, lambda rng: fz.mutate_bytes(rng, head, tokens=(
+        "\r\n", "Content-Length:", "Transfer-Encoding: chunked", "content-length: 1", ":",
+        "99999999999999999", "-1", " ")), seeds=(head,))
 
 
 def test_picking_takes_linear_time():

@@ -684,7 +684,7 @@ def test_what_the_recorder_is_told_for_the_bridge():
     assert net_bridge.recorder_env("") == {}
     # mpv reads the pinned host through an alias and checks every other
     # host it reaches itself - never told not to (an outside review of
-    # 1.7.1: the bridge's own check of the pin vouched for nothing else).
+    # 1.7.3: the bridge's own check of the pin vouched for nothing else).
     nerd.install(S(nerd_enabled="true"))
     assert nerd.strict_tls_recorder("mpv", "https://nas.example:8443/s/2.ts", pin,
                                     pinned=True)[0] == "--tls-verify=yes"
@@ -763,7 +763,7 @@ def test_a_pinned_host_is_never_tunnelled_to_and_other_hosts_are_the_clients(
     nothing of it. So a pinned host and port is refused a tunnel - its alias
     is read, the pin compared on that very connection - and every other
     host is a tunnel whose certificate the client checks itself (an outside
-    review of 1.7.1: the bridge used to probe it once and pass the tunnel)."""
+    review of 1.7.3: the bridge used to probe it once and pass the tunnel)."""
     ca, route, _source, home, other, cdn = _pinned_and_others(servers, tmp_path)
     bridge = net_bridge.Bridge(route, cafile=ca[0])
     try:
@@ -829,7 +829,7 @@ class _Path:
 def test_the_pin_is_compared_on_every_connection_its_stream_comes_over(servers, tmp_path, at_home):
     """Each request to a pinned host's alias is a TLS connection the bridge
     makes and compares the pin on - the first one passed through to the
-    real server says nothing of the next (an outside review of 1.7.1)."""
+    real server says nothing of the next (an outside review of 1.7.3)."""
     nas_cert = _make_cert(tmp_path, "nas.example", "n")
     theirs = _make_cert(tmp_path, "nas.example", "x")
     home = servers(Origin, nas_cert)

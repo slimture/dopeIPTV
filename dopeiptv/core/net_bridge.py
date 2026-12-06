@@ -78,6 +78,15 @@ looked up for its own host (an HLS playlist's segments are often on another,
 a panel redirects to its load balancer). Without a route the bridge connects
 as the system does - it is there for the guard.
 
+**One request at a time** (``relay``). A client that keeps its connection
+to the bridge and asks again on it - FFmpeg does, for an HLS stream's
+segments - has each further request read as the first was: its key
+checked, judged, its headers made the server's and sent on a connection of
+its own. Nothing the client sends past a request's body goes on as it
+came, so neither the bridge's key nor an alias's token ever reaches a
+server; a body the bridge cannot tell the end of (in chunks) is refused
+(``body_length``). Only a tunnel (CONNECT) is a pipe.
+
 **Through the person's own proxy** (Nerd's, ``upstream``): every connection
 goes through it - a tunnel (CONNECT) for https and for what the client
 tunnels, the absolute address for plain http, the proxy's login sent with
@@ -577,10 +586,12 @@ def _digest(alias: Alias, challenge: str, method: str, target: str) -> bytes | N
 
 # -- moving bytes -------------------------------------------------------------------
 
-def _read_head(sock: socket.socket, within: float | None = None) -> tuple[bytes, bytes] | None:
+def _read_head(sock: socket.socket, within: float | None = None,
+               buffered: bytes = b"") -> tuple[bytes, bytes] | None:
     """A request's head, read in *within* seconds at most in all (a sender
-    that trickles a byte at a time is let go too)."""
-    buf = b""
+    that trickles a byte at a time is let go too); *buffered*: what of it
+    was read already."""
+    buf = buffered
     deadline = None if within is None else time.monotonic() + within
     while b"\r\n\r\n" not in buf:
         if len(buf) > HEAD_MAX:
@@ -596,6 +607,28 @@ def _read_head(sock: socket.socket, within: float | None = None) -> tuple[bytes,
         buf += data
     head, _sep, rest = buf.partition(b"\r\n\r\n")
     return head, rest
+
+
+def body_length(fields: bytes) -> int:
+    """The length of a request's body by its headers (0 for none). Refused
+    for a body the bridge cannot tell the end of - in chunks, or a length
+    that is no number or not one alone: what follows the body on the
+    connection is the next request, read as one (``relay``)."""
+    found: set[bytes] = set()
+    for raw in fields.split(b"\r\n"):
+        name, sep, value = raw.partition(b":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name == b"transfer-encoding":
+            raise Refused("a request's body in chunks")
+        if name == b"content-length":
+            found.add(value.strip())
+    if not found:
+        return 0
+    if len(found) > 1 or _length_of(next(iter(found))) is None:
+        raise Refused("a request's length that cannot be read")
+    return _length_of(next(iter(found))) or 0
 
 
 def proxy_login(fields: bytes) -> bytes:
@@ -865,6 +898,69 @@ def pipe(a: socket.socket, b: socket.socket) -> None:
                     dst.shutdown(socket.SHUT_WR)
                 except OSError:
                     pass
+    finally:
+        sel.close()
+
+
+def relay(client: socket.socket, up: socket.socket, body_left: int = 0,
+          hold: bool = False) -> bytes | None:
+    """One request's answer: the rest of its body (*body_left* bytes) on to
+    the server *up*, the server's answer to *client*. Nothing else of the
+    client's goes on: what it sends past the body is the next request,
+    handed back - from its first bytes - to be read, judged and sent as one
+    of its own (a client that keeps its connection, as FFmpeg does for an
+    HLS stream, would otherwise send the bridge's key and an alias's token
+    to the server as they are). The server's connection is done with then;
+    one that answered whole sent all of it before the client asked again
+    (FFmpeg asks one request at a time). *hold*: the client sent more than
+    the request with it (asked before it was answered) - the answer goes to
+    it whole and the connection ends there. None when the connection is
+    over: the client gone, or the server's answer ended - passed on as TCP
+    does, and the client read until it closes, nothing more of its sent."""
+    sel = selectors.DefaultSelector()
+    sel.register(client, selectors.EVENT_READ, "client")
+    sel.register(up, selectors.EVENT_READ, "server")
+    answered = False
+    try:
+        while True:
+            for key, _ev in sel.select():
+                if key.data == "server":
+                    try:
+                        data = _drained(up)
+                    except OSError:
+                        return None
+                    if data:
+                        try:
+                            client.sendall(data)
+                        except OSError:
+                            return None
+                        continue
+                    sel.unregister(up)
+                    answered = True
+                    try:
+                        client.shutdown(socket.SHUT_WR)
+                    except OSError:
+                        pass
+                    continue
+                try:
+                    data = _drained(client)
+                except OSError:
+                    return None
+                if not data:
+                    return None
+                if answered or (hold and body_left <= 0):
+                    continue                    # never on to the server
+                if body_left > 0:
+                    part = data[:body_left]
+                    body_left -= len(part)
+                    try:
+                        up.sendall(part)
+                    except OSError:
+                        return None
+                    data = data[len(part):]
+                    if not data or hold:
+                        continue
+                return data
     finally:
         sel.close()
 
@@ -1261,11 +1357,12 @@ class Bridge:
         return _via(head, f"http://{alias.netloc}{real}", self._up.login if self._up else None)
 
     def _serve_alias(self, client: socket.socket, method: str, target: str, version: str,
-                     fields: bytes, rest: bytes) -> socket.socket | None:
-        """A request to an alias: sent to the server it stands for, its
-        login answered; the connection to pipe, its answer's head (when it
-        was read here) already handed on. None when there is no such alias
-        (404 said)."""
+                     fields: bytes, body: bytes) -> socket.socket | None:
+        """A request to an alias: sent to the server it stands for with
+        what came of its *body*, its login answered; the connection to
+        relay, its answer's head (when it was read here) already handed on.
+        None when there is no such alias (404 said) or the answer was handed
+        on whole."""
         u = urlsplit(target)
         host = (u.hostname or "").lower()
         alias = self._alias_of(host[:-len(ALIAS_HOST)])
@@ -1282,7 +1379,7 @@ class Bridge:
             fields = _identity(fields)
         up, proxied = self._upstream(alias)
         try:
-            up.sendall(self._alias_request(alias, proxied, method, real, version, fields) + rest)
+            up.sendall(self._alias_request(alias, proxied, method, real, version, fields) + body)
             if pick is None and (alias.user is None or method.upper() not in ("GET", "HEAD")):
                 return up
             # The login: basic went with the request; a 401 that asks for
@@ -1319,14 +1416,32 @@ class Bridge:
         return up
 
     def _serve(self, client: socket.socket) -> None:
+        """A client's connection: each request on it read, its key checked,
+        judged and sent on a connection of its own (``_serve_one``); a
+        tunnel a pipe to its end."""
+        pending: bytes | None = b""
+        try:
+            while pending is not None:
+                got = _read_head(client, HEAD_TIMEOUT, pending)
+                if got is None:
+                    return
+                pending = self._serve_one(client, *got)
+        except (OSError, ValueError):
+            return
+        finally:
+            try:
+                client.close()
+            except OSError:
+                pass
+
+    def _serve_one(self, client: socket.socket, head: bytes, rest: bytes) -> bytes | None:
+        """One request (*head*, *rest* the bytes read past it): answered;
+        the next request's first bytes when the client sent one on this
+        connection (``relay``), None when the connection is over."""
         up: socket.socket | None = None
         where = "?"
         try:
-            got = _read_head(client, HEAD_TIMEOUT)
-            if got is None:
-                return
             client.settimeout(20.0)
-            head, rest = got
             line, _sep, fields = head.partition(b"\r\n")
             parts = line.decode("latin-1").split(" ")
             if len(parts) != 3:
@@ -1342,7 +1457,7 @@ class Bridge:
                     client.sendall(_CHALLENGE)
                 except OSError:
                     pass
-                return
+                return None
             if method.upper() == "CONNECT":
                 host, port = split_target(target, 443)
                 where = f"{_shown(host)}:{port}"
@@ -1352,34 +1467,40 @@ class Bridge:
                     self._pinned_tunnel(host, port)
                 up = self._open(host, port)
                 client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                if rest:
+                    up.sendall(rest)
+                self.served += 1
+                client.settimeout(None)
+                up.settimeout(None)
+                pipe(client, up)
+                return None
+            # The request's own body, and what came after it: the next one.
+            length = body_length(fields)
+            body, early = rest[:length], rest[length:]
+            try:
+                aliased = (urlsplit(target).hostname or "").lower().endswith(ALIAS_HOST)
+            except ValueError:
+                aliased = False
+            if aliased:
+                where = "a stream's alias"
+                up = self._serve_alias(client, method, target, version, fields, body)
+                if up is None:
+                    return None
             else:
-                try:
-                    aliased = (urlsplit(target).hostname or "").lower().endswith(ALIAS_HOST)
-                except ValueError:
-                    aliased = False
-                if aliased:
-                    where = "a stream's alias"
-                    up = self._serve_alias(client, method, target, version, fields, rest)
-                    rest = b""
-                    if up is None:
-                        return
-                else:
-                    host, port, request = origin_head(method, target, version, fields,
-                                                      self.headers)
-                    where = f"{_shown(host)}:{port}"
-                    up, proxied = self._open_plain(host, port)
-                    if proxied:
-                        u = urlsplit(target)
-                        absolute = u._replace(netloc=u.netloc.rsplit("@", 1)[-1],
-                                              fragment="").geturl()
-                        request = _via(request, absolute, self._up.login if self._up else None)
-                    up.sendall(request)
-            if rest:
-                up.sendall(rest)
+                host, port, request = origin_head(method, target, version, fields,
+                                                  self.headers)
+                where = f"{_shown(host)}:{port}"
+                up, proxied = self._open_plain(host, port)
+                if proxied:
+                    u = urlsplit(target)
+                    absolute = u._replace(netloc=u.netloc.rsplit("@", 1)[-1],
+                                          fragment="").geturl()
+                    request = _via(request, absolute, self._up.login if self._up else None)
+                up.sendall(request + body)
             self.served += 1
             client.settimeout(None)
             up.settimeout(None)
-            pipe(client, up)
+            return relay(client, up, length - len(body), hold=bool(early))
         except Guarded as e:
             self._refused(e)
             _reply(client, 502, str(e))
@@ -1399,12 +1520,12 @@ class Bridge:
             self._failed(f"{where}: {type(e).__name__}")
             _reply(client, 400 if where == "?" else 502, f"{where}: {type(e).__name__}")
         finally:
-            for s in (up, client):
-                if s is not None:
-                    try:
-                        s.close()
-                    except OSError:
-                        pass
+            if up is not None:
+                try:
+                    up.close()
+                except OSError:
+                    pass
+        return None
 
 
 _bridges: dict[tuple[Route, Policy, str, Headers], Bridge] = OrderedDict()

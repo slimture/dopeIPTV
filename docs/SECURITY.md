@@ -870,7 +870,12 @@ never went through, nor does the bridge), and without one the environment's
 `http_proxy` as FFmpeg itself takes it (`system_proxy`): the way out stays
 the person's. A connection the client has left is closed at once, so a
 stalled provider's is not held against the account's one connection
-(`pipe`). With no bridge to be had the player plays as before and says so
+(`pipe`). A client that keeps its connection to the bridge and asks again
+on it (FFmpeg does, for an HLS stream) has each request read on its own -
+its key checked, judged and sent on a connection of its own - and nothing
+it sends past a request goes on as it came (`relay`): before 1.7.4 only the
+first was read, and the next went to the server whole, the bridge's key
+and an alias's token in it. With no bridge to be had the player plays as before and says so
 once in the log - never no playback.
 
 *What is left:*

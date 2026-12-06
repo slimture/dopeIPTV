@@ -245,3 +245,177 @@ def test_the_bridge_serves_a_bounded_number_of_connections_and_drops_a_trickle(c
         pass                            # closed on it - as it should be
     assert time.monotonic() - start < 3.5, "the trickle was let go"
     trickle.close()
+
+
+class KeepsAlive:
+    """A plain-http server that keeps every connection open, whatever the
+    request says - or whoever answers for one on the way. Notes each
+    request's head and the connection it came on."""
+
+    def __init__(self) -> None:
+        self.heads: list[tuple[int, str]] = []
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(16)
+        self.port = self.sock.getsockname()[1]
+        self.conns = 0
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                c, _ = self.sock.accept()
+            except OSError:
+                return
+            self.conns += 1
+            threading.Thread(target=self._one, args=(c, self.conns), daemon=True).start()
+
+    def _one(self, c: socket.socket, n: int) -> None:
+        buf = b""
+        try:
+            while True:
+                while b"\r\n\r\n" not in buf:
+                    data = c.recv(65536)
+                    if not data:
+                        return
+                    buf += data
+                head, buf = buf.split(b"\r\n\r\n", 1)
+                self.heads.append((n, head.decode("latin-1")))
+                c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: "
+                          + str(len(TS)).encode() + b"\r\nConnection: keep-alive\r\n\r\n" + TS)
+        except OSError:
+            pass
+        finally:
+            c.close()
+
+    def close(self) -> None:
+        self.sock.close()
+
+
+def _answer(s: socket.socket) -> bytes:
+    """One answer of Content-Length's bytes, as a client keeping its
+    connection reads it."""
+    buf = b""
+    while b"\r\n\r\n" not in buf:
+        buf += s.recv(65536)
+    head, body = buf.split(b"\r\n\r\n", 1)
+    length = int(next(v for k, _s, v in (ln.partition(b":") for ln in head.split(b"\r\n"))
+                      if k.strip().lower() == b"content-length").strip())
+    while len(body) < length:
+        body += s.recv(65536)
+    return head + b"\r\n\r\n" + body
+
+
+@pytest.mark.parametrize("way", ["plain", "alias"])
+def test_each_request_on_a_kept_connection_is_read_as_one_of_its_own(monkeypatch, way):
+    """A player keeps its connection to the bridge (FFmpeg does, for an HLS
+    stream's segments) and asks again on it. The bridge read only the
+    first request and piped the rest - the next one went to the server as
+    it was, the bridge's key and an alias's token in it (an outside review
+    of 1.7.3). Now each is read, its key checked, sent on a connection of
+    its own as the first was, and answered."""
+    for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.delenv(k, raising=False)
+    server = KeepsAlive()
+    bridge = net_bridge.Bridge(Route(family="ipv4"))
+    try:
+        real = f"http://127.0.0.1:{server.port}/live/USER/PASS/"
+        if way == "alias":
+            base = bridge.alias(real + "list.m3u8").rsplit("/", 1)[0] + "/"
+        else:
+            base = real
+        host = base.split("/")[2]
+        with socket.create_connection(("127.0.0.1", bridge.port), timeout=10) as s:
+            for name in ("s1.ts", "s2.ts", "s3.ts"):
+                s.sendall(f"GET {base}{name} HTTP/1.1\r\nHost: {host}\r\n{_login(bridge)}"
+                          "Connection: keep-alive\r\n\r\n".encode())
+                got = _answer(s)
+                assert got.startswith(b"HTTP/1.1 200") and got.endswith(TS)
+            # A request without the key on the same connection is asked for it.
+            s.sendall(f"GET {base}s4.ts HTTP/1.1\r\nHost: {host}\r\n\r\n".encode())
+            assert s.recv(4096).startswith(b"HTTP/1.1 407")
+        assert [h.split("\r\n", 1)[0] for _n, h in server.heads] == [
+            f"GET /live/USER/PASS/{n} HTTP/1.1" for n in ("s1.ts", "s2.ts", "s3.ts")]
+        assert len({n for n, _h in server.heads}) == 3          # a connection each
+        for _n, h in server.heads:
+            assert bridge.secret not in h and "proxy-authorization" not in h.lower()
+            assert ALIAS_WORD not in h and "connection: close" in h.lower()
+        assert bridge.served == 3
+    finally:
+        bridge.close()
+        server.close()
+
+
+ALIAS_WORD = net_bridge.ALIAS_HOST
+
+
+def test_a_request_body_the_bridge_cannot_tell_the_end_of_is_refused(case):
+    bridge, inside = case
+    target = f"127.0.0.1:{inside.port}"
+    got = _ask(bridge, f"POST http://{target}/x HTTP/1.1\r\nHost: {target}\r\n{_login(bridge)}"
+                       "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n")
+    assert got.startswith(b"HTTP/1.1 400") and inside.requests == []
+    assert net_bridge.body_length(b"Host: x\r\nContent-Length: 12") == 12
+    assert net_bridge.body_length(b"Host: x") == 0
+    for bad in (b"Content-Length: 1\r\nContent-Length: 2", b"Content-Length: x"):
+        with pytest.raises(net_bridge.Refused):
+            net_bridge.body_length(bad)
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="no ffmpeg here")
+@pytest.mark.parametrize("way", ["plain", "alias"])
+def test_ffmpeg_keeping_its_connection_hands_the_server_no_key(monkeypatch, way):
+    """The review's own case: the system's ffmpeg reads an HLS stream
+    through the bridge from a plain-http server that keeps connections."""
+    import os
+    for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.delenv(k, raising=False)
+    seen: list[str] = []
+    playlist = (b"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\ns1.ts\n"
+                b"#EXTINF:2,\ns2.ts\n#EXTINF:2,\ns3.ts\n#EXT-X-ENDLIST\n")
+
+    def serve(c: socket.socket) -> None:
+        buf = b""
+        try:
+            while True:
+                while b"\r\n\r\n" not in buf:
+                    data = c.recv(65536)
+                    if not data:
+                        return
+                    buf += data
+                head, buf = buf.split(b"\r\n\r\n", 1)
+                seen.append(head.decode("latin-1"))
+                m3u8 = b"m3u8" in head.split(b" ")[1]
+                body = playlist if m3u8 else TS
+                kind = b"application/vnd.apple.mpegurl" if m3u8 else b"video/mp2t"
+                c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: " + kind + b"\r\nContent-Length: "
+                          + str(len(body)).encode() + b"\r\nConnection: keep-alive\r\n\r\n" + body)
+        except OSError:
+            pass
+
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(16)
+
+    def loop() -> None:
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=serve, args=(c,), daemon=True).start()
+    threading.Thread(target=loop, daemon=True).start()
+    bridge = net_bridge.Bridge(Route(family="ipv4"))
+    try:
+        real = f"http://127.0.0.1:{srv.getsockname()[1]}/live/USER/PASS/list.m3u8"
+        address = bridge.alias(real) if way == "alias" else real
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", address, "-t", "3",
+                        "-f", "null", "-"], env={**os.environ, **net_bridge.child_env(bridge)},
+                       timeout=60, capture_output=True, check=False)
+        key = base64.b64encode(f"{net_bridge.USER}:{bridge.secret}".encode()).decode()
+        assert len(seen) >= 2, seen
+        assert not any(key in h or bridge.secret in h or ALIAS_WORD in h for h in seen), seen
+        assert all(h.split(" ")[1].startswith("/live/USER/PASS/") for h in seen), seen
+    finally:
+        bridge.close()
+        srv.close()
