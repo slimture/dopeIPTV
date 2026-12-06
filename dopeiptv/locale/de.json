@@ -3718,5 +3718,8 @@
   "refresh_failed": "Die Bildwiederholrate konnte nicht geändert werden",
   "refresh_not_mac": "Unter macOS wird die Bildwiederholrate nicht umgeschaltet",
   "refresh_not_wayland": "Die Bildwiederholrate lässt sich nur unter X11 umschalten, nicht unter Wayland",
-  "refresh_not_tool": "Die Bildwiederholrate lässt sich nicht umschalten: xrandr ist nicht installiert"
+  "refresh_not_tool": "Die Bildwiederholrate lässt sich nicht umschalten: xrandr ist nicht installiert",
+  "option_deint_auto": "Automatisch",
+  "option_deint_always": "Immer",
+  "setting_deinterlace_hint": "Für Sender, die im Zeilensprung senden – 1080i und 576i sind im Fernsehen üblich – und deren bewegtes Bild kammartige Linien zeigt. Automatisch bearbeitet nur diese Bilder und lässt Filme und andere Bilder, wie sie sind; Immer bearbeitet jedes Bild. Beides spielt doppelt so viele Bilder (25i als 50 pro Sekunde), mehr Arbeit für Prozessor oder Grafikkarte. Wirkt ein Bild weich, schalte es für diesen Sender aus."
 }

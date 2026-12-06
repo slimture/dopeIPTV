@@ -103,11 +103,12 @@ def flip_and_ok(labels):
 
 from dopeiptv.i18n import tr
 flip_and_ok({tr("setting_autoplay_preview"), tr("set_upcoming_prompt"),
-             tr("setting_deinterlace"), tr("mv_set_titlebar"),
+             tr("setting_sub_box"), tr("mv_set_titlebar"),
              tr("set_follow_notify")})
 assert s.value("autoplay_preview") == "true"
 assert s.value("hide_upcoming_prompt") == "false"   # stored inverted
-assert s.value("video_deinterlace") == "false"
+assert s.value("sub_background") == "false"
+assert s.value("video_deinterlace") == "true"       # the old switch's on: Always, kept"
 assert s.value("mv_frameless") == "true"            # stored inverted
 assert s.value("follow_notify") == "true"
 assert s.value("start_place") == "mitt"             # kept as it was
@@ -346,14 +347,14 @@ def live(self):
     assert not [b for b in self.findChildren(QPushButton)
                 if b.text() in (tr("common_cancel"), "Cancel")]
     sw = [x for x in self.findChildren(ToggleSwitch)
-          if x.accessibleName() == tr("setting_deinterlace")][0]
-    was = s.value("video_deinterlace")
+          if x.accessibleName() == tr("setting_sub_box")][0]
+    was = s.value("sub_background")
     sw.setChecked(not sw.isChecked())
     end = _t.monotonic() + 3
-    while s.value("video_deinterlace") == was and _t.monotonic() < end:
+    while s.value("sub_background") == was and _t.monotonic() < end:
         app.processEvents()
         _t.sleep(0.02)
-    assert s.value("video_deinterlace") != was
+    assert s.value("sub_background") != was
     return 0
 QDialog.exec = live
 w.open_settings()

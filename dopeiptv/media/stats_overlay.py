@@ -266,7 +266,7 @@ class StatsOverlayMixin:
         out = [
             ("Colour", f"{vp('colormatrix')} / {vp('primaries')} / {vp('gamma')}"),
             ("Pixels", f"{vp('pixelformat')} · {vp('w')}×{vp('h')} · {aspect_name(vp('aspect'))}"),
-            ("Deinterlace", prop('deinterlace', on_off)),
+            ("Deinterlace", self.deint_words()),
             ("Audio out", f"{prop('audio-codec-name')} · "
                           f"{prop('audio-out-params', lambda v: (v or {}).get('format', '—'))}"),
             ("Passthrough", n.get('nerd_spdif') or 'off'),

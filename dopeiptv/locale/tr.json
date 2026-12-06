@@ -3718,5 +3718,8 @@
   "refresh_failed": "Ekranın yenileme hızı değiştirilemedi",
   "refresh_not_mac": "macOS'te yenileme hızı değiştirilmez",
   "refresh_not_wayland": "Yenileme hızı yalnızca X11 altında değiştirilebilir, Wayland'de değil",
-  "refresh_not_tool": "Yenileme hızı değiştirilemiyor: xrandr kurulu değil"
+  "refresh_not_tool": "Yenileme hızı değiştirilemiyor: xrandr kurulu değil",
+  "option_deint_auto": "Otomatik",
+  "option_deint_always": "Her zaman",
+  "setting_deinterlace_hint": "Geçmeli yayınlanan kanallar için - 1080i ve 576i televizyonda yaygındır - hareketli görüntüsünde tarak gibi çizgiler görünen. Otomatik yalnızca bu görüntüleri işler, filmleri ve diğer görüntüleri olduğu gibi bırakır; Her zaman her görüntüyü işler. İkisi de iki kat kare oynatır (25i saniyede 50 olarak), işlemci ya da ekran kartı için daha çok iş. Görüntü yumuşak görünürse o kanal için kapatın."
 }

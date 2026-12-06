@@ -3718,5 +3718,8 @@
   "refresh_failed": "화면 주사율을 바꿀 수 없습니다",
   "refresh_not_mac": "macOS에서는 주사율을 바꾸지 않습니다",
   "refresh_not_wayland": "주사율은 X11에서만 바꿀 수 있고 Wayland에서는 안 됩니다",
-  "refresh_not_tool": "주사율을 바꿀 수 없습니다: xrandr가 설치되어 있지 않습니다"
+  "refresh_not_tool": "주사율을 바꿀 수 없습니다: xrandr가 설치되어 있지 않습니다",
+  "option_deint_auto": "자동",
+  "option_deint_always": "항상",
+  "setting_deinterlace_hint": "인터레이스로 송출되는 채널 - TV에서 흔한 1080i와 576i - 중 움직이는 화면에 빗살 무늬가 보이는 경우를 위한 설정입니다. 자동은 그런 화면만 처리하고 영화와 다른 화면은 그대로 두며, 항상은 모든 화면을 처리합니다. 둘 다 프레임이 두 배가 되어(25i를 초당 50으로) 프로세서나 그래픽 카드의 부담이 커집니다. 화면이 흐려 보이면 그 채널에서는 끄세요."
 }

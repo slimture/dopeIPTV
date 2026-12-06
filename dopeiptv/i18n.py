@@ -3074,6 +3074,10 @@ _STRINGS: dict[str, dict[str, str]] = {
     "clip_failed": {"en": "The clip could not be saved"},
     "clip_private_title": {"en": "Save a clip while watching privately?"},
     "clip_private_body": {"en": "You are watching privately. The clip is saved in your recordings folder and stays there after private viewing ends - named without the title or the channel."},
+    # Deinterlacing: Automatic, Always, Off (core/deinterlace.py)
+    "option_deint_auto": {"en": "Automatic"},
+    "option_deint_always": {"en": "Always"},
+    "setting_deinterlace_hint": {"en": "For channels sent interlaced - 1080i and 576i are common on TV - whose moving picture shows comb-like lines. Automatic deinterlaces only those pictures and leaves films and other pictures as they are; Always does every picture. Either one plays twice the frames (25i as 50 a second), more work for the processor or graphics card. If a picture looks soft, turn it off for that channel."},
     # Multiview's layouts and saved sets (core/mv_layout.py, ui/mw_multiview.py)
     "mv_layout_13": {"en": "1 big + 3 small"},
     "mv_layout_15": {"en": "1 big + 5 small"},

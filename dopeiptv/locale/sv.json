@@ -3718,5 +3718,8 @@
   "refresh_failed": "Skärmens uppdateringsfrekvens kunde inte ändras",
   "refresh_not_mac": "Uppdateringsfrekvensen byts inte på macOS",
   "refresh_not_wayland": "Uppdateringsfrekvensen kan bara bytas under X11, inte Wayland",
-  "refresh_not_tool": "Uppdateringsfrekvensen kan inte bytas: xrandr är inte installerat"
+  "refresh_not_tool": "Uppdateringsfrekvensen kan inte bytas: xrandr är inte installerat",
+  "option_deint_auto": "Automatiskt",
+  "option_deint_always": "Alltid",
+  "setting_deinterlace_hint": "För kanaler som sänds sammanflätat - 1080i och 576i är vanligt på tv - vars rörliga bild visar kamliknande linjer. Automatiskt bearbetar bara de bilderna och lämnar filmer och andra bilder som de är; Alltid bearbetar varje bild. Båda visar dubbelt så många bilder (25i som 50 per sekund), mer arbete för processorn eller grafikkortet. Ser en bild mjuk ut, stäng av det för den kanalen."
 }

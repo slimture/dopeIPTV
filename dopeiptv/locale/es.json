@@ -3718,5 +3718,8 @@
   "refresh_failed": "No se pudo cambiar la frecuencia de refresco de la pantalla",
   "refresh_not_mac": "En macOS no se cambia la frecuencia de refresco",
   "refresh_not_wayland": "La frecuencia de refresco solo se puede cambiar con X11, no con Wayland",
-  "refresh_not_tool": "No se puede cambiar la frecuencia de refresco: xrandr no está instalado"
+  "refresh_not_tool": "No se puede cambiar la frecuencia de refresco: xrandr no está instalado",
+  "option_deint_auto": "Automático",
+  "option_deint_always": "Siempre",
+  "setting_deinterlace_hint": "Para canales emitidos entrelazados - 1080i y 576i son habituales en la televisión - cuya imagen en movimiento muestra líneas como un peine. Automático desentrelaza solo esas imágenes y deja las películas y demás imágenes como están; Siempre lo hace con todas. Ambos reproducen el doble de fotogramas (25i como 50 por segundo), más trabajo para el procesador o la tarjeta gráfica. Si una imagen se ve suave, desactívalo para ese canal."
 }

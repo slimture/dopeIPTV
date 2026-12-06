@@ -108,7 +108,9 @@ class KeyWatchMixin:
         if core is None:
             return
         try:
-            core.set_loglevel("no")
+            # Deinterlacing hears the core's errors too (EmbeddedPlayer's
+            # _deint_ear): it stays at "error" then.
+            core.set_loglevel("error" if getattr(self, "_deint_loud", False) else "no")
         except Exception as e:
             log.debug("clearkey: the core not made quiet: %s", e)
 

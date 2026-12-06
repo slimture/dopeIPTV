@@ -51,7 +51,11 @@ has two profiles or more.
   own). `hwdec_suggested` (no row): the one-time suggestion to turn it on
   where the processor did not keep up was made (ui/mw_hwdec_hint.py; this
   computer's, never synced or backed up)
-- Video: `aspect_mode`, `video_deinterlace`, `video_sharpen`, `video_tonemapping`;
+- Video: `aspect_mode`, `video_deinterlace` (Deinterlace: Off - the default -,
+  Automatic, Always; written "false", "auto", "true" - the old switch's
+  "true" reads as Always, "false" as Off; also in the player's Video menu,
+  and a channel's own in Nerd's Channel settings), `video_sharpen`,
+  `video_tonemapping`;
   link → Nerd › Player (passthrough, video sync, interpolation, audio delay
   per channel, the picture on its own thread, mpv)
 

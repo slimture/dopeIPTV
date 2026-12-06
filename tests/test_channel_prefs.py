@@ -167,9 +167,12 @@ def test_subtitles_on_a_live_channel_and_its_catch_up():
 
 
 def test_picture_deinterlace_aspect_and_the_delay():
-    assert channel_prefs.deinterlace({}, True) is True
-    assert channel_prefs.deinterlace({"deint": "off"}, True) is False
-    assert channel_prefs.deinterlace({"deint": "on"}, False) is True
+    from dopeiptv.core import deinterlace as di
+    assert channel_prefs.deinterlace({}, di.AUTO) == di.AUTO
+    assert channel_prefs.deinterlace({"deint": "off"}, di.ALWAYS) == di.OFF
+    assert channel_prefs.deinterlace({"deint": "on"}, di.OFF) == di.ALWAYS
+    assert channel_prefs.deinterlace({"deint": "auto"}, di.OFF) == di.AUTO
+    assert channel_prefs.deinterlace({"deint": "maybe"}, di.OFF) == di.OFF
     assert channel_prefs.aspect_mode({}, "16:9") == "16:9"
     assert channel_prefs.aspect_mode({"aspect": "auto"}, "16:9") == "auto"
     assert channel_prefs.aspect_props("auto") == [("keepaspect", True), ("video-aspect-override", "-1")]
@@ -198,7 +201,10 @@ def test_a_real_mpv_takes_every_value_the_settings_ask_for():
                 props += channel_prefs.subtitle_props({"slang": slang}, live, ["swe"])
         for mode in channel_prefs.ASPECTS:
             props += channel_prefs.aspect_props(mode)
-        props += [("deinterlace", channel_prefs.deinterlace({"deint": d}, False))
+        from dopeiptv.core import deinterlace as di
+        # Automatic as a libmpv that refuses "auto" gets it (tests/test_deinterlace.py).
+        props += [("deinterlace", di.mpv_value(channel_prefs.deinterlace({"deint": d}, di.OFF),
+                                               takes_auto=False))
                   for d in channel_prefs.DEINT]
         props.append(("audio-delay", channel_prefs.delay(-2.5)))
         for key, value in props:
@@ -276,7 +282,7 @@ class FakeMpv(dict):
 
 
 m = p.video.mpv = FakeMpv()
-GLOBAL = {"alang": "swe,sv", "deinterlace": False, "keepaspect": True,
+GLOBAL = {"alang": "swe,sv", "deinterlace": "no", "keepaspect": True,
           "video-aspect-override": "-1", "sid": "auto", "audio-delay": 0.0}
 
 
@@ -302,11 +308,11 @@ store = channel_prefs.ChannelPrefs(s)
 store.put("a:7", {"alang": "ger", "slang": "off", "deint": "on", "aspect": "4:3",
                   "adelay": 0.5})
 play("http://x/live/7.ts", "a:7", key="live:7")
-assert now(*GLOBAL) == {"alang": "ger,de,deu,swe,sv", "deinterlace": True, "keepaspect": True,
+assert now(*GLOBAL) == {"alang": "ger,de,deu,swe,sv", "deinterlace": "yes", "keepaspect": True,
                         "video-aspect-override": "4:3", "sid": "no", "audio-delay": 0.5}, now(*GLOBAL)
 # A Settings save while it plays keeps the channel's own.
 p.apply_default_options()
-assert (m["alang"], m["deinterlace"], m["video-aspect-override"]) == ("ger,de,deu,swe,sv", True, "4:3")
+assert (m["alang"], m["deinterlace"], m["video-aspect-override"]) == ("ger,de,deu,swe,sv", "yes", "4:3")
 # The next channel - none of its own - gets the app's back, the delay too.
 play("http://x/live/8.ts", "a:8", key="live:8")
 assert now(*GLOBAL) == GLOBAL, now(*GLOBAL)
@@ -314,7 +320,7 @@ assert now(*GLOBAL) == GLOBAL, now(*GLOBAL)
 play("http://x/live/7.ts", "a:7", key="live:7")
 play("http://x/movie/1.mkv", live=False, key="movie:1")
 assert (m["alang"], m["deinterlace"], m["video-aspect-override"], m["audio-delay"]) == (
-    "swe,sv", False, "-1", 0.0)
+    "swe,sv", "no", "-1", 0.0)
 
 # Its catch-up: the same picture and sound; subtitles as a film opens them.
 store.put("a:7", {"slang": "eng", "aspect": "stretch"})
@@ -348,9 +354,9 @@ assert "movie" not in (s.value(channel_prefs.STORE_KEY) or "")
 play("http://x/live/7.ts", "a:7", key="live:7")
 store.put("a:7", {"deint": "on", "adelay": 1.0})
 p.channel_prefs_changed("a:8")                      # another channel: nothing
-assert m["deinterlace"] is False
+assert m["deinterlace"] == "no"
 p.channel_prefs_changed("a:7")
-assert (m["deinterlace"], m["keepaspect"], m["audio-delay"]) == (True, True, 1.0)
+assert (m["deinterlace"], m["keepaspect"], m["audio-delay"]) == ("yes", True, 1.0)
 
 # A damaged stored value never stops a channel: it plays with the app's.
 s.setValue(channel_prefs.STORE_KEY, "{not json")
@@ -484,30 +490,30 @@ w._start_playback("http://127.0.0.1:9/7.ts", "TV4 HD", None, 7, "live", item=tv4
 # Through dopeIPTV's own rewind buffer, everyone's: its loopback server.
 assert m.url.startswith("http://127.0.0.1:") and m.url.endswith("/live.ts"), m.url
 assert (m["alang"], m["deinterlace"], m["video-aspect-override"], m["audio-delay"]) == (
-    "ger,de,deu,swe,sv", True, "21:9", 0.25), dict(m)
+    "ger,de,deu,swe,sv", "yes", "21:9", 0.25), dict(m)
 w._start_playback("http://127.0.0.1:9/8.ts", "Kanal 8", None, 8, "live", item=k8)
 assert (m["alang"], m["deinterlace"], m["video-aspect-override"], m["audio-delay"]) == (
-    "swe,sv", False, "-1", 0.0), dict(m)
+    "swe,sv", "no", "-1", 0.0), dict(m)
 # Its catch-up plays with them too.
 w._start_playback("http://127.0.0.1:9/timeshift/7.ts", "TV4 HD", None, 7, "live",
                   record=False, item=tv4, catchup=True)
-assert (m["alang"], m["deinterlace"], m["video-aspect-override"]) == ("ger,de,deu,swe,sv", True, "21:9")
+assert (m["alang"], m["deinterlace"], m["video-aspect-override"]) == ("ger,de,deu,swe,sv", "yes", "21:9")
 # A film is no channel.
 w._start_playback("http://127.0.0.1:9/movie/1.mkv", "Film", None, 1, "movie",
                   item={"name": "Film", "stream_id": 1})
-assert (m["alang"], m["deinterlace"]) == ("swe,sv", False)
+assert (m["alang"], m["deinterlace"]) == ("swe,sv", "no")
 
 # Changed while it plays: in force at once.
 w._start_playback("http://127.0.0.1:9/7.ts", "TV4 HD", None, 7, "live", item=tv4)
 w._chanprefs_save(tv4, {"alang": "ger", "deint": "off", "aspect": "21:9", "adelay": 0.25})
-assert m["deinterlace"] is False
+assert m["deinterlace"] == "no"
 
 # Nerd off: no entry, nothing applied, everything kept.
 s.setValue("nerd_enabled", "false")
 nerd.install(s)
 assert entry(tv4) is None
 w._start_playback("http://127.0.0.1:9/7.ts", "TV4 HD", None, 7, "live", item=tv4)
-assert (m["alang"], m["deinterlace"], m["video-aspect-override"]) == ("swe,sv", False, "-1")
+assert (m["alang"], m["deinterlace"], m["video-aspect-override"]) == ("swe,sv", "no", "-1")
 assert channel_prefs.ChannelPrefs(s).get("a:7")["alang"] == "ger"
 
 # On again: Reset puts the channel back to the app's settings.

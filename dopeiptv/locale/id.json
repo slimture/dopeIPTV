@@ -3718,5 +3718,8 @@
   "refresh_failed": "Refresh rate layar tidak dapat diubah",
   "refresh_not_mac": "Refresh rate tidak diubah di macOS",
   "refresh_not_wayland": "Refresh rate hanya bisa diubah di X11, bukan Wayland",
-  "refresh_not_tool": "Refresh rate tidak bisa diubah: xrandr tidak terpasang"
+  "refresh_not_tool": "Refresh rate tidak bisa diubah: xrandr tidak terpasang",
+  "option_deint_auto": "Otomatis",
+  "option_deint_always": "Selalu",
+  "setting_deinterlace_hint": "Untuk saluran yang dikirim secara interlaced - 1080i dan 576i umum di TV - yang gambarnya bergerak tampak bergaris seperti sisir. Otomatis hanya memproses gambar tersebut dan membiarkan film serta gambar lain apa adanya; Selalu memproses setiap gambar. Keduanya memutar dua kali lipat bingkai (25i menjadi 50 per detik), lebih berat bagi prosesor atau kartu grafis. Jika gambar tampak lembek, matikan untuk saluran itu."
 }

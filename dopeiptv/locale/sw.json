@@ -3718,5 +3718,8 @@
   "refresh_failed": "Kiwango cha kuonyesha upya cha skrini hakikuweza kubadilishwa",
   "refresh_not_mac": "Kiwango cha kuonyesha upya hakibadilishwi kwenye macOS",
   "refresh_not_wayland": "Kiwango cha kuonyesha upya kinaweza kubadilishwa chini ya X11 tu, si Wayland",
-  "refresh_not_tool": "Kiwango cha kuonyesha upya hakiwezi kubadilishwa: xrandr haijasakinishwa"
+  "refresh_not_tool": "Kiwango cha kuonyesha upya hakiwezi kubadilishwa: xrandr haijasakinishwa",
+  "option_deint_auto": "Kiotomatiki",
+  "option_deint_always": "Kila wakati",
+  "setting_deinterlace_hint": "Kwa chaneli zinazotumwa kwa mistari iliyopishana - 1080i na 576i ni za kawaida kwenye TV - ambazo picha yake inayosonga ina mistari kama ya kitana. Kiotomatiki hushughulikia picha hizo tu na kuacha filamu na picha nyingine kama zilivyo; Kila wakati hushughulikia kila picha. Zote mbili huonyesha fremu mara mbili (25i kama 50 kwa sekunde), kazi zaidi kwa prosesa au kadi ya michoro. Picha ikionekana laini mno, kizime kwa chaneli hiyo."
 }

@@ -3718,5 +3718,8 @@
   "refresh_failed": "Không thể đổi tần số quét của màn hình",
   "refresh_not_mac": "Không đổi tần số quét trên macOS",
   "refresh_not_wayland": "Chỉ đổi được tần số quét trên X11, không phải Wayland",
-  "refresh_not_tool": "Không thể đổi tần số quét: chưa cài xrandr"
+  "refresh_not_tool": "Không thể đổi tần số quét: chưa cài xrandr",
+  "option_deint_auto": "Tự động",
+  "option_deint_always": "Luôn luôn",
+  "setting_deinterlace_hint": "Dành cho các kênh phát xen kẽ - 1080i và 576i thường gặp trên TV - có hình chuyển động hiện vạch như răng lược. Tự động chỉ xử lý những hình đó và giữ nguyên phim cùng các hình khác; Luôn luôn xử lý mọi hình. Cả hai đều phát gấp đôi số khung hình (25i thành 50 mỗi giây), tốn thêm sức xử lý hoặc card đồ họa. Nếu hình trông mờ, hãy tắt cho kênh đó."
 }

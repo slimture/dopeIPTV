@@ -8,7 +8,10 @@ film after one played faster, a film with its tracks and a subtitle kept, a chan
 web page (its own file options), a channel after it, an RTSP address of
 no SAT>IP source (played as it is), a channel while muted, the demo's film
 on a loop and a channel after it, an address that is no stream, a
-stream whose certificate this core will not check, and no core at all.
+stream whose certificate this core will not check, and no core at all -
+and, with a settings store of the app's (nothing in it written), a channel
+and a film: the defaults every stream is given, deinterlacing Off among
+them as before, then a channel with Automatic chosen (core/deinterlace.py).
 
 tests/playback/play_ops.json holds what mpv was told. When a change to it
 is meant - a new option, another order - write it again with
@@ -189,6 +192,21 @@ run("loop", "https://example.com/films/bbb.mp4", "Loop", local_buffer=True,
     buffer_key="live:loop", before=p.loop_next)
 run("after_loop", "http://192.0.2.1/live/u/p/2.ts", "Two", local_buffer=True,
     buffer_key="live:2")
+
+
+def with_settings():
+    # A settings store as the app has one, nothing written in it: the
+    # defaults every stream is given (apply_default_options) are told too.
+    p._settings = QSettings(os.path.join(tmp, "app.ini"), QSettings.Format.IniFormat)
+
+
+dvr["url"] = None
+run("settings_live", "http://192.0.2.1/live/u/p/1.ts", "One", local_buffer=True,
+    buffer_key="live:1", before=with_settings)
+run("settings_film", "http://192.0.2.1/movie/u/p/9.mp4", "Film", 0.0, buffer_key="movie:9")
+run("settings_auto", "http://192.0.2.1/live/u/p/1.ts", "One", local_buffer=True,
+    buffer_key="live:1", before=lambda: p._settings.setValue("video_deinterlace", "auto"))
+p._settings = None
 print("RESULT" + json.dumps(out), flush=True)
 os._exit(0)
 """
@@ -261,6 +279,24 @@ def test_what_the_record_says_holds():
             assert not any("loop-file" in str(o) for o in rec["ops"]), way
     assert k["after_loop"]["buffer"]
     assert ["play", "http://127.0.0.1:41000/live.ts?t=loop"] in k["after_loop"]["ops"]
+    # With the app's settings, never written: deinterlacing Off - "no", as
+    # the old switch's false was - for a channel and a film alike; nothing
+    # changes for anyone who does not choose it (core/deinterlace.py).
+    for way in ("settings_live", "settings_film"):
+        ops = k[way]["ops"]
+        assert [o for o in ops if o[:2] == ["set", "deinterlace"]] == [
+            ["set", "deinterlace", "no"]], way
+    # Automatic chosen: mpv's "auto", only frames flagged interlaced - told
+    # once, and otherwise the same words as the channel with it Off.
+    auto = k["settings_auto"]["ops"]
+    assert [o for o in auto if o[:2] == ["set", "deinterlace"]] == [
+        ["set", "deinterlace", "auto"]]
+    def _rest(ops):
+        return [o for o in ops if o[:2] != ["set", "deinterlace"] and o[0] != "play"]
+    assert _rest(auto) == _rest(k["settings_live"]["ops"])
+    # Without a settings store nothing of the defaults is told at all.
+    for way in ("live", "movie_resume", "tracks"):
+        assert not any(o[:2] == ["set", "deinterlace"] for o in k[way]["ops"]), way
     u = k["unchecked"]
     assert not u["ok"] and u["refusal"] and ["command", "stop"] in u["ops"]
     assert not any(o[0] == "play" for o in u["ops"])

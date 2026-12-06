@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
     QComboBox, QLabel, QListWidget, QListWidgetItem, QPushButton,
 )
 
-from ..core import channel_volume, mv_layout, night_mode, rec_mp4
+from ..core import channel_volume, deinterlace, mv_layout, night_mode, rec_mp4
 from ..core.local_buffer import own_buffer
 from ..core.recording import format_size
 from ..core.workers import dir_size_bytes, run_async
@@ -302,8 +302,14 @@ def build_audio(ctx: SettingsContext) -> None:
     c.note(note)                    # one line under the row, not two rows of their own
     c = audio.card(tr("sec_video"))
     c.row(tr("setting_aspect_ratio"), aspect_box)
-    deint_box = c.toggle(tr("setting_deinterlace"),
-                         is_on("video_deinterlace", "false"))
+    # Off (the default), Automatic (interlaced pictures alone), Always -
+    # core/deinterlace.py; "true" / "false" of the old switch read as chosen.
+    deint_box = win._combo(
+        [(deinterlace.AUTO, tr("option_deint_auto")), (deinterlace.ALWAYS, tr("option_deint_always")),
+         (deinterlace.OFF, tr("option_off"))],
+        deinterlace.mode(win.settings.value(deinterlace.KEY)))
+    c.row(tr("setting_deinterlace"), deint_box, tr("setting_deinterlace_hint"),
+          search="deinterlace interlaced 1080i 576i combing grainy lines")
     c.row(tr("setting_sharpen"), sharpen_box)
     c.row(tr("setting_tonemapping"), tonemap_box)
     # How the picture is drawn is Nerd > Player's (a way out when it
@@ -338,7 +344,9 @@ def build_audio(ctx: SettingsContext) -> None:
             # re-assign hwdec on the running stream, which would
             # reinitialise the decoder and glitch the video.
             win.player.video.hwdec_pref = hwdec_box.currentData()
-        put("video_deinterlace", flag(deint_box))
+        # Written only once changed: never written reads as the default, Off.
+        if deint_box.currentData() != deinterlace.mode(win.settings.value(deinterlace.KEY)):
+            put(deinterlace.KEY, deinterlace.stored(deint_box.currentData()))
         put("video_sharpen", f"{sharpen_box.value():.1f}")
         put("video_tonemapping", tonemap_box.currentData())
     ctx.page_commits["audio"] = commit_audio

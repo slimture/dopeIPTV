@@ -3718,5 +3718,8 @@
   "refresh_failed": "无法更改屏幕刷新率",
   "refresh_not_mac": "macOS 上不切换刷新率",
   "refresh_not_wayland": "只能在 X11 下切换刷新率,Wayland 不行",
-  "refresh_not_tool": "无法切换刷新率:未安装 xrandr"
+  "refresh_not_tool": "无法切换刷新率:未安装 xrandr",
+  "option_deint_auto": "自动",
+  "option_deint_always": "始终",
+  "setting_deinterlace_hint": "适用于以隔行方式播出的频道(电视上常见的 1080i 和 576i),其运动画面会出现梳状纹。自动只处理这些画面,电影和其他画面保持原样;始终则处理每一帧。两者都会使帧数加倍(25i 以每秒 50 帧播放),处理器或显卡负担更重。如果画面看起来发虚,请为该频道关闭此功能。"
 }

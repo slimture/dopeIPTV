@@ -3718,5 +3718,8 @@
   "refresh_failed": "Impossibile cambiare la frequenza di aggiornamento dello schermo",
   "refresh_not_mac": "Su macOS la frequenza di aggiornamento non viene cambiata",
   "refresh_not_wayland": "La frequenza di aggiornamento si può cambiare solo con X11, non con Wayland",
-  "refresh_not_tool": "Impossibile cambiare la frequenza di aggiornamento: xrandr non è installato"
+  "refresh_not_tool": "Impossibile cambiare la frequenza di aggiornamento: xrandr non è installato",
+  "option_deint_auto": "Automatico",
+  "option_deint_always": "Sempre",
+  "setting_deinterlace_hint": "Per i canali trasmessi interlacciati - 1080i e 576i sono comuni in TV - la cui immagine in movimento mostra righe a pettine. Automatico deinterlaccia solo quelle immagini e lascia film e altre immagini come sono; Sempre le tratta tutte. Entrambi mostrano il doppio dei fotogrammi (25i come 50 al secondo), più lavoro per il processore o la scheda grafica. Se un'immagine sembra morbida, disattivalo per quel canale."
 }

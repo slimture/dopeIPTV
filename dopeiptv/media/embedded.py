@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget, QWidgetAction, QPushButton,
 )
 
-from ..core import channel_prefs, hwdec, night_mode, stream_address, stream_extras
+from ..core import channel_prefs, deinterlace, hwdec, night_mode, stream_address, stream_extras
 from ..core.log import log
 from ..core.nerd import CertificateUnchecked
 from ..core.privacy import for_log, url_for_log
@@ -601,6 +601,14 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._popout_bar_timer.timeout.connect(self._hide_popout_bar)
         self.seek_overlay = None
         self._settings = settings
+        # Deinterlacing in force (core/deinterlace.py), and whether the core
+        # it was last set on takes "auto" - (core, True/False), found out
+        # once per core (_apply_deinterlace).
+        self._deint_choice = deinterlace.DEFAULT
+        self._deint_core: tuple = (None, None)
+        # The deinterlacing filter's errors heard from the core, while a
+        # stream is deinterlaced at all (_deint_ear): at most this many said.
+        self._deint_said = 0
         # One-shot audio/subtitle track ids for the NEXT play() - set via
         # set_track_prefs() to restore a title's remembered track choices.
         self._pref_aid = None
@@ -1754,13 +1762,15 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         for prop, value in channel_prefs.aspect_props(aspect):
             set_opt(prop, value)
 
-        # Optional video filters (all off/neutral by default). These are plain
-        # mpv properties, applied live on the running core.
-        #  - deinterlace: smooth interlaced live SD/HD feeds.
+        # Video filters. These are plain mpv properties, applied live on the
+        # running core.
+        #  - deinterlace: Off by default; Automatic deinterlaces only the
+        #    frames flagged interlaced (1080i/576i live TV), Always every
+        #    one (core/deinterlace.py); a channel's own Nerd setting wins.
         #  - sharpen: unsharp mask strength (0 = off).
         #  - tone-mapping: HDR->SDR curve; harmless on SDR content.
-        set_opt("deinterlace", channel_prefs.deinterlace(
-            own, s.value("video_deinterlace", "false") == "true"))
+        self._apply_deinterlace(m, channel_prefs.deinterlace(
+            own, deinterlace.mode(s.value(deinterlace.KEY))))
         try:
             sharpen = float(s.value("video_sharpen", 0.0) or 0.0)
         except (TypeError, ValueError):
@@ -1784,6 +1794,87 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # play(). Changing it in Settings takes effect on the next stream.
         # That is the behaviour that was stable for months, and playback
         # stability outranks the convenience of a live-applied setting.
+
+    def _apply_deinterlace(self, m, choice: str) -> None:
+        """mpv's ``deinterlace`` for *choice* (core/deinterlace.py). Whether
+        this core takes "auto" is found out once per core - a libmpv older
+        than the one that added it refuses it, and then gets "no" (said in
+        the log once, never on screen; never a play that fails for it)."""
+        self._deint_choice = choice
+        self._deint_ear(m, choice != deinterlace.OFF)
+        takes = self._deint_core[1] if self._deint_core[0] is m else None
+        if choice == deinterlace.AUTO and takes is None:
+            try:
+                m["deinterlace"] = "auto"
+                self._deint_core = (m, True)
+                return
+            except Exception as e:
+                self._deint_core = (m, False)
+                takes = False
+                log.info("deinterlace: this libmpv does not take automatic deinterlacing - "
+                         "off unless Always is chosen (%s)", type(e).__name__)
+        try:
+            m["deinterlace"] = deinterlace.mpv_value(choice, takes is not False)
+        except Exception as e:
+            log.debug("deinterlace not set: %s", e)
+
+    #: The deinterlacing filter's messages said in the log, at most, a core.
+    DEINT_SAID_MAX = 5
+
+    def _deint_ear(self, m, on: bool) -> None:
+        """While a stream is deinterlaced at all, the core's errors are heard
+        and the filter's - bwdif, VA-API's vavpp with zero-copy decoding -
+        said in the log, so a failure has its reason there; the filter's
+        trouble never stops what plays (mpv plays on without it). Off: the
+        core is quiet again, unless a ClearKey stream is being listened to
+        (media/key_watch.py)."""
+        import weakref
+        self._deint_loud = on
+        if on and getattr(self, "_deint_heard", None) is not m:
+            me = weakref.ref(self)
+
+            def heard(event) -> None:               # mpv's event thread
+                player = me()
+                if player is None or not getattr(player, "_deint_loud", False):
+                    return
+                try:
+                    data = event.data
+                    level, prefix = str(data.level), str(data.prefix)
+                    text = str(data.text).strip()[:200]
+                except Exception:
+                    return
+                if level not in ("error", "fatal", "warn") or \
+                        not deinterlace.about_filter(prefix, text):
+                    return
+                if player._deint_said >= player.DEINT_SAID_MAX:
+                    return
+                player._deint_said += 1
+                log.warning("deinterlace: mpv's %s says (%s): %s - the picture plays on",
+                            prefix, level, text)
+            try:
+                m.event_callback("log-message")(heard)
+                self._deint_heard = m
+                self._deint_said = 0
+            except Exception as e:
+                log.debug("deinterlace: the core's errors not listened to: %s", e)
+        try:
+            if on:
+                m.set_loglevel("error")
+            elif not getattr(self, "_kw_loud", False) and getattr(self, "_deint_heard", None) is m:
+                m.set_loglevel("no")
+        except Exception as e:
+            log.debug("deinterlace: the core's log level not set: %s", e)
+
+    def deint_words(self) -> str:
+        """The deinterlacing in force, for the stats."""
+        m = self.video.mpv
+        active = None
+        try:
+            active = m.deinterlace_active if m is not None else None
+        except Exception:
+            active = None
+        takes = self._deint_core[1] if self._deint_core[0] is m else True
+        return deinterlace.words(self._deint_choice, active, takes is not False)
 
     def playback_position(self) -> float:
         m = self.video.mpv
@@ -2737,8 +2828,17 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 a.triggered.connect(
                     lambda _c, k=key, v=val: self._set_video_opt(k, v))
 
-        _sub(video, tr("setting_deinterlace"), "video_deinterlace", "false",
-             ((tr("option_off"), "false"), (tr("option_on"), "true")))
+        # Deinterlacing: Automatic, Always, Off - the mode in force checked.
+        deint = video.addMenu(tr("setting_deinterlace"))
+        now = deinterlace.mode(s.value(deinterlace.KEY)) if s else deinterlace.DEFAULT
+        for label, choice in ((tr("option_deint_auto"), deinterlace.AUTO),
+                              (tr("option_deint_always"), deinterlace.ALWAYS),
+                              (tr("option_off"), deinterlace.OFF)):
+            a = deint.addAction(label)
+            a.setCheckable(True)
+            a.setChecked(choice == now)
+            a.triggered.connect(lambda _c, v=deinterlace.stored(choice):
+                                self._set_video_opt(deinterlace.KEY, v))
         _sub(video, tr("setting_sharpen"), "video_sharpen", "0.0",
              ((tr("option_off"), "0.0"), (tr("option_low"), "0.5"),
               (tr("option_medium"), "1.0"), (tr("option_high"), "2.0")))

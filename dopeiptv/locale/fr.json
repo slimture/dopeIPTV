@@ -3718,5 +3718,8 @@
   "refresh_failed": "La fréquence d'affichage de l'écran n'a pas pu être changée",
   "refresh_not_mac": "La fréquence d'affichage n'est pas changée sous macOS",
   "refresh_not_wayland": "La fréquence d'affichage ne peut être changée que sous X11, pas sous Wayland",
-  "refresh_not_tool": "La fréquence d'affichage ne peut pas être changée : xrandr n'est pas installé"
+  "refresh_not_tool": "La fréquence d'affichage ne peut pas être changée : xrandr n'est pas installé",
+  "option_deint_auto": "Automatique",
+  "option_deint_always": "Toujours",
+  "setting_deinterlace_hint": "Pour les chaînes diffusées en entrelacé - le 1080i et le 576i sont courants à la télévision - dont l'image en mouvement montre des lignes en peigne. Automatique ne désentrelace que ces images et laisse les films et les autres images tels quels ; Toujours traite chaque image. L'un comme l'autre affiche deux fois plus d'images (25i en 50 par seconde), plus de travail pour le processeur ou la carte graphique. Si une image paraît floue, désactivez-le pour cette chaîne."
 }

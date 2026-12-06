@@ -3718,5 +3718,8 @@
   "refresh_failed": "De verversingsfrequentie van het scherm kon niet worden gewijzigd",
   "refresh_not_mac": "Op macOS wordt de verversingsfrequentie niet gewijzigd",
   "refresh_not_wayland": "De verversingsfrequentie kan alleen onder X11 worden gewijzigd, niet onder Wayland",
-  "refresh_not_tool": "De verversingsfrequentie kan niet worden gewijzigd: xrandr is niet geïnstalleerd"
+  "refresh_not_tool": "De verversingsfrequentie kan niet worden gewijzigd: xrandr is niet geïnstalleerd",
+  "option_deint_auto": "Automatisch",
+  "option_deint_always": "Altijd",
+  "setting_deinterlace_hint": "Voor zenders die geïnterlinieerd uitzenden - 1080i en 576i komen veel voor op tv - waarvan het bewegende beeld kamachtige lijnen toont. Automatisch bewerkt alleen die beelden en laat films en andere beelden zoals ze zijn; Altijd bewerkt elk beeld. Beide spelen twee keer zoveel beelden af (25i als 50 per seconde), meer werk voor de processor of videokaart. Ziet een beeld er zacht uit, zet het dan uit voor die zender."
 }

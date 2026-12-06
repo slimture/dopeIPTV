@@ -223,10 +223,10 @@ def first(self):
     assert len(self.findChildren(QWidget)) < 900, len(self.findChildren(QWidget))
     shell.show_page("audio")
     assert page(shell, "audio").built
-    deint = switch_named(self, tr("setting_deinterlace"))
-    was = s.value("video_deinterlace")
-    deint.setChecked(not deint.isChecked())
-    assert wait(lambda: s.value("video_deinterlace") not in (None, was)), s.value("video_deinterlace")
+    box = switch_named(self, tr("setting_sub_box"))
+    was = s.value("sub_background")
+    box.setChecked(not box.isChecked())
+    assert wait(lambda: s.value("sub_background") not in (None, was)), s.value("sub_background")
     shell.show_page("appearance")
     look = page(shell, "appearance")
     marks = [m for m in look.findChildren(Origin) if m.text() == tr("profile_own")]

@@ -3718,5 +3718,8 @@
   "refresh_failed": "Osvežavanje ekrana nije moguće promeniti",
   "refresh_not_mac": "Na macOS-u se osvežavanje ne menja",
   "refresh_not_wayland": "Osvežavanje se može menjati samo pod X11, ne pod Waylandom",
-  "refresh_not_tool": "Osvežavanje nije moguće menjati: xrandr nije instaliran"
+  "refresh_not_tool": "Osvežavanje nije moguće menjati: xrandr nije instaliran",
+  "option_deint_auto": "Automatski",
+  "option_deint_always": "Uvek",
+  "setting_deinterlace_hint": "Za kanale koji se emituju s proredom - 1080i i 576i su česti na televiziji - čija pokretna slika pokazuje linije poput češlja. Automatski obrađuje samo te slike, a filmove i ostale slike ostavlja kakvi jesu; Uvek obrađuje svaku sliku. Oba prikazuju duplo više sličica (25i kao 50 u sekundi), više posla za procesor ili grafičku karticu. Ako slika deluje meko, isključite ga za taj kanal."
 }

@@ -24,6 +24,7 @@ import re
 import zlib
 from typing import Any, Iterable, Protocol
 
+from . import deinterlace as _deint
 from . import nerd
 
 STORE_KEY = "nerd_channel_prefs"
@@ -36,7 +37,10 @@ MAX_DELAY = 10.0
 
 FIELDS = ("alang", "slang", "deint", "aspect", "adelay")
 SUB_OFF = "off"
-DEINT = ("on", "off")
+#: A channel's own deinterlacing: Automatic, Always ("on") or Off ("off")
+#: - the app's three (core/deinterlace.py); "on" and "off" as kept before.
+DEINT = ("auto", "on", "off")
+_DEINT_MODE = {"auto": _deint.AUTO, "on": _deint.ALWAYS, "off": _deint.OFF}
 #: "auto" is the stream's own shape, where the app's setting asks for another.
 ASPECTS = ("auto", "16:9", "4:3", "21:9", "2.35:1", "stretch")
 
@@ -297,10 +301,10 @@ def audio_langs(own: dict[str, Any], default: str) -> str:
     return ",".join(_unique([*spellings(code), *mine]))
 
 
-def deinterlace(own: dict[str, Any], default: bool) -> bool:
-    """mpv's ``deinterlace``."""
-    mode = own.get("deint")
-    return mode == "on" if mode in DEINT else default
+def deinterlace(own: dict[str, Any], default: str) -> str:
+    """The deinterlacing in force (core/deinterlace.py's mode): the
+    channel's own, else the app's *default*."""
+    return _DEINT_MODE.get(str(own.get("deint") or ""), default)
 
 
 def aspect_mode(own: dict[str, Any], default: str) -> str:

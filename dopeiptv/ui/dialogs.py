@@ -1462,7 +1462,9 @@ class ChannelSettingsDialog(QDialog):
         self.alang = self._combo([default, *langs], own.get("alang", ""))
         self.slang = self._combo([default, (channel_prefs.SUB_OFF, tr("option_sub_off")), *langs],
                                  own.get("slang", ""))
-        self.deint = self._combo([default, ("on", tr("option_on")), ("off", tr("option_off"))],
+        # The app's three: Automatic, Always, Off (core/deinterlace.py).
+        self.deint = self._combo([default, ("auto", tr("option_deint_auto")),
+                                  ("on", tr("option_deint_always")), ("off", tr("option_off"))],
                                  own.get("deint", ""))
         self.aspect = self._combo(
             [default, ("auto", tr("option_aspect_auto")), ("16:9", "16:9"), ("4:3", "4:3"),
