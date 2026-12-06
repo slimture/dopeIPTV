@@ -77,10 +77,54 @@ _MIME = {
 
 
 def mime_for(url: str) -> str:
-    """The stream's type from its address. An Xtream live address has no
+    """The stream's type from its address: one the window said (`note_mime`,
+    a radio station's), else its extension. An Xtream live address has no
     extension at all and is a transport stream."""
+    with _HINTS_LOCK:
+        said = _HINTS.get(url)
+    if said:
+        return said
     path = urlparse(url).path if "://" in url else url
     return _MIME.get(os.path.splitext(path)[1].lower(), "video/mp2t")
+
+
+#: A station's codec as radio-browser.info names it, as a type a renderer
+#: reads; an amplifier that plays sound alone refuses a "video" one.
+_CODEC_MIME = {"mp3": "audio/mpeg", "mpeg": "audio/mpeg", "aac": "audio/aac",
+               "aac+": "audio/aac", "he-aac": "audio/aac", "ogg": "audio/ogg",
+               "opus": "audio/ogg", "vorbis": "audio/ogg", "flac": "audio/flac",
+               "wav": "audio/wav"}
+#: What the window said of an address, at most HINTS_MAX of them.
+HINTS_MAX = 64
+_HINTS: dict[str, str] = {}
+_HINTS_LOCK = threading.Lock()
+
+
+def station_mime(codec: object, hls: object = False, url: str = "") -> str:
+    """A radio station's type: its HLS playlist's, its codec's, its
+    address's extension when that is a sound file's - else MP3, by far
+    the most common, and sound either way."""
+    if hls:
+        return "application/vnd.apple.mpegurl"
+    said = _CODEC_MIME.get(str(codec or "").strip().lower())
+    if said:
+        return said
+    path = urlparse(url).path if "://" in url else url
+    by_name = _MIME.get(os.path.splitext(path)[1].lower(), "")
+    return by_name if by_name.startswith("audio/") or by_name.endswith("mpegurl") \
+        else "audio/mpeg"
+
+
+def note_mime(url: str, mime: str) -> None:
+    """Say what *url* is (a radio station: sound), for the next cast of it -
+    its address alone does not tell."""
+    if not url or not mime:
+        return
+    with _HINTS_LOCK:
+        _HINTS.pop(url, None)
+        _HINTS[url] = mime
+        while len(_HINTS) > HINTS_MAX:
+            _HINTS.pop(next(iter(_HINTS)))
 
 
 def hms(seconds: float) -> str:

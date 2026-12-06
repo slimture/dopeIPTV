@@ -452,6 +452,8 @@ class _RadioMixin:
         """Play, open elsewhere, favourite - for a station, and (from
         mw_webstreams) a web stream: the menu wherever such a row is."""
         m.addAction(tr("btn_play"), partial(self.play_item, it, "mpv"))
+        if it.get("_kind") == "radio":
+            m.addAction(tr("ctx_cast_to_chromecast"), partial(self._open_cast_dialog, it))
         ext = m.addMenu(tr("ctx_open_externally"))
         ext.addAction("mpv", partial(self.play_item, it, "mpv", True))
         ext.addAction("VLC", partial(self.play_item, it, "vlc", True))

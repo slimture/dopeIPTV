@@ -304,6 +304,8 @@ class _ConnectionsMixin:
         except Exception:
             return False
         ctx = getattr(self, "_cast_ctx", None) or {}
+        if ctx.get("kind") in NO_SOURCE_KINDS:
+            return False                # a station's: no provider's
         return connections.is_network(ctx.get("row_source") or ctx.get("row_url"))
 
     def _conn_seen(self, source: str | None = None, info: dict | None = None) -> None:

@@ -133,6 +133,17 @@ class _CastMixin(_CastMomentMixin):
                 url = judge(url) if (judge is not None and same) \
                     else stream_address.played(url, True, "cast")
             title = it.get("name") or it.get("title") or "dopeIPTV"
+        radio = row_kind == "radio"
+        if radio:
+            # A station of radio-browser.info's: no source's - its own
+            # address, judged as one from the internet, and said to be sound
+            # to a renderer that cannot tell from the address (a DLNA
+            # amplifier refuses what it is told is video).
+            url = stream_address.played(str(it.get("url") or ""), True, "cast", internet=True)
+            title = it.get("name") or "dopeIPTV"
+            if url:
+                from ..providers import dlna
+                dlna.note_mime(url, dlna.station_mime(it.get("codec"), it.get("hls"), url))
         # A live channel has to go as HLS: the receiver cannot decode a raw
         # MPEG transport stream at all, whatever we label it. Every section
         # can show a live row - Channels, Favorites, History, Home - so the
@@ -168,10 +179,12 @@ class _CastMixin(_CastMomentMixin):
             return
         # The way in every stream takes: Nerd's VPN guard, and the account's
         # connections - the TV, Kodi or the converter here holds one.
-        if (self._vpn_guard_blocks(source) or not self._cast_pin_ok(url, source, source_id=src)
-                or not self._conn_ok_cast(source, source_id=src)):
+        # A station is on no account and takes no source's headers.
+        if (self._vpn_guard_blocks(source) or not radio and (
+                not self._cast_pin_ok(url, source, source_id=src)
+                or not self._conn_ok_cast(source, source_id=src))):
             return
-        self._cast_route_from(src, outside=bool(it.get("_outside")))
+        self._cast_route_from(src, outside=radio or bool(it.get("_outside")))
         # Remember what is being cast, not just where to. Pausing a live
         # channel is answered from the provider's archive, and that needs the
         # channel's own id long after this dialog is gone.
@@ -216,6 +229,7 @@ class _CastMixin(_CastMomentMixin):
         # never by itself.
         buffer, hold = (self._cast_keep_buffer(it, feed, source, src) if live
                         else (None, None))
+        play_kind = "radio" if radio else self._play_kind_for(it)
         self._cast_ctx = {
             # Whose account the TV's connection is on (mw_connections).
             "source_id": src,
@@ -239,11 +253,11 @@ class _CastMixin(_CastMomentMixin):
             # plays after the dialog, when a series' page set it only for
             # the moment (mw_series_page).
             "series_ctx": (self.series_ctx
-                           if self._play_kind_for(it) == "episode" else None),
+                           if play_kind == "episode" else None),
             # For History: the row's own kind and address, kept apart from
             # the address currently on the receiver, which an archive resume
             # or a track change replaces.
-            "kind": self._play_kind_for(it),
+            "kind": play_kind,
             "row_url": url,
             "row_source": source,
             "feed": feed,
@@ -256,7 +270,7 @@ class _CastMixin(_CastMomentMixin):
                    self._local_audio_index(), start,
                    self._local_tracks(it),
                    probe=not clearkey and not self._busy_elsewhere(it), source=source,
-                   live=self._play_kind_for(it) == "live").exec()
+                   live=play_kind == "live").exec()
         if not getattr(self, "_cast_device", None):
             if feed is not None:
                 self._cast_drop_feed(ending=True)   # nothing was cast from it
