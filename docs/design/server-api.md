@@ -1159,7 +1159,10 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    200) and anything else 401; a kids login is possible (its kids profile
    named), the kids rules on it; a login can be made from the server's
    page opened from anywhere at home (it travels as plain http in every
-   request anyway); a revoked login's stream ends within 5 s.
+   request anyway); a stream ends within 5 s once its login is revoked,
+   the output turned off or its channel left what the login may see (a
+   kids login's when its lineup cannot be read, too); each request reads
+   the lineup once and numbers that very list.
 8. **More ways to pair.** QR, pairing by request, DNS-SD.
 9. **Later clients and more:** the native phone remote, the Apple apps, an
    Android TV app, the web player, films and recordings in the Xtream

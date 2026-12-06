@@ -9,6 +9,7 @@ logins made and revoked from the API, the server's page and dopeiptvctl."""
 from __future__ import annotations
 
 import base64
+import dataclasses
 import io
 import json
 import os
@@ -306,21 +307,94 @@ def test_a_channel_outside_the_login_s_lineup_is_no_channel(xt):
     assert _get(home, f"/live/{kids[0]}/{kids[1]}/{marked}.ts")[0] == 404
 
 
-def test_revoking_a_login_ends_its_stream(xt, monkeypatch):
-    home, api, _s, _p, _t = xt
-    monkeypatch.setattr(hs, "ALIVE_S", 0.1)
-    user, password, did = _login(api)
-    sid = next(s["stream_id"] for s in _api(home, (user, password), action="get_live_streams")
-               if s["name"] == "One")
-    r = _open(home, f"/live/{user}/{password}/{sid}.ts")
-    api.store.revoke(did)
+def _ends_soon(r):
+    """The stream *r* ends within a few seconds, however the client sees it."""
     t0 = time.monotonic()
-    with pytest.raises(Exception):  # noqa: B017 - the stream ends however the client sees it
+    with pytest.raises(Exception):  # noqa: B017 - an end, a reset or a short read
         while time.monotonic() - t0 < 10:
             if not r.read(188 * 100):
                 raise EOFError
     assert time.monotonic() - t0 < 5
     r.close()
+
+
+def _watch_one(home, login):
+    sid = next(s["stream_id"] for s in _api(home, login, action="get_live_streams")
+               if s["name"] == "One")
+    return _open(home, f"/live/{login[0]}/{login[1]}/{sid}.ts")
+
+
+def test_revoking_a_login_ends_its_stream(xt, monkeypatch):
+    home, api, _s, _p, _t = xt
+    monkeypatch.setattr(hs, "ALIVE_S", 0.1)
+    user, password, did = _login(api)
+    r = _watch_one(home, (user, password))
+    api.store.revoke(did)
+    _ends_soon(r)
+
+
+def test_turning_the_output_off_ends_its_streams(xt, monkeypatch):
+    home, api, _s, _p, _t = xt
+    monkeypatch.setattr(hs, "ALIVE_S", 0.1)
+    r = _watch_one(home, _login(api)[:2])
+    home.config.xtream = False
+    _ends_soon(r)
+
+
+def test_a_kids_login_s_stream_ends_with_its_profile(xt, monkeypatch):
+    home, api, settings, _p, _t = xt
+    monkeypatch.setattr(hs, "ALIVE_S", 0.1)
+    r = _watch_one(home, _login(api, kids=True)[:2])
+    settings.values["profiles_list"] = json.dumps([PROFILES[0]])
+    _ends_soon(r)
+
+
+def test_a_stream_ends_once_its_channel_leaves_the_lineup(xt, monkeypatch):
+    home, api, _s, _p, _t = xt
+    monkeypatch.setattr(hs, "ALIVE_S", 0.1)
+    r = _watch_one(home, _login(api)[:2])
+    hidden = home.host.filters("p1")
+    monkeypatch.setattr(home.host, "filters", lambda pid: ({"1", *hidden[0]}, *hidden[1:]))
+    home.refresh()                              # News hidden in the app
+    _ends_soon(r)
+
+
+def test_a_kids_stream_ends_when_its_lineup_cannot_be_read(xt, monkeypatch):
+    home, api, _s, _p, _t = xt
+    monkeypatch.setattr(hs, "ALIVE_S", 0.1)
+    kids = _watch_one(home, _login(api, kids=True)[:2])
+    grown = _watch_one(home, _login(api)[:2])
+
+    def busy(pid):
+        raise TimeoutError("the window is busy")
+    monkeypatch.setattr(home.host, "filters", busy)
+    home.refresh()
+    _ends_soon(kids)
+    assert grown.read(188 * 100), "a grown-up's goes on until the lineup says otherwise"
+    grown.close()
+
+
+def test_a_lineup_made_again_mid_request_never_fails_it(xt, monkeypatch):
+    """Each request reads the lineup once and numbers that very list: one
+    made again between two reads left a channel without its number (500)."""
+    home, api, _s, _p, _t = xt
+    login = _login(api)[:2]
+    base = list(home.lineup())
+    extra = dataclasses.replace(base[0], stream="99", name="Extra", category="77", group="New")
+    turn = [0]
+
+    def lineup():
+        turn[0] += 1
+        return list(base) + ([extra] if turn[0] % 2 else [])
+    monkeypatch.setattr(home, "lineup", lineup)
+    for _ in range(4):
+        for action in ("get_live_categories", "get_live_streams", "get_short_epg"):
+            _api(home, login, action=action, stream_id=1)
+        status, _h, _b = _get(home, f"/get.php?username={login[0]}&password={login[1]}")
+        assert status == 200
+        assert _get(home, f"/xmltv.php?username={login[0]}&password={login[1]}")[0] == 200
+    nums = sx.Numbers(base)
+    assert nums.stream_id(extra) is None and nums.category_id(extra) is None
 
 
 # -- where logins are made -------------------------------------------------------------------

@@ -15,7 +15,9 @@ as the hash of the two together: looked up as one, in constant time
 name and a wrong password answer alike. A wrong one counts towards the
 address's lock-out (server mode's, ``RateLimiter``) and waits a quarter
 of a second; a login revoked opens nothing from the next request on, and
-a stream it holds ends within ALIVE_S.
+a stream it holds ends within ALIVE_S - as it does once the output is
+turned off, or its channel left what the login may see (a kids login's
+profile gone among the reasons: ``_live``'s *alive*).
 
 **What it answers** (``serve``): ``player_api.php`` - the account and the
 server, ``get_live_categories``, ``get_live_streams`` (``category_id``),
@@ -29,7 +31,9 @@ under the lineup's numbers (``/xmltv.xml``'s); ``/live/<user>/<password>/
 provider connection per channel, the app's own use first, never more than
 the account allows - 503 when it would be). ``stream_id`` is a number of
 the server's own per source and channel (``Numbers``: the same while the
-lineup is), a category's likewise.
+lineup is), a category's likewise - each request reads the lineup once and
+numbers that very list (``_seen``), so a lineup made again meanwhile never
+leaves a channel without its number.
 
 **What it never gives:** a provider's address or login (every stream is
 the restream's; a channel's ``stream_icon`` is empty until the server
@@ -175,11 +179,12 @@ class Numbers:
         self.categories = numbered([f"{c.source}\x1f{c.category}" for c in lineup])
         self.by_number = {self.streams[f"{c.source}\x1f{c.stream}"]: c for c in lineup}
 
-    def stream_id(self, ch: Any) -> int:
-        return self.streams[f"{ch.source}\x1f{ch.stream}"]
+    def stream_id(self, ch: Any) -> int | None:
+        """*ch*'s number - None for a channel not of this lineup."""
+        return self.streams.get(f"{ch.source}\x1f{ch.stream}")
 
-    def category_id(self, ch: Any) -> int:
-        return self.categories[f"{ch.source}\x1f{ch.category}"]
+    def category_id(self, ch: Any) -> int | None:
+        return self.categories.get(f"{ch.source}\x1f{ch.category}")
 
 
 # -- a channel's programmes, from the guide's texts on disk ----------------------------------
@@ -291,9 +296,10 @@ class Output:
         self._lock = threading.Lock()
         self._numbers: Numbers | None = None
 
-    def numbers(self) -> Numbers:
-        """The numbers of the server's lineup as it is now."""
-        lineup = self.server.lineup()
+    def numbers(self, lineup: list[Any] | None = None) -> Numbers:
+        """The numbers of *lineup* - the server's as it is now when none is
+        given -, made once per lineup."""
+        lineup = self.server.lineup() if lineup is None else lineup
         with self._lock:
             got = self._numbers
             if got is None or got.lineup is not lineup:
@@ -421,12 +427,15 @@ def _serve(handler: Any, server: Any, path: str, method: str, raw_query: str, wh
         handler._send(200, _m3u(handler, out, login).encode("utf-8"),
                       "audio/x-mpegurl; charset=utf-8")
     else:
-        _guide(handler, server, login)
+        _guide(handler, server, out, login)
 
 
-def _lineup(server: Any, login: _Login) -> list[Any]:
+def _seen(server: Any, out: Output, login: _Login) -> tuple[Numbers, list[Any]]:
+    """The lineup read once for this request: its numbers, and what *login*
+    may see of that very list (services/server_api.device_lineup)."""
     from .server_api import device_lineup
-    return device_lineup(server, server.api.store, login.dev)
+    full = server.lineup()
+    return out.numbers(full), device_lineup(server, server.api.store, login.dev, full)
 
 
 def _player_api(handler: Any, server: Any, out: Output, login: _Login,
@@ -436,23 +445,23 @@ def _player_api(handler: Any, server: Any, out: Output, login: _Login,
         handler._json(200, _account(handler, server, login))
         return
     if action == "get_live_categories":
-        nums = out.numbers()
+        nums, mine = _seen(server, out, login)
         seen: dict[int, dict[str, Any]] = {}
-        for ch in _lineup(server, login):
+        for ch in mine:
             cid = nums.category_id(ch)
-            if cid not in seen:
+            if cid is not None and cid not in seen:
                 seen[cid] = {"category_id": str(cid), "category_name": ch.group or "-",
                              "parent_id": 0}
         handler._json(200, list(seen.values()))
     elif action == "get_live_streams":
-        nums = out.numbers()
+        nums, mine = _seen(server, out, login)
         want = q.get("category_id")
         rows = []
-        for ch in _lineup(server, login):
-            cid = nums.category_id(ch)
-            if want and want != str(cid):
+        for ch in mine:
+            cid, sid = nums.category_id(ch), nums.stream_id(ch)
+            if cid is None or sid is None or (want and want != str(cid)):
                 continue
-            rows.append(_stream_row(ch, nums.stream_id(ch), cid))
+            rows.append(_stream_row(ch, sid, cid))
         handler._json(200, rows)
     elif action in ("get_short_epg", "get_simple_data_table"):
         handler._json(200, _short_epg(server, out, login, q, action))
@@ -486,9 +495,9 @@ def _stream_row(ch: Any, sid: int, cid: int) -> dict[str, Any]:
 def _short_epg(server: Any, out: Output, login: _Login, q: dict[str, str],
                action: str) -> dict[str, Any]:
     sid = num.digits(q.get("stream_id", ""), 10)
-    nums = out.numbers()
+    nums, mine = _seen(server, out, login)
     ch = nums.by_number.get(sid) if sid is not None else None
-    allowed = {(c.source, c.stream) for c in _lineup(server, login)}
+    allowed = {(c.source, c.stream) for c in mine}
     if ch is None or (ch.source, ch.stream) not in allowed:
         return {"epg_listings": []}
     most = SHORT_MAX if action == "get_simple_data_table" else SHORT_DEFAULT
@@ -509,22 +518,25 @@ def _m3u(handler: Any, out: Output, login: _Login) -> str:
     base = handler._base()
     creds = f"username={quote(login.user)}&password={quote(login.password)}"
     lines = [f'#EXTM3U url-tvg="{base}{XMLTV}?{creds}" x-tvg-url="{base}{XMLTV}?{creds}"']
-    nums = out.numbers()
-    for ch in _lineup(out.server, login):
+    nums, mine = _seen(out.server, out, login)
+    for ch in mine:
+        sid = nums.stream_id(ch)
+        if sid is None:
+            continue
         name = _attr(ch.name)
         attrs = [f'tvg-id="{_attr(ch.number)}"', f'tvg-name="{name}"',
                  f'tvg-chno="{_attr(ch.number)}"']
         if ch.group:
             attrs.append(f'group-title="{_attr(ch.group)}"')
         lines.append(f"#EXTINF:-1 {' '.join(attrs)},{name}")
-        lines.append(f"{base}{LIVE_PREFIX}{login.user}/{login.password}/{nums.stream_id(ch)}.ts")
+        lines.append(f"{base}{LIVE_PREFIX}{login.user}/{login.password}/{sid}.ts")
     return "\n".join(lines) + "\n"
 
 
-def _guide(handler: Any, server: Any, login: _Login) -> None:
+def _guide(handler: Any, server: Any, out: Output, login: _Login) -> None:
     from .share import lineup_guide
     chans = [{"number": c.number, "name": c.name, "source": c.source, "epg_id": c.epg_id,
-              "logo": c.logo} for c in _lineup(server, login)]
+              "logo": c.logo} for c in _seen(server, out, login)[1]]
     path = server._guide_path
     if path is None:
         from ..providers.epg import epg_cache_path
@@ -537,15 +549,29 @@ def _guide(handler: Any, server: Any, login: _Login) -> None:
 
 def _live(handler: Any, server: Any, out: Output, login: _Login, sid: int,
           method: str) -> None:
-    ch = out.numbers().by_number.get(sid)
-    allowed = {(c.source, c.stream) for c in _lineup(server, login)}
-    if ch is None or (ch.source, ch.stream) not in allowed:
+    from .server_api import device_lineup
+    nums, mine = _seen(server, out, login)
+    ch = nums.by_number.get(sid)
+    if ch is None or (ch.source, ch.stream) not in {(c.source, c.stream) for c in mine}:
         raise Refused(404, "no such channel")
     api, dev = server.api, login.dev
 
     def alive() -> bool:
-        # Revoked, or its login replaced: the stream ends.
-        now = api.store.get(dev.id) if server.api is api else None
-        return now is not None and now.token_sha256 == dev.token_sha256
+        """Whether the stream goes on: the output still on, its API the
+        same, the login not revoked nor replaced, and the channel still
+        among what the login may see - a kids login's profile gone, a
+        category hidden or locked, its own allowed list changed. A lineup
+        that cannot be read now ends a kids login's stream, never another's."""
+        if server.api is not api or not getattr(server.config, "xtream", False):
+            return False
+        now = api.store.get(dev.id)
+        if now is None or now.token_sha256 != dev.token_sha256:
+            return False
+        try:
+            seen = device_lineup(server, api.store, now)
+        except Exception as e:  # noqa: BLE001 - a lineup not read now
+            log.debug("server: an Xtream stream's lineup not read (%s)", type(e).__name__)
+            return not now.kids
+        return any(c.source == ch.source and c.stream == ch.stream for c in seen)
 
     handler._stream(ch, method, hdhomerun=False, alive=alive)

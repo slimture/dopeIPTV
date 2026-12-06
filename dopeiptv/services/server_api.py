@@ -168,13 +168,15 @@ def kids_profiles(store: sd.DeviceStore) -> list[Any]:
     return [p for p in profiles.profiles() if p.kids]
 
 
-def device_lineup(home: Any, store: sd.DeviceStore, dev: sd.Device) -> list[Any]:
-    """What *dev* is served of *home*: the tuner's lineup; for a kids device
-    (or Xtream login) the kids rules and its kids profile's "Only what a
-    grown-up allows" on top - nothing at all once that profile is gone (or
-    no longer a kid's). The API's and the Xtream output's one rule
-    (services/server_xtream.py)."""
-    chans = home.lineup()
+def device_lineup(home: Any, store: sd.DeviceStore, dev: sd.Device,
+                  chans: list[Any] | None = None) -> list[Any]:
+    """What *dev* is served of *home*: the tuner's lineup (*chans*, read
+    once by a caller that numbers the same list, else read here); for a
+    kids device (or Xtream login) the kids rules and its kids profile's
+    "Only what a grown-up allows" on top - nothing at all once that profile
+    is gone (or no longer a kid's). The API's and the Xtream output's one
+    rule (services/server_xtream.py)."""
+    chans = home.lineup() if chans is None else chans
     if not dev.kids:
         return list(chans)
     profile = next((p for p in kids_profiles(store) if p.id == dev.profile), None) \
