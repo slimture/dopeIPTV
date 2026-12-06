@@ -4,6 +4,9 @@
 decisions in section 18; built in the steps of section 17. Steps 1, 6
 and 7 are built (section 17 says where each went its own way); nothing
 else marked *Proposed* is built yet.** This document is dedicated to the public domain
+decisions in section 18; built in the steps of section 17. Steps 1, 2 and
+3 are built (section 17 says where each went its own way); nothing else
+marked *Proposed* is built yet.** This document is dedicated to the public domain
 (CC0 1.0): anyone may implement the API from it; dopeIPTV's code stays
 GPL. Sections marked *Today* describe dopeIPTV 1.7.3 and
 the Docker image of server mode (`docs/DOCKER.md`, in the commit that adds
@@ -1097,8 +1100,51 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
 2. **The desktop as a remote, reading.** Connect to a server (typed address
    and UDP), pairing, the *Home server* page with the status; the server's
    recordings listed and played.
+   *Built:* the server's side in `core/server_find.py` (7.6's UDP question
+   on 3676, answered to home addresses alone, paced) and
+   `services/server_rec.py` (`GET recordings`, `GET recordings/<id>/file`
+   with `Range`, finished ones only, `DELETE recordings/<id>`); the app's in
+   `core/server_link.py` (pairing as 7.2 says and every request over TLS to
+   the pin alone), `core/server_relay.py` and `ui/mw_home_server.py`
+   (Settings > Home server under SERVICES; the server's recordings as a
+   folder of their own in Recordings). Where it went its own way, each the
+   safer choice, for the maintainer to confirm: the search is section 7.6's
+   own UDP question on 3676 - the HDHomeRun answer on 65001 goes only to
+   the devices let in without the playlist's token, nobody by default, and
+   names no API -, asked only as Find is pressed; a typed address is an
+   address at home or a home name, as the API's gate admits (a VPN's own
+   range, Nerd's other networks, is not added on either side yet); a
+   recording plays through the app's relay on loopback, since mpv cannot
+   pin a key - the device's token never in the address mpv gets; a
+   recording's id is an HMAC of its path under a key drawn from the TLS
+   key, so ids hold from run to run and are left out of a backup with it;
+   `length` is `null` (the server probes nothing) and `watched` is left out
+   - the marks and resume points are each profile's in the app (decision
+   10), kept under the server's id and the recording's; no `thumbnail`
+   yet; `GET recordings` answers a kids device `403 kids`, as a kids
+   profile plays no recording (decision 3); the devices on the page are
+   listed, not revoked - step 5; the status is asked every 15 seconds only
+   while the page is on screen.
 3. **Recording on the server.** Jobs and series rules from the app; Record
    on the server as the default once paired.
+   *Built:* `services/server_rec.py` (`GET`/`POST jobs`, `PATCH`/`DELETE
+   jobs/<id>`, `GET`/`POST rules`, `DELETE rules/<id>`) and, in the app,
+   `ui/mw_home_server.py` (`home_server_record`, on by default once paired:
+   a programme to come of a served source from the guide or a channel's
+   card, the record menu's Schedule on the server, Record series…' box).
+   Who records: a job made on the server goes on that server's own
+   recorder - the headless recorder's main thread, or the window's when it
+   hosts the server - and only it records it; the desktop that asked never
+   holds it. Where a window and a server share the settings folder, the
+   claim per job of `core/rec_claims.py` keeps it one recorder, as for
+   every job of the household's list - so both ways are used, each where
+   it applies. A served source is one whose id is among the server's
+   sources (a server that joined the household's sync has the same ids);
+   what plays now is recorded here from the player's own stream, as
+   before - a second connection on the server would not help it. A
+   server that does not take a job says why and offers recording here, No
+   the default. Deleting a recording needs `admin`, not `record`
+   (decision 3); a reminder stays the window's (10.3).
 4. **Watching through the server.** Sessions, the desktop's live channels
    through it, its connections counted together, the conflict answer.
 5. **Running the server from the app.** Its settings and devices with
