@@ -434,6 +434,9 @@ class LineupChannel:
     category: str = ""
     archive: bool = False
     adult: bool = False
+    #: Whether its source lists that category at all: one it does not name
+    #: is no kids device's, as it is no kids profile's (``kids_lineup``).
+    listed: bool = False
 
 
 class HomeServer:
@@ -658,7 +661,8 @@ class HomeServer:
                                      public_logo(r.get("stream_icon")), group,
                                      source_load.category_of(r),
                                      str(r.get("tv_archive") or "").strip() in ("1", "true"),
-                                     adult_item(r) or adult_category(group)))
+                                     adult_item(r) or adult_category(group),
+                                     source_load.category_of(r) in cats))
         with self._lineup_lock:
             self._lineup = (time.monotonic(), out)
         return out

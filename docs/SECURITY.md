@@ -154,7 +154,7 @@ requests they send it.
 | Guessing a paired device's token or the pairing code of server mode's API | A token is 32 bytes from `secrets`, kept on the server only as its SHA-256 and compared in constant time with every device's (`core/server_devices.py`: `token_hash`, `DeviceStore.by_token`) - a stolen device list opens nothing; taken only from `Authorization: Bearer`, never a query or a cookie (`services/server_api.bearer`). The code: one at a time, ten characters (about 49.5 bits), ten minutes, gone after three wrong proofs, and every wrong proof and token counts towards the address's lock-out, with a budget per address, per device and for every address together (`core/server_pair.Pairing`, `server_api._route`) |
 | Putting a key of their own in at pairing, in between the device and the server | `core/server_pair.py`: the device's proof and the server's are bound to the key on that TLS connection (F, the pin of its SubjectPublicKeyInfo) and the device as sent; the code is never sent, and someone in between can neither pair nor answer. The server's page - plain http - shows a code only when it is opened on the server's own computer (`home_server._pair`, `_here`), never over the network, where a code read on its way would let them pair in the device's place |
 | Driving server mode's API from behind a reverse proxy, so the internet looks like the home network | `services/server_api.forwarded`: a request with `Forwarded`, `Via`, `X-Forwarded-*`, `X-Real-IP` is refused (`403 proxied`) whatever it carries (the maintainer's decision 13) |
-| A paired `watch` or kids device seeing or changing more | A scope on every endpoint (`core/server_devices.allows`: watch within record within admin); only an `admin` device sees what others watch, a private playback named to nobody (`server_api.ApiServer.status`); a kids device is never more than `watch`, never gets a channel for adults - whatever `nerd_server_adult` says - nor one of no category, and no recordings (`server_api.kids_lineup`) |
+| A paired `watch` or kids device seeing or changing more | A scope on every endpoint (`core/server_devices.allows`: watch within record within admin); only an `admin` device sees what others watch, a private playback named to nobody (`server_api.ApiServer.status`); a kids device is never more than `watch`, never gets a channel for adults - whatever `nerd_server_adult` says - nor one of no category or of a category its source does not list (a source whose categories cannot be read gives it nothing), and no recordings (`server_api.kids_lineup`, `home_server.LineupChannel.listed`) |
 | Learning what the household records from server mode's page | Its `api/status` - where `dopeiptv --server` lists what it records, waits for and records next (`services/server_recorder.status`) - needs the page's own token (`K_ADMIN`), never the playlist's; a recording the window makes of what plays privately is not named there (its claim's `private`); nothing there can start, stop or change a recording |
 
 **What is left.**
@@ -678,7 +678,8 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
 - **A device's name is its own word.** Shown as plain text, control
   characters out; it proves nothing about the device.
 - **A kids device has no profile.** It gets the lineup without anything
-  for adults, of no category, or locked, and no recordings - not a kids
+  for adults, of no category or of one its source does not list, or
+  locked, and no recordings - not a kids
   profile's "Only what a grown-up allows", which belongs to a profile.
 - **Home means any private address** for the API too
   ([below](#home-means-any-private-address)); a request that says it came

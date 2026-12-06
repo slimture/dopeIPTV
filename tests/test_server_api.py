@@ -473,6 +473,36 @@ def test_a_kids_device_gets_less_than_the_tuner(served):
     assert Client(api, grown).call("GET", "/api/v1/status")[2]["recordings"]["now"][0]["title"] == "News"
 
 
+def test_a_kids_device_gets_no_channel_of_a_category_the_source_does_not_list(served,
+                                                                              monkeypatch):
+    """As no such row is a kids profile's (ui/mw_profiles.KidsFilter: a
+    category the source does not name is not taken to be for children) -
+    and with no categories to read at all, nothing."""
+    home, api, _host, _s = served
+    rows = FakeClient().live_streams()
+    monkeypatch.setattr(FakeClient, "live_streams", lambda self, _c=None: rows + [
+        {"stream_id": 20, "name": "Unlabelled", "category_id": "77", "num": 20}])
+    home.refresh()
+    kids, _k = _pair(api, "watch", kids=True)
+    c = Client(api, kids)
+    assert "Unlabelled" in {ch.name for ch in home.lineup()}, "the tuner serves it"
+    names = {ch["name"] for ch in c.call("GET", "/api/v1/channels")[2]["items"]}
+    assert names == {"One", "Two", "Three"}
+    cats = c.call("GET", "/api/v1/categories?source=p1")[2]["items"]
+    assert cats == [{"id": "1", "name": "News"}]
+    grown, _g = _pair(api, "watch")
+    assert "Unlabelled" in {ch["name"] for ch in
+                            Client(api, grown).call("GET", "/api/v1/channels")[2]["items"]}
+
+    def no_categories(self):
+        raise OSError("the provider does not answer")
+    monkeypatch.setattr(FakeClient, "live_categories", no_categories)
+    home.share._lists.clear()
+    home.refresh()
+    assert home.lineup(), "the tuner still serves"
+    assert c.call("GET", "/api/v1/channels")[2]["items"] == []
+
+
 def test_sources_say_no_address_or_login(served):
     _home, api, _host, _s = served
     token, _d = _pair(api)

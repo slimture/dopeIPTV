@@ -45,8 +45,9 @@ from the next request on.
 **What is served** is what the tuner serves (``HomeServer.lineup``: hidden,
 locked and adult categories and channels hidden by hand left out as there);
 a kids device gets that and less - never a channel for adults, whatever
-``nerd_server_adult`` says, nor one of no category (``kids_lineup``), and no
-recordings (decision 3: by the kids profile's rules). A channel's logo is
+``nerd_server_adult`` says, nor one of no category or of a category its
+source does not list (``kids_lineup``), and no recordings (decision 3: by
+the kids profile's rules). A channel's logo is
 ``null`` until the server serves logos from its own cache (a later step):
 a client never contacts a logo's host. Only an ``admin`` device sees what
 others watch (decision 4); a private playback is named to nobody.
@@ -143,9 +144,13 @@ class ApiError(Exception):
 
 def kids_lineup(chans: list[Any]) -> list[Any]:
     """The lineup as a kids device gets it: no channel for adults - whatever
-    ``nerd_server_adult`` lets the tuner hand out - nor one of no category,
-    as no row of no category is a kids profile's."""
-    return [c for c in chans if not c.adult and c.category not in ("", source_load.NO_CATEGORY)]
+    ``nerd_server_adult`` lets the tuner hand out - nor one of no category
+    or of a category its source does not list (``listed``): what a provider
+    leaves unlabelled is not taken to be for children, as no such row is a
+    kids profile's (ui/mw_profiles.KidsFilter). A source whose categories
+    cannot be read gives a kids device nothing."""
+    return [c for c in chans if not c.adult and getattr(c, "listed", False)
+            and c.category not in ("", source_load.NO_CATEGORY)]
 
 
 def server_name() -> str:
