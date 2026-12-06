@@ -271,6 +271,8 @@ files = [
     "dopeiptv/core/doh.py",
     "dopeiptv/core/cert_pin.py",
     "dopeiptv/core/server_identity.py",
+    "dopeiptv/core/server_devices.py",
+    "dopeiptv/core/server_pair.py",
     "dopeiptv/core/net_route.py",
     "dopeiptv/core/net_adapter.py",
     "dopeiptv/core/net_bridge.py",
