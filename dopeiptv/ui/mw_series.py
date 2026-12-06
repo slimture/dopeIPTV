@@ -24,13 +24,13 @@ import time
 
 from functools import partial
 
-from PyQt6.QtCore import QTimer
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
     QHBoxLayout, QLabel, QLineEdit, QRadioButton,
 )
 
-from ..core import series_plan, series_rules
+from ..core import rec_priority, series_plan, series_rules
 from ..core.log import log
 from ..core.recording import episodes_on_disk
 from ..core.privacy import for_log
@@ -45,6 +45,20 @@ Airings = series_plan.Airings
 _box_records = series_plan.box_records
 _find = series_plan.find
 links_later = series_plan.links_later
+
+
+class _RuleOptions:
+    """The rule editor's rows of what a recording rule does with what it
+    records: shown or hidden together (a reminder records nothing)."""
+
+    def __init__(self, rows: list, priority) -> None:
+        self.rows = rows
+        self.priority = priority
+
+    def shown(self, on: bool) -> None:
+        for lbl, field in self.rows:
+            lbl.setVisible(on)
+            field.setVisible(on)
 
 
 class _SeriesMixin:
@@ -101,6 +115,9 @@ class _SeriesMixin:
         new_only.setToolTip(tr("series_new_only_hint"))
         new_only.setAccessibleDescription(tr("series_new_only_hint"))
         f.addRow("", new_only)
+        # What it records: which goes first when the account holds one of
+        # two (core/rec_priority.py).
+        opts = self._series_options_rows(f, None)
         hint = QLabel()
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color:{P['muted2']}; font-size:11px;")
@@ -113,6 +130,8 @@ class _SeriesMixin:
                             else "series_remind_hint" if on else "series_hint"))
             # The box's own rule has its own duplicate settings.
             new_only.setVisible(not box_btn.isChecked())
+            # A reminder or the box's rule records nothing here.
+            opts.shown(not on and not box_btn.isChecked())
 
         remind_btn.toggled.connect(say)
         box_btn.toggled.connect(say)
@@ -139,6 +158,9 @@ class _SeriesMixin:
         kept = self.series_rules.add(rule)
         if kept is None:
             return None
+        if what == series_rules.RECORD:
+            self._series_options_keep(kept["id"], opts)
+            kept = self.series_rules.get(kept["id"]) or kept
         log.info("[series] rule: %s %s %r on %s", series_rules.action(kept),
                  kept["kind"], for_log(kept["text"]),
                  series_rules.rule_key(kept) or "any channel")
@@ -146,6 +168,53 @@ class _SeriesMixin:
                             else "series_added", title=kept["text"]), 4000)
         self._check_series_rules()
         return kept
+
+    def _series_options_rows(self, form, rule: dict | None) -> "_RuleOptions":
+        """The rows of what a recording rule does with what it records - its
+        priority - added to *form*, filled from *rule* (None: a new one)."""
+        from .mw_recording import priority_box
+        lbl = QLabel(tr("rec_priority"))
+        box = priority_box(rec_priority.of(rule or {}))
+        lbl.setBuddy(box)
+        form.addRow(lbl, box)
+        return _RuleOptions([(lbl, box)], box)
+
+    def _series_options_keep(self, rule_id: str, opts: "_RuleOptions") -> None:
+        """What the rule editor says of rule *rule_id* kept: its priority -
+        and the recordings it has scheduled that have not started carry it
+        from now on."""
+        level = int(opts.priority.currentData())
+        self.series_rules.set_priority(rule_id, level)
+        for j in list(self.rec.jobs):
+            if j.get("rule") == rule_id and j.get("status") == "scheduled":
+                self.rec.set_priority(j["id"], level)
+
+    def _edit_series_rule(self, rule_id: str, parent=None) -> bool:
+        """Settings > Recording's Edit… on a recording rule: what it does
+        with what it records. Whether it was kept."""
+        rule = self.series_rules.get(rule_id)
+        if rule is None or series_rules.action(rule) != series_rules.RECORD:
+            return False
+        d = QDialog(parent or self)
+        d.setWindowTitle(tr("series_title"))
+        d.setMinimumWidth(380)
+        f = QFormLayout(d)
+        f.setSpacing(10)
+        name = QLabel(self._series_rule_label(rule))
+        name.setTextFormat(Qt.TextFormat.PlainText)     # the guide's words
+        name.setWordWrap(True)
+        f.addRow(name)
+        opts = self._series_options_rows(f, rule)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                              | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(d.accept)
+        bb.rejected.connect(d.reject)
+        f.addRow(bb)
+        if not d.exec():
+            return False
+        self._series_options_keep(rule_id, opts)
+        log.info("[series] rule %s: priority %d", rule_id, int(opts.priority.currentData()))
+        return True
 
     def _autotimer_offered(self) -> bool:
         """Whether the source is a box whose AutoTimer can take a rule: an
@@ -208,6 +277,10 @@ class _SeriesMixin:
             label = f"{label} · {tr('series_new_only')}"
         if series_rules.action(rule) == series_rules.REMIND:
             return tr("series_row_remind", rule=label)
+        level = rec_priority.of(rule)
+        if level != rec_priority.NORMAL:
+            from .mw_recording import priority_words
+            label = f"{label} · {tr('rec_priority')}: {priority_words(level)}"
         return label
 
     def _delete_series_rule(self, rule_id: str) -> None:

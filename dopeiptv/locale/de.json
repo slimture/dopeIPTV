@@ -3772,5 +3772,13 @@
   "podcast_unsubscribe": "Abo beenden",
   "podcast_refresh": "Podcast neu lesen",
   "podcast_n": "{n} Podcasts",
-  "podcast_no_episodes": "In diesem Podcast gibt es keine Folge zum Abspielen."
+  "podcast_no_episodes": "In diesem Podcast gibt es keine Folge zum Abspielen.",
+  "rec_priority": "Priorität",
+  "rec_priority_low": "Niedrig",
+  "rec_priority_normal": "Normal",
+  "rec_priority_high": "Hoch",
+  "rec_held_priority": "Angehalten: Eine Aufnahme mit höherer Priorität nutzt die Verbindung",
+  "rec_reason_yielded": "eine Aufnahme mit höherer Priorität hat die Verbindung übernommen",
+  "rec_priority_note": "Um {time} angehalten, damit eine Aufnahme mit höherer Priorität die Verbindung nutzen konnte. Der Rest wird als eigene Aufnahme aufgenommen, wenn rechtzeitig eine Verbindung frei wird.",
+  "rec_priority_rest_note": "Geht ab {time} weiter, wo eine Aufnahme mit höherer Priorität die Verbindung übernahm; der Teil davor ist die Aufnahme „{part}“."
 }

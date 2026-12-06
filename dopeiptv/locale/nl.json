@@ -3772,5 +3772,13 @@
   "podcast_unsubscribe": "Abonnement opzeggen",
   "podcast_refresh": "Podcast opnieuw lezen",
   "podcast_n": "{n} podcasts",
-  "podcast_no_episodes": "Geen aflevering om af te spelen in deze podcast."
+  "podcast_no_episodes": "Geen aflevering om af te spelen in deze podcast.",
+  "rec_priority": "Prioriteit",
+  "rec_priority_low": "Laag",
+  "rec_priority_normal": "Normaal",
+  "rec_priority_high": "Hoog",
+  "rec_held_priority": "Wacht: een opname met een hogere prioriteit gebruikt de verbinding",
+  "rec_reason_yielded": "een opname met een hogere prioriteit nam de verbinding over",
+  "rec_priority_note": "Om {time} gestopt zodat een opname met een hogere prioriteit de verbinding kon gebruiken. De rest wordt als aparte opname opgenomen als er op tijd een verbinding vrijkomt.",
+  "rec_priority_rest_note": "Gaat verder vanaf {time}, waar een opname met een hogere prioriteit de verbinding overnam; het deel ervoor is de opname ‘{part}’."
 }

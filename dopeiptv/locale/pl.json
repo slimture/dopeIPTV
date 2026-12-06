@@ -3772,5 +3772,13 @@
   "podcast_unsubscribe": "Anuluj subskrypcję",
   "podcast_refresh": "Wczytaj podcast ponownie",
   "podcast_n": "Podcasty: {n}",
-  "podcast_no_episodes": "W tym podcaście nie ma odcinka do odtworzenia."
+  "podcast_no_episodes": "W tym podcaście nie ma odcinka do odtworzenia.",
+  "rec_priority": "Priorytet",
+  "rec_priority_low": "Niski",
+  "rec_priority_normal": "Zwykły",
+  "rec_priority_high": "Wysoki",
+  "rec_held_priority": "Wstrzymane: nagranie o wyższym priorytecie używa połączenia",
+  "rec_reason_yielded": "nagranie o wyższym priorytecie przejęło połączenie",
+  "rec_priority_note": "Zatrzymano o {time}, aby nagranie o wyższym priorytecie mogło użyć połączenia. Reszta zostanie nagrana jako osobne nagranie, jeśli połączenie zwolni się na czas.",
+  "rec_priority_rest_note": "Ciąg dalszy od {time}, gdzie połączenie przejęło nagranie o wyższym priorytecie; wcześniejsza część to nagranie „{part}”."
 }

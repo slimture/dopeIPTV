@@ -3772,5 +3772,13 @@
   "podcast_unsubscribe": "ביטול הרשמה",
   "podcast_refresh": "קריאת הפודקאסט שוב",
   "podcast_n": "{n} פודקאסטים",
-  "podcast_no_episodes": "אין בפודקאסט הזה פרק להשמעה."
+  "podcast_no_episodes": "אין בפודקאסט הזה פרק להשמעה.",
+  "rec_priority": "עדיפות",
+  "rec_priority_low": "נמוכה",
+  "rec_priority_normal": "רגילה",
+  "rec_priority_high": "גבוהה",
+  "rec_held_priority": "בהמתנה: הקלטה בעדיפות גבוהה יותר משתמשת בחיבור",
+  "rec_reason_yielded": "הקלטה בעדיפות גבוהה יותר לקחה את החיבור",
+  "rec_priority_note": "נעצר ב-{time} כדי שהקלטה בעדיפות גבוהה יותר תוכל להשתמש בחיבור. ההמשך יוקלט כהקלטה נפרדת אם יתפנה חיבור בזמן.",
+  "rec_priority_rest_note": "ממשיך מ-{time}, היכן שהקלטה בעדיפות גבוהה יותר לקחה את החיבור; החלק שלפניו הוא ההקלטה \"{part}\"."
 }

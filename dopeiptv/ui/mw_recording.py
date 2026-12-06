@@ -10,7 +10,7 @@ import shutil
 import time
 from functools import partial
 from ..i18n import tr
-from ..core import connections
+from ..core import connections, rec_priority
 from ..core.connections import Use
 from ..core.log import log
 from ..core.privacy import for_log
@@ -60,7 +60,27 @@ _REC_REASONS = {
     KEYS_NEED_FFMPEG: "rec_reason_keys_ffmpeg",
     NO_NETWORK: "rec_reason_no_network",
     RecordingManager.SKIPPED: "rec_reason_kept_watching",
+    RecordingManager.YIELDED: "rec_reason_yielded",
 }
+
+
+def priority_words(level: int) -> str:
+    """A recording's priority (core/rec_priority.py) as the person reads it."""
+    from ..core import rec_priority
+    return tr({rec_priority.LOW: "rec_priority_low",
+               rec_priority.HIGH: "rec_priority_high"}.get(level, "rec_priority_normal"))
+
+
+def priority_box(level: int):
+    """A combo of the three priorities, *level* chosen, named for a screen
+    reader (the series rule editor, the scheduled recordings window)."""
+    from ..core import rec_priority
+    box = QComboBox()
+    for lv in (rec_priority.LOW, rec_priority.NORMAL, rec_priority.HIGH):
+        box.addItem(priority_words(lv), lv)
+    box.setCurrentIndex(max(0, box.findData(rec_priority.of({rec_priority.KEY: level}))))
+    box.setAccessibleName(tr("rec_priority"))
+    return box
 
 #: How long a scheduled recording on a full account waits for an answer
 #: before it stops what plays here and records (#52, _rec_win).
@@ -756,6 +776,8 @@ class _RecordingMixin(_TimeshiftMixin):
         at = j.get("_wins_at")
         if at is not None and not j.get("_win_over"):
             return tr("rec_wins_row", time=time.strftime("%H:%M:%S", time.localtime(at)))
+        if j.get("_held_why") == "priority":
+            return tr("rec_held_priority")      # core/rec_priority.HELD
         return tr("rec_waiting_room")
 
     def _rec_win(self, j: dict, why: tuple) -> str | None:
@@ -1414,8 +1436,15 @@ class _RecordingMixin(_TimeshiftMixin):
         cancel_btn = QPushButton(tr("rec_cancel_scheduled"))
         cancel_btn.setStyleSheet(f"color:{P['rec']}; font-weight:600;")
         close_btn = QPushButton(tr("common_close"))
+        # Which records when the account holds one of two (core/rec_priority.py).
+        prio_lbl = QLabel(tr("rec_priority"))
+        prio_box = priority_box(0)
+        prio_lbl.setBuddy(prio_box)
         row.addWidget(edit_btn)
         row.addWidget(cancel_btn)
+        row.addSpacing(12)
+        row.addWidget(prio_lbl)
+        row.addWidget(prio_box)
         row.addStretch(1)
         row.addWidget(close_btn)
         lay.addLayout(row)
@@ -1428,6 +1457,7 @@ class _RecordingMixin(_TimeshiftMixin):
             return next((j for j in self.rec.jobs if j["id"] == jid), None)
 
         def refresh():
+            keep = selected_job()
             lst.clear()
             pending = sorted(
                 (j for j in self.rec.jobs
@@ -1435,14 +1465,19 @@ class _RecordingMixin(_TimeshiftMixin):
                 key=lambda j: j.get("start") or 0)
             for j in pending:
                 item = self._job_item(j)
-                li = QListWidgetItem(item["name"])
+                name = item["name"]
+                level = rec_priority.of(j)
+                if level != rec_priority.NORMAL:
+                    name += f"  —  {tr('rec_priority')}: {priority_words(level)}"
+                li = QListWidgetItem(name)
                 li.setData(Qt.ItemDataRole.UserRole, j["id"])
                 lst.addItem(li)
             has = bool(pending)
             lst.setVisible(has)
             empty.setVisible(not has)
             if has:
-                lst.setCurrentRow(0)
+                ids = [j["id"] for j in pending]
+                lst.setCurrentRow(ids.index(keep["id"]) if keep and keep["id"] in ids else 0)
             _sync_buttons()
 
         def _sync_buttons():
@@ -1451,6 +1486,18 @@ class _RecordingMixin(_TimeshiftMixin):
             # scheduled job and one recording right now.
             edit_btn.setEnabled(bool(job) and job["status"] == "scheduled")
             cancel_btn.setEnabled(bool(job))
+            # A priority is the scheduler's: set before a recording starts,
+            # and only for what this window holds itself.
+            prio_box.blockSignals(True)
+            prio_box.setCurrentIndex(max(0, prio_box.findData(rec_priority.of(job or {}))))
+            prio_box.blockSignals(False)
+            prio_box.setEnabled(bool(job) and job["status"] == "scheduled"
+                                and not job.get("_elsewhere"))
+
+        def do_priority(_index: int) -> None:
+            job = selected_job()
+            if job and job["status"] == "scheduled":
+                self.rec.set_priority(job["id"], int(prio_box.currentData()))
 
         def do_edit():
             job = selected_job()
@@ -1470,6 +1517,7 @@ class _RecordingMixin(_TimeshiftMixin):
         lst.itemDoubleClicked.connect(lambda *_: do_edit())
         edit_btn.clicked.connect(do_edit)
         cancel_btn.clicked.connect(do_cancel)
+        prio_box.currentIndexChanged.connect(do_priority)
         close_btn.clicked.connect(d.accept)
         # Keep the panel live as jobs start / finish / get cancelled while open.
         self.rec.jobs_changed.connect(refresh)

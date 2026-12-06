@@ -411,10 +411,10 @@ SCRAMBLED = "the box cannot decrypt this channel"
 _TRANSIENT = ("proc", "recorder", "_asking", "_held", "_go_ahead", "_feed", "_classic",
               "_alias", "_listed", "_reader", "_elsewhere", "_claim_state", "_claim_info", "_opening",
               "_since", "_own", "_from_claim", "_after_ran", "_was_elsewhere", "_carry_noted",
-              "_carrying")
+              "_carrying", "_held_why")
 #: What a later edit of a scheduled job changes (``edited`` says when).
 _EDITABLE = ("start", "stop", "title", "folder", "prog_start", "prog_stop", "url",
-             "edited")
+             "edited", "priority")
 
 
 #: No job starts or stops past this (the year 5138, as a claim's times).
@@ -1338,6 +1338,7 @@ class RecordingManager(QObject):
                 j["stop"] = stop_ts
                 j["edited"] = time.time()   # the newer edit wins (_merge)
                 j.pop("_held", None)        # looked at again when it is due
+                j.pop("_held_why", None)
                 for k, v in (extra or {}).items():
                     if k not in ("id", "url", "start", "stop", "status",
                                  "path", "proc", "recorder"):
@@ -1345,6 +1346,24 @@ class RecordingManager(QObject):
                 self._save()
                 self.jobs_changed.emit()
                 return
+
+    def set_priority(self, job_id: str, level: int) -> bool:
+        """A scheduled job's priority (core/rec_priority.py: which records
+        when the account holds one of two). Whether it changed."""
+        from . import rec_priority
+        j = next((k for k in self.jobs if k["id"] == job_id), None)
+        if j is None or j["status"] != "scheduled" or j.get("_elsewhere"):
+            return False
+        level = rec_priority.of({rec_priority.KEY: level})
+        if rec_priority.of(j) == level:
+            return False
+        # NORMAL kept as 0 here: the other recorder's merge takes a later
+        # edit's keys, and one taken away would leave its own in place.
+        j[rec_priority.KEY] = level
+        j["edited"] = time.time()
+        self._save()
+        self.jobs_changed.emit()
+        return True
 
     def add_inplayer_job(self, title: str, path: str,
                          stop_ts: float | None, url: str = "",
@@ -1383,6 +1402,7 @@ class RecordingManager(QObject):
         the channel) - the recording goes on as one in the background.
         The tick that asked (may_open) says the jobs changed."""
         j.pop("_held", None)
+        j.pop("_held_why", None)
         j.pop("_go_ahead", None)
         j.update(status="recording", inplayer=player, path=path, recorder=recorder,
                  proc=None, error="", _own=False)
@@ -2355,7 +2375,7 @@ class RecordingManager(QObject):
         cap = self._max_bytes()
         changed = self._share_tick()
         deferring = self._deferring()
-        for j in self.jobs:
+        for j in self._in_turn(now):
             if j.get("_elsewhere"):
                 continue                # the other recorder's (_share_look)
             if j["status"] == "scheduled" and j.get("_asking") is not None:
@@ -2380,20 +2400,37 @@ class RecordingManager(QObject):
                     else:
                         j["error"] = "stop time passed before the app could start it"
                 else:
+                    # One of a lower priority recording over a connection of
+                    # its own may give it (core/rec_priority.py): no "waits
+                    # for a connection" said meanwhile.
+                    victim = self._victim_for(j)
+                    was_held = bool(j.get("_held"))
+                    if victim is not None:
+                        j["_held"] = True
                     way = self._way_in(j)
-                    if way == self.HOLD:
-                        if j.get("_held"):
+                    if way == self.HOLD and victim is not None:
+                        self._yield(victim, j)
+                    elif way == self.HOLD:
+                        why = self._held_why(j)
+                        if was_held:
+                            if why != (j.get("_held_why") or ""):
+                                self._set_held_why(j, why)
+                                changed = True
                             continue        # still waiting: nothing new
                         j["_held"] = True
-                        log.info("record: %s waits for a free connection to the account",
-                                 for_log(j.get("title")))
+                        self._set_held_why(j, why)
+                        log.info("record: %s waits for a free connection to the account%s",
+                                 for_log(j.get("title")),
+                                 " - a higher-priority recording uses it" if why else "")
                     elif way == self.RIDE:
-                        pass                # the window made it one in the player
+                        j.pop("_held_why", None)    # the window made it one in the player
                     elif self.address_later(j):
                         j.pop("_held", None)
+                        j.pop("_held_why", None)
                         self._ask_address(j)
                     else:
                         j.pop("_held", None)
+                        j.pop("_held_why", None)
                         self._spawn(j)
                 self._claims_settle()
                 self._save()
@@ -2472,6 +2509,79 @@ class RecordingManager(QObject):
         self._note_carried()
         if changed:
             self.jobs_changed.emit()
+
+    # -- priority (core/rec_priority.py) ----------------------------------------------------
+
+    def _in_turn(self, now: float) -> list[dict]:
+        """The jobs as a tick takes them: those due to start, the higher
+        priority first; equal ones, and every other job, as listed."""
+        from . import rec_priority
+        return rec_priority.in_turn(self.jobs, lambda j: (
+            j.get("status") == "scheduled" and not j.get("_elsewhere")
+            and j.get("_asking") is None and _a_time(j.get("start")) and j["start"] <= now))
+
+    def _victim_for(self, j: dict) -> dict | None:
+        from . import rec_priority
+        return rec_priority.victim(self.jobs, j)
+
+    def _held_why(self, j: dict) -> str:
+        """Why held job *j* waits, beside room: a higher-priority recording
+        of its source records now (rec_priority.HELD), else ""."""
+        from . import rec_priority
+        return rec_priority.HELD if rec_priority.outranked(self.jobs, j) else ""
+
+    @staticmethod
+    def _set_held_why(j: dict, why: str) -> None:
+        if why:
+            j["_held_why"] = why
+        else:
+            j.pop("_held_why", None)
+
+    #: Why a recording stopped to give its connection to one of a higher
+    #: priority (recording_stopped's reason).
+    YIELDED = "a higher-priority recording took the connection"
+
+    def _yield(self, v: dict, by: dict) -> None:
+        """Recording *v* gives its connection to *by*, of a higher priority,
+        due and held: its connection here ends now and what it recorded
+        stays a recording of its own (done, its MP4 and the rest as any);
+        *v* goes back on the list held, with where it left off (CARRY), and
+        records the rest into a recording of its own once there is room -
+        before its stop, or not at all. Never raises."""
+        from . import rec_priority
+        try:
+            at = time.time()
+            path = str(v.get("path") or "")
+            part = dict(v)
+            part["id"] = uuid.uuid4().hex[:10]
+            for key in ("_claim_state", "_claim_info", self.CARRY, "_carry_noted"):
+                part.pop(key, None)
+            self.jobs.append(part)
+            if part.get("recorder") is not None:
+                self._finish_buffer(part, self.YIELDED)     # stopped; its _after follows
+            else:
+                self._stop_proc(part)
+                part["status"] = "done"
+                self.recording_stopped.emit(str(part.get("title") or ""), self.YIELDED)
+                self._after(part)
+            if path:
+                self._note(path, self._words("rec_priority_note", time=_clock(at)))
+            for key in ("proc", "recorder", "inplayer", "background", "_feed", "_own",
+                        "_since", "_alias", "_listed", "_reader", "_classic", "_go_ahead",
+                        "_after_ran", "_carry_noted"):
+                v.pop(key, None)
+            v.update(status="scheduled", path="", error="", proc=None, _held=True,
+                     _held_why=rec_priority.HELD, edited=at)
+            v[self.CARRY] = {"at": at, "part": os.path.basename(path)[:255], "priority": True}
+            log.info("record: %s stopped for %s, of a higher priority - what it recorded is "
+                     "kept; the rest waits for a free connection", for_log(v.get("title")),
+                     for_log(by.get("title")))
+        except Exception:               # never out of the tick
+            log.warning("record: a recording did not give way to one of a higher priority",
+                        exc_info=True)
+            return
+        # Its connection lets go a moment later: then the higher one asks again.
+        QTimer.singleShot(1000, self.tick)
 
     def shutdown(self, carry: Any = ()) -> None:
         """The app closes: every recording ends. The command after a
@@ -2639,8 +2749,10 @@ class RecordingManager(QObject):
             part = "".join(c for c in os.path.basename(part.replace("\\", "/"))
                            if c >= " ")[:255]
             cut = (j.get(self.CARRY) or {}).get("cut") is True
-            self._note(str(j["path"]), self._words("rec_crash_note" if cut else "rec_carry_note",
-                                                   time=_clock(at), part=part or "?"))
+            yielded = (j.get(self.CARRY) or {}).get("priority") is True
+            key = ("rec_crash_note" if cut else "rec_priority_rest_note" if yielded
+                   else "rec_carry_note")
+            self._note(str(j["path"]), self._words(key, time=_clock(at), part=part or "?"))
 
     def _note(self, path: str, text: str) -> None:
         """*text* added to recording *path*'s description (its sidecar)."""

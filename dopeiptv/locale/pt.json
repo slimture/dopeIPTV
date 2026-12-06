@@ -3772,5 +3772,13 @@
   "podcast_unsubscribe": "Cancelar subscrição",
   "podcast_refresh": "Ler o podcast de novo",
   "podcast_n": "{n} podcasts",
-  "podcast_no_episodes": "Não há nenhum episódio para reproduzir neste podcast."
+  "podcast_no_episodes": "Não há nenhum episódio para reproduzir neste podcast.",
+  "rec_priority": "Prioridade",
+  "rec_priority_low": "Baixa",
+  "rec_priority_normal": "Normal",
+  "rec_priority_high": "Alta",
+  "rec_held_priority": "Em espera: uma gravação de prioridade mais alta usa a conexão",
+  "rec_reason_yielded": "uma gravação de prioridade mais alta assumiu a conexão",
+  "rec_priority_note": "Parada às {time} para que uma gravação de prioridade mais alta pudesse usar a conexão. O restante é gravado como uma gravação separada se uma conexão ficar livre a tempo.",
+  "rec_priority_rest_note": "Continua a partir das {time}, onde uma gravação de prioridade mais alta assumiu a conexão; a parte anterior é a gravação \"{part}\"."
 }

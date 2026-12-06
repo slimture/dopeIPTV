@@ -3772,5 +3772,13 @@
   "podcast_unsubscribe": "Aboneliği bırak",
   "podcast_refresh": "Podcast'i yeniden oku",
   "podcast_n": "{n} podcast",
-  "podcast_no_episodes": "Bu podcast'te oynatılacak bölüm yok."
+  "podcast_no_episodes": "Bu podcast'te oynatılacak bölüm yok.",
+  "rec_priority": "Öncelik",
+  "rec_priority_low": "Düşük",
+  "rec_priority_normal": "Normal",
+  "rec_priority_high": "Yüksek",
+  "rec_held_priority": "Bekletiliyor: daha yüksek öncelikli bir kayıt bağlantıyı kullanıyor",
+  "rec_reason_yielded": "daha yüksek öncelikli bir kayıt bağlantıyı aldı",
+  "rec_priority_note": "Daha yüksek öncelikli bir kayıt bağlantıyı kullanabilsin diye {time} itibarıyla durduruldu. Zamanında bir bağlantı boşalırsa geri kalanı ayrı bir kayıt olarak kaydedilir.",
+  "rec_priority_rest_note": "Daha yüksek öncelikli bir kaydın bağlantıyı aldığı {time} anından devam eder; önceki bölüm \"{part}\" kaydıdır."
 }

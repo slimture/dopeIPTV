@@ -10,8 +10,9 @@ recorder's jobs: a recording the box now records itself taken off the list,
 one whose programme the guide moved moved with it, and the rest planned by
 core/series_rules.plan - the padding, nothing twice, one copy of a
 programme on two channels, no more at once than the account allows - each
-added as a job that keeps its rule, its channel, its programme's times and
-its episode. The rules' memory of what they scheduled is kept up to date
+added as a job that keeps its rule, its channel, its programme's times,
+its episode and its rule's priority (core/rec_priority.py: the account's
+connections full only of recordings of that priority or higher). The rules' memory of what they scheduled is kept up to date
 with it, and of the episodes they recorded; a rule that asks for new
 episodes only leaves out what series_rules.only_new does (the recordings
 on the disk looked at by ``find``, off the window's thread).
@@ -24,7 +25,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from . import series_rules
+from . import rec_priority, series_rules
 from .log import log
 from .privacy import for_log
 
@@ -177,10 +178,11 @@ def schedule(found: list, rec: Any, store: Any, settings: Any, *, later: bool,
         log.info("[series] %d airing(s) left out: shown before, or an episode the rule has",
                  len(skipped))
     left_out: list = []
+    priorities = {str(r["id"]): rec_priority.of(r) for r in rules}
     plans = series_rules.plan(
         found, rec.jobs, series_rules.taken_for(store.taken(), ids, legacy=True),
         now, before, after, wide=wide, connections=max_connections, left_out=left_out,
-        box=box)
+        box=box, priorities=priorities)
     out.boxed = [a for a, why in left_out if why == series_rules.BOX]
     out.left_out = [(a, why) for a, why in left_out if why != series_rules.BOX]
     out.planned = len(plans)
@@ -207,6 +209,7 @@ def schedule(found: list, rec: Any, store: Any, settings: Any, *, later: bool,
                  "prog_start": a.start, "prog_stop": a.stop}
         if a.episode:
             extra["episode"] = a.episode
+        extra.update(rec_priority.stored(priorities.get(a.rule)))
         extra.update(extra_of(a.channel))
         rec.add_job(
             "" if later else a.url, a.title, p.start, p.stop,

@@ -3772,5 +3772,13 @@
   "podcast_unsubscribe": "Sluta prenumerera",
   "podcast_refresh": "Läs podden igen",
   "podcast_n": "{n} poddar",
-  "podcast_no_episodes": "Inget avsnitt att spela i den här podden."
+  "podcast_no_episodes": "Inget avsnitt att spela i den här podden.",
+  "rec_priority": "Prioritet",
+  "rec_priority_low": "Låg",
+  "rec_priority_normal": "Normal",
+  "rec_priority_high": "Hög",
+  "rec_held_priority": "Väntar: en inspelning med högre prioritet använder anslutningen",
+  "rec_reason_yielded": "en inspelning med högre prioritet tog anslutningen",
+  "rec_priority_note": "Stoppades {time} så att en inspelning med högre prioritet kunde använda anslutningen. Resten spelas in som en egen inspelning om en anslutning blir ledig i tid.",
+  "rec_priority_rest_note": "Fortsätter från {time}, där en inspelning med högre prioritet tog anslutningen; delen före är inspelningen ”{part}”."
 }

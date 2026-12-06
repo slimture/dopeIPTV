@@ -3772,5 +3772,13 @@
   "podcast_unsubscribe": "إلغاء الاشتراك",
   "podcast_refresh": "قراءة البودكاست مجددًا",
   "podcast_n": "{n} بودكاست",
-  "podcast_no_episodes": "لا حلقة للتشغيل في هذا البودكاست."
+  "podcast_no_episodes": "لا حلقة للتشغيل في هذا البودكاست.",
+  "rec_priority": "الأولوية",
+  "rec_priority_low": "منخفضة",
+  "rec_priority_normal": "عادية",
+  "rec_priority_high": "عالية",
+  "rec_held_priority": "معلّق: تسجيل ذو أولوية أعلى يستخدم الاتصال",
+  "rec_reason_yielded": "أخذ تسجيل ذو أولوية أعلى الاتصال",
+  "rec_priority_note": "توقف عند {time} ليستخدم تسجيل ذو أولوية أعلى الاتصال. يُسجَّل الباقي تسجيلًا مستقلًا إذا تحرّر اتصال في الوقت المناسب.",
+  "rec_priority_rest_note": "يستمر من {time}، حيث أخذ تسجيل ذو أولوية أعلى الاتصال؛ والجزء الذي قبله هو التسجيل «{part}»."
 }

@@ -3772,5 +3772,13 @@
   "podcast_unsubscribe": "Jiondoe",
   "podcast_refresh": "Soma podikasti tena",
   "podcast_n": "Podikasti {n}",
-  "podcast_no_episodes": "Hakuna kipindi cha kucheza katika podikasti hii."
+  "podcast_no_episodes": "Hakuna kipindi cha kucheza katika podikasti hii.",
+  "rec_priority": "Kipaumbele",
+  "rec_priority_low": "Chini",
+  "rec_priority_normal": "Kawaida",
+  "rec_priority_high": "Juu",
+  "rec_held_priority": "Imesimamishwa: rekodi yenye kipaumbele cha juu zaidi inatumia muunganisho",
+  "rec_reason_yielded": "rekodi yenye kipaumbele cha juu zaidi ilichukua muunganisho",
+  "rec_priority_note": "Ilisimamishwa saa {time} ili rekodi yenye kipaumbele cha juu zaidi itumie muunganisho. Sehemu iliyobaki inarekodiwa kama rekodi yake yenyewe muunganisho ukiwa huru kwa wakati.",
+  "rec_priority_rest_note": "Inaendelea kuanzia saa {time}, rekodi yenye kipaumbele cha juu zaidi ilipochukua muunganisho; sehemu iliyotangulia ni rekodi \"{part}\"."
 }

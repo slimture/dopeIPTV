@@ -3772,5 +3772,13 @@
   "podcast_unsubscribe": "登録解除",
   "podcast_refresh": "ポッドキャストを再読み込み",
   "podcast_n": "{n} 件のポッドキャスト",
-  "podcast_no_episodes": "このポッドキャストに再生できるエピソードはありません。"
+  "podcast_no_episodes": "このポッドキャストに再生できるエピソードはありません。",
+  "rec_priority": "優先度",
+  "rec_priority_low": "低",
+  "rec_priority_normal": "標準",
+  "rec_priority_high": "高",
+  "rec_held_priority": "保留中: 優先度の高い録画が接続を使用しています",
+  "rec_reason_yielded": "優先度の高い録画が接続を引き継ぎました",
+  "rec_priority_note": "優先度の高い録画が接続を使えるよう、{time} に停止しました。間に合ううちに接続が空けば、残りは別の録画として録画されます。",
+  "rec_priority_rest_note": "{time} から、優先度の高い録画が接続を引き継いだところの続きです。その前の部分は録画「{part}」です。"
 }

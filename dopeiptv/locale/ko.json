@@ -3772,5 +3772,13 @@
   "podcast_unsubscribe": "구독 취소",
   "podcast_refresh": "팟캐스트 다시 읽기",
   "podcast_n": "팟캐스트 {n}개",
-  "podcast_no_episodes": "이 팟캐스트에는 재생할 에피소드가 없습니다."
+  "podcast_no_episodes": "이 팟캐스트에는 재생할 에피소드가 없습니다.",
+  "rec_priority": "우선순위",
+  "rec_priority_low": "낮음",
+  "rec_priority_normal": "보통",
+  "rec_priority_high": "높음",
+  "rec_held_priority": "보류됨: 우선순위가 더 높은 녹화가 연결을 사용 중입니다",
+  "rec_reason_yielded": "우선순위가 더 높은 녹화가 연결을 가져갔습니다",
+  "rec_priority_note": "우선순위가 더 높은 녹화가 연결을 쓸 수 있도록 {time}에 멈췄습니다. 제때 연결이 비면 나머지는 별도의 녹화로 녹화됩니다.",
+  "rec_priority_rest_note": "{time}부터, 우선순위가 더 높은 녹화가 연결을 가져간 지점에서 이어집니다. 그 앞부분은 녹화 \"{part}\"입니다."
 }

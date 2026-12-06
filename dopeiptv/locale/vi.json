@@ -3772,5 +3772,13 @@
   "podcast_unsubscribe": "Hủy đăng ký",
   "podcast_refresh": "Đọc lại podcast",
   "podcast_n": "{n} podcast",
-  "podcast_no_episodes": "Podcast này không có tập nào để phát."
+  "podcast_no_episodes": "Podcast này không có tập nào để phát.",
+  "rec_priority": "Mức ưu tiên",
+  "rec_priority_low": "Thấp",
+  "rec_priority_normal": "Bình thường",
+  "rec_priority_high": "Cao",
+  "rec_held_priority": "Đang chờ: một bản ghi có mức ưu tiên cao hơn đang dùng kết nối",
+  "rec_reason_yielded": "một bản ghi có mức ưu tiên cao hơn đã lấy kết nối",
+  "rec_priority_note": "Đã dừng lúc {time} để một bản ghi có mức ưu tiên cao hơn dùng kết nối. Phần còn lại được ghi thành một bản ghi riêng nếu kịp có kết nối trống.",
+  "rec_priority_rest_note": "Tiếp tục từ {time}, nơi một bản ghi có mức ưu tiên cao hơn đã lấy kết nối; phần trước đó là bản ghi \"{part}\"."
 }

@@ -3772,5 +3772,13 @@
   "podcast_unsubscribe": "Berhenti berlangganan",
   "podcast_refresh": "Baca podcast lagi",
   "podcast_n": "{n} podcast",
-  "podcast_no_episodes": "Tidak ada episode untuk diputar di podcast ini."
+  "podcast_no_episodes": "Tidak ada episode untuk diputar di podcast ini.",
+  "rec_priority": "Prioritas",
+  "rec_priority_low": "Rendah",
+  "rec_priority_normal": "Normal",
+  "rec_priority_high": "Tinggi",
+  "rec_held_priority": "Ditahan: rekaman berprioritas lebih tinggi memakai koneksi",
+  "rec_reason_yielded": "rekaman berprioritas lebih tinggi mengambil koneksi",
+  "rec_priority_note": "Dihentikan pada {time} agar rekaman berprioritas lebih tinggi dapat memakai koneksi. Sisanya direkam sebagai rekaman tersendiri jika koneksi kosong tepat waktu.",
+  "rec_priority_rest_note": "Berlanjut dari {time}, saat rekaman berprioritas lebih tinggi mengambil koneksi; bagian sebelumnya adalah rekaman \"{part}\"."
 }

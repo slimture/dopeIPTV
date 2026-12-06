@@ -3772,5 +3772,13 @@
   "podcast_unsubscribe": "取消订阅",
   "podcast_refresh": "重新读取播客",
   "podcast_n": "{n} 个播客",
-  "podcast_no_episodes": "该播客中没有可播放的单集。"
+  "podcast_no_episodes": "该播客中没有可播放的单集。",
+  "rec_priority": "优先级",
+  "rec_priority_low": "低",
+  "rec_priority_normal": "普通",
+  "rec_priority_high": "高",
+  "rec_held_priority": "等待中：一个优先级更高的录制正在使用该连接",
+  "rec_reason_yielded": "一个优先级更高的录制占用了该连接",
+  "rec_priority_note": "于 {time} 停止，以便优先级更高的录制使用该连接。如果连接及时空出，其余部分会另存为一个录像。",
+  "rec_priority_rest_note": "从 {time} 继续，即优先级更高的录制占用连接之处；之前的部分是录像“{part}”。"
 }

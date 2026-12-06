@@ -43,6 +43,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any, Callable, Iterable, Protocol
 
+from . import rec_priority
 from .num import number, whole
 
 #: How far ahead the guide is looked through.
@@ -389,6 +390,8 @@ class _Window:
     plan: Plan | None = None
     source: str = ""
     rule: str = ""
+    #: Its recording's priority (core/rec_priority.py).
+    priority: int = 0
 
 
 def _num(v: Any, default: float) -> float:
@@ -403,7 +406,7 @@ def _job_window(job: dict) -> _Window:
                    _num(job.get("prog_stop"), rec_stop),
                    rec_start, rec_stop, norm(job.get("title")),
                    source=str(job.get("source") or ""),
-                   rule=str(job.get("rule") or ""))
+                   rule=str(job.get("rule") or ""), priority=rec_priority.of(job))
 
 
 def _taken_window(t: dict) -> _Window:
@@ -549,7 +552,8 @@ def plan(airings: Iterable[Airing], jobs: Iterable[dict],
          after_min: int = 0, per_rule: int = MAX_PER_RULE,
          wide: Iterable[str] = (), connections: int | None = None,
          left_out: list[tuple[Airing, str]] | None = None,
-         box: Iterable[dict] = ()) -> list[Plan]:
+         box: Iterable[dict] = (),
+         priorities: dict[str, int] | None = None) -> list[Plan]:
     """The airings to schedule now, soonest first, each with its padded
     window. Left out: what is recorded or scheduled already (*jobs*, the
     recorder's list), what a rule scheduled before (*taken*, from the
@@ -560,7 +564,11 @@ def plan(airings: Iterable[Airing], jobs: Iterable[dict],
     recordings of it at one time, and past *connections* recordings at
     one time from the airing's source (the account's limit, when known),
     and what the box records itself (*box*: key, start, stop, title, source
-    of each - its AutoTimer's and its timers)."""
+    of each - its AutoTimer's and its timers). *priorities*: each rule's
+    (core/rec_priority.py) - the account's connections are full for an
+    airing only of recordings of its priority or higher; a higher one is
+    planned beside a lower one and decided as it comes due. Without them,
+    or all equal, as before."""
     jobs = [j for j in jobs if isinstance(j, dict)]
     boxed = [_box_window(b) for b in box if isinstance(b, dict)]
     live = [j for j in jobs if j.get("status") in _JOB_LIVE]
@@ -591,8 +599,10 @@ def plan(airings: Iterable[Airing], jobs: Iterable[dict],
             if left_out is not None:
                 left_out.append((a, AT_ONCE))
             continue
+        level = (priorities or {}).get(a.rule, rec_priority.NORMAL)
         if connections and connections > 0 and _at_once(
-                (w for w in busy if _same_source(w.source, a.source) and w.stop > now),
+                (w for w in busy if _same_source(w.source, a.source) and w.stop > now
+                 and w.priority >= level),
                 a.start, a.stop) >= connections:
             if left_out is not None:
                 left_out.append((a, CONNECTIONS))
@@ -602,7 +612,7 @@ def plan(airings: Iterable[Airing], jobs: Iterable[dict],
         out.append(p)
         count[a.rule] = count.get(a.rule, 0) + 1
         w = _Window(a.key, a.url, a.start, a.stop, s, e, norm(a.title),
-                    fixed=False, plan=p, source=a.source, rule=a.rule)
+                    fixed=False, plan=p, source=a.source, rule=a.rule, priority=level)
         recs.append(w)
         busy.append(w)
     # Only the recordings themselves: what a rule scheduled before is a
@@ -800,6 +810,17 @@ class SeriesRuleStore:
         self._rules.append(dict(rule))
         self._save()
         return dict(rule)
+
+    def set_priority(self, rule_id: str, level: int) -> bool:
+        """Rule *rule_id*'s priority (core/rec_priority.py): what it
+        schedules from now on carries it. Whether it changed."""
+        rule = next((r for r in self._rules if r["id"] == rule_id), None)
+        if rule is None or rec_priority.of(rule) == rec_priority.of({rec_priority.KEY: level}):
+            return False
+        rule.pop(rec_priority.KEY, None)
+        rule.update(rec_priority.stored(level))
+        self._save()
+        return True
 
     def remove(self, rule_id: str) -> bool:
         """Drop a rule and what it scheduled from the memory: a rule made

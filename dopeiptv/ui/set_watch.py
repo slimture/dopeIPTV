@@ -626,6 +626,9 @@ def build_recording(ctx: SettingsContext) -> None:
     rules_none.setObjectName("SettingsHint")
     rules_none.setWordWrap(True)
     rule_add = QPushButton(tr("series_add_word"))
+    # A recording rule's priority - which records when the account
+    # holds one of two (core/rec_priority.py).
+    rule_edit = QPushButton(tr("btn_edit"))
     rule_del = QPushButton(tr("ctx_delete"))
     series_card.shown_if(
         series_card.widget(rules_none, tr("set_card_series")),
@@ -633,7 +636,7 @@ def build_recording(ctx: SettingsContext) -> None:
     series_card.shown_if(
         series_card.widget(rule_list, tr("set_card_series")),
         lambda: rule_list.count() > 0)
-    series_card.layout_row(hbox(rule_add, rule_del))
+    series_card.layout_row(hbox(rule_add, rule_edit, rule_del))
     if box_rules.active:
         series_card.shown_if(
             series_card.layout_row(hbox(*box_rules.buttons.values()),
@@ -646,8 +649,18 @@ def build_recording(ctx: SettingsContext) -> None:
     series_card.note(tr("series_note", days=srules.DAYS))
     series_card.note(tr("series_remind_note"))
 
+    def app_rule() -> dict | None:
+        """The app's own recording rule picked, else None (a box's, a
+        reminder rule)."""
+        item = rule_list.currentItem()
+        if item is None or box_rules.current() is not None:
+            return None
+        rule = win.series_rules.get(item.data(Qt.ItemDataRole.UserRole))
+        return rule if rule and srules.action(rule) == srules.RECORD else None
+
     def rules_sync() -> None:
         rule_del.setEnabled(rule_list.currentItem() is not None)
+        rule_edit.setEnabled(app_rule() is not None)
         box_rules.sync()
         series_card.refresh()
 
@@ -675,7 +688,18 @@ def build_recording(ctx: SettingsContext) -> None:
         elif box_rules.active:
             box_rules.load()        # it may have gone to the box
 
+    def rule_edit_one() -> None:
+        rule = app_rule()
+        if rule is None:
+            return
+        row = rule_list.currentRow()
+        if win._edit_series_rule(rule["id"], parent=d):
+            fill_rules()
+            rule_list.setCurrentRow(row)
+            rules_sync()
+
     rule_add.clicked.connect(rule_add_word)
+    rule_edit.clicked.connect(rule_edit_one)
     rule_del.clicked.connect(rule_delete)
     rule_list.currentRowChanged.connect(lambda _row: rules_sync())
     rules_sync()
