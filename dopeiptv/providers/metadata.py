@@ -889,12 +889,13 @@ class PosterResolver(QObject):
         tid = details.get("tmdb_id")
         if not isinstance(tid, int) or isinstance(tid, bool):
             return False
+        tmdb_id: int = tid
         if "trailer" in details:
             got = details.get("trailer")
             callback(got if isinstance(got, str) and trailer_url(got) else None)
             return True
 
-        def fetch(t: int = int(tid), k: str = kind) -> object:
+        def fetch(t: int = tmdb_id, k: str = kind) -> object:
             # Asked again just before the request: it began to play
             # privately meanwhile, nothing is sent.
             if privacy.title_private(title) or offline.on():
