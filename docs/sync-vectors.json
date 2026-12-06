@@ -1,0 +1,1417 @@
+{
+  "about": "Test vectors for docs/SYNC_PROTOCOL.md, generated from dopeIPTV's own code (core/sync.py, core/sync_pair.py, core/m3u_ids.py) and checked against it by tests/test_sync_vectors.py. Each vector is an 'in' and the 'out' the code makes of it. Bytes are lowercase hex; times are seconds since the Unix epoch.",
+  "license": "CC0-1.0",
+  "constants": {
+    "sync_endpoint": "https://dopeiptv.org/sync/",
+    "pair_endpoint": "https://dopeiptv.org/sync/pair/",
+    "auth_header": "X-Sync-Auth",
+    "sync_salt": "dopeIPTV sync v1",
+    "sync_aad": "dopeIPTV sync v1",
+    "format": 1,
+    "max_blob": 2097152,
+    "max_plain": 67108864,
+    "categories": [
+      "favorites",
+      "settings",
+      "sources",
+      "history"
+    ],
+    "default_categories": [
+      "favorites",
+      "settings"
+    ],
+    "tomb_days": 400,
+    "stale_days": 30,
+    "refresh_days": 7,
+    "epoch": 1577836800,
+    "max_history": 300,
+    "max_resume": 300,
+    "meta_category": "~",
+    "counter_entry": "n",
+    "saved_entry": "s",
+    "global_fp": "*",
+    "profile_entry": "profile/",
+    "held_keys": [
+      "backup_servers",
+      "catchup_mode",
+      "catchup_template",
+      "cert_pin",
+      "cert_pin_for",
+      "conn_limit",
+      "dns",
+      "dns_url",
+      "headers",
+      "home_addresses",
+      "proxy",
+      "rec_more",
+      "rewrite",
+      "tls_unchecked",
+      "udpxy"
+    ],
+    "pair_salt": "dopeIPTV sync pair v1",
+    "pair_aad": "dopeIPTV sync pair v1",
+    "pair_format": 1,
+    "pair_blob_len": 61,
+    "pair_ttl": 600,
+    "pair_alphabet": "23456789ABCDEFGHJKMNPQRSTUVWXYZ",
+    "pair_code_len": 10,
+    "pair_stretch": 600000
+  },
+  "sync_code": [
+    {
+      "about": "the 32 bytes 00 01 .. 1f",
+      "in": {
+        "raw_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      },
+      "out": {
+        "code": "AAAQ-EAYE-AUDA-OCAJ-BIFQ-YDIO-B4IB-CEQT-CQKR-MFYY-DENB-WHA5-DYPQ",
+        "slot": "ee29a7a90fa3a571386d2b279d14a1eca5d5a96ffbe3357f36197ec7d05cbb5f",
+        "key_hex": "56b390e0b745069143aa2c528b22dab60584f29573a5b91e57a5872d96de0291",
+        "auth": "8114623bcc981cf5dbbb7db9e28c9083dbe2a892501f28806f1b051e11d1d4b3",
+        "auth_sha256": "3d74b00b3dbb94104aceb0b61be202bf29351014abd9f9c62d24e48345f4771d"
+      }
+    },
+    {
+      "about": "the SHA-256 of 'dopeIPTV sync vector 2'",
+      "in": {
+        "raw_hex": "5621652f3986623f74e1b48f54c23bfb03563cba2206527cb63ef4737fad5a66"
+      },
+      "out": {
+        "code": "KYQW-KLZZ-QZRD-65HB-WSHV-JQR3-7MBV-MPF2-EIDF-E7FW-H32H-G75N-LJTA",
+        "slot": "45b9609357f387447bcb5b1ddc88205be5d9b725e9635f4f364e1fb58ecb36d1",
+        "key_hex": "30c90ee7428d3206ce6ee727fe6b44e7aed69985ff83eead090303bd6f66efc3",
+        "auth": "01e82ccdc4c88f290d6b7fb75dc441048a31b673c7934b78efee9da7a5a96baf",
+        "auth_sha256": "0988c7795fb1e5c2ff9ff867fe9f4b2671e76b557f698b8631bd6de853d95490"
+      }
+    }
+  ],
+  "sync_code_parsing": [
+    {
+      "about": "as shown",
+      "in": {
+        "typed": "AAAQ-EAYE-AUDA-OCAJ-BIFQ-YDIO-B4IB-CEQT-CQKR-MFYY-DENB-WHA5-DYPQ"
+      },
+      "out": {
+        "raw_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "about": "lower case, no dashes",
+      "in": {
+        "typed": "aaaqeayeaudaocajbifqydiob4ibceqtcqkrmfyydenbwha5dypq"
+      },
+      "out": {
+        "raw_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "about": "spaces and a line break between groups",
+      "in": {
+        "typed": "AAAQ EAYE AUDA OCAJ BIFQ YDIO B4IB\nCEQT-CQKR-MFYY-DENB-WHA5-DYPQ"
+      },
+      "out": {
+        "raw_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "about": "0, 1 and 8 typed for O, I and B",
+      "in": {
+        "typed": "AAAQ-EAYE-AUDA-0CAJ-81FQ-YD10-8418-CEQT-CQKR-MFYY-DEN8-WHA5-DYPQ"
+      },
+      "out": {
+        "raw_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "about": "a character short",
+      "in": {
+        "typed": "AAAQ-EAYE-AUDA-OCAJ-BIFQ-YDIO-B4IB-CEQT-CQKR-MFYY-DENB-WHA5-DYP"
+      },
+      "out": {
+        "raw_hex": null
+      }
+    },
+    {
+      "about": "a 9: in no base32 alphabet",
+      "in": {
+        "typed": "AAAQ-EAYE-AUDA-OCAJ-BIFQ-YDIO-B4IB-CEQT-CQKR-MFYY-DENB-WHA5-DYP9"
+      },
+      "out": {
+        "raw_hex": null
+      }
+    },
+    {
+      "about": "the last character's unused low bits not zero",
+      "in": {
+        "typed": "AAAQ-EAYE-AUDA-OCAJ-BIFQ-YDIO-B4IB-CEQT-CQKR-MFYY-DENB-WHA5-DYPR"
+      },
+      "out": {
+        "raw_hex": null
+      }
+    },
+    {
+      "about": "nothing",
+      "in": {
+        "typed": ""
+      },
+      "out": {
+        "raw_hex": null
+      }
+    }
+  ],
+  "hkdf_sha256": [
+    {
+      "about": "RFC 5869 A.1",
+      "in": {
+        "ikm_hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+        "salt_hex": "000102030405060708090a0b0c",
+        "info_hex": "f0f1f2f3f4f5f6f7f8f9",
+        "length": 42
+      },
+      "out": {
+        "okm_hex": "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+      }
+    }
+  ],
+  "chacha20_poly1305": [
+    {
+      "about": "RFC 8439 2.8.2 (the tag is 1ae10b594f09e26a7e902ecbd0600691)",
+      "in": {
+        "key_hex": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+        "nonce_hex": "070000004041424344454647",
+        "aad_hex": "50515253c0c1c2c3c4c5c6c7",
+        "plaintext": "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."
+      },
+      "out": {
+        "ciphertext_hex": "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b6116",
+        "tag_hex": "1ae10b594f09e26a7e902ecbd0600691"
+      }
+    }
+  ],
+  "canonical_json": [
+    {
+      "about": "keys by Unicode code point - not by UTF-16 unit: U+FF21 before U+1F600",
+      "in": {
+        "value": {
+          "b": 1,
+          "a": 2,
+          "B": 3,
+          "Z": 4,
+          "aa": 5,
+          "é": 6,
+          "Ａ": 7,
+          "😀": 8,
+          "": 9
+        }
+      },
+      "out": {
+        "canonical": "{\"\":9,\"B\":3,\"Z\":4,\"a\":2,\"aa\":5,\"b\":1,\"é\":6,\"Ａ\":7,\"😀\":8}"
+      }
+    },
+    {
+      "about": "strings: non-ASCII as it is, control characters as \\u00XX, the short escapes",
+      "in": {
+        "value": [
+          "Ångström ★  ",
+          "tab\there",
+          "line\nbreak",
+          "quote\" back\\slash /",
+          "unit\u001fseparator",
+          ""
+        ]
+      },
+      "out": {
+        "canonical": "[\"Ångström ★  \",\"tab\\there\",\"line\\nbreak\",\"quote\\\" back\\\\slash /\",\"unit\\u001fseparator\",\"\"]"
+      }
+    },
+    {
+      "about": "numbers as Python writes them",
+      "in": {
+        "value": [
+          0,
+          -5,
+          9007199254740993,
+          1.5,
+          0.1,
+          1.0,
+          100.0,
+          1e+16,
+          1e-07,
+          2.5e-05,
+          true,
+          false,
+          null,
+          {},
+          []
+        ]
+      },
+      "out": {
+        "canonical": "[0,-5,9007199254740993,1.5,0.1,1.0,100.0,1e+16,1e-07,2.5e-05,true,false,null,{},[]]"
+      }
+    },
+    {
+      "about": "an entry with a value and a tombstone at the same time: '{\"d\"' sorts first",
+      "in": {
+        "value": [
+          {
+            "t": 5,
+            "v": "x"
+          },
+          {
+            "d": 1,
+            "t": 5
+          }
+        ]
+      },
+      "out": {
+        "canonical": "[{\"t\":5,\"v\":\"x\"},{\"d\":1,\"t\":5}]"
+      }
+    }
+  ],
+  "entry_ids": [
+    {
+      "about": "a favourite channel of the first profile",
+      "in": {
+        "parts": [
+          "48d520a0d2594914d843",
+          "chan",
+          "i",
+          "all",
+          12345
+        ]
+      },
+      "out": {
+        "id": "[\"48d520a0d2594914d843\", \"chan\", \"i\", \"all\", \"12345\"]"
+      }
+    },
+    {
+      "about": "a folder with a quote and a non-ASCII name",
+      "in": {
+        "parts": [
+          "48d520a0d2594914d843",
+          "series",
+          "o",
+          "My \"best\" ★"
+        ]
+      },
+      "out": {
+        "id": "[\"48d520a0d2594914d843\", \"series\", \"o\", \"My \\\"best\\\" ★\"]"
+      }
+    },
+    {
+      "about": "another profile's history title",
+      "in": {
+        "parts": [
+          "48d520a0d2594914d843@kids",
+          "h",
+          "movie",
+          "9876"
+        ]
+      },
+      "out": {
+        "id": "[\"48d520a0d2594914d843@kids\", \"h\", \"movie\", \"9876\"]"
+      }
+    },
+    {
+      "about": "a resume point",
+      "in": {
+        "parts": [
+          "48d520a0d2594914d843",
+          "r",
+          "episode:555"
+        ]
+      },
+      "out": {
+        "id": "[\"48d520a0d2594914d843\", \"r\", \"episode:555\"]"
+      }
+    },
+    {
+      "about": "a radio station's folder (no source)",
+      "in": {
+        "parts": [
+          "*",
+          "radio",
+          "g",
+          "all"
+        ]
+      },
+      "out": {
+        "id": "[\"*\", \"radio\", \"g\", \"all\"]"
+      }
+    },
+    {
+      "about": "a playlist",
+      "in": {
+        "parts": [
+          "s",
+          "a1b2c3d4"
+        ]
+      },
+      "out": {
+        "id": "[\"s\", \"a1b2c3d4\"]"
+      }
+    },
+    {
+      "about": "the playlists' order",
+      "in": {
+        "parts": [
+          "o"
+        ]
+      },
+      "out": {
+        "id": "[\"o\"]"
+      }
+    }
+  ],
+  "source_fp": [
+    {
+      "about": "an Xtream account",
+      "in": {
+        "playlist": {
+          "id": "a1b2c3d4",
+          "name": "Example",
+          "kind": "xtream",
+          "server": "http://provider.example:8080",
+          "username": "alice",
+          "password": "not-a-real-password",
+          "epg_url": "",
+          "refresh": "never"
+        }
+      },
+      "out": {
+        "fp": "48d520a0d2594914d843"
+      }
+    },
+    {
+      "about": "the same account as typed on another computer: no kind, upper case, slashes, spaces",
+      "in": {
+        "playlist": {
+          "server": " HTTP://Provider.Example:8080// ",
+          "username": " alice ",
+          "password": "another",
+          "name": "Mine"
+        }
+      },
+      "out": {
+        "fp": "48d520a0d2594914d843"
+      }
+    },
+    {
+      "about": "a Stalker portal by its MAC (upper-cased)",
+      "in": {
+        "playlist": {
+          "kind": "stalker",
+          "server": "http://portal.example/c/",
+          "mac": "00:1a:79:ab:cd:ef"
+        }
+      },
+      "out": {
+        "fp": "cc886e952beb61726649"
+      }
+    },
+    {
+      "about": "an M3U address: lower-cased whole, its query too",
+      "in": {
+        "playlist": {
+          "kind": "m3u",
+          "server": "https://lists.example/get.php?Token=AbC"
+        }
+      },
+      "out": {
+        "fp": "47f789d70f2fdc2cf5ac"
+      }
+    }
+  ],
+  "settings_entries": [
+    {
+      "in": {
+        "key": "theme",
+        "platform": "linux"
+      },
+      "out": {
+        "id": "theme"
+      }
+    },
+    {
+      "in": {
+        "key": "keyboard_shortcuts",
+        "platform": "darwin"
+      },
+      "out": {
+        "id": "keyboard_shortcuts@macos"
+      }
+    },
+    {
+      "in": {
+        "key": "keyboard_shortcuts",
+        "platform": "win32"
+      },
+      "out": {
+        "id": "keyboard_shortcuts@windows"
+      }
+    },
+    {
+      "in": {
+        "key": "keyboard_shortcuts",
+        "platform": "freebsd14"
+      },
+      "out": {
+        "id": "keyboard_shortcuts@freebsd"
+      }
+    },
+    {
+      "in": {
+        "key": "profiles/kids/keyboard_shortcuts",
+        "platform": "linux"
+      },
+      "out": {
+        "id": "profiles/kids/keyboard_shortcuts@linux"
+      }
+    }
+  ],
+  "setting_of": [
+    {
+      "in": {
+        "id": "theme",
+        "platform": "linux"
+      },
+      "out": {
+        "setting": "theme"
+      }
+    },
+    {
+      "in": {
+        "id": "keyboard_shortcuts@linux",
+        "platform": "linux"
+      },
+      "out": {
+        "setting": "keyboard_shortcuts"
+      }
+    },
+    {
+      "in": {
+        "id": "keyboard_shortcuts@macos",
+        "platform": "linux"
+      },
+      "out": {
+        "setting": null
+      }
+    },
+    {
+      "in": {
+        "id": "keyboard_shortcuts",
+        "platform": "linux"
+      },
+      "out": {
+        "setting": null
+      }
+    },
+    {
+      "in": {
+        "id": "window_geometry",
+        "platform": "linux"
+      },
+      "out": {
+        "setting": null
+      }
+    },
+    {
+      "in": {
+        "id": "apple.example_setting",
+        "platform": "darwin"
+      },
+      "out": {
+        "setting": null
+      }
+    },
+    {
+      "in": {
+        "id": "profiles/kids/theme",
+        "platform": "linux"
+      },
+      "out": {
+        "setting": "profiles/kids/theme"
+      }
+    }
+  ],
+  "seal": [
+    {
+      "about": "a copy with every category, a tombstone and the meta entries",
+      "in": {
+        "key_hex": "56b390e0b745069143aa2c528b22dab60584f29573a5b91e57a5872d96de0291",
+        "nonce_hex": "000102030405060708090a0b",
+        "doc": {
+          "v": 1,
+          "c": {
+            "settings": {
+              "theme": {
+                "t": 1767225660,
+                "v": "midnight"
+              },
+              "keyboard_shortcuts@macos": {
+                "t": 1767225720,
+                "v": "{\"play_pause\":\"Space\"}"
+              },
+              "profiles/kids/theme": {
+                "t": 1767225780,
+                "v": "light"
+              },
+              "profile/kids": {
+                "t": 1767225780,
+                "v": "{\"colour\":\"#e5484d\",\"emoji\":\"\",\"kids\":true,\"name\":\"Kids\"}"
+              },
+              "sort_order": {
+                "t": 1767225840,
+                "d": 1
+              }
+            },
+            "favorites": {
+              "[\"48d520a0d2594914d843\", \"chan\", \"g\", \"all\"]": {
+                "t": 1767225900,
+                "v": 1
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"i\", \"all\", \"12345\"]": {
+                "t": 1767225900,
+                "v": {
+                  "stream_id": 12345,
+                  "name": "Channel One HD",
+                  "stream_icon": "",
+                  "category_id": "7",
+                  "rating_5based": 3.5
+                }
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"i\", \"all\", \"678\"]": {
+                "t": 1767225960,
+                "d": 1
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"g\", \"Sport ⚽\"]": {
+                "t": 1767226020,
+                "v": 1
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"c\", \"Sport ⚽\"]": {
+                "t": 1767226020,
+                "v": {
+                  "accent": "#30a46c",
+                  "icon": "ball"
+                }
+              },
+              "[\"*\", \"radio\", \"g\", \"all\"]": {
+                "t": 1767226080,
+                "v": 1
+              },
+              "[\"*\", \"radio\", \"i\", \"all\", \"96062a7b-0601-11e8-ae97-52543be04c81\"]": {
+                "t": 1767226080,
+                "v": {
+                  "stationuuid": "96062a7b-0601-11e8-ae97-52543be04c81",
+                  "name": "A station"
+                }
+              }
+            },
+            "history": {
+              "[\"48d520a0d2594914d843\", \"h\", \"movie\", \"9876\"]": {
+                "t": 1767229200,
+                "v": {
+                  "name": "A film",
+                  "stream_icon": null,
+                  "_url": "http://provider.example:8080/movie/alice/not-a-real-password/9876.mkv",
+                  "_key": "9876",
+                  "_kind": "movie",
+                  "_watched_at": "2026-01-01T01:00:00.000000"
+                }
+              },
+              "[\"48d520a0d2594914d843\", \"r\", \"vod:9876\"]": {
+                "t": 1767229300,
+                "v": {
+                  "pos": 1234,
+                  "dur": 5400,
+                  "ts": 1767229300,
+                  "item": {
+                    "name": "A film",
+                    "stream_id": 9876,
+                    "container_extension": "mkv"
+                  }
+                }
+              }
+            },
+            "sources": {
+              "[\"s\", \"a1b2c3d4\"]": {
+                "t": 1767225630,
+                "v": {
+                  "id": "a1b2c3d4",
+                  "name": "Example",
+                  "kind": "xtream",
+                  "server": "http://provider.example:8080",
+                  "username": "alice",
+                  "password": "not-a-real-password",
+                  "epg_url": "",
+                  "refresh": "never"
+                }
+              },
+              "[\"o\"]": {
+                "t": 1767225630,
+                "v": [
+                  "a1b2c3d4"
+                ]
+              }
+            },
+            "~": {
+              "n": {
+                "t": 12,
+                "v": 12
+              },
+              "s": {
+                "t": 1767229300,
+                "v": 1767229300
+              }
+            }
+          }
+        }
+      },
+      "out": {
+        "canonical": "{\"c\":{\"favorites\":{\"[\\\"*\\\", \\\"radio\\\", \\\"g\\\", \\\"all\\\"]\":{\"t\":1767226080,\"v\":1},\"[\\\"*\\\", \\\"radio\\\", \\\"i\\\", \\\"all\\\", \\\"96062a7b-0601-11e8-ae97-52543be04c81\\\"]\":{\"t\":1767226080,\"v\":{\"name\":\"A station\",\"stationuuid\":\"96062a7b-0601-11e8-ae97-52543be04c81\"}},\"[\\\"48d520a0d2594914d843\\\", \\\"chan\\\", \\\"c\\\", \\\"Sport ⚽\\\"]\":{\"t\":1767226020,\"v\":{\"accent\":\"#30a46c\",\"icon\":\"ball\"}},\"[\\\"48d520a0d2594914d843\\\", \\\"chan\\\", \\\"g\\\", \\\"Sport ⚽\\\"]\":{\"t\":1767226020,\"v\":1},\"[\\\"48d520a0d2594914d843\\\", \\\"chan\\\", \\\"g\\\", \\\"all\\\"]\":{\"t\":1767225900,\"v\":1},\"[\\\"48d520a0d2594914d843\\\", \\\"chan\\\", \\\"i\\\", \\\"all\\\", \\\"12345\\\"]\":{\"t\":1767225900,\"v\":{\"category_id\":\"7\",\"name\":\"Channel One HD\",\"rating_5based\":3.5,\"stream_icon\":\"\",\"stream_id\":12345}},\"[\\\"48d520a0d2594914d843\\\", \\\"chan\\\", \\\"i\\\", \\\"all\\\", \\\"678\\\"]\":{\"d\":1,\"t\":1767225960}},\"history\":{\"[\\\"48d520a0d2594914d843\\\", \\\"h\\\", \\\"movie\\\", \\\"9876\\\"]\":{\"t\":1767229200,\"v\":{\"_key\":\"9876\",\"_kind\":\"movie\",\"_url\":\"http://provider.example:8080/movie/alice/not-a-real-password/9876.mkv\",\"_watched_at\":\"2026-01-01T01:00:00.000000\",\"name\":\"A film\",\"stream_icon\":null}},\"[\\\"48d520a0d2594914d843\\\", \\\"r\\\", \\\"vod:9876\\\"]\":{\"t\":1767229300,\"v\":{\"dur\":5400,\"item\":{\"container_extension\":\"mkv\",\"name\":\"A film\",\"stream_id\":9876},\"pos\":1234,\"ts\":1767229300}}},\"settings\":{\"keyboard_shortcuts@macos\":{\"t\":1767225720,\"v\":\"{\\\"play_pause\\\":\\\"Space\\\"}\"},\"profile/kids\":{\"t\":1767225780,\"v\":\"{\\\"colour\\\":\\\"#e5484d\\\",\\\"emoji\\\":\\\"\\\",\\\"kids\\\":true,\\\"name\\\":\\\"Kids\\\"}\"},\"profiles/kids/theme\":{\"t\":1767225780,\"v\":\"light\"},\"sort_order\":{\"d\":1,\"t\":1767225840},\"theme\":{\"t\":1767225660,\"v\":\"midnight\"}},\"sources\":{\"[\\\"o\\\"]\":{\"t\":1767225630,\"v\":[\"a1b2c3d4\"]},\"[\\\"s\\\", \\\"a1b2c3d4\\\"]\":{\"t\":1767225630,\"v\":{\"epg_url\":\"\",\"id\":\"a1b2c3d4\",\"kind\":\"xtream\",\"name\":\"Example\",\"password\":\"not-a-real-password\",\"refresh\":\"never\",\"server\":\"http://provider.example:8080\",\"username\":\"alice\"}}},\"~\":{\"n\":{\"t\":12,\"v\":12},\"s\":{\"t\":1767229300,\"v\":1767229300}}},\"v\":1}",
+        "compressed_hex": "789c9555cd8ed330107e95ca7b436de3fca739b10224240e1ce04657919bcc36a6491cd94e7757557910de8597e149183bd9b67453d85695ec19dbdf8cbf99cfd9919ca43b72cfb642720dca18df96e4cd924c274b2259c1453f5df703abaa25b933bb3449dd388a3d2fa2099d922d9afbe9f8597e72d64c16118d3c16af6634a2eecc7521993158c4b3d00b037f0534c813f762941d69580d2425b713a599e6a2215332ccba8e17b8f21a7cb2efb30d9222f428a385172e82851b1449e0f759e6256b86593f7c6985d493df3f7fbdcccd7bce8de53934b8406e7cca8228c7dc788e29a66485d7bf26e8fab541ddab31478a182ee8d568e765753d3f082f02ef48ce34ac857cca6c9162a466a8e43b846ca09a7c6e60f2f13dfa2556b35967e18a29c0bdfe3c342596c0ea6c60931c1db8c146be82dbf3cca33819f23660d3d3ec236a704bae34663ea8e37288b21f6ab1e530f47a1247e79c2cbc0327d9069e4cc7e22ebc52b6e18de1c69e3776272b344baddbd4715a89ee02e41c1e59dd569026a809c7ee7558c573701aa1676c86b454b39629f52064e118e879bdd91ab807a6f3128a8c990ef5a817cd501fd4fd4add9452fccfa9fd1d2b733bb9e7554dced86fbaaafa2fdbb21fb6a2484739f00f1c149d246918181b9fa0dab68a6834e30dc80c1e35348adba2f7b7b8941a126702615ead507d4f6025d569c0bdc95a8136dd659f3a647f25982c3255a2ccf24eabb735cb85fabb85e3416964b7246dc59eb296750aeb9b1a79b21c677b62c24a812981b3e1c539407204c845253a690fdf4018244181442d09d4e23bb75e6b1a0cb4b4ec002d7365bbf6c9ba4fa3291bced12518564683567c5d6a7344e11d33ec099063ad9e0414f78c0045d10054f3a2e9b12c5827f3c30743bcd07de4f7a7be11e6aebcdc2f0272d7f78c1ad437b82f9edc1168d78304cc3b6a9471c09a92412b8fb6fcc7bef8d08b031dcf1240e78830cc3303f7125469d6618ba498de9066f26fc9e13e2cbf1ce259e511db593fecd7e9f9325eff9e7a86abf1d63f6b4cfbfafe01a04527e5",
+        "sealed_hex": "01000102030405060708090a0b85fd0c1e0a295ae6d488040326ad70c5ba3382d4ebcd571dee8a88e8e6f910834bbbf96516359e4407853acfa2e95d755bdf4a88683fc7eee436aabf477534e0c1dfa3a4d33b0f937bd5fe015bc625ec2a164c02056ac1b5e83160133f669f0a988487ad40dd0cbf4e41bf96c6dd793b2d49e026578e07eee4bf2c6c0cdd344e7a059bbc6ffc047e1f6774ed2806d9710306f67093c092caeafc21f79e2648448c1373bad5f7299196be164aa4d648cd457daa36a8e7d9c0c40d9bcb0a8ade1805d26ba0796281973eeb4bf279bc770c3df040b621040b1652ccd9bc1de50490a27c1462baf8f56ef5ea99b0d5ca6723f9c54109b129001bca96f4395c2e81f1d0262a2d36496157f60ce94e453102fadd3444c812f0d5a3de5df267bc9d1e2c5670286579d842cedfb31e914c09e7000d625a4bdccd8d07ac0dbbef3bb77aae9c7cbed6c45ed7b083af3a365f0ecf50ceaecedc88ff4df4389657581cc1c2ab6478e2d2f9efb808ba53b496514a763c093b3f4203b07f5880176cb477fe4b813d66caa3929a6f1fdff8ac9683f0cca7320e2758249b47fe59c7b9f0712f708c54adf91e8fb8a938e7b9956c84364458d90d4bb2fabafa442165edbb7eabc1f10ec3e573e15831160bd8bf27e6b556e4beeaf9c276d137d6bf435fe593d5f35708cc21d2fed98d4f0fd3e5274559f15651d21123c951079b3708a33ecdfb450d3b6913f0c829adcbf3145c79263d5fe0e64fae125da53a3425f915496764cd6e3396b3c43af515bad2f364b9d20a1b794847ef817ef15ff4c1847a51e1ebf525ac2cb6db8ecaf24cd7547c8bd2649a87920498622c8b5b0466e5dd15ee39ba5bb60b5dc289e5d2d389e392ebbaaa27f81d5439157f37d123f2c3509a9269d47d5de04897e03801982e8eabe177f5be278ae62da49a9922ad6a0cc0cedfd9716e88223755adcf4469246cbcb32a63b064f90798ea923b046360d7fd86530d8294da69ba7445032afa28a495982ccf26bf32a4b92b0a2b259d53f7e1acea781247ee2f7d978ab7fa84c452bdd94bafbc38dbc7504df39efd8da25be4fadaf362321f734132354e82dba3",
+        "unsealed": {
+          "v": 1,
+          "c": {
+            "favorites": {
+              "[\"*\", \"radio\", \"g\", \"all\"]": {
+                "t": 1767226080,
+                "v": 1
+              },
+              "[\"*\", \"radio\", \"i\", \"all\", \"96062a7b-0601-11e8-ae97-52543be04c81\"]": {
+                "t": 1767226080,
+                "v": {
+                  "name": "A station",
+                  "stationuuid": "96062a7b-0601-11e8-ae97-52543be04c81"
+                }
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"c\", \"Sport ⚽\"]": {
+                "t": 1767226020,
+                "v": {
+                  "accent": "#30a46c",
+                  "icon": "ball"
+                }
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"g\", \"Sport ⚽\"]": {
+                "t": 1767226020,
+                "v": 1
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"g\", \"all\"]": {
+                "t": 1767225900,
+                "v": 1
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"i\", \"all\", \"12345\"]": {
+                "t": 1767225900,
+                "v": {
+                  "category_id": "7",
+                  "name": "Channel One HD",
+                  "rating_5based": 3.5,
+                  "stream_icon": "",
+                  "stream_id": 12345
+                }
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"i\", \"all\", \"678\"]": {
+                "d": 1,
+                "t": 1767225960
+              }
+            },
+            "history": {
+              "[\"48d520a0d2594914d843\", \"h\", \"movie\", \"9876\"]": {
+                "t": 1767229200,
+                "v": {
+                  "_key": "9876",
+                  "_kind": "movie",
+                  "_url": "http://provider.example:8080/movie/alice/not-a-real-password/9876.mkv",
+                  "_watched_at": "2026-01-01T01:00:00.000000",
+                  "name": "A film",
+                  "stream_icon": null
+                }
+              },
+              "[\"48d520a0d2594914d843\", \"r\", \"vod:9876\"]": {
+                "t": 1767229300,
+                "v": {
+                  "dur": 5400,
+                  "item": {
+                    "container_extension": "mkv",
+                    "name": "A film",
+                    "stream_id": 9876
+                  },
+                  "pos": 1234,
+                  "ts": 1767229300
+                }
+              }
+            },
+            "settings": {
+              "keyboard_shortcuts@macos": {
+                "t": 1767225720,
+                "v": "{\"play_pause\":\"Space\"}"
+              },
+              "profile/kids": {
+                "t": 1767225780,
+                "v": "{\"colour\":\"#e5484d\",\"emoji\":\"\",\"kids\":true,\"name\":\"Kids\"}"
+              },
+              "profiles/kids/theme": {
+                "t": 1767225780,
+                "v": "light"
+              },
+              "sort_order": {
+                "d": 1,
+                "t": 1767225840
+              },
+              "theme": {
+                "t": 1767225660,
+                "v": "midnight"
+              }
+            },
+            "sources": {
+              "[\"o\"]": {
+                "t": 1767225630,
+                "v": [
+                  "a1b2c3d4"
+                ]
+              },
+              "[\"s\", \"a1b2c3d4\"]": {
+                "t": 1767225630,
+                "v": {
+                  "epg_url": "",
+                  "id": "a1b2c3d4",
+                  "kind": "xtream",
+                  "name": "Example",
+                  "password": "not-a-real-password",
+                  "refresh": "never",
+                  "server": "http://provider.example:8080",
+                  "username": "alice"
+                }
+              }
+            },
+            "~": {
+              "n": {
+                "t": 12,
+                "v": 12
+              },
+              "s": {
+                "t": 1767229300,
+                "v": 1767229300
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "about": "an empty copy",
+      "in": {
+        "key_hex": "56b390e0b745069143aa2c528b22dab60584f29573a5b91e57a5872d96de0291",
+        "nonce_hex": "ffffffffffffffffffffffff",
+        "doc": {
+          "v": 1,
+          "c": {}
+        }
+      },
+      "out": {
+        "canonical": "{\"c\":{},\"v\":1}",
+        "compressed_hex": "789cab564a56b2aaaed5512a53b232ac05001f7e0423",
+        "sealed_hex": "01ffffffffffffffffffffffff2a2e075ba3e1505fab8b13609be3a7d9d4742d56976e831e7e331c842e124bd30ece3f32f249",
+        "unsealed": {
+          "v": 1,
+          "c": {}
+        }
+      }
+    }
+  ],
+  "unseal_refusals": [
+    {
+      "about": "nothing at all",
+      "in": {
+        "key_hex": "56b390e0b745069143aa2c528b22dab60584f29573a5b91e57a5872d96de0291",
+        "blob_hex": ""
+      },
+      "out": {
+        "error": "read"
+      }
+    },
+    {
+      "about": "a format byte this version does not know: a newer app's",
+      "in": {
+        "key_hex": "56b390e0b745069143aa2c528b22dab60584f29573a5b91e57a5872d96de0291",
+        "blob_hex": "0200000000000000000000000000000000000000000000000000000000"
+      },
+      "out": {
+        "error": "newer"
+      }
+    },
+    {
+      "about": "format 1 but shorter than a nonce and a tag",
+      "in": {
+        "key_hex": "56b390e0b745069143aa2c528b22dab60584f29573a5b91e57a5872d96de0291",
+        "blob_hex": "01000000000000000000000000000000000000000000000000000000"
+      },
+      "out": {
+        "error": "read"
+      }
+    },
+    {
+      "about": "one byte of the seal vector's ciphertext changed: the tag refuses it",
+      "in": {
+        "key_hex": "56b390e0b745069143aa2c528b22dab60584f29573a5b91e57a5872d96de0291",
+        "blob_hex": "01000102030405060708090a0b85fd0c1e0a295ae7d488040326ad70c5ba3382d4ebcd571dee8a88e8e6f910834bbbf96516359e4407853acfa2e95d755bdf4a88683fc7eee436aabf477534e0c1dfa3a4d33b0f937bd5fe015bc625ec2a164c02056ac1b5e83160133f669f0a988487ad40dd0cbf4e41bf96c6dd793b2d49e026578e07eee4bf2c6c0cdd344e7a059bbc6ffc047e1f6774ed2806d9710306f67093c092caeafc21f79e2648448c1373bad5f7299196be164aa4d648cd457daa36a8e7d9c0c40d9bcb0a8ade1805d26ba0796281973eeb4bf279bc770c3df040b621040b1652ccd9bc1de50490a27c1462baf8f56ef5ea99b0d5ca6723f9c54109b129001bca96f4395c2e81f1d0262a2d36496157f60ce94e453102fadd3444c812f0d5a3de5df267bc9d1e2c5670286579d842cedfb31e914c09e7000d625a4bdccd8d07ac0dbbef3bb77aae9c7cbed6c45ed7b083af3a365f0ecf50ceaecedc88ff4df4389657581cc1c2ab6478e2d2f9efb808ba53b496514a763c093b3f4203b07f5880176cb477fe4b813d66caa3929a6f1fdff8ac9683f0cca7320e2758249b47fe59c7b9f0712f708c54adf91e8fb8a938e7b9956c84364458d90d4bb2fabafa442165edbb7eabc1f10ec3e573e15831160bd8bf27e6b556e4beeaf9c276d137d6bf435fe593d5f35708cc21d2fed98d4f0fd3e5274559f15651d21123c951079b3708a33ecdfb450d3b6913f0c829adcbf3145c79263d5fe0e64fae125da53a3425f915496764cd6e3396b3c43af515bad2f364b9d20a1b794847ef817ef15ff4c1847a51e1ebf525ac2cb6db8ecaf24cd7547c8bd2649a87920498622c8b5b0466e5dd15ee39ba5bb60b5dc289e5d2d389e392ebbaaa27f81d5439157f37d123f2c3509a9269d47d5de04897e03801982e8eabe177f5be278ae62da49a9922ad6a0cc0cedfd9716e88223755adcf4469246cbcb32a63b064f90798ea923b046360d7fd86530d8294da69ba7445032afa28a495982ccf26bf32a4b92b0a2b259d53f7e1acea781247ee2f7d978ab7fa84c452bdd94bafbc38dbc7504df39efd8da25be4fadaf362321f734132354e82dba3"
+      },
+      "out": {
+        "error": "read"
+      }
+    },
+    {
+      "about": "sealed right, but the layout says v 2: a newer app's",
+      "in": {
+        "key_hex": "56b390e0b745069143aa2c528b22dab60584f29573a5b91e57a5872d96de0291",
+        "blob_hex": "01000102030405060708090a0b85fd321d8df13b7c6a23c0e30e5c2f8c4394a4e5edcde45b854d10b2648d4b08bf28dbb0ae7d"
+      },
+      "out": {
+        "error": "newer"
+      }
+    },
+    {
+      "about": "sealed right, but not zlib",
+      "in": {
+        "key_hex": "56b390e0b745069143aa2c528b22dab60584f29573a5b91e57a5872d96de0291",
+        "blob_hex": "01000102030405060708090a0b930eed6ba4c8e4a6b693e2ba388aab7a4a389f11dd708ac6bd8803d733bc"
+      },
+      "out": {
+        "error": "read"
+      }
+    },
+    {
+      "about": "sealed right, zlib, but JSON that is no object",
+      "in": {
+        "key_hex": "56b390e0b745069143aa2c528b22dab60584f29573a5b91e57a5872d96de0291",
+        "blob_hex": "01000102030405060708090a0b85fd127d13965be74af391cfc8efbaaccb3262bab9a1fab6b9c71d353bf5b2"
+      },
+      "out": {
+        "error": "read"
+      }
+    },
+    {
+      "about": "sealed right, zlib, an object without its categories",
+      "in": {
+        "key_hex": "56b390e0b745069143aa2c528b22dab60584f29573a5b91e57a5872d96de0291",
+        "blob_hex": "01000102030405060708090a0b85fd321dedf43be468f391c1ceec03cb929485b9467952e3fef66efd3a9eec"
+      },
+      "out": {
+        "error": "read"
+      }
+    }
+  ],
+  "merge": [
+    {
+      "about": "newer wins; a tie by the canonical text; a tombstone newer than a value; an entry or a category on one side kept; the meta entries merge as any",
+      "in": {
+        "a": {
+          "v": 1,
+          "c": {
+            "favorites": {
+              "[\"48d520a0d2594914d843\", \"chan\", \"i\", \"all\", \"1\"]": {
+                "t": 1767225610,
+                "v": {
+                  "stream_id": 1,
+                  "name": "older"
+                }
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"i\", \"all\", \"2\"]": {
+                "t": 1767225620,
+                "v": {
+                  "stream_id": 2,
+                  "name": "Bee"
+                }
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"i\", \"all\", \"3\"]": {
+                "t": 1767225630,
+                "d": 1
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"i\", \"all\", \"4\"]": {
+                "t": 1767225640,
+                "v": {
+                  "stream_id": 4,
+                  "name": "only in a"
+                }
+              }
+            },
+            "~": {
+              "n": {
+                "t": 7,
+                "v": 7
+              },
+              "s": {
+                "t": 1767225600,
+                "v": 1767225600
+              }
+            }
+          }
+        },
+        "b": {
+          "v": 1,
+          "c": {
+            "favorites": {
+              "[\"48d520a0d2594914d843\", \"chan\", \"i\", \"all\", \"1\"]": {
+                "t": 1767225611,
+                "v": {
+                  "stream_id": 1,
+                  "name": "newer"
+                }
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"i\", \"all\", \"2\"]": {
+                "t": 1767225620,
+                "v": {
+                  "stream_id": 2,
+                  "name": "Bea"
+                }
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"i\", \"all\", \"3\"]": {
+                "t": 1767225625,
+                "v": {
+                  "stream_id": 3,
+                  "name": "removed later in a"
+                }
+              }
+            },
+            "settings": {
+              "theme": {
+                "t": 1767225650,
+                "v": "paper"
+              }
+            },
+            "~": {
+              "n": {
+                "t": 8,
+                "v": 8
+              },
+              "s": {
+                "t": 1767225699,
+                "v": 1767225699
+              }
+            }
+          }
+        }
+      },
+      "out": {
+        "merged": {
+          "v": 1,
+          "c": {
+            "settings": {
+              "theme": {
+                "t": 1767225650,
+                "v": "paper"
+              }
+            },
+            "~": {
+              "n": {
+                "t": 8,
+                "v": 8
+              },
+              "s": {
+                "t": 1767225699,
+                "v": 1767225699
+              }
+            },
+            "favorites": {
+              "[\"48d520a0d2594914d843\", \"chan\", \"i\", \"all\", \"1\"]": {
+                "t": 1767225611,
+                "v": {
+                  "stream_id": 1,
+                  "name": "newer"
+                }
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"i\", \"all\", \"2\"]": {
+                "t": 1767225620,
+                "v": {
+                  "stream_id": 2,
+                  "name": "Bee"
+                }
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"i\", \"all\", \"3\"]": {
+                "t": 1767225630,
+                "d": 1
+              },
+              "[\"48d520a0d2594914d843\", \"chan\", \"i\", \"all\", \"4\"]": {
+                "t": 1767225640,
+                "v": {
+                  "stream_id": 4,
+                  "name": "only in a"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "about": "a value and a tombstone at the same time: the value",
+      "in": {
+        "a": {
+          "v": 1,
+          "c": {
+            "settings": {
+              "accent": {
+                "t": 0,
+                "v": "#3e63dd"
+              }
+            }
+          }
+        },
+        "b": {
+          "v": 1,
+          "c": {
+            "settings": {
+              "accent": {
+                "t": 0,
+                "d": 1
+              }
+            }
+          }
+        }
+      },
+      "out": {
+        "merged": {
+          "v": 1,
+          "c": {
+            "settings": {
+              "accent": {
+                "t": 0,
+                "v": "#3e63dd"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "freshness": [
+    {
+      "about": "stamped, 10 days on",
+      "in": {
+        "doc": {
+          "v": 1,
+          "c": {
+            "settings": {
+              "theme": {
+                "t": 1767139200,
+                "v": "midnight"
+              }
+            },
+            "~": {
+              "n": {
+                "t": 12,
+                "v": 12
+              },
+              "s": {
+                "t": 1767225600,
+                "v": 1767225600
+              }
+            }
+          }
+        },
+        "now": 1768089600
+      },
+      "out": {
+        "counter": 12,
+        "saved_at": 1767225600,
+        "age_days": 10,
+        "stale": false
+      }
+    },
+    {
+      "about": "stamped, 30 days and 23 hours on: not stale yet",
+      "in": {
+        "doc": {
+          "v": 1,
+          "c": {
+            "settings": {
+              "theme": {
+                "t": 1767139200,
+                "v": "midnight"
+              }
+            },
+            "~": {
+              "n": {
+                "t": 12,
+                "v": 12
+              },
+              "s": {
+                "t": 1767225600,
+                "v": 1767225600
+              }
+            }
+          }
+        },
+        "now": 1769900400
+      },
+      "out": {
+        "counter": 12,
+        "saved_at": 1767225600,
+        "age_days": 30,
+        "stale": false
+      }
+    },
+    {
+      "about": "stamped, 31 days on: stale",
+      "in": {
+        "doc": {
+          "v": 1,
+          "c": {
+            "settings": {
+              "theme": {
+                "t": 1767139200,
+                "v": "midnight"
+              }
+            },
+            "~": {
+              "n": {
+                "t": 12,
+                "v": 12
+              },
+              "s": {
+                "t": 1767225600,
+                "v": 1767225600
+              }
+            }
+          }
+        },
+        "now": 1769904000
+      },
+      "out": {
+        "counter": 12,
+        "saved_at": 1767225600,
+        "age_days": 31,
+        "stale": true
+      }
+    },
+    {
+      "about": "a clock behind the stamp",
+      "in": {
+        "doc": {
+          "v": 1,
+          "c": {
+            "settings": {
+              "theme": {
+                "t": 1767139200,
+                "v": "midnight"
+              }
+            },
+            "~": {
+              "n": {
+                "t": 12,
+                "v": 12
+              },
+              "s": {
+                "t": 1767225600,
+                "v": 1767225600
+              }
+            }
+          }
+        },
+        "now": 1767222000
+      },
+      "out": {
+        "counter": 12,
+        "saved_at": 1767225600,
+        "age_days": 0,
+        "stale": false
+      }
+    },
+    {
+      "about": "no stamp (an app up to 1.6.10): the newest entry, a tombstone too",
+      "in": {
+        "doc": {
+          "v": 1,
+          "c": {
+            "settings": {
+              "theme": {
+                "t": 1767226100,
+                "v": "midnight"
+              },
+              "accent": {
+                "t": 1767226500,
+                "d": 1
+              }
+            }
+          }
+        },
+        "now": 1767226500
+      },
+      "out": {
+        "counter": 0,
+        "saved_at": 1767226500,
+        "age_days": 0,
+        "stale": false
+      }
+    },
+    {
+      "about": "only times before 2020 (a newcomer's 0): no time",
+      "in": {
+        "doc": {
+          "v": 1,
+          "c": {
+            "settings": {
+              "theme": {
+                "t": 0,
+                "v": "midnight"
+              }
+            }
+          }
+        },
+        "now": 1767225600
+      },
+      "out": {
+        "counter": 0,
+        "saved_at": 0,
+        "age_days": 0,
+        "stale": false
+      }
+    }
+  ],
+  "pair_code": [
+    {
+      "about": "the code in the document's examples",
+      "in": {
+        "code": "K7PQM-2XDH9"
+      },
+      "out": {
+        "shown": "K7PQM-2XDH9",
+        "stretched_hex": "b15016fa6a1bd4e105c59851eb2414620748f91599de98424d57956c921282f0",
+        "slot": "f60adb42cb868ee69663b5e1c2e48d5d829812c56f923de3fe7ecd65c3d5d43f",
+        "key_hex": "f3c1bb255b566af745c591ca5602617a804f12404b2eb4eb74c4c3701b900725",
+        "auth": "a80d42e5bcef9685551d5302bd852b6bfaf4bacaed6b17b2d381cfc0c17d015d",
+        "auth_sha256": "04249334607c96668a785b51308aef23598f01ae0b001edaac90162284f79d39"
+      }
+    },
+    {
+      "about": "another code, typed in lower case",
+      "in": {
+        "code": "m3x9t-vwq2c"
+      },
+      "out": {
+        "shown": "M3X9T-VWQ2C",
+        "stretched_hex": "1e86406f6890c077b1759106b4dbd83899f2e1f2d50064d91e8d329c36c5545b",
+        "slot": "caa9f1944a7175b42d4a29d1ce48b19f36c93032a822ded6a5ab5a0a953b4de6",
+        "key_hex": "e245dd718d1e0544c5e600f41cc7e2143fc6816556f2a26e7936a64a4db25686",
+        "auth": "ddfcaf95faca97e2e1a8a167b0b62ddcc71df8b4f21bf96c3abf3a0e7f2f98fa",
+        "auth_sha256": "af47aece821d114ca5709c0b90f2b3c91cefd227c916e8eb457f0bea427a4081"
+      }
+    }
+  ],
+  "pair_code_parsing": [
+    {
+      "in": {
+        "typed": "k7pqm 2xdh9"
+      },
+      "out": {
+        "shown": "K7PQM-2XDH9",
+        "kind": "pair"
+      }
+    },
+    {
+      "in": {
+        "typed": "K7PQM2XDH9"
+      },
+      "out": {
+        "shown": "K7PQM-2XDH9",
+        "kind": "pair"
+      }
+    },
+    {
+      "in": {
+        "typed": "K7PQM-2XDHO"
+      },
+      "out": {
+        "shown": null,
+        "kind": ""
+      }
+    },
+    {
+      "in": {
+        "typed": "K7PQM-2XDH"
+      },
+      "out": {
+        "shown": null,
+        "kind": ""
+      }
+    },
+    {
+      "in": {
+        "typed": "K7PQM-2XDH1"
+      },
+      "out": {
+        "shown": null,
+        "kind": ""
+      }
+    },
+    {
+      "in": {
+        "typed": "AAAQ-EAYE-AUDA-OCAJ-BIFQ-YDIO-B4IB-CEQT-CQKR-MFYY-DENB-WHA5-DYPQ"
+      },
+      "out": {
+        "shown": null,
+        "kind": "sync"
+      }
+    }
+  ],
+  "pair_package": [
+    {
+      "about": "the sync code 00..1f sealed under the pair code K7PQM-2XDH9",
+      "in": {
+        "key_hex": "f3c1bb255b566af745c591ca5602617a804f12404b2eb4eb74c4c3701b900725",
+        "slot": "f60adb42cb868ee69663b5e1c2e48d5d829812c56f923de3fe7ecd65c3d5d43f",
+        "sync_raw_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "nonce_hex": "0c0d0e0f1011121314151617"
+      },
+      "out": {
+        "package_hex": "010c0d0e0f1011121314151617e8770bf48cef112762921e4ddde9626003cf34eed9e9464d4b67dbdd4890c806c9170f49c76eb3012a561f7e89613bc3"
+      }
+    }
+  ],
+  "m3u_channel_ids": [
+    {
+      "about": "two alike, spacing in a name, a guide id with spaces round it",
+      "in": {
+        "channels": [
+          [
+            "svt1.se",
+            "SVT1"
+          ],
+          [
+            "svt1.se",
+            "SVT1"
+          ],
+          [
+            "",
+            "  News   24 "
+          ],
+          [
+            " tv4.se ",
+            "TV4"
+          ],
+          [
+            "",
+            "News 24"
+          ]
+        ]
+      },
+      "out": {
+        "keys": [
+          "svt1.se\u001fSVT1",
+          "svt1.se\u001fSVT1",
+          "\u001fNews 24",
+          "tv4.se\u001fTV4",
+          "\u001fNews 24"
+        ],
+        "ids": [
+          1965524366,
+          1109439768,
+          1276066243,
+          1138790483,
+          2064124245
+        ]
+      }
+    }
+  ]
+}
