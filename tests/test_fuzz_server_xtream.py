@@ -131,3 +131,51 @@ def test_fuzz_what_dopeiptvctl_prints_of_logins():
         return fz.json_body(rng, rng.choice((MADE_XTREAM, MADE_METRICS)))
     fz.fuzz("dopeiptvctl-logins-print", target, make,
             seeds=[json.dumps(MADE_XTREAM).encode(), json.dumps(MADE_METRICS).encode()])
+
+
+LOGIN_BODY = {"kind": "xtream", "name": "Living room TiviMate", "kids": True,
+              "profile": "k1d5a0b1"}
+
+
+def test_fuzz_a_login_a_body_asks_for(tmp_path):
+    """What an admin device's ``POST /api/v1/devices`` - or the server's
+    page's ``api/logins`` - asks to make (services/server_api.new_credential):
+    a login or a token of the kind and kids profile it may be, or ValueError
+    (server_devices.Full among them) - never another exception, never a
+    device of another kind or scope."""
+    from dopeiptv.services import home_server as hs
+    from dopeiptv.services import server_api as sa
+    from tests.test_server_api import PROFILES
+
+    class Home:
+        config = hs.Config(port=3675, xtream=True)
+        port = 3675
+    settings = FakeSettings()
+    settings.values["profiles_list"] = json.dumps(PROFILES)
+    store = sd.DeviceStore(settings)
+    api = sa.ApiServer(Home(), store, "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", str(tmp_path), rounds=1)
+
+    def target(data: bytes) -> object:
+        try:
+            body = json.loads(data)
+        except (ValueError, RecursionError):
+            return None
+        from dopeiptv.core.safe_json import deeper_than
+        if deeper_than(body) or not isinstance(body, dict):
+            return None
+        for d in store.devices():
+            store.revoke(d.id)
+        made = api.new_credential(body.get("kind"), body.get("name"), body.get("kids", False),
+                                  body.get("profile", ""))
+        dev = store.get(made["device"]["id"])
+        assert dev is not None and dev.kind in ("xtream", "metrics")
+        assert dev.scopes == ((dev.kind,)) and len(dev.name) <= sd.NAME_MAX
+        assert not dev.kids or (dev.kind == "xtream" and dev.profile == "k1d5a0b1")
+        if dev.kind == "xtream":
+            assert store.by_login(made["username"], made["password"]).id == dev.id
+        else:
+            assert store.by_token(made["token"]).id == dev.id
+        return made
+    fz.fuzz("server-new-credential", target, lambda rng: fz.json_body(rng, LOGIN_BODY),
+            allowed=(ValueError,), seeds=[json.dumps(LOGIN_BODY).encode(),
+                                          json.dumps({"kind": "metrics"}).encode()])
