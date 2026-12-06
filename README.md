@@ -101,8 +101,11 @@ What the PHP version worked out on every request is split in two:
   is mirrored only when its tag is a version number and its `SHA256SUMS` is
   signed with dopeIPTV's release key (`donate/release_sums.py`, the public
   half as in the app's `dopeiptv/core/update_keys.py` - a new key goes in
-  both), and only files on that list with its checksum; otherwise the
-  release already here stays.
+  both) and names every installer for that version (the app's own rule,
+  `names_version`), and only files on that list with its checksum; never
+  one older than the release here unless `IPTV_ALLOW_OLDER=1` is given by
+  hand (a release withdrawn on GitHub); otherwise the release already here
+  stays. The newest test build (`nightly.json`) passes the same checks.
 - **Per request**, nginx picks the language - `?lang=` (remembered in a
   cookie for a year), else the cookie, else the first language in the
   browser's `Accept-Language` that the site has, else English - and answers

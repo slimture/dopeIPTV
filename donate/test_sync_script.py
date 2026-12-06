@@ -180,7 +180,7 @@ def test_the_counters_own_log_has_no_address_and_counts_alike(base, tmp_path):
 
 # -- a release mirrored only as its signed checksum list says ------------------------
 
-def _github(tmp_path, b, env, seed: bytes, change=None, extra=None):
+def _github(tmp_path, b, env, seed: bytes, change=None, extra=None, tag="v1.6.7", named="1.6.7"):
     """A stand-in GitHub serving a release of three installers and its
     SHA256SUMS signed with *seed*; the site's check carries the public half
     of a test key. *change*: a file whose bytes GitHub serves (with its own
@@ -198,8 +198,8 @@ def _github(tmp_path, b, env, seed: bytes, change=None, extra=None):
         src.replace(real, base64.b64encode(ed25519.public_key(test_seed)).decode()))
     srv = tmp_path / "srv"
     srv.mkdir()
-    names = ["dopeIPTV-1.6.7-x86_64.AppImage", "dopeIPTV-1.6.7-macOS-arm64.dmg",
-             "dopeIPTV-1.6.7-windows-x64-setup.exe"]
+    names = [f"dopeIPTV-{named}-x86_64.AppImage", f"dopeIPTV-{named}-macOS-arm64.dmg",
+             f"dopeIPTV-{named}-windows-x64-setup.exe"]
     if extra:
         names.append(extra)
     sums = ""
@@ -216,7 +216,7 @@ def _github(tmp_path, b, env, seed: bytes, change=None, extra=None):
                "browser_download_url": f"https://gh.test/{n}",
                "digest": "sha256:" + hashlib.sha256((srv / n).read_bytes()).hexdigest()}
               for n in [*names, "SHA256SUMS", "SHA256SUMS.sig"]]
-    (srv / "latest.json").write_text(json.dumps({"tag_name": "v1.6.7", "published_at": "2026-11-20T10:00:00Z",
+    (srv / "latest.json").write_text(json.dumps({"tag_name": tag, "published_at": "2026-11-20T10:00:00Z",
                                                  "body": "Notes.", "html_url": "https://github.com/x",
                                                  "assets": assets}))
     (tmp_path / "bin" / "fetch").write_text(
@@ -284,3 +284,119 @@ def test_the_check_says_why_a_list_is_refused():
     odd = b"%s  ../../etc/passwd\n" % (b"a" * 64)
     assert "not a checksum and a file name" in release_sums.why_not(
         odd, base64.b64encode(ed25519.sign(seed, odd)), key)
+
+
+# -- an old signed release is never the newest -----------------------------------------
+
+def test_an_old_releases_signed_list_under_a_new_tag_never_reaches_the_site(base, tmp_path):
+    # A list stays signed for good: 1.6.7's files, published again as v1.8.0
+    # by someone with GitHub's release rights but not the key.
+    b, env = base
+    _seed, run = _github(tmp_path, b, env, b"\x07" * 32, tag="v1.8.0", named="1.6.7")
+    assert "SHA256SUMS is not 1.8.0's: 'dopeIPTV-1.6.7-x86_64.AppImage' is named for another version" in run.stderr
+    assert _version(b) == "1.6.6" and not list((b / "public" / "files").iterdir())
+
+
+def test_a_release_older_than_the_one_here_waits_for_a_hand(base, tmp_path):
+    b, env = base
+    _seed, run = _github(tmp_path, b, env, b"\x07" * 32, tag="v1.6.5", named="1.6.5")
+    assert "v1.6.5 is older than v1.6.6, the release here - keeping the site as it is" in run.stderr
+    assert _version(b) == "1.6.6" and not list((b / "public" / "files").iterdir())
+    # Taken by hand (a release withdrawn on GitHub): IPTV_ALLOW_OLDER=1.
+    run = _run(b, dict(env, IPTV_ALLOW_OLDER="1"))
+    assert run.returncode == 0, run.stderr
+    assert _version(b) == "1.6.5"
+    src = open(os.path.join(ROOT, "sync-releases.sh"), encoding="utf-8").read()
+    assert "ALLOW_OLDER=${IPTV_ALLOW_OLDER:-0}" in src
+
+
+def _nightlies(tmp_path, b, env, builds, here=None):
+    """A stand-in GitHub listing test builds - (tag, the version their files
+    are named for, signed with the test key) each - and nightly.json run
+    alone; *here*: the test build the site has."""
+    import base64
+    import sys
+    sys.path.insert(0, HERE)
+    import ed25519
+    seed = b"\x07" * 32
+    (b / "donate").mkdir(exist_ok=True)
+    shutil.copy(os.path.join(HERE, "ed25519.py"), b / "donate" / "ed25519.py")
+    src = open(os.path.join(HERE, "release_sums.py"), encoding="utf-8").read()
+    real = re.search(r'KEYS: tuple\[str, \.\.\.\] = \(\n    "([^"]+)",', src).group(1)
+    (b / "donate" / "release_sums.py").write_text(
+        src.replace(real, base64.b64encode(ed25519.public_key(seed)).decode()))
+    srv = tmp_path / "gh"
+    srv.mkdir()
+    listing = []
+    for tag, named, signed in builds:
+        folder = srv / tag
+        folder.mkdir()
+        names = [f"dopeIPTV-{named}-x86_64.AppImage", f"dopeIPTV-{named}-windows-x64-setup.exe"]
+        sums = "".join(f"{hashlib.sha256(n.encode()).hexdigest()}  {n}\n" for n in names)
+        (folder / "SHA256SUMS").write_text(sums)
+        sig = ed25519.sign(seed if signed else b"\x09" * 32, sums.encode())
+        (folder / "SHA256SUMS.sig").write_text(base64.b64encode(sig).decode() + "\n")
+        listing.append({"tag_name": tag, "prerelease": True, "draft": False, "body": "",
+                        "assets": [{"name": n, "size": 1, "state": "uploaded",
+                                    "browser_download_url": f"https://gh.test/{tag}/{n}"}
+                                   for n in [*names, "SHA256SUMS", "SHA256SUMS.sig"]]})
+    (srv / "list.json").write_text(json.dumps(listing))
+    (tmp_path / "bin" / "fetch").write_text(
+        "#!/bin/sh\nout=\nprev=\nfor a in \"$@\"; do\n  [ \"$prev\" = -o ] && out=$a\n  prev=$a\ndone\n"
+        f"case \"$a\" in\n  */releases?per_page=20) cp {srv}/list.json \"$out\" ;;\n"
+        f"  https://gh.test/*) cp \"{srv}/${{a#https://gh.test/}}\" \"$out\" ;;\n  *) exit 1 ;;\nesac\n")
+    if here:
+        (b / "public" / "nightly.json").write_text(json.dumps({"version": here, "assets": []}))
+    return subprocess.run(["sh", str(b / "sync-releases.sh"), "nightly"], env=env, capture_output=True,
+                          text=True, stdin=subprocess.DEVNULL, timeout=120)
+
+
+def _nightly(b) -> str:
+    return json.loads((b / "public" / "nightly.json").read_text())["version"]
+
+
+def test_a_test_build_whose_list_is_not_its_own_is_passed_over(base, tmp_path):
+    # An old test build's signed list under a high number: passed over, and
+    # the genuine one under it is what the app is offered - not stopped.
+    b, env = base
+    run = _nightlies(tmp_path, b, env, [("nightly-9.9.9.9", "1.7.3.10", True),
+                                         ("nightly-9.9.9.8", "9.9.9.8", False),
+                                         ("nightly-1.7.4.20", "1.7.4.20", True),
+                                         ("nightly-1.7.4.19", "1.7.4.19", True)])
+    assert run.returncode == 0, run.stderr
+    assert "test build 9.9.9.9: SHA256SUMS is not 9.9.9.9's" in run.stderr
+    assert "test build 9.9.9.8: SHA256SUMS is not signed with dopeIPTV's release key" in run.stderr
+    assert _nightly(b) == "1.7.4.20"
+
+
+def test_a_test_build_older_than_the_one_here_is_not_taken(base, tmp_path):
+    b, env = base
+    run = _nightlies(tmp_path, b, env, [("nightly-1.7.4.19", "1.7.4.19", True)], here="1.7.4.20")
+    assert "test build 1.7.4.19 is older than 1.7.4.20 here - nightly.json left as it is" in run.stderr
+    assert _nightly(b) == "1.7.4.20"
+
+
+def test_the_check_binds_a_list_to_its_version():
+    import base64
+    import sys
+    sys.path.insert(0, HERE)
+    import ed25519
+    import release_sums
+    seed = b"\x05" * 32
+    key = (base64.b64encode(ed25519.public_key(seed)).decode(),)
+
+    def signed(*names: str) -> tuple:
+        sums = "".join(f"{'a' * 64}  {n}\n" for n in names).encode()
+        return sums, base64.b64encode(ed25519.sign(seed, sums))
+    good = signed("dopeIPTV-1.6.7-x86_64.AppImage", "dopeiptv_1.6.7_amd64.deb", "dopeiptv-1.6.7.tar.gz")
+    assert release_sums.why_not(*good, key, "1.6.7") == ""
+    assert release_sums.why_not(*good, key) == ""                    # no version asked: as before
+    assert "is named for another version" in release_sums.why_not(*good, key, "1.6.8")
+    assert "is named for another version" in release_sums.why_not(*good, key, "1.6")
+    assert "is named for another version" in release_sums.why_not(
+        *signed("dopeIPTV-1.6.7.5-x86_64.AppImage"), key, "1.6.7")
+    assert "names no installer" in release_sums.why_not(*signed("dopeiptv-1.6.7.tar.gz"), key, "1.6.7")
+    # The app's own rule, word for word.
+    app = re.search(r"def names_version\(.*?\n\n\n", open(os.path.join(HERE, "release_sums.py"),
+                                                            encoding="utf-8").read(), re.S).group(0)
+    assert 'return re.search(r"(?<![\\d.])" + re.escape(ver) + r"(?![\\d]|\\.\\d)", str(name or "")) is not None' in app

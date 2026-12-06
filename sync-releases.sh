@@ -46,6 +46,18 @@ TAB=$(printf '\t')
 US=$(printf '\037')   # field separator that is not whitespace: empty fields stay fields
 
 say() { printf '[sync] %s\n' "$*" >&2; }
+# Whether version $1 is lower than $2 (numbers between the dots compared
+# as numbers). Anything that is not such a version is never lower.
+older() {
+    jq -en --arg a "$1" --arg b "$2" \
+        '($a | split(".") | map(tonumber)) < ($b | split(".") | map(tonumber))' >/dev/null 2>&1
+}
+# A release older than the one the site has is never taken by itself: a
+# list stays signed for good, so someone with GitHub's release rights but
+# not the key could publish an old release again as the newest. Set by
+# hand to take one all the same - a release withdrawn on GitHub, the one
+# before it the latest again:  IPTV_ALLOW_OLDER=1 sh sync-releases.sh
+ALLOW_OLDER=${IPTV_ALLOW_OLDER:-0}
 
 # ---- One sync at a time ------------------------------------------------------
 # The cron fires every 15 minutes, and a release lands in the minutes someone
@@ -224,15 +236,35 @@ fetch_signed() {
 # - and no page links it. A failure here leaves the last one in place.
 # The newest is the highest version: GitHub's created_at is the date of the
 # commit a release was made from, the same for two builds of one commit.
+# Taken only when its SHA256SUMS is signed with dopeIPTV's key and names
+# its installers by its own version (donate/release_sums.py), and never
+# below the test build here (ALLOW_OLDER): a test build that is not,
+# however high its number, is passed over for the next one down.
 NIGHTLY=$PUB/nightly.json
-NEWEST_NIGHTLY='[.[]? | select(.prerelease and (.draft | not)
-                 and ((.tag_name // "") | test("^nightly-[0-9]+(\\.[0-9]+){3}$")))]
-    | sort_by(.tag_name | sub("^nightly-"; "") | split(".") | map(tonumber)) | last // empty'
+NIGHTLIES='[.[]? | select(.prerelease and (.draft | not)
+             and ((.tag_name // "") | test("^nightly-[0-9]+(\\.[0-9]+){3}$")))]
+    | sort_by(.tag_name | sub("^nightly-"; "") | split(".") | map(tonumber)) | reverse | .[:5][]'
 write_nightly() {
 if fetch -q -T 30 --user-agent="$UA" -o "$TMP/releases-list.json" \
         "https://api.github.com/repos/$REPO/releases?per_page=20" 2>/dev/null; then
-    jq "$NEWEST_NIGHTLY" "$TMP/releases-list.json" > "$TMP/newest-nightly.json" 2>/dev/null || : > "$TMP/newest-nightly.json"
-    fetch_signed "$TMP/newest-nightly.json" "$TMP/n-sums"
+    jq -c "$NIGHTLIES" "$TMP/releases-list.json" > "$TMP/nightlies.jsonl" 2>/dev/null || : > "$TMP/nightlies.jsonl"
+    n_here=$(jq -r '.version // empty' "$NIGHTLY" 2>/dev/null || true)
+    : > "$TMP/newest-nightly.json"
+    while IFS= read -r one; do
+        printf '%s\n' "$one" > "$TMP/nightly-try.json"
+        nv=$(jq -r '.tag_name | sub("^nightly-"; "")' "$TMP/nightly-try.json")
+        if [ -n "$n_here" ] && older "$nv" "$n_here" && [ "$ALLOW_OLDER" != 1 ]; then
+            say "test build $nv is older than $n_here here - nightly.json left as it is"
+            break
+        fi
+        fetch_signed "$TMP/nightly-try.json" "$TMP/n-sums"
+        if ! why=$("$PY" -I "$BASE/donate/release_sums.py" "$TMP/n-sums" "$TMP/n-sums.sig" "$nv" 2>&1); then
+            say "test build $nv: ${why:-its checksum list could not be checked} - passed over"
+            continue
+        fi
+        cp "$TMP/nightly-try.json" "$TMP/newest-nightly.json"
+        break
+    done < "$TMP/nightlies.jsonl"
     jq --indent 4 --rawfile sums "$TMP/n-sums" --rawfile sumsig "$TMP/n-sums.sig" '
         .
         | {version: (.tag_name | sub("^nightly-"; "")),
@@ -290,6 +322,11 @@ if ! jq -e '.tag_name | test("^v?[0-9]+(\\.[0-9]+){1,3}$")' "$API" >/dev/null 2>
     exit 1
 fi
 version=$(jq -r '.tag_name | sub("^v+"; "")' "$API")
+rel_here=$(jq -r '.version // empty' "$REL" 2>/dev/null || true)
+if [ -n "$rel_here" ] && older "$version" "$rel_here" && [ "$ALLOW_OLDER" != 1 ]; then
+    say "v$version is older than v$rel_here, the release here - keeping the site as it is (IPTV_ALLOW_OLDER=1 takes it)"
+    exit 1
+fi
 
 # ---- Completeness gate -------------------------------------------------------------
 # A finished release carries all three desktop platforms. GitHub attaches the
@@ -316,9 +353,11 @@ else
     # donate/release_sums.py as in the app's core/update_keys.py), checked
     # before anything is fetched: only a file on that list, with that
     # checksum, goes out - so a release published by someone without the key
-    # never reaches the site, as the app never installs one.
+    # never reaches the site, as the app never installs one. And the list
+    # this release's: every installer on it named for $version, so an old
+    # release's list under a new tag stays out too.
     fetch_signed "$API" "$TMP/gh-sums"
-    if ! why=$("$PY" -I "$BASE/donate/release_sums.py" "$TMP/gh-sums" "$TMP/gh-sums.sig" 2>&1); then
+    if ! why=$("$PY" -I "$BASE/donate/release_sums.py" "$TMP/gh-sums" "$TMP/gh-sums.sig" "$version" 2>&1); then
         say "v$version: ${why:-the checksum list could not be checked} - keeping the site as it is"
         exit 1
     fi
