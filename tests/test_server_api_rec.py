@@ -315,6 +315,57 @@ def test_series_rules_are_made_listed_and_removed(rec):
     assert c.call("DELETE", f"/api/v1/rules/{rule['id']}")[0] == 404
 
 
+def test_a_device_sees_only_what_is_on_its_own_lineup_and_admin_sees_all(rec, tmp_path):
+    from dopeiptv.core import series_rules
+    _home, api, fake, _p = rec
+    root = tmp_path / "recordings"
+    _old(root / "a.ts", info={"title": "On One", "channel": "One"})
+    _old(root / "b.ts", info={"title": "On Secret", "channel": "secret"})
+    _old(root / "c.ts", info={"title": "No channel"})
+    fake.jobs += [
+        {"id": "in", "status": "scheduled", "title": "In", "source": "p1", "stream_key": "1",
+         "start": 1, "stop": 2},
+        {"id": "later", "status": "scheduled", "title": "Later", "start": 1, "stop": 2,
+         "url_later": {"source": "p1", "stream_id": "2"}},
+        {"id": "out", "status": "scheduled", "title": "Out", "source": "p1",
+         "stream_key": "4", "start": 1, "stop": 2},
+        {"id": "bare", "status": "scheduled", "title": "Bare", "start": 1, "stop": 2}]
+    store = SeriesRuleStore(api.store.settings, "p1")
+    on_one = store.add(series_rules.make_rule("News", series_rules.EXACT,
+                                              {"stream_id": 1, "name": "One"}))
+    on_secret = store.add(series_rules.make_rule("Late", series_rules.EXACT,
+                                                 {"stream_id": 4, "name": "Secret"}))
+    anywhere = store.add(series_rules.make_rule("Quiz", series_rules.WORD, None))
+    record, _r = _pair(api, "record")
+    admin, _a = _pair(api, "admin")
+    c, a = Client(api, record), Client(api, admin)
+    recs = c.call("GET", "/api/v1/recordings")[2]["items"]
+    assert sorted(r["title"] for r in recs) == ["No channel", "On One"]
+    every = a.call("GET", "/api/v1/recordings")[2]["items"]
+    assert sorted(r["title"] for r in every) == ["No channel", "On One", "On Secret"]
+    hidden = next(r["id"] for r in every if r["title"] == "On Secret")
+    assert c.call("HEAD", f"/api/v1/recordings/{hidden}/file")[0] == 404
+    assert a.call("HEAD", f"/api/v1/recordings/{hidden}/file")[0] == 200
+    assert [j["id"] for j in c.call("GET", "/api/v1/jobs")[2]["items"]] == ["in", "later"]
+    assert {j["id"] for j in a.call("GET", "/api/v1/jobs")[2]["items"]} == \
+        {"in", "later", "out", "bare"}
+    start = int(time.time()) + 3600
+    for jid in ("out", "bare"):
+        assert c.call("PATCH", f"/api/v1/jobs/{jid}", {"start": start, "stop": start + 60})[0] \
+            == 404
+        assert c.call("DELETE", f"/api/v1/jobs/{jid}")[0] == 404
+    assert all(j["status"] == "scheduled" for j in fake.jobs)
+    assert c.call("DELETE", "/api/v1/jobs/in")[0] == 204
+    assert a.call("DELETE", "/api/v1/jobs/out")[0] == 204
+    assert [r["id"] for r in c.call("GET", "/api/v1/rules")[2]["items"]] == [on_one["id"]]
+    assert {r["id"] for r in a.call("GET", "/api/v1/rules")[2]["items"]} == \
+        {on_one["id"], on_secret["id"], anywhere["id"]}
+    for rid in (on_secret["id"], anywhere["id"]):
+        assert c.call("DELETE", f"/api/v1/rules/{rid}")[0] == 404
+    assert len(store.rules()) == 3
+    assert a.call("DELETE", f"/api/v1/rules/{anywhere['id']}")[0] == 204
+
+
 def test_jobs_and_rules_made_over_the_api_are_capped_with_the_window_s_own(rec, monkeypatch):
     from dopeiptv.core import series_rules
     assert (sr.JOBS_MAX, sr.RULES_MAX) == (500, 200)

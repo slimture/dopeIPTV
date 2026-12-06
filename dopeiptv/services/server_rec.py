@@ -19,6 +19,15 @@ and removes rules; deleting a recording needs ``admin``. A kids device gets
 none of it (``403 kids``): a kids profile plays no recording in the app
 (ui/mw_profiles.KIDS_NEVER), so its device does not either.
 
+**What a device sees** (``Seen``): one paired with ``admin`` sees every
+job, rule and recording. Any other sees, changes and cancels only the jobs
+on a channel of its own lineup (``lineup_for``: server mode's sources and
+categories - never a hidden or locked one, nor one for adults unless the
+server lets them out) and the rules on one - a rule on any channel is the
+admin's alone to see and remove -, and of the recordings only those whose
+sidecar names a channel of its lineup, or none at all; one outside it is a
+404 as if it were not there.
+
 **Recordings** are the recordings folder's video files, finished ones only
 (never one being recorded, saved as MP4 or written in the last
 ``SETTLE_S``: ``finished``), each named by an id that says nothing of its
@@ -402,14 +411,49 @@ def job_view(j: dict, who: str = "server") -> dict[str, Any]:
             "error": "" if private else str(j.get("error") or "")}
 
 
-def _jobs(ctx: RecCtx) -> list[dict[str, Any]]:
-    return sorted((job_view(j, ctx.who) for j in list(ctx.rec.jobs)),
+class Seen:
+    """What device *dev* sees of the jobs, rules and recordings: everything
+    with ``admin``; else what is on a channel of its own lineup - a
+    recording that names no channel too. Made on the API's thread (its
+    lineup), asked on any."""
+
+    def __init__(self, api: Any, dev: Any) -> None:
+        self.all = bool(dev.may("admin"))
+        chans = [] if self.all else list(api.lineup_for(dev))
+        self.keys = {(str(c.source), str(c.stream)) for c in chans}
+        self.names = {str(c.name).casefold() for c in chans}
+
+    def job(self, j: dict) -> bool:
+        if self.all:
+            return True
+        later = j.get("url_later")
+        later = later if isinstance(later, dict) else {}
+        source = j.get("source") or later.get("source")
+        stream = j.get("stream_key") or later.get("stream_id")
+        return bool(source) and stream not in (None, "") \
+            and (str(source), str(stream)) in self.keys
+
+    def rule(self, rule: dict, source: str) -> bool:
+        from ..core import series_rules
+        if self.all:
+            return True
+        ch = rule.get("channel") if rule.get("scope") == series_rules.THIS else None
+        key = series_rules.stream_key(ch) if isinstance(ch, dict) else None
+        return key not in (None, "") and (source, str(key)) in self.keys
+
+    def recording(self, r: "Recording") -> bool:
+        return self.all or not r.channel or r.channel.casefold() in self.names
+
+
+def _jobs(ctx: RecCtx, seen: Seen | None = None) -> list[dict[str, Any]]:
+    return sorted((job_view(j, ctx.who) for j in list(ctx.rec.jobs)
+                   if seen is None or seen.job(j)),
                   key=lambda v: (v["start"], v["id"]))
 
 
-def _job_of(ctx: RecCtx, jid: str) -> dict:
+def _job_of(ctx: RecCtx, jid: str, seen: Seen | None = None) -> dict:
     j = next((k for k in ctx.rec.jobs if str(k.get("id")) == jid), None)
-    if j is None:
+    if j is None or not (seen is None or seen.job(j)):
         raise _api_error(404, "not_found", "no such job")
     return j
 
@@ -508,12 +552,13 @@ def add_job(api: Any, dev: Any, body: dict, now: float | None = None) -> dict[st
     return made
 
 
-def change_job(api: Any, jid: str, body: dict, now: float | None = None) -> dict[str, Any]:
+def change_job(api: Any, jid: str, body: dict, now: float | None = None,
+               seen: Seen | None = None) -> dict[str, Any]:
     now = time.time() if now is None else now
     start, stop, _prog = _times({"start": body.get("start"), "stop": body.get("stop")}, now)
 
     def change(ctx: RecCtx) -> dict[str, Any]:
-        j = _job_of(ctx, jid)
+        j = _job_of(ctx, jid, seen)
         if j.get("status") != "scheduled" or j.get("_elsewhere"):
             raise _api_error(409, "conflict", "only a recording still to come changes its times")
         ctx.rec.update_job_times(jid, float(start), float(stop))
@@ -522,8 +567,10 @@ def change_job(api: Any, jid: str, body: dict, now: float | None = None) -> dict
 
 
 def cancel_job(api: Any, jid: str, dev: Any) -> None:
+    seen = Seen(api, dev)
+
     def cancel(ctx: RecCtx) -> str:
-        j = _job_of(ctx, jid)
+        j = _job_of(ctx, jid, seen)
         title = str(j.get("title") or "")
         if j.get("status") in ("scheduled", "recording"):
             ctx.rec.cancel(jid)
@@ -547,7 +594,7 @@ def rule_view(rule: dict, source: str) -> dict[str, Any]:
             "action": series_rules.action(rule), "new_only": series_rules.new_only(rule)}
 
 
-def rules(api: Any, source: str | None) -> list[dict[str, Any]]:
+def rules(api: Any, source: str | None, seen: Seen | None = None) -> list[dict[str, Any]]:
     from ..core import series_rules
     if source is not None and api.home.source(source) is None:
         raise _api_error(404, "not_found", "no such source")
@@ -557,7 +604,8 @@ def rules(api: Any, source: str | None) -> list[dict[str, Any]]:
         out = []
         for pid in pids:
             for r in ctx.rules(pid).rules():
-                if series_rules.action(r) == series_rules.RECORD:
+                if series_rules.action(r) == series_rules.RECORD \
+                        and (seen is None or seen.rule(r, pid)):
                     out.append(rule_view(r, pid))
         return out
     return call(api, read)
@@ -613,12 +661,14 @@ def add_rule(api: Any, dev: Any, body: dict) -> dict[str, Any]:
 def remove_rule(api: Any, rid: str, dev: Any) -> None:
     from ..core import series_rules
     pids = [str(p["id"]) for p in api.home.served()]
+    seen = Seen(api, dev)
 
     def remove(ctx: RecCtx) -> bool:
         for pid in pids:
             store = ctx.rules(pid)
             r = store.get(rid)
-            if r is not None and series_rules.action(r) == series_rules.RECORD:
+            if r is not None and series_rules.action(r) == series_rules.RECORD \
+                    and seen.rule(r, pid):
                 return bool(store.remove(rid))
         return False
     if not call(api, remove):
@@ -644,7 +694,8 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
             h._only(method, "GET")
             h._need(dev, "watch")
             _no_kids(dev)
-            items = listing(api)
+            seen = Seen(api, dev)
+            items = [r for r in listing(api) if seen.recording(r)]
             folder = q.get("folder")
             if folder is not None:
                 items = [r for r in items if r.view()["folder"] == folder]
@@ -661,7 +712,7 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
             item = next((r for r in listing(api) if r.rid == rid), None)
             if item is None:
                 item = next((r for r in listing(api, fresh=True) if r.rid == rid), None)
-            if item is None:
+            if item is None or not Seen(api, dev).recording(item):
                 raise _api_error(404, "not_found", "no such recording")
             serve_file(h, item, head=method == "HEAD")
             return True
@@ -690,7 +741,8 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
             if method == "GET":
                 h._need(dev, "watch")
                 _no_kids(dev)
-                h._send(200, {"items": call(api, _jobs)})
+                seen = Seen(api, dev)
+                h._send(200, {"items": call(api, lambda ctx: _jobs(ctx, seen))})
                 return True
             h._need(dev, "record")
             _no_kids(dev)
@@ -711,7 +763,7 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
         body = h._read_body()
         if body is None:
             raise _api_error(400, "bad_request", "the body is a JSON object")
-        h._send(200, change_job(api, rest, body))
+        h._send(200, change_job(api, rest, body, seen=Seen(api, dev)))
         return True
     if first == "rules":
         if not rest:
@@ -719,7 +771,7 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
             if method == "GET":
                 h._need(dev, "watch")
                 _no_kids(dev)
-                h._send(200, {"items": rules(api, q.get("source"))})
+                h._send(200, {"items": rules(api, q.get("source"), Seen(api, dev))})
                 return True
             h._need(dev, "record")
             _no_kids(dev)
