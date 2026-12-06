@@ -343,6 +343,8 @@ dopeiptv/
                        picture's own NSView, never the mouse's
     video_surface.py   _MpvGLWidget(QOpenGLWidget), the window-thread surface
                        (fallback and switch); the Linux pop-out's raster mirror
+    open_guard.py      Every core's on_load hook: an entry of a playlist mpv
+                       expands itself judged where that playlist is
     rewind_bar.py      DVR row + timeshift timeline over the video
     dvr_player.py      The player's side of the app-kept buffer
     loading_overlay.py The loading indicator over the video: spinner, logo or

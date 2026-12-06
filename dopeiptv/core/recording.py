@@ -1902,8 +1902,14 @@ class RecordingManager(QObject):
                 cmd += ["-t", str(secs)]
             cmd.append(path)
         else:
+            # --demuxer=lavf: never mpv's own playlist reader - a stream that
+            # answers with a playlist would have it open its entries itself,
+            # over rtsp, rtmp, mmsh... past the bridge; FFmpeg's HLS reader
+            # takes only http(s) segments, through it. The app's own private
+            # list (--playlist=) is read all the same.
             cmd = [exe, f"--stream-record={path}", "--vo=null",
-                   "--ao=null", "--no-terminal", "--ytdl=no", f"--user-agent={RECORD_UA}"]
+                   "--ao=null", "--no-terminal", "--ytdl=no", "--demuxer=lavf",
+                   f"--user-agent={RECORD_UA}"]
             cmd += through
             if secs:
                 cmd.append(f"--length={secs}")

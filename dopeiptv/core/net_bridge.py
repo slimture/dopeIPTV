@@ -340,20 +340,25 @@ def _source_on_internet(kind: str, server: str, options: dict) -> bool:
     return any(stream_address.on_internet(a) for a in found)
 
 
-def policy_for(source: dict | None, url: str) -> Policy:
-    """The policy for a stream of *source* (its options, kind and - in
-    make_client's form - its server, ``_server``) at *url*. A source that
-    does not say where its server is (nerd.source()'s form) is judged by
-    where the stream is."""
+def source_place(source: dict | None, url: str) -> tuple[bool, bool]:
+    """(whether its addresses come over the network, whether from the
+    internet) for a stream of *source* (its options, kind and - in
+    make_client's form - its server, ``_server``) at *url*: a playlist file
+    on this computer's neither. A source that does not say where its server
+    is (nerd.source()'s form) is judged by where the stream is."""
     src = source if isinstance(source, dict) else {}
     kind = str(src.get("_kind") or "")
     server = src.get("_server")
     if isinstance(server, str) and server.strip():
         remote = kind != "m3u" or server.strip().lower().startswith(("http://", "https://"))
-        internet = remote and _source_on_internet(kind, server, src)
-    else:
-        internet = stream_address.on_internet(url)
-    return Policy(internet=internet, home_ok=stream_address.home_allowed(src),
+        return remote, remote and _source_on_internet(kind, server, src)
+    return True, stream_address.on_internet(url)
+
+
+def policy_for(source: dict | None, url: str) -> Policy:
+    """The policy for a stream of *source* at *url* (source_place)."""
+    src = source if isinstance(source, dict) else {}
+    return Policy(internet=source_place(src, url)[1], home_ok=stream_address.home_allowed(src),
                   entry=entry_of(url))
 
 

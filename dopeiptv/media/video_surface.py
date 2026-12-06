@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import QSizePolicy, QWidget
 from ..core import hwdec
 from ..core.log import log
 from ..i18n import tr
+from . import open_guard
 from .players import _libmpv, _register_error_callback, numeric_c
 
 
@@ -104,7 +105,8 @@ _UNUSED_SCRIPTS: tuple[dict[str, str], ...] = (
 
 def _create_core():
     """The player's mpv core, without mpv's unused built-in scripts where
-    this libmpv knows the options to leave them out."""
+    this libmpv knows the options to leave them out - and a hook on what it
+    opens by itself after the file the app gave it (media/open_guard.py)."""
     last: Exception | None = None
     for extra in _UNUSED_SCRIPTS:
         try:
@@ -115,6 +117,7 @@ def _create_core():
         if extra:
             log.debug("mpv: without its own %s", ", ".join(
                 k[5:].replace("_", "-") for k in extra))
+        open_guard.install(core)
         return core
     raise last or RuntimeError("mpv could not be created")
 

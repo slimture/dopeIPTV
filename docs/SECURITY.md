@@ -858,6 +858,20 @@ to the app's bridge (`core/net_bridge.py`):
   converter and ffprobe, the readers of a cast's archive and rewind buffer,
   AirPlay's converter and probe, server mode's HLS copy - reads an alias
   through it (`net_bridge.hand_over`); with no bridge it is not started.
+* **A playlist a stream answers with.** A channel's address may answer with
+  an M3U or PLS list, and mpv expands it and opens its entries itself - over
+  rtsp, rtmp, mmsh, srt and whatever else it calls safe for a list from the
+  network, none of which goes through the bridge (an `mmsh://` entry is a
+  plain GET to any host and port). Since 1.7.4 every core has a hook on
+  mpv's `on_load` (`media/open_guard.py`, run before every script's, mpv's
+  ytdl hook among them): the file the app loaded passes, and an entry of an
+  expanded list is judged by `stream_address.refusal` where that list is - a
+  list file on this computer as the person's own, a source's stream at its
+  source's level (on the internet: no host of this computer, link-local, or
+  the home network unless its `home_addresses` says so), any other by its
+  own address. A refused entry fails to load, said once per reason. The
+  recorder's mpv reads no list itself (`--demuxer=lavf`: FFmpeg's HLS reader
+  takes http(s) segments alone, through the bridge).
 
 Every connection FFmpeg or mpv makes there - each segment, key and redirect
 hop - is judged by its host as written and on its socket before a byte is
@@ -895,7 +909,12 @@ once in the log - never no playback.
   Twitch and the like) are left out (`apply_stream`'s *guard*): yt-dlp is
   a program of its own that opens the page and resolves it itself, which
   the bridge does not see, and an address the person typed is no
-  provider's; what it resolves to is played as it always was.
+  provider's; what it resolves to - and the list it makes of a page - is
+  played as it always was.
+- **A libmpv older than 0.36** has no `playlist-path`: the open guard tells
+  the app's own file from a list's entries by the address the player said
+  it loads. A python-mpv or libmpv without hooks gets none, said once in
+  the log, and a list's entries open as they did before.
 - **Through Nerd's proxy** only the address as written is judged - the
   proxy connects. On such a stream the player goes through the guard's
   bridge, not a route's, so a pinned certificate is not checked there.

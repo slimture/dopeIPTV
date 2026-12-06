@@ -511,14 +511,18 @@ class _MultiviewCell(QWidget):
             except Exception as e:
                 log.debug("multiview: Nerd's stream options not set: %s", e)
             # A SAT>IP source's RTSP transport, for this stream alone.
+            from ..media import open_guard
             from ..media.embedded import _opened_for, load_with_options, rtsp_file_options
             opts = rtsp_file_options(url)
+            # The bridge's alias for a host whose certificate the source
+            # pins (core/nerd.opened_for), else the address itself - said to
+            # the hook that judges what a playlist it answers with names.
+            target = url if opts else _opened_for(m, url)
+            open_guard.expect(m, target, nerd.source())
             if opts:
                 load_with_options(m, url, opts)
             else:
-                # The bridge's alias for a host whose certificate the source
-                # pins (core/nerd.opened_for), else the address itself.
-                m.play(_opened_for(m, url))
+                m.play(target)
         except Exception as e:
             log.warning("multiview cell play failed: %s: %s",
                         type(e).__name__, e)

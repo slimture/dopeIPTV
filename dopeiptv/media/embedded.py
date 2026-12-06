@@ -346,6 +346,18 @@ WEB_FILE_OPTIONS = {"demuxer-lavf-o": "", "demuxer-lavf-analyzeduration": "0",
 LOOP_FILE_OPTIONS = {"loop-file": "inf"}
 
 
+def _expect(m, address: str, web: bool, outside: bool) -> None:
+    """Tell the core's open guard (media/open_guard.py) what this play
+    loads, and whose stream it is: the playing source's, none for a web
+    page or an address from outside its lists."""
+    try:
+        from ..core import nerd
+        from . import open_guard
+        open_guard.expect(m, address, None if web or outside else nerd.source(), web=web)
+    except Exception as e:
+        log.debug("play: the open guard not told: %s", e)
+
+
 def _opened_for(m, address: str) -> str:
     """What *m* opens for *address*: the address itself, or the bridge's
     alias apply_stream made for a host whose certificate the source pins
@@ -1837,6 +1849,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # night mode, Nerd's and the way out, the tracks kept, the sound,
         # then the load.
         live = local_buffer
+        self._play_outside = outside
         chan, loading_art, local_buffer = self._play_arm(url, buffer_key, local_buffer)
         source = self._play_source(url, buffer_key, live, local_buffer, web, own_buffer)
         try:
@@ -2165,8 +2178,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         except Exception:
             pass
         # What mpv opens: the address, or the bridge's alias for a host
-        # whose certificate the source pins (core/nerd.opened_for).
+        # whose certificate the source pins (core/nerd.opened_for) - said to
+        # the hook that judges what a playlist it answers with names
+        # (media/open_guard.py).
         opened = _opened_for(m, source or url)
+        _expect(m, opened, web, getattr(self, "_play_outside", False))
         try:
             self._arm_stream_info(m, opened)
         except Exception as e:
