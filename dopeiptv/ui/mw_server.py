@@ -73,6 +73,10 @@ class _WindowHost:
     def filters(self, pid: str) -> tuple[set[str], set[str], dict[str, int]]:
         return self.bridge.call("filters", {"pid": pid})
 
+    def category_names(self, pid: str) -> dict[str, str]:
+        """The names given in the app to *pid*'s live categories."""
+        return self.bridge.call("names", {"pid": pid})
+
     def app_use(self, pid: str) -> tuple[int, list[str]]:
         return self.bridge.call("app_use", {"pid": pid})
 
@@ -431,6 +435,9 @@ class _ServerMixin:
         pid = str(params.get("pid") or "")
         if action == "filters":
             return self._server_filters(pid)
+        if action == "names":
+            from ..core.stores import CategoryOverrides
+            return CategoryOverrides(self.settings, f"category_overrides_{pid}").names("live")
         if action == "app_use":
             # By account: another source on the same account counts too.
             uses, key = self._conn_by_account(self._conn_uses(), pid)

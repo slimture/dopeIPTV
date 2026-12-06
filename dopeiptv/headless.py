@@ -103,6 +103,13 @@ class HeadlessHost:
                   if isinstance(e, dict) and e.get("hidden")}
         return cats.excluded_ids("live", include_locked=True), hidden, numbers
 
+    def category_names(self, pid: str) -> dict[str, str]:
+        """The names given in the app to *pid*'s live categories: the kids
+        rule judges a category by them too ("Fun" renamed "XXX")."""
+        from .core.stores import CategoryOverrides
+        with self._lock:
+            return CategoryOverrides(self.settings, f"category_overrides_{pid}").names("live")
+
     def app_use(self, pid: str) -> tuple[int, list[str]]:
         """The connections this computer's recordings hold to *pid*: the
         restream counts them before it opens one for a device."""

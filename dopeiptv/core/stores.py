@@ -755,6 +755,14 @@ class CategoryOverrides:
                      default: str) -> str:
         return self.get(mode, cid).get("name") or default
 
+    def names(self, mode: str) -> dict[str, str]:
+        """The names given in the app to *mode*'s categories: {id: name}."""
+        got = self.data.get(mode)
+        if not isinstance(got, dict):
+            return {}
+        return {str(cid): e["name"] for cid, e in got.items()
+                if isinstance(e, dict) and isinstance(e.get("name"), str) and e["name"]}
+
     def is_hidden(self, mode: str, cid: str | int) -> bool:
         return bool(self.get(mode, cid).get("hidden"))
 

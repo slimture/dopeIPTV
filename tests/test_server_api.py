@@ -898,3 +898,36 @@ def test_pairing_a_kids_device_names_a_kids_profile(served):
     assert _page(_home, "POST", {"scope": "watch", "kids": True})[0] == 400
     status, state = _page(_home, "POST", {"scope": "watch", "kids": True, "profile": KIDS_ID})
     assert status == 200 and state["kids"] and api.pairing.live().profile == KIDS_ID
+
+
+# -- a category renamed in the app ---------------------------------------------------------
+
+def test_a_category_renamed_to_an_adult_name_is_kept_from_kids_devices(served, monkeypatch):
+    """The kids rule judges by the provider's name or the one given in the
+    app ("News" renamed "XXX late"); the tuner's lineup is as it was."""
+    home, api, host, _s = served
+    before = [c.name for c in home.lineup()]
+    monkeypatch.setattr(Host, "category_names", lambda self, pid: {"1": "XXX late"},
+                        raising=False)
+    home.refresh()
+    assert [c.name for c in home.lineup()] == before, "the tuner's lineup unchanged"
+    kids, _k = _pair(api, "watch", kids=True)
+    assert Client(api, kids).call("GET", "/api/v1/channels")[2]["items"] == []
+    grown, _g = _pair(api, "watch")
+    assert len(Client(api, grown).call("GET", "/api/v1/channels")[2]["items"]) == 4
+
+
+def test_the_hosts_hand_over_the_categories_own_names():
+    from dopeiptv.core.stores import CategoryOverrides
+    s = FakeSettings()
+    over = CategoryOverrides(s, "category_overrides_p1")
+    over.update("live", "1", name="XXX late")
+    over.update("live", "2", hidden=True)
+    over.update("vod", "9", name="Films")
+    from dopeiptv.headless import HeadlessHost
+    assert HeadlessHost(s).category_names("p1") == {"1": "XXX late"}
+    import types
+
+    from dopeiptv.ui.mw_server import _ServerMixin
+    win = types.SimpleNamespace(settings=s)
+    assert _ServerMixin._server_do(win, "names", {"pid": "p1"}) == {"1": "XXX late"}
