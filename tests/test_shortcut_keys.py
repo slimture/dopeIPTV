@@ -332,7 +332,8 @@ def test_the_card_is_found_by_its_name(app):
     _d, page, _ed = _editor()
     assert page.apply_filter(tr("sc_title").casefold())
     shown = [w for c in page.cards for w, _t in c.rows if not w.isHidden()]
-    assert len(shown) >= len(nk.ACTIONS)
+    # Nerd's own keys (one frame back and forward) show only while it is on.
+    assert len(shown) >= len(nk.ACTIONS) - len(nk.NERD_ONLY)
 
 
 def test_a_tooltip_names_the_key_in_force(app):

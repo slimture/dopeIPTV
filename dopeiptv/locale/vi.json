@@ -3597,5 +3597,10 @@
   "opt_sound_default": "Mặc định của hệ thống",
   "sound_device_gone": "Đầu ra âm thanh bạn chọn chưa được kết nối - đang phát qua mặc định của hệ thống.",
   "setting_channel_volume": "Nhớ âm lượng cho từng kênh",
-  "setting_channel_volume_hint": "Giảm hoặc tăng âm lượng một kênh ngay sau khi chuyển sang, lần sau kênh đó sẽ giữ mức chênh lệch này - kênh to hơn các kênh khác sẽ luôn nhỏ hơn. Các thay đổi sau đó, và mọi thứ không phải kênh, sẽ đổi âm lượng cho tất cả các kênh. Không lưu gì khi xem riêng tư."
+  "setting_channel_volume_hint": "Giảm hoặc tăng âm lượng một kênh ngay sau khi chuyển sang, lần sau kênh đó sẽ giữ mức chênh lệch này - kênh to hơn các kênh khác sẽ luôn nhỏ hơn. Các thay đổi sau đó, và mọi thứ không phải kênh, sẽ đổi âm lượng cho tất cả các kênh. Không lưu gì khi xem riêng tư.",
+  "ab_from_here": "Lặp từ đây (A)",
+  "ab_to_here": "…đến đây (B)",
+  "ab_stop": "Dừng lặp",
+  "sc_frame_back": "Lùi một khung hình (khi tạm dừng)",
+  "sc_frame_next": "Tiến một khung hình (khi tạm dừng)"
 }

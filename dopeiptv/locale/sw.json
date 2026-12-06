@@ -3597,5 +3597,10 @@
   "opt_sound_default": "Chaguo-msingi la mfumo",
   "sound_device_gone": "Kutoa sauti ulikochagua hakujaunganishwa - chaguo-msingi la mfumo linacheza badala yake.",
   "setting_channel_volume": "Kumbuka sauti ya kila chaneli",
-  "setting_channel_volume_hint": "Punguza au ongeza sauti ya chaneli muda mfupi baada ya kuihamia, na itashika tofauti hiyo wakati ujao - chaneli yenye sauti kubwa kuliko nyingine hubaki chini. Mabadiliko ya baadaye, na chochote kisicho chaneli, hubadilisha sauti ya chaneli zote. Hakuna kinachohifadhiwa unapotazama kwa faragha."
+  "setting_channel_volume_hint": "Punguza au ongeza sauti ya chaneli muda mfupi baada ya kuihamia, na itashika tofauti hiyo wakati ujao - chaneli yenye sauti kubwa kuliko nyingine hubaki chini. Mabadiliko ya baadaye, na chochote kisicho chaneli, hubadilisha sauti ya chaneli zote. Hakuna kinachohifadhiwa unapotazama kwa faragha.",
+  "ab_from_here": "Rudia kuanzia hapa (A)",
+  "ab_to_here": "…hadi hapa (B)",
+  "ab_stop": "Acha kurudia",
+  "sc_frame_back": "Fremu moja nyuma (ikisitishwa)",
+  "sc_frame_next": "Fremu moja mbele (ikisitishwa)"
 }

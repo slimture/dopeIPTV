@@ -3597,5 +3597,10 @@
   "opt_sound_default": "Domyślne systemowe",
   "sound_device_gone": "Wybrane wyjście dźwięku nie jest podłączone - gra domyślne wyjście systemowe.",
   "setting_channel_volume": "Zapamiętuj głośność każdego kanału",
-  "setting_channel_volume_hint": "Ścisz lub podgłośnij kanał krótko po przełączeniu na niego, a następnym razem zachowa tę różnicę - kanał głośniejszy od innych pozostanie cichszy. Późniejsze zmiany, i wszystko, co nie jest kanałem, zmieniają głośność wszystkich kanałów. Podczas oglądania prywatnego nic nie jest zapamiętywane."
+  "setting_channel_volume_hint": "Ścisz lub podgłośnij kanał krótko po przełączeniu na niego, a następnym razem zachowa tę różnicę - kanał głośniejszy od innych pozostanie cichszy. Późniejsze zmiany, i wszystko, co nie jest kanałem, zmieniają głośność wszystkich kanałów. Podczas oglądania prywatnego nic nie jest zapamiętywane.",
+  "ab_from_here": "Zapętl od tego miejsca (A)",
+  "ab_to_here": "…do tego miejsca (B)",
+  "ab_stop": "Zakończ zapętlanie",
+  "sc_frame_back": "Jedna klatka wstecz (w pauzie)",
+  "sc_frame_next": "Jedna klatka do przodu (w pauzie)"
 }

@@ -3597,5 +3597,10 @@
   "opt_sound_default": "Bawaan sistem",
   "sound_device_gone": "Keluaran suara yang kamu pilih tidak tersambung - bawaan sistem diputar sebagai gantinya.",
   "setting_channel_volume": "Ingat volume tiap saluran",
-  "setting_channel_volume_hint": "Kecilkan atau besarkan suara saluran tak lama setelah pindah ke sana, dan saluran itu menyimpan selisihnya untuk lain kali - saluran yang lebih keras dari yang lain tetap lebih pelan. Perubahan setelahnya, dan apa pun yang bukan saluran, mengubah volume semua saluran. Tidak ada yang disimpan saat tontonan pribadi."
+  "setting_channel_volume_hint": "Kecilkan atau besarkan suara saluran tak lama setelah pindah ke sana, dan saluran itu menyimpan selisihnya untuk lain kali - saluran yang lebih keras dari yang lain tetap lebih pelan. Perubahan setelahnya, dan apa pun yang bukan saluran, mengubah volume semua saluran. Tidak ada yang disimpan saat tontonan pribadi.",
+  "ab_from_here": "Ulangi dari sini (A)",
+  "ab_to_here": "…sampai sini (B)",
+  "ab_stop": "Hentikan pengulangan",
+  "sc_frame_back": "Satu bingkai mundur (saat dijeda)",
+  "sc_frame_next": "Satu bingkai maju (saat dijeda)"
 }

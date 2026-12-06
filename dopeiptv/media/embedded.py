@@ -22,6 +22,7 @@ from ..core.nerd import CertificateUnchecked
 from ..core.privacy import for_log, url_for_log
 from ..core.local_buffer import rewind_bytes
 from ..i18n import tr
+from .ab_loop import AbLoopMixin
 from .audio_effects import AudioEffectsMixin
 from .audio_only import AudioOnlyMixin
 from .control_icons import _control_icon
@@ -454,8 +455,8 @@ def end_file_options(m, wait: float = FILE_END_WAIT) -> bool:
 class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                      AudioOnlyMixin, KeyWatchMixin, RewindBarMixin, DvrPlayerMixin,
                      PopoutMirrorMixin, PlayerOverlaysMixin, AudioEffectsMixin,
-                     SleepTimerMixin, SpeedMixin, SnapshotMixin, SoundOutputMixin, StatsOverlayMixin,
-                     TracksMixin, QWidget):
+                     SleepTimerMixin, SpeedMixin, SnapshotMixin, SoundOutputMixin, AbLoopMixin,
+                     StatsOverlayMixin, TracksMixin, QWidget):
     """Video pane with libmpv OpenGL rendering, control bar, and fullscreen overlay."""
 
     _info_loaded = pyqtSignal(str)
@@ -584,6 +585,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.find_subtitles = None
         # A picture of what plays, saved where the window says (snapshot).
         self._snapshot_init()
+        # Nerd's A-B loop (ab_loop).
+        self._ab_init()
         self._popout_bar_timer = QTimer(self)
         self._popout_bar_timer.setSingleShot(True)
         self._popout_bar_timer.setInterval(2500)
@@ -1923,6 +1926,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             # Normal speed again - but for the same title opened again (a
             # reconnect, a programme's archive sought): media/speed.py.
             self._speed_fresh(m, buffer_key)
+            # No A-B loop of the last stream's (written only after one).
+            self._ab_fresh(m)
             self.apply_default_options(load=True, live=live)
             # Night mode: on a core that has not had it yet (nothing at all
             # is written while it is off and always was).
@@ -2569,12 +2574,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     def populate_options_menu(self, menu, extras: bool = True) -> None:
         """Fill *menu* with the full playback options, in groups by what they
         are about with a line between them: the sound (its track, delay,
-        output, night mode, equaliser, visualiser), subtitles and text (teletext),
-        the picture (aspect, video, a picture of it saved), watching it
-        elsewhere (the window's: cast, multiview, Watch together), how it
-        plays on (its speed where one is offered, the sleep timer), the
-        technical (network buffer, stats, Nerd's stream analysis) - and
-        Settings last.
+        output, night mode, equaliser, visualiser), subtitles and text
+        (teletext), the picture (aspect, video, a picture of it saved),
+        watching it elsewhere (the window's: cast, multiview, Watch
+        together), how it plays on (its speed where one is offered, Nerd's
+        A-B loop, the sleep timer), the technical (network buffer, stats,
+        Nerd's stream analysis) - and Settings last.
         Shared by the options button and the video right-click menu, which
         puts Pause, Stop and full screen above it. *extras*: the window's
         own entries and Settings - left out by a menu that puts them at its
@@ -2726,6 +2731,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # -- how it plays on: its speed, the sleep timer ----------------------
         menu.addSeparator()
         self.fill_speed_menu(menu)
+        # Nerd: an A-B loop, for what can be sought.
+        self.fill_ab_loop(menu)
         sleep = menu.addMenu(tr("opt_sleep_timer"))
         off_s = sleep.addAction(tr("opt_off"))
         off_s.setCheckable(True)
@@ -3144,6 +3151,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             pass
 
     def stop(self) -> None:
+        self.ab_loop_stop()
         self._reset_stream_info()
         self._ao_reset()
         self._kw_stop()

@@ -17,6 +17,9 @@ in a message with Open folder. While what plays is private it is asked
 first, as a recording is, and then named without its title; nothing of the
 title goes to the log.
 
+Nerd's frame stepping (media/ab_loop.py): its keys one frame back and
+forward while paused, for what can be sought.
+
 The sound output (media/sound_output.py): a device chosen that is not
 there now gives way to the system's default - said once, in the picture's
 corner while something plays, else in a note.
@@ -39,7 +42,8 @@ from ..i18n import tr
 SAY_MS = 1200
 #: The rebindable actions of the player's tools: in the command palette only
 #: where they apply (_player_tool_applies).
-TOOL_ACTIONS = frozenset({"speed_slower", "speed_faster", "speed_normal", "snapshot"})
+TOOL_ACTIONS = frozenset({"speed_slower", "speed_faster", "speed_normal", "snapshot",
+                          "frame_back", "frame_next"})
 #: How long "Picture saved" is said in the picture's corner (ms).
 SAVED_MS = 1500
 
@@ -69,6 +73,8 @@ class _PlayerToolsMixin:
             return bool(p.speed_offered() and not p.speed_locked())
         if sid == "snapshot":
             return bool(p.picture_offered())
+        if sid in ("frame_back", "frame_next"):
+            return bool(p.ab_offered() and getattr(p, "_paused", False))
         return False
 
     # -- playback speed --------------------------------------------------------------
@@ -204,3 +210,13 @@ class _PlayerToolsMixin:
             p.show_number_entry(tr("sound_device_gone"), 5000)
         else:
             self._flash_status(tr("sound_device_gone"))
+
+    # -- Nerd: one frame at a time ------------------------------------------------------
+
+    def _shortcut_frame_back(self) -> None:
+        if not self._typing() and self._player_up():
+            self.player.frame_step(back=True)
+
+    def _shortcut_frame_next(self) -> None:
+        if not self._typing() and self._player_up():
+            self.player.frame_step(back=False)

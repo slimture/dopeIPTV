@@ -220,6 +220,8 @@ class _ShortcutsMixin:
             "speed_faster": self._shortcut_speed_faster,
             "speed_normal": self._shortcut_speed_normal,
             "snapshot": self._shortcut_snapshot,
+            "frame_back": self._shortcut_frame_back,
+            "frame_next": self._shortcut_frame_next,
             "epg_guide": self._shortcut_epg_guide,
             "epg_search": self._shortcut_search,
             "reminders": self._open_reminders,

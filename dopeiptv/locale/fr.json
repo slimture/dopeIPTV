@@ -3597,5 +3597,10 @@
   "opt_sound_default": "Par défaut du système",
   "sound_device_gone": "La sortie audio choisie n'est pas branchée - celle par défaut du système joue à la place.",
   "setting_channel_volume": "Mémoriser le volume de chaque chaîne",
-  "setting_channel_volume_hint": "Baisse ou monte une chaîne peu après l'avoir choisie, et elle garde cet écart la prochaine fois - une chaîne plus forte que les autres reste plus basse. Les changements faits plus tard, et tout ce qui n'est pas une chaîne, changent le volume de toutes les chaînes. Rien n'est gardé pendant le visionnage privé."
+  "setting_channel_volume_hint": "Baisse ou monte une chaîne peu après l'avoir choisie, et elle garde cet écart la prochaine fois - une chaîne plus forte que les autres reste plus basse. Les changements faits plus tard, et tout ce qui n'est pas une chaîne, changent le volume de toutes les chaînes. Rien n'est gardé pendant le visionnage privé.",
+  "ab_from_here": "Boucle à partir d'ici (A)",
+  "ab_to_here": "…jusqu'ici (B)",
+  "ab_stop": "Arrêter la boucle",
+  "sc_frame_back": "Une image en arrière (en pause)",
+  "sc_frame_next": "Une image en avant (en pause)"
 }

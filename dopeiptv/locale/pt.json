@@ -3597,5 +3597,10 @@
   "opt_sound_default": "Padrão do sistema",
   "sound_device_gone": "A saída de som que você escolheu não está conectada - o padrão do sistema toca no lugar.",
   "setting_channel_volume": "Lembrar o volume de cada canal",
-  "setting_channel_volume_hint": "Abaixe ou aumente um canal logo depois de mudar para ele, e ele mantém essa diferença na próxima vez - um canal mais alto que os outros continua mais baixo. Mudanças feitas depois, e tudo o que não é canal, mudam o volume de todos os canais. Nada é guardado no modo privado."
+  "setting_channel_volume_hint": "Abaixe ou aumente um canal logo depois de mudar para ele, e ele mantém essa diferença na próxima vez - um canal mais alto que os outros continua mais baixo. Mudanças feitas depois, e tudo o que não é canal, mudam o volume de todos os canais. Nada é guardado no modo privado.",
+  "ab_from_here": "Repetir a partir daqui (A)",
+  "ab_to_here": "…até aqui (B)",
+  "ab_stop": "Parar de repetir",
+  "sc_frame_back": "Um quadro para trás (pausado)",
+  "sc_frame_next": "Um quadro para a frente (pausado)"
 }

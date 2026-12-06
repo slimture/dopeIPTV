@@ -3597,5 +3597,10 @@
   "opt_sound_default": "Systemets standard",
   "sound_device_gone": "Ljudutgången du valde är inte ansluten - systemets standard spelar i stället.",
   "setting_channel_volume": "Kom ihåg volymen per kanal",
-  "setting_channel_volume_hint": "Sänk eller höj en kanal strax efter att du bytt till den, så behåller den den skillnaden nästa gång - en kanal som låter högre än de andra förblir lägre. Senare ändringar, och allt som inte är en kanal, ändrar volymen för alla kanaler. Inget sparas i privat läge."
+  "setting_channel_volume_hint": "Sänk eller höj en kanal strax efter att du bytt till den, så behåller den den skillnaden nästa gång - en kanal som låter högre än de andra förblir lägre. Senare ändringar, och allt som inte är en kanal, ändrar volymen för alla kanaler. Inget sparas i privat läge.",
+  "ab_from_here": "Upprepa härifrån (A)",
+  "ab_to_here": "…hit (B)",
+  "ab_stop": "Sluta upprepa",
+  "sc_frame_back": "En bildruta bakåt (pausad)",
+  "sc_frame_next": "En bildruta framåt (pausad)"
 }

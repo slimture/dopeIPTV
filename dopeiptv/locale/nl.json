@@ -3597,5 +3597,10 @@
   "opt_sound_default": "Systeemstandaard",
   "sound_device_gone": "De gekozen geluidsuitvoer is niet aangesloten - de systeemstandaard speelt in plaats daarvan.",
   "setting_channel_volume": "Volume per zender onthouden",
-  "setting_channel_volume_hint": "Zet je een zender kort na het overschakelen zachter of harder, dan houdt hij dat verschil de volgende keer - een zender die harder is dan de rest blijft zachter. Latere wijzigingen, en alles wat geen zender is, veranderen het volume van alle zenders. Tijdens privé kijken wordt niets bewaard."
+  "setting_channel_volume_hint": "Zet je een zender kort na het overschakelen zachter of harder, dan houdt hij dat verschil de volgende keer - een zender die harder is dan de rest blijft zachter. Latere wijzigingen, en alles wat geen zender is, veranderen het volume van alle zenders. Tijdens privé kijken wordt niets bewaard.",
+  "ab_from_here": "Herhalen vanaf hier (A)",
+  "ab_to_here": "…tot hier (B)",
+  "ab_stop": "Herhalen stoppen",
+  "sc_frame_back": "Eén beeld terug (gepauzeerd)",
+  "sc_frame_next": "Eén beeld vooruit (gepauzeerd)"
 }

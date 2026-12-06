@@ -3597,5 +3597,10 @@
   "opt_sound_default": "Sistem varsayılanı",
   "sound_device_gone": "Seçtiğin ses çıkışı bağlı değil - yerine sistem varsayılanı çalıyor.",
   "setting_channel_volume": "Ses düzeyini kanal başına hatırla",
-  "setting_channel_volume_hint": "Bir kanala geçtikten kısa süre sonra sesini kısar ya da açarsan, bir dahaki sefere bu farkı korur - diğerlerinden yüksek bir kanal daha kısık kalır. Sonraki değişiklikler ve kanal olmayan her şey, tüm kanalların ses düzeyini değiştirir. Gizli izlemede hiçbir şey saklanmaz."
+  "setting_channel_volume_hint": "Bir kanala geçtikten kısa süre sonra sesini kısar ya da açarsan, bir dahaki sefere bu farkı korur - diğerlerinden yüksek bir kanal daha kısık kalır. Sonraki değişiklikler ve kanal olmayan her şey, tüm kanalların ses düzeyini değiştirir. Gizli izlemede hiçbir şey saklanmaz.",
+  "ab_from_here": "Buradan itibaren döngü (A)",
+  "ab_to_here": "…buraya kadar (B)",
+  "ab_stop": "Döngüyü durdur",
+  "sc_frame_back": "Bir kare geri (duraklatılmışken)",
+  "sc_frame_next": "Bir kare ileri (duraklatılmışken)"
 }

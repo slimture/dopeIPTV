@@ -3597,5 +3597,10 @@
   "opt_sound_default": "Predeterminada del sistema",
   "sound_device_gone": "La salida de sonido que elegiste no está conectada: suena la predeterminada del sistema.",
   "setting_channel_volume": "Recordar el volumen de cada canal",
-  "setting_channel_volume_hint": "Si bajas o subes un canal poco después de cambiar a él, conserva esa diferencia la próxima vez: un canal más alto que los demás se queda más bajo. Los cambios posteriores, y todo lo que no sea un canal, cambian el volumen de todos los canales. No se guarda nada durante la visualización privada."
+  "setting_channel_volume_hint": "Si bajas o subes un canal poco después de cambiar a él, conserva esa diferencia la próxima vez: un canal más alto que los demás se queda más bajo. Los cambios posteriores, y todo lo que no sea un canal, cambian el volumen de todos los canales. No se guarda nada durante la visualización privada.",
+  "ab_from_here": "Repetir desde aquí (A)",
+  "ab_to_here": "…hasta aquí (B)",
+  "ab_stop": "Dejar de repetir",
+  "sc_frame_back": "Un fotograma atrás (en pausa)",
+  "sc_frame_next": "Un fotograma adelante (en pausa)"
 }

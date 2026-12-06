@@ -3597,5 +3597,10 @@
   "opt_sound_default": "Systemstandard",
   "sound_device_gone": "Die gewählte Tonausgabe ist nicht angeschlossen - stattdessen spielt die Systemstandardausgabe.",
   "setting_channel_volume": "Lautstärke pro Sender merken",
-  "setting_channel_volume_hint": "Stellst du einen Sender kurz nach dem Umschalten leiser oder lauter, behält er diesen Unterschied beim nächsten Mal - ein Sender, der lauter ist als die anderen, bleibt leiser. Spätere Änderungen und alles, was kein Sender ist, ändern die Lautstärke für alle Sender. Beim privaten Ansehen wird nichts behalten."
+  "setting_channel_volume_hint": "Stellst du einen Sender kurz nach dem Umschalten leiser oder lauter, behält er diesen Unterschied beim nächsten Mal - ein Sender, der lauter ist als die anderen, bleibt leiser. Spätere Änderungen und alles, was kein Sender ist, ändern die Lautstärke für alle Sender. Beim privaten Ansehen wird nichts behalten.",
+  "ab_from_here": "Schleife ab hier (A)",
+  "ab_to_here": "…bis hier (B)",
+  "ab_stop": "Schleife beenden",
+  "sc_frame_back": "Ein Bild zurück (pausiert)",
+  "sc_frame_next": "Ein Bild vor (pausiert)"
 }

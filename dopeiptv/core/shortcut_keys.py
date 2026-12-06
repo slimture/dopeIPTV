@@ -43,6 +43,10 @@ ACTIONS: tuple[tuple[str, str, str], ...] = (
     ("speed_normal", "=", "sc_speed_normal"),
     # A picture of what plays, saved (media/snapshot.py): mpv's own key.
     ("snapshot", "S", "sc_snapshot"),
+    # Nerd: one frame back and forward while paused (media/ab_loop.py) -
+    # mpv's keys; listed in Settings only while Nerd is on (NERD_ONLY).
+    ("frame_back", ",", "sc_frame_back"),
+    ("frame_next", ".", "sc_frame_next"),
     ("epg_guide", "Ctrl+G", "sc_epg_guide"),
     # The Search page, across every source (it was the guide's search: the
     # id is kept, so a key of the user's for it carries over).
@@ -58,6 +62,8 @@ ACTIONS: tuple[tuple[str, str, str], ...] = (
     ("local_rescan", "F5", "sc_local_rescan"),
 )
 DEFAULTS: dict[str, str] = {sid: key for sid, key, _label in ACTIONS}
+#: The actions of Nerd's alone: their rows show only while Nerd is on.
+NERD_ONLY = frozenset({"frame_back", "frame_next"})
 LABELS: dict[str, str] = {sid: label for sid, _key, label in ACTIONS}
 
 BLOCKED = "blocked"

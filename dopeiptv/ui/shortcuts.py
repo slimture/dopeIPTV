@@ -222,6 +222,11 @@ class _RowButton(QPushButton):
         self.hit.emit(self.sid)
 
 
+def _nerd_on() -> bool:
+    from ..core import nerd
+    return nerd.current().on
+
+
 def why(r: shortcut_keys.Reserved) -> str:
     """Why a key is the app's, in words (a menu entry named without its …)."""
     return tr(r.why, name=tr(r.name).rstrip("…").strip()) if r.name else tr(r.why)
@@ -261,7 +266,10 @@ class ShortcutEditor(QObject):
             row.addWidget(reset)
             # Found by the card's name too, in the language shown, as the
             # one row of the old editor was.
-            card.row(label, row, search=f"{tr('sc_title')} keyboard shortcut key hotkey", below=line)
+            shown = card.row(label, row, search=f"{tr('sc_title')} keyboard shortcut key hotkey",
+                             below=line)
+            if sid in shortcut_keys.NERD_ONLY:
+                card.shown_if(shown, _nerd_on)       # Nerd's own keys, only while it is on
             self.keys[sid], self.clears[sid], self.resets[sid], self.lines[sid] = key, clear, reset, line
         self.reset_all_btn = QPushButton(tr("sc_reset"))
         self.reset_all_btn.clicked.connect(self.reset_all)

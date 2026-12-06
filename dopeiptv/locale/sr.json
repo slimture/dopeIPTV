@@ -3597,5 +3597,10 @@
   "opt_sound_default": "Podrazumevano u sistemu",
   "sound_device_gone": "Izlaz zvuka koji si izabrao nije povezan - umesto njega svira podrazumevani izlaz sistema.",
   "setting_channel_volume": "Zapamti jačinu zvuka za svaki kanal",
-  "setting_channel_volume_hint": "Utišaj ili pojačaj kanal ubrzo pošto pređeš na njega i on sledeći put zadržava tu razliku - kanal glasniji od ostalih ostaje tiši. Kasnije promene, i sve što nije kanal, menjaju jačinu zvuka za sve kanale. Tokom privatnog gledanja ništa se ne pamti."
+  "setting_channel_volume_hint": "Utišaj ili pojačaj kanal ubrzo pošto pređeš na njega i on sledeći put zadržava tu razliku - kanal glasniji od ostalih ostaje tiši. Kasnije promene, i sve što nije kanal, menjaju jačinu zvuka za sve kanale. Tokom privatnog gledanja ništa se ne pamti.",
+  "ab_from_here": "Ponavljaj odavde (A)",
+  "ab_to_here": "…dovde (B)",
+  "ab_stop": "Prekini ponavljanje",
+  "sc_frame_back": "Jedan kadar unazad (pauzirano)",
+  "sc_frame_next": "Jedan kadar unapred (pauzirano)"
 }

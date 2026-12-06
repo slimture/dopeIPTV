@@ -49,6 +49,9 @@ class _SeekSlider(QSlider):
         self.setMouseTracking(True)
         self.dragging = False
         self._markers: list[float] = []   # programme boundaries as 0..1 fractions
+        # Nerd's A-B loop: (a, b) as 0..1 fractions, b None while only A is
+        # set (media/ab_loop.py); None draws nothing.
+        self._span: tuple[float, float | None] | None = None
         self._segments: list = []         # (start_frac, end_frac, title, time)
         # Optional callable frac(0..1) -> label, so hovering the bar can show
         # the wall-clock time at that point (used by the timeshift timeline).
@@ -86,6 +89,17 @@ class _SeekSlider(QSlider):
             self._markers = fr
             self.update()
 
+    def set_span(self, span) -> None:
+        """A stretch of the groove shaded - an A-B loop, as fractions 0..1
+        (a, b), b None for A alone; None (the default) draws nothing."""
+        if span is not None:
+            a, b = span
+            a = min(1.0, max(0.0, float(a)))
+            span = (a, None if b is None else min(1.0, max(a, float(b))))
+        if span != self._span:
+            self._span = span
+            self.update()
+
     def set_segments(self, segments) -> None:
         """Programme segments for boundary ticks and hover tooltips, each a
         (start_frac, end_frac, title, time_label) tuple along the groove."""
@@ -106,6 +120,8 @@ class _SeekSlider(QSlider):
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
+        if self._span is not None:
+            self._paint_span()
         if not self._markers:
             return
         w, h = self.width(), self.height()
@@ -117,6 +133,23 @@ class _SeekSlider(QSlider):
         for f in self._markers:
             x = int(f * (w - 1))
             painter.drawLine(x, y0, x, y1)
+        painter.end()
+
+    def _paint_span(self) -> None:
+        a, b = self._span or (0.0, None)
+        w, h = self.width(), self.height()
+        x0 = int(a * (w - 1))
+        painter = QPainter(self)
+        y0, y1 = int(h * 0.2), int(h * 0.8)
+        if b is not None:
+            x1 = int(b * (w - 1))
+            painter.fillRect(x0, y0, max(1, x1 - x0), y1 - y0, QColor(255, 255, 255, 50))
+        pen = QPen(QColor(255, 255, 255, 200))
+        pen.setWidth(2)
+        painter.setPen(pen)
+        painter.drawLine(x0, y0, x0, y1)
+        if b is not None:
+            painter.drawLine(int(b * (w - 1)), y0, int(b * (w - 1)), y1)
         painter.end()
 
     def _value_for(self, event) -> int:
