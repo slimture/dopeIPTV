@@ -3575,5 +3575,8 @@
   "cli_review_apply": "Utumie mipangilio kutoka usawazishaji kwa {name}? Hapana ni Baki na yangu: yako yanabaki.",
   "cli_review_still": "Kompyuta hii haina {what} yake yenyewe, kwa hiyo ya nakala iliyosawazishwa inaendelea kusubiri: Baki na yangu ingeiondoa kwenye kila kompyuta.",
   "srv_sync_held": "Mipangilio {n} ya muunganisho kutoka usawazishaji inasubiri – seva haitumii hata mmoja bila kuulizwa. Ili kuiangalia, endesha hii kwenye kompyuta inayoendesha seva:",
-  "srv_sync_held_one": "Mpangilio 1 wa muunganisho kutoka usawazishaji unasubiri – seva haiutumii bila kuulizwa. Ili kuuangalia, endesha hii kwenye kompyuta inayoendesha seva:"
+  "srv_sync_held_one": "Mpangilio 1 wa muunganisho kutoka usawazishaji unasubiri – seva haiutumii bila kuulizwa. Ili kuuangalia, endesha hii kwenye kompyuta inayoendesha seva:",
+  "ms_plain_title": "Tuma nenosiri bila kusimbwa?",
+  "ms_plain_body": "{server} haijibu kupitia HTTPS. Jina la mtumiaji na nenosiri lako vingeenda huko kwa http ya kawaida bila kusimbwa - yeyote njiani angeweza kuvisoma. Ikiwa seva inatoa HTTPS, andika anwani yake ukianza na https://.",
+  "ms_plain_not_sent": "Hakuna kilichotumwa."
 }

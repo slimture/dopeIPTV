@@ -3575,5 +3575,8 @@
   "cli_review_apply": "¿Aplicar los ajustes de la sincronización a {name}? No es Mantener los míos: se quedan los tuyos.",
   "cli_review_still": "Este ordenador no tiene {what} propio, así que los de la copia sincronizada siguen esperando: Mantener los míos los quitaría de todos los ordenadores.",
   "srv_sync_held": "{n} ajustes de conexión de la sincronización esperan; el servidor no usa ninguno sin preguntar. Para revisarlos, ejecuta esto en el ordenador donde se ejecuta:",
-  "srv_sync_held_one": "1 ajuste de conexión de la sincronización espera; el servidor no lo usa sin preguntar. Para revisarlo, ejecuta esto en el ordenador donde se ejecuta:"
+  "srv_sync_held_one": "1 ajuste de conexión de la sincronización espera; el servidor no lo usa sin preguntar. Para revisarlo, ejecuta esto en el ordenador donde se ejecuta:",
+  "ms_plain_title": "¿Enviar la contraseña sin cifrar?",
+  "ms_plain_body": "{server} no responde por HTTPS. Tu usuario y contraseña irían por http sin cifrar: cualquiera en el camino podría leerlos. Si el servidor ofrece HTTPS, escribe su dirección con https://.",
+  "ms_plain_not_sent": "No se envió nada."
 }

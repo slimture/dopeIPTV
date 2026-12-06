@@ -3575,5 +3575,8 @@
   "cli_review_apply": "Appliquer les réglages venus de la synchronisation pour {name} ? Non, c'est Garder les miens : les tiens restent.",
   "cli_review_still": "Cet ordinateur n'a pas de {what} à lui : ceux de la copie synchronisée continuent d'attendre, car Garder les miens les retirerait de tous les ordinateurs.",
   "srv_sync_held": "{n} réglages de connexion venus de la synchronisation attendent – le serveur n'en utilise aucun sans qu'on le lui dise. Pour les voir, lance ceci sur l'ordinateur où il tourne :",
-  "srv_sync_held_one": "1 réglage de connexion venu de la synchronisation attend – le serveur ne l'utilise pas sans qu'on le lui dise. Pour le voir, lance ceci sur l'ordinateur où il tourne :"
+  "srv_sync_held_one": "1 réglage de connexion venu de la synchronisation attend – le serveur ne l'utilise pas sans qu'on le lui dise. Pour le voir, lance ceci sur l'ordinateur où il tourne :",
+  "ms_plain_title": "Envoyer le mot de passe sans chiffrement ?",
+  "ms_plain_body": "{server} ne répond pas en HTTPS. Votre nom d'utilisateur et votre mot de passe y iraient en http simple, sans chiffrement - n'importe qui sur le trajet pourrait les lire. Si le serveur propose HTTPS, saisissez plutôt son adresse avec https://.",
+  "ms_plain_not_sent": "Rien n'a été envoyé."
 }

@@ -163,11 +163,29 @@ def secure_first(text: str, flavor: str = "jellyfin") -> str:
     return s
 
 
-def sign_in(server: str, username: str, password: str, flavor: str = "jellyfin") -> dict:
+class PlainLogin(LocalizedError):
+    """The password would go over plain http to a server on the internet -
+    not sent until the person says so (sign_in's *plain_ok*). *address*:
+    where it would go, as stored."""
+
+    def __init__(self, address: str) -> None:
+        super().__init__("ms_plain_title")
+        self.address = address
+
+
+def sign_in(server: str, username: str, password: str, flavor: str = "jellyfin",
+            plain_ok: bool = False) -> dict:
     """AuthenticateByName: {"token", "user_id", "user", "server_id",
     "server"}. The password goes this once and is kept nowhere - over
-    https where a name typed without a scheme answers there (secure_first)."""
+    https where a name typed without a scheme answers there (secure_first).
+    Over plain http to a server on the internet only with *plain_ok*, the
+    person's own answer: PlainLogin before a byte of it is sent."""
     server = secure_first(server, flavor)
+    base = server_url(server, flavor)
+    if not plain_ok and base.lower().startswith("http://"):
+        from ..core import stream_address
+        if stream_address.on_internet(base):
+            raise PlainLogin(base)
     r = _call(flavor, server, "POST", "/Users/AuthenticateByName",
               body={"Username": username, "Pw": password})
     if r.status_code in (400, 401, 403):

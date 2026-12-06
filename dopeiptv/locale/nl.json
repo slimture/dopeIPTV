@@ -3575,5 +3575,8 @@
   "cli_review_apply": "De instellingen uit synchronisatie voor {name} toepassen? Nee is Mijn instellingen houden: de jouwe blijven.",
   "cli_review_still": "Deze computer heeft geen eigen {what}, dus die uit de gesynchroniseerde kopie blijven wachten: Mijn instellingen houden zou ze bij elke computer weghalen.",
   "srv_sync_held": "{n} verbindingsinstellingen uit synchronisatie wachten – de server gebruikt er geen zonder te vragen. Om ze te bekijken, voer dit uit op de computer waarop hij draait:",
-  "srv_sync_held_one": "1 verbindingsinstelling uit synchronisatie wacht – de server gebruikt hem niet zonder te vragen. Om hem te bekijken, voer dit uit op de computer waarop hij draait:"
+  "srv_sync_held_one": "1 verbindingsinstelling uit synchronisatie wacht – de server gebruikt hem niet zonder te vragen. Om hem te bekijken, voer dit uit op de computer waarop hij draait:",
+  "ms_plain_title": "Het wachtwoord onversleuteld versturen?",
+  "ms_plain_body": "{server} antwoordt niet via HTTPS. Je gebruikersnaam en wachtwoord zouden er via gewone http heen gaan, onversleuteld - iedereen onderweg kan ze lezen. Biedt de server HTTPS, typ dan het adres met https://.",
+  "ms_plain_not_sent": "Er is niets verstuurd."
 }

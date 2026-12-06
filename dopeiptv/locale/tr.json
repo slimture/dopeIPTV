@@ -3575,5 +3575,8 @@
   "cli_review_apply": "Eşitlemeden gelen ayarlar {name} için uygulansın mı? Hayır, Benimkileri koru demektir: seninkiler kalır.",
   "cli_review_still": "Bu bilgisayarın kendine ait {what} ayarı yok, bu yüzden eşitlenen kopyanınkiler beklemeye devam ediyor: Benimkileri koru onları her bilgisayardan kaldırırdı.",
   "srv_sync_held": "Eşitlemeden gelen {n} bağlantı ayarı bekliyor – sunucu hiçbirini sormadan kullanmaz. Onlara bakmak için sunucunun çalıştığı bilgisayarda şunu çalıştır:",
-  "srv_sync_held_one": "Eşitlemeden gelen 1 bağlantı ayarı bekliyor – sunucu onu sormadan kullanmaz. Ona bakmak için sunucunun çalıştığı bilgisayarda şunu çalıştır:"
+  "srv_sync_held_one": "Eşitlemeden gelen 1 bağlantı ayarı bekliyor – sunucu onu sormadan kullanmaz. Ona bakmak için sunucunun çalıştığı bilgisayarda şunu çalıştır:",
+  "ms_plain_title": "Parola şifrelenmeden gönderilsin mi?",
+  "ms_plain_body": "{server} HTTPS üzerinden yanıt vermiyor. Kullanıcı adınız ve parolanız oraya düz http ile şifrelenmeden gider - yoldaki herkes okuyabilir. Sunucu HTTPS sunuyorsa adresini https:// ile yazın.",
+  "ms_plain_not_sent": "Hiçbir şey gönderilmedi."
 }

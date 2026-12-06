@@ -552,3 +552,41 @@ def test_the_window_plays_and_reports_to_a_media_server(tmp_path):
     if "MEDIA_SKIP" in out.stdout:
         pytest.skip(out.stdout.strip())
     assert "MEDIA_OK" in out.stdout, out.stdout + out.stderr[-4000:]
+
+
+@pytest.mark.parametrize("answer", [False, True])
+def test_a_password_over_plain_http_to_the_internet_is_asked_first(app, monkeypatch, answer):
+    """A Jellyfin or Emby server on the internet that does not answer over
+    https: the password goes over plain http only once the person said so,
+    asked before anything is sent - never silently."""
+    from dopeiptv.providers import jellyfin
+    from dopeiptv.ui import message_box
+    sent: list[bool] = []
+
+    def sign_in(server, user, pw, flavor="jellyfin", plain_ok=False):
+        if not plain_ok:
+            raise jellyfin.PlainLogin("http://media.example.com:8096")
+        sent.append(True)
+        return {"token": TOKEN, "user_id": UID, "user": "Anna", "server_id": "srv1",
+                "server": "http://media.example.com:8096"}
+    monkeypatch.setattr(jellyfin, "sign_in", sign_in)
+    asked: list[str] = []
+
+    def confirm(_parent, _title, text, **_k):
+        asked.append(text)
+        return answer
+    monkeypatch.setattr(message_box, "confirm", confirm)
+    d = PlaylistDialog()
+    d.kind.setCurrentIndex(d.kind.findData("jellyfin"))
+    d.server.setText("media.example.com")
+    d.user.setText("anna")
+    d.pw.setText("secret pw")
+    d.signin.sign_btn.click()
+    assert _wait(lambda: not d.signin.busy and asked)
+    assert _wait(lambda: not d.signin.busy)
+    assert asked == [tr("ms_plain_body", server="http://media.example.com:8096")]
+    if answer:
+        assert sent == [True] and d.signin.signed_in()
+    else:
+        assert not sent and not d.signin.signed_in()
+        assert d.signin.status.text() == tr("ms_plain_not_sent")

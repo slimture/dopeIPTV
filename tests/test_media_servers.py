@@ -915,15 +915,25 @@ def test_a_media_servers_name_typed_without_https_is_asked_over_https_first(monk
     assert [u for m, u, b in asked if m == "POST"] == ["https://media.example.com/Users/AuthenticateByName"]
     asked.clear()
     https_up["on"] = False
-    got = jellyfin.sign_in("media.example.com", "me", "pw", "emby")
+    # https does not answer: the password goes over plain http to the
+    # internet only on the person's word - nothing sent before it.
+    with pytest.raises(jellyfin.PlainLogin) as plain:
+        jellyfin.sign_in("media.example.com", "me", "pw", "emby")
+    assert plain.value.address == "http://media.example.com:8096"
+    assert not [u for m, u, b in asked if m == "POST"]
+    got = jellyfin.sign_in("media.example.com", "me", "pw", "emby", plain_ok=True)
     assert got["server"] == "http://media.example.com:8096"
     assert [u for m, u, b in asked if m == "POST"] == [
         "http://media.example.com:8096/emby/Users/AuthenticateByName"]
+    asked.clear()
+    with pytest.raises(jellyfin.PlainLogin):
+        jellyfin.sign_in("http://media.example.com:8096", "me", "pw")
+    assert not [u for m, u, b in asked if m == "POST"]
     # As typed: a scheme the person wrote, a host at home - no probe at all.
     for typed, base in (("http://media.example.com:8096", "http://media.example.com:8096"),
                         ("192.168.1.5", "http://192.168.1.5:8096")):
         asked.clear()
-        assert jellyfin.sign_in(typed, "me", "pw")["server"] == base
+        assert jellyfin.sign_in(typed, "me", "pw", plain_ok=True)["server"] == base
         assert all(not u.endswith("/System/Info/Public") for _m, u, _b in asked), typed
 
 

@@ -3575,5 +3575,8 @@
   "cli_review_apply": "Aplicar as configurações da sincronização para {name}? Não é Manter as minhas: as suas ficam.",
   "cli_review_still": "Este computador não tem {what} próprio, então os da cópia sincronizada continuam esperando: Manter as minhas os tiraria de todos os computadores.",
   "srv_sync_held": "{n} configurações de conexão da sincronização esperam – o servidor não usa nenhuma sem perguntar. Para vê-las, execute isto no computador onde ele roda:",
-  "srv_sync_held_one": "1 configuração de conexão da sincronização espera – o servidor não a usa sem perguntar. Para vê-la, execute isto no computador onde ele roda:"
+  "srv_sync_held_one": "1 configuração de conexão da sincronização espera – o servidor não a usa sem perguntar. Para vê-la, execute isto no computador onde ele roda:",
+  "ms_plain_title": "Enviar a senha sem criptografia?",
+  "ms_plain_body": "{server} não responde por HTTPS. Seu usuário e senha iriam por http simples, sem criptografia - qualquer um no caminho poderia lê-los. Se o servidor oferecer HTTPS, digite o endereço com https://.",
+  "ms_plain_not_sent": "Nada foi enviado."
 }

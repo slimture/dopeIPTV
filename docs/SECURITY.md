@@ -774,8 +774,14 @@ token (Jellyfin, Emby, Plex typed by hand), a box with a login typed, a
 playlist whose address holds one (`_carries_login`,
 `playlist_http_note_login`). A Jellyfin or Emby server's name on the
 internet typed without a scheme is asked over https first - its
-login-free public page - and signed in to there when it answers, over
-http only when it does not (`jellyfin.secure_first`, Quick Connect too).
+login-free public page - and signed in to there when it answers
+(`jellyfin.secure_first`, Quick Connect too). The password goes over plain
+http to a server on the internet - one that did not answer over https,
+or an http:// address typed - only once the person says so, asked before
+anything is sent, Cancel the default (`jellyfin.PlainLogin`,
+`ui/media_signin._sign_done`, as a Kodi's plain login is asked); Quick
+Connect sends no password, and its token over http is what the note
+under the address says.
 A box's address typed without a scheme still becomes http (the add form
 asks it nothing before it is kept): the note says so.
 

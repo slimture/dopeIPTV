@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
 from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import LocalizedError, tr
+from . import message_box
 from .theme import P
 
 MEDIA_KINDS = ("jellyfin", "emby", "plex")
@@ -45,6 +46,14 @@ def _tagged(gen: int, fn: Callable[..., Any], *args: Any) -> tuple[int, Any, str
     except Exception as e:
         log.info("media sign-in: %s", type(e).__name__)
         return gen, None, tr("err_unexpected_response")
+
+
+class _PlainAsk:
+    """A sign-in that would send the password over plain http to the
+    internet: *address*, where - asked about before anything is sent."""
+
+    def __init__(self, address: str) -> None:
+        self.address = address
 
 
 class Hiccup:
@@ -366,9 +375,19 @@ class MediaSignIn(QWidget):
             self._say(tr("playlist_required_fields"), error=True)
             self._user_field.setFocus()
             return
-        from ..providers import jellyfin
         self._start(tr("ms_signing_in"))
-        self._run(jellyfin.sign_in, self._sign_done, server, user, self._pw_field.text(), kind)
+        self._run(self._sign_in, self._sign_done, server, user, self._pw_field.text(), kind, False)
+
+    @staticmethod
+    def _sign_in(server: str, user: str, password: str, kind: str, plain_ok: bool) -> Any:
+        """(worker) jellyfin.sign_in - or, where the password would go over
+        plain http to the internet, the address to ask about first
+        (_PlainAsk): nothing has been sent then."""
+        from ..providers import jellyfin
+        try:
+            return jellyfin.sign_in(server, user, password, kind, plain_ok=plain_ok)
+        except jellyfin.PlainLogin as e:
+            return _PlainAsk(e.address)
 
     def _sign_done(self, got: Any) -> None:
         if not self._alive(got):
@@ -376,6 +395,22 @@ class MediaSignIn(QWidget):
         _gen, result, why = got
         if result is None:
             self._failed(why)
+            return
+        if isinstance(result, _PlainAsk):
+            # The server did not answer over https: the password goes over
+            # plain http only on the person's word, asked here - never
+            # silently (as a Kodi's login, ui/mw_cast._kodi_plain_ask).
+            sent = message_box.confirm(self.window(), tr("ms_plain_title"),
+                                       tr("ms_plain_body", server=result.address),
+                                       default_yes=False, danger=True,
+                                       yes=tr("kodi_plain_send"), no=tr("common_cancel"))
+            log.info("media sign-in: the password over plain http - %s",
+                     "sent on the person's word" if sent else "not sent")
+            if not sent or not self._alive(got):
+                self._failed(tr("ms_plain_not_sent"))
+                return
+            self._run(self._sign_in, self._sign_done, self._server_field.text().strip(),
+                      self._user_field.text().strip(), self._pw_field.text(), self._kind, True)
             return
         self._signed(dict(result))
 

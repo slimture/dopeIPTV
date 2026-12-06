@@ -3575,5 +3575,8 @@
   "cli_review_apply": "Verkställ inställningarna från synk för {name}? Nej är Behåll mina: dina finns kvar.",
   "cli_review_still": "Den här datorn har ingen egen {what}, så de från den synkade kopian väntar kvar: Behåll mina skulle ta bort dem från alla datorer.",
   "srv_sync_held": "{n} anslutningsinställningar från synk väntar – servern använder ingen av dem utan att fråga. Kör det här på datorn den körs på för att titta på dem:",
-  "srv_sync_held_one": "1 anslutningsinställning från synk väntar – servern använder den inte utan att fråga. Kör det här på datorn den körs på för att titta på den:"
+  "srv_sync_held_one": "1 anslutningsinställning från synk väntar – servern använder den inte utan att fråga. Kör det här på datorn den körs på för att titta på den:",
+  "ms_plain_title": "Skicka lösenordet okrypterat?",
+  "ms_plain_body": "{server} svarar inte över HTTPS. Ditt användarnamn och lösenord skulle gå dit över vanlig http, okrypterat - vem som helst på vägen kan läsa dem. Erbjuder servern HTTPS, skriv i stället dess adress med https://.",
+  "ms_plain_not_sent": "Inget skickades."
 }

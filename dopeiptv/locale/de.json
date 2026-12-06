@@ -3575,5 +3575,8 @@
   "cli_review_apply": "Die Einstellungen aus dem Sync für {name} übernehmen? Nein heißt Meine behalten: deine bleiben.",
   "cli_review_still": "Dieser Computer hat kein eigenes {what}, also warten die aus der synchronisierten Kopie weiter: Meine behalten würde sie allen Computern wegnehmen.",
   "srv_sync_held": "{n} Verbindungseinstellungen aus dem Sync warten – der Server verwendet keine davon ungefragt. Um sie anzusehen, führe das auf dem Computer aus, auf dem er läuft:",
-  "srv_sync_held_one": "1 Verbindungseinstellung aus dem Sync wartet – der Server verwendet sie nicht ungefragt. Um sie anzusehen, führe das auf dem Computer aus, auf dem er läuft:"
+  "srv_sync_held_one": "1 Verbindungseinstellung aus dem Sync wartet – der Server verwendet sie nicht ungefragt. Um sie anzusehen, führe das auf dem Computer aus, auf dem er läuft:",
+  "ms_plain_title": "Passwort unverschlüsselt senden?",
+  "ms_plain_body": "{server} antwortet nicht über HTTPS. Benutzername und Passwort gingen über einfaches http dorthin, unverschlüsselt - jeder auf dem Weg könnte sie lesen. Bietet der Server HTTPS, gib seine Adresse stattdessen mit https:// ein.",
+  "ms_plain_not_sent": "Es wurde nichts gesendet."
 }

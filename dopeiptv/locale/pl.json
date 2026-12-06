@@ -3575,5 +3575,8 @@
   "cli_review_apply": "Zastosować ustawienia z synchronizacji dla {name}? Nie oznacza Zachowaj moje: Twoje zostają.",
   "cli_review_still": "Ten komputer nie ma własnego ustawienia {what}, więc te z zsynchronizowanej kopii dalej czekają: Zachowaj moje usunęłoby je ze wszystkich komputerów.",
   "srv_sync_held": "Ustawienia połączenia z synchronizacji czekają ({n}) – serwer nie używa żadnego bez pytania. Aby je przejrzeć, uruchom to na komputerze, na którym działa:",
-  "srv_sync_held_one": "1 ustawienie połączenia z synchronizacji czeka – serwer nie używa go bez pytania. Aby je przejrzeć, uruchom to na komputerze, na którym działa:"
+  "srv_sync_held_one": "1 ustawienie połączenia z synchronizacji czeka – serwer nie używa go bez pytania. Aby je przejrzeć, uruchom to na komputerze, na którym działa:",
+  "ms_plain_title": "Wysłać hasło bez szyfrowania?",
+  "ms_plain_body": "{server} nie odpowiada przez HTTPS. Nazwa użytkownika i hasło trafiłyby tam zwykłym http, bez szyfrowania - każdy po drodze mógłby je odczytać. Jeśli serwer oferuje HTTPS, wpisz jego adres z https://.",
+  "ms_plain_not_sent": "Nic nie zostało wysłane."
 }

@@ -3575,5 +3575,8 @@
   "cli_review_apply": "Áp dụng cài đặt từ đồng bộ cho {name}? Không là Giữ cài đặt của tôi: cài đặt của bạn vẫn giữ nguyên.",
   "cli_review_still": "Máy tính này không có {what} riêng, nên các cài đặt của bản sao đồng bộ tiếp tục chờ: Giữ cài đặt của tôi sẽ xóa chúng khỏi mọi máy tính.",
   "srv_sync_held": "{n} cài đặt kết nối từ đồng bộ đang chờ – máy chủ không dùng cái nào mà không hỏi. Để xem chúng, hãy chạy lệnh này trên máy tính đang chạy máy chủ:",
-  "srv_sync_held_one": "1 cài đặt kết nối từ đồng bộ đang chờ – máy chủ không dùng nó mà không hỏi. Để xem nó, hãy chạy lệnh này trên máy tính đang chạy máy chủ:"
+  "srv_sync_held_one": "1 cài đặt kết nối từ đồng bộ đang chờ – máy chủ không dùng nó mà không hỏi. Để xem nó, hãy chạy lệnh này trên máy tính đang chạy máy chủ:",
+  "ms_plain_title": "Gửi mật khẩu mà không mã hóa?",
+  "ms_plain_body": "{server} không trả lời qua HTTPS. Tên người dùng và mật khẩu của bạn sẽ được gửi qua http thường, không mã hóa - ai trên đường truyền cũng đọc được. Nếu máy chủ hỗ trợ HTTPS, hãy nhập địa chỉ với https://.",
+  "ms_plain_not_sent": "Chưa gửi gì cả."
 }

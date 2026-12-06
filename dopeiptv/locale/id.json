@@ -3575,5 +3575,8 @@
   "cli_review_apply": "Terapkan pengaturan dari sinkron untuk {name}? Tidak berarti Pertahankan milik saya: milik Anda tetap.",
   "cli_review_still": "Komputer ini tidak punya {what} sendiri, jadi milik salinan sinkron tetap menunggu: Pertahankan milik saya akan menghapusnya dari semua komputer.",
   "srv_sync_held": "{n} pengaturan koneksi dari sinkron menunggu – server tidak memakai satu pun tanpa ditanya. Untuk melihatnya, jalankan ini di komputer tempat server berjalan:",
-  "srv_sync_held_one": "1 pengaturan koneksi dari sinkron menunggu – server tidak memakainya tanpa ditanya. Untuk melihatnya, jalankan ini di komputer tempat server berjalan:"
+  "srv_sync_held_one": "1 pengaturan koneksi dari sinkron menunggu – server tidak memakainya tanpa ditanya. Untuk melihatnya, jalankan ini di komputer tempat server berjalan:",
+  "ms_plain_title": "Kirim kata sandi tanpa enkripsi?",
+  "ms_plain_body": "{server} tidak menjawab lewat HTTPS. Nama pengguna dan kata sandi Anda akan dikirim lewat http biasa tanpa enkripsi - siapa pun di jalan bisa membacanya. Jika server menyediakan HTTPS, ketik alamatnya dengan https://.",
+  "ms_plain_not_sent": "Tidak ada yang dikirim."
 }

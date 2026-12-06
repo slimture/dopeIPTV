@@ -3575,5 +3575,8 @@
   "cli_review_apply": "Primeniti podešavanja iz sinhronizacije za {name}? Ne znači Zadrži moja: tvoja ostaju.",
   "cli_review_still": "Ovaj računar nema sopstveni {what}, pa oni iz sinhronizovane kopije i dalje čekaju: Zadrži moja uklonilo bi ih sa svih računara.",
   "srv_sync_held": "Podešavanja veze iz sinhronizacije koja čekaju: {n} – server ne koristi nijedno bez pitanja. Da ih pogledaš, pokreni ovo na računaru na kom radi:",
-  "srv_sync_held_one": "1 podešavanje veze iz sinhronizacije čeka – server ga ne koristi bez pitanja. Da ga pogledaš, pokreni ovo na računaru na kom radi:"
+  "srv_sync_held_one": "1 podešavanje veze iz sinhronizacije čeka – server ga ne koristi bez pitanja. Da ga pogledaš, pokreni ovo na računaru na kom radi:",
+  "ms_plain_title": "Poslati lozinku nešifrovano?",
+  "ms_plain_body": "{server} ne odgovara preko HTTPS-a. Vaše korisničko ime i lozinka išli bi do njega običnim http-om, nešifrovano - svako usput mogao bi da ih pročita. Ako server nudi HTTPS, upišite njegovu adresu sa https://.",
+  "ms_plain_not_sent": "Ništa nije poslato."
 }
