@@ -138,6 +138,9 @@ class _WebStreamsMixin:
                            {**it, "_kind": "web", "_key": url, "_named": True},
                            player, external)
         elif external or player == "vlc":
+            # Past the playback path's own door: a kids profile asked here.
+            if not self._kids_may_play("web", it):
+                return
             from ..media.players import launch_player
             launch_player(player or "mpv", url, it.get("name") or url, self)
         else:
@@ -155,12 +158,16 @@ class _WebStreamsMixin:
                   player=None, external: bool = False) -> None:
         """A web page (YouTube, Twitch, ...) played through yt-dlp. Offline
         mode: refused before anything - yt-dlp, mpv's hook and an external
-        player each go to the page themselves."""
+        player each go to the page themselves. A kids profile plays no web
+        page, asked here first (mw_profiles._kids_may_play): an external
+        player and yt-dlp's offer come before the playback path's own door."""
         if offline.refusal(url):
             self._offline_refused("a web page")
             return
         from ..media.players import launch_player
         item = item or self._web_item(url, title)
+        if not self._kids_may_play("web", item):
+            return
         name = item.get("name") or title or ytdlp.display_name(url)
         found = self._ytdlp_found()
         if found is None:

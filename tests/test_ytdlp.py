@@ -551,3 +551,49 @@ def test_an_answer_past_its_ceiling_is_not_read(tmp_path, monkeypatch):
     assert "last words" in done.stderr
     with pytest.raises(subprocess.TimeoutExpired):
         ytdlp.capped_run([sys.executable, "-c", "import time; time.sleep(30)"], timeout=1)
+
+
+def test_a_kids_profile_gets_no_web_page_whichever_way_it_is_asked(monkeypatch):
+    """A kids profile plays no web page: with no player in the app, or an
+    external one asked for, _play_web launched it before the playback
+    path's door, and with no yt-dlp offered its download (an outside review
+    of 1.7.3). Now the door is asked first; a saved address played in an
+    external player the same."""
+    pytest.importorskip("PyQt6.QtWidgets")
+    from types import SimpleNamespace
+
+    from dopeiptv.media import players
+    from dopeiptv.ui import mw_webstreams
+
+    launched: list = []
+    asked: list = []
+    monkeypatch.setattr(players, "launch_player", lambda *a, **k: launched.append(a))
+
+    def never(*a, **k):
+        raise AssertionError("asked for a kids profile")
+
+    def door(kind, item, key=None):
+        asked.append(kind)
+        return False
+
+    host = SimpleNamespace(_offline_refused=never, _kids_may_play=door,
+                           _ytdlp_found=never, _web_item=lambda url, title=None: {"name": "x"},
+                           _start_playback=never, _show_busy=never, _ytdlp_offer=never,
+                           player=None, _web_gen=0, _play_address=never)
+    host._play_web = lambda *a, **k: mw_webstreams._WebStreamsMixin._play_web(host, *a, **k)
+    for player, external in ((None, False), ("vlc", False), ("mpv", True)):
+        mw_webstreams._WebStreamsMixin._play_web(
+            host, "https://www.youtube.com/watch?v=x", player=player, external=external)
+    for player, external in (("vlc", False), ("mpv", True)):
+        mw_webstreams._WebStreamsMixin._web_activate(
+            host, {"url": "https://example.com/stream.m3u8", "name": "s"}, player, external)
+        mw_webstreams._WebStreamsMixin._web_activate(
+            host, {"url": "https://www.twitch.tv/someone", "name": "t"}, player, external)
+    assert launched == [] and asked == ["web"] * 7
+    # A grown-up's profile: the door says yes, and the page goes on as before.
+    host._kids_may_play = lambda kind, item, key=None: True
+    host._ytdlp_found = lambda: None
+    offers: list = []
+    monkeypatch.setattr(mw_webstreams.QTimer, "singleShot", lambda ms, fn: offers.append(fn))
+    mw_webstreams._WebStreamsMixin._play_web(host, "https://www.youtube.com/watch?v=x")
+    assert len(offers) == 1                                   # yt-dlp offered
