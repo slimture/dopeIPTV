@@ -414,21 +414,20 @@ class ApiServer:
         """The kids profile *pid*, or None - gone, or no longer for a kid."""
         return next((p for p in self.kids_profiles() if p.id == pid), None) if pid else None
 
-    def page_link(self) -> dict[str, Any]:
-        """dopeiptvctl page's answer: one one-time link to the page (good
-        once, for home_server.LINK_S seconds) under this computer's loopback
-        and, where the page is on the network, its address there - the
-        admin token never in it (home_server.PageKeys)."""
+    def page_requests(self) -> dict[str, Any]:
+        """dopeiptvctl page's view: the browsers waiting to be allowed on the
+        page (home_server.PageKeys: their code, address and time left) and
+        the page's addresses - under loopback and, where the page is on the
+        network, its address there."""
         from ..core.remote_api import lan_addresses
-        from .home_server import LINK_S
         home = self.home
-        code = home.page_keys.link()
         port = int(home.port)
         hosts = ["127.0.0.1"]
         if not home_gate.this_computer(str(getattr(home, "bind", "0.0.0.0"))):
             hosts += lan_addresses()
-        return {"links": [f"http://{h}:{port}/?link={code}" for h in hosts],
-                "seconds": int(LINK_S)}
+        return {"items": [{"code": a.code, "from": a.who, "seconds": a.left}
+                          for a in home.page_keys.pending()],
+                "page": [f"http://{h}:{port}/" for h in hosts]}
 
     def new_pairing(self, scopes: tuple[str, ...], kids: bool, by: str,
                     profile: str = "") -> sp.Offer:
@@ -953,11 +952,25 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             self._send(201, {"code": offer.code, "expires": int(offer.expires),
                              "scopes": list(offer.scopes), "kids": offer.kids,
                              "profile": offer.profile or None})
-        elif route == "page_link":
-            self._only(method, "POST")
+        elif route == "page_requests":
+            # The browsers asking for the server's page, allowed or denied by
+            # dopeiptvctl page on the server's own computer alone.
+            self._only(method, "GET", "POST")
             if not dev.local:
                 raise ApiError(403, "scope", "only dopeiptvctl on the server's own computer")
-            self._send(200, api.page_link())
+            if method == "GET":
+                self._send(200, api.page_requests())
+                return
+            body = self._read_body() or {}
+            code, allow = body.get("code"), body.get("allow")
+            if not isinstance(code, str) or not isinstance(allow, bool):
+                raise ApiError(422, "invalid", "code (a browser's) and allow (true or false)",
+                               field="code")
+            if not api.home.page_keys.decide(code, allow):
+                raise ApiError(404, "not_found", "no browser waits with that code")
+            log.info("server: a browser %s on its page by dopeiptvctl",
+                     "allowed" if allow else "denied")
+            self._send(200, {"allowed": allow})
         elif route == "profiles":
             self._only(method, "GET")
             self._need(dev, "admin")

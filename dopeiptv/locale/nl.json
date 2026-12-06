@@ -3622,5 +3622,17 @@
   "srv_pair_left": "Geldig voor {time}",
   "srv_pair_elsewhere": "Een code wordt alleen getoond als deze pagina via localhost (127.0.0.1) op de computer van de server zelf is geopend: deze pagina is onversleuteld http, en wie een code onderweg leest, kan in plaats van het apparaat koppelen. Voer op die computer dit uit:",
   "srv_pair_profile": "Kinderprofiel",
-  "srv_pair_no_kids": "Nog geen kinderprofiel – het apparaat van een kind hoort bij een ervan: maak het in dopeIPTV onder Instellingen › Profielen."
+  "srv_pair_no_kids": "Nog geen kinderprofiel – het apparaat van een kind hoort bij een ervan: maak het in dopeIPTV onder Instellingen › Profielen.",
+  "srv_ask_title": "Deze browser toestaan",
+  "srv_ask_code": "Sta op de computer van de server de browser toe die deze code toont:",
+  "srv_ask_how": "dopeIPTV vraagt het daar zelf na Openen in de browser (Instellingen › Nerd › Bediening en automatie). Zonder zijn venster voer je dit uit op die computer:",
+  "srv_ask_gone": "Deze browser is niet toegestaan, of zijn code is verlopen.",
+  "srv_ask_busy": "Er wachten te veel browsers om toegestaan te worden. Probeer het over een minuut opnieuw.",
+  "srv_ask_again": "Opnieuw vragen",
+  "srv_allow_title": "De browser toestaan die {code} toont?",
+  "srv_allow_text": "Een browser op {where} vraagt de pagina van de server te openen, waar wordt veranderd wat de server deelt. Sta hem alleen toe als hij van jou is en deze code toont.",
+  "srv_allow": "Toestaan",
+  "srv_deny": "Weigeren",
+  "srv_allow_card": "Een browser op {where} vraagt de pagina van de server te openen.",
+  "srv_allow_review": "Bekijken…"
 }

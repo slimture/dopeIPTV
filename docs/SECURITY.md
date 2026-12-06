@@ -646,31 +646,40 @@ with the playlist cannot change what is served.
 *Why:* a playlist of its own per device is not built; the playlist token
 is for watching only.
 
-### The server's page opens by a one-time link
+### The server's page: a browser allowed by its code
 
-The app never hands a browser the page's token: a command line is read by
-every account on the computer, and a browser keeps what it is opened with
-in its history. Settings' *Open in the browser*, the terminal's line at a
-`dopeiptv --server` start and `dopeiptvctl page` (`docker exec dopeiptv
-dopeiptvctl page` in a container) give a one-time link instead
-(`home_server.PageKeys`): 24 random bytes from `secrets`, good once and for
-60 seconds, kept only as their hash, never logged - the log says where the
-page is and the command for a link. The page trades it at its first
-request for a session cookie (`dopeiptv_page`: 32 random bytes, `HttpOnly`,
-`SameSite=Strict`, `Path=/`, twelve hours, in memory alone - a restart
-forgets it) and goes to `/`, the code gone from the address bar. The cookie
-opens the page and its `api/` alone - never the playlist, the guide or a
-stream - and only under a home name and not for a web page of another site
-(`home_gate.host_ok`, `cross_site`), the rules the token keeps: a
-rebinding page's name and a page of another site get nothing with it, nor
-spend a link. A wrong or spent link counts as a wrong token. `dopeiptvctl
-page` asks the server's API for the link with this run's own credential,
-over its pinned TLS, so a program sitting on the page's port while the
-server is down learns nothing (`server_api.ApiServer.page_link`: that
-credential alone, never a paired device). What is left: the page is plain
-http, so the cookie is not `Secure` and crosses the home network readable,
-as the token always did; and the token itself, typed or bookmarked, still
-opens the page.
+Nothing secret goes on a command line or in an address the app hands
+another program: a command line is read by every account on the computer,
+and a browser keeps what it is opened with in its history. Settings'
+*Open in the browser* opens the page's bare address, and the server's log
+and terminal say only that address and the command that allows a browser.
+The page holds no secret and is served to any device at home; with no
+session it asks to be allowed (`home_server.PageKeys`, `api/page/ask`) and
+shows a short code - four characters from an alphabet without look-alikes,
+from `secrets`, good for two minutes - while it looks again with a request
+of its own (24 random bytes, kept only as their hash). The window asks
+"Allow the browser that shows 7K3F?" (ui/message_box.py: Deny the default,
+and Escape's) - at once when the person just pressed *Open in the browser*,
+else on a card that asks on a click; never in a kids profile. Without a
+window, `dopeiptvctl page` (`docker exec -it dopeiptv dopeiptvctl page`)
+shows each waiting browser's address and code and asks y/N, No the
+default; it answers through the server's API with this run's own
+credential over its pinned TLS (`server_api` `page_requests`: that
+credential alone, never a paired device). Only an allowed browser gets a
+session: a cookie (`dopeiptv_page`: 32 random bytes, `HttpOnly`,
+`SameSite=Strict`, `Path=/`, twelve hours, in memory alone). Asking is
+bounded - four waiting at most, one per address, each address's asks paced
+and every address's together (`ASK_RATE`, `ASK_TOTAL_RATE`) -, a denied or
+run-out request is gone, and no code, request or session is ever logged.
+The asking, the looking again and the session hold only under a home name
+and not for a web page of another site (`home_gate.host_ok`, `cross_site`):
+a rebinding page's name gets nothing. The session opens the page and its
+`api/` alone - never the playlist, the guide or a stream. What is left: the
+code is what the person compares - someone at home who asks at the same
+moment shows another code, and allowing a browser without looking lets it
+in; the page is plain http, so the session crosses the home network
+readable, as the token always did; and the token itself, typed or
+bookmarked, still opens the page.
 
 ### The server's API: what pairing and its key leave
 

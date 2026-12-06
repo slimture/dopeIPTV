@@ -134,74 +134,40 @@ HOLDER_OURS = "dopeiptv"
 HOLDER_OTHER = "other"
 #: Windows' WSAEADDRINUSE, whichever errno a Python there gives with it.
 _WSAEADDRINUSE = 10048
-#: The page opened by the app: a one-time link - good once, for LINK_S
-#: seconds - the page trades at its first request for a session cookie
-#: (COOKIE, SESSION_S); the admin token never in a browser's command line
-#: (PageKeys).
-LINK_S = 60.0
+#: The server's page holds no secret and opens with none in its address. A
+#: browser without a session asks to be allowed (PageKeys.ask) and shows a
+#: short code; the person allows the browser that shows it - in the window,
+#: or with dopeiptvctl page - and that browser gets a session (COOKIE).
+#: ASK_S a code's time, ASKS_MAX waiting at once (one per address),
+#: ASK_RATE / ASK_BURST each address's asks and ASK_TOTAL_* every address's.
+ASK_S = 120.0
+ASKS_MAX = 4
+GRANT_S = 30.0
+CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"   # no 0/O, 1/I/L
+CODE_LEN = 4
 SESSION_S = 12 * 3600
-LINKS_MAX = 8
 SESSIONS_MAX = 16
 COOKIE = "dopeiptv_page"
-_LINK_FORM = re.compile(r"[A-Za-z0-9_-]{32}")
+REQUEST_HEADER = "X-Dopeiptv-Request"
+ASK_RATE, ASK_BURST = 1 / 20, 3.0
+ASK_TOTAL_RATE, ASK_TOTAL_BURST = 0.2, 6.0
+_REQUEST_FORM = re.compile(r"[A-Za-z0-9_-]{32}")
 _SESSION_FORM = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
-class PageKeys:
-    """The page's one-time links and the sessions they open, in memory
-    alone (a restart forgets them both): a link is 24 bytes from
-    ``secrets``, good once and for LINK_S seconds; a session 32 bytes, for
-    SESSION_S. Only their SHA-256 is kept; neither is ever logged."""
+@dataclass(frozen=True)
+class Asking:
+    """A browser waiting to be allowed: its *code*, the address it asks
+    from (*who*), the seconds its code has left."""
+    code: str
+    who: str
+    left: int
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
-        self.clock = clock
-        self._lock = threading.Lock()
-        self._links: dict[str, float] = {}
-        self._sessions: dict[str, float] = {}
 
-    @staticmethod
-    def _key(value: str) -> str:
-        import hashlib
-        return hashlib.sha256(value.encode("ascii")).hexdigest()
-
-    @staticmethod
-    def _keep(table: dict[str, float], now: float, most: int) -> None:
-        for k in [k for k, until in table.items() if until <= now]:
-            del table[k]
-        while len(table) > most:
-            del table[min(table, key=table.__getitem__)]
-
-    def link(self) -> str:
-        """A new one-time link's code."""
-        code = secrets.token_urlsafe(24)
-        now = self.clock()
-        with self._lock:
-            self._links[self._key(code)] = now + LINK_S
-            self._keep(self._links, now, LINKS_MAX)
-        return code
-
-    def trade(self, code: Any) -> str | None:
-        """A session for a link's *code*, which is spent; None for one that
-        is no link, spent or run out."""
-        if not isinstance(code, str) or not _LINK_FORM.fullmatch(code):
-            return None
-        now = self.clock()
-        with self._lock:
-            until = self._links.pop(self._key(code), None)
-            if until is None or until <= now:
-                return None
-            session = secrets.token_urlsafe(32)
-            self._sessions[self._key(session)] = now + SESSION_S
-            self._keep(self._sessions, now, SESSIONS_MAX)
-        return session
-
-    def session_ok(self, value: Any) -> bool:
-        if not isinstance(value, str) or not _SESSION_FORM.fullmatch(value):
-            return False
-        now = self.clock()
-        with self._lock:
-            until = self._sessions.get(self._key(value))
-            return until is not None and until > now
+def new_code() -> str:
+    """A browser's short code: CODE_LEN characters from CODE_ALPHABET (no
+    look-alikes), from ``secrets``."""
+    return "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LEN))
 
 
 def cookie_value(header: Any, name: str = COOKIE) -> str:
@@ -213,6 +179,116 @@ def cookie_value(header: Any, name: str = COOKIE) -> str:
         if eq and key.strip() == name:
             return value.strip().strip('"')
     return ""
+
+
+class PageKeys:
+    """The browsers that ask for the page and the sessions they were given,
+    in memory alone (a restart forgets them both). A request is 24 bytes
+    from ``secrets``, held by the browser that asked; its code - what the
+    person compares - lives ASK_S seconds, at most ASKS_MAX wait, one per
+    address. A session is 32 bytes, for SESSION_S. Only their SHA-256 is
+    kept; a denied or run-out request is gone; nothing of it is logged.
+    *on_ask(who)* hears of each new request (the window asks, a server
+    without one says it in the log - never its code)."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self.clock = clock
+        self.on_ask: Callable[[str], None] | None = None
+        self._lock = threading.Lock()
+        self._asks: dict[str, list[Any]] = {}      # hash -> [code, who, until, allowed]
+        self._sessions: dict[str, float] = {}
+
+    @staticmethod
+    def _key(value: str) -> str:
+        import hashlib
+        return hashlib.sha256(value.encode("ascii")).hexdigest()
+
+    def _settle(self, now: float) -> None:
+        for k in [k for k, a in self._asks.items() if a[2] <= now]:
+            del self._asks[k]
+        for k in [k for k, until in self._sessions.items() if until <= now]:
+            del self._sessions[k]
+        while len(self._sessions) > SESSIONS_MAX:
+            del self._sessions[min(self._sessions, key=self._sessions.__getitem__)]
+
+    def ask(self, who: str) -> tuple[str, str] | None:
+        """A browser at *who* asks: (its request, its code) - the one before
+        from that address gone -, None while ASKS_MAX others wait."""
+        now = self.clock()
+        with self._lock:
+            self._settle(now)
+            for k in [k for k, a in self._asks.items() if a[1] == who]:
+                del self._asks[k]
+            if len(self._asks) >= ASKS_MAX:
+                return None
+            taken = {a[0] for a in self._asks.values()}
+            code = new_code()
+            while code in taken:
+                code = new_code()
+            request = secrets.token_urlsafe(24)
+            self._asks[self._key(request)] = [code, who, now + ASK_S, False]
+        hear = self.on_ask
+        if hear is not None:
+            try:
+                hear(who)
+            except Exception as e:      # noqa: BLE001 - a listener never fails the ask
+                log.debug("server: a browser's ask not heard: %s", e)
+        return request, code
+
+    def pending(self) -> list[Asking]:
+        """The browsers waiting to be allowed, the oldest first."""
+        now = self.clock()
+        with self._lock:
+            self._settle(now)
+            return [Asking(a[0], a[1], max(0, int(a[2] - now))) for a in self._asks.values()
+                    if not a[3]]
+
+    def decide(self, code: Any, allow: bool) -> bool:
+        """The person's answer for the browser showing *code*: allowed, it
+        takes its session at its next look (within GRANT_S at least);
+        denied, it is gone. False when none waits with that code."""
+        if not isinstance(code, str) or len(code) != CODE_LEN:
+            return False
+        now = self.clock()
+        with self._lock:
+            self._settle(now)
+            for k, a in self._asks.items():
+                if not a[3] and a[0] == code:
+                    if allow:
+                        a[3], a[2] = True, max(a[2], now + GRANT_S)
+                    else:
+                        del self._asks[k]
+                    return True
+        return False
+
+    def wait(self, request: Any) -> str | None:
+        """A waiting browser looks again with its *request*: "" while it
+        waits; once allowed, a new session (the request then gone); None
+        for one denied, run out or never made."""
+        if not isinstance(request, str) or not _REQUEST_FORM.fullmatch(request):
+            return None
+        now = self.clock()
+        with self._lock:
+            self._settle(now)
+            k = self._key(request)
+            a = self._asks.get(k)
+            if a is None:
+                return None
+            if not a[3]:
+                return ""
+            del self._asks[k]
+            session = secrets.token_urlsafe(32)
+            self._sessions[self._key(session)] = now + SESSION_S
+            self._settle(now)
+        return session
+
+    def session_ok(self, value: Any) -> bool:
+        if not isinstance(value, str) or not _SESSION_FORM.fullmatch(value):
+            return False
+        now = self.clock()
+        with self._lock:
+            until = self._sessions.get(self._key(value))
+            return until is not None and until > now
 
 
 # -- the settings ------------------------------------------------------------------------
@@ -479,7 +555,9 @@ def ctl_command(rest: str) -> str:
     import os
     import shutil
     if in_container():
-        return f"docker exec dopeiptv dopeiptvctl {rest}"
+        # page asks y/N in the terminal: -it gives it one.
+        it = "-it " if rest.split(" ", 1)[0] == "page" else ""
+        return f"docker exec {it}dopeiptv dopeiptvctl {rest}"
     # An AppImage's or the Flatpak's own dopeiptvctl is no command of the
     # computer's shell: the app's own with --ctl there.
     if not os.environ.get("APPIMAGE") and not os.environ.get("FLATPAK_ID") \
@@ -582,8 +660,12 @@ class HomeServer:
         #: Its API on its own port, TLS only (services/server_api.py): started
         #: by the host beside it, stopped with it; None while there is none.
         self.api: Any = None
-        #: The page's one-time links and sessions (PageKeys).
+        #: The browsers asking for the page and their sessions (PageKeys);
+        #: without a window to ask, a new one is said in the log (no code).
         self.page_keys = PageKeys()
+        self.page_keys.on_ask = self._asked_note
+        self.ask_rate = RateLimiter(rate=ASK_RATE, burst=ASK_BURST, total_rate=ASK_TOTAL_RATE,
+                                    total_burst=ASK_TOTAL_BURST)
 
     def refused_name(self, host: str | None) -> bool:
         """A tuner endpoint asked under a name that is not the home's
@@ -938,12 +1020,9 @@ class HomeServer:
         ip = hdhr.address_towards(client) if client else (lan_addresses() or ["127.0.0.1"])[0]
         return f"http://{ip}:{self.port}"
 
-    def page_link(self, base: str | None = None) -> str:
-        """A one-time link to the page - good once, for LINK_S seconds -
-        under *base*, this computer's loopback by default (where its page
-        also makes pairing codes): what the app opens the page with, never
-        the admin token."""
-        return f"{base or f'http://127.0.0.1:{self.port}'}/?link={self.page_keys.link()}"
+    def _asked_note(self, who: str) -> None:
+        log.info("server: a browser at %s asks to open the page - allowed in dopeIPTV's window, "
+                 "or with: %s", who, ctl_command("page"))
 
     def tuner_address(self, base: str) -> str:
         """The tuner's address for a media server: under its token unless
@@ -954,7 +1033,7 @@ class HomeServer:
 
     def addresses(self, base: str) -> dict[str, str]:
         """What devices are given - the tuner, the playlist, the guide; never
-        the page's admin token (it opens by a one-time link: page_link)."""
+        the page's admin token (it asks for a session of its own: PageKeys)."""
         q = f"?token={quote(self.config.token)}"
         return {"tuner": self.tuner_address(base), "tuner_tokened": f"{base}/t/{self.config.token}",
                 "playlist": f"{base}/playlist.m3u{q}", "guide": f"{base}/xmltv.xml{q}"}
@@ -1169,8 +1248,8 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
 
         def _same_site(self) -> bool:
             """Asked under a name of the home (no DNS rebinding) and not by
-            a web page of another site - what a cookie, which a browser
-            sends by itself, is taken only with."""
+            a web page of another site - what the page's own requests are
+            taken only with."""
             host = self.headers.get("Host")
             return home_gate.host_ok(host) and not cross_site(self.headers, host)
 
@@ -1180,23 +1259,40 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
             value = cookie_value(self.headers.get("Cookie"))
             return bool(value) and self._same_site() and server.page_keys.session_ok(value)
 
-        def _trade_link(self, code: str) -> None:
-            """A one-time link: spent for a session cookie, then on to the
-            page itself, the code gone from the address bar."""
+        def _page_ask(self) -> None:
+            """``POST api/page/ask``: a browser with no session asks to be
+            allowed - its request and the code it shows."""
             who = str(self.client_address[0])
-            session = server.page_keys.trade(code) if self._same_site() else None
-            if session is None:
-                home_gate.wrong_token(server.limiter, who, self.headers, here=_loopback(who),
-                                      said="server: an address on the network kept trying "
-                                           "the page's links")
-                time.sleep(0.25)
-                self._text(401, "this link was used or has run out - open the page again from "
-                                "dopeIPTV, or with: " + ctl_command("page"))
+            if not self._same_site():
+                self._json(403, {"error": "not for a web page"})
                 return
-            self._send(303, b"", "text/plain; charset=utf-8", {
-                "Location": "/",
-                "Set-Cookie": f"{COOKIE}={session}; Path=/; Max-Age={int(SESSION_S)}; "
-                              "HttpOnly; SameSite=Strict"})
+            if not server.ask_rate.allow(who):
+                self._send(429, b'{"error": "asked too often"}', "application/json",
+                           {"Retry-After": "60"})
+                return
+            got = server.page_keys.ask(who)
+            if got is None:
+                self._send(503, b'{"error": "too many browsers wait"}', "application/json",
+                           {"Retry-After": "60"})
+                return
+            self._json(200, {"request": got[0], "code": got[1], "seconds": int(ASK_S),
+                             "command": ctl_command("page")})
+
+        def _page_wait(self) -> None:
+            """``GET api/page/wait``: the asking browser, by its request
+            (REQUEST_HEADER), looks again - waiting, its session, or gone."""
+            if not self._same_site():
+                self._json(403, {"error": "not for a web page"})
+                return
+            got = server.page_keys.wait((self.headers.get(REQUEST_HEADER) or "").strip())
+            if got is None:
+                self._json(410, {"error": "not allowed, or its code ran out"})
+            elif not got:
+                self._json(200, {"state": "waiting"})
+            else:
+                self._send(200, b'{"state": "allowed"}', "application/json", {
+                    "Set-Cookie": f"{COOKIE}={got}; Path=/; Max-Age={int(SESSION_S)}; "
+                                  "HttpOnly; SameSite=Strict"})
 
         def _handle(self, method: str) -> None:
             who = str(self.client_address[0])
@@ -1275,15 +1371,21 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 if lim.blocked(who):
                     self._text(429, "too many wrong tokens - try again later", {"Retry-After": "60"})
                     return
-                if path == "/" and "link" in query and reading:
-                    # Spent by a GET alone: a HEAD - a link's preview - leaves it.
-                    if method == "GET":
-                        self._trade_link((query.get("link") or [""])[0])
-                    else:
-                        self._send(200, b"", "text/html; charset=utf-8")
+                if path == "/" and reading:
+                    # The page holds no secret: it asks for its session
+                    # itself (PageKeys), or takes the token in its address.
+                    html, csp = server.host.page()
+                    self._send(200, html, "text/html; charset=utf-8",
+                               {"Content-Security-Policy": csp})
+                    return
+                if path == "/api/page/ask" and method == "POST":
+                    self._page_ask()
+                    return
+                if path == "/api/page/wait" and method == "GET":
+                    self._page_wait()
                     return
                 given = home_gate.given_token(self.headers, query)
-                admin = path == "/" or path.startswith("/api/")
+                admin = path.startswith("/api/")
                 if not self._authorized(given, admin) and not (admin and self._session()):
                     # Only a try at the token counts: a browser asks for
                     # /favicon.ico by itself. Never this computer's nor a
@@ -1297,11 +1399,7 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     self._text(401, "the address needs its token (dopeIPTV > Settings > Nerd > "
                                     "Remote and automation)")
                     return
-                if path == "/" and reading:
-                    html, csp = server.host.page()
-                    self._send(200, html, "text/html; charset=utf-8",
-                               {"Content-Security-Policy": csp})
-                elif path.startswith("/api/"):
+                if path.startswith("/api/"):
                     self._api(path[5:], method, query)
                 elif path == "/playlist.m3u" and reading:
                     self._send(200, server.m3u(self._base()).encode("utf-8"),

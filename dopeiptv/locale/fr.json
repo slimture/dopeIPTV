@@ -3622,5 +3622,17 @@
   "srv_pair_left": "Valable {time}",
   "srv_pair_elsewhere": "Un code ne s'affiche que sur cette page ouverte par localhost (127.0.0.1) sur l'ordinateur du serveur lui-même : cette page est en http non chiffré, et un code lu en chemin permettrait à quelqu'un d'autre de s'associer à la place de l'appareil. Sur cet ordinateur, lance ceci :",
   "srv_pair_profile": "Profil enfant",
-  "srv_pair_no_kids": "Pas encore de profil enfant – l'appareil d'un enfant appartient à l'un d'eux : crée-le dans dopeIPTV, Réglages › Profils."
+  "srv_pair_no_kids": "Pas encore de profil enfant – l'appareil d'un enfant appartient à l'un d'eux : crée-le dans dopeIPTV, Réglages › Profils.",
+  "srv_ask_title": "Autoriser ce navigateur",
+  "srv_ask_code": "Sur l'ordinateur du serveur, autorise le navigateur qui affiche ce code :",
+  "srv_ask_how": "dopeIPTV le demande là-bas de lui-même après Ouvrir dans le navigateur (Paramètres › Nerd › Pilotage & automatismes). Sans sa fenêtre, lance ceci sur cet ordinateur :",
+  "srv_ask_gone": "Ce navigateur n'a pas été autorisé, ou son code a expiré.",
+  "srv_ask_busy": "Trop de navigateurs attendent d'être autorisés. Réessaie dans une minute.",
+  "srv_ask_again": "Redemander",
+  "srv_allow_title": "Autoriser le navigateur qui affiche {code} ?",
+  "srv_allow_text": "Un navigateur à {where} demande à ouvrir la page du serveur, où l'on change ce que le serveur partage. Ne l'autorise que s'il est à toi et affiche ce code.",
+  "srv_allow": "Autoriser",
+  "srv_deny": "Refuser",
+  "srv_allow_card": "Un navigateur à {where} demande à ouvrir la page du serveur.",
+  "srv_allow_review": "Examiner…"
 }

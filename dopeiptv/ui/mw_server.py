@@ -133,6 +133,10 @@ class _ServerMixin:
     _home_offer: int = 0
     _home_timer: Any = None
     _home_stopping: threading.Thread | None = None
+    #: Until when (time.monotonic) a browser that asks for the page is asked
+    #: about at once: the person pressed Open in the browser (0: not now).
+    _page_armed: float = 0.0
+    _page_asking: bool = False
 
     # -- on and off (the window's thread) -----------------------------------------------
     def _server_apply(self, wanted: bool | None = None) -> dict[str, Any]:
@@ -200,6 +204,7 @@ class _ServerMixin:
                 self._show_toast(tr("nerd_ck_server_down", port=cfg.port), 6000)
             return
         self._home, self._home_error, self._home_taken = srv, "", 0
+        srv.page_keys.on_ask = self._server_page_heard
         self._server_api_start(srv)
         if p is not None and callable(shared):
             p.live_hook = self._server_live_hook
@@ -343,12 +348,87 @@ class _ServerMixin:
                                                        daemon=True)
             t.start()
 
-    def _server_page_link(self) -> str | None:
-        """A one-time link to the running server's page on this computer's
-        loopback (home_server.HomeServer.page_link) - what Settings opens it
-        with; None while it does not run."""
+    # -- its page in a browser: allowed here --------------------------------------------
+    def _server_open_page(self) -> bool:
+        """Settings' Open in the browser: the page on this computer's
+        loopback, with no secret in its address - the browser asks to be
+        allowed, and is asked about here at once for its code's two minutes. False
+        while the server does not run."""
+        import time
+
+        from ..core.xdg import open_url
+        from ..services.home_server import ASK_S
         srv = self._home
-        return srv.page_link() if srv is not None and srv.running else None
+        if srv is None or not srv.running:
+            return False
+        self._page_armed = time.monotonic() + ASK_S
+        open_url(f"http://127.0.0.1:{srv.port}/")
+        return True
+
+    def _server_page_heard(self, who: str) -> None:
+        """(the server's thread) A browser asks for the page: said in the
+        log - never its code - and handed to the window's thread."""
+        from ..core.workers import on_gui_thread
+        from ..services.home_server import ctl_command
+        log.info("server: a browser at %s asks to open the page - allowed here, or with: %s",
+                 who, ctl_command("page"))
+        on_gui_thread(self._server_page_asked)
+
+    def _server_page_asked(self) -> None:
+        """A browser waits to be allowed on the page: asked about now when
+        the person just opened it from here, else a card that asks on a
+        click. Never in a kids profile: the page runs the server."""
+        import time
+
+        from .notices import hub_of
+        srv = self._home
+        if srv is None or self._page_asking:
+            return
+        kids = getattr(self, "_profile_kids", None)
+        waiting = [] if callable(kids) and kids() else srv.page_keys.pending()
+        if not waiting:
+            hub_of(self).dismiss_key("server-page-ask")
+            return
+        if time.monotonic() < self._page_armed:
+            self._server_page_review()
+            return
+        self._show_action_toast(tr("srv_allow_card", where=_where(waiting[-1].who)), 0,
+                                self._server_page_review, label=tr("srv_allow_review"),
+                                decide=True, key="server-page-ask")
+
+    def _server_page_review(self) -> None:
+        """Each browser waiting, one after another: "Allow the browser that
+        shows 7K3F?" - Deny the default, and Escape's."""
+        from ..services.home_server import ASKS_MAX
+        from . import message_box
+        from .notices import hub_of
+        if self._page_asking:
+            return
+        self._page_asking = True
+        hub_of(self).dismiss_key("server-page-ask")
+        try:
+            seen: set[str] = set()
+            for _ in range(ASKS_MAX * 2):
+                srv = self._home
+                if srv is None:
+                    break
+                kids = getattr(self, "_profile_kids", None)
+                if callable(kids) and kids():
+                    break
+                ask = next((a for a in srv.page_keys.pending() if a.code not in seen), None)
+                if ask is None:
+                    break
+                seen.add(ask.code)
+                allow = message_box.confirm(
+                    self, tr("srv_allow_title", code=ask.code),
+                    tr("srv_allow_text", where=_where(ask.who)), default_yes=False,
+                    yes=tr("srv_allow"), no=tr("srv_deny"))
+                if srv.page_keys.decide(ask.code, allow):
+                    log.info("server: a browser at %s %s on its page", ask.who,
+                             "allowed" if allow else "denied")
+        finally:
+            self._page_asking = False
+            self._page_armed = 0.0
 
     def _server_state(self) -> dict[str, Any]:
         """How it stands, for the Nerd page's line: *taken* the port found in
@@ -581,3 +661,9 @@ class _ServerMixin:
             name = tr("private_menu") if ch.get("private") else ch["name"]
             lines.append(("item", f"• {name} → {who}"))
         return lines
+
+
+def _where(who: str) -> str:
+    """A browser's address as the question says it."""
+    from ..core import home_gate
+    return "localhost (127.0.0.1)" if home_gate.this_computer(who) else who

@@ -32,18 +32,21 @@ services:
 ## The first start
 
 `docker logs dopeiptv` says where the server's page is (`server: settings in
-a browser at ...`) - its address alone. A link that opens it comes from:
+a browser at ...`) - its address alone, no secret in it. Open it in a browser
+on the home network: it shows a short code and waits to be allowed. Then, on
+the computer the container runs on:
 
 ```sh
-docker exec dopeiptv dopeiptvctl page
+docker exec -it dopeiptv dopeiptvctl page
 ```
 
-It works once, within a minute, from a browser on the home network (its
-address there is printed too); the page then keeps a session of its own for
-twelve hours. From there the sources and categories the server shares, its
-port and its tuners are chosen, as on Nerd > Remote and automation in the
-app. The page's own token (`nerd_server_admin_token` in the settings) still
-opens it typed or bookmarked; neither it nor a link is ever in the log.
+It shows each browser that waits by its address and its code and asks y/N -
+allow only the one that shows the code you see. The code is good for two
+minutes; an allowed browser keeps a session of its own for twelve hours.
+From there the sources and categories the server shares, its port and its
+tuners are chosen, as on Nerd > Remote and automation in the app. The page's
+own token (`nerd_server_admin_token` in the settings) still opens it typed
+or bookmarked; neither it nor a code is ever in the log.
 
 A container has no window to add a source in. A source comes from a terminal
 in the container, in one of two ways, and neither sends a login over the

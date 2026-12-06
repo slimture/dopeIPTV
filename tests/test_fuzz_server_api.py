@@ -142,8 +142,8 @@ DEVICE_PAGE = {"items": [{"id": "d_7f3a9c2e1b4d5a60", "name": "TV", "kind": "app
                           "scopes": ["watch"], "kids": False, "seen": "2026-12-06"}],
                "next": None, "total": 1}
 MADE = {"code": "K7PQM-2XDH9", "expires": 1767226200, "scopes": ["watch"], "kids": False}
-LINKS = {"links": ["http://127.0.0.1:3675/?link=" + "A" * 32,
-                   "http://192.168.1.20:3675/?link=" + "A" * 32], "seconds": 60}
+WAITING = {"items": [{"code": "7K3F", "from": "192.168.1.20", "seconds": 90}],
+           "page": ["http://127.0.0.1:3675/", "http://192.168.1.20:3675/"]}
 
 
 def test_fuzz_what_dopeiptvctl_prints_of_an_answer():
@@ -166,7 +166,8 @@ def test_fuzz_what_dopeiptvctl_prints_of_an_answer():
         out = io.StringIO()
         for show in (lambda: ctl.show_status(doc, out), lambda: ctl.show_devices(doc, out),
                      lambda: ctl.show_pairing(doc, cred, out),
-                     lambda: ctl.show_page_links(doc, out)):
+                     lambda: out.write("".join(f"{c} {w}\n" for c, w in ctl.page_requests(doc))
+                                       + "".join(ctl.page_addresses(doc)))):
             try:
                 show()
             except ctl.CtlError:
@@ -176,38 +177,41 @@ def test_fuzz_what_dopeiptvctl_prints_of_an_answer():
         return text
 
     def make(rng: random.Random) -> bytes:
-        return fz.json_body(rng, rng.choice((STATUS, DEVICE_PAGE, MADE, LINKS)))
+        return fz.json_body(rng, rng.choice((STATUS, DEVICE_PAGE, MADE, WAITING)))
     fz.fuzz("dopeiptvctl-print", target, make,
             seeds=[json.dumps(STATUS).encode(), json.dumps(DEVICE_PAGE).encode(),
-                   json.dumps(MADE).encode(), json.dumps(LINKS).encode()])
+                   json.dumps(MADE).encode(), json.dumps(WAITING).encode()])
 
 
-def test_fuzz_the_page_s_cookie_and_a_link_s_code():
-    """What a browser on the network sends the server's page
-    (services/home_server.py): its Cookie header and a one-time link's code
-    in the address - read within their bounds, a session only for a link
-    the server made, never an exception."""
+def test_fuzz_what_a_browser_asking_for_the_page_sends():
+    """What a browser on the network sends the server's page while it asks
+    to be allowed (services/home_server.PageKeys): its request in a header,
+    its session, its Cookie header, and a code as dopeiptvctl hands it back -
+    each read within its bounds, a session only for one allowed, a decision
+    only for a code that waits, never an exception."""
     from dopeiptv.services import home_server as hs
     keys = hs.PageKeys()
-    made = keys.link()
-    session = keys.trade(keys.link())
-    assert session is not None
+    waiting, code = keys.ask("192.168.1.20")
+    allowed, ok_code = keys.ask("192.168.1.21")
+    keys.decide(ok_code, True)
+    session = keys.wait(allowed)
+    assert session
 
     def target(text: str) -> object:
         value = hs.cookie_value(text)
         assert isinstance(value, str) and len(value) <= 4096 and ";" not in value
-        ok = keys.session_ok(value)
-        assert ok is (value == session)
-        got = keys.trade(text)
-        assert got is None or text == made
-        return value, ok, got
+        assert keys.session_ok(text) is (text == session)
+        got = keys.wait(text)
+        assert got is None or (text == waiting and got == "")
+        decided = keys.decide(text, False) if text != code else False
+        assert decided is False, "only the code that waits"
+        return value, got
 
     def make(rng: random.Random) -> str:
-        if rng.random() < 0.5:
-            return fz.mutate_text(rng, f"a=1; {hs.COOKIE}={session}; b=2")
-        return fz.mutate_text(rng, made)
-    fz.fuzz("server-page-cookie", target, make,
-            seeds=[f"{hs.COOKIE}={session}", made, "", ";;=;"])
+        return fz.mutate_text(rng, rng.choice((f"a=1; {hs.COOKIE}={session}", waiting, session,
+                                               code)))
+    fz.fuzz("server-page-ask", target, make,
+            seeds=[f"{hs.COOKIE}={session}", waiting, session, code, "", ";;=;"])
 
 
 def test_fuzz_dopeiptvctl_s_credential(tmp_path):

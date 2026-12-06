@@ -51,7 +51,8 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "srv_add_restore", "srv_sync_held", "srv_sync_held_one", "srv_pair_title",
          "srv_pair_hint", "srv_pair_scope", "srv_pair_watch", "srv_pair_record",
          "srv_pair_admin", "srv_pair_kids", "srv_pair_new", "srv_pair_end", "srv_pair_left",
-         "srv_pair_elsewhere", "srv_pair_profile", "srv_pair_no_kids")
+         "srv_pair_elsewhere", "srv_pair_profile", "srv_pair_no_kids", "srv_ask_title",
+         "srv_ask_code", "srv_ask_how", "srv_ask_gone", "srv_ask_busy", "srv_ask_again")
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
@@ -91,6 +92,15 @@ _HTML = """<!doctype html>
 <main>
   <header><h1 id="title"></h1><span class="pill" id="usage"></span></header>
   <div class="banner" id="banner" role="status" hidden></div>
+  <section id="sAsk" hidden><h2 id="hAsk"></h2>
+    <div class="card">
+      <div class="row col" id="askCodeRow"><small id="lAskCode"></small><code class="code" id="askCode" dir="ltr"></code><small id="askLeft"></small></div>
+      <div class="row col" id="askGoneRow" hidden><small id="lAskGone" role="status"></small></div>
+      <div class="row col"><small id="lAskHow"></small><code class="block" id="cAsk" dir="ltr"></code></div>
+      <div class="row end" id="askAgainRow" hidden><button class="btn primary" id="askAgain"></button></div>
+    </div>
+  </section>
+  <div id="app" hidden>
   <section id="sAdd" hidden><h2 id="hAdd"></h2>
     <div class="card">
       <div class="row col"><small id="lAddHint"></small></div>
@@ -146,6 +156,7 @@ _HTML = """<!doctype html>
   <section><h2 id="hStart"></h2>
     <div class="card"><div class="row col"><small id="lStartHint"></small><code class="block" id="cmd" dir="ltr"></code></div></div>
   </section>
+  </div>
 </main>
 <script>@@SCRIPT@@</script>
 </body>
@@ -204,7 +215,7 @@ _JS = r"""
 const W = @@WORDS@@;
 const $ = (id) => document.getElementById(id);
 const token = new URLSearchParams(location.search).get("token") || "";
-let settings = null, cats = {};
+let settings = null, cats = {}, asking = null, askTimer = null, started = false;
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -214,8 +225,8 @@ function el(tag, cls, text) {
 }
 function fill(s, vals) { return s.replace(/\{(\w+)\}/g, (m, k) => (k in vals ? String(vals[k]) : m)); }
 async function api(path, body) {
-  // Opened by the app's one-time link: the session cookie the server set
-  // goes by itself; opened by its address with the token: that token.
+  // Opened by its address with the token: that token; else the session
+  // the person allowed this browser (ask).
   const opts = {headers: {}, cache: "no-store", credentials: "same-origin"};
   if (token) opts.headers["X-Dopeiptv-Token"] = token;
   if (body !== undefined) {
@@ -223,8 +234,62 @@ async function api(path, body) {
     opts.headers["Content-Type"] = "application/json";
   }
   const r = await fetch(path, opts);
+  if (r.status === 401 && !token) { ask(); }
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
+}
+
+// No session yet: ask to be allowed, show the code, look again until the
+// person allowed this browser on the server's computer (or it ran out).
+function askShow(gone) {
+  $("app").hidden = true; $("sAsk").hidden = false; banner("");
+  $("askCodeRow").hidden = !!gone; $("askGoneRow").hidden = !gone; $("askAgainRow").hidden = !gone;
+  if (gone) $("lAskGone").textContent = gone;
+}
+async function ask() {
+  if (asking) return;
+  asking = {request: "", until: 0};
+  askShow("");
+  $("askCode").textContent = ""; $("askLeft").textContent = "";
+  let r;
+  try {
+    r = await fetch("api/page/ask", {method: "POST", cache: "no-store", body: "{}",
+                                     headers: {"Content-Type": "application/json"}});
+  } catch (e) { asking = null; askShow(W.srv_offline); return; }
+  if (!r.ok) { asking = null; askShow(r.status === 429 || r.status === 503 ? W.srv_ask_busy : W.srv_offline); return; }
+  const a = await r.json();
+  asking = {request: String(a.request || ""), until: Date.now() + Number(a.seconds || 0) * 1000};
+  $("askCode").textContent = String(a.code || ""); $("cAsk").textContent = String(a.command || "");
+  if (!askTimer) askTimer = setInterval(askLeft, 1000);
+  askLeft();
+  setTimeout(askWait, 1500);
+}
+function askLeft() {
+  if (!asking || !asking.until) return;
+  const left = Math.max(0, Math.round((asking.until - Date.now()) / 1000));
+  $("askLeft").textContent = fill(W.srv_pair_left,
+    {time: Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")});
+}
+function askGone(words) {
+  asking = null; if (askTimer) clearInterval(askTimer); askTimer = null;
+  askShow(words);
+}
+async function askWait() {
+  if (!asking || !asking.request) return;
+  if (Date.now() > asking.until + 5000) { askGone(W.srv_ask_gone); return; }
+  let r;
+  try {
+    r = await fetch("api/page/wait", {cache: "no-store", headers: {"X-Dopeiptv-Request": asking.request}});
+  } catch (e) { setTimeout(askWait, 3000); return; }
+  if (!r.ok) { askGone(W.srv_ask_gone); return; }
+  const a = await r.json();
+  if (a.state === "allowed") { allowed(a); return; }
+  setTimeout(askWait, 1500);
+}
+function allowed(a) {
+  asking = null; if (askTimer) clearInterval(askTimer); askTimer = null;
+  $("sAsk").hidden = true; $("app").hidden = false;
+  start();
 }
 function banner(text) { $("banner").textContent = text || ""; $("banner").hidden = !text; }
 function mins(s) { return fill(W.srv_minutes, {n: Math.max(1, Math.round(s / 60))}); }
@@ -422,10 +487,12 @@ async function pairEnd() {
   try { showPair(await api("api/pair", {end: true})); } catch (e) { banner(W.srv_offline); }
 }
 
+let pollTimer = null;
 async function poll() {
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
   try { showStatus(await api("api/status")); banner(""); }
-  catch (e) { banner(W.srv_offline); }
-  if (!document.hidden) setTimeout(poll, 3000);
+  catch (e) { if (e.message !== "401") banner(W.srv_offline); }
+  if (!document.hidden && $("sAsk").hidden) pollTimer = setTimeout(poll, 3000);
 }
 
 function init() {
@@ -461,11 +528,21 @@ function init() {
   $("pairKids").addEventListener("change", kidsChanged);
   $("pairNew").addEventListener("click", pairNew);
   $("pairEnd").addEventListener("click", pairEnd);
-  api("api/pair").then(showPair).catch(() => {});
   $("save").addEventListener("click", save);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
-  api("api/settings").then(showSettings).catch(() => banner(W.srv_offline));
-  poll();
+  $("hAsk").textContent = W.srv_ask_title; $("lAskCode").textContent = W.srv_ask_code;
+  $("lAskHow").textContent = W.srv_ask_how; $("askAgain").textContent = W.srv_ask_again;
+  $("askAgain").addEventListener("click", ask);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && started) poll(); });
+  start();
+}
+function start() {
+  // Its first request says whether this browser may: a 401 asks (api).
+  $("app").hidden = false;
+  api("api/settings").then((s) => {
+    showSettings(s);
+    if (!started) { started = true; api("api/pair").then(showPair).catch(() => {}); }
+    poll();
+  }).catch((e) => { if (e.message !== "401") banner(W.srv_offline); });
 }
 init();
 """

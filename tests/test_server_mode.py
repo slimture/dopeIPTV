@@ -386,11 +386,14 @@ def test_the_playlist_points_at_the_server(server):
 
 def test_a_token_is_needed_but_for_the_tuner(server):
     srv = server[0]
-    for path in ("/playlist.m3u", "/xmltv.xml", "/", "/api/status", "/stream/p1/1",
+    for path in ("/playlist.m3u", "/xmltv.xml", "/api/status", "/stream/p1/1",
                  "/playlist.m3u?token=wrong"):
         with pytest.raises(urllib.error.HTTPError) as e:
             _get(srv, path)
         assert e.value.code == 401, path
+    # The page itself holds no secret: served to anyone at home, it asks for
+    # a session of its own (services/home_server.PageKeys).
+    assert _get(srv, "/").status == 200
     assert _get(srv, "/discover.json").status == 200
     assert _get(srv, "/api/status", {"X-Dopeiptv-Token": TOKEN}).status == 200
     assert _get(srv, "/api/status", {"Authorization": f"Bearer {TOKEN}"}).status == 200

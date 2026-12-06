@@ -551,12 +551,11 @@ def test_dopeiptvctl_prints_a_size_or_a_time_that_is_no_number_as_unknown():
     assert "Recordings: ? free of ?" in text and "up ?" in text
 
 
-def test_dopeiptvctl_page_with_links_that_are_no_list_says_it_does_not_read():
-    """Found by dopeiptvctl-print: ``{"links": true}`` ended dopeiptvctl page
-    with a TypeError; "does not read" instead."""
-    import io
-
+def test_dopeiptvctl_page_with_items_that_are_no_list_asks_about_nothing():
+    """Found by dopeiptvctl-print (as the links of a one-time link, which
+    this replaced): ``{"items": true}`` once ended dopeiptvctl page with a
+    TypeError; nothing is asked about instead."""
     from dopeiptv import ctl
-    for links in (True, 7, "http://127.0.0.1:3675/?link=" + "A" * 32, {"a": 1}):
-        with pytest.raises(ctl.CtlError):
-            ctl.show_page_links({"links": links}, io.StringIO())
+    for items in (True, 7, "7K3F", {"a": 1}):
+        assert ctl.page_requests({"items": items}) == []
+        assert ctl.page_addresses({"page": items}) == []

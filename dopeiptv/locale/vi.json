@@ -3622,5 +3622,17 @@
   "srv_pair_left": "Còn hiệu lực {time}",
   "srv_pair_elsewhere": "Mã chỉ hiện trên trang này khi trang được mở qua localhost (127.0.0.1) trên chính máy tính của máy chủ: trang này là http không mã hóa, và ai đọc được mã trên đường truyền có thể ghép nối thay cho thiết bị. Trên máy tính đó, hãy chạy lệnh này:",
   "srv_pair_profile": "Hồ sơ trẻ em",
-  "srv_pair_no_kids": "Chưa có hồ sơ trẻ em nào - thiết bị của trẻ thuộc về một hồ sơ: hãy tạo trong dopeIPTV ở Cài đặt › Hồ sơ."
+  "srv_pair_no_kids": "Chưa có hồ sơ trẻ em nào - thiết bị của trẻ thuộc về một hồ sơ: hãy tạo trong dopeIPTV ở Cài đặt › Hồ sơ.",
+  "srv_ask_title": "Cho phép trình duyệt này",
+  "srv_ask_code": "Trên máy tính của máy chủ, hãy cho phép trình duyệt đang hiện mã này:",
+  "srv_ask_how": "Ở đó dopeIPTV tự hỏi sau Mở trong trình duyệt (Cài đặt › Nerd › Điều khiển & tự động hóa). Khi chạy không có cửa sổ, hãy chạy lệnh này trên máy tính đó:",
+  "srv_ask_gone": "Trình duyệt này không được cho phép, hoặc mã của nó đã hết hạn.",
+  "srv_ask_busy": "Có quá nhiều trình duyệt đang chờ được cho phép. Hãy thử lại sau một phút.",
+  "srv_ask_again": "Yêu cầu lại",
+  "srv_allow_title": "Cho phép trình duyệt đang hiện {code}?",
+  "srv_allow_text": "Một trình duyệt tại {where} muốn mở trang của máy chủ, nơi thay đổi những gì máy chủ chia sẻ. Chỉ cho phép nếu đó là trình duyệt của bạn và nó hiện đúng mã này.",
+  "srv_allow": "Cho phép",
+  "srv_deny": "Từ chối",
+  "srv_allow_card": "Một trình duyệt tại {where} muốn mở trang của máy chủ.",
+  "srv_allow_review": "Xem xét…"
 }

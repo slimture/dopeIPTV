@@ -3622,5 +3622,17 @@
   "srv_pair_left": "Berlaku {time}",
   "srv_pair_elsewhere": "Kode hanya ditampilkan di halaman ini jika dibuka lewat localhost (127.0.0.1) di komputer server itu sendiri: halaman ini http tanpa enkripsi, dan orang yang membaca kode di jalan bisa berpasangan menggantikan perangkat. Di komputer itu, jalankan ini:",
   "srv_pair_profile": "Profil anak",
-  "srv_pair_no_kids": "Belum ada profil anak - perangkat anak termasuk dalam salah satunya: buat di dopeIPTV lewat Pengaturan › Profil."
+  "srv_pair_no_kids": "Belum ada profil anak - perangkat anak termasuk dalam salah satunya: buat di dopeIPTV lewat Pengaturan › Profil.",
+  "srv_ask_title": "Izinkan browser ini",
+  "srv_ask_code": "Di komputer server, izinkan browser yang menampilkan kode ini:",
+  "srv_ask_how": "dopeIPTV di sana bertanya sendiri setelah Buka di browser (Pengaturan › Nerd › Kendali & otomatisasi). Tanpa jendelanya, jalankan ini di komputer itu:",
+  "srv_ask_gone": "Browser ini tidak diizinkan, atau kodenya sudah kedaluwarsa.",
+  "srv_ask_busy": "Terlalu banyak browser menunggu izin. Coba lagi dalam satu menit.",
+  "srv_ask_again": "Minta lagi",
+  "srv_allow_title": "Izinkan browser yang menampilkan {code}?",
+  "srv_allow_text": "Sebuah browser di {where} meminta membuka halaman server, tempat apa yang dibagikan server diubah. Izinkan hanya jika itu milik Anda dan menampilkan kode ini.",
+  "srv_allow": "Izinkan",
+  "srv_deny": "Tolak",
+  "srv_allow_card": "Sebuah browser di {where} meminta membuka halaman server.",
+  "srv_allow_review": "Tinjau…"
 }

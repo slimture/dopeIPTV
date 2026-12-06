@@ -11,7 +11,7 @@ import sys
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 _CHILD = r"""
-import json, os, socket, tempfile, urllib.error, urllib.request
+import json, os, socket, tempfile, time, urllib.error, urllib.request
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QSettings
 from PyQt6.QtWidgets import QApplication
@@ -59,10 +59,7 @@ if has_crypto:
 if hooked:
     assert p.live_hook == w._server_live_hook
     assert p._dvr_pool is not None and p._dvr_pool is w._home_host.kept_pool
-import http.cookiejar
-jar = http.cookiejar.CookieJar()
-opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
-                                     urllib.request.HTTPCookieProcessor(jar))
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def fetch(url):
@@ -90,21 +87,37 @@ def fetch(url):
 
 status, _h, body = fetch(f"http://127.0.0.1:{port}/discover.json")
 assert json.loads(body)["FriendlyName"] == "dopeIPTV"
-# Its page opens by a one-time link, traded for a session cookie: the admin
-# token never in the browser's command line, nor in what devices are given.
+# Its page opens with no secret in its address: the browser asks, the
+# window asks the person - "Allow the browser that shows 7K3F?" - and only
+# then that browser has a session. The admin token never on a command line,
+# nor in what devices are given.
 admin = str(s.value("nerd_server_admin_token"))
-link = w._server_page_link()
-assert link.startswith(f"http://127.0.0.1:{port}/?link=") and admin not in link, link
+opened, asked = [], []
+import dopeiptv.core.xdg as xdg
+import dopeiptv.ui.message_box as message_box
+xdg.open_url = lambda url: opened.append(url) or True
+message_box.confirm = lambda parent, title, text, **kw: asked.append((title, kw)) or True
+assert w._server_open_page()
+assert opened == [f"http://127.0.0.1:{port}/"], opened
 assert admin not in json.dumps(st["addresses"]) and "page" not in st["addresses"]
-status, headers, body = fetch(link)
+status, headers, page = fetch(opened[0])
 assert status == 200 and "script-src" in headers["Content-Security-Policy"]
-try:
-    fetch(link)
-    raise AssertionError("a one-time link opened the page twice")
-except urllib.error.HTTPError as e:
-    assert e.code == 401, e.code
-assert [c.name for c in jar] == ["dopeiptv_page"]
-jar.clear()
+assert admin.encode() not in page
+req = urllib.request.Request(f"http://127.0.0.1:{port}/api/page/ask", data=b"{}",
+                             headers={"Content-Type": "application/json"}, method="POST")
+status, _h, body = fetch(req)
+got = json.loads(body)
+end = time.monotonic() + 5
+while not asked and time.monotonic() < end:
+    app.processEvents()
+    time.sleep(0.01)
+from dopeiptv.i18n import tr
+assert asked and asked[0][0] == tr("srv_allow_title", code=got["code"]), asked
+assert asked[0][1]["default_yes"] is False and asked[0][1]["no"] == tr("srv_deny")
+req = urllib.request.Request(f"http://127.0.0.1:{port}/api/page/wait",
+                             headers={"X-Dopeiptv-Request": got["request"]})
+status, headers, body = fetch(req)
+assert json.loads(body)["state"] == "allowed" and "dopeiptv_page=" in headers["Set-Cookie"]
 status, _h, body = fetch(f"http://127.0.0.1:{port}/api/settings?token=" + str(s.value("nerd_server_admin_token")))
 assert json.loads(body)["port"] == port
 # The playlist's token, which every TV and player holds, opens no settings.

@@ -3622,5 +3622,17 @@
   "srv_pair_left": "{time} geçerli",
   "srv_pair_elsewhere": "Kod yalnızca bu sayfa sunucunun kendi bilgisayarında localhost (127.0.0.1) üzerinden açıldığında gösterilir: bu sayfa şifresiz http'dir ve kodu yolda okuyan biri cihazın yerine eşleşebilir. O bilgisayarda şunu çalıştırın:",
   "srv_pair_profile": "Çocuk profili",
-  "srv_pair_no_kids": "Henüz çocuk profili yok - bir çocuğun cihazı bunlardan birine aittir: dopeIPTV'de Ayarlar › Profiller altında oluşturun."
+  "srv_pair_no_kids": "Henüz çocuk profili yok - bir çocuğun cihazı bunlardan birine aittir: dopeIPTV'de Ayarlar › Profiller altında oluşturun.",
+  "srv_ask_title": "Bu tarayıcıya izin ver",
+  "srv_ask_code": "Sunucunun bilgisayarında, bu kodu gösteren tarayıcıya izin verin:",
+  "srv_ask_how": "dopeIPTV orada Tarayıcıda aç'tan sonra kendiliğinden sorar (Ayarlar › Nerd › Kumanda ve otomasyon). Penceresi olmadan, o bilgisayarda şunu çalıştırın:",
+  "srv_ask_gone": "Bu tarayıcıya izin verilmedi ya da kodunun süresi doldu.",
+  "srv_ask_busy": "İzin bekleyen çok fazla tarayıcı var. Bir dakika sonra yeniden deneyin.",
+  "srv_ask_again": "Yeniden iste",
+  "srv_allow_title": "{code} kodunu gösteren tarayıcıya izin verilsin mi?",
+  "srv_allow_text": "{where} adresindeki bir tarayıcı, sunucunun neyi paylaştığının değiştirildiği sunucu sayfasını açmak istiyor. Yalnızca sizinse ve bu kodu gösteriyorsa izin verin.",
+  "srv_allow": "İzin ver",
+  "srv_deny": "Reddet",
+  "srv_allow_card": "{where} adresindeki bir tarayıcı sunucunun sayfasını açmak istiyor.",
+  "srv_allow_review": "İncele…"
 }

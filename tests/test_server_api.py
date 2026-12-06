@@ -819,6 +819,8 @@ def test_in_a_container_the_page_names_dopeiptvctl_through_docker_exec(served, m
                         or (p not in hs.CONTAINER_MARKS and real(p)))
     assert hs.in_container()
     assert hs.ctl_command("pair new") == "docker exec dopeiptv dopeiptvctl pair new"
+    assert hs.ctl_command("page") == "docker exec -it dopeiptv dopeiptvctl page", \
+        "page asks y/N: a terminal for it"
     monkeypatch.setattr(hs, "_loopback", lambda _w: False)
     status, state = _page(home, "GET")
     assert status == 200 and not state["here"] and "code" not in state
@@ -933,144 +935,232 @@ def test_the_hosts_hand_over_the_categories_own_names():
     assert _ServerMixin._server_do(win, "names", {"pid": "p1"}) == {"1": "XXX late"}
 
 
-# -- the page's one-time link -----------------------------------------------------------------
+# -- the page: a browser allowed by the person ---------------------------------------------------
 
-def _ask(home, path, headers=None, method="GET"):
-    """One request to the server's plain http port, a redirect not
-    followed: (status, headers, body)."""
+def _ask(home, path, headers=None, method="GET", body=None):
+    """One request to the server's plain http port: (status, headers, body)."""
     conn = http.client.HTTPConnection("127.0.0.1", home.port, timeout=10)
     try:
-        conn.request(method, path, headers=dict(headers or {}))
+        conn.request(method, path, body=body, headers=dict(headers or {}))
         r = conn.getresponse()
         return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
     finally:
         conn.close()
 
 
-def _cookie_of(home, link):
-    status, h, _b = _ask(home, link.split(f":{home.port}", 1)[1])
-    assert status == 303 and h["location"] == "/", (status, h)
-    return h["set-cookie"].split(";", 1)[0]
+def _browser_asks(home, headers=None):
+    status, _h, body = _ask(home, "/api/page/ask", {"Content-Type": "application/json",
+                                                     **(headers or {})}, "POST", b"{}")
+    return status, json.loads(body) if body else None
 
 
-def test_a_one_time_link_opens_the_page_once_for_a_session_cookie(served, caplog):
+def _allowed(home):
+    """A browser that asked and was allowed: the headers its page then sends."""
+    status, asked = _browser_asks(home)
+    assert status == 200, status
+    assert home.page_keys.decide(asked["code"], True)
+    status, h, body = _ask(home, "/api/page/wait", {hs.REQUEST_HEADER: asked["request"]})
+    assert status == 200 and json.loads(body)["state"] == "allowed"
+    return {"Cookie": h["set-cookie"].split(";", 1)[0]}
+
+
+def test_the_page_opens_with_no_secret_and_a_browser_is_allowed_by_its_code(served, caplog):
     home, _api, _host, _s = served
     caplog.set_level("DEBUG")
-    link = home.page_link()
-    assert link.startswith(f"http://127.0.0.1:{home.port}/?link=") and ADMIN not in link
-    code = link.rsplit("=", 1)[1]
-    assert len(code) == 32
-    status, h, _b = _ask(home, f"/?link={code}", method="HEAD")
-    assert status == 200 and "set-cookie" not in h, "a link's preview spends nothing"
-    status, h, _b = _ask(home, f"/?link={code}")
-    assert status == 303 and h["location"] == "/"
-    attrs = [a.strip() for a in h["set-cookie"].split(";")]
-    name, value = attrs[0].split("=", 1)
-    assert name == hs.COOKIE and len(value) == 43
-    assert {"Path=/", "HttpOnly", "SameSite=Strict", f"Max-Age={hs.SESSION_S}"} <= set(attrs)
-    assert not any(a.lower() == "secure" for a in attrs), "plain http: a Secure one never comes back"
-    cookie = {"Cookie": attrs[0]}
-    status, h, body = _ask(home, "/", cookie)
-    assert status == 200 and b"<html" in body and "script-src" in h["content-security-policy"]
-    status, _h, body = _ask(home, "/api/pair", cookie)
+    status, h, page = _ask(home, "/")
+    assert status == 200 and b"<html" in page and "script-src" in h["content-security-policy"]
+    assert ADMIN.encode() not in page and TOKEN.encode() not in page, "no secret in the page"
+    assert _ask(home, "/api/status")[0] == 401
+    status, asked = _browser_asks(home)
+    assert status == 200 and asked["seconds"] == hs.ASK_S and "page" in asked["command"]
+    code, request = asked["code"], asked["request"]
+    assert len(code) == hs.CODE_LEN and set(code) <= set(hs.CODE_ALPHABET)
+    assert not set(code) & set("01OIL"), "no look-alikes"
+    assert len(request) == 32
+    wait = {hs.REQUEST_HEADER: request}
+    status, _h, body = _ask(home, "/api/page/wait", wait)
+    assert status == 200 and json.loads(body) == {"state": "waiting"}
+    assert _ask(home, "/api/status", wait)[0] == 401, "a request is no session"
+    assert [(a.code, a.who) for a in home.page_keys.pending()] == [(code, "127.0.0.1")]
+    assert home.page_keys.decide(code, True)
+    assert home.page_keys.pending() == [], "allowed: no longer waiting to be"
+    status, h, body = _ask(home, "/api/page/wait", wait)
+    assert status == 200 and json.loads(body)["state"] == "allowed"
+    session = h["set-cookie"].split(";", 1)[0]
+    status, _h, body = _ask(home, "/api/pair", {"Cookie": session})
     assert status == 200 and json.loads(body)["here"] is True
-    # Spent: the same link again opens nothing, and no cookie is the page's.
-    assert _ask(home, f"/?link={code}")[0] == 401
-    assert _ask(home, "/")[0] == 401
-    assert _ask(home, "/api/pair", {"Cookie": f"{hs.COOKIE}={'A' * 43}"})[0] == 401
-    # The page's cookie opens the page and its api alone: never the playlist,
-    # the guide or a stream, which take the playlist's token.
-    assert _ask(home, "/playlist.m3u", cookie)[0] == 401
-    assert _ask(home, "/xmltv.xml", cookie)[0] == 401
-    # The admin token, typed or bookmarked, still opens it.
-    assert _ask(home, f"/?token={ADMIN}")[0] == 200
-    assert code not in caplog.text and value not in caplog.text
+    assert _ask(home, "/api/page/wait", wait)[0] == 410, "its request is spent"
+    # The session opens the page's api/ alone: never the playlist, the guide
+    # or a stream, which take the playlist's token.
+    assert _ask(home, "/playlist.m3u", {"Cookie": session})[0] == 401
+    assert _ask(home, "/xmltv.xml", {"Cookie": session})[0] == 401
+    text = caplog.text
+    assert "asks to open the page" in text
+    assert code not in text and request not in text and session.split("=", 1)[1] not in text
 
 
-def test_a_link_runs_out_after_its_minute_and_a_session_after_its_own(served):
+def test_a_denied_or_run_out_browser_is_gone(served):
     home, _api, _host, _s = served
     now = [1000.0]
     home.page_keys = hs.PageKeys(clock=lambda: now[0])
-    late = home.page_link()
-    now[0] += hs.LINK_S + 1
-    assert _ask(home, late.split(f":{home.port}", 1)[1])[0] == 401, "a minute, no more"
-    cookie = {"Cookie": _cookie_of(home, home.page_link())}
-    now[0] += hs.SESSION_S - 1
-    assert _ask(home, "/api/pair", cookie)[0] == 200
-    now[0] += 2
-    assert _ask(home, "/api/pair", cookie)[0] == 401, "the session has run out"
-    # A link is 24 bytes from secrets, a session 32: two are never alike.
-    assert len({home.page_keys.link() for _ in range(50)}) == 50
-    assert len(home.page_keys._links) == hs.LINKS_MAX, "unspent links kept few"
+    keys = home.page_keys
+    request, code = keys.ask("192.168.1.20")
+    assert keys.decide(code, False)
+    assert keys.wait(request) is None and keys.pending() == []
+    assert not keys.decide(code, True), "a denied one is gone"
+    request, code = keys.ask("192.168.1.20")
+    now[0] += hs.ASK_S + 1
+    assert keys.wait(request) is None and keys.pending() == [] and not keys.decide(code, True)
+    request, code = keys.ask("192.168.1.20")
+    assert keys.decide(code, True)
+    now[0] += hs.ASK_S + hs.GRANT_S + 1
+    assert keys.wait(request) is None, "an allowed one not taken in time is gone too"
+    request, code = keys.ask("192.168.1.20")
+    keys.decide(code, True)
+    session = keys.wait(request)
+    assert keys.session_ok(session)
+    now[0] += hs.SESSION_S + 1
+    assert not keys.session_ok(session), "a session for twelve hours, no more"
+
+
+def test_asks_are_few_one_per_address_and_paced(served, monkeypatch):
+    home, _api, _host, _s = served
+    keys = home.page_keys
+    first, _c = keys.ask("192.168.1.20")
+    second, _c = keys.ask("192.168.1.20")
+    assert keys.wait(first) is None and keys.wait(second) == "", "one at a time per address"
+    for i in range(hs.ASKS_MAX - 1):
+        assert keys.ask(f"192.168.1.{30 + i}") is not None
+    assert keys.ask("192.168.1.99") is None, "a few at most"
+    codes = [a.code for a in keys.pending()]
+    assert len(codes) == hs.ASKS_MAX and len(set(codes)) == len(codes)
+    assert _browser_asks(home)[0] == 503
+    home.page_keys = hs.PageKeys()
+    home.ask_rate = hs.RateLimiter(rate=hs.ASK_RATE, burst=hs.ASK_BURST)
+    statuses = [_browser_asks(home)[0] for _ in range(int(hs.ASK_BURST) + 1)]
+    assert statuses[:-1] == [200] * int(hs.ASK_BURST) and statuses[-1] == 429, statuses
 
 
 @pytest.mark.parametrize("extra, refused", [
-    ({"Host": "evil.example.com"}, 421),
-    ({"Origin": "http://evil.example"}, 403),
-    ({"Sec-Fetch-Site": "cross-site"}, 403),
-    ({"Sec-Fetch-Site": "same-site"}, 403),
+    ({"Host": "evil.example.com"}, (401, 403, 421)),
+    ({"Origin": "http://evil.example"}, (401, 403)),
+    ({"Sec-Fetch-Site": "cross-site"}, (401, 403)),
+    ({"Sec-Fetch-Site": "same-site"}, (401, 403)),
 ])
-def test_the_cookie_holds_only_under_a_home_name_and_never_for_a_web_page(served, extra, refused):
-    """A browser sends a cookie by itself: a rebinding page's name or a web
-    page of another site gets nothing with it - nor spends a link."""
+def test_asking_and_the_session_hold_only_under_a_home_name_never_for_a_web_page(served, extra,
+                                                                                 refused):
+    """A rebinding page's name or a web page of another site neither asks,
+    nor looks again, nor gets anything with a session."""
     home, _api, _host, _s = served
-    cookie = {"Cookie": _cookie_of(home, home.page_link())}
-    status = _ask(home, "/api/pair", {**cookie, **extra})[0]
-    assert status in (refused, 401), status
-    assert _ask(home, "/api/pair", cookie)[0] == 200, "the session itself still good"
-    code = home.page_link().rsplit("=", 1)[1]
-    assert _ask(home, f"/?link={code}", extra)[0] != 303
-    assert _ask(home, f"/?link={code}")[0] == 303, "not spent by the refused try"
+    session = _allowed(home)
+    assert _ask(home, "/api/pair", {**session, **extra})[0] in refused
+    assert _ask(home, "/api/pair", session)[0] == 200, "the session itself still good"
+    assert _browser_asks(home, extra)[0] == 403
+    request, code = home.page_keys.ask("127.0.0.1")
+    home.page_keys.decide(code, True)
+    assert _ask(home, "/api/page/wait", {hs.REQUEST_HEADER: request, **extra})[0] == 403
+    assert _ask(home, "/api/page/wait", {hs.REQUEST_HEADER: request})[0] == 200, "not spent"
 
 
-def test_the_page_s_own_requests_go_with_its_cookie():
-    from dopeiptv.core import server_page
-    html = server_page.render({"bg": "#101010"}, {"bg": "#ffffff"}, {})[0].decode()
-    assert 'credentials: "same-origin"' in html
-    assert 'if (token) opts.headers["X-Dopeiptv-Token"] = token;' in html
+def test_the_admin_token_typed_still_opens_the_page(served):
+    home, _api, _host, _s = served
+    assert _ask(home, "/api/pair", {"X-Dopeiptv-Token": ADMIN})[0] == 200
+    assert _ask(home, f"/api/pair?token={ADMIN}")[0] == 200
+    assert _ask(home, "/api/pair", {"X-Dopeiptv-Token": TOKEN})[0] == 401
 
 
-def test_dopeiptvctl_page_asks_the_api_for_a_link(served, monkeypatch):
+def test_the_window_asks_allow_or_deny_deny_the_default(served, monkeypatch):
+    """The window's question: "Allow the browser that shows 7K3F?" through
+    ui/message_box.py, Deny the default and Escape's; never in a kids
+    profile; a browser that asks while the person did not open the page
+    from here is a card that asks on a click."""
+    import types
+
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui import message_box, mw_server
+    home, _api, _host, _s = served
+    asked, cards = [], []
+
+    def confirm(parent, title, text, **kw):
+        asked.append((title, text, kw))
+        return answer[0]
+    monkeypatch.setattr(message_box, "confirm", confirm)
+    answer = [True]
+    win = types.SimpleNamespace(_home=home, _page_asking=False, _page_armed=0.0,
+                                _profile_kids=lambda: False,
+                                _show_action_toast=lambda *a, **k: cards.append((a, k)))
+    for name in ("_server_page_asked", "_server_page_review"):
+        setattr(win, name, types.MethodType(getattr(mw_server._ServerMixin, name), win))
+    request, code = home.page_keys.ask("192.168.1.20")
+    win._server_page_asked()
+    assert asked == [] and len(cards) == 1, "not opened from here: a card, nothing modal"
+    assert "192.168.1.20" in cards[0][0][0] and code not in cards[0][0][0]
+    import time
+    win._page_armed = time.monotonic() + 60
+    win._server_page_asked()
+    title, text, kw = asked[0]
+    assert title == tr("srv_allow_title", code=code) and "192.168.1.20" in text
+    assert kw == {"default_yes": False, "yes": tr("srv_allow"), "no": tr("srv_deny")}
+    assert home.page_keys.wait(request), "allowed: its session"
+    answer[0] = False
+    request, code = home.page_keys.ask("127.0.0.1")
+    win._server_page_review()
+    assert "localhost (127.0.0.1)" in asked[-1][1]
+    assert home.page_keys.wait(request) is None, "denied: gone"
+    request, code = home.page_keys.ask("192.168.1.21")
+    win._profile_kids = lambda: True
+    before = len(asked)
+    win._server_page_review()
+    win._page_armed = time.monotonic() + 60
+    win._server_page_asked()
+    assert len(asked) == before and home.page_keys.wait(request) == "", "never a kids profile"
+
+
+def test_dopeiptvctl_s_api_lists_and_answers_the_waiting_browsers(served, monkeypatch):
     home, api, _host, _s = served
     doc = json.loads(open(os.path.join(api.folder, sa.LOCAL_FILE), encoding="utf-8").read())
     local = Client(api, doc["token"])
-    status, _h, made = local.call("POST", "/api/v1/page_link")
-    assert status == 200 and made["seconds"] == 60
-    assert made["links"] == [f"http://127.0.0.1:{home.port}/?link=" + made["links"][0][-32:]]
-    assert ADMIN not in json.dumps(made)
-    assert _cookie_of(home, made["links"][0]).startswith(hs.COOKIE + "=")
-    assert local.call("GET", "/api/v1/page_link")[0] == 405
+    request, code = home.page_keys.ask("192.168.1.20")
+    status, _h, got = local.call("GET", "/api/v1/page_requests")
+    assert status == 200 and got["items"] == [{"code": code, "from": "192.168.1.20",
+                                               "seconds": got["items"][0]["seconds"]}]
+    assert got["page"] == [f"http://127.0.0.1:{home.port}/"]
+    assert ADMIN not in json.dumps(got)
+    assert local.call("POST", "/api/v1/page_requests", {"code": code})[0] == 422
+    assert local.call("POST", "/api/v1/page_requests", {"code": "ZZZZ", "allow": True})[0] == 404
+    status, _h, got = local.call("POST", "/api/v1/page_requests", {"code": code, "allow": True})
+    assert status == 200 and got == {"allowed": True} and home.page_keys.wait(request)
     admin, _d = _pair(api, "admin")
-    assert Client(api, admin).call("POST", "/api/v1/page_link")[0] == 403, \
+    assert Client(api, admin).call("GET", "/api/v1/page_requests")[0] == 403, \
         "a paired device, admin or not, never: only dopeiptvctl on this computer"
-    # On the network too where the page is: its address there, the same code.
     monkeypatch.setattr(home, "bind", "0.0.0.0")
     import dopeiptv.core.remote_api as ra
     monkeypatch.setattr(ra, "lan_addresses", lambda: ["192.168.1.20"])
-    made = local.call("POST", "/api/v1/page_link")[2]
-    assert [x.split("/?")[0] for x in made["links"]] == [f"http://127.0.0.1:{home.port}",
-                                                          f"http://192.168.1.20:{home.port}"]
-    assert len({x[-32:] for x in made["links"]}) == 1
+    got = local.call("GET", "/api/v1/page_requests")[2]
+    assert got["page"] == [f"http://127.0.0.1:{home.port}/", f"http://192.168.1.20:{home.port}/"]
 
 
 def test_a_cookie_is_read_as_from_outside():
     assert hs.cookie_value("a=1; dopeiptv_page=xyz; b=2") == "xyz"
-    assert hs.cookie_value('dopeiptv_page="xyz"') == "xyz"
     assert hs.cookie_value("dopeiptv_pagex=1; xdopeiptv_page=2") == ""
     assert hs.cookie_value(None) == "" and hs.cookie_value("") == ""
     assert hs.cookie_value("a=1;" * 40 + "dopeiptv_page=late") == "", "32 cookies, no more"
-    assert hs.cookie_value("x" * 5000 + "; dopeiptv_page=far") == "", "4 KiB, no more"
     keys = hs.PageKeys()
-    assert keys.trade("") is None and keys.trade(None) is None and keys.trade("a" * 32) is None
+    assert keys.wait("") is None and keys.wait(None) is None and keys.wait("a" * 32) is None
     assert keys.session_ok("") is False and keys.session_ok(["x"]) is False
+    assert keys.decide(None, True) is False and keys.decide("ABCDE", True) is False
 
 
-def test_the_server_s_terminal_and_log_hand_no_admin_token():
-    """The log says where the page is and the command for a link; neither
-    the admin token nor a link's code is in it."""
+def test_nothing_secret_goes_on_a_command_line_or_in_the_log():
+    """The window opens the bare address; the server's log and terminal say
+    the address and the command that allows a browser - no token, no code."""
     import inspect
 
     from dopeiptv import headless
+    from dopeiptv.ui import mw_server, nerd_settings
     src = inspect.getsource(headless.main)
-    assert 'addresses(server.base())["page"]' not in src
-    assert "server.page_link(base)" in src and 'ctl_command("page")' in src
+    assert "page_link" not in src and '"page"]' not in src and "admin" not in src.lower()
+    opener = inspect.getsource(mw_server._ServerMixin._server_open_page)
+    assert 'open_url(f"http://127.0.0.1:{srv.port}/")' in opener
+    assert "token" not in inspect.getsource(nerd_settings._server_card).split("def open_page")[1] \
+        .split("open_btn.clicked")[0]

@@ -3622,5 +3622,17 @@
   "srv_pair_left": "Važi još {time}",
   "srv_pair_elsewhere": "Kod se prikazuje samo na ovoj stranici otvorenoj preko localhosta (127.0.0.1) na računaru samog servera: ova stranica je nešifrovani http, a neko ko bi usput pročitao kod mogao bi da se upari umesto uređaja. Na tom računaru pokrenite ovo:",
   "srv_pair_profile": "Dečji profil",
-  "srv_pair_no_kids": "Još nema dečjeg profila - dečji uređaj pripada jednom: napravite ga u dopeIPTV-u pod Podešavanja › Profili."
+  "srv_pair_no_kids": "Još nema dečjeg profila - dečji uređaj pripada jednom: napravite ga u dopeIPTV-u pod Podešavanja › Profili.",
+  "srv_ask_title": "Dozvoli ovaj pregledač",
+  "srv_ask_code": "Na računaru servera dozvolite pregledač koji prikazuje ovaj kod:",
+  "srv_ask_how": "dopeIPTV tamo sam pita posle Otvori u pregledaču (Podešavanja › Nerd › Upravljanje i automatika). Bez njegovog prozora pokrenite ovo na tom računaru:",
+  "srv_ask_gone": "Ovaj pregledač nije dozvoljen ili je njegov kod istekao.",
+  "srv_ask_busy": "Previše pregledača čeka dozvolu. Pokušajte ponovo za minut.",
+  "srv_ask_again": "Zatraži ponovo",
+  "srv_allow_title": "Dozvoliti pregledač koji prikazuje {code}?",
+  "srv_allow_text": "Pregledač na {where} traži da otvori stranicu servera, na kojoj se menja šta server deli. Dozvolite ga samo ako je vaš i prikazuje ovaj kod.",
+  "srv_allow": "Dozvoli",
+  "srv_deny": "Odbij",
+  "srv_allow_card": "Pregledač na {where} traži da otvori stranicu servera.",
+  "srv_allow_review": "Pregledaj…"
 }

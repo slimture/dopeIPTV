@@ -67,25 +67,40 @@ def test_pair_new_makes_a_code_a_device_pairs_with(served):  # noqa: F811
     assert sp.raw_code(made["code"])
 
 
-def test_page_prints_a_one_time_link_and_never_the_admin_token(served):  # noqa: F811
-    """``dopeiptvctl page``: a link to the server's page, good once and for
-    a minute, asked of the API by this computer's credential - the admin
-    token neither printed, nor taken, nor sent."""
-    from tests.test_server_api import ADMIN, _ask
+def test_page_asks_y_or_n_for_each_browser_that_waits(served, monkeypatch):  # noqa: F811
+    """``dopeiptvctl page``: each browser waiting to open the server's page,
+    by its address and the code it shows, allowed on y alone - No by
+    default and when nothing can be read; none waiting, the page's address
+    and a wait for one."""
     home, api, _host, _s = served
-    code, out, err = _run(api, "page")
-    assert code == 0, err
-    assert "works once, within 1 min" in out and ADMIN not in out
-    link = out.splitlines()[1].split(": ", 1)[1]
-    assert link.startswith(f"http://127.0.0.1:{home.port}/?link=")
-    status, h, _b = _ask(home, link.split(f":{home.port}", 1)[1])
-    assert status == 303 and h["set-cookie"].startswith("dopeiptv_page=")
-    code, out, _e = _run(api, "--json", "page")
-    assert code == 0 and json.loads(out)["seconds"] == 60
-    # An answer that is not the page's own links prints nothing of it.
-    with pytest.raises(ctl.CtlError):
-        ctl.show_page_links({"links": ["javascript:alert(1)", "http://x/?link=\x1b[2J"]},
-                            io.StringIO())
+    request, code = home.page_keys.ask("192.168.1.20")
+    out, err = io.StringIO(), io.StringIO()
+    rc = ctl.main(["page"], folder=api.folder, out=out, err=err, inp=io.StringIO("y\n"))
+    assert rc == 0, err.getvalue()
+    assert f"Allow the browser at 192.168.1.20 that shows {code}? [y/N]" in out.getvalue()
+    assert "Allowed" in out.getvalue() and home.page_keys.wait(request)
+    for answer in ("\n", "no\n", ""):
+        request, code = home.page_keys.ask("192.168.1.20")
+        out = io.StringIO()
+        assert ctl.main(["page"], folder=api.folder, out=out, err=err,
+                        inp=io.StringIO(answer)) == 0
+        assert "Denied" in out.getvalue() and home.page_keys.wait(request) is None
+    request, code = home.page_keys.ask("127.0.0.1")
+    out = io.StringIO()
+    ctl.main(["page"], folder=api.folder, out=out, err=err, inp=io.StringIO("y\n"))
+    assert "localhost (127.0.0.1)" in out.getvalue()
+    # None waiting: where the page is, then a wait for one - here cut short.
+    monkeypatch.setattr(ctl, "PAGE_WAIT_S", 0.2)
+    monkeypatch.setattr(ctl, "PAGE_LOOK_S", 0.05)
+    out, err = io.StringIO(), io.StringIO()
+    assert ctl.main(["page"], folder=api.folder, out=out, err=err, inp=io.StringIO("y\n")) == 1
+    assert f"http://127.0.0.1:{home.port}/" in out.getvalue()
+    assert "No browser asked within 2 minutes" in err.getvalue()
+    code_, out_, _e = _run(api, "--json", "page")
+    assert code_ == 0 and json.loads(out_)["items"] == []
+    # An answer of another shape asks about nothing.
+    assert ctl.page_requests({"items": [{"code": "x\x1b[2J", "from": "a"}, {"code": True}]}) == []
+    assert ctl.page_addresses({"page": ["javascript:alert(1)", True]}) == []
 
 
 def test_devices_are_listed_and_revoked(served):  # noqa: F811

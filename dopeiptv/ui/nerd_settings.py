@@ -196,8 +196,9 @@ class _Ctx:
     in_use: Callable[[Callable[[list[tuple[str, str]]], None]], None] | None = None
     analysis: Callable[[], None] | None = None
     server: Callable[[], dict] | None = None
-    #: A one-time link to the running server's page (ui/mw_server.py).
-    server_link: Callable[[], str | None] | None = None
+    #: Opens the running server's page, its browser then asked about
+    #: (ui/mw_server.py); False while it does not run.
+    server_open: Callable[[], bool] | None = None
     #: Every check line made, started once Nerd is on and the window shows.
     lines: list[CheckLine] = field(default_factory=list)
     #: Nerd's switch, on Status (Remote and automation asks it).
@@ -247,7 +248,7 @@ def build(page: SettingsPage, settings: Any, parent: QWidget,
           in_use: Callable[[Callable[[list[tuple[str, str]]], None]], None] | None = None,
           analysis: Callable[[], None] | None = None,
           server: Callable[[], dict] | None = None,
-          server_link: Callable[[], str | None] | None = None,
+          server_open: Callable[[], bool] | None = None,
           ) -> Callable[[Callable[[str, Any], None]], None]:
     """*page* is Nerd's own, Status: the switch, what is in Nerd, how it
     works. *pages* ("net", "boxes", "player", "serve", "diag") take the
@@ -275,7 +276,7 @@ def build(page: SettingsPage, settings: Any, parent: QWidget,
                boxes=boxes, edit=edit, add=add, channels=channels, rec_dir=rec_dir,
                playlists=playlists, remote=remote, health_store=health_store,
                numbers=numbers, in_use=in_use, analysis=analysis, server=server,
-               server_link=server_link)
+               server_open=server_open)
     lines = ctx.lines
 
     # -- Nerd's own page: the switch, then how it works -------------------------
@@ -894,7 +895,7 @@ def _build_serve(ctx: _Ctx) -> _Serve:
     server mode, webhooks and MQTT. Its values() and the port it is on."""
     n, at, val, check, lines = ctx.n, ctx.at, ctx.val, ctx.check, ctx.lines
     settings, switch, playlists = ctx.settings, ctx.switch, ctx.playlists
-    remote, server, server_link = ctx.remote, ctx.server, ctx.server_link
+    remote, server, server_open = ctx.remote, ctx.server, ctx.server_open
     # -- remote control and sharing --------------------------------------------------------
     from ..core import remote_api
     c = at("serve").card(tr("nerd_card_remote"))
@@ -1011,7 +1012,7 @@ def _build_serve(ctx: _Ctx) -> _Serve:
     c.note(tr("nerd_applies_remote"))
 
     # -- server mode: dopeIPTV as the home's server ----------------------------------------
-    server_values = _server_card(at("serve"), n, settings, lines, playlists, server, server_link)
+    server_values = _server_card(at("serve"), n, settings, lines, playlists, server, server_open)
     server_on = server_values.switch  # type: ignore[attr-defined]
 
     # -- events pushed out: webhooks and MQTT ------------------------------------------------
@@ -1215,12 +1216,12 @@ def _build_diag(ctx: _Ctx) -> Callable[[], dict[str, str]]:
 def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[CheckLine],
                  playlists: Callable[[], tuple[list[dict], str | None]] | None,
                  state: Callable[[], dict] | None,
-                 link: Callable[[], str | None] | None = None) -> Callable[[], dict[str, str]]:
+                 opener: Callable[[], bool] | None = None) -> Callable[[], dict[str, str]]:
     """Server mode (services/home_server.py): the switch, channels at once,
     the port, the sources served, the addresses and how it stands. Returns
     what the card holds, as the settings it is stored as. Its page opens
-    by *link*, a one-time link of the running server's (never the admin
-    token in the browser's command line)."""
+    by *opener* with no secret in its address - the browser then asked
+    about in the window (never the admin token on a command line)."""
     import json
 
     from ..services import home_server as hs
@@ -1322,14 +1323,10 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
         flash(btn, "✓ " + tr("problem_copied"))
 
     def open_page() -> None:
-        # A one-time link (services/home_server.PageKeys): good once, for a
-        # minute, traded by the page for a session cookie - the admin token
-        # never on the browser's command line. None: the server is not up.
-        from ..core.xdg import open_url
-        url = link() if link is not None else None
-        if url:
-            open_url(url)
-        else:
+        # Its bare address (services/home_server.PageKeys): the browser asks
+        # to be allowed and the window asks the person - nothing secret on
+        # the browser's command line. False: the server is not up.
+        if opener is None or not opener():
             flash(open_btn, tr("nerd_ck_server_off"))
     open_btn.clicked.connect(lambda _c=False: open_page())
     def tuner_address() -> str:

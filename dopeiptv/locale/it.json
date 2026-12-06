@@ -3622,5 +3622,17 @@
   "srv_pair_left": "Valido per {time}",
   "srv_pair_elsewhere": "Il codice viene mostrato solo su questa pagina aperta tramite localhost (127.0.0.1) sul computer stesso del server: questa pagina è http non cifrato, e chi leggesse il codice lungo la strada potrebbe associarsi al posto del dispositivo. Su quel computer esegui questo:",
   "srv_pair_profile": "Profilo bambino",
-  "srv_pair_no_kids": "Ancora nessun profilo bambino - il dispositivo di un bambino appartiene a uno: crealo in dopeIPTV in Impostazioni › Profili."
+  "srv_pair_no_kids": "Ancora nessun profilo bambino - il dispositivo di un bambino appartiene a uno: crealo in dopeIPTV in Impostazioni › Profili.",
+  "srv_ask_title": "Consenti questo browser",
+  "srv_ask_code": "Sul computer del server, consenti il browser che mostra questo codice:",
+  "srv_ask_how": "Lì dopeIPTV lo chiede da solo dopo Apri nel browser (Impostazioni › Nerd › Controllo e automazione). Senza la sua finestra, esegui questo su quel computer:",
+  "srv_ask_gone": "Questo browser non è stato consentito, oppure il suo codice è scaduto.",
+  "srv_ask_busy": "Troppi browser aspettano di essere consentiti. Riprova tra un minuto.",
+  "srv_ask_again": "Chiedi di nuovo",
+  "srv_allow_title": "Consentire il browser che mostra {code}?",
+  "srv_allow_text": "Un browser a {where} chiede di aprire la pagina del server, dove si cambia ciò che il server condivide. Consentilo solo se è tuo e mostra questo codice.",
+  "srv_allow": "Consenti",
+  "srv_deny": "Nega",
+  "srv_allow_card": "Un browser a {where} chiede di aprire la pagina del server.",
+  "srv_allow_review": "Esamina…"
 }

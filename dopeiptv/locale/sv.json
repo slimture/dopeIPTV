@@ -3622,5 +3622,17 @@
   "srv_pair_left": "Gäller i {time}",
   "srv_pair_elsewhere": "En kod visas bara på den här sidan när den är öppnad via localhost (127.0.0.1) på serverns egen dator: sidan är okrypterad http, och den som läser en kod på vägen skulle kunna para sig i enhetens ställe. Kör det här på den datorn:",
   "srv_pair_profile": "Barnprofil",
-  "srv_pair_no_kids": "Ingen barnprofil än – ett barns enhet hör till en: skapa den i dopeIPTV under Inställningar › Profiler."
+  "srv_pair_no_kids": "Ingen barnprofil än – ett barns enhet hör till en: skapa den i dopeIPTV under Inställningar › Profiler.",
+  "srv_ask_title": "Tillåt den här webbläsaren",
+  "srv_ask_code": "Tillåt webbläsaren som visar den här koden på serverns dator:",
+  "srv_ask_how": "dopeIPTV frågar där av sig självt efter Öppna i webbläsaren (Inställningar › Nerd › Fjärr och automation). Utan dess fönster kör du det här på den datorn:",
+  "srv_ask_gone": "Den här webbläsaren tilläts inte, eller så gick dess kod ut.",
+  "srv_ask_busy": "För många webbläsare väntar på att bli tillåtna. Försök igen om en minut.",
+  "srv_ask_again": "Fråga igen",
+  "srv_allow_title": "Tillåta webbläsaren som visar {code}?",
+  "srv_allow_text": "En webbläsare på {where} vill öppna serverns sida, där det ändras vad servern delar. Tillåt den bara om den är din och visar den här koden.",
+  "srv_allow": "Tillåt",
+  "srv_deny": "Neka",
+  "srv_allow_card": "En webbläsare på {where} vill öppna serverns sida.",
+  "srv_allow_review": "Granska…"
 }

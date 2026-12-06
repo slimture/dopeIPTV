@@ -1,7 +1,8 @@
 """``dopeiptvctl``: the home server's API (services/server_api.py) from a
 terminal on the server's own computer - ``status``, ``devices`` (``list``,
-``revoke ID``) and ``pair new`` (docs/design/server-api.md, sections 13.2
-and 17). Installed beside ``dopeiptv`` as a command of its own, and run by
+``revoke ID``), ``pair new`` (docs/design/server-api.md, sections 13.2
+and 17) and ``page``: a browser that asks to open the server's page, shown
+by the code it shows and allowed on y alone. Installed beside ``dopeiptv`` as a command of its own, and run by
 the app itself as ``dopeiptv --ctl ...`` where there is no such command (an
 AppImage, the Flatpak, a frozen build; ``docker exec dopeiptv dopeiptvctl``
 in the image).
@@ -312,7 +313,7 @@ def _parser() -> argparse.ArgumentParser:
                                                           "nothing for adults, no recordings")
     pair.add_argument("--profile", metavar="NAME",
                       help="the kids profile a child's device belongs to (its name)")
-    sub.add_parser("page", help="a one-time link to the server's page in a browser")
+    sub.add_parser("page", help="allow a browser that asks to open the server's page")
     return p
 
 
@@ -336,7 +337,8 @@ def _kids_profile(cred: Credential, given: str) -> tuple[str, str]:
     return found[0]["id"], found[0]["name"]
 
 
-def run(args: argparse.Namespace, cred: Credential, out: IO[str]) -> int:
+def run(args: argparse.Namespace, cred: Credential, out: IO[str],
+        inp: IO[str] | None = None) -> int:
     if args.command == "status":
         st = _ok(*call(cred, "GET", "/api/v1/status"), 200)
         if args.json:
@@ -377,40 +379,94 @@ def run(args: argparse.Namespace, cred: Credential, out: IO[str]) -> int:
         else:
             show_pairing(made, cred, out, name)
     elif args.command == "page":
-        made = _ok(*call(cred, "POST", "/api/v1/page_link"), 200)
         if args.json:
-            out.write(json.dumps(made, indent=2) + "\n")
+            out.write(json.dumps(_ok(*call(cred, "GET", "/api/v1/page_requests"), 200),
+                                 indent=2) + "\n")
         else:
-            show_page_links(made, out)
+            return run_page(cred, out, inp)
     return 0
 
 
-_LINK = re.compile(r"http://[0-9A-Fa-f.:\[\]]{3,47}:[0-9]{1,5}/\?link=[A-Za-z0-9_-]{32}")
+_CODE = re.compile(r"[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4,6}")
+_PAGE = re.compile(r"http://[0-9A-Fa-f.:\[\]]{3,47}:[0-9]{1,5}/")
+#: How long ``page`` waits for a browser to ask, and how often it looks.
+PAGE_WAIT_S = 120.0
+PAGE_LOOK_S = 1.0
 
 
-def show_page_links(made: Any, out: IO[str]) -> None:
-    """``dopeiptvctl page``'s answer: a one-time link to the page, good once
-    and for its minute - only links of the page's own form printed."""
-    given = _dict(made).get("links")
-    links = [x for x in (given[:8] if isinstance(given, list) else [])
-             if isinstance(x, str) and _LINK.fullmatch(x)]
-    if not links:
-        raise CtlError("The server's answer does not read.")
-    secs = num.whole(_dict(made).get("seconds"), 60, lo=1, hi=3600)
-    out.write(f"The server's page - the link works once, within {_span(secs)}:\n")
-    out.write(f"  on this computer: {links[0]}\n")
-    for link in links[1:]:
-        out.write(f"  from the network: {link}\n")
+def page_requests(doc: Any) -> list[tuple[str, str]]:
+    """(code, address) of each browser an answer says waits - only a code
+    of the page's own form, at most 8, the address printable."""
+    out = []
+    for r in _rows(_dict(doc).get("items"))[:8]:
+        code, who = r.get("code"), r.get("from")
+        if isinstance(code, str) and _CODE.fullmatch(code):
+            out.append((code, _plain(who[:64]) if isinstance(who, str) else "?"))
+    return out
+
+
+def page_addresses(doc: Any) -> list[str]:
+    given = _dict(doc).get("page")
+    return [x for x in (given[:8] if isinstance(given, list) else [])
+            if isinstance(x, str) and _PAGE.fullmatch(x)]
+
+
+def run_page(cred: Credential, out: IO[str], inp: IO[str] | None,
+             clock: Any = None, sleep: Any = None) -> int:
+    """``dopeiptvctl page``: the browsers waiting to open the server's page,
+    each asked about here - allowed only on y (No by default, and when no
+    answer can be read). With none waiting, the page's address, and a wait
+    for one to ask (PAGE_WAIT_S)."""
+    import time
+    clock, sleep = clock or time.monotonic, sleep or time.sleep
+    doc = _ok(*call(cred, "GET", "/api/v1/page_requests"), 200)
+    waiting = page_requests(doc)
+    if not waiting:
+        out.write("No browser waits to be allowed. Open the server's page in a browser on the "
+                  "home network - it shows a code:\n")
+        for where in page_addresses(doc):
+            out.write(f"  {where}\n")
+        out.write("Waiting for it for 2 minutes (Ctrl+C to stop)...\n")
+        out.flush()
+        end = clock() + PAGE_WAIT_S
+        while not waiting and clock() < end:
+            sleep(PAGE_LOOK_S)
+            waiting = page_requests(_ok(*call(cred, "GET", "/api/v1/page_requests"), 200))
+        if not waiting:
+            raise CtlError("No browser asked within 2 minutes.", 1)
+    for code, who in waiting:
+        where = "localhost (127.0.0.1)" if who in ("127.0.0.1", "::1") else who
+        out.write(f"Allow the browser at {where} that shows {code}? [y/N] ")
+        out.flush()
+        try:
+            line = inp.readline(64) if inp is not None else ""
+        except (OSError, ValueError):
+            line = ""
+        allow = str(line).strip().lower() in ("y", "yes")
+        status, answer = call(cred, "POST", "/api/v1/page_requests",
+                              {"code": code, "allow": allow})
+        if status == 404:
+            out.write("Its code ran out meanwhile - nothing allowed.\n")
+            continue
+        _ok(status, answer, 200)
+        out.write("Allowed: that browser opens the server's page now.\n" if allow
+                  else "Denied: that browser opens nothing.\n")
+    return 0
 
 
 def main(argv: list[str] | None = None, folder: str | None = None,
-         out: IO[str] | None = None, err: IO[str] | None = None) -> int:
+         out: IO[str] | None = None, err: IO[str] | None = None,
+         inp: IO[str] | None = None) -> int:
     out = out or sys.stdout or open(os.devnull, "w")
     err = err or sys.stderr or out
+    inp = inp if inp is not None else sys.stdin
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
     try:
         where = folder or settings_folder()
-        return run(args, read_credential(where), out)
+        return run(args, read_credential(where), out, inp)
+    except KeyboardInterrupt:
+        out.write("\n")
+        return 130
     except CtlError as e:
         err.write(f"dopeiptvctl: {e}\n")
         return e.status

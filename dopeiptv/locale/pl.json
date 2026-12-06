@@ -3622,5 +3622,17 @@
   "srv_pair_left": "Ważny przez {time}",
   "srv_pair_elsewhere": "Kod jest pokazywany tylko na tej stronie otwartej przez localhost (127.0.0.1) na komputerze samego serwera: ta strona to nieszyfrowane http, a ktoś, kto odczyta kod po drodze, mógłby sparować się zamiast urządzenia. Na tamtym komputerze uruchom to:",
   "srv_pair_profile": "Profil dziecka",
-  "srv_pair_no_kids": "Nie ma jeszcze profilu dziecięcego - urządzenie dziecka należy do jednego z nich: utwórz go w dopeIPTV w Ustawienia › Profile."
+  "srv_pair_no_kids": "Nie ma jeszcze profilu dziecięcego - urządzenie dziecka należy do jednego z nich: utwórz go w dopeIPTV w Ustawienia › Profile.",
+  "srv_ask_title": "Zezwól tej przeglądarce",
+  "srv_ask_code": "Na komputerze serwera zezwól przeglądarce, która pokazuje ten kod:",
+  "srv_ask_how": "Tam dopeIPTV sam zapyta po Otwórz w przeglądarce (Ustawienia › Nerd › Pilot i automatyzacja). Bez jego okna uruchom to na tamtym komputerze:",
+  "srv_ask_gone": "Ta przeglądarka nie dostała zgody albo jej kod wygasł.",
+  "srv_ask_busy": "Zbyt wiele przeglądarek czeka na zgodę. Spróbuj ponownie za minutę.",
+  "srv_ask_again": "Poproś ponownie",
+  "srv_allow_title": "Zezwolić przeglądarce, która pokazuje {code}?",
+  "srv_allow_text": "Przeglądarka pod adresem {where} chce otworzyć stronę serwera, na której zmienia się to, co serwer udostępnia. Zezwól tylko wtedy, gdy jest twoja i pokazuje ten kod.",
+  "srv_allow": "Zezwól",
+  "srv_deny": "Odmów",
+  "srv_allow_card": "Przeglądarka pod adresem {where} chce otworzyć stronę serwera.",
+  "srv_allow_review": "Przejrzyj…"
 }

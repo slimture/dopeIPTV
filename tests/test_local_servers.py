@@ -273,10 +273,13 @@ def test_without_the_token_a_device_at_home_changes_nothing_and_learns_no_secret
         resp, _body = _ask(srv.port, path, "127.0.0.1", "POST", change,
                            {"Content-Type": "application/json"})
         assert resp.status == 401, path
-    for path in ("/", "/api/status", "/api/settings", "/api/categories?source=p1",
+    for path in ("/api/status", "/api/settings", "/api/categories?source=p1",
                  "/playlist.m3u", "/xmltv.xml", "/stream/p1/1"):
         resp, body = _ask(srv.port, path, "127.0.0.1")
         assert resp.status == 401 and TOKEN not in body.decode(), path
+    # The page itself is served - it holds no secret, and asks for a session.
+    resp, body = _ask(srv.port, "/", "127.0.0.1")
+    assert resp.status == 200 and TOKEN not in body.decode()
     # What the HDHomeRun protocol needs, and no more: the lineup's numbers
     # and names at the tuner's own addresses - no token, nothing of the
     # provider's address or login.

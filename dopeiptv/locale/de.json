@@ -3622,5 +3622,17 @@
   "srv_pair_left": "Gültig für {time}",
   "srv_pair_elsewhere": "Ein Code erscheint nur auf dieser Seite, wenn sie über localhost (127.0.0.1) auf dem Computer des Servers selbst geöffnet ist: Diese Seite ist unverschlüsseltes http, und wer einen Code unterwegs mitliest, könnte sich an Stelle des Geräts koppeln. Führe auf diesem Computer Folgendes aus:",
   "srv_pair_profile": "Kinderprofil",
-  "srv_pair_no_kids": "Noch kein Kinderprofil – das Gerät eines Kindes gehört zu einem: Lege es in dopeIPTV unter Einstellungen › Profile an."
+  "srv_pair_no_kids": "Noch kein Kinderprofil – das Gerät eines Kindes gehört zu einem: Lege es in dopeIPTV unter Einstellungen › Profile an.",
+  "srv_ask_title": "Diesen Browser zulassen",
+  "srv_ask_code": "Lass auf dem Computer des Servers den Browser zu, der diesen Code zeigt:",
+  "srv_ask_how": "dopeIPTV fragt dort von selbst, nachdem du Im Browser öffnen gewählt hast (Einstellungen › Nerd › Steuerung & Automatik). Ohne sein Fenster führe dies auf diesem Computer aus:",
+  "srv_ask_gone": "Dieser Browser wurde nicht zugelassen, oder sein Code ist abgelaufen.",
+  "srv_ask_busy": "Zu viele Browser warten darauf, zugelassen zu werden. Versuch es in einer Minute noch einmal.",
+  "srv_ask_again": "Erneut fragen",
+  "srv_allow_title": "Den Browser zulassen, der {code} zeigt?",
+  "srv_allow_text": "Ein Browser unter {where} möchte die Seite des Servers öffnen, auf der festgelegt wird, was der Server teilt. Lass ihn nur zu, wenn es deiner ist und er diesen Code zeigt.",
+  "srv_allow": "Zulassen",
+  "srv_deny": "Ablehnen",
+  "srv_allow_card": "Ein Browser unter {where} möchte die Seite des Servers öffnen.",
+  "srv_allow_review": "Prüfen…"
 }

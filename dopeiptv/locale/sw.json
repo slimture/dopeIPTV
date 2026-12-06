@@ -3622,5 +3622,17 @@
   "srv_pair_left": "Halali kwa {time}",
   "srv_pair_elsewhere": "Msimbo huonyeshwa tu kwenye ukurasa huu ukifunguliwa kupitia localhost (127.0.0.1) kwenye kompyuta ya seva yenyewe: ukurasa huu ni http isiyosimbwa, na mtu atakayesoma msimbo njiani angeweza kuoanisha badala ya kifaa. Kwenye kompyuta hiyo, endesha hiki:",
   "srv_pair_profile": "Wasifu wa mtoto",
-  "srv_pair_no_kids": "Bado hakuna wasifu wa mtoto - kifaa cha mtoto ni cha mmoja wao: uunde katika dopeIPTV chini ya Mipangilio › Wasifu."
+  "srv_pair_no_kids": "Bado hakuna wasifu wa mtoto - kifaa cha mtoto ni cha mmoja wao: uunde katika dopeIPTV chini ya Mipangilio › Wasifu.",
+  "srv_ask_title": "Ruhusu kivinjari hiki",
+  "srv_ask_code": "Kwenye kompyuta ya seva, ruhusu kivinjari kinachoonyesha msimbo huu:",
+  "srv_ask_how": "Huko dopeIPTV huuliza yenyewe baada ya Fungua kwenye kivinjari (Mipangilio › Nerd › Udhibiti na otomatiki). Bila dirisha lake, endesha hiki kwenye kompyuta hiyo:",
+  "srv_ask_gone": "Kivinjari hiki hakikuruhusiwa, au msimbo wake umeisha muda.",
+  "srv_ask_busy": "Vivinjari vingi mno vinasubiri kuruhusiwa. Jaribu tena baada ya dakika moja.",
+  "srv_ask_again": "Omba tena",
+  "srv_allow_title": "Ruhusu kivinjari kinachoonyesha {code}?",
+  "srv_allow_text": "Kivinjari kilicho {where} kinaomba kufungua ukurasa wa seva, ambapo kile seva inachoshiriki hubadilishwa. Kiruhusu tu ikiwa ni chako na kinaonyesha msimbo huu.",
+  "srv_allow": "Ruhusu",
+  "srv_deny": "Kataa",
+  "srv_allow_card": "Kivinjari kilicho {where} kinaomba kufungua ukurasa wa seva.",
+  "srv_allow_review": "Kagua…"
 }
