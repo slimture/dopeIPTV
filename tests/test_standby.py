@@ -240,6 +240,7 @@ def test_a_server_that_runs_takes_the_power_off_a_closing_window_asks(tmp_path, 
     window.ask_power_off()
     c = headless.power_off_asked(rec)
     assert isinstance(c, power_off.Countdown) and not window.power_off_waits()
+    assert window.power_off_answer() == rec_claims.POWER_TAKEN
     assert headless.power_off_asked(rec) is None, "once"
     # The recordings listed then, and a window back later drops it, as ever.
     assert headless.power_off_look(rec, c, lambda: 0) == "" and c.until == 3 * H
@@ -475,16 +476,17 @@ def test_keep_open_after_a_standby_close_ends_the_standby_server(app, monkeypatc
 
 
 class _Asks:
-    """The claims as the window's hand-over uses them."""
+    """The claims as the window's hand-over uses them: *answer* what the
+    server says of the ask ("" - nothing)."""
 
-    def __init__(self, taken: bool):
-        self.taken, self.asked, self.dropped = taken, 0, 0
+    def __init__(self, answer: str):
+        self.answer, self.asked, self.dropped = answer, 0, 0
 
     def ask_power_off(self):
         self.asked += 1
 
-    def power_off_waits(self):
-        return self.asked > self.dropped and not self.taken
+    def power_off_answer(self):
+        return self.answer if self.asked else ""
 
     def drop_power_off(self):
         self.dropped += 1
@@ -494,7 +496,7 @@ def test_the_power_off_goes_to_a_server_that_runs_already(app, monkeypatch, said
     monkeypatch.setattr(standby, "start", lambda **kw: pytest.fail("nothing started"))
     w = _Win()
     w.server = True
-    w.rec.claims = _Asks(taken=True)
+    w.rec.claims = _Asks("taken")
     w._power_off_set(True)
     w._standby_close()
     assert w.closed == 0 and w.rec.claims.asked == 1, "not before the server took it"
@@ -503,7 +505,7 @@ def test_the_power_off_goes_to_a_server_that_runs_already(app, monkeypatch, said
     # A server that does not take it: the window stays, its choice with it.
     w = _Win()
     w.server = True
-    w.rec.claims = _Asks(taken=False)
+    w.rec.claims = _Asks("")
     w._power_off_set(True)
     w._standby_close()
     w._power_off_hand_look()
@@ -514,6 +516,17 @@ def test_the_power_off_goes_to_a_server_that_runs_already(app, monkeypatch, said
     assert said[0][-1] == mw_standby.tr("power_off_not_taken"), "in words of its own"
     assert "server" in mw_standby.tr("power_off_not_taken").lower()
     assert w.rec.claims.dropped == 1 and w._standby_timer is None
+    w._power_off_set(False)
+    # One the server took out but refused - stale, not a window's: the ask
+    # is gone, and that is no "taken". The window stays, at once.
+    w = _Win()
+    w.server = True
+    w.rec.claims = _Asks("refused")
+    w._power_off_set(True)
+    w._standby_close()
+    w._power_off_hand_look()
+    assert w.closed == 0 and len(said) == 2 and w._power_off_on
+    assert said[1][-1] == mw_standby.tr("power_off_not_taken")
     w._power_off_set(False)
 
 

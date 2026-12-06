@@ -117,8 +117,9 @@ class _StandbyMixin:
     # -- the power off handed to a server that runs already -------------------------------
     def _power_off_hand_over(self) -> None:
         """Power off when done is chosen and a server runs already: it is
-        asked to do it (core/rec_claims.ask_power_off, taken by it within a
-        second or so). The window closes once it took it; one that does not
+        asked to do it (core/rec_claims.ask_power_off, answered by it within a
+        second or so). The window closes only once it says it took it
+        (power_off_answer); one that refuses it or does not answer
         - an older server, one that cannot power off - leaves the window
         open, the choice still its own, and says so."""
         claims = getattr(getattr(self, "rec", None), "claims", None)
@@ -137,20 +138,26 @@ class _StandbyMixin:
     def _power_off_hand_look(self) -> None:
         claims = getattr(getattr(self, "rec", None), "claims", None)
         try:
-            waits = bool(claims.power_off_waits())
+            said = str(claims.power_off_answer())
         except Exception:
-            waits = True
-        if not waits:
+            said = ""
+        if said == rec_claims.POWER_TAKEN:
             self._standby_stop_timer()
+            try:
+                claims.drop_power_off()     # its answer read: nothing left there
+            except Exception:
+                pass
             log.info("power off when done: the server took it - the window closes")
             self._standby_done()
-        elif time.monotonic() >= self._standby_until or not self._rec_close_server():
+        elif said or time.monotonic() >= self._standby_until or not self._rec_close_server():
+            # Refused, or no answer in time: an ask merely gone is no "taken".
             self._standby_stop_timer()
             try:
                 claims.drop_power_off()
             except Exception:
                 pass
-            log.warning("power off when done: the server did not take it - the window stays")
+            log.warning("power off when done: the server %s - the window stays",
+                        "refused it" if said else "did not take it")
             self._power_off_not_handed()
 
     def _power_off_not_handed(self) -> None:

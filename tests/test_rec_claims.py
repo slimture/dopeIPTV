@@ -294,12 +294,39 @@ def test_the_window_asks_a_server_that_runs_to_power_off_when_done(folder):
     path = os.path.join(folder, rc.POWER_OFF)
     assert window.power_off_waits() and stat.S_IMODE(os.stat(path).st_mode) == 0o600
     os.utime(path, (now[0], now[0]))
+    answer = os.path.join(folder, rc.POWER_OFF_ANSWER)
+
+    def answered() -> None:             # written just now, on the test's clock
+        os.utime(answer, (now[0], now[0]))
+    assert window.power_off_answer() == "", "not answered yet"
     assert server.power_off_asked()
+    answered()
+    assert window.power_off_answer() == rc.POWER_TAKEN
     assert not window.power_off_waits() and not server.power_off_asked(), "taken once"
     # One a server that ended never took: nobody's by now, and taken out.
     window.ask_power_off()
     os.utime(path, (now[0] - rc.POWER_OFF_FRESH_S - 1, now[0] - rc.POWER_OFF_FRESH_S - 1))
     assert not server.power_off_asked() and not os.path.lexists(path)
+    # ...and the window is told so: an ask merely gone is no "taken".
+    answered()
+    assert window.power_off_answer() == rc.POWER_REFUSED
+    # An answer to another ask, an old one, or one not a server's of this
+    # computer says nothing; a new ask starts with none.
+    window.ask_power_off()
+    assert not os.path.lexists(answer) and window.power_off_answer() == ""
+    other = rc.Claims(folder, rc.WINDOW, host="pc", clock=lambda: now[0])
+    other.ask_power_off()
+    os.utime(path, (now[0], now[0]))
+    assert server.power_off_asked()
+    answered()
+    assert window.power_off_answer() == "", "another ask's"
+    assert other.power_off_answer() == rc.POWER_TAKEN
+    os.utime(answer, (now[0] - 1000, now[0] - 1000))
+    assert other.power_off_answer() == ""
+    Path(answer).write_bytes(json.dumps({"v": 1, "job": other._power_ask, "who": "window",
+                                         "state": "done", "host": "pc"}).encode())
+    os.utime(answer, (now[0], now[0]))
+    assert other.power_off_answer() == "", "not a server's"
     # Not a window's, another computer's, damaged, or a link: no.
     for who, host in ((rc.SERVER, "pc"), (rc.WINDOW, "other")):
         rc.Claims(folder, who, host=host, clock=lambda: now[0]).ask_power_off()

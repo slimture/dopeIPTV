@@ -27,7 +27,9 @@ finishes it, or, when another holds it, asks that one to stop
 
 A window that closes with Power off when done chosen asks a server that
 runs to do it (``ask_power_off``: ``power-off.ask``, taken out by the server
-- ``power_off_asked`` - within ``POWER_OFF_FRESH_S`` or nobody's).
+- ``power_off_asked`` - within ``POWER_OFF_FRESH_S`` or nobody's, and
+answered: ``power-off.answer``, taken or refused, which the window reads -
+``power_off_answer`` - before it closes).
 
 Beside the claims: ``window.alive``, locked while a window runs (``hold
 presence``) - the server takes no new job while one does (``present``) -
@@ -73,6 +75,9 @@ PRESENCE = ".alive"
 #: recordings are done (ask_power_off): taken by it within this long, or
 #: nobody's.
 POWER_OFF = "power-off.ask"
+#: The server's answer to it (power_off_answer), and what it says.
+POWER_OFF_ANSWER = "power-off.answer"
+POWER_TAKEN, POWER_REFUSED = "taken", "refused"
 POWER_OFF_FRESH_S = 120.0
 JOBS_LOCK = "jobs.lock"
 JOBS_STAMP = "jobs.stamp"
@@ -387,6 +392,8 @@ class Claims:
         #: this one in a row; None while it gets it.
         self._jobs_missed: tuple[float, float] | None = None
         self._ready = False
+        #: (the window) The ask made here, which the server's answer names.
+        self._power_ask = ""
 
     # -- the folder --------------------------------------------------------------------------
     def ensure(self) -> None:
@@ -700,39 +707,72 @@ class Claims:
     def ask_power_off(self) -> None:
         """(the window) Ask the server that runs to power the computer off
         once the recordings are done, as if started with
-        ``--power-off-when-done`` - it takes the ask out (power_off_waits
-        then says no)."""
+        ``--power-off-when-done``. The server answers (power_off_answer):
+        only its "taken" is one - an ask it took out but judged stale or not
+        a window's is refused, never a power off the window counts on."""
         self.ensure()
+        with contextlib.suppress(OSError):
+            os.remove(self._path(POWER_OFF_ANSWER))     # an answer to an earlier ask
+        self._power_ask = secrets.token_hex(16)
         fd = _open(self._path(POWER_OFF))
         try:
-            _write(fd, self._content("", HELD, {}))
+            _write(fd, self._content(self._power_ask, HELD, {}))
         finally:
             os.close(fd)
 
     def power_off_waits(self) -> bool:
-        """Whether an ask is still there, not taken."""
+        """Whether an ask is still there, not looked at."""
         return os.path.lexists(self._path(POWER_OFF))
 
+    def power_off_answer(self) -> str:
+        """(the window) What the server said of the ask made here:
+        POWER_TAKEN, POWER_REFUSED, or "" while it has not answered. Read as
+        from outside: this user's own file, no link, a server's of this
+        computer, naming this very ask, written within POWER_OFF_FRESH_S."""
+        ask = self._power_ask
+        if not ask:
+            return ""
+        try:
+            fd = _open(self._path(POWER_OFF_ANSWER), create=False)
+        except OSError:
+            return ""
+        try:
+            c = _read_fd("", fd)
+        except OSError:
+            return ""
+        finally:
+            os.close(fd)
+        if not (c.who == SERVER and c.host == self.host and c.job == ask
+                and abs(self._clock() - c.beat) <= POWER_OFF_FRESH_S):
+            return ""
+        return {DONE: POWER_TAKEN, CANCELLED: POWER_REFUSED}.get(c.state, "")
+
     def drop_power_off(self) -> None:
-        with contextlib.suppress(OSError):
-            os.remove(self._path(POWER_OFF))
+        """(the window) Its ask, and any answer to it, taken back."""
+        self._power_ask = ""
+        for name in (POWER_OFF, POWER_OFF_ANSWER):
+            with contextlib.suppress(OSError):
+                os.remove(self._path(name))
 
     def power_off_asked(self) -> bool:
         """(the server) Whether a window of this computer asked for the
-        power off just now - the ask taken out either way. Read as from
-        outside: this user's own file, no link, a window's of this computer,
-        written within POWER_OFF_FRESH_S (one left by a server that ended
-        before it took it is nobody's)."""
+        power off just now - the ask taken out either way, and answered:
+        taken, or refused (power_off_answer), so the window never takes an
+        ask merely gone for one taken. Read as from outside: this user's
+        own file, no link, a window's of this computer, written within
+        POWER_OFF_FRESH_S (one left by a server that ended before it took
+        it is nobody's)."""
         path = self._path(POWER_OFF)
         if not os.path.lexists(path):
             return False
-        ok = False
+        ok, ask = False, ""
         try:
             fd = _open(path, create=False)
             try:
                 c = _read_fd("", fd)
             finally:
                 os.close(fd)
+            ask = c.job
             ok = (c.who == WINDOW and c.host == self.host
                   and abs(self._clock() - c.beat) <= POWER_OFF_FRESH_S)
         except OSError:
@@ -740,7 +780,17 @@ class Claims:
         try:
             os.remove(path)
         except OSError:
-            return False                # not taken out: never taken twice
+            ok = False                  # not taken out: never taken twice
+        try:
+            fd = _open(self._path(POWER_OFF_ANSWER))
+            try:
+                _write(fd, self._content(ask, DONE if ok else CANCELLED, {}))
+            finally:
+                os.close(fd)
+        except OSError as e:
+            # Not said: the window stays open - and so no power off here.
+            log.warning("record: the power off asked could not be answered (%s)", e)
+            return False
         return ok
 
     # -- the window's presence --------------------------------------------------------------
