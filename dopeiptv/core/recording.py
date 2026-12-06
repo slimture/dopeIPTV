@@ -664,6 +664,8 @@ class RecordingManager(QObject):
             self._share_start()
         if rec_mp4.Journal(settings).items():
             QTimer.singleShot(self.REMUX_RESUME_MS, self._resume_remuxes)
+        if str(settings.value("rec_wake", "false")).lower() in ("true", "1"):
+            self._wake_soon()           # what the last run set, as the jobs say now
 
     # -- storage location ---------------------------------------------------
 
@@ -1881,6 +1883,10 @@ class RecordingManager(QObject):
         if self._wake_busy:
             self._wake_again = True
             return
+        try:
+            self.settings.sync()        # what the other recorder set meanwhile
+        except Exception as e:
+            log.debug("record: the settings not read again: %s", e)
         want = self.wake_next()
         have = self.wake_kept()
         at = want.at if want is not None else None

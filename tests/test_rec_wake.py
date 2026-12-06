@@ -254,3 +254,20 @@ def test_what_it_runs_takes_no_more_than_its_time(monkeypatch):
         raise subprocess.TimeoutExpired(argv, kw.get("timeout"))
     rc, why = wake_timer._run(["x"], slow, 1)
     assert rc == -1 and "Timeout" in why
+
+
+def test_the_start_looks_at_what_the_last_run_set(rec, app):
+    """A wake an earlier run set for a recording cancelled since is taken
+    away at the start, without waiting for a change."""
+    from PyQt6.QtCore import QSettings
+
+    from dopeiptv.core.recording import RecordingManager
+    rec.settings.setValue(rec_wake.KEPT_KEY, wake_timer.kept_value("rtcwake", time.time() + H))
+    rec.settings.sync()
+    again = RecordingManager(QSettings(rec.settings.fileName(), QSettings.Format.IniFormat))
+    again._timer.stop()
+    assert again._wake_timer is not None and again._wake_timer.isActive()
+    again._wake_timer.stop()
+    _settle(again)
+    assert rec.told[-1][0] == "clear" and again.wake_kept() is None
+    again.shutdown()
