@@ -3568,5 +3568,12 @@
   "srv_add_title": "Kaynak ekle",
   "srv_add_hint": "Sunucunun henüz kaynağı yok. Kaynaklarını sunucunun çalıştığı bilgisayardaki bir terminalden getir – Docker'da komutun önüne docker exec -it dopeiptv ekle. Bu sayfa asla kod ya da parola istemez: ev ağındaki düz http'dir.",
   "srv_add_pair": "Eşitlemene katılır: dopeIPTV'nin Ayarlar → Bilgisayarlar arasında eşitle → Başka bir bilgisayar ekle altında gösterdiği kısa kodu yaz; kaynakların ayarlarıyla birlikte, uçtan uca şifreli olarak gelir.",
-  "srv_add_restore": "dopeIPTV'de yapılmış bir yedeği geri yükler (Ayarlar → Gizlilik ve veriler): ardından dosyanın yolunu ekle – Docker'da yapılandırma klasöründeki bir dosya, /config/<adı>. Yedeğin parolası varsa onu sorar."
+  "srv_add_restore": "dopeIPTV'de yapılmış bir yedeği geri yükler (Ayarlar → Gizlilik ve veriler): ardından dosyanın yolunu ekle – Docker'da yapılandırma klasöründeki bir dosya, /config/<adı>. Yedeğin parolası varsa onu sorar.",
+  "cli_review_window": "Bu bilgisayarda dopeIPTV penceresi açık – bunun yerine onlara orada bak: Ayarlar → Bilgisayarlar arasında eşitle.",
+  "cli_review_off": "Bu bilgisayar eşitlemiyor, bu yüzden eşitlemeden bekleyen bir şey yok.",
+  "cli_review_none": "Eşitlemeden bekleyen bir şey yok.",
+  "cli_review_apply": "Eşitlemeden gelen ayarlar {name} için uygulansın mı? Hayır, Benimkileri koru demektir: seninkiler kalır.",
+  "cli_review_still": "Bu bilgisayarın kendine ait {what} ayarı yok, bu yüzden eşitlenen kopyanınkiler beklemeye devam ediyor: Benimkileri koru onları her bilgisayardan kaldırırdı.",
+  "srv_sync_held": "Eşitlemeden gelen {n} bağlantı ayarı bekliyor – sunucu hiçbirini sormadan kullanmaz. Onlara bakmak için sunucunun çalıştığı bilgisayarda şunu çalıştır:",
+  "srv_sync_held_one": "Eşitlemeden gelen 1 bağlantı ayarı bekliyor – sunucu onu sormadan kullanmaz. Ona bakmak için sunucunun çalıştığı bilgisayarda şunu çalıştır:"
 }

@@ -3568,5 +3568,12 @@
   "srv_add_title": "Adicionar uma fonte",
   "srv_add_hint": "O servidor ainda não tem nenhuma fonte. Traga as suas de um terminal no computador onde ele roda – no Docker, coloque docker exec -it dopeiptv antes do comando. Esta página nunca pede um código ou uma senha: ela é http simples na sua rede doméstica.",
   "srv_add_pair": "Entra na sua sincronização: digite o código curto que o dopeIPTV mostra em Configurações → Sincronizar entre computadores → Adicionar outro computador, e suas fontes chegam com as configurações, criptografadas de ponta a ponta.",
-  "srv_add_restore": "Restaura um backup feito no dopeIPTV (Configurações → Privacidade e dados): acrescente depois o caminho do arquivo – no Docker, um arquivo na pasta de configuração, /config/<o nome dele>. Ele pede a senha do backup, se houver."
+  "srv_add_restore": "Restaura um backup feito no dopeIPTV (Configurações → Privacidade e dados): acrescente depois o caminho do arquivo – no Docker, um arquivo na pasta de configuração, /config/<o nome dele>. Ele pede a senha do backup, se houver.",
+  "cli_review_window": "A janela do dopeIPTV está aberta neste computador – veja-as por lá: Configurações → Sincronizar entre computadores.",
+  "cli_review_off": "Este computador não sincroniza, então nada da sincronização está esperando.",
+  "cli_review_none": "Nada da sincronização está esperando.",
+  "cli_review_apply": "Aplicar as configurações da sincronização para {name}? Não é Manter as minhas: as suas ficam.",
+  "cli_review_still": "Este computador não tem {what} próprio, então os da cópia sincronizada continuam esperando: Manter as minhas os tiraria de todos os computadores.",
+  "srv_sync_held": "{n} configurações de conexão da sincronização esperam – o servidor não usa nenhuma sem perguntar. Para vê-las, execute isto no computador onde ele roda:",
+  "srv_sync_held_one": "1 configuração de conexão da sincronização espera – o servidor não a usa sem perguntar. Para vê-la, execute isto no computador onde ele roda:"
 }

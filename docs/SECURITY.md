@@ -1024,8 +1024,12 @@ sources. What would send a source's streams elsewhere - its proxy, headers,
 address rewrite, a trusted certificate and the rest of
 `backup.RISKY_SOURCE` - is held back as in the window (`sync.hold_back`), and
 a server cannot ask: those settings wait, unused, logged by which settings
-they are and never by their values; `--pair` shows them and takes them only
-with a typed yes. A copy last saved more than a month ago is not taken by a
+they are and never by their values, counted on its page; `--pair` and
+`--sync-review` show them and take them only with a typed yes - Keep mine,
+the default, never sends a setting the server has none of its own of as a
+removal (`sync.keep_own`). A `--sync-review` answer written while a round of
+the running server is under way can be written over by that round; it is
+asked again then. A copy last saved more than a month ago is not taken by a
 server that joins again after a restore - it cannot ask whether to - until
 another computer has synced since. It never syncs a profile's own settings
 (`Context.household`), never while the app's window runs on the same

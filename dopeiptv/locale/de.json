@@ -3568,5 +3568,12 @@
   "srv_add_title": "Eine Quelle hinzufügen",
   "srv_add_hint": "Der Server hat noch keine Quelle. Hol deine über ein Terminal auf dem Computer, auf dem er läuft – in Docker mit docker exec -it dopeiptv vor dem Befehl. Diese Seite fragt nie nach einem Code oder Passwort: Sie ist einfaches http in deinem Heimnetz.",
   "srv_add_pair": "Tritt deiner Synchronisierung bei: Tippe den kurzen Code ein, den dopeIPTV unter Einstellungen → Zwischen Computern synchronisieren → Weiteren Computer hinzufügen zeigt, und deine Quellen kommen mit ihren Einstellungen, Ende-zu-Ende-verschlüsselt.",
-  "srv_add_restore": "Spielt eine in dopeIPTV erstellte Sicherung ein (Einstellungen → Privatsphäre und Daten): Hänge den Pfad der Datei an – in Docker eine Datei im Konfigurationsordner, /config/<ihr Name>. Hat die Sicherung ein Passwort, wird es abgefragt."
+  "srv_add_restore": "Spielt eine in dopeIPTV erstellte Sicherung ein (Einstellungen → Privatsphäre und Daten): Hänge den Pfad der Datei an – in Docker eine Datei im Konfigurationsordner, /config/<ihr Name>. Hat die Sicherung ein Passwort, wird es abgefragt.",
+  "cli_review_window": "Das Fenster von dopeIPTV läuft auf diesem Computer – sieh sie dir stattdessen dort an: Einstellungen → Zwischen Computern synchronisieren.",
+  "cli_review_off": "Dieser Computer synchronisiert nicht, also wartet nichts aus dem Sync.",
+  "cli_review_none": "Aus dem Sync wartet nichts.",
+  "cli_review_apply": "Die Einstellungen aus dem Sync für {name} übernehmen? Nein heißt Meine behalten: deine bleiben.",
+  "cli_review_still": "Dieser Computer hat kein eigenes {what}, also warten die aus der synchronisierten Kopie weiter: Meine behalten würde sie allen Computern wegnehmen.",
+  "srv_sync_held": "{n} Verbindungseinstellungen aus dem Sync warten – der Server verwendet keine davon ungefragt. Um sie anzusehen, führe das auf dem Computer aus, auf dem er läuft:",
+  "srv_sync_held_one": "1 Verbindungseinstellung aus dem Sync wartet – der Server verwendet sie nicht ungefragt. Um sie anzusehen, führe das auf dem Computer aus, auf dem er läuft:"
 }

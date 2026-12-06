@@ -3568,5 +3568,12 @@
   "srv_add_title": "Tambah sumber",
   "srv_add_hint": "Server belum punya sumber. Bawa sumber Anda dari terminal di komputer tempat server berjalan – di Docker, tambahkan docker exec -it dopeiptv sebelum perintahnya. Halaman ini tidak pernah meminta kode atau kata sandi: ini http biasa di jaringan rumah Anda.",
   "srv_add_pair": "Bergabung dengan sinkron Anda: ketik kode pendek yang ditampilkan dopeIPTV di Pengaturan → Sinkronkan antarkomputer → Tambah komputer lain, dan sumber Anda beserta pengaturannya datang, terenkripsi ujung ke ujung.",
-  "srv_add_restore": "Memulihkan cadangan yang dibuat di dopeIPTV (Pengaturan → Privasi dan data): tambahkan jalur berkasnya di belakang – di Docker berkas di folder konfigurasi, /config/<namanya>. Kata sandi cadangan ditanyakan jika ada."
+  "srv_add_restore": "Memulihkan cadangan yang dibuat di dopeIPTV (Pengaturan → Privasi dan data): tambahkan jalur berkasnya di belakang – di Docker berkas di folder konfigurasi, /config/<namanya>. Kata sandi cadangan ditanyakan jika ada.",
+  "cli_review_window": "Jendela dopeIPTV sedang berjalan di komputer ini – lihat pengaturannya di sana saja: Pengaturan → Sinkronkan antarkomputer.",
+  "cli_review_off": "Komputer ini tidak menyinkronkan, jadi tidak ada yang menunggu dari sinkron.",
+  "cli_review_none": "Tidak ada yang menunggu dari sinkron.",
+  "cli_review_apply": "Terapkan pengaturan dari sinkron untuk {name}? Tidak berarti Pertahankan milik saya: milik Anda tetap.",
+  "cli_review_still": "Komputer ini tidak punya {what} sendiri, jadi milik salinan sinkron tetap menunggu: Pertahankan milik saya akan menghapusnya dari semua komputer.",
+  "srv_sync_held": "{n} pengaturan koneksi dari sinkron menunggu – server tidak memakai satu pun tanpa ditanya. Untuk melihatnya, jalankan ini di komputer tempat server berjalan:",
+  "srv_sync_held_one": "1 pengaturan koneksi dari sinkron menunggu – server tidak memakainya tanpa ditanya. Untuk melihatnya, jalankan ini di komputer tempat server berjalan:"
 }

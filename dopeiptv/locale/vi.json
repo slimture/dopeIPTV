@@ -3568,5 +3568,12 @@
   "srv_add_title": "Thêm nguồn",
   "srv_add_hint": "Máy chủ chưa có nguồn nào. Hãy mang nguồn của bạn vào từ terminal trên máy tính đang chạy nó – trong Docker, thêm docker exec -it dopeiptv trước lệnh. Trang này không bao giờ hỏi mã hay mật khẩu: nó là http thường trong mạng gia đình của bạn.",
   "srv_add_pair": "Tham gia đồng bộ của bạn: gõ mã ngắn mà dopeIPTV hiện trong Cài đặt → Đồng bộ giữa các máy tính → Thêm máy tính khác, và các nguồn của bạn cùng cài đặt sẽ đến, được mã hóa đầu cuối.",
-  "srv_add_restore": "Khôi phục bản sao lưu tạo trong dopeIPTV (Cài đặt → Quyền riêng tư và dữ liệu): thêm đường dẫn tệp phía sau – trong Docker là tệp trong thư mục cấu hình, /config/<tên tệp>. Nó sẽ hỏi mật khẩu của bản sao lưu, nếu có."
+  "srv_add_restore": "Khôi phục bản sao lưu tạo trong dopeIPTV (Cài đặt → Quyền riêng tư và dữ liệu): thêm đường dẫn tệp phía sau – trong Docker là tệp trong thư mục cấu hình, /config/<tên tệp>. Nó sẽ hỏi mật khẩu của bản sao lưu, nếu có.",
+  "cli_review_window": "Cửa sổ dopeIPTV đang chạy trên máy tính này – hãy xem chúng ở đó: Cài đặt → Đồng bộ giữa các máy tính.",
+  "cli_review_off": "Máy tính này không đồng bộ, nên không có gì từ đồng bộ đang chờ.",
+  "cli_review_none": "Không có gì từ đồng bộ đang chờ.",
+  "cli_review_apply": "Áp dụng cài đặt từ đồng bộ cho {name}? Không là Giữ cài đặt của tôi: cài đặt của bạn vẫn giữ nguyên.",
+  "cli_review_still": "Máy tính này không có {what} riêng, nên các cài đặt của bản sao đồng bộ tiếp tục chờ: Giữ cài đặt của tôi sẽ xóa chúng khỏi mọi máy tính.",
+  "srv_sync_held": "{n} cài đặt kết nối từ đồng bộ đang chờ – máy chủ không dùng cái nào mà không hỏi. Để xem chúng, hãy chạy lệnh này trên máy tính đang chạy máy chủ:",
+  "srv_sync_held_one": "1 cài đặt kết nối từ đồng bộ đang chờ – máy chủ không dùng nó mà không hỏi. Để xem nó, hãy chạy lệnh này trên máy tính đang chạy máy chủ:"
 }

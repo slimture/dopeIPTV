@@ -10,7 +10,9 @@ the window puts it (core/sync.apply) - and a playlist's connection settings
 the copy has otherwise than here (its proxy, headers, address rewrite, a
 trusted certificate...) stay as they are here, as they do in the window
 (core/sync.hold_back): a server cannot ask, so they wait, logged by which
-settings they are, never by their values.
+settings they are, never by their values, and counted for its page
+(``ServerSync.waiting``) until ``dopeiptv --sync-review`` on its terminal
+looks at them (dopeiptv/terminal.py).
 
 ``ServerSync`` runs the rounds: at the start, every half hour (``PERIOD``),
 soon again after a round that left something to do, later again after one
@@ -128,6 +130,10 @@ class ServerSync:
         self._next = clock()
         self._slot = ""
         self._state: sync.State | None = None
+        #: The state file as last read: another process - ``dopeiptv
+        #: --sync-review``, ``--pair`` - may write it meanwhile.
+        self._stamp: tuple[int, int] | None = None
+        self._waiting = 0
         self._thread: threading.Thread | None = None
         self._fails = 0
         self._said: set[str] = set()
@@ -153,17 +159,19 @@ class ServerSync:
             log.debug("sync: the settings not read: %s", e)
             return False
         if raw is None:
-            self._slot, self._state = "", None
+            self._slot, self._state, self._waiting = "", None, 0
             return False
         slot = sync.derive(raw)[0]
         now = self._clock()
         if slot != self._slot or self._state is None:
             self._slot = slot
-            self._state = sync.State.load(self.path(), slot)
+            self._read_state()
             self._next, self._fails = now, 0
             log.info("sync: on - the household's sources and settings kept in step")
-            if self._state.held:
+            if self._state is not None and self._state.held:
                 self._say_held(list(self._state.held))
+        elif self._file_stamp() != self._stamp:
+            self._read_state()      # written by another process: what it said counts
         if now < self._next or offline.on():
             return False
         try:
@@ -176,6 +184,36 @@ class ServerSync:
                                         name="server-sync", daemon=True)
         self._thread.start()
         return True
+
+    def _file_stamp(self) -> tuple[int, int] | None:
+        try:
+            st = self.path().stat()
+        except OSError:
+            return None
+        return st.st_mtime_ns, st.st_size
+
+    def _read_state(self) -> None:
+        """The state as its file has it now, and what waits counted."""
+        self._stamp = self._file_stamp()
+        self._state = sync.State.load(self.path(), self._slot)
+        self._count()
+
+    def _count(self) -> None:
+        from ..core.stores import PlaylistStore
+        state = self._state
+        try:
+            with self.lock:
+                changes = sync.held_changes(PlaylistStore(self.settings),
+                                            state.held) if state is not None else []
+        except Exception as e:
+            log.debug("sync: what waits not counted: %s", e)
+            return
+        self._waiting = sum(len(c.rows) for c in changes)
+
+    def waiting(self) -> int:
+        """(any thread: the page's) How many connection settings from sync
+        wait for a person, as last counted - 0 while sync is off."""
+        return self._waiting if self._slot else 0
 
     def _run(self, raw: bytes, state: sync.State) -> None:
         try:
@@ -198,6 +236,8 @@ class ServerSync:
             log.info("sync: the sources changed - %d now", n)
         if applied.held:
             self._say_held(sorted(applied.held))
+        self._stamp = self._file_stamp()    # its own write: nothing to read again
+        self._count()
 
     def _say_held(self, pids: list[str]) -> None:
         from ..core.stores import PlaylistStore

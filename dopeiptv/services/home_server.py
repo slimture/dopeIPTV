@@ -857,6 +857,17 @@ class HomeServer:
                     st["recordings"] = got
             except Exception as e:
                 log.debug("server: the recordings not said: %s", e)
+        # Connection settings from sync that wait for a person (a host that
+        # syncs by itself: dopeiptv --server), and how to look at them.
+        waiting = getattr(self.host, "sync_waiting", None)
+        if callable(waiting):
+            try:
+                n = int(waiting())
+            except Exception as e:
+                log.debug("server: what sync holds back not said: %s", e)
+                n = 0
+            if n > 0:
+                st["sync_held"] = {"n": n, "command": terminal_command("--sync-review")}
         return st
 
     def settings_view(self) -> dict[str, Any]:

@@ -421,3 +421,124 @@ def test_dopeiptv_pair_runs_without_a_widget_and_reads_its_code_from_the_termina
     assert tr("sync_join_prompt") in r.stdout and tr("cli_nothing_changed") in r.stdout
     assert "LOADED []" in r.stderr, r.stderr
     assert "[dopeIPTV]" not in r.stderr.replace("LOADED", ""), "the log kept off the conversation"
+
+
+# -- dopeiptv --sync-review -----------------------------------------------------------------
+
+PROXY = "http://proxy.example:3128"
+
+
+def _held_server(tmp_path, site, own: dict | None = None):
+    """A server joined to a copy whose playlist has a proxy; *own*: the
+    options its own playlist of the same account had before."""
+    raw = os.urandom(32)
+    slot, key = sync.derive(raw)
+    a = Computer(tmp_path, "a", slot)
+    a.playlists.add(dict(PROVIDER, id="p1", name="Pirat\x1b[2J", options={"proxy": PROXY}))
+    a.round(sync.Remote.of(raw, site.url), key)
+    s = _server(tmp_path)
+    if own is not None:
+        PlaylistStore(s).add(dict(PROVIDER, id="p1", name="Pirat", options=own))
+    state = sync.State(tmp_path / "srv.json", slot)
+    state.fresh = state.joining = True
+    server_sync.run_round(s, threading.RLock(), state, raw, site.url, join=True)
+    assert state.held.get("p1", {}).get("proxy") == PROXY
+    return s, raw, state
+
+
+def _review(s, tmp_path, *answers, window=False):
+    t = Typed(*answers)
+    out = terminal.sync_review(s, threading.RLock(), t, path=tmp_path / "srv.json", window=window)
+    return out, t
+
+
+def _copy_proxy(site, raw):
+    doc = sync.unseal(sync.derive(raw)[1], sync.Remote.of(raw, site.url).get()[1])
+    rows = [v for k, v in sync.live(doc, "sources").items() if k == json.dumps(["s", "p1"])]
+    return (rows[0].get("options") or {}).get("proxy")
+
+
+def test_review_shows_here_and_from_sync_and_applies_on_yes(tmp_path, sites):
+    site, _ = sites
+    s, raw, _state = _held_server(tmp_path, site)
+    out, t = _review(s, tmp_path, tr("cli_yes"))
+    assert out == 0
+    shown = t.all()
+    assert tr("sync_review_title") in shown and tr("sync_review_warn") in shown
+    assert f"    {tr('sync_review_here')}: {tr('sync_review_none')}" in t.said
+    assert f"    {tr('sync_review_new')}: {PROXY}" in t.said
+    assert "\x1b" not in shown and "Pirat\\x1b[2J" in shown
+    assert tr("sync_held_keep") in shown, "Keep mine named as the window names it"
+    assert PlaylistStore(s).get("p1")["options"]["proxy"] == PROXY
+    assert sync.State.load(tmp_path / "srv.json", sync.derive(raw)[0]).held == {}
+    assert _review(s, tmp_path)[1].said == [tr("cli_review_none")]
+
+
+def test_keep_mine_without_one_of_its_own_leaves_it_waiting_and_takes_nothing_away(tmp_path, sites):
+    """drop_held on a server that came without the proxy would send its lack
+    as the newer change and take the proxy from every computer: what it has
+    none of its own of waits on."""
+    site, _ = sites
+    s, raw, state = _held_server(tmp_path, site)
+    out, t = _review(s, tmp_path, "")
+    assert out == 0 and tr("cli_review_still", what=tr("nerd_proxy")) in t.said
+    held = sync.State.load(tmp_path / "srv.json", sync.derive(raw)[0]).held
+    assert held["p1"]["proxy"] == PROXY
+    state = sync.State.load(tmp_path / "srv.json", sync.derive(raw)[0])
+    server_sync.run_round(s, threading.RLock(), state, raw, site.url)
+    assert _copy_proxy(site, raw) == PROXY, "nothing taken from the other computers"
+    assert "proxy" not in (PlaylistStore(s).get("p1").get("options") or {})
+
+
+def test_keep_mine_with_one_of_its_own_keeps_it_and_sends_it_as_the_window_does(tmp_path, sites):
+    site, _ = sites
+    s, raw, _state = _held_server(tmp_path, site, own={"proxy": "http://mine.example:1"})
+    out, t = _review(s, tmp_path, "no")
+    assert out == 0 and f"    {tr('sync_review_here')}: http://mine.example:1" in t.said
+    still = tr("cli_review_still", what="@@").split("@@")[0]
+    assert not any(line.startswith(still) for line in t.said), "nothing left waiting"
+    state = sync.State.load(tmp_path / "srv.json", sync.derive(raw)[0])
+    assert state.held == {}
+    server_sync.run_round(s, threading.RLock(), state, raw, site.url)
+    assert _copy_proxy(site, raw) == "http://mine.example:1"
+
+
+def test_keep_own_forgets_only_what_this_computer_has_a_value_of_its_own_for():
+    held = {"p1": {"proxy": "http://x", "headers": "A: b", sync._BARE: 1}}
+    change = sync.HeldChange("p1", "P", [("proxy", "", "http://x"), ("headers", "B: c", "A: b")],
+                             dict(held["p1"]))
+    gone, still = sync.keep_own(held, [change])
+    assert still == {"proxy"} and not gone
+    assert held["p1"] == {"proxy": "http://x", sync._BARE: 1}
+    change = sync.HeldChange("p1", "P", [("headers", "B: c", "A: b")], {"headers": "A: b"})
+    held = {"p1": {"headers": "A: b"}}
+    assert sync.keep_own(held, [change]) == ({"p1"}, set()) and held == {}
+    # Values that came while it was looked at are not the ones answered.
+    held = {"p1": {"headers": "C: d"}}
+    assert sync.keep_own(held, [change]) == (set(), set()) and held == {"p1": {"headers": "C: d"}}
+
+
+@pytest.mark.parametrize("case, said", [("window", "cli_review_window"), ("off", "cli_review_off")])
+def test_review_is_refused_where_the_window_runs_or_sync_is_off(tmp_path, case, said):
+    out, t = _review(_server(tmp_path), tmp_path, window=case == "window")
+    assert out == 1 and t.said == [tr(said)] and not t.asked
+
+
+def test_the_running_server_reads_the_answer_and_counts_what_waits(tmp_path, sites):
+    site, _ = sites
+    s, raw, _state = _held_server(tmp_path, site)
+    clock = [1000.0]
+    syncer = server_sync.ServerSync(s, threading.RLock(), endpoint=site.url,
+                                    path=tmp_path / "srv.json", clock=lambda: clock[0])
+    assert syncer.look() and syncer.wait()
+    assert syncer.waiting() == 1
+    _review(s, tmp_path, tr("cli_yes"))
+    clock[0] += 60                      # not due: only the file read again
+    assert not syncer.look() and syncer.waiting() == 0
+
+
+def test_sync_review_starts_without_a_window():
+    from dopeiptv.core import commands
+    from dopeiptv import headless
+    assert commands.without_window(["--sync-review"]) and "--sync-review" in headless.TERMINAL
+    assert "sync_review(settings, lock, console)" in inspect.getsource(terminal.main)

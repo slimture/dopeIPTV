@@ -3568,5 +3568,12 @@
   "srv_add_title": "Lägg till en källa",
   "srv_add_hint": "Servern har ingen källa än. Hämta dina från en terminal på datorn den körs på – i Docker skriver du docker exec -it dopeiptv före kommandot. Den här sidan frågar aldrig efter en kod eller ett lösenord: den är vanlig http i ditt hemnätverk.",
   "srv_add_pair": "Går med i din synk: skriv den korta kod som dopeIPTV visar under Inställningar → Synka mellan datorer → Lägg till en dator, så kommer dina källor med sina inställningar, krypterade hela vägen.",
-  "srv_add_restore": "Lägger tillbaka en säkerhetskopia gjord i dopeIPTV (Inställningar → Integritet och data): lägg till filens sökväg efter – i Docker en fil i inställningsmappen, /config/<dess namn>. Den frågar efter säkerhetskopians lösenord, om den har ett."
+  "srv_add_restore": "Lägger tillbaka en säkerhetskopia gjord i dopeIPTV (Inställningar → Integritet och data): lägg till filens sökväg efter – i Docker en fil i inställningsmappen, /config/<dess namn>. Den frågar efter säkerhetskopians lösenord, om den har ett.",
+  "cli_review_window": "dopeIPTV:s fönster är öppet på den här datorn – titta på dem där i stället: Inställningar → Synka mellan datorer.",
+  "cli_review_off": "Den här datorn synkar inte, så inget från synk väntar.",
+  "cli_review_none": "Inget från synk väntar.",
+  "cli_review_apply": "Verkställ inställningarna från synk för {name}? Nej är Behåll mina: dina finns kvar.",
+  "cli_review_still": "Den här datorn har ingen egen {what}, så de från den synkade kopian väntar kvar: Behåll mina skulle ta bort dem från alla datorer.",
+  "srv_sync_held": "{n} anslutningsinställningar från synk väntar – servern använder ingen av dem utan att fråga. Kör det här på datorn den körs på för att titta på dem:",
+  "srv_sync_held_one": "1 anslutningsinställning från synk väntar – servern använder den inte utan att fråga. Kör det här på datorn den körs på för att titta på den:"
 }

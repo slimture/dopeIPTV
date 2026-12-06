@@ -3568,5 +3568,12 @@
   "srv_add_title": "Dodaj izvor",
   "srv_add_hint": "Poslužitelj još nema izvora. Donesi svoje iz terminala na računalu na kojem radi – u Dockeru stavi docker exec -it dopeiptv ispred naredbe. Ova stranica nikad ne traži kôd ni lozinku: to je običan http u tvojoj kućnoj mreži.",
   "srv_add_pair": "Pridružuje se tvojoj sinkronizaciji: upiši kratki kôd koji dopeIPTV prikazuje pod Postavke → Sinkronizacija među računalima → Dodaj još jedno računalo i tvoji izvori stižu sa svojim postavkama, šifrirani s kraja na kraj.",
-  "srv_add_restore": "Vraća sigurnosnu kopiju napravljenu u dopeIPTV-u (Postavke → Privatnost i podaci): iza naredbe dodaj putanju datoteke – u Dockeru datoteku u mapi postavki, /config/<njezin naziv>. Pita za lozinku kopije, ako je ima."
+  "srv_add_restore": "Vraća sigurnosnu kopiju napravljenu u dopeIPTV-u (Postavke → Privatnost i podaci): iza naredbe dodaj putanju datoteke – u Dockeru datoteku u mapi postavki, /config/<njezin naziv>. Pita za lozinku kopije, ako je ima.",
+  "cli_review_window": "Prozor dopeIPTV-a radi na ovom računalu – pogledaj ih radije ondje: Postavke → Sinkronizacija među računalima.",
+  "cli_review_off": "Ovo računalo ne sinkronizira, pa ništa iz sinkronizacije ne čeka.",
+  "cli_review_none": "Ništa iz sinkronizacije ne čeka.",
+  "cli_review_apply": "Primijeniti postavke iz sinkronizacije za {name}? Ne znači Zadrži moje: tvoje ostaju.",
+  "cli_review_still": "Ovo računalo nema vlastiti {what}, pa oni iz sinkronizirane kopije i dalje čekaju: Zadrži moje uklonio bi ih sa svih računala.",
+  "srv_sync_held": "Postavki veze iz sinkronizacije koje čekaju: {n} – poslužitelj ne koristi nijednu bez pitanja. Da ih pogledaš, pokreni ovo na računalu na kojem radi:",
+  "srv_sync_held_one": "1 postavka veze iz sinkronizacije čeka – poslužitelj je ne koristi bez pitanja. Da je pogledaš, pokreni ovo na računalu na kojem radi:"
 }

@@ -3568,5 +3568,12 @@
   "srv_add_title": "Een bron toevoegen",
   "srv_add_hint": "De server heeft nog geen bron. Haal de jouwe op via een terminal op de computer waarop hij draait – zet in Docker docker exec -it dopeiptv voor de opdracht. Deze pagina vraagt nooit om een code of wachtwoord: het is gewoon http op je thuisnetwerk.",
   "srv_add_pair": "Doet mee met je synchronisatie: typ de korte code die dopeIPTV toont onder Instellingen → Synchroniseren tussen computers → Nog een computer toevoegen, en je bronnen komen met hun instellingen, end-to-end versleuteld.",
-  "srv_add_restore": "Zet een back-up terug die in dopeIPTV is gemaakt (Instellingen → Privacy en gegevens): zet het pad van het bestand erachter – in Docker een bestand in de configuratiemap, /config/<de naam>. Heeft de back-up een wachtwoord, dan wordt erom gevraagd."
+  "srv_add_restore": "Zet een back-up terug die in dopeIPTV is gemaakt (Instellingen → Privacy en gegevens): zet het pad van het bestand erachter – in Docker een bestand in de configuratiemap, /config/<de naam>. Heeft de back-up een wachtwoord, dan wordt erom gevraagd.",
+  "cli_review_window": "Het venster van dopeIPTV draait op deze computer – bekijk ze daar: Instellingen → Synchroniseren tussen computers.",
+  "cli_review_off": "Deze computer synchroniseert niet, dus er wacht niets uit synchronisatie.",
+  "cli_review_none": "Er wacht niets uit synchronisatie.",
+  "cli_review_apply": "De instellingen uit synchronisatie voor {name} toepassen? Nee is Mijn instellingen houden: de jouwe blijven.",
+  "cli_review_still": "Deze computer heeft geen eigen {what}, dus die uit de gesynchroniseerde kopie blijven wachten: Mijn instellingen houden zou ze bij elke computer weghalen.",
+  "srv_sync_held": "{n} verbindingsinstellingen uit synchronisatie wachten – de server gebruikt er geen zonder te vragen. Om ze te bekijken, voer dit uit op de computer waarop hij draait:",
+  "srv_sync_held_one": "1 verbindingsinstelling uit synchronisatie wacht – de server gebruikt hem niet zonder te vragen. Om hem te bekijken, voer dit uit op de computer waarop hij draait:"
 }

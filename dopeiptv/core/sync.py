@@ -1105,6 +1105,45 @@ def drop_held(held: dict[str, dict[str, Any]], changes: list[HeldChange]) -> set
     return done
 
 
+def keep_own(held: dict[str, dict[str, Any]],
+             changes: list[HeldChange]) -> tuple[set[str], set[str]]:
+    """The person's "keep mine" on a computer that may have none of its own
+    (``dopeiptv --sync-review`` on a server): of what waits for the
+    playlists of *changes* - exactly what was looked at -, each setting this
+    computer has a value of its own for is forgotten, so that value is what
+    its snapshot has and goes to the others with the next round, as
+    drop_held does; one it has no value of its own for keeps waiting -
+    forgotten, its lack would be the newer change and take the setting away
+    from every computer (a server that joined came without them, hold_back).
+    Returns (the playlists nothing waits for any more, the settings - their
+    RISKY_SOURCE names - that wait on)."""
+    gone: set[str] = set()
+    still: set[str] = set()
+    looked = set(_looked_at(held, changes))
+    for c in changes:
+        if c.pid not in looked:
+            continue
+        waits = dict(held[c.pid])
+        for name, here, _there in c.rows:
+            if not here:
+                still.add(name)
+                continue
+            for _name, _why, keys in _UNITS:
+                if _name == name:
+                    for k in keys:
+                        waits.pop(k, None)
+        if any(k in HELD_KEYS for k in waits):
+            held[c.pid] = waits
+        else:
+            del held[c.pid]
+            gone.add(c.pid)
+    if looked:
+        log.info("sync: connection settings from the copy left for %d playlist(s) - this "
+                 "computer's own kept%s", len(looked),
+                 f"; {', '.join(sorted(still))} wait on: it has none of its own" if still else "")
+    return gone, still
+
+
 def _collect_sources(ctx: Context) -> dict[str, Any]:
     out: dict[str, Any] = {}
     ids = SourceIds(ctx.playlists)

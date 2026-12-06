@@ -8,7 +8,10 @@ once, the sources and categories it serves; how to start it with the
 computer; and, while it has no source, the two commands that bring one from
 a terminal (dopeiptv/terminal.py: ``--pair``, ``--restore``) with a line on
 what each does - shown, never run, and nothing typed here: the page is plain
-http on the home network, no place for a code or a password.
+http on the home network, no place for a code or a password; and while
+connection settings from sync wait for a person (``api/status``'
+``sync_held``), how many and the command that shows them
+(``dopeiptv --sync-review``) - the answer is given on the terminal too.
 
 HTML, CSS and JavaScript in one answer, nothing from anywhere else (a home
 network may have no internet), styled as the app is - flat surfaces,
@@ -38,7 +41,7 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "private_menu", "srv_adult", "srv_adult_hint", "nav_recordings",
          "rec_status_recording", "rec_waiting_room", "rec_upcoming", "rec_no_upcoming",
          "srv_rec_by_app", "notice_more", "srv_add_title", "srv_add_hint", "srv_add_pair",
-         "srv_add_restore")
+         "srv_add_restore", "srv_sync_held", "srv_sync_held_one")
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
@@ -84,6 +87,9 @@ _HTML = """<!doctype html>
       <div class="row col"><small id="lAddPair"></small><code class="block" id="cPair" dir="ltr"></code></div>
       <div class="row col"><small id="lAddRestore"></small><code class="block" id="cRestore" dir="ltr"></code></div>
     </div>
+  </section>
+  <section id="sHeld" hidden>
+    <div class="card"><div class="row col"><small id="lHeld"></small><code class="block" id="cHeld" dir="ltr"></code></div></div>
   </section>
   <section><h2 id="hWatch"></h2><div class="card" id="watch"></div></section>
   <section id="sRec" hidden><h2 id="hRec"></h2><div class="card" id="recs"></div></section>
@@ -211,6 +217,16 @@ function showStatus(st) {
   $("aPlaylist").textContent = st.addresses.playlist;
   $("aGuide").textContent = st.addresses.guide;
   showRecordings(st.recordings);
+  showHeld(st.sync_held);
+}
+
+function showHeld(h) {
+  // Connection settings from sync that wait for a person: how many, and the
+  // command on this computer that shows them - nothing to answer here.
+  $("sHeld").hidden = !h;
+  if (!h) return;
+  $("lHeld").textContent = fill(h.n === 1 ? W.srv_sync_held_one : W.srv_sync_held, {n: h.n});
+  $("cHeld").textContent = h.command;
 }
 
 function when(t) {

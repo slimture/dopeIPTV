@@ -35,9 +35,9 @@ With a sync code it keeps the household's sources and settings in step
 (services/server_sync.py: at the start and every half hour, on a thread of
 its own; not in ``--standby``, nor while the app's window runs), and a code
 ``dopeiptv --pair`` stored in another process is taken up at its next look.
-``--pair`` and ``--restore <file>`` - from a terminal, where a computer
-without a window gets its sources - are dopeiptv/terminal.py's, after the
-same start's steps.
+``--pair``, ``--restore <file>`` and ``--sync-review`` - from a terminal,
+where a computer without a window gets its sources and answers what sync
+held back - are dopeiptv/terminal.py's, after the same start's steps.
 A restore that waits (core/backup.stage) is put in place as it starts,
 before anything reads the settings, unless the app's window runs.
 """
@@ -56,7 +56,7 @@ from .core.log import configure_logging, log, register_secrets
 #: The terminal's commands (dopeiptv/terminal.py), started after the
 #: start's own steps; launcher.py and dopeiptv.py come here for them as for
 #: --server (core/commands.WITHOUT_WINDOW).
-TERMINAL = ("--pair", "--restore")
+TERMINAL = ("--pair", "--restore", "--sync-review")
 
 
 class HeadlessHost:
@@ -75,6 +75,8 @@ class HeadlessHost:
         #: What records the scheduled recordings (services/server_recorder.py);
         #: None until it is made, or when it cannot be.
         self.recorder: Any = None
+        #: Its sync rounds (services/server_sync.py); None without them.
+        self.syncer: Any = None
 
     def sources(self) -> list[dict]:
         from .core.stores import PlaylistStore
@@ -111,6 +113,12 @@ class HeadlessHost:
         """What the server records, waits for and records next (its page)."""
         rec = self.recorder
         return rec.status() if rec is not None else None
+
+    def sync_waiting(self) -> int:
+        """How many connection settings from sync wait for a person (its
+        page says so, and how to look at them: ``dopeiptv --sync-review``)."""
+        syncer = self.syncer
+        return syncer.waiting() if syncer is not None else 0
 
     def pool(self) -> Any:
         with self._lock:
@@ -458,7 +466,7 @@ def main(argv: list[str] | None = None) -> int:
     lifetime = standby_mod.Lifetime() if standby_mod.FLAG in argv else None
     look_every = int(POWER_LOOK_S / 0.25)
     ticks = [0]
-    syncer = None if standby_mod.FLAG in argv else start_sync(host)
+    syncer = host.syncer = None if standby_mod.FLAG in argv else start_sync(host)
 
     def look() -> None:
         # Python's signal handlers run between these: Ctrl+C and SIGTERM

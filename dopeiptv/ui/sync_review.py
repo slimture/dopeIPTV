@@ -21,17 +21,14 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ..core import restore_words
 from ..core.backup import RISKY_SOURCE
 from ..i18n import tr
 from .theme import P
 
-#: The app's own words for each setting: its row on a source's page.
-_LABELS = {"proxy": "nerd_proxy", "headers": "nerd_headers", "rewrite": "nerd_src_rewrite",
-           "udpxy": "nerd_card_udpxy", "catchup_template": "nerd_src_catchup",
-           "backup_servers": "nerd_src_mirrors", "dns_url": "nerd_card_dns",
-           "cert_pin": "cert_row", "tls_unchecked": "src_tls_unchecked",
-           "conn_limit": "src_conn_limit", "rec_more": "src_rec_more",
-           "home_addresses": "nerd_src_home"}
+#: The app's own words for each setting: its row on a source's page -
+#: core/restore_words', which `dopeiptv --sync-review` says too.
+_LABELS = restore_words.HELD_LABELS
 # A place to break after each of these, and inside a long run without one:
 # an address is one word, and would set the window's width.
 _BREAK_AFTER = re.compile(r"([/?&=,;:|])(?=\S)")
@@ -39,10 +36,8 @@ _LONG_RUN = re.compile(r"(\S{24})(?=\S)")
 _ZWSP = "​"
 
 
-def label(setting: str) -> str:
-    """A setting (its core/backup.RISKY_SOURCE name) in the app's words."""
-    key = _LABELS.get(setting)
-    return tr(key) if key else setting
+#: A setting (its core/backup.RISKY_SOURCE name) in the app's words.
+label = restore_words.held_label
 
 
 def labels_known() -> bool:

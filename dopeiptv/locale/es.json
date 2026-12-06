@@ -3568,5 +3568,12 @@
   "srv_add_title": "Añadir una fuente",
   "srv_add_hint": "El servidor aún no tiene ninguna fuente. Trae las tuyas desde una terminal del ordenador donde se ejecuta; en Docker, pon docker exec -it dopeiptv antes del comando. Esta página nunca pide un código ni una contraseña: es http sin cifrar en tu red doméstica.",
   "srv_add_pair": "Se une a tu sincronización: escribe el código corto que dopeIPTV muestra en Ajustes → Sincronizar entre ordenadores → Añadir otro ordenador, y llegan tus fuentes con sus ajustes, cifradas de extremo a extremo.",
-  "srv_add_restore": "Restaura una copia de seguridad hecha en dopeIPTV (Ajustes → Privacidad y datos): añade después la ruta del archivo; en Docker, un archivo de la carpeta de configuración, /config/<su nombre>. Pide la contraseña de la copia, si la tiene."
+  "srv_add_restore": "Restaura una copia de seguridad hecha en dopeIPTV (Ajustes → Privacidad y datos): añade después la ruta del archivo; en Docker, un archivo de la carpeta de configuración, /config/<su nombre>. Pide la contraseña de la copia, si la tiene.",
+  "cli_review_window": "La ventana de dopeIPTV está abierta en este ordenador; revísalos allí: Ajustes → Sincronizar entre ordenadores.",
+  "cli_review_off": "Este ordenador no sincroniza, así que no espera nada de la sincronización.",
+  "cli_review_none": "No espera nada de la sincronización.",
+  "cli_review_apply": "¿Aplicar los ajustes de la sincronización a {name}? No es Mantener los míos: se quedan los tuyos.",
+  "cli_review_still": "Este ordenador no tiene {what} propio, así que los de la copia sincronizada siguen esperando: Mantener los míos los quitaría de todos los ordenadores.",
+  "srv_sync_held": "{n} ajustes de conexión de la sincronización esperan; el servidor no usa ninguno sin preguntar. Para revisarlos, ejecuta esto en el ordenador donde se ejecuta:",
+  "srv_sync_held_one": "1 ajuste de conexión de la sincronización espera; el servidor no lo usa sin preguntar. Para revisarlo, ejecuta esto en el ordenador donde se ejecuta:"
 }

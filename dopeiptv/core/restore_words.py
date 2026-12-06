@@ -6,7 +6,9 @@ What it holds (``holds``), what is left as it is here and why (``notes``),
 each risky thing it would bring - a setting with its value, a switch that
 lets others in with who, a playlist with its options (``risky_lines``, one
 per core/backup.risky_choices name) - and why a file is not put back
-(``refusal``). Plain data in, words out: nothing here reads a file or draws.
+(``refusal``); and the connection settings sync holds back, as its review
+names them (``held_label``). Plain data in, words out: nothing here reads a
+file or draws.
 """
 from __future__ import annotations
 
@@ -60,6 +62,24 @@ WIDER = {"nerd_remote_lan": "nerd_remote_home", "nerd_server_adult": "srv_adult"
 RUNS = frozenset({"nerd_rec_post", "nerd_mpv_options", "nerd_mpv_config_dir",
                   "nerd_shaders"})
 WHOLE = 4000
+
+
+#: A playlist's connection setting that sync holds back (core/sync.hold_back),
+#: in the words of its row on a source's page - the sync review's, in the
+#: window (ui/sync_review.py) and on a terminal (``dopeiptv --sync-review``).
+HELD_LABELS = {"proxy": "nerd_proxy", "headers": "nerd_headers", "rewrite": "nerd_src_rewrite",
+               "udpxy": "nerd_card_udpxy", "catchup_template": "nerd_src_catchup",
+               "backup_servers": "nerd_src_mirrors", "dns_url": "nerd_card_dns",
+               "cert_pin": "cert_row", "tls_unchecked": "src_tls_unchecked",
+               "conn_limit": "src_conn_limit", "rec_more": "src_rec_more",
+               "home_addresses": "nerd_src_home"}
+
+
+def held_label(setting: str) -> str:
+    """A setting sync holds back (its core/backup.RISKY_SOURCE name) in the
+    app's words."""
+    key = HELD_LABELS.get(setting)
+    return tr(key) if key else setting
 
 
 def label(key: str) -> str:

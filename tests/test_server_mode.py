@@ -469,6 +469,28 @@ def test_the_page_says_how_a_source_comes_in_and_takes_nothing_typed(server, mon
     assert view["add"]["pair"].endswith(" --pair") and "--server" not in view["add"]["pair"]
 
 
+def test_the_page_says_what_sync_holds_back_and_takes_no_answer(server):
+    """A host that syncs by itself (dopeiptv --server) counts the connection
+    settings from sync that wait; the page says how many and the command that
+    shows them - plain text, nothing to answer there."""
+    from dopeiptv.i18n import tr
+    srv, host = server[0], server[1]
+    status = json.loads(_get(srv, "/api/status", {"X-Dopeiptv-Token": TOKEN}).read())
+    assert "sync_held" not in status, "a host without it says nothing"
+    host.sync_waiting = lambda: 3
+    status = json.loads(_get(srv, "/api/status", {"X-Dopeiptv-Token": TOKEN}).read())
+    assert status["sync_held"] == {"n": 3, "command": hs.terminal_command("--sync-review")}
+    host.sync_waiting = lambda: 0
+    status = json.loads(_get(srv, "/api/status", {"X-Dopeiptv-Token": TOKEN}).read())
+    assert "sync_held" not in status
+    html, _csp = server_page.render({"bg": "#101010"}, {"bg": "#ffffff"},
+                                    {k: tr(k) for k in server_page.WORDS})
+    text = html.decode("utf-8")
+    section = re.search(r'<section id="sHeld" hidden>(.*?)</section>', text, re.S)
+    assert section and not re.search(r"<(input|textarea|form|button)", section.group(1))
+    assert "showHeld(st.sync_held);" in text and "{n}" in tr("srv_sync_held")
+
+
 def test_the_page_changes_only_valid_settings(server):
     srv, host, _p, _pool = server
     body = json.dumps({"tuners": 2, "sources": {"p1": ["1"], "nope": []}}).encode()

@@ -3568,5 +3568,12 @@
   "srv_add_title": "Ajouter une source",
   "srv_add_hint": "Le serveur n'a encore aucune source. Apporte les tiennes depuis un terminal sur l'ordinateur où il tourne – dans Docker, mets docker exec -it dopeiptv devant la commande. Cette page ne demande jamais de code ni de mot de passe : c'est du http simple sur ton réseau domestique.",
   "srv_add_pair": "Rejoint ta synchronisation : tape le code court que dopeIPTV affiche dans Paramètres → Synchroniser entre ordinateurs → Ajouter un autre ordinateur, et tes sources arrivent avec leurs réglages, chiffrées de bout en bout.",
-  "srv_add_restore": "Remet en place une sauvegarde faite dans dopeIPTV (Paramètres → Confidentialité et données) : ajoute le chemin du fichier après – dans Docker, un fichier du dossier de configuration, /config/<son nom>. Il demande le mot de passe de la sauvegarde, si elle en a un."
+  "srv_add_restore": "Remet en place une sauvegarde faite dans dopeIPTV (Paramètres → Confidentialité et données) : ajoute le chemin du fichier après – dans Docker, un fichier du dossier de configuration, /config/<son nom>. Il demande le mot de passe de la sauvegarde, si elle en a un.",
+  "cli_review_window": "La fenêtre de dopeIPTV est ouverte sur cet ordinateur – regarde-les plutôt là : Paramètres → Synchroniser entre ordinateurs.",
+  "cli_review_off": "Cet ordinateur ne synchronise pas : rien de la synchronisation n'attend.",
+  "cli_review_none": "Rien de la synchronisation n'attend.",
+  "cli_review_apply": "Appliquer les réglages venus de la synchronisation pour {name} ? Non, c'est Garder les miens : les tiens restent.",
+  "cli_review_still": "Cet ordinateur n'a pas de {what} à lui : ceux de la copie synchronisée continuent d'attendre, car Garder les miens les retirerait de tous les ordinateurs.",
+  "srv_sync_held": "{n} réglages de connexion venus de la synchronisation attendent – le serveur n'en utilise aucun sans qu'on le lui dise. Pour les voir, lance ceci sur l'ordinateur où il tourne :",
+  "srv_sync_held_one": "1 réglage de connexion venu de la synchronisation attend – le serveur ne l'utilise pas sans qu'on le lui dise. Pour le voir, lance ceci sur l'ordinateur où il tourne :"
 }

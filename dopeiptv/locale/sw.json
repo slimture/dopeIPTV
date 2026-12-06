@@ -3568,5 +3568,12 @@
   "srv_add_title": "Ongeza chanzo",
   "srv_add_hint": "Seva bado haina chanzo. Leta vyanzo vyako kutoka kwenye terminal ya kompyuta inayoendesha seva – kwenye Docker, weka docker exec -it dopeiptv kabla ya amri. Ukurasa huu kamwe hauombi msimbo wala nenosiri: ni http ya kawaida kwenye mtandao wako wa nyumbani.",
   "srv_add_pair": "Hujiunga na usawazishaji wako: andika msimbo mfupi ambao dopeIPTV inaonyesha kwenye Mipangilio → Sawazisha kati ya kompyuta → Ongeza kompyuta nyingine, na vyanzo vyako vinakuja na mipangilio yake, vikiwa vimesimbwa mwisho hadi mwisho.",
-  "srv_add_restore": "Inarejesha nakala rudufu iliyotengenezwa kwenye dopeIPTV (Mipangilio → Faragha na data): ongeza njia ya faili baada yake – kwenye Docker ni faili katika folda ya mipangilio, /config/<jina lake>. Huuliza nenosiri la nakala, kama inalo."
+  "srv_add_restore": "Inarejesha nakala rudufu iliyotengenezwa kwenye dopeIPTV (Mipangilio → Faragha na data): ongeza njia ya faili baada yake – kwenye Docker ni faili katika folda ya mipangilio, /config/<jina lake>. Huuliza nenosiri la nakala, kama inalo.",
+  "cli_review_window": "Dirisha la dopeIPTV linaendesha kwenye kompyuta hii – yaangalie hapo badala yake: Mipangilio → Sawazisha kati ya kompyuta.",
+  "cli_review_off": "Kompyuta hii haisawazishi, kwa hiyo hakuna kinachosubiri kutoka usawazishaji.",
+  "cli_review_none": "Hakuna kinachosubiri kutoka usawazishaji.",
+  "cli_review_apply": "Utumie mipangilio kutoka usawazishaji kwa {name}? Hapana ni Baki na yangu: yako yanabaki.",
+  "cli_review_still": "Kompyuta hii haina {what} yake yenyewe, kwa hiyo ya nakala iliyosawazishwa inaendelea kusubiri: Baki na yangu ingeiondoa kwenye kila kompyuta.",
+  "srv_sync_held": "Mipangilio {n} ya muunganisho kutoka usawazishaji inasubiri – seva haitumii hata mmoja bila kuulizwa. Ili kuiangalia, endesha hii kwenye kompyuta inayoendesha seva:",
+  "srv_sync_held_one": "Mpangilio 1 wa muunganisho kutoka usawazishaji unasubiri – seva haiutumii bila kuulizwa. Ili kuuangalia, endesha hii kwenye kompyuta inayoendesha seva:"
 }

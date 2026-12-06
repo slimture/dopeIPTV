@@ -54,7 +54,20 @@ network in the clear:
   many sources came. A copy last saved more than a month ago, and a source's
   connection settings (its proxy, headers, address rewrite...), are taken
   only once you type yes. From then on the server keeps them in step by
-  itself, at its start and every half hour - no restart needed.
+  itself, at its start and every half hour - no restart needed. A source's
+  connection settings that change later on another computer wait too - the
+  server never uses them unasked, and its page says how many wait. Look at
+  them with
+
+  ```sh
+  docker exec -it dopeiptv /opt/dopeiptv/dopeiptv --sync-review
+  ```
+
+  which shows each as it is here and as the synced copy has it, and asks
+  Apply or Keep mine (the default) per source. Keep mine keeps the server's
+  own and sends it to your other computers, as the app's Keep mine does; a
+  setting the server has none of its own of keeps waiting instead - sending
+  its lack would take it away from every computer.
 - **A backup** - make one in the app (Settings > Privacy and data), put the
   file in the config folder (`/srv/dopeiptv/config` above), then:
 

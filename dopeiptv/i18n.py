@@ -2082,6 +2082,9 @@ _STRINGS: dict[str, dict[str, str]] = {
     "srv_add_hint": {"en": "The server has no source yet. Bring yours from a terminal on the computer it runs on - in Docker, put docker exec -it dopeiptv before the command. This page never asks for a code or a password: it is plain http on your home network."},
     "srv_add_pair": {"en": "Joins your sync: type the short code dopeIPTV shows under Settings → Sync between computers → Add another computer, and your sources and their settings come, end-to-end encrypted."},
     "srv_add_restore": {"en": "Puts back a backup made in dopeIPTV (Settings → Privacy and data): add the file's path after it - in Docker a file in the config folder, /config/<its name>. It asks for the backup's password, if it has one."},
+    # ... and while connection settings from sync wait (dopeiptv --sync-review).
+    "srv_sync_held": {"en": "{n} connection settings from sync wait - the server uses none of them unasked. To look at them, run this on the computer it runs on:"},
+    "srv_sync_held_one": {"en": "1 connection setting from sync waits - the server does not use it unasked. To look at it, run this on the computer it runs on:"},
     "srv_minutes": {"en": "{n} min"},
     "srv_rec_by_app": {"en": "recorded by the app's window"},
     "nerd_card_failover": {"en": "Failover"},
@@ -2686,6 +2689,12 @@ _STRINGS: dict[str, dict[str, str]] = {
     "cli_bring": {"en": "Bring this one?"},
     "cli_restore_go": {"en": "Replace everything here with this backup?"},
     "cli_restore_staged": {"en": "The backup goes in place the next time the server - or dopeIPTV's window - starts: restart it now (in Docker: docker restart dopeiptv)."},
+    # dopeiptv --sync-review on a terminal (dopeiptv/terminal.py).
+    "cli_review_window": {"en": "dopeIPTV's window runs on this computer - look at them there instead: Settings → Sync between computers."},
+    "cli_review_off": {"en": "This computer does not sync, so nothing from sync waits."},
+    "cli_review_none": {"en": "Nothing from sync waits."},
+    "cli_review_apply": {"en": "Apply the settings from sync for {name}? No is Keep mine: yours stay."},
+    "cli_review_still": {"en": "This computer has no {what} of its own, so the synced copy's keep waiting: Keep mine would take them away from every computer."},
     "sync_joined_saved": {"en": "Joined - the synced copy was last saved {when}."},
     "sync_held": {"en": "Sync brought new connection settings for {name}: {what}. They change where the streams go and are not in use until you say so."},
     "sync_held_review": {"en": "Review"},

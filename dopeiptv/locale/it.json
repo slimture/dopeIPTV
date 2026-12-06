@@ -3568,5 +3568,12 @@
   "srv_add_title": "Aggiungi una sorgente",
   "srv_add_hint": "Il server non ha ancora sorgenti. Porta le tue da un terminale sul computer dove gira: in Docker, metti docker exec -it dopeiptv prima del comando. Questa pagina non chiede mai un codice o una password: è http semplice sulla tua rete di casa.",
   "srv_add_pair": "Si unisce alla tua sincronizzazione: scrivi il codice breve che dopeIPTV mostra in Impostazioni → Sincronizza tra computer → Aggiungi un altro computer, e le tue sorgenti arrivano con le loro impostazioni, cifrate end-to-end.",
-  "srv_add_restore": "Rimette un backup fatto in dopeIPTV (Impostazioni → Privacy e dati): aggiungi dopo il percorso del file – in Docker un file nella cartella di configurazione, /config/<il suo nome>. Chiede la password del backup, se ne ha una."
+  "srv_add_restore": "Rimette un backup fatto in dopeIPTV (Impostazioni → Privacy e dati): aggiungi dopo il percorso del file – in Docker un file nella cartella di configurazione, /config/<il suo nome>. Chiede la password del backup, se ne ha una.",
+  "cli_review_window": "La finestra di dopeIPTV è aperta su questo computer: guardale lì, in Impostazioni → Sincronizza tra computer.",
+  "cli_review_off": "Questo computer non sincronizza, quindi nulla della sincronizzazione è in attesa.",
+  "cli_review_none": "Nulla della sincronizzazione è in attesa.",
+  "cli_review_apply": "Applicare le impostazioni dalla sincronizzazione per {name}? No vuol dire Tieni le mie: restano le tue.",
+  "cli_review_still": "Questo computer non ha {what} propri, quindi quelli della copia sincronizzata restano in attesa: Tieni le mie li toglierebbe da tutti i computer.",
+  "srv_sync_held": "{n} impostazioni di connessione dalla sincronizzazione sono in attesa: il server non ne usa nessuna senza chiedere. Per vederle, esegui questo sul computer dove gira:",
+  "srv_sync_held_one": "1 impostazione di connessione dalla sincronizzazione è in attesa: il server non la usa senza chiedere. Per vederla, esegui questo sul computer dove gira:"
 }
