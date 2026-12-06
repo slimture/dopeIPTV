@@ -2004,24 +2004,53 @@ def _nerd_lists(client, source: dict, pid: str | None) -> None:
         can be from where the source is (core/stream_address.py)."""
         return stream_address.played(address, remote, kind, internet=internet, home_ok=home_ok)
 
+    persons, paths = _rule_hosts(source)
+
+    def persons_own(raw: str, out: str) -> bool:
+        """Whether a rule replaced where *raw* goes by the person's own:
+        *out*'s scheme and every host (as each reader reads it) another
+        than *raw*'s and hosts they typed into a replace text, or *out* a
+        path that begins as a replace text does - a provider's acestream://
+        on the engine here, a copy on their disk. The source's host then
+        never reaches the player."""
+        scheme = stream_address.scheme_of(out)
+        if not scheme:
+            return any(out.startswith(p) for p in paths)
+        hosts = stream_address.hosts_of(out)
+        return (bool(hosts) and hosts <= persons
+                and (scheme, hosts) != (stream_address.scheme_of(raw), stream_address.hosts_of(raw)))
+
     def handed(raw: Any, udpxy: bool = False) -> Any:
         """What is played for the address the source gave: through the
         person's rewrite rules (and udpxy), and only what a stream can be
         (core/stream_address.py) - the source says what goes to the player,
-        the recorder and a cast. The source's word is judged as the source's,
-        from the internet as such; what the person's own rules made of it is
-        theirs - only what is no stream whoever lists it is kept from it -
-        and their udpxy in front of a multicast group a stream of the home
-        network's."""
+        the recorder and a cast. The source's word is judged as the
+        source's, from the internet as such, always - a rule that changes a
+        character never makes it a playlist file's. What a rule made of it
+        is judged at the source's level too, but for a host the person
+        typed into a rule's replace text (their own proxy or relay at home):
+        their word, judged as the home network's (_rule_hosts). Their udpxy
+        in front of a multicast group is a stream of the home network's."""
         if not raw:
             return raw
         out = rewrite(raw, source)
-        from_source = out == raw
-        if from_source and not theirs(out):
-            return ""
+        ruled = out != raw
         if udpxy:
             out = nerd_lists.udpxy_url(out, source)
-        return stream_address.played(out, remote and from_source, kind)
+        if ruled and persons_own(raw, out):
+            if stream_address.scheme_of(out):
+                return stream_address.played(out, remote, kind, home_ok=home_ok)
+            return stream_address.played(out, False, kind, listed=False)
+        if not theirs(raw):
+            return ""
+        if not ruled:
+            return stream_address.played(out, remote, kind)
+        level = internet
+        if internet:
+            refused = stream_address.refused_hosts(out, home=not home_ok)
+            if refused and refused <= persons:
+                level = False
+        return stream_address.played(out, remote, kind, internet=level, home_ok=home_ok)
 
     extras_of = getattr(client, "stream_extras", None)
 
@@ -2081,6 +2110,52 @@ def _nerd_lists(client, source: dict, pid: str | None) -> None:
     client.played_from_source = theirs
     if internet:
         _keep_pictures(client, home=not home_ok)
+
+
+def _rule_hosts(source: dict) -> tuple[set[str], list[str]]:
+    """What the person typed into their own rewrite rules' replace text:
+    the host a replace text begins with - an address's (their proxy, their
+    relay, the engine here), or an IP address or a dotted name with its
+    port - lower case, no trailing dot; and a replace text that is a path
+    (a folder of theirs). In a regular expression's only what comes before
+    its first group (\\1): a group's text is the source's. What a rule
+    sends there is their word, not the source's."""
+    from urllib.parse import urlsplit
+
+    from ..core.url_rewrite import rules_of
+    hosts: set[str] = set()
+    paths: list[str] = []
+    for rule in rules_of(source):
+        text = rule.replace.strip()
+        whole = not (rule.regex and "\\" in text)
+        if rule.regex:
+            text = text.split("\\", 1)[0]
+        if not text:
+            continue
+        if text.startswith(("/", "\\", "~")) or re.match(r"[A-Za-z]:[\\/]", text):
+            paths.append(text)
+            continue
+        _scheme, sep, rest = text.partition("://")
+        if sep and not whole and not any(c in rest for c in "/?#"):
+            continue                # the host may go on in a group's text
+        try:
+            host = (urlsplit(text) if sep else urlsplit("http://" + text)).hostname or ""
+        except ValueError:
+            continue
+        host = host.lower().rstrip(".")
+        if not host or (not sep and not (_is_ip(host) or ("." in host and not host.startswith(".")))):
+            continue                # ".m3u8", "https:" - no host the person named
+        hosts.add(host)
+    return hosts, paths
+
+
+def _is_ip(host: str) -> bool:
+    import ipaddress
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        return True
+    except ValueError:
+        return False
 
 
 def _is_remote(kind: str, server: str) -> bool:

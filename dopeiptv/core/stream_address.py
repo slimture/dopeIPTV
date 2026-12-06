@@ -47,9 +47,11 @@ person's own. So an address from a source is looked at first
   ending), read as written, never looked up. ``ytdl://`` in a playlist file
   stays its own.
 
-An address the person's own rewrite rules made, or their udpxy, is theirs
+An address the person's own rewrite rules made, or their udpxy
 (providers/client.py ``_nerd_lists``): the source's word is judged first,
-what the person made of it after.
+always, as the source's; what a rule made of it is judged at the source's
+level too, but for a host the person typed into a rule's own replace text
+(their proxy at home), which is their word (:func:`refused_hosts`).
 
 A source's pictures (logos, posters, stills) are fetched by the app itself,
 so a source on the internet that lists one on this computer or a link-local
@@ -344,6 +346,22 @@ def host_refusal(address: str, home: bool = False) -> str:
     if home and any(_home_kind(h) for h in hosts):
         return HOME
     return ""
+
+
+def hosts_of(address: str) -> set[str]:
+    """Every host *address* may be read as naming (_hosts), lower case,
+    without a port, brackets or a trailing dot (home_net.host_name)."""
+    from .home_net import host_name
+    return {host_name(h) for h in _hosts(address)} - {""}
+
+
+def refused_hosts(address: str, home: bool = False) -> set[str]:
+    """The hosts of *address*, as each reader may read them, that
+    host_refusal objects to (lower case, no trailing dot) - none for an
+    address with no host at all, which no one may name."""
+    from .home_net import host_name
+    return {host_name(h) for h in _hosts(address)
+            if _host_kind(h) or (home and _home_kind(h))} - {""}
 
 
 def home_allowed(options: Any) -> bool:

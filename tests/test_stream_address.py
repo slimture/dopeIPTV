@@ -250,6 +250,79 @@ def test_an_address_the_persons_own_rewrite_rules_made_is_theirs(warnings):
         nerd.install(None)
 
 
+#: What a source on the internet named, refused as its word (B5).
+HOSTILE_RAW = ("http://127.0.0.1:631/admin/x.ts", "http://169.254.169.254/latest/meta-data/x.ts",
+               "smb://files.attacker.example/share/x.ts", "ytdl://attacker.example/page.ts",
+               "tcp://192.168.1.1:23/x.ts", "/home/user/private/video.ts",
+               "http://192.168.1.1/cgi-bin/x.ts", "http://[::1]:8080/x.ts", "http://localhost/x.ts")
+
+
+def _ruled(rules, server: str = "http://provider.example:8080", **more):
+    from dopeiptv.core import url_rewrite
+    return {"_kind": "xtream", "_server": server, url_rewrite.KEY: url_rewrite.dump(rules), **more}
+
+
+def test_a_rule_of_ones_own_never_turns_the_sources_judging_off(warnings):
+    """A rule that changes a character ("ask for .m3u8 instead of .ts")
+    made every address it touched a playlist file's: this computer, a
+    link-local host, a share, yt-dlp, a raw socket, a path - all played.
+    The source's word is judged as the source's always."""
+    from dopeiptv.core import nerd, url_rewrite
+    from tests.test_nerd import S
+    nerd.install(S(nerd_enabled="true"))
+    try:
+        for rules in ([url_rewrite.Rule(".ts", ".m3u8")],
+                      [url_rewrite.Rule(r"\.ts$", ".m3u8", regex=True)],
+                      [url_rewrite.Rule("http:", "https:")],
+                      [url_rewrite.Rule("x", "X")]):
+            for raw in HOSTILE_RAW:
+                c = _Fake(raw)
+                client_mod._nerd_lists(c, _ruled(rules), "p1")
+                assert c.live_url(1) == "" and c.vod_url(1) == "", (rules, raw, c.live_url(1))
+        # Its own streams still go through the rule.
+        c = _Fake("http://provider.example:8080/live/u/p/1.ts")
+        client_mod._nerd_lists(c, _ruled([url_rewrite.Rule(".ts", ".m3u8")]), "p1")
+        assert c.live_url(1) == "http://provider.example:8080/live/u/p/1.m3u8"
+    finally:
+        nerd.install(None)
+
+
+def test_a_host_the_person_typed_into_a_rule_is_their_word(warnings):
+    """Their proxy or relay at home, or the engine on this computer: what a
+    rule sends there plays from a source on the internet - a host the
+    source named itself does not."""
+    from dopeiptv.core import nerd, url_rewrite
+    from tests.test_nerd import S
+    nerd.install(S(nerd_enabled="true"))
+    try:
+        cases = (
+            ([url_rewrite.Rule("http://provider.example:8080/", "http://192.168.1.2:8000/p/")],
+             "http://provider.example:8080/live/u/p/1.ts", "http://192.168.1.2:8000/p/live/u/p/1.ts"),
+            ([url_rewrite.Rule("provider.example:8080", "10.0.0.7:8000")],
+             "http://provider.example:8080/live/u/p/1.ts", "http://10.0.0.7:8000/live/u/p/1.ts"),
+            ([url_rewrite.Rule(r"^http://[^/]+/(.*)$", r"http://nas.local:9000/\1", regex=True)],
+             "http://provider.example:8080/live/1.ts", "http://nas.local:9000/live/1.ts"),
+            ([url_rewrite.Rule("http://provider.example:8080/", "http://127.0.0.1:8000/")],
+             "http://provider.example:8080/1.ts", "http://127.0.0.1:8000/1.ts"),
+            # Their host, and the source's own path after it: still theirs.
+            ([url_rewrite.Rule("http://provider.example:8080/", "http://192.168.1.2:8000/")],
+             "http://provider.example:8080/../admin", "http://192.168.1.2:8000/../admin"),
+            # A host the source wrote, with a rule of theirs elsewhere in it: not theirs.
+            ([url_rewrite.Rule("provider.example:8080", "10.0.0.7:8000")],
+             "http://192.168.1.1/provider.example:8080.ts", ""),
+            ([url_rewrite.Rule("http:", "https:")], "http://https/x.ts", ""),
+            ([url_rewrite.Rule(r"^http://([^/]+)/", r"http://\1.lan/", regex=True)],
+             "http://router/x.ts", ""),
+            ([url_rewrite.Rule(".ts", "x://evil.example")], "http://192.168.1.9/a.ts", ""),
+        )
+        for rules, raw, out in cases:
+            c = _Fake(raw)
+            client_mod._nerd_lists(c, _ruled(rules), "p1")
+            assert c.live_url(1) == out, (rules, raw, c.live_url(1))
+    finally:
+        nerd.install(None)
+
+
 def test_a_portals_answer_that_is_no_stream_is_no_address():
     from dopeiptv.providers.stalker import archive_address
     assert archive_address({"cmd": "auto http://cdn.example/a.mpg position:0"}) == "http://cdn.example/a.mpg"
