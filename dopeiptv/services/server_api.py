@@ -801,7 +801,10 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         if said == home_gate.TOO_OFTEN:
             raise ApiError(429, "too_many", "asked too often - try again later",
                            {"Retry-After": "60" if api.limiter.blocked(who) else "5"})
-        parts = urlsplit(self.path)
+        try:
+            parts = urlsplit(self.path)
+        except ValueError as e:         # "http://[::1/...": no address at all
+            raise ApiError(400, "bad_request", "the address does not read") from e
         path = parts.path
         if len(path) > PATH_MAX or not path.startswith(PREFIX):
             raise ApiError(404, "not_found", "no such thing")

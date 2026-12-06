@@ -406,6 +406,24 @@ def test_what_a_request_may_be(served):
     assert c.call("GET", "/other")[0] == 404
 
 
+def test_an_address_that_does_not_read_is_a_400_and_no_line_in_the_log(served, caplog):
+    """urlsplit raises for an unclosed bracket: without a token, any device
+    could have the server answer 500 and write a warning for each try."""
+    _home, api, _host, _s = served
+    ctx = server_identity.client_context(api.identity.cert_pem)
+    name = server_identity.server_name(api.sid)
+    with caplog.at_level("DEBUG"):
+        for target in (b"http://[::1/api/v1/info", b"//[/api/v1/info?x=1", b"https://[v1.x]/"):
+            with ctx.wrap_socket(socket.create_connection(("127.0.0.1", api.port), 10),
+                                 server_hostname=name) as s:
+                s.sendall(b"GET " + target + b" HTTP/1.1\r\nConnection: close\r\n\r\n")
+                answer = b""
+                while chunk := s.recv(65536):
+                    answer += chunk
+            assert answer.split(b"\r\n", 1)[0].split()[1] in (b"400", b"404"), answer[:80]
+    assert not [r for r in caplog.records if "request failed" in r.getMessage()]
+
+
 def test_a_kept_alive_connection_serves_several_requests(served):
     _home, api, _host, _s = served
     token, _d = _pair(api)
