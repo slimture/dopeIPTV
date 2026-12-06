@@ -541,7 +541,7 @@ def follow_events(cred: Credential, out: IO[str], as_json: bool = False) -> int:
             elif text.startswith("data: "):
                 data = text[6:EVENT_LINE_MAX]
             elif text.startswith("id: "):
-                eid = text[4:28]
+                eid = text[4:48]
     except ssl.SSLError as e:
         raise CtlError(f"The server's connection failed ({e.reason or e}).") from None
     except (socket.timeout, TimeoutError):

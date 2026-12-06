@@ -21,10 +21,12 @@ EVENT = {"job": "a1", "title": "News", "channel": "One", "at": 1767225600, "in_u
 def test_fuzz_last_event_id():
     def target(text: str) -> object:
         got = se.last_id(text)
-        assert got is None or (isinstance(got, int) and 0 <= got < 10 ** se.LAST_ID_MAX)
+        if got is not None:
+            run, n = got
+            assert (run, n) == (se.NO_RUN, 0) or (len(run) == 8 and 0 <= n < 10 ** 18)
         return got
-    fz.fuzz("events-last-id", target, lambda rng: fz.mutate_text(rng, "1767225600123"),
-            seeds=["1842", "", "-1", "1" * 30])
+    fz.fuzz("events-last-id", target, lambda rng: fz.mutate_text(rng, "0a1b2c3d-1842"),
+            seeds=["0a1b2c3d-1842", "", "-1", "1" * 30, "0a1b2c3d-" + "9" * 18])
 
 
 def test_fuzz_what_dopeiptvctl_prints_of_an_event():

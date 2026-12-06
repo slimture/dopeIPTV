@@ -30,13 +30,13 @@ def _ev(kind, **data):
 
 def test_only_admin_hears_what_others_watch_and_a_private_one_is_named_to_nobody():
     started = _ev("channel.started", source="p1", stream="12", name="Channel One", viewers=1,
-                  private=False, in_use=1, total=2, at=5)
+                  private=False, in_use=1, at=5)
     assert se.view(started, True)["name"] == "Channel One"
     other = se.view(started, False)
-    assert other == {"source": "p1", "in_use": 1, "total": 2, "at": 5}, \
+    assert other == {"source": "p1", "in_use": 1, "at": 5}, \
         "another device: a connection taken, never what"
     private = _ev("channel.started", source="p1", stream="12", name="Channel One", viewers=1,
-                  private=True, in_use=1, total=2, at=5)
+                  private=True, in_use=1, at=5)
     seen = se.view(private, True)
     assert seen["private"] is True and "name" not in seen and "stream" not in seen
     assert "Channel One" not in json.dumps(se.view(private, False))
@@ -51,16 +51,20 @@ def test_only_admin_hears_what_others_watch_and_a_private_one_is_named_to_nobody
 
 def test_a_frame_is_one_event_whatever_its_words_hold():
     ev = se.Event(7, "recording.started", {})
-    raw = se.frame(ev, {"title": "Line\nbreak\r\nand more"})
+    raw = se.frame(ev, {"title": "Line\nbreak\r\nand more"}, "0a1b2c3d")
     head, data, end = raw.decode().split("\n", 2)[0], raw.decode().split("\n")[2], raw[-2:]
-    assert head == "id: 7" and data.startswith("data: {") and end == b"\n\n"
+    assert head == "id: 0a1b2c3d-7" and data.startswith("data: {") and end == b"\n\n"
     assert raw.count(b"\n\n") == 1
 
 
-def test_last_event_id_reads_digits_alone():
-    assert se.last_id("1842") == 1842 and se.last_id(" 7 ") == 7
-    for bad in (None, "", "-1", "1e3", "١٢", "x", "1" * 21, 12):
-        assert se.last_id(bad) is None, bad
+def test_last_event_id_reads_a_run_and_a_number_alone():
+    assert se.last_id("0a1b2c3d-1842") == ("0a1b2c3d", 1842)
+    assert se.last_id(" 0a1b2c3d-7 ") == ("0a1b2c3d", 7)
+    for none in (None, "", "   ", 12):
+        assert se.last_id(none) is None, none
+    for bad in ("1842", "0A1B2C3D-1", "0a1b2c3d--1", "0a1b2c3d-1e3", "0a1b2c3d-١٢", "x",
+                "0a1b2c3d-" + "1" * 19, "0a1b2c3d-1\x00"):
+        assert se.last_id(bad) == (se.NO_RUN, 0), bad
 
 
 # -- the hub: bounded, replayed, ended ---------------------------------------------------------
@@ -96,29 +100,51 @@ def test_a_reconnect_gets_what_it_missed_else_a_reset():
     for i in range(5):
         hub.publish("tuners.changed", {"in_use": i})
     ids = [e.id for e in hub._ring]
-    sub = hub.subscribe("d_a", True, last=ids[2])
+    sub = hub.subscribe("d_a", True, last=(hub.run, ids[2]))
     assert [e.id for e in hub.take(sub, 0.01)] == ids[3:]
-    sub = hub.subscribe("d_b", True, last=ids[-1])
+    sub = hub.subscribe("d_b", True, last=(hub.run, ids[-1]))
     assert hub.take(sub, 0.05) == [], "nothing missed"
-    for stale in (ids[0] - 5, ids[-1] + 10):
+    for stale in ((hub.run, ids[-1] + 10), (se.NO_RUN, 0)):
         sub = hub.subscribe("d_c", True, last=stale)
         got = hub.take(sub, 0.01)
         assert [e.kind for e in got] == ["reset"], stale
         hub.unsubscribe(sub)
     for i in range(se.RING + 10):
         hub.publish("tuners.changed", {"in_use": i})
-    sub = hub.subscribe("d_d", True, last=ids[2])
+    sub = hub.subscribe("d_d", True, last=(hub.run, ids[2]))
     assert [e.kind for e in hub.take(sub, 0.01)] == ["reset"], "the ring no longer holds it"
 
 
-def test_ids_grow_across_runs_so_an_old_one_is_a_reset():
+def test_a_replay_larger_than_a_stream_may_hold_is_a_reset_never_ended():
+    """More missed than QUEUE_MAX: handed whole, the next event would end
+    the stream as too slow - a reset instead, and the stream goes on."""
+    hub = se.EventHub()
+    hub.publish("tuners.changed", {"in_use": 0})
+    first = hub._ring[-1].id
+    for i in range(200):
+        hub.publish("tuners.changed", {"in_use": i})
+    sub = hub.subscribe("d_a", True, last=(hub.run, first))
+    hub.publish("settings.changed", {})
+    assert not sub.ended
+    assert [e.kind for e in hub.take(sub, 0.01)] == ["reset", "settings.changed"]
+    for missed in (se.QUEUE_MAX, se.QUEUE_MAX + 1):
+        sub = hub.subscribe("d_b", True, last=(hub.run, hub._next - 1 - missed))
+        got = [e.kind for e in hub.take(sub, 0.01)]
+        assert got == (["reset"] if missed > se.QUEUE_MAX
+                       else ["tuners.changed"] * (missed - 1) + ["settings.changed"]), missed
+        hub.unsubscribe(sub)
+
+
+def test_an_id_of_another_run_is_a_reset_whatever_the_clock_did():
     old = se.EventHub()
-    old.publish("tuners.changed", {})
-    kept = old._ring[-1].id
-    time.sleep(0.01)
+    for _ in range(50):
+        old.publish("tuners.changed", {})
+    kept = (old.run, old._ring[-1].id)
     new = se.EventHub()
-    new.publish("tuners.changed", {})
-    assert new._ring[0].id > kept
+    for _ in range(60):
+        new.publish("tuners.changed", {})
+    assert new.run != old.run and new._ring[0].id <= kept[1] <= new._ring[-1].id, \
+        "a number this run gave too - the run tells them apart"
     sub = new.subscribe("d_a", True, last=kept)
     assert [e.kind for e in new.take(sub, 0.01)] == ["reset"]
 
@@ -207,6 +233,7 @@ class Stream:
         self.conn = _Conn(api.port, ctx, server_identity.server_name(api.sid))
         self.conn.request("GET", "/api/v1/events",
                           headers={"Authorization": f"Bearer {token}", **(headers or {})})
+        self.last_id = ""
         self.sock = self.conn.sock          # the answer takes it over (Connection: close)
         self.sock.settimeout(10)
         self.r = self.conn.getresponse()
@@ -228,7 +255,9 @@ class Stream:
                 if text != ": dopeIPTV events":
                     return ":", text
                 continue
-            if text.startswith("event: "):
+            if text.startswith("id: "):
+                self.last_id = text[4:]
+            elif text.startswith("event: "):
                 kind = text[7:]
             elif text.startswith("data: "):
                 data = json.loads(text[6:])
@@ -257,25 +286,27 @@ def test_the_stream_needs_record_and_says_what_each_may_see(served):  # noqa: F8
         assert r.r.status == 200 and r.r.getheader("Content-Type").startswith("text/event-stream")
         assert r.r.getheader("Cache-Control") == "no-store"
         assert wait_until(lambda: api.events.streams() == 2, 5)
+        first = api.events._next
         api.events.from_restream("channel.started", {
             "source": "p1", "stream": "1", "name": "One", "viewers": 1, "private": False,
-            "in_use": 1, "total": 2})
+            "in_use": 1})
         api.events.from_restream("viewer.joined", {
             "source": "p1", "stream": "1", "name": "One", "viewers": 2, "private": False,
-            "in_use": 1, "total": 2})
+            "in_use": 1})
         api.events.from_restream("channel.started", {
             "source": "p1", "stream": "2", "name": "Secret", "viewers": 1, "private": True,
-            "in_use": 2, "total": 2})
+            "in_use": 2})
         kind, data = a.next()
         assert kind == "channel.started" and abs(data.pop("at") - time.time()) < 60
         assert data == {"source": "p1", "stream": "1", "name": "One", "viewers": 1,
-                        "private": False, "in_use": 1, "total": 2}
+                        "private": False, "in_use": 1}
+        assert a.last_id == f"{api.events.run}-{first}"
         kind, data = a.next()
         assert kind == "viewer.joined" and data["viewers"] == 2
         kind, data = a.next()
         assert kind == "channel.started" and data["private"] is True and "name" not in data
         kind, data = r.next()
-        assert kind == "channel.started" and set(data) == {"source", "in_use", "total", "at"}
+        assert kind == "channel.started" and set(data) == {"source", "in_use", "at"}
         kind, data = r.next()
         assert kind == "channel.started" and "Secret" not in json.dumps(data), \
             "no viewer event and nothing named for a record device"
@@ -332,23 +363,35 @@ def test_a_device_s_fifth_stream_is_refused_and_a_quiet_one_kept_alive(served, m
             s.close()
 
 
-def test_last_event_id_replays_on_the_api(served):  # noqa: F811
+def test_last_event_id_replays_on_the_api(served, monkeypatch):  # noqa: F811
     _home, api, _host, _s = served
+    # A stream whose client went away is let go at its next write.
+    monkeypatch.setattr(se, "LOOK_S", 0.05)
+    monkeypatch.setattr(se, "KEEPALIVE_S", 0.1)
     token, _d = _pair(api, "admin", kind="desktop")
     api.events.publish("settings.changed", {})
     first = api.events._ring[-1].id
     api.events.publish("tuners.changed", {"in_use": 1, "total": 2})
-    s = Stream(api, token, {"Last-Event-ID": str(first)})
+    s = Stream(api, token, {"Last-Event-ID": f"{api.events.run}-{first}"})
     try:
         kind, data = s.next()
         assert kind == "tuners.changed" and data["in_use"] == 1
+        seen = s.last_id
     finally:
         s.close()
-    s = Stream(api, token, {"Last-Event-ID": "12"})
+    s = Stream(api, token, {"Last-Event-ID": seen})
     try:
-        assert s.next()[0] == "reset"
+        api.events.publish("settings.changed", {})
+        assert s.next()[0] == "settings.changed", "what it saw last is not handed again"
     finally:
         s.close()
+    for other in (str(first), f"00000000-{first}", "x"):
+        assert wait_until(lambda: api.events.streams() == 0, 5)
+        s = Stream(api, token, {"Last-Event-ID": other})
+        try:
+            assert s.next()[0] == "reset", other
+        finally:
+            s.close()
 
 
 def test_pairing_and_revoking_are_told_to_admin_alone(served):  # noqa: F811
@@ -398,8 +441,8 @@ def test_the_server_s_recorder_is_watched_while_a_stream_is_open(served):  # noq
     token, _d = _pair(api, "record", kind="desktop")
     s = Stream(api, token)
     try:
-        assert wait_until(lambda: api.events._watcher is not None, 5)
-        time.sleep(0.2)                     # its first look learns what is there
+        # Its first look learns what is there - nothing is told of it.
+        assert wait_until(lambda: api.events.jobs._seen is not None, 5)
         jobs.append({"id": "j1", "status": "recording", "start": 1, "title": "News",
                      "channel": "One", "source": "p1"})
         kind, data = s.next()
@@ -429,6 +472,8 @@ def test_the_restream_tells_a_channel_and_its_viewers(server):  # noqa: F811
     started = told[0][1]
     assert started["source"] == "p1" and started["stream"] == "1" and started["name"] == "One"
     assert started["in_use"] == 1 and started["private"] is False
+    assert "total" not in started and told[1][1]["total"] >= 1, \
+        "how many tuners only with tuners.changed: not worked out on every join"
     r.close()
     assert wait_until(lambda: "channel.stopped" in [k for k, _w in told], 10)
     assert "viewer.left" in [k for k, _w in told]

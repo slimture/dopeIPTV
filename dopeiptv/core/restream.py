@@ -35,9 +35,10 @@ viewing as a channel would be.
 
 What happens is told to *on_event* when one is set (the API's event
 stream, services/server_events.py): a channel opened or let go, a viewer
-joined or left, the tuners in use - each with whether the person's own
-viewing of that channel is private (``_tell``: a hook that must not block
-and never raises here; told under the lock, so in the order it happened).
+joined or left, the tuners in use (``tuners.changed`` with how many there
+are) - each with whether the person's own viewing of that channel is
+private (``_tell``: a hook that must not block and never raises here; told
+under the lock, so in the order it happened).
 
 It counts, decides and moves bytes; the HTTP side only asks.
 """
@@ -296,11 +297,15 @@ class Restreamer:
     def _tell(self, kind: str, ch: Channel | None = None, **more: Any) -> None:
         """(under the lock) *kind* told to ``on_event``: the channel, whether
         the person's own viewing of it is private (named to nobody then),
-        its viewers and the tuners in use. Never raises."""
+        its viewers and the connections in use - the tuners in all only with
+        ``tuners.changed`` (``total`` is the host's to work out: not asked
+        on every join and leave). Never raises."""
         hook = self.on_event
         if hook is None:
             return
-        what: dict[str, Any] = {"in_use": self._count(), "total": self._total()}
+        what: dict[str, Any] = {"in_use": self._count()}
+        if kind == "tuners.changed":
+            what["total"] = self._total()
         if ch is not None:
             what.update(source=ch.source, stream=ch.stream, name=ch.name,
                         viewers=len(ch.viewers),

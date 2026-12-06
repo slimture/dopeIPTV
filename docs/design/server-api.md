@@ -1118,8 +1118,13 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    open and two minutes after, not hooked into the recorder (step 3's), so
    a change shorter than that is not told, and the window as host tells no
    recording event (its recorder is the window's); `recording.failed`
-   carries no error text, which may name an address; event ids start at
-   the clock in milliseconds so one kept from an earlier run is a `reset`;
+   carries no error text, which may name an address; an event's id is
+   `<run>-<n>` rather than a bare number - the run eight hex digits from
+   `secrets` made as the server starts, *n* growing from 1 - so an id from
+   an earlier run is always a `reset`, whatever the clock did, and so is a
+   replay of more than 128 missed events (a stream's queue); a channel's
+   events carry the connections in use and `tuners.changed` alone how many
+   tuners there are;
    a stream also ends within 5 s however its token stopped opening it;
    `/metrics` needs the `metrics` scope itself - `admin` does not open it -
    and takes the token from `Authorization` alone on 3675 too; its names
