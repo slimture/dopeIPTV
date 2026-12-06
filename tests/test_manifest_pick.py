@@ -335,6 +335,66 @@ def test_a_pick_that_fails_never_stands_in_the_streams_way(server, bridge):
     assert body == MPD
 
 
+@pytest.mark.parametrize("how", ["plain", "chunked"])
+def test_a_body_handed_on_whole_keeps_the_servers_own_headers(server, bridge, how):
+    # A playlist rewritten (core/hls_rewrite.py) and a manifest picked from
+    # go on with the server's answer as it was - a cookie it sets, its type,
+    # its caching - but for what no longer matches the body: a 206 that
+    # held all of it a 200, its length, framing and range anew.
+    playlist = b"#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nhttp://cdn.example/seg1.ts\n"
+    own = {"Content-Type": "application/vnd.apple.mpegurl", "Set-Cookie": "sess=abc; Path=/",
+           "Cache-Control": "max-age=1", "X-Served-By": "edge-7"}
+    srv = server({"/chan.m3u8": (200, own, playlist, how),
+                  "/chan.mpd": (200, {**own, "Content-Type": "application/dash+xml"}, MPD, how)})
+    base = f"http://127.0.0.1:{srv.port}"
+    head, body = _get(bridge, bridge.alias(base + "/chan.m3u8"))
+    assert srv.ranges[-1] == "bytes=0-" and b"cdn.example" not in body
+    lines = head.split(b"\r\n")
+    assert lines[0] == b"HTTP/1.1 200 OK"
+    for want in (b"Set-Cookie: sess=abc; Path=/", b"Cache-Control: max-age=1",
+                 b"X-Served-By: edge-7", b"Content-Type: application/vnd.apple.mpegurl",
+                 f"Content-Length: {len(body)}".encode(), b"Connection: close"):
+        assert want in lines, want
+    names = [line.split(b":", 1)[0].lower() for line in lines[1:]]
+    assert b"content-range" not in names and b"transfer-encoding" not in names
+    assert names.count(b"content-length") == 1 and names.count(b"connection") == 1
+    head, body = _get(bridge, bridge.alias(base + "/chan.mpd", pick=manifest_pick.pick))
+    assert _ids(body) == ["v1080", "sv128", "en96"]
+    assert b"Set-Cookie: sess=abc; Path=/" in head.split(b"\r\n")
+    assert f"Content-Length: {len(body)}".encode() in head.split(b"\r\n")
+
+
+def test_a_part_in_chunks_that_says_it_is_whole_goes_on_as_it_came(bridge):
+    playlist = b"#EXTM3U\n#EXTINF:4,\nhttp://cdn.example/seg1.ts\n"
+    answer = (b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-199/200\r\n"
+              b"Transfer-Encoding: chunked\r\n\r\n"
+              + f"{len(playlist):x}\r\n".encode() + playlist + b"\r\n0\r\n\r\n")
+    srv = socket.create_server(("127.0.0.1", 0))
+
+    def serve():
+        c, _ = srv.accept()
+        with c:
+            c.recv(65536)
+            c.sendall(answer)
+    threading.Thread(target=serve, daemon=True).start()
+    try:
+        head, body = _get(bridge, bridge.alias(f"http://127.0.0.1:{srv.getsockname()[1]}/p.m3u8"))
+    finally:
+        srv.close()
+    assert b" 206 " in head.split(b"\r\n", 1)[0] and b"http://cdn.example/seg1.ts" in body
+
+
+def test_which_answers_hold_their_whole_body():
+    def whole(code, rng, length):
+        return net_bridge._whole_answer(code, {b"content-range": rng} if rng else {}, length)
+    assert whole(200, b"", None) and whole(206, b"bytes 0-99/100", 100)
+    assert whole(206, b"bytes 0-99/100", None)               # in chunks: measured once read
+    assert not whole(206, b"bytes 0-99/100", 99) and not whole(206, b"bytes 1-99/100", 99)
+    assert not whole(206, b"bytes 0-49/100", None) and not whole(206, b"", None)
+    assert not whole(206, b"bytes 0-9999999999999999/10000000000000000", None)
+    assert not whole(404, b"", None)
+
+
 def test_dechunk_reads_http_chunks_and_refuses_others():
     assert net_bridge.dechunk(b"3\r\nabc\r\n2;x=y\r\nde\r\n0\r\n\r\n") == b"abcde"
     assert net_bridge.dechunk(b"3\r\nabc\r\n") is None                 # not ended yet

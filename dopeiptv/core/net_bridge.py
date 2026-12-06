@@ -790,7 +790,8 @@ def _picked(client: socket.socket, up: socket.socket, head: bytes, more: bytes,
     length = _length_of(fields.get(b"content-length")) if not chunked else None
     raw = bytearray(more)
     if (not _whole_answer(code, fields, length) or encoding not in (b"", b"identity")
-            or (length or 0) > PICK_MAX):
+            or (length or 0) > PICK_MAX
+            or (code == 206 and (_whole_range(fields) or 0) > PICK_MAX)):
         client.sendall(head + b"\r\n\r\n" + bytes(raw))
         return False
     deadline = time.monotonic() + ANSWER_TIMEOUT
@@ -828,6 +829,8 @@ def _picked(client: socket.socket, up: socket.socket, head: bytes, more: bytes,
                 whole = False
             break
         raw += data
+    if code == 206 and body is not None and len(body) != _whole_range(fields):
+        whole = False                   # a part in chunks after all
     if body is None or not whole:
         # Cut short or not chunked as it says: handed on as it came, and
         # the reader says what it makes of it.
@@ -839,13 +842,33 @@ def _picked(client: socket.socket, up: socket.socket, head: bytes, more: bytes,
             log.debug("net bridge: the manifest not picked from (%s)", type(e).__name__)
             chosen = None
         out = chosen if isinstance(chosen, (bytes, bytearray)) and chosen else body
-        kind = fields.get(b"content-type", b"application/octet-stream")
-        client.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: " + kind
-                       + b"\r\nContent-Length: " + str(len(out)).encode("ascii")
-                       + b"\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" + bytes(out))
+        client.sendall(_whole_head(head, len(out)) + bytes(out))
     if close:
         up.close()
     return True
+
+
+#: An answer's headers that a body handed on whole, rewritten or picked,
+#: no longer matches - its length, its framing, its range - and those of
+#: the connection, which the bridge closes after it (_whole_head).
+_WHOLE_DROPS = frozenset({b"content-length", b"transfer-encoding", b"content-range",
+                          b"connection", b"keep-alive", b"proxy-connection", b"trailer",
+                          b"te", b"upgrade"})
+
+
+def _whole_head(head: bytes, length: int) -> bytes:
+    """The server's answer *head* for a body of *length* bytes handed on
+    whole: its status a 200 (a 206 held all of it, _whole_answer), every
+    header of the server's kept - a cookie it sets, its type, its caching -
+    but those _WHOLE_DROPS names, then the new Content-Length and
+    "Connection: close"."""
+    _line, _sep, rest = head.partition(b"\r\n")
+    kept = [raw for raw in rest.split(b"\r\n")
+            if raw and b":" in raw and raw[:1] not in (b" ", b"\t")
+            and raw.split(b":", 1)[0].strip().lower() not in _WHOLE_DROPS]
+    return b"\r\n".join([b"HTTP/1.1 200 OK", *kept,
+                          b"Content-Length: " + str(length).encode("ascii"),
+                          b"Connection: close", b"", b""])
 
 
 _REDIRECTS = (b"301", b"302", b"303", b"307", b"308")
@@ -854,17 +877,25 @@ _REDIRECTS = (b"301", b"302", b"303", b"307", b"308")
 def _whole_answer(code: int, fields: dict[bytes, bytes], length: int | None) -> bool:
     """Whether an answer holds its whole body: a 200, or a 206 whose range
     is all of it from the first byte (FFmpeg asks "bytes=0-", and many
-    servers answer a playlist so)."""
+    servers answer a playlist so) - its Content-Length that range's, or none
+    for one sent in chunks, whose body _picked measures once read."""
     if code == 200:
         return True
-    if code != 206 or length is None:
-        return False
+    total = _whole_range(fields) if code == 206 else None
+    return total is not None and length in (None, total)
+
+
+def _whole_range(fields: dict[bytes, bytes]) -> int | None:
+    """The size a 206's Content-Range says, when it is all of it from the
+    first byte ("bytes 0-99/100"); else None."""
     unit, _sp, spec = fields.get(b"content-range", b"").strip().partition(b" ")
     span, _sl, total = spec.partition(b"/")
     first, _d, last = span.partition(b"-")
-    return (unit.lower() == b"bytes" and first.strip() == b"0" and last.strip().isdigit()
-            and total.strip().isdigit() and len(total) <= 15
-            and int(last) + 1 == int(total) == length)
+    total, last = total.strip(), last.strip()
+    if (unit.lower() != b"bytes" or first.strip() != b"0" or not last.isdigit()
+            or not total.isdigit() or len(total) > 15 or int(last) + 1 != int(total)):
+        return None
+    return int(total)
 
 
 def _length_of(value: bytes | None) -> int | None:
