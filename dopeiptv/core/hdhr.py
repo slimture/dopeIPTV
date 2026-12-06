@@ -262,15 +262,34 @@ class Responder:
         log.info("hdhomerun discovery: answering on UDP %d", self.port)
         return True
 
+    #: Errors in a row from the socket before the search is given up, and
+    #: the pause after each.
+    ERRORS_MOST = 20
+    ERROR_WAIT = 0.25
+
     def _run(self) -> None:
         s = self._sock
+        errors = 0
         while s is not None and not self._stop.is_set():
             try:
                 data, (ip, port) = s.recvfrom(2048)
             except (socket.timeout, TimeoutError):
                 continue
-            except OSError:
-                break
+            except OSError as e:
+                # Not the end of it: Windows hands back here the "port
+                # unreachable" an answer met (the asker gone, WSAECONNRESET).
+                # Only a socket that does nothing else any more is given up.
+                errors += 1
+                if self._stop.is_set() or self._sock is None:
+                    break
+                if errors >= self.ERRORS_MOST:
+                    log.warning("hdhomerun discovery: stopped answering on UDP %d (%s) - the "
+                                "server's address has to be typed in Plex or Jellyfin",
+                                self.port, e)
+                    break
+                self._stop.wait(self.ERROR_WAIT)
+                continue
+            errors = 0
             try:
                 self._one(s, data, str(ip), int(port))
             except Exception as e:

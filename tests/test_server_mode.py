@@ -557,6 +557,60 @@ def test_the_responder_answers_a_broadcast_on_the_network():
         r.stop()
 
 
+def test_the_responder_goes_on_after_an_error_on_its_socket():
+    """Windows hands a UDP socket the "port unreachable" that came back for
+    an answer it sent - the asker closed its port - as an error from its
+    next recvfrom (WSAECONNRESET). The loop ended on any OSError: one
+    device asking and leaving turned discovery off until the next start."""
+    from dopeiptv.providers.hdhomerun import discover_packet, parse_reply
+    dev = hdhr.new_device_id()
+    r = hdhr.Responder(lambda ip: (dev, 2, f"http://{ip}:3675"), port=0, host="127.0.0.1",
+                       allowed=lambda _ip: True)
+    sent: list[bytes] = []
+
+    class Sock:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def recvfrom(self, _n):
+            self.calls += 1
+            if self.calls == 1:
+                raise ConnectionResetError(10054, "an existing connection was forcibly closed")
+            if self.calls == 2:
+                return discover_packet(), ("127.0.0.1", 50000)
+            r._stop.set()
+            raise socket.timeout()
+
+        def sendto(self, data, _addr):
+            sent.append(data)
+
+        def close(self):
+            pass
+
+    r._sock = Sock()
+    t = threading.Thread(target=r._run, daemon=True)
+    t.start()
+    t.join(5)
+    assert not t.is_alive()
+    assert sent and parse_reply(sent[0], "127.0.0.1")["device_id"] == dev
+    # A socket that only ever fails is given up, not spun on.
+    r2 = hdhr.Responder(lambda ip: (dev, 2, "http://x"), port=0, allowed=lambda _ip: True)
+
+    class Dead:
+        calls = 0
+
+        def recvfrom(self, _n):
+            Dead.calls += 1
+            raise OSError(9, "bad file descriptor")
+
+    r2._sock = Dead()
+    r2.ERROR_WAIT = 0.0
+    t = threading.Thread(target=r2._run, daemon=True)
+    t.start()
+    t.join(5)
+    assert not t.is_alive() and Dead.calls == r2.ERRORS_MOST
+
+
 # -- without a window ----------------------------------------------------------------------------
 
 def _env(tmp_path: Path) -> dict[str, str]:
