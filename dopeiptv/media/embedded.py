@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 import time
+import weakref
 
 from PyQt6.QtCore import (
     QEvent, QObject, QPoint, QRect, QSize,
@@ -456,6 +457,15 @@ def end_file_options(m, wait: float = FILE_END_WAIT) -> bool:
     return True
 
 
+def _weak(m):
+    """A core by its weakref - nothing of the player's holds one past its
+    shutdown; None for what takes none (not remembered then)."""
+    try:
+        return weakref.ref(m)
+    except TypeError:
+        return None
+
+
 class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                      AudioOnlyMixin, KeyWatchMixin, RewindBarMixin, DvrPlayerMixin,
                      PopoutMirrorMixin, PlayerOverlaysMixin, AudioEffectsMixin,
@@ -602,8 +612,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.seek_overlay = None
         self._settings = settings
         # Deinterlacing in force (core/deinterlace.py), and whether the core
-        # it was last set on takes "auto" - (core, True/False), found out
-        # once per core (_apply_deinterlace).
+        # it was last set on takes "auto" - (the core's weakref, True/False),
+        # found out once per core (_apply_deinterlace). Never the core
+        # itself: nothing holds one past its shutdown.
         self._deint_choice = deinterlace.DEFAULT
         self._deint_core: tuple = (None, None)
         # The deinterlacing filter's errors heard from the core, while a
@@ -1802,14 +1813,14 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         the log once, never on screen; never a play that fails for it)."""
         self._deint_choice = choice
         self._deint_ear(m, choice != deinterlace.OFF)
-        takes = self._deint_core[1] if self._deint_core[0] is m else None
+        takes = self._deint_takes(m)
         if choice == deinterlace.AUTO and takes is None:
             try:
                 m["deinterlace"] = "auto"
-                self._deint_core = (m, True)
+                self._deint_core = (_weak(m), True)
                 return
             except Exception as e:
-                self._deint_core = (m, False)
+                self._deint_core = (_weak(m), False)
                 takes = False
                 log.info("deinterlace: this libmpv does not take automatic deinterlacing - "
                          "off unless Always is chosen (%s)", type(e).__name__)
@@ -1817,6 +1828,15 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             m["deinterlace"] = deinterlace.mpv_value(choice, takes is not False)
         except Exception as e:
             log.debug("deinterlace not set: %s", e)
+
+    def _deint_takes(self, m) -> bool | None:
+        """Whether core *m* takes "auto" - None while not found out."""
+        ref, takes = self._deint_core
+        return takes if ref is not None and ref() is m else None
+
+    def _deint_hears(self, m) -> bool:
+        ref = getattr(self, "_deint_heard", None)
+        return ref is not None and ref() is m
 
     #: The deinterlacing filter's messages said in the log, at most, a core.
     DEINT_SAID_MAX = 5
@@ -1828,9 +1848,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         trouble never stops what plays (mpv plays on without it). Off: the
         core is quiet again, unless a ClearKey stream is being listened to
         (media/key_watch.py)."""
-        import weakref
         self._deint_loud = on
-        if on and getattr(self, "_deint_heard", None) is not m:
+        if on and not self._deint_hears(m):
             me = weakref.ref(self)
 
             def heard(event) -> None:               # mpv's event thread
@@ -1853,14 +1872,14 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                             prefix, level, text)
             try:
                 m.event_callback("log-message")(heard)
-                self._deint_heard = m
+                self._deint_heard = _weak(m)
                 self._deint_said = 0
             except Exception as e:
                 log.debug("deinterlace: the core's errors not listened to: %s", e)
         try:
             if on:
                 m.set_loglevel("error")
-            elif not getattr(self, "_kw_loud", False) and getattr(self, "_deint_heard", None) is m:
+            elif not getattr(self, "_kw_loud", False) and self._deint_hears(m):
                 m.set_loglevel("no")
         except Exception as e:
             log.debug("deinterlace: the core's log level not set: %s", e)
@@ -1873,7 +1892,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             active = m.deinterlace_active if m is not None else None
         except Exception:
             active = None
-        takes = self._deint_core[1] if self._deint_core[0] is m else True
+        takes = self._deint_takes(m)
         return deinterlace.words(self._deint_choice, active, takes is not False)
 
     def playback_position(self) -> float:

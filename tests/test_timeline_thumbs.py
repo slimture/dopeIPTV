@@ -135,6 +135,10 @@ def test_a_recordings_frame_at_a_moment_is_kept_beside_local_files_frames(tmp_pa
     assert got == rec_view.thumb_path(str(tmp_path / "thumbs"), rec, 120.0)
     assert os.path.dirname(got) == os.path.dirname(rec_view.frame_path(str(tmp_path / "thumbs"), rec))
     assert ran[0][ran[0].index("-ss") + 1] == "120" and ran[0][ran[0].index("-i") + 1] == rec
+    # Files alone, whatever the recording's bytes turn out to be - said before
+    # the input it is for.
+    at = ran[0].index("-protocol_whitelist")
+    assert ran[0][at + 1] == "file" and at < ran[0].index("-i")
     assert rec_view.thumb_at("ffmpeg", str(tmp_path / "thumbs"), rec, 120.0, run=run) == got
     assert len(ran) == 1                          # kept: not taken again
     assert rec_view.thumb_at("", str(tmp_path), rec, 1.0, run=run) == ""

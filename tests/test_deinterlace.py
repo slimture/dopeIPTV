@@ -89,18 +89,19 @@ def test_a_real_core_that_refuses_auto_gets_no_found_once(caplog):
     m = _libmpv()
     try:
         p = _Player()
-        p._deint_ear = _bound(p, "_deint_ear")
+        for name in ("_deint_ear", "_deint_takes", "_deint_hears"):
+            setattr(p, name, _bound(p, name))
         apply = _bound(p, "_apply_deinterlace")
         with caplog.at_level(logging.INFO, logger="dopeiptv"):
             apply(m, di.AUTO)
             apply(m, di.AUTO)
         said = [r for r in caplog.records if "automatic deinterlacing" in r.getMessage()]
-        if p._deint_core == (m, True):
+        if p._deint_takes(m) is True:
             # A libmpv that has it (the bundles' 0.42, Windows' builds).
             assert m["deinterlace"] == "auto" and not said
         else:
             # This machine's 0.37: refused, "no" in its place, said once.
-            assert p._deint_core == (m, False) and m["deinterlace"] in (False, "no")
+            assert p._deint_takes(m) is False and m["deinterlace"] in (False, "no")
             assert len(said) == 1
         apply(m, di.ALWAYS)
         assert m["deinterlace"] in (True, "yes")
@@ -167,7 +168,7 @@ old.refuse_auto = True
 p.video.mpv = old
 s.setValue("video_deinterlace", "auto")
 assert p.play("http://h/live/1.ts", "One", buffer_key="live:1")
-assert old["deinterlace"] == "no" and p._deint_core == (old, False)
+assert old["deinterlace"] == "no" and p._deint_takes(old) is False
 s.setValue("video_deinterlace", "true")
 p.apply_default_options()
 assert old["deinterlace"] == "yes"                                 # Always: what was chosen
@@ -261,7 +262,8 @@ class _Core:
 
 def test_the_filters_trouble_is_said_and_the_picture_plays_on(caplog):
     p = _Player()
-    p._deint_ear = _bound(p, "_deint_ear")
+    for name in ("_deint_ear", "_deint_takes", "_deint_hears"):
+        setattr(p, name, _bound(p, name))
     apply = _bound(p, "_apply_deinterlace")
     m = _Core()
     apply(m, di.OFF)
@@ -301,7 +303,8 @@ def test_a_real_core_hears_the_filters_wrapper(caplog):
     m = _libmpv()
     try:
         p = _Player()
-        p._deint_ear = _bound(p, "_deint_ear")
+        for name in ("_deint_ear", "_deint_takes", "_deint_hears"):
+            setattr(p, name, _bound(p, name))
         with caplog.at_level(logging.WARNING, logger="dopeiptv"):
             _bound(p, "_apply_deinterlace")(m, di.ALWAYS)
             m["vf"] = "vavpp"               # VA-API's deinterlacer with no VA-API here
@@ -329,3 +332,31 @@ def test_multiview_cells_are_never_deinterlaced_by_it():
     for name in ("multiview_cell.py", "multiview_window.py", "mw_multiview.py"):
         with open(os.path.join(_REPO_ROOT, "dopeiptv", "ui", name), encoding="utf-8") as f:
             assert "deinterlace" not in f.read(), name
+
+
+def test_the_player_holds_no_core_for_its_deinterlacing():
+    # Every other ear of the player keeps a core by its weakref: one held
+    # past its shutdown is what crashes libmpv as the app closes.
+    import gc
+    import weakref
+
+    class Core(dict):
+        def event_callback(self, *names):
+            return lambda fn: fn
+
+        def set_loglevel(self, level):
+            self["level"] = level
+
+    p = _Player()
+    for name in ("_deint_ear", "_deint_takes", "_deint_hears"):
+        setattr(p, name, _bound(p, name))
+    core = Core()
+    _bound(p, "_apply_deinterlace")(core, di.AUTO)
+    assert core["deinterlace"] == "auto" and p._deint_takes(core) is True
+    assert p._deint_hears(core) and core["level"] == "error"
+    gone = weakref.ref(core)
+    del core
+    gc.collect()
+    assert gone() is None
+    other = Core()
+    assert p._deint_takes(other) is None and not p._deint_hears(other)

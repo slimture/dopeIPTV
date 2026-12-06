@@ -238,7 +238,10 @@ def thumb_at(ffmpeg: str, thumbs_dir: str, path: str, secs: float, run: Runner =
     out = thumb_path(thumbs_dir, path, secs)
     if os.path.isfile(out) and os.path.getsize(out) > 0:
         return out
-    run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-ss", f"{secs:g}", "-i", path,
+    # A recording's bytes came from a provider: whatever they turn out to be
+    # (a playlist that names addresses), ffmpeg reads files alone for it.
+    run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+         "-ss", f"{secs:g}", "-i", path,
          "-frames:v", "1", "-vf", "scale=320:-2", "-q:v", "5", "-y", out], PROBE_TIMEOUT_S)
     try:
         return out if os.path.getsize(out) > 0 else ""
