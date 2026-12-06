@@ -196,6 +196,26 @@ def test_the_login_is_kept_as_a_secret():
     from dopeiptv.core import backup, sync
     assert "sd_password_sha1" in backup.LOGIN_SETTINGS
     assert not sync.syncable("sd_password_sha1") and not sync.syncable("sd_username")
+    # A backup anyone can read leaves it out - in every profile's keys too -
+    # and keeps the one here when it is put back; one with a password has it.
+    main = {"sd_username": "me", "sd_password_sha1": HASH, "theme": "nord"}
+    out = backup.without_logins({backup.MAGIC: 1, "stores": {"main": dict(main)}})
+    assert HASH not in json.dumps(out) and "sd_password_sha1" in out["keep"]
+    assert out["stores"]["main"]["theme"] == "nord"
+    # Nothing that goes to dopeiptv.org may hold it (core/site_out.py learns it).
+    from dopeiptv.core import site_out
+
+    class S(dict):
+        def allKeys(self):
+            return list(self)
+
+        def value(self, k, d=None):
+            return self.get(k, d)
+    assert HASH in site_out.account_logins(S(main))
+    # The log masks it from the moment a client is made for the account.
+    from dopeiptv.core.log import redact_text
+    sd.SdClient("me", HASH)
+    assert HASH not in redact_text(f"password={HASH} token x")
 
 
 def test_xmltv_holds_only_escaped_words():

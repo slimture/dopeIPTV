@@ -170,6 +170,13 @@ def test_a_subscriptions_picture_is_judged_again_when_read_back():
     assert not mw_podcasts.sub_row({**typed, "stream_icon": "http://192.168.1.5/a.png"})["stream_icon"]
 
 
+def test_the_podcasts_are_a_profiles_own_and_never_synced():
+    from dopeiptv.core import profiles, sync
+    for key in (store_mod.SUBS_KEY, store_mod.STATE_KEY):
+        assert key in profiles.OWN_KEYS
+        assert not sync.syncable(key) and not sync.syncable(f"profiles/kid/{key}")
+
+
 def test_an_episode_keeps_its_place_while_the_demo_is_the_source():
     """A podcast is no source's: while the demo is in use - whose playbacks
     are kept nowhere - an episode's place is kept as radio's and files' are,
