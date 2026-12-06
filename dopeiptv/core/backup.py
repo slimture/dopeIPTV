@@ -217,7 +217,10 @@ _SOURCE_WITH = {"cert_pin": ("cert_pin_for",), "catchup_template": ("catchup_mod
 #: reach with its switch, a sync's own with its code, a watch history's
 #: whole sign-in with its token (a renewal token alone would sign in again;
 #: providers/trakt.SIGN_IN_KEYS, providers/simkl.SIGN_IN_KEYS).
-_WITH = {"nerd_server": (_SERVER_ADULT, "nerd_server_open", "nerd_server_open_hosts"),
+_WITH = {"nerd_server": (_SERVER_ADULT, "nerd_server_open", "nerd_server_open_hosts",
+                         # Its Xtream output and /metrics: the doors to the
+                         # home network it opens, beside the tuner's.
+                         "nerd_server_xtream", "nerd_server_metrics"),
          SYNC_CODE: ("sync_cats", "sync_source_ids"),
          "trakt_access_token": ("trakt_refresh_token", "trakt_expires_at"),
          "simkl_access_token": ("simkl_refresh_token", "simkl_token_expires")}

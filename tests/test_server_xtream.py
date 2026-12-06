@@ -1,0 +1,415 @@
+"""The home server's Xtream-compatible output, live channels (services/
+server_xtream.py, step 7 of docs/design/server-api.md, section 12): off
+until turned on; a login per player, about 139 bits, kept as its hash and
+looked up as one; wrong ones counted towards the lock-out; server mode's
+lineup and nothing else (hidden, locked and adult categories left out, a
+kids login the kids rules); every stream through the restream, the account
+limit holding; no provider address or login in anything a player gets; the
+logins made and revoked from the API, the server's page and dopeiptvctl."""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
+
+import pytest
+
+from dopeiptv import ctl
+from dopeiptv.core import hdhr, home_gate
+from dopeiptv.core import server_devices as sd
+from dopeiptv.core.dvr_ingest import wait_until
+from dopeiptv.core.dvr_pool import DvrPool
+from dopeiptv.services import home_server as hs
+from dopeiptv.services import server_api as sa
+from dopeiptv.services import server_xtream as sx
+from tests.test_server_api import (ADMIN, KIDS_ID, OPENER, PROFILES, SID, TOKEN, Client, FakeClient,
+                                   FakeSettings, Host, _pair)
+from tests.test_server_mode import provider  # noqa: F401 - the fixture
+
+
+class ProviderClient(FakeClient):
+    def __init__(self, base):
+        self.base = base
+
+    def live_url(self, sid, fmt="ts"):
+        return f"{self.base}/live/{sid}.ts"
+
+
+@pytest.fixture
+def xt(tmp_path, provider):  # noqa: F811
+    pool = DvrPool(tmp_path / "dvr", 60.0, 10 ** 9, min_free=0)
+    host = Host(pool)
+    client = ProviderClient(f"http://127.0.0.1:{provider.server_address[1]}")
+    cfg = hs.Config(port=0, token=TOKEN, admin=ADMIN, device_id=hdhr.new_device_id(), xtream=True)
+    home = hs.HomeServer(host, cfg, bind="127.0.0.1", discovery_port=0,
+                         make_client=lambda _pl: client,
+                         guide_path=lambda pid: str(tmp_path / f"epg_{pid}.xml"))
+    home.start()
+    home.restream.grace = 0.3
+    home.restream.TICK = 0.1
+    settings = FakeSettings()
+    settings.values["profiles_list"] = json.dumps(PROFILES)
+    api = sa.ApiServer(home, sd.DeviceStore(settings), SID, str(tmp_path / "server-tls"), port=0,
+                       bind="127.0.0.1", rounds=1000)
+    api.start()
+    home.api = api
+    yield home, api, settings, provider, tmp_path
+    home.stop()
+    pool.close_all(wait=2.0)
+
+
+def _get(home, path, headers=None, method="GET"):
+    req = urllib.request.Request(f"http://127.0.0.1:{home.port}{path}", headers=headers or {},
+                                 method=method)
+    try:
+        r = OPENER.open(req, timeout=10)
+        return r.status, dict(r.headers), r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers), e.read()
+
+
+def _api(home, login, **params):
+    q = "&".join([f"username={quote(login[0])}", f"password={quote(login[1])}",
+                  *(f"{k}={quote(str(v))}" for k, v in params.items())])
+    status, _h, body = _get(home, f"/player_api.php?{q}")
+    assert status == 200, body
+    return json.loads(body)
+
+
+def _login(api, kids=False, name="Living room TiviMate"):
+    made = api.new_credential("xtream", name, kids, KIDS_ID if kids else "", by="a test")
+    return made["username"], made["password"], made["device"]["id"]
+
+
+# -- the login -------------------------------------------------------------------------------
+
+def test_the_output_is_off_until_turned_on(xt):
+    home, api, _s, _p, _t = xt
+    user, password, _d = _login(api)
+    home.config.xtream = False
+    for path in (f"/player_api.php?username={user}&password={password}", "/get.php",
+                 "/xmltv.php", f"/live/{user}/{password}/1.ts"):
+        assert _get(home, path)[0] == 404, path
+
+
+def test_a_login_is_about_139_bits_kept_as_its_hash_alone(xt):
+    _home, api, settings, _p, _t = xt
+    user, password, did = _login(api)
+    assert len(user) == sd.XTREAM_USER_LEN and len(password) == sd.XTREAM_PASS_LEN
+    assert set(user + password) <= set(sd.LOGIN_ALPHABET)
+    stored = json.dumps(settings.values)
+    assert user not in stored and password not in stored
+    assert sd.login_hash(user, password) in stored
+    dev = api.store.get(did)
+    assert dev.kind == "xtream" and dev.scopes == ("xtream",) and not dev.kids
+    assert api.store.by_login(user.lower(), f" {password.lower()} ").id == did
+    assert api.store.by_login(user, password[:-1] + "2") is None
+    assert api.store.by_token(password) is None, "a login is no token of the API"
+
+
+def test_player_api_says_the_account_and_wrong_logins_answer_alike(xt):
+    home, api, _s, _p, _t = xt
+    user, password, _d = _login(api)
+    got = _api(home, (user, password))
+    info = got["user_info"]
+    assert info["auth"] == 1 and info["status"] == "Active" and info["username"] == user
+    assert info["allowed_output_formats"] == ["ts"] and info["exp_date"] is None
+    assert got["server_info"]["port"] == str(home.port)
+    assert got["server_info"]["server_protocol"] == "http"
+    wrong_user = _api(home, ("2" * 8, password))
+    wrong_pass = _api(home, (user, "2" * 20))
+    assert wrong_user == wrong_pass == {"user_info": {"auth": 0}}
+    status, _h, body = _get(home, "/player_api.php")
+    assert status == 200 and json.loads(body) == {"user_info": {"auth": 0}}
+
+
+def test_wrong_logins_shut_an_address_out(xt, monkeypatch):
+    home, api, _s, _p, _t = xt
+    user, password, _d = _login(api)
+    monkeypatch.setattr(home_gate, "this_computer", lambda _w: False)
+    monkeypatch.setattr(sx.time, "sleep", lambda _s: None)
+    for _ in range(10):
+        _api(home, (user, "3" * 20))
+    status, _h, _b = _get(home, f"/player_api.php?username={user}&password={password}")
+    assert status == 429, "shut out - its right login too"
+
+
+def test_a_revoked_login_opens_nothing(xt):
+    home, api, _s, _p, _t = xt
+    user, password, did = _login(api)
+    admin, _a = _pair(api, "admin", kind="desktop")
+    assert Client(api, admin).call("DELETE", f"/api/v1/devices/{did}")[0] == 204
+    assert _api(home, (user, password)) == {"user_info": {"auth": 0}}
+
+
+# -- what it answers -------------------------------------------------------------------------
+
+def test_the_lineup_is_server_mode_s_and_names_no_provider(xt, provider):  # noqa: F811
+    home, api, _s, _p, _t = xt
+    login = _login(api)[:2]
+    cats = _api(home, login, action="get_live_categories")
+    names = {c["category_name"] for c in cats}
+    assert "News" in names and not names & {"Hidden", "XXX Adult", "Locked"}
+    streams = _api(home, login, action="get_live_streams")
+    by_name = {s["name"]: s for s in streams}
+    assert {"One", "Two", "Three", "Loose"} <= set(by_name)
+    assert not set(by_name) & {"Secret", "Night", "Kid lock", "Marked", "By hand"}
+    ids = [s["stream_id"] for s in streams]
+    assert len(set(ids)) == len(ids) and all(1 <= i <= sx.NUMBER_MAX for i in ids)
+    assert by_name["Three"]["num"] == 1, "the app's own numbers first"
+    assert by_name["One"]["epg_channel_id"] == str(by_name["One"]["num"])
+    assert all(s["stream_icon"] == "" and s["direct_source"] == "" for s in streams)
+    assert _api(home, login, action="get_live_streams") == streams, "the same numbers again"
+    news = by_name["One"]["category_id"]
+    assert {s["name"] for s in _api(home, login, action="get_live_streams", category_id=news)} \
+        >= {"One", "Two", "Three"}
+    everything = json.dumps([cats, streams, _api(home, login)])
+    for leak in (str(provider.server_address[1]), "provider", "x.invalid", "user:pass",
+                 "logos.example", TOKEN, ADMIN):
+        assert leak not in everything, leak
+
+
+def test_a_kids_login_gets_the_kids_rules(xt, monkeypatch):
+    home, api, settings, _p, _t = xt
+    login = _login(api, kids=True, name="Lisa's tablet")[:2]
+    assert api.store.by_login(*login).kids
+    names = {s["name"] for s in _api(home, login, action="get_live_streams")}
+    assert "One" in names and not names & {"Marked", "Loose"}, "nothing for adults or unlabelled"
+    home.config.adult = True
+    home.refresh()
+    assert "Night" not in {s["name"] for s in _api(home, login, action="get_live_streams")}, \
+        "whatever nerd_server_adult says"
+    settings.values["profiles_list"] = json.dumps([PROFILES[0]])
+    assert _api(home, login, action="get_live_streams") == [], "its profile gone: nothing"
+
+
+def test_films_series_and_unknown_actions_are_empty(xt):
+    home, api, _s, _p, _t = xt
+    login = _login(api)[:2]
+    for action in sx.EMPTY_ACTIONS + ("nothing", "get_live_categories\x00"):
+        assert _api(home, login, action=action) == [], action
+    for action in sx.INFO_ACTIONS:
+        assert _api(home, login, action=action, vod_id=1) == {}
+
+
+def test_get_php_is_the_lineup_as_an_m3u_through_this_server(xt, provider):  # noqa: F811
+    home, api, _s, _p, _t = xt
+    user, password, _d = _login(api)
+    status, h, body = _get(home, f"/get.php?username={user}&password={password}&type=m3u_plus")
+    text = body.decode()
+    assert status == 200 and h["Content-Type"].startswith("audio/x-mpegurl")
+    assert text.startswith("#EXTM3U") and f"/xmltv.php?username={user}" in text
+    assert f"/live/{user}/{password}/" in text and ".ts" in text
+    assert str(provider.server_address[1]) not in text and "Secret" not in text
+    assert _get(home, f"/get.php?username={user}&password={password}&type=x")[0] == 400
+    assert _get(home, f"/get.php?username={user}&password=bad")[0] == 401
+
+
+def test_xmltv_php_is_the_guide_under_the_lineup_s_numbers(xt):
+    home, api, _s, _p, tmp = xt
+    user, password, _d = _login(api)
+    (tmp / "epg_p1.xml").write_text(
+        '<?xml version="1.0"?><tv><channel id="one.tv"><display-name>One</display-name>'
+        '</channel></tv>')
+    status, _h, body = _get(home, f"/xmltv.php?username={user}&password={password}")
+    assert status == 200 and body.startswith(b"<?xml")
+    ones = [s for s in _api(home, (user, password), action="get_live_streams")
+            if s["name"] == "One"]
+    assert f'<channel id="{ones[0]["num"]}">'.encode() in body
+    assert b"Secret" not in body
+
+
+def test_the_short_guide_comes_from_the_guide_s_texts_on_disk(xt):
+    home, api, _s, _p, tmp = xt
+    login = _login(api)[:2]
+    now = datetime.now(timezone.utc)
+
+    def t(d):
+        return (now + d).strftime("%Y%m%d%H%M%S +0000")
+    (tmp / "epg_p1.xml").write_text(
+        '<?xml version="1.0"?><tv><channel id="one.tv"><display-name>One</display-name></channel>'
+        f'<programme channel="one.tv" start="{t(timedelta(minutes=-10))}" '
+        f'stop="{t(timedelta(minutes=20))}"><title>News at Nine</title><desc>Today.</desc>'
+        f'</programme><programme channel="one.tv" start="{t(timedelta(minutes=20))}" '
+        f'stop="{t(timedelta(minutes=50))}"><title>Weather</title></programme></tv>')
+    one = next(s for s in _api(home, login, action="get_live_streams") if s["name"] == "One")
+    first = _api(home, login, action="get_short_epg", stream_id=one["stream_id"])
+    assert first == {"epg_listings": []}, "nothing until its texts are written"
+    texts = str(tmp / "epg_p1.xml") + ".texts"
+    assert wait_until(lambda: os.path.exists(texts), 20)
+    got = _api(home, login, action="get_short_epg", stream_id=one["stream_id"])["epg_listings"]
+    assert [base64.b64decode(p["title"]).decode() for p in got] == ["News at Nine", "Weather"]
+    assert got[0]["now_playing"] == 1 and base64.b64decode(got[0]["description"]) == b"Today."
+    assert len(_api(home, login, action="get_short_epg", stream_id=one["stream_id"],
+                    limit=1)["epg_listings"]) == 1
+    hidden = sx.output_of(home).numbers()
+    secret = next(c for c in home.lineup() if c.name == "One")
+    assert hidden.stream_id(secret) == one["stream_id"]
+    assert _api(home, login, action="get_short_epg", stream_id=99) == {"epg_listings": []}
+
+
+def test_the_gate_web_pages_foreign_hosts_and_methods(xt):
+    home, api, _s, _p, _t = xt
+    user, password, _d = _login(api)
+    path = f"/player_api.php?username={user}&password={password}"
+    assert _get(home, path, {"Origin": "http://evil.example"})[0] == 403
+    assert _get(home, path, {"Sec-Fetch-Site": "cross-site"})[0] == 403
+    assert _get(home, path, {"Host": "evil.example.com"})[0] == 403
+    assert _get(home, path, method="POST")[0] == 405
+    assert _get(home, "/player_api.php?" + "&".join(f"a{i}=1" for i in range(40)))[0] == 400
+
+
+# -- streams, through the restream -----------------------------------------------------------
+
+def _open(home, path):
+    r = OPENER.open(urllib.request.Request(f"http://127.0.0.1:{home.port}{path}"), timeout=10)
+    assert r.status == 200 and r.headers["Content-Type"] == "video/mp2t"
+    assert r.read(188 * 10)
+    return r
+
+
+def test_a_stream_shares_the_tuner_s_one_connection_within_the_limit(xt, provider):  # noqa: F811
+    home, api, _s, _p, _t = xt
+    user, password, _d = _login(api)
+    streams = {s["name"]: s["stream_id"] for s in
+               _api(home, (user, password), action="get_live_streams")}
+    a = _open(home, f"/live/{user}/{password}/{streams['One']}.ts")
+    b = _open(home, f"/stream/p1/1?token={TOKEN}")
+    try:
+        assert a.read(188 * 50) and b.read(188 * 50)
+        assert provider.connections == {"/live/1.ts": 1}, "one connection for both"
+        home.config.tuners = 1
+        status, _h, _b = _get(home, f"/live/{user}/{password}/{streams['Two']}.ts")
+        assert status == 503, "never one more than the account allows"
+        assert "/live/2.ts" not in provider.connections
+    finally:
+        a.close()
+        b.close()
+    assert _get(home, f"/live/{user}/{password}/123.ts")[0] == 404
+    assert _get(home, f"/live/{user}/{'2' * 20}/{streams['One']}.ts")[0] == 401
+
+
+def test_a_channel_outside_the_login_s_lineup_is_no_channel(xt):
+    home, api, _s, _p, _t = xt
+    adult_login = _login(api)[:2]
+    kids = _login(api, kids=True)[:2]
+    marked = next(sx.output_of(home).numbers().stream_id(c) for c in home.lineup()
+                  if c.name == "Loose")
+    assert marked in {s["stream_id"] for s in _api(home, adult_login, action="get_live_streams")}
+    assert _get(home, f"/live/{kids[0]}/{kids[1]}/{marked}.ts")[0] == 404
+
+
+def test_revoking_a_login_ends_its_stream(xt, monkeypatch):
+    home, api, _s, _p, _t = xt
+    monkeypatch.setattr(hs, "ALIVE_S", 0.1)
+    user, password, did = _login(api)
+    sid = next(s["stream_id"] for s in _api(home, (user, password), action="get_live_streams")
+               if s["name"] == "One")
+    r = _open(home, f"/live/{user}/{password}/{sid}.ts")
+    api.store.revoke(did)
+    t0 = time.monotonic()
+    with pytest.raises(Exception):  # noqa: B017 - the stream ends however the client sees it
+        while time.monotonic() - t0 < 10:
+            if not r.read(188 * 100):
+                raise EOFError
+    assert time.monotonic() - t0 < 5
+    r.close()
+
+
+# -- where logins are made -------------------------------------------------------------------
+
+def test_the_api_makes_logins_and_tokens_for_admin_alone(xt):
+    _home, api, _s, _p, _t = xt
+    admin, _a = _pair(api, "admin", kind="desktop")
+    watch, _w = _pair(api, "watch")
+    a = Client(api, admin)
+    status, _h, made = a.call("POST", "/api/v1/devices", {"kind": "xtream", "name": "TiviMate"})
+    assert status == 201 and made["device"]["kind"] == "xtream" and made["on"] is True
+    assert sd.login_form(made["username"], made["password"]) and made["port"] == _home.port
+    status, _h, made = a.call("POST", "/api/v1/devices", {"kind": "metrics"})
+    assert status == 201 and sd.token_form(made["token"]) and made["on"] is False
+    assert made["device"]["name"] == "Prometheus"
+    for bad in ({"kind": "admin"}, {"kind": "metrics", "kids": True},
+                {"kind": "xtream", "kids": True, "profile": "nobody"}, {"kind": "xtream", "name": 5}):
+        status, _h, err = a.call("POST", "/api/v1/devices", bad)
+        assert status == 422 and err["error"]["code"] == "invalid", bad
+    status, _h, made = a.call("POST", "/api/v1/devices", {"kind": "xtream", "kids": True,
+                                                          "profile": KIDS_ID})
+    assert status == 201 and made["device"]["kids"] is True
+    assert Client(api, watch).call("POST", "/api/v1/devices", {"kind": "xtream"})[0] == 403
+    devs = a.call("GET", "/api/v1/devices")[2]["items"]
+    assert {d["kind"] for d in devs} >= {"xtream", "metrics"}
+    assert not any("token_sha256" in d for d in devs)
+
+
+def test_the_server_s_page_lists_makes_and_revokes_logins(xt):
+    home, api, _s, _p, _t = xt
+    head = {"X-Dopeiptv-Token": ADMIN, "Content-Type": "application/json"}
+
+    def page(body=None):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(f"http://127.0.0.1:{home.port}/api/logins", data=data,
+                                     headers=head, method="POST" if data else "GET")
+        return json.loads(OPENER.open(req, timeout=10).read())
+    got = page()
+    assert got["logins"] == [] and got["xtream"] is True and got["profiles"][0]["id"] == KIDS_ID
+    got = page({"kind": "xtream", "name": "Bedroom TV"})
+    made = got["made"]
+    assert sd.login_form(made["username"], made["password"])
+    assert got["logins"][0]["name"] == "Bedroom TV" and got["base"].startswith("http://")
+    got = page({"kind": "metrics", "name": "Grafana"})
+    assert sd.token_form(got["made"]["token"]) and len(got["logins"]) == 2
+    assert "made" not in page(), "a secret only in the answer that made it"
+    got = page({"revoke": made["device"]["id"]})
+    assert [d["name"] for d in got["logins"]] == ["Grafana"]
+    paired, did = _pair(api, "watch")
+    req = urllib.request.Request(f"http://127.0.0.1:{home.port}/api/logins",
+                                 data=json.dumps({"revoke": did}).encode(), headers=head)
+    with pytest.raises(urllib.error.HTTPError) as e:
+        OPENER.open(req, timeout=10)
+    assert e.value.code == 404, "the page revokes its logins alone, never a paired device"
+    with pytest.raises(urllib.error.HTTPError) as e:
+        OPENER.open(urllib.request.Request(f"http://127.0.0.1:{home.port}/api/logins?token={TOKEN}"),
+                    timeout=10)
+    assert e.value.code == 401, "the playlist's token never opens the page's api"
+
+
+def _ctl(api, *argv):
+    out, err = io.StringIO(), io.StringIO()
+    code = ctl.main(list(argv), folder=api.folder, out=out, err=err)
+    return code, out.getvalue(), err.getvalue()
+
+
+def test_dopeiptvctl_makes_lists_and_revokes_logins_and_tokens(xt):
+    home, api, _s, _p, _t = xt
+    code, out, err = _ctl(api, "xtream", "new", "Living\x1b[2J room")
+    assert code == 0, err
+    user = next(line.split(": ", 1)[1].strip() for line in out.splitlines() if "User name" in line)
+    password = next(line.split(": ", 1)[1].strip() for line in out.splitlines()
+                    if "Password" in line)
+    assert api.store.by_login(user, password) is not None and "\x1b" not in out
+    assert f":{home.port}" in out and "Shown this once" in out
+    code, out, _e = _ctl(api, "xtream")
+    assert code == 0 and "Living" in out and password not in out
+    did = api.store.by_login(user, password).id
+    code, out, _e = _ctl(api, "--json", "xtream", "list")
+    assert [d["id"] for d in json.loads(out)["items"]] == [did]
+    code, out, _e = _ctl(api, "xtream", "new", "Lisa", "--kids", "--profile", "lisa")
+    assert code == 0 and "kids profile Lisa's" in out
+    code, out, _e = _ctl(api, "metrics", "new", "Prometheus")
+    assert code == 0 and "dpt1_" in out and "The metrics are off" in out
+    tid = next(d.id for d in api.store.devices() if d.kind == "metrics")
+    code, _o, err = _ctl(api, "xtream", "revoke", tid)
+    assert code == 1 and "No Xtream login" in err, "each kind revokes its own"
+    code, out, _e = _ctl(api, "metrics", "revoke", tid)
+    assert code == 0 and api.store.get(tid) is None
+    code, out, _e = _ctl(api, "xtream", "revoke", did)
+    assert code == 0 and api.store.by_login(user, password) is None
+    code, _o, err = _ctl(api, "xtream", "revoke", "../x")
+    assert code == 2 and "by its ID" in err

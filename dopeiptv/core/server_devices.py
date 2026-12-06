@@ -21,7 +21,21 @@ hashed and compared with every device's hash with ``hmac.compare_digest``
 
 Scopes (``allows``): ``watch`` within ``record`` within ``admin``;
 ``metrics`` and ``xtream`` open nothing else. A kids device is never more
-than ``watch`` (``parse_one``), whatever its record says.
+than ``watch`` - or, an Xtream login's, ``xtream`` alone (``parse_one``) -,
+whatever its record says.
+
+Two kinds are made by the admin rather than paired (section 11.3 and 12.1):
+a **metrics token** (kind ``metrics``, scope ``metrics``: a token as above,
+for Prometheus - ``DeviceStore.add_metrics``) and an **Xtream login** (kind
+``xtream``, scope ``xtream``: a user name of XTREAM_USER_LEN and a password
+of XTREAM_PASS_LEN characters of LOGIN_ALPHABET from ``secrets``, together
+about 139 bits - ``new_login``, ``DeviceStore.add_login``). The login is
+kept as ``SHA-256("USER:PASSWORD")`` in ``token_sha256`` (``login_hash``)
+and looked up as one (``DeviceStore.by_login``, core/home_gate.hashed_token:
+constant time against every login), so a wrong user name and a wrong
+password answer alike and no user name can be found first; it is read
+without regard to case (``login_form``: the alphabet has no small letters,
+and a TV's keyboard often starts with them).
 
 The stored list is read as from outside (``parse_devices``: a settings file
 restored, edited by hand or planted): at most RAW_MAX characters, JSON held
@@ -65,6 +79,14 @@ MAX_DEVICES = 64
 RAW_MAX = 256 * 1024
 #: The earliest and latest ``created`` taken (seconds since 1970).
 _TIME_MAX = 10 ** 11
+#: An Xtream login (section 12.1): the pairing code's alphabet - no 0/O,
+#: 1/I/L - a user name of 8 and a password of 20: log2(31) * 28, about 139
+#: bits looked up together.
+LOGIN_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+XTREAM_USER_LEN = 8
+XTREAM_PASS_LEN = 20
+_LOGIN_USER = re.compile(f"[{LOGIN_ALPHABET}]{{{XTREAM_USER_LEN}}}")
+_LOGIN_PASS = re.compile(f"[{LOGIN_ALPHABET}]{{{XTREAM_PASS_LEN}}}")
 
 
 class Full(ValueError):
@@ -84,6 +106,32 @@ def token_hash(token: str) -> str:
 def token_form(text: Any) -> bool:
     """Whether *text* is written as a device's token is."""
     return isinstance(text, str) and _TOKEN.fullmatch(text) is not None
+
+
+def new_login() -> tuple[str, str]:
+    """An Xtream login: (user name, password) from ``secrets``, each of
+    LOGIN_ALPHABET - handed out once."""
+    def pick(n: int) -> str:
+        return "".join(secrets.choice(LOGIN_ALPHABET) for _ in range(n))
+    return pick(XTREAM_USER_LEN), pick(XTREAM_PASS_LEN)
+
+
+def login_form(user: Any, password: Any) -> tuple[str, str] | None:
+    """(user name, password) as a login is kept - spaces round them taken
+    off, any case read as the alphabet's - or None when either is not
+    written as one is (wrong all the same: never looked up)."""
+    if not isinstance(user, str) or not isinstance(password, str):
+        return None
+    u, p = user.strip()[:64].upper(), password.strip()[:64].upper()
+    if _LOGIN_USER.fullmatch(u) is None or _LOGIN_PASS.fullmatch(p) is None:
+        return None
+    return u, p
+
+
+def login_hash(user: str, password: str) -> str:
+    """What the server keeps of a login: SHA-256 of "USER:PASSWORD", 64 hex
+    (``login_form``'s, so any case gives the same)."""
+    return token_hash(f"{user.strip().upper()}:{password.strip().upper()}")
 
 
 def clean_name(text: Any, default: str = "") -> str:
@@ -165,6 +213,14 @@ class Device:
         return allows(self.scopes, need)
 
 
+def _kids_scopes(scopes: tuple[str, ...]) -> tuple[str, ...]:
+    """What a kids device may hold of *scopes*: ``watch`` alone - or, an
+    Xtream login's, ``xtream`` alone (it watches and nothing more)."""
+    if any(s in LADDER for s in scopes):
+        return ("watch",)
+    return ("xtream",) if "xtream" in scopes else ()
+
+
 def parse_one(obj: Any) -> Device | None:
     """One stored device, or None when any field is wrong."""
     if not isinstance(obj, dict):
@@ -178,7 +234,7 @@ def parse_one(obj: Any) -> Device | None:
     kids = obj.get("kids") is True
     scopes = clean_scopes(obj.get("scopes"))
     if kids:
-        scopes = ("watch",) if any(s in LADDER for s in scopes) else ()
+        scopes = _kids_scopes(scopes)
     if not scopes:
         return None
     created = num.whole(obj.get("created"), 0, lo=0, hi=_TIME_MAX)
@@ -256,6 +312,20 @@ class DeviceStore:
                 found = d
         return found
 
+    def by_login(self, user: Any, password: Any) -> Device | None:
+        """The Xtream login whose user name and password these are - looked
+        up together, in constant time against every login's hash
+        (core/home_gate.hashed_token); None for none, and for a pair not
+        written as a login is (``login_form``) - never told apart."""
+        from .home_gate import hashed_token
+        form = login_form(user, password)
+        logins = {d.id: d.token_sha256 for d in self.devices() if d.may("xtream")}
+        given = f"{form[0]}:{form[1]}" if form is not None else "\x00"
+        found = hashed_token(given, logins)
+        if form is None or found is None:
+            return None
+        return self.get(found)
+
     # -- writing ---------------------------------------------------------------------------
     def _write(self, devices: list[Device]) -> None:
         raw = json.dumps([d.stored() for d in devices], ensure_ascii=False,
@@ -275,9 +345,32 @@ class DeviceStore:
         """A device paired: (its record, its token - handed out once). A kids
         device names its kids *profile*. ValueError for no scope, or a kids
         device without a profile; Full when the server keeps MAX_DEVICES."""
+        token = new_token()
+        return self._put(name, kind, scopes, kids, profile, token_hash(token)), token
+
+    def add_metrics(self, name: Any) -> tuple[Device, str]:
+        """A metrics token for Prometheus (kind and scope ``metrics``):
+        (its record, its token - handed out once). Full as ``add``."""
+        token = new_token()
+        return self._put(name or "Prometheus", "metrics", ("metrics",), False, "",
+                         token_hash(token)), token
+
+    def add_login(self, name: Any, kids: bool = False,
+                  profile: str = "") -> tuple[Device, str, str]:
+        """An Xtream login for a player (kind and scope ``xtream``): (its
+        record, its user name, its password - handed out once, only their
+        hash kept). A kids login names its kids *profile*. ValueError and
+        Full as ``add``."""
+        user, password = new_login()
+        dev = self._put(name or "Player", "xtream", ("xtream",), kids, profile,
+                        login_hash(user, password))
+        return dev, user, password
+
+    def _put(self, name: Any, kind: Any, scopes: Any, kids: bool, profile: str,
+             digest: str) -> Device:
         sc = clean_scopes(scopes)
         if kids:
-            sc = ("watch",) if any(s in LADDER for s in sc) else ()
+            sc = _kids_scopes(sc)
             if not (isinstance(profile, str) and _PROFILE.fullmatch(profile)):
                 raise ValueError("a kids device belongs to a kids profile")
         if not sc:
@@ -290,12 +383,11 @@ class DeviceStore:
             did = "d_" + secrets.token_hex(8)
             while did in taken:
                 did = "d_" + secrets.token_hex(8)
-            token = new_token()
             dev = Device(did, clean_name(name, "Device"), clean_kind(kind), sc, bool(kids),
-                         token_hash(token), int(self.clock()), today(self.clock),
+                         digest, int(self.clock()), today(self.clock),
                          profile if kids else "")
             self._write(have + [dev])
-        return dev, token
+        return dev
 
     def revoke(self, did: str) -> Device | None:
         """The device taken away: its token opens nothing from now on."""

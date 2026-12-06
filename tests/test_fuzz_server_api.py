@@ -37,7 +37,7 @@ def test_fuzz_the_stored_devices():
         assert len(set(ids)) == len(ids)
         for d in got:
             assert d.scopes and set(d.scopes) <= set(sd.SCOPES)
-            assert not d.kids or d.scopes == ("watch",)
+            assert not d.kids or d.scopes in (("watch",), ("xtream",))
             assert d.profile == "" or (d.kids and 0 < len(d.profile) <= 32
                                        and d.profile.replace("-", "").replace("_", "").isalnum())
             assert 0 < len(d.name) <= sd.NAME_MAX and d.kind in sd.KINDS

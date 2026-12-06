@@ -1,0 +1,551 @@
+"""The home server's Xtream-compatible output, live channels: a third-party
+player (TiviMate, IPTV Smarters...) logs in to server mode as to an Xtream
+provider (docs/design/server-api.md, section 12; step 7 of its section 17).
+Off unless ``nerd_server_xtream`` is on (the server's page, or Nerd >
+Remote and automation > Server mode in the window); on server mode's own
+port, plain http, as the tuner (these players take no self-made
+certificate).
+
+**The login** is a device's of its own (core/server_devices ``add_login``:
+kind and scope ``xtream``, a user name of 8 and a password of 20 from the
+pairing code's alphabet, about 139 bits), made and revoked by the admin -
+the server's page, dopeiptvctl ``xtream``, an ``admin`` device - and kept
+as the hash of the two together: looked up as one, in constant time
+(``DeviceStore.by_login``, core/home_gate.hashed_token), so a wrong user
+name and a wrong password answer alike. A wrong one counts towards the
+address's lock-out (server mode's, ``RateLimiter``) and waits a quarter
+of a second; a login revoked opens nothing from the next request on, and
+a stream it holds ends within ALIVE_S.
+
+**What it answers** (``serve``): ``player_api.php`` - the account and the
+server, ``get_live_categories``, ``get_live_streams`` (``category_id``),
+``get_short_epg`` and ``get_simple_data_table`` (``stream_id``,
+``limit``: from the guide's texts on disk beside its copy, providers/
+epg_texts.py - written once per copy on a thread of their own, nothing
+answered until then, ``Programmes``), the films' and series' lists empty
+(a later step); ``get.php`` the lineup as an M3U; ``xmltv.php`` the guide
+under the lineup's numbers (``/xmltv.xml``'s); ``/live/<user>/<password>/
+<stream id>.ts`` the stream, through the restream (core/restream.py: one
+provider connection per channel, the app's own use first, never more than
+the account allows - 503 when it would be). ``stream_id`` is a number of
+the server's own per source and channel (``Numbers``: the same while the
+lineup is), a category's likewise.
+
+**What it never gives:** a provider's address or login (every stream is
+the restream's; a channel's ``stream_icon`` is empty until the server
+serves logos from its own cache - the guide names a channel's icon as
+``/xmltv.xml`` does), a hidden, locked or adult category (server mode's
+lineup, adult only as ``nerd_server_adult`` lets it), the server's
+settings, other devices, anything that changes something. A kids login
+gets the kids rules and its kids profile's "Only what a grown-up allows"
+(services/server_api.device_lineup) - nothing once that profile is gone.
+
+**The gate** (core/home_gate): server mode's own - home addresses only -,
+then no web page (``Origin``, ``Sec-Fetch-Site``) and a Host of the home,
+each before anything is counted; a shut-out address 429; a budget per
+address and for every address together (XTREAM_RATE, XTREAM_TOTAL_RATE).
+What a request may be is bounded and read as from outside (``read_query``,
+``read_live``). Nothing of a request is logged but a stream's start, as the
+tuner's, and refusals.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import os
+import re
+import threading
+import time
+from collections import OrderedDict
+from datetime import datetime, timezone
+from typing import Any
+from urllib.parse import parse_qs, quote, urlsplit
+
+from ..core import home_gate, num
+from ..core import server_devices as sd
+from ..core.log import log
+
+PLAYER_API = "/player_api.php"
+GET_M3U = "/get.php"
+XMLTV = "/xmltv.php"
+PATHS = (PLAYER_API, GET_M3U, XMLTV)
+LIVE_PREFIX = "/live/"
+#: ``/live/<user>/<password>/<stream id>.ts`` (or without ``.ts``).
+_LIVE = re.compile(r"/live/([A-Za-z0-9]{1,64})/([A-Za-z0-9]{1,64})/([0-9]{1,10})(?:\.ts)?")
+#: What a query may be.
+QUERY_MAX = 2048
+QUERY_FIELDS = 16
+VALUE_MAX = 128
+#: Each address's requests (a second, and at once), and every address's.
+XTREAM_RATE = 10.0
+XTREAM_BURST = 60.0
+XTREAM_TOTAL_RATE = 60.0
+XTREAM_TOTAL_BURST = 360.0
+#: A stream looks whether its login still opens it this often.
+ALIVE_S = 5.0
+#: A number of the server's own: 1 to 2**31 - 1 (players read it as a 32-bit int).
+NUMBER_MAX = 2 ** 31 - 1
+#: The short guide: programmes at most, from now on.
+SHORT_DEFAULT = 4
+SHORT_MAX = 50
+#: The guide's texts kept from a moment: an hour before, a day after.
+TEXTS_BEFORE = 3600
+TEXTS_AHEAD = 86_400
+TEXTS_LISTINGS = 60
+TEXT_MAX = 2000
+#: Sources whose texts are kept in memory (their tables).
+TEXTS_HELD = 2
+#: What the films' and series' actions answer (a later step).
+EMPTY_ACTIONS = ("get_vod_categories", "get_vod_streams", "get_series_categories",
+                 "get_series")
+INFO_ACTIONS = ("get_vod_info", "get_series_info")
+
+
+class Refused(Exception):
+    """A request not taken: its status and words."""
+
+    def __init__(self, status: int, words: str, extra: dict[str, str] | None = None) -> None:
+        super().__init__(words)
+        self.status, self.words, self.extra = status, words, extra or {}
+
+
+def is_xtream(path: str) -> bool:
+    """Whether *path* is one of the Xtream output's."""
+    return path in PATHS or path.startswith(LIVE_PREFIX)
+
+
+def read_query(text: str) -> dict[str, str]:
+    """A query as the output reads it: at most QUERY_FIELDS fields, each name
+    once (the first), each value at most VALUE_MAX characters. Refused 400
+    for one that does not read."""
+    if len(text) > QUERY_MAX:
+        raise Refused(414, "the address is too long")
+    try:
+        parsed = parse_qs(text, keep_blank_values=True, max_num_fields=QUERY_FIELDS,
+                          errors="strict")
+    except (ValueError, UnicodeDecodeError) as e:
+        raise Refused(400, "the query does not read") from e
+    out: dict[str, str] = {}
+    for k, v in parsed.items():
+        if v and k[:32] not in out:
+            out[k[:32]] = v[0][:VALUE_MAX]
+    return out
+
+
+def read_live(path: str) -> tuple[str, str, int] | None:
+    """(user name, password, stream id) of ``/live/<user>/<password>/<id>.ts``;
+    None for anything else."""
+    m = _LIVE.fullmatch(path) if len(path) <= 160 else None
+    if m is None:
+        return None
+    n = num.digits(m.group(3), 10)
+    if n is None or not 1 <= n <= NUMBER_MAX:
+        return None
+    return m.group(1), m.group(2), n
+
+
+def number_of(key: str) -> int:
+    """A number of the server's own for *key*: 1 to NUMBER_MAX, the same
+    every time."""
+    n = int.from_bytes(hashlib.sha256(key.encode("utf-8", "replace")).digest()[:4], "big")
+    return (n & NUMBER_MAX) or 1
+
+
+def numbered(keys: list[str]) -> dict[str, int]:
+    """Each of *keys* its number (``number_of``), one taken going to the next
+    free one, the keys in order - the same while the keys are."""
+    out: dict[str, int] = {}
+    taken: set[int] = set()
+    for key in sorted(set(keys)):
+        n = number_of(key)
+        while n in taken:
+            n = n % NUMBER_MAX + 1
+        taken.add(n)
+        out[key] = n
+    return out
+
+
+class Numbers:
+    """The lineup's channels and categories by the numbers the output gives
+    them, made once per lineup (the server's own, kept for its LINEUP_TTL)."""
+
+    def __init__(self, lineup: list[Any]) -> None:
+        self.lineup = lineup
+        self.streams = numbered([f"{c.source}\x1f{c.stream}" for c in lineup])
+        self.categories = numbered([f"{c.source}\x1f{c.category}" for c in lineup])
+        self.by_number = {self.streams[f"{c.source}\x1f{c.stream}"]: c for c in lineup}
+
+    def stream_id(self, ch: Any) -> int:
+        return self.streams[f"{ch.source}\x1f{ch.stream}"]
+
+    def category_id(self, ch: Any) -> int:
+        return self.categories[f"{ch.source}\x1f{ch.category}"]
+
+
+# -- a channel's programmes, from the guide's texts on disk ----------------------------------
+
+class Programmes:
+    """``get_short_epg``'s programmes: from a source's guide texts beside its
+    copy on disk (providers/epg_texts.py: a seek and a few KB for one
+    channel), written once per copy on a thread of their own - one at a
+    time, the guide read from disk alone, never downloaded - and nothing
+    answered until they are. *guide_path* names a source's copy."""
+
+    def __init__(self, guide_path: Any) -> None:
+        self._guide_path = guide_path
+        self._lock = threading.Lock()
+        self._held: OrderedDict[str, Any] = OrderedDict()
+        self._writing = False
+        self._tried: set[tuple[str, int, int]] = set()
+
+    def _path(self, pid: str) -> str:
+        if self._guide_path is None:
+            from ..providers.epg import epg_cache_path
+            self._guide_path = epg_cache_path
+        return str(self._guide_path(pid))
+
+    def listings(self, pid: str, ch: Any, now: float, limit: int) -> list[tuple[int, int, str, str]]:
+        """(start, stop, title, description) of channel *ch*'s programmes
+        from *now* on, at most *limit*; [] while its guide's texts are not
+        on disk yet (a writer started)."""
+        from ..providers import epg_texts
+        path = self._path(pid)
+        try:
+            st = os.stat(path)
+        except OSError:
+            return []
+        stamp = (st.st_size, st.st_mtime_ns)
+        with self._lock:
+            got = self._held.get(pid)
+        if got is None or got[0] != stamp or not got[1].covers(now):
+            texts = epg_texts.read(epg_texts.path_for(path), stamp)
+            if texts is None or not texts.covers(now):
+                self._write_soon(pid, path, stamp, now)
+                return []
+            with self._lock:
+                self._held[pid] = (stamp, texts)
+                self._held.move_to_end(pid)
+                while len(self._held) > TEXTS_HELD:
+                    self._held.popitem(last=False)
+            got = (stamp, texts)
+        try:
+            sched = got[1].schedule({"epg_channel_id": ch.epg_id, "name": ch.name})
+        except (ValueError, OSError):
+            with self._lock:
+                self._held.pop(pid, None)
+            return []
+        if not sched:
+            return []
+        starts, stops, titles, descs = sched
+        out = []
+        for i in range(len(starts)):
+            if stops[i] > now:
+                out.append((int(starts[i]), int(stops[i]), str(titles[i]),
+                            str(descs[i]) if i < len(descs) else ""))
+                if len(out) >= limit:
+                    break
+        return out
+
+    def _write_soon(self, pid: str, path: str, stamp: tuple[int, int], now: float) -> None:
+        key = (pid, stamp[0], stamp[1])
+        with self._lock:
+            if self._writing or key in self._tried:
+                return
+            self._writing = True
+            self._tried.add(key)
+            if len(self._tried) > 256:
+                self._tried = {key}
+        threading.Thread(target=self._write, args=(path, stamp, int(now)),
+                         name="server-xtream-guide", daemon=True).start()
+
+    def _write(self, path: str, stamp: tuple[int, int], now: int) -> None:
+        from ..providers import epg_texts
+        from ..providers.epg import XmltvGuide
+        try:
+            no_client: Any = None       # read from disk only: no client asked
+            guide = XmltvGuide(no_client, None, cache_path=path)
+            if guide.load_cached():
+                epg_texts.write(guide, epg_texts.path_for(path), stamp, now - TEXTS_BEFORE,
+                                now + TEXTS_AHEAD, TEXTS_LISTINGS, TEXT_MAX)
+            del guide
+        except Exception as e:  # noqa: BLE001 - its programmes are left out, nothing else
+            log.info("server: a guide's programmes not written down for Xtream players (%s)",
+                     type(e).__name__)
+        finally:
+            with self._lock:
+                self._writing = False
+
+
+# -- the output -------------------------------------------------------------------------------
+
+class Output:
+    """The Xtream output of one HomeServer: its budget and its numbers."""
+
+    def __init__(self, server: Any) -> None:
+        self.server = server
+        self.rate = home_gate.RateLimiter(rate=XTREAM_RATE, burst=XTREAM_BURST,
+                                          total_rate=XTREAM_TOTAL_RATE,
+                                          total_burst=XTREAM_TOTAL_BURST,
+                                          spare=home_gate.this_computer)
+        self.programmes = Programmes(getattr(server, "_guide_path", None))
+        self._lock = threading.Lock()
+        self._numbers: Numbers | None = None
+
+    def numbers(self) -> Numbers:
+        """The numbers of the server's lineup as it is now."""
+        lineup = self.server.lineup()
+        with self._lock:
+            got = self._numbers
+            if got is None or got.lineup is not lineup:
+                got = self._numbers = Numbers(lineup)
+            return got
+
+
+_OUTPUTS_LOCK = threading.Lock()
+
+
+def output_of(server: Any) -> Output:
+    """*server*'s Xtream output, made the first time it is asked."""
+    with _OUTPUTS_LOCK:
+        got = getattr(server, "_xtream", None)
+        if not isinstance(got, Output):
+            got = Output(server)
+            server._xtream = got
+        return got
+
+
+def _when(t: int) -> str:
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _b64(text: str) -> str:
+    return base64.b64encode(text.encode("utf-8")).decode("ascii")
+
+
+def _attr(value: Any) -> str:
+    return re.sub(r"[\s\"]+", " ", str(value or "")).strip()
+
+
+def _num(ch: Any) -> int:
+    n = num.digits(str(ch.number), 6)
+    return n if n is not None else 0
+
+
+def where(base: str) -> tuple[str, str]:
+    """(host, port) of the server's address as a player reaches it."""
+    try:
+        parts = urlsplit(base)
+        host = parts.hostname or ""
+        port = parts.port or 80
+    except ValueError:
+        return "", "80"
+    return (f"[{host}]" if ":" in host else host), str(port)
+
+
+class _Login:
+    """The device a request logs in as, and the login as it sent it."""
+
+    def __init__(self, dev: sd.Device, user: str, password: str) -> None:
+        self.dev, self.user, self.password = dev, user, password
+
+
+def _login(handler: Any, server: Any, user: Any, password: Any, who: str,
+           player_api: bool) -> _Login | None:
+    """The login of *user* and *password*, or None - a try at one counted
+    towards the address's lock-out, and answered: for ``player_api.php``
+    as an Xtream provider does (``auth`` 0), else 401."""
+    api = server.api
+    if api is None:
+        raise Refused(503, "the server's API is off - its logins with it", {"Retry-After": "60"})
+    dev = api.store.by_login(user, password)
+    if dev is not None:
+        api.store.saw(dev.id)
+        form = sd.login_form(user, password)
+        assert form is not None
+        return _Login(dev, form[0], form[1])
+    if user or password:
+        home_gate.wrong_token(server.limiter, who, handler.headers,
+                              here=home_gate.this_computer(who),
+                              said="server: an address on the network kept guessing an Xtream "
+                                   "login")
+        time.sleep(0.25)
+    if player_api:
+        handler._json(200, {"user_info": {"auth": 0}})
+    else:
+        handler._text(401, "a login of this server's is needed (its page, or dopeiptvctl xtream)")
+    return None
+
+
+def serve(handler: Any, server: Any, path: str, method: str, raw_query: str, who: str) -> None:
+    """One request of the Xtream output, from services/home_server.py's
+    handler (home addresses only, a shut-out address refused, before)."""
+    try:
+        _serve(handler, server, path, method, raw_query, who)
+    except Refused as r:
+        handler._text(r.status, r.words, r.extra)
+
+
+def _serve(handler: Any, server: Any, path: str, method: str, raw_query: str, who: str) -> None:
+    if not getattr(server.config, "xtream", False):
+        raise Refused(404, "not found")
+    if method not in ("GET", "HEAD"):
+        raise Refused(405, "use GET", {"Allow": "GET, HEAD"})
+    if home_gate.cross_site(handler.headers):
+        raise Refused(403, "not for a web page")
+    if not home_gate.host_ok(handler.headers.get("Host")):
+        server.refused_name(handler.headers.get("Host"))
+        raise Refused(403, "ask the server by this computer's address")
+    out = output_of(server)
+    if not out.rate.allow(who):
+        raise Refused(429, "asked too often - try again in a moment", {"Retry-After": "5"})
+    if path.startswith(LIVE_PREFIX):
+        live = read_live(path)
+        if live is None:
+            raise Refused(404, "no such channel")
+        login = _login(handler, server, live[0], live[1], who, player_api=False)
+        if login is None:
+            return
+        _live(handler, server, out, login, live[2], method)
+        return
+    q = read_query(raw_query)
+    login = _login(handler, server, q.get("username"), q.get("password"), who,
+                   player_api=path == PLAYER_API)
+    if login is None:
+        return
+    if path == PLAYER_API:
+        _player_api(handler, server, out, login, q)
+    elif path == GET_M3U:
+        kind = q.get("type", "m3u_plus")
+        if kind not in ("m3u", "m3u_plus"):
+            raise Refused(400, "type is m3u or m3u_plus")
+        handler._send(200, _m3u(handler, out, login).encode("utf-8"),
+                      "audio/x-mpegurl; charset=utf-8")
+    else:
+        _guide(handler, server, login)
+
+
+def _lineup(server: Any, login: _Login) -> list[Any]:
+    from .server_api import device_lineup
+    return device_lineup(server, server.api.store, login.dev)
+
+
+def _player_api(handler: Any, server: Any, out: Output, login: _Login,
+                q: dict[str, str]) -> None:
+    action = q.get("action", "")
+    if not action:
+        handler._json(200, _account(handler, server, login))
+        return
+    if action == "get_live_categories":
+        nums = out.numbers()
+        seen: dict[int, dict[str, Any]] = {}
+        for ch in _lineup(server, login):
+            cid = nums.category_id(ch)
+            if cid not in seen:
+                seen[cid] = {"category_id": str(cid), "category_name": ch.group or "-",
+                             "parent_id": 0}
+        handler._json(200, list(seen.values()))
+    elif action == "get_live_streams":
+        nums = out.numbers()
+        want = q.get("category_id")
+        rows = []
+        for ch in _lineup(server, login):
+            cid = nums.category_id(ch)
+            if want and want != str(cid):
+                continue
+            rows.append(_stream_row(ch, nums.stream_id(ch), cid))
+        handler._json(200, rows)
+    elif action in ("get_short_epg", "get_simple_data_table"):
+        handler._json(200, _short_epg(server, out, login, q, action))
+    elif action in EMPTY_ACTIONS:
+        handler._json(200, [])
+    elif action in INFO_ACTIONS:
+        handler._json(200, {})
+    else:
+        handler._json(200, [])
+
+
+def _account(handler: Any, server: Any, login: _Login) -> dict[str, Any]:
+    host, port = where(handler._base())
+    return {"user_info": {"username": login.user, "password": login.password, "auth": 1,
+                          "status": "Active", "exp_date": None, "is_trial": "0",
+                          "active_cons": str(server.restream.in_use()),
+                          "max_connections": str(server.total()),
+                          "allowed_output_formats": ["ts"], "message": ""},
+            "server_info": {"url": host, "port": port, "server_protocol": "http",
+                            "timezone": "UTC", "timestamp_now": int(time.time()),
+                            "time_now": _when(int(time.time()))}}
+
+
+def _stream_row(ch: Any, sid: int, cid: int) -> dict[str, Any]:
+    return {"num": _num(ch), "name": ch.name, "stream_type": "live", "stream_id": sid,
+            "stream_icon": "", "epg_channel_id": ch.number, "added": "0",
+            "category_id": str(cid), "category_ids": [cid], "custom_sid": "",
+            "tv_archive": 0, "direct_source": "", "tv_archive_duration": 0}
+
+
+def _short_epg(server: Any, out: Output, login: _Login, q: dict[str, str],
+               action: str) -> dict[str, Any]:
+    sid = num.digits(q.get("stream_id", ""), 10)
+    nums = out.numbers()
+    ch = nums.by_number.get(sid) if sid is not None else None
+    allowed = {(c.source, c.stream) for c in _lineup(server, login)}
+    if ch is None or (ch.source, ch.stream) not in allowed:
+        return {"epg_listings": []}
+    most = SHORT_MAX if action == "get_simple_data_table" else SHORT_DEFAULT
+    limit = num.whole(q.get("limit"), most, lo=1, hi=SHORT_MAX) if q.get("limit") else most
+    now = time.time()
+    rows = []
+    for i, (start, stop, title, desc) in enumerate(out.programmes.listings(ch.source, ch, now,
+                                                                           limit)):
+        rows.append({"id": str(i + 1), "epg_id": ch.number, "title": _b64(title), "lang": "",
+                     "start": _when(start), "end": _when(stop), "description": _b64(desc),
+                     "channel_id": ch.number, "start_timestamp": str(start),
+                     "stop_timestamp": str(stop), "now_playing": int(start <= now < stop),
+                     "has_archive": 0})
+    return {"epg_listings": rows}
+
+
+def _m3u(handler: Any, out: Output, login: _Login) -> str:
+    base = handler._base()
+    creds = f"username={quote(login.user)}&password={quote(login.password)}"
+    lines = [f'#EXTM3U url-tvg="{base}{XMLTV}?{creds}" x-tvg-url="{base}{XMLTV}?{creds}"']
+    nums = out.numbers()
+    for ch in _lineup(out.server, login):
+        name = _attr(ch.name)
+        attrs = [f'tvg-id="{_attr(ch.number)}"', f'tvg-name="{name}"',
+                 f'tvg-chno="{_attr(ch.number)}"']
+        if ch.group:
+            attrs.append(f'group-title="{_attr(ch.group)}"')
+        lines.append(f"#EXTINF:-1 {' '.join(attrs)},{name}")
+        lines.append(f"{base}{LIVE_PREFIX}{login.user}/{login.password}/{nums.stream_id(ch)}.ts")
+    return "\n".join(lines) + "\n"
+
+
+def _guide(handler: Any, server: Any, login: _Login) -> None:
+    from .share import lineup_guide
+    chans = [{"number": c.number, "name": c.name, "source": c.source, "epg_id": c.epg_id,
+              "logo": c.logo} for c in _lineup(server, login)]
+    path = server._guide_path
+    if path is None:
+        from ..providers.epg import epg_cache_path
+        path = epg_cache_path
+    sources = {c["source"] for c in chans}
+    guides = [(str(p["id"]), path(str(p["id"]))) for p in server.served()
+              if str(p["id"]) in sources]
+    handler._chunks("application/xml; charset=utf-8", lineup_guide(guides, chans))
+
+
+def _live(handler: Any, server: Any, out: Output, login: _Login, sid: int,
+          method: str) -> None:
+    ch = out.numbers().by_number.get(sid)
+    allowed = {(c.source, c.stream) for c in _lineup(server, login)}
+    if ch is None or (ch.source, ch.stream) not in allowed:
+        raise Refused(404, "no such channel")
+    api, dev = server.api, login.dev
+
+    def alive() -> bool:
+        # Revoked, or its login replaced: the stream ends.
+        now = api.store.get(dev.id) if server.api is api else None
+        return now is not None and now.token_sha256 == dev.token_sha256
+
+    handler._stream(ch, method, hdhomerun=False, alive=alive)

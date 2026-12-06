@@ -1,7 +1,9 @@
 """``dopeiptvctl``: the home server's API (services/server_api.py) from a
 terminal on the server's own computer - ``status``, ``devices`` (``list``,
 ``revoke ID``), ``pair new`` (docs/design/server-api.md, sections 13.2
-and 17), ``events`` (the event stream followed, a line an event) and
+and 17), ``xtream`` and ``metrics`` (``list``, ``new NAME``, ``revoke ID``:
+a player's Xtream login, a token for Prometheus - its secret printed once,
+as it is made), ``events`` (the event stream followed, a line an event) and
 ``page``: a browser that asks to open the server's page, shown
 by the code it shows and allowed on y alone. Installed beside ``dopeiptv`` as a command of its own, and run by
 the app itself as ``dopeiptv --ctl ...`` where there is no such command (an
@@ -315,6 +317,17 @@ def _parser() -> argparse.ArgumentParser:
     pair.add_argument("--profile", metavar="NAME",
                       help="the kids profile a child's device belongs to (its name)")
     sub.add_parser("page", help="allow a browser that asks to open the server's page")
+    xt = sub.add_parser("xtream", help="logins for Xtream players (TiviMate, IPTV Smarters...)")
+    xt.add_argument("action", nargs="?", choices=("list", "new", "revoke"), default="list")
+    xt.add_argument("arg", nargs="?", metavar="NAME|ID",
+                    help="new: the player's name; revoke: the login's ID")
+    xt.add_argument("--kids", action="store_true", help="a child's player: nothing for adults")
+    xt.add_argument("--profile", metavar="NAME",
+                    help="the kids profile a child's player belongs to (its name)")
+    me = sub.add_parser("metrics", help="tokens for Prometheus' /metrics")
+    me.add_argument("action", nargs="?", choices=("list", "new", "revoke"), default="list")
+    me.add_argument("arg", nargs="?", metavar="NAME|ID",
+                    help="new: its name; revoke: the token's ID")
     sub.add_parser("events", help="follow the server's events (Ctrl+C to stop)")
     return p
 
@@ -386,9 +399,105 @@ def run(args: argparse.Namespace, cred: Credential, out: IO[str],
                                  indent=2) + "\n")
         else:
             return run_page(cred, out, inp)
+    elif args.command in ("xtream", "metrics"):
+        return run_logins(args, cred, out)
     elif args.command == "events":
         return follow_events(cred, out, args.json)
     return 0
+
+
+# -- logins made, not paired: Xtream players and Prometheus ------------------------------------
+
+_ID = re.compile(r"d_[0-9a-f]{16}")
+
+
+def _all_devices(cred: Credential) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    cursor: Any = ""
+    for _ in range(20):
+        page = _ok(*call(cred, "GET", "/api/v1/devices?limit=500"
+                                       + (f"&cursor={cursor}" if cursor else "")), 200)
+        if not isinstance(page, dict):
+            break
+        items += _rows(page.get("items"))
+        cursor = page.get("next")
+        if not isinstance(cursor, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", cursor):
+            break
+    return items
+
+
+def run_logins(args: argparse.Namespace, cred: Credential, out: IO[str]) -> int:
+    """``xtream`` and ``metrics``: their logins listed, one made - its secret
+    printed this once -, one revoked by its ID."""
+    kind = args.command
+    what = "Xtream login" if kind == "xtream" else "metrics token"
+    if args.action == "list":
+        rows = [d for d in _all_devices(cred) if d.get("kind") == kind]
+        if args.json:
+            out.write(json.dumps({"items": rows}, indent=2) + "\n")
+            return 0
+        if not rows:
+            out.write(f"No {what}s - make one with: dopeiptvctl {kind} new NAME\n")
+            return 0
+        show_devices({"items": rows}, out)
+        return 0
+    if args.action == "revoke":
+        did = args.arg or ""
+        if not _ID.fullmatch(did):
+            raise CtlError(f"Name the {what} to revoke by its ID (dopeiptvctl {kind}).")
+        if not any(d.get("id") == did and d.get("kind") == kind for d in _all_devices(cred)):
+            raise CtlError(f"No {what} has the ID {did} (dopeiptvctl {kind}).", 1)
+        _ok(*call(cred, "DELETE", f"/api/v1/devices/{did}"), 204)
+        out.write(f"Revoked {did}: it opens nothing from now on.\n")
+        return 0
+    body: dict[str, Any] = {"kind": kind, "name": args.arg or ""}
+    name = ""
+    if kind == "xtream" and (getattr(args, "kids", False) or getattr(args, "profile", None)):
+        body["kids"] = True
+        body["profile"], name = _kids_profile(cred, args.profile or "")
+    made = _ok(*call(cred, "POST", "/api/v1/devices", body), 201)
+    if args.json:
+        out.write(json.dumps(made, indent=2) + "\n")
+        return 0
+    show_login(made, kind, out, name)
+    return 0
+
+
+def show_login(made: Any, kind: str, out: IO[str], profile: str = "") -> None:
+    if not isinstance(made, dict):
+        raise CtlError("The server's answer does not read.")
+    from .core.remote_api import lan_addresses
+    dev = _dict(made.get("device"))
+    port = made.get("port") if type(made.get("port")) is int else 3675
+    hosts = lan_addresses() or ["<this computer's address>"]
+    if kind == "xtream":
+        user, password = made.get("username"), made.get("password")
+        if not (isinstance(user, str) and isinstance(password, str)):
+            raise CtlError("The server's answer does not read.")
+        out.write(f"Xtream login for {_plain(dev.get('name'))} ({_plain(dev.get('id'))}):\n")
+        out.write(f"  Server:    http://{_plain(hosts[0])}:{port}\n")
+        out.write(f"  User name: {_plain(user)}\n")
+        out.write(f"  Password:  {_plain(password)}\n")
+        if profile:
+            out.write(f"A child's player - the kids profile {_plain(profile)}'s.\n")
+        out.write("Shown this once - type it into the player now. It watches live channels and "
+                  "nothing more, from the home network alone; it crosses the network as plain "
+                  "http, readable by whoever reads your home network's traffic.\n")
+        if made.get("on") is not True:
+            out.write("The Xtream output is off: turn it on on the server's page (Settings), or "
+                      "in dopeIPTV under Settings > Nerd > Remote and automation.\n")
+        return
+    token = made.get("token")
+    if not isinstance(token, str):
+        raise CtlError("The server's answer does not read.")
+    out.write(f"Metrics token for {_plain(dev.get('name'))} ({_plain(dev.get('id'))}):\n")
+    out.write(f"  {_plain(token)}\n")
+    out.write(f"Prometheus reads http://{_plain(hosts[0])}:{port}/metrics with it, in "
+              "Authorization: Bearer (authorization: credentials: in its scrape config).\n")
+    out.write("Shown this once. It opens the counts alone - no title, channel or device.\n")
+    if made.get("on") is not True:
+        out.write("The metrics are off: turn them on on the server's page (Settings), or in "
+                  "dopeIPTV under Settings > Nerd > Remote and automation.\n")
 
 
 # -- the event stream --------------------------------------------------------------------------
@@ -468,8 +577,6 @@ def _show_event(out: IO[str], eid: str, kind: str, data: str, as_json: bool) -> 
             (", " + shown if shown else "")
     out.write(f"{when}  {_plain(kind)}  {shown}\n")
     out.flush()
-
-
 
 
 _CODE = re.compile(r"[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4,6}")

@@ -101,6 +101,11 @@ OPEN_HOME = "home"
 OPEN_MODES = (OPEN_OFF, OPEN_DEVICES, OPEN_HOME)
 #: At most this many devices let in by address.
 OPEN_HOSTS_MAX = 32
+#: ``/metrics`` for Prometheus (services/server_metrics.py) and the Xtream
+#: output for third-party players (services/server_xtream.py), each with a
+#: credential of its own the admin makes: off unless turned on.
+K_METRICS = "nerd_server_metrics"
+K_XTREAM = "nerd_server_xtream"
 MAX_BODY = 64 * 1024
 #: A stream whose client reads nothing for this long is let go.
 STREAM_WRITE_TIMEOUT = 30.0
@@ -115,6 +120,9 @@ TUNER_RATE = 10.0
 TUNER_BURST = 60.0
 #: The lineup is built again after this long (a source's list is kept longer).
 LINEUP_TTL = 60.0
+#: A stream whose credential may be revoked (an Xtream login's) looks whether
+#: it still opens it this often.
+ALIVE_S = 5.0
 HDHR_PATHS = ("/discover.json", "/lineup.json", "/lineup_status.json", "/device.xml",
               "/lineup.post")
 _AUTO = re.compile(r"^/auto/v([0-9]{1,6}(?:\.[0-9]{1,3})?)$")
@@ -329,6 +337,9 @@ class Config:
     open: str = OPEN_OFF
     #: OPEN_DEVICES: the addresses let in, as ip_address strings.
     open_hosts: tuple[str, ...] = ()
+    #: /metrics (K_METRICS) and the Xtream output (K_XTREAM): off.
+    metrics: bool = False
+    xtream: bool = False
 
 
 def parse_sources(raw: Any) -> dict[str, list[str]]:
@@ -492,7 +503,9 @@ def read_config(settings: Any) -> Config:
                   token=token, admin=admin, device_id=device,
                   adult=read_flag(settings.value(K_ADULT, False)),
                   open=open_mode(settings),
-                  open_hosts=tuple(parse_open_hosts(settings.value(K_OPEN_HOSTS, ""))[0]))
+                  open_hosts=tuple(parse_open_hosts(settings.value(K_OPEN_HOSTS, ""))[0]),
+                  metrics=read_flag(settings.value(K_METRICS, False)),
+                  xtream=read_flag(settings.value(K_XTREAM, False)))
 
 
 def changes_from_page(body: dict, known: list[str]) -> dict[str, str]:
@@ -520,6 +533,11 @@ def changes_from_page(body: dict, known: list[str]) -> dict[str, str]:
         if not isinstance(body.get("adult"), bool):
             raise ValueError('"adult" is true or false')
         out[K_ADULT] = "true" if body["adult"] else "false"
+    for name, key in (("metrics", K_METRICS), ("xtream", K_XTREAM)):
+        if name in body:
+            if not isinstance(body.get(name), bool):
+                raise ValueError(f'"{name}" is true or false')
+            out[key] = "true" if body[name] else "false"
     return out
 
 
@@ -1202,6 +1220,7 @@ class HomeServer:
         served = {str(p["id"]) for p in self.served()}
         return {"port": self.port, "tuners": self.config.tuners, "auto_tuners": self.auto_tuners(),
                 "adult": self.config.adult, "command": launch_command(),
+                "metrics": self.config.metrics, "xtream": self.config.xtream,
                 # How a source comes in from a terminal, said while there is none.
                 "add": {"pair": terminal_command("--pair"),
                         "restore": terminal_command("--restore")},
@@ -1471,6 +1490,18 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 if lim.blocked(who):
                     self._text(429, "too many wrong tokens - try again later", {"Retry-After": "60"})
                     return
+                if path == "/metrics":
+                    # Prometheus with a metrics token (services/server_metrics.py).
+                    from .server_metrics import serve as serve_metrics
+                    serve_metrics(self, server, method, who)
+                    return
+                from .server_xtream import is_xtream
+                if is_xtream(parts.path):
+                    # Third-party players with an Xtream login of their own
+                    # (services/server_xtream.py).
+                    from .server_xtream import serve as serve_xtream
+                    serve_xtream(self, server, parts.path, method, parts.query, who)
+                    return
                 if path == "/" and reading:
                     # The page holds no secret: it asks for its session
                     # itself (PageKeys), or takes the token in its address.
@@ -1614,6 +1645,8 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
             elif action == "forget_strm" and method == "POST":
                 server.forget_strm()
                 self._json(200, {"ok": True})
+            elif action == "logins" and method in ("GET", "HEAD", "POST"):
+                self._logins(method)
             elif action == "categories" and method in ("GET", "HEAD"):
                 pl = next((p for p in server.host.sources() or []
                            if str(p.get("id")) == (query.get("source") or [""])[0]), None)
@@ -1687,6 +1720,55 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 state["port"] = api.port
             self._json(200, state)
 
+        def _logins(self, method: str) -> None:
+            """The page's logins for players and Prometheus (an Xtream login,
+            a metrics token: services/server_api.new_credential): listed, one
+            made - its secret in this answer alone -, one revoked."""
+            api = server.api
+            if api is None:
+                self._json(503, {"error": "the API is not running"})
+                return
+            made: dict[str, Any] | None = None
+            if method == "POST":
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    length = -1
+                if not 0 < length <= MAX_BODY:
+                    raise ValueError("the body is a JSON object")
+                self._idle_limit(ANSWER_TIMEOUT)
+                from ..core import safe_json
+                from ..core import server_devices as sd
+                body = safe_json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError("the body is a JSON object")
+                page = sd.Device("page", "the server's page", "web", ("admin",), False, "", 0,
+                                 local=True)
+                if isinstance(body.get("revoke"), str):
+                    gone = next((d for d in api.store.devices() if d.id == body["revoke"]
+                                 and d.kind in ("xtream", "metrics")), None)
+                    if gone is None:
+                        self._json(404, {"error": "no such login"})
+                        return
+                    api.revoke(gone.id, page)
+                else:
+                    try:
+                        made = api.new_credential(body.get("kind"), body.get("name"),
+                                                  body.get("kids", False),
+                                                  body.get("profile", ""), by="the server's page")
+                    except sd.Full as e:
+                        self._json(409, {"error": str(e)})
+                        return
+            logins = [d.public() for d in api.store.devices() if d.kind in ("xtream", "metrics")]
+            state: dict[str, Any] = {"logins": logins,
+                                     "profiles": [{"id": p.id, "name": p.name}
+                                                  for p in api.kids_profiles()],
+                                     "xtream": server.config.xtream,
+                                     "metrics": server.config.metrics, "base": self._base()}
+            if made is not None:
+                state["made"] = made
+            self._json(200, state)
+
         def _chunks(self, ctype: str, chunks: Iterator[bytes]) -> None:
             self._idle_limit(ANSWER_TIMEOUT)
             self.send_response(200)
@@ -1701,7 +1783,8 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 if chunk:
                     self.wfile.write(chunk)
 
-        def _stream(self, ch: LineupChannel, method: str, hdhomerun: bool) -> None:
+        def _stream(self, ch: LineupChannel, method: str, hdhomerun: bool,
+                    alive: Callable[[], bool] | None = None) -> None:
             if method == "HEAD":
                 self.send_response(200)
                 self.send_header("Content-Type", "video/mp2t")
@@ -1740,8 +1823,14 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 except OSError:
                     pass
                 self.wfile.write(first)
+                looked = time.monotonic()
                 for chunk in gen:
                     self.wfile.write(chunk)
+                    if alive is not None and time.monotonic() - looked >= ALIVE_S:
+                        # A login revoked, or replaced: its stream ends.
+                        looked = time.monotonic()
+                        if not alive():
+                            break
             except (OSError, TimeoutError):
                 pass                    # the client went away
             finally:

@@ -154,6 +154,38 @@ def kids_lineup(chans: list[Any]) -> list[Any]:
             and c.category not in ("", source_load.NO_CATEGORY)]
 
 
+def kids_profiles(store: sd.DeviceStore) -> list[Any]:
+    """The household's kids profiles (core/profiles.py), as the settings of
+    *store* have them now: what a kids device - or Xtream login - belongs
+    to."""
+    from ..core.profiles import ProfileStore
+    with store.lock:
+        try:
+            store.settings.sync()
+        except Exception:  # noqa: BLE001 - a store of a test's has none
+            pass
+        profiles = ProfileStore(store.settings)
+    return [p for p in profiles.profiles() if p.kids]
+
+
+def device_lineup(home: Any, store: sd.DeviceStore, dev: sd.Device) -> list[Any]:
+    """What *dev* is served of *home*: the tuner's lineup; for a kids device
+    (or Xtream login) the kids rules and its kids profile's "Only what a
+    grown-up allows" on top - nothing at all once that profile is gone (or
+    no longer a kid's). The API's and the Xtream output's one rule
+    (services/server_xtream.py)."""
+    chans = home.lineup()
+    if not dev.kids:
+        return list(chans)
+    profile = next((p for p in kids_profiles(store) if p.id == dev.profile), None) \
+        if dev.profile else None
+    if profile is None:
+        return []
+    return [c for c in kids_lineup(chans)
+            if (allowed := profile.allowed_for(c.source, "live")) is None
+            or c.category in allowed]
+
+
 def server_name() -> str:
     """What the server is called to its devices, a device without a token
     among them: the name server mode's HDHomeRun discover.json gives every
@@ -410,14 +442,7 @@ class ApiServer:
     def kids_profiles(self) -> list[Any]:
         """The household's kids profiles (core/profiles.py), as its settings
         have them now: what a kids device belongs to."""
-        from ..core.profiles import ProfileStore
-        with self.store.lock:
-            try:
-                self.store.settings.sync()
-            except Exception:  # noqa: BLE001 - a store of a test's has none
-                pass
-            store = ProfileStore(self.store.settings)
-        return [p for p in store.profiles() if p.kids]
+        return kids_profiles(self.store)
 
     def kids_profile(self, pid: str) -> Any:
         """The kids profile *pid*, or None - gone, or no longer for a kid."""
@@ -491,15 +516,7 @@ class ApiServer:
         kids rules and its kids profile's "Only what a grown-up allows" on
         top - nothing at all once that profile is gone (or no longer a
         kid's)."""
-        chans = self.home.lineup()
-        if not dev.kids:
-            return list(chans)
-        profile = self.kids_profile(dev.profile)
-        if profile is None:
-            return []
-        return [c for c in kids_lineup(chans)
-                if (allowed := profile.allowed_for(c.source, "live")) is None
-                or c.category in allowed]
+        return device_lineup(self.home, self.store, dev)
 
     def info(self, dev: sd.Device | None) -> dict[str, Any]:
         out: dict[str, Any] = {"server": {"id": self.sid, "name": self.name}, "api": ["v1"],
@@ -613,6 +630,39 @@ class ApiServer:
         self.events.end_device(did, "revoked")
         self.events.publish("device.revoked", {"device": _device_brief(gone)})
 
+    # -- logins made, not paired (sections 11.3 and 12.1) ------------------------------------
+    def new_credential(self, kind: Any, name: Any, kids: Any = False, profile: Any = "",
+                       by: str = "") -> dict[str, Any]:
+        """A metrics token for Prometheus or an Xtream login for a player,
+        made by the admin (the server's page, dopeiptvctl, an ``admin``
+        device): its device and the secret - handed out once, only its hash
+        kept. ValueError for a kind, a name or a kids profile that is not;
+        server_devices.Full when the server keeps all it may."""
+        if kind not in ("xtream", "metrics"):
+            raise ValueError("kind is xtream or metrics")
+        if not isinstance(kids, bool) or (kids and kind != "xtream"):
+            raise ValueError("kids is true or false - an Xtream login's alone")
+        if name is not None and not isinstance(name, str):
+            raise ValueError("name is text")
+        out: dict[str, Any]
+        if kind == "metrics":
+            dev, token = self.store.add_metrics(name)
+            register_secrets(token)
+            out = {"token": token}
+        else:
+            if kids and (not isinstance(profile, str) or self.kids_profile(profile) is None):
+                raise ValueError("a kids login names one of the household's kids profiles")
+            dev, user, password = self.store.add_login(name, kids, profile if kids else "")
+            register_secrets(password)
+            out = {"username": user, "password": password}
+        log.info("server: %s made by %s - %s%s", "a metrics token" if kind == "metrics"
+                 else "an Xtream login", by or "the admin", dev.name, ", kids" if dev.kids else "")
+        self.events.publish("device.paired", {"device": _device_brief(dev)})
+        # Where it is used - server mode's own port, plain http - and whether
+        # what it opens is on now.
+        on = bool(getattr(getattr(self.home, "config", None), kind, False))
+        return {"device": _device_view(dev), **out, "port": int(self.home.port), "on": on}
+
     def holds(self, dev: sd.Device, token: str, who: str) -> bool:
         """Whether *token* still opens *dev*: not revoked, not replaced - a
         stream it opened looks again and again."""
@@ -631,7 +681,13 @@ class ApiServer:
 
     def capabilities(self) -> list[str]:
         """What the server can do now, for ``info`` with a token."""
-        return [*CAPABILITIES, "events"]
+        out = [*CAPABILITIES, "events"]
+        cfg = getattr(self.home, "config", None)
+        if getattr(cfg, "metrics", False):
+            out.append("metrics")
+        if getattr(cfg, "xtream", False):
+            out.append("xtream")
+        return out
 
 
 def _device_view(dev: sd.Device) -> dict[str, Any]:
@@ -890,11 +946,16 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         except ValueError as e:         # "http://[::1/...": no address at all
             raise ApiError(400, "bad_request", "the address does not read") from e
         path = parts.path
+        token = bearer(self.headers)
+        if path == "/metrics":
+            # Prometheus with a metrics token (section 11.3), on this port
+            # as on 3675's plain http (services/server_metrics.py).
+            self._metrics(method, self._device(token, who) if token else None)
+            return
         if len(path) > PATH_MAX or not path.startswith(PREFIX):
             raise ApiError(404, "not_found", "no such thing")
         route = path[len(PREFIX):].rstrip("/")
         q = read_query(parts.query)
-        token = bearer(self.headers)
         dev = self._device(token, who) if token else None
         if route == "info":
             self._only(method, "GET")
@@ -936,6 +997,34 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
                             lambda: api.running and api.holds(dev, token, who),
                             api.home.mark, {k: v for k, v in SAFE_HEADERS.items()
                                             if k != "Content-Security-Policy"})
+
+    def _metrics(self, method: str, dev: sd.Device | None) -> None:
+        """``GET /metrics``: Prometheus' text, with a metrics token alone -
+        off unless server mode's ``nerd_server_metrics`` is on."""
+        from . import server_metrics
+        self._only(method, "GET", "HEAD")
+        api = self.api
+        if not getattr(getattr(api.home, "config", None), "metrics", False):
+            raise ApiError(404, "not_found", "the metrics are off (the server's page)")
+        if dev is None:
+            raise ApiError(401, "unauthorized", "a metrics token is needed",
+                           {"WWW-Authenticate": 'Bearer realm="dopeIPTV"'})
+        if not dev.may("metrics"):
+            raise ApiError(403, "scope", "this device may not (metrics is needed)")
+        if not dev.local:
+            api.store.saw(dev.id)
+        body = server_metrics.text(api.home, api).encode("utf-8")
+        self._idle_limit(ANSWER_S)
+        self.send_response(200)
+        self.send_header("Content-Type", server_metrics.CONTENT_TYPE)
+        self.send_header("Content-Length", str(len(body)))
+        for k, v in {**SAFE_HEADERS, "X-dopeIPTV-Server": api.home.mark}.items():
+            self.send_header(k, v)
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        self.end_headers()
+        if method != "HEAD":
+            self.wfile.write(body)
 
     def _device(self, token: str, who: str) -> sd.Device | None:
         """The device of *token*: a paired one, or dopeiptvctl's from this
@@ -1034,9 +1123,22 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             self._send(200, {"items": [{"id": p.id, "name": p.name}
                                        for p in api.kids_profiles()]})
         elif route == "devices":
-            self._only(method, "GET")
+            self._only(method, "GET", "POST")
             self._need(dev, "admin")
-            self._send(200, api.devices(q))
+            if method == "GET":
+                self._send(200, api.devices(q))
+                return
+            # A metrics token or an Xtream login, made rather than paired.
+            body = self._read_body() or {}
+            try:
+                made = api.new_credential(body.get("kind"), body.get("name"),
+                                          body.get("kids", False), body.get("profile", ""),
+                                          by=dev.name)
+            except sd.Full as e:
+                raise ApiError(409, "conflict", str(e)) from e
+            except ValueError as e:
+                raise ApiError(422, "invalid", str(e), field="kind") from e
+            self._send(201, made)
         elif route == "devices/self":
             self._only(method, "GET")
             self._send(200, _device_view(dev))
