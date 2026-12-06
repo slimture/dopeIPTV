@@ -3606,5 +3606,16 @@
   "opt_chapters": "Kapitel",
   "chapter_n": "Kapitel {n}",
   "sc_chapter_prev": "Vorheriges Kapitel",
-  "sc_chapter_next": "Nächstes Kapitel"
+  "sc_chapter_next": "Nächstes Kapitel",
+  "srv_pair_title": "Gerät koppeln",
+  "srv_pair_hint": "Eine App koppelt sich über einen Code mit diesem Server: Wähle, was sie darf, lass dir einen Code zeigen und gib ihn innerhalb von 10 Minuten auf dem Gerät ein. Ein Code gilt einmal.",
+  "srv_pair_scope": "Sie darf",
+  "srv_pair_watch": "Ansehen",
+  "srv_pair_record": "Ansehen und aufnehmen",
+  "srv_pair_admin": "Ansehen, aufnehmen und den Server verwalten",
+  "srv_pair_kids": "Gerät eines Kindes – nichts für Erwachsene, keine Aufnahmen",
+  "srv_pair_new": "Code zeigen",
+  "srv_pair_end": "Beenden",
+  "srv_pair_left": "Gültig für {time}",
+  "srv_pair_elsewhere": "Ein Code erscheint nur auf dieser Seite, wenn sie auf dem Computer des Servers selbst geöffnet ist: Diese Seite ist unverschlüsseltes http, und wer einen Code unterwegs mitliest, könnte sich an Stelle des Geräts koppeln. Führe auf diesem Computer Folgendes aus (in Docker mit docker exec dopeiptv davor):"
 }

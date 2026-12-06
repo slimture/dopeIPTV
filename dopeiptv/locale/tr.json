@@ -3606,5 +3606,16 @@
   "opt_chapters": "Bölümler",
   "chapter_n": "Bölüm {n}",
   "sc_chapter_prev": "Önceki bölüm",
-  "sc_chapter_next": "Sonraki bölüm"
+  "sc_chapter_next": "Sonraki bölüm",
+  "srv_pair_title": "Cihaz eşle",
+  "srv_pair_hint": "Bir uygulama bu sunucuyla bir kodla eşleşir: neye izin verildiğini seçin, bir kod gösterin ve 10 dakika içinde cihaza yazın. Bir kod bir kez çalışır.",
+  "srv_pair_scope": "İzin verilen",
+  "srv_pair_watch": "İzleme",
+  "srv_pair_record": "İzleme ve kaydetme",
+  "srv_pair_admin": "İzleme, kaydetme ve sunucuyu yönetme",
+  "srv_pair_kids": "Çocuk cihazı - yetişkinlere yönelik hiçbir şey yok, kayıt yok",
+  "srv_pair_new": "Kod göster",
+  "srv_pair_end": "Bitir",
+  "srv_pair_left": "{time} geçerli",
+  "srv_pair_elsewhere": "Kod yalnızca bu sayfa sunucunun kendi bilgisayarında açıldığında gösterilir: bu sayfa şifresiz http'dir ve kodu yolda okuyan biri cihazın yerine eşleşebilir. O bilgisayarda şunu çalıştırın (Docker'da önüne docker exec dopeiptv ekleyin):"
 }

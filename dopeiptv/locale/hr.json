@@ -3606,5 +3606,16 @@
   "opt_chapters": "Poglavlja",
   "chapter_n": "Poglavlje {n}",
   "sc_chapter_prev": "Prethodno poglavlje",
-  "sc_chapter_next": "Sljedeće poglavlje"
+  "sc_chapter_next": "Sljedeće poglavlje",
+  "srv_pair_title": "Upari uređaj",
+  "srv_pair_hint": "Aplikacija se s ovim poslužiteljem uparuje kodom: odaberite što smije, prikažite kod i upišite ga na uređaju u roku od 10 minuta. Kod vrijedi jednom.",
+  "srv_pair_scope": "Smije",
+  "srv_pair_watch": "Gledati",
+  "srv_pair_record": "Gledati i snimati",
+  "srv_pair_admin": "Gledati, snimati i upravljati poslužiteljem",
+  "srv_pair_kids": "Dječji uređaj - ništa za odrasle, bez snimaka",
+  "srv_pair_new": "Prikaži kod",
+  "srv_pair_end": "Završi",
+  "srv_pair_left": "Vrijedi još {time}",
+  "srv_pair_elsewhere": "Kod se prikazuje samo na ovoj stranici otvorenoj na računalu samog poslužitelja: ova je stranica nešifrirani http, a tko bi kod pročitao usput mogao bi se upariti umjesto uređaja. Na tom računalu pokrenite ovo (u Dockeru ispred stavite docker exec dopeiptv):"
 }

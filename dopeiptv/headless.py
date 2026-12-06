@@ -19,7 +19,11 @@ unless ``nohup`` has it ignored) stops it: every recording ends with what it hol
 viewer is let go, every provider connection closed, the buffers wiped.
 
 ``--port N`` listens on N this time (the setting stays); ``--no-discovery``
-leaves UDP 65001 alone (another tuner emulator on the computer has it). A
+leaves UDP 65001 alone (another tuner emulator on the computer has it).
+Its API for paired devices (services/server_api.py: https on port 3676,
+``nerd_server_api_port``) starts beside the tuner unless ``--no-api`` says
+not to, or it is a ``--standby`` on this computer alone; dopeiptvctl on this
+computer speaks to it (dopeiptv/ctl.py). A
 tuner open to every device of this computer's networks without its token
 is said in the log at every start (``open_note``).
 ``--standby`` is the app's window closed into standby (core/standby.py),
@@ -442,7 +446,7 @@ def main(argv: list[str] | None = None) -> int:
         from . import terminal as term
         return term.main(argv, settings)
     from .services.home_server import (
-        HomeServer, avoided_ports, look_at_port, port_taken, read_config,
+        HomeServer, avoided_ports, ctl_command, look_at_port, port_taken, read_config,
     )
     host = HeadlessHost(settings)
     from .services.home_server import K_DEVICE, open_mode
@@ -489,8 +493,16 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     page = server.addresses(server.base())["page"]
     log.info("server: settings in a browser at %s", page)
+    if "--no-api" not in argv and not standby:
+        # Its API for paired devices, beside the tuner (services/server_api.py).
+        from .services.server_api import start_api
+        server.api = start_api(server, settings, host._lock)
     if sys.stdout.isatty():
         sys.stdout.write(f"dopeIPTV server: {page}\n")
+        if server.api is not None:
+            sys.stdout.write(f"dopeIPTV server API: port {server.api.port}, key "
+                             f"{server.api.identity.pin_text} - pair a device with: "
+                             f"{ctl_command('pair new')}\n")
         sys.stdout.flush()
     host.recorder = start_recorder(server, host, standby="--standby" in argv)
     if standby:

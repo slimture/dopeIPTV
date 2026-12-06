@@ -3606,5 +3606,16 @@
   "opt_chapters": "Sura",
   "chapter_n": "Sura {n}",
   "sc_chapter_prev": "Sura iliyotangulia",
-  "sc_chapter_next": "Sura inayofuata"
+  "sc_chapter_next": "Sura inayofuata",
+  "srv_pair_title": "Oanisha kifaa",
+  "srv_pair_hint": "Programu huoanishwa na seva hii kwa msimbo: chagua kinachoruhusiwa, onyesha msimbo kisha uuandike kwenye kifaa ndani ya dakika 10. Msimbo hufanya kazi mara moja.",
+  "srv_pair_scope": "Kinaruhusiwa",
+  "srv_pair_watch": "Kutazama",
+  "srv_pair_record": "Kutazama na kurekodi",
+  "srv_pair_admin": "Kutazama, kurekodi na kusimamia seva",
+  "srv_pair_kids": "Kifaa cha mtoto - hakuna cha watu wazima, hakuna rekodi",
+  "srv_pair_new": "Onyesha msimbo",
+  "srv_pair_end": "Maliza",
+  "srv_pair_left": "Halali kwa {time}",
+  "srv_pair_elsewhere": "Msimbo huonyeshwa tu kwenye ukurasa huu ukifunguliwa kwenye kompyuta ya seva yenyewe: ukurasa huu ni http isiyosimbwa, na mtu atakayesoma msimbo njiani angeweza kuoanisha badala ya kifaa. Kwenye kompyuta hiyo, endesha hiki (kwenye Docker, weka docker exec dopeiptv mbele yake):"
 }

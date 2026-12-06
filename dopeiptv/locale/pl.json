@@ -3606,5 +3606,16 @@
   "opt_chapters": "Rozdziały",
   "chapter_n": "Rozdział {n}",
   "sc_chapter_prev": "Poprzedni rozdział",
-  "sc_chapter_next": "Następny rozdział"
+  "sc_chapter_next": "Następny rozdział",
+  "srv_pair_title": "Sparuj urządzenie",
+  "srv_pair_hint": "Aplikacja paruje się z tym serwerem za pomocą kodu: wybierz, co może robić, wyświetl kod i wpisz go na urządzeniu w ciągu 10 minut. Kod działa jeden raz.",
+  "srv_pair_scope": "Może",
+  "srv_pair_watch": "Oglądać",
+  "srv_pair_record": "Oglądać i nagrywać",
+  "srv_pair_admin": "Oglądać, nagrywać i zarządzać serwerem",
+  "srv_pair_kids": "Urządzenie dziecka - nic dla dorosłych, bez nagrań",
+  "srv_pair_new": "Pokaż kod",
+  "srv_pair_end": "Zakończ",
+  "srv_pair_left": "Ważny przez {time}",
+  "srv_pair_elsewhere": "Kod jest pokazywany tylko na tej stronie otwartej na komputerze samego serwera: ta strona to nieszyfrowane http, a ktoś, kto odczyta kod po drodze, mógłby sparować się zamiast urządzenia. Na tamtym komputerze uruchom to (w Dockerze poprzedź to docker exec dopeiptv):"
 }

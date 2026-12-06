@@ -1,0 +1,659 @@
+"""The home server's API (services/server_api.py): TLS only on its own port,
+the gate of section 8.2 in its order, pairing by a code end to end, tokens
+only in Authorization, scopes, revocation, what is served - the tuner's
+lineup, less for a kids device -, the status as decision 4 has it, the
+limits on what a request may be, dopeiptvctl's credential, and the server's
+page's Pair a device shown only on this computer."""
+from __future__ import annotations
+
+import base64
+import dataclasses
+import http.client
+import json
+import os
+import socket
+import stat
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from dopeiptv.core import hdhr, home_gate, server_identity
+from dopeiptv.core import server_devices as sd
+from dopeiptv.core import server_pair as sp
+from dopeiptv.core.dvr_pool import DvrPool
+from dopeiptv.services import home_server as hs
+from dopeiptv.services import server_api as sa
+
+SID = "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6"
+TOKEN = "tok-" + "x" * 20
+ADMIN = "adm-" + "y" * 20
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+class FakeSettings:
+    def __init__(self):
+        self.values = {}
+
+    def value(self, key, default=None):
+        return self.values.get(key, default)
+
+    def setValue(self, key, value):  # noqa: N802
+        self.values[key] = value
+
+    def remove(self, key):
+        self.values.pop(key, None)
+
+    def sync(self):
+        pass
+
+
+class FakeClient:
+    max_connections = 2
+
+    def live_categories(self):
+        return [{"category_id": "1", "category_name": "News"},
+                {"category_id": "2", "category_name": "Hidden"},
+                {"category_id": "3", "category_name": "XXX Adult"},
+                {"category_id": "4", "category_name": "Locked"}]
+
+    def live_streams(self, _cat=None):
+        return [{"stream_id": 1, "name": "One", "category_id": "1", "num": 5,
+                 "epg_channel_id": "one.tv", "stream_icon": "http://logos.example/1.png",
+                 "tv_archive": 1},
+                {"stream_id": 2, "name": "Two", "category_id": "1", "num": 6},
+                {"stream_id": 3, "name": "Three", "category_id": "1"},
+                {"stream_id": 4, "name": "Secret", "category_id": "2", "num": 9},
+                {"stream_id": 5, "name": "Night", "category_id": "3", "num": 10},
+                {"stream_id": 6, "name": "Kid lock", "category_id": "4", "num": 11},
+                {"stream_id": 7, "name": "Marked", "category_id": "1", "num": 12, "is_adult": "1"},
+                {"stream_id": 8, "name": "By hand", "category_id": "1", "num": 13},
+                {"stream_id": 9, "name": "Loose", "num": 14}]
+
+    def live_url(self, sid, fmt="ts"):
+        return f"http://provider.invalid/live/{sid}.ts"
+
+
+class Host:
+    kind = "headless"
+
+    def __init__(self, pool):
+        self._pool = pool
+        self.recs = None
+
+    def sources(self):
+        return [{"id": "p1", "name": "Home\x1b[31m", "kind": "xtream",
+                 "server": "http://user:pass@x.invalid", "username": "user", "password": "pass"}]
+
+    def filters(self, pid):
+        return {"2", "4"}, {"8"}, {"3": 1}
+
+    def app_use(self, pid):
+        return 0, []
+
+    def app_session(self, pid, sid):
+        return None
+
+    def pool(self):
+        return self._pool
+
+    def save(self, changes):
+        return hs.Config(port=0, token=TOKEN, admin=ADMIN, device_id="1234567F")
+
+    def page(self):
+        from dopeiptv.core import server_page
+        return server_page.render({"bg": "#101010"}, {"bg": "#ffffff"}, {})
+
+    def recordings(self):
+        return self.recs
+
+
+@pytest.fixture
+def served(tmp_path):
+    pool = DvrPool(tmp_path / "dvr", 60.0, 10 ** 9, min_free=0)
+    host = Host(pool)
+    cfg = hs.Config(port=0, token=TOKEN, admin=ADMIN, device_id=hdhr.new_device_id())
+    home = hs.HomeServer(host, cfg, bind="127.0.0.1", discovery_port=0,
+                         make_client=lambda _pl: FakeClient(),
+                         guide_path=lambda pid: str(tmp_path / f"epg_{pid}.xml"))
+    home.start()
+    settings = FakeSettings()
+    store = sd.DeviceStore(settings)
+    api = sa.ApiServer(home, store, SID, str(tmp_path / "server-tls"), port=0, bind="127.0.0.1",
+                       rounds=1000)
+    api.start()
+    home.api = api
+    yield home, api, host, settings
+    home.stop()
+    pool.close_all(wait=2.0)
+
+
+class _Conn(http.client.HTTPSConnection):
+    def __init__(self, port, ctx, name):
+        super().__init__("127.0.0.1", port, timeout=10, context=ctx)
+        self._name = name
+
+    def connect(self):
+        sock = socket.create_connection((self.host, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self._name)
+
+
+class Client:
+    def __init__(self, api, token=None):
+        self.api, self.token = api, token
+        self.ctx = server_identity.client_context(api.identity.cert_pem)
+        self.name = server_identity.server_name(api.sid)
+        self.last_pin = b""
+
+    def call(self, method, path, body=None, token=None, headers=None, raw=None):
+        conn = _Conn(self.api.port, self.ctx, self.name)
+        try:
+            h = dict(headers or {})
+            tok = token if token is not None else self.token
+            if tok:
+                h["Authorization"] = f"Bearer {tok}"
+            data = raw
+            if body is not None:
+                data = json.dumps(body).encode()
+                h.setdefault("Content-Type", "application/json")
+            conn.request(method, path, body=data, headers=h)
+            self.last_pin = server_identity.pin_of(conn.sock.getpeercert(binary_form=True))
+            r = conn.getresponse()
+            text = r.read()
+            got = json.loads(text) if text else None
+            return r.status, dict(r.getheaders()), got
+        finally:
+            conn.close()
+
+
+def _pair(api, scope="watch", kids=False, name="TV", kind="apple-tv"):
+    offer = api.new_pairing((scope,), kids, by="a test")
+    c = Client(api)
+    c.call("GET", "/api/v1/info")
+    body, k_server, n_d = sp.device_request(offer.code, bytes.fromhex(api.sid), c.last_pin,
+                                            {"name": name, "kind": kind}, rounds=1000)
+    status, _h, answer = c.call("POST", "/api/v1/pair", body)
+    assert status == 201, answer
+    assert sp.answer_ok(k_server, c.last_pin, bytes.fromhex(api.sid), n_d, answer)
+    return answer["token"], answer["device_id"]
+
+
+# -- TLS only ------------------------------------------------------------------------------
+
+def test_the_api_speaks_tls_alone_and_info_needs_no_token(served):
+    _home, api, _host, _s = served
+    with socket.create_connection(("127.0.0.1", api.port), timeout=5) as s:
+        s.sendall(b"GET /api/v1/info HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        s.settimeout(5)
+        try:
+            got = s.recv(100)
+        except (ConnectionResetError, TimeoutError):
+            got = b""
+        assert not got.startswith(b"HTTP/"), "no plain http answer"
+    status, h, info = Client(api).call("GET", "/api/v1/info")
+    assert status == 200
+    assert info == {"server": {"id": SID, "name": api.name}, "api": ["v1"],
+                    "pairing": {"code": True, "request": False}}
+    for k, v in (("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
+                 ("Referrer-Policy", "no-referrer"), ("X-Frame-Options", "DENY"),
+                 ("X-dopeIPTV-Server", "headless")):
+        assert h.get(k) == v, k
+    assert "ETag" in h
+
+
+def test_a_handshake_that_never_comes_is_let_go(served, monkeypatch):
+    _home, api, _host, _s = served
+    monkeypatch.setattr(sa, "HANDSHAKE_S", 0.3)
+    with socket.create_connection(("127.0.0.1", api.port), timeout=5) as s:
+        t0 = time.monotonic()
+        s.settimeout(5)
+        assert s.recv(10) == b""
+        assert time.monotonic() - t0 < 3
+    assert Client(api).call("GET", "/api/v1/info")[0] == 200
+
+
+def test_an_address_outside_the_home_is_closed_without_a_word(served):
+    _home, api, _host, _s = served
+
+    class Sock:
+        def getsockname(self):
+            return ("192.168.1.20", 3676)
+    assert not api._httpd.verify_request(Sock(), ("8.8.8.8", 4000))
+    assert not api._httpd.verify_request(Sock(), ("2001:db8::1", 4000))
+    assert api._httpd.verify_request(Sock(), ("192.168.1.31", 4000))
+    api._httpd._conn_done(("192.168.1.31", 4000))
+
+
+# -- pairing ----------------------------------------------------------------------------------
+
+def test_a_device_pairs_by_the_code_and_its_token_opens_the_api(served):
+    _home, api, _host, settings = served
+    token, did = _pair(api, "watch", name="Living room‮ TV")
+    assert token not in json.dumps(settings.values) and sd.token_hash(token) in json.dumps(settings.values)
+    c = Client(api, token)
+    status, _h, me = c.call("GET", "/api/v1/devices/self")
+    assert status == 200 and me["id"] == did and me["name"] == "Living room TV"
+    assert "token_sha256" not in me and me["scopes"] == ["watch"]
+    status, _h, info = c.call("GET", "/api/v1/info")
+    assert info["device"]["id"] == did and info["server"]["kind"] == "headless"
+    assert info["server"]["version"] and info["capabilities"]
+    assert api.pairing.live() is None, "the code is spent"
+
+
+def test_no_code_wrong_proofs_and_the_code_s_end(served):
+    _home, api, _host, _s = served
+    c = Client(api)
+    c.call("GET", "/api/v1/info")
+    body, _k, _n = sp.device_request("22222-22222", bytes.fromhex(SID), c.last_pin,
+                                     {"name": "x"}, rounds=1000)
+    status, _h, err = c.call("POST", "/api/v1/pair", body)
+    assert status == 410 and err["error"]["code"] == "pairing_expired"
+    offer = api.new_pairing(("admin",), False, by="a test")
+    wrong = "33333-33333" if offer.code != "33333-33333" else "44444-44444"
+    for _ in range(sp.WRONG_MAX):
+        body, _k, _n = sp.device_request(wrong, bytes.fromhex(SID), c.last_pin, {"name": "x"},
+                                         rounds=1000)
+        status, _h, err = c.call("POST", "/api/v1/pair", body)
+        assert status == 401 and err["error"]["code"] == "pair_refused"
+    body, _k, _n = sp.device_request(offer.code, bytes.fromhex(SID), c.last_pin, {"name": "x"},
+                                     rounds=1000)
+    assert c.call("POST", "/api/v1/pair", body)[0] == 410, "three wrong proofs ended it"
+    for bad in ({}, {"nonce": "x"}, [1]):
+        assert c.call("POST", "/api/v1/pair", bad)[0] == 400
+
+
+def test_a_proof_over_another_key_is_refused(served):
+    _home, api, _host, _s = served
+    offer = api.new_pairing(("watch",), False, by="a test")
+    c = Client(api)
+    body, _k, _n = sp.device_request(offer.code, bytes.fromhex(SID), b"\x01" * 32, {"name": "x"},
+                                     rounds=1000)
+    assert c.call("POST", "/api/v1/pair", body)[0] == 401
+    assert api.pairing.live() is not None
+
+
+# -- tokens and scopes -------------------------------------------------------------------------
+
+def test_a_token_is_taken_only_from_authorization(served):
+    _home, api, _host, _s = served
+    token, _did = _pair(api)
+    c = Client(api)
+    for headers, path in (({}, f"/api/v1/status?token={token}"),
+                          ({"Cookie": f"token={token}"}, "/api/v1/status"),
+                          ({"X-Dopeiptv-Token": token}, "/api/v1/status")):
+        status, h, err = c.call("GET", path, headers=headers)
+        assert status == 401 and err["error"]["code"] == "unauthorized"
+        assert h["WWW-Authenticate"].startswith("Bearer")
+    assert c.call("GET", "/api/v1/status", token=token)[0] == 200
+    status, h, _e = c.call("GET", "/api/v1/status", token=sd.new_token())
+    assert status == 401 and "invalid_token" in h["WWW-Authenticate"]
+
+
+def test_scopes_on_every_endpoint(served):
+    _home, api, _host, _s = served
+    watch, _w = _pair(api, "watch")
+    admin, _a = _pair(api, "admin", kind="desktop")
+    w, a = Client(api, watch), Client(api, admin)
+    for path in ("/api/v1/status", "/api/v1/sources", "/api/v1/channels",
+                 "/api/v1/categories?source=p1", "/api/v1/devices/self"):
+        assert w.call("GET", path)[0] == 200, path
+    status, _h, err = w.call("GET", "/api/v1/devices")
+    assert status == 403 and err["error"]["code"] == "scope"
+    assert w.call("POST", "/api/v1/pairings", {"scopes": ["watch"]})[0] == 403
+    status, _h, made = a.call("POST", "/api/v1/pairings", {"scopes": ["record"], "kids": False})
+    assert status == 201 and len(made["code"]) == 11 and made["scopes"] == ["record"]
+    assert made["expires"] > time.time() + 500
+    assert a.call("DELETE", "/api/v1/pairings")[0] == 204 and api.pairing.live() is None
+    for bad in ({"scopes": ["metrics"]}, {"scopes": "admin"}, {"scopes": ["watch"], "kids": 1},
+                {"scopes": ["watch", "admin"]}):
+        status, _h, err = a.call("POST", "/api/v1/pairings", bad)
+        assert status == 422 and err["error"]["field"] in ("scopes", "kids"), bad
+    status, _h, devs = a.call("GET", "/api/v1/devices")
+    assert status == 200 and devs["total"] == 2 and devs["next"] is None
+    assert all("token_sha256" not in d for d in devs["items"])
+
+
+def test_revocation_and_a_new_token(served):
+    _home, api, _host, _s = served
+    t1, d1 = _pair(api, "watch")
+    t2, d2 = _pair(api, "watch")
+    admin, _a = _pair(api, "admin")
+    w1 = Client(api, t1)
+    assert w1.call("DELETE", f"/api/v1/devices/{d2}")[0] == 403, "not another's"
+    status, _h, got = w1.call("POST", "/api/v1/devices/self/token")
+    assert status == 200 and sd.token_form(got["token"])
+    assert w1.call("GET", "/api/v1/status")[0] == 401, "the old token stops at once"
+    new = Client(api, got["token"])
+    assert new.call("GET", "/api/v1/status")[0] == 200
+    assert new.call("DELETE", f"/api/v1/devices/{d1}")[0] == 204, "a device may leave itself"
+    assert new.call("GET", "/api/v1/status")[0] == 401
+    a = Client(api, admin)
+    assert a.call("DELETE", f"/api/v1/devices/{d2}")[0] == 204
+    assert Client(api, t2).call("GET", "/api/v1/status")[0] == 401
+    assert a.call("DELETE", f"/api/v1/devices/{d2}")[0] == 404
+
+
+def test_a_device_s_own_budget(served):
+    _home, api, _host, _s = served
+    token, _d = _pair(api)
+    api.devices_rate = home_gate.RateLimiter(rate=0.001, burst=2)
+    c = Client(api, token)
+    assert [c.call("GET", "/api/v1/devices/self")[0] for _ in range(3)] == [200, 200, 429]
+
+
+def test_wrong_tokens_shut_an_address_out_but_never_this_computer(served, monkeypatch):
+    home, api, _host, _s = served
+    c = Client(api)
+    for _ in range(12):
+        assert c.call("GET", "/api/v1/status", token=sd.new_token())[0] == 401
+    assert c.call("GET", "/api/v1/info")[0] == 200, "this computer is never shut out"
+    monkeypatch.setattr(home_gate, "this_computer", lambda _w: False)
+    api.limiter = home_gate.RateLimiter(total_rate=60, total_burst=360)
+    monkeypatch.setattr(sa.time, "sleep", lambda _s: None)
+    for _ in range(10):
+        c.call("GET", "/api/v1/status", token=sd.new_token())
+    status, h, err = c.call("GET", "/api/v1/info")
+    assert status == 429 and err["error"]["code"] == "too_many" and h["Retry-After"] == "60"
+
+
+# -- the gate's order ------------------------------------------------------------------------
+
+def test_a_request_that_says_it_was_forwarded_is_refused(served):
+    _home, api, _host, _s = served
+    c = Client(api)
+    for h in ({"Forwarded": "for=8.8.8.8"}, {"X-Forwarded-For": "8.8.8.8"},
+              {"X-Real-IP": "8.8.8.8"}, {"Via": "1.1 proxy"}, {"X-Forwarded-Proto": "https"}):
+        status, _h, err = c.call("GET", "/api/v1/info", headers=h)
+        assert status == 403 and err["error"]["code"] == "proxied", h
+
+
+def test_a_foreign_host_and_a_web_page_are_refused(served):
+    _home, api, _host, _s = served
+    c = Client(api)
+    status, _h, err = c.call("GET", "/api/v1/info", headers={"Host": "evil.example.com"})
+    assert status == 421 and err["error"]["code"] == "misdirected"
+    for host in ("192.168.1.20:3676", "nas.local", "[::1]:3676"):
+        assert c.call("GET", "/api/v1/info", headers={"Host": host})[0] == 200, host
+    for h in ({"Origin": "https://192.168.1.20:3676"}, {"Origin": "http://evil.example"},
+              {"Sec-Fetch-Site": "cross-site"}):
+        status, _h, err = c.call("GET", "/api/v1/info", headers=h)
+        assert status == 403 and err["error"]["code"] == "cross_site", h
+
+
+def test_what_a_request_may_be(served):
+    _home, api, _host, _s = served
+    token, _d = _pair(api, "admin")
+    c = Client(api, token)
+    status, _h, err = c.call("POST", "/api/v1/pairings", raw=b"x" * (sa.MAX_BODY + 1),
+                             headers={"Content-Type": "application/json"})
+    assert status == 413 and err["error"]["code"] == "too_large"
+    status, _h, err = c.call("POST", "/api/v1/pairings", raw=b'{"scopes":["watch"]}',
+                             headers={"Content-Type": "text/plain"})
+    assert status == 415 and err["error"]["code"] == "media_type"
+    for raw in (b"[1]", b"{", b"[" * 400 + b"]" * 400, b'"x"', b"\xff\xfe"):
+        status, _h, err = c.call("POST", "/api/v1/pairings", raw=raw,
+                                 headers={"Content-Type": "application/json"})
+        assert status == 400, raw[:20]
+    status, _h, _e = c.call("GET", "/api/v1/status", headers={"X-Big": "x" * (sa.HEADERS_MAX + 1)})
+    assert status == 431
+    status, _h, _e = c.call("GET", "/api/v1/channels?" + "&".join(f"a{i}=1" for i in range(40)))
+    assert status == 400
+    assert c.call("HEAD", "/api/v1/status")[0] == 405
+    assert c.call("PUT", "/api/v1/status")[0] == 405
+    assert c.call("GET", "/api/v1/nothing")[0] == 404
+    assert c.call("GET", "/other")[0] == 404
+
+
+def test_a_kept_alive_connection_serves_several_requests(served):
+    _home, api, _host, _s = served
+    token, _d = _pair(api)
+    client = Client(api, token)
+    conn = _Conn(api.port, client.ctx, client.name)
+    try:
+        for _ in range(3):
+            conn.request("GET", "/api/v1/devices/self", headers={"Authorization": f"Bearer {token}"})
+            r = conn.getresponse()
+            assert r.status == 200 and json.loads(r.read())["kind"] == "apple-tv"
+    finally:
+        conn.close()
+
+
+# -- what is served --------------------------------------------------------------------------
+
+def test_channels_are_the_tuner_s_lineup_paged(served):
+    home, api, _host, _s = served
+    token, _d = _pair(api)
+    c = Client(api, token)
+    status, h, page = c.call("GET", "/api/v1/channels")
+    assert status == 200
+    names = [ch["name"] for ch in page["items"]]
+    assert names == [ch.name for ch in home.lineup()]
+    assert set(names) == {"One", "Two", "Three", "Loose"}, "hidden, locked, adult, by hand: out"
+    one = next(ch for ch in page["items"] if ch["name"] == "One")
+    assert one == {"source": "p1", "stream": "1", "number": "5", "name": "One", "category": "1",
+                   "guide_id": "one.tv", "logo": None, "archive": True}
+    assert next(ch for ch in page["items"] if ch["name"] == "Three")["number"] == "1"
+    assert page["total"] == 4 and page["next"] is None
+    status, _h, _p = c.call("GET", "/api/v1/channels", headers={"If-None-Match": h["ETag"]})
+    assert status == 304
+    status, _h, first = c.call("GET", "/api/v1/channels?limit=3")
+    assert len(first["items"]) == 3 and first["next"]
+    status, _h, rest = c.call("GET", f"/api/v1/channels?limit=3&cursor={first['next']}")
+    assert [x["name"] for x in first["items"] + rest["items"]] == names and rest["next"] is None
+    assert c.call("GET", "/api/v1/channels?source=p1&category=1")[2]["total"] == 3
+    assert c.call("GET", "/api/v1/channels?source=nope")[0] == 404
+    for q in ("limit=0", "limit=501", "limit=x", "limit=-1"):
+        status, _h, err = c.call("GET", f"/api/v1/channels?{q}")
+        assert status == 422 and err["error"]["field"] == "limit", q
+    for cur in ("x", "!!", base64.urlsafe_b64encode(b'{"v":1,"o":1}').decode(), "A" * 200,
+                base64.urlsafe_b64encode(b'{"v":"a","o":1e9}').decode()):
+        assert c.call("GET", f"/api/v1/channels?cursor={cur}")[0] == 400, cur
+    old = sa.make_cursor("0" * 16, 3)
+    status, _h, err = c.call("GET", f"/api/v1/channels?cursor={old}")
+    assert status == 410 and err["error"]["code"] == "cursor_expired"
+
+
+def test_a_kids_device_gets_less_than_the_tuner(served):
+    home, api, host, _s = served
+    home.config.adult = True
+    home.refresh()
+    assert {"Night", "Marked"} <= {c.name for c in home.lineup()}, "the tuner lets them out"
+    kids, _k = _pair(api, "admin", kids=True)
+    c = Client(api, kids)
+    assert c.call("GET", "/api/v1/devices/self")[2]["scopes"] == ["watch"]
+    names = {ch["name"] for ch in c.call("GET", "/api/v1/channels")[2]["items"]}
+    assert names == {"One", "Two", "Three"}, "nothing for adults, nothing of no category"
+    cats = c.call("GET", "/api/v1/categories?source=p1")[2]["items"]
+    assert cats == [{"id": "1", "name": "News"}]
+    host.recs = {"now": [{"title": "News", "state": "recording"}], "next": [], "more": 0}
+    assert "recordings" not in c.call("GET", "/api/v1/status")[2]
+    grown, _g = _pair(api, "watch")
+    assert Client(api, grown).call("GET", "/api/v1/status")[2]["recordings"]["now"][0]["title"] == "News"
+
+
+def test_sources_say_no_address_or_login(served):
+    _home, api, _host, _s = served
+    token, _d = _pair(api)
+    status, _h, got = Client(api, token).call("GET", "/api/v1/sources")
+    assert status == 200
+    assert got == {"items": [{"id": "p1", "name": "Home[31m", "kind": "xtream", "limit": 2,
+                              "in_use": 0}]}
+    text = json.dumps(got)
+    assert "x.invalid" not in text and "pass" not in text and "user" not in text
+    cats = Client(api, token).call("GET", "/api/v1/categories?source=p1")[2]
+    assert cats["items"] == [{"id": "1", "name": "News"}, {"id": "~none", "name": ""}]
+    assert Client(api, token).call("GET", "/api/v1/categories")[0] == 422
+    assert Client(api, token).call("GET", "/api/v1/categories?source=zz")[0] == 404
+
+
+def test_only_an_admin_device_sees_what_others_watch_and_a_private_one_by_nobody(served,
+                                                                                 monkeypatch):
+    home, api, host, _s = served
+    monkeypatch.setattr(home.restream, "status", lambda: {
+        "in_use": 2, "tuners": 3,
+        "channels": [{"source": "p1", "stream": "1", "name": "One", "private": False,
+                      "state": "streaming", "connections": 1, "shared": False, "since": 60,
+                      "viewers": [{"client": "192.168.1.31", "since": 50, "mb": 1.0}]},
+                     {"source": "p1", "stream": "", "name": "", "private": True,
+                      "state": "streaming", "connections": 1, "shared": True, "since": 9,
+                      "viewers": []}]})
+    host.recs = {"now": [{"title": "Secret", "channel": "Ch", "private": True, "state": "recording",
+                          "start": 1, "stop": 2, "by": "server", "source_name": "Home",
+                          "path": "/rec/x.ts"}], "next": [], "more": "x"}
+    watch, _w = _pair(api, "watch")
+    admin, _a = _pair(api, "admin")
+    st = Client(api, watch).call("GET", "/api/v1/status")[2]
+    assert "channels" not in st, "a watch device is told only that a connection is taken"
+    assert st["tuners"] == {"total": 3, "in_use": 2,
+                            "sources": [{"source": "p1", "limit": 2, "in_use": 2}]}
+    assert st["server"]["id"] == SID and st["server"]["uptime"] >= 0
+    rec = st["recordings"]["now"][0]
+    assert rec["title"] == "" and rec["channel"] == "" and "path" not in rec
+    assert st["recordings"]["more"] == 0
+    full = Client(api, admin).call("GET", "/api/v1/status")[2]
+    assert full["channels"][0] == {"source": "p1", "stream": "1", "name": "One", "viewers": 1,
+                                   "since": 60, "private": False, "shared": False}
+    assert full["channels"][1] == {"private": True}
+    assert "192.168.1.31" not in json.dumps(full), "no device's address"
+
+
+# -- dopeiptvctl's credential ------------------------------------------------------------------
+
+def test_dopeiptvctl_s_credential_opens_admin_from_this_computer_alone(served, monkeypatch):
+    home, api, _host, _s = served
+    path = os.path.join(api.folder, sa.LOCAL_FILE)
+    doc = json.loads(open(path, encoding="utf-8").read())
+    if os.name == "posix":
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    assert doc["port"] == api.port and doc["server"] == SID and doc["pin"] == api.identity.pin_text
+    assert doc["token"].startswith("dpl1_")
+    c = Client(api, doc["token"])
+    assert c.call("GET", "/api/v1/devices")[0] == 200
+    me = c.call("GET", "/api/v1/devices/self")[2]
+    assert me["id"] == "local" and me["scopes"] == ["admin"]
+    assert c.call("POST", "/api/v1/devices/self/token")[0] == 409
+    assert c.call("DELETE", "/api/v1/devices/local")[0] == 404
+    monkeypatch.setattr(home_gate, "this_computer", lambda _w: False)
+    assert c.call("GET", "/api/v1/devices")[0] == 401, "never from the network"
+    monkeypatch.undo()
+    home.stop()
+    assert not os.path.exists(path), "gone with its run"
+
+
+def test_another_run_s_credential_is_left_where_it_is(served):
+    _home, api, _host, _s = served
+    path = os.path.join(api.folder, sa.LOCAL_FILE)
+    server_identity.write_private(path, json.dumps({"token": "dpl1_other"}).encode())
+    api.stop()
+    assert os.path.exists(path)
+
+
+# -- the certificate made again ----------------------------------------------------------------
+
+def test_the_certificate_is_looked_at_and_made_again_before_its_end(served):
+    _home, api, _host, _s = served
+    calls = []
+    real = api._load
+
+    def load(sid, folder):
+        calls.append(sid)
+        return real(sid, folder)
+    api._load = load
+    api.tls_context()
+    assert calls == [], "within the hour: not looked at"
+    api._looked -= sa.RENEW_LOOK_S + 1
+    api.tls_context()
+    assert calls == [], "not due: nothing made"
+    api.identity = dataclasses.replace(api.identity,
+                                       not_after=datetime.now(timezone.utc) + timedelta(days=3))
+    api._looked -= sa.RENEW_LOOK_S + 1
+    api.tls_context()
+    assert calls == [SID]
+    assert Client(api).call("GET", "/api/v1/info")[0] == 200
+
+
+# -- started by a host ------------------------------------------------------------------------
+
+def test_start_api_says_why_it_does_not_start_and_the_rest_goes_on(served, tmp_path, monkeypatch):
+    home, api, _host, _s = served
+    s = FakeSettings()
+    taken = sa.start_api(home, s, port=api.port, folder=str(tmp_path / "x"))
+    assert taken is None, "its port taken"
+    assert len(s.values[server_identity.K_ID]) == 32
+    import sys
+    for mod in ("cryptography", "cryptography.hazmat", "cryptography.hazmat.primitives"):
+        monkeypatch.setitem(sys.modules, mod, None)
+    assert sa.start_api(home, FakeSettings(), port=0, folder=str(tmp_path / "y")) is None
+    assert hs.HomeServer.running.fget(home)
+    s.values[sa.K_API_PORT] = "99999"
+    assert sa.api_port(s) == sa.DEFAULT_PORT
+    s.values[sa.K_API_PORT] = "4000"
+    assert sa.api_port(s) == 4000
+
+
+def test_the_existing_server_s_addresses_answer_as_before(served):
+    home, _api, _host, _s = served
+    with OPENER.open(f"http://127.0.0.1:{home.port}/t/{TOKEN}/discover.json", timeout=10) as r:
+        assert r.status == 200 and json.loads(r.read())["DeviceID"] == home.config.device_id
+
+
+# -- the server's page ------------------------------------------------------------------------
+
+def _page(home, method, body=None):
+    req = urllib.request.Request(f"http://127.0.0.1:{home.port}/api/pair",
+                                 data=None if body is None else json.dumps(body).encode(),
+                                 headers={"X-Dopeiptv-Token": ADMIN,
+                                          "Content-Type": "application/json"}, method=method)
+    try:
+        with OPENER.open(req, timeout=10) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def test_the_page_shows_a_code_only_on_this_computer(served, monkeypatch):
+    home, api, _host, _s = served
+    status, state = _page(home, "GET")
+    assert status == 200 and state["running"] and state["here"] and "code" not in state
+    assert "pair new" in state["command"]
+    status, state = _page(home, "POST", {"scope": "record", "kids": False})
+    assert status == 200 and len(state["code"]) == 11 and 590 <= state["left"] <= 600
+    assert state["scope"] == "record" and api.pairing.live().code == state["code"]
+    assert _page(home, "POST", {"scope": "root"})[0] == 400
+    status, state = _page(home, "POST", {"end": True})
+    assert status == 200 and "code" not in state and api.pairing.live() is None
+    _page(home, "POST", {"scope": "watch"})
+    monkeypatch.setattr(hs, "_loopback", lambda _w: False)
+    monkeypatch.setattr(hs, "_own", lambda _h: "192.168.1.20")
+    status, state = _page(home, "GET")
+    assert status == 200 and not state["here"] and "code" not in state, "never over the network"
+    assert _page(home, "POST", {"scope": "watch"})[0] == 403
+    # The playlist's token never opens it.
+    req = urllib.request.Request(f"http://127.0.0.1:{home.port}/api/pair",
+                                 headers={"X-Dopeiptv-Token": TOKEN})
+    with pytest.raises(urllib.error.HTTPError) as e:
+        OPENER.open(req, timeout=10)
+    assert e.value.code == 401
+
+
+def test_the_page_says_when_there_is_no_api(served):
+    home, api, _host, _s = served
+    home.api = None
+    status, state = _page(home, "GET")
+    assert status == 200 and state["running"] is False
+    assert _page(home, "POST", {"scope": "watch"})[0] == 503
+    home.api = api
+
+
+def test_the_page_has_its_pair_section_in_plain_words():
+    from dopeiptv.core import server_page
+    from dopeiptv.i18n import tr
+    for k in server_page.WORDS:
+        assert tr(k) != k, k
+    html, csp = server_page.render({"bg": "#101010"}, {"bg": "#ffffff"},
+                                   {k: tr(k) for k in server_page.WORDS})
+    text = html.decode()
+    assert 'id="sPair" hidden' in text and 'id="pairCode"' in text
+    assert "innerHTML" not in text and "script-src 'sha256-" in csp

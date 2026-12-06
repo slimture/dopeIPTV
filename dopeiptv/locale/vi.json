@@ -3606,5 +3606,16 @@
   "opt_chapters": "Chương",
   "chapter_n": "Chương {n}",
   "sc_chapter_prev": "Chương trước",
-  "sc_chapter_next": "Chương sau"
+  "sc_chapter_next": "Chương sau",
+  "srv_pair_title": "Ghép nối thiết bị",
+  "srv_pair_hint": "Ứng dụng ghép nối với máy chủ này bằng một mã: chọn những gì nó được phép làm, hiện mã và nhập mã trên thiết bị trong vòng 10 phút. Mỗi mã chỉ dùng được một lần.",
+  "srv_pair_scope": "Được phép",
+  "srv_pair_watch": "Xem",
+  "srv_pair_record": "Xem và ghi",
+  "srv_pair_admin": "Xem, ghi và quản lý máy chủ",
+  "srv_pair_kids": "Thiết bị của trẻ em - không có nội dung người lớn, không ghi",
+  "srv_pair_new": "Hiện mã",
+  "srv_pair_end": "Kết thúc",
+  "srv_pair_left": "Còn hiệu lực {time}",
+  "srv_pair_elsewhere": "Mã chỉ hiện trên trang này khi trang được mở trên chính máy tính của máy chủ: trang này là http không mã hóa, và ai đọc được mã trên đường truyền có thể ghép nối thay cho thiết bị. Trên máy tính đó, hãy chạy lệnh này (trong Docker, thêm docker exec dopeiptv phía trước):"
 }

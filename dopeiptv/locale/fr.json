@@ -3606,5 +3606,16 @@
   "opt_chapters": "Chapitres",
   "chapter_n": "Chapitre {n}",
   "sc_chapter_prev": "Chapitre précédent",
-  "sc_chapter_next": "Chapitre suivant"
+  "sc_chapter_next": "Chapitre suivant",
+  "srv_pair_title": "Associer un appareil",
+  "srv_pair_hint": "Une app s'associe à ce serveur par un code : choisis ce qu'elle peut faire, affiche un code et saisis-le sur l'appareil dans les 10 minutes. Un code ne sert qu'une fois.",
+  "srv_pair_scope": "Elle peut",
+  "srv_pair_watch": "Regarder",
+  "srv_pair_record": "Regarder et enregistrer",
+  "srv_pair_admin": "Regarder, enregistrer et gérer le serveur",
+  "srv_pair_kids": "Appareil d'un enfant – rien pour adultes, pas d'enregistrements",
+  "srv_pair_new": "Afficher un code",
+  "srv_pair_end": "Terminer",
+  "srv_pair_left": "Valable {time}",
+  "srv_pair_elsewhere": "Un code ne s'affiche que sur cette page ouverte sur l'ordinateur du serveur lui-même : cette page est en http non chiffré, et un code lu en chemin permettrait à quelqu'un d'autre de s'associer à la place de l'appareil. Sur cet ordinateur, lance ceci (dans Docker, mets docker exec dopeiptv devant) :"
 }

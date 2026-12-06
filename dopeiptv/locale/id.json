@@ -3606,5 +3606,16 @@
   "opt_chapters": "Bab",
   "chapter_n": "Bab {n}",
   "sc_chapter_prev": "Bab sebelumnya",
-  "sc_chapter_next": "Bab berikutnya"
+  "sc_chapter_next": "Bab berikutnya",
+  "srv_pair_title": "Pasangkan perangkat",
+  "srv_pair_hint": "Aplikasi dipasangkan dengan server ini lewat kode: pilih apa yang boleh dilakukannya, tampilkan kode, lalu ketik di perangkat dalam 10 menit. Kode hanya berlaku sekali.",
+  "srv_pair_scope": "Boleh",
+  "srv_pair_watch": "Menonton",
+  "srv_pair_record": "Menonton dan merekam",
+  "srv_pair_admin": "Menonton, merekam, dan mengelola server",
+  "srv_pair_kids": "Perangkat anak - tanpa konten dewasa, tanpa rekaman",
+  "srv_pair_new": "Tampilkan kode",
+  "srv_pair_end": "Akhiri",
+  "srv_pair_left": "Berlaku {time}",
+  "srv_pair_elsewhere": "Kode hanya ditampilkan di halaman ini jika dibuka di komputer server itu sendiri: halaman ini http tanpa enkripsi, dan orang yang membaca kode di jalan bisa berpasangan menggantikan perangkat. Di komputer itu, jalankan ini (di Docker, tambahkan docker exec dopeiptv di depannya):"
 }

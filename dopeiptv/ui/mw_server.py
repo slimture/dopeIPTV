@@ -13,6 +13,10 @@ leave no room for it (``_server_make_room``), and what the server counts as
 taken is the window's own count (mw_connections). With the server off
 nothing here runs: no hook on the player, nothing counted.
 
+Its API (services/server_api.py, https on its own port, for paired devices)
+runs beside it while it runs - the same code as ``dopeiptv --server``'s
+(``_server_api_start``) - and stops with it.
+
 Nothing a device watches is the person's: no history, statistics, Trakt or
 Simkl, Discord or events - the restream never goes through the playback
 path those hook into.
@@ -192,6 +196,7 @@ class _ServerMixin:
                 self._show_toast(tr("nerd_ck_server_down", port=cfg.port), 6000)
             return
         self._home, self._home_error, self._home_taken = srv, "", 0
+        self._server_api_start(srv)
         if p is not None and callable(shared):
             p.live_hook = self._server_live_hook
         rec = getattr(self, "rec", None)
@@ -205,6 +210,25 @@ class _ServerMixin:
         # The tuner kept open to every device from before 1.6.9: said once,
         # a moment after it starts (the window up by then).
         QTimer.singleShot(1500, self._server_tell_open)
+
+    def _server_api_start(self, srv: Any) -> None:
+        """Its API beside it (services/server_api.py; the maintainer's
+        decision 5): the same code as ``dopeiptv --server``'s, on while server
+        mode is, stopped with it. On a settings object of its own for the
+        same file - the API's threads read and write its devices under its
+        own lock, never the window's object. Its failure is said in the log
+        and nothing else changes."""
+        from PyQt6.QtCore import QSettings
+
+        from ..services.server_api import start_api
+        try:
+            if self.__dict__.get("_home_api_settings") is None:
+                base = self.settings
+                self._home_api_settings = QSettings(base.fileName(), base.format())
+                self._home_api_lock = threading.RLock()
+            srv.api = start_api(srv, self._home_api_settings, self._home_api_lock)
+        except Exception as e:          # never in the way of the tuner
+            log.warning("server: its API not started: %s", e)
 
     # -- the tuner kept open from before 1.6.9 --------------------------------------------
     #: The decision card's key (ui/notices.py).

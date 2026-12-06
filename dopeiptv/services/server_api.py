@@ -1,0 +1,952 @@
+"""The home server's API: ``https://<server>:3676/api/v1/`` - JSON, TLS only,
+for paired devices (docs/design/server-api.md, sections 4 to 8 and 11.1;
+the maintainer's decisions in its section 18). Step 1 of its build order:
+the server's info, pairing by a code, devices and their revocation, the
+status, the sources, their categories and channels.
+
+Beside server mode's plain http on 3675, which stays exactly as it was:
+both are one ``HomeServer`` (services/home_server.py), so the API sees the
+lineup, the restream and the limits the tuner does. Started by its host
+with server mode - ``dopeiptv --server`` (headless.py), or the window while
+server mode is on (ui/mw_server.py, decision 5) - and stopped with it.
+
+**The listener** (``ApiServer``, ``_Listener``): bound where server mode
+binds, port ``nerd_server_api_port`` (3676), only TLS (core/server_identity:
+the server's own key, TLS 1.3 preferred, 1.2 with ECDHE and AEAD alone).
+An address that is not this computer nor the home network is closed before
+a byte is read (``verify_request``); the handshake runs on the connection's
+own thread with a time limit (``finish_request``, HANDSHAKE_S), never on the
+accepting one; at most 256 connections at once and 64 per address, an idle
+connection let go (core/exclusive_bind.py). HTTP/1.1 with keep-alive; a
+request line, its headers, its body and its time limited (PATH_MAX,
+HEADERS_MAX, MAX_BODY, ANSWER_S); no chunked body.
+
+**The gate, in this order** (section 8.2, core/home_gate.py): a request that
+says it was forwarded - ``Forwarded``, ``Via``, ``X-Forwarded-*``,
+``X-Real-IP`` - ``403 proxied`` (decision 13: a reverse proxy in front would
+make the internet look like the home network); a Host that is no name of
+the home ``421 misdirected``; a web page's request ``403 cross_site`` - both
+before anything is counted; shut out or over budget (per address, and every
+address together) ``429``; then the token: only ``Authorization: Bearer``,
+never a query or a cookie - none or unknown ``401`` with
+``WWW-Authenticate: Bearer``, a wrong one counted towards the address's
+lock-out (never this computer's); the device's own budget
+(DEVICE_RATE a second); a scope it lacks ``403 scope``.
+
+**Devices and tokens** (core/server_devices.py): 256-bit tokens kept as
+their SHA-256; ``watch`` within ``record`` within ``admin``. **Pairing**
+(core/server_pair.py): by a code made by an ``admin`` device
+(``POST /api/v1/pairings``), dopeiptvctl, or the server's page opened on this
+computer itself; ``POST /api/v1/pair`` checks the device's proof over the
+server's own key and answers with the token and the server's proof.
+**Revocation**: ``DELETE /api/v1/devices/<id>`` - the token opens nothing
+from the next request on.
+
+**What is served** is what the tuner serves (``HomeServer.lineup``: hidden,
+locked and adult categories and channels hidden by hand left out as there);
+a kids device gets that and less - never a channel for adults, whatever
+``nerd_server_adult`` says, nor one of no category (``kids_lineup``), and no
+recordings (decision 3: by the kids profile's rules). A channel's logo is
+``null`` until the server serves logos from its own cache (a later step):
+a client never contacts a logo's host. Only an ``admin`` device sees what
+others watch (decision 4); a private playback is named to nobody.
+
+**dopeiptvctl on this computer** (dopeiptv/ctl.py): the API writes a
+credential of this run into its folder (``LOCAL_FILE``, 0600 in the 0700
+folder beside the settings): a token of its own (``dpl1_``), its hash kept
+in memory alone, opening ``admin`` - only from loopback. Whoever can read
+the settings file is the server's admin already.
+
+Nothing here opens a connection to a provider: the lineup is the one the
+tuner serves, read from the lists it holds; the status counts what the
+restream holds. Every answer: ``Cache-Control: no-store``, ``nosniff``,
+``no-referrer``, ``X-Frame-Options: DENY``, ``X-dopeIPTV-Server``. Nothing
+of a request is logged but a device paired or revoked (by its name) and
+refusals once per address and reason.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import shutil
+import socket
+import ssl
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Callable
+from urllib.parse import parse_qs, urlsplit
+
+from ..core import home_gate, num, safe_json, server_identity, source_load
+from ..core import server_devices as sd
+from ..core import server_pair as sp
+from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
+from ..core.log import log, register_secrets
+
+DEFAULT_PORT = 3676
+K_API_PORT = "nerd_server_api_port"
+PREFIX = "/api/v1/"
+#: What a request may be: its path, query, headers together, body.
+PATH_MAX = 1024
+QUERY_MAX = 2048
+QUERY_FIELDS = 16
+HEADERS_MAX = 16 * 1024
+MAX_BODY = 64 * 1024
+#: A body refused unread is read and left up to this, so the answer is not
+#: lost to a reset; a larger one ends the connection.
+DRAIN_MAX = 1024 * 1024
+#: Seconds a handshake may take; a request's wait between two on a kept-alive
+#: connection; an answer and a body.
+HANDSHAKE_S = 10.0
+IDLE_S = 30.0
+ANSWER_S = 60.0
+#: A device's own budget (8.2, step 7).
+DEVICE_RATE = 20.0
+DEVICE_BURST = 120.0
+#: A list's page.
+PAGE_DEFAULT = 100
+PAGE_MAX = 500
+#: How often the certificate is looked at, to be made again before its end.
+RENEW_LOOK_S = 3600.0
+#: dopeiptvctl's credential of this run, beside the key.
+LOCAL_FILE = "local.json"
+LOCAL_PREFIX = "dpl1_"
+LOCAL_ID = "local"
+#: Headers that say a request was forwarded (decision 13).
+FORWARDED = ("forwarded", "via", "x-real-ip", "x-client-ip", "true-client-ip")
+#: What the server can do, for ``info`` with a token (grows with the steps).
+CAPABILITIES = ("watch",)
+SAFE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
+                "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"}
+
+
+class ApiError(Exception):
+    """An answer other than 2xx: its status, ``code`` and English message."""
+
+    def __init__(self, status: int, code: str, message: str, headers: dict[str, str] | None = None,
+                 **more: Any) -> None:
+        super().__init__(message)
+        self.status, self.code, self.message = status, code, message
+        self.headers = headers or {}
+        self.more = more
+
+    def body(self) -> dict[str, Any]:
+        return {"error": {"code": self.code, "message": self.message, **self.more}}
+
+
+def kids_lineup(chans: list[Any]) -> list[Any]:
+    """The lineup as a kids device gets it: no channel for adults - whatever
+    ``nerd_server_adult`` lets the tuner hand out - nor one of no category,
+    as no row of no category is a kids profile's."""
+    return [c for c in chans if not c.adult and c.category not in ("", source_load.NO_CATEGORY)]
+
+
+def server_name() -> str:
+    """What the server is called to its devices: "dopeIPTV on <computer>"."""
+    try:
+        host = socket.gethostname().split(".")[0]
+    except OSError:
+        host = ""
+    host = sd.clean_name(host)
+    return f"dopeIPTV on {host}" if host else "dopeIPTV"
+
+
+def forwarded(headers: Any) -> bool:
+    """Whether a request says it was forwarded by a proxy."""
+    for name in headers.keys():
+        low = str(name).strip().lower()
+        if low in FORWARDED or low.startswith("x-forwarded-"):
+            return True
+    return False
+
+
+def bearer(headers: Any) -> str:
+    """The token of ``Authorization: Bearer`` - the only place the API takes
+    one; "" for none (a query's or a cookie's is never read)."""
+    auth = str(headers.get("Authorization") or "")
+    return auth[7:].strip() if auth[:7].lower() == "bearer " else ""
+
+
+# -- what a request asks ---------------------------------------------------------------------
+
+def read_query(query: str) -> dict[str, str]:
+    """A query as the API reads it: at most QUERY_FIELDS fields, each name
+    once (the first), each value at most 128 characters. ApiError 400 for
+    one that does not read."""
+    if len(query) > QUERY_MAX:
+        raise ApiError(414, "bad_request", "the address is too long")
+    try:
+        parsed = parse_qs(query, keep_blank_values=True, max_num_fields=QUERY_FIELDS,
+                          errors="strict")
+    except (ValueError, UnicodeDecodeError) as e:
+        raise ApiError(400, "bad_request", "the query does not read") from e
+    out: dict[str, str] = {}
+    for k, v in parsed.items():
+        if v:
+            out[k[:32]] = v[0][:128]
+    return out
+
+
+def page_limit(q: dict[str, str]) -> int:
+    """``?limit=``: 1 to PAGE_MAX, PAGE_DEFAULT when not given."""
+    raw = q.get("limit")
+    if raw is None:
+        return PAGE_DEFAULT
+    n = num.digits(raw, 4)
+    if n is None or not 1 <= n <= PAGE_MAX:
+        raise ApiError(422, "invalid", f"limit is a number from 1 to {PAGE_MAX}", field="limit")
+    return n
+
+
+def version_of(parts: list[str]) -> str:
+    """A list's version: what a cursor holds, so a list that changed says so."""
+    return hashlib.sha256("\n".join(parts).encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def make_cursor(version: str, offset: int) -> str:
+    raw = json.dumps({"v": version, "o": offset}, separators=(",", ":")).encode("ascii")
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def read_cursor(text: str | None, version: str) -> int:
+    """The offset a ``?cursor=`` holds for the list at *version*: 0 for
+    none; ApiError 400 for one that does not read, 410 for one of a list
+    that changed since."""
+    if text is None or text == "":
+        return 0
+    if len(text) > 96:
+        raise ApiError(400, "bad_request", "the cursor does not read")
+    try:
+        raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+        data = safe_json.loads(raw.decode("ascii"))
+    except (binascii.Error, ValueError, UnicodeDecodeError) as e:
+        raise ApiError(400, "bad_request", "the cursor does not read") from e
+    if not isinstance(data, dict) or not isinstance(data.get("v"), str):
+        raise ApiError(400, "bad_request", "the cursor does not read")
+    offset = data.get("o")
+    if type(offset) is not int or not 0 <= offset <= 10 ** 6:
+        raise ApiError(400, "bad_request", "the cursor does not read")
+    if not hmac.compare_digest(data["v"].encode("utf-8", "replace"), version.encode("ascii")):
+        raise ApiError(410, "cursor_expired", "the list changed - start again")
+    return offset
+
+
+def paged(items: list[Any], keys: list[str], q: dict[str, str]) -> dict[str, Any]:
+    """A page of *items* (each with its key in *keys*, for the version) as
+    ``{"items", "next", "total"}``."""
+    limit = page_limit(q)
+    version = version_of(keys)
+    start = read_cursor(q.get("cursor"), version)
+    part = items[start:start + limit]
+    end = start + len(part)
+    return {"items": part, "next": make_cursor(version, end) if end < len(items) else None,
+            "total": len(items)}
+
+
+def read_body(data: bytes) -> dict[str, Any]:
+    """A request's body as the API takes it: a JSON object, nested no deeper
+    than core/safe_json allows. ApiError 400 otherwise."""
+    try:
+        body = safe_json.loads(data.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as e:
+        raise ApiError(400, "bad_request", "the body is no JSON") from e
+    if not isinstance(body, dict):
+        raise ApiError(400, "bad_request", "the body is a JSON object")
+    return body
+
+
+# -- the server ------------------------------------------------------------------------------
+
+@dataclass
+class _Local:
+    """dopeiptvctl's credential of this run: its hash alone kept."""
+    digest: bytes = b""
+    token: str = field(default="", repr=False)
+
+
+class ApiServer:
+    """The API of *home* (a services.home_server.HomeServer): its devices in
+    *store*, its identity in *folder* for server id *sid*."""
+
+    def __init__(self, home: Any, store: sd.DeviceStore, sid: str, folder: str,
+                 port: int = DEFAULT_PORT, bind: str = "0.0.0.0",
+                 clock: Callable[[], float] = time.time,
+                 load: Callable[..., server_identity.Identity] = server_identity.load,
+                 rounds: int = sp.ROUNDS) -> None:
+        self.home, self.store, self.sid, self.folder = home, store, sid, folder
+        self.port, self.bind = port, bind
+        self.clock = clock
+        self._load = load
+        self.pairing = sp.Pairing(bytes.fromhex(sid), clock=clock, rounds=rounds)
+        self.limiter = home_gate.RateLimiter(total_rate=home_gate.SERVER_RATE,
+                                             total_burst=home_gate.SERVER_BURST,
+                                             spare=home_gate.this_computer)
+        self.devices_rate = home_gate.RateLimiter(rate=DEVICE_RATE, burst=DEVICE_BURST)
+        self.identity: server_identity.Identity | None = None
+        self._ctx: ssl.SSLContext | None = None
+        self._ctx_lock = threading.Lock()
+        self._looked = 0.0
+        self._httpd: _Listener | None = None
+        self._thread: threading.Thread | None = None
+        self._local = _Local()
+        self._said: set[tuple[str, str]] = set()
+        self._said_lock = threading.Lock()
+        self.started = 0.0
+        self.name = server_name()
+
+    # -- on and off ------------------------------------------------------------------------
+    @property
+    def running(self) -> bool:
+        return self._httpd is not None
+
+    def start(self) -> None:
+        """Its identity had (made the first time), then listening; IdentityError
+        or OSError when it cannot (the caller says so)."""
+        ident = self._load(self.sid, self.folder)
+        ctx = ident.context()
+        httpd = _Listener((self.bind, self.port), _Handler, self)
+        self.identity, self._ctx, self._looked = ident, ctx, time.monotonic()
+        self.port = httpd.server_address[1]
+        self._httpd = httpd
+        self.started = time.monotonic()
+        self._thread = threading.Thread(target=httpd.serve_forever, name="server-api", daemon=True)
+        self._thread.start()
+        self._write_local()
+        log.info("server: its API on port %d (https, key %s)", self.port, ident.pin_text)
+
+    def stop(self) -> None:
+        httpd, self._httpd = self._httpd, None
+        self.pairing.end()
+        if httpd is not None:
+            httpd.shutdown()
+            httpd.server_close()
+            self._drop_local()
+            log.info("server: its API stopped")
+
+    def tls_context(self) -> ssl.SSLContext:
+        """The TLS for a new connection - the certificate made again first
+        when it is near its end (looked at once an hour)."""
+        with self._ctx_lock:
+            ctx, ident = self._ctx, self.identity
+            if ctx is None or ident is None:
+                raise ssl.SSLError("not started")
+            if time.monotonic() - self._looked >= RENEW_LOOK_S:
+                self._looked = time.monotonic()
+                if ident.due():
+                    try:
+                        ident = self._load(self.sid, self.folder)
+                        ctx = ident.context()
+                        self.identity, self._ctx = ident, ctx
+                    except (OSError, ssl.SSLError) as e:
+                        log.warning("server: its API's certificate not made again (%s)", e)
+            return ctx
+
+    # -- dopeiptvctl's credential ----------------------------------------------------------
+    def _write_local(self) -> None:
+        token = LOCAL_PREFIX + secrets.token_urlsafe(32)
+        register_secrets(token)
+        self._local = _Local(hashlib.sha256(token.encode("ascii")).digest(), token)
+        assert self.identity is not None
+        doc = {"v": 1, "port": self.port, "server": self.sid, "pin": self.identity.pin_text,
+               "token": token}
+        try:
+            server_identity.write_private(os.path.join(self.folder, LOCAL_FILE),
+                                          json.dumps(doc).encode("utf-8"))
+        except OSError as e:
+            log.info("server: no credential for dopeiptvctl (%s)", e)
+
+    def _drop_local(self) -> None:
+        """The credential gone with this run - only while it is still this
+        run's (another server may have started meanwhile)."""
+        path = os.path.join(self.folder, LOCAL_FILE)
+        try:
+            data = server_identity.read_private(path, 4096)
+            doc = safe_json.loads(data.decode("utf-8")) if data else None
+            if isinstance(doc, dict) and isinstance(doc.get("token"), str) and \
+                    hmac.compare_digest(doc["token"].encode("utf-8", "replace"),
+                                        self._local.token.encode("ascii")):
+                os.unlink(path)
+        except (OSError, ValueError, UnicodeDecodeError):
+            pass
+        self._local = _Local()
+
+    def local_device(self, token: str, who: str) -> sd.Device | None:
+        """dopeiptvctl, when *token* is this run's and it asks by loopback."""
+        if not token.startswith(LOCAL_PREFIX) or not self._local.digest:
+            return None
+        if not hmac.compare_digest(hashlib.sha256(token.encode("utf-8", "replace")).digest(),
+                                   self._local.digest):
+            return None
+        if not home_gate.this_computer(who):
+            return None
+        return sd.Device(LOCAL_ID, "dopeiptvctl on this computer", "cli", ("admin",), False,
+                         "", 0, local=True)
+
+    # -- what is said once -----------------------------------------------------------------
+    def say_once(self, who: str, why: str, text: str) -> None:
+        with self._said_lock:
+            if (who, why) in self._said or len(self._said) >= 256:
+                return
+            self._said.add((who, why))
+        log.info("server API: %s refused - %s", who[:64], text)
+
+    # -- pairing ---------------------------------------------------------------------------
+    def new_pairing(self, scopes: tuple[str, ...], kids: bool, by: str) -> sp.Offer:
+        """A new pairing code (the one before ends). Slow: PBKDF2."""
+        offer = self.pairing.new(("watch",) if kids else scopes, kids)
+        log.info("server: a pairing code made by %s (%s%s), %d min", by, ", ".join(offer.scopes),
+                 ", kids" if kids else "", sp.TTL // 60)
+        return offer
+
+    def pair(self, body: dict[str, Any], who: str, headers: Any) -> tuple[int, dict[str, Any]]:
+        """``POST /api/v1/pair``: the device's proof over this server's own
+        key, its device made and its token handed out once, with the
+        server's proof (7.2)."""
+        try:
+            n_d, device, proof = sp.read_request(body)
+        except sp.PairError as e:
+            raise ApiError(400, "bad_request", str(e)) from e
+        ident = self.identity
+        if ident is None:
+            raise ApiError(503, "starting", "the server is starting")
+        said, offer = self.pairing.take(ident.pin, n_d, device, proof)
+        if said == sp.NONE:
+            raise ApiError(410, "pairing_expired", "no pairing code is live - make a new one")
+        if said == sp.WRONG or offer is None:
+            home_gate.wrong_token(self.limiter, who, headers, here=home_gate.this_computer(who),
+                                  said="server API: an address on the network kept trying "
+                                       "pairing proofs")
+            time.sleep(0.25)
+            raise ApiError(401, "pair_refused", "the proof did not check out")
+        try:
+            dev, token = self.store.add(device.get("name"), device.get("kind"), offer.scopes,
+                                        offer.kids)
+        except sd.Full as e:
+            raise ApiError(409, "conflict", str(e)) from e
+        register_secrets(token)
+        n_s = secrets.token_bytes(sp.NONCE_LEN)
+        p_s = sp.server_proof(offer.k_server, ident.pin, self.pairing.sid, n_d, n_s, dev.id)
+        log.info("server: a device paired - %s (%s, %s%s)", dev.name, dev.kind,
+                 ", ".join(dev.scopes), ", kids" if dev.kids else "")
+        return 201, {"device_id": dev.id, "token": token, "scopes": list(dev.scopes),
+                     "kids": dev.kids, "nonce": sp.b64(n_s), "proof": sp.b64(p_s),
+                     "server": {"id": self.sid, "name": self.name}}
+
+    # -- what is served --------------------------------------------------------------------
+    def lineup_for(self, dev: sd.Device) -> list[Any]:
+        chans = self.home.lineup()
+        return kids_lineup(chans) if dev.kids else list(chans)
+
+    def info(self, dev: sd.Device | None) -> dict[str, Any]:
+        out: dict[str, Any] = {"server": {"id": self.sid, "name": self.name}, "api": ["v1"],
+                               "pairing": {"code": True, "request": False}}
+        if dev is not None and dev.may("watch"):
+            from .. import __version__
+            out["server"].update(version=__version__, kind=self.home.mark)
+            out["capabilities"] = list(CAPABILITIES)
+            out["device"] = _device_view(dev)
+        return out
+
+    def _in_use(self) -> tuple[dict[str, Any], dict[str, int]]:
+        st = self.home.restream.status()
+        per: dict[str, int] = {}
+        for ch in st.get("channels") or []:
+            pid = str(ch.get("source") or "")
+            per[pid] = per.get(pid, 0) + 1
+        return st, per
+
+    def sources(self) -> list[dict[str, Any]]:
+        _st, per = self._in_use()
+        out = []
+        for p in self.home.served():
+            pid = str(p["id"])
+            kind = str(p.get("kind") or "xtream")
+            out.append({"id": pid, "name": sd.clean_name(p.get("name"), kind), "kind": kind,
+                        "limit": self.home.limit(pid), "in_use": per.get(pid, 0)})
+        return out
+
+    def categories(self, dev: sd.Device, source: str) -> list[dict[str, str]]:
+        if self.home.source(source) is None:
+            raise ApiError(404, "not_found", "no such source")
+        seen: dict[str, str] = {}
+        for c in self.lineup_for(dev):
+            if c.source == source and c.category not in seen:
+                seen[c.category] = c.group
+        return [{"id": cid, "name": name} for cid, name in seen.items()]
+
+    def channels(self, dev: sd.Device, q: dict[str, str]) -> dict[str, Any]:
+        source, category = q.get("source"), q.get("category")
+        if source is not None and self.home.source(source) is None:
+            raise ApiError(404, "not_found", "no such source")
+        chans = [c for c in self.lineup_for(dev)
+                 if (source is None or c.source == source)
+                 and (category is None or c.category == category)]
+        items = [{"source": c.source, "stream": c.stream, "number": c.number, "name": c.name,
+                  "category": c.category, "guide_id": c.epg_id or None, "logo": None,
+                  "archive": c.archive} for c in chans]
+        keys = [f"{c.source}\t{c.stream}\t{c.number}\t{c.name}\t{c.category}" for c in chans]
+        return paged(items, keys, q)
+
+    def status(self, dev: sd.Device) -> dict[str, Any]:
+        st, per = self._in_use()
+        sources = [{"source": str(p["id"]), "limit": self.home.limit(str(p["id"])),
+                    "in_use": per.get(str(p["id"]), 0)} for p in self.home.served()]
+        out: dict[str, Any] = {
+            "server": {"id": self.sid, "name": self.name,
+                       "uptime": int(time.monotonic() - self.started) if self.started else 0},
+            "tuners": {"total": int(st.get("tuners") or 0), "in_use": int(st.get("in_use") or 0),
+                       "sources": sources}}
+        if dev.may("admin"):
+            chans: list[dict[str, Any]] = []
+            for ch in st.get("channels") or []:
+                if ch.get("private"):
+                    chans.append({"private": True})
+                    continue
+                chans.append({"source": ch.get("source"), "stream": ch.get("stream"),
+                              "name": ch.get("name"), "viewers": len(ch.get("viewers") or []),
+                              "since": ch.get("since"), "private": False,
+                              "shared": bool(ch.get("shared"))})
+            out["channels"] = chans
+        if not dev.kids:
+            rec = getattr(self.home.host, "recordings", None)
+            if callable(rec):
+                try:
+                    got = rec()
+                except Exception as e:  # noqa: BLE001 - never in the way of the rest
+                    log.debug("server API: the recordings not said: %s", e)
+                    got = None
+                if isinstance(got, dict):
+                    out["recordings"] = _recordings_view(got)
+        disk = self._disk()
+        if disk is not None:
+            out["disk"] = {"recordings": disk}
+        return out
+
+    def _disk(self) -> dict[str, int] | None:
+        try:
+            from ..core.recording import DISK_FLOOR, env_folder
+            with self.store.lock:
+                folder = str(self.store.settings.value("recordings_dir", "") or "")
+            if not folder:
+                folder = env_folder() or os.path.join(os.path.expanduser("~"), "Videos",
+                                                      "dopeIPTV")
+            usage = shutil.disk_usage(folder)
+        except (OSError, ImportError, ValueError):
+            return None
+        return {"free": int(usage.free), "total": int(usage.total), "floor": int(DISK_FLOOR)}
+
+    # -- the device's own ------------------------------------------------------------------
+    def devices(self, q: dict[str, str]) -> dict[str, Any]:
+        devs = self.store.devices()
+        return paged([_device_view(d) for d in devs], [d.id for d in devs], q)
+
+    def revoke(self, did: str, by: sd.Device) -> None:
+        gone = self.store.revoke(did)
+        if gone is None:
+            raise ApiError(404, "not_found", "no such device")
+        log.info("server: a device revoked - %s (%s)", gone.name,
+                 "by itself" if by.id == did else f"by {by.name}")
+
+
+def _device_view(dev: sd.Device) -> dict[str, Any]:
+    return dev.public()
+
+
+def _recordings_view(got: dict[str, Any]) -> dict[str, Any]:
+    keep = ("title", "channel", "state", "start", "stop", "private", "by", "source_name")
+
+    def rows(name: str) -> list[dict[str, Any]]:
+        out = []
+        for r in got.get(name) or []:
+            if isinstance(r, dict):
+                row = {k: r.get(k) for k in keep if k in r}
+                if row.get("private"):
+                    row["title"] = row["channel"] = ""
+                out.append(row)
+        return out
+    more = got.get("more")
+    return {"now": rows("now"), "next": rows("next"),
+            "more": more if type(more) is int and more >= 0 else 0}
+
+
+# -- the listener ----------------------------------------------------------------------------
+
+class _Listener(ConnectionLimitMixin, ExclusiveBindMixin, ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, address: Any, handler: Any, api: ApiServer) -> None:
+        self.api = api
+        super().__init__(address, handler)
+
+    def verify_request(self, request: Any, client_address: Any) -> bool:
+        who = str(client_address[0]) if client_address else ""
+        try:
+            own = str(request.getsockname()[0])
+        except (OSError, IndexError):
+            own = ""
+        if not home_gate.at_home(who, own):
+            return False                    # closed without a word (8.2, 1)
+        return bool(super().verify_request(request, client_address))
+
+    def finish_request(self, request: Any, client_address: Any) -> None:
+        """The handshake here, on the connection's own thread, within
+        HANDSHAKE_S; then the requests on it."""
+        try:
+            request.settimeout(HANDSHAKE_S)
+            tls = self.api.tls_context().wrap_socket(request, server_side=True,
+                                                     do_handshake_on_connect=False)
+        except (OSError, ValueError, ssl.SSLError):
+            return
+        try:
+            tls.do_handshake()
+        except (OSError, ValueError, ssl.SSLError):
+            try:
+                tls.close()
+            except OSError:
+                pass
+            return
+        try:
+            self.RequestHandlerClass(tls, client_address, self)  # type: ignore[arg-type]
+        finally:
+            try:
+                tls.close()
+            except OSError:
+                pass
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (OSError, ssl.SSLError, TimeoutError)):
+            return
+        log.info("server API: a request failed (%s)", type(exc).__name__)
+
+
+class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
+    server_version = "dopeIPTV"
+    sys_version = ""
+    protocol_version = "HTTP/1.1"
+    idle_timeout = IDLE_S
+    server: _Listener
+
+    def log_message(self, fmt: str, *args: Any) -> None:  # noqa: A003 - stdlib hook
+        pass
+
+    @property
+    def api(self) -> ApiServer:
+        return self.server.api
+
+    # -- answers -----------------------------------------------------------------------------
+    def _send(self, status: int, obj: Any, headers: dict[str, str] | None = None) -> None:
+        self._idle_limit(ANSWER_S)
+        body = b"" if obj is None else json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        extra = dict(headers or {})
+        if status == 200 and self.command == "GET" and obj is not None:
+            tag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+            extra["ETag"] = tag
+            asked = str(self.headers.get("If-None-Match") or "")
+            if tag in [t.strip() for t in asked.split(",")[:16]]:
+                status, body = 304, b""
+        self.send_response(status)
+        if body:
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+        if status not in (204, 304):
+            self.send_header("Content-Length", str(len(body)))
+        for k, v in {**SAFE_HEADERS, "X-dopeIPTV-Server": self.api.home.mark, **extra}.items():
+            self.send_header(k, v)
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def _error(self, e: ApiError) -> None:
+        self._send(e.status, e.body(), e.headers)
+
+    # -- a request ---------------------------------------------------------------------------
+    def do_GET(self) -> None:  # noqa: N802 - stdlib hook
+        self._handle("GET")
+
+    def do_POST(self) -> None:  # noqa: N802
+        self._handle("POST")
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        self._handle("DELETE")
+
+    def do_PATCH(self) -> None:  # noqa: N802
+        self._handle("PATCH")
+
+    def do_PUT(self) -> None:  # noqa: N802
+        self._handle("PUT")
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        self._handle("HEAD")
+
+    def _body_length(self) -> int:
+        if self.headers.get("Transfer-Encoding"):
+            raise ApiError(400, "bad_request", "a body is sent with its Content-Length")
+        raw = self.headers.get("Content-Length")
+        if raw is None:
+            return 0
+        n = num.digits(raw.strip(), 9)
+        if n is None:
+            raise ApiError(400, "bad_request", "Content-Length does not read")
+        return n
+
+    def _read_body(self) -> dict[str, Any] | None:
+        n = self._body_length()
+        if n == 0:
+            return None
+        if n > MAX_BODY:
+            raise ApiError(413, "too_large", f"a body is at most {MAX_BODY} bytes")
+        ctype = str(self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            raise ApiError(415, "media_type", "a body is application/json")
+        self._idle_limit(ANSWER_S)
+        data = self.rfile.read(n)
+        if len(data) != n:
+            raise ApiError(400, "bad_request", "the body ended early")
+        self._body_done = True
+        return read_body(data)
+
+    def _handle(self, method: str) -> None:
+        self._body_done = False
+        try:
+            self._route(method)
+        except ApiError as e:
+            try:
+                self._drain()
+                self._error(e)
+            except OSError:
+                pass
+        except TimeoutError:
+            self.close_connection = True
+            try:
+                self._error(ApiError(503, "unavailable", "the app is busy - try again",
+                                     {"Retry-After": "5"}))
+            except OSError:
+                pass
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
+        except Exception as e:  # noqa: BLE001 - one request, never the server
+            log.warning("server API: a request failed: %s", type(e).__name__)
+            self.close_connection = True
+            try:
+                self._error(ApiError(500, "unavailable", "the server failed to answer"))
+            except OSError:
+                pass
+
+    def _drain(self) -> None:
+        """A body not read, before an error is answered: read and left -
+        closing with it unread would reset the connection under the answer -
+        when it is at most DRAIN_MAX; else nothing more on this connection."""
+        if self._body_done:
+            return
+        try:
+            n = self._body_length()
+        except ApiError:
+            self.close_connection = True
+            return
+        if n == 0:
+            return
+        if n > DRAIN_MAX:
+            self.close_connection = True
+            return
+        self._idle_limit(ANSWER_S)
+        left = n
+        while left > 0:
+            chunk = self.rfile.read(min(left, 65536))
+            if not chunk:
+                self.close_connection = True
+                return
+            left -= len(chunk)
+        self._body_done = True
+
+    def _route(self, method: str) -> None:
+        who = str(self.client_address[0])
+        api = self.api
+        if len(self.path) > PATH_MAX + QUERY_MAX:
+            raise ApiError(414, "bad_request", "the address is too long")
+        size = sum(len(k) + len(v) for k, v in self.headers.items())
+        if size > HEADERS_MAX:
+            raise ApiError(431, "bad_request", "the headers are too large")
+        # 8.2 in its order.
+        if forwarded(self.headers):
+            api.say_once(who, "proxied", "it came through a proxy")
+            raise ApiError(403, "proxied", "requests through a proxy are not taken")
+        host = self.headers.get("Host")
+        foreign = home_gate.cross_site(self.headers, None)
+        said = home_gate.front(who, home_gate.own_address(self), host, api.limiter,
+                               foreign=foreign)
+        if said == home_gate.AWAY:
+            raise ApiError(403, "unauthorized", "only the home network")
+        if said == home_gate.FOREIGN_HOST:
+            api.say_once(who, "host", "asked under a name that is not the home's")
+            raise ApiError(421, "misdirected", "ask by this computer's address or a home name")
+        if said == home_gate.CROSS_SITE:
+            raise ApiError(403, "cross_site", "not for a web page")
+        if said == home_gate.TOO_OFTEN:
+            raise ApiError(429, "too_many", "asked too often - try again later",
+                           {"Retry-After": "60" if api.limiter.blocked(who) else "5"})
+        parts = urlsplit(self.path)
+        path = parts.path
+        if len(path) > PATH_MAX or not path.startswith(PREFIX):
+            raise ApiError(404, "not_found", "no such thing")
+        route = path[len(PREFIX):].rstrip("/")
+        q = read_query(parts.query)
+        token = bearer(self.headers)
+        dev = self._device(token, who) if token else None
+        if route == "info":
+            self._only(method, "GET")
+            self._send(200, api.info(dev))
+            return
+        if route == "pair":
+            self._only(method, "POST")
+            body = self._read_body()
+            if body is None:
+                raise ApiError(400, "bad_request", "the body is a JSON object")
+            status, answer = api.pair(body, who, self.headers)
+            self._send(status, answer)
+            return
+        if dev is None:
+            raise ApiError(401, "unauthorized", "a paired device's token is needed",
+                           {"WWW-Authenticate": 'Bearer realm="dopeIPTV"'})
+        if not api.devices_rate.allow(dev.id):
+            raise ApiError(429, "too_many", "this device asks too often", {"Retry-After": "2"})
+        if not dev.local:
+            api.store.saw(dev.id)
+        self._answer(route, method, dev, q)
+
+    def _device(self, token: str, who: str) -> sd.Device | None:
+        """The device of *token*: a paired one, or dopeiptvctl's from this
+        computer. An unknown one: 401, the wrong try counted."""
+        api = self.api
+        dev = api.local_device(token, who) or api.store.by_token(token)
+        if dev is None:
+            home_gate.wrong_token(api.limiter, who, self.headers,
+                                  here=home_gate.this_computer(who),
+                                  said="server API: an address on the network kept guessing "
+                                       "a device's token")
+            time.sleep(0.25)
+            raise ApiError(401, "unauthorized", "this token opens nothing",
+                           {"WWW-Authenticate": 'Bearer realm="dopeIPTV", error="invalid_token"'})
+        return dev
+
+    @staticmethod
+    def _only(method: str, *allowed: str) -> None:
+        if method not in allowed:
+            raise ApiError(405, "method", f"use {' or '.join(allowed)}",
+                           {"Allow": ", ".join(allowed)})
+
+    @staticmethod
+    def _need(dev: sd.Device, scope: str) -> None:
+        if not dev.may(scope):
+            raise ApiError(403, "scope", f"this device may not ({scope} is needed)")
+
+    def _answer(self, route: str, method: str, dev: sd.Device, q: dict[str, str]) -> None:
+        api = self.api
+        if route == "status":
+            self._only(method, "GET")
+            self._need(dev, "watch")
+            self._send(200, api.status(dev))
+        elif route == "sources":
+            self._only(method, "GET")
+            self._need(dev, "watch")
+            self._send(200, {"items": api.sources()})
+        elif route == "categories":
+            self._only(method, "GET")
+            self._need(dev, "watch")
+            source = q.get("source")
+            if not source:
+                raise ApiError(422, "invalid", "source is needed", field="source")
+            self._send(200, {"items": api.categories(dev, source)})
+        elif route == "channels":
+            self._only(method, "GET")
+            self._need(dev, "watch")
+            self._send(200, api.channels(dev, q))
+        elif route == "pairings":
+            self._only(method, "POST", "DELETE")
+            self._need(dev, "admin")
+            if method == "DELETE":
+                api.pairing.end()
+                self._send(204, None)
+                return
+            body = self._read_body() or {}
+            scopes = body.get("scopes", ["watch"])
+            kids = body.get("kids", False)
+            if not isinstance(kids, bool):
+                raise ApiError(422, "invalid", "kids is true or false", field="kids")
+            if not isinstance(scopes, list) or len(scopes) != 1 \
+                    or scopes[0] not in sd.LADDER:
+                raise ApiError(422, "invalid", "scopes is one of watch, record, admin",
+                               field="scopes")
+            offer = api.new_pairing((scopes[0],), kids, by=dev.name)
+            self._send(201, {"code": offer.code, "expires": int(offer.expires),
+                             "scopes": list(offer.scopes), "kids": offer.kids})
+        elif route == "devices":
+            self._only(method, "GET")
+            self._need(dev, "admin")
+            self._send(200, api.devices(q))
+        elif route == "devices/self":
+            self._only(method, "GET")
+            self._send(200, _device_view(dev))
+        elif route == "devices/self/token":
+            self._only(method, "POST")
+            if dev.local:
+                raise ApiError(409, "conflict", "this computer's credential is made by each run")
+            token = api.store.new_token_for(dev.id)
+            if token is None:
+                raise ApiError(404, "not_found", "no such device")
+            register_secrets(token)
+            self._send(200, {"token": token})
+        elif route.startswith("devices/"):
+            did = route[len("devices/"):]
+            self._only(method, "DELETE")
+            if did != dev.id:
+                self._need(dev, "admin")
+            api.revoke(did, dev)
+            self._send(204, None)
+        else:
+            raise ApiError(404, "not_found", "no such thing")
+
+
+# -- started by a host -----------------------------------------------------------------------
+
+def api_port(settings: Any) -> int:
+    """``nerd_server_api_port``, else DEFAULT_PORT."""
+    return num.whole(settings.value(K_API_PORT, DEFAULT_PORT), DEFAULT_PORT, lo=1024,
+                     hi=65535)
+
+
+def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = None,
+              folder: str | None = None) -> ApiServer | None:
+    """The API of *home* started on its host's *settings* (read and written
+    under *lock*), bound where *home* binds. None - said in the log, the
+    tuner and the rest going on - when it cannot: no cryptography package,
+    its folder or key not to be had, its port taken."""
+    lock = lock if lock is not None else threading.RLock()
+    try:
+        with lock:
+            sid = server_identity.server_id(settings)
+            where = folder or server_identity.folder_for(settings)
+            at = api_port(settings) if port is None else port
+        api = ApiServer(home, sd.DeviceStore(settings, lock), sid, where, port=at,
+                        bind=getattr(home, "bind", "0.0.0.0"))
+        api.start()
+        return api
+    except server_identity.Unavailable as e:
+        log.warning("server: its API is off - %s; the tuner and the page go on", e)
+    except server_identity.IdentityError as e:
+        log.warning("server: its API is off - its key cannot be had (%s); the tuner and the "
+                    "page go on", e)
+    except OSError as e:
+        log.warning("server: its API cannot listen on port %s (%s); the tuner and the page go on",
+                    port if port is not None else "its port", e)
+    return None

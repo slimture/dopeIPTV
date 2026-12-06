@@ -82,3 +82,44 @@ def test_fuzz_a_certificate_s_key(tmp_path):
         return got
     fz.fuzz("certificate-spki", target, lambda rng: fz.mutate_bytes(rng, der),
             allowed=(ValueError,), seeds=[der, os.urandom(64)])
+
+
+def test_fuzz_the_api_s_query_cursor_and_body():
+    from dopeiptv.services import server_api as sa
+    good_cursor = sa.make_cursor("0123456789abcdef", 100)
+    query = f"source=a1b2c3d4&category=7&limit=100&cursor={good_cursor}"
+
+    def target(data: bytes) -> object:
+        text = data.decode("utf-8", "replace")
+        try:
+            q = sa.read_query(text)
+        except sa.ApiError as e:
+            assert e.status in (400, 414)
+            q = {}
+        assert len(q) <= sa.QUERY_FIELDS and all(len(v) <= 128 for v in q.values())
+        try:
+            n = sa.page_limit(q)
+            assert 1 <= n <= sa.PAGE_MAX
+        except sa.ApiError as e:
+            assert e.status == 422
+        try:
+            off = sa.read_cursor(q.get("cursor"), "0123456789abcdef")
+            assert type(off) is int and 0 <= off <= 10 ** 6
+        except sa.ApiError as e:
+            assert e.status in (400, 410)
+        try:
+            body = sa.read_body(data)
+            assert isinstance(body, dict)
+        except sa.ApiError as e:
+            assert e.status == 400
+        return q
+
+    def make(rng: random.Random) -> bytes:
+        r = rng.random()
+        if r < 0.4:
+            return fz.mutate_text(rng, query).encode("utf-8", "surrogatepass")
+        if r < 0.6:
+            raw = fz.mutate_text(rng, good_cursor)
+            return f"cursor={raw}&limit={fz.odd_value(rng)}".encode("utf-8", "surrogatepass")
+        return fz.json_body(rng, {"scopes": ["watch"], "kids": False, "end": True})
+    fz.fuzz("server-api-request", target, make, seeds=[query.encode(), b"{}", b""])

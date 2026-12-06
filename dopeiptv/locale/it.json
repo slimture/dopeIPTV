@@ -3606,5 +3606,16 @@
   "opt_chapters": "Capitoli",
   "chapter_n": "Capitolo {n}",
   "sc_chapter_prev": "Capitolo precedente",
-  "sc_chapter_next": "Capitolo successivo"
+  "sc_chapter_next": "Capitolo successivo",
+  "srv_pair_title": "Associa un dispositivo",
+  "srv_pair_hint": "Un'app si associa a questo server con un codice: scegli cosa può fare, mostra un codice e digitalo sul dispositivo entro 10 minuti. Un codice vale una volta sola.",
+  "srv_pair_scope": "Può",
+  "srv_pair_watch": "Guardare",
+  "srv_pair_record": "Guardare e registrare",
+  "srv_pair_admin": "Guardare, registrare e gestire il server",
+  "srv_pair_kids": "Dispositivo di un bambino - niente per adulti, nessuna registrazione",
+  "srv_pair_new": "Mostra un codice",
+  "srv_pair_end": "Termina",
+  "srv_pair_left": "Valido per {time}",
+  "srv_pair_elsewhere": "Il codice viene mostrato solo su questa pagina aperta sul computer stesso del server: questa pagina è http non cifrato, e chi leggesse il codice lungo la strada potrebbe associarsi al posto del dispositivo. Su quel computer esegui questo (in Docker mettici davanti docker exec dopeiptv):"
 }

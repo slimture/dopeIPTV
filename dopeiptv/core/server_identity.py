@@ -221,13 +221,22 @@ def write_private(path: str, data: bytes) -> None:
 
 # -- what cryptography makes ------------------------------------------------------------
 
+def _missing(e: BaseException) -> Unavailable:
+    """What an import of cryptography that failed is said as. A broken
+    install's Rust bindings raise pyo3's PanicException - a BaseException,
+    not an ImportError: it ends the API, never the server."""
+    if isinstance(e, (KeyboardInterrupt, SystemExit, GeneratorExit)):
+        raise e
+    return Unavailable(errno.ENOSYS, f"no cryptography package that loads ({type(e).__name__})")
+
+
 def _new_key() -> bytes:
     """A new ECDSA P-256 key, PKCS#8 PEM without a password."""
     try:
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import ec
-    except ImportError as e:
-        raise Unavailable(errno.ENOSYS, f"no cryptography package ({e})") from None
+    except BaseException as e:  # noqa: BLE001 - _missing says which go on
+        raise _missing(e) from None
     key = ec.generate_private_key(ec.SECP256R1())
     return key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                              serialization.NoEncryption())
@@ -241,8 +250,8 @@ def _new_certificate(key_pem: bytes, sid: str, now: datetime) -> bytes:
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import ec
         from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
-    except ImportError as e:
-        raise Unavailable(errno.ENOSYS, f"no cryptography package ({e})") from None
+    except BaseException as e:  # noqa: BLE001 - _missing says which go on
+        raise _missing(e) from None
     try:
         key = serialization.load_pem_private_key(key_pem, password=None)
     except (ValueError, TypeError) as e:

@@ -3606,5 +3606,16 @@
   "opt_chapters": "Capítulos",
   "chapter_n": "Capítulo {n}",
   "sc_chapter_prev": "Capítulo anterior",
-  "sc_chapter_next": "Capítulo siguiente"
+  "sc_chapter_next": "Capítulo siguiente",
+  "srv_pair_title": "Emparejar un dispositivo",
+  "srv_pair_hint": "Una app se empareja con este servidor mediante un código: elige qué puede hacer, muestra un código y escríbelo en el dispositivo antes de 10 minutos. Un código sirve una sola vez.",
+  "srv_pair_scope": "Puede",
+  "srv_pair_watch": "Ver",
+  "srv_pair_record": "Ver y grabar",
+  "srv_pair_admin": "Ver, grabar y administrar el servidor",
+  "srv_pair_kids": "Dispositivo de un niño: nada para adultos, sin grabaciones",
+  "srv_pair_new": "Mostrar un código",
+  "srv_pair_end": "Terminar",
+  "srv_pair_left": "Válido durante {time}",
+  "srv_pair_elsewhere": "El código solo se muestra en esta página abierta en el propio ordenador del servidor: esta página es http sin cifrar, y quien leyera el código por el camino podría emparejarse en lugar del dispositivo. En ese ordenador, ejecuta esto (en Docker, pon docker exec dopeiptv delante):"
 }

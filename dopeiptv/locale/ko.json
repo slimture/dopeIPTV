@@ -3606,5 +3606,16 @@
   "opt_chapters": "챕터",
   "chapter_n": "챕터 {n}",
   "sc_chapter_prev": "이전 챕터",
-  "sc_chapter_next": "다음 챕터"
+  "sc_chapter_next": "다음 챕터",
+  "srv_pair_title": "기기 페어링",
+  "srv_pair_hint": "앱은 코드로 이 서버와 페어링합니다. 허용할 작업을 고르고 코드를 표시한 뒤 10분 안에 기기에서 입력하세요. 코드는 한 번만 쓸 수 있습니다.",
+  "srv_pair_scope": "허용",
+  "srv_pair_watch": "시청",
+  "srv_pair_record": "시청 및 녹화",
+  "srv_pair_admin": "시청, 녹화 및 서버 관리",
+  "srv_pair_kids": "어린이 기기 - 성인용 없음, 녹화 없음",
+  "srv_pair_new": "코드 표시",
+  "srv_pair_end": "종료",
+  "srv_pair_left": "{time} 동안 유효",
+  "srv_pair_elsewhere": "코드는 이 페이지를 서버 컴퓨터에서 직접 열었을 때만 표시됩니다. 이 페이지는 암호화되지 않은 http라서, 중간에 코드를 읽은 사람이 기기 대신 페어링할 수 있기 때문입니다. 그 컴퓨터에서 다음을 실행하세요(Docker에서는 앞에 docker exec dopeiptv를 붙이세요):"
 }

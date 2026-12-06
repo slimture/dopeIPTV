@@ -8,7 +8,11 @@ once, the sources and categories it serves; how to start it with the
 computer; and, while it has no source, the two commands that bring one from
 a terminal (dopeiptv/terminal.py: ``--pair``, ``--restore``) with a line on
 what each does - shown, never run, and nothing typed here: the page is plain
-http on the home network, no place for a code or a password; and while
+http on the home network, no place for a code or a password; Pair a
+device, a code for the API's pairing (services/server_api.py) - shown only
+to the page opened on the server's own computer, for the same reason: a
+code read on its way would let someone else pair in a device's place;
+elsewhere the page shows the dopeiptvctl command that makes one there; and while
 connection settings from sync wait for a person (``api/status``'
 ``sync_held``), how many and the command that shows them
 (``dopeiptv --sync-review``) - the answer is given on the terminal too.
@@ -41,7 +45,10 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "private_menu", "srv_adult", "srv_adult_hint", "nav_recordings",
          "rec_status_recording", "rec_waiting_room", "rec_upcoming", "rec_no_upcoming",
          "srv_rec_by_app", "notice_more", "srv_add_title", "srv_add_hint", "srv_add_pair",
-         "srv_add_restore", "srv_sync_held", "srv_sync_held_one")
+         "srv_add_restore", "srv_sync_held", "srv_sync_held_one", "srv_pair_title",
+         "srv_pair_hint", "srv_pair_scope", "srv_pair_watch", "srv_pair_record",
+         "srv_pair_admin", "srv_pair_kids", "srv_pair_new", "srv_pair_end", "srv_pair_left",
+         "srv_pair_elsewhere")
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
@@ -103,6 +110,21 @@ _HTML = """<!doctype html>
         <code id="aGuide" dir="ltr"></code><button class="btn" data-copy="aGuide"></button></div>
     </div>
   </section>
+  <section id="sPair" hidden><h2 id="hPair"></h2>
+    <div class="card">
+      <div class="row col"><small id="lPairHint"></small></div>
+      <div id="pairHere">
+        <div class="row"><div class="what"><b id="lPairScope"></b></div>
+          <select id="pairScope"><option value="watch" id="oWatch"></option><option value="record" id="oRecord"></option><option value="admin" id="oAdmin"></option></select></div>
+        <div class="row"><div class="what"><b id="lPairKids"></b></div>
+          <label class="check"><input type="checkbox" id="pairKids"></label></div>
+        <div class="row" id="pairCodeRow" hidden><div class="what"><code class="code" id="pairCode" dir="ltr"></code><small id="pairLeft"></small></div>
+          <button class="btn" id="pairEnd"></button></div>
+        <div class="row end"><button class="btn primary" id="pairNew"></button></div>
+      </div>
+      <div class="row col" id="pairElsewhere" hidden><small id="lPairElsewhere"></small><code class="block" id="cPairCmd" dir="ltr"></code></div>
+    </div>
+  </section>
   <section><h2 id="hSet"></h2>
     <div class="card">
       <div class="row"><div class="what"><b id="lPort"></b><small id="lPortHint"></small></div>
@@ -155,6 +177,9 @@ code.block{white-space:pre-wrap;flex:none}
 .btn.primary{background:var(--accent);color:var(--on-accent)}
 .btn:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 input[type=number]{font:inherit;width:120px;border:0;border-radius:9px;padding:8px 10px;background:var(--input);color:var(--text)}
+select{font:inherit;border:0;border-radius:9px;padding:8px 10px;background:var(--input);color:var(--text)}
+select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+code.code{font-size:26px;letter-spacing:3px;flex:none;align-self:flex-start;padding:6px 12px}
 label.check{display:flex;align-items:center;gap:8px;padding:4px 0;cursor:pointer}
 label.check input{accent-color:var(--accent);width:18px;height:18px}
 .src{padding:6px 0}
@@ -339,6 +364,38 @@ async function save() {
   } catch (e) { banner(W.srv_offline); }
 }
 
+// Pair a device: a code for the API's pairing - made and shown only to this
+// page opened on the server's own computer (the server says "here"); else
+// the command that makes one there.
+let pair = null, pairTimer = null;
+function showPair(p) {
+  $("sPair").hidden = !p.running;
+  if (!p.running) return;
+  $("pairHere").hidden = !p.here;
+  $("pairElsewhere").hidden = !!p.here;
+  $("cPairCmd").textContent = p.command || "";
+  pair = p.code ? {code: p.code, until: Date.now() + p.left * 1000} : null;
+  drawPair();
+}
+function drawPair() {
+  const left = pair ? Math.max(0, Math.round((pair.until - Date.now()) / 1000)) : 0;
+  if (pair && left <= 0) pair = null;
+  $("pairCodeRow").hidden = !pair;
+  if (!pair) { if (pairTimer) clearInterval(pairTimer); pairTimer = null; return; }
+  $("pairCode").textContent = pair.code;
+  $("pairLeft").textContent = fill(W.srv_pair_left,
+    {time: Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")});
+  if (!pairTimer) pairTimer = setInterval(drawPair, 1000);
+}
+async function pairNew() {
+  const kids = $("pairKids").checked;
+  try { showPair(await api("api/pair", {scope: kids ? "watch" : $("pairScope").value, kids: kids})); }
+  catch (e) { banner(W.srv_offline); }
+}
+async function pairEnd() {
+  try { showPair(await api("api/pair", {end: true})); } catch (e) { banner(W.srv_offline); }
+}
+
 async function poll() {
   try { showStatus(await api("api/status")); banner(""); }
   catch (e) { banner(W.srv_offline); }
@@ -369,6 +426,15 @@ function init() {
       b.textContent = W.problem_copied; setTimeout(() => { b.textContent = W.problem_copy; }, 1500);
     });
   }
+  $("hPair").textContent = W.srv_pair_title; $("lPairHint").textContent = W.srv_pair_hint;
+  $("lPairScope").textContent = W.srv_pair_scope; $("oWatch").textContent = W.srv_pair_watch;
+  $("oRecord").textContent = W.srv_pair_record; $("oAdmin").textContent = W.srv_pair_admin;
+  $("lPairKids").textContent = W.srv_pair_kids; $("pairNew").textContent = W.srv_pair_new;
+  $("pairEnd").textContent = W.srv_pair_end; $("lPairElsewhere").textContent = W.srv_pair_elsewhere;
+  $("pairKids").addEventListener("change", () => { $("pairScope").disabled = $("pairKids").checked; });
+  $("pairNew").addEventListener("click", pairNew);
+  $("pairEnd").addEventListener("click", pairEnd);
+  api("api/pair").then(showPair).catch(() => {});
   $("save").addEventListener("click", save);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
   api("api/settings").then(showSettings).catch(() => banner(W.srv_offline));

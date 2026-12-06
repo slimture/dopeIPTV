@@ -3606,5 +3606,16 @@
   "opt_chapters": "章节",
   "chapter_n": "第 {n} 章",
   "sc_chapter_prev": "上一章",
-  "sc_chapter_next": "下一章"
+  "sc_chapter_next": "下一章",
+  "srv_pair_title": "配对设备",
+  "srv_pair_hint": "应用通过代码与此服务器配对：选择它可以做什么，显示代码，并在 10 分钟内在设备上输入。每个代码只能使用一次。",
+  "srv_pair_scope": "允许",
+  "srv_pair_watch": "观看",
+  "srv_pair_record": "观看和录制",
+  "srv_pair_admin": "观看、录制和管理服务器",
+  "srv_pair_kids": "儿童设备 - 无成人内容，无录制",
+  "srv_pair_new": "显示代码",
+  "srv_pair_end": "结束",
+  "srv_pair_left": "剩余 {time}",
+  "srv_pair_elsewhere": "只有在服务器本机上打开此页面时才会显示代码：此页面是未加密的 http，途中读到代码的人可能会代替该设备完成配对。请在那台计算机上运行以下命令（在 Docker 中，前面加上 docker exec dopeiptv）："
 }

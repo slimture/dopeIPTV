@@ -3606,5 +3606,16 @@
   "opt_chapters": "チャプター",
   "chapter_n": "チャプター {n}",
   "sc_chapter_prev": "前のチャプター",
-  "sc_chapter_next": "次のチャプター"
+  "sc_chapter_next": "次のチャプター",
+  "srv_pair_title": "デバイスをペアリング",
+  "srv_pair_hint": "アプリはコードでこのサーバーとペアリングします。許可する操作を選び、コードを表示して、10分以内にデバイスで入力してください。コードは1回だけ使えます。",
+  "srv_pair_scope": "許可",
+  "srv_pair_watch": "視聴",
+  "srv_pair_record": "視聴と録画",
+  "srv_pair_admin": "視聴、録画、サーバーの管理",
+  "srv_pair_kids": "子ども用デバイス - 成人向けなし、録画なし",
+  "srv_pair_new": "コードを表示",
+  "srv_pair_end": "終了",
+  "srv_pair_left": "残り {time}",
+  "srv_pair_elsewhere": "コードは、このページをサーバー自身のコンピューターで開いたときにだけ表示されます。このページは暗号化されていない http で、途中でコードを読んだ人がデバイスの代わりにペアリングできてしまうためです。そのコンピューターで次を実行してください（Docker では先頭に docker exec dopeiptv を付けます）:"
 }

@@ -381,6 +381,16 @@ def terminal_command(flag: str) -> str:
     return launch_command().rsplit(" --server", 1)[0] + " " + flag
 
 
+def ctl_command(rest: str) -> str:
+    """dopeiptvctl with *rest* (``pair new``), as this copy of the app runs
+    it - the installed command, else the app's own with ``--ctl``: shown on
+    the server's page, never run from it."""
+    import shutil
+    if shutil.which("dopeiptvctl"):
+        return f"dopeiptvctl {rest}"
+    return launch_command().rsplit(" --server", 1)[0] + " --ctl " + rest
+
+
 # -- what the server asks of the app -------------------------------------------------------
 
 class Host(Protocol):
@@ -413,6 +423,13 @@ class LineupChannel:
     epg_id: str = ""
     logo: str = ""
     group: str = ""
+    #: Its category's id (source_load.NO_CATEGORY for none), whether the
+    #: provider keeps an archive of it, and whether it is for adults (marked
+    #: so, or in an adult category - in the lineup only with K_ADULT): what
+    #: the API tells a device, and keeps from a kids device.
+    category: str = ""
+    archive: bool = False
+    adult: bool = False
 
 
 class HomeServer:
@@ -459,6 +476,9 @@ class HomeServer:
         self.taken = False
         #: What MARK says in every answer.
         self.mark = str(getattr(host, "kind", "") or "server")
+        #: Its API on its own port, TLS only (services/server_api.py): started
+        #: by the host beside it, stopped with it; None while there is none.
+        self.api: Any = None
 
     def refused_name(self, host: str | None) -> bool:
         """A tuner endpoint asked under a name that is not the home's
@@ -543,6 +563,9 @@ class HomeServer:
         return True
 
     def stop(self) -> None:
+        api, self.api = self.api, None
+        if api is not None:
+            api.stop()
         self.guides.stop()
         self.restream.close()
         udp, self._udp = self._udp, None
@@ -595,6 +618,7 @@ class HomeServer:
             held = self._lineup
             if held is not None and time.monotonic() - held[0] < LINEUP_TTL:
                 return held[1]
+        from ..core.profiles import adult_category, adult_item
         picked: list[tuple[str | None, dict, dict, str]] = []
         for pl in self.served():
             pid = str(pl["id"])
@@ -627,7 +651,10 @@ class HomeServer:
                                      str(r.get("stream_id")), str(r.get("epg_channel_id") or ""),
                                      # A logo with a box's login or a token in it
                                      # is left out: devices never get either.
-                                     public_logo(r.get("stream_icon")), group))
+                                     public_logo(r.get("stream_icon")), group,
+                                     source_load.category_of(r),
+                                     str(r.get("tv_archive") or "").strip() in ("1", "true"),
+                                     adult_item(r) or adult_category(group)))
         with self._lineup_lock:
             self._lineup = (time.monotonic(), out)
         return out
@@ -1181,6 +1208,8 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 changes = changes_from_page(body, known)
                 server.save(changes)
                 self._json(200, {"ok": True, "port": int(changes.get(K_PORT) or server.port)})
+            elif action == "pair" and method in ("GET", "HEAD", "POST"):
+                self._pair(method)
             elif action == "categories" and method in ("GET", "HEAD"):
                 pl = next((p for p in server.host.sources() or []
                            if str(p.get("id")) == (query.get("source") or [""])[0]), None)
@@ -1191,6 +1220,59 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 self._json(200, {"categories": [{"id": c, "name": n} for c, n in cats]})
             else:
                 self._json(404, {"error": "not found"})
+
+        def _here(self) -> bool:
+            """Whether this request came from this computer itself: loopback,
+            or the very address it reached us at - nothing of it crossed the
+            network."""
+            who = str(self.client_address[0])
+            own = _own(self)
+            return _loopback(who) or (bool(own) and _plain_address(who) == _plain_address(own))
+
+        def _pair(self, method: str) -> None:
+            """The page's Pair a device: a code for the API's pairing
+            (services/server_api.py), made and shown only to the page
+            opened on this computer itself - the page is plain http, and a
+            code read on its way would let someone in between pair in the
+            device's place (docs/design/server-api.md, 7.5). Elsewhere it
+            says how: dopeiptvctl on this computer."""
+            api = server.api
+            here = self._here()
+            if method == "POST":
+                if api is None:
+                    self._json(503, {"error": "the API is not running"})
+                    return
+                if not here:
+                    self._json(403, {"error": "a code is shown only on this computer"})
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    length = -1
+                if not 0 < length <= MAX_BODY:
+                    raise ValueError("the body is a JSON object")
+                self._idle_limit(ANSWER_TIMEOUT)
+                from ..core import safe_json
+                body = safe_json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError("the body is a JSON object")
+                if body.get("end") is True:
+                    api.pairing.end()
+                else:
+                    scope = body.get("scope")
+                    if scope not in ("watch", "record", "admin") \
+                            or not isinstance(body.get("kids", False), bool):
+                        raise ValueError('"scope" is watch, record or admin; "kids" true or false')
+                    api.new_pairing((scope,), bool(body.get("kids")), by="the server's page")
+            state: dict[str, Any] = {"running": api is not None, "here": here,
+                                     "command": ctl_command("pair new")}
+            offer = api.pairing.live() if api is not None and here else None
+            if offer is not None:
+                state.update(code=offer.code, left=offer.left(time.time()),
+                             scope=offer.scopes[0] if offer.scopes else "", kids=offer.kids)
+            if api is not None:
+                state["port"] = api.port
+            self._json(200, state)
 
         def _chunks(self, ctype: str, chunks: Iterator[bytes]) -> None:
             self._idle_limit(ANSWER_TIMEOUT)
