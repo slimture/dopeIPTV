@@ -81,6 +81,11 @@ _ERRORS = {"address": "hs_err_address", "unreachable": "hs_err_unreachable",
            "busy": "hs_err_busy", "disk_full": "hs_err_disk_full"}
 
 
+#: core/server_link.K_PAIRED, read before that module is imported: with
+#: nothing paired none of the link's modules is (tests/test_lazy_imports.py).
+_K_PAIRED = "home_server"
+
+
 def _sl() -> Any:
     from ..core import server_link
     return server_link
@@ -134,14 +139,18 @@ class _HomeServerMixin:
 
     # -- the pairing ------------------------------------------------------------------
     def _hs_paired(self) -> sl_types.Paired | None:
-        """The server this computer paired with, as the settings hold it."""
+        """The server this computer paired with, as the settings hold it -
+        None, with nothing imported, when nothing is paired."""
+        raw = str(self.settings.value(_K_PAIRED, "") or "")
+        if not raw:
+            self._hs_cache = None
+            return None
         sl = _sl()
-        raw = str(self.settings.value(sl.K_PAIRED, "") or "")
         tok = str(self.settings.value(sl.K_TOKEN, "") or "")
         have = self._hs_cache
         if have is not None and have[0] == raw and have[1] == tok:
             return have[2]
-        paired = sl.load(self.settings) if raw else None
+        paired = sl.load(self.settings)
         self._hs_cache = (raw, tok, paired)
         return paired
 
@@ -191,11 +200,11 @@ class _HomeServerMixin:
     def _hs_sources_soon(self, force: bool = False) -> None:
         """The server's sources asked again, off this thread, when what was
         last asked is old (or *force*)."""
-        sl = _sl()
         paired = self._hs_paired()
         if paired is None or (not force and time.monotonic() - self._hs_sources_at
                               < SOURCES_KEEP_S):
             return
+        sl = _sl()
         self._hs_sources_at = time.monotonic()
 
         def done(got: tuple[str, Any]) -> None:
@@ -206,9 +215,8 @@ class _HomeServerMixin:
     def _hs_takes(self, source: str) -> bool:
         """Whether a recording of *source* goes to the server: paired, may
         record there, Record on the server on, the source one it serves."""
-        sl = _sl()
         paired = self._hs_paired()
-        if paired is None or not paired.may("record") or not sl.record_here(self.settings):
+        if paired is None or not paired.may("record") or not _sl().record_here(self.settings):
             return False
         self._hs_sources_soon()
         return bool(source) and source in self._hs_served()
@@ -465,10 +473,10 @@ class _HomeServerMixin:
         takes the active source's recordings - True: sent (or the person
         cancelled), *here* offered should it not take it. False: record it
         here."""
-        sl = _sl()
         source = str(self._rec_source().get("source") or "")
         if ch.get("stream_id") is None or not self._hs_takes(source):
             return False
+        sl = _sl()
         way = self._hs_connection_ok(source, "hs_rec_here_btn")
         if way != "server":
             return way != "here"

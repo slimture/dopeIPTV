@@ -99,3 +99,41 @@ def test_a_session_given_is_the_session():
     given = object()
     c.session = given
     assert c.session is given
+
+
+def test_the_home_server_s_link_waits_until_something_is_paired():
+    # ui/mw_home_server.py: with nothing paired, the window's chain - and the
+    # mixin's answers that run at start and in Recordings - import none of
+    # the link's modules (pairing, devices, the relay, the search).
+    from dopeiptv.core import server_link
+    from dopeiptv.ui import mw_home_server
+    assert mw_home_server._K_PAIRED == server_link.K_PAIRED
+    code = """
+import os, sys
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import dopeiptv.ui.main_window
+from dopeiptv.ui.mw_home_server import _HomeServerMixin
+
+
+class S:
+    def value(self, key, default=None):
+        return default
+
+
+class W(_HomeServerMixin):
+    settings = S()
+
+    def _rec_source(self):
+        return {"source": "p1"}
+
+
+w = W()
+got = (w._hs_paired(), w._hs_takes("p1"), w._hs_rec_categories(),
+       w._hs_record_programme({"stream_id": 1}, "t", 1, 2, None))
+mods = ("server_link", "server_pair", "server_devices", "server_relay", "server_find")
+print("GOT", got, "LOADED", sorted(m for m in mods if "dopeiptv.core." + m in sys.modules))
+"""
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         timeout=120)
+    assert "GOT (None, False, [], False) LOADED []" in out.stdout, (
+        out.stdout, out.stderr[-1500:])
