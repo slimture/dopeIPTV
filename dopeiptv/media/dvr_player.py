@@ -415,8 +415,16 @@ class DvrPlayerMixin:
         self._dvr_eof_since = None
         self._eof_seen = False
         self._stall_since = 0.0
+        url = session.url_for(seg)
         try:
-            m.play(session.url_for(seg))
+            # The app's own file, said to the open guard: a libmpv without
+            # playlist-path tells it by its address (media/open_guard.py).
+            from . import open_guard
+            open_guard.again(m, url)
+        except Exception as e:
+            log.debug("DVR: the open guard not told: %s", e)
+        try:
+            m.play(url)
         except Exception as e:
             log.warning("DVR: reopening the buffer failed: %s", e)
             return

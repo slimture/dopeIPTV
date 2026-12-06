@@ -95,6 +95,53 @@ def test_what_the_player_says_it_opens():
     assert key not in open_guard._expected
 
 
+class _OldCore:
+    """A libmpv older than 0.36: no playlist-path to tell the app's own file
+    from a playlist's entry."""
+
+    stream_open_filename = ""
+
+    @property
+    def playlist_path(self):
+        raise AttributeError("playlist-path")
+
+    def __init__(self):
+        self.played: list[str] = []
+
+    def play(self, url):
+        self.played.append(url)
+        self.stream_open_filename = url
+
+
+def test_the_apps_own_reopen_of_the_rewind_buffer_is_known_to_an_old_libmpv():
+    """The rewind buffer's next run on its server here, loaded by the app
+    for an internet source's channel: the guard knows it as the app's own
+    file (open_guard.again, from DvrPlayerMixin._dvr_open) - an old libmpv
+    had it judged as a playlist's entry naming this computer, and refused."""
+    from types import SimpleNamespace
+
+    from dopeiptv.media.dvr_player import DvrPlayerMixin
+    first = "http://127.0.0.1:41000/dvr/TOKEN/live.ts?seg=1"
+    later = "http://127.0.0.1:41000/dvr/TOKEN/live.ts?seg=7"
+    core = _OldCore()
+    open_guard.expect(core, first, INTERNET_SRC)
+    core.stream_open_filename = later
+    open_guard._check(core)
+    assert core.stream_open_filename == open_guard.NOTHING        # an entry naming here: refused
+    seg = SimpleNamespace(t0=100.0, seq=7)
+    session = SimpleNamespace(url_for=lambda s: later if s is seg else first)
+    me = SimpleNamespace(_dvr=session, video=SimpleNamespace(mpv=core), _user_paused=True)
+    DvrPlayerMixin._dvr_open(me, seg)
+    assert core.played == [later]
+    open_guard._check(core)
+    assert core.stream_open_filename == later                      # the app's own: opened
+    assert open_guard.expected(core) == Opened(later, INTERNET_SRC, False)
+    # What a playlist there names is still judged.
+    core.stream_open_filename = "mmsh://127.0.0.1:8080/x"
+    open_guard._check(core)
+    assert core.stream_open_filename == open_guard.NOTHING
+
+
 # -- the real core ------------------------------------------------------------------
 
 def _core(ytdl: bool = False):

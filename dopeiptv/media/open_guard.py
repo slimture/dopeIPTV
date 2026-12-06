@@ -21,12 +21,13 @@ address to open: it fails to load, as a stream that does not play, said in
 the log once per reason - never its address. The hook runs before every
 script's (``PRIORITY``): mpv's ytdl hook never sees a refused one.
 
-The player says what it opens (``expect``): the address, whose stream it is,
-and whether it is the person's own web page through yt-dlp - whose
-playlist, what yt-dlp makes of the page, is left as it always was (the
-bridge does not see yt-dlp either). A libmpv without ``playlist-path``
-(older than 0.36) has its entries told from the app's own file by the
-address the player expected.
+The player says what it opens (``expect``; ``again`` for a file it loads
+itself for the same stream, the rewind buffer's next run): the address,
+whose stream it is, and whether it is the person's own web page through
+yt-dlp - whose playlist, what yt-dlp makes of the page, is left as it
+always was (the bridge does not see yt-dlp either). A libmpv without
+``playlist-path`` (older than 0.36) has its entries told from the app's
+own file by the address the player expected.
 
 Never a hang: mpv waits for the hook, so it is let go whatever happens
 (``_on_event``). A python-mpv or libmpv without hooks gets none, said once.
@@ -110,6 +111,18 @@ def expect(core: Any, address: str, source: dict | None = None, web: bool = Fals
             weakref.finalize(core, _forget, key)
         except TypeError:
             pass
+
+
+def again(core: Any, address: str) -> None:
+    """The player loads *address* on *core* itself, for the stream it said
+    last (``expect``) - the rewind buffer's next run on its server here:
+    the app's own file still, whose stream it is as it was. A libmpv
+    without ``playlist-path`` tells the app's own file by this address
+    alone, and refused the buffer's loopback address as a playlist's
+    entry for a source on the internet."""
+    was = expected(core)
+    expect(core, address, was.source if was is not None else None,
+           was.web if was is not None else False)
 
 
 def expected(core: Any) -> Opened | None:

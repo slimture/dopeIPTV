@@ -936,7 +936,10 @@ to the app's bridge (`core/net_bridge.py`):
   network, none of which goes through the bridge (an `mmsh://` entry is a
   plain GET to any host and port). Since 1.7.4 every core has a hook on
   mpv's `on_load` (`media/open_guard.py`, run before every script's, mpv's
-  ytdl hook among them): the file the app loaded passes, and an entry of an
+  ytdl hook among them): the file the app loaded passes - on a libmpv
+  older than 0.36, without `playlist-path`, told by the address the player
+  said it loads, the rewind buffer's next run on its server here among
+  them (`open_guard.again`) - and an entry of an
   expanded list is judged by `stream_address.refusal` where that list is - a
   list file on this computer as the person's own, a source's stream at its
   source's level (on the internet: no host of this computer, link-local, or
