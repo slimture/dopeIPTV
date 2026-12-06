@@ -23,12 +23,15 @@ from dopeiptv.core import (backup, catchup, commands, hdhr, home_net, mirrors, m
 from dopeiptv.providers import hdhomerun, mdns
 from tests import fuzz_util as fz
 
-ADDRESSES = ("http://example.com/live/u/p/1.ts", "https://cdn.example/a.m3u8?token=x", "rtsp://10.0.0.5:554/x",
+ADDRESSES = ("\\\\nas\\films\\a.mkv", "\\\\?\\UNC\\files.example\\s\\a", "file://nas/a.mkv",
+             "smb://user@192.168.1.5:445/s/a.mkv", "http://example.com/live/u/p/1.ts",
+             "https://cdn.example/a.m3u8?token=x", "rtsp://10.0.0.5:554/x",
              "udp://@239.1.1.1:1234", "http://192.168.1.10:4022/udp/239.0.0.1:1234", "file:///tmp/a.ts",
              "C:\\Videos\\a.mkv", "/home/u/a.ts", "http://127.0.0.1:6878/ace/getstream?id=x", "ytdl://abc",
              "http://[::ffff:127.0.0.1]/", "http://0x7f000001/", "lavfi:anullsrc", "-i x", "edl://a;b",
              "http://u:p@host.example:8080/x?a=1#f", "srt://host:9000?passphrase=x", "smb://nas/share/a.mkv")
 TEXT_TOKENS = ("://", "/", "?", "&", "=", "#", "@", ":", "[", "]", "%", "%00", "\\", "..", "127.0.0.1", "0x",
+               "smb://", "\\\\", "file:", "@SSL", "UNC", "nas", "8.8.8.8", "fd00::5", "%2E",
                "localhost", "169.254.169.254", "::1", "file:", "-", ";", " ", "\n")
 
 
@@ -110,6 +113,15 @@ def test_fuzz_stream_addresses():
         stream_address.acestream(address)
         stream_address.empty_host(address)
         stream_address.scheme_of(address)
+        # A network share a playlist names: refused unless every reading of
+        # its host is at home - never an exception.
+        share = stream_address.share_refusal(address)
+        hosts = stream_address.share_hosts(address)
+        assert share in ("", stream_address.SHARE)
+        assert (share == "") == (hosts is None or (bool(hosts) and all(
+            stream_address._share_home(h) for h in hosts))), address
+        if share and not remote:
+            assert stream_address.refusal(address, False, False, home, listed=True), address
         return got
     fz.fuzz("stream-address", target, lambda rng: (fz.decoded(text_from(rng, ADDRESSES)), rng.random() < 0.7,
                                                    rng.random() < 0.5, rng.random() < 0.3), seeds=[

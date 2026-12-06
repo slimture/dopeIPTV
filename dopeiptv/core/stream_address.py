@@ -1,4 +1,4 @@
-"""Which of a source's addresses are played.
+r"""Which of a source's addresses are played.
 
 A channel's address is the provider's word - a line of its playlist, a
 portal's answer - and it goes to mpv, to the recorder and to an external
@@ -38,7 +38,14 @@ person's own. So an address from a source is looked at first
 - from a playlist file on this computer: anything but what is no stream at
   all (:data:`NEVER`, the ``lavfi`` device, an option, control characters) -
   files anywhere, a disc, a tuner card and a capture device stay the
-  person's own to list.
+  person's own to list. A network share is the exception: on Windows
+  opening ``smb://host/...``, ``\\host\share\...`` or ``file://host/...``
+  signs in to that host with the person's own account, a login hash handed
+  over - so a playlist file (or a source on the home network) names one
+  only on a host at home (:func:`share_refusal`: an address in the home
+  ranges core/home_net.py counts, a name of the home - one label, or a home
+  ending), read as written, never looked up. ``ytdl://`` in a playlist file
+  stays its own.
 
 An address the person's own rewrite rules made, or their udpxy, is theirs
 (providers/client.py ``_nerd_lists``): the source's word is judged first,
@@ -62,6 +69,7 @@ from __future__ import annotations
 
 import functools
 import ipaddress
+import os
 import re
 import socket
 import unicodedata
@@ -407,13 +415,97 @@ def on_internet(address: str) -> bool:
 _HOME_NAMES = frozenset(("fritz.box",))
 
 
+#: Why a playlist's network share is not opened: its host is not at home.
+SHARE = "a network share outside the home"
+
+
+def _unc_host(path: str) -> str | None:
+    r"""The host a Windows network path names - ``\\host\share``,
+    ``\\?\UNC\host\share``, and on Windows ``//host/share`` (any mix of
+    the two separators) - or None for any other path. "" for a network
+    path whose host cannot be read."""
+    if len(path) < 2 or path[0] not in "\\/" or path[1] not in "\\/":
+        return None
+    if os.name != "nt" and "\\" not in path[:2]:
+        return None                 # //x is a folder of this computer's here
+    parts = re.split(r"[\\/]+", path[2:], maxsplit=3)
+    host = parts[0] if parts else ""
+    if host in ("?", "."):
+        # The device namespace: \\?\UNC\host is a share, \\?\C:\ a drive.
+        if len(parts) > 2 and parts[1].lower() == "unc":
+            return parts[2]
+        return None
+    return host
+
+
+def share_hosts(address: str) -> set[str] | None:
+    """The hosts a network share's address may be read as naming -
+    ``smb://`` (by every reader, :func:`_hosts`), a Windows network path,
+    ``file://host/...`` or ``file:`` before a network path - or None when
+    *address* is no network share."""
+    text = (address or "").strip()
+    scheme = scheme_of(text)
+    if scheme == "smb":
+        return _hosts(text)
+    if scheme == "file":
+        rest = text.partition("://")[2]
+        cut = min((i for i in (rest.find("/"), rest.find("\\")) if i >= 0), default=len(rest))
+        authority = rest[:cut]
+        if authority and authority.lower() != "localhost":
+            host: str | None = authority
+        else:
+            host = _unc_host(rest[cut:])
+    elif not scheme and text[:5].lower() == "file:":
+        host = _unc_host(text[5:])
+    else:
+        host = _unc_host(text)
+    if host is None:
+        return None
+    found = {host, unquote(host), unicodedata.normalize("NFKC", host)}
+    # \\host@SSL@443\share: Windows' WebDAV redirector, the host before "@".
+    return {h.partition("@")[0] for h in found}
+
+
+def _share_home(host: str) -> bool:
+    """Whether a share's *host*, as written, is at home: an address in the
+    home ranges (core/home_net.is_home_client: private, the shared range
+    mesh VPNs use, link-local, unique local, this computer) or a name of
+    the home (home_net.home_host: one label, a home ending, localhost)."""
+    name = host.strip().lower().rstrip(".")
+    if not name:
+        return False
+    from . import home_net
+    ip = _ip(name)
+    if ip is None and name.count(":") == 1:
+        name = name.partition(":")[0].rstrip(".")       # a port
+        ip = _ip(name)
+    if ip is not None:
+        return home_net.is_home_client(str(ip))
+    if any(c in name for c in ":%\\/@ ") or not name:
+        return False
+    return home_net.home_host(name) or name in _HOME_NAMES
+
+
+def share_refusal(address: str) -> str:
+    """SHARE when *address* is a network share (share_hosts) whose host,
+    in any reader's reading, is not at home - Windows would sign in to it
+    with the person's account; "" otherwise. Never looked up."""
+    hosts = share_hosts(address)
+    if hosts is None:
+        return ""
+    return "" if hosts and all(_share_home(h) for h in hosts) else SHARE
+
+
 def refusal(address: str, remote: bool = True, internet: bool = False,
-            home_ok: bool = False) -> str:
+            home_ok: bool = False, listed: bool = False) -> str:
     """Why *address* is not played, in a word for the log - "" when it is.
     *remote*: it came over the network (anything but a playlist file on
     this computer); *internet*: from a source on the internet
     (:func:`on_internet`), which hands out less - never a device of the home
-    network either, unless *home_ok* (the source's HOME_OPTION)."""
+    network either, unless *home_ok* (the source's HOME_OPTION). *listed*:
+    a source's own word - a playlist file's or a home source's line - whose
+    network share must be at home (share_refusal); the player's last look
+    and an address the person typed are not."""
     if not address:
         return ""
     if any(c < " " or c == "\x7f" for c in address):
@@ -431,7 +523,7 @@ def refusal(address: str, remote: bool = True, internet: bool = False,
     if scheme in NETWORK and scheme not in _LISTEN and empty_host(address):
         return "no host"            # whoever lists it: FFmpeg would open it here
     if not internet:
-        return ""
+        return share_refusal(address) if listed else ""
     if scheme not in MEDIA:
         return f"{scheme}://{_INTERNET}"
     where = host_refusal(address, home=not home_ok)
@@ -476,11 +568,12 @@ _SAID_MAX = 200
 
 
 def played(address: object, remote: bool = True, what: str = "source",
-           internet: bool = False, home_ok: bool = False) -> str:
+           internet: bool = False, home_ok: bool = False, listed: bool = True) -> str:
     """*address* when a source's stream may be that, else "" - logged once,
-    with the reason and never the address (it may carry a login)."""
+    with the reason and never the address (it may carry a login). A
+    source's own word (*listed*, refusal's) unless the caller says not."""
     text = str(address or "")
-    why = refusal(text, remote, internet, home_ok)
+    why = refusal(text, remote, internet, home_ok, listed)
     if not why:
         return text
     key = (what, why)
@@ -490,6 +583,9 @@ def played(address: object, remote: bool = True, what: str = "source",
             log.warning("%s: a source on the internet named a device of the home network - "
                         "not played; if it is your own list, let it in: the source's settings "
                         "> Advanced > Addresses on my home network", what)
+        elif why == SHARE:
+            log.warning("%s: a playlist named a network share outside the home network - "
+                        "not opened (Windows would sign in to it with your account)", what)
         elif why.endswith(_INTERNET):
             log.warning("%s: a source on the internet may not send the player to %s - "
                         "not played", what, why[:-len(_INTERNET)])

@@ -435,14 +435,16 @@ def test_an_internet_playlist_plays_no_share_socket_or_service_of_this_computer(
     assert [internet.live_url(r["stream_id"]) for r in rows] == [
         "", "", "", "", "", "http://192.168.1.1:4022/udp/239.0.0.1:1234"]
     # Said once each, with its reason and never the address.
-    assert any("smb://" in w for w in warnings) and any("this computer" in w for w in warnings)
+    assert any("network share outside the home" in w for w in warnings)
+    assert any("this computer" in w for w in warnings)
     assert any("link-local" in w for w in warnings)
     assert not any("evil.example" in w or "631" in w for w in warnings)
-    # The same list from a box of the home network or as a file of one's own: as before.
+    # The same list from a box of the home network or as a file of one's own:
+    # as before, but a share outside the home (Windows would sign in to it).
     for server in ("http://192.168.1.10/list.m3u", "http://nas.local/list.m3u", "/home/u/list.m3u"):
         own = _odd(server, monkeypatch)
         assert [own.live_url(r["stream_id"]) for r in own.live_streams()] == [
-            "smb://evil.example/share/a.ts", "tcp://evil.example:25", "http://127.0.0.1:631/",
+            "", "tcp://evil.example:25", "http://127.0.0.1:631/",
             "http://169.254.169.254/latest/meta-data/", "http://[::1]/",
             "http://192.168.1.1:4022/udp/239.0.0.1:1234"], server
 
@@ -624,3 +626,91 @@ def test_an_internet_playlists_own_guide_address_never_names_this_computer():
     c.home_ok = True                    # the person let this list in
     c._parse(head.format("http://192.168.1.10/epg.xml"))
     assert c.epg_url == "http://192.168.1.10/epg.xml"
+
+
+# -- a network share a playlist names: only at home (Windows signs in to it) --------------
+
+SHARES_AT_HOME = (
+    "smb://nas/films/a.mkv", "smb://NAS./films/a.mkv", "smb://nas:445/a.mkv", "smb://user@nas/a.mkv",
+    "smb://192.168.1.5/a.mkv", "smb://10.0.0.5/a", "smb://172.16.3.4/a", "smb://100.101.102.103/a",
+    "smb://169.254.1.2/a", "smb://[fd00::5]/a", "smb://[fe80::1%25eth0]/a", "smb://3232235777/a",
+    "smb://0xC0A80101/a", "smb://nas.local/a", "smb://nas.lan/a", "smb://box.home.arpa/a",
+    "smb://fritz.box/a", "smb://nas.tailnet.ts.net/a", "smb://localhost/a", "smb://127.0.0.1/a",
+    "\\\\nas\\films\\a.mkv", "\\\\192.168.1.5\\films\\a.mkv", "\\\\?\\UNC\\nas\\films\\a.mkv",
+    "\\\\nas@SSL@443\\DavWWWRoot\\a.mkv", "file://nas/films/a.mkv", "file://192.168.1.5/a.mkv",
+    "file:\\\\nas\\films\\a.mkv",
+)
+SHARES_ELSEWHERE = (
+    "smb://files.attacker.example/share/a.mkv", "smb://8.8.8.8/a", "smb://0x08080808/a",
+    "smb://134744072/a", "smb://[2001:db8::1]/a", "smb://nas.attacker.example./a",
+    "smb://user:pw@nas@files.attacker.example/a", "smb://ｆｉｌｅｓ．ａｔｔａｃｋｅｒ．ｅｘａｍｐｌｅ/a",
+    "smb://files%2Eattacker%2Eexample/a", "smb:///a", "SMB://files.attacker.example/a",
+    "\\\\files.attacker.example\\share\\a.mkv", "\\\\8.8.8.8\\share\\a.mkv",
+    "\\\\?\\UNC\\files.attacker.example\\share\\a.mkv", "\\\\.\\UNC\\8.8.8.8\\s\\a",
+    "\\\\files.attacker.example@SSL@443\\DavWWWRoot\\a.mkv", "\\/files.attacker.example/share/a",
+    "file://files.attacker.example/share/a.mkv", "FILE://8.8.8.8/a.mkv",
+    "file:\\\\files.attacker.example\\share\\a.mkv", "\\\\\\a", "\\\\ \\a",
+)
+NO_SHARE = ("/home/u/a.mkv", "C:\\Videos\\a.mkv", "\\\\?\\C:\\Videos\\a.mkv", "\\\\.\\pipe\\x",
+            "file:///home/u/a.mkv", "file://localhost/home/u/a.mkv", "file:///C:/Videos/a.mkv",
+            "//media/films/a.mkv", "ytdl://https://example.com/watch?v=1", "dvd://1",
+            "http://files.attacker.example/a.ts")
+
+
+def test_a_playlist_names_a_network_share_only_at_home(warnings):
+    """On Windows opening a share signs in to its host with the person's
+    own account: a playlist file - or a source on the home network - names
+    one only on a host at home, by its address or a home name as written,
+    never looked up."""
+    for address in SHARES_AT_HOME:
+        assert stream_address.share_refusal(address) == "", address
+        assert refusal(address, remote=False, listed=True) == "", address
+        assert played(address, False, "m3u") == address, address
+    for address in SHARES_ELSEWHERE:
+        assert stream_address.share_refusal(address) == stream_address.SHARE, address
+        assert refusal(address, remote=False, listed=True), address
+        assert played(address, False, "m3u") == "", address
+    for address in NO_SHARE:
+        assert stream_address.share_hosts(address) is None or address.startswith("file://localhost"), address
+        assert stream_address.share_refusal(address) == "", address
+    # A source on the home network, the same; one on the internet never had smb.
+    assert played("smb://files.attacker.example/a", True, "m3u") == ""
+    assert played("smb://nas/a", True, "m3u") == "smb://nas/a"
+    assert refusal("smb://nas/a", remote=True, internet=True)
+    assert any("network share outside the home" in w for w in warnings)
+
+
+def test_what_the_person_opens_themselves_is_not_a_playlists_share():
+    """The player's last look and an address typed by hand are the
+    person's own word: a share of theirs anywhere still opens."""
+    for address in SHARES_ELSEWHERE[:3]:
+        assert refusal(address, remote=False) == "", address
+
+
+def test_a_playlist_files_share_outside_the_home_has_no_address(tmp_path, warnings):
+    path = tmp_path / "list.m3u"
+    path.write_text("#EXTM3U\n#EXTINF:-1,Home\nsmb://nas/films/a.mkv\n"
+                    "#EXTINF:-1,Away\nsmb://files.attacker.example/share/a.mkv\n"
+                    "#EXTINF:-1,Unc\n\\\\files.attacker.example\\share\\b.mkv\n"
+                    "#EXTINF:-1,Web\nytdl://https://example.com/watch?v=1\n", encoding="utf-8")
+    c = client_mod.make_client({"kind": "m3u", "server": str(path)})
+    urls = {r["name"]: c.live_url(r["stream_id"]) for r in c.live_streams()}
+    assert urls == {"Home": "smb://nas/films/a.mkv", "Away": "", "Unc": "",
+                    "Web": "ytdl://https://example.com/watch?v=1"}
+
+
+@pytest.mark.parametrize("platform", ["posix", "nt"])
+def test_a_windows_network_path_is_read_as_windows_reads_it(monkeypatch, platform):
+    monkeypatch.setattr(stream_address.os, "name", platform)
+    assert stream_address.share_hosts("\\\\h.example\\s") is not None
+    got = stream_address.share_hosts("//h.example/s")
+    assert (got is not None) == (platform == "nt")
+    assert stream_address.share_refusal("/\\h.example/s") == stream_address.SHARE
+
+
+def test_a_playlist_files_own_guide_on_a_share_outside_the_home_is_not_read():
+    c = M3UClient("/home/u/list.m3u")
+    assert not c._guide_ok("\\\\files.attacker.example\\s\\guide.xml")
+    assert not c._guide_ok("file://files.attacker.example/s/guide.xml")
+    assert c._guide_ok("\\\\nas\\s\\guide.xml") and c._guide_ok("/home/u/guide.xml")
+    assert c._guide_ok("https://epg.example/guide.xml.gz")

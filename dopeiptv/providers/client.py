@@ -1149,9 +1149,10 @@ class M3UClient(OfflineClient):
         network only http(s), and from one on the internet never a host on
         this computer or a link-local one (core/stream_address.py, as for
         its streams). A playlist file on this computer names what it likes,
-        as before."""
+        as before - but a network share only at home (Windows signs in to
+        one: core/stream_address.share_refusal)."""
         if not self.server.lower().startswith(("http://", "https://")):
-            return True
+            return not stream_address.share_refusal(url)
         if not url.lower().startswith(("http://", "https://")):
             return False
         if not stream_address.on_internet(self.server):
