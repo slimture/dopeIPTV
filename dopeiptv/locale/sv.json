@@ -3790,5 +3790,16 @@
   "rec_comskip_setting": "Hitta reklamen i inspelningar",
   "rec_comskip_hint": "När en inspelning är klar (och sparad som MP4) letar comskip efter reklampauser i den, långsamt och i bakgrunden; när den spelas erbjuds sedan Hoppa över reklam vid varje paus. Själva inspelningen ändras aldrig. Inte för det du tittade på privat.",
   "rec_comskip_found": "comskip hittades: {path}",
-  "rec_comskip_missing": "comskip är inte installerat på den här datorn. dopeIPTV laddar aldrig ner det: installera det från systemets paket eller comskip.org och öppna sedan Inställningar igen."
+  "rec_comskip_missing": "comskip är inte installerat på den här datorn. dopeIPTV laddar aldrig ner det: installera det från systemets paket eller comskip.org och öppna sedan Inställningar igen.",
+  "rec_wake_setting": "Väck datorn för inspelningar",
+  "rec_wake_hint": "Några minuter före nästa schemalagda inspelning vaknar datorn ur viloläge för att spela in den. dopeIPTV - eller dopeiptv --server - måste fortfarande vara igång, eller starta med datorn. Den väcker bara datorn: inget stängs någonsin av av den.",
+  "rec_wake_ready": "Klart: väcker datorn via {how}.",
+  "rec_wake_at": "Nästa väckning: {time}.",
+  "rec_wake_checking": "Kontrollerar vad den här datorn tillåter …",
+  "rec_wake_no_macos": "Inte tillgängligt på macOS ännu.",
+  "rec_wake_no_flatpak": "Inte tillgängligt i Flatpak: dess sandlåda kan inte ställa in en väckning.",
+  "rec_wake_no_linux": "Den här datorn låter inte dopeIPTV ställa in en väckning utan lösenord, och dopeIPTV ber aldrig om något. En administratör kan tillåta det en gång: ge ditt konto läsrätt till /dev/rtc0 med en udev-regel - docs/FEATURES.md, ”Wake the computer for recordings”, berättar hur.",
+  "rec_wake_timers_off": "Windows har ”Tillåt aktiveringstimers” avstängt i energialternativen, så datorn vaknar inte. dopeIPTV läser bara den inställningen; slå på den där för att använda detta.",
+  "rec_wake_timers_battery": "På batteri har Windows ”Tillåt aktiveringstimers” avstängt: datorn vaknar bara när den är ansluten. dopeIPTV läser bara den inställningen.",
+  "rec_wake_failed": "Den senaste väckningen kunde inte ställas in - loggen säger varför."
 }

@@ -167,6 +167,8 @@ files = [
     "dopeiptv/core/rec_priority.py",
     "dopeiptv/core/rec_retention.py",
     "dopeiptv/core/comskip.py",
+    "dopeiptv/core/rec_wake.py",
+    "dopeiptv/core/wake_timer.py",
     "dopeiptv/core/rec_claims.py",
     "dopeiptv/core/rec_close.py",
     "dopeiptv/core/standby.py",

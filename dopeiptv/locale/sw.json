@@ -3790,5 +3790,16 @@
   "rec_comskip_setting": "Tafuta matangazo kwenye rekodi",
   "rec_comskip_hint": "Rekodi ikishaisha (na kuhifadhiwa kama MP4), comskip inaitafuta mapumziko ya matangazo, polepole na chinichini; ukiicheza kisha unapewa Ruka tangazo kwenye kila pumziko. Rekodi yenyewe haibadilishwi kamwe. Si kwa ulichotazama kwa faragha.",
   "rec_comskip_found": "comskip imepatikana: {path}",
-  "rec_comskip_missing": "comskip haijasakinishwa kwenye kompyuta hii. dopeIPTV haiipakui kamwe: isakinishe kutoka kwa vifurushi vya mfumo wako au comskip.org, kisha fungua Mipangilio tena."
+  "rec_comskip_missing": "comskip haijasakinishwa kwenye kompyuta hii. dopeIPTV haiipakui kamwe: isakinishe kutoka kwa vifurushi vya mfumo wako au comskip.org, kisha fungua Mipangilio tena.",
+  "rec_wake_setting": "Amsha kompyuta kwa ajili ya rekodi",
+  "rec_wake_hint": "Dakika chache kabla ya rekodi inayofuata iliyoratibiwa, kompyuta huamka kutoka usingizini kuirekodi. dopeIPTV - au dopeiptv --server - lazima iwe bado inaendeshwa, au ianze pamoja na kompyuta. Inaamsha kompyuta tu: haizimi kitu chochote kamwe.",
+  "rec_wake_ready": "Tayari: inaamsha kompyuta kupitia {how}.",
+  "rec_wake_at": "Kuamsha kunakofuata: {time}.",
+  "rec_wake_checking": "Inaangalia kile kompyuta hii inaruhusu…",
+  "rec_wake_no_macos": "Bado haipatikani kwenye macOS.",
+  "rec_wake_no_flatpak": "Haipatikani kwenye Flatpak: sanduku lake la usalama haliwezi kuweka muda wa kuamsha.",
+  "rec_wake_no_linux": "Kompyuta hii hairuhusu dopeIPTV kuweka muda wa kuamsha bila nenosiri, na dopeIPTV haiombi nenosiri kamwe. Msimamizi anaweza kuruhusu mara moja: ipe akaunti yako ruhusa ya kusoma /dev/rtc0 kwa kanuni ya udev - docs/FEATURES.md, \"Wake the computer for recordings\", inaeleza jinsi.",
+  "rec_wake_timers_off": "Windows imezima \"Ruhusu vipima muda vya kuamsha\" kwenye chaguo zake za nishati, kwa hiyo kompyuta haitaamka. dopeIPTV inasoma mpangilio huo tu; uwashe huko ili utumie hiki.",
+  "rec_wake_timers_battery": "Ikitumia betri, Windows imezima \"Ruhusu vipima muda vya kuamsha\": kompyuta huamka tu ikiwa imechomekwa. dopeIPTV inasoma mpangilio huo tu.",
+  "rec_wake_failed": "Kuamsha kwa mwisho hakukuweza kuwekwa - kumbukumbu inaeleza sababu."
 }

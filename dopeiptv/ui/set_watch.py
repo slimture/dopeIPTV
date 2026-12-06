@@ -497,6 +497,73 @@ def build_multiview(ctx: SettingsContext) -> None:
     ctx.page_commits["multiview"] = commit_multiview
 
 
+#: How the computer is woken, by the system's own names (core/wake_timer.py).
+_WAKE_HOW = {"windows": "Task Scheduler", "rtcwake": "rtcwake", "systemd": "systemd"}
+
+
+def _wake_card(win, d, c):
+    """Recording's "Wake the computer for recordings" (core/rec_wake.py):
+    the switch, and under it what this computer allows - looked at off the
+    window's thread (core/wake_timer.check runs the system's tools) - and
+    when it wakes next. Returns the switch."""
+    from ..core import rec_wake
+    from .qt_i18n import format_when
+    nowhere = rec_wake.available()
+    box = c.toggle(tr("rec_wake_setting"), rec_wake.enabled(win.settings), tr("rec_wake_hint"))
+    # Where it cannot be: only turned off.
+    box.setEnabled(not nowhere or box.isChecked())
+    note = c.note(tr("rec_wake_checking"))
+    note.setWordWrap(True)
+    seen: list = [None]
+
+    def words() -> str:
+        if nowhere:
+            return tr("rec_wake_no_macos" if nowhere == rec_wake.MACOS else "rec_wake_no_flatpak")
+        check = seen[0]
+        if check is None:
+            return tr("rec_wake_checking")
+        if not check.how:
+            return tr("rec_wake_no_linux")
+        parts = [tr("rec_wake_ready", how=_WAKE_HOW.get(check.how, check.how))]
+        if check.timers_off == "ac":
+            parts.append(tr("rec_wake_timers_off"))
+        elif check.timers_off == "dc":
+            parts.append(tr("rec_wake_timers_battery"))
+        if box.isChecked() and win.rec.wake_error():
+            parts.append(tr("rec_wake_failed"))
+        nxt = win.rec.wake_next() if box.isChecked() else None
+        if nxt is not None:
+            parts.append(tr("rec_wake_at", time=format_when(nxt.at)))
+        return "\n".join(parts)
+
+    def say() -> None:
+        if not sip.isdeleted(note):
+            note.setText(words())
+
+    def checked(c_) -> None:
+        seen[0] = c_
+        say()
+
+    def failed(_err=None) -> None:
+        from ..core.wake_timer import Check, NOT_ALLOWED
+        checked(Check(why=NOT_ALLOWED))
+
+    if not nowhere:
+        run_async(win.pool, win.rec.wake_check, checked, failed)
+    box.toggled.connect(lambda _on: say())
+    win.rec.wake_changed.connect(say)
+    d.destroyed.connect(lambda *_: _let_go(win.rec.wake_changed, say))
+    say()
+    return box
+
+
+def _let_go(signal, slot) -> None:
+    try:
+        signal.disconnect(slot)
+    except (TypeError, RuntimeError):
+        pass
+
+
 def build_recording(ctx: SettingsContext) -> None:
     """Recording: the folder and MP4, the size limits, the downloads (their
     folder and space), the padding, the series recordings (an Enigma2 box's
@@ -714,6 +781,7 @@ def build_recording(ctx: SettingsContext) -> None:
     rule_list.currentRowChanged.connect(lambda _row: rules_sync())
     rules_sync()
     box_rules.load()
+    wake_box = _wake_card(win, d, rec.card())
     rk, rexe = win.rec.recorder()
     c = rec.card()
     c.note(tr("rec_recorder_found", kind=rk, path=rexe) if rexe
@@ -727,6 +795,10 @@ def build_recording(ctx: SettingsContext) -> None:
             put(rec_mp4.SUBS_SETTING, flag(keep_subs_box))
         if comskip_box.isChecked() != comskip.enabled(win.settings):
             put(comskip.SETTING, flag(comskip_box))
+        from ..core import rec_wake
+        if wake_box.isChecked() != rec_wake.enabled(win.settings):
+            put(rec_wake.SETTING, flag(wake_box))
+            win.rec.wake_settle()       # set, or taken away, as it says now
         # A size left as it was keeps its stored spelling ("2.5" TB).
         if rec_max_box.value() != rec_max_mb:
             val, unit = mb_value(rec_max_box.value())

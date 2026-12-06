@@ -538,6 +538,11 @@ class RecordingManager(QObject):
     files_removed = pyqtSignal(list)
     # (from the retention's thread) the rule, the files it deleted.
     _retained = pyqtSignal(str, list)
+    # (from the wake's thread) how it was set, when ("" and 0: taken away),
+    # why not ("" once done).
+    _woke = pyqtSignal(str, float, str)
+    #: The wake moved or failed (the Settings row says it again).
+    wake_changed = pyqtSignal()
     # (from the thread that asked) job id, its address ("" for none), why not.
     _address_in = pyqtSignal(str, str, str)
     # (from a remux's thread) the .ts, the file it is now, why not an MP4
@@ -647,6 +652,14 @@ class RecordingManager(QObject):
         self._carried: list[str] = []
         self._remuxed.connect(self._remux_done, Qt.ConnectionType.QueuedConnection)
         self._retained.connect(self._retained_in, Qt.ConnectionType.QueuedConnection)
+        # The wake before the next recording (core/rec_wake.py), moved a
+        # moment after the jobs change - never a timer while nothing does.
+        self._wake_timer: QTimer | None = None
+        self._wake_busy = False
+        self._wake_again = False
+        self._wake_last_why = ""
+        self._woke.connect(self._wake_done, Qt.ConnectionType.QueuedConnection)
+        self.jobs_changed.connect(self._wake_soon)
         if claims is not None:
             self._share_start()
         if rec_mp4.Journal(settings).items():
@@ -1815,6 +1828,125 @@ class RecordingManager(QObject):
                 # Counted while it runs: the power off when done waits for it.
                 self._post_procs = [*getattr(self, "_post_procs", []), (time.monotonic(), proc)]
 
+    # -- waking the computer before a recording (core/rec_wake.py) -----------------------------
+
+    #: How long after the jobs changed the wake is looked at again.
+    WAKE_SETTLE_MS = 3000
+
+    def _wake_soon(self) -> None:
+        if self._shut:
+            return
+        t = self._wake_timer
+        if t is None:
+            t = self._wake_timer = QTimer(self)
+            t.setSingleShot(True)
+            t.setInterval(self.WAKE_SETTLE_MS)
+            t.timeout.connect(self.wake_settle)
+        t.start()
+
+    def _wake_allowed(self, j: dict) -> bool:
+        """Whether recording *j* may wake the computer: always - but while
+        offline mode is on, only one of a source at home (its address said
+        so; one asked for as it starts is not known: none)."""
+        from . import offline
+        if not offline.on():
+            return True
+        url = str(j.get("url") or "")
+        return bool(url) and not offline.stream_refusal(url)
+
+    def wake_next(self) -> Any:
+        """When the computer is to wake now (core/rec_wake.Wake), None for
+        not at all: the setting off, nowhere to, nothing to come."""
+        from . import rec_wake
+        if not rec_wake.enabled(self.settings) or rec_wake.available():
+            return None
+        return rec_wake.next_wake(self.jobs, time.time(), allowed=self._wake_allowed)
+
+    def wake_kept(self) -> tuple[str, float] | None:
+        from . import rec_wake
+        return rec_wake.kept(self.settings.value(rec_wake.KEPT_KEY, ""))
+
+    def wake_error(self) -> str:
+        """Why the last wake could not be set ("" - it was, or none tried)."""
+        return self._wake_last_why
+
+    def wake_settle(self) -> None:
+        """(window's thread) The wake set as the jobs say now: set for the
+        next recording, moved, or taken away - off this thread, one change
+        at a time, only when it moved (rec_wake.moved). The server leaves
+        it to a window that runs."""
+        from . import rec_wake
+        if self._shut or self._deferring():
+            return
+        if self._wake_busy:
+            self._wake_again = True
+            return
+        want = self.wake_next()
+        have = self.wake_kept()
+        at = want.at if want is not None else None
+        if not rec_wake.moved(have[1] if have else None, at):
+            return
+        self._wake_busy = True
+        threading.Thread(target=self._wake_work, args=(at, have), name="rec-wake",
+                         daemon=True).start()
+
+    def _wake_work(self, at: float | None, have: tuple[str, float] | None) -> None:
+        """(a thread of its own) The system told; handed back."""
+        from . import wake_timer
+        how, why = "", ""
+        try:
+            if at is None:
+                why = wake_timer.clear(have[0], have[1]) if have else ""
+                at = 0.0
+            else:
+                how = self.wake_check().how
+                if not how:
+                    why = "this computer does not let dopeIPTV set a wake-up"
+                else:
+                    if have and have[0] != how:
+                        wake_timer.clear(have[0], have[1])
+                    why = wake_timer.set_wake(how, at)
+        except Exception as e:          # never out of the thread
+            why = f"{type(e).__name__}: {e}"
+        try:
+            self._woke.emit(how, float(at or 0.0), why)
+        except RuntimeError:            # the app closed meanwhile
+            pass
+
+    #: How long what the computer allows is taken as known.
+    WAKE_CHECK_S = 600.0
+
+    def wake_check(self) -> Any:
+        """(off the window's thread: it may run programs) What this computer
+        allows (core/wake_timer.check), looked at again after WAKE_CHECK_S."""
+        from . import wake_timer
+        got = getattr(self, "_wake_checked", None)
+        if got is not None and time.monotonic() - got[0] < self.WAKE_CHECK_S:
+            return got[1]
+        c = wake_timer.check()
+        self._wake_checked = (time.monotonic(), c)
+        return c
+
+    def _wake_done(self, how: str, at: float, why: str) -> None:
+        """(window's thread) What the system said, kept and logged."""
+        from . import rec_wake, wake_timer
+        self._wake_busy = False
+        self._wake_last_why = why
+        if why:
+            log.warning("record: the wake before the next recording not %s - %s",
+                        "taken away" if not at else "set", why)
+        elif at:
+            self.settings.setValue(rec_wake.KEPT_KEY, wake_timer.kept_value(how, at))
+            log.info("record: the computer wakes at %s for the next recording (%s)",
+                     _clock(at), how)
+        else:
+            self.settings.remove(rec_wake.KEPT_KEY)
+            log.info("record: the wake before a recording taken away - none to come")
+        self.wake_changed.emit()
+        if self._wake_again:
+            self._wake_again = False
+            self.wake_settle()
+
     # -- the adverts in a recording (core/comskip.py) -------------------------------------------
 
     @staticmethod
@@ -2891,6 +3023,8 @@ class RecordingManager(QObject):
         ends as before."""
         self._shut = True
         self._timer.stop()
+        if self._wake_timer is not None:
+            self._wake_timer.stop()     # what is set stays: the next start moves it
         self._ended_on_quit = [j for j in self.jobs if j["status"] == "recording"]
         # MP4s being written are ended: each keeps its .ts and is done at
         # the next start (rec_mp4's journal), as is any due from now on.

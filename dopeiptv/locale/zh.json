@@ -3790,5 +3790,16 @@
   "rec_comskip_setting": "找出录像中的广告",
   "rec_comskip_hint": "录像结束（并保存为 MP4）后，comskip 会在后台慢慢查找其中的广告时段；播放时每段广告都会提供“跳过广告”。录像本身绝不会被修改。不用于你私密观看的内容。",
   "rec_comskip_found": "已找到 comskip：{path}",
-  "rec_comskip_missing": "此电脑未安装 comskip。dopeIPTV 绝不会下载它：请从系统的软件包或 comskip.org 安装，然后重新打开设置。"
+  "rec_comskip_missing": "此电脑未安装 comskip。dopeIPTV 绝不会下载它：请从系统的软件包或 comskip.org 安装，然后重新打开设置。",
+  "rec_wake_setting": "为录制唤醒电脑",
+  "rec_wake_hint": "在下一个预定录制开始前几分钟，电脑会从睡眠中唤醒以录制它。dopeIPTV（或 dopeiptv --server）必须仍在运行，或随电脑启动。它只唤醒电脑：绝不会关闭任何东西。",
+  "rec_wake_ready": "就绪：通过 {how} 唤醒电脑。",
+  "rec_wake_at": "下次唤醒：{time}。",
+  "rec_wake_checking": "正在查看此电脑允许的操作…",
+  "rec_wake_no_macos": "macOS 上暂不可用。",
+  "rec_wake_no_flatpak": "Flatpak 版不可用：其沙盒无法设置唤醒。",
+  "rec_wake_no_linux": "此电脑不允许 dopeIPTV 在无密码的情况下设置唤醒，而 dopeIPTV 也绝不会索要密码。管理员可以一次性允许：用一条 udev 规则让你的账户可读取 /dev/rtc0——方法见 docs/FEATURES.md 中的“Wake the computer for recordings”。",
+  "rec_wake_timers_off": "Windows 电源选项中的“允许使用唤醒定时器”已关闭，因此电脑不会被唤醒。dopeIPTV 只读取该设置；要使用此功能，请在那里打开它。",
+  "rec_wake_timers_battery": "使用电池时，Windows 的“允许使用唤醒定时器”已关闭：电脑仅在接通电源时唤醒。dopeIPTV 只读取该设置。",
+  "rec_wake_failed": "上次唤醒未能设置——原因见日志。"
 }

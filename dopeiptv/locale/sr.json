@@ -3790,5 +3790,16 @@
   "rec_comskip_setting": "Pronađi reklame u snimcima",
   "rec_comskip_hint": "Kad se snimak završi (i sačuva kao MP4), comskip u njemu polako i u pozadini traži reklamne blokove; pri reprodukciji se tada na svakom bloku nudi Preskoči reklamu. Sam snimak se nikad ne menja. Ne za ono što ste gledali privatno.",
   "rec_comskip_found": "comskip pronađen: {path}",
-  "rec_comskip_missing": "comskip nije instaliran na ovom računaru. dopeIPTV ga nikad ne preuzima: instalirajte ga iz paketa svog sistema ili sa comskip.org, pa ponovo otvorite Podešavanja."
+  "rec_comskip_missing": "comskip nije instaliran na ovom računaru. dopeIPTV ga nikad ne preuzima: instalirajte ga iz paketa svog sistema ili sa comskip.org, pa ponovo otvorite Podešavanja.",
+  "rec_wake_setting": "Probudi računar za snimanja",
+  "rec_wake_hint": "Nekoliko minuta pre sledećeg zakazanog snimanja računar se budi iz mirovanja da ga snimi. dopeIPTV - ili dopeiptv --server - mora i dalje da radi ili da se pokreće sa računarom. Samo budi računar: ništa se time nikad ne isključuje.",
+  "rec_wake_ready": "Spremno: budi računar preko {how}.",
+  "rec_wake_at": "Sledeće buđenje: {time}.",
+  "rec_wake_checking": "Proverava se šta ovaj računar dozvoljava…",
+  "rec_wake_no_macos": "Još nije dostupno na macOS-u.",
+  "rec_wake_no_flatpak": "Nije dostupno u Flatpaku: njegov sandbox ne može da podesi buđenje.",
+  "rec_wake_no_linux": "Ovaj računar ne dozvoljava dopeIPTV-u da podesi buđenje bez lozinke, a dopeIPTV je nikad ne traži. Administrator to može jednom da dozvoli: udev pravilom da vašem nalogu pravo čitanja /dev/rtc0 - docs/FEATURES.md, „Wake the computer for recordings”, kaže kako.",
+  "rec_wake_timers_off": "Windows u opcijama napajanja ima isključeno „Dozvoli tajmere za buđenje”, pa se računar neće probuditi. dopeIPTV to podešavanje samo čita; uključite ga tamo da biste ovo koristili.",
+  "rec_wake_timers_battery": "Na bateriji Windows ima isključeno „Dozvoli tajmere za buđenje”: računar se budi samo kad je priključen. dopeIPTV to podešavanje samo čita.",
+  "rec_wake_failed": "Poslednje buđenje nije moglo da se podesi - dnevnik kaže zašto."
 }

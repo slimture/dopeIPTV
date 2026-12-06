@@ -3790,5 +3790,16 @@
   "rec_comskip_setting": "Trouver les pubs dans les enregistrements",
   "rec_comskip_hint": "Une fois un enregistrement terminé (et enregistré en MP4), comskip y cherche les coupures pub, lentement et en arrière-plan ; à la lecture, « Passer la pub » est alors proposé à chaque coupure. L'enregistrement lui-même n'est jamais modifié. Pas pour ce que vous avez regardé en privé.",
   "rec_comskip_found": "comskip trouvé : {path}",
-  "rec_comskip_missing": "comskip n'est pas installé sur cet ordinateur. dopeIPTV ne le télécharge jamais : installez-le depuis les paquets de votre système ou comskip.org, puis rouvrez les Réglages."
+  "rec_comskip_missing": "comskip n'est pas installé sur cet ordinateur. dopeIPTV ne le télécharge jamais : installez-le depuis les paquets de votre système ou comskip.org, puis rouvrez les Réglages.",
+  "rec_wake_setting": "Réveiller l'ordinateur pour les enregistrements",
+  "rec_wake_hint": "Quelques minutes avant le prochain enregistrement programmé, l'ordinateur sort de veille pour l'enregistrer. dopeIPTV - ou dopeiptv --server - doit toujours tourner, ou démarrer avec l'ordinateur. Il ne fait que réveiller l'ordinateur : rien n'est jamais éteint par lui.",
+  "rec_wake_ready": "Prêt : réveille l'ordinateur via {how}.",
+  "rec_wake_at": "Prochain réveil : {time}.",
+  "rec_wake_checking": "Vérification de ce que cet ordinateur permet…",
+  "rec_wake_no_macos": "Pas encore disponible sur macOS.",
+  "rec_wake_no_flatpak": "Pas disponible dans le Flatpak : son bac à sable ne peut pas programmer de réveil.",
+  "rec_wake_no_linux": "Cet ordinateur ne laisse pas dopeIPTV programmer un réveil sans mot de passe, et dopeIPTV n'en demande jamais. Un administrateur peut l'autoriser une fois : donner à votre compte l'accès en lecture à /dev/rtc0 par une règle udev - docs/FEATURES.md, « Wake the computer for recordings », explique comment.",
+  "rec_wake_timers_off": "Windows a « Autoriser les minuteurs de sortie de veille » désactivé dans ses options d'alimentation : l'ordinateur ne se réveillera pas. dopeIPTV ne fait que lire ce réglage ; activez-le là-bas pour utiliser ceci.",
+  "rec_wake_timers_battery": "Sur batterie, Windows a « Autoriser les minuteurs de sortie de veille » désactivé : l'ordinateur ne se réveille que branché. dopeIPTV ne fait que lire ce réglage.",
+  "rec_wake_failed": "Le dernier réveil n'a pas pu être programmé - le journal dit pourquoi."
 }

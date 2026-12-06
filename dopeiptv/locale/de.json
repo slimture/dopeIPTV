@@ -3790,5 +3790,16 @@
   "rec_comskip_setting": "Werbung in Aufnahmen finden",
   "rec_comskip_hint": "Ist eine Aufnahme beendet (und als MP4 gespeichert), sucht comskip langsam im Hintergrund nach Werbepausen; beim Abspielen gibt es dann an jeder Pause „Werbung überspringen“. Die Aufnahme selbst wird nie verändert. Nicht für privat Angesehenes.",
   "rec_comskip_found": "comskip gefunden: {path}",
-  "rec_comskip_missing": "comskip ist auf diesem Computer nicht installiert. dopeIPTV lädt es nie herunter: Installiere es aus den Paketen deines Systems oder von comskip.org und öffne dann die Einstellungen erneut."
+  "rec_comskip_missing": "comskip ist auf diesem Computer nicht installiert. dopeIPTV lädt es nie herunter: Installiere es aus den Paketen deines Systems oder von comskip.org und öffne dann die Einstellungen erneut.",
+  "rec_wake_setting": "Computer für Aufnahmen aufwecken",
+  "rec_wake_hint": "Ein paar Minuten vor der nächsten geplanten Aufnahme wacht der Computer aus dem Ruhezustand auf, um sie aufzunehmen. dopeIPTV - oder dopeiptv --server - muss dabei noch laufen oder mit dem Computer starten. Es weckt den Computer nur: Ausgeschaltet wird dadurch nie etwas.",
+  "rec_wake_ready": "Bereit: weckt den Computer über {how}.",
+  "rec_wake_at": "Nächstes Aufwecken: {time}.",
+  "rec_wake_checking": "Es wird geprüft, was dieser Computer erlaubt …",
+  "rec_wake_no_macos": "Unter macOS noch nicht verfügbar.",
+  "rec_wake_no_flatpak": "Im Flatpak nicht verfügbar: Seine Sandbox kann kein Aufwecken stellen.",
+  "rec_wake_no_linux": "Dieser Computer lässt dopeIPTV ohne Passwort kein Aufwecken stellen, und dopeIPTV fragt nie nach einem. Ein Administrator kann es einmalig erlauben: deinem Konto mit einer udev-Regel Lesezugriff auf /dev/rtc0 geben - docs/FEATURES.md, „Wake the computer for recordings“, sagt wie.",
+  "rec_wake_timers_off": "In den Energieoptionen von Windows ist „Zeitgeber zur Aktivierung zulassen“ aus, also wacht der Computer nicht auf. dopeIPTV liest diese Einstellung nur; schalte sie dort ein, um dies zu nutzen.",
+  "rec_wake_timers_battery": "Im Akkubetrieb ist bei Windows „Zeitgeber zur Aktivierung zulassen“ aus: Der Computer wacht nur am Netz auf. dopeIPTV liest diese Einstellung nur.",
+  "rec_wake_failed": "Das letzte Aufwecken konnte nicht gestellt werden - das Protokoll sagt, warum."
 }

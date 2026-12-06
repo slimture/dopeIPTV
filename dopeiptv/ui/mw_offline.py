@@ -293,6 +293,10 @@ class _OfflineMixin:
         self._off_show()
         if was != on:
             self._off_say(on)
+            rec = getattr(self, "rec", None)
+            if rec is not None:
+                # Offline, only a recording at home wakes the computer.
+                rec.wake_settle()
 
     def _off_say(self, on: bool) -> None:
         """A passing note, never a message or a question."""

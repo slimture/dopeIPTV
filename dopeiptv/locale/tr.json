@@ -3790,5 +3790,16 @@
   "rec_comskip_setting": "Kayıtlardaki reklamları bul",
   "rec_comskip_hint": "Bir kayıt bitince (ve MP4 olarak kaydedilince) comskip içinde yavaşça ve arka planda reklam aralarını arar; oynatırken her arada Reklamı atla sunulur. Kaydın kendisi asla değiştirilmez. Gizli izlediğiniz şeyler için değil.",
   "rec_comskip_found": "comskip bulundu: {path}",
-  "rec_comskip_missing": "Bu bilgisayarda comskip kurulu değil. dopeIPTV onu asla indirmez: sisteminizin paketlerinden veya comskip.org'dan kurun, sonra Ayarlar'ı yeniden açın."
+  "rec_comskip_missing": "Bu bilgisayarda comskip kurulu değil. dopeIPTV onu asla indirmez: sisteminizin paketlerinden veya comskip.org'dan kurun, sonra Ayarlar'ı yeniden açın.",
+  "rec_wake_setting": "Kayıtlar için bilgisayarı uyandır",
+  "rec_wake_hint": "Bir sonraki zamanlanmış kayıttan birkaç dakika önce bilgisayar onu kaydetmek için uykudan uyanır. dopeIPTV - ya da dopeiptv --server - hâlâ çalışıyor olmalı veya bilgisayarla birlikte başlamalıdır. Yalnızca bilgisayarı uyandırır: hiçbir şeyi asla kapatmaz.",
+  "rec_wake_ready": "Hazır: bilgisayarı {how} ile uyandırır.",
+  "rec_wake_at": "Sonraki uyandırma: {time}.",
+  "rec_wake_checking": "Bu bilgisayarın neye izin verdiğine bakılıyor…",
+  "rec_wake_no_macos": "macOS'ta henüz kullanılamıyor.",
+  "rec_wake_no_flatpak": "Flatpak'te kullanılamaz: korumalı alanı bir uyandırma ayarlayamaz.",
+  "rec_wake_no_linux": "Bu bilgisayar dopeIPTV'nin parolasız bir uyandırma ayarlamasına izin vermiyor ve dopeIPTV asla parola sormaz. Bir yönetici buna bir kez izin verebilir: bir udev kuralıyla hesabınıza /dev/rtc0 için okuma izni verin - nasıl yapılacağı docs/FEATURES.md'de, \"Wake the computer for recordings\" altında.",
+  "rec_wake_timers_off": "Windows güç seçeneklerinde \"Uyandırma zamanlayıcılarına izin ver\" kapalı, bu yüzden bilgisayar uyanmayacak. dopeIPTV bu ayarı yalnızca okur; bunu kullanmak için orada açın.",
+  "rec_wake_timers_battery": "Pilde Windows'ta \"Uyandırma zamanlayıcılarına izin ver\" kapalı: bilgisayar yalnızca prize takılıyken uyanır. dopeIPTV bu ayarı yalnızca okur.",
+  "rec_wake_failed": "Son uyandırma ayarlanamadı - nedeni günlükte."
 }

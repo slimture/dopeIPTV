@@ -439,6 +439,9 @@ SETTINGS_DENY = frozenset({
     "watch_later_order", "mitt_folder_order",
     # The sound output chosen: another computer has other devices.
     "audio_device",
+    # Whether this computer wakes itself for a recording, and the wake it
+    # set (core/rec_wake.py).
+    "rec_wake", "rec_wake_set",
     # The home server's API: its id and paired devices are that computer's
     # alone (named here as well as under "nerd_", which may change).
     "nerd_server_id", "nerd_server_devices",

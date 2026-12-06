@@ -3790,5 +3790,16 @@
   "rec_comskip_setting": "録画のCMを見つける",
   "rec_comskip_hint": "録画が終わると（MP4として保存されたら）、comskip がバックグラウンドでゆっくりCMを探します。再生するとCMごとに「CMをスキップ」が表示されます。録画そのものは変更されません。プライベートに視聴したものは対象外です。",
   "rec_comskip_found": "comskip が見つかりました: {path}",
-  "rec_comskip_missing": "このコンピューターには comskip がインストールされていません。dopeIPTV がダウンロードすることはありません。システムのパッケージか comskip.org からインストールし、設定を開き直してください。"
+  "rec_comskip_missing": "このコンピューターには comskip がインストールされていません。dopeIPTV がダウンロードすることはありません。システムのパッケージか comskip.org からインストールし、設定を開き直してください。",
+  "rec_wake_setting": "録画のためにコンピューターをスリープ解除",
+  "rec_wake_hint": "次の予約録画の数分前に、録画のためにコンピューターがスリープから復帰します。dopeIPTV（または dopeiptv --server）が起動したままか、コンピューターと一緒に起動する必要があります。コンピューターを起こすだけで、何かの電源を切ることはありません。",
+  "rec_wake_ready": "準備完了: {how} でコンピューターを起こします。",
+  "rec_wake_at": "次のスリープ解除: {time}",
+  "rec_wake_checking": "このコンピューターで何ができるか確認しています…",
+  "rec_wake_no_macos": "macOS ではまだ使用できません。",
+  "rec_wake_no_flatpak": "Flatpak では使用できません。サンドボックスからスリープ解除を設定できないためです。",
+  "rec_wake_no_linux": "このコンピューターでは、パスワードなしで dopeIPTV がスリープ解除を設定することはできず、dopeIPTV がパスワードを尋ねることもありません。管理者が一度だけ許可できます。udev ルールでアカウントに /dev/rtc0 の読み取り権限を与えます。方法は docs/FEATURES.md の「Wake the computer for recordings」にあります。",
+  "rec_wake_timers_off": "Windows の電源オプションで「スリープ解除タイマーの許可」がオフのため、コンピューターは復帰しません。dopeIPTV はこの設定を読むだけです。使うにはそちらでオンにしてください。",
+  "rec_wake_timers_battery": "バッテリー駆動時は Windows の「スリープ解除タイマーの許可」がオフです。電源接続中だけ復帰します。dopeIPTV はこの設定を読むだけです。",
+  "rec_wake_failed": "前回のスリープ解除を設定できませんでした。理由はログにあります。"
 }

@@ -150,6 +150,9 @@ _LEFT_OUT = frozenset({
     "channel_stream_info",
     # Recordings of this computer still to be saved as MP4 (its own paths).
     "rec_mp4_pending",
+    # Whether this computer wakes itself for a recording, and the wake it
+    # set (core/rec_wake.py): its own power, never another's.
+    "rec_wake", "rec_wake_set",
     # When this computer's own copy of yt-dlp was last compared with the
     # newest release.
     "ytdlp_checked",

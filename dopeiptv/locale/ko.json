@@ -3790,5 +3790,16 @@
   "rec_comskip_setting": "녹화에서 광고 찾기",
   "rec_comskip_hint": "녹화가 끝나면(그리고 MP4로 저장되면) comskip이 백그라운드에서 천천히 광고 구간을 찾습니다. 재생할 때 구간마다 '광고 건너뛰기'가 나옵니다. 녹화 자체는 절대 바뀌지 않습니다. 비공개로 본 것은 제외됩니다.",
   "rec_comskip_found": "comskip 찾음: {path}",
-  "rec_comskip_missing": "이 컴퓨터에 comskip이 설치되어 있지 않습니다. dopeIPTV는 절대 다운로드하지 않습니다. 시스템 패키지나 comskip.org에서 설치한 뒤 설정을 다시 여세요."
+  "rec_comskip_missing": "이 컴퓨터에 comskip이 설치되어 있지 않습니다. dopeIPTV는 절대 다운로드하지 않습니다. 시스템 패키지나 comskip.org에서 설치한 뒤 설정을 다시 여세요.",
+  "rec_wake_setting": "녹화를 위해 컴퓨터 깨우기",
+  "rec_wake_hint": "다음 예약 녹화 몇 분 전에 컴퓨터가 녹화를 위해 절전 상태에서 깨어납니다. dopeIPTV(또는 dopeiptv --server)가 계속 실행 중이거나 컴퓨터와 함께 시작되어야 합니다. 컴퓨터를 깨울 뿐, 무엇도 끄지 않습니다.",
+  "rec_wake_ready": "준비됨: {how}(으)로 컴퓨터를 깨웁니다.",
+  "rec_wake_at": "다음 깨우기: {time}",
+  "rec_wake_checking": "이 컴퓨터가 허용하는 것을 확인하는 중…",
+  "rec_wake_no_macos": "macOS에서는 아직 사용할 수 없습니다.",
+  "rec_wake_no_flatpak": "Flatpak에서는 사용할 수 없습니다. 샌드박스에서 깨우기를 설정할 수 없습니다.",
+  "rec_wake_no_linux": "이 컴퓨터는 비밀번호 없이 dopeIPTV가 깨우기를 설정하도록 허용하지 않으며, dopeIPTV는 절대 비밀번호를 묻지 않습니다. 관리자가 한 번 허용할 수 있습니다. udev 규칙으로 계정에 /dev/rtc0 읽기 권한을 주세요. 방법은 docs/FEATURES.md의 \"Wake the computer for recordings\"에 있습니다.",
+  "rec_wake_timers_off": "Windows 전원 옵션에서 '절전 모드 해제 타이머 허용'이 꺼져 있어 컴퓨터가 깨어나지 않습니다. dopeIPTV는 이 설정을 읽기만 합니다. 이 기능을 쓰려면 그곳에서 켜세요.",
+  "rec_wake_timers_battery": "배터리 사용 시 Windows의 '절전 모드 해제 타이머 허용'이 꺼져 있습니다. 전원이 연결된 동안에만 깨어납니다. dopeIPTV는 이 설정을 읽기만 합니다.",
+  "rec_wake_failed": "마지막 깨우기를 설정하지 못했습니다. 이유는 로그에 있습니다."
 }

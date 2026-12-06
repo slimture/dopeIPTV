@@ -3790,5 +3790,16 @@
   "rec_comskip_setting": "Trova la pubblicità nelle registrazioni",
   "rec_comskip_hint": "Finita una registrazione (e salvata come MP4), comskip vi cerca le interruzioni pubblicitarie, lentamente e in background; riproducendola viene poi offerto Salta pubblicità a ogni interruzione. La registrazione non viene mai modificata. Non per ciò che hai guardato in privato.",
   "rec_comskip_found": "comskip trovato: {path}",
-  "rec_comskip_missing": "comskip non è installato su questo computer. dopeIPTV non lo scarica mai: installalo dai pacchetti del tuo sistema o da comskip.org, poi riapri le Impostazioni."
+  "rec_comskip_missing": "comskip non è installato su questo computer. dopeIPTV non lo scarica mai: installalo dai pacchetti del tuo sistema o da comskip.org, poi riapri le Impostazioni.",
+  "rec_wake_setting": "Riattiva il computer per le registrazioni",
+  "rec_wake_hint": "Qualche minuto prima della prossima registrazione programmata il computer esce dalla sospensione per registrarla. dopeIPTV - o dopeiptv --server - deve essere ancora in esecuzione, o avviarsi con il computer. Riattiva soltanto il computer: non spegne mai nulla.",
+  "rec_wake_ready": "Pronto: riattiva il computer tramite {how}.",
+  "rec_wake_at": "Prossimo risveglio: {time}.",
+  "rec_wake_checking": "Verifica di ciò che questo computer consente…",
+  "rec_wake_no_macos": "Non ancora disponibile su macOS.",
+  "rec_wake_no_flatpak": "Non disponibile nel Flatpak: la sua sandbox non può impostare un risveglio.",
+  "rec_wake_no_linux": "Questo computer non lascia che dopeIPTV imposti un risveglio senza password, e dopeIPTV non ne chiede mai una. Un amministratore può consentirlo una volta: dare al tuo account l'accesso in lettura a /dev/rtc0 con una regola udev - docs/FEATURES.md, «Wake the computer for recordings», spiega come.",
+  "rec_wake_timers_off": "Windows ha «Consenti timer di riattivazione» disattivato nelle opzioni risparmio energia, quindi il computer non si riattiverà. dopeIPTV legge solo quell'impostazione; attivala lì per usare questa funzione.",
+  "rec_wake_timers_battery": "A batteria, Windows ha «Consenti timer di riattivazione» disattivato: il computer si riattiva solo collegato alla corrente. dopeIPTV legge solo quell'impostazione.",
+  "rec_wake_failed": "Non è stato possibile impostare l'ultimo risveglio: il registro dice perché."
 }

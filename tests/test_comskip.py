@@ -211,13 +211,18 @@ def test_a_kept_file_is_read_as_from_outside(tmp_path):
 # -- the recorder -------------------------------------------------------------------------
 
 
+@pytest.fixture(scope="module")
+def app():
+    pytest.importorskip("PyQt6.QtWidgets")
+    from PyQt6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
 @pytest.fixture
-def rec(tmp_path, monkeypatch):
-    pytest.importorskip("PyQt6.QtCore")
-    from PyQt6.QtCore import QCoreApplication, QSettings
+def rec(app, tmp_path, monkeypatch):
+    from PyQt6.QtCore import QSettings
 
     from dopeiptv.core.recording import RecordingManager
-    QCoreApplication.instance() or QCoreApplication([])
     s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
     s.setValue("recordings_dir", str(tmp_path / "rec"))
     s.setValue(comskip.SETTING, "true")

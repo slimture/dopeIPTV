@@ -101,6 +101,12 @@ has two profiles or more.
   on an Enigma2 box with AutoTimer also the box's own rules (kept on the box,
   no key here) - new, edit, on/off, preview, run now - each row saying who
   records it
+- (untitled): `rec_wake` (Wake the computer for recordings: a few minutes before the
+  next scheduled recording, off by default; Windows through Task Scheduler, Linux only
+  where allowed without a password - what this computer allows said under it, and
+  Windows' "Allow wake timers" read, never changed; not on macOS or in the Flatpak;
+  core/rec_wake.py). `rec_wake_set` (no row): the wake this computer set. Both this
+  computer's: never synced, never in a backup
 - (untitled): which recorder is used, how to record
 
 **Casting** (`casting`) - AirPlay's rows join it, and Chromecast, DLNA and

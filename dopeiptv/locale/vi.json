@@ -3790,5 +3790,16 @@
   "rec_comskip_setting": "Tìm quảng cáo trong bản ghi",
   "rec_comskip_hint": "Khi một bản ghi đã xong (và được lưu thành MP4), comskip sẽ tìm các đoạn quảng cáo trong đó, chậm rãi và chạy nền; khi phát sẽ có Bỏ qua quảng cáo ở mỗi đoạn. Bản ghi không bao giờ bị thay đổi. Không áp dụng cho những gì bạn xem riêng tư.",
   "rec_comskip_found": "Đã tìm thấy comskip: {path}",
-  "rec_comskip_missing": "comskip chưa được cài trên máy tính này. dopeIPTV không bao giờ tải nó về: hãy cài từ gói của hệ thống hoặc comskip.org, rồi mở lại Cài đặt."
+  "rec_comskip_missing": "comskip chưa được cài trên máy tính này. dopeIPTV không bao giờ tải nó về: hãy cài từ gói của hệ thống hoặc comskip.org, rồi mở lại Cài đặt.",
+  "rec_wake_setting": "Đánh thức máy tính để ghi",
+  "rec_wake_hint": "Vài phút trước bản ghi đã lên lịch tiếp theo, máy tính thức dậy từ chế độ ngủ để ghi. dopeIPTV - hoặc dopeiptv --server - phải vẫn đang chạy, hoặc khởi động cùng máy tính. Nó chỉ đánh thức máy tính: không bao giờ tắt thứ gì.",
+  "rec_wake_ready": "Sẵn sàng: đánh thức máy tính qua {how}.",
+  "rec_wake_at": "Lần đánh thức tiếp theo: {time}.",
+  "rec_wake_checking": "Đang xem máy tính này cho phép gì…",
+  "rec_wake_no_macos": "Chưa có trên macOS.",
+  "rec_wake_no_flatpak": "Không có trong bản Flatpak: hộp cát của nó không thể đặt giờ đánh thức.",
+  "rec_wake_no_linux": "Máy tính này không cho dopeIPTV đặt giờ đánh thức mà không có mật khẩu, và dopeIPTV không bao giờ hỏi mật khẩu. Quản trị viên có thể cho phép một lần: cấp cho tài khoản của bạn quyền đọc /dev/rtc0 bằng một quy tắc udev - docs/FEATURES.md, mục \"Wake the computer for recordings\", hướng dẫn cách làm.",
+  "rec_wake_timers_off": "Windows đang tắt \"Cho phép bộ hẹn giờ đánh thức\" trong tùy chọn nguồn, nên máy tính sẽ không thức dậy. dopeIPTV chỉ đọc cài đặt đó; hãy bật nó ở đó để dùng tính năng này.",
+  "rec_wake_timers_battery": "Khi dùng pin, Windows đang tắt \"Cho phép bộ hẹn giờ đánh thức\": máy tính chỉ thức dậy khi cắm sạc. dopeIPTV chỉ đọc cài đặt đó.",
+  "rec_wake_failed": "Không đặt được lần đánh thức gần nhất - nhật ký ghi lý do."
 }

@@ -3790,5 +3790,16 @@
   "rec_comskip_setting": "Temukan iklan dalam rekaman",
   "rec_comskip_hint": "Setelah rekaman selesai (dan disimpan sebagai MP4), comskip mencari jeda iklan di dalamnya, perlahan dan di latar belakang; saat diputar, Lewati iklan ditawarkan di setiap jeda. Rekamannya sendiri tidak pernah diubah. Tidak untuk yang Anda tonton secara pribadi.",
   "rec_comskip_found": "comskip ditemukan: {path}",
-  "rec_comskip_missing": "comskip tidak terpasang di komputer ini. dopeIPTV tidak pernah mengunduhnya: pasang dari paket sistem Anda atau comskip.org, lalu buka Pengaturan lagi."
+  "rec_comskip_missing": "comskip tidak terpasang di komputer ini. dopeIPTV tidak pernah mengunduhnya: pasang dari paket sistem Anda atau comskip.org, lalu buka Pengaturan lagi.",
+  "rec_wake_setting": "Bangunkan komputer untuk rekaman",
+  "rec_wake_hint": "Beberapa menit sebelum rekaman terjadwal berikutnya, komputer bangun dari tidur untuk merekamnya. dopeIPTV - atau dopeiptv --server - harus tetap berjalan, atau mulai bersama komputer. Ini hanya membangunkan komputer: tidak pernah mematikan apa pun.",
+  "rec_wake_ready": "Siap: membangunkan komputer melalui {how}.",
+  "rec_wake_at": "Bangun berikutnya: {time}.",
+  "rec_wake_checking": "Memeriksa apa yang diizinkan komputer ini…",
+  "rec_wake_no_macos": "Belum tersedia di macOS.",
+  "rec_wake_no_flatpak": "Tidak tersedia di Flatpak: sandbox-nya tidak bisa mengatur waktu bangun.",
+  "rec_wake_no_linux": "Komputer ini tidak mengizinkan dopeIPTV mengatur waktu bangun tanpa kata sandi, dan dopeIPTV tidak pernah memintanya. Administrator bisa mengizinkannya sekali: beri akun Anda akses baca ke /dev/rtc0 dengan aturan udev - docs/FEATURES.md, \"Wake the computer for recordings\", menjelaskan caranya.",
+  "rec_wake_timers_off": "Windows mematikan \"Izinkan timer bangun\" di opsi dayanya, jadi komputer tidak akan bangun. dopeIPTV hanya membaca pengaturan itu; nyalakan di sana untuk memakai ini.",
+  "rec_wake_timers_battery": "Saat memakai baterai, Windows mematikan \"Izinkan timer bangun\": komputer hanya bangun saat dicolokkan. dopeIPTV hanya membaca pengaturan itu.",
+  "rec_wake_failed": "Waktu bangun terakhir tidak bisa diatur - log menjelaskan alasannya."
 }

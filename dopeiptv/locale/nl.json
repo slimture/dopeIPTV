@@ -3790,5 +3790,16 @@
   "rec_comskip_setting": "Reclame in opnames vinden",
   "rec_comskip_hint": "Zodra een opname klaar is (en als MP4 bewaard), zoekt comskip er langzaam op de achtergrond naar reclameblokken; bij het afspelen wordt dan bij elk blok Reclame overslaan aangeboden. De opname zelf wordt nooit gewijzigd. Niet voor wat je privé keek.",
   "rec_comskip_found": "comskip gevonden: {path}",
-  "rec_comskip_missing": "comskip is niet geïnstalleerd op deze computer. dopeIPTV downloadt het nooit: installeer het uit de pakketten van je systeem of van comskip.org en open daarna Instellingen opnieuw."
+  "rec_comskip_missing": "comskip is niet geïnstalleerd op deze computer. dopeIPTV downloadt het nooit: installeer het uit de pakketten van je systeem of van comskip.org en open daarna Instellingen opnieuw.",
+  "rec_wake_setting": "De computer wekken voor opnames",
+  "rec_wake_hint": "Een paar minuten voor de volgende geplande opname ontwaakt de computer uit de slaapstand om die op te nemen. dopeIPTV - of dopeiptv --server - moet dan nog draaien, of met de computer starten. Het wekt de computer alleen: er wordt nooit iets door uitgezet.",
+  "rec_wake_ready": "Klaar: wekt de computer via {how}.",
+  "rec_wake_at": "Volgende keer wekken: {time}.",
+  "rec_wake_checking": "Nagaan wat deze computer toestaat…",
+  "rec_wake_no_macos": "Nog niet beschikbaar op macOS.",
+  "rec_wake_no_flatpak": "Niet beschikbaar in de Flatpak: de sandbox kan geen wektijd instellen.",
+  "rec_wake_no_linux": "Deze computer laat dopeIPTV geen wektijd instellen zonder wachtwoord, en dopeIPTV vraagt er nooit om. Een beheerder kan het eenmalig toestaan: geef je account met een udev-regel leestoegang tot /dev/rtc0 - docs/FEATURES.md, ‘Wake the computer for recordings’, legt uit hoe.",
+  "rec_wake_timers_off": "Windows heeft ‘Wektimers toestaan’ uitgeschakeld in de energiebeheeropties, dus de computer ontwaakt niet. dopeIPTV leest die instelling alleen; zet hem daar aan om dit te gebruiken.",
+  "rec_wake_timers_battery": "Op de accu heeft Windows ‘Wektimers toestaan’ uitgeschakeld: de computer ontwaakt alleen met de stekker erin. dopeIPTV leest die instelling alleen.",
+  "rec_wake_failed": "De laatste wektijd kon niet worden ingesteld - het logboek zegt waarom."
 }

@@ -3790,5 +3790,16 @@
   "rec_comskip_setting": "Buscar los anuncios en las grabaciones",
   "rec_comskip_hint": "Cuando termina una grabación (y se guarda como MP4), comskip busca en ella las pausas publicitarias, despacio y en segundo plano; al reproducirla se ofrece Saltar anuncio en cada pausa. La grabación nunca se modifica. No para lo que viste en privado.",
   "rec_comskip_found": "comskip encontrado: {path}",
-  "rec_comskip_missing": "comskip no está instalado en este ordenador. dopeIPTV nunca lo descarga: instálalo desde los paquetes de tu sistema o desde comskip.org y vuelve a abrir Ajustes."
+  "rec_comskip_missing": "comskip no está instalado en este ordenador. dopeIPTV nunca lo descarga: instálalo desde los paquetes de tu sistema o desde comskip.org y vuelve a abrir Ajustes.",
+  "rec_wake_setting": "Despertar el ordenador para las grabaciones",
+  "rec_wake_hint": "Unos minutos antes de la siguiente grabación programada, el ordenador sale de la suspensión para grabarla. dopeIPTV - o dopeiptv --server - debe seguir en marcha o iniciarse con el ordenador. Solo despierta el ordenador: nunca apaga nada.",
+  "rec_wake_ready": "Listo: despierta el ordenador mediante {how}.",
+  "rec_wake_at": "Próximo despertar: {time}.",
+  "rec_wake_checking": "Comprobando qué permite este ordenador…",
+  "rec_wake_no_macos": "Aún no está disponible en macOS.",
+  "rec_wake_no_flatpak": "No disponible en el Flatpak: su entorno aislado no puede programar un despertar.",
+  "rec_wake_no_linux": "Este ordenador no deja que dopeIPTV programe un despertar sin contraseña, y dopeIPTV nunca pide una. Un administrador puede permitirlo una vez: da a tu cuenta acceso de lectura a /dev/rtc0 con una regla de udev; docs/FEATURES.md, «Wake the computer for recordings», explica cómo.",
+  "rec_wake_timers_off": "Windows tiene desactivado «Permitir temporizadores de reactivación» en sus opciones de energía, así que el ordenador no se despertará. dopeIPTV solo lee ese ajuste; actívalo allí para usar esto.",
+  "rec_wake_timers_battery": "Con batería, Windows tiene desactivado «Permitir temporizadores de reactivación»: el ordenador solo se despierta enchufado. dopeIPTV solo lee ese ajuste.",
+  "rec_wake_failed": "No se pudo programar el último despertar; el registro dice por qué."
 }

@@ -3790,5 +3790,16 @@
   "rec_comskip_setting": "Encontrar os anúncios nas gravações",
   "rec_comskip_hint": "Depois de uma gravação terminar (e ser salva como MP4), o comskip procura nela os intervalos comerciais, devagar e em segundo plano; ao reproduzi-la, Pular anúncio é oferecido em cada intervalo. A gravação em si nunca é alterada. Não para o que você assistiu em modo privado.",
   "rec_comskip_found": "comskip encontrado: {path}",
-  "rec_comskip_missing": "O comskip não está instalado neste computador. O dopeIPTV nunca o baixa: instale-o pelos pacotes do seu sistema ou em comskip.org e abra as Configurações de novo."
+  "rec_comskip_missing": "O comskip não está instalado neste computador. O dopeIPTV nunca o baixa: instale-o pelos pacotes do seu sistema ou em comskip.org e abra as Configurações de novo.",
+  "rec_wake_setting": "Despertar o computador para as gravações",
+  "rec_wake_hint": "Alguns minutos antes da próxima gravação agendada, o computador sai da suspensão para gravá-la. O dopeIPTV - ou dopeiptv --server - precisa continuar em execução, ou iniciar com o computador. Só desperta o computador: nunca desliga nada.",
+  "rec_wake_ready": "Pronto: desperta o computador por meio do {how}.",
+  "rec_wake_at": "Próximo despertar: {time}.",
+  "rec_wake_checking": "Verificando o que este computador permite…",
+  "rec_wake_no_macos": "Ainda não disponível no macOS.",
+  "rec_wake_no_flatpak": "Não disponível no Flatpak: o sandbox dele não consegue agendar um despertar.",
+  "rec_wake_no_linux": "Este computador não deixa o dopeIPTV agendar um despertar sem senha, e o dopeIPTV nunca pede uma. Um administrador pode permitir isso uma vez: dar à sua conta acesso de leitura a /dev/rtc0 com uma regra do udev - docs/FEATURES.md, \"Wake the computer for recordings\", explica como.",
+  "rec_wake_timers_off": "O Windows está com \"Permitir temporizadores de ativação\" desligado nas opções de energia, então o computador não vai despertar. O dopeIPTV só lê essa configuração; ligue-a lá para usar isto.",
+  "rec_wake_timers_battery": "Na bateria, o Windows está com \"Permitir temporizadores de ativação\" desligado: o computador só desperta ligado à tomada. O dopeIPTV só lê essa configuração.",
+  "rec_wake_failed": "Não foi possível agendar o último despertar - o registro diz por quê."
 }
