@@ -41,7 +41,7 @@ from .phone_page import _js_literal, _sha, css_vars
 
 #: The words the page shows (i18n keys, as the server passes them).
 WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shared",
-         "srv_state_streaming", "srv_state_connecting", "srv_state_reconnecting",
+         "srv_state_streaming", "srv_state_connecting", "srv_state_reconnecting", "srv_state_file",
          "srv_addresses", "srv_addr_tuner", "srv_addr_tuner_hint", "srv_addr_guide",
          "srv_addr_playlist", "problem_copy", "problem_copied", "settings_title",
          "nerd_remote_port", "srv_port_hint", "srv_tuners", "srv_tuners_hint", "srv_sources",

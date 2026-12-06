@@ -68,6 +68,7 @@ from .mw_stream_info import _StreamInfoMixin
 from .mw_remote import _RemoteMixin
 from .mw_phone import _PhoneMixin
 from .mw_server import _ServerMixin
+from .mw_strm import _StrmMixin
 from .mw_calendar import _CalendarMixin
 from .mw_events import _EventsMixin
 from .mw_media import _MediaServerMixin
@@ -183,7 +184,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _MprisMixin,
                  _FollowMixin, _PaneFollowMixin, _PlaceTvMixin, _SubtitlesMixin, _CastMixin, _CastWatchMixin, _AirPlayMixin, _DonateMixin,
                  _BoxMixin, _CommandsMixin, _PrivacyMixin, _FailoverMixin,
-                 _HealthMixin, _TsAnalysisMixin, _StreamInfoMixin, _ChannelPrefsMixin, _RemoteMixin, _PhoneMixin, _ServerMixin, _CalendarMixin,
+                 _HealthMixin, _TsAnalysisMixin, _StreamInfoMixin, _ChannelPrefsMixin, _RemoteMixin, _PhoneMixin, _ServerMixin, _StrmMixin, _CalendarMixin,
                  _EventsMixin, _ReportMixin,
                  _PortalArchiveMixin, _StreamExtrasMixin, _SeriesMixin, _SyncMixin,
                  _ConnectionsMixin, _MirrorsMixin, _TogetherMixin, _StatsMixin,

@@ -678,6 +678,11 @@ class HomeServer:
         self.restream = Restreamer(host.pool, self.limit, self.total, others=self._others,
                                    app_session=host.app_session, ingest_for=self._ingest_for,
                                    check=self._check)
+        #: The films and episodes a media server's .strm files ask for
+        #: (services/vod_serve.py): what the served sources' lists show.
+        from .vod_serve import Catalogue
+        self.vod = Catalogue(self._client_of, self._catalogue_filters,
+                             lambda: self.config.adult)
         self._httpd: _Server | None = None
         self._thread: threading.Thread | None = None
         self._udp: hdhr.Responder | None = None
@@ -974,6 +979,25 @@ class HomeServer:
                  ", ".join(f"{p.get('name')}: "
                            f"{connections.shown_limit(self.limit(str(p['id']))) or 'no limit'}"
                            for p in self.served()) or "-")
+
+    def _catalogue_filters(self, pid: str, mode: str) -> tuple[set[str], set[str]] | None:
+        """What source *pid*'s films or series lists leave out (the host's
+        ``catalogue_filters``), or None - a host that cannot say serves none."""
+        ask = getattr(self.host, "catalogue_filters", None)
+        if not callable(ask):
+            return None
+        try:
+            return ask(pid, mode)
+        except Exception as e:
+            log.debug("server: what %s's lists leave out not known (%s)", pid, e)
+            return None
+
+    def vod_address(self, base: str, pid: str, kind: str, ident: str, ext: str,
+                    series: str = "") -> str:
+        """The address a media server's .strm file plays a film (*kind* "m")
+        or an episode ("e", of *series*) at, under the playlist's token."""
+        from .vod_serve import address
+        return address(base, self.config.token, pid, kind, ident, ext, series)
 
     def _others(self, pid: str) -> int:
         """Connections to *pid* that are not the server's: the app's own.
@@ -1442,6 +1466,14 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                                "audio/x-mpegurl; charset=utf-8")
                 elif path in ("/xmltv.xml", "/guide.xml") and reading:
                     self._chunks("application/xml; charset=utf-8", server.guide())
+                elif path.startswith("/vod/") and reading:
+                    if not tuner_host_ok(self.headers.get("Host")):
+                        # Not a home name: a web page's own, rebound here.
+                        server.refused_name(self.headers.get("Host"))
+                        self._text(403, "ask the server by this computer's address")
+                    else:
+                        from .vod_serve import serve
+                        serve(self, server, path, method)
                 elif path.startswith("/stream/") and reading:
                     bits = path.split("/")
                     ch = server.channel(unquote(bits[2]), unquote(bits[3])) if len(bits) == 4 else None

@@ -121,7 +121,10 @@ dopeiptv/
     dvr_pool.py        Every channel's buffer this session, one budget
     dvr_record.py      A recording read from a buffer
     restream.py        Server mode's restream: a channel fetched once into a
-                       buffer session and read by every viewer
+                       buffer session and read by every viewer; a film or an
+                       episode a device reads counted with them (hold)
+    strm_export.py     A source's films and series as .strm files for a media
+                       server, pointing at server mode; its folder's manifest
     hdhr.py            Server mode as an HDHomeRun tuner: discover, lineup,
                        device.xml, the UDP 65001 answer
     server_page.py     Server mode's page in a browser (HTML/CSS/JS in one, a
@@ -388,6 +391,8 @@ dopeiptv/
                        XMLTV (for the remote API and server mode)
     home_server.py     Server mode: the restream, the HDHomeRun API and
                        discovery, the playlist, the guide, the page and its API
+    vod_serve.py       Server mode's films and episodes for .strm files (/vod/),
+                       what the source's lists show, one connection each
     guide_keeper.py    Server mode's guides kept fresh, one source at a time
     server_recorder.py --server records what is scheduled while no window runs:
                        counted with the restream, a watched channel from its
@@ -552,6 +557,7 @@ dopeiptv/
     mw_remote.py       The remote API and sharing in the window
     mw_server.py       Server mode in the window: on and off, the window as its
                        host, room made for the app's own use
+    mw_strm.py         Export as .strm files: a source, a folder, on a worker
     mw_events.py       Events pushed out (webhooks, MQTT) and Home Assistant's
                        commands in the window
     mw_phone.py        The phone remote: on/off, its requests on the window's thread

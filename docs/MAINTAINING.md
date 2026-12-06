@@ -895,6 +895,15 @@ Server for the home, off by default; `dopeiptv --server` without a window,
   one channel share its one connection, whoever was first (the player's
   `live_hook`, `DvrPool.adopt` / `acquire`). An HLS channel is copied
   into TS by ffmpeg (one connection, ffmpeg's).
+- **Films and episodes** (`services/vod_serve.py`): `/vod/<source>/m/<id>.<ext>`
+  and `/vod/<source>/e/<series>/<episode>.<ext>`, what the .strm files
+  `core/strm_export.py` writes point at - under the playlist's token, a
+  home name in Host, no web page; only a title the served source's lists
+  show (the host's `catalogue_filters`); the provider's answer handed on as
+  it comes, a range passed on, no video refused. Each read holds a
+  connection counted with the channels (`Restreamer.hold`): in the tuners,
+  refused past the limit, let go by `make_room` for the app's own viewing
+  (never for a scheduled recording, `idle_only`).
 - **One connection**: the tuners are the account's limit when it says
   (else one, or what the person sets - its hint says what it costs); a
   request beyond them gets 503 (`X-HDHomeRun-Error: 805 All Tuners In

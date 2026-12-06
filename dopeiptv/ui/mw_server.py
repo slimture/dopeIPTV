@@ -80,6 +80,9 @@ class _WindowHost:
     def app_use(self, pid: str) -> tuple[int, list[str]]:
         return self.bridge.call("app_use", {"pid": pid})
 
+    def catalogue_filters(self, pid: str, mode: str) -> tuple[set[str], set[str]]:
+        return self.bridge.call("catalogue_filters", {"pid": pid, "mode": mode})
+
     def app_session(self, pid: str, sid: str) -> Any:
         w = self.win
         p = getattr(w, "player", None)
@@ -546,6 +549,9 @@ class _ServerMixin:
         if action == "names":
             from ..core.stores import CategoryOverrides
             return CategoryOverrides(self.settings, f"category_overrides_{pid}").names("live")
+        if action == "catalogue_filters":
+            from ..services.share import catalogue_filters
+            return catalogue_filters(self.settings, pid, str(params.get("mode") or ""))
         if action == "app_use":
             # By account: another source on the same account counts too.
             uses, key = self._conn_by_account(self._conn_uses(), pid)

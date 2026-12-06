@@ -26,6 +26,13 @@ wins: ``make_room`` lets go of the server's channels the app needs, and a
 request that would need one more connection than allowed is refused
 (Busy) - never opened beyond the limit.
 
+A film or an episode a device plays through server mode (a media server's
+.strm file: services/vod_serve.py) holds a connection of its own, counted
+here with the channels (``hold``, ``Held``): in ``in_use``, the tuners, the
+room a new channel needs and ``make_room`` - one a device watches, never
+let go for a scheduled recording (*idle_only*), but for the app's own
+viewing as a channel would be.
+
 It counts, decides and moves bytes; the HTTP side only asks.
 """
 from __future__ import annotations
@@ -89,6 +96,23 @@ class Channel:
     closed: bool = False
     #: The app's own session was there first (its player watched it).
     joined_app: bool = False
+
+
+@dataclass(eq=False)
+class Held:
+    """A connection a device holds of its own - a film or an episode read
+    through server mode (services/vod_serve.py). *close* ends its read from
+    any thread (the app's own viewing needs the connection)."""
+
+    id: int
+    source: str
+    name: str
+    client: str
+    opened: float
+    close: Callable[[], None]
+    sent: int = 0
+    gone: bool = False
+    why: str = ""
 
 
 def channel_key(source: str, stream: str) -> str:
@@ -252,6 +276,7 @@ class Restreamer:
         self._clock = clock
         self._lock = threading.RLock()
         self._channels: dict[str, Channel] = {}
+        self._held: dict[int, Held] = {}
         self._pools: set[Any] = set()
         self._ids = itertools.count(1)
         self._epoch = 0
@@ -275,10 +300,20 @@ class Restreamer:
                 if not ch.closed and ch.session.streaming
                 and (source is None or ch.source == source) and not self._app_uses(ch)]
 
+    def _helds(self, source: str | None = None) -> list[Held]:
+        """The connections devices hold of their own (to *source*, else to
+        every one)."""
+        return [h for h in self._held.values()
+                if not h.gone and (source is None or h.source == source)]
+
+    def _count(self, source: str | None = None) -> int:
+        """The server's own connections: its channels and what devices hold."""
+        return len(self._own(source)) + len(self._helds(source))
+
     def in_use(self, source: str | None = None) -> int:
         """The server's own connections (to *source*, else to every one)."""
         with self._lock:
-            return len(self._own(source))
+            return self._count(source)
 
     def urls(self, source: str) -> list[str]:
         """The provider addresses the server's own connections to *source*
@@ -357,7 +392,7 @@ class Restreamer:
             ch = Channel(key, source, stream, name, url, session, pool, self._clock())
             self._channels[key] = ch
             log.info("restream: %s opened (%s) - %d of %d tuner(s) in use", _named(stream, name),
-                     privacy.url_for_log(url), len(self._own()), self._total())
+                     privacy.url_for_log(url), self._count(), self._total())
         v = Viewer(next(self._ids), client, ch, self._clock())
         ch.viewers.append(v)
         ch.idle_since = None
@@ -368,8 +403,8 @@ class Restreamer:
         to everything else on it, and within the server's tuners. Channels
         nobody watches give way first."""
         def fits() -> bool:
-            return (others + len(self._own(source)) + 1 <= max(0, self._limit(source))
-                    and len(self._own()) + 1 <= max(0, self._total()))
+            return (others + self._count(source) + 1 <= max(0, self._limit(source))
+                    and self._count() + 1 <= max(0, self._total()))
         if fits():
             return True
         idle = sorted((ch for ch in self._own() if not ch.viewers),
@@ -379,6 +414,50 @@ class Restreamer:
             if fits():
                 return True
         return False
+
+    # -- a connection a device holds of its own (a film, an episode) ---------------------
+
+    def hold(self, source: str, name: str, client: str,
+             close: Callable[[], None]) -> Held:
+        """One more connection to *source* for a device (a film or an
+        episode it reads through server mode) - counted as a channel is:
+        Busy when it would be one too many. *close* ends its read."""
+        for _attempt in range(3):
+            with self._lock:
+                if self._closed:
+                    raise Busy(TUNERS, "the server is stopping")
+                epoch = self._epoch
+            others = self._others(source)
+            with self._lock:
+                if self._epoch != epoch:
+                    continue            # the app took a connection meanwhile
+                if not self._room_for(source, others):
+                    break
+                h = Held(next(self._ids), source, name, client, self._clock(), close)
+                self._held[h.id] = h
+                log.info("restream: a device reads %s - %d of %d tuner(s) in use",
+                         privacy.for_log(name or "a title"), self._count(), self._total())
+                return h
+        raise Busy(TUNERS, "all tuners in use")
+
+    def let_go_of(self, h: Held) -> None:
+        """*h* read to its end, or its device gone."""
+        with self._lock:
+            h.gone = True
+            if self._held.pop(h.id, None) is not None:
+                log.info("restream: a device stopped reading %s after %.0f s, %.1f MB%s",
+                         privacy.for_log(h.name or "a title"), self._clock() - h.opened,
+                         h.sent / 1e6, f" ({h.why})" if h.why else "")
+
+    def _end_held(self, h: Held, why: str) -> None:
+        """(under the lock) *h* ended for *why*: its read closed."""
+        h.gone = True
+        h.why = h.why or why
+        self._held.pop(h.id, None)
+        try:
+            h.close()
+        except Exception as e:
+            log.debug("restream: a held read not closed: %s", e)
 
     def leave(self, v: Viewer) -> None:
         with self._lock:
@@ -456,16 +535,23 @@ class Restreamer:
         with self._lock:
             self._epoch += 1
             mine = self._own(source)
-            over = own + len(mine) - max(0, self._limit(source))
+            held = [] if idle_only else self._helds(source)
+            over = own + len(mine) + len(self._helds(source)) - max(0, self._limit(source))
             if over <= 0:
                 return 0
             keep_key = channel_key(source, keep) if keep is not None else None
-            order = sorted((ch for ch in mine if ch.key != keep_key
-                            and not (idle_only and ch.viewers)),
-                           key=lambda c: (len(c.viewers), -c.opened))
+            # A file a device reads counts as a channel one device watches.
+            order: list[Any] = sorted(
+                [*(ch for ch in mine if ch.key != keep_key and not (idle_only and ch.viewers)),
+                 *held],
+                key=lambda c: ((len(c.viewers), -c.opened) if isinstance(c, Channel)
+                               else (1, -c.opened)))
             gone = 0
-            for ch in order[:over]:
-                self._drop(ch, "the app's own viewing needs the connection")
+            for c in order[:over]:
+                if isinstance(c, Channel):
+                    self._drop(c, "the app's own viewing needs the connection")
+                else:
+                    self._end_held(c, "the app's own viewing needs the connection")
                 gone += 1
             return gone
 
@@ -514,6 +600,8 @@ class Restreamer:
             self._closed = True
             for ch in list(self._channels.values()):
                 self._drop(ch, "the server stopped")
+            for h in list(self._held.values()):
+                self._end_held(h, "the server stopped")
             for pool in self._pools:
                 pool.shared = False
             self._pools.clear()
@@ -537,4 +625,11 @@ class Restreamer:
                     "shared": shared, "since": round(now - ch.opened),
                     "viewers": [{"client": v.client, "since": round(now - v.since),
                                  "mb": round(v.sent / 1e6, 1)} for v in ch.viewers]})
-            return {"in_use": len(self._own()), "tuners": self._total(), "channels": chans}
+            for h in self._helds():
+                chans.append({
+                    "source": h.source, "stream": "", "name": h.name, "private": False,
+                    "state": "file", "connections": 1, "shared": False,
+                    "since": round(now - h.opened),
+                    "viewers": [{"client": h.client, "since": round(now - h.opened),
+                                 "mb": round(h.sent / 1e6, 1)}]})
+            return {"in_use": self._count(), "tuners": self._total(), "channels": chans}

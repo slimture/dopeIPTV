@@ -110,6 +110,13 @@ class HeadlessHost:
         with self._lock:
             return CategoryOverrides(self.settings, f"category_overrides_{pid}").names("live")
 
+    def catalogue_filters(self, pid: str, mode: str) -> tuple[set[str], set[str]]:
+        """What source *pid*'s films or series lists leave out, as server
+        mode hands a title out (services/vod_serve.py)."""
+        from .services.share import catalogue_filters
+        with self._lock:
+            return catalogue_filters(self.settings, pid, mode)
+
     def app_use(self, pid: str) -> tuple[int, list[str]]:
         """The connections this computer's recordings hold to *pid*: the
         restream counts them before it opens one for a device."""

@@ -67,6 +67,19 @@ def kept_out(row: dict, cats: dict[str, str], excluded: set[str], hidden: set[st
     return not adult and (adult_item(row) or adult_category(cats.get(cid, "")))
 
 
+def catalogue_filters(settings: Any, pid: str, mode: str) -> tuple[set[str], set[str]]:
+    """What source *pid*'s *mode* ("vod", "series") lists leave out, as
+    server mode hands a title out (``kept_out``): its hidden and locked
+    categories (a locked one even while it is unlocked here) and the rows
+    hidden by hand."""
+    from ..core.stores import CategoryOverrides, ChannelOverrides
+    cats = CategoryOverrides(settings, f"category_overrides_{pid}")
+    rows = ChannelOverrides(settings, f"channel_overrides_{pid}")
+    hidden = {str(k) for k, e in (rows.data.get(mode) or {}).items()
+              if isinstance(e, dict) and e.get("hidden")}
+    return cats.excluded_ids(mode, include_locked=True), hidden
+
+
 class Share:
     LIST_TTL = 600.0
 

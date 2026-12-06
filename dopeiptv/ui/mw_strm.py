@@ -1,0 +1,220 @@
+"""A source's films and series exported as .strm files for Jellyfin, Emby
+and Kodi, in the window (``_StrmMixin``; core/strm_export.py writes them,
+services/vod_serve.py serves what they point at).
+
+Nerd > Boxes and lists' "Export as .strm files…" asks which source and
+what of it (Movies, Series), says so first when server mode is off or does
+not serve that source - the files play only through it - with the way to
+its setting, then a folder (ui/file_pick.py). The export runs on a worker
+of its own, its progress and Cancel in the notices (ui/notices.py), one at
+a time; what it did said when it ends. Only what the source's lists show,
+as server mode hands a title out (services/share.kept_out with its
+"channels for adults"): the window's thread reads which categories and
+rows are hidden or locked, the worker the lists.
+"""
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from PyQt6.QtWidgets import (
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QWidget,
+)
+
+from ..core.log import log
+from ..core.workers import run_async
+from ..i18n import tr
+from . import file_pick, message_box
+from .notices import activity
+from .theme import P
+
+
+class _StrmMixin:
+    """MainWindow mixin: Export as .strm files."""
+
+    _strm_job: Any = None
+
+    def _strm_sources(self) -> list[dict]:
+        """The sources that may have films or series: every one but the
+        local files'."""
+        store = getattr(self, "playlist_store", None)
+        return [p for p in (store.playlists() if store else [])
+                if p.get("id") and p.get("kind") != "local"]
+
+    def _strm_served(self, pid: str) -> tuple[bool, bool]:
+        """(server mode on, it serves source *pid*)."""
+        from ..services.home_server import K_ON, read_config, read_flag
+        on = read_flag(self.settings.value(K_ON, False))
+        srv = getattr(self, "_home", None)
+        if srv is not None:
+            return on, srv.source(pid) is not None
+        chosen = read_config(self.settings).sources
+        store = getattr(self, "playlist_store", None)
+        active = store.active_id if store else None
+        return on, (pid in chosen) if chosen else pid == active
+
+    def _strm_export(self, parent: QWidget | None = None,
+                     open_server: Callable[[], None] | None = None) -> None:
+        """Ask what to export and where, then export it on a worker."""
+        parent = parent or self
+        if self._strm_job is not None:
+            message_box.information(parent, tr("strm_title"), tr("strm_busy"))
+            return
+        sources = self._strm_sources()
+        if not sources:
+            message_box.information(parent, tr("strm_title"), tr("strm_no_source"))
+            return
+        d = QDialog(parent)
+        d.setWindowTitle(tr("strm_title"))
+        d.setMinimumWidth(420)
+        f = QFormLayout(d)
+        f.setSpacing(10)
+        pick = QComboBox()
+        pick.setAccessibleName(tr("strm_source"))
+        store = getattr(self, "playlist_store", None)
+        active = store.active_id if store else None
+        for pl in sources:
+            pick.addItem(str(pl.get("name") or pl.get("server") or pl["id"]), str(pl["id"]))
+        pick.setCurrentIndex(max(0, pick.findData(str(active or ""))))
+        f.addRow(tr("strm_source"), pick)
+        films = QCheckBox(tr("nav_movies"))
+        films.setChecked(True)
+        series = QCheckBox(tr("nav_series"))
+        series.setChecked(True)
+        f.addRow("", films)
+        f.addRow("", series)
+        note = QLabel(tr("strm_note"))
+        note.setWordWrap(True)
+        note.setStyleSheet(f"color:{P['muted2']}; font-size:11px;")
+        f.addRow(note)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                              | QDialogButtonBox.StandardButton.Cancel)
+        ok = bb.button(QDialogButtonBox.StandardButton.Ok)
+        ok.setText(tr("strm_export_btn"))
+
+        def sync(_on: bool = False) -> None:
+            ok.setEnabled(films.isChecked() or series.isChecked())
+        films.toggled.connect(sync)
+        series.toggled.connect(sync)
+        bb.accepted.connect(d.accept)
+        bb.rejected.connect(d.reject)
+        f.addRow(bb)
+        if not d.exec():
+            return
+        pid = str(pick.currentData() or "")
+        pl = next((p for p in sources if str(p["id"]) == pid), None)
+        if pl is None:
+            return
+        on, served = self._strm_served(pid)
+        if not (on and served):
+            # The files play only through server mode: said first, with the
+            # way to its setting.
+            got = message_box.choose(
+                parent, tr("strm_title"), tr("strm_server_off" if not on else "strm_not_served"),
+                [(tr("common_cancel"), message_box.NORMAL),
+                 (tr("strm_export_anyway"), message_box.NORMAL),
+                 (tr("strm_open_server"), message_box.PRIMARY)],
+                default=2, escape=0, kind=message_box.WARNING)
+            if got == 2:
+                if open_server is not None:
+                    open_server()
+                else:
+                    self.open_settings_at("nerd_serve")
+                return
+            if got != 1:
+                return
+        folder = file_pick.folder(parent, tr("strm_pick_folder"))
+        if not folder:
+            return
+        self._strm_start(pl, folder, films.isChecked(), series.isChecked())
+
+    def _strm_base(self) -> tuple[str, str]:
+        """(the way to server mode from the home network, its playlist
+        token) as a .strm file's address takes them."""
+        from ..core.remote_api import lan_addresses
+        from ..services.home_server import read_config
+        cfg = read_config(self.settings)
+        srv = getattr(self, "_home", None)
+        if srv is not None:
+            return srv.base(), cfg.token
+        ip = (lan_addresses() or ["127.0.0.1"])[0]
+        return f"http://{ip}:{cfg.port}", cfg.token
+
+    def _strm_keep(self, pid: str) -> Callable[[Any], Callable[[str, dict], bool]]:
+        """Which rows of source *pid* are exported - as server mode hands a
+        title out: read here (the window's thread), the lists' category
+        names asked by the worker of the client it is handed."""
+        from ..services.home_server import K_ADULT, read_flag
+        from ..services.share import catalogue_filters, kept_out
+        filters = {m: catalogue_filters(self.settings, pid, m) for m in ("vod", "series")}
+        adult = read_flag(self.settings.value(K_ADULT, False))
+
+        def make(client: Any) -> Callable[[str, dict], bool]:
+            names: dict[str, dict[str, str]] = {}
+
+            def keep(mode: str, row: dict) -> bool:
+                if mode not in names:
+                    cats = (client.vod_categories() if mode == "vod"
+                            else client.series_categories()) or []
+                    names[mode] = {str(c.get("category_id")): str(c.get("category_name") or "")
+                                   for c in cats if isinstance(c, dict)}
+                excluded, hidden = filters[mode]
+                ident = row.get("stream_id" if mode == "vod" else "series_id")
+                return not kept_out(dict(row, stream_id=ident), names[mode], excluded, hidden,
+                                    adult=adult)
+            return keep
+        return make
+
+    def _strm_start(self, pl: dict, folder: str, films: bool, series: bool) -> None:
+        from ..core import strm_export
+        from ..services import vod_serve
+        base, token = self._strm_base()
+        pid = str(pl["id"])
+        keep_of = self._strm_keep(pid)
+        holder: dict[str, Any] = {}
+        job = activity(self, tr("strm_working"), kind="folder", mine=True,
+                       cancel=lambda: holder["export"].cancel() if "export" in holder else None)
+
+        def progress(done: int, total: int, _what: str) -> None:
+            job.say(tr("strm_series_progress", n=done + 1, total=total) if total and _what
+                    else tr("strm_working"), done=done, total=max(1, total))
+
+        def work() -> Any:
+            from ..providers.client import make_client
+            client = make_client(pl)
+
+            def addr(kind: str, ident: str, ext: str, sid: str) -> str:
+                return vod_serve.address(base, token, pid, kind, ident, ext, sid)
+            export = strm_export.Export(folder, pid, client, addr, keep_of(client),
+                                        films=films, series=series, progress=progress)
+            holder["export"] = export
+            try:
+                return export.run()
+            except strm_export.Cancelled:
+                return None
+        self._strm_job = job
+        log.info("strm: exporting a source's %s into a folder picked",
+                 "films and series" if films and series else "films" if films else "series")
+        run_async(self.pool, work, self._strm_done, self._strm_failed)
+
+    def _strm_done(self, result: Any) -> None:
+        job, self._strm_job = self._strm_job, None
+        if job is None:
+            return
+        if result is None:
+            job.cancel()
+            self._flash_status(tr("strm_stopped"))
+            return
+        job.finish()
+        text = tr("strm_done", films=result.films, episodes=result.episodes, removed=result.removed)
+        if result.skipped:
+            text += " " + tr("strm_skipped", n=result.skipped)
+        if result.failed_series:
+            text += " " + tr("strm_failed_series", n=result.failed_series)
+        self._show_toast(text, 8000)
+
+    def _strm_failed(self, err: Any) -> None:
+        job, self._strm_job = self._strm_job, None
+        log.info("strm: the export failed: %s", type(err).__name__ if isinstance(err, BaseException)
+                 else str(err)[:200])
+        if job is not None:
+            job.fail(tr("strm_failed"))

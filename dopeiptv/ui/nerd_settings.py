@@ -199,6 +199,7 @@ class _Ctx:
     #: Opens the running server's page, its browser then asked about
     #: (ui/mw_server.py); False while it does not run.
     server_open: Callable[[], bool] | None = None
+    strm: Callable[[], None] | None = None
     #: Every check line made, started once Nerd is on and the window shows.
     lines: list[CheckLine] = field(default_factory=list)
     #: Nerd's switch, on Status (Remote and automation asks it).
@@ -249,6 +250,7 @@ def build(page: SettingsPage, settings: Any, parent: QWidget,
           analysis: Callable[[], None] | None = None,
           server: Callable[[], dict] | None = None,
           server_open: Callable[[], bool] | None = None,
+          strm: Callable[[], None] | None = None,
           ) -> Callable[[Callable[[str, Any], None]], None]:
     """*page* is Nerd's own, Status: the switch, what is in Nerd, how it
     works. *pages* ("net", "boxes", "player", "serve", "diag") take the
@@ -269,14 +271,15 @@ def build(page: SettingsPage, settings: Any, parent: QWidget,
     connections and each box's tuners - handed to *fill* as lines while
     Diagnostics shows (ui/mw_connections.py). *analysis*: opens the stream analysis of what plays (Settings
     closes first, so the window sits beside the picture). *server*: how
-    server mode stands now (ui/mw_server.py's state), for its line."""
+    server mode stands now (ui/mw_server.py's state), for its line.
+    *strm*: Export as .strm files… (ui/mw_strm.py)."""
     n = _Defaults(settings)
     sub = pages or {}
     ctx = _Ctx(n=n, settings=settings, parent=parent, page=page, sub=sub, source=source,
                boxes=boxes, edit=edit, add=add, channels=channels, rec_dir=rec_dir,
                playlists=playlists, remote=remote, health_store=health_store,
                numbers=numbers, in_use=in_use, analysis=analysis, server=server,
-               server_open=server_open)
+               server_open=server_open, strm=strm)
     lines = ctx.lines
 
     # -- Nerd's own page: the switch, then how it works -------------------------
@@ -640,6 +643,15 @@ def _build_lists(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     c = at("lists").card(tr("nerd_card_guide"))
     c.note(tr("nerd_epg_multi"))
     c.note(tr("nerd_epg_map_note"))
+
+    # -- films and series for a media server: .strm files ------------------------------------
+    if ctx.strm is not None:
+        strm = ctx.strm
+        c = at("lists").card(tr("nerd_card_strm"))
+        strm_btn = QPushButton(tr("strm_export_btn"))
+        strm_btn.clicked.connect(lambda _c=False: strm())
+        c.row(tr("strm_export_row"), strm_btn, tr("strm_note"),
+              search="strm Jellyfin Emby Kodi Plex library export movies series films files")
 
     # -- channels: numbers of the user's own ------------------------------------------------
     c = at("lists").card(tr("nerd_card_chno"))
