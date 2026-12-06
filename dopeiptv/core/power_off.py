@@ -16,7 +16,9 @@ within ``AHEAD_S`` keeps it on too.
 recorder -, none of those recordings is still to come, no recording is
 being saved as MP4, no command after a recording runs (Nerd's: it may be
 moving or converting the file - waited for ``AFTER_WAIT_S`` at most), and
-nothing plays. Then a notice of ``NOTICE_S`` with Cancel (the window's),
+nothing plays. A download does not keep it on (core/downloads.py: its
+queue is kept, and one in progress carries on from its ``.part`` at the
+next start). Then a notice of ``NOTICE_S`` with Cancel (the window's),
 and only then the command.
 
 **How** (``command``): a real power off, not sleep - Windows' ``shutdown /s

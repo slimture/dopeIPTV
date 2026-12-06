@@ -629,3 +629,17 @@ def test_not_for_a_kids_profile(app):
     assert not w._power_off_action.isVisible()
     w._power_off_action.setChecked(True)
     assert not w._power_off_on and not w._power_off_action.isChecked()
+
+
+def test_a_download_does_not_keep_the_computer_on_and_the_features_say_so():
+    """The maintainer's choice: Power off when recordings are done is about
+    recordings. A download in progress carries on at the next start
+    (tests/test_downloads.py: the queue survives a restart) - and the
+    person is told, where the power off is described."""
+    from pathlib import Path
+    import inspect
+    assert "download" not in ", ".join(inspect.signature(power_off.blocker).parameters)
+    text = (Path(__file__).resolve().parent.parent / "docs" / "FEATURES.md").read_text("utf-8")
+    item = next(ln for ln in text.splitlines() if ln.startswith("- **Power off when recordings"))
+    assert "A download does not keep the computer on" in item
+    assert "carries on where it left off at the next start" in item
