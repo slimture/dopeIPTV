@@ -3712,5 +3712,11 @@
   "mv_set_empty": "Tidak ada saluran di sini untuk disimpan dalam set",
   "mv_set_private": "Set tidak disimpan saat menonton secara pribadi",
   "mv_set_other_source": "{n} saluran set berasal dari sumber lain - beralih ke sumber itu untuk menambahkannya",
-  "mv_set_none_found": "Tidak ada saluran set yang ada di daftar sekarang"
+  "mv_set_none_found": "Tidak ada saluran set yang ada di daftar sekarang",
+  "nerd_refresh_match": "Refresh rate mengikuti video",
+  "nerd_refresh_match_hint": "Saat video memenuhi layar, layar beralih ke refresh rate yang sesuai dengan frame rate-nya - 24 Hz untuk film, 50 Hz untuk saluran Eropa - pada ukuran yang sama, lalu kembali saat keluar dari layar penuh atau aplikasi ditutup. Linux dengan X11 (xrandr) dan Windows; tidak di macOS atau Wayland. TV bisa gelap sesaat saat beralih.",
+  "refresh_failed": "Refresh rate layar tidak dapat diubah",
+  "refresh_not_mac": "Refresh rate tidak diubah di macOS",
+  "refresh_not_wayland": "Refresh rate hanya bisa diubah di X11, bukan Wayland",
+  "refresh_not_tool": "Refresh rate tidak bisa diubah: xrandr tidak terpasang"
 }

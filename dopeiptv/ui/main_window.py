@@ -90,6 +90,7 @@ from .mw_follow import _FollowMixin
 from .mw_pane_follow import _PaneFollowMixin, from_pane
 from .mw_place_tv import _PlaceTvMixin
 from .mw_play_extras import _PlayExtrasMixin
+from .mw_refresh import _RefreshMixin
 from .mw_player_tools import _PlayerToolsMixin
 from .mw_detail import _DetailMixin
 from .mw_detail_channel import _DetailChannelMixin
@@ -173,7 +174,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _DetailChannelMixin, _PersonMixin, _RemindersMixin,
                  _BusyMixin, _UpdatesMixin, _SearchMixin, _SidebarMixin,
                  _NavMixin, _SourceLabelMixin, _ShortcutsMixin, _PlayerToolsMixin, _PlayExtrasMixin,
-                 _PaletteMixin,
+                 _RefreshMixin, _PaletteMixin,
                  _OnboardingMixin, _SortMixin,
                  _ListsMixin,
                  _LocalFilesMixin, _PlaceLocalMixin, _LocalWatchMixin, _RadioMixin, _WebStreamsMixin,
@@ -524,6 +525,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # An export of .strm files the app was closed during carried on
         # (mw_strm).
         self._strm_resume_arm()
+        # Nerd: the screen's refresh rate following the video (mw_refresh).
+        self._refresh_arm()
 
     # -- UI construction -------------------------------------------------------
 

@@ -3712,5 +3712,11 @@
   "mv_set_empty": "Hier is geen zender om in een set te bewaren",
   "mv_set_private": "Sets worden niet bewaard tijdens privé kijken",
   "mv_set_other_source": "{n} zenders van de set komen van een andere bron - schakel ernaar over om ze toe te voegen",
-  "mv_set_none_found": "Geen van de zenders van de set staat nu in de lijsten"
+  "mv_set_none_found": "Geen van de zenders van de set staat nu in de lijsten",
+  "nerd_refresh_match": "Verversingsfrequentie volgt de video",
+  "nerd_refresh_match_hint": "Zolang een video het scherm vult, schakelt het scherm naar een verversingsfrequentie die bij de beeldsnelheid past - 24 Hz voor een film, 50 Hz voor een Europese zender - op dezelfde grootte, en terug wanneer het volledig scherm eindigt of de app sluit. Linux onder X11 (xrandr) en Windows; niet op macOS of Wayland. Een tv kan bij het schakelen even zwart worden.",
+  "refresh_failed": "De verversingsfrequentie van het scherm kon niet worden gewijzigd",
+  "refresh_not_mac": "Op macOS wordt de verversingsfrequentie niet gewijzigd",
+  "refresh_not_wayland": "De verversingsfrequentie kan alleen onder X11 worden gewijzigd, niet onder Wayland",
+  "refresh_not_tool": "De verversingsfrequentie kan niet worden gewijzigd: xrandr is niet geïnstalleerd"
 }

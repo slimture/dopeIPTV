@@ -3712,5 +3712,11 @@
   "mv_set_empty": "세트에 담을 채널이 없습니다",
   "mv_set_private": "비공개 시청 중에는 세트를 저장하지 않습니다",
   "mv_set_other_source": "세트의 채널 {n}개는 다른 소스의 것입니다 - 추가하려면 그 소스로 바꾸세요",
-  "mv_set_none_found": "세트의 채널이 지금 목록에 하나도 없습니다"
+  "mv_set_none_found": "세트의 채널이 지금 목록에 하나도 없습니다",
+  "nerd_refresh_match": "주사율을 영상에 맞추기",
+  "nerd_refresh_match_hint": "영상이 화면을 채우는 동안 화면 주사율을 영상의 프레임레이트에 맞는 값 - 영화는 24 Hz, 유럽 채널은 50 Hz - 으로 같은 해상도에서 바꾸고, 전체 화면을 벗어나거나 앱을 닫으면 되돌립니다. X11의 Linux(xrandr)와 Windows에서만 되며 macOS나 Wayland에서는 되지 않습니다. 바꿀 때 TV가 잠깐 어두워질 수 있습니다.",
+  "refresh_failed": "화면 주사율을 바꿀 수 없습니다",
+  "refresh_not_mac": "macOS에서는 주사율을 바꾸지 않습니다",
+  "refresh_not_wayland": "주사율은 X11에서만 바꿀 수 있고 Wayland에서는 안 됩니다",
+  "refresh_not_tool": "주사율을 바꿀 수 없습니다: xrandr가 설치되어 있지 않습니다"
 }

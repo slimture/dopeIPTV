@@ -3712,5 +3712,11 @@
   "mv_set_empty": "Burada sete eklenecek kanal yok",
   "mv_set_private": "Gizli izlerken setler kaydedilmez",
   "mv_set_other_source": "Setin {n} kanalı başka bir kaynaktan - eklemek için o kaynağa geçin",
-  "mv_set_none_found": "Setin kanallarından hiçbiri şu an listelerde yok"
+  "mv_set_none_found": "Setin kanallarından hiçbiri şu an listelerde yok",
+  "nerd_refresh_match": "Yenileme hızı videoyu izlesin",
+  "nerd_refresh_match_hint": "Bir video ekranı doldururken ekran, kare hızına uyan bir yenileme hızına - film için 24 Hz, Avrupa kanalı için 50 Hz - aynı boyutta geçer, tam ekrandan çıkınca ya da uygulama kapanınca geri döner. X11 altında Linux (xrandr) ve Windows; macOS ya da Wayland'de değil. Geçişte televizyon bir an kararabilir.",
+  "refresh_failed": "Ekranın yenileme hızı değiştirilemedi",
+  "refresh_not_mac": "macOS'te yenileme hızı değiştirilmez",
+  "refresh_not_wayland": "Yenileme hızı yalnızca X11 altında değiştirilebilir, Wayland'de değil",
+  "refresh_not_tool": "Yenileme hızı değiştirilemiyor: xrandr kurulu değil"
 }

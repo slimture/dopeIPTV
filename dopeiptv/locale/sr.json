@@ -3712,5 +3712,11 @@
   "mv_set_empty": "Ovde nema kanala za čuvanje u skupu",
   "mv_set_private": "Skupovi se ne čuvaju tokom privatnog gledanja",
   "mv_set_other_source": "{n} kanala iz skupa su iz drugog izvora - prebacite se na njega da ih dodate",
-  "mv_set_none_found": "Nijedan kanal iz skupa sada nije na listama"
+  "mv_set_none_found": "Nijedan kanal iz skupa sada nije na listama",
+  "nerd_refresh_match": "Osvežavanje prati video",
+  "nerd_refresh_match_hint": "Dok video ispunjava ekran, ekran prelazi na osvežavanje koje odgovara njegovom broju sličica - 24 Hz za film, 50 Hz za evropski kanal - u istoj veličini, i vraća se kad se izađe iz celog ekrana ili zatvori aplikacija. Linux pod X11 (xrandr) i Windows; ne na macOS-u ili Waylandu. Televizor može na trenutak da potamni pri promeni.",
+  "refresh_failed": "Osvežavanje ekrana nije moguće promeniti",
+  "refresh_not_mac": "Na macOS-u se osvežavanje ne menja",
+  "refresh_not_wayland": "Osvežavanje se može menjati samo pod X11, ne pod Waylandom",
+  "refresh_not_tool": "Osvežavanje nije moguće menjati: xrandr nije instaliran"
 }

@@ -583,3 +583,11 @@ def test_a_saved_sets_name_cut_at_a_space_reads_back_the_same():
                                   "cells": [{"stream": "1", "name": "x " * 150}]}])
     assert not sets[0]["name"].endswith(" ") and not sets[0]["cells"][0]["name"].endswith(" ")
     assert mv_layout.parse_sets(mv_layout.dump_sets(sets)) == sets
+
+
+def test_an_xrandr_mode_of_no_size_is_no_mode():
+    """Found by display_modes: xrandr's line "1920x00" read as a mode with
+    no height; a size no screen has is left out."""
+    from dopeiptv.core import refresh_rate
+    outs = refresh_rate.parse_xrandr("HDMI-1 connected\n   1920x00    29.97\n   1920x1080   60.00*\n")
+    assert [(m.width, m.height) for m in outs["HDMI-1"].modes] == [(1920, 1080)]

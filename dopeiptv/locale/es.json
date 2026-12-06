@@ -3712,5 +3712,11 @@
   "mv_set_empty": "No hay ningún canal que guardar en un conjunto",
   "mv_set_private": "Los conjuntos no se guardan mientras ves en privado",
   "mv_set_other_source": "{n} canales del conjunto son de otra fuente: cambia a ella para añadirlos",
-  "mv_set_none_found": "Ninguno de los canales del conjunto está ahora en las listas"
+  "mv_set_none_found": "Ninguno de los canales del conjunto está ahora en las listas",
+  "nerd_refresh_match": "La frecuencia de refresco sigue al vídeo",
+  "nerd_refresh_match_hint": "Mientras un vídeo ocupa la pantalla, esta cambia a una frecuencia de refresco acorde con sus fotogramas - 24 Hz para una película, 50 Hz para un canal europeo - con el mismo tamaño, y vuelve al salir de pantalla completa o cerrar la app. Linux con X11 (xrandr) y Windows; no en macOS ni Wayland. Un televisor puede quedarse a oscuras un momento al cambiar.",
+  "refresh_failed": "No se pudo cambiar la frecuencia de refresco de la pantalla",
+  "refresh_not_mac": "En macOS no se cambia la frecuencia de refresco",
+  "refresh_not_wayland": "La frecuencia de refresco solo se puede cambiar con X11, no con Wayland",
+  "refresh_not_tool": "No se puede cambiar la frecuencia de refresco: xrandr no está instalado"
 }

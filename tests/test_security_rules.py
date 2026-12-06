@@ -547,6 +547,7 @@ OWN_PROGRAMS = {
     "core/decrypt_here.py": ("stream_refusal", "ffmpeg on an encrypted channel the app decrypts "
                                                "- an alias through the bridge besides"),
     "core/rec_view.py": (None, "ffmpeg and ffprobe on a recording's file"),
+    "core/refresh_rate.py": (None, "xrandr on this computer's own display - no address"),
     "core/recording.py": ("stream_refusal", "the recorder on a stream"),
     "core/restream.py": ("stream_refusal", "ffmpeg on a channel server mode restreams"),
     "core/standby.py": (None, "the app itself again as a standby server - never started while "

@@ -771,6 +771,11 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     own_thread.setAccessibleName(tr("setting_video_thread"))
     c.row(tr("setting_video_thread"), own_thread, tr("setting_video_thread_hint"),
           search="video thread drawing render OpenGL troubleshoot")
+    # The screen's refresh rate following the video while it fills the
+    # screen (core/refresh_rate.py, ui/mw_refresh.py): off by default.
+    from ..core import refresh_rate
+    refresh_box = c.toggle(tr("nerd_refresh_match"), n.flag(refresh_rate.SETTING),
+                           tr("nerd_refresh_match_hint"))
 
     # -- the player: channel start and buffer --------------------------------------------------
     c = at("player").card(tr("nerd_card_start"))
@@ -888,6 +893,7 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
         # Stored once chosen (commit writes a key nobody stored only when it
         # differs from what the page showed).
         put(video_mode.SETTING, "true" if own_thread.isChecked() else "false")
+        put(refresh_rate.SETTING, "true" if refresh_box.isChecked() else "false")
         put("nerd_probe", probe.currentData())
         put("nerd_demux_max_mb", cache.currentData())
         put("nerd_mpv_config_dir", conf_dir.text().strip())

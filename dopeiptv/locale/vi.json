@@ -3712,5 +3712,11 @@
   "mv_set_empty": "Không có kênh nào để lưu vào bộ",
   "mv_set_private": "Không lưu bộ khi đang xem riêng tư",
   "mv_set_other_source": "{n} kênh của bộ thuộc nguồn khác - chuyển sang nguồn đó để thêm",
-  "mv_set_none_found": "Hiện không có kênh nào của bộ trong danh sách"
+  "mv_set_none_found": "Hiện không có kênh nào của bộ trong danh sách",
+  "nerd_refresh_match": "Tần số quét theo video",
+  "nerd_refresh_match_hint": "Khi video chiếm toàn màn hình, màn hình chuyển sang tần số quét hợp với tốc độ khung hình của nó - 24 Hz cho phim, 50 Hz cho kênh châu Âu - ở cùng độ phân giải, và trở lại khi thoát toàn màn hình hoặc đóng ứng dụng. Linux với X11 (xrandr) và Windows; không có trên macOS hay Wayland. TV có thể tối đi trong chốc lát khi chuyển.",
+  "refresh_failed": "Không thể đổi tần số quét của màn hình",
+  "refresh_not_mac": "Không đổi tần số quét trên macOS",
+  "refresh_not_wayland": "Chỉ đổi được tần số quét trên X11, không phải Wayland",
+  "refresh_not_tool": "Không thể đổi tần số quét: chưa cài xrandr"
 }

@@ -3090,6 +3090,13 @@ _STRINGS: dict[str, dict[str, str]] = {
     "mv_set_private": {"en": "Sets aren't saved while watching privately"},
     "mv_set_other_source": {"en": "{n} of the set's channels are from another source - switch to it to add them"},
     "mv_set_none_found": {"en": "None of the set's channels are in the lists now"},
+    # Nerd: the refresh rate follows the video (core/refresh_rate.py, ui/mw_refresh.py)
+    "nerd_refresh_match": {"en": "Refresh rate follows the video"},
+    "nerd_refresh_match_hint": {"en": "While a video fills the screen, the screen switches to a refresh rate that fits its frame rate - 24 Hz for a film, 50 Hz for a European channel - at the same size, and back when it leaves full screen or the app closes. Linux under X11 (xrandr) and Windows; not on macOS or Wayland. A TV may go dark for a moment as it switches."},
+    "refresh_failed": {"en": "The screen's refresh rate could not be changed"},
+    "refresh_not_mac": {"en": "The refresh rate isn't switched on macOS"},
+    "refresh_not_wayland": {"en": "The refresh rate can only be switched under X11, not Wayland"},
+    "refresh_not_tool": {"en": "The refresh rate can't be switched: xrandr isn't installed"},
     # Skip intro (media/skip_intro.py, core/skip_marks.py)
     "skip_intro": {"en": "Skip intro"},
     "skip_recap": {"en": "Skip recap"},

@@ -3712,5 +3712,11 @@
   "mv_set_empty": "Não há canal aqui para guardar num conjunto",
   "mv_set_private": "Os conjuntos não são salvos enquanto assiste em privado",
   "mv_set_other_source": "{n} canais do conjunto são de outra fonte - mude para ela para adicioná-los",
-  "mv_set_none_found": "Nenhum canal do conjunto está nas listas agora"
+  "mv_set_none_found": "Nenhum canal do conjunto está nas listas agora",
+  "nerd_refresh_match": "A taxa de atualização segue o vídeo",
+  "nerd_refresh_match_hint": "Enquanto um vídeo ocupa a tela, ela muda para uma taxa de atualização que combine com a taxa de quadros - 24 Hz para um filme, 50 Hz para um canal europeu - no mesmo tamanho, e volta ao sair da tela cheia ou fechar o app. Linux com X11 (xrandr) e Windows; não no macOS nem no Wayland. Uma TV pode escurecer por um momento na troca.",
+  "refresh_failed": "Não foi possível mudar a taxa de atualização da tela",
+  "refresh_not_mac": "No macOS a taxa de atualização não é alterada",
+  "refresh_not_wayland": "A taxa de atualização só pode ser alterada no X11, não no Wayland",
+  "refresh_not_tool": "Não é possível mudar a taxa de atualização: o xrandr não está instalado"
 }

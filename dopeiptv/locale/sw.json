@@ -3712,5 +3712,11 @@
   "mv_set_empty": "Hakuna chaneli hapa ya kuweka kwenye seti",
   "mv_set_private": "Seti hazihifadhiwi ukitazama kwa faragha",
   "mv_set_other_source": "Chaneli {n} za seti ni za chanzo kingine - hamia huko ili kuziongeza",
-  "mv_set_none_found": "Hakuna chaneli ya seti kwenye orodha sasa"
+  "mv_set_none_found": "Hakuna chaneli ya seti kwenye orodha sasa",
+  "nerd_refresh_match": "Kiwango cha kuonyesha upya kifuate video",
+  "nerd_refresh_match_hint": "Video inapojaza skrini, skrini hubadilika kwenda kiwango cha kuonyesha upya kinachoendana na fremu zake - Hz 24 kwa filamu, Hz 50 kwa chaneli ya Ulaya - kwa ukubwa uleule, na kurudi inapotoka kwenye skrini nzima au programu inapofungwa. Linux chini ya X11 (xrandr) na Windows; si kwenye macOS au Wayland. TV inaweza kuwa giza kwa muda mfupi inapobadilika.",
+  "refresh_failed": "Kiwango cha kuonyesha upya cha skrini hakikuweza kubadilishwa",
+  "refresh_not_mac": "Kiwango cha kuonyesha upya hakibadilishwi kwenye macOS",
+  "refresh_not_wayland": "Kiwango cha kuonyesha upya kinaweza kubadilishwa chini ya X11 tu, si Wayland",
+  "refresh_not_tool": "Kiwango cha kuonyesha upya hakiwezi kubadilishwa: xrandr haijasakinishwa"
 }

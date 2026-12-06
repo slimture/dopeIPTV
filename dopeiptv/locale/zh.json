@@ -3712,5 +3712,11 @@
   "mv_set_empty": "这里没有可保存到组合的频道",
   "mv_set_private": "私密观看时不保存组合",
   "mv_set_other_source": "组合中有 {n} 个频道来自另一个来源 - 切换到该来源即可添加",
-  "mv_set_none_found": "组合中的频道现在都不在列表中"
+  "mv_set_none_found": "组合中的频道现在都不在列表中",
+  "nerd_refresh_match": "刷新率跟随视频",
+  "nerd_refresh_match_hint": "视频全屏时,屏幕切换到与其帧率相符的刷新率 - 电影为 24 Hz,欧洲频道为 50 Hz - 分辨率不变,退出全屏或关闭应用时恢复。仅限 X11 下的 Linux(xrandr)和 Windows;macOS 和 Wayland 不支持。切换时电视可能短暂黑屏。",
+  "refresh_failed": "无法更改屏幕刷新率",
+  "refresh_not_mac": "macOS 上不切换刷新率",
+  "refresh_not_wayland": "只能在 X11 下切换刷新率,Wayland 不行",
+  "refresh_not_tool": "无法切换刷新率:未安装 xrandr"
 }

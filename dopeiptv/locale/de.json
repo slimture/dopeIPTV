@@ -3712,5 +3712,11 @@
   "mv_set_empty": "Hier ist kein Sender, der sich speichern lässt",
   "mv_set_private": "Beim privaten Ansehen werden keine Zusammenstellungen gespeichert",
   "mv_set_other_source": "{n} Sender der Zusammenstellung sind aus einer anderen Quelle – wechsle zu ihr, um sie hinzuzufügen",
-  "mv_set_none_found": "Keiner der Sender der Zusammenstellung ist jetzt in den Listen"
+  "mv_set_none_found": "Keiner der Sender der Zusammenstellung ist jetzt in den Listen",
+  "nerd_refresh_match": "Bildwiederholrate folgt dem Video",
+  "nerd_refresh_match_hint": "Solange ein Video den Bildschirm füllt, schaltet der Bildschirm auf eine Bildwiederholrate, die zu seiner Bildrate passt – 24 Hz für einen Film, 50 Hz für einen europäischen Sender – bei gleicher Größe, und zurück, wenn der Vollbildmodus endet oder die App schließt. Linux unter X11 (xrandr) und Windows; nicht unter macOS oder Wayland. Ein Fernseher kann beim Umschalten kurz dunkel werden.",
+  "refresh_failed": "Die Bildwiederholrate konnte nicht geändert werden",
+  "refresh_not_mac": "Unter macOS wird die Bildwiederholrate nicht umgeschaltet",
+  "refresh_not_wayland": "Die Bildwiederholrate lässt sich nur unter X11 umschalten, nicht unter Wayland",
+  "refresh_not_tool": "Die Bildwiederholrate lässt sich nicht umschalten: xrandr ist nicht installiert"
 }

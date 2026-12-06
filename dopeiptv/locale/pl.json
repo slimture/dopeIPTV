@@ -3712,5 +3712,11 @@
   "mv_set_empty": "Brak kanału do zapisania w zestawie",
   "mv_set_private": "Zestawy nie są zapisywane podczas prywatnego oglądania",
   "mv_set_other_source": "{n} kanałów zestawu pochodzi z innego źródła - przełącz się na nie, aby je dodać",
-  "mv_set_none_found": "Żadnego kanału zestawu nie ma teraz na listach"
+  "mv_set_none_found": "Żadnego kanału zestawu nie ma teraz na listach",
+  "nerd_refresh_match": "Częstotliwość odświeżania jak w filmie",
+  "nerd_refresh_match_hint": "Gdy film wypełnia ekran, ekran przełącza się na częstotliwość odświeżania pasującą do liczby klatek - 24 Hz dla filmu, 50 Hz dla kanału europejskiego - przy tym samym rozmiarze, i wraca po wyjściu z pełnego ekranu lub zamknięciu aplikacji. Linux z X11 (xrandr) i Windows; nie na macOS ani Wayland. Telewizor może na chwilę zgasnąć przy przełączaniu.",
+  "refresh_failed": "Nie udało się zmienić częstotliwości odświeżania ekranu",
+  "refresh_not_mac": "Na macOS częstotliwość odświeżania nie jest przełączana",
+  "refresh_not_wayland": "Częstotliwość odświeżania można przełączać tylko w X11, nie w Wayland",
+  "refresh_not_tool": "Nie można przełączyć częstotliwości odświeżania: xrandr nie jest zainstalowany"
 }

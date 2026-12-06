@@ -3,14 +3,15 @@
 credits - Jellyfin's chapters, Plex's markers - and a file's chapters by
 their titles; the pictures along a timeline - Jellyfin's trickplay
 description, Plex's BIF file; multiview's saved sets as a synced copy or a
-backup brings them. Each holds to what it says it raises: nothing."""
+backup brings them; xrandr's list of modes and what a crashed run left to
+put back. Each holds to what it says it raises: nothing."""
 from __future__ import annotations
 
 import math
 import random
 import struct
 
-from dopeiptv.core import chapters, mv_layout, skip_marks, trickplay
+from dopeiptv.core import chapters, mv_layout, refresh_rate, skip_marks, trickplay
 from tests import fuzz_util as fz
 
 JELLY = [{"StartPositionTicks": 0, "Name": "Prologue"},
@@ -114,3 +115,40 @@ def test_fuzz_multiview_sets():
             assert len(st["cells"]) == mv_layout.count(st["layout"]) and any(st["cells"])
         assert mv_layout.parse_sets(mv_layout.dump_sets(sets)) == sets
     fz.fuzz("multiview_sets", target, make)
+
+
+XRANDR = """Screen 0: minimum 8 x 8, current 1920 x 1080, maximum 32767 x 32767
+HDMI-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 527mm x 296mm
+   1920x1080     60.00*+  50.00    59.94    30.00    24.00    29.97    23.98
+   1920x1080i    60.00    50.00
+DP-1 disconnected (normal left inverted right x axis y axis)
+"""
+XR_TOKENS = ("connected", "disconnected", "*", "+", "x", "i", " ", "\n   ", "60.00", "-", "99999",
+             "1e9", "\t", "primary")
+
+
+def test_fuzz_display_modes(tmp_path):
+    marker = tmp_path / "m.json"
+
+    def make(rng: random.Random) -> tuple:
+        if rng.random() < 0.7:
+            return "xrandr", fz.mutate_text(rng, XRANDR, tokens=XR_TOKENS)
+        return "marker", fz.to_json(fz.json_value(
+            rng, [{"output": "HDMI-1", "width": 1920, "height": 1080, "rate": "60.00"}]))
+
+    def target(data: tuple) -> None:
+        kind, raw = data
+        if kind == "xrandr":
+            outs = refresh_rate.parse_xrandr(raw)
+            assert len(outs) <= refresh_rate.OUTPUTS_MAX
+            for name, out in outs.items():
+                assert refresh_rate._NAME.match(name) and not name.startswith("-")
+                assert len(out.modes) <= refresh_rate.MODES_MAX
+                for m in out.modes:
+                    assert 10.0 <= m.rate <= 500.0 and m.width > 0 and m.height > 0
+                refresh_rate.pick([m.rate for m in out.modes], 23.976, 60.0)
+            return
+        marker.write_text(raw, encoding="utf-8", errors="surrogatepass")
+        for name, mode in refresh_rate.read_marker(str(marker)):
+            assert refresh_rate._NAME.match(name) and refresh_rate._RATE.match(mode.text)
+    fz.fuzz("display_modes", target, make)
