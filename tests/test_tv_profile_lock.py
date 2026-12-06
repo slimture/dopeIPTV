@@ -395,7 +395,7 @@ class _NoParental:
 
 
 def _picker_window():
-    from dopeiptv.core import profiles
+    from dopeiptv.core import pins, profiles
     from dopeiptv.ui.mw_profiles import _ProfilesMixin
 
     class W(_ProfilesMixin):
@@ -405,6 +405,7 @@ def _picker_window():
             self.switched = []
             self._profile_must_pick = True
             self._profile_picker = None
+            self._pin_tries_kept = pins.Tries()     # the settings' count, in memory here
 
         def switch_profile(self, pid):
             self.switched.append(pid)

@@ -453,21 +453,36 @@ def test_a_pin_is_four_to_twelve_digits_kept_hashed(tmp_path):
 
 def test_a_pin_asked_over_the_network_cannot_be_guessed(tmp_path, monkeypatch):
     # The phone remote, the remote API and Home Assistant switch to a
-    # profile with its PIN: four digits, so wrong ones are counted and the
-    # switch by PIN is refused for a while after a few - even the right PIN.
+    # profile with its PIN: four digits, so wrong ones are counted - in the
+    # window's own count (core/pins.Tries, kept in the settings): a restart
+    # does not start it over, the window's tries and these add up, and a
+    # right PIN of another profile forgets nothing of this one's.
+    from dopeiptv.core import pins
     from dopeiptv.ui import mw_profiles
     views, store, kid = _two(tmp_path)
     profiles.activate(kid.id)
     store.set_pin(MAIN_ID, "2468")
+    store.set_pin(kid.id, "1357")
     store.reload()
-    clock = [1000.0]
-    monkeypatch.setattr(mw_profiles.time, "monotonic", lambda: clock[0])
+    clock = [1_000_000.0]
+    kept: dict = {}
+
+    class Kept(dict):
+        def value(self, key, default=None):
+            return kept.get(key, default)
+
+        def setValue(self, key, value):  # noqa: N802 - Qt's name
+            kept[key] = value
+
+        def remove(self, key):
+            kept.pop(key, None)
 
     class W(mw_profiles._ProfilesMixin):
         def __init__(self):
             self.profiles = store
             self.parental = type("P", (), {"has_pin": lambda s: False})()
             self.switched: list[str] = []
+            self._pin_tries_kept = pins.Tries(Kept(), clock=lambda: clock[0])
 
         def switch_profile(self, pid):
             self.switched.append(pid)
@@ -482,15 +497,35 @@ def test_a_pin_asked_over_the_network_cannot_be_guessed(tmp_path, monkeypatch):
     w = W()
     with pytest.raises(ValueError, match="has a PIN"):
         w._profile_switch_remote({"name": "Me"})        # none given: not a guess
-    for guess in ("0000", "1111", "2222", "3333", "4444"):
+    assert "pin_tries" not in kept
+    for guess in ("0000", "1111"):                       # the window's free slips
         with pytest.raises(ValueError, match="has a PIN"):
             w._profile_switch_remote({"name": "Me", "pin": guess})
-    with pytest.raises(ValueError, match="too many"):
+    with pytest.raises(ValueError, match="try again in 5 s"):
+        w._profile_switch_remote({"name": "Me", "pin": "2222"})
+    with pytest.raises(ValueError, match="try again in 5 s"):
+        w._profile_switch_remote({"name": "Me", "pin": "2468"})     # even the right one waits
+    assert w.switched == [] and json.loads(kept["pin_tries"])[f"profile/{MAIN_ID}"][0] == 3
+    # A restart: the count is the settings', not the window's memory.
+    w = W()
+    with pytest.raises(ValueError, match="try again"):
         w._profile_switch_remote({"name": "Me", "pin": "2468"})
-    assert w.switched == []
-    clock[0] += mw_profiles.REMOTE_PIN_SECS + 1
+    # The window's own wrong try adds to it.
+    clock[0] += 6
+    w._pin_tries().wrong(f"profile/{MAIN_ID}")
+    with pytest.raises(ValueError, match="try again in 10 s"):
+        w._profile_switch_remote({"name": "Me", "pin": "2468"})
+    clock[0] += 11
     assert w._profile_switch_remote({"name": "Me", "pin": "2468"})["ok"] is True
-    assert w.switched == [MAIN_ID]
+    assert w.switched == [MAIN_ID] and "pin_tries" not in kept
+    # A right PIN of another profile forgets nothing of this one's.
+    profiles.activate(kid.id)
+    for guess in ("0000", "1111", "2222"):
+        with pytest.raises(ValueError):
+            w._profile_switch_remote({"name": "Me", "pin": guess})
+    clock[0] += 6
+    w._pin_given("1357", store.get(kid.id))
+    assert w._pin_tries().count(f"profile/{MAIN_ID}") == 3
 
 
 def test_names_and_how_many(tmp_path):

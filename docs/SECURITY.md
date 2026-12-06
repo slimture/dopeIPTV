@@ -1149,7 +1149,11 @@ parental lock's at least 4 characters - 12 digits or a passphrase too
 where either is set the app says six digits or more are much harder to
 guess. Four digits are 10 000 PINs. They are kept by PBKDF2 with 600 000 rounds and a
 salt each, and after two wrong tries each further one waits, 5 s growing to
-a minute (`core/pins.py`). A copy of the settings file - a backup - is slow
+a minute (`core/pins.py`) - one count, kept in the settings, for a PIN asked
+in the window, in TV mode, and over the phone remote, the remote API and
+Home Assistant alike (`ui/mw_profiles._profile_switch_remote`): a restart
+does not start it over, and a right PIN forgets only its own wrong tries.
+A copy of the settings file - a backup - is slow
 to try, not hard, and whoever can change the file can take the PIN out of
 it.
 

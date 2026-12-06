@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import math
 import threading
-import time
 from typing import Any
 
 from PyQt6 import sip
@@ -28,13 +27,6 @@ from ..core.stores import (
 from ..core.workers import run_async
 from ..i18n import tr
 from . import message_box
-
-#: Wrong PINs asked over the network (the phone remote, the remote API, Home
-#: Assistant) within REMOTE_PIN_SECS before a switch by PIN is refused until
-#: the oldest of them is that old: four digits are 10,000 guesses, which a
-#: script runs through in minutes.
-REMOTE_PIN_TRIES = 5
-REMOTE_PIN_SECS = 300.0
 
 #: What the phone remote, the remote API and Home Assistant are told while
 #: "Who's watching?" waits for a profile's PIN at start.
@@ -895,25 +887,27 @@ class _ProfilesMixin:
         if leaving and not self._grown_up_pin_exists():
             raise ValueError("a grown-up's PIN is needed to leave this profile")
         if ((p.id != profiles.active_id() or at_start) and p.has_pin) or leaving:
-            now = time.monotonic()
-            fails = [t for t in (getattr(self, "_remote_pin_fails", None) or [])
-                     if now - t < REMOTE_PIN_SECS]
-            self._remote_pin_fails = fails
-            if len(fails) >= REMOTE_PIN_TRIES:
-                raise ValueError("too many wrong PINs - try again in a few minutes")
+            # The window's own count of wrong PINs (core/pins.Tries, kept in
+            # the settings): four digits are 10,000 guesses, a restart does
+            # not start it over, the tries here and in the window add up, and
+            # a right PIN forgets only its own.
+            grown = [x for x in store.profiles() if not x.kids and x.has_pin] if leaving else [p]
+            names = self._pin_names(*grown)
+            wait = self._pin_tries().wait(*names)
+            if wait > 0:
+                raise ValueError(f"wrong PINs - try again in {max(1, math.ceil(wait))} s")
             pin = str(params.get("pin") or "")
             # Through the store: a PIN kept the old way is written anew on
             # a right entry here too (core/pins.py).
-            grown = [x for x in store.profiles() if not x.kids and x.has_pin] if leaving else [p]
-            if not (pin and (any(store.verify(x.id, pin) for x in grown)
-                             or (self.parental.has_pin() and self.parental.verify(pin)))):
-                if pin:
-                    fails.append(now)
-                    if len(fails) >= REMOTE_PIN_TRIES:
-                        log.warning("profiles: %d wrong PINs over the network - a switch by PIN "
-                                    "is refused for a few minutes", len(fails))
+            if not self._pin_given(pin, *grown):
+                if pin:                 # nothing given: no guess
+                    wait = self._pin_tries().wrong(*names)
+                    if wait > 0:
+                        log.warning("profiles: wrong PINs over the network - the next try "
+                                    "waits %d s", math.ceil(wait))
+                        raise ValueError(f"this profile has a PIN - wrong PINs: try again in "
+                                         f"{max(1, math.ceil(wait))} s")
                 raise ValueError("this profile has a PIN")
-            fails.clear()
         if not self.switch_profile(p.id):
             raise ValueError("profiles are not available")
         # Picked, as in the picker (_profile_pick): nothing is held back any
