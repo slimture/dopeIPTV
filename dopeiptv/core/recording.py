@@ -941,10 +941,12 @@ class RecordingManager(QObject):
         j: dict[str, Any] = {
             "id": c.job, "url": "", "title": str(info.get("title") or ""),
             "start": float(info.get("start") or time.time()), "stop": info.get("stop"),
-            "folder": "", "status": "scheduled", "path": str(info.get("path") or ""),
+            "folder": str(info.get("folder") or ""), "status": "scheduled", "path": str(info.get("path") or ""),
             "error": "", "proc": None, "stream_icon": str(info.get("stream_icon") or ""),
             "channel": str(info.get("channel") or ""), "_from_claim": True}
         source, sid = str(info.get("source") or ""), str(info.get("stream_key") or "")
+        if info.get("rule"):
+            j["rule"] = str(info["rule"])
         if source:
             j["source"] = source
         if sid:
@@ -968,9 +970,30 @@ class RecordingManager(QObject):
                                  or (j.get(self.LATER) or {}).get("stream_id") or "")
         info["own"] = bool(j.get("_own"))
         info["since"] = j.get("_since")
+        # Where the rest goes should another recorder take it over, and the
+        # series rule it is of - a folder's name inside the recordings
+        # folder, never a path.
+        info["folder"] = self._folder_name(j.get("folder"))
+        info["rule"] = str(j.get("rule") or "")[:64]
         # What the player plays privately is no other's to name.
         info["private"] = bool(j.get("inplayer")) and privacy.playing_private()
         return info
+
+    def _folder_name(self, folder: Any) -> str:
+        """Job folder *folder* as its name inside the recordings folder -
+        "" for the recordings folder itself or one that leads out of it
+        (subfolder's rule, without its warning: asked every tick)."""
+        if not folder or not isinstance(folder, str):
+            return ""
+        try:
+            root = os.path.abspath(self.directory())
+            target = os.path.abspath(os.path.normpath(os.path.join(root, folder)))
+            if os.path.commonpath([root, target]) != root:
+                return ""
+            rel = os.path.relpath(target, root)
+        except ValueError:                  # another drive, a NUL
+            return ""
+        return "" if rel == os.curdir else rel[:255]
 
     def _claims_off(self, e: BaseException) -> None:
         """The claims cannot be had: said once. The window records as it

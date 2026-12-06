@@ -318,3 +318,40 @@ def test_the_window_asks_a_server_that_runs_to_power_off_when_done(folder):
     window.ask_power_off()
     window.drop_power_off()
     assert not window.power_off_waits()
+
+
+def test_a_claim_keeps_the_jobs_folder_by_name_and_its_rule_never_a_path(folder, tmp_path):
+    """So a take-over writes the rest where the job would have - read as
+    from outside: a folder's name inside the recordings folder, never one
+    that leads out of it; an older claim has neither."""
+    c = rc.Claims(folder, rc.SERVER)
+    c.take("j1", {"title": "News", "folder": "Series/News", "rule": "r1"})
+    got = rc.Claims(folder, rc.WINDOW).read("j1")
+    assert got.info["folder"] == "Series/News" and got.info["rule"] == "r1"
+    for bad in ("/etc", "../x", "a/../../x", "C:\\x", "\\\\host\\share", "a//b", "a\nb",
+                "x" * 300, "", 5, ["a"]):
+        info = rc.parse("k", json.dumps({"v": 1, "job": "j", "who": "server",
+                                         "state": "recording",
+                                         "info": {"folder": bad, "rule": bad}}).encode()).info
+        assert "folder" not in info, bad
+    assert "rule" not in rc.parse("k", json.dumps(
+        {"v": 1, "job": "j", "who": "server", "state": "recording",
+         "info": {"rule": "x" * 65}}).encode()).info
+    old = rc.parse("k", json.dumps({"v": 1, "job": "j", "who": "server", "state": "recording",
+                                    "info": {"title": "News"}}).encode()).info
+    assert "folder" not in old and "rule" not in old
+    # What the recorder puts in one: the name inside its recordings folder.
+    from PyQt6.QtCore import QSettings
+    from dopeiptv.core.recording import RecordingManager
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    s.setValue("recordings_dir", str(tmp_path / "rec"))
+    rm = RecordingManager(s)
+    rm._timer.stop()
+    try:
+        info = rm._claim_info({"id": "j", "title": "T", "folder": "Series/News", "rule": "r1"})
+        assert info["folder"] == os.path.join("Series", "News") and info["rule"] == "r1"
+        for out in ("../../etc", "/etc", str(tmp_path)):
+            assert rm._claim_info({"id": "j", "folder": out})["folder"] == ""
+        assert rm._claim_info({"id": "j"})["folder"] == "" and "url" not in info
+    finally:
+        rm.shutdown()

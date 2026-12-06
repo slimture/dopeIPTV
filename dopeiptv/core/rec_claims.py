@@ -12,7 +12,9 @@ process, so a crashed recorder's claim is free at once on that computer; the
 file says who holds it - ``window`` or ``server``, the process id and when
 that process started, the computer's name - and what it does (``state``:
 ``recording``, ``held`` while it waits for a free connection), with the
-job's title, channel, times and file for the other to show. The holder
+job's title, channel, times and file for the other to show - and, for one
+that takes it over, its folder (a name inside the recordings folder, never
+a path: ``_a_subfolder``) and the series rule it is of. The holder
 touches it every few seconds (``beat``): a claim of another computer - where
 the lock may not reach through a network share - counts as long as it was
 touched within ``STALE_S``. A claim taken over says so in the log.
@@ -93,7 +95,7 @@ WHO = (WINDOW, SERVER)
 TAKEN, OTHER, ENDED = "taken", "other", "ended"
 #: The fields a claim carries about its job (no address: no login).
 INFO_FIELDS = ("title", "channel", "stream_icon", "start", "stop", "source", "stream_key",
-               "path", "error", "own", "private", "since")
+               "path", "error", "own", "private", "since", "folder", "rule")
 #: Windows: the byte locked, far past any claim's end.
 _WIN_LOCK_AT = 1 << 30
 #: How long a lock is tried for before it counts as another's (the other
@@ -284,6 +286,15 @@ def _read_fd(key: str, fd: int) -> "Claim":
     return parse(key, os.read(fd, MAX_FILE + 1), st.st_mtime)
 
 
+def _a_subfolder(name: str) -> bool:
+    """Whether *name* is a folder's name inside another, as a claim may
+    carry it: relative, no part of it "..", no drive, no control character."""
+    if not name or len(name) > 255 or not name.isprintable():
+        return False
+    parts = name.replace("\\", "/").split("/")
+    return not (name[0] in "/\\" or ":" in parts[0] or any(p in ("..", "") for p in parts))
+
+
 def _clean_info(raw: Any) -> dict[str, Any]:
     """A claim's job fields, as from outside: plain text, numbers in range."""
     out: dict[str, Any] = {}
@@ -293,6 +304,15 @@ def _clean_info(raw: Any) -> dict[str, Any]:
         v = raw.get(k)
         if isinstance(v, str):
             out[k] = "".join(c for c in v[:2048] if c >= " " or c == "\t")
+    # Where a take-over writes the rest: the job's subfolder of the
+    # recordings folder by its name there - never a path from the root,
+    # another drive or one that climbs out - and the series rule it is of.
+    folder = raw.get("folder")
+    if isinstance(folder, str) and _a_subfolder(folder):
+        out["folder"] = folder
+    rule = raw.get("rule")
+    if isinstance(rule, str) and rule and len(rule) <= 64 and rule.isprintable():
+        out["rule"] = rule
     for k in ("start", "stop", "since"):
         n = number(raw.get(k))
         if n is not None and 0 <= n < 1e11:

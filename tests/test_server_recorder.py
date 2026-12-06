@@ -656,7 +656,8 @@ from dopeiptv.core import rec_claims as rc
 c = rc.Claims(sys.argv[2], sys.argv[4])
 now = time.time()
 info = {"title": "News", "channel": "One", "source": "p1", "stream_key": "1",
-        "start": now - 600, "stop": now + float(sys.argv[5]), "path": "/rec/News 2100.ts"}
+        "start": now - 600, "stop": now + float(sys.argv[5]), "path": "/rec/News 2100.ts",
+        "folder": "Series/News", "rule": "r1"}
 print(c.take(sys.argv[3], info)[0], flush=True)
 c.write(sys.argv[3], rc.RECORDING, info)
 print("recording", flush=True)
@@ -698,6 +699,8 @@ def test_a_recorder_that_starts_goes_on_with_what_a_crashed_one_was_recording(ap
         job = mine[0]
         assert job["title"] == "News" and job["source"] == "p1" and not job["url"]
         assert job[RecordingManager.CARRY]["part"] == "News 2100.ts"
+        # Where the job would have written, and the series rule it is of.
+        assert job["folder"] == "Series/News" and job["rule"] == "r1"
         left_off = server.resumes_at(job)
         assert left_off is not None and abs(left_off - time.time()) < 60, "where it left off"
         held = next(j for j in server.jobs if j["id"] == "held")
