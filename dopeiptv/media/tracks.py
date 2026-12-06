@@ -393,30 +393,32 @@ class TracksMixin:
             return []
 
     @staticmethod
-    def track_label(t: dict) -> str:
+    def track_label(t: dict, own_title: bool = True) -> str:
         """A track as the menus name it: its language and title, and whether
-        it is forced or a file of its own."""
-        parts = [t.get("lang") or "", t.get("title") or ""]
+        it is forced or a file of its own. *own_title* False: without the
+        track's own title, which can name what plays (a file's tracks) - the
+        phone remote's sheet while it plays privately."""
+        parts = [t.get("lang") or "", (t.get("title") or "") if own_title else ""]
         label = " ".join(p for p in parts if p).strip() or tr("player_track_n", n=t.get("id"))
         marks = [tr(key) for flag, key in (("forced", "player_track_forced"),
                                           ("external", "player_track_external")) if t.get(flag)]
         return f"{label} ({', '.join(marks)})" if marks else label
 
-    def fill_audio_tracks(self, menu) -> None:
+    def fill_audio_tracks(self, menu, own_titles: bool = True) -> None:
         """The audio tracks as the options menu lists them, the one playing
         checked; each picked through _pick_track (the phone remote's sheet
-        is made of the same entries)."""
+        is made of the same entries). *own_titles*: as track_label's."""
         for t in self._tracks_of("audio"):
-            act = menu.addAction(self.track_label(t))
+            act = menu.addAction(self.track_label(t, own_titles))
             act.setCheckable(True)
             act.setChecked(bool(t.get("selected")))
             act.triggered.connect(
                 lambda _c=False, tid=t.get("id"): self._pick_track("aid", tid))
 
-    def fill_sub_tracks(self, menu) -> list[dict]:
+    def fill_sub_tracks(self, menu, own_titles: bool = True) -> list[dict]:
         """Off and the subtitle tracks as the options menu lists them -
         teletext and DVB subtitles by language and page - the one shown
-        checked; returns the tracks."""
+        checked; returns the tracks. *own_titles*: as track_label's."""
         m = self.video.mpv
         off = menu.addAction(tr("opt_off"))
         off.setCheckable(True)
@@ -434,7 +436,7 @@ class TracksMixin:
                 # Teletext and DVB subtitles: language and page.
                 self._ttx_add_entries(menu, t, shown)
                 continue
-            act = menu.addAction(self.track_label(t))
+            act = menu.addAction(self.track_label(t, own_titles))
             act.setCheckable(True)
             act.setChecked(bool(t.get("selected")) and shown)
             act.triggered.connect(

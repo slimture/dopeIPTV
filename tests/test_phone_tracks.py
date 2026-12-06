@@ -131,8 +131,10 @@ def test_the_sheet_is_read_when_asked_and_a_pick_is_the_players_own():
 
 def test_the_sheet_names_no_track_of_what_plays_privately():
     """A track's own title can name what plays (a file's tracks): while it
-    plays privately the sheet numbers them - Off still Off, the one on
-    still marked, a pick still the player's own."""
+    plays privately the sheet says a track's language and marks alone - a
+    language does not tell what plays - and its number where it has no
+    language; Off still Off, the one on still marked, a pick still the
+    player's own."""
     from dopeiptv.core import privacy
     picks = []
     w = _window(picks)
@@ -143,8 +145,8 @@ def test_the_sheet_names_no_track_of_what_plays_privately():
     finally:
         privacy.set_private(False)
         privacy.playback_stopped()
-    assert [(e["label"], e["on"]) for e in sheet["audio"]] == [("Track 1", True), ("Track 2", False)]
-    assert [e["label"] for e in sheet["subs"]] == ["Off", "Track 1", "Track 2", "Track 3"]
+    assert [(e["label"], e["on"]) for e in sheet["audio"]] == [("swe", True), ("eng", False)]
+    assert [e["label"] for e in sheet["subs"]] == ["Off", "fin (forced)", "eng", "Track 3 (external)"]
     assert "Commentary" not in str(sheet) and "Dolby" not in str(sheet)
     assert w._phone_do("track", {"stamp": sheet["stamp"], "kind": "subs", "i": 3}) == {"ok": True}
     assert picks == [("sid", 3)]

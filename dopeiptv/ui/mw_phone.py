@@ -908,8 +908,11 @@ class _PhoneMixin(_PhoneBrowseMixin, _PhoneRecMixin):
         if p is None or not getattr(p, "current_url", None) or not hasattr(p, "fill_sub_tracks"):
             return {"stamp": "", "audio": [], "subs": []}
         audio, subs = QMenu(), QMenu()
-        p.fill_audio_tracks(audio)
-        p.fill_sub_tracks(subs)
+        # A track's own title can name what plays (a file's tracks): while it
+        # plays privately only its language and marks, else its number.
+        named = not privacy.playing_private()
+        p.fill_audio_tracks(audio, own_titles=named)
+        p.fill_sub_tracks(subs, own_titles=named)
         old = self.__dict__.get("_phone_sheet")
         stamp = secrets.token_hex(4)
         self._phone_sheet = (stamp, audio, subs)
@@ -917,19 +920,10 @@ class _PhoneMixin(_PhoneBrowseMixin, _PhoneRecMixin):
             for menu in old[1:]:
                 menu.deleteLater()
 
-        private = privacy.playing_private()
-
-        def entries(menu, off_first: bool = False) -> list[dict]:
-            rows = []
-            for i, a in enumerate(self._phone_sheet_actions(menu)):
-                label = a.text().split("\t")[0]
-                if private and not (off_first and i == 0):
-                    # A track's own title can name what plays (a file's
-                    # tracks): while it plays privately only its number.
-                    label = tr("player_track_n", n=i if off_first else i + 1)
-                rows.append({"label": label, "on": a.isChecked(), "ok": a.isEnabled()})
-            return rows
-        return {"stamp": stamp, "audio": entries(audio), "subs": entries(subs, off_first=True)}
+        def entries(menu) -> list[dict]:
+            return [{"label": a.text().split("\t")[0], "on": a.isChecked(), "ok": a.isEnabled()}
+                    for a in self._phone_sheet_actions(menu)]
+        return {"stamp": stamp, "audio": entries(audio), "subs": entries(subs)}
 
     @staticmethod
     def _phone_sheet_actions(menu) -> list:
