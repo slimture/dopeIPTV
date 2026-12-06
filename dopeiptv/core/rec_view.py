@@ -222,6 +222,30 @@ def probe(ffmpeg: str, thumbs_dir: str, path: str, run: Runner = _run) -> Probe:
     return Probe(fp if have else "", length)
 
 
+def thumb_path(thumbs_dir: str, path: str, secs: float) -> str:
+    """Where the frame at *secs* of a recording is kept for its timeline:
+    beside its own frame, the second in its name."""
+    return os.path.splitext(frame_path(thumbs_dir, path))[0] + f"-t{int(max(0.0, secs))}.jpg"
+
+
+def thumb_at(ffmpeg: str, thumbs_dir: str, path: str, secs: float, run: Runner = _run) -> str:
+    """The frame at *secs* of a recording, small, for the picture on its
+    timeline (media/thumbs.py; on a worker): one kept read back, else taken
+    by ffmpeg and kept. "" when none could be had."""
+    if not ffmpeg or not path or secs < 0:
+        return ""
+    os.makedirs(thumbs_dir, exist_ok=True)
+    out = thumb_path(thumbs_dir, path, secs)
+    if os.path.isfile(out) and os.path.getsize(out) > 0:
+        return out
+    run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-ss", f"{secs:g}", "-i", path,
+         "-frames:v", "1", "-vf", "scale=320:-2", "-q:v", "5", "-y", out], PROBE_TIMEOUT_S)
+    try:
+        return out if os.path.getsize(out) > 0 else ""
+    except OSError:
+        return ""
+
+
 # -- watched marks ------------------------------------------------------------------
 
 class WatchedMarks:

@@ -34,7 +34,7 @@ from ..core._lazy_requests import requests
 from ..core.log import log, register_secrets
 from ..i18n import LocalizedError, tr
 from .boxes import USER_AGENT, build_xmltv, items, normalize_server, rows_of
-from ..core import skip_marks
+from ..core import skip_marks, trickplay
 from .mediaserver import PRODUCT, MediaServerClient, device_id, to_int
 
 PLEX_TV = "https://plex.tv"
@@ -430,10 +430,17 @@ class PlexClient(MediaServerClient):
     @staticmethod
     def _play_marks(m: dict, secs: float) -> dict:
         """What the player offers to skip, from the item's Marker elements
-        where the request asked for them (includeMarkers): {"skip": rows} or
-        {}."""
+        where the request asked for them (includeMarkers), and its part's
+        index pictures for the timeline: {"skip": rows, "trick": spec}, each
+        only when there is one."""
+        out: dict = {}
         marks = skip_marks.from_plex(m.get("Marker"), secs or None)
-        return {"skip": skip_marks.rows(marks)} if marks else {}
+        if marks:
+            out["skip"] = skip_marks.rows(marks)
+        spec = trickplay.spec_plex(m.get("Media"))
+        if spec is not None:
+            out["trick"] = spec
+        return out
 
     def _film(self, m: dict, library: str) -> dict:
         rk = str(m.get("ratingKey") or "")

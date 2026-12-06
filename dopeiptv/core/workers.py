@@ -230,6 +230,29 @@ def decode_image(data: bytes, fit: int = 0, own: bool = False,
     return img
 
 
+def decode_part(data: bytes, x: int, y: int, w: int, h: int) -> QImage | None:
+    """Only the rectangle (*x*, *y*, *w*, *h*) of *data* - a picture from
+    outside, looked at as ``decode_image`` looks at one - decoded: one
+    thumbnail of a tile of them (core/trickplay.py), never the whole tile in
+    memory. None when it is no picture or the rectangle is not in it."""
+    got = _reader(data, False)
+    if got is None or w <= 0 or h <= 0:
+        return None
+    reader = got[0]
+    # Its size from its header (picture_files), never asked of the reader.
+    size = picture_files.picture_size(got[2])
+    if size is None or x < 0 or y < 0 or x + w > size[0] or y + h > size[1]:
+        return None
+    from PyQt6.QtCore import QRect
+    reader.setClipRect(QRect(x, y, w, h))
+    img = reader.read()
+    if img.isNull():
+        return None
+    if img.format() not in _PIXMAP_FORMATS:
+        img = img.convertToFormat(QImage.Format.Format_RGB32)
+    return img
+
+
 def checked_picture(data: bytes) -> bytes | None:
     """*data* as the disk cache keeps a picture from outside, or None when
     it is none: decoded whole (a truncated file fails), on a worker, the

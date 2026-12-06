@@ -43,6 +43,7 @@ from .speed import SpeedMixin
 from .stats_overlay import StatsOverlayMixin, _StatsLabel, aspect_name, on_off  # noqa: F401
 from .stream_info import StreamInfoMixin
 from .teletext_subs import TeletextSubsMixin
+from .thumbs import ThumbsMixin
 from .tracks import TracksMixin, _delay_key, _set_forced_only, _subtitle_to_load
 # The window-thread surface the pop-out's mirror builds on stays importable
 # from here, as the tests import it.
@@ -458,7 +459,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                      AudioOnlyMixin, KeyWatchMixin, RewindBarMixin, DvrPlayerMixin,
                      PopoutMirrorMixin, PlayerOverlaysMixin, AudioEffectsMixin,
                      SleepTimerMixin, SpeedMixin, SnapshotMixin, SoundOutputMixin, AbLoopMixin,
-                     ChaptersMixin, SkipIntroMixin, StatsOverlayMixin, TracksMixin, QWidget):
+                     ChaptersMixin, SkipIntroMixin, ThumbsMixin, StatsOverlayMixin, TracksMixin,
+                     QWidget):
     """Video pane with libmpv OpenGL rendering, control bar, and fullscreen overlay."""
 
     _info_loaded = pyqtSignal(str)
@@ -1168,6 +1170,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # spot under the pointer is ("52:10") - it said nothing at all.
         for bar in (self.seek, self.fs_seek):
             bar.set_time_provider(lambda f, b=bar: self._bar_hover_time(b, f))
+        # And the picture there, where the title's source gives one
+        # (media/thumbs.py).
+        self._thumbs_init()
 
         # App-level filter for bare Left/Right seeking of a seekable video, so
         # it works even in the docked mini-player where focus is on the list
@@ -2051,6 +2056,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._hide_nextup()     # new title: no stale card
         self._chapters_fresh()  # nor the last title's chapters
         self._skip_fresh()      # nor its marks to skip
+        self._thumbs_fresh()    # nor its pictures on the timeline
         self._blackout.hide()
         self.video.set_blank(False)
         self.title_lbl.setText(title or "")
@@ -3183,6 +3189,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.ab_loop_stop()
         self._chapters_fresh()
         self._skip_fresh()
+        self._thumbs_fresh()
         self._reset_stream_info()
         self._ao_reset()
         self._kw_stop()

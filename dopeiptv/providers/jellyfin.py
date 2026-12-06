@@ -39,7 +39,7 @@ from .boxes import USER_AGENT, build_xmltv, items, normalize_server, rows_of
 from .mediaserver import (
     PRODUCT, MediaServerClient, as_dict, device_id, iso_time, ticks, to_int,
 )
-from ..core import safe_json, skip_marks
+from ..core import safe_json, skip_marks, trickplay
 
 DEFAULT_PORT = 8096
 DISCOVERY_PORT = 7359
@@ -53,9 +53,10 @@ SERIES_FIELDS = "Overview,Genres,ProviderIds,DateCreated,DateLastMediaAdded"
 EPISODE_FIELDS = "Overview,DateCreated"
 # What loads a title's own page asks for besides: its chapters, where the
 # server - or its Intro Skipper plugin - marks the intro and the credits
-# (core/skip_marks.py). Asked on the requests that load the title anyway,
-# never one of its own.
-PLAY_FIELDS = "Chapters"
+# (core/skip_marks.py), and its trickplay tiles' description, for pictures
+# on the timeline (core/trickplay.py). Asked on the requests that load the
+# title anyway, never one of its own.
+PLAY_FIELDS = "Chapters,Trickplay"
 # What the app's player takes: anything (mpv), and for a server that will
 # not hand a stream over as it is, H.264/AAC over HLS.
 DEVICE_PROFILE: dict[str, Any] = {
@@ -455,10 +456,17 @@ class JellyfinClient(MediaServerClient):
 
     @staticmethod
     def _play_marks(it: dict, secs: float) -> dict:
-        """What the player offers to skip, from the item's chapters where the
-        request asked for them (PLAY_FIELDS): {"skip": rows} or {}."""
+        """What the player offers to skip, from the item's chapters, and its
+        trickplay tiles, where the request asked for them (PLAY_FIELDS):
+        {"skip": rows, "trick": spec}, each only when there is one."""
+        out: dict = {}
         marks = skip_marks.from_jellyfin(it.get("Chapters"), secs or None)
-        return {"skip": skip_marks.rows(marks)} if marks else {}
+        if marks:
+            out["skip"] = skip_marks.rows(marks)
+        spec = trickplay.spec_jellyfin(it.get("Trickplay"), str(it.get("Id") or ""))
+        if spec is not None:
+            out["trick"] = spec
+        return out
 
     def _catalogue(self) -> dict:
         views = self._views()
@@ -580,7 +588,7 @@ class JellyfinClient(MediaServerClient):
         marks = self._play_marks(it, ticks(it.get("RunTimeTicks")))
         return {"cast": ", ".join(str(p["Name"]) for p in people if p.get("Type") == "Actor"),
                 "director": ", ".join(str(p["Name"]) for p in people if p.get("Type") == "Director"),
-                **({"_skip": marks["skip"]} if marks else {})}
+                **{"_" + k: v for k, v in marks.items()}}
 
     # -- live TV -----------------------------------------------------------------
 

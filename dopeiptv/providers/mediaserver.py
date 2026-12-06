@@ -20,16 +20,18 @@ report or mark, on the reporter's thread) and optionally ``_guide`` and
 Neutral items, as a kind hands them over:
   movie   - key, title, category, url, and optionally icon, backdrop, added,
             ext, plot, genre, director, cast, year, released, secs, rating,
-            official, played, pos, last_played, tmdb, skip
+            official, played, pos, last_played, tmdb, skip, trick
   series  - key, title, category, and optionally icon, backdrop, added,
             updated, plot, genre, cast, year, released, rating, played, tmdb
   episode - key, title, season, episode, url, and optionally icon, plot,
-            secs, released, ext, played, pos, last_played, added, skip
+            secs, released, ext, played, pos, last_played, added, skip, trick
 
 "skip" is where the server marks a title's intro, recap and credits
 (core/skip_marks.py's rows), read from what the request loading the title
-brings anyway: the player offers to skip them (``marks_of``). A film's
-page's details may bring it too (``_details``' "_skip").
+brings anyway: the player offers to skip them (``marks_of``). "trick" is
+how its pictures along the timeline are had (core/trickplay.py's spec;
+``thumbs_of``, fetched by ``thumb_bytes``). A film's page's details may bring
+both too (``_details``' "_skip", "_trick").
 """
 
 from __future__ import annotations
@@ -45,7 +47,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, urlsplit
 
 from ..core._lazy_requests import requests
-from ..core import skip_marks
+from ..core import skip_marks, trickplay
 from ..core.log import log, register_secrets
 from ..i18n import LocalizedError, tr
 from .boxes import RECORDINGS, BoxClient, Taken, _hms, clean_text, stable_id
@@ -407,6 +409,9 @@ class MediaServerClient(BoxClient):
         marks = skip_marks.clean(item.get("skip"))
         if marks:
             row["_skip"] = skip_marks.rows(marks)
+        spec = trickplay.clean_spec(item.get("trick"))
+        if spec is not None:
+            row["_trick"] = spec
 
     def _series_row(self, item: dict, sid: int, num: int) -> dict:
         plot = clean_text(item.get("plot"), lines=True)
@@ -646,7 +651,7 @@ class MediaServerClient(BoxClient):
                 continue            # the player's, never the page's words
             if v:
                 info[k] = v
-        self._play_extras(row, {"skip": extra.get("_skip")})
+        self._play_extras(row, {"skip": extra.get("_skip"), "trick": extra.get("_trick")})
         data = {k: row[k] for k in ("stream_id", "name", "added", "category_id",
                                     "container_extension", "custom_sid", "direct_source")}
         return {"info": info, "movie_data": data}
@@ -715,6 +720,32 @@ class MediaServerClient(BoxClient):
         except (TypeError, ValueError):
             row = None
         return list((row or {}).get("_skip") or [])
+
+    def thumbs_of(self, kind: str, key: Any) -> dict | None:
+        """How a film's or an episode's pictures along its timeline are had
+        (core/trickplay.py's spec), or None."""
+        row: dict | None = None
+        try:
+            if kind in ("movie", "vod"):
+                row = self._movie_by_id.get(int(key))
+            elif kind == "episode":
+                row = self._episodes.get(int(key))
+        except (TypeError, ValueError):
+            row = None
+        return trickplay.clean_spec((row or {}).get("_trick"))
+
+    def thumb_bytes(self, path: str, query: dict, most: int) -> bytes | None:
+        """A tile or an index file of the timeline's pictures from this
+        server - the signed-in session, its route - read no further than
+        *most* bytes; None when it does not come (a worker's thread)."""
+        from ..core.workers import read_capped
+        r = self.get(path, params=query, stream=True, timeout=(6.0, 30.0))
+        try:
+            if not r.ok:
+                return None
+            return read_capped(r, most)
+        finally:
+            r.close()
 
     def resume_items(self) -> list[dict]:
         """The server's partly watched films and episodes as Continue

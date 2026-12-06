@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import sys
 
-from PyQt6.QtCore import QPoint, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QPainter, QPen
+from PyQt6.QtCore import QPoint, QRect, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QFontMetrics, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import QLabel, QSlider, QStyle, QStyleOptionSlider, QWidget
 
 #: The picture drawn on its own thread is a native window over the window's
@@ -22,6 +22,10 @@ from PyQt6.QtWidgets import QLabel, QSlider, QStyle, QStyleOptionSlider, QWidget
 #: into the picture with the scrubber it belongs to (video_thread._Overlays),
 #: and Qt draws whatever of it lies off the picture.
 TIP_WINDOW = sys.platform == "darwin"
+
+
+#: The width a picture on the timeline is shown at in the tip (px).
+TIP_PICTURE_W = 192
 
 
 def _format_time(seconds: float | None) -> str:
@@ -59,6 +63,10 @@ class _SeekSlider(QSlider):
         # Optional callable -> the widget the tip lives in (TIP_WINDOW False):
         # the one the picture's overlays sit in. None: the top-level window.
         self._tip_host = None
+        # Optional callable frac(0..1) -> QImage | None: the picture at that
+        # point, drawn in the tip above the time (media/thumbs.py).
+        self._picture_for_frac = None
+        self._hover_x: float | None = None
 
     def set_tip_host(self, fn) -> None:
         """Install a callable that names the widget the hover tip is a child
@@ -112,6 +120,23 @@ class _SeekSlider(QSlider):
         Passing None disables it (the plain VOD bar shows no time)."""
         self._time_for_frac = fn
 
+    def set_picture_provider(self, fn) -> None:
+        """Install a callable frac(0..1) -> QImage | None naming the picture
+        under the pointer, shown in the tip above its time; None (the
+        default) shows none."""
+        self._picture_for_frac = fn
+
+    def refresh_hover(self) -> None:
+        """The tip drawn again where the pointer is - a picture for it came
+        in. Nothing while no tip shows."""
+        lbl = getattr(self, "_hover_tip", None)
+        try:
+            shown = lbl is not None and lbl.isVisible()
+        except RuntimeError:
+            shown = False
+        if shown and self._hover_x is not None and self.underMouse():
+            self._show_tip_at(self._hover_x)
+
     def _segment_at(self, frac: float):
         for seg in self._segments:
             if seg[0] <= frac <= seg[1]:
@@ -153,6 +178,9 @@ class _SeekSlider(QSlider):
         painter.end()
 
     def _value_for(self, event) -> int:
+        return self._value_at(event.position().x())
+
+    def _value_at(self, x: float) -> int:
         # Through the style, not a plain fraction of the width. Qt insets
         # the groove by half a handle at each end, because the handle is
         # DRAWN centred on its position - so x/width put a click up to half
@@ -171,7 +199,7 @@ class _SeekSlider(QSlider):
             QStyle.ComplexControl.CC_Slider, opt,
             QStyle.SubControl.SC_SliderHandle, self)
         span = groove.width() - handle.width()
-        pos = int(event.position().x()) - handle.width() // 2 - groove.x()
+        pos = int(x) - handle.width() // 2 - groove.x()
         return style.sliderValueFromPosition(
             self.minimum(), self.maximum(), pos, max(1, span),
             opt.upsideDown)
@@ -254,11 +282,17 @@ class _SeekSlider(QSlider):
         """On the timeline, show the wall-clock time under the cursor (so you
         can see roughly where a click lands) and, when programme data is known,
         name what was on at that point. Placed just BELOW the bar, centred on
-        the cursor - close enough to read as attached, out of the click path."""
+        the cursor - close enough to read as attached, out of the click path.
+        With a picture of that point it sits ABOVE the bar, the picture over
+        the time."""
+        self._hover_x = event.position().x()
+        self._show_tip_at(self._hover_x)
+
+    def _show_tip_at(self, x_at: float) -> None:
         # The same scale the click uses, or the tip names one time and the
         # click lands on another.
         span = self.maximum() - self.minimum()
-        frac = ((self._value_for(event) - self.minimum()) / span
+        frac = ((self._value_at(x_at) - self.minimum()) / span
                 if span else 0.0)
         parts: list[str] = []
         if self._time_for_frac is not None:
@@ -272,19 +306,57 @@ class _SeekSlider(QSlider):
             self._hide_hover_tip()
             return
         lbl = self._hover_tip_label()
-        lbl.setText(" · ".join(parts))
+        picture = None
+        if self._picture_for_frac is not None:
+            try:
+                picture = self._picture_for_frac(frac)
+            except Exception:
+                picture = None
+        text = " · ".join(parts)
+        if picture is not None and not picture.isNull():
+            lbl.setPixmap(self._tip_picture(picture, text, lbl))
+        else:
+            lbl.setText(text)
         lbl.adjustSize()
         win = lbl.parentWidget() or self.window()
-        under = QPoint(int(event.position().x()), self.height())
+        under = QPoint(int(x_at), self.height())
         base = (self.mapTo(win, under) if win.isAncestorOf(self)
                 else win.mapFromGlobal(self.mapToGlobal(under)))
         x = max(4, min(base.x() - lbl.width() // 2,
                        win.width() - lbl.width() - 4))
         y = min(base.y() + 6, win.height() - lbl.height() - 4)
+        if picture is not None and not picture.isNull():
+            above = base.y() - self.height() - lbl.height() - 6
+            if above >= 4:
+                y = above
         at = QPoint(x, y)
         lbl.move(win.mapToGlobal(at) if lbl.isWindow() else at)
         lbl.show()
         lbl.raise_()
+
+    @staticmethod
+    def _tip_picture(picture, text: str, lbl: QLabel) -> QPixmap:
+        """The picture under the pointer, *text* (its time) under it - drawn
+        as one pixmap, the label's own words' font and colour."""
+        pm = QPixmap.fromImage(picture)
+        if pm.width() > TIP_PICTURE_W:
+            pm = pm.scaledToWidth(TIP_PICTURE_W, Qt.TransformationMode.SmoothTransformation)
+        if pm.height() > TIP_PICTURE_W:
+            pm = pm.scaledToHeight(TIP_PICTURE_W, Qt.TransformationMode.SmoothTransformation)
+        fm = QFontMetrics(lbl.font())
+        line = fm.height() + 4 if text else 0
+        width = max(pm.width(), fm.horizontalAdvance(text) if text else 0)
+        out = QPixmap(width, pm.height() + line)
+        out.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(out)
+        painter.drawPixmap((width - pm.width()) // 2, 0, pm)
+        if text:
+            painter.setFont(lbl.font())
+            painter.setPen(QColor("#ECECF1"))
+            painter.drawText(QRect(0, pm.height() + 2, width, fm.height()),
+                             int(Qt.AlignmentFlag.AlignCenter), text)
+        painter.end()
+        return out
 
     def mouseReleaseEvent(self, event) -> None:
         if self.dragging and event.button() == Qt.MouseButton.LeftButton:
