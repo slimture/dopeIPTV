@@ -109,7 +109,8 @@ def test_a_login_is_about_139_bits_kept_as_its_hash_alone(xt):
     dev = api.store.get(did)
     assert dev.kind == "xtream" and dev.scopes == ("xtream",) and not dev.kids
     assert api.store.by_login(user.lower(), f" {password.lower()} ").id == did
-    assert api.store.by_login(user, password[:-1] + "2") is None
+    other = "3" if password.endswith("2") else "2"
+    assert api.store.by_login(user, password[:-1] + other) is None
     assert api.store.by_token(password) is None, "a login is no token of the API"
 
 
