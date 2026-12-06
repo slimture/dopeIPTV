@@ -181,7 +181,7 @@ XML_ALLOWED = {
     ("core/safe_xml.py", "fromstring"): ("refuse_dtd", "the shared check's own parse"),
     ("core/safe_xml.py", "__init__"): ("", "the check itself: expat reading the prolog"),
     ("providers/boxes.py", "parse_xml"): ("refuse_dtd", "a box's answer, its DTD dropped first"),
-    ("providers/epg.py", "parse_xmltv"): ("refuse_entities", "a guide, checked as it is parsed"),
+    ("providers/epg.py", "parse_xmltv_full"): ("refuse_entities", "a guide, checked as it is parsed"),
     ("services/share.py", "lineup_guide"): ("Prolog", "a cached guide, checked as it streams"),
     ("core/manifest_pick.py", "_parse"): ("refuse_dtd", "a DASH manifest the bridge picks one "
                                                         "picture quality from, checked first"),

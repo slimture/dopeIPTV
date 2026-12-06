@@ -3635,5 +3635,19 @@
   "srv_allow": "허용",
   "srv_deny": "거부",
   "srv_allow_card": "{where}의 브라우저가 서버 페이지를 열려고 합니다.",
-  "srv_allow_review": "검토…"
+  "srv_allow_review": "검토…",
+  "set_guide_genre": "편성표를 장르별로 색칠",
+  "set_guide_genre_hint": "편성표가 프로그램의 종류를 알려 주는 경우 영화, 시리즈, 스포츠, 뉴스 등을 차분한 색으로 표시합니다.",
+  "epg_genre_menu": "장르 색상",
+  "genre_film": "영화",
+  "genre_series": "시리즈",
+  "genre_sport": "스포츠",
+  "genre_news": "뉴스",
+  "genre_kids": "어린이",
+  "genre_documentary": "다큐멘터리",
+  "genre_music": "음악",
+  "genre_other": "기타",
+  "guide_premiere": "첫 방송",
+  "series_new_only": "새 에피소드만",
+  "series_new_only_hint": "편성표에 재방송으로 표시된 방송과, 이 규칙이 이미 녹화했거나 알려 준 에피소드, 또는 녹화 목록에 있는 에피소드는 건너뜁니다."
 }

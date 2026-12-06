@@ -3635,5 +3635,19 @@
   "srv_allow": "Toestaan",
   "srv_deny": "Weigeren",
   "srv_allow_card": "Een browser op {where} vraagt de pagina van de server te openen.",
-  "srv_allow_review": "Bekijken…"
+  "srv_allow_review": "Bekijken…",
+  "set_guide_genre": "Gids kleuren per genre",
+  "set_guide_genre_hint": "Een rustige tint voor films, series, sport, nieuws en meer - waar de gids zegt wat een programma is.",
+  "epg_genre_menu": "Genrekleuren",
+  "genre_film": "Film",
+  "genre_series": "Serie",
+  "genre_sport": "Sport",
+  "genre_news": "Nieuws",
+  "genre_kids": "Kinderen",
+  "genre_documentary": "Documentaire",
+  "genre_music": "Muziek",
+  "genre_other": "Overig",
+  "guide_premiere": "Première",
+  "series_new_only": "Alleen nieuwe afleveringen",
+  "series_new_only_hint": "Slaat een uitzending over die volgens de gids al eerder is uitgezonden, en een aflevering die deze regel al heeft opgenomen of waaraan hij je heeft herinnerd, of die tussen je opnames staat."
 }

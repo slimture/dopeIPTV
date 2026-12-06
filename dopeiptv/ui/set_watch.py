@@ -371,6 +371,9 @@ def build_guide(ctx: SettingsContext) -> None:
         tr("set_guide_now_line"),
         win.settings.value("guide_now_line", "false") == "true",
         tr("set_guide_now_line_hint"))
+    from . import genre_colours
+    genre_box = c.toggle(tr("set_guide_genre"), genre_colours.on(win.settings),
+                         tr("set_guide_genre_hint"))
     c = guide.card(tr("set_card_offsets"))
     c.row(tr("setting_replay_delay"), replay_delay_box,
           tr("set_replay_delay_hint"))
@@ -396,6 +399,14 @@ def build_guide(ctx: SettingsContext) -> None:
             from .epg_grid import EpgGrid
             for grid in win.findChildren(EpgGrid):
                 grid._place_now_line(_time.time())
+        # Stored once it is turned off (on by default), or changed back.
+        if (not genre_box.isChecked()
+                or win.settings.value(genre_colours.KEY) is not None):
+            put(genre_colours.KEY, flag(genre_box))
+        if genre_colours.KEY in changed:
+            from .epg_grid import EpgGrid
+            for grid in win.findChildren(EpgGrid):
+                grid.set_genre_colours(genre_box.isChecked())
         put("epg_upcoming_count", epg_count_box.value())
         put("replay_delay_min", replay_delay_box.value())
         put("epg_delay_min", epg_delay_box.value())

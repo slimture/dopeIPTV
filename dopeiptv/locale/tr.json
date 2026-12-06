@@ -3635,5 +3635,19 @@
   "srv_allow": "İzin ver",
   "srv_deny": "Reddet",
   "srv_allow_card": "{where} adresindeki bir tarayıcı sunucunun sayfasını açmak istiyor.",
-  "srv_allow_review": "İncele…"
+  "srv_allow_review": "İncele…",
+  "set_guide_genre": "Rehberi türe göre renklendir",
+  "set_guide_genre_hint": "Rehberin bir programın ne olduğunu söylediği yerde filmler, diziler, spor, haberler ve daha fazlası için sakin bir renk tonu.",
+  "epg_genre_menu": "Tür renkleri",
+  "genre_film": "Film",
+  "genre_series": "Dizi",
+  "genre_sport": "Spor",
+  "genre_news": "Haber",
+  "genre_kids": "Çocuk",
+  "genre_documentary": "Belgesel",
+  "genre_music": "Müzik",
+  "genre_other": "Diğer",
+  "guide_premiere": "İlk gösterim",
+  "series_new_only": "Yalnızca yeni bölümler",
+  "series_new_only_hint": "Rehberin daha önce gösterildi dediği bir yayını ve bu kuralın zaten kaydettiği ya da hatırlattığı veya kayıtlarınız arasında olan bir bölümü atlar."
 }

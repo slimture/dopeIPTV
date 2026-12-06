@@ -3635,5 +3635,19 @@
   "srv_allow": "Consenti",
   "srv_deny": "Nega",
   "srv_allow_card": "Un browser a {where} chiede di aprire la pagina del server.",
-  "srv_allow_review": "Esamina…"
+  "srv_allow_review": "Esamina…",
+  "set_guide_genre": "Colora la guida per genere",
+  "set_guide_genre_hint": "Una tinta tenue per film, serie, sport, notizie e altro, dove la guida dice che cos'è un programma.",
+  "epg_genre_menu": "Colori dei generi",
+  "genre_film": "Film",
+  "genre_series": "Serie",
+  "genre_sport": "Sport",
+  "genre_news": "Notizie",
+  "genre_kids": "Bambini",
+  "genre_documentary": "Documentario",
+  "genre_music": "Musica",
+  "genre_other": "Altro",
+  "guide_premiere": "Prima visione",
+  "series_new_only": "Solo episodi nuovi",
+  "series_new_only_hint": "Salta una messa in onda che la guida indica come già trasmessa, e un episodio che questa regola ha già registrato o ti ha ricordato, o che è tra le tue registrazioni."
 }

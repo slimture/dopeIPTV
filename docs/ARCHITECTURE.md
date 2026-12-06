@@ -82,6 +82,8 @@ dopeiptv/
     epg_index.py       The guide parser as a process of its own (--epg-index)
     epg_texts.py       A guide's programmes with their descriptions on disk a
                        channel at a time (Every source's row picked)
+    epg_meta.py        A programme's categories, episode and new / repeat
+                       marks from XMLTV, read bounded and packed compactly
     metadata.py        TMDB client, PosterResolver (cover art)
     trakt.py           Trakt.tv sync (watched, watchlist)
     simkl.py           Simkl sync (scrobbles, watched, Plan to watch)
@@ -276,6 +278,7 @@ dopeiptv/
     every_source.py    One channel list across every source: another source's
                        row (no id of the source in use's), the sections under
                        their headings, another source's guide around now
+    genres.py          A programme's broad genre from its guide's categories
     mitt.py            Mine's content: entries out of the stores, the filter,
                        favourites by habit, the queue's order, History by day,
                        the favourites' folders across every source
@@ -649,6 +652,7 @@ dopeiptv/
                        staged
     epg_grid.py        The guide (EpgGrid): timeline grid, filter, bar -
                        on the Guide page or in its window (EpgGridDialog)
+    genre_colours.py   The guide's calm tint per genre, and "S2 E5 · New"
     reminders.py       Reminders manager dialog
     calendar_export.py Export to calendar… (an .ics, the subscription addresses)
     phone_remote.py    Phone remote… dialog: the code (QrView), the address

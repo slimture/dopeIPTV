@@ -27,6 +27,7 @@ from PyQt6.QtCore import QStandardPaths
 from ..core import safe_xml, tagless
 from ..core.log import log
 from ..core.source_files import file_part
+from . import epg_meta
 from .client import XtreamClient
 
 
@@ -36,8 +37,11 @@ from .client import XtreamClient
 # ~1 GB of RAM. v3: channels in pieces. v4: a plain format of its own, no
 # pickle - v1 to v3 were pickles, and are never read now (a cache miss).
 # v5: titles and descriptions without the HTML a provider copied in.
+# v6: each programme's facts too (providers/epg_meta.py: categories,
+# episode, new and repeat marks) - a v5 index reads as none, and the guide
+# kept beside it is parsed again once, its new index written.
 _INDEX_MAGIC = b"dpIPTVgi"
-_INDEX_VERSION = 5
+_INDEX_VERSION = 6
 #: magic, version, the size of a time and of a text's number, then how many
 #: channels, names, texts and programmes, and the bytes the texts take.
 _HEAD = struct.Struct("<8sHBBIIIQQ")
@@ -97,6 +101,9 @@ def parsers_stopped() -> bool:
     return _closing
 
 Schedule = tuple[array, array, tuple, tuple]
+#: A schedule's programmes' facts, one packed text each in air order
+#: (providers/epg_meta.pack) - "" for a programme that says none.
+Facts = tuple[str, ...]
 
 #: The most moved schedules kept (shifted): a playlist's +1, +2 channels.
 SHIFTED_MAX = 512
@@ -421,6 +428,16 @@ def parse_xmltv(data: bytes, keep_past_days: int
                 ) -> tuple[dict[str, Schedule], dict[str, str]]:
     """XMLTV (plain or gzipped) -> (schedules by channel id, channel id by
     normalised display name)."""
+    by_id, by_name, _meta = parse_xmltv_full(data, keep_past_days)
+    return by_id, by_name
+
+
+def parse_xmltv_full(data: bytes, keep_past_days: int
+                     ) -> tuple[dict[str, Schedule], dict[str, str], dict[str, Facts]]:
+    """XMLTV (plain or gzipped) -> (schedules by channel id, channel id by
+    normalised display name, each schedule's programmes' facts by channel
+    id - providers/epg_meta.py: categories, episode, new and repeat marks;
+    a channel none of whose programmes says any has none)."""
     # Many EPG URLs serve gzipped XMLTV (.xml.gz); requests doesn't
     # transparently decompress a gzip *body* (only transfer-encoding), so
     # detect the gzip magic and inflate it ourselves.
@@ -442,6 +459,8 @@ def parse_xmltv(data: bytes, keep_past_days: int
     # A text is made plain once - HTML a provider copied in from a web page
     # dropped (tagless.plain) - and the plain one kept for every rerun.
     text_pool: dict[str, str] = {}
+    # A programme's facts likewise: one text for every programme alike.
+    fact_pool: dict[str, str] = {}
 
     def pooled(s: str) -> str:
         got = text_pool.get(s)
@@ -462,28 +481,38 @@ def parse_xmltv(data: bytes, keep_past_days: int
             cid = (el.get("channel") or "").strip().lower()
             start = xmltv_moment(el.get("start"))
             stop = xmltv_moment(el.get("stop"))
-            title = pooled((el.findtext("title") or "").strip())
             if cid and start is not None and stop is not None and stop > cutoff:
+                # Its first title and description, as findtext had them,
+                # and its facts - its children gone through once.
+                title_el = el.find("title")
+                title = pooled(((title_el.text if title_el is not None else "") or "").strip())
                 dedup_key = (cid, int(start), title.lower())
                 if dedup_key not in seen:
                     seen.add(dedup_key)
+                    desc_el = el.find("desc")
+                    facts = epg_meta.from_element(el)
                     rows.setdefault(cid, []).append((
                         int(start),
                         int(stop),
                         title,
-                        pooled((el.findtext("desc") or "").strip()),
+                        pooled(((desc_el.text if desc_el is not None else "") or "").strip()),
+                        fact_pool.setdefault(facts, facts),
                     ))
             el.clear()
     seen.clear()
     text_pool.clear()
+    fact_pool.clear()
     by_id: dict[str, Schedule] = {}
+    meta: dict[str, Facts] = {}
     for cid, lst in rows.items():
         lst.sort(key=lambda r: r[0])
         by_id[cid] = (array("q", (r[0] for r in lst)),
                       array("q", (r[1] for r in lst)),
                       tuple(r[2] for r in lst),
                       tuple(r[3] for r in lst))
-    return by_id, by_name
+        if any(r[4] for r in lst):
+            meta[cid] = tuple(r[4] for r in lst)
+    return by_id, by_name, meta
 
 
 def _little(a: array) -> bytes:
@@ -505,7 +534,8 @@ def _encoded(words: list[str]) -> bytes:
     return text.encode("utf-8", "surrogatepass")
 
 
-def index_blob(by_id: dict[str, Schedule], by_name: dict[str, str]) -> bytes:
+def index_blob(by_id: dict[str, Schedule], by_name: dict[str, str],
+               meta: Mapping[str, Facts] | None = None) -> bytes:
     """The index as stored next to the cached guide, gzipped - plain data
     with no code path at all, read back by read_index_blob:
 
@@ -518,13 +548,19 @@ def index_blob(by_id: dict[str, Schedule], by_name: dict[str, str]) -> bytes:
     - the channel table: each channel's id's text number and how many
       programmes it has;
     - for each channel in that order: its starts and its stops (signed
-      64-bit), its titles' and its descriptions' text numbers (unsigned
-      32-bit) - each an array's bytes, little-endian."""
+      64-bit), its titles', its descriptions' and its facts' text numbers
+      (unsigned 32-bit; *meta*, "" for a channel it has none of) - each an
+      array's bytes, little-endian."""
+    meta = meta or {}
     schedules = by_id.values()
+    facts = {cid: f for cid, f in meta.items()
+             if cid in by_id and len(f) == len(by_id[cid][0])}
     words = list(dict.fromkeys(chain(
         chain.from_iterable(by_name.items()), by_id,
-        chain.from_iterable(s[2] for s in schedules), chain.from_iterable(s[3] for s in schedules))))
+        chain.from_iterable(s[2] for s in schedules), chain.from_iterable(s[3] for s in schedules),
+        chain.from_iterable(facts.values()), ("",))))
     number = {w: i for i, w in enumerate(words)}.__getitem__
+    nothing = array(_REF, [number("")])
     names = array(_REF, map(number, chain.from_iterable(by_name.items())))
     table = array(_REF)
     blocks: list[bytes] = []
@@ -533,8 +569,11 @@ def index_blob(by_id: dict[str, Schedule], by_name: dict[str, str]) -> bytes:
         table.append(number(cid))
         table.append(len(starts))
         programmes += len(starts)
+        own = facts.get(cid)
         blocks += (_little(starts), _little(stops),
-                   _little(array(_REF, map(number, titles))), _little(array(_REF, map(number, descs))))
+                   _little(array(_REF, map(number, titles))), _little(array(_REF, map(number, descs))),
+                   _little(array(_REF, map(number, own)) if own is not None
+                           else nothing * len(starts)))
     encoded = [_encoded(words[i:i + _TEXTS_PER_SLICE])
                for i in range(0, len(words), _TEXTS_PER_SLICE)]
     head = _HEAD.pack(_INDEX_MAGIC, _INDEX_VERSION, _TIME_SIZE, _REF_SIZE, len(by_id),
@@ -594,15 +633,15 @@ def _texts(f: Any, size: int) -> list[str]:
     return texts
 
 
-def _read_index(f: Any) -> tuple[dict[str, Schedule], dict[str, str]] | None:
+def _read_index(f: Any) -> tuple[dict[str, Schedule], dict[str, str], dict[str, Facts]] | None:
     magic, version, time_size, ref_size, channels, names, count, programmes, text_bytes = (
         _HEAD.unpack(_take(f, _HEAD.size)))
     if (magic, version, time_size, ref_size) != (_INDEX_MAGIC, _INDEX_VERSION, _TIME_SIZE,
                                                  _REF_SIZE):
-        return None             # an older app's index (a pickle), or none at all
+        return None             # an older app's index (a pickle, v4, v5), or none at all
     if (channels > _MOST_CHANNELS or names > _MOST_CHANNELS or count > _MOST_TEXTS
             or text_bytes > GUIDE_UNPACKED_MAX
-            or programmes * (2 * _TIME_SIZE + 2 * _REF_SIZE) > GUIDE_UNPACKED_MAX):
+            or programmes * (2 * _TIME_SIZE + 3 * _REF_SIZE) > GUIDE_UNPACKED_MAX):
         return None
     texts = _texts(f, text_bytes)
     if len(texts) != count:
@@ -614,22 +653,35 @@ def _read_index(f: Any) -> tuple[dict[str, Schedule], dict[str, str]] | None:
     if sum(table[1::2]) != programmes:
         return None
     by_id: dict[str, Schedule] = {}
+    meta: dict[str, Facts] = {}
     for i in range(0, len(table), 2):
         n = table[i + 1]
-        by_id[text(table[i])] = (_numbers(f, "q", n), _numbers(f, "q", n),
-                                 tuple(map(text, _numbers(f, _REF, n))),
-                                 tuple(map(text, _numbers(f, _REF, n))))
+        cid = text(table[i])
+        by_id[cid] = (_numbers(f, "q", n), _numbers(f, "q", n),
+                      tuple(map(text, _numbers(f, _REF, n))),
+                      tuple(map(text, _numbers(f, _REF, n))))
+        facts = tuple(map(text, _numbers(f, _REF, n)))
+        if any(facts):
+            meta[cid] = facts
     if len(by_id) != channels or len(by_name) != names:
         return None             # a channel or a name twice: no index of the app's
-    return by_id, by_name
+    return by_id, by_name, meta
 
 
 def read_index_blob(data: bytes
                     ) -> tuple[dict[str, Schedule], dict[str, str]] | None:
-    """(by_id, by_name) from index_blob()'s bytes - or None: damaged, from
-    another schema version (an older app's pickle among them, never
-    unpickled), or not an index at all. Plain data read into arrays and
-    texts and checked against its header's sizes: nothing in it is run."""
+    """(by_id, by_name) from index_blob()'s bytes - or None (read_index_full)."""
+    got = read_index_full(data)
+    return None if got is None else (got[0], got[1])
+
+
+def read_index_full(data: bytes
+                    ) -> tuple[dict[str, Schedule], dict[str, str], dict[str, Facts]] | None:
+    """(by_id, by_name, facts) from index_blob()'s bytes - or None: damaged,
+    from another schema version (an older app's pickle among them, never
+    unpickled; an index before the facts were kept, so the guide is parsed
+    again), or not an index at all. Plain data read into arrays and texts
+    and checked against its header's sizes: nothing in it is run."""
     try:
         # Index files are gzip-compressed; a plain one (never the gzip
         # magic) reads as well. Unpacked as it is read, the whole of it
@@ -717,13 +769,13 @@ def index_main(argv: list[str] | None = None) -> int:
                 break
             chunks.append(chunk)
         data = b"".join(chunks)
-        by_id, by_name = parse_xmltv(data, XmltvGuide.KEEP_PAST_DAYS)
+        by_id, by_name, meta = parse_xmltv_full(data, XmltvGuide.KEEP_PAST_DAYS)
         if "--cache" in args:
             cache = Path(args[args.index("--cache") + 1])
             cache.parent.mkdir(parents=True, exist_ok=True)
             _write_atomic(cache, data if data[:2] == b"\x1f\x8b"
                           else gzip_gently(data))
-        out = memoryview(index_blob(by_id, by_name))
+        out = memoryview(index_blob(by_id, by_name, meta))
         while out:
             out = out[os.write(1, out):]
     except Exception as e:
@@ -808,6 +860,11 @@ class XmltvGuide:
         # same entries as before.
         self._by_id: dict[str, Schedule] = {}
         self._by_name: dict[str, str] = {}
+        # Each schedule's programmes' facts (categories, episode, marks:
+        # providers/epg_meta.py), only for a channel whose guide says any -
+        # with the titles tuple they were read with, so a schedule replaced
+        # since never takes another's.
+        self._meta: dict[str, Facts] = {}
         self.delay_minutes = 0
         self._ends_at: float | None = None
         self._last_try = 0.0
@@ -1212,6 +1269,7 @@ class XmltvGuide:
             return
         kept = {cid: sched for cid, sched in by_id.items() if cid in wanted}
         self._by_id = kept
+        self._meta = {cid: m for cid, m in self._meta.items() if cid in kept}
         log.info("EPG: kept the programmes of %d of %d channels - the source's own",
                  len(kept), len(by_id))
 
@@ -1270,10 +1328,10 @@ class XmltvGuide:
             data = p.read_bytes()
         except OSError:
             return False
-        loaded = read_index_blob(data)
+        loaded = read_index_full(data)
         if loaded is None:
             return False
-        self._by_id, self._by_name = loaded
+        self._by_id, self._by_name, self._meta = loaded
         return True
 
     def _write_index(self) -> None:
@@ -1281,7 +1339,7 @@ class XmltvGuide:
         if not p:
             return
         try:
-            self._write_atomic(p, index_blob(self._by_id, self._by_name))
+            self._write_atomic(p, index_blob(self._by_id, self._by_name, self._meta))
         except OSError:
             pass
 
@@ -1317,14 +1375,14 @@ class XmltvGuide:
         except (OSError, ValueError, subprocess.SubprocessError) as e:
             log.info("EPG: no parse process (%s) - parsing in the app", e)
             return False
-        loaded = read_index_blob(out) if code == 0 else None
+        loaded = read_index_full(out) if code == 0 else None
         if loaded is None:
             if not parsers_stopped():
                 said = (err or b"")[-300:].decode("utf-8", "replace").strip()
                 log.info("EPG: parse process failed (exit %s: %s) - parsing "
                          "in the app", code, said)
             return False
-        self._by_id, self._by_name = loaded
+        self._by_id, self._by_name, self._meta = loaded
         p = self._index_path()
         if p is not None:
             try:
@@ -1375,27 +1433,55 @@ class XmltvGuide:
         return self._by_id, self._by_name
 
     def _sched_for(self, item: dict) -> tuple[array, array, tuple, tuple] | None:
+        return self._found(item)[0]
+
+    def _found(self, item: dict) -> tuple[Schedule | None, Facts | None]:
+        """*item*'s channel's schedule and its programmes' facts (None
+        where its guide says none)."""
         by_id = self._by_id
         cid = channel_key(item, by_id, self._by_name)
         sched = None if cid is None else by_id.get(cid)
+        if sched is None:
+            return None, None
+        facts = self._meta.get(cid) if cid is not None else None
+        if facts is not None and len(facts) != len(sched[0]):
+            facts = None
         # A channel that airs its guide's programmes later (tvg-shift: a
         # "+1" channel on the guide of the one it repeats) has them moved.
-        return shifted(sched, shift_of(item))
+        return shifted(sched, shift_of(item)), facts
+
+    def facts_of(self, item: dict, start: float) -> dict:
+        """What the guide says of *item*'s programme that starts at
+        *start* (its categories, episode, marks: epg_meta.entry_fields) -
+        {} for none, or a guide not in memory."""
+        if not self._loaded:
+            return {}
+        sched, facts = self._found(item)
+        if not sched or not facts:
+            return {}
+        starts = sched[0]
+        j = bisect_left(starts, start)
+        if j < len(starts) and starts[j] == start:
+            return epg_meta.entry_fields(facts[j])
+        return {}
 
     @staticmethod
-    def _entry(sched: tuple, i: int) -> dict:
+    def _entry(sched: tuple, i: int, facts: Facts | None = None) -> dict:
         starts, stops, titles, descs = sched
-        return {"_plain": True,
-                "title": titles[i],
-                "description": descs[i],
-                "start_timestamp": starts[i],
-                "stop_timestamp": stops[i]}
+        out = {"_plain": True,
+               "title": titles[i],
+               "description": descs[i],
+               "start_timestamp": starts[i],
+               "stop_timestamp": stops[i]}
+        if facts and facts[i]:
+            out.update(epg_meta.entry_fields(facts[i]))
+        return out
 
     def _entries_for(self, item: dict) -> list[dict]:
-        sched = self._sched_for(item)
+        sched, facts = self._found(item)
         if not sched:
             return []
-        return [self._entry(sched, i) for i in range(len(sched[0]))]
+        return [self._entry(sched, i, facts) for i in range(len(sched[0]))]
 
     # No broadcast programme runs longer than a day; bounding the backward
     # scan by this keeps lookups O(one day of entries) instead of O(all).
@@ -1404,7 +1490,7 @@ class XmltvGuide:
     def listings_for(self, item: dict, limit: int = 8) -> list[dict]:
         if not self._ready():
             return []
-        sched = self._sched_for(item)
+        sched, facts = self._found(item)
         if not sched:
             return []
         now = self._now()
@@ -1416,7 +1502,7 @@ class XmltvGuide:
         j = bisect_left(starts, now - self._MAX_PROG_SECS)
         while j < n and len(out) < limit:
             if stops[j] > now:
-                out.append(self._entry(sched, j))
+                out.append(self._entry(sched, j, facts))
             j += 1
         return out
 
@@ -1434,7 +1520,7 @@ class XmltvGuide:
         """The full entry for the currently airing programme, or None."""
         if not self._loaded:
             return None
-        sched = self._sched_for(item)
+        sched, facts = self._found(item)
         if not sched:
             return None
         now = self._now()
@@ -1446,7 +1532,7 @@ class XmltvGuide:
         hi = bisect_right(starts, now)
         for j in range(lo, hi):
             if starts[j] <= now < stops[j]:
-                return self._entry(sched, j)
+                return self._entry(sched, j, facts)
         return None
 
     def programmes_in(self, item: dict, win_start: float,
@@ -1459,7 +1545,7 @@ class XmltvGuide:
         the look itself)."""
         if not self._loaded:
             return []
-        sched = self._sched_for(item)
+        sched, facts = self._found(item)
         if not sched:
             return []
         starts, stops, titles = sched[0], sched[1], sched[2]
@@ -1468,7 +1554,7 @@ class XmltvGuide:
         j = bisect_left(starts, win_start - self._MAX_PROG_SECS)
         while j < n and starts[j] < win_stop:
             if stops[j] > win_start and (keep is None or keep(titles[j])):
-                out.append(self._entry(sched, j))
+                out.append(self._entry(sched, j, facts))
             j += 1
         return out
 
@@ -1476,14 +1562,14 @@ class XmltvGuide:
         """Past programmes (newest first), at most *days* back."""
         if not self.ensure_loaded():
             return []
-        sched = self._sched_for(item)
+        sched, facts = self._found(item)
         if not sched:
             return []
         now = self._now()
         cutoff = now - days * 86400
         starts, stops = sched[0], sched[1]
         lo = bisect_left(starts, cutoff)
-        out = [self._entry(sched, i)
+        out = [self._entry(sched, i, facts)
                for i in range(lo, len(starts))
                if stops[i] <= now and starts[i] >= cutoff]
         out.reverse()
@@ -1500,7 +1586,7 @@ class XmltvGuide:
         out: list[tuple[dict, dict]] = []
         seen: set = set()
         for item in items:
-            sched = self._sched_for(item)
+            sched, facts = self._found(item)
             if not sched:
                 continue
             starts, stops, titles, _descs = sched
@@ -1511,11 +1597,11 @@ class XmltvGuide:
                     dedup = (item.get("name"), titles[j])
                     if dedup not in seen:
                         seen.add(dedup)
-                        out.append((item, self._entry(sched, j)))
+                        out.append((item, self._entry(sched, j, facts)))
                         if len(out) >= limit:
                             return out
                 j += 1
         return out
 
     def _parse(self, data: bytes) -> None:
-        self._by_id, self._by_name = parse_xmltv(data, self.KEEP_PAST_DAYS)
+        self._by_id, self._by_name, self._meta = parse_xmltv_full(data, self.KEEP_PAST_DAYS)

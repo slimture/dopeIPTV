@@ -3635,5 +3635,19 @@
   "srv_allow": "Permitir",
   "srv_deny": "Negar",
   "srv_allow_card": "Um navegador em {where} pede para abrir a página do servidor.",
-  "srv_allow_review": "Revisar…"
+  "srv_allow_review": "Revisar…",
+  "set_guide_genre": "Colorir o guia por género",
+  "set_guide_genre_hint": "Um tom suave para filmes, séries, desporto, notícias e mais - onde o guia diz o que é um programa.",
+  "epg_genre_menu": "Cores dos géneros",
+  "genre_film": "Filme",
+  "genre_series": "Série",
+  "genre_sport": "Desporto",
+  "genre_news": "Notícias",
+  "genre_kids": "Infantil",
+  "genre_documentary": "Documentário",
+  "genre_music": "Música",
+  "genre_other": "Outros",
+  "guide_premiere": "Estreia",
+  "series_new_only": "Apenas episódios novos",
+  "series_new_only_hint": "Ignora uma emissão que o guia diz já ter sido exibida, e um episódio que esta regra já gravou ou lembrou, ou que está entre as suas gravações."
 }

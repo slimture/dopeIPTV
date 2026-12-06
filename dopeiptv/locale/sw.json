@@ -3635,5 +3635,19 @@
   "srv_allow": "Ruhusu",
   "srv_deny": "Kataa",
   "srv_allow_card": "Kivinjari kilicho {where} kinaomba kufungua ukurasa wa seva.",
-  "srv_allow_review": "Kagua…"
+  "srv_allow_review": "Kagua…",
+  "set_guide_genre": "Paka rangi mwongozo kwa aina",
+  "set_guide_genre_hint": "Rangi tulivu kwa filamu, mfululizo, michezo, habari na zaidi - pale mwongozo unaposema kipindi ni cha aina gani.",
+  "epg_genre_menu": "Rangi za aina",
+  "genre_film": "Filamu",
+  "genre_series": "Mfululizo",
+  "genre_sport": "Michezo",
+  "genre_news": "Habari",
+  "genre_kids": "Watoto",
+  "genre_documentary": "Makala",
+  "genre_music": "Muziki",
+  "genre_other": "Nyingine",
+  "guide_premiere": "Onyesho la kwanza",
+  "series_new_only": "Vipindi vipya pekee",
+  "series_new_only_hint": "Huruka matangazo ambayo mwongozo unasema yalionyeshwa awali, na kipindi ambacho sheria hii imeshakirekodi au kukukumbusha, au kilicho kati ya rekodi zako."
 }

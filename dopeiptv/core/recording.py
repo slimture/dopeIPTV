@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import os
 import shutil
 import stat
@@ -277,6 +278,12 @@ def format_size(nbytes: float) -> str:
 INFO_MAX = 64 * 1024
 INFO_TITLE_MAX, INFO_DESC_MAX, INFO_CHANNEL_MAX, INFO_ICON_MAX = 500, 8000, 200, 4096
 _INFO_START_MAX = 1e11
+#: A recording's episode as the guide said it (core/series_rules.episode_key:
+#: "2:5", ":12", "2:5:1"), kept with the programme's title in its sidecar -
+#: what a series rule's "only new episodes" looks for on the disk.
+_EPISODE = re.compile(r"[0-9]{0,4}:[0-9]{1,4}(?::[0-9]{1,4})?")
+#: The most recordings ``episodes_on_disk`` reads the sidecars of.
+EPISODES_SCAN_MAX = 5000
 
 
 def kept_icon(icon: object) -> str:
@@ -360,7 +367,34 @@ def _read_info_file(path: str) -> tuple[dict, bool]:
     icon = kept_icon(raw_icon)
     if icon:
         out["icon"] = icon
+    episode = data.get("episode")
+    programme = _info_text(data.get("programme"), INFO_TITLE_MAX)
+    if isinstance(episode, str) and _EPISODE.fullmatch(episode) and programme:
+        out["episode"], out["programme"] = episode, programme
     return out, bool(isinstance(raw_icon, str) and raw_icon.strip() and not icon)
+
+
+def episodes_on_disk(root: str, most: int = EPISODES_SCAN_MAX) -> set[tuple[str, str]]:
+    """(off the window's thread) The episodes recordings under *root* are
+    of, as their sidecars say - (the programme's title as series_rules.norm
+    has it, the episode's key) - at most *most* recordings looked at, no
+    link followed."""
+    from .series_rules import norm
+    out: set[tuple[str, str]] = set()
+    if not root or not os.path.isdir(root):
+        return out
+    seen = 0
+    for dirpath, _dirs, names in os.walk(root):
+        for n in names:
+            if not n.endswith(".info.json"):
+                continue
+            seen += 1
+            if seen > most:
+                return out
+            info = _read_info_file(os.path.join(dirpath, n))[0]
+            if info.get("episode"):
+                out.add((norm(info["programme"]), info["episode"]))
+    return out
 
 
 def read_info(video_path: str) -> dict:
@@ -648,7 +682,8 @@ class RecordingManager(QObject):
 
     def write_info(self, video_path: str, title: str, description: str,
                    icon: str | None = None, channel: str | None = None,
-                   start: float | None = None) -> None:
+                   start: float | None = None,
+                   episode: tuple[str, str] | None = None) -> None:
         """Save a title/description/icon sidecar next to the recording.
 
         *icon* is the channel logo URL, kept so the Recordings list can show
@@ -657,22 +692,28 @@ class RecordingManager(QObject):
         existing icon untouched (so editing the title doesn't wipe the logo);
         pass ``icon=""`` to clear it. *channel* (its name) and *start* (when
         it began) likewise: None keeps what is there - the Recordings place
-        says them. When title, description, icon and channel are all empty
-        the sidecar is removed so the filename is used again."""
+        says them. *episode*: (the programme's title, its episode's key) as
+        the guide said them, for a series rule's "only new episodes"; None
+        keeps what is there too. When title, description, icon and channel
+        are all empty the sidecar is removed so the filename is used again."""
         sidecar = self.info_path(video_path)
-        old = self.read_info(video_path) if None in (icon, channel, start) else {}
+        old = self.read_info(video_path) if None in (icon, channel, start, episode) else {}
         if icon is None:
             icon = old.get("icon", "")
         if channel is None:
             channel = old.get("channel", "")
         if start is None:
             start = float(old.get("start") or 0)
+        if episode is None:
+            episode = (old.get("programme", ""), old.get("episode", ""))
+        programme = _info_text(episode[0], INFO_TITLE_MAX)
+        code = episode[1] if isinstance(episode[1], str) and _EPISODE.fullmatch(episode[1]) else ""
         title = _info_text(title, INFO_TITLE_MAX)
         description = _info_text(description, INFO_DESC_MAX, lines=True)
         channel = _info_text(channel, INFO_CHANNEL_MAX)
         # Never an address with a login or a token in it (kept_icon).
         icon = kept_icon(icon)
-        if not title and not description and not icon and not channel:
+        if not title and not description and not icon and not channel and not code:
             try:
                 os.remove(sidecar)
             except OSError:
@@ -681,6 +722,8 @@ class RecordingManager(QObject):
         data: dict[str, Any] = {"title": title, "description": description, "icon": icon}
         if channel:
             data["channel"] = channel
+        if programme and code:
+            data["programme"], data["episode"] = programme, code
         if 1 <= start <= _INFO_START_MAX:
             data["start"] = int(start)
         try:
@@ -691,6 +734,15 @@ class RecordingManager(QObject):
                 json.dump(data, fh)
         except (OSError, ValueError):
             pass
+
+    def _info_at_start(self, path: str, j: dict, start: float) -> None:
+        """A job's sidecar as its recording starts: its channel's logo and
+        name, when it began, and the episode a series rule found it as."""
+        episode = (str(j.get("title") or ""), str(j.get("episode") or ""))
+        if j.get("stream_icon") or j.get("channel") or episode[1]:
+            self.write_info(path, "", "", icon=j.get("stream_icon") or "",
+                            channel=j.get("channel") or "", start=start,
+                            episode=episode if episode[1] else None)
 
     def drop_info(self, video_path: str) -> None:
         """The sidecar of a recording that was deleted, gone with it."""
@@ -1338,9 +1390,8 @@ class RecordingManager(QObject):
             j["background"] = True
         if url and not j.get("url"):
             j["url"] = url
-        if path and (j.get("stream_icon") or j.get("channel")):
-            self.write_info(path, "", "", icon=j.get("stream_icon") or "",
-                            channel=j.get("channel") or "", start=time.time())
+        if path:
+            self._info_at_start(path, j, time.time())
         log.info("record: %s from what the %s (%s) - no connection of its own",
                  for_log(j.get("title")), "player plays" if player else "server streams",
                  "its rewind buffer" if recorder is not None else "its stream")
@@ -1864,9 +1915,7 @@ class RecordingManager(QObject):
                 path, recorder = shared
                 j.update(status="recording", path=path, recorder=recorder, proc=None,
                          error="", background=True, _own=True)
-                if j.get("stream_icon") or j.get("channel"):
-                    self.write_info(path, "", "", icon=j.get("stream_icon") or "",
-                                    channel=j.get("channel") or "", start=time.time())
+                self._info_at_start(path, j, time.time())
                 return
         kind, exe = self.recorder()
         if not exe:
@@ -2043,9 +2092,7 @@ class RecordingManager(QObject):
             j["path"] = path
             j["status"] = "recording"
             j["_own"] = connections_network(url)
-            if j.get("stream_icon") or j.get("channel"):
-                self.write_info(path, "", "", icon=j.get("stream_icon") or "",
-                                channel=j.get("channel") or "", start=time.time())
+            self._info_at_start(path, j, time.time())
         except Exception as e:
             self._let_go(j)
             j["status"] = "failed"

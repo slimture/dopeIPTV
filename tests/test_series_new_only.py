@@ -1,0 +1,181 @@
+"""A series rule's "only new episodes" (core/series_rules.only_new,
+core/series_plan.schedule): an airing the guide says was shown before left
+out, and an episode the rule has had - recorded, scheduled, reminded of, or
+a recording of it on the disk (core/recording.episodes_on_disk) - and an
+episode found twice taken once. A rule from before there was a choice
+records everything, as it did."""
+from __future__ import annotations
+
+import json
+
+from dopeiptv.core import series_plan
+from dopeiptv.core import series_rules as sr
+from dopeiptv.core.recording import RecordingManager, episodes_on_disk, read_info
+
+NOW = 1_800_000_000.0
+H = 3600.0
+
+
+class _Settings(dict):
+    def value(self, key, default=None):
+        return self.get(key, default)
+
+    def setValue(self, key, value):  # noqa: N802 - Qt's name
+        self[key] = value
+
+
+CH = {"stream_id": 1, "name": "One"}
+
+
+def _air(rule, title, start, episode="", repeat=False):
+    return sr.Airing(rule, CH, "1", title, start, start + 1800, "http://x/1.ts",
+                     episode=episode, repeat=repeat)
+
+
+def test_the_guides_episode_and_repeat_reach_the_airing():
+    rule = sr.make_rule("Show", channel=CH, new_only=True)
+    assert rule["new_only"] is True and sr.new_only(rule)
+
+    def programmes(ch, lo, hi, keep):
+        return [{"title": "Show", "start_timestamp": NOW + H, "stop_timestamp": NOW + 2 * H,
+                 "season": 2, "episode": 5, "repeat": True},
+                {"title": "Show", "start_timestamp": NOW + 3 * H, "stop_timestamp": NOW + 4 * H,
+                 "episode": 12, "part": 1, "parts": 2}]
+    got = sr.find_airings([rule], [CH], programmes, NOW)
+    assert [(a.episode, a.repeat) for a in got] == [("2:5", True), (":12:1", False)]
+    # A rule from before: no field, off; a value that is not true, off too.
+    assert not sr.new_only({"id": "x"}) and not sr.new_only({"new_only": 1})
+    assert sr.make_rule("Show").get("new_only") is None
+
+
+def test_only_new_leaves_out_repeats_what_the_rule_had_and_what_is_on_disk():
+    keen = sr.make_rule("Show", new_only=True)
+    every = sr.make_rule("Other")
+    a = [_air(keen["id"], "Show", NOW + H, "2:5", repeat=True),        # shown before
+         _air(keen["id"], "Show", NOW + 2 * H, "2:6"),                 # had
+         _air(keen["id"], "Show", NOW + 3 * H, "2:7"),                 # on the disk
+         _air(keen["id"], "Show", NOW + 4 * H, "2:8"),                 # new
+         _air(keen["id"], "Show", NOW + 5 * H, "2:8"),                 # the same again
+         _air(keen["id"], "Show", NOW + 6 * H),                        # no episode: new
+         _air(every["id"], "Other", NOW + H, "1:1", repeat=True)]      # another rule's
+    out: list = []
+    got = sr.only_new(a, [keen, every], {keen["id"]: {"2:6"}}, {("show", "2:7")}, out)
+    assert [(x.title, x.episode) for x in got] == [("Other", "1:1"), ("Show", "2:8"), ("Show", "")]
+    assert len(out) == 4
+    # A rule that records everything leaves all of them in.
+    keen.pop("new_only")
+    assert len(sr.only_new(a, [keen, every])) == len(a)
+
+
+def test_the_store_remembers_a_rules_episodes_and_old_rules_read_as_before():
+    s = _Settings()
+    # A rule from before there was a choice, as an older app wrote it.
+    old = {"id": "abc", "kind": sr.EXACT, "text": "Show", "scope": sr.ANY}
+    s["series_rules_p"] = json.dumps({"rules": [old], "taken": []})
+    store = sr.SeriesRuleStore(s, "p")
+    assert store.rules() == [old] and not sr.new_only(store.rules()[0])
+    assert store.note_episodes("abc", ["1:1"]) is False      # it records everything
+    keen = store.add(sr.make_rule("News", new_only=True))
+    assert store.note_episodes(keen["id"], ["1:1", "1:2", "1:1"]) is True
+    assert store.note_episodes(keen["id"], ["1:2"]) is False
+    again = sr.SeriesRuleStore(s, "p")
+    assert again.episodes(keen["id"]) == {"1:1", "1:2"}
+    jobs = [{"rule": keen["id"], "status": "scheduled", "episode": "1:3"},
+            {"rule": keen["id"], "status": "failed", "episode": "1:4"},
+            {"rule": keen["id"], "status": "done", "episode": "1:5"}]
+    assert again.had(jobs)[keen["id"]] == {"1:1", "1:2", "1:3", "1:5"}
+    # The same rule asked again for every episode: off, kept so.
+    back = again.add(sr.make_rule("News"))
+    assert back["id"] == keen["id"] and not sr.new_only(back)
+    assert not sr.new_only(sr.SeriesRuleStore(s, "p").get(keen["id"]))
+    # Bounded, and gone with its rule.
+    again.add(sr.make_rule("News", new_only=True))
+    again.note_episodes(keen["id"], [f"1:{n}" for n in range(sr.EPISODES_KEPT + 50)])
+    assert len(again.episodes(keen["id"])) == sr.EPISODES_KEPT
+    again.remove(keen["id"])
+    assert "episodes" not in json.loads(s["series_rules_p"])
+    # A damaged memory reads as none.
+    s["series_rules_q"] = json.dumps({"rules": [old], "episodes": {"abc": "x", "zz": [1]}})
+    assert sr.SeriesRuleStore(s, "q").episodes("abc") == set()
+
+
+class _Rec:
+    def __init__(self):
+        self.jobs: list[dict] = []
+        self.open_shared = None
+
+    def recorder(self):
+        return "ffmpeg", "/bin/true"
+
+    def total_cap_exceeded(self):
+        return False
+
+    def cancel(self, job_id):
+        pass
+
+    def remove_job(self, job_id):
+        pass
+
+    def update_job_times(self, job_id, start, stop, extra=None):
+        pass
+
+    def add_job(self, url, title, start, stop, icon=None, channel="", extra=None):
+        job = {"id": str(len(self.jobs)), "url": url, "title": title, "start": start,
+               "stop": stop, "status": "scheduled", **(extra or {})}
+        self.jobs.append(job)
+        return job
+
+
+def test_schedule_keeps_the_episode_on_the_job_and_records_each_once():
+    s = _Settings()
+    store = sr.SeriesRuleStore(s, "p")
+    keen = store.add(sr.make_rule("Show", channel=CH, new_only=True))
+    rec = _Rec()
+
+    def found(*airings):
+        out = series_plan.Airings(airings)
+        out.on_disk = {("show", "3:3")}
+        return out
+    done = series_plan.schedule(
+        found(_air(keen["id"], "Show", NOW + H, "3:1"), _air(keen["id"], "Show", NOW + 2 * H, "3:1"),
+              _air(keen["id"], "Show", NOW + 3 * H, "3:2", repeat=True),
+              _air(keen["id"], "Show", NOW + 4 * H, "3:3")),
+        rec, store, s, later=False, max_connections=None, name_of=lambda c: c["name"],
+        extra_of=lambda c: {}, now=NOW)
+    assert [(p.airing.start, p.airing.episode) for p in done.added] == [(NOW + H, "3:1")]
+    assert rec.jobs[0]["episode"] == "3:1"
+    # Recorded since: into the rule's memory, and a later airing of it left out.
+    rec.jobs[0]["status"] = "done"
+    done = series_plan.schedule(found(_air(keen["id"], "Show", NOW + 30 * H, "3:1")), rec, store, s,
+                                later=False, max_connections=None, name_of=lambda c: c["name"],
+                                extra_of=lambda c: {}, now=NOW)
+    assert not done.added and store.episodes(keen["id"]) == {"3:1"}
+    # A recording that failed is not had: its next airing is recorded.
+    rec.jobs[0]["status"] = "failed"
+    store2 = sr.SeriesRuleStore(_Settings(), "p")
+    keen2 = store2.add(sr.make_rule("Show", channel=CH, new_only=True))
+    rec.jobs[0]["rule"] = keen2["id"]
+    done = series_plan.schedule(found(_air(keen2["id"], "Show", NOW + 30 * H, "3:1")), rec, store2,
+                                _Settings(), later=False, max_connections=None,
+                                name_of=lambda c: c["name"], extra_of=lambda c: {}, now=NOW)
+    assert [p.airing.episode for p in done.added] == ["3:1"]
+
+
+def test_a_recordings_episode_is_kept_in_its_sidecar_and_found_on_the_disk(tmp_path):
+    video = tmp_path / "sub" / "Show 2026.ts"
+    video.parent.mkdir()
+    video.write_bytes(b"x")
+    rm = RecordingManager.__new__(RecordingManager)
+    rm._info_at_start(str(video), {"title": "The  Show", "episode": "2:5", "channel": "One"}, NOW)
+    info = read_info(str(video))
+    assert (info["programme"], info["episode"], info["channel"]) == ("The  Show", "2:5", "One")
+    # An edit of its title keeps what the guide said.
+    rm.write_info(str(video), "My title", "words")
+    assert read_info(str(video))["episode"] == "2:5"
+    assert episodes_on_disk(str(tmp_path)) == {("the show", "2:5")}
+    # A sidecar that says another shape of episode is read without it.
+    side = tmp_path / "Other.ts.info.json"
+    side.write_text(json.dumps({"title": "x", "programme": "Other", "episode": "../../x"}))
+    assert "episode" not in read_info(str(tmp_path / "Other.ts"))
+    assert episodes_on_disk(str(tmp_path), most=0) == set()
+    assert episodes_on_disk(str(tmp_path / "none")) == set()

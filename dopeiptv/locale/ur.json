@@ -3635,5 +3635,19 @@
   "srv_allow": "اجازت دیں",
   "srv_deny": "انکار کریں",
   "srv_allow_card": "{where} پر ایک براؤزر سرور کا صفحہ کھولنا چاہتا ہے۔",
-  "srv_allow_review": "جائزہ…"
+  "srv_allow_review": "جائزہ…",
+  "set_guide_genre": "گائیڈ کو صنف کے مطابق رنگیں",
+  "set_guide_genre_hint": "فلموں، سیریز، کھیل، خبروں اور مزید کے لیے ایک ہلکا رنگ - جہاں گائیڈ بتائے کہ پروگرام کیا ہے۔",
+  "epg_genre_menu": "صنف کے رنگ",
+  "genre_film": "فلم",
+  "genre_series": "سیریز",
+  "genre_sport": "کھیل",
+  "genre_news": "خبریں",
+  "genre_kids": "بچے",
+  "genre_documentary": "دستاویزی",
+  "genre_music": "موسیقی",
+  "genre_other": "دیگر",
+  "guide_premiere": "پریمیئر",
+  "series_new_only": "صرف نئی اقساط",
+  "series_new_only_hint": "وہ نشریات چھوڑ دیتا ہے جسے گائیڈ پہلے دکھائی گئی بتاتا ہے، اور وہ قسط جو یہ اصول پہلے ریکارڈ کر چکا ہے یا یاد دلا چکا ہے، یا جو آپ کی ریکارڈنگز میں ہے۔"
 }

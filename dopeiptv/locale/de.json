@@ -3635,5 +3635,19 @@
   "srv_allow": "Zulassen",
   "srv_deny": "Ablehnen",
   "srv_allow_card": "Ein Browser unter {where} möchte die Seite des Servers öffnen.",
-  "srv_allow_review": "Prüfen…"
+  "srv_allow_review": "Prüfen…",
+  "set_guide_genre": "TV-Guide nach Genre einfärben",
+  "set_guide_genre_hint": "Ein dezenter Farbton für Filme, Serien, Sport, Nachrichten und mehr – wo der TV-Guide sagt, was eine Sendung ist.",
+  "epg_genre_menu": "Genrefarben",
+  "genre_film": "Film",
+  "genre_series": "Serie",
+  "genre_sport": "Sport",
+  "genre_news": "Nachrichten",
+  "genre_kids": "Kinder",
+  "genre_documentary": "Dokumentation",
+  "genre_music": "Musik",
+  "genre_other": "Sonstiges",
+  "guide_premiere": "Premiere",
+  "series_new_only": "Nur neue Folgen",
+  "series_new_only_hint": "Lässt eine Ausstrahlung aus, die laut TV-Guide schon gezeigt wurde, und eine Folge, die diese Regel schon aufgenommen oder an die sie dich erinnert hat oder die unter deinen Aufnahmen ist."
 }

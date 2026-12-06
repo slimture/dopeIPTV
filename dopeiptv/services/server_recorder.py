@@ -160,16 +160,18 @@ def _live(client: Any, stream_id: Any) -> str:
 
 
 def _plan_source(client: Any, pl: dict, rules: list[dict], keep: Any, shift: float,
-                 guide_path: str) -> Any:
+                 guide_path: str, on_disk: Callable[[], set] | None = None) -> Any:
     """(the planner's thread) What *rules* find in source *pl*'s guide on
-    disk - never a download."""
+    disk - never a download. *on_disk*: the episodes recorded on the disk,
+    for a rule that wants new episodes alone (series_plan.find)."""
     from ..providers.epg import XmltvGuide
     guide = XmltvGuide(client, pl.get("epg_url") or None, cache_path=guide_path)
     if not guide.load_cached():
         log.info("server: no guide on disk for source %s - its series rules wait for it",
                  pl.get("id"))
         return None
-    return series_plan.find(client, guide, rules, keep, time.time(), shift, str(pl["id"]))
+    return series_plan.find(client, guide, rules, keep, time.time(), shift, str(pl["id"]),
+                            on_disk=on_disk)
 
 
 class ServerRecorder(QObject):
@@ -531,6 +533,17 @@ class ServerRecorder(QObject):
         if not work:
             return
         self._planning = True
+        # The recordings folder read here, its sidecars on the planner's
+        # thread (series_rules.only_new).
+        try:
+            from functools import partial
+
+            from ..core.recording import episodes_on_disk
+            self._on_disk: Callable[[], set] | None = partial(episodes_on_disk,
+                                                              self.rec.directory())
+        except Exception as e:
+            log.debug("server: the recordings folder not known: %s", e)
+            self._on_disk = None
         threading.Thread(target=self._plan, args=(work,), name="server-series",
                          daemon=True).start()
 
@@ -556,7 +569,8 @@ class ServerRecorder(QObject):
         try:
             for pl, client, rules, keep, shift, guide_path in work:
                 try:
-                    found = _plan_source(client, pl, rules, keep, shift, guide_path)
+                    found = _plan_source(client, pl, rules, keep, shift, guide_path,
+                                         on_disk=getattr(self, "_on_disk", None))
                 except Exception as e:
                     log.info("server: the guide of source %s not looked through: %s",
                              pl.get("id"), e)

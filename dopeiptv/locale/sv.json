@@ -3635,5 +3635,19 @@
   "srv_allow": "Tillåt",
   "srv_deny": "Neka",
   "srv_allow_card": "En webbläsare på {where} vill öppna serverns sida.",
-  "srv_allow_review": "Granska…"
+  "srv_allow_review": "Granska…",
+  "set_guide_genre": "Färglägg guiden efter genre",
+  "set_guide_genre_hint": "En lugn ton för film, serier, sport, nyheter med mera - där guiden säger vad ett program är.",
+  "epg_genre_menu": "Genrefärger",
+  "genre_film": "Film",
+  "genre_series": "Serie",
+  "genre_sport": "Sport",
+  "genre_news": "Nyheter",
+  "genre_kids": "Barn",
+  "genre_documentary": "Dokumentär",
+  "genre_music": "Musik",
+  "genre_other": "Övrigt",
+  "guide_premiere": "Premiär",
+  "series_new_only": "Bara nya avsnitt",
+  "series_new_only_hint": "Hoppar över en sändning som guiden säger har visats förut, och ett avsnitt som regeln redan har spelat in eller påmint dig om, eller som finns bland dina inspelningar."
 }

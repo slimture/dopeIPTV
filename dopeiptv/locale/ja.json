@@ -3635,5 +3635,19 @@
   "srv_allow": "許可",
   "srv_deny": "拒否",
   "srv_allow_card": "{where} のブラウザーがサーバーのページを開こうとしています。",
-  "srv_allow_review": "確認…"
+  "srv_allow_review": "確認…",
+  "set_guide_genre": "番組表をジャンルで色分け",
+  "set_guide_genre_hint": "番組表が番組の種類を示している場合に、映画・シリーズ・スポーツ・ニュースなどを落ち着いた色で示します。",
+  "epg_genre_menu": "ジャンルの色",
+  "genre_film": "映画",
+  "genre_series": "シリーズ",
+  "genre_sport": "スポーツ",
+  "genre_news": "ニュース",
+  "genre_kids": "キッズ",
+  "genre_documentary": "ドキュメンタリー",
+  "genre_music": "音楽",
+  "genre_other": "その他",
+  "guide_premiere": "初放送",
+  "series_new_only": "新しいエピソードのみ",
+  "series_new_only_hint": "番組表で再放送とされている放送と、このルールがすでに録画またはお知らせしたエピソードや、録画済みのエピソードを除外します。"
 }

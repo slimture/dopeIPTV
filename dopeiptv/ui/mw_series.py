@@ -22,14 +22,17 @@ from __future__ import annotations
 
 import time
 
+from functools import partial
+
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import (
-    QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
+    QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
     QHBoxLayout, QLabel, QLineEdit, QRadioButton,
 )
 
 from ..core import series_plan, series_rules
 from ..core.log import log
+from ..core.recording import episodes_on_disk
 from ..core.privacy import for_log
 from ..core.workers import run_async
 from ..i18n import tr
@@ -92,6 +95,12 @@ class _SeriesMixin:
         f.addRow(tr("series_text"), text)
         f.addRow(tr("series_match"), kind)
         f.addRow(tr("series_where"), where)
+        # Only what the guide does not say was shown before, and an episode
+        # the rule has not had (core/series_rules.only_new).
+        new_only = QCheckBox(tr("series_new_only"))
+        new_only.setToolTip(tr("series_new_only_hint"))
+        new_only.setAccessibleDescription(tr("series_new_only_hint"))
+        f.addRow("", new_only)
         hint = QLabel()
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color:{P['muted2']}; font-size:11px;")
@@ -102,6 +111,8 @@ class _SeriesMixin:
             d.setWindowTitle(tr("series_remind_title" if on else "series_title"))
             hint.setText(tr("at_series_hint" if box_btn.isChecked()
                             else "series_remind_hint" if on else "series_hint"))
+            # The box's own rule has its own duplicate settings.
+            new_only.setVisible(not box_btn.isChecked())
 
         remind_btn.toggled.connect(say)
         box_btn.toggled.connect(say)
@@ -121,7 +132,8 @@ class _SeriesMixin:
         what = series_rules.REMIND if remind_btn.isChecked() else series_rules.RECORD
         rule = series_rules.make_rule(
             text.text(), kind.currentData(),
-            ch if where.currentData() == series_rules.THIS else None, what)
+            ch if where.currentData() == series_rules.THIS else None, what,
+            new_only=new_only.isChecked())
         if rule is None:
             return None
         kept = self.series_rules.add(rule)
@@ -192,6 +204,8 @@ class _SeriesMixin:
         else:
             label = (tr("series_row_word_any", word=text) if word
                      else tr("series_row_title_any", title=text))
+        if series_rules.new_only(rule):
+            label = f"{label} · {tr('series_new_only')}"
         if series_rules.action(rule) == series_rules.REMIND:
             return tr("series_row_remind", rule=label)
         return label
@@ -239,9 +253,13 @@ class _SeriesMixin:
         # The guide offset (Settings, and a source's own with Nerd), as the
         # detail panel's times have it: a programme airs that much later.
         shift = self._epg_delay_minutes() * 60
+        # The recordings on the disk, looked at off the window's thread -
+        # only for a rule that wants new episodes alone.
+        on_disk = (partial(episodes_on_disk, self.rec.directory())
+                   if any(series_rules.new_only(r) for r in rules) else None)
         run_async(self.pool, _find, self._series_found, self._series_failed,
                   self.client, guide, rules, keep, time.time(), shift,
-                  str(self._rec_source().get("source") or ""))
+                  str(self._rec_source().get("source") or ""), on_disk)
 
     def _series_failed(self, err) -> None:
         log.info("[series] the look through the guide failed: %s", err)
@@ -274,15 +292,21 @@ class _SeriesMixin:
             return 0
         rules = store.rules()
         remind = series_rules.of_action(rules, series_rules.REMIND)
+        on_disk = set(getattr(found, "on_disk", None) or ())
         found = [a for a in found if a.rule in remind]
         moved = []
         for r, a in series_rules.remind_retimed(found, reminders.all(), now):
             reminders.move(r.get("stream_id"), r.get("start"), a.start, a.stop)
             moved.append(series_rules.Plan(a, a.start, a.stop))
         taken = series_rules.taken_for(store.taken(), remind)
+        # A rule that wants new episodes alone: none shown before, none it
+        # reminded of already, none recorded on the disk.
+        found = series_rules.only_new(found, rules, store.had(), on_disk)
         new = series_rules.remind_plan(found, reminders.all(), taken, now)
         for a in new:
             reminders.add(a.channel, a.title, a.start, rule=a.rule, stop=a.stop)
+            if a.episode:
+                store.note_episodes(a.rule, [a.episode])
         if moved or new:
             store.remember(moved + [series_rules.Plan(a, a.start, a.stop) for a in new], now)
         if new:

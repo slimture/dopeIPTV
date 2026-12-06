@@ -405,6 +405,7 @@ SETTINGS_ALLOW = frozenset({
     "sub_background", "aspect_mode", "video_deinterlace", "video_sharpen",
     "video_tonemapping",
     "epg_upcoming_count", "epg_delay_min", "replay_delay_min", "guide_now_line",
+    "guide_genre_colours",
     "mv_frameless", "mv_on_top", "mv_remember_geo", "mv_stop_docked",
     "mv_new_unmuted", "mv_conflict_mode", "mv_autohide_secs", "mv_seek_step_min",
     "mv_cells",

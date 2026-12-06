@@ -55,7 +55,9 @@ has two profiles or more.
   per channel, the picture on its own thread, mpv)
 
 **Guide** (`guide`)
-- (untitled): `epg_upcoming_count`, `guide_now_line`
+- (untitled): `epg_upcoming_count`, `guide_now_line`, `guide_genre_colours` (the guide's
+  cards tinted by genre where it names categories - on by default, stored once turned
+  off; its switch and legend also in the guide's own menu)
 - Time offsets: `replay_delay_min`, `epg_delay_min`
 - Guide data: Refresh guide, Clear guide cache
 

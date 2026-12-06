@@ -3635,5 +3635,19 @@
   "srv_allow": "允许",
   "srv_deny": "拒绝",
   "srv_allow_card": "{where} 上的一个浏览器请求打开服务器的页面。",
-  "srv_allow_review": "查看…"
+  "srv_allow_review": "查看…",
+  "set_guide_genre": "按类型为节目指南着色",
+  "set_guide_genre_hint": "在节目指南标明节目类型时，为电影、剧集、体育、新闻等加上柔和的色调。",
+  "epg_genre_menu": "类型颜色",
+  "genre_film": "电影",
+  "genre_series": "剧集",
+  "genre_sport": "体育",
+  "genre_news": "新闻",
+  "genre_kids": "少儿",
+  "genre_documentary": "纪录片",
+  "genre_music": "音乐",
+  "genre_other": "其他",
+  "guide_premiere": "首播",
+  "series_new_only": "仅限新剧集",
+  "series_new_only_hint": "跳过节目指南标为重播的播出，以及此规则已录制或已提醒过、或已在您录制中的剧集。"
 }

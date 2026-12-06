@@ -16,6 +16,15 @@ twice, one the user removed not set again, one for a programme on two
 channels at once - and ``remind_retimed`` moves a rule's reminder with its
 programme when the guide moves it.
 
+A rule may ask for new episodes only (``new_only``, off for a rule from
+before there was a choice): ``only_new`` leaves out an airing the guide
+marks as shown before (``<previously-shown/>``), one whose season and
+episode the rule has already - recorded (``SeriesRuleStore.episodes``, a
+recording of it scheduled, running or done), reminded of, or a recording
+on the disk of that programme's episode (core/recording.episodes_on_disk) -
+and a second airing of an episode the same look found twice. An airing
+the guide gives no episode is new unless it says it was shown before.
+
 A box that records by itself (an Enigma2 box's AutoTimer, after a
 simulate, and its timers) hands ``plan`` what it will record (*box*): an
 airing the box records is left to it - the box records even while the
@@ -53,6 +62,9 @@ MAX_AT_ONCE = 2
 #: How far a programme the guide moved may have gone for its recording to
 #: follow it, when the new time no longer overlaps the old one.
 MOVED_MAX_S = 12 * 3600
+#: The episodes a rule remembers having (its "only new episodes"), the
+#: newest kept.
+EPISODES_KEPT = 500
 
 PAD_BEFORE_KEY = "rec_pad_before_min"
 PAD_AFTER_KEY = "rec_pad_after_min"
@@ -110,16 +122,19 @@ def stream_key(channel: dict | None) -> str:
 
 def make_rule(text: str, kind: str = EXACT,
               channel: dict | None = None,
-              action: str = RECORD) -> dict | None:
+              action: str = RECORD, new_only: bool = False) -> dict | None:
     """A new rule: *text* as an exact title or (WORD) a word in the title,
     on *channel* only or, without one, on any channel; each airing recorded
-    or (REMIND) reminded of. None for no text."""
+    or (REMIND) reminded of - with *new_only*, only new episodes
+    (``only_new``). None for no text."""
     text = " ".join(str(text or "").split())
     if not text or kind not in (EXACT, WORD) or action not in (RECORD, REMIND):
         return None
     rule: dict[str, Any] = {"id": uuid.uuid4().hex[:10], "kind": kind,
                             "text": text, "scope": ANY, "action": action,
                             "created": int(time.time())}
+    if new_only:
+        rule["new_only"] = True
     if channel is not None and stream_key(channel):
         rule["scope"] = THIS
         rule["channel"] = {k: channel[k] for k in _CH_FIELDS
@@ -138,6 +153,29 @@ def action(rule: dict | None) -> str:
     """What a rule does with an airing: REMIND, or RECORD (a rule from
     before there was a choice records)."""
     return REMIND if (rule or {}).get("action") == REMIND else RECORD
+
+
+def new_only(rule: dict | None) -> bool:
+    """Whether a rule asks for new episodes only (a rule from before there
+    was a choice: no)."""
+    return (rule or {}).get("new_only") is True
+
+
+def episode_key(entry: dict) -> str:
+    """A guide entry's episode as a key to compare - "2:5", "2:5:1" for its
+    first part of more, ":12" without a season (providers/epg_meta.Meta.code)
+    - "" for none."""
+    def num(key: str) -> int | None:
+        v = entry.get(key) if isinstance(entry, dict) else None
+        return v if isinstance(v, int) and not isinstance(v, bool) and 0 < v < 100_000 else None
+    episode = num("episode")
+    if episode is None:
+        return ""
+    season, part, parts = num("season"), num("part"), num("parts")
+    out = f"{'' if season is None else season}:{episode}"
+    if part is not None and (parts or 0) > 1:
+        out += f":{part}"
+    return out
 
 
 def of_action(rules: Iterable[dict], what: str) -> set[str]:
@@ -166,6 +204,7 @@ def _valid(rule: object) -> bool:
     return (isinstance(rule, dict) and bool(rule.get("id"))
             and rule.get("kind") in (EXACT, WORD) and bool(norm(rule.get("text")))
             and rule.get("action", RECORD) in (RECORD, REMIND)
+            and rule.get("new_only", False) in (True, False)
             and (rule.get("scope") == ANY
                  or (rule.get("scope") == THIS and bool(rule_key(rule)))))
 
@@ -202,6 +241,10 @@ class Airing:
     #: The source (playlist id) the channel is in ("" not known): one
     #: stream id names different channels in two sources.
     source: str = ""
+    #: Its episode as the guide says it (episode_key; "" none), and whether
+    #: the guide says it was shown before.
+    episode: str = ""
+    repeat: bool = False
 
 
 @dataclass
@@ -273,7 +316,8 @@ def find_airings(rules: list[dict], channels: Iterable[dict],
                     continue
                 seen.add((key, start, what))
                 out.append(Airing(rid, ch, key, title, start, stop,
-                                  source=str(source or "")))
+                                  source=str(source or ""), episode=episode_key(p),
+                                  repeat=p.get("repeat") is True))
     out.sort(key=lambda a: (a.start, a.key))
     kept: list[Airing] = []
     count: dict[str, int] = {}
@@ -282,6 +326,52 @@ def find_airings(rules: list[dict], channels: Iterable[dict],
             count[a.rule] = count.get(a.rule, 0) + 1
             kept.append(a)
     return kept
+
+
+def only_new(airings: Iterable[Airing], rules: Iterable[dict],
+             had: dict[str, set[str]] | None = None,
+             on_disk: set[tuple[str, str]] | None = None,
+             left_out: list[Airing] | None = None) -> list[Airing]:
+    """*airings* without what a rule that asks for new episodes only does
+    not want (see the module's docstring): one the guide says was shown
+    before, one whose episode the rule *had* (rule id -> episode keys), one
+    of a programme and episode recorded on the disk (*on_disk*: norm'd
+    title, episode key), and a later airing of an episode kept already.
+    What another rule found comes through as it is; what was left out is
+    said in *left_out*."""
+    wanted = {str(r["id"]) for r in rules if isinstance(r, dict) and r.get("id") and new_only(r)}
+    had = had or {}
+    on_disk = on_disk or set()
+    out: list[Airing] = []
+    kept: set[tuple[str, str]] = set()
+    for a in sorted(airings, key=lambda a: (a.start, a.key)):
+        if a.rule not in wanted:
+            out.append(a)
+            continue
+        ep = a.episode
+        if (a.repeat or (ep and (ep in had.get(a.rule, ()) or (a.rule, ep) in kept
+                                 or (norm(a.title), ep) in on_disk))):
+            if left_out is not None:
+                left_out.append(a)
+            continue
+        if ep:
+            kept.add((a.rule, ep))
+        out.append(a)
+    return out
+
+
+def episodes_of_jobs(jobs: Iterable[dict],
+                     statuses: tuple[str, ...] = ("scheduled", "recording", "done")
+                     ) -> dict[str, set[str]]:
+    """The episodes the rules' recordings in *jobs* are of (rule id ->
+    episode keys) - those of *statuses*: one that failed or was cancelled
+    is not had."""
+    out: dict[str, set[str]] = {}
+    for j in jobs:
+        if (isinstance(j, dict) and j.get("rule") and j.get("status") in statuses
+                and isinstance(j.get("episode"), str) and j["episode"]):
+            out.setdefault(str(j["rule"]), set()).add(j["episode"])
+    return out
 
 
 @dataclass
@@ -670,10 +760,20 @@ class SeriesRuleStore:
             data = {}
         rules = data.get("rules")
         taken = data.get("taken")
+        episodes = data.get("episodes")
         self._rules: list[dict] = [r for r in (rules if isinstance(rules, list) else [])
                                    if _valid(r)]
         self._taken: list[dict] = [t for t in (taken if isinstance(taken, list) else [])
                                    if isinstance(t, dict) and t.get("key")]
+        # What each rule that asks for new episodes only has had: episode
+        # keys, the newest last, a rule's own ids alone.
+        ids = {str(r["id"]) for r in self._rules}
+        self._episodes: dict[str, list[str]] = {}
+        for rid, eps in (episodes.items() if isinstance(episodes, dict) else ()):
+            if rid in ids and isinstance(eps, list):
+                got = [e for e in eps if isinstance(e, str) and 0 < len(e) <= 16]
+                if got:
+                    self._episodes[rid] = got[-EPISODES_KEPT:]
 
     def rules(self) -> list[dict]:
         return [dict(r) for r in self._rules]
@@ -689,6 +789,13 @@ class SeriesRuleStore:
             if (r.get("kind"), norm(r.get("text")), rule_key(r), action(r)) == (
                     rule.get("kind"), norm(rule.get("text")), rule_key(rule),
                     action(rule)):
+                if new_only(r) != new_only(rule):
+                    # The same rule asked again, for new episodes or all.
+                    if new_only(rule):
+                        r["new_only"] = True
+                    else:
+                        r.pop("new_only", None)
+                    self._save()
                 return dict(r)
         self._rules.append(dict(rule))
         self._save()
@@ -702,8 +809,36 @@ class SeriesRuleStore:
         if len(self._rules) == before:
             return False
         self._taken = [t for t in self._taken if t.get("rule") != rule_id]
+        self._episodes.pop(rule_id, None)
         self._save()
         return True
+
+    def episodes(self, rule_id: str) -> set[str]:
+        """The episodes rule *rule_id* has had (recorded, or reminded of)."""
+        return set(self._episodes.get(str(rule_id), ()))
+
+    def note_episodes(self, rule_id: str, keys: Iterable[str]) -> bool:
+        """Rule *rule_id* has had the episodes *keys*: remembered, the newest
+        EPISODES_KEPT kept - only for a rule that asks for new episodes only.
+        Whether anything was new."""
+        rule = next((r for r in self._rules if r["id"] == rule_id), None)
+        if rule is None or not new_only(rule):
+            return False
+        have = self._episodes.get(rule_id, [])
+        new = [k for k in dict.fromkeys(keys) if isinstance(k, str) and k and k not in have]
+        if not new:
+            return False
+        self._episodes[rule_id] = (have + new)[-EPISODES_KEPT:]
+        self._save()
+        return True
+
+    def had(self, jobs: Iterable[dict] = ()) -> dict[str, set[str]]:
+        """What each rule has had: its memory, and the recordings in *jobs*
+        it scheduled, records or recorded (episodes_of_jobs)."""
+        out = {rid: set(eps) for rid, eps in self._episodes.items()}
+        for rid, eps in episodes_of_jobs(jobs).items():
+            out.setdefault(rid, set()).update(eps)
+        return out
 
     def taken(self) -> list[dict]:
         return [dict(t) for t in self._taken]
@@ -735,5 +870,7 @@ class SeriesRuleStore:
             self._save()
 
     def _save(self) -> None:
-        self._settings.setValue(self._key, json.dumps(
-            {"rules": self._rules, "taken": self._taken}))
+        data: dict[str, Any] = {"rules": self._rules, "taken": self._taken}
+        if self._episodes:
+            data["episodes"] = self._episodes
+        self._settings.setValue(self._key, json.dumps(data))

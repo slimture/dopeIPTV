@@ -19,7 +19,11 @@ again, never the channel list.
 
 The look is kept calm: flat cards with a small gap, the programme on the
 air tinted with the accent and a thin strip of how far it got, the past
-dimmed, one accent line at the current time. The channel column is narrow
+dimmed, one accent line at the current time. Where the guide names a
+programme's categories, its card takes a calm tint of its broad genre
+(core/genres.py, ui/genre_colours.py; Settings > Guide, on by default), the
+legend and the switch in the guide's own menu; its episode and New say so
+in its tooltip, the line under the board and the menu. The channel column is narrow
 and can be dragged wider (remembered); a narrow board shows the logos
 alone. A row with no guide is an empty field, a "channel" that is only a
 heading in the provider's list ("-= Sweden =-") a heading
@@ -44,9 +48,11 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from ..core import genres
 from ..core.guide_rows import section_heading, short_name
 from ..core.log import log
 from ..i18n import tr
+from . import genre_colours
 from .qt_i18n import format_when
 from .theme import P, corner_radius
 from .widgets import plain_text, popup_menu_over_video
@@ -270,6 +276,10 @@ class EpgGrid(QWidget):
         self._guide_seen = False
         self._no_guide_seen = False
         self._tones: dict[str, QColor] | None = None
+        # The cards coloured by genre (Settings > Guide), and each genre's
+        # two tones (on the air keeps the accent's), made with the others.
+        self._genre_on = genre_colours.on(getattr(window, "settings", None))
+        self._genre_tones: dict[tuple[str, bool], QColor] = {}
         # A resize (window, sidebar, the player's column, popping out)
         # settles before the time scale follows it. Stopped with the other
         # timers while the guide is off screen.
@@ -557,6 +567,7 @@ class EpgGrid(QWidget):
         """Colours and drawn icons from the current theme (P)."""
         self._brushes = {}
         self._tones = None
+        self._genre_tones = {}
         self.title_lbl.setStyleSheet(
             f"color:{P['text']}; font-size:15px; font-weight:700;")
         self.scope_lbl.setStyleSheet(f"color:{P['muted']}; font-size:13px;")
@@ -1597,6 +1608,35 @@ class EpgGrid(QWidget):
             }
         return self._tones[key]
 
+    def _genre_tone(self, genre: str, aired: bool) -> QColor:
+        """A card of *genre*: its calm tint over the card colour, or once
+        aired that receding toward the board (ui/genre_colours.py: the
+        words on it read in every theme)."""
+        got = self._genre_tones.get((genre, aired))
+        if got is None:
+            block, board = self._tone("block").name(), self._tone("row").name()
+            light = QColor(P["bg"]).lightness() > 128
+            fill, past = genre_colours.fills(genre, block, board, light)
+            self._genre_tones[(genre, False)] = QColor(fill)
+            self._genre_tones[(genre, True)] = QColor(past)
+            got = self._genre_tones[(genre, aired)]
+        return got
+
+    def set_genre_colours(self, on: bool) -> None:
+        """Settings > Guide's switch (or the menu's): the cards drawn
+        recoloured where they are."""
+        on = bool(on)
+        if on == self._genre_on:
+            return
+        self._genre_on = on
+        for _ch, blocks in self._rows:
+            for rb in blocks:
+                p = rb["data"]["prog"]
+                if not p:
+                    continue
+                rb["genre"] = genres.genre_of_entry(p) if on else None
+                self._style_card(rb["item"], rb.get("_state") or "future", rb["genre"])
+
     def _spans(self, ch: dict) -> list[tuple[dict, float, float]]:
         """The channel's programmes on the board, each with the x it starts
         and ends at; overlapping duplicates left out."""
@@ -1682,14 +1722,18 @@ class EpgGrid(QWidget):
         for p, x1, x2 in spans:
             state = self._prog_state(p, now)
             data = {"channel": ch, "prog": p}
+            genre = genres.genre_of_entry(p) if self._genre_on else None
             block = self._card(x1 + 1, y + inset, x2 - x1 - 3, card_h,
-                               state, data)
+                               state, data, genre)
             # The whole title and its time, however narrow the card is
-            # drawn (zoomed out, its title is cut short or left out).
+            # drawn (zoomed out, its title is cut short or left out), and
+            # what the guide says of it (its episode, New, its genre).
+            facts = genre_colours.facts_words(p, genre=True)
             block.setToolTip(plain_text(
                 f"{p.get('title') or '?'}\n"
                 f"{datetime.fromtimestamp(p['start_timestamp']):%H:%M}–"
-                f"{datetime.fromtimestamp(p['stop_timestamp']):%H:%M}"))
+                f"{datetime.fromtimestamp(p['stop_timestamp']):%H:%M}"
+                + (f"\n{facts}" if facts else "")))
             # State glyphs on the block itself: a scheduled/running recording
             # and a set reminder used to be visible only in the context menu.
             prefix = ""
@@ -1719,7 +1763,7 @@ class EpgGrid(QWidget):
                                "time": tm, "strip": strip,
                                "x1": x1, "x2": x2, "y": y, "ly": ly,
                                "ty": y + self._ty2, "text": text,
-                               "_state": state})
+                               "_state": state, "genre": genre})
             items.append((False, block))
             if label is not None:
                 items.append((False, label))
@@ -1950,22 +1994,29 @@ class EpgGrid(QWidget):
             brush = self._brushes[fill.rgba()] = QBrush(fill)
         return brush
 
-    def _style_card(self, item: QGraphicsPathItem, state: str) -> None:
+    def _style_card(self, item: QGraphicsPathItem, state: str,
+                    genre: str | None = None) -> None:
         # Flat and borderless: the on-air card is told by its accent tint
         # (and its progress strip), an aired one recedes toward the board.
+        # A programme's genre tints the others (the on-air one keeps the
+        # accent's: what is on now is told first).
+        if genre and state in ("future", "past"):
+            item.setBrush(self._card_brush(self._genre_tone(genre, state == "past")))
+            item.setPen(QPen(Qt.PenStyle.NoPen))
+            return
         key = {"now": "block_now", "past": "block_past",
                "empty": "empty"}.get(state, "block")
         item.setBrush(self._card_brush(self._tone(key)))
         item.setPen(QPen(Qt.PenStyle.NoPen))
 
-    def _card(self, x, y, w, h, state, data) -> QGraphicsPathItem:
+    def _card(self, x, y, w, h, state, data, genre: str | None = None) -> QGraphicsPathItem:
         """A rounded, flat programme card. Rounded (a path item, not a
         plain rect) for the softer look; carries the click payload."""
         path = QPainterPath()
         r = corner_radius(6)
         path.addRoundedRect(QRectF(x, y, w, h), r, r)
         item = QGraphicsPathItem(path)
-        self._style_card(item, state)
+        self._style_card(item, state, genre)
         item.setZValue(5)
         item.setData(0, data)
         self.scene.addItem(item)
@@ -2092,7 +2143,7 @@ class EpgGrid(QWidget):
                         self._set_progress(rb["item"], strip, now)
                     continue
                 rb["_state"] = state
-                self._style_card(rb["item"], state)
+                self._style_card(rb["item"], state, rb.get("genre"))
                 lbl = rb.get("label")
                 if lbl is not None:
                     lbl.setBrush(QColor(P["muted"]) if state == "past"
@@ -2310,10 +2361,11 @@ class EpgGrid(QWidget):
         catchup = (p["stop_timestamp"] < time.time()
                    and self.window._timeshift_days(data["channel"]))
         tag = "  ⟲" if catchup else ""
+        facts = genre_colours.facts_words(p)
         self.info.setText(
             f"{data['channel'].get('name') or '?'} · {date_tag}"
             f"{start}–{stop} ({tr('opt_minutes', n=mins)})  "
-            f"{p.get('title') or ''}{tag}")
+            f"{p.get('title') or ''}" + (f" · {facts}" if facts else "") + tag)
         self.view.setAccessibleName(self.info.text().replace("⟲", "").strip())
         d = (p.get("description") or "").strip()
         if d:
@@ -2491,6 +2543,7 @@ class EpgGrid(QWidget):
         m = QMenu(self)
         if not data:
             m.addAction(tr("btn_refresh_epg"), self._refresh_guide)
+            self._genre_menu(m)
             self._settings_link(m)
             popup_menu_over_video(m, global_pos)
             return
@@ -2503,9 +2556,17 @@ class EpgGrid(QWidget):
             m.addAction(tr("epg_play_channel"), lambda: self._tune(ch))
             m.addSeparator()
             m.addAction(tr("btn_refresh_epg"), self._refresh_guide)
+            self._genre_menu(m)
             self._settings_link(m)
             popup_menu_over_video(m, global_pos)
             return
+        # What the guide says of it - its episode, New - at the menu's
+        # head, read only.
+        facts = genre_colours.facts_words(p, genre=True)
+        if facts:
+            head = m.addAction(facts)
+            head.setEnabled(False)
+            m.addSeparator()
         past = p["stop_timestamp"] < time.time()
         if past and self.window._timeshift_days(ch):
             m.addAction(tr("epg_play_this_programme"), self._play_selected)
@@ -2537,8 +2598,62 @@ class EpgGrid(QWidget):
                     lambda: self.window._add_reminder(ch, p))
         m.addSeparator()
         m.addAction(tr("btn_refresh_epg"), self._refresh_guide)
+        self._genre_menu(m)
         self._settings_link(m)
         popup_menu_over_video(m, global_pos)
+
+    def _genre_menu(self, m: QMenu) -> None:
+        """The genre colours in the guide's menu: their switch and, while
+        on, the legend - each genre's swatch and name, read only."""
+        sub = m.addMenu(tr("epg_genre_menu"))
+        switch = sub.addAction(tr("set_guide_genre"))
+        switch.setCheckable(True)
+        switch.setChecked(self._genre_on)
+        switch.toggled.connect(self._genre_switched)
+        if not self._genre_on:
+            return
+        sub.addSeparator()
+        block = self._tone("block").name()
+        for g in genres.GENRES:
+            act = sub.addAction(self._swatch_icon(genre_colours.swatch(g, block)),
+                                genre_colours.genre_name(g))
+            act.setEnabled(False)
+
+    def _swatch_icon(self, colour: str) -> QIcon:
+        """A small rounded square of *colour*, the same enabled or not (the
+        legend's entries are read only, and keep their colour)."""
+        dpr = self.devicePixelRatioF() or 1.0
+        side = 14
+        pm = QPixmap(round(side * dpr), round(side * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pm)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(colour))
+        painter.drawRoundedRect(QRectF(1, 1, side - 2, side - 2), 3, 3)
+        painter.end()
+        icon = QIcon()
+        for mode in (QIcon.Mode.Normal, QIcon.Mode.Disabled):
+            icon.addPixmap(pm, mode)
+        return icon
+
+    def _genre_switched(self, on: bool) -> None:
+        """The menu's switch: kept as Settings > Guide keeps it, and every
+        guide drawn so (the page's, a popped-out window's, TV mode's)."""
+        settings = getattr(self.window, "settings", None)
+        if settings is not None:
+            try:
+                settings.setValue(genre_colours.KEY, "true" if on else "false")
+            except Exception as e:
+                log.debug("guide: the genre colours not kept: %s", e)
+        grids = []
+        try:
+            grids = list(self.window.findChildren(EpgGrid))
+        except Exception:
+            pass
+        for grid in [self, *grids]:
+            grid.set_genre_colours(on)
 
     def _settings_link(self, m: QMenu) -> None:
         """Settings › Guide at the foot of the guide's menu (its offsets, the

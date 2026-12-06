@@ -22,6 +22,7 @@ from ..core.log import log
 from ..core.workers import run_async, tmdb_url_from_provider
 from ..i18n import tr
 from ..providers.client import b64, epg_times
+from . import genre_colours
 from .detail_channel import LOGO
 from .detail_media import POSTER
 from .theme import P
@@ -760,6 +761,10 @@ class _DetailMixin:
             post = {"title": title, "desc": desc, "start": start, "stop": stop,
                     "raw_start": raw_start.timestamp() if raw_start else 0.0,
                     "raw_stop": raw_stop.timestamp() if raw_stop else 0.0}
+            # What the guide says of it: its episode, New ("S2 E5 · New").
+            facts = genre_colours.facts_words(e) if e.get("_plain") else ""
+            if facts:
+                post["facts"] = facts
             all_posts.append(post)
             if start and stop and start <= now < stop and not current:
                 current = post
@@ -803,6 +808,11 @@ class _DetailMixin:
         stop = post["stop"].timestamp() if post.get("stop") else 0.0
         now = datetime.now().astimezone().timestamp()
         m = QMenu(self)
+        if post.get("facts"):
+            # What the guide says of it, read only, at the menu's head.
+            head = m.addAction(str(post["facts"]))
+            head.setEnabled(False)
+            m.addSeparator()
         if stop > now:
             m.addAction(tr("rec_record_programme"),
                         lambda: self._record_programme(it, post, start, stop))

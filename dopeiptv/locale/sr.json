@@ -3635,5 +3635,19 @@
   "srv_allow": "Dozvoli",
   "srv_deny": "Odbij",
   "srv_allow_card": "Pregledač na {where} traži da otvori stranicu servera.",
-  "srv_allow_review": "Pregledaj…"
+  "srv_allow_review": "Pregledaj…",
+  "set_guide_genre": "Oboji vodič prema žanru",
+  "set_guide_genre_hint": "Blaga nijansa za filmove, serije, sport, vesti i drugo - gde vodič kaže šta je emisija.",
+  "epg_genre_menu": "Boje žanrova",
+  "genre_film": "Film",
+  "genre_series": "Serija",
+  "genre_sport": "Sport",
+  "genre_news": "Vesti",
+  "genre_kids": "Deca",
+  "genre_documentary": "Dokumentarac",
+  "genre_music": "Muzika",
+  "genre_other": "Ostalo",
+  "guide_premiere": "Premijera",
+  "series_new_only": "Samo nove epizode",
+  "series_new_only_hint": "Preskače emitovanje za koje vodič kaže da je već prikazano, i epizodu koju je ovo pravilo već snimilo ili te podsetilo na nju, ili koja je među tvojim snimcima."
 }

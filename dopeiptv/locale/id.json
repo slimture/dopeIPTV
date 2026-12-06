@@ -3635,5 +3635,19 @@
   "srv_allow": "Izinkan",
   "srv_deny": "Tolak",
   "srv_allow_card": "Sebuah browser di {where} meminta membuka halaman server.",
-  "srv_allow_review": "Tinjau…"
+  "srv_allow_review": "Tinjau…",
+  "set_guide_genre": "Warnai panduan menurut genre",
+  "set_guide_genre_hint": "Warna lembut untuk film, serial, olahraga, berita, dan lainnya - bila panduan menyebutkan jenis acaranya.",
+  "epg_genre_menu": "Warna genre",
+  "genre_film": "Film",
+  "genre_series": "Serial",
+  "genre_sport": "Olahraga",
+  "genre_news": "Berita",
+  "genre_kids": "Anak-anak",
+  "genre_documentary": "Dokumenter",
+  "genre_music": "Musik",
+  "genre_other": "Lainnya",
+  "guide_premiere": "Tayang perdana",
+  "series_new_only": "Hanya episode baru",
+  "series_new_only_hint": "Melewatkan tayangan yang menurut panduan pernah ditayangkan, serta episode yang sudah direkam atau diingatkan oleh aturan ini, atau yang ada di antara rekaman Anda."
 }

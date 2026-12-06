@@ -10,8 +10,11 @@ recorder's jobs: a recording the box now records itself taken off the list,
 one whose programme the guide moved moved with it, and the rest planned by
 core/series_rules.plan - the padding, nothing twice, one copy of a
 programme on two channels, no more at once than the account allows - each
-added as a job that keeps its rule, its channel and its programme's times.
-The rules' memory of what they scheduled is kept up to date with it.
+added as a job that keeps its rule, its channel, its programme's times and
+its episode. The rules' memory of what they scheduled is kept up to date
+with it, and of the episodes they recorded; a rule that asks for new
+episodes only leaves out what series_rules.only_new does (the recordings
+on the disk looked at by ``find``, off the window's thread).
 
 Reminders are a profile's own and the window's: not here.
 """
@@ -28,8 +31,11 @@ from .privacy import for_log
 
 class Airings(list):
     """What find found, and what the box records itself (``box``: key,
-    start, stop, title, source of each) - empty for any other source."""
+    start, stop, title, source of each) - empty for any other source - and
+    the episodes recorded on the disk (``on_disk``: norm'd title, episode
+    key; looked at only for a rule that asks for new episodes only)."""
     box: list[dict] = []
+    on_disk: set[tuple[str, str]] = set()
 
 
 def links_later(client: Any) -> bool:
@@ -57,20 +63,28 @@ def box_records(client: Any, rules: list[dict], found: list, now: float,
 
 
 def find(client: Any, guide: Any, rules: list[dict], keep: Callable[[dict], bool] | None,
-         now: float, shift: float, source: str = "") -> Airings:
+         now: float, shift: float, source: str = "",
+         on_disk: Callable[[], set[tuple[str, str]]] | None = None) -> Airings:
     """(off the window's thread) The airings the rules ask for, each with
     its address. The whole line-up only when a rule is for any channel
     (*keep*: which of its channels may be looked at); a one-channel rule
     finds its channel as the rule keeps it. A client whose links are slow to
     get and short-lived (a portal's create_link lasts seconds) is not asked
     for any here: such a recording asks for its address when it starts
-    (RecordingManager.LATER)."""
+    (RecordingManager.LATER). *on_disk*: the episodes recorded on the disk
+    (core/recording.episodes_on_disk), asked only when a rule wants new
+    episodes alone."""
     chans = series_rules.rule_channels(rules)
     if keep is not None:
         chans = [c for c in client.live_streams(None) or [] if keep(c)] + chans
     found = Airings(series_rules.find_airings(rules, chans, guide.programmes_in, now,
                                               shift=shift, source=source))
     found.box = box_records(client, rules, found, now, source)
+    if on_disk is not None and any(series_rules.new_only(r) for r in rules):
+        try:
+            found.on_disk = set(on_disk())
+        except Exception as e:
+            log.info("[series] the recordings on the disk not looked at: %s", e)
     if links_later(client):
         return found
     # A reminder needs no address.
@@ -134,11 +148,18 @@ def schedule(found: list, rec: Any, store: Any, settings: Any, *, later: bool,
                  len(out.to_box))
     rules = store.rules()
     ids = series_rules.of_action(rules, series_rules.RECORD)
+    on_disk = set(getattr(found, "on_disk", None) or ())
+    # The episodes the rules' recordings that ended well are of, into their
+    # memory: a rule that wants new episodes alone records each once.
+    for rid, eps in series_rules.episodes_of_jobs(rec.jobs, ("done",)).items():
+        store.note_episodes(rid, eps)
     # A rule deleted meanwhile asks for nothing; a channel without an
     # address cannot be recorded (one whose address is asked for when the
     # recording starts has none yet).
     found = [a for a in found if a.rule in ids and (a.url or later)]
     before, after = series_rules.padding(settings)
+    # A recording follows its programme whatever only_new says of it: its
+    # own episode is one the rule has.
     for job, a in series_rules.retimed(found, rec.jobs, now):
         start, stop = series_rules.padded(a.start, a.stop, before, after, now)
         log.info("[series] %s moved in the guide - recording it at its new time",
@@ -150,6 +171,11 @@ def schedule(found: list, rec: Any, store: Any, settings: Any, *, later: bool,
     # more at one time than the account has connections.
     wide = {r["id"] for r in rules if r.get("scope") == series_rules.ANY
             and r.get("kind") == series_rules.WORD}
+    skipped: list = []
+    found = series_rules.only_new(found, rules, store.had(rec.jobs), on_disk, skipped)
+    if skipped:
+        log.info("[series] %d airing(s) left out: shown before, or an episode the rule has",
+                 len(skipped))
     left_out: list = []
     plans = series_rules.plan(
         found, rec.jobs, series_rules.taken_for(store.taken(), ids, legacy=True),
@@ -179,6 +205,8 @@ def schedule(found: list, rec: Any, store: Any, settings: Any, *, later: bool,
         a = p.airing
         extra = {"rule": a.rule, "stream_key": a.key,
                  "prog_start": a.start, "prog_stop": a.stop}
+        if a.episode:
+            extra["episode"] = a.episode
         extra.update(extra_of(a.channel))
         rec.add_job(
             "" if later else a.url, a.title, p.start, p.stop,

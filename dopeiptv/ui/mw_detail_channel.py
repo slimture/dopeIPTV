@@ -132,7 +132,8 @@ class _DetailChannelMixin:
         if current is not None:
             card.set_now(self._dc_now_words(current),
                          current["title"] or tr("detail_unknown_programme"),
-                         self._dc_fraction(current), current.get("desc") or "")
+                         self._dc_fraction(current), current.get("desc") or "",
+                         facts=current.get("facts") or "")
         else:
             card.set_now(None)
         self._dc_actions()
@@ -197,7 +198,10 @@ class _DetailChannelMixin:
         when = post["start"]
         stamp = (f"{when.day}/{when.month} {when:%H:%M}" if with_date
                  else f"{when:%H:%M}")
-        return {"when": stamp, "title": post["title"] or tr("detail_unknown_programme"),
+        title = post["title"] or tr("detail_unknown_programme")
+        if post.get("facts"):
+            title = f"{title} · {post['facts']}"
+        return {"when": stamp, "title": title,
                 "kind": kind, "booked": self._dc_booked(post) if kind == "later" else None,
                 "data": post}
 

@@ -114,6 +114,11 @@ class ChannelCard(QFrame):
         self.now_time = QLabel()
         self.now_time.setTextFormat(Qt.TextFormat.PlainText)
         head.addWidget(self.now_time, 1)
+        # What the guide says of it - its episode, New - where it does.
+        self.now_facts = QLabel()
+        self.now_facts.setTextFormat(Qt.TextFormat.PlainText)
+        self.now_facts.hide()
+        head.addWidget(self.now_facts)
         nl.addLayout(head)
         self.now_title = QLabel()
         self.now_title.setTextFormat(Qt.TextFormat.PlainText)
@@ -159,13 +164,17 @@ class ChannelCard(QFrame):
         self.line.setVisible(bool(line))
 
     def set_now(self, when: str | None, title: str = "", fraction: float = 0.0,
-                desc: str = "") -> None:
+                desc: str = "", facts: str = "") -> None:
         """What is on now: its times and minutes left, its title, how far it
-        got, its description; None: nothing known."""
+        got, its description, what the guide says of it ("S2 E5 · New");
+        None: nothing known."""
         if when is None:
             self.now.hide()
             return
         self.now_time.setText(when)
+        self.now_facts.setText(facts)
+        self.now_facts.setAccessibleName(facts)
+        self.now_facts.setVisible(bool(facts))
         self.now_title.setText(title)
         self.now_title.setAccessibleName(title)
         self.set_fraction(fraction)
@@ -198,6 +207,8 @@ class ChannelCard(QFrame):
         self.now_mark.setStyleSheet(f"color:{P['accent']}; font-size:11px; font-weight:700;"
                                     " letter-spacing:1px; background:transparent;")
         self.now_time.setStyleSheet(f"color:{P['text2']}; font-size:12px; background:transparent;")
+        self.now_facts.setStyleSheet(f"color:{P['accent']}; font-size:12px; font-weight:600;"
+                                     " background:transparent;")
         self.now_title.setStyleSheet(f"color:{P['text']}; font-size:16px; font-weight:600;"
                                      " background:transparent;")
         self.desc.restyle()

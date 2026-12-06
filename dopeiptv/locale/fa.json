@@ -3635,5 +3635,19 @@
   "srv_allow": "اجازه",
   "srv_deny": "رد",
   "srv_allow_card": "مرورگری در {where} می‌خواهد صفحهٔ سرور را باز کند.",
-  "srv_allow_review": "بررسی…"
+  "srv_allow_review": "بررسی…",
+  "set_guide_genre": "رنگ‌آمیزی راهنما بر اساس ژانر",
+  "set_guide_genre_hint": "رنگی آرام برای فیلم، سریال، ورزش، اخبار و غیره - هرجا راهنما بگوید برنامه چیست.",
+  "epg_genre_menu": "رنگ‌های ژانر",
+  "genre_film": "فیلم",
+  "genre_series": "سریال",
+  "genre_sport": "ورزش",
+  "genre_news": "اخبار",
+  "genre_kids": "کودک",
+  "genre_documentary": "مستند",
+  "genre_music": "موسیقی",
+  "genre_other": "سایر",
+  "guide_premiere": "اولین پخش",
+  "series_new_only": "فقط قسمت‌های جدید",
+  "series_new_only_hint": "پخشی را که راهنما می‌گوید قبلاً نمایش داده شده، و قسمتی را که این قاعده قبلاً ضبط کرده یا یادآوری کرده یا در میان ضبط‌های شماست، کنار می‌گذارد."
 }

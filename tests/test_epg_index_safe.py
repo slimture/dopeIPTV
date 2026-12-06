@@ -88,9 +88,10 @@ def test_an_index_holds_no_code_path_at_all():
     rest = raw[epg._HEAD.size:]
     assert rest[:len(text)] == text
     # Then only numbers, exactly as many as the header says: the names' and
-    # the channel table's pairs, each channel's starts, stops and texts.
+    # the channel table's pairs, each channel's starts, stops and texts
+    # (its titles, descriptions and facts).
     numbers = rest[len(text):]
-    assert len(numbers) == 2 * 2 * 4 + 2 * 2 * 4 + 3 * (8 + 8 + 4 + 4)
+    assert len(numbers) == 2 * 2 * 4 + 2 * 2 * 4 + 3 * (8 + 8 + 4 + 4 + 4)
     assert array("I" if array("I").itemsize == 4 else "L", numbers[:16]).tolist() == [0, 1, 2, 3]
 
 

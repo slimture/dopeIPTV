@@ -3635,5 +3635,19 @@
   "srv_allow": "سماح",
   "srv_deny": "رفض",
   "srv_allow_card": "متصفح على {where} يطلب فتح صفحة الخادم.",
-  "srv_allow_review": "مراجعة…"
+  "srv_allow_review": "مراجعة…",
+  "set_guide_genre": "تلوين الدليل حسب النوع",
+  "set_guide_genre_hint": "لون هادئ للأفلام والمسلسلات والرياضة والأخبار وغيرها - حيث يذكر الدليل نوع البرنامج.",
+  "epg_genre_menu": "ألوان الأنواع",
+  "genre_film": "فيلم",
+  "genre_series": "مسلسل",
+  "genre_sport": "رياضة",
+  "genre_news": "أخبار",
+  "genre_kids": "أطفال",
+  "genre_documentary": "وثائقي",
+  "genre_music": "موسيقى",
+  "genre_other": "أخرى",
+  "guide_premiere": "عرض أول",
+  "series_new_only": "الحلقات الجديدة فقط",
+  "series_new_only_hint": "يتخطى البث الذي يقول الدليل إنه عُرض من قبل، والحلقة التي سجلتها هذه القاعدة أو ذكّرتك بها من قبل، أو الموجودة بين تسجيلاتك."
 }

@@ -16,11 +16,19 @@ from array import array
 import pytest
 
 from dopeiptv.core import safe_xml, tagless
-from dopeiptv.providers import epg
+from dopeiptv.providers import epg, epg_meta
 from tests import fuzz_util as fz
 
 VOCAB = ("tv", "channel", "programme", "display-name", "title", "sub-title", "desc", "icon", "url",
-         "category", "episode-num", "date", "rating", "value", "credits", "actor")
+         "category", "episode-num", "date", "rating", "value", "credits", "actor", "new",
+         "previously-shown", "premiere", "system", "xmltv_ns", "onscreen")
+EPISODES = ('<episode-num system="xmltv_ns">1.4.0/1</episode-num>',
+            '<episode-num system="xmltv_ns"> . 11 . </episode-num>',
+            '<episode-num system="onscreen">S02E05</episode-num>',
+            '<episode-num system="onscreen">2x05</episode-num>',
+            '<episode-num system="xmltv_ns">99999.x.-1/0</episode-num>', "<new/>",
+            "<previously-shown start=\"20250101\"/>", "<premiere>Yes</premiere>",
+            "<category>Movie / Drama</category><category>Film</category>", "")
 STAMPS = ("20260101120000 +0100", "20260101120000+0200", "20260101120000", "20260101120000 Z",
           "20260101120000 UTC", "2026010112", "", "99999999999999 +0000", "20261341256199 +9999",
           "20260101120000 +2400", "00000101000000 -1200", "20260101120000 +01:00", "abc", "1" * 40)
@@ -43,7 +51,7 @@ def guide(rng: random.Random) -> bytes:
         b = epg_stamp(rng, start + rng.choice((1800, 3600, -60, 0)))
         out.append(f'<programme start="{a}" stop="{b}" channel="{rng.choice(ids)}">'
                    f'<title lang="sv">{rng.choice(TEXTS)}</title><desc>{rng.choice(TEXTS)}</desc>'
-                   f'<category>News</category></programme>')
+                   f'<category>News</category>{rng.choice(EPISODES)}{rng.choice(EPISODES)}</programme>')
     out.append("</tv>")
     return "\n".join(out).encode("utf-8")
 
@@ -81,12 +89,21 @@ def _plain_and_sorted(by_id: dict) -> bool:
 
 def test_fuzz_parse_xmltv():
     def target(data: bytes) -> tuple:
-        by_id, by_name = epg.parse_xmltv(data, 7)
+        by_id, by_name, meta = epg.parse_xmltv_full(data, 7)
         assert _plain_and_sorted(by_id)
         assert all(isinstance(k, str) and k == k.strip().lower() for k in by_id)
         assert all(k and k == epg.normalize_name(k) for k in by_name)
+        # Each channel's facts line up with its programmes, and read back
+        # within their bounds.
+        for cid, facts in meta.items():
+            assert len(facts) == len(by_id[cid][0])
+            for f in facts:
+                m = epg_meta.unpack(f)
+                assert len(m.categories) <= epg_meta.CATEGORIES_MAX
+                assert all(0 < len(c) <= epg_meta.CATEGORY_MAX for c in m.categories)
+                assert m.episode is None or 1 <= m.episode <= epg_meta.NUMBER_MAX + 1
         # The index of what was read reads back as the same guide.
-        assert epg.read_index_blob(epg.index_blob(by_id, by_name)) == (by_id, by_name)
+        assert epg.read_index_full(epg.index_blob(by_id, by_name, meta)) == (by_id, by_name, meta)
         return by_id, by_name
     def unpacked(data: bytes, out: tuple) -> str | None:
         # A gzipped guide is held to what it unpacks to (which is capped).
@@ -103,9 +120,9 @@ def test_fuzz_parse_xmltv():
 def test_fuzz_index_blob():
     """A damaged index is None - parse the guide again - whatever its bytes
     say, quickly: never an exception, never memory its header asks for."""
-    by_id, by_name = epg.parse_xmltv(guide(random.Random(7)), 400)
-    blobs = [epg.index_blob(by_id, by_name), epg.index_blob({}, {}),
-             zlib.decompress(epg.index_blob(by_id, by_name), 31)]
+    by_id, by_name, meta = epg.parse_xmltv_full(guide(random.Random(7)), 400)
+    blobs = [epg.index_blob(by_id, by_name, meta), epg.index_blob({}, {}),
+             zlib.decompress(epg.index_blob(by_id, by_name, meta), 31)]
 
     def make(rng: random.Random) -> bytes:
         data = rng.choice(blobs)
@@ -116,10 +133,54 @@ def test_fuzz_index_blob():
         return data
 
     def target(data: bytes) -> object:
-        got = epg.read_index_blob(data)
-        assert got is None or (isinstance(got, tuple) and len(got) == 2)
+        got = epg.read_index_full(data)
+        assert got is None or (isinstance(got, tuple) and len(got) == 3)
+        if got is not None:
+            for cid, facts in got[2].items():
+                assert len(facts) == len(got[0][cid][0])
+                for f in facts:
+                    assert isinstance(epg_meta.unpack(f), epg_meta.Meta)
         return got
     fz.fuzz("xmltv-index", target, make, seeds=blobs)
+
+
+def test_fuzz_programme_facts():
+    """A programme's facts from any text: an episode-num of any shape, a
+    category of any length, a packed text of any bytes - each read within
+    its bounds or as nothing, never an exception."""
+    nums = ("1.4.0/1", " . 11 . ", "2/5.10/22.", "S02E05", "Season 2 Episode 5", "2x05", "E12",
+            "Ep. 3", "1.2.3.4", "")
+
+    def episode(text: str) -> tuple:
+        got = epg_meta.episode_ns(text), epg_meta.episode_onscreen(text)
+        for n in (*got[0], *got[1]):
+            assert n is None or 0 <= n <= epg_meta.NUMBER_MAX + 1
+        return got
+    fz.fuzz("episode-num", episode, lambda rng: fz.mutate_text(rng, rng.choice(nums), tokens=(
+        ".", "/", "S", "E", "x", " ", "0", "9" * 5, "Season", "Episode")), seeds=nums)
+
+    def category(text: str) -> str:
+        out = epg_meta.clean_category(text)
+        assert len(out) <= epg_meta.CATEGORY_MAX and "\n" not in out
+        return out
+    fz.fuzz("xmltv-category", category, lambda rng: fz.mutate_text(rng, rng.choice(TEXTS)))
+    packed = (epg_meta.pack(("Sport", "News"), 2, 5, 1, 2, True, False, True), epg_meta.pack(("Film",)),
+              epg_meta.pack((), None, 7), "")
+
+    def unpack(text: str) -> object:
+        epg_meta.unpack.cache_clear()
+        got = epg_meta.unpack(text)
+        assert isinstance(got, epg_meta.Meta)
+        assert isinstance(epg_meta.entry_fields(text), dict)
+        return got
+    fz.fuzz("xmltv-facts", unpack, lambda rng: fz.mutate_text(rng, rng.choice(packed), tokens=(
+        "\x1e", "\x1f", ":", "n", "r", "p", "9" * 6)), seeds=packed)
+
+
+@pytest.mark.parametrize("piece", ["S" * 3, "Season ", "1x", "E ", " . ", "/"])
+def test_an_episode_num_takes_linear_time(piece):
+    fz.linear(lambda t: (epg_meta.episode_ns(t), epg_meta.episode_onscreen(t)),
+              lambda n: piece * n, 3000)
 
 
 class _Tables:

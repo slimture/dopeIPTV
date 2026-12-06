@@ -3635,5 +3635,19 @@
   "srv_allow": "Cho phép",
   "srv_deny": "Từ chối",
   "srv_allow_card": "Một trình duyệt tại {where} muốn mở trang của máy chủ.",
-  "srv_allow_review": "Xem xét…"
+  "srv_allow_review": "Xem xét…",
+  "set_guide_genre": "Tô màu lịch phát theo thể loại",
+  "set_guide_genre_hint": "Một sắc màu dịu cho phim, phim bộ, thể thao, tin tức và nhiều hơn - khi lịch phát cho biết chương trình thuộc loại gì.",
+  "epg_genre_menu": "Màu thể loại",
+  "genre_film": "Phim",
+  "genre_series": "Phim bộ",
+  "genre_sport": "Thể thao",
+  "genre_news": "Tin tức",
+  "genre_kids": "Thiếu nhi",
+  "genre_documentary": "Tài liệu",
+  "genre_music": "Âm nhạc",
+  "genre_other": "Khác",
+  "guide_premiere": "Công chiếu",
+  "series_new_only": "Chỉ tập mới",
+  "series_new_only_hint": "Bỏ qua buổi phát mà lịch phát cho biết đã chiếu trước đó, và tập mà quy tắc này đã ghi hoặc đã nhắc bạn, hoặc đã có trong các bản ghi của bạn."
 }
