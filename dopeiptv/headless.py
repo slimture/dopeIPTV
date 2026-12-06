@@ -313,6 +313,26 @@ def restore_at_start(settings: Any) -> bool | None:
     return ok
 
 
+def keep_running() -> None:
+    """An exception nothing caught is logged, and the server goes on. PyQt6
+    ends the process (qFatal) for one raised in a slot of the event loop -
+    the recorder's tick, a timer here - while Python's own hook is in
+    place: one bad look would end every recording and every stream. The
+    window's start has the same (app.py's crash hooks)."""
+    import traceback
+
+    def hook(exc_type: Any, exc: Any, tb: Any) -> None:
+        try:
+            text = "".join(traceback.format_exception(exc_type, exc, tb)).rstrip()
+            log.error("server: an exception nothing caught - it goes on\n%s", text)
+        except Exception:
+            pass
+
+    sys.excepthook = hook
+    threading.excepthook = lambda args: hook(args.exc_type, args.exc_value, args.exc_traceback)
+    sys.unraisablehook = lambda args: hook(args.exc_type, args.exc_value, args.exc_traceback)
+
+
 def _arg(argv: list[str], name: str) -> str | None:
     if name in argv:
         i = argv.index(name)
@@ -331,6 +351,7 @@ def main(argv: list[str] | None = None) -> int:
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w")
     configure_logging()
+    keep_running()
     terminal = any(a in TERMINAL for a in argv)
     if terminal:
         from . import terminal as term

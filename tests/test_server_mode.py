@@ -1670,3 +1670,50 @@ def test_close_it_lets_in_only_the_devices_that_used_it():
     msg = next(m for m in hub_of(w).messages() if m.action is not None)
     msg.action()
     assert w.opened == ["nerd_serve"]
+
+
+_SLOT_RAISES = """
+import sys
+from PyQt6.QtCore import QCoreApplication, QTimer
+from dopeiptv import headless
+from dopeiptv.core.log import configure_logging
+configure_logging()
+headless.keep_running()
+app = QCoreApplication([])
+n = [0]
+def look():
+    n[0] += 1
+    if n[0] == 2:
+        raise RuntimeError("a look that fails")
+    if n[0] == 4:
+        app.quit()
+t = QTimer(); t.setInterval(20); t.timeout.connect(look); t.start()
+app.exec()
+print("went on")
+"""
+
+_MAIN_HOOKS = """
+import sys
+from dopeiptv import headless
+from dopeiptv.core import settings_files
+settings_files.waiting = lambda _v: ["/nowhere/settings.conf"]     # main() stops there
+before = sys.excepthook
+assert headless.main(["--server", "--port", "0", "--no-discovery"]) == 2
+print("hooked" if sys.excepthook is not before else "python's own")
+"""
+
+
+def test_an_exception_in_a_timer_of_the_server_does_not_end_it(tmp_path):
+    """PyQt6 ends the process (qFatal, SIGABRT) for an exception out of a
+    slot while Python's own excepthook is in place: one failed look of the
+    recorder's tick ended `dopeiptv --server`, and every recording with it."""
+    env = dict(_env(tmp_path), PYTHONPATH=str(ROOT))
+    done = subprocess.run([sys.executable, "-c", _SLOT_RAISES], cwd=str(tmp_path), env=env,
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert "went on" in done.stdout
+    assert "a look that fails" in done.stderr, "and it is in the log"
+    # ...and the server's start puts it in place before anything runs.
+    done = subprocess.run([sys.executable, "-c", _MAIN_HOOKS], cwd=str(tmp_path), env=env,
+                          capture_output=True, text=True, timeout=60)
+    assert "hooked" in done.stdout, done.stderr
