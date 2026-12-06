@@ -109,6 +109,18 @@ hiddenimports += [
     "PyQt6.QtNetwork",
 ]
 
+# The home server's API makes its key and certificate with cryptography,
+# imported where they are made (core/server_identity.py): named here so
+# the bundle carries it whatever the analysis sees (its own hook, in
+# pyinstaller-hooks-contrib, brings its Rust bindings).
+hiddenimports += [
+    "cryptography.x509",
+    "cryptography.x509.oid",
+    "cryptography.hazmat.primitives.hashes",
+    "cryptography.hazmat.primitives.serialization",
+    "cryptography.hazmat.primitives.asymmetric.ec",
+]
+
 # Now Playing and the media keys (services/media_macos.py) and AirPlay
 # (services/airplay_macos.py: AVFoundation's player, AVKit's route picker) go
 # through PyObjC, whose framework wrappers import one another inside

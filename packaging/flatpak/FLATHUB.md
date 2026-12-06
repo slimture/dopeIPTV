@@ -69,7 +69,7 @@ pip download --only-binary=:all: --python-version 3.14 --implementation cp \
   --platform manylinux_2_17_x86_64 --platform manylinux2014_x86_64 \
   --platform manylinux_2_5_x86_64 --platform manylinux1_x86_64 \
   --platform any --dest wheels \
-  PyQt6 requests python-mpv pychromecast "setuptools>=77" wheel
+  PyQt6 requests python-mpv pychromecast cryptography "setuptools>=77" wheel
 # then, for each wheel, look up its files.pythonhosted.org URL + sha256 on
 # the PyPI JSON API (check it against the file's own) and paste them as
 # `- type: file` entries.

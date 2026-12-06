@@ -106,6 +106,18 @@ hiddenimports += [
     "PyQt6.QtNetwork",
 ]
 
+# The home server's API makes its key and certificate with cryptography,
+# imported where they are made (core/server_identity.py): named here so
+# the bundle carries it whatever the analysis sees (its own hook, in
+# pyinstaller-hooks-contrib, brings its Rust bindings).
+hiddenimports += [
+    "cryptography.x509",
+    "cryptography.x509.oid",
+    "cryptography.hazmat.primitives.hashes",
+    "cryptography.hazmat.primitives.serialization",
+    "cryptography.hazmat.primitives.asymmetric.ec",
+]
+
 # The System Media Transport Controls (services/media_windows.py) go through
 # PyWinRT, where every namespace is a module plus a table it reads from
 # beside itself. winrt-runtime brings a PyInstaller hook that collects both;

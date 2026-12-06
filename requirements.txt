@@ -2,6 +2,11 @@ PyQt6>=6.5,<7
 requests>=2.28,<3
 python-mpv>=1.0,<2
 pychromecast>=13.0,<15
+# The home server's API (core/server_identity.py): its P-256 key and its
+# self-signed certificate are made with it, nothing else - Python's ssl
+# cannot make a key. Pinned exactly (AGENTS.md rule 10); without it the
+# app runs and only the API does not start.
+cryptography==51.0.1
 # The system's media controls (services/media_session.py), each only on its
 # own system: Now Playing on macOS through PyObjC, the System Media Transport
 # Controls on Windows through PyWinRT. Without them the app runs as before.

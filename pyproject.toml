@@ -39,6 +39,9 @@ dependencies = [
     "requests>=2.28,<3",
     "python-mpv>=1.0,<2",
     "pychromecast>=13.0,<15",
+    # The home server's API: its key and certificate are made with it alone
+    # (see requirements.txt). Pinned exactly (AGENTS.md rule 10).
+    "cryptography==51.0.1",
     # The system's media controls, each only on its own system (see
     # requirements.txt): Now Playing on macOS, the SMTC on Windows.
     "pyobjc-framework-MediaPlayer>=10.0,<14; sys_platform == 'darwin'",
@@ -267,6 +270,7 @@ files = [
     "dopeiptv/core/health.py",
     "dopeiptv/core/doh.py",
     "dopeiptv/core/cert_pin.py",
+    "dopeiptv/core/server_identity.py",
     "dopeiptv/core/net_route.py",
     "dopeiptv/core/net_adapter.py",
     "dopeiptv/core/net_bridge.py",

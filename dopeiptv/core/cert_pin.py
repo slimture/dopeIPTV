@@ -215,6 +215,32 @@ def parse(der: bytes) -> CertInfo:
     return info
 
 
+def spki(der: bytes) -> bytes:
+    """The certificate's SubjectPublicKeyInfo exactly as it is written in it
+    (DER, its tag and length with it) - what a pin of the key, not of the
+    certificate, is taken over (core/server_identity.py). ValueError for
+    anything that is no certificate this reads."""
+    tag, cs, ce = _tlv(der, 0)
+    if tag != 0x30:
+        raise ValueError("not a certificate")
+    tbs_tag, ts, te = _tlv(der, cs)
+    if tbs_tag != 0x30 or te > ce:
+        raise ValueError("not a certificate")
+    items: list[tuple[int, int, int]] = []
+    i = ts
+    while i < te:
+        t, _s, e = _tlv(der, i)
+        if e > te:
+            raise ValueError("truncated")
+        items.append((t, i, e))
+        i = e
+    if items and items[0][0] == 0xA0:       # [0] version
+        items = items[1:]
+    if len(items) < 6 or items[5][0] != 0x30:
+        raise ValueError("not a certificate")
+    return der[items[5][1]:items[5][2]]
+
+
 def read(der: bytes) -> CertInfo:
     """parse(), or what can be said of a certificate it cannot read."""
     try:

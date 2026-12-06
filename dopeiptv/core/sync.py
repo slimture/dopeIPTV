@@ -437,6 +437,9 @@ SETTINGS_DENY = frozenset({
     "watch_later_order", "mitt_folder_order",
     # The sound output chosen: another computer has other devices.
     "audio_device",
+    # The home server's API: its id and paired devices are that computer's
+    # alone (named here as well as under "nerd_", which may change).
+    "nerd_server_id", "nerd_server_devices",
 })
 # Simkl's sign-in like Trakt's; a Kodi's login, and Discord's status, are
 # this computer's.

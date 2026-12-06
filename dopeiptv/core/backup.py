@@ -134,6 +134,11 @@ _LEFT_OUT = frozenset({
     # Server mode's token (whoever has it watches through this computer) and
     # its HDHomeRun device id: two computers with one id confuse Plex.
     "nerd_server_token", "nerd_server_admin_token", "nerd_server_device_id",
+    # Its API's id and paired devices (services/server_api.py): a backup
+    # leaves the server's identity out - its key and certificate are files
+    # beside the settings no backup reads - and every device pairs again
+    # after a move (the maintainer's decision 9).
+    "nerd_server_id", "nerd_server_devices",
     # Caches the app fills again by itself.
     "local_tmdb_posters", "local_tmdb_posters_v2", "local_tmdb_posters_v3",
     "music_art_v1",
