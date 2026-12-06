@@ -1144,7 +1144,12 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    before - a second connection on the server would not help it. A
    server that does not take a job says why and offers recording here, No
    the default. Deleting a recording needs `admin`, not `record`
-   (decision 3); a reminder stays the window's (10.3).
+   (decision 3); a reminder stays the window's (10.3). The server records
+   with a connection of its own, so on an account of one connection, or
+   of a number not known, the app asks before it schedules there (Record
+   on the server, here, or Cancel). No job is made over the API past 500
+   recordings to come, nor a rule past 200 - the window's own counted with
+   them - `409 conflict`.
 4. **Watching through the server.** Sessions, the desktop's live channels
    through it, its connections counted together, the conflict answer.
 5. **Running the server from the app.** Its settings and devices with

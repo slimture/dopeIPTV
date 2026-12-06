@@ -315,6 +315,33 @@ def test_series_rules_are_made_listed_and_removed(rec):
     assert c.call("DELETE", f"/api/v1/rules/{rule['id']}")[0] == 404
 
 
+def test_jobs_and_rules_made_over_the_api_are_capped_with_the_window_s_own(rec, monkeypatch):
+    from dopeiptv.core import series_rules
+    assert (sr.JOBS_MAX, sr.RULES_MAX) == (500, 200)
+    monkeypatch.setattr(sr, "JOBS_MAX", 3)
+    monkeypatch.setattr(sr, "RULES_MAX", 2)
+    _home, api, fake, _p = rec
+    record, _r = _pair(api, "record")
+    c = Client(api, record)
+    start = int(time.time()) + 3600
+    body = {"source": "p1", "stream": "1", "start": start, "stop": start + 600}
+    # the window's own jobs, in the same list: two to come, one done
+    fake.jobs += [{"id": "w1", "status": "scheduled"}, {"id": "w2", "status": "scheduled"},
+                  {"id": "w3", "status": "done"}]
+    assert c.call("POST", "/api/v1/jobs", body)[0] == 201
+    status, _h, err = c.call("POST", "/api/v1/jobs", body)
+    assert status == 409 and err["error"]["code"] == "conflict"
+    assert len([j for j in fake.jobs if j["status"] == "scheduled"]) == 3
+    # the window's own rule (a reminder) counts too, on any served source
+    SeriesRuleStore(api.store.settings, "p1").add(series_rules.make_rule(
+        "Quiz", series_rules.EXACT, None, series_rules.REMIND))
+    rule = {"source": "p1", "kind": "word", "text": "News"}
+    assert c.call("POST", "/api/v1/rules", rule)[0] == 201
+    status, _h, err = c.call("POST", "/api/v1/rules", {**rule, "text": "Sport"})
+    assert status == 409 and err["error"]["code"] == "conflict"
+    assert len(SeriesRuleStore(api.store.settings, "p1").rules()) == 2
+
+
 # -- the search on the home network --------------------------------------------------------
 
 def test_the_search_finds_the_api_and_says_nothing_secret(served):

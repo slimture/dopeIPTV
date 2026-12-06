@@ -77,6 +77,11 @@ LIST_KEEP_S = 15.0
 LENGTH_MAX = 24 * 3600
 AHEAD_MAX = 366 * 86400
 TITLE_MAX = 200
+#: Past this many recordings still to come, or series rules, kept on the
+#: host - the window's and the server's together, as the list and the
+#: rules' stores hold them - the API makes no more (409).
+JOBS_MAX = 500
+RULES_MAX = 200
 #: What a file is read in.
 CHUNK = 256 * 1024
 _RID = re.compile(r"r_[0-9a-f]{20}")
@@ -489,6 +494,8 @@ def add_job(api: Any, dev: Any, body: dict, now: float | None = None) -> dict[st
         extra.update(prog_start=prog["start"], prog_stop=prog["stop"])
 
     def make(ctx: RecCtx) -> dict[str, Any]:
+        if sum(1 for j in list(ctx.rec.jobs) if j.get("status") == "scheduled") >= JOBS_MAX:
+            raise _api_error(409, "conflict", f"{JOBS_MAX} recordings are scheduled already")
         a, b = start, stop
         if prog is not None:
             before, after = series_rules.padding(ctx.settings)
@@ -584,8 +591,12 @@ def add_rule(api: Any, dev: Any, body: dict) -> dict[str, Any]:
     rule = series_rules.make_rule(text, kind, channel, series_rules.RECORD, new_only=new_only)
     if rule is None:
         raise _api_error(422, "invalid", "the rule does not read", field="text")
+    pids = {str(p["id"]) for p in api.home.served()} | {source}
 
     def keep(ctx: RecCtx) -> dict[str, Any]:
+        held = sum(len(ctx.rules(pid).rules()) for pid in pids)
+        if held >= RULES_MAX:
+            raise _api_error(409, "conflict", f"{RULES_MAX} series rules are kept already")
         kept = ctx.rules(source).add(rule)
         if kept is None:
             raise _api_error(422, "invalid", "the rule does not read", field="text")
