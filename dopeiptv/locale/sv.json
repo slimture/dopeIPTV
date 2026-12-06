@@ -3683,5 +3683,10 @@
   "strm_cats_failed": "Kategorierna kunde inte läsas.",
   "strm_cats_none": "Den här källan har inga serier.",
   "strm_series_note": "Filmer skrivs direkt. Serier efter de kategorier som är ikryssade: deras avsnittslistor läses i bakgrunden, en serie varannan sekund, och en senare export – eller nästa start – fortsätter där den slutade. Det som inte är ikryssat förblir som det är.",
-  "strm_portals_out": "Stalker- och Ministra-portaler erbjuds inte här: deras listor kan bara läsas en sida i taget."
+  "strm_portals_out": "Stalker- och Ministra-portaler erbjuds inte här: deras listor kan bara läsas en sida i taget.",
+  "skip_intro": "Hoppa över intro",
+  "skip_recap": "Hoppa över återblick",
+  "skip_credits": "Hoppa över eftertexter",
+  "setting_skip_intro": "Visa Hoppa över intro",
+  "setting_skip_intro_hint": "Över intro, återblick eller eftertexter i en film eller ett avsnitt - där en mediaserver eller filens kapitel markerar dem - hoppar en knapp till slutet av dem. Inget hoppas någonsin över av sig självt."
 }

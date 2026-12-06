@@ -39,7 +39,7 @@ from .boxes import USER_AGENT, build_xmltv, items, normalize_server, rows_of
 from .mediaserver import (
     PRODUCT, MediaServerClient, as_dict, device_id, iso_time, ticks, to_int,
 )
-from ..core import safe_json
+from ..core import safe_json, skip_marks
 
 DEFAULT_PORT = 8096
 DISCOVERY_PORT = 7359
@@ -51,6 +51,11 @@ MAX_ITEMS = 50_000
 MOVIE_FIELDS = "Overview,Genres,ProviderIds,DateCreated"
 SERIES_FIELDS = "Overview,Genres,ProviderIds,DateCreated,DateLastMediaAdded"
 EPISODE_FIELDS = "Overview,DateCreated"
+# What loads a title's own page asks for besides: its chapters, where the
+# server - or its Intro Skipper plugin - marks the intro and the credits
+# (core/skip_marks.py). Asked on the requests that load the title anyway,
+# never one of its own.
+PLAY_FIELDS = "Chapters"
 # What the app's player takes: anything (mpv), and for a server that will
 # not hand a stream over as it is, H.264/AAC over HLS.
 DEVICE_PROFILE: dict[str, Any] = {
@@ -439,13 +444,21 @@ class JellyfinClient(MediaServerClient):
         tags = as_dict(it.get("ImageTags"))
         icon = (self.image(iid, tags.get("Primary"), height=360)
                 or self.image(str(it.get("SeriesId") or ""), it.get("SeriesPrimaryImageTag")))
+        secs = ticks(it.get("RunTimeTicks"))
         return {"key": iid, "title": it.get("Name"), "season": it.get("ParentIndexNumber") or 0,
                 "episode": it.get("IndexNumber") or 0, "url": self.stream_url(iid), "icon": icon,
-                "plot": it.get("Overview"), "secs": ticks(it.get("RunTimeTicks")),
+                "plot": it.get("Overview"), "secs": secs,
                 "released": str(it.get("PremiereDate") or "")[:10],
                 "ext": str(it.get("Container") or "mkv").split(",")[0],
                 "added": iso_time(it.get("DateCreated")), "series_key": str(it.get("SeriesId") or ""),
-                **self._user_data(it)}
+                **self._play_marks(it, secs), **self._user_data(it)}
+
+    @staticmethod
+    def _play_marks(it: dict, secs: float) -> dict:
+        """What the player offers to skip, from the item's chapters where the
+        request asked for them (PLAY_FIELDS): {"skip": rows} or {}."""
+        marks = skip_marks.from_jellyfin(it.get("Chapters"), secs or None)
+        return {"skip": skip_marks.rows(marks)} if marks else {}
 
     def _catalogue(self) -> dict:
         views = self._views()
@@ -552,19 +565,22 @@ class JellyfinClient(MediaServerClient):
 
     def _episodes_of(self, series_key: str) -> list[dict]:
         js = self.json(f"/Shows/{quote(series_key, safe='')}/Episodes",
-                       {"userId": self.user_id, "Fields": EPISODE_FIELDS,
+                       {"userId": self.user_id, "Fields": f"{EPISODE_FIELDS},{PLAY_FIELDS}",
                         "EnableImageTypes": "Primary", "ImageTypeLimit": "1"},
                        timeout=self.LIST_TIMEOUT)
         rows = js.get("Items") if isinstance(js, dict) else None
         return [self._episode(it) for it in rows_of(rows) if it.get("Id")]
 
     def _details(self, key: str) -> dict:
-        it = self._route("item", ident=key, params={"Fields": "People,Genres,Studios,Overview"}).json()
+        it = self._route("item", ident=key, params={
+            "Fields": f"People,Genres,Studios,Overview,{PLAY_FIELDS}"}).json()
         if not isinstance(it, dict):
             return {}
         people = [p for p in rows_of(it.get("People")) if p.get("Name")]
+        marks = self._play_marks(it, ticks(it.get("RunTimeTicks")))
         return {"cast": ", ".join(str(p["Name"]) for p in people if p.get("Type") == "Actor"),
-                "director": ", ".join(str(p["Name"]) for p in people if p.get("Type") == "Director")}
+                "director": ", ".join(str(p["Name"]) for p in people if p.get("Type") == "Director"),
+                **({"_skip": marks["skip"]} if marks else {})}
 
     # -- live TV -----------------------------------------------------------------
 

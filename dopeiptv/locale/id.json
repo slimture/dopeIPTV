@@ -3683,5 +3683,10 @@
   "strm_cats_failed": "Kategori tidak dapat dibaca.",
   "strm_cats_none": "Sumber ini tidak memiliki serial.",
   "strm_series_note": "Film ditulis seketika. Serial menurut kategori yang dicentang: daftar episodenya dibaca di latar belakang, satu serial setiap 2 detik, dan ekspor berikutnya - atau saat aplikasi dibuka lagi - melanjutkan dari tempat berhenti. Yang tidak dicentang tetap seperti apa adanya.",
-  "strm_portals_out": "Portal Stalker dan Ministra tidak ditawarkan di sini: daftarnya hanya dapat dibaca halaman demi halaman."
+  "strm_portals_out": "Portal Stalker dan Ministra tidak ditawarkan di sini: daftarnya hanya dapat dibaca halaman demi halaman.",
+  "skip_intro": "Lewati intro",
+  "skip_recap": "Lewati ringkasan",
+  "skip_credits": "Lewati kredit",
+  "setting_skip_intro": "Tampilkan Lewati intro",
+  "setting_skip_intro_hint": "Di atas intro, ringkasan, atau kredit film atau episode - jika server media atau bab berkas menandainya - sebuah tombol melompat ke akhirnya. Tidak ada yang dilewati dengan sendirinya."
 }

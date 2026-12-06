@@ -3683,5 +3683,10 @@
   "strm_cats_failed": "Impossibile leggere le categorie.",
   "strm_cats_none": "Questa sorgente non elenca serie.",
   "strm_series_note": "I film vengono scritti subito. Le serie secondo le categorie spuntate: i loro elenchi di episodi vengono letti in background, una serie ogni 2 secondi, e un'esportazione successiva - o il prossimo avvio - riprende da dove si era fermata. Ciò che non è spuntato resta com'è.",
-  "strm_portals_out": "I portali Stalker e Ministra non sono offerti qui: i loro elenchi si leggono solo una pagina alla volta."
+  "strm_portals_out": "I portali Stalker e Ministra non sono offerti qui: i loro elenchi si leggono solo una pagina alla volta.",
+  "skip_intro": "Salta intro",
+  "skip_recap": "Salta riassunto",
+  "skip_credits": "Salta titoli di coda",
+  "setting_skip_intro": "Mostra «Salta intro»",
+  "setting_skip_intro_hint": "Sopra l'intro, un riassunto o i titoli di coda di un film o di un episodio - dove un server multimediale o i capitoli del file li segnano - un pulsante salta alla loro fine. Niente viene mai saltato da solo."
 }

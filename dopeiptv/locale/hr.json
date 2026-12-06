@@ -3683,5 +3683,10 @@
   "strm_cats_failed": "Kategorije se nisu mogle pročitati.",
   "strm_cats_none": "Ovaj izvor nema serija.",
   "strm_series_note": "Filmovi se zapisuju odmah. Serije prema označenim kategorijama: njihovi popisi epizoda čitaju se u pozadini, jedna serija svake 2 sekunde, a kasniji izvoz - ili sljedeće pokretanje - nastavlja gdje je stao. Ono što nije označeno ostaje kako jest.",
-  "strm_portals_out": "Stalker i Ministra portali ovdje nisu ponuđeni: njihovi se popisi mogu čitati samo stranicu po stranicu."
+  "strm_portals_out": "Stalker i Ministra portali ovdje nisu ponuđeni: njihovi se popisi mogu čitati samo stranicu po stranicu.",
+  "skip_intro": "Preskoči uvod",
+  "skip_recap": "Preskoči sažetak",
+  "skip_credits": "Preskoči odjavnu špicu",
+  "setting_skip_intro": "Prikaži „Preskoči uvod“",
+  "setting_skip_intro_hint": "Preko uvoda, sažetka ili odjavne špice filma ili epizode - gdje ih medijski poslužitelj ili poglavlja datoteke označe - gumb skače na njihov kraj. Ništa se nikad ne preskače samo od sebe."
 }

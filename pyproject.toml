@@ -175,6 +175,7 @@ files = [
     "dopeiptv/core/sound_output.py",
     "dopeiptv/core/channel_volume.py",
     "dopeiptv/core/chapters.py",
+    "dopeiptv/core/skip_marks.py",
     "dopeiptv/core/rec_mp4.py",
     "dopeiptv/core/rec_view.py",
     "dopeiptv/core/downloads.py",

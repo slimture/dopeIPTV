@@ -3683,5 +3683,10 @@
   "strm_cats_failed": "No se pudieron leer las categorías.",
   "strm_cats_none": "Esta fuente no tiene series.",
   "strm_series_note": "Las películas se escriben enseguida. Las series, según las categorías marcadas: sus listas de episodios se leen en segundo plano, una serie cada 2 segundos, y una exportación posterior - o el próximo inicio - continúa donde se quedó. Lo que no está marcado se queda como está.",
-  "strm_portals_out": "Los portales Stalker y Ministra no se ofrecen aquí: sus listas solo pueden leerse página a página."
+  "strm_portals_out": "Los portales Stalker y Ministra no se ofrecen aquí: sus listas solo pueden leerse página a página.",
+  "skip_intro": "Saltar intro",
+  "skip_recap": "Saltar resumen",
+  "skip_credits": "Saltar créditos",
+  "setting_skip_intro": "Mostrar «Saltar intro»",
+  "setting_skip_intro_hint": "Sobre la intro, un resumen o los créditos de una película o un episodio - donde un servidor multimedia o los capítulos del archivo los marcan - un botón salta a su final. Nunca se salta nada solo."
 }

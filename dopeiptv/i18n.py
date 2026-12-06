@@ -3064,6 +3064,12 @@ _STRINGS: dict[str, dict[str, str]] = {
     "chapter_n": {"en": "Chapter {n}"},
     "sc_chapter_prev": {"en": "Previous chapter"},
     "sc_chapter_next": {"en": "Next chapter"},
+    # Skip intro (media/skip_intro.py, core/skip_marks.py)
+    "skip_intro": {"en": "Skip intro"},
+    "skip_recap": {"en": "Skip recap"},
+    "skip_credits": {"en": "Skip credits"},
+    "setting_skip_intro": {"en": "Show Skip intro"},
+    "setting_skip_intro_hint": {"en": "Over the intro, a recap or the credits of a film or an episode - where a media server or the file's chapters mark them - a button skips to their end. Nothing is ever skipped by itself."},
     "rec_mp4_setting": {"en": "Save recordings as MP4"},
     "rec_mp4_hint": {"en": "When a recording has ended, it is copied into an MP4 that plays anywhere - nothing is re-encoded - and the .ts is removed. Subtitles and teletext stay only in a .ts; if anything goes wrong, the .ts is kept."},
     "rec_mp4_saving": {"en": "saving as MP4…"},

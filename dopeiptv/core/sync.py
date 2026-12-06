@@ -399,7 +399,8 @@ SETTINGS_ALLOW = frozenset({
     # Which places' ★ Favourites are folded away in the categories.
     "fav_cat_folded",
     "stream_format", "cache_secs", "autoplay_preview", "autoplay_next_episode",
-    "nextup_lead_secs", "seek_step", "auto_reconnect_live", "hide_upcoming_prompt",
+    "nextup_lead_secs", "skip_intro_show", "seek_step", "auto_reconnect_live",
+    "hide_upcoming_prompt",
     "live_rewind_minutes",
     "audio_lang", "sub_mode", "sub_lang", "sub_lang2", "sub_live", "sub_scale", "sub_color",
     "sub_background", "aspect_mode", "video_deinterlace", "video_sharpen",

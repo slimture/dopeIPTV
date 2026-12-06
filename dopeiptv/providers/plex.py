@@ -34,6 +34,7 @@ from ..core._lazy_requests import requests
 from ..core.log import log, register_secrets
 from ..i18n import LocalizedError, tr
 from .boxes import USER_AGENT, build_xmltv, items, normalize_server, rows_of
+from ..core import skip_marks
 from .mediaserver import PRODUCT, MediaServerClient, device_id, to_int
 
 PLEX_TV = "https://plex.tv"
@@ -426,18 +427,27 @@ class PlexClient(MediaServerClient):
                 "pos": (to_int(m.get("viewOffset")) or 0) / 1000,
                 "last_played": to_int(m.get("lastViewedAt")) or 0}
 
+    @staticmethod
+    def _play_marks(m: dict, secs: float) -> dict:
+        """What the player offers to skip, from the item's Marker elements
+        where the request asked for them (includeMarkers): {"skip": rows} or
+        {}."""
+        marks = skip_marks.from_plex(m.get("Marker"), secs or None)
+        return {"skip": skip_marks.rows(marks)} if marks else {}
+
     def _film(self, m: dict, library: str) -> dict:
         rk = str(m.get("ratingKey") or "")
         url, ext = self.item_url(rk, m)
         art = self.image(m.get("art"), 1280, 720)
+        secs = (to_int(m.get("duration")) or 0) / 1000
         return {"key": rk, "title": m.get("title"), "category": library, "url": url,
                 "icon": self.image(m.get("thumb")), "backdrop": [art] if art else [],
                 "added": to_int(m.get("addedAt")) or 0, "ext": ext, "plot": m.get("summary"),
                 "genre": _tags(m, "Genre"), "director": _tags(m, "Director"), "cast": _tags(m, "Role"),
                 "year": m.get("year"), "released": str(m.get("originallyAvailableAt") or "")[:10],
-                "secs": (to_int(m.get("duration")) or 0) / 1000,
-                "rating": m.get("audienceRating") or m.get("rating"),
-                "official": m.get("contentRating"), "tmdb": _tmdb(m), **self._watch(m)}
+                "secs": secs, "rating": m.get("audienceRating") or m.get("rating"),
+                "official": m.get("contentRating"), "tmdb": _tmdb(m), **self._play_marks(m, secs),
+                **self._watch(m)}
 
     def _series(self, m: dict, library: str) -> dict:
         art = self.image(m.get("art"), 1280, 720)
@@ -453,10 +463,11 @@ class PlexClient(MediaServerClient):
     def _episode(self, m: dict) -> dict:
         rk = str(m.get("ratingKey") or "")
         url, ext = self.item_url(rk, m)
+        secs = (to_int(m.get("duration")) or 0) / 1000
         return {"key": rk, "title": m.get("title"), "season": m.get("parentIndex") or 0,
                 "episode": m.get("index") or 0, "url": url, "ext": ext,
                 "icon": self.image(m.get("thumb"), 480, 270) or self.image(m.get("grandparentThumb")),
-                "plot": m.get("summary"), "secs": (to_int(m.get("duration")) or 0) / 1000,
+                "plot": m.get("summary"), "secs": secs, **self._play_marks(m, secs),
                 "released": str(m.get("originallyAvailableAt") or "")[:10],
                 "added": to_int(m.get("addedAt")) or 0,
                 "series_key": str(m.get("grandparentRatingKey") or ""), **self._watch(m)}
@@ -469,7 +480,8 @@ class PlexClient(MediaServerClient):
                      if d.get("type") == "show" and d.get("key")]
         movies = [self._film(m, lib) for lib, _n in movie_libs
                   for m in self._metadata(f"/library/sections/{quote(lib)}/all",
-                                          {"type": "1", "includeGuids": "1"}) if m.get("ratingKey")]
+                                          {"type": "1", "includeGuids": "1",
+                                           "includeMarkers": "1"}) if m.get("ratingKey")]
         series = [self._series(m, lib) for lib, _n in show_libs
                   for m in self._metadata(f"/library/sections/{quote(lib)}/all",
                                           {"type": "2", "includeGuids": "1"}) if m.get("ratingKey")]
@@ -480,7 +492,7 @@ class PlexClient(MediaServerClient):
 
     def _resume_list(self) -> list[dict]:
         try:
-            rows = rows_of(self.mc("/library/onDeck").get("Metadata"))
+            rows = rows_of(self.mc("/library/onDeck", {"includeMarkers": "1"}).get("Metadata"))
         except LocalizedError:
             raise
         except Exception as e:
@@ -497,7 +509,8 @@ class PlexClient(MediaServerClient):
         return out
 
     def _episodes_of(self, series_key: str) -> list[dict]:
-        rows = self._metadata(f"/library/metadata/{quote(series_key)}/allLeaves", {"includeGuids": "1"})
+        rows = self._metadata(f"/library/metadata/{quote(series_key)}/allLeaves",
+                              {"includeGuids": "1", "includeMarkers": "1"})
         return [self._episode(m) for m in rows if m.get("ratingKey")]
 
     # -- live TV & DVR (the server owner's Plex Pass) ---------------------------

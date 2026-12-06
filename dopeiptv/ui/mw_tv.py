@@ -850,6 +850,8 @@ class _TvMixin:
             if action == "ok" and self._chan_buffer:
                 self._channel_jump()            # OK after a number: at once
                 return
+            if action == "ok" and p.skip_offered() and p.skip_take():
+                return                          # "Skip intro" (media/skip_intro.py)
             if self._tv_info is not None and self._tv_info.isVisible() and action == "ok":
                 self._tv_hide_info()
                 return

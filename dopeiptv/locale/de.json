@@ -3683,5 +3683,10 @@
   "strm_cats_failed": "Die Kategorien konnten nicht gelesen werden.",
   "strm_cats_none": "Diese Quelle listet keine Serien.",
   "strm_series_note": "Filme werden sofort geschrieben. Serien nach den angehakten Kategorien: Ihre Episodenlisten werden im Hintergrund gelesen, eine Serie alle 2 Sekunden, und ein späterer Export – oder der nächste Start – macht dort weiter, wo er aufgehört hat. Was nicht angehakt ist, bleibt, wie es ist.",
-  "strm_portals_out": "Stalker- und Ministra-Portale werden hier nicht angeboten: Ihre Listen lassen sich nur Seite für Seite lesen."
+  "strm_portals_out": "Stalker- und Ministra-Portale werden hier nicht angeboten: Ihre Listen lassen sich nur Seite für Seite lesen.",
+  "skip_intro": "Intro überspringen",
+  "skip_recap": "Rückblick überspringen",
+  "skip_credits": "Abspann überspringen",
+  "setting_skip_intro": "„Intro überspringen“ anzeigen",
+  "setting_skip_intro_hint": "Über dem Intro, einem Rückblick oder dem Abspann eines Films oder einer Folge – wo ein Medienserver oder die Kapitel der Datei sie markieren – springt eine Schaltfläche an ihr Ende. Von selbst wird nie etwas übersprungen."
 }

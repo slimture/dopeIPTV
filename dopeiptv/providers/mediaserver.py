@@ -20,11 +20,16 @@ report or mark, on the reporter's thread) and optionally ``_guide`` and
 Neutral items, as a kind hands them over:
   movie   - key, title, category, url, and optionally icon, backdrop, added,
             ext, plot, genre, director, cast, year, released, secs, rating,
-            official, played, pos, last_played, tmdb
+            official, played, pos, last_played, tmdb, skip
   series  - key, title, category, and optionally icon, backdrop, added,
             updated, plot, genre, cast, year, released, rating, played, tmdb
   episode - key, title, season, episode, url, and optionally icon, plot,
-            secs, released, ext, played, pos, last_played, added
+            secs, released, ext, played, pos, last_played, added, skip
+
+"skip" is where the server marks a title's intro, recap and credits
+(core/skip_marks.py's rows), read from what the request loading the title
+brings anyway: the player offers to skip them (``marks_of``). A film's
+page's details may bring it too (``_details``' "_skip").
 """
 
 from __future__ import annotations
@@ -40,6 +45,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, urlsplit
 
 from ..core._lazy_requests import requests
+from ..core import skip_marks
 from ..core.log import log, register_secrets
 from ..i18n import LocalizedError, tr
 from .boxes import RECORDINGS, BoxClient, Taken, _hms, clean_text, stable_id
@@ -390,8 +396,17 @@ class MediaServerClient(BoxClient):
         tmdb = to_int(item.get("tmdb"))
         if tmdb:
             row["_tmdb_id"] = tmdb
+        self._play_extras(row, item)
         self._progress(row, item)
         return row
+
+    @staticmethod
+    def _play_extras(row: dict, item: dict) -> None:
+        """What the player is told of a film or an episode as it starts:
+        where to skip (read as from outside once more as it is used)."""
+        marks = skip_marks.clean(item.get("skip"))
+        if marks:
+            row["_skip"] = skip_marks.rows(marks)
 
     def _series_row(self, item: dict, sid: int, num: int) -> dict:
         plot = clean_text(item.get("plot"), lines=True)
@@ -440,6 +455,7 @@ class MediaServerClient(BoxClient):
                      "releasedate": str(item.get("released") or "")[:10], "rating": ""},
             "season": season, "custom_sid": "", "added": str(int(item.get("added") or 0)),
             "direct_source": "", "_url": str(item.get("url") or ""), "_ms_id": key}
+        self._play_extras(row, item)
         self._progress(row, item)
         old = self._episodes.get(row["id"])
         if old is not None:
@@ -626,8 +642,11 @@ class MediaServerClient(BoxClient):
         info = dict(row["_info"], name=row["name"], movie_image=row["stream_icon"],
                     cover_big=row["stream_icon"])
         for k, v in extra.items():
+            if k.startswith("_"):
+                continue            # the player's, never the page's words
             if v:
                 info[k] = v
+        self._play_extras(row, {"skip": extra.get("_skip")})
         data = {k: row[k] for k in ("stream_id", "name", "added", "category_id",
                                     "container_extension", "custom_sid", "direct_source")}
         return {"info": info, "movie_data": data}
@@ -683,6 +702,19 @@ class MediaServerClient(BoxClient):
         except (TypeError, ValueError):
             row = None
         return str((row or {}).get("_url") or "")
+
+    def marks_of(self, kind: str, key: Any) -> list:
+        """Where the server marks a film's or an episode's intro, recap and
+        credits (core/skip_marks.py's rows; [] for none known)."""
+        row: dict | None = None
+        try:
+            if kind in ("movie", "vod"):
+                row = self._movie_by_id.get(int(key))
+            elif kind == "episode":
+                row = self._episodes.get(int(key))
+        except (TypeError, ValueError):
+            row = None
+        return list((row or {}).get("_skip") or [])
 
     def resume_items(self) -> list[dict]:
         """The server's partly watched films and episodes as Continue

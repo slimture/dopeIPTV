@@ -34,6 +34,7 @@ from .player_overlays import PlayerOverlaysMixin
 from .popout_mirror import PopoutMirrorMixin
 from .rewind_bar import RewindBarMixin, live_button
 from .seek_slider import _SeekSlider, _format_time
+from .skip_intro import SkipIntroMixin
 from .sleep_timer import SleepTimerMixin
 from .snapshot import SnapshotMixin
 from .sound_output import SoundOutputMixin
@@ -457,7 +458,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                      AudioOnlyMixin, KeyWatchMixin, RewindBarMixin, DvrPlayerMixin,
                      PopoutMirrorMixin, PlayerOverlaysMixin, AudioEffectsMixin,
                      SleepTimerMixin, SpeedMixin, SnapshotMixin, SoundOutputMixin, AbLoopMixin,
-                     ChaptersMixin, StatsOverlayMixin, TracksMixin, QWidget):
+                     ChaptersMixin, SkipIntroMixin, StatsOverlayMixin, TracksMixin, QWidget):
     """Video pane with libmpv OpenGL rendering, control bar, and fullscreen overlay."""
 
     _info_loaded = pyqtSignal(str)
@@ -1150,6 +1151,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.nextup_btn.clicked.connect(self._on_nextup_clicked)
         self.nextup_btn.hide()
         self._next_available = False
+        # "Skip intro" (and a recap, the credits) where they are marked, in
+        # the card's look (media/skip_intro.py).
+        self._skip_init()
         # What ◀ ▶ step through: "channel", or "episode" while one plays
         # (set_zap_kind) - and whether there is one before it.
         self._zap_kind = "channel"
@@ -1270,6 +1274,15 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             # shrinks it, and a bar placed against the taller video lay over
             # the control bar until it was next shown.
             self._place_floating_bars()
+        if (event.type() == QEvent.Type.KeyPress
+                and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                and (obj is self.video or obj is getattr(self, "_mirror", None))
+                and self.skip_offered()):
+            # Enter on the picture takes "Skip intro" while it is offered
+            # (media/skip_intro.py); any other time it goes on as before.
+            if not event.isAutoRepeat():
+                self.skip_take()
+            return True
         if obj is not self.video and obj is getattr(self, "_mirror", None):
             return super().eventFilter(obj, event)
         if obj in getattr(self, "_local_buffer_controls", ()):
@@ -1543,7 +1556,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._ov_surface = self.video
         self._lock_video_box()
         for ov in (self.seek_overlay, self.ts_timeline, self._stats_overlay, self.nextup_btn,
-                   self.local_buffer_bar, self.stream_info_badge, self._ld_overlay,
+                   self.skip_btn, self.local_buffer_bar, self.stream_info_badge, self._ld_overlay,
                    self.live_badge, self.speed_badge, self.sleep_badge, self.number_badge,
                    self._blackout):
             if ov is not None and ov.parentWidget() is self:
@@ -2037,6 +2050,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._contest_told = False
         self._hide_nextup()     # new title: no stale card
         self._chapters_fresh()  # nor the last title's chapters
+        self._skip_fresh()      # nor its marks to skip
         self._blackout.hide()
         self.video.set_blank(False)
         self.title_lbl.setText(title or "")
@@ -2881,6 +2895,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         local_window = self._update_local_buffer(pos)
         self._update_nextup(float(pos or 0.0), float(dur or 0.0))
         self._chapters_poll(dur)           # once per stream (media/chapters.py)
+        self._update_skip(float(pos or 0.0), float(dur or 0.0))
         # Freeze watchdog: mpv reports core-idle while it has nothing to render
         # (buffer starved / stream stalled). If that persists while we're not
         # paused, the stream has frozen - ask for a reconnect. Covers live too,
@@ -3167,6 +3182,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     def stop(self) -> None:
         self.ab_loop_stop()
         self._chapters_fresh()
+        self._skip_fresh()
         self._reset_stream_info()
         self._ao_reset()
         self._kw_stop()

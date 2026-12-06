@@ -559,3 +559,15 @@ def test_dopeiptvctl_page_with_items_that_are_no_list_asks_about_nothing():
     for items in (True, 7, "7K3F", {"a": 1}):
         assert ctl.page_requests({"items": items}) == []
         assert ctl.page_addresses({"page": items}) == []
+
+
+def test_a_chapters_time_or_length_past_what_a_float_holds_is_no_number():
+    """Found by skip_marks: a length of 10**400 (a whole number a float
+    cannot hold) raised OverflowError out of the chapters' reader, which a
+    server's chapters reach through; read as no length instead, and a time
+    so large as no chapter."""
+    from dopeiptv.core import chapters
+    assert [c.start for c in chapters.parse([{"time": 1.0}], 10 ** 400)] == [1.0]
+    assert chapters.parse([{"time": 10 ** 400}], 100) == []
+    assert chapters.fractions([], 10 ** 400) == []
+    assert chapters.current([], 10 ** 400) is None

@@ -94,6 +94,7 @@ class PlayerOverlaysMixin:
             self._reveal_popout_bar()           # nothing unless it auto-hides
         self._reveal_center()
         self._reveal_sleep_badge()              # nothing without a timer
+        self._reveal_skip()                     # nothing outside a marked stretch
 
     # -- docked hover scrubber -------------------------------------------------
 

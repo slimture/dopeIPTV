@@ -3683,5 +3683,10 @@
   "strm_cats_failed": "Không thể đọc danh mục.",
   "strm_cats_none": "Nguồn này không có loạt phim nào.",
   "strm_series_note": "Phim được ghi ngay. Loạt phim theo các danh mục đã chọn: danh sách tập được đọc ở chế độ nền, mỗi 2 giây một loạt phim, và lần xuất sau - hoặc lần khởi động tới - sẽ tiếp tục từ chỗ đã dừng. Những gì không được chọn giữ nguyên.",
-  "strm_portals_out": "Cổng Stalker và Ministra không được cung cấp ở đây: danh sách của chúng chỉ đọc được từng trang một."
+  "strm_portals_out": "Cổng Stalker và Ministra không được cung cấp ở đây: danh sách của chúng chỉ đọc được từng trang một.",
+  "skip_intro": "Bỏ qua phần mở đầu",
+  "skip_recap": "Bỏ qua phần tóm tắt",
+  "skip_credits": "Bỏ qua phần giới thiệu cuối",
+  "setting_skip_intro": "Hiện nút Bỏ qua phần mở đầu",
+  "setting_skip_intro_hint": "Trên phần mở đầu, phần tóm tắt hoặc phần giới thiệu cuối của phim hay tập phim - nơi máy chủ đa phương tiện hoặc các chương của tệp đánh dấu chúng - một nút sẽ nhảy tới cuối phần đó. Không bao giờ tự động bỏ qua."
 }

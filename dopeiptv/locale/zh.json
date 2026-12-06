@@ -3683,5 +3683,10 @@
   "strm_cats_failed": "无法读取分类。",
   "strm_cats_none": "此来源没有剧集。",
   "strm_series_note": "电影会立即写入。剧集按勾选的分类：其剧集列表在后台读取，每 2 秒一部剧集，之后的导出或下次启动会从中断处继续。未勾选的保持原样。",
-  "strm_portals_out": "此处不提供 Stalker 和 Ministra 门户：它们的列表只能逐页读取。"
+  "strm_portals_out": "此处不提供 Stalker 和 Ministra 门户：它们的列表只能逐页读取。",
+  "skip_intro": "跳过片头",
+  "skip_recap": "跳过前情提要",
+  "skip_credits": "跳过片尾",
+  "setting_skip_intro": "显示“跳过片头”",
+  "setting_skip_intro_hint": "在影片或剧集的片头、前情提要或片尾处 - 若媒体服务器或文件章节标出了它们 - 一个按钮可跳到其结尾。绝不会自动跳过。"
 }

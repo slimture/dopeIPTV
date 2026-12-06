@@ -93,6 +93,9 @@ def build_playback(ctx: SettingsContext) -> None:
         tr("setting_autoplay_next"),
         is_on("autoplay_next_episode", "true"))
     c.row(tr("setting_nextup_lead"), nextup_box)
+    # "Skip intro" over a marked intro, recap or credits (media/skip_intro.py).
+    skip_box = c.toggle(tr("setting_skip_intro"), is_on("skip_intro_show", "true"),
+                        tr("setting_skip_intro_hint"))
     c.row(tr("setting_seek_step"), seek_box, tr("setting_seek_step_hint"),
           search="seek step skip jump arrow keys mouse wheel scroll seconds")
     autorecon_box = c.toggle(tr("setting_auto_reconnect"),
@@ -173,6 +176,8 @@ def build_playback(ctx: SettingsContext) -> None:
         put("autoplay_preview", flag(autoplay_box))
         put("autoplay_next_episode", flag(autoplay_next_box))
         put("nextup_lead_secs", nextup_box.currentData())
+        if skip_box.isChecked() != is_on("skip_intro_show", "true"):
+            put("skip_intro_show", flag(skip_box))      # on and never set: no setting
         put("seek_step", seek_box.currentData())
         put("auto_reconnect_live", flag(autorecon_box))
         put("cache_secs", buf_box.currentData())

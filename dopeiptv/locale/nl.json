@@ -3683,5 +3683,10 @@
   "strm_cats_failed": "De categorieën konden niet worden gelezen.",
   "strm_cats_none": "Deze bron heeft geen series.",
   "strm_series_note": "Films worden meteen geschreven. Series per aangevinkte categorie: hun afleveringslijsten worden op de achtergrond gelezen, één serie per 2 seconden, en een latere export - of de volgende start - gaat verder waar hij stopte. Wat niet is aangevinkt, blijft zoals het is.",
-  "strm_portals_out": "Stalker- en Ministra-portalen worden hier niet aangeboden: hun lijsten zijn alleen pagina voor pagina te lezen."
+  "strm_portals_out": "Stalker- en Ministra-portalen worden hier niet aangeboden: hun lijsten zijn alleen pagina voor pagina te lezen.",
+  "skip_intro": "Intro overslaan",
+  "skip_recap": "Terugblik overslaan",
+  "skip_credits": "Aftiteling overslaan",
+  "setting_skip_intro": "Intro overslaan tonen",
+  "setting_skip_intro_hint": "Over de intro, een terugblik of de aftiteling van een film of aflevering - waar een mediaserver of de hoofdstukken van het bestand ze markeren - springt een knop naar hun einde. Er wordt nooit vanzelf iets overgeslagen."
 }

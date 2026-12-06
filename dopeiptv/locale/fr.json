@@ -3683,5 +3683,10 @@
   "strm_cats_failed": "Les catégories n'ont pas pu être lues.",
   "strm_cats_none": "Cette source ne propose aucune série.",
   "strm_series_note": "Les films sont écrits tout de suite. Les séries selon les catégories cochées : leurs listes d'épisodes sont lues en arrière-plan, une série toutes les 2 secondes, et une exportation ultérieure – ou le prochain démarrage – reprend là où elle s'est arrêtée. Ce qui n'est pas coché reste tel quel.",
-  "strm_portals_out": "Les portails Stalker et Ministra ne sont pas proposés ici : leurs listes ne se lisent que page par page."
+  "strm_portals_out": "Les portails Stalker et Ministra ne sont pas proposés ici : leurs listes ne se lisent que page par page.",
+  "skip_intro": "Passer l'intro",
+  "skip_recap": "Passer le récap",
+  "skip_credits": "Passer le générique",
+  "setting_skip_intro": "Afficher « Passer l'intro »",
+  "setting_skip_intro_hint": "Sur l'intro, un récap ou le générique d'un film ou d'un épisode - là où un serveur multimédia ou les chapitres du fichier les marquent - un bouton saute à leur fin. Rien n'est jamais passé tout seul."
 }

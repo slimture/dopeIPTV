@@ -3683,5 +3683,10 @@
   "strm_cats_failed": "Kategoriler okunamadı.",
   "strm_cats_none": "Bu kaynakta dizi yok.",
   "strm_series_note": "Filmler hemen yazılır. Diziler işaretlenen kategorilere göre: bölüm listeleri arka planda, her 2 saniyede bir dizi olmak üzere okunur ve sonraki bir dışa aktarma - ya da bir sonraki başlatma - kaldığı yerden devam eder. İşaretlenmeyen olduğu gibi kalır.",
-  "strm_portals_out": "Stalker ve Ministra portalları burada sunulmaz: listeleri yalnızca sayfa sayfa okunabilir."
+  "strm_portals_out": "Stalker ve Ministra portalları burada sunulmaz: listeleri yalnızca sayfa sayfa okunabilir.",
+  "skip_intro": "Girişi atla",
+  "skip_recap": "Özeti atla",
+  "skip_credits": "Jeneriği atla",
+  "setting_skip_intro": "Girişi atla düğmesini göster",
+  "setting_skip_intro_hint": "Bir filmin ya da bölümün girişi, özeti veya jeneriği üzerinde - bir medya sunucusunun ya da dosyanın bölümlerinin işaretlediği yerde - bir düğme sonlarına atlar. Hiçbir şey kendiliğinden atlanmaz."
 }

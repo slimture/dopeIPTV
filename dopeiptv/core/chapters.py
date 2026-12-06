@@ -46,7 +46,7 @@ def parse(raw: Any, duration: Any = None) -> list[Chapter]:
         return []
     try:
         end = float(duration) if duration is not None else math.inf
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         end = math.inf
     if not math.isfinite(end) or end <= 0:
         end = math.inf
@@ -59,7 +59,7 @@ def parse(raw: Any, duration: Any = None) -> list[Chapter]:
             continue
         try:
             start = float(t)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             continue
         if not math.isfinite(start) or start < -1.0 or start > end:
             continue
@@ -83,7 +83,7 @@ def current(chapters: list[Chapter], pos: Any) -> Chapter | None:
     """The chapter on screen at *pos* (None before the first, or none)."""
     try:
         p = float(pos)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if not math.isfinite(p):
         return None
@@ -98,7 +98,7 @@ def target(chapters: list[Chapter], pos: Any, direction: int) -> Chapter | None:
         return None
     try:
         p = float(pos)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         p = 0.0
     if not math.isfinite(p):
         p = 0.0
@@ -118,7 +118,7 @@ def fractions(chapters: list[Chapter], duration: Any) -> list[float]:
     ticks (the first, at 0, the bar's own end)."""
     try:
         d = float(duration)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return []
     if not math.isfinite(d) or d <= 1:
         return []

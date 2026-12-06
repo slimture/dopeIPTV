@@ -361,6 +361,7 @@ keys stay the app's).
 |---|---|
 | `←` / `→` | Seek back / forward by the seek step - 10 s, or 5, 15 or 30 under Settings → Playback (hold to scrub continuously); the mouse wheel over the picture does the same |
 | `↑` / `↓` | Volume down / up |
+| `Enter` | Skip intro (or a recap, the credits) while the button for it is on the picture |
 | Double-click | Fullscreen |
 
 **In the EPG guide**

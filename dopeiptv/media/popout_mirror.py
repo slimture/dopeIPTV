@@ -128,8 +128,8 @@ class PopoutMirrorMixin:
         self._ov_surface = m
         m.installEventFilter(self)      # its resizes re-place the bars
         for ov in (self.seek_overlay, self.ts_timeline, self._stats_overlay,
-                   self.nextup_btn, self.local_buffer_bar, self.stream_info_badge,
-                   self._ld_overlay):
+                   self.nextup_btn, self.skip_btn, self.local_buffer_bar,
+                   self.stream_info_badge, self._ld_overlay):
             if ov is not None:
                 ov.setParent(parent)
                 ov.hide()
@@ -333,8 +333,8 @@ class PopoutMirrorMixin:
         # Overlays back onto the docked player.
         self._ov_surface = self.video
         for ov in (self.seek_overlay, self.ts_timeline, self._stats_overlay,
-                   self.nextup_btn, self.local_buffer_bar, self.stream_info_badge,
-                   self._ld_overlay):
+                   self.nextup_btn, self.skip_btn, self.local_buffer_bar,
+                   self.stream_info_badge, self._ld_overlay):
             if ov is not None:
                 ov.setParent(self)
                 ov.hide()
