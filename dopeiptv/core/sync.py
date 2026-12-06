@@ -85,6 +85,14 @@ An ``options`` that is no set of options - a list of pairs reads as one
 where options are used - is never stored. The values are not logged, only
 which they are: a proxy's can hold a login.
 
+A computer of the household alone - ``dopeiptv --server`` without a
+window (services/server_sync.py) - syncs the sources and the household's
+settings and nothing of a profile's own (Context.household): it neither
+collects, applies nor takes out a profile's setting or the household's list
+of profiles, and its own copy keeps what it did not put in place as it had
+it before the round (_household_keep), so a window that syncs on the same
+computer later finds no change there it never made.
+
 Plain data and the network only: nothing here touches a widget, and the
 round trip (round_trip) runs on a worker thread. The window (ui/mw_sync.py)
 reads and writes the stores on its own thread (collect, apply).
@@ -621,6 +629,10 @@ class Context:
     #: the person, by the playlist's id here (State.held: the state's own
     #: mapping, so what a round holds back is kept with it).
     held: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: A computer of the household alone (``dopeiptv --server``): its
+    #: settings are the household's, read as they are stored - a profile's
+    #: own is never collected, put in place or taken out by it (profile_part).
+    household: bool = False
 
     def refresh_others(self) -> None:
         """The other profiles as the registry has them now."""
@@ -678,12 +690,25 @@ class Snapshot:
     #: a title older than the oldest one kept fell off its end, and was not
     #: removed (stamp()).
     capped: set[str] = field(default_factory=set)
+    #: Context.household's: a profile's settings are never this computer's.
+    household: bool = False
+
+
+def profile_part(ident: str) -> bool:
+    """Whether settings entry *ident* is a profile's: the household's list
+    of profiles ("profile/<id>"), or a profile's own setting - the first
+    profile's under its plain name, another's under "profiles/<id>/"."""
+    ident = str(ident)
+    return (ident.startswith(PROFILE_ENTRY) or _profiles.split_key(ident) is not None
+            or _profiles.is_own(ident))
 
 
 def _collect_settings(ctx: Context) -> dict[str, Any]:
     out: dict[str, Any] = {}
     settings = ctx.settings
     for key in settings.allKeys():
+        if ctx.household and profile_part(key):
+            continue            # left behind by an older start, or a profile's
         if syncable(key):
             value = _scalar(settings.value(key))
             if value is not None:
@@ -1096,7 +1121,8 @@ def collect(ctx: Context, cats: tuple[str, ...] | list[str]) -> Snapshot:
     """What syncs of *cats*, read from the settings (the window's thread)."""
     fps = ctx.fps()
     snap = Snapshot(fps={k: v[0] for k, v in ctx.places().items()},
-                    profiles=ctx.profile_ids(), platform=ctx.platform)
+                    profiles=ctx.profile_ids(), platform=ctx.platform,
+                    household=ctx.household)
     if "settings" in cats:
         snap.values["settings"] = _collect_settings(ctx)
     if "favorites" in cats:
@@ -1183,6 +1209,8 @@ def _in_domain(cat: str, ident: str, entry: dict, snap: Snapshot) -> bool:
     if cat == "settings":
         if ident.startswith(PROFILE_ENTRY):
             return False        # a profile is never taken out by sync
+        if snap.household and profile_part(ident):
+            return False        # a profile's own: never this computer's
         if setting_of(ident, snap.platform) is None:
             return False        # not synced here: another system's shortcuts too
         own = _profiles.split_key(ident)
@@ -1602,8 +1630,9 @@ def _apply_settings(settings: Any, new: dict[str, Any], old: dict[str, Any],
         _apply_profiles(ctx, new, old, out)
     here = ctx.profile_ids() if ctx is not None else set()
     platform = ctx.platform if ctx is not None else sys.platform
+    household = ctx is not None and ctx.household
     for ident in set(new) | set(old):
-        if ident.startswith(PROFILE_ENTRY):
+        if ident.startswith(PROFILE_ENTRY) or (household and profile_part(ident)):
             continue
         key = setting_of(ident, platform)
         if key is None:
@@ -1887,7 +1916,40 @@ def apply(ctx: Context, result: RoundResult, before: Snapshot, now_here: Snapsho
             _apply_history(ctx, new, old, ctx.places(), out)
     if ctx.held and ctx.playlists is not None:
         settle_held(ctx.playlists, ctx.held)
+    if ctx.household:
+        _household_keep(keep, result.stamped, cats)
     return out, keep
+
+
+def _household_keep(keep: dict[str, Any], stamped: dict[str, Any],
+                    cats: tuple[str, ...] | list[str]) -> None:
+    """A computer of the household alone (Context.household) keeps as its
+    copy the merged entries only for what it put in place - the household's
+    settings and the sources of *cats* - and everything else as it had it
+    before the round (*stamped*: its copy brought up to what it collected).
+    Its copy then says what it last took, never what it left alone: a
+    window that syncs on this computer later - or whose state a server
+    shares - would otherwise find its own older favourites, history or
+    profile's settings there as changes of its own, made now, and send them
+    over what another computer changed since."""
+    for cat in set(keep["c"]) | set(stamped["c"]):
+        if cat == _META:
+            continue                # the counter: the merged one, always
+        before = dict(stamped["c"].get(cat) or {})
+        if cat not in cats:
+            keep["c"][cat] = before
+            continue
+        if cat != "settings":
+            continue
+        entries = dict(keep["c"].get(cat) or {})
+        for ident in set(entries) | set(before):
+            if not profile_part(ident):
+                continue
+            if ident in before:
+                entries[ident] = before[ident]
+            else:
+                entries.pop(ident, None)
+        keep["c"][cat] = entries
 
 
 # -- this computer's copy --------------------------------------------------------------------
@@ -1960,6 +2022,17 @@ class State:
                           ensure_ascii=False, separators=(",", ":"))
 
 
+def state_path() -> Path:
+    """Where this computer keeps its sync state (State), beside the
+    settings - the window's and ``dopeiptv --server``'s alike."""
+    from PyQt6.QtCore import QSettings
+
+    from .. import ORG
+    ini = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope,
+                    ORG, "sync").fileName()
+    return Path(ini).with_name("sync-state.json")
+
+
 def write_private(path: Path, text: str) -> None:
     """*text* into *path* whole or not at all, readable by this user only
     (it can hold playlists' logins)."""
@@ -2022,11 +2095,16 @@ def set_chosen(settings: Any, cats: tuple[str, ...] | list[str]) -> None:
     settings.setValue(K_CATS, ",".join(c for c in CATEGORIES if c in cats) or "none")
 
 
+def keep_secret(raw: bytes) -> None:
+    """The code *raw* is the key to every synced setting: never in a log,
+    never sent - in every way it is written."""
+    shown = format_code(raw)
+    register_secrets(shown, shown.replace("-", ""), shown.lower())
+    site_out.never(shown, shown.replace("-", ""), shown.lower())
+
+
 def code_of(settings: Any) -> bytes | None:
     raw = parse_code(str(settings.value(K_CODE, "") or ""))
     if raw is not None:
-        # The code is the key to every synced setting: never in a log.
-        shown = format_code(raw)
-        register_secrets(shown, shown.replace("-", ""), shown.lower())
-        site_out.never(shown, shown.replace("-", ""), shown.lower())
+        keep_secret(raw)
     return raw

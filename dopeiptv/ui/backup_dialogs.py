@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from ..core import restore_words
 from ..i18n import tr
 from .theme import P
 
@@ -264,78 +265,11 @@ class RestoreBackupDialog(QDialog):
 
     WIDTH = 560
 
-    _RISKY_LABELS = {"nerd_rec_post": ("nerd_card_rec_after", "nerd_rec_post"),
-                     "nerd_mpv_options": ("nerd_mpv_options",),
-                     "nerd_mpv_config_dir": ("nerd_mpv_dir",),
-                     "nerd_shaders": ("nerd_card_player", "nerd_shaders"),
-                     "nerd_other_networks": ("nerd_card_lan",),
-                     "nerd_log_file": ("nerd_log_file",),
-                     "nerd_proxy": ("nerd_proxy",),
-                     "nerd_headers": ("nerd_headers",),
-                     "nerd_udpxy": ("nerd_card_udpxy",),
-                     "nerd_hooks_urls": ("nerd_card_hooks", "nerd_hooks_urls"),
-                     "nerd_hooks_header": ("nerd_card_hooks", "nerd_hooks_header"),
-                     "nerd_mqtt_host": ("nerd_card_mqtt", "nerd_mqtt_host"),
-                     "nerd_remote": ("nerd_remote",),
-                     "nerd_share": ("nerd_share",),
-                     "nerd_mqtt_commands": ("nerd_card_mqtt", "nerd_mqtt_commands"),
-                     "nerd_server": ("nerd_card_server", "nerd_server"),
-                     "sync_code": ("sync_title", "sync_code"),
-                     # A playlist's own options.
-                     "proxy": ("nerd_proxy",),
-                     "headers": ("nerd_headers",),
-                     "rewrite": ("nerd_src_rewrite",),
-                     "udpxy": ("nerd_card_udpxy",),
-                     "catchup_template": ("nerd_src_catchup",),
-                     "backup_servers": ("nerd_src_mirrors",),
-                     "nerd_dns_url": ("nerd_card_dns", "nerd_dns_url"),
-                     "dns_url": ("nerd_card_dns", "nerd_dns_url"),
-                     "cert_pin": ("cert_row",),
-                     "conn_limit": ("src_conn_limit",),
-                     "rec_more": ("src_rec_more",),
-                     "tls_unchecked": ("src_tls_unchecked",),
-                     "home_addresses": ("nerd_src_home",)}
-
-    #: What is shown as on, not with a value: the switches that let others
-    #: in, and the sync a backup joins this computer to (never its code).
-    _SWITCHES = frozenset({"nerd_remote", "nerd_share", "nerd_mqtt_commands", "nerd_server",
-                           "nerd_log_file", "sync_code", "trakt_access_token",
-                           "simkl_access_token"})
-    #: A watch history signed in to: by the service's name.
-    _SIGN_INS = {"trakt_access_token": "Trakt", "simkl_access_token": "Simkl"}
-    #: What a switch says beside itself for the setting that widens it.
-    _WIDER = {"nerd_remote_lan": "nerd_remote_home", "nerd_server_adult": "srv_adult"}
-    #: What runs something on this computer: shown whole, up to _WHOLE.
-    _RUNS = frozenset({"nerd_rec_post", "nerd_mpv_options", "nerd_mpv_config_dir",
-                       "nerd_shaders"})
-    _WHOLE = 4000
-
-    @classmethod
-    def _label(cls, key: str) -> str:
-        if key in cls._SIGN_INS:
-            return tr("restore_signed_in", service=cls._SIGN_INS[key])
-        return " · ".join(tr(k) for k in cls._RISKY_LABELS.get(key, (key,)))
-
-    @classmethod
-    def risky_lines(cls, risky: list, sources: list) -> list[str]:
-        """The lines that name what *risky* (backup.risky()) and *sources*
-        (backup.risky_sources()) set: a setting with its value, a switch
-        that lets others in with who, a playlist with its options."""
-        lines = []
-        for key, value in risky:
-            if key in cls._SWITCHES:
-                wider = cls._WIDER.get(value)
-                lines.append(cls._label(key) + (" · " + tr(wider) if wider else ""))
-            else:
-                # What runs something is shown whole: a command cut at 90
-                # characters hid whatever came after them.
-                most = cls._WHOLE if key in cls._RUNS else 90
-                lines.append(tr("backup_count", what=cls._label(key),
-                                n=cls._short(value, most)))
-        for name, keys in sources:
-            lines.append(tr("restore_risky_source", name=cls._short(name, 40),
-                            what=", ".join(cls._label(k) for k in keys)))
-        return lines
+    # The words are core/restore_words', which `dopeiptv --restore` says too.
+    _RISKY_LABELS = restore_words.RISKY_LABELS
+    _label = staticmethod(restore_words.label)
+    risky_lines = staticmethod(restore_words.risky_lines)
+    _short = staticmethod(restore_words.short)
 
     def __init__(self, parent, backup, counts: dict, missing: int,
                  risky: list, can_add: bool = True, syncing: bool = False) -> None:
@@ -360,30 +294,15 @@ class RestoreBackupDialog(QDialog):
         sub.setTextFormat(Qt.TextFormat.PlainText)   # the file's own words
         sub.setStyleSheet(f"font-size:13px; color:{P['muted']};")
         col.addWidget(sub)
-        lines = [tr("backup_count", what=tr(f"backup_kind_{kind}"), n=n)
-                 for kind, n in counts.items() if n or kind == "sources"]
         self.holds = QLabel(tr("restore_holds") + "\n" + "\n".join(
-            "  •  " + line for line in lines))
+            "  •  " + line for line in restore_words.holds(counts)))
         self.holds.setWordWrap(True)
         self.holds.setTextFormat(Qt.TextFormat.PlainText)
         self.holds.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
         self.holds.setStyleSheet(f"font-size:13px; color:{P['text']};")
         col.addWidget(self.holds)
-        notes = []
-        if backup.full and not replaceable:
-            notes.append(tr("restore_cannot_replace"))
-        elif backup.full and bk.kept(backup):
-            notes.append(tr("restore_kept", what=", ".join(
-                tr(f"backup_kind_{kind}") for kind in bk.kept(backup))))
-        if backup.full and missing:
-            notes.append(tr("restore_missing_paths", n=missing))
-        if backup.full and bk.new_token_here(backup):
-            notes.append(tr("restore_token_note"))
-        if backup.logins_out:
-            notes.append(tr("restore_no_logins"))
-        if replaceable and syncing:
-            notes.append(tr("restore_sync_note"))
+        notes = restore_words.notes(backup, missing, syncing)
         self.notes = QLabel("\n\n".join(notes))
         self.notes.setWordWrap(True)
         self.notes.setTextFormat(Qt.TextFormat.PlainText)
@@ -535,13 +454,8 @@ class RestoreBackupDialog(QDialog):
         return "add"
 
 
-def _refusal(reason: str, detail: str) -> str:
-    """Why a file is not put back, in the person's words."""
-    if reason == "unreadable":
-        return tr("pl_import_unreadable", error=detail)
-    if reason == "newer":
-        return tr("restore_newer", version=detail or "?")
-    return tr("restore_invalid")
+#: Why a file is not put back, in the person's words.
+_refusal = restore_words.refusal
 
 
 def pick_backup(parent) -> tuple[Any, str]:

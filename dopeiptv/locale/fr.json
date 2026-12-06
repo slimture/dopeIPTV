@@ -3551,5 +3551,14 @@
   "fav_carry_done": "{n} chaînes favorites copiées",
   "fav_carry_done_one": "1 chaîne favorite copiée",
   "backup_login_stayed": "Un identifiant n'a pas pu être retiré de la sauvegarde, elle n'a donc pas été enregistrée. Donnez-lui un mot de passe pour y garder vos identifiants, chiffrés.",
-  "playlist_http_note_login": "http simple : les identifiants et ce qu'ils ouvrent passent sans chiffrement, lisibles par quiconque sur le trajet. Utilisez https si le serveur le propose."
+  "playlist_http_note_login": "http simple : les identifiants et ce qu'ils ouvrent passent sans chiffrement, lisibles par quiconque sur le trajet. Utilisez https si le serveur le propose.",
+  "cli_yes": "oui",
+  "cli_ask_yes": "Tape {yes} puis Entrée pour oui – toute autre réponse vaut non :",
+  "cli_nothing_changed": "Rien n'a changé.",
+  "cli_window_runs": "La fenêtre de dopeIPTV est ouverte sur cet ordinateur – rejoins plutôt depuis elle : Paramètres → Synchroniser entre ordinateurs.",
+  "cli_pair_replace": "Cet ordinateur synchronise déjà. Rejoindre plutôt avec un nouveau code ?",
+  "cli_joined": "C'est fait. Le serveur a maintenant {n} sources :",
+  "cli_joined_one": "C'est fait. Le serveur a maintenant 1 source :",
+  "cli_joined_none": "C'est fait – mais la copie synchronisée ne contient aucune source. Sur un ordinateur qui synchronise, active « Listes de lecture » dans Paramètres → Synchroniser entre ordinateurs : le serveur les prendra dans la demi-heure.",
+  "cli_held_take": "Les utiliser maintenant ? Sinon, ils attendent et ne servent pas."
 }

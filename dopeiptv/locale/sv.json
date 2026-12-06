@@ -3551,5 +3551,14 @@
   "fav_carry_done": "{n} favoritkanaler kopierade",
   "fav_carry_done_one": "1 favoritkanal kopierad",
   "backup_login_stayed": "En inloggning gick inte att ta bort ur säkerhetskopian, så den sparades inte. Ge den ett lösenord för att behålla dina inloggningar i den, krypterade.",
-  "playlist_http_note_login": "Vanlig http: inloggningen och det den öppnar går okrypterat och kan läsas av vem som helst på vägen. Använd https om servern erbjuder det."
+  "playlist_http_note_login": "Vanlig http: inloggningen och det den öppnar går okrypterat och kan läsas av vem som helst på vägen. Använd https om servern erbjuder det.",
+  "cli_yes": "ja",
+  "cli_ask_yes": "Skriv {yes} och tryck Enter för ja – allt annat är nej:",
+  "cli_nothing_changed": "Inget ändrades.",
+  "cli_window_runs": "dopeIPTV:s fönster är öppet på den här datorn – gå med därifrån i stället: Inställningar → Synka mellan datorer.",
+  "cli_pair_replace": "Den här datorn synkar redan. Gå med med en ny kod i stället?",
+  "cli_joined": "Klart. Servern har nu {n} källor:",
+  "cli_joined_one": "Klart. Servern har nu 1 källa:",
+  "cli_joined_none": "Klart – men den synkade kopian innehåller inga källor. Slå på ”Spellistor” under Inställningar → Synka mellan datorer på en dator som synkar: servern tar dem inom en halvtimme.",
+  "cli_held_take": "Använda dem nu? Annars väntar de och används inte."
 }

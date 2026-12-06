@@ -3551,5 +3551,14 @@
   "fav_carry_done": "{n} saluran favorit disalin",
   "fav_carry_done_one": "1 saluran favorit disalin",
   "backup_login_stayed": "Satu info masuk tidak bisa dikeluarkan dari cadangan, jadi cadangan tidak disimpan. Beri kata sandi agar info masuk Anda tetap ada di dalamnya, terenkripsi.",
-  "playlist_http_note_login": "http biasa: info masuk dan apa yang dibukanya terkirim tanpa enkripsi, bisa dibaca siapa pun di jalan. Gunakan https jika server menyediakannya."
+  "playlist_http_note_login": "http biasa: info masuk dan apa yang dibukanya terkirim tanpa enkripsi, bisa dibaca siapa pun di jalan. Gunakan https jika server menyediakannya.",
+  "cli_yes": "ya",
+  "cli_ask_yes": "Ketik {yes} lalu tekan Enter untuk ya – selain itu berarti tidak:",
+  "cli_nothing_changed": "Tidak ada yang berubah.",
+  "cli_window_runs": "Jendela dopeIPTV sedang berjalan di komputer ini – bergabunglah dari sana saja: Pengaturan → Sinkronkan antarkomputer.",
+  "cli_pair_replace": "Komputer ini sudah menyinkronkan. Bergabung dengan kode baru saja?",
+  "cli_joined": "Bergabung. Server kini punya {n} sumber:",
+  "cli_joined_one": "Bergabung. Server kini punya 1 sumber:",
+  "cli_joined_none": "Bergabung – tetapi salinan sinkron tidak berisi sumber. Di komputer yang menyinkronkan, nyalakan \"Daftar putar\" di Pengaturan → Sinkronkan antarkomputer: server mengambilnya dalam setengah jam.",
+  "cli_held_take": "Gunakan sekarang? Jika tidak, pengaturan itu menunggu dan tidak dipakai."
 }

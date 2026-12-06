@@ -216,6 +216,7 @@ the person can: their files, their session bus, the ports on 127.0.0.1.
 | Using the loopback proxy to go out as the person, through their route | A key made for each run (`core/net_bridge.py`), and its guard: from it nothing reaches what the stream's source may not (`Policy`) |
 | Reading a provider's address - an Xtream login, a token - Nerd's proxy with its login or a header that holds a token from the command line of a program the app starts (`ps`, `/proc/<pid>/cmdline`) | `core/recording.py`: never an address in a recorder's arguments - the app reads the stream and hands it over on its input (`Feed`), or the recorder reads an alias through the bridge that names nothing of it (`net_bridge.Bridge.alias`: a `.stream.invalid` host under a 192-bit token, the path's shape alone), or - another address with a login, `rtsp://user:pw@` - a 0600 file (ffmpeg's concat list, mpv's playlist). A cast's converter and ffprobe, the readers of a cast's archive and rewind buffer (the buffer's token too), AirPlay's converter and probe and server mode's HLS copy read an alias the same way (`net_bridge.hand_over`); a proxy is the bridge's to go through, a header that may hold a token the bridge's to add - only the user agent and the headers that open nothing are arguments (`net_bridge.split_headers`; `tests/test_security_rules.py` fails on a `-http_proxy`); the bridge's key in the program's environment alone (`net_bridge.child_env`), which only the same user reads. An encrypted channel's ClearKey keys go to the app's ffmpeg as options of the stream's own reader in such a 0600 concat list with the alias, never as arguments (`core/decrypt_here.reader`). An external player gets a 0600 playlist file, or is not started (`players.handoff_file`) |
 | A provider's manifest made to wear out or mislead the bridge's pick of one picture quality (`core/manifest_pick.py`) | Read as from outside: a 200 of at most 2 MiB (`net_bridge.PICK_MAX`) asked for whole and uncompressed that begins as a manifest does, anything else handed on as it came - a stream's own bytes at once (`_not_a_manifest`); no DTD, at most 32 levels and 100 000 elements, linear patterns, numbers in range; only the server's own bytes cut out, nothing written anew; a pick that fails hands the manifest on as it came; fuzzed (`tests/test_fuzz_manifest.py`) |
+| Reading the pair code or the sync code a computer without a window is given (`dopeiptv --pair`) | `terminal.py`: asked on the terminal, never taken as an argument - a program's arguments every account reads -, never logged (`sync_pair.derive`, `sync.keep_secret` hand it to the log's mask), never typed into the server's page, which is plain http on the home network; the sync code then kept where the window keeps it, in the settings file (0600) |
 | Reading the rewind buffer's stream | A 144-bit token, loopback only (`core/dvr_server.py`) |
 | Catching the Trakt sign-in's redirect | Its port never shared (`core/exclusive_bind.ExclusiveBindMixin`, `SO_EXCLUSIVEADDRUSE` on Windows), and the code it carries useless without the PKCE verifier that stays in the app (`providers/trakt.py`) |
 | A socket of its own where Discord or lircd would be | `core/discord_rpc.py`: a socket this user owns only; `core/tv_input.lirc_socket_ok`: lircd's when root or this user owns it, or in a folder nobody else can write to |
@@ -1010,6 +1011,28 @@ change the settings.
 
 *Why:* the claim needs no server of its own and works wherever the
 settings do.
+
+### A server without a window takes what sync brings by itself
+
+`dopeiptv --server` with a sync code (`dopeiptv --pair`,
+`services/server_sync.py`) syncs at its start and every half hour, and puts
+in place what another computer of the household changed - its sources, their
+logins among them, and the household's settings - without asking, as the
+window does; whoever holds the sync code can therefore change the server's
+sources. What would send a source's streams elsewhere - its proxy, headers,
+address rewrite, a trusted certificate and the rest of
+`backup.RISKY_SOURCE` - is held back as in the window (`sync.hold_back`), and
+a server cannot ask: those settings wait, unused, logged by which settings
+they are and never by their values; `--pair` shows them and takes them only
+with a typed yes. A copy last saved more than a month ago is not taken by a
+server that joins again after a restore - it cannot ask whether to - until
+another computer has synced since. It never syncs a profile's own settings
+(`Context.household`), never while the app's window runs on the same
+computer, offline or in standby, and never from a modified build.
+
+*Why:* a server in a cupboard or a container has nobody at it; the
+connection settings are the ones worth most to whoever holds the code, and
+they are the ones it leaves to a person.
 
 ### Downloaded films and episodes are files on the disk
 

@@ -3551,5 +3551,14 @@
   "fav_carry_done": "{n} favoriete zenders gekopieerd",
   "fav_carry_done_one": "1 favoriete zender gekopieerd",
   "backup_login_stayed": "Een inloggegeven kon niet uit de back-up worden gehaald, dus die is niet opgeslagen. Geef hem een wachtwoord om je inloggegevens er versleuteld in te bewaren.",
-  "playlist_http_note_login": "Gewone http: de inloggegevens en wat ze openen gaan onversleuteld, leesbaar voor iedereen onderweg. Gebruik https als de server het aanbiedt."
+  "playlist_http_note_login": "Gewone http: de inloggegevens en wat ze openen gaan onversleuteld, leesbaar voor iedereen onderweg. Gebruik https als de server het aanbiedt.",
+  "cli_yes": "ja",
+  "cli_ask_yes": "Typ {yes} en druk op Enter voor ja – al het andere is nee:",
+  "cli_nothing_changed": "Er is niets veranderd.",
+  "cli_window_runs": "Het venster van dopeIPTV draait op deze computer – doe daar mee: Instellingen → Synchroniseren tussen computers.",
+  "cli_pair_replace": "Deze computer synchroniseert al. In plaats daarvan meedoen met een nieuwe code?",
+  "cli_joined": "Meegedaan. De server heeft nu {n} bronnen:",
+  "cli_joined_one": "Meegedaan. De server heeft nu 1 bron:",
+  "cli_joined_none": "Meegedaan – maar de gesynchroniseerde kopie bevat geen bronnen. Zet op een computer die synchroniseert 'Afspeellijsten' aan onder Instellingen → Synchroniseren tussen computers: de server neemt ze binnen een half uur over.",
+  "cli_held_take": "Nu gebruiken? Zo niet, dan wachten ze en worden ze niet gebruikt."
 }

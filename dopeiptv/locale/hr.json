@@ -3551,5 +3551,14 @@
   "fav_carry_done": "Kopirano omiljenih kanala: {n}",
   "fav_carry_done_one": "Kopiran 1 omiljeni kanal",
   "backup_login_stayed": "Jedna se prijava nije mogla ukloniti iz sigurnosne kopije pa ona nije spremljena. Zaštitite je lozinkom da biste u njoj zadržali svoje prijave, šifrirane.",
-  "playlist_http_note_login": "Obični http: prijava i ono što otvara idu nešifrirano, čitljivo svakome usput. Koristite https ako ga poslužitelj nudi."
+  "playlist_http_note_login": "Obični http: prijava i ono što otvara idu nešifrirano, čitljivo svakome usput. Koristite https ako ga poslužitelj nudi.",
+  "cli_yes": "da",
+  "cli_ask_yes": "Upiši {yes} i pritisni Enter za da – sve drugo znači ne:",
+  "cli_nothing_changed": "Ništa nije promijenjeno.",
+  "cli_window_runs": "Prozor dopeIPTV-a radi na ovom računalu – pridruži se radije iz njega: Postavke → Sinkronizacija među računalima.",
+  "cli_pair_replace": "Ovo računalo već sinkronizira. Pridružiti se umjesto toga novim kodom?",
+  "cli_joined": "Pridruženo. Poslužitelj sada ima {n} izvora:",
+  "cli_joined_one": "Pridruženo. Poslužitelj sada ima 1 izvor:",
+  "cli_joined_none": "Pridruženo – ali sinkronizirana kopija nema izvora. Na računalu koje sinkronizira uključi „Popisi” pod Postavke → Sinkronizacija među računalima: poslužitelj će ih preuzeti unutar pola sata.",
+  "cli_held_take": "Upotrijebiti ih sada? Ako ne, čekaju i ne koriste se."
 }

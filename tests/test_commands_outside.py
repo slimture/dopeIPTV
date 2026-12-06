@@ -65,17 +65,26 @@ def test_a_link_never_starts_server_mode(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["dopeiptv", "dopeiptv://open", "--server", "--port", "9"])
     assert launcher.main() == 0
     assert called == [("window", ["dopeiptv://open"])]
+    # Nor the terminal's command that brings a source (dopeiptv/terminal.py).
+    called.clear()
+    monkeypatch.setattr(sys, "argv", ["dopeiptv", "dopeiptv://open", "--pair"])
+    assert launcher.main() == 0
+    assert called == [("window", ["dopeiptv://open"])]
     # The person's own command line still does.
     called.clear()
     monkeypatch.setattr(sys, "argv", ["dopeiptv", "--server", "--port", "9"])
     assert launcher.main() == 0
     assert called == [("server", ["--port", "9"])]
+    called.clear()
+    monkeypatch.setattr(sys, "argv", ["dopeiptv", "--pair"])
+    assert launcher.main() == 0
+    assert called == [("server", ["--pair"])]
 
 
 def test_the_bundle_s_entry_drops_what_follows_a_link_before_it_reads_options():
     script = open(os.path.join(_REPO_ROOT, "dopeiptv.py"), encoding="utf-8").read()
     cut = script.index("sys.argv[1:] = own_arguments(sys.argv[1:])")
-    assert cut < script.index('if "--server" in sys.argv[1:]:')
+    assert cut < script.index("if without_window(sys.argv[1:]):")
     assert cut < script.index("maybe_preload_allocator()")
     assert cut < script.index("from dopeiptv.app import main")
 

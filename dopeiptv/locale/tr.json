@@ -3551,5 +3551,14 @@
   "fav_carry_done": "{n} favori kanal kopyalandı",
   "fav_carry_done_one": "1 favori kanal kopyalandı",
   "backup_login_stayed": "Bir giriş bilgisi yedekten çıkarılamadı, bu yüzden yedek kaydedilmedi. Giriş bilgilerinizi içinde şifreli olarak tutmak için ona bir parola verin.",
-  "playlist_http_note_login": "Düz http: giriş bilgileri ve açtıkları şifrelenmeden gider, yoldaki herkes okuyabilir. Sunucu sunuyorsa https kullanın."
+  "playlist_http_note_login": "Düz http: giriş bilgileri ve açtıkları şifrelenmeden gider, yoldaki herkes okuyabilir. Sunucu sunuyorsa https kullanın.",
+  "cli_yes": "evet",
+  "cli_ask_yes": "Evet için {yes} yazıp Enter'a bas – başka her şey hayır demektir:",
+  "cli_nothing_changed": "Hiçbir şey değişmedi.",
+  "cli_window_runs": "Bu bilgisayarda dopeIPTV penceresi açık – bunun yerine oradan katıl: Ayarlar → Bilgisayarlar arasında eşitle.",
+  "cli_pair_replace": "Bu bilgisayar zaten eşitliyor. Bunun yerine yeni bir kodla katılınsın mı?",
+  "cli_joined": "Katıldı. Sunucuda artık {n} kaynak var:",
+  "cli_joined_one": "Katıldı. Sunucuda artık 1 kaynak var:",
+  "cli_joined_none": "Katıldı – ama eşitlenen kopyada hiç kaynak yok. Eşitleyen bir bilgisayarda Ayarlar → Bilgisayarlar arasında eşitle altında \"Oynatma listeleri\"ni aç: sunucu onları yarım saat içinde alır.",
+  "cli_held_take": "Şimdi kullanılsın mı? Kullanılmazsa bekler ve kullanılmaz."
 }

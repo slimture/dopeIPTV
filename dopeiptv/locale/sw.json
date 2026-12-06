@@ -3551,5 +3551,14 @@
   "fav_carry_done": "Chaneli {n} unazopenda zimenakiliwa",
   "fav_carry_done_one": "Chaneli 1 unayoipenda imenakiliwa",
   "backup_login_stayed": "Taarifa moja ya kuingia haikuweza kuondolewa kwenye nakala, kwa hiyo haikuhifadhiwa. Iwekee nenosiri ili taarifa zako za kuingia zibaki ndani yake, zikiwa zimesimbwa.",
-  "playlist_http_note_login": "http ya kawaida: taarifa za kuingia na kile zinachofungua huenda bila kusimbwa, zinasomeka na yeyote njiani. Tumia https ikiwa seva inaitoa."
+  "playlist_http_note_login": "http ya kawaida: taarifa za kuingia na kile zinachofungua huenda bila kusimbwa, zinasomeka na yeyote njiani. Tumia https ikiwa seva inaitoa.",
+  "cli_yes": "ndiyo",
+  "cli_ask_yes": "Andika {yes} kisha ubonyeze Enter kukubali – kitu kingine chochote ni hapana:",
+  "cli_nothing_changed": "Hakuna kilichobadilika.",
+  "cli_window_runs": "Dirisha la dopeIPTV linaendesha kwenye kompyuta hii – jiunge kutoka hapo badala yake: Mipangilio → Sawazisha kati ya kompyuta.",
+  "cli_pair_replace": "Kompyuta hii tayari inasawazisha. Ujiunge kwa msimbo mpya badala yake?",
+  "cli_joined": "Umejiunga. Seva sasa ina vyanzo {n}:",
+  "cli_joined_one": "Umejiunga. Seva sasa ina chanzo 1:",
+  "cli_joined_none": "Umejiunga – lakini nakala iliyosawazishwa haina vyanzo. Kwenye kompyuta inayosawazisha, washa \"Orodha za kucheza\" kwenye Mipangilio → Sawazisha kati ya kompyuta: seva itavichukua ndani ya nusu saa.",
+  "cli_held_take": "Uvitumie sasa? Usipovitumia, vinasubiri na havitumiki."
 }

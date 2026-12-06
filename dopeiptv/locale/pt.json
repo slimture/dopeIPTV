@@ -3551,5 +3551,14 @@
   "fav_carry_done": "{n} canais favoritos copiados",
   "fav_carry_done_one": "1 canal favorito copiado",
   "backup_login_stayed": "Não foi possível tirar um login do backup, por isso ele não foi salvo. Dê a ele uma senha para manter seus logins nele, criptografados.",
-  "playlist_http_note_login": "http simples: o login e o que ele abre vão sem criptografia, legíveis por qualquer um no caminho. Use https se o servidor oferecer."
+  "playlist_http_note_login": "http simples: o login e o que ele abre vão sem criptografia, legíveis por qualquer um no caminho. Use https se o servidor oferecer.",
+  "cli_yes": "sim",
+  "cli_ask_yes": "Digite {yes} e pressione Enter para sim – qualquer outra coisa é não:",
+  "cli_nothing_changed": "Nada foi alterado.",
+  "cli_window_runs": "A janela do dopeIPTV está aberta neste computador – entre por ela: Configurações → Sincronizar entre computadores.",
+  "cli_pair_replace": "Este computador já sincroniza. Entrar com um novo código em vez disso?",
+  "cli_joined": "Pronto. O servidor tem agora {n} fontes:",
+  "cli_joined_one": "Pronto. O servidor tem agora 1 fonte:",
+  "cli_joined_none": "Pronto – mas a cópia sincronizada não tem fontes. Num computador que sincroniza, ative \"Listas\" em Configurações → Sincronizar entre computadores: o servidor as pega em até meia hora.",
+  "cli_held_take": "Usar agora? Se não, elas esperam e não são usadas."
 }

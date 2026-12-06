@@ -3551,5 +3551,14 @@
   "fav_carry_done": "Skopiowano ulubione kanały: {n}",
   "fav_carry_done_one": "Skopiowano 1 ulubiony kanał",
   "backup_login_stayed": "Nie udało się usunąć danych logowania z kopii zapasowej, więc nie została zapisana. Nadaj jej hasło, aby zachować w niej dane logowania w postaci zaszyfrowanej.",
-  "playlist_http_note_login": "Zwykłe http: dane logowania i to, co otwierają, idą bez szyfrowania, czytelne dla każdego po drodze. Użyj https, jeśli serwer je oferuje."
+  "playlist_http_note_login": "Zwykłe http: dane logowania i to, co otwierają, idą bez szyfrowania, czytelne dla każdego po drodze. Użyj https, jeśli serwer je oferuje.",
+  "cli_yes": "tak",
+  "cli_ask_yes": "Wpisz {yes} i naciśnij Enter, aby potwierdzić – wszystko inne oznacza nie:",
+  "cli_nothing_changed": "Nic nie zmieniono.",
+  "cli_window_runs": "Na tym komputerze działa okno dopeIPTV – dołącz z niego: Ustawienia → Synchronizacja między komputerami.",
+  "cli_pair_replace": "Ten komputer już synchronizuje. Dołączyć zamiast tego z nowym kodem?",
+  "cli_joined": "Dołączono. Źródła na serwerze ({n}):",
+  "cli_joined_one": "Dołączono. Serwer ma teraz 1 źródło:",
+  "cli_joined_none": "Dołączono – ale zsynchronizowana kopia nie zawiera źródeł. Na komputerze, który synchronizuje, włącz „Playlisty” w Ustawienia → Synchronizacja między komputerami: serwer pobierze je w ciągu pół godziny.",
+  "cli_held_take": "Użyć ich teraz? Jeśli nie, czekają i nie są używane."
 }

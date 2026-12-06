@@ -34,12 +34,11 @@ from functools import partial
 from pathlib import Path
 
 from PyQt6 import sip
-from PyQt6.QtCore import QObject, QSettings, Qt, QThreadPool, QTimer, pyqtSignal
+from PyQt6.QtCore import QObject, Qt, QThreadPool, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication, QLabel, QPushButton, QVBoxLayout,
 )
 
-from .. import ORG
 from ..core import build_check, offline, sync, sync_pair
 from ..core.log import log
 from ..core.workers import run_async
@@ -70,10 +69,8 @@ _HELD_NAMES = 3
 
 def state_path() -> Path:
     """Where this computer keeps its sync state (core/sync.State), beside the
-    settings."""
-    ini = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope,
-                    ORG, "sync").fileName()
-    return Path(ini).with_name("sync-state.json")
+    settings: core/sync.state_path, `dopeiptv --server`'s too."""
+    return sync.state_path()
 
 
 class _SyncSignals(QObject):

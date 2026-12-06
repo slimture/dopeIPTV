@@ -37,17 +37,34 @@ browser on the home network: from there the sources and categories the
 server shares, its port and its tuners are chosen, as on Nerd > Remote and
 automation in the app.
 
-A container has no window to add a source in. A source comes in one of two
-ways, and neither sends a login over the network in the clear:
+A container has no window to add a source in. A source comes from a terminal
+in the container, in one of two ways, and neither sends a login over the
+network in the clear:
 
-- **The pair code** - in dopeIPTV on your computer, Settings > Sync >
-  Add a computer shows a short code; type it on the server's page. The
-  server joins your sync (end to end encrypted, as between your computers)
-  and takes your sources and their settings from it.
+- **The pair code** - in dopeIPTV on your computer, Settings > Sync between
+  computers > Add another computer shows a short code. Then:
+
+  ```sh
+  docker exec -it dopeiptv /opt/dopeiptv/dopeiptv --pair
+  ```
+
+  and type the code when it asks (the long sync code works too). The server
+  joins your sync - end-to-end encrypted, as between your computers - and
+  takes your sources and the household's settings from it, then says how
+  many sources came. A copy last saved more than a month ago, and a source's
+  connection settings (its proxy, headers, address rewrite...), are taken
+  only once you type yes. From then on the server keeps them in step by
+  itself, at its start and every half hour - no restart needed.
 - **A backup** - make one in the app (Settings > Privacy and data), put the
   file in the config folder and restart the container; the server reads it
   once, as a restore in the app would, and asks its password on the page if
   it has one. Nothing of it goes to the internet.
+
+Why a terminal and not the server's page: the page is plain http on your
+home network, so a code typed there would cross it readable by anyone who
+listens; and a code in the command line would be readable by every account
+on the machine (`ps`). Typed into `docker exec -it`, it goes from your
+keyboard to the app and nowhere else - never into a log.
 
 ## The folders
 

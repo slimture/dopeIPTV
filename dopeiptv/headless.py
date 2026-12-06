@@ -30,6 +30,13 @@ nothing records, is due, is saved as MP4 or is watched for a minute in a
 row (core/power_off.py: ``Countdown``); a window that runs again drops it.
 A settings file that could not be made readable by this user alone stops
 it, until ``--settings-not-private`` says once to go on with that file.
+
+With a sync code it keeps the household's sources and settings in step
+(services/server_sync.py: at the start and every half hour, on a thread of
+its own; not in ``--standby``, nor while the app's window runs), and a code
+``dopeiptv --pair`` stored in another process is taken up at its next look.
+``--pair`` itself - from a terminal, where a computer without a window
+gets its sources - is dopeiptv/terminal.py's, after the same start's steps.
 """
 from __future__ import annotations
 
@@ -42,6 +49,11 @@ from typing import Any
 
 from . import APP_NAME, BUILD_VERSION, ORG
 from .core.log import configure_logging, log, register_secrets
+
+#: The terminal's commands (dopeiptv/terminal.py), started after the
+#: start's own steps; launcher.py and dopeiptv.py come here for them as for
+#: --server (core/commands.WITHOUT_WINDOW).
+TERMINAL = ("--pair",)
 
 
 class HeadlessHost:
@@ -285,12 +297,25 @@ def main(argv: list[str] | None = None) -> int:
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w")
     configure_logging()
+    terminal = any(a in TERMINAL for a in argv)
+    if terminal:
+        from . import terminal as term
+        term.quiet_log()
     # Nothing to dopeiptv.org until the sources are known to check it against.
     from .core import site_out
     site_out.require_settings()
     from .core import host_libs
     host_libs.report()
-    log.info("%s starting as a server, without a window", BUILD_VERSION)
+    log.info("%s starting %s, without a window", BUILD_VERSION,
+             "from the terminal" if terminal else "as a server")
+    # Official, modified or from source (core/build_check.py): worked out on
+    # a thread of its own, as the window's start does - a modified build
+    # asks nothing of dopeiptv.org (sync, the pair code).
+    try:
+        from .core import build_check
+        build_check.start()
+    except Exception as e:
+        log.warning("build: check not started (%s)", e)
     from PyQt6.QtCore import QCoreApplication, QSettings, QTimer
     # The names the app's folders are made from (its cache: the guides, the
     # buffers), as the window has them.
@@ -338,6 +363,9 @@ def main(argv: list[str] | None = None) -> int:
         m3u_ids.start(settings, store.playlists(), str(_epg_cache_dir()))
     except Exception as e:
         log.warning("m3u ids: not moved: %s", e)
+    if terminal:
+        from . import terminal as term
+        return term.main(argv, settings)
     from .services.home_server import (
         HomeServer, avoided_ports, look_at_port, port_taken, read_config,
     )
@@ -402,6 +430,7 @@ def main(argv: list[str] | None = None) -> int:
     lifetime = standby_mod.Lifetime() if standby_mod.FLAG in argv else None
     look_every = int(POWER_LOOK_S / 0.25)
     ticks = [0]
+    syncer = None if standby_mod.FLAG in argv else start_sync(host)
 
     def look() -> None:
         # Python's signal handlers run between these: Ctrl+C and SIGTERM
@@ -412,6 +441,8 @@ def main(argv: list[str] | None = None) -> int:
         ticks[0] += 1
         if ticks[0] % 120 == 0:
             _follow_settings(server, host, port is not None or standby)
+            if syncer is not None:
+                syncer.look()
         if lifetime is not None and ticks[0] % look_every == 0 \
                 and standby_look(host.recorder, lifetime):
             stop.set()
@@ -433,6 +464,8 @@ def main(argv: list[str] | None = None) -> int:
             app.exec()
     finally:
         timer.stop()
+        if syncer is not None:
+            syncer.close()              # a round that runs ends whole first
         recorder, host.recorder = host.recorder, None
         if recorder is not None:
             recorder.close()            # every recording ends, what it holds kept
@@ -446,6 +479,24 @@ def main(argv: list[str] | None = None) -> int:
             recorder.after_close()      # the command after each, the buffers let go
         log.info("server: done")
     return 0
+
+
+def start_sync(host: HeadlessHost) -> Any:
+    """The server's sync rounds (services/server_sync.py) on the host's
+    settings and lock, the first look now. None when it cannot be made."""
+    try:
+        from .services.server_sync import ServerSync
+
+        def window_runs() -> bool:
+            rec = host.recorder
+            return bool(rec.window_runs()) if rec is not None else False
+
+        syncer = ServerSync(host.settings, host._lock, window_runs=window_runs)
+        syncer.look()
+        return syncer
+    except Exception as e:              # never in the way of the tuner
+        log.warning("server: sync not started - %s", e)
+        return None
 
 
 def start_recorder(server: Any, host: HeadlessHost, standby: bool = False) -> Any:

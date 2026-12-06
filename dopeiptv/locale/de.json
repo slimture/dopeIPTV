@@ -3551,5 +3551,14 @@
   "fav_carry_done": "{n} Lieblingssender kopiert",
   "fav_carry_done_one": "1 Lieblingssender kopiert",
   "backup_login_stayed": "Eine Anmeldung ließ sich nicht aus der Sicherung entfernen, deshalb wurde sie nicht gespeichert. Gib ihr ein Passwort, um deine Anmeldungen verschlüsselt darin zu behalten.",
-  "playlist_http_note_login": "Unverschlüsseltes http: Die Anmeldung und was sie öffnet gehen unverschlüsselt, für jeden auf dem Weg lesbar. Nutze https, wenn der Server es anbietet."
+  "playlist_http_note_login": "Unverschlüsseltes http: Die Anmeldung und was sie öffnet gehen unverschlüsselt, für jeden auf dem Weg lesbar. Nutze https, wenn der Server es anbietet.",
+  "cli_yes": "ja",
+  "cli_ask_yes": "Tippe {yes} und drücke Enter für Ja – alles andere heißt Nein:",
+  "cli_nothing_changed": "Nichts wurde geändert.",
+  "cli_window_runs": "Das Fenster von dopeIPTV läuft auf diesem Computer – tritt stattdessen dort bei: Einstellungen → Zwischen Computern synchronisieren.",
+  "cli_pair_replace": "Dieser Computer synchronisiert bereits. Stattdessen mit einem neuen Code beitreten?",
+  "cli_joined": "Beigetreten. Der Server hat jetzt {n} Quellen:",
+  "cli_joined_one": "Beigetreten. Der Server hat jetzt 1 Quelle:",
+  "cli_joined_none": "Beigetreten – aber die synchronisierte Kopie enthält keine Quellen. Schalte auf einem Computer, der synchronisiert, „Wiedergabelisten“ unter Einstellungen → Zwischen Computern synchronisieren ein: Der Server übernimmt sie innerhalb einer halben Stunde.",
+  "cli_held_take": "Jetzt verwenden? Wenn nicht, warten sie und werden nicht verwendet."
 }

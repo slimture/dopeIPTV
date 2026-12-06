@@ -23,7 +23,7 @@ if sys.argv[1:2] == ["--build-files"]:
 # its argument on Windows) and must never be read as an option below - nor
 # by Qt (dopeiptv/core/commands.py, own_arguments). No link starts server
 # mode.
-from dopeiptv.core.commands import own_arguments
+from dopeiptv.core.commands import own_arguments, without_window
 
 sys.argv[1:] = own_arguments(sys.argv[1:])
 
@@ -40,8 +40,9 @@ from dopeiptv.core.host_libs import settle  # noqa: E402
 
 settle()
 
-# Server mode without a window (dopeiptv/headless.py): no widget, no mpv.
-if "--server" in sys.argv[1:]:
+# Server mode without a window (dopeiptv/headless.py): no widget, no mpv -
+# and --pair from a terminal the same way (dopeiptv/terminal.py).
+if without_window(sys.argv[1:]):
     from dopeiptv.headless import main as server_main
     sys.exit(server_main([a for a in sys.argv[1:] if a != "--server"]))
 

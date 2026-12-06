@@ -2665,6 +2665,17 @@ _STRINGS: dict[str, dict[str, str]] = {
     "sync_err_older": {"en": "The synced copy on dopeiptv.org was older than one this computer had already seen. This computer's newer copy was put back."},
     "sync_stale_ask": {"en": "This copy was last saved {n} days ago - another computer may have a newer one. Use it anyway?"},
     "sync_err_stale": {"en": "Not joined: the synced copy was old. Let the computer you use most sync first, then join again."},
+    # dopeiptv --pair on a terminal (dopeiptv/terminal.py): a computer without a
+    # window joins the household's sync.
+    "cli_yes": {"en": "yes"},
+    "cli_ask_yes": {"en": "Type {yes} and press Enter for yes - anything else is no:"},
+    "cli_nothing_changed": {"en": "Nothing changed."},
+    "cli_window_runs": {"en": "dopeIPTV's window runs on this computer - join from it instead: Settings → Sync between computers."},
+    "cli_pair_replace": {"en": "This computer syncs already. Join with a new code instead?"},
+    "cli_joined": {"en": "Joined. The server has {n} sources now:"},
+    "cli_joined_one": {"en": "Joined. The server has 1 source now:"},
+    "cli_joined_none": {"en": "Joined - but the synced copy holds no sources. On a computer that syncs, turn on Playlists under Settings → Sync between computers: the server takes them within half an hour."},
+    "cli_held_take": {"en": "Use them now? If not, they wait and are not used."},
     "sync_joined_saved": {"en": "Joined - the synced copy was last saved {when}."},
     "sync_held": {"en": "Sync brought new connection settings for {name}: {what}. They change where the streams go and are not in use until you say so."},
     "sync_held_review": {"en": "Review"},

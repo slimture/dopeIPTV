@@ -69,6 +69,17 @@ def own_arguments(argv: list[str]) -> list[str]:
     return list(argv)
 
 
+#: What starts without a window (dopeiptv/headless.py): server mode, and the
+#: terminal's command that brings a source to it (dopeiptv/terminal.py).
+WITHOUT_WINDOW = ("--server", "--pair")
+
+
+def without_window(argv: list[str]) -> bool:
+    """Whether *argv* - the person's own, as own_arguments leaves it - asks
+    for a start without a window."""
+    return any(a in WITHOUT_WINDOW for a in argv)
+
+
 def plain(text: str) -> bool:
     """No space, control or invisible character in *text*: an address is
     shown as it is, and one that could be drawn as another (a right-to-left
