@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "لا يسمح هذا الحاسوب لـ dopeIPTV بضبط إيقاظ دون كلمة مرور، ولا يطلب dopeIPTV واحدة أبدًا. يمكن لمسؤول السماح بذلك مرة واحدة: امنح حسابك صلاحية قراءة /dev/rtc0 بقاعدة udev - يشرح docs/FEATURES.md الطريقة في «Wake the computer for recordings».",
   "rec_wake_timers_off": "خيار «السماح بمؤقتات التنبيه» معطّل في خيارات الطاقة في Windows، لذا لن يستيقظ الحاسوب. يقرأ dopeIPTV هذا الإعداد فقط؛ فعّله هناك لاستخدام هذه الميزة.",
   "rec_wake_timers_battery": "عند العمل بالبطارية يكون خيار «السماح بمؤقتات التنبيه» معطّلًا في Windows: يستيقظ الحاسوب فقط وهو موصول بالكهرباء. يقرأ dopeIPTV هذا الإعداد فقط.",
-  "rec_wake_failed": "تعذّر ضبط آخر إيقاظ - يذكر السجل السبب."
+  "rec_wake_failed": "تعذّر ضبط آخر إيقاظ - يذكر السجل السبب.",
+  "srv_xtream": "مخرج Xtream",
+  "srv_xtream_hint": "تسجّل مشغّلات مثل TiviMate وIPTV Smarters الدخول إلى هذا الخادم كما إلى مزوّد Xtream، لكلٍّ منها بيانات دخول خاصة - القنوات المباشرة فقط، كما يقدّمها الموالف. تُنشأ بيانات الدخول في صفحة الخادم أو بالأمر dopeiptvctl xtream new.",
+  "srv_metrics": "مقاييس Prometheus",
+  "srv_metrics_hint": "/metrics لـ Prometheus، برمز خاص يُنشأ في صفحة الخادم أو بالأمر dopeiptvctl metrics new: أعداد فقط - لا عنوان ولا قناة ولا جهاز أبدًا.",
+  "srv_logins_title": "بيانات دخول للمشغّلات وPrometheus",
+  "srv_logins_hint": "كل بيانات دخول تشاهد، أو تقرأ الأعداد، ولا شيء أكثر - من الشبكة المنزلية فقط - وتُلغى وحدها. تُعرض مرة واحدة عند إنشائها. تعبر الشبكة عبر http غير مشفّر، مثل عنوان قائمة التشغيل: من يقرأ حركة شبكتك المنزلية يستطيع قراءتها.",
+  "srv_login_kind": "لـ",
+  "srv_login_xtream": "مشغّل (Xtream)",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "إنشاء بيانات دخول",
+  "srv_login_once": "تُعرض هذه المرة فقط - أدخلها الآن في المشغّل أو في Prometheus:",
+  "srv_login_none": "لا توجد بيانات دخول بعد.",
+  "srv_login_revoke": "إلغاء",
+  "srv_login_revoke_ask": "إلغاء {name}؟ لن يفتح شيئًا بعد ذلك."
 }

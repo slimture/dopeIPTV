@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "このコンピューターでは、パスワードなしで dopeIPTV がスリープ解除を設定することはできず、dopeIPTV がパスワードを尋ねることもありません。管理者が一度だけ許可できます。udev ルールでアカウントに /dev/rtc0 の読み取り権限を与えます。方法は docs/FEATURES.md の「Wake the computer for recordings」にあります。",
   "rec_wake_timers_off": "Windows の電源オプションで「スリープ解除タイマーの許可」がオフのため、コンピューターは復帰しません。dopeIPTV はこの設定を読むだけです。使うにはそちらでオンにしてください。",
   "rec_wake_timers_battery": "バッテリー駆動時は Windows の「スリープ解除タイマーの許可」がオフです。電源接続中だけ復帰します。dopeIPTV はこの設定を読むだけです。",
-  "rec_wake_failed": "前回のスリープ解除を設定できませんでした。理由はログにあります。"
+  "rec_wake_failed": "前回のスリープ解除を設定できませんでした。理由はログにあります。",
+  "srv_xtream": "Xtream 出力",
+  "srv_xtream_hint": "TiviMate や IPTV Smarters などのプレーヤーは、Xtream プロバイダーと同じようにこのサーバーにログインします。それぞれ専用のログインで、ライブチャンネルのみ（チューナーが配信するとおり）。ログインはサーバーのページか dopeiptvctl xtream new で作成します。",
+  "srv_metrics": "Prometheus メトリクス",
+  "srv_metrics_hint": "Prometheus 用の /metrics。サーバーのページか dopeiptvctl metrics new で作成した専用のトークンで読みます。数値のみで、タイトル、チャンネル、デバイスは決して含みません。",
+  "srv_logins_title": "プレーヤーと Prometheus 用のログイン",
+  "srv_logins_hint": "各ログインは視聴するか数値を読むだけで、それ以上のことはしません（ホームネットワークからのみ）。個別に取り消せます。作成時に一度だけ表示されます。プレイリストのアドレスと同じく暗号化されない http でネットワークを通るため、ホームネットワークの通信を読める人は読むことができます。",
+  "srv_login_kind": "用途",
+  "srv_login_xtream": "プレーヤー（Xtream）",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "ログインを作成",
+  "srv_login_once": "表示されるのは今回だけです。今すぐプレーヤーか Prometheus に入力してください:",
+  "srv_login_none": "まだログインはありません。",
+  "srv_login_revoke": "取り消す",
+  "srv_login_revoke_ask": "{name} を取り消しますか？以後は何も開けなくなります。"
 }

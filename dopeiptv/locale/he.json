@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "המחשב הזה לא מאפשר ל-dopeIPTV לקבוע השכמה בלי סיסמה, ו-dopeIPTV לעולם לא מבקש סיסמה. מנהל מערכת יכול לאפשר זאת פעם אחת: לתת לחשבון שלכם הרשאת קריאה ל-/dev/rtc0 בכלל udev - docs/FEATURES.md, \"Wake the computer for recordings\", מסביר איך.",
   "rec_wake_timers_off": "ב-Windows האפשרות \"אפשר טיימרי השכמה\" כבויה באפשרויות צריכת החשמל, ולכן המחשב לא יתעורר. dopeIPTV רק קורא את ההגדרה; הפעילו אותה שם כדי להשתמש בזה.",
   "rec_wake_timers_battery": "על סוללה, ב-Windows האפשרות \"אפשר טיימרי השכמה\" כבויה: המחשב מתעורר רק כשהוא מחובר לחשמל. dopeIPTV רק קורא את ההגדרה.",
-  "rec_wake_failed": "לא ניתן היה לקבוע את ההשכמה האחרונה - היומן מסביר למה."
+  "rec_wake_failed": "לא ניתן היה לקבוע את ההשכמה האחרונה - היומן מסביר למה.",
+  "srv_xtream": "פלט Xtream",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters ונגנים אחרים מתחברים לשרת הזה כמו לספק Xtream, כל אחד עם כניסה משלו - רק ערוצים חיים, כפי שהטיונר מגיש אותם. הכניסות נוצרות בדף של השרת או בפקודה dopeiptvctl xtream new.",
+  "srv_metrics": "מדדי Prometheus",
+  "srv_metrics_hint": "/metrics עבור Prometheus, עם טוקן משלו שנוצר בדף של השרת או בפקודה dopeiptvctl metrics new: ספירות בלבד - אף פעם לא כותר, ערוץ או מכשיר.",
+  "srv_logins_title": "כניסות לנגנים ול-Prometheus",
+  "srv_logins_hint": "כל כניסה צופה, או קוראת את הספירות, ולא יותר - רק מהרשת הביתית - ומבוטלת לבדה. היא מוצגת פעם אחת, כשהיא נוצרת. היא עוברת ברשת כ-http לא מוצפן, כמו כתובת רשימת ההשמעה: מי שקורא את התעבורה ברשת הביתית שלכם יכול לקרוא אותה.",
+  "srv_login_kind": "עבור",
+  "srv_login_xtream": "נגן (Xtream)",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "יצירת כניסה",
+  "srv_login_once": "מוצג רק הפעם - הזינו אותו עכשיו בנגן או ב-Prometheus:",
+  "srv_login_none": "עדיין אין כניסות.",
+  "srv_login_revoke": "ביטול",
+  "srv_login_revoke_ask": "לבטל את {name}? מאז הוא לא פותח דבר."
 }

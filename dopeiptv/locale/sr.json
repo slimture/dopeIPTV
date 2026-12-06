@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "Ovaj računar ne dozvoljava dopeIPTV-u da podesi buđenje bez lozinke, a dopeIPTV je nikad ne traži. Administrator to može jednom da dozvoli: udev pravilom da vašem nalogu pravo čitanja /dev/rtc0 - docs/FEATURES.md, „Wake the computer for recordings”, kaže kako.",
   "rec_wake_timers_off": "Windows u opcijama napajanja ima isključeno „Dozvoli tajmere za buđenje”, pa se računar neće probuditi. dopeIPTV to podešavanje samo čita; uključite ga tamo da biste ovo koristili.",
   "rec_wake_timers_battery": "Na bateriji Windows ima isključeno „Dozvoli tajmere za buđenje”: računar se budi samo kad je priključen. dopeIPTV to podešavanje samo čita.",
-  "rec_wake_failed": "Poslednje buđenje nije moglo da se podesi - dnevnik kaže zašto."
+  "rec_wake_failed": "Poslednje buđenje nije moglo da se podesi - dnevnik kaže zašto.",
+  "srv_xtream": "Xtream izlaz",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters i drugi plejeri se prijavljuju na ovaj server kao kod Xtream provajdera, svaki svojom prijavom – samo kanali uživo, kako ih tjuner služi. Prijave se prave na stranici servera ili komandom dopeiptvctl xtream new.",
+  "srv_metrics": "Prometheus metrike",
+  "srv_metrics_hint": "/metrics za Prometheus, sa sopstvenim tokenom napravljenim na stranici servera ili komandom dopeiptvctl metrics new: samo brojevi – nikad naslov, kanal ili uređaj.",
+  "srv_logins_title": "Prijave za plejere i Prometheus",
+  "srv_logins_hint": "Svaka prijava gleda, ili čita brojeve, i ništa više – samo iz kućne mreže – i opoziva se zasebno. Prikazuje se jednom, kad se napravi. Ide mrežom kao nešifrovani http, kao i adresa plejliste: ko čita saobraćaj vaše kućne mreže, može da je pročita.",
+  "srv_login_kind": "Za",
+  "srv_login_xtream": "Plejer (Xtream)",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "Napravi prijavu",
+  "srv_login_once": "Prikazano samo ovaj put – unesite je sada u plejer ili u Prometheus:",
+  "srv_login_none": "Još nema prijava.",
+  "srv_login_revoke": "Opozovi",
+  "srv_login_revoke_ask": "Opozvati {name}? Posle toga ništa ne otvara."
 }

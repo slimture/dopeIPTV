@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "Kompyuta hii hairuhusu dopeIPTV kuweka muda wa kuamsha bila nenosiri, na dopeIPTV haiombi nenosiri kamwe. Msimamizi anaweza kuruhusu mara moja: ipe akaunti yako ruhusa ya kusoma /dev/rtc0 kwa kanuni ya udev - docs/FEATURES.md, \"Wake the computer for recordings\", inaeleza jinsi.",
   "rec_wake_timers_off": "Windows imezima \"Ruhusu vipima muda vya kuamsha\" kwenye chaguo zake za nishati, kwa hiyo kompyuta haitaamka. dopeIPTV inasoma mpangilio huo tu; uwashe huko ili utumie hiki.",
   "rec_wake_timers_battery": "Ikitumia betri, Windows imezima \"Ruhusu vipima muda vya kuamsha\": kompyuta huamka tu ikiwa imechomekwa. dopeIPTV inasoma mpangilio huo tu.",
-  "rec_wake_failed": "Kuamsha kwa mwisho hakukuweza kuwekwa - kumbukumbu inaeleza sababu."
+  "rec_wake_failed": "Kuamsha kwa mwisho hakukuweza kuwekwa - kumbukumbu inaeleza sababu.",
+  "srv_xtream": "Utoaji wa Xtream",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters na vichezaji vingine huingia kwenye seva hii kama kwa mtoa huduma wa Xtream, kila kimoja kwa kuingia kwake - chaneli za moja kwa moja tu, kama tuna inavyozitoa. Kuingia huundwa kwenye ukurasa wa seva au kwa dopeiptvctl xtream new.",
+  "srv_metrics": "Vipimo vya Prometheus",
+  "srv_metrics_hint": "/metrics kwa Prometheus, kwa tokeni yake inayoundwa kwenye ukurasa wa seva au kwa dopeiptvctl metrics new: hesabu tu - kamwe si kichwa, chaneli au kifaa.",
+  "srv_logins_title": "Kuingia kwa vichezaji na Prometheus",
+  "srv_logins_hint": "Kila kuingia hutazama, au husoma hesabu, na si zaidi - kutoka mtandao wa nyumbani tu - na hubatilishwa peke yake. Huonyeshwa mara moja, kinapoundwa. Hupita mtandaoni kama http isiyosimbwa, kama anwani ya orodha ya kucheza: yeyote anayesoma trafiki ya mtandao wako wa nyumbani anaweza kukisoma.",
+  "srv_login_kind": "Kwa",
+  "srv_login_xtream": "Kichezaji (Xtream)",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "Unda kuingia",
+  "srv_login_once": "Kinaonyeshwa mara hii tu - kiweke sasa kwenye kichezaji au kwenye Prometheus:",
+  "srv_login_none": "Bado hakuna kuingia.",
+  "srv_login_revoke": "Batilisha",
+  "srv_login_revoke_ask": "Batilisha {name}? Baada ya hapo hakifungui chochote."
 }

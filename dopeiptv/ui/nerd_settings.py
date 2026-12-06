@@ -1280,6 +1280,17 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     adult.setAccessibleName(tr("srv_adult"))
     c.row(tr("srv_adult"), adult, tr("srv_adult_hint"),
           search="adult adults 18+ XXX parental lineup playlist share")
+    # The Xtream output and /metrics (services/server_xtream.py,
+    # services/server_metrics.py): off; their logins are made on the server's
+    # page or with dopeiptvctl.
+    xtream = ToggleSwitch(n.flag(hs.K_XTREAM))
+    xtream.setAccessibleName(tr("srv_xtream"))
+    c.row(tr("srv_xtream"), xtream, tr("srv_xtream_hint"),
+          search="Xtream TiviMate IPTV Smarters player login player_api output")
+    metrics = ToggleSwitch(n.flag(hs.K_METRICS))
+    metrics.setAccessibleName(tr("srv_metrics"))
+    c.row(tr("srv_metrics"), metrics, tr("srv_metrics_hint"),
+          search="metrics Prometheus Grafana monitoring /metrics token")
     # Who may use the tuner without its token (hs.K_OPEN): nobody unless the
     # person lets a device in - its address then needs no token.
     from ..core.nerd_check import OK, WARN, Check
@@ -1421,6 +1432,8 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
         out = {hs.K_ON: "true" if on.isChecked() else "false",
                hs.K_TUNERS: str(tuners.value()), hs.K_PORT: str(port.value()),
                hs.K_ADULT: "true" if adult.isChecked() else "false",
+               hs.K_XTREAM: "true" if xtream.isChecked() else "false",
+               hs.K_METRICS: "true" if metrics.isChecked() else "false",
                hs.K_OPEN_HOSTS: ", ".join(hs.parse_open_hosts(open_hosts.text())[0]),
                hs.K_SOURCES: json.dumps(picked, sort_keys=True) if picked else ""}
         mode = str(open_box.currentData() or hs.OPEN_OFF)

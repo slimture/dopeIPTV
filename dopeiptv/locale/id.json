@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "Komputer ini tidak mengizinkan dopeIPTV mengatur waktu bangun tanpa kata sandi, dan dopeIPTV tidak pernah memintanya. Administrator bisa mengizinkannya sekali: beri akun Anda akses baca ke /dev/rtc0 dengan aturan udev - docs/FEATURES.md, \"Wake the computer for recordings\", menjelaskan caranya.",
   "rec_wake_timers_off": "Windows mematikan \"Izinkan timer bangun\" di opsi dayanya, jadi komputer tidak akan bangun. dopeIPTV hanya membaca pengaturan itu; nyalakan di sana untuk memakai ini.",
   "rec_wake_timers_battery": "Saat memakai baterai, Windows mematikan \"Izinkan timer bangun\": komputer hanya bangun saat dicolokkan. dopeIPTV hanya membaca pengaturan itu.",
-  "rec_wake_failed": "Waktu bangun terakhir tidak bisa diatur - log menjelaskan alasannya."
+  "rec_wake_failed": "Waktu bangun terakhir tidak bisa diatur - log menjelaskan alasannya.",
+  "srv_xtream": "Keluaran Xtream",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters, dan pemutar lain masuk ke server ini seperti ke penyedia Xtream, masing-masing dengan login sendiri - hanya saluran langsung, seperti yang disajikan tuner. Login dibuat di halaman server atau dengan dopeiptvctl xtream new.",
+  "srv_metrics": "Metrik Prometheus",
+  "srv_metrics_hint": "/metrics untuk Prometheus, dengan token sendiri yang dibuat di halaman server atau dengan dopeiptvctl metrics new: hanya hitungan - tidak pernah judul, saluran, atau perangkat.",
+  "srv_logins_title": "Login untuk pemutar dan Prometheus",
+  "srv_logins_hint": "Setiap login menonton, atau membaca hitungan, dan tidak lebih - hanya dari jaringan rumah - dan dicabut sendiri-sendiri. Login ditampilkan sekali, saat dibuat. Login melintasi jaringan sebagai http biasa, seperti alamat playlist: siapa pun yang membaca lalu lintas jaringan rumah Anda dapat membacanya.",
+  "srv_login_kind": "Untuk",
+  "srv_login_xtream": "Pemutar (Xtream)",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "Buat login",
+  "srv_login_once": "Hanya ditampilkan kali ini - masukkan sekarang ke pemutar atau ke Prometheus:",
+  "srv_login_none": "Belum ada login.",
+  "srv_login_revoke": "Cabut",
+  "srv_login_revoke_ask": "Cabut {name}? Setelah itu tidak membuka apa pun."
 }

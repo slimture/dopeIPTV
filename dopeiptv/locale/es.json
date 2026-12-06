@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "Este ordenador no deja que dopeIPTV programe un despertar sin contraseña, y dopeIPTV nunca pide una. Un administrador puede permitirlo una vez: da a tu cuenta acceso de lectura a /dev/rtc0 con una regla de udev; docs/FEATURES.md, «Wake the computer for recordings», explica cómo.",
   "rec_wake_timers_off": "Windows tiene desactivado «Permitir temporizadores de reactivación» en sus opciones de energía, así que el ordenador no se despertará. dopeIPTV solo lee ese ajuste; actívalo allí para usar esto.",
   "rec_wake_timers_battery": "Con batería, Windows tiene desactivado «Permitir temporizadores de reactivación»: el ordenador solo se despierta enchufado. dopeIPTV solo lee ese ajuste.",
-  "rec_wake_failed": "No se pudo programar el último despertar; el registro dice por qué."
+  "rec_wake_failed": "No se pudo programar el último despertar; el registro dice por qué.",
+  "srv_xtream": "Salida Xtream",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters y otros reproductores inician sesión en este servidor como en un proveedor Xtream, cada uno con un acceso propio: solo canales en directo, tal como los sirve el sintonizador. Los accesos se crean en la página del servidor o con dopeiptvctl xtream new.",
+  "srv_metrics": "Métricas de Prometheus",
+  "srv_metrics_hint": "/metrics para Prometheus, con un token propio creado en la página del servidor o con dopeiptvctl metrics new: solo recuentos, nunca un título, un canal ni un dispositivo.",
+  "srv_logins_title": "Accesos para reproductores y Prometheus",
+  "srv_logins_hint": "Cada acceso ve, o lee los recuentos, y nada más (solo desde la red de casa) y se revoca por separado. Se muestra una vez, al crearlo. Viaja por la red como http sin cifrar, igual que la dirección de la lista: quien lea el tráfico de tu red doméstica puede leerlo.",
+  "srv_login_kind": "Para",
+  "srv_login_xtream": "Un reproductor (Xtream)",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "Crear un acceso",
+  "srv_login_once": "Se muestra solo esta vez: introdúcelo ahora en el reproductor o en Prometheus:",
+  "srv_login_none": "Aún no hay accesos.",
+  "srv_login_revoke": "Revocar",
+  "srv_login_revoke_ask": "¿Revocar {name}? A partir de entonces no abre nada."
 }

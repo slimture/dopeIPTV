@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "Ovo računalo ne dopušta dopeIPTV-u postaviti buđenje bez lozinke, a dopeIPTV je nikad ne traži. Administrator to može jednom dopustiti: udev pravilom dati vašem računu pravo čitanja /dev/rtc0 - docs/FEATURES.md, „Wake the computer for recordings”, kaže kako.",
   "rec_wake_timers_off": "Windows u mogućnostima napajanja ima isključeno „Dopusti mjerače vremena za buđenje”, pa se računalo neće probuditi. dopeIPTV tu postavku samo čita; uključite je ondje da biste ovo koristili.",
   "rec_wake_timers_battery": "Na bateriji Windows ima isključeno „Dopusti mjerače vremena za buđenje”: računalo se budi samo kad je priključeno. dopeIPTV tu postavku samo čita.",
-  "rec_wake_failed": "Posljednje buđenje nije se moglo postaviti - zapisnik kaže zašto."
+  "rec_wake_failed": "Posljednje buđenje nije se moglo postaviti - zapisnik kaže zašto.",
+  "srv_xtream": "Xtream izlaz",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters i drugi playeri prijavljuju se na ovaj poslužitelj kao kod Xtream pružatelja, svaki svojom prijavom – samo kanali uživo, kako ih tuner poslužuje. Prijave se izrađuju na stranici poslužitelja ili naredbom dopeiptvctl xtream new.",
+  "srv_metrics": "Prometheus metrike",
+  "srv_metrics_hint": "/metrics za Prometheus, s vlastitim tokenom izrađenim na stranici poslužitelja ili naredbom dopeiptvctl metrics new: samo brojevi – nikad naslov, kanal ili uređaj.",
+  "srv_logins_title": "Prijave za playere i Prometheus",
+  "srv_logins_hint": "Svaka prijava gleda, ili čita brojeve, i ništa više – samo iz kućne mreže – i opoziva se zasebno. Prikazuje se jednom, kad se izradi. Ide mrežom kao nešifrirani http, kao i adresa popisa: tko čita promet vaše kućne mreže, može je pročitati.",
+  "srv_login_kind": "Za",
+  "srv_login_xtream": "Player (Xtream)",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "Izradi prijavu",
+  "srv_login_once": "Prikazano samo ovaj put – unesite je sada u player ili u Prometheus:",
+  "srv_login_none": "Još nema prijava.",
+  "srv_login_revoke": "Opozovi",
+  "srv_login_revoke_ask": "Opozvati {name}? Nakon toga ništa ne otvara."
 }

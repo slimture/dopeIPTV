@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "Bu bilgisayar dopeIPTV'nin parolasız bir uyandırma ayarlamasına izin vermiyor ve dopeIPTV asla parola sormaz. Bir yönetici buna bir kez izin verebilir: bir udev kuralıyla hesabınıza /dev/rtc0 için okuma izni verin - nasıl yapılacağı docs/FEATURES.md'de, \"Wake the computer for recordings\" altında.",
   "rec_wake_timers_off": "Windows güç seçeneklerinde \"Uyandırma zamanlayıcılarına izin ver\" kapalı, bu yüzden bilgisayar uyanmayacak. dopeIPTV bu ayarı yalnızca okur; bunu kullanmak için orada açın.",
   "rec_wake_timers_battery": "Pilde Windows'ta \"Uyandırma zamanlayıcılarına izin ver\" kapalı: bilgisayar yalnızca prize takılıyken uyanır. dopeIPTV bu ayarı yalnızca okur.",
-  "rec_wake_failed": "Son uyandırma ayarlanamadı - nedeni günlükte."
+  "rec_wake_failed": "Son uyandırma ayarlanamadı - nedeni günlükte.",
+  "srv_xtream": "Xtream çıkışı",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters ve diğer oynatıcılar bu sunucuya bir Xtream sağlayıcısına girer gibi giriş yapar, her biri kendi girişiyle - yalnızca canlı kanallar, tunerın sunduğu gibi. Girişler sunucunun sayfasında veya dopeiptvctl xtream new ile oluşturulur.",
+  "srv_metrics": "Prometheus ölçümleri",
+  "srv_metrics_hint": "Prometheus için /metrics, sunucunun sayfasında veya dopeiptvctl metrics new ile oluşturulan kendi belirteciyle: yalnızca sayılar - asla bir başlık, kanal ya da cihaz değil.",
+  "srv_logins_title": "Oynatıcılar ve Prometheus için girişler",
+  "srv_logins_hint": "Her giriş izler ya da sayıları okur, başka bir şey yapmaz - yalnızca ev ağından - ve tek başına iptal edilir. Oluşturulurken bir kez gösterilir. Oynatma listesinin adresi gibi ağda şifresiz http olarak gider: ev ağınızın trafiğini okuyan herkes onu okuyabilir.",
+  "srv_login_kind": "Kimin için",
+  "srv_login_xtream": "Bir oynatıcı (Xtream)",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "Giriş oluştur",
+  "srv_login_once": "Yalnızca bu kez gösteriliyor - şimdi oynatıcıya veya Prometheus'a girin:",
+  "srv_login_none": "Henüz giriş yok.",
+  "srv_login_revoke": "İptal et",
+  "srv_login_revoke_ask": "{name} iptal edilsin mi? Bundan sonra hiçbir şey açmaz."
 }

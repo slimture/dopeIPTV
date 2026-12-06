@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "이 컴퓨터는 비밀번호 없이 dopeIPTV가 깨우기를 설정하도록 허용하지 않으며, dopeIPTV는 절대 비밀번호를 묻지 않습니다. 관리자가 한 번 허용할 수 있습니다. udev 규칙으로 계정에 /dev/rtc0 읽기 권한을 주세요. 방법은 docs/FEATURES.md의 \"Wake the computer for recordings\"에 있습니다.",
   "rec_wake_timers_off": "Windows 전원 옵션에서 '절전 모드 해제 타이머 허용'이 꺼져 있어 컴퓨터가 깨어나지 않습니다. dopeIPTV는 이 설정을 읽기만 합니다. 이 기능을 쓰려면 그곳에서 켜세요.",
   "rec_wake_timers_battery": "배터리 사용 시 Windows의 '절전 모드 해제 타이머 허용'이 꺼져 있습니다. 전원이 연결된 동안에만 깨어납니다. dopeIPTV는 이 설정을 읽기만 합니다.",
-  "rec_wake_failed": "마지막 깨우기를 설정하지 못했습니다. 이유는 로그에 있습니다."
+  "rec_wake_failed": "마지막 깨우기를 설정하지 못했습니다. 이유는 로그에 있습니다.",
+  "srv_xtream": "Xtream 출력",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters 같은 플레이어가 Xtream 제공자에 로그인하듯 이 서버에 로그인합니다. 각자 고유한 로그인으로, 라이브 채널만(튜너가 제공하는 그대로) 봅니다. 로그인은 서버 페이지나 dopeiptvctl xtream new로 만듭니다.",
+  "srv_metrics": "Prometheus 메트릭",
+  "srv_metrics_hint": "Prometheus용 /metrics. 서버 페이지나 dopeiptvctl metrics new로 만든 고유한 토큰으로 읽습니다. 숫자만 있고 제목, 채널, 기기는 절대 없습니다.",
+  "srv_logins_title": "플레이어와 Prometheus용 로그인",
+  "srv_logins_hint": "각 로그인은 시청하거나 숫자를 읽을 뿐 그 이상은 하지 않으며(홈 네트워크에서만), 따로따로 취소됩니다. 만들 때 한 번만 표시됩니다. 재생 목록 주소처럼 암호화되지 않은 http로 네트워크를 지나므로, 홈 네트워크의 트래픽을 읽는 사람은 누구나 읽을 수 있습니다.",
+  "srv_login_kind": "용도",
+  "srv_login_xtream": "플레이어(Xtream)",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "로그인 만들기",
+  "srv_login_once": "이번 한 번만 표시됩니다. 지금 플레이어나 Prometheus에 넣으세요:",
+  "srv_login_none": "아직 로그인이 없습니다.",
+  "srv_login_revoke": "취소",
+  "srv_login_revoke_ask": "{name}을(를) 취소할까요? 그 뒤로는 아무것도 열지 못합니다."
 }

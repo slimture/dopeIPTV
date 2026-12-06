@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "Máy tính này không cho dopeIPTV đặt giờ đánh thức mà không có mật khẩu, và dopeIPTV không bao giờ hỏi mật khẩu. Quản trị viên có thể cho phép một lần: cấp cho tài khoản của bạn quyền đọc /dev/rtc0 bằng một quy tắc udev - docs/FEATURES.md, mục \"Wake the computer for recordings\", hướng dẫn cách làm.",
   "rec_wake_timers_off": "Windows đang tắt \"Cho phép bộ hẹn giờ đánh thức\" trong tùy chọn nguồn, nên máy tính sẽ không thức dậy. dopeIPTV chỉ đọc cài đặt đó; hãy bật nó ở đó để dùng tính năng này.",
   "rec_wake_timers_battery": "Khi dùng pin, Windows đang tắt \"Cho phép bộ hẹn giờ đánh thức\": máy tính chỉ thức dậy khi cắm sạc. dopeIPTV chỉ đọc cài đặt đó.",
-  "rec_wake_failed": "Không đặt được lần đánh thức gần nhất - nhật ký ghi lý do."
+  "rec_wake_failed": "Không đặt được lần đánh thức gần nhất - nhật ký ghi lý do.",
+  "srv_xtream": "Đầu ra Xtream",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters và các trình phát khác đăng nhập vào máy chủ này như vào một nhà cung cấp Xtream, mỗi trình phát với thông tin đăng nhập riêng - chỉ kênh trực tiếp, như bộ thu cung cấp. Thông tin đăng nhập được tạo trên trang của máy chủ hoặc bằng dopeiptvctl xtream new.",
+  "srv_metrics": "Số liệu Prometheus",
+  "srv_metrics_hint": "/metrics cho Prometheus, với token riêng được tạo trên trang của máy chủ hoặc bằng dopeiptvctl metrics new: chỉ các con số đếm - không bao giờ có tiêu đề, kênh hay thiết bị.",
+  "srv_logins_title": "Đăng nhập cho trình phát và Prometheus",
+  "srv_logins_hint": "Mỗi đăng nhập chỉ xem, hoặc đọc các con số đếm, và không gì hơn - chỉ từ mạng gia đình - và được thu hồi riêng. Nó được hiện một lần, khi được tạo. Nó đi qua mạng dưới dạng http không mã hóa, giống như địa chỉ danh sách phát: ai đọc được lưu lượng mạng gia đình của bạn đều có thể đọc nó.",
+  "srv_login_kind": "Dành cho",
+  "srv_login_xtream": "Một trình phát (Xtream)",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "Tạo đăng nhập",
+  "srv_login_once": "Chỉ hiện lần này - hãy nhập ngay vào trình phát hoặc Prometheus:",
+  "srv_login_none": "Chưa có đăng nhập nào.",
+  "srv_login_revoke": "Thu hồi",
+  "srv_login_revoke_ask": "Thu hồi {name}? Từ đó trở đi nó không mở được gì."
 }

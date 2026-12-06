@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "Ten komputer nie pozwala dopeIPTV ustawić wybudzenia bez hasła, a dopeIPTV nigdy o nie nie prosi. Administrator może na to raz zezwolić: dać twojemu kontu prawo odczytu /dev/rtc0 regułą udev - docs/FEATURES.md, „Wake the computer for recordings”, mówi jak.",
   "rec_wake_timers_off": "W opcjach zasilania Windows wyłączono „Zezwalaj na czasomierze wznawiania”, więc komputer się nie wybudzi. dopeIPTV tylko odczytuje to ustawienie; włącz je tam, aby z tego korzystać.",
   "rec_wake_timers_battery": "Na baterii Windows ma wyłączone „Zezwalaj na czasomierze wznawiania”: komputer budzi się tylko podłączony do prądu. dopeIPTV tylko odczytuje to ustawienie.",
-  "rec_wake_failed": "Nie udało się ustawić ostatniego wybudzenia - dziennik mówi dlaczego."
+  "rec_wake_failed": "Nie udało się ustawić ostatniego wybudzenia - dziennik mówi dlaczego.",
+  "srv_xtream": "Wyjście Xtream",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters i inne odtwarzacze logują się do tego serwera jak do dostawcy Xtream, każdy własnym loginem – tylko kanały na żywo, tak jak udostępnia je tuner. Loginy tworzy się na stronie serwera albo poleceniem dopeiptvctl xtream new.",
+  "srv_metrics": "Metryki Prometheus",
+  "srv_metrics_hint": "/metrics dla Prometheusa, z własnym tokenem utworzonym na stronie serwera albo poleceniem dopeiptvctl metrics new: tylko liczby – nigdy tytuł, kanał ani urządzenie.",
+  "srv_logins_title": "Loginy dla odtwarzaczy i Prometheusa",
+  "srv_logins_hint": "Każdy login ogląda albo odczytuje liczby i nic więcej – tylko z sieci domowej – i jest odwoływany osobno. Pokazuje się raz, przy tworzeniu. Przechodzi przez sieć jako niezaszyfrowane http, tak jak adres playlisty: kto czyta ruch w twojej sieci domowej, może go odczytać.",
+  "srv_login_kind": "Dla",
+  "srv_login_xtream": "Odtwarzacz (Xtream)",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "Utwórz login",
+  "srv_login_once": "Pokazany tylko ten jeden raz – wpisz go teraz w odtwarzaczu albo w Prometheusie:",
+  "srv_login_none": "Brak loginów.",
+  "srv_login_revoke": "Odwołaj",
+  "srv_login_revoke_ask": "Odwołać {name}? Od tej chwili nic nie otwiera."
 }

@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "Dieser Computer lässt dopeIPTV ohne Passwort kein Aufwecken stellen, und dopeIPTV fragt nie nach einem. Ein Administrator kann es einmalig erlauben: deinem Konto mit einer udev-Regel Lesezugriff auf /dev/rtc0 geben - docs/FEATURES.md, „Wake the computer for recordings“, sagt wie.",
   "rec_wake_timers_off": "In den Energieoptionen von Windows ist „Zeitgeber zur Aktivierung zulassen“ aus, also wacht der Computer nicht auf. dopeIPTV liest diese Einstellung nur; schalte sie dort ein, um dies zu nutzen.",
   "rec_wake_timers_battery": "Im Akkubetrieb ist bei Windows „Zeitgeber zur Aktivierung zulassen“ aus: Der Computer wacht nur am Netz auf. dopeIPTV liest diese Einstellung nur.",
-  "rec_wake_failed": "Das letzte Aufwecken konnte nicht gestellt werden - das Protokoll sagt, warum."
+  "rec_wake_failed": "Das letzte Aufwecken konnte nicht gestellt werden - das Protokoll sagt, warum.",
+  "srv_xtream": "Xtream-Ausgabe",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters und andere Player melden sich bei diesem Server wie bei einem Xtream-Anbieter an, jeder mit einem eigenen Login – nur Live-Kanäle, so wie der Tuner sie ausgibt. Die Logins werden auf der Seite des Servers oder mit dopeiptvctl xtream new erstellt.",
+  "srv_metrics": "Prometheus-Metriken",
+  "srv_metrics_hint": "/metrics für Prometheus, mit einem eigenen Token, erstellt auf der Seite des Servers oder mit dopeiptvctl metrics new: nur Zahlen – nie ein Titel, ein Kanal oder ein Gerät.",
+  "srv_logins_title": "Logins für Player und Prometheus",
+  "srv_logins_hint": "Jeder Login schaut zu oder liest die Zahlen, und nichts weiter – nur aus dem Heimnetz – und wird einzeln widerrufen. Er wird einmal angezeigt, wenn er erstellt wird. Er geht als unverschlüsseltes http über das Netz, wie die Adresse der Playlist: Wer den Verkehr deines Heimnetzes mitliest, kann ihn lesen.",
+  "srv_login_kind": "Für",
+  "srv_login_xtream": "Ein Player (Xtream)",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "Login erstellen",
+  "srv_login_once": "Nur dieses eine Mal angezeigt – trag ihn jetzt im Player oder in Prometheus ein:",
+  "srv_login_none": "Noch keine Logins.",
+  "srv_login_revoke": "Widerrufen",
+  "srv_login_revoke_ask": "{name} widerrufen? Danach öffnet er nichts mehr."
 }

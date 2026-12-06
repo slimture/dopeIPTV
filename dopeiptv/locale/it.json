@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "Questo computer non lascia che dopeIPTV imposti un risveglio senza password, e dopeIPTV non ne chiede mai una. Un amministratore può consentirlo una volta: dare al tuo account l'accesso in lettura a /dev/rtc0 con una regola udev - docs/FEATURES.md, «Wake the computer for recordings», spiega come.",
   "rec_wake_timers_off": "Windows ha «Consenti timer di riattivazione» disattivato nelle opzioni risparmio energia, quindi il computer non si riattiverà. dopeIPTV legge solo quell'impostazione; attivala lì per usare questa funzione.",
   "rec_wake_timers_battery": "A batteria, Windows ha «Consenti timer di riattivazione» disattivato: il computer si riattiva solo collegato alla corrente. dopeIPTV legge solo quell'impostazione.",
-  "rec_wake_failed": "Non è stato possibile impostare l'ultimo risveglio: il registro dice perché."
+  "rec_wake_failed": "Non è stato possibile impostare l'ultimo risveglio: il registro dice perché.",
+  "srv_xtream": "Uscita Xtream",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters e altri player accedono a questo server come a un provider Xtream, ciascuno con un proprio accesso: solo canali in diretta, così come li serve il sintonizzatore. Gli accessi si creano nella pagina del server o con dopeiptvctl xtream new.",
+  "srv_metrics": "Metriche Prometheus",
+  "srv_metrics_hint": "/metrics per Prometheus, con un proprio token creato nella pagina del server o con dopeiptvctl metrics new: solo conteggi, mai un titolo, un canale o un dispositivo.",
+  "srv_logins_title": "Accessi per player e Prometheus",
+  "srv_logins_hint": "Ogni accesso guarda, o legge i conteggi, e nient'altro - solo dalla rete di casa - e si revoca da solo. Viene mostrato una volta, quando viene creato. Attraversa la rete come http in chiaro, come l'indirizzo della playlist: chi legge il traffico della tua rete di casa può leggerlo.",
+  "srv_login_kind": "Per",
+  "srv_login_xtream": "Un player (Xtream)",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "Crea un accesso",
+  "srv_login_once": "Mostrato solo questa volta: inseriscilo ora nel player o in Prometheus:",
+  "srv_login_none": "Ancora nessun accesso.",
+  "srv_login_revoke": "Revoca",
+  "srv_login_revoke_ask": "Revocare {name}? Da quel momento non apre più nulla."
 }

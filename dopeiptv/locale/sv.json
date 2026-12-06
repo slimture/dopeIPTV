@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "Den här datorn låter inte dopeIPTV ställa in en väckning utan lösenord, och dopeIPTV ber aldrig om något. En administratör kan tillåta det en gång: ge ditt konto läsrätt till /dev/rtc0 med en udev-regel - docs/FEATURES.md, ”Wake the computer for recordings”, berättar hur.",
   "rec_wake_timers_off": "Windows har ”Tillåt aktiveringstimers” avstängt i energialternativen, så datorn vaknar inte. dopeIPTV läser bara den inställningen; slå på den där för att använda detta.",
   "rec_wake_timers_battery": "På batteri har Windows ”Tillåt aktiveringstimers” avstängt: datorn vaknar bara när den är ansluten. dopeIPTV läser bara den inställningen.",
-  "rec_wake_failed": "Den senaste väckningen kunde inte ställas in - loggen säger varför."
+  "rec_wake_failed": "Den senaste väckningen kunde inte ställas in - loggen säger varför.",
+  "srv_xtream": "Xtream-utgång",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters och andra spelare loggar in på den här servern som hos en Xtream-leverantör, var och en med en egen inloggning – bara livekanaler, så som tunern delar ut dem. Inloggningarna skapas på serverns sida eller med dopeiptvctl xtream new.",
+  "srv_metrics": "Prometheus-mätvärden",
+  "srv_metrics_hint": "/metrics för Prometheus, med en egen token som skapas på serverns sida eller med dopeiptvctl metrics new: bara antal – aldrig en titel, en kanal eller en enhet.",
+  "srv_logins_title": "Inloggningar för spelare och Prometheus",
+  "srv_logins_hint": "Varje inloggning tittar, eller läser antalen, och inget mer – bara från hemnätverket – och återkallas för sig. Den visas en gång, när den skapas. Den går över nätverket som okrypterad http, precis som spellistans adress: den som läser trafiken i ditt hemnätverk kan läsa den.",
+  "srv_login_kind": "För",
+  "srv_login_xtream": "En spelare (Xtream)",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "Skapa en inloggning",
+  "srv_login_once": "Visas bara den här gången – lägg in den i spelaren eller i Prometheus nu:",
+  "srv_login_none": "Inga inloggningar än.",
+  "srv_login_revoke": "Återkalla",
+  "srv_login_revoke_ask": "Återkalla {name}? Den öppnar inget efter det."
 }

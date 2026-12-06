@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "Cet ordinateur ne laisse pas dopeIPTV programmer un réveil sans mot de passe, et dopeIPTV n'en demande jamais. Un administrateur peut l'autoriser une fois : donner à votre compte l'accès en lecture à /dev/rtc0 par une règle udev - docs/FEATURES.md, « Wake the computer for recordings », explique comment.",
   "rec_wake_timers_off": "Windows a « Autoriser les minuteurs de sortie de veille » désactivé dans ses options d'alimentation : l'ordinateur ne se réveillera pas. dopeIPTV ne fait que lire ce réglage ; activez-le là-bas pour utiliser ceci.",
   "rec_wake_timers_battery": "Sur batterie, Windows a « Autoriser les minuteurs de sortie de veille » désactivé : l'ordinateur ne se réveille que branché. dopeIPTV ne fait que lire ce réglage.",
-  "rec_wake_failed": "Le dernier réveil n'a pas pu être programmé - le journal dit pourquoi."
+  "rec_wake_failed": "Le dernier réveil n'a pas pu être programmé - le journal dit pourquoi.",
+  "srv_xtream": "Sortie Xtream",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters et d'autres lecteurs se connectent à ce serveur comme à un fournisseur Xtream, chacun avec son propre identifiant – chaînes en direct uniquement, telles que le tuner les sert. Les identifiants se créent sur la page du serveur ou avec dopeiptvctl xtream new.",
+  "srv_metrics": "Métriques Prometheus",
+  "srv_metrics_hint": "/metrics pour Prometheus, avec son propre jeton créé sur la page du serveur ou avec dopeiptvctl metrics new : des comptes seulement – jamais un titre, une chaîne ou un appareil.",
+  "srv_logins_title": "Identifiants pour lecteurs et Prometheus",
+  "srv_logins_hint": "Chaque identifiant regarde, ou lit les comptes, et rien de plus – depuis le réseau domestique seulement – et se révoque seul. Il est affiché une fois, à sa création. Il circule sur le réseau en http non chiffré, comme l'adresse de la playlist : qui lit le trafic de votre réseau domestique peut le lire.",
+  "srv_login_kind": "Pour",
+  "srv_login_xtream": "Un lecteur (Xtream)",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "Créer un identifiant",
+  "srv_login_once": "Affiché cette seule fois – saisissez-le maintenant dans le lecteur ou dans Prometheus :",
+  "srv_login_none": "Aucun identifiant pour l'instant.",
+  "srv_login_revoke": "Révoquer",
+  "srv_login_revoke_ask": "Révoquer {name} ? Il n'ouvre plus rien ensuite."
 }

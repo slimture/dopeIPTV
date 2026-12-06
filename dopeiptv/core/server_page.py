@@ -16,7 +16,11 @@ code read on its way would let someone else pair in a device's place;
 elsewhere the page shows the dopeiptvctl command that makes one there; and while
 connection settings from sync wait for a person (``api/status``'
 ``sync_held``), how many and the command that shows them
-(``dopeiptv --sync-review``) - the answer is given on the terminal too.
+(``dopeiptv --sync-review``) - the answer is given on the terminal too;
+and the logins for players and Prometheus (services/server_xtream.py,
+services/server_metrics.py: ``api/logins``) - listed by name and kind, one
+made and its secret shown in that answer alone, one revoked after asking -
+with the two switches that turn the Xtream output and ``/metrics`` on.
 
 HTML, CSS and JavaScript in one answer, nothing from anywhere else (a home
 network may have no internet), styled as the app is - flat surfaces,
@@ -55,7 +59,12 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "srv_pair_hint", "srv_pair_scope", "srv_pair_watch", "srv_pair_record",
          "srv_pair_admin", "srv_pair_kids", "srv_pair_new", "srv_pair_end", "srv_pair_left",
          "srv_pair_elsewhere", "srv_pair_profile", "srv_pair_no_kids", "srv_ask_title",
-         "srv_ask_code", "srv_ask_how", "srv_ask_gone", "srv_ask_busy", "srv_ask_again")
+         "srv_ask_code", "srv_ask_how", "srv_ask_gone", "srv_ask_busy", "srv_ask_again",
+         "srv_xtream", "srv_xtream_hint", "srv_metrics", "srv_metrics_hint", "srv_logins_title",
+         "srv_logins_hint", "srv_login_kind", "srv_login_xtream", "srv_login_metrics",
+         "srv_login_new", "srv_login_once", "srv_login_none", "srv_login_revoke",
+         "srv_login_revoke_ask", "playlist_name", "login_server", "login_username",
+         "login_password", "nerd_remote_token")
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
@@ -143,6 +152,22 @@ _HTML = """<!doctype html>
       <div class="row col" id="pairElsewhere" hidden><small id="lPairElsewhere"></small><code class="block" id="cPairCmd" dir="ltr"></code></div>
     </div>
   </section>
+  <section id="sLogins" hidden><h2 id="hLogins"></h2>
+    <div class="card">
+      <div class="row col"><small id="lLoginsHint"></small></div>
+      <div id="logins"></div>
+      <div class="row"><div class="what"><b id="lLoginName"></b></div>
+        <input type="text" id="loginName" maxlength="64" autocomplete="off"></div>
+      <div class="row"><div class="what"><b id="lLoginKind"></b></div>
+        <select id="loginKind"><option value="xtream" id="oXtream"></option><option value="metrics" id="oMetrics"></option></select></div>
+      <div class="row" id="loginKidsRow"><div class="what"><b id="lLoginKids"></b><small id="lLoginNoKids" hidden></small></div>
+        <label class="check"><input type="checkbox" id="loginKids"></label></div>
+      <div class="row" id="loginProfileRow" hidden><div class="what"><b id="lLoginProfile"></b></div>
+        <select id="loginProfile"></select></div>
+      <div class="row end"><button class="btn primary" id="loginNew"></button></div>
+      <div class="row col" id="loginMade" hidden><small id="lLoginOnce"></small><code class="block" id="cLoginMade" dir="ltr"></code></div>
+    </div>
+  </section>
   <section><h2 id="hSet"></h2>
     <div class="card">
       <div class="row"><div class="what"><b id="lPort"></b><small id="lPortHint"></small></div>
@@ -153,6 +178,10 @@ _HTML = """<!doctype html>
         <div id="sources"></div></div>
       <div class="row"><div class="what"><b id="lAdult"></b><small id="lAdultHint"></small></div>
         <label class="check"><input type="checkbox" id="adult"></label></div>
+      <div class="row"><div class="what"><b id="lXtream"></b><small id="lXtreamHint"></small></div>
+        <label class="check"><input type="checkbox" id="xtream"></label></div>
+      <div class="row"><div class="what"><b id="lMetrics"></b><small id="lMetricsHint"></small></div>
+        <label class="check"><input type="checkbox" id="metrics"></label></div>
       <div class="row end"><span class="note" id="savedNote" hidden></span><button class="btn primary" id="save"></button></div>
       <div class="row"><div class="what"><b id="lStrm"></b><small id="lStrmHint"></small></div>
         <span class="note" id="strmNote" hidden></span><button class="btn" id="strmForget"></button></div>
@@ -198,6 +227,8 @@ code.block{white-space:pre-wrap;flex:none}
 .btn.primary{background:var(--accent);color:var(--on-accent)}
 .btn:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 input[type=number]{font:inherit;width:120px;border:0;border-radius:9px;padding:8px 10px;background:var(--input);color:var(--text)}
+input[type=text]{font:inherit;width:220px;max-width:100%;border:0;border-radius:9px;padding:8px 10px;background:var(--input);color:var(--text)}
+input[type=text]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 select{font:inherit;border:0;border-radius:9px;padding:8px 10px;background:var(--input);color:var(--text)}
 select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 code.code{font-size:26px;letter-spacing:3px;flex:none;align-self:flex-start;padding:6px 12px}
@@ -415,6 +446,7 @@ function drawCats(src, wrap) {
 function showSettings(s) {
   settings = s;
   $("port").value = s.port; $("tuners").value = s.tuners; $("adult").checked = !!s.adult;
+  $("xtream").checked = !!s.xtream; $("metrics").checked = !!s.metrics;
   $("lTunersHint").textContent = W.srv_tuners_hint;
   $("cmd").textContent = s.command;
   // No source yet: how one comes in, from a terminal on this computer.
@@ -442,7 +474,8 @@ async function save() {
   const sources = {};
   for (const src of settings.sources) if (src.served) sources[src.id] = src.categories || [];
   const body = {port: Number($("port").value), tuners: Number($("tuners").value), sources: sources,
-                adult: $("adult").checked};
+                adult: $("adult").checked, xtream: $("xtream").checked,
+                metrics: $("metrics").checked};
   try {
     const r = await api("api/settings", body);
     $("savedNote").textContent = W.srv_saved; $("savedNote").hidden = false;
@@ -503,6 +536,58 @@ async function pairEnd() {
   try { showPair(await api("api/pair", {end: true})); } catch (e) { banner(W.srv_offline); }
 }
 
+// Logins for players and Prometheus: listed, one made - its secret in that
+// answer alone, shown once -, one revoked after asking.
+function showLogins(st) {
+  $("sLogins").hidden = false;
+  const box = $("logins");
+  box.textContent = "";
+  if (!st.logins.length) box.appendChild(el("div", "empty", W.srv_login_none));
+  for (const d of st.logins) {
+    const r = el("div", "row");
+    const w = el("div", "what");
+    w.appendChild(el("b", "", d.name));
+    const kind = d.kind === "metrics" ? W.srv_login_metrics : W.srv_login_xtream;
+    w.appendChild(el("small", "", [kind, d.seen || ""].filter(Boolean).join(" · ")));
+    const b = el("button", "btn", W.srv_login_revoke);
+    b.addEventListener("click", async () => {
+      if (!confirm(fill(W.srv_login_revoke_ask, {name: d.name}))) return;
+      try { $("loginMade").hidden = true; showLogins(await api("api/logins", {revoke: d.id})); }
+      catch (e) { banner(W.srv_offline); }
+    });
+    r.append(w, b);
+    box.appendChild(r);
+  }
+  const profiles = st.profiles || [], sel = $("loginProfile"), was = sel.value;
+  sel.textContent = "";
+  for (const k of profiles) { const o = el("option", "", k.name); o.value = k.id; sel.appendChild(o); }
+  if (was) sel.value = was;
+  $("loginKids").disabled = !profiles.length;
+  if (!profiles.length) $("loginKids").checked = false;
+  $("lLoginNoKids").hidden = profiles.length > 0;
+  loginKindChanged();
+  const m = st.made;
+  if (m) {
+    const lines = m.token ? [W.nerd_remote_token + ": " + m.token]
+      : [W.login_server + ": " + st.base, W.login_username + ": " + m.username,
+         W.login_password + ": " + m.password];
+    $("cLoginMade").textContent = lines.join("\n");
+    $("loginMade").hidden = false;
+  }
+}
+function loginKindChanged() {
+  const xt = $("loginKind").value === "xtream";
+  $("loginKidsRow").hidden = !xt;
+  $("loginProfileRow").hidden = !(xt && $("loginKids").checked);
+}
+async function loginNew() {
+  const kind = $("loginKind").value, kids = kind === "xtream" && $("loginKids").checked;
+  const body = {kind: kind, name: $("loginName").value, kids: kids};
+  if (kids) body.profile = $("loginProfile").value;
+  try { showLogins(await api("api/logins", body)); $("loginName").value = ""; }
+  catch (e) { banner(W.srv_offline); }
+}
+
 let pollTimer = null;
 
 async function forgetStrm() {
@@ -533,6 +618,18 @@ function init() {
   $("lTuners").textContent = W.srv_tuners; $("lSources").textContent = W.srv_sources;
   $("lSourcesHint").textContent = W.srv_sources_hint;
   $("lAdult").textContent = W.srv_adult; $("lAdultHint").textContent = W.srv_adult_hint; $("lStartHint").textContent = W.srv_start_hint;
+  $("lXtream").textContent = W.srv_xtream; $("lXtreamHint").textContent = W.srv_xtream_hint;
+  $("lMetrics").textContent = W.srv_metrics; $("lMetricsHint").textContent = W.srv_metrics_hint;
+  $("hLogins").textContent = W.srv_logins_title; $("lLoginsHint").textContent = W.srv_logins_hint;
+  $("lLoginName").textContent = W.playlist_name; $("lLoginKind").textContent = W.srv_login_kind;
+  $("oXtream").textContent = W.srv_login_xtream; $("oMetrics").textContent = W.srv_login_metrics;
+  $("lLoginKids").textContent = W.srv_pair_kids; $("lLoginNoKids").textContent = W.srv_pair_no_kids;
+  $("lLoginProfile").textContent = W.srv_pair_profile; $("loginNew").textContent = W.srv_login_new;
+  $("lLoginOnce").textContent = W.srv_login_once;
+  $("loginName").setAttribute("aria-label", W.playlist_name);
+  $("loginKind").addEventListener("change", loginKindChanged);
+  $("loginKids").addEventListener("change", loginKindChanged);
+  $("loginNew").addEventListener("click", loginNew);
   $("save").textContent = W.common_save; $("usage").textContent = W.common_loading;
   for (const b of document.querySelectorAll("[data-copy]")) {
     b.textContent = W.problem_copy;
@@ -568,7 +665,10 @@ function start() {
   $("app").hidden = false;
   api("api/settings").then((s) => {
     showSettings(s);
-    if (!started) { started = true; api("api/pair").then(showPair).catch(() => {}); }
+    if (!started) {
+      started = true; api("api/pair").then(showPair).catch(() => {});
+      api("api/logins").then(showLogins).catch(() => {});
+    }
     poll();
   }).catch((e) => { if (e.message !== "401") banner(W.srv_offline); });
 }

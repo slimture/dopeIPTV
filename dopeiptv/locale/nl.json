@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "Deze computer laat dopeIPTV geen wektijd instellen zonder wachtwoord, en dopeIPTV vraagt er nooit om. Een beheerder kan het eenmalig toestaan: geef je account met een udev-regel leestoegang tot /dev/rtc0 - docs/FEATURES.md, ‘Wake the computer for recordings’, legt uit hoe.",
   "rec_wake_timers_off": "Windows heeft ‘Wektimers toestaan’ uitgeschakeld in de energiebeheeropties, dus de computer ontwaakt niet. dopeIPTV leest die instelling alleen; zet hem daar aan om dit te gebruiken.",
   "rec_wake_timers_battery": "Op de accu heeft Windows ‘Wektimers toestaan’ uitgeschakeld: de computer ontwaakt alleen met de stekker erin. dopeIPTV leest die instelling alleen.",
-  "rec_wake_failed": "De laatste wektijd kon niet worden ingesteld - het logboek zegt waarom."
+  "rec_wake_failed": "De laatste wektijd kon niet worden ingesteld - het logboek zegt waarom.",
+  "srv_xtream": "Xtream-uitvoer",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters en andere spelers loggen op deze server in als bij een Xtream-aanbieder, elk met een eigen login – alleen live kanalen, zoals de tuner ze levert. De logins maak je op de pagina van de server of met dopeiptvctl xtream new.",
+  "srv_metrics": "Prometheus-metrieken",
+  "srv_metrics_hint": "/metrics voor Prometheus, met een eigen token gemaakt op de pagina van de server of met dopeiptvctl metrics new: alleen aantallen – nooit een titel, een kanaal of een apparaat.",
+  "srv_logins_title": "Logins voor spelers en Prometheus",
+  "srv_logins_hint": "Elke login kijkt, of leest de aantallen, en niets meer – alleen vanaf het thuisnetwerk – en wordt los ingetrokken. Hij wordt één keer getoond, als hij gemaakt wordt. Hij gaat als onversleutelde http over het netwerk, net als het adres van de afspeellijst: wie het verkeer van je thuisnetwerk meeleest, kan hem lezen.",
+  "srv_login_kind": "Voor",
+  "srv_login_xtream": "Een speler (Xtream)",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "Login maken",
+  "srv_login_once": "Alleen deze ene keer getoond – zet hem nu in de speler of in Prometheus:",
+  "srv_login_none": "Nog geen logins.",
+  "srv_login_revoke": "Intrekken",
+  "srv_login_revoke_ask": "{name} intrekken? Daarna opent hij niets meer."
 }

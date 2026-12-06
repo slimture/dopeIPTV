@@ -3802,5 +3802,19 @@
   "rec_wake_no_linux": "此电脑不允许 dopeIPTV 在无密码的情况下设置唤醒，而 dopeIPTV 也绝不会索要密码。管理员可以一次性允许：用一条 udev 规则让你的账户可读取 /dev/rtc0——方法见 docs/FEATURES.md 中的“Wake the computer for recordings”。",
   "rec_wake_timers_off": "Windows 电源选项中的“允许使用唤醒定时器”已关闭，因此电脑不会被唤醒。dopeIPTV 只读取该设置；要使用此功能，请在那里打开它。",
   "rec_wake_timers_battery": "使用电池时，Windows 的“允许使用唤醒定时器”已关闭：电脑仅在接通电源时唤醒。dopeIPTV 只读取该设置。",
-  "rec_wake_failed": "上次唤醒未能设置——原因见日志。"
+  "rec_wake_failed": "上次唤醒未能设置——原因见日志。",
+  "srv_xtream": "Xtream 输出",
+  "srv_xtream_hint": "TiviMate、IPTV Smarters 等播放器像登录 Xtream 提供商一样登录此服务器，各自使用自己的登录信息 - 仅限直播频道，与调谐器提供的一致。登录信息在服务器页面上或用 dopeiptvctl xtream new 创建。",
+  "srv_metrics": "Prometheus 指标",
+  "srv_metrics_hint": "供 Prometheus 使用的 /metrics，使用在服务器页面上或用 dopeiptvctl metrics new 创建的专用令牌：只有计数 - 绝不包含标题、频道或设备。",
+  "srv_logins_title": "播放器和 Prometheus 的登录信息",
+  "srv_logins_hint": "每个登录信息只能观看或读取计数，别无其他 - 仅限家庭网络 - 并可单独撤销。它只在创建时显示一次。它与播放列表地址一样以未加密的 http 穿过网络：任何能读取你家庭网络流量的人都能读到它。",
+  "srv_login_kind": "用于",
+  "srv_login_xtream": "播放器（Xtream）",
+  "srv_login_metrics": "Prometheus",
+  "srv_login_new": "创建登录信息",
+  "srv_login_once": "仅显示这一次 - 现在就把它填入播放器或 Prometheus：",
+  "srv_login_none": "还没有登录信息。",
+  "srv_login_revoke": "撤销",
+  "srv_login_revoke_ask": "撤销 {name}？此后它将无法打开任何内容。"
 }
