@@ -1,0 +1,235 @@
+"""The desktop's link to the home server (core/server_link.py) and its relay
+on loopback (core/server_relay.py), against the real API on 127.0.0.1:
+pairing by the code with the exchange of section 7.2, the pin kept and every
+later request over TLS to it alone, a server that shows another key or does
+not prove the code refused, the token kept in the settings alone, and a
+recording played through the relay with Range."""
+from __future__ import annotations
+
+import json
+import logging
+import socket
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+from dopeiptv.core import server_link as sl
+from dopeiptv.core import server_pair as sp
+from dopeiptv.core.log import redact
+from dopeiptv.core.series_rules import SeriesRuleStore
+from dopeiptv.core.server_relay import Relay
+from dopeiptv.services import server_rec as sr
+from tests import test_server_api as base
+from tests.test_server_api_rec import FakeRec, _old
+
+served = base.served
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+@pytest.fixture
+def server(served, tmp_path):
+    home, api, host, settings = served
+    root = tmp_path / "recordings"
+    root.mkdir()
+    fake = FakeRec(root, settings)
+    host.rec_call = lambda fn: fn(sr.RecCtx(fake, settings,
+                                            lambda pid: SeriesRuleStore(settings, pid)))
+    return api, fake, root
+
+
+def _paired(api, scope="record", name="Desk"):
+    offer = api.new_pairing((scope,), False, by="a test")
+    return sl.pair(f"127.0.0.1:{api.port}", offer.code, name, rounds=1000)
+
+
+def test_pairing_pins_the_server_s_key_and_its_token_opens_the_api(server):
+    api, _fake, _root = server
+    p = _paired(api)
+    assert p.sid == api.sid and p.pin == api.identity.pin and p.host == "127.0.0.1"
+    assert p.port == api.port and p.scopes == ("record",) and not p.kids
+    assert p.token.startswith("dpt1_") and p.token not in repr(p)
+    st = sl.status(p)
+    assert st.total >= 1 and st.in_use == 0
+    assert sl.sources(p) == [("p1", "Home[31m")]
+    assert api.store.get(p.device).name == "Desk"
+
+
+def test_a_server_that_shows_another_key_is_never_asked(server):
+    api, _fake, _root = server
+    p = _paired(api)
+    import dataclasses
+    other = dataclasses.replace(p, pin=b"\x01" * 32)
+    with pytest.raises(sl.LinkError) as e:
+        sl.status(other)
+    assert e.value.code == sl.WRONG_KEY
+
+
+def test_a_wrong_code_and_no_code(server):
+    api, _fake, _root = server
+    with pytest.raises(sl.LinkError) as e:
+        sl.pair(f"127.0.0.1:{api.port}", "22222-22222", "x", rounds=1000)
+    assert e.value.code == sl.EXPIRED
+    offer = api.new_pairing(("watch",), False, by="a test")
+    wrong = "33333-33333" if offer.code != "33333-33333" else "44444-44444"
+    with pytest.raises(sl.LinkError) as e:
+        sl.pair(f"127.0.0.1:{api.port}", wrong, "x", rounds=1000)
+    assert e.value.code == sl.REFUSED
+    with pytest.raises(sl.LinkError) as e:
+        sl.pair(f"127.0.0.1:{api.port}", "nope", "x", rounds=1000)
+    assert e.value.code == sl.CODE
+
+
+def test_an_answer_that_does_not_prove_the_code_is_never_kept(server, monkeypatch):
+    api, _fake, _root = server
+    monkeypatch.setattr(sp, "answer_ok", lambda *a: False)
+    offer = api.new_pairing(("admin",), False, by="a test")
+    with pytest.raises(sl.LinkError) as e:
+        sl.pair(f"127.0.0.1:{api.port}", offer.code, "x", rounds=1000)
+    assert e.value.code == sl.WRONG_SERVER
+
+
+def test_a_revoked_device_is_told_so(server):
+    api, _fake, _root = server
+    p = _paired(api)
+    sl.revoke_self(p)
+    with pytest.raises(sl.LinkError) as e:
+        sl.status(p)
+    assert e.value.code == sl.GONE
+
+
+def test_recordings_jobs_and_rules_from_the_app(server):
+    api, fake, root = server
+    _old(root / "a.mp4", info={"title": "News", "channel": "One", "start": 1767297420})
+    p = _paired(api, "record")
+    recs = sl.recordings(p)
+    assert [(r.title, r.channel, r.format) for r in recs] == [("News", "One", "mp4")]
+    start = int(time.time()) + 3600
+    job = sl.add_job(p, "p1", "1", "News at Nine", start, start + 1800, programme=True)
+    assert job.title == "News at Nine" and job.state == "scheduled"
+    assert fake.jobs[0]["prog_start"] == start
+    rid = sl.add_rule(p, "p1", "title", "News", "1")
+    assert SeriesRuleStore(api.store.settings, "p1").get(rid)["text"] == "News"
+    with pytest.raises(sl.LinkError) as e:
+        sl.delete_recording(p, recs[0].id)
+    assert e.value.code == sl.SCOPE, "deleting needs admin"
+    admin = _paired(api, "admin")
+    sl.delete_recording(admin, recs[0].id)
+    assert not (root / "a.mp4").exists()
+
+
+def test_the_relay_plays_a_recording_with_range_and_nothing_else(server):
+    api, _fake, root = server
+    data = bytes(range(256)) * 64
+    _old(root / "a.ts", data)
+    p = _paired(api, "watch")
+    rid = sl.recordings(p)[0].id
+    relay = Relay(p)
+    try:
+        url = relay.url(rid, "ts")
+        assert url.startswith(f"http://127.0.0.1:{relay.port}/") and p.token not in url
+        with OPENER.open(url, timeout=10) as r:
+            assert r.read() == data and r.headers["Content-Type"] == "video/mp2t"
+        req = urllib.request.Request(url, headers={"Range": "bytes=10-19"})
+        with OPENER.open(req, timeout=10) as r:
+            assert r.status == 206 and r.read() == data[10:20]
+            assert r.headers["Content-Range"] == f"bytes 10-19/{len(data)}"
+        for bad, code in ((url.replace(relay.key, "x" * 32), 404),
+                          (url.replace(rid, "r_" + "0" * 20), 404)):
+            with pytest.raises(urllib.error.HTTPError) as e:
+                OPENER.open(bad, timeout=10)
+            assert e.value.code == code
+        for headers in ({"Host": "evil.example"}, {"Origin": "http://evil.example"}):
+            with pytest.raises(urllib.error.HTTPError) as e:
+                OPENER.open(urllib.request.Request(url, headers=headers), timeout=10)
+            assert e.value.code == 403
+    finally:
+        relay.close()
+    assert not relay.running
+
+
+def test_the_relay_ends_by_itself_once_nothing_plays(server):
+    api, _fake, _root = server
+    relay = Relay(None, idle_s=0.2)
+    end = time.monotonic() + 5
+    while relay.running and time.monotonic() < end:
+        time.sleep(0.1)
+    assert not relay.running
+    with pytest.raises(OSError):
+        socket.create_connection(("127.0.0.1", relay.port), 1).close()
+
+
+def test_the_pairing_is_kept_in_the_settings_alone_and_read_as_from_outside(server, caplog):
+    api, _fake, _root = server
+    p = _paired(api)
+    settings = base.FakeSettings()
+    sl.save(settings, p)
+    assert sl.load(settings) == p
+    assert settings.values[sl.K_TOKEN] == p.token and p.token not in settings.values[sl.K_PAIRED]
+    with caplog.at_level(logging.INFO):
+        logging.getLogger("dopeiptv").info("token %s", p.token)
+    assert p.token not in redact(f"x {p.token} y")
+    for broken in ("", "{", "[]", json.dumps({**p.stored(), "pin": "x"}),
+                   json.dumps({**p.stored(), "host": "8.8.8.8"}),
+                   json.dumps({**p.stored(), "scopes": []}), "x" * 10_000):
+        settings.values[sl.K_PAIRED] = broken
+        assert sl.load(settings) is None, broken
+    settings.values[sl.K_PAIRED] = json.dumps(p.stored())
+    settings.values[sl.K_TOKEN] = "nope"
+    assert sl.load(settings) is None
+    sl.forget(settings)
+    assert not set(settings.values) & {sl.K_PAIRED, sl.K_TOKEN}
+
+
+@pytest.mark.parametrize("given,want", [
+    ("192.168.1.20", ("192.168.1.20", 3676)),
+    ("192.168.1.20:4000", ("192.168.1.20", 4000)),
+    ("https://nas.local:3676/", ("nas.local", 3676)),
+    ("[fd00::5]:3676", ("fd00::5", 3676)),
+    ("fd00::5", ("fd00::5", 3676)),
+    ("NAS.lan", ("nas.lan", 3676)),
+])
+def test_an_address_as_typed(given, want):
+    assert sl.parse_address(given) == want
+
+
+@pytest.mark.parametrize("given", ["", "8.8.8.8", "example.com", "nas.local:0", "nas.local:x",
+                                   "a@nas.local", "nas.local/x", "[fd00::5", "1.2.3.4:5:6",
+                                   "http://user:pw@10.0.0.1", "x" * 300, None, 5])
+def test_an_address_that_is_not_one_at_home(given):
+    with pytest.raises(sl.LinkError) as e:
+        sl.parse_address(given)
+    assert e.value.code == sl.ADDRESS
+
+
+def test_nothing_secret_leaves_by_the_settings_a_backup_or_sync():
+    from dopeiptv.core import backup, sync
+    for key in sl.KEYS:
+        assert key in backup._LEFT_OUT, key
+        assert not sync.syncable(key), key
+    assert sl.K_TOKEN in backup.LOGIN_SETTINGS
+
+
+def test_what_the_server_answers_is_read_as_from_outside():
+    st = sl.read_status({"tuners": {"total": 2, "in_use": "1"},
+                         "recordings": {"now": [{"title": "A\x1b[2J", "state": "recording",
+                                                 "private": False},
+                                                {"title": "Secret", "private": True}],
+                                        "more": -4},
+                         "channels": [{"name": "One", "viewers": 2}, {"private": True}],
+                         "disk": {"recordings": {"free": 5.5, "total": 10}}})
+    assert st.total == 2 and st.in_use == 0 and st.more == 0
+    assert st.now[0][0] == "A[2J" and st.now[1][:2] == ("", "")
+    assert st.channels == (("One", 2, False), ("", 0, True)) and st.free is None
+    recs, nxt = sl.read_recordings({"items": [{"id": "r_" + "a" * 20, "format": "exe"},
+                                              {"id": "../x", "format": "mp4"},
+                                              {"id": "r_" + "b" * 20, "format": "mp4",
+                                               "title": "<b>x</b>", "size": 10}],
+                                    "next": "../evil"})
+    assert [r.id for r in recs] == ["r_" + "b" * 20] and recs[0].title == "<b>x</b>"
+    assert nxt is None
+    with pytest.raises(sl.LinkError):
+        sl.read_status([])
+    with pytest.raises(sl.LinkError):
+        sl.read_info({"server": {"id": "x"}})

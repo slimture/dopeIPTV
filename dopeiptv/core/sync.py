@@ -445,6 +445,9 @@ SETTINGS_DENY = frozenset({
     # The home server's API: its id and paired devices are that computer's
     # alone (named here as well as under "nerd_", which may change).
     "nerd_server_id", "nerd_server_devices",
+    # The home server this computer paired with (core/server_link.py): its
+    # token and pin are this computer's device's alone.
+    "home_server", "home_server_token", "home_server_sources", "home_server_record",
 })
 # Simkl's sign-in like Trakt's; a Kodi's login, and Discord's status, are
 # this computer's.

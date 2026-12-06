@@ -119,6 +119,10 @@ UNCHECKED_TLS = {
     # check, a source the person let play unchecked) - exactly the trust
     # the recorder had reading the address itself (Alias.trust).
     ("core/net_bridge.py", "_unchecked_context"),
+    # The paired home server: the pin of its key, compared right after the
+    # handshake and before a byte is sent, is the trust (core/server_link._tls;
+    # docs/design/server-api.md 7.2).
+    ("core/server_link.py", "_context"),
 }
 
 
@@ -458,6 +462,8 @@ OWN_WAYS_OUT = {
     "core/remote_api.py": ("stream_refusal", "an address a device at home asks to play; its "
                                              "own test on this computer"),
     "core/rtsp.py": ("host_refusal", "RTSP OPTIONS to a SAT>IP server"),
+    "core/server_link.py": ("peer_refusal", "the paired home server: a home address alone, "
+                                            "judged where it landed"),
     "core/server_find.py": (None, "the home server's search: one datagram to the home "
                                   "network, answers taken from home addresses alone"),
     "core/tv_input.py": (None, "lircd's socket on this computer"),

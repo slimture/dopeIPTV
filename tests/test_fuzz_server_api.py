@@ -295,3 +295,100 @@ def test_fuzz_a_recording_request():
         return fz.json_body(rng, JOB)
     fz.fuzz("server-recording-request", target, make,
             seeds=[json.dumps(JOB).encode(), b"bytes=0-", b"bytes=-5"])
+
+
+LINK_ANSWERS = [STATUS, DEVICE_PAGE,
+                {"items": [{"id": "r_" + "a" * 20, "title": "News", "channel": "One",
+                            "start": 1767297420, "length": None, "size": 1288490188,
+                            "format": "mp4", "folder": ""}], "next": None},
+                {"items": [{"id": "a1b2c3d4", "name": "Example", "kind": "xtream",
+                            "limit": 2, "in_use": 1}]},
+                {"id": "a1b2c3d4e5", "title": "News", "channel": "One", "start": 1,
+                 "stop": 2, "state": "scheduled", "private": False},
+                {"server": {"id": "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", "name": "dopeIPTV"}}]
+
+
+def test_fuzz_what_the_app_reads_of_the_server():
+    """What the desktop reads of the home server (core/server_link.py): its
+    status, devices, recordings, sources, a job and its info - each a
+    LinkError or values of their type, in range and with no control
+    character, never another exception."""
+    from dopeiptv.core import server_link as sl
+
+    def plain(t: str) -> None:
+        assert isinstance(t, str) and not any(ord(c) < 32 or ord(c) == 0x7F for c in t), t[:80]
+
+    def target(data: bytes) -> object:
+        try:
+            doc = json.loads(data)
+        except (ValueError, RecursionError):
+            return None
+        from dopeiptv.core.safe_json import deeper_than
+        if deeper_than(doc):
+            return None
+        out = []
+        for read in (sl.read_status, sl.read_devices, sl.read_recordings, sl.read_sources,
+                     sl.read_job, sl.read_info):
+            try:
+                out.append(read(doc))
+            except sl.LinkError:
+                continue
+        for got in out:
+            if isinstance(got, sl.Status):
+                assert 0 <= got.total <= 10 ** 4 and 0 <= got.more <= 10 ** 6
+                for title, channel, state, start, _p in got.now + got.next:
+                    plain(title)
+                    plain(channel)
+                    assert state in sl.JOB_STATES and 0 <= start <= 10 ** 11
+            elif isinstance(got, tuple) and got and isinstance(got[0], list):
+                for item in got[0]:
+                    if isinstance(item, sl.Recording):
+                        plain(item.title)
+                        assert item.format in sl.FORMATS and item.size >= 0
+                    elif isinstance(item, sl.Device):
+                        plain(item.name)
+            elif isinstance(got, sl.Job):
+                plain(got.title)
+                assert got.state in sl.JOB_STATES
+        return out
+
+    def make(rng: random.Random) -> bytes:
+        return fz.json_body(rng, rng.choice(LINK_ANSWERS))
+    fz.fuzz("server-link-answers", target, make,
+            seeds=[json.dumps(a).encode() for a in LINK_ANSWERS])
+
+
+def test_fuzz_the_pairing_as_kept_and_an_address_as_typed():
+    """The pairing the settings hold (a settings file restored, edited by
+    hand or planted) and an address as typed: None or a pairing whose every
+    field is in range; an address at home or LinkError(ADDRESS)."""
+    from dopeiptv.core import server_link as sl
+    good = {"v": 1, "id": "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", "name": "dopeIPTV",
+            "host": "192.168.1.20", "port": 3676, "pin": "sha256/" + "A" * 43 + "=",
+            "device": "d_7f3a9c2e1b4d5a60", "scopes": ["record"], "kids": False}
+
+    class S:
+        def __init__(self, raw: str) -> None:
+            self.raw = raw
+
+        def value(self, key: str, default: object = None) -> object:
+            return self.raw if key == sl.K_PAIRED else "dpt1_" + "A" * 43
+
+    def target(data: bytes) -> object:
+        text = data.decode("utf-8", "replace")
+        got = sl.load(S(text))
+        if got is not None:
+            assert len(got.pin) == 32 and 1 <= got.port <= 65535 and got.scopes
+            assert not got.kids or got.scopes == ("watch",)
+        try:
+            host, port = sl.parse_address(text)
+            assert host and 1 <= port <= 65535 and "/" not in host and "@" not in host
+        except sl.LinkError as e:
+            assert e.code == sl.ADDRESS
+        return got
+
+    def make(rng: random.Random) -> bytes:
+        if rng.random() < 0.3:
+            return fz.mutate_text(rng, "https://nas.local:3676/").encode("utf-8", "surrogatepass")
+        return fz.json_body(rng, good)
+    fz.fuzz("server-link-kept", target, make, seeds=[json.dumps(good).encode(), b"10.0.0.1"])

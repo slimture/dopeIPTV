@@ -143,6 +143,11 @@ _LEFT_OUT = frozenset({
     # beside the settings no backup reads - and every device pairs again
     # after a move (the maintainer's decision 9).
     "nerd_server_id", "nerd_server_devices",
+    # The home server this computer paired with (core/server_link.py): its
+    # token is this computer's device's alone, the pin its pairing's - every
+    # device pairs again after a move (decision 9) - and what it serves is
+    # asked of it again.
+    "home_server", "home_server_token", "home_server_sources", "home_server_record",
     # Caches the app fills again by itself.
     "local_tmdb_posters", "local_tmdb_posters_v2", "local_tmdb_posters_v3",
     "music_art_v1",
@@ -552,6 +557,8 @@ LOGIN_SETTINGS = ("trakt_access_token", "trakt_refresh_token", "trakt_client_sec
                   # Schedules Direct's: the hash its API takes as the password.
                   "sd_password_sha1",
                   "nerd_mqtt_pass", "nerd_hooks_header",
+                  # This computer's token at the home server (core/server_link.py).
+                  "home_server_token",
                   # A webhook's address is itself what opens it (Home
                   # Assistant's /api/webhook/<id>).
                   "nerd_hooks_urls")
