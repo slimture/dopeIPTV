@@ -657,3 +657,34 @@ def test_the_page_has_its_pair_section_in_plain_words():
     text = html.decode()
     assert 'id="sPair" hidden' in text and 'id="pairCode"' in text
     assert "innerHTML" not in text and "script-src 'sha256-" in csp
+
+
+def test_a_kept_alive_connection_asks_nothing_once_the_api_stopped(served):
+    _home, api, _host, _s = served
+    token, _d = _pair(api)
+    client = Client(api, token)
+    conn = _Conn(api.port, client.ctx, client.name)
+    try:
+        conn.request("GET", "/api/v1/devices/self", headers={"Authorization": f"Bearer {token}"})
+        r = conn.getresponse()
+        assert r.status == 200
+        r.read()
+        api.stop()
+        conn.request("GET", "/api/v1/devices/self", headers={"Authorization": f"Bearer {token}"})
+        r = conn.getresponse()
+        assert r.status == 503 and r.getheader("Connection") == "close"
+    finally:
+        conn.close()
+
+
+def test_dopeiptvctl_s_command_as_this_copy_runs_it(monkeypatch):
+    import shutil
+    monkeypatch.delenv("APPIMAGE", raising=False)
+    monkeypatch.delenv("FLATPAK_ID", raising=False)
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    assert hs.ctl_command("pair new") == "dopeiptvctl pair new"
+    monkeypatch.setenv("APPIMAGE", "/home/me/dopeIPTV.AppImage")
+    assert hs.ctl_command("pair new") == '"/home/me/dopeIPTV.AppImage" --ctl pair new'
+    monkeypatch.delenv("APPIMAGE")
+    monkeypatch.setenv("FLATPAK_ID", "io.github.slimture.dopeIPTV")
+    assert hs.ctl_command("pair new") == "flatpak run io.github.slimture.dopeIPTV --ctl pair new"

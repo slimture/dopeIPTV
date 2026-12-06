@@ -664,7 +664,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         if self.close_connection:
             self.send_header("Connection", "close")
         self.end_headers()
-        if body:
+        if body and self.command != "HEAD":
             self.wfile.write(body)
 
     def _error(self, e: ApiError) -> None:
@@ -772,6 +772,10 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
     def _route(self, method: str) -> None:
         who = str(self.client_address[0])
         api = self.api
+        if not api.running:
+            # Stopped: a connection kept alive from before asks nothing more.
+            self.close_connection = True
+            raise ApiError(503, "unavailable", "the server's API has stopped")
         if len(self.path) > PATH_MAX + QUERY_MAX:
             raise ApiError(414, "bad_request", "the address is too long")
         size = sum(len(k) + len(v) for k, v in self.headers.items())

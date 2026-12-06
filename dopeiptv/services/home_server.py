@@ -385,8 +385,12 @@ def ctl_command(rest: str) -> str:
     """dopeiptvctl with *rest* (``pair new``), as this copy of the app runs
     it - the installed command, else the app's own with ``--ctl``: shown on
     the server's page, never run from it."""
+    import os
     import shutil
-    if shutil.which("dopeiptvctl"):
+    # An AppImage's or the Flatpak's own dopeiptvctl is no command of the
+    # computer's shell: the app's own with --ctl there.
+    if not os.environ.get("APPIMAGE") and not os.environ.get("FLATPAK_ID") \
+            and shutil.which("dopeiptvctl"):
         return f"dopeiptvctl {rest}"
     return launch_command().rsplit(" --server", 1)[0] + " --ctl " + rest
 

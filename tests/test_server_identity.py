@@ -322,3 +322,29 @@ def test_the_server_s_id_and_devices_are_never_synced_nor_in_a_backup():
         assert not backup.covered("main", key), key
         assert not sync.syncable(key), key
         assert key in sync.SETTINGS_DENY, key
+
+
+def test_a_cryptography_that_does_not_load_ends_the_api_never_the_server(tmp_path, monkeypatch):
+    """A broken install's Rust bindings raise pyo3's PanicException - a
+    BaseException - as it is imported: said as no package, nothing more."""
+    import builtins
+
+    class Panic(BaseException):
+        pass
+    real = builtins.__import__
+
+    def imp(name, *a, **k):
+        if name.startswith("cryptography"):
+            raise Panic("Python API call failed")
+        return real(name, *a, **k)
+    monkeypatch.setattr(builtins, "__import__", imp)
+    with pytest.raises(si.Unavailable):
+        si.load(SID, str(tmp_path / "tls"), NOW)
+
+    def interrupted(name, *a, **k):
+        if name.startswith("cryptography"):
+            raise KeyboardInterrupt
+        return real(name, *a, **k)
+    monkeypatch.setattr(builtins, "__import__", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        si.load(SID, str(tmp_path / "tls2"), NOW)
