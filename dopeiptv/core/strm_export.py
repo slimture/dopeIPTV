@@ -17,8 +17,11 @@ lists show is written - never a title of a hidden or locked category, one
 hidden by hand, or for adults unless server mode lets them out (server
 mode's own rule, services/share.kept_out). Nothing is written outside the
 folder: no link followed on the way down (each folder checked, every file
-opened with O_NOFOLLOW), a name that would leave it refused. A file there
-that the app did not write is left as it is (``skipped``).
+opened with O_NOFOLLOW), a name that would leave it refused; each file
+written beside its place and moved onto it, whole or not at all. A file
+there that the app did not write is left as it is (``skipped``) - whatever
+the manifest says of it: only a file that holds one of the app's addresses
+is written over or removed.
 
 What was written is kept in the folder's manifest (``MANIFEST``, per
 source: each file's title - a film's id, a series' episode's - and its
@@ -27,7 +30,7 @@ that is gone from the source's lists now is removed - and a folder it made
 that is empty then - never anything else, nor one another source's export
 there wrote too, nor a series whose episodes could not be read this time.
 A list that comes back empty changes nothing (a provider's hiccup, not
-every title gone).
+every title gone), and so does a listed series that says no episode.
 
 Films are written at once. Series go by the categories ticked, one series'
 episode list asked of the provider every ``SERIES_PAUSE_S`` - never two
@@ -44,9 +47,11 @@ No Qt; the window runs ``Export.run`` on a worker of its own, cancelable.
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
+import secrets
 import stat
 import threading
 import time
@@ -233,8 +238,11 @@ def episode_parts(series: dict, season: int, number: int) -> tuple[str, ...]:
 # -- the folder ------------------------------------------------------------------------------
 
 def _safe_part(part: str) -> bool:
-    return bool(part) and part not in (".", "..") and not any(c in part for c in "/\\\x00") \
-        and part == part.strip()
+    # No ":" either - Windows reads "C:x" as another drive's path and
+    # "a.strm:s" as a stream of a file - nor a control character: no name
+    # the export makes has one (core/recording.safe_filename).
+    return bool(part) and part not in (".", "..") and part == part.strip() \
+        and not any(c in '/\\:' or ord(c) < 32 or ord(c) == 127 for c in part)
 
 
 def _rel(parts: tuple[str, ...]) -> str:
@@ -463,10 +471,26 @@ class Folder:
         if folder is None or not _safe_part(parts[-1]):
             return False
         path = os.path.join(folder, parts[-1])
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            if not stat.S_ISREG(os.lstat(path).st_mode):
+                raise OSError(errno.EEXIST, "not a file of its own", path)
+        except FileNotFoundError:
+            pass
+        # Whole or not at all: written beside its place and moved onto it,
+        # so a media server reading the folder never finds half a file.
+        tmp = os.path.join(folder, f".dopeiptv-{secrets.token_hex(6)}.part")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
                      | getattr(os, "O_BINARY", 0), 0o644)
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(text)
+            os.replace(tmp, path)
+        except OSError:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
         return True
 
     def inside(self, parts: tuple[str, ...]) -> str | None:
@@ -582,18 +606,21 @@ class Export:
             for parts, (fid, _e) in k.films.items():
                 self._names.owner[parts] = ("m", fid) if pid == self.pid else ("o", pid)
             for sid, got in k.series.items():
+                if pid == self.pid and not sid:
+                    continue                # an older manifest's: the series read again takes it
                 for parts, (eid, _e) in got.items():
                     self._names.owner[parts] = ("e", sid, eid) if pid == self.pid else ("o", pid)
             if pid != self.pid:
                 self._others |= k.files()
         self._before = mine.files()
         self._made: set[Parts] = set()
+        self._films_current = False
         out = self.result = Result()
         try:
             if self.films:
                 self._films()
-                self._save()
             self._readdress()
+            self._save()
             self._series()
         except Cancelled:
             self._save()
@@ -608,8 +635,7 @@ class Export:
         not write."""
         out, text = self.result, address + "\n"
         there = self._folder.read_own(parts)
-        if there is not None and parts not in self._before and parts not in self._others \
-                and not _ours(there):
+        if there is not None and not self._mine_to_change(parts, there):
             out.skipped += 1                # a file the app did not write
             return False
         if there == text:
@@ -624,12 +650,27 @@ class Export:
         out.skipped += 1
         return False
 
+    def _mine_to_change(self, parts: Parts, there: str) -> bool:
+        """Whether file *parts*, holding *there*, is one the export may
+        write over or remove: one of the app's addresses, or an empty file
+        the manifest names. The manifest alone never says so - it lies in
+        the folder, and is read as from outside."""
+        if _ours(there):
+            return True
+        return not there.strip() and (parts in self._before or parts in self._others)
+
     def _remove(self, parts: Iterable[Parts]) -> None:
         """Files the export wrote that are no longer its titles - never one
-        another source's export wrote too."""
+        another source's export wrote too, nor one that holds something
+        else than an address of the app's."""
         for p in sorted(parts):
             self._names.release([p])
-            if p not in self._others and self._folder.remove_file(p):
+            if p in self._others:
+                continue
+            there = self._folder.read_own(p)
+            if there is not None and not self._mine_to_change(p, there):
+                continue
+            if self._folder.remove_file(p):
                 self.result.removed += 1
 
     def _films(self) -> None:
@@ -660,13 +701,21 @@ class Export:
             raise
         self._remove(set(mine.films) - set(got))
         mine.films = got
+        self._films_current = True
 
     def _readdress(self) -> None:
-        """Every series file kept given the current address, where the
-        address changed since (a new key, another server address)."""
+        """Every file kept given the current address, where the address
+        changed since (a new key, another server address): the series' and,
+        where they were not just written, the films'."""
         mine, stamp = self._mine, self.stamp
         if mine.stamp == stamp:
             return
+        if not self._films_current:
+            for i, (parts, (fid, ext)) in enumerate(mine.films.items()):
+                if i % 200 == 0:
+                    self._check()
+                if fid:
+                    self._put(parts, self.address("m", fid, ext, ""))
         for sid, got in mine.series.items():
             self._check()
             for parts, (eid, ext) in got.items():
@@ -734,9 +783,16 @@ class Export:
     def _one_series(self, sid: str, row: dict, info: Any) -> None:
         mine = self._mine
         before = mine.series.get(sid, {})
+        episodes = episodes_of(info)
+        if before and not episodes:
+            # A panel answers a hiccup with [] too: a series still listed
+            # that says no episode keeps its files, as one not read does.
+            log.info("strm: a series listed no episode - its files stay as they are")
+            self.result.failed_series += 1
+            return
         self._names.release(before)
         got: dict[Parts, tuple[str, str]] = {}
-        for season, number, ep in episodes_of(info):
+        for season, number, ep in episodes:
             eid, ext = str(ep["id"]), ext_of(ep)
             parts = self._names.claim(episode_parts(row, season, number), ("e", sid, eid))
             if parts is not None and self._put(parts, self.address("e", eid, ext, sid)):
@@ -744,6 +800,9 @@ class Export:
             elif parts is not None:
                 self._names.release([parts])
         self._remove(set(before) - set(got))
+        older = mine.series.get("") or {}
+        for parts in got:
+            older.pop(parts, None)          # an older manifest's file, the series' own now
         if got:
             mine.series[sid] = got
         else:
@@ -763,8 +822,6 @@ class Export:
 
     def _save(self) -> None:
         mine, out = self._mine, self.result
-        if not mine.series:
-            mine.stamp = self.stamp         # nothing kept with another address
         self._tidy()
         out.films = len(mine.films)
         out.episodes = sum(len(g) for g in mine.series.values())

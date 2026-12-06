@@ -932,11 +932,11 @@ def test_a_new_key_reaches_the_series_without_asking_the_provider_again(tmp_path
 
     def new(kind, ident, ext, sid):
         return vs.address(BASE, "n" * 32, "p1", kind, ident, ext, sid)
-    # Movies unticked: the films stay as they are - their address too.
+    # Movies unticked: the films stay as they are - but for their address,
+    # which would open nothing under a key no longer kept.
     got = se.Export(str(tmp_path), "p1", c, new, _keep, films=False).run()
     files = _files(tmp_path)
-    assert c.asked == [] and got.written == 5
-    assert all("n" * 32 in t for k, t in files.items() if k.startswith("Shows/"))
-    assert all(KEY in t for k, t in files.items() if k.startswith("Movies/"))
+    assert c.asked == [] and got.written == 8
+    assert all("n" * 32 in t for k, t in files.items() if k != se.MANIFEST)
     got = se.Export(str(tmp_path), "p1", c, new, _keep).run()
     assert all("n" * 32 in t for k, t in _files(tmp_path).items() if k != se.MANIFEST)
