@@ -3584,5 +3584,13 @@
   "speed_together": "Selama nonton bareng, kecepatan tetap normal agar semua tetap sinkron.",
   "sc_speed_slower": "Lebih lambat (kecepatan putar)",
   "sc_speed_faster": "Lebih cepat (kecepatan putar)",
-  "sc_speed_normal": "Kecepatan normal"
+  "sc_speed_normal": "Kecepatan normal",
+  "snap_save": "Simpan gambar",
+  "sc_snapshot": "Simpan gambar dari yang diputar",
+  "snap_saved": "Gambar disimpan",
+  "snap_saved_in": "Gambar disimpan di {folder}",
+  "snap_failed": "Gambar tidak dapat disimpan",
+  "snap_private_title": "Simpan gambar saat tontonan pribadi?",
+  "snap_private_body": "Kamu sedang menonton secara pribadi. Gambar disimpan di folder Gambar dan tetap ada setelah tontonan pribadi berakhir - tanpa judul di namanya.",
+  "snap_private_go": "Tetap simpan"
 }

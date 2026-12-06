@@ -41,6 +41,8 @@ ACTIONS: tuple[tuple[str, str, str], ...] = (
     ("speed_slower", "[", "sc_speed_slower"),
     ("speed_faster", "]", "sc_speed_faster"),
     ("speed_normal", "=", "sc_speed_normal"),
+    # A picture of what plays, saved (media/snapshot.py): mpv's own key.
+    ("snapshot", "S", "sc_snapshot"),
     ("epg_guide", "Ctrl+G", "sc_epg_guide"),
     # The Search page, across every source (it was the guide's search: the
     # id is kept, so a key of the user's for it carries over).

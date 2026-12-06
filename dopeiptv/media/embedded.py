@@ -33,6 +33,7 @@ from .popout_mirror import PopoutMirrorMixin
 from .rewind_bar import RewindBarMixin, live_button
 from .seek_slider import _SeekSlider, _format_time
 from .sleep_timer import SleepTimerMixin
+from .snapshot import SnapshotMixin
 from .speed import SpeedMixin
 # aspect_name and on_off stay importable from here, as the tests import them.
 from .stats_overlay import StatsOverlayMixin, _StatsLabel, aspect_name, on_off  # noqa: F401
@@ -452,7 +453,8 @@ def end_file_options(m, wait: float = FILE_END_WAIT) -> bool:
 class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                      AudioOnlyMixin, KeyWatchMixin, RewindBarMixin, DvrPlayerMixin,
                      PopoutMirrorMixin, PlayerOverlaysMixin, AudioEffectsMixin,
-                     SleepTimerMixin, SpeedMixin, StatsOverlayMixin, TracksMixin, QWidget):
+                     SleepTimerMixin, SpeedMixin, SnapshotMixin, StatsOverlayMixin, TracksMixin,
+                     QWidget):
     """Video pane with libmpv OpenGL rendering, control bar, and fullscreen overlay."""
 
     _info_loaded = pyqtSignal(str)
@@ -520,6 +522,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     # A stream's sound did not start through the night filter: it plays
     # without it now, and the window says so.
     night_mode_refused = pyqtSignal()
+    # (mpv's thread, or this one) A picture of what plays: its path, and
+    # whether it was saved (media/snapshot.py).
+    picture_taken = pyqtSignal(str, bool)
 
     OVERLAY_HIDE_MS = 3000
     VIDEO_BOX_HEIGHT = 260
@@ -573,6 +578,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # The window's "Find subtitles online…" (None: not offered), the
         # same way: the player shows the entry, the window knows the site.
         self.find_subtitles = None
+        # A picture of what plays, saved where the window says (snapshot).
+        self._snapshot_init()
         self._popout_bar_timer = QTimer(self)
         self._popout_bar_timer.setSingleShot(True)
         self._popout_bar_timer.setInterval(2500)
@@ -2555,10 +2562,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         """Fill *menu* with the full playback options, in groups by what they
         are about with a line between them: the sound (its track, delay,
         night mode, equaliser, visualiser), subtitles and text (teletext),
-        the picture (aspect, video), watching it elsewhere (the window's:
-        cast, multiview, Watch together), how it plays on (its speed where
-        one is offered, the sleep timer), the technical
-        (network buffer, stats, Nerd's stream analysis) - and Settings last.
+        the picture (aspect, video, a picture of it saved), watching it
+        elsewhere (the window's: cast, multiview, Watch together), how it
+        plays on (its speed where one is offered, the sleep timer), the
+        technical (network buffer, stats, Nerd's stream analysis) - and
+        Settings last.
         Shared by the options button and the video right-click menu, which
         puts Pause, Stop and full screen above it. *extras*: the window's
         own entries and Settings - left out by a menu that puts them at its
@@ -2695,6 +2703,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
              ((tr("option_tonemap_auto"), "auto"), ("Hable", "hable"),
               ("Mobius", "mobius"), ("Reinhard", "reinhard"),
               ("BT.2390", "bt.2390"), (tr("option_tonemap_clip"), "clip")))
+        # A picture of what plays, saved (never for sound alone).
+        self._picture_entry(menu)
 
 
         # -- elsewhere: the window's (casting, multiview, Watch together) ------

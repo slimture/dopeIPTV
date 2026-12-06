@@ -3584,5 +3584,13 @@
   "speed_together": "Khi xem cùng nhau, tốc độ luôn ở mức bình thường để mọi người cùng nhịp.",
   "sc_speed_slower": "Chậm hơn (tốc độ phát)",
   "sc_speed_faster": "Nhanh hơn (tốc độ phát)",
-  "sc_speed_normal": "Tốc độ bình thường"
+  "sc_speed_normal": "Tốc độ bình thường",
+  "snap_save": "Lưu ảnh",
+  "sc_snapshot": "Lưu ảnh nội dung đang phát",
+  "snap_saved": "Đã lưu ảnh",
+  "snap_saved_in": "Đã lưu ảnh vào {folder}",
+  "snap_failed": "Không lưu được ảnh",
+  "snap_private_title": "Lưu ảnh khi đang xem riêng tư?",
+  "snap_private_body": "Bạn đang xem riêng tư. Ảnh được lưu trong thư mục Ảnh và vẫn ở đó sau khi xem riêng tư kết thúc - tên tệp không có tiêu đề.",
+  "snap_private_go": "Vẫn lưu"
 }

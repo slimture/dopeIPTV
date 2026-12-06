@@ -3584,5 +3584,13 @@
   "speed_together": "Tijdens samen kijken blijft de snelheid normaal, zodat iedereen gelijk blijft lopen.",
   "sc_speed_slower": "Langzamer (afspeelsnelheid)",
   "sc_speed_faster": "Sneller (afspeelsnelheid)",
-  "sc_speed_normal": "Normale snelheid"
+  "sc_speed_normal": "Normale snelheid",
+  "snap_save": "Afbeelding opslaan",
+  "sc_snapshot": "Afbeelding opslaan van wat er speelt",
+  "snap_saved": "Afbeelding opgeslagen",
+  "snap_saved_in": "Afbeelding opgeslagen in {folder}",
+  "snap_failed": "De afbeelding kon niet worden opgeslagen",
+  "snap_private_title": "Afbeelding opslaan tijdens privé kijken?",
+  "snap_private_body": "Je kijkt privé. De afbeelding wordt opgeslagen in je map Afbeeldingen en blijft daar als privé kijken voorbij is - zonder de titel in de naam.",
+  "snap_private_go": "Toch opslaan"
 }

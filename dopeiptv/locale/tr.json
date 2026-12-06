@@ -3584,5 +3584,13 @@
   "speed_together": "Birlikte izlerken hız normal kalır; böylece herkes aynı yerde kalır.",
   "sc_speed_slower": "Daha yavaş (oynatma hızı)",
   "sc_speed_faster": "Daha hızlı (oynatma hızı)",
-  "sc_speed_normal": "Normal hız"
+  "sc_speed_normal": "Normal hız",
+  "snap_save": "Resim kaydet",
+  "sc_snapshot": "Oynatılanın resmini kaydet",
+  "snap_saved": "Resim kaydedildi",
+  "snap_saved_in": "Resim {folder} klasörüne kaydedildi",
+  "snap_failed": "Resim kaydedilemedi",
+  "snap_private_title": "Gizli izlemedeyken resim kaydedilsin mi?",
+  "snap_private_body": "Gizli izliyorsun. Resim Resimler klasörüne kaydedilir ve gizli izleme bittikten sonra da orada kalır - adında başlık olmadan.",
+  "snap_private_go": "Yine de kaydet"
 }

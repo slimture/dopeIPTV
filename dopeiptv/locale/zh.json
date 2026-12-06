@@ -3584,5 +3584,13 @@
   "speed_together": "一起看时播放速度保持正常，让大家保持同步。",
   "sc_speed_slower": "减慢（播放速度）",
   "sc_speed_faster": "加快（播放速度）",
-  "sc_speed_normal": "正常速度"
+  "sc_speed_normal": "正常速度",
+  "snap_save": "保存画面",
+  "sc_snapshot": "保存正在播放的画面",
+  "snap_saved": "画面已保存",
+  "snap_saved_in": "画面已保存到 {folder}",
+  "snap_failed": "无法保存画面",
+  "snap_private_title": "在隐私观看时保存画面？",
+  "snap_private_body": "你正在隐私观看。画面会保存到图片文件夹，隐私观看结束后仍会保留——文件名中不含标题。",
+  "snap_private_go": "仍然保存"
 }

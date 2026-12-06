@@ -3584,5 +3584,13 @@
   "speed_together": "Mnapotazama pamoja, kasi hubaki ya kawaida ili kila mtu aende sambamba.",
   "sc_speed_slower": "Polepole zaidi (kasi ya kucheza)",
   "sc_speed_faster": "Haraka zaidi (kasi ya kucheza)",
-  "sc_speed_normal": "Kasi ya kawaida"
+  "sc_speed_normal": "Kasi ya kawaida",
+  "snap_save": "Hifadhi picha",
+  "sc_snapshot": "Hifadhi picha ya kinachochezwa",
+  "snap_saved": "Picha imehifadhiwa",
+  "snap_saved_in": "Picha imehifadhiwa katika {folder}",
+  "snap_failed": "Picha haikuweza kuhifadhiwa",
+  "snap_private_title": "Uhifadhi picha ukiwa unatazama kwa faragha?",
+  "snap_private_body": "Unatazama kwa faragha. Picha huhifadhiwa kwenye folda yako ya Picha na hubaki hapo hata kutazama kwa faragha kukiisha - bila kichwa katika jina lake.",
+  "snap_private_go": "Hifadhi hata hivyo"
 }

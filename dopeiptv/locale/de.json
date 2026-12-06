@@ -3584,5 +3584,13 @@
   "speed_together": "Beim gemeinsamen Ansehen bleibt die Geschwindigkeit normal, damit alle gleichauf bleiben.",
   "sc_speed_slower": "Langsamer (Wiedergabegeschwindigkeit)",
   "sc_speed_faster": "Schneller (Wiedergabegeschwindigkeit)",
-  "sc_speed_normal": "Normale Geschwindigkeit"
+  "sc_speed_normal": "Normale Geschwindigkeit",
+  "snap_save": "Bild speichern",
+  "sc_snapshot": "Bild vom Laufenden speichern",
+  "snap_saved": "Bild gespeichert",
+  "snap_saved_in": "Bild gespeichert in {folder}",
+  "snap_failed": "Das Bild konnte nicht gespeichert werden",
+  "snap_private_title": "Bild beim privaten Ansehen speichern?",
+  "snap_private_body": "Du siehst privat. Das Bild wird in deinem Bilder-Ordner gespeichert und bleibt dort, auch wenn privates Ansehen endet - ohne den Titel im Namen.",
+  "snap_private_go": "Trotzdem speichern"
 }

@@ -3584,5 +3584,13 @@
   "speed_together": "Dok gledate zajedno, brzina ostaje normalna kako bi svi ostali usklađeni.",
   "sc_speed_slower": "Sporije (brzina reprodukcije)",
   "sc_speed_faster": "Brže (brzina reprodukcije)",
-  "sc_speed_normal": "Normalna brzina"
+  "sc_speed_normal": "Normalna brzina",
+  "snap_save": "Spremi sliku",
+  "sc_snapshot": "Spremi sliku onoga što se reproducira",
+  "snap_saved": "Slika spremljena",
+  "snap_saved_in": "Slika spremljena u {folder}",
+  "snap_failed": "Slika se nije mogla spremiti",
+  "snap_private_title": "Spremiti sliku tijekom privatnog gledanja?",
+  "snap_private_body": "Gledaš privatno. Slika se sprema u tvoju mapu Slike i ostaje ondje i nakon što privatno gledanje završi - bez naslova u nazivu.",
+  "snap_private_go": "Ipak spremi"
 }

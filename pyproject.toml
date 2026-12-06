@@ -162,6 +162,7 @@ files = [
     "dopeiptv/core/m3u_ids.py",
     "dopeiptv/core/night_mode.py",
     "dopeiptv/core/play_speed.py",
+    "dopeiptv/core/snapshot.py",
     "dopeiptv/core/rec_mp4.py",
     "dopeiptv/core/rec_view.py",
     "dopeiptv/core/downloads.py",

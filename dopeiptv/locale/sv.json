@@ -3584,5 +3584,13 @@
   "speed_together": "När ni tittar tillsammans är hastigheten normal, så att alla håller takten.",
   "sc_speed_slower": "Långsammare (uppspelningshastighet)",
   "sc_speed_faster": "Snabbare (uppspelningshastighet)",
-  "sc_speed_normal": "Normal hastighet"
+  "sc_speed_normal": "Normal hastighet",
+  "snap_save": "Spara en bild",
+  "sc_snapshot": "Spara en bild av det som spelas",
+  "snap_saved": "Bilden sparad",
+  "snap_saved_in": "Bilden sparad i {folder}",
+  "snap_failed": "Bilden kunde inte sparas",
+  "snap_private_title": "Spara en bild i privat läge?",
+  "snap_private_body": "Du tittar privat. Bilden sparas i din Bilder-mapp och ligger kvar där när privat läge är slut - utan titeln i namnet.",
+  "snap_private_go": "Spara ändå"
 }

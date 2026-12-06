@@ -3584,5 +3584,13 @@
   "speed_together": "Ao assistir junto, a velocidade fica normal para que todos continuem sincronizados.",
   "sc_speed_slower": "Mais devagar (velocidade de reprodução)",
   "sc_speed_faster": "Mais rápido (velocidade de reprodução)",
-  "sc_speed_normal": "Velocidade normal"
+  "sc_speed_normal": "Velocidade normal",
+  "snap_save": "Salvar uma imagem",
+  "sc_snapshot": "Salvar uma imagem do que está tocando",
+  "snap_saved": "Imagem salva",
+  "snap_saved_in": "Imagem salva em {folder}",
+  "snap_failed": "Não foi possível salvar a imagem",
+  "snap_private_title": "Salvar uma imagem no modo privado?",
+  "snap_private_body": "Você está no modo privado. A imagem é salva na sua pasta Imagens e continua lá depois que o modo privado termina - sem o título no nome.",
+  "snap_private_go": "Salvar mesmo assim"
 }

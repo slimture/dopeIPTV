@@ -3584,5 +3584,13 @@
   "speed_together": "Dok gledate zajedno, brzina ostaje normalna da bi svi ostali usklađeni.",
   "sc_speed_slower": "Sporije (brzina reprodukcije)",
   "sc_speed_faster": "Brže (brzina reprodukcije)",
-  "sc_speed_normal": "Normalna brzina"
+  "sc_speed_normal": "Normalna brzina",
+  "snap_save": "Sačuvaj sliku",
+  "sc_snapshot": "Sačuvaj sliku onoga što se pušta",
+  "snap_saved": "Slika sačuvana",
+  "snap_saved_in": "Slika sačuvana u {folder}",
+  "snap_failed": "Slika nije mogla da se sačuva",
+  "snap_private_title": "Sačuvati sliku tokom privatnog gledanja?",
+  "snap_private_body": "Gledaš privatno. Slika se čuva u tvojoj fascikli Slike i ostaje tamo i kad se privatno gledanje završi - bez naslova u imenu.",
+  "snap_private_go": "Ipak sačuvaj"
 }

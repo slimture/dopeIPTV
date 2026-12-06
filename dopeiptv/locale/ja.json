@@ -3584,5 +3584,13 @@
   "speed_together": "一緒に見る中は、全員がそろって見られるよう再生速度は標準のままです。",
   "sc_speed_slower": "遅く（再生速度）",
   "sc_speed_faster": "速く（再生速度）",
-  "sc_speed_normal": "標準の速度"
+  "sc_speed_normal": "標準の速度",
+  "snap_save": "画像を保存",
+  "sc_snapshot": "再生中の画面を画像で保存",
+  "snap_saved": "画像を保存しました",
+  "snap_saved_in": "画像を {folder} に保存しました",
+  "snap_failed": "画像を保存できませんでした",
+  "snap_private_title": "プライベート視聴中に画像を保存しますか？",
+  "snap_private_body": "プライベート視聴中です。画像はピクチャフォルダに保存され、プライベート視聴が終わった後も残ります（ファイル名にタイトルは入りません）。",
+  "snap_private_go": "保存する"
 }

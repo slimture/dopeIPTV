@@ -3584,5 +3584,13 @@
   "speed_together": "En Ver juntos la velocidad se queda en normal, para que todos vayan a la par.",
   "sc_speed_slower": "Más lento (velocidad de reproducción)",
   "sc_speed_faster": "Más rápido (velocidad de reproducción)",
-  "sc_speed_normal": "Velocidad normal"
+  "sc_speed_normal": "Velocidad normal",
+  "snap_save": "Guardar una imagen",
+  "sc_snapshot": "Guardar una imagen de lo que se reproduce",
+  "snap_saved": "Imagen guardada",
+  "snap_saved_in": "Imagen guardada en {folder}",
+  "snap_failed": "No se pudo guardar la imagen",
+  "snap_private_title": "¿Guardar una imagen durante la visualización privada?",
+  "snap_private_body": "Estás viendo en privado. La imagen se guarda en tu carpeta Imágenes y se queda allí cuando termina la visualización privada, sin el título en su nombre.",
+  "snap_private_go": "Guardar de todos modos"
 }

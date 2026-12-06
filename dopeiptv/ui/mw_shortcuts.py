@@ -219,6 +219,7 @@ class _ShortcutsMixin:
             "speed_slower": self._shortcut_speed_slower,
             "speed_faster": self._shortcut_speed_faster,
             "speed_normal": self._shortcut_speed_normal,
+            "snapshot": self._shortcut_snapshot,
             "epg_guide": self._shortcut_epg_guide,
             "epg_search": self._shortcut_search,
             "reminders": self._open_reminders,

@@ -3584,5 +3584,13 @@
   "speed_together": "Pendant Regarder ensemble, la vitesse reste normale pour que tout le monde reste synchronisé.",
   "sc_speed_slower": "Plus lent (vitesse de lecture)",
   "sc_speed_faster": "Plus rapide (vitesse de lecture)",
-  "sc_speed_normal": "Vitesse normale"
+  "sc_speed_normal": "Vitesse normale",
+  "snap_save": "Enregistrer une image",
+  "sc_snapshot": "Enregistrer une image de la lecture",
+  "snap_saved": "Image enregistrée",
+  "snap_saved_in": "Image enregistrée dans {folder}",
+  "snap_failed": "L'image n'a pas pu être enregistrée",
+  "snap_private_title": "Enregistrer une image pendant le visionnage privé ?",
+  "snap_private_body": "Tu regardes en privé. L'image est enregistrée dans ton dossier Images et y reste une fois le visionnage privé terminé - sans le titre dans son nom.",
+  "snap_private_go": "Enregistrer quand même"
 }
