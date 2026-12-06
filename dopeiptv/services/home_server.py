@@ -381,12 +381,26 @@ def terminal_command(flag: str) -> str:
     return launch_command().rsplit(" --server", 1)[0] + " " + flag
 
 
+#: What a container's runtime leaves at its root: Docker's, Podman's.
+CONTAINER_MARKS = ("/.dockerenv", "/run/.containerenv")
+
+
+def in_container() -> bool:
+    """Whether this copy runs in a container (Docker, Podman)."""
+    import os
+    return any(os.path.exists(p) for p in CONTAINER_MARKS)
+
+
 def ctl_command(rest: str) -> str:
     """dopeiptvctl with *rest* (``pair new``), as this copy of the app runs
-    it - the installed command, else the app's own with ``--ctl``: shown on
-    the server's page, never run from it."""
+    it - in a container ``docker exec dopeiptv dopeiptvctl`` (the image's
+    command, run from the computer it is on; docs/DOCKER.md names the
+    container so), else the installed command, else the app's own with
+    ``--ctl``: shown on the server's page, never run from it."""
     import os
     import shutil
+    if in_container():
+        return f"docker exec dopeiptv dopeiptvctl {rest}"
     # An AppImage's or the Flatpak's own dopeiptvctl is no command of the
     # computer's shell: the app's own with --ctl there.
     if not os.environ.get("APPIMAGE") and not os.environ.get("FLATPAK_ID") \
@@ -1230,21 +1244,21 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 self._json(404, {"error": "not found"})
 
         def _here(self) -> bool:
-            """Whether this request came from this computer itself: loopback,
-            or the very address it reached us at - nothing of it crossed the
-            network. Never one a proxy says it forwarded: behind a reverse
-            proxy on this computer every device on the network asks from
-            loopback, and the code would cross the network after all."""
+            """Whether this request came from this computer itself: loopback
+            alone (127.0.0.1, ::1) - never the computer's own address on the
+            network, which a rootless container's port forwarder or a NAT
+            can make every client look like, and never one a proxy says it
+            forwarded: behind a reverse proxy on this computer every device
+            on the network asks from loopback, and the code would cross the
+            network after all."""
             if home_gate.forwarded(self.headers):
                 return False
-            who = str(self.client_address[0])
-            own = _own(self)
-            return _loopback(who) or (bool(own) and _plain_address(who) == _plain_address(own))
+            return _loopback(str(self.client_address[0]))
 
         def _pair(self, method: str) -> None:
             """The page's Pair a device: a code for the API's pairing
             (services/server_api.py), made and shown only to the page
-            opened on this computer itself - the page is plain http, and a
+            opened on this computer itself by loopback - the page is plain http, and a
             code read on its way would let someone in between pair in the
             device's place (docs/design/server-api.md, 7.5). Elsewhere it
             says how: dopeiptvctl on this computer."""

@@ -678,6 +678,12 @@ def test_the_page_shows_a_code_only_on_this_computer(served, monkeypatch):
     status, state = _page(home, "GET")
     assert status == 200 and not state["here"] and "code" not in state, "never over the network"
     assert _page(home, "POST", {"scope": "watch"})[0] == 403
+    # The computer's own address on the network is not loopback either: a
+    # rootless container's port forwarder makes every client look like it.
+    monkeypatch.setattr(hs, "_own", lambda _h: "127.0.0.1")
+    status, state = _page(home, "GET")
+    assert not state["here"] and "code" not in state
+    assert _page(home, "POST", {"scope": "watch"})[0] == 403
     # The playlist's token never opens it.
     req = urllib.request.Request(f"http://127.0.0.1:{home.port}/api/pair",
                                  headers={"X-Dopeiptv-Token": TOKEN})
@@ -757,6 +763,7 @@ def test_a_kept_alive_connection_asks_nothing_once_the_api_stopped(served):
 
 def test_dopeiptvctl_s_command_as_this_copy_runs_it(monkeypatch):
     import shutil
+    monkeypatch.setattr(hs, "in_container", lambda: False)
     monkeypatch.delenv("APPIMAGE", raising=False)
     monkeypatch.delenv("FLATPAK_ID", raising=False)
     monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
@@ -797,3 +804,17 @@ def test_the_server_is_never_named_by_the_computer(served, monkeypatch):
     assert sa.server_name() == hdhr.FRIENDLY_NAME == "dopeIPTV"
     info = Client(api).call("GET", "/api/v1/info")[2]
     assert info["server"]["name"] == "dopeIPTV" and "anna" not in json.dumps(info)
+
+
+def test_in_a_container_the_page_names_dopeiptvctl_through_docker_exec(served, monkeypatch):
+    import os
+    home, _api, _host, _s = served
+    real = os.path.exists
+    monkeypatch.setattr(os.path, "exists", lambda p: p == "/run/.containerenv"
+                        or (p not in hs.CONTAINER_MARKS and real(p)))
+    assert hs.in_container()
+    assert hs.ctl_command("pair new") == "docker exec dopeiptv dopeiptvctl pair new"
+    monkeypatch.setattr(hs, "_loopback", lambda _w: False)
+    status, state = _page(home, "GET")
+    assert status == 200 and not state["here"] and "code" not in state
+    assert state["command"] == "docker exec dopeiptv dopeiptvctl pair new"

@@ -3620,5 +3620,5 @@
   "srv_pair_new": "Kod göster",
   "srv_pair_end": "Bitir",
   "srv_pair_left": "{time} geçerli",
-  "srv_pair_elsewhere": "Kod yalnızca bu sayfa sunucunun kendi bilgisayarında açıldığında gösterilir: bu sayfa şifresiz http'dir ve kodu yolda okuyan biri cihazın yerine eşleşebilir. O bilgisayarda şunu çalıştırın (Docker'da önüne docker exec dopeiptv ekleyin):"
+  "srv_pair_elsewhere": "Kod yalnızca bu sayfa sunucunun kendi bilgisayarında localhost (127.0.0.1) üzerinden açıldığında gösterilir: bu sayfa şifresiz http'dir ve kodu yolda okuyan biri cihazın yerine eşleşebilir. O bilgisayarda şunu çalıştırın:"
 }

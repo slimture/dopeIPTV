@@ -3620,5 +3620,5 @@
   "srv_pair_new": "显示代码",
   "srv_pair_end": "结束",
   "srv_pair_left": "剩余 {time}",
-  "srv_pair_elsewhere": "只有在服务器本机上打开此页面时才会显示代码：此页面是未加密的 http，途中读到代码的人可能会代替该设备完成配对。请在那台计算机上运行以下命令（在 Docker 中，前面加上 docker exec dopeiptv）："
+  "srv_pair_elsewhere": "只有在服务器本机上通过 localhost（127.0.0.1）打开此页面时才会显示代码：此页面是未加密的 http，途中读到代码的人可能会代替该设备完成配对。请在那台计算机上运行以下命令："
 }

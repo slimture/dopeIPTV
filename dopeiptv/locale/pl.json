@@ -3620,5 +3620,5 @@
   "srv_pair_new": "Pokaż kod",
   "srv_pair_end": "Zakończ",
   "srv_pair_left": "Ważny przez {time}",
-  "srv_pair_elsewhere": "Kod jest pokazywany tylko na tej stronie otwartej na komputerze samego serwera: ta strona to nieszyfrowane http, a ktoś, kto odczyta kod po drodze, mógłby sparować się zamiast urządzenia. Na tamtym komputerze uruchom to (w Dockerze poprzedź to docker exec dopeiptv):"
+  "srv_pair_elsewhere": "Kod jest pokazywany tylko na tej stronie otwartej przez localhost (127.0.0.1) na komputerze samego serwera: ta strona to nieszyfrowane http, a ktoś, kto odczyta kod po drodze, mógłby sparować się zamiast urządzenia. Na tamtym komputerze uruchom to:"
 }

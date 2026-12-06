@@ -3620,5 +3620,5 @@
   "srv_pair_new": "Onyesha msimbo",
   "srv_pair_end": "Maliza",
   "srv_pair_left": "Halali kwa {time}",
-  "srv_pair_elsewhere": "Msimbo huonyeshwa tu kwenye ukurasa huu ukifunguliwa kwenye kompyuta ya seva yenyewe: ukurasa huu ni http isiyosimbwa, na mtu atakayesoma msimbo njiani angeweza kuoanisha badala ya kifaa. Kwenye kompyuta hiyo, endesha hiki (kwenye Docker, weka docker exec dopeiptv mbele yake):"
+  "srv_pair_elsewhere": "Msimbo huonyeshwa tu kwenye ukurasa huu ukifunguliwa kupitia localhost (127.0.0.1) kwenye kompyuta ya seva yenyewe: ukurasa huu ni http isiyosimbwa, na mtu atakayesoma msimbo njiani angeweza kuoanisha badala ya kifaa. Kwenye kompyuta hiyo, endesha hiki:"
 }

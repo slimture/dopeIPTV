@@ -133,8 +133,11 @@ docker exec dopeiptv dopeiptvctl devices             # devices revoke <ID>
 docker exec dopeiptv dopeiptvctl status
 ```
 
-The code works once, for ten minutes; the server's page shows one only when
-it is opened on the server's own computer, never over the network. Its key
+The code works once, for ten minutes; the server's page shows one only to
+a request from loopback (127.0.0.1, ::1) that no proxy forwarded - never in
+a container, where every browser asks through Docker's own network or a
+port forwarder, so the page shows the `docker exec dopeiptv dopeiptvctl pair
+new` command there instead. Its key
 and certificate are in `/config/dopeiptv/server-tls/` and never in a backup:
 after a move without `/config` every device pairs again. Start with
 `--no-api` (after the image's name) to leave the port closed.

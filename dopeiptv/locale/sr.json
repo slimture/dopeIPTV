@@ -3620,5 +3620,5 @@
   "srv_pair_new": "Prikaži kod",
   "srv_pair_end": "Završi",
   "srv_pair_left": "Važi još {time}",
-  "srv_pair_elsewhere": "Kod se prikazuje samo na ovoj stranici otvorenoj na računaru samog servera: ova stranica je nešifrovani http, a neko ko bi usput pročitao kod mogao bi da se upari umesto uređaja. Na tom računaru pokrenite ovo (u Dockeru ispred stavite docker exec dopeiptv):"
+  "srv_pair_elsewhere": "Kod se prikazuje samo na ovoj stranici otvorenoj preko localhosta (127.0.0.1) na računaru samog servera: ova stranica je nešifrovani http, a neko ko bi usput pročitao kod mogao bi da se upari umesto uređaja. Na tom računaru pokrenite ovo:"
 }

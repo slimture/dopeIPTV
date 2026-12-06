@@ -3620,5 +3620,5 @@
   "srv_pair_new": "Visa en kod",
   "srv_pair_end": "Avsluta",
   "srv_pair_left": "Gäller i {time}",
-  "srv_pair_elsewhere": "En kod visas bara på den här sidan när den är öppnad på serverns egen dator: sidan är okrypterad http, och den som läser en kod på vägen skulle kunna para sig i enhetens ställe. Kör det här på den datorn (i Docker sätter du docker exec dopeiptv framför):"
+  "srv_pair_elsewhere": "En kod visas bara på den här sidan när den är öppnad via localhost (127.0.0.1) på serverns egen dator: sidan är okrypterad http, och den som läser en kod på vägen skulle kunna para sig i enhetens ställe. Kör det här på den datorn:"
 }

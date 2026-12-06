@@ -2103,7 +2103,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "srv_pair_new": {"en": "Show a code"},
     "srv_pair_end": {"en": "End it"},
     "srv_pair_left": {"en": "Valid for {time}"},
-    "srv_pair_elsewhere": {"en": "A code is shown only on this page opened on the server's own computer: this page is plain http, and a code read on its way would let someone else pair in the device's place. On that computer, run this (in Docker, put docker exec dopeiptv before it):"},
+    "srv_pair_elsewhere": {"en": "A code is shown only on this page opened by localhost (127.0.0.1) on the server's own computer: this page is plain http, and a code read on its way would let someone else pair in the device's place. On that computer, run this:"},
     "srv_minutes": {"en": "{n} min"},
     "srv_rec_by_app": {"en": "recorded by the app's window"},
     "nerd_card_failover": {"en": "Failover"},

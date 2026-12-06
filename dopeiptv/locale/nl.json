@@ -3620,5 +3620,5 @@
   "srv_pair_new": "Code tonen",
   "srv_pair_end": "Beëindigen",
   "srv_pair_left": "Geldig voor {time}",
-  "srv_pair_elsewhere": "Een code wordt alleen getoond als deze pagina op de computer van de server zelf is geopend: deze pagina is onversleuteld http, en wie een code onderweg leest, kan in plaats van het apparaat koppelen. Voer op die computer dit uit (zet in Docker docker exec dopeiptv ervoor):"
+  "srv_pair_elsewhere": "Een code wordt alleen getoond als deze pagina via localhost (127.0.0.1) op de computer van de server zelf is geopend: deze pagina is onversleuteld http, en wie een code onderweg leest, kan in plaats van het apparaat koppelen. Voer op die computer dit uit:"
 }

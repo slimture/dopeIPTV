@@ -3620,5 +3620,5 @@
   "srv_pair_new": "Mostra un codice",
   "srv_pair_end": "Termina",
   "srv_pair_left": "Valido per {time}",
-  "srv_pair_elsewhere": "Il codice viene mostrato solo su questa pagina aperta sul computer stesso del server: questa pagina è http non cifrato, e chi leggesse il codice lungo la strada potrebbe associarsi al posto del dispositivo. Su quel computer esegui questo (in Docker mettici davanti docker exec dopeiptv):"
+  "srv_pair_elsewhere": "Il codice viene mostrato solo su questa pagina aperta tramite localhost (127.0.0.1) sul computer stesso del server: questa pagina è http non cifrato, e chi leggesse il codice lungo la strada potrebbe associarsi al posto del dispositivo. Su quel computer esegui questo:"
 }
