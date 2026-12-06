@@ -709,6 +709,13 @@ def test_a_recorder_that_starts_goes_on_with_what_a_crashed_one_was_recording(ap
             app.processEvents()
             time.sleep(0.02)
         assert spawned == [(rc.SERVER, "News")]
+        # Its description says what happened - not that a window closed.
+        server.tick()
+        from dopeiptv.i18n import tr
+        said = server.read_info(job["path"])["description"]
+        assert "News 2100.ts" in said
+        assert said.startswith(tr("rec_crash_note", time="X", part="Y").split("X")[0])
+        assert said != tr("rec_carry_note", time="X", part="Y") and "unexpectedly" in said
         # Another recorder starting now: it is this one's, never twice.
         window = _manager(path, rc.WINDOW, spawned)
         theirs = next(j for j in window.jobs if j["id"] == "j1")

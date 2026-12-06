@@ -3317,6 +3317,7 @@
   "power_off_not_taken": "服务器未接手关机。dopeIPTV 保持打开。",
   "rec_carried_note": "应用窗口已于 {time} 关闭：dopeIPTV 的服务器（dopeiptv --server）将剩余部分录制为单独的录像。两段之间可能缺少几秒钟。",
   "rec_carry_note": "从 {time} 继续，即应用窗口停止录制之处；之前的部分是录像“{part}”。两段之间可能缺少几秒钟。",
+  "rec_crash_note": "从 {time} 继续，即 dopeIPTV 意外退出时录制中断之处；之前的部分是录像“{part}”。两段之间可能缺少几秒钟。",
   "nav_downloads": "已下载",
   "nav_status_downloads": "还有 {n} 个下载",
   "pill_downloaded": "已下载",

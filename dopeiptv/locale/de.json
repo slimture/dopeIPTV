@@ -3317,6 +3317,7 @@
   "power_off_not_taken": "Der Server hat das Ausschalten nicht übernommen. dopeIPTV bleibt geöffnet.",
   "rec_carried_note": "Das Fenster der App wurde um {time} geschlossen: Der Server von dopeIPTV (dopeiptv --server) nimmt den Rest auf, als eigene Aufnahme. Zwischen den beiden können einige Sekunden fehlen.",
   "rec_carry_note": "Geht ab {time} weiter, wo das Fenster der App aufgehört hat aufzunehmen; der Teil davor ist die Aufnahme „{part}“. Zwischen den beiden können einige Sekunden fehlen.",
+  "rec_crash_note": "Geht ab {time} weiter, wo die Aufnahme abbrach, als dopeIPTV unerwartet beendet wurde; der Teil davor ist die Aufnahme „{part}“. Zwischen den beiden können einige Sekunden fehlen.",
   "nav_downloads": "Heruntergeladen",
   "nav_status_downloads": "{n} Downloads ausstehend",
   "pill_downloaded": "Heruntergeladen",

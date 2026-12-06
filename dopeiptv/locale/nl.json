@@ -3317,6 +3317,7 @@
   "power_off_not_taken": "De server heeft het uitschakelen niet overgenomen. dopeIPTV blijft open.",
   "rec_carried_note": "Het venster van de app werd om {time} gesloten: de server van dopeIPTV (dopeiptv --server) neemt de rest op, als een eigen opname. Tussen de twee kunnen een paar seconden ontbreken.",
   "rec_carry_note": "Gaat verder vanaf {time}, waar het venster van de app stopte met opnemen; het deel ervoor is de opname ‘{part}’. Tussen de twee kunnen een paar seconden ontbreken.",
+  "rec_crash_note": "Gaat verder vanaf {time}, waar de opname werd afgebroken toen dopeIPTV onverwacht stopte; het deel ervoor is de opname ‘{part}’. Tussen de twee kunnen een paar seconden ontbreken.",
   "nav_downloads": "Gedownload",
   "nav_status_downloads": "{n} downloads te gaan",
   "pill_downloaded": "Gedownload",

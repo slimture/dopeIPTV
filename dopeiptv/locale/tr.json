@@ -3317,6 +3317,7 @@
   "power_off_not_taken": "Sunucu kapatma işini devralmadı. dopeIPTV açık kalıyor.",
   "rec_carried_note": "Uygulamanın penceresi kapandı (saat {time}): dopeIPTV'nin sunucusu (dopeiptv --server) geri kalanını ayrı bir kayıt olarak kaydediyor. İkisi arasında birkaç saniye eksik olabilir.",
   "rec_carry_note": "Saat {time} itibarıyla, uygulamanın penceresinin kaydı bıraktığı yerden devam eder; öncesindeki bölüm \"{part}\" kaydıdır. İkisi arasında birkaç saniye eksik olabilir.",
+  "rec_crash_note": "Saat {time} itibarıyla, dopeIPTV beklenmedik biçimde kapandığında kaydın kesildiği yerden devam eder; öncesindeki bölüm \"{part}\" kaydıdır. İkisi arasında birkaç saniye eksik olabilir.",
   "nav_downloads": "İndirilenler",
   "nav_status_downloads": "{n} indirme sırada",
   "pill_downloaded": "İndirildi",

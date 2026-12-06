@@ -3317,6 +3317,7 @@
   "power_off_not_taken": "El servidor no se hizo cargo del apagado. dopeIPTV sigue abierto.",
   "rec_carried_note": "La ventana de la app se cerró a las {time}: el servidor de dopeIPTV (dopeiptv --server) graba el resto, como una grabación aparte. Pueden faltar unos segundos entre las dos.",
   "rec_carry_note": "Continúa desde las {time}, donde la ventana de la app dejó de grabar; la parte anterior es la grabación «{part}». Pueden faltar unos segundos entre las dos.",
+  "rec_crash_note": "Continúa desde las {time}, donde la grabación se interrumpió cuando dopeIPTV se cerró inesperadamente; la parte anterior es la grabación «{part}». Pueden faltar unos segundos entre las dos.",
   "nav_downloads": "Descargas",
   "nav_status_downloads": "{n} descargas pendientes",
   "pill_downloaded": "Descargado",

@@ -3317,6 +3317,7 @@
   "power_off_not_taken": "Servern tog inte över avstängningen. dopeIPTV förblir öppet.",
   "rec_carried_note": "Appens fönster stängdes kl. {time}: dopeIPTV:s server (dopeiptv --server) spelar in resten, som en egen inspelning. Några sekunder mellan de två kan saknas.",
   "rec_carry_note": "Fortsätter från {time}, där appens fönster slutade spela in; delen före är inspelningen ”{part}”. Några sekunder mellan de två kan saknas.",
+  "rec_crash_note": "Fortsätter från {time}, där inspelningen avbröts när dopeIPTV avslutades oväntat; delen före är inspelningen ”{part}”. Några sekunder mellan de två kan saknas.",
   "nav_downloads": "Nedladdat",
   "nav_status_downloads": "{n} nedladdningar på väg",
   "pill_downloaded": "Nedladdad",

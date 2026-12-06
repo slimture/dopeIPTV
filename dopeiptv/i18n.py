@@ -451,6 +451,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "power_off_not_taken": {"en": "The server did not take over powering off. dopeIPTV stays open."},
     "rec_carried_note": {"en": "The app's window closed at {time}: dopeIPTV's server (dopeiptv --server) records the rest, as a recording of its own. A few seconds between the two may be missing."},
     "rec_carry_note": {"en": "Goes on from {time}, where the app's window stopped recording; the part before it is the recording \"{part}\". A few seconds between the two may be missing."},
+    "rec_crash_note": {"en": "Goes on from {time}, where recording stopped when dopeIPTV ended unexpectedly; the part before it is the recording \"{part}\". A few seconds between the two may be missing."},
     "notice_reading_source": {"en": "Reading {name}…"},
     "notice_reading_sources": {"en": "Reading your sources · {n}"},
     "notice_scanning_network": {"en": "Scanning the network…"},

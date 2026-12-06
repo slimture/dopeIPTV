@@ -3317,6 +3317,7 @@
   "power_off_not_taken": "Serwer nie przejął wyłączania komputera. dopeIPTV pozostaje otwarty.",
   "rec_carried_note": "Okno aplikacji zostało zamknięte o {time}: serwer dopeIPTV (dopeiptv --server) nagrywa resztę jako osobne nagranie. Między nimi może brakować kilku sekund.",
   "rec_carry_note": "Ciąg dalszy od {time}, gdzie okno aplikacji przestało nagrywać; wcześniejsza część to nagranie „{part}”. Między nimi może brakować kilku sekund.",
+  "rec_crash_note": "Ciąg dalszy od {time}, gdzie nagrywanie zostało przerwane, gdy dopeIPTV nieoczekiwanie zakończył działanie; wcześniejsza część to nagranie „{part}”. Między nimi może brakować kilku sekund.",
   "nav_downloads": "Pobrane",
   "nav_status_downloads": "W kolejce do pobrania: {n}",
   "pill_downloaded": "Pobrano",

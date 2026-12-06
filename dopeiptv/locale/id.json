@@ -3317,6 +3317,7 @@
   "power_off_not_taken": "Server tidak mengambil alih pematian komputer. dopeIPTV tetap terbuka.",
   "rec_carried_note": "Jendela aplikasi ditutup pukul {time}: server dopeIPTV (dopeiptv --server) merekam sisanya sebagai rekaman tersendiri. Beberapa detik di antara keduanya mungkin hilang.",
   "rec_carry_note": "Berlanjut dari pukul {time}, saat jendela aplikasi berhenti merekam; bagian sebelumnya adalah rekaman \"{part}\". Beberapa detik di antara keduanya mungkin hilang.",
+  "rec_crash_note": "Berlanjut dari pukul {time}, saat perekaman terputus ketika dopeIPTV berhenti secara tak terduga; bagian sebelumnya adalah rekaman \"{part}\". Beberapa detik di antara keduanya mungkin hilang.",
   "nav_downloads": "Diunduh",
   "nav_status_downloads": "{n} unduhan menunggu",
   "pill_downloaded": "Diunduh",

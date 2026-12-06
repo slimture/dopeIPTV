@@ -3317,6 +3317,7 @@
   "power_off_not_taken": "서버가 전원 끄기를 넘겨받지 않았습니다. dopeIPTV는 열린 상태로 유지됩니다.",
   "rec_carried_note": "앱 창이 {time}에 닫혔습니다. 나머지는 dopeIPTV 서버(dopeiptv --server)가 별도의 녹화로 녹화합니다. 두 녹화 사이에 몇 초가 빠졌을 수 있습니다.",
   "rec_carry_note": "{time}부터, 앱 창이 녹화를 멈춘 지점에서 이어집니다. 그 앞부분은 녹화 \"{part}\"입니다. 두 녹화 사이에 몇 초가 빠졌을 수 있습니다.",
+  "rec_crash_note": "{time}부터, dopeIPTV가 예기치 않게 종료되어 녹화가 끊긴 지점에서 이어집니다. 그 앞부분은 녹화 \"{part}\"입니다. 두 녹화 사이에 몇 초가 빠졌을 수 있습니다.",
   "nav_downloads": "다운로드됨",
   "nav_status_downloads": "남은 다운로드 {n}개",
   "pill_downloaded": "다운로드됨",

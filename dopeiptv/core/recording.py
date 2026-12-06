@@ -1033,7 +1033,10 @@ class RecordingManager(QObject):
                          for_log(j.get("title")))
                 continue
             at = min(max(float(c.beat), float(start)), float(stop))
-            j[self.CARRY] = {"at": at, "part": os.path.basename(str(c.info.get("path") or ""))[:255]}
+            # "cut": not handed over by a window that closed - its recorder
+            # ended unexpectedly (the part's description says which).
+            j[self.CARRY] = {"at": at, "cut": True,
+                             "part": os.path.basename(str(c.info.get("path") or ""))[:255]}
             j["path"], j["edited"] = "", now
             self.jobs.append(j)
             known.add(c.job)
@@ -2559,8 +2562,9 @@ class RecordingManager(QObject):
             part = str((j.get(self.CARRY) or {}).get("part") or "")
             part = "".join(c for c in os.path.basename(part.replace("\\", "/"))
                            if c >= " ")[:255]
-            self._note(str(j["path"]), self._words("rec_carry_note", time=_clock(at),
-                                                   part=part or "?"))
+            cut = (j.get(self.CARRY) or {}).get("cut") is True
+            self._note(str(j["path"]), self._words("rec_crash_note" if cut else "rec_carry_note",
+                                                   time=_clock(at), part=part or "?"))
 
     def _note(self, path: str, text: str) -> None:
         """*text* added to recording *path*'s description (its sidecar)."""

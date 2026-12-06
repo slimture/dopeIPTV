@@ -3317,6 +3317,7 @@
   "power_off_not_taken": "Server nije preuzeo isključivanje računara. dopeIPTV ostaje otvoren.",
   "rec_carried_note": "Prozor aplikacije je zatvoren u {time}: server dopeIPTV-a (dopeiptv --server) snima ostatak kao zaseban snimak. Između njih može nedostajati nekoliko sekundi.",
   "rec_carry_note": "Nastavlja se od {time}, gde je prozor aplikacije prestao da snima; deo pre toga je snimak „{part}“. Između njih može nedostajati nekoliko sekundi.",
+  "rec_crash_note": "Nastavlja se od {time}, gde je snimanje prekinuto kada se dopeIPTV neočekivano zatvorio; deo pre toga je snimak „{part}“. Između njih može nedostajati nekoliko sekundi.",
   "nav_downloads": "Preuzeto",
   "nav_status_downloads": "Na čekanju za preuzimanje: {n}",
   "pill_downloaded": "Preuzeto",

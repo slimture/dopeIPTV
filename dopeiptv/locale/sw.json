@@ -3317,6 +3317,7 @@
   "power_off_not_taken": "Seva haikuchukua jukumu la kuzima kompyuta. dopeIPTV inabaki wazi.",
   "rec_carried_note": "Dirisha la programu lilifungwa saa {time}: seva ya dopeIPTV (dopeiptv --server) inarekodi sehemu iliyobaki kama rekodi yake yenyewe. Huenda sekunde chache kati ya hizo mbili zikakosekana.",
   "rec_carry_note": "Inaendelea kuanzia {time}, pale dirisha la programu liliposimamisha kurekodi; sehemu ya kabla yake ni rekodi \"{part}\". Huenda sekunde chache kati ya hizo mbili zikakosekana.",
+  "rec_crash_note": "Inaendelea kuanzia {time}, pale kurekodi kulipokatika dopeIPTV ilipofungwa ghafla; sehemu ya kabla yake ni rekodi \"{part}\". Huenda sekunde chache kati ya hizo mbili zikakosekana.",
   "nav_downloads": "Vilivyopakuliwa",
   "nav_status_downloads": "Vipakuliwa {n} vinasubiri",
   "pill_downloaded": "Imepakuliwa",

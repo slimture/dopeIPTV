@@ -3317,6 +3317,7 @@
   "power_off_not_taken": "サーバーが電源オフを引き継ぎませんでした。dopeIPTV は開いたままです。",
   "rec_carried_note": "アプリのウィンドウは {time} に閉じられました。残りは dopeIPTV のサーバー (dopeiptv --server) が別の録画として録画します。2 つの間の数秒が欠けている場合があります。",
   "rec_carry_note": "{time} から、アプリのウィンドウが録画を止めたところの続きです。その前の部分は録画「{part}」です。2 つの間の数秒が欠けている場合があります。",
+  "rec_crash_note": "{time} から、dopeIPTV が予期せず終了して録画が途切れたところの続きです。その前の部分は録画「{part}」です。2 つの間の数秒が欠けている場合があります。",
   "nav_downloads": "ダウンロード済み",
   "nav_status_downloads": "残りのダウンロード {n} 件",
   "pill_downloaded": "ダウンロード済み",
