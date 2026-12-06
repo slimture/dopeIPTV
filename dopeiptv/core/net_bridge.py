@@ -1638,7 +1638,8 @@ class Bridge:
                 if isinstance(chosen, (bytes, bytearray)) and chosen:
                     base = bytes(chosen)
             try:
-                made = hls_rewrite.rewrite(base, lambda url: self._host_alias(alias, url))
+                made = hls_rewrite.rewrite(base, lambda url: self._host_alias(alias, url),
+                                           alias.scheme)
             except Exception as e:          # as it came: read as it always was
                 log.debug("net bridge: a playlist not rewritten (%s)", type(e).__name__)
                 made = None
@@ -1647,7 +1648,9 @@ class Bridge:
         return None if _picked(client, up, head, more, handed, close=True) else up
 
     def _redirected(self, alias: Alias, head: bytes) -> bytes:
-        """A redirect's absolute http(s) Location in the form the bridge
+        """A redirect's absolute http(s) Location - a scheme-relative one on
+        the scheme of the alias's real address, which the client would
+        resolve against the alias's plain http - in the form the bridge
         reads (_host_alias): the client follows it through the bridge, the
         bridge making that connection with its host's own trust."""
         line, sep, rest = head.partition(b"\r\n")
@@ -1658,9 +1661,8 @@ class Bridge:
         for raw in rest.split(b"\r\n"):
             name, colon, value = raw.partition(b":")
             if colon and name.strip().lower() == b"location":
-                target = value.strip().decode("latin-1")
-                new = (self._host_alias(alias, target) if target.isascii()
-                       and target[:8].lower().startswith(("http://", "https://")) else None)
+                target = hls_rewrite.absolute(value.strip().decode("latin-1"), alias.scheme)
+                new = self._host_alias(alias, target) if target else None
                 if new:
                     raw = b"Location: " + new.encode("ascii")
             out.append(raw)

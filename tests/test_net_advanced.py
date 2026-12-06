@@ -1278,6 +1278,43 @@ def test_a_pinned_streams_playlist_names_its_segments_in_full_and_they_are_read_
         bridge.close()
 
 
+def test_a_scheme_relative_address_takes_the_real_addresss_scheme(servers, tmp_path, at_home):
+    """A playlist or a redirect of an https stream naming "//host/x": the
+    client resolves it against the alias it reads (plain http) - plain http
+    to that host, the pin nowhere. The bridge puts it on the real
+    address's scheme instead (core/hls_rewrite.absolute's *scheme*)."""
+    home, source, _cert = _pinned_hls(servers, tmp_path)
+    home.base = f"//nas.example:{home.port}"
+    panel_cert = _make_cert(tmp_path, "nas.example", "r")
+    panel = servers(HlsOrigin, panel_cert, redirect=f"//nas.example:{home.port}/live/seg1.ts")
+    bridge = net_bridge.Bridge(net_route.route_for(source, on()))
+    panels = {**source, **cert_pin.pin_options("nas.example", panel.port, _fp(panel_cert))}
+    by_panel = net_bridge.Bridge(net_route.route_for(panels, on()))
+    try:
+        alias = bridge.alias(f"https://nas.example:{home.port}/live/list.m3u8", source)
+        head, body = _fetch(bridge, alias)
+        lines = [ln for ln in body.decode().splitlines() if ln and not ln.startswith("#")]
+        assert len(lines) == 3 and "nas.example" not in body.decode()
+        assert all(ln.startswith("http://") and urlsplit_host(ln).endswith(".stream.invalid")
+                   for ln in lines)
+        h, b = _fetch(bridge, lines[0])
+        assert b" 200 " in h.split(b"\r\n", 1)[0] and b == TS
+        assert home.segs() == ["/live/seg0.ts"] and set(home.sni) == {"nas.example"}
+        # A redirect's Location the same: on https, read by the bridge.
+        head, _b = _fetch(by_panel, by_panel.alias(
+            f"https://nas.example:{panel.port}/live/x.m3u8", panels))
+        assert head.startswith(b"HTTP/1.1 302")
+        where = next(ln.split(b":", 1)[1].strip().decode() for ln in head.split(b"\r\n")
+                     if ln.lower().startswith(b"location:"))
+        assert urlsplit_host(where).endswith(".stream.invalid") and where.endswith("/live/seg1.ts")
+        token = urlsplit_host(where).split(".", 1)[0]
+        made = by_panel._aliases[token]
+        assert (made.scheme, made.host, made.port) == ("https", "nas.example", home.port)
+    finally:
+        bridge.close()
+        by_panel.close()
+
+
 def test_someone_who_swaps_the_certificate_on_a_later_segment_is_refused_there(
         servers, tmp_path, at_home):
     """The list comes through the real server; every later connection gets

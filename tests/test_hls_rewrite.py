@@ -96,3 +96,22 @@ def test_read_as_ffmpeg_reads_it():
                  b'#EXTM3U\n#EXT-X-KEY:uri="https://cdn.example/k"\n',
                  b"#EXTM3U\n https://cdn.example/s.ts\n"):
         assert hls_rewrite.rewrite(body, _alias) is None, body
+
+
+def test_a_scheme_relative_address_on_the_real_addresss_scheme():
+    got: list[str] = []
+
+    def alias_of(url):
+        got.append(url)
+        return "http://T.stream.invalid/x"
+    body = b'#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="//keys.example/k"\n#EXTINF:4,\n//cdn.example/s.ts\n'
+    out = hls_rewrite.rewrite(body, alias_of, "https")
+    assert got == ["https://keys.example/k", "https://cdn.example/s.ts"]
+    assert out is not None and b"example" not in out
+    got.clear()
+    assert hls_rewrite.rewrite(body, alias_of, "http") is not None
+    assert got == ["http://keys.example/k", "http://cdn.example/s.ts"]
+    # Without the real address's scheme, or a path that is no host's: as it came.
+    assert hls_rewrite.rewrite(body, alias_of) is None
+    assert hls_rewrite.absolute("//cdn.example/s.ts", "ftp") is None
+    assert hls_rewrite.absolute("/cdn.example/s.ts", "https") is None

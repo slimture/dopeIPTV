@@ -908,7 +908,9 @@ to the app's bridge (`core/net_bridge.py`):
   itself (`Bridge._host_alias`, `core/hls_rewrite.py`, read as FFmpeg's
   HLS reader reads it: a line ends at a newline, a carriage return or a
   NUL and is cut at FFmpeg's 4095 bytes; a tag's `URI=` attribute quoted
-  or not, after a comma and blanks; no regular expression, at most
+  or not, after a comma and blanks; a scheme-relative `//host/...`, which
+  the client would resolve against the alias's plain http, on the real
+  address's scheme - in a redirect's `Location` too; no regular expression, at most
   `PICK_MAX` read, one alias per host and `HOSTS_MAX` hosts a stream): the
   bridge makes that connection, judged where it lands (`Policy`), with
   that host's own trust - the pin, the authorities as the player would

@@ -25,7 +25,9 @@ rewritten:
   value quoted (a backslash taking the next character as it is) or not
   (to the next comma or blank); the key ``URI=`` exactly is an address;
 - an address is absolute when it begins with http:// or https:// (in any
-  case).
+  case), or - scheme-relative - with "//", which FFmpeg resolves against
+  the alias it reads (plain http) and so is put on the scheme of the real
+  address (*scheme*): an https stream's "//cdn/x" is https://cdn/x.
 
 No regular expression; only a playlist (``#EXTM3U`` first) is read, a
 result past ``OUT_MAX`` is not made. What is not rewritten goes on as it
@@ -79,11 +81,14 @@ def lines(body: bytes) -> list[tuple[bytes, bytes]]:
 
 def absolute(value: str, scheme: str = "") -> str | None:
     """The whole address *value* stands for when it is an absolute http(s)
-    one written in ASCII, else None."""
+    one written in ASCII - a scheme-relative "//host/..." on *scheme*, the
+    real address's -, else None."""
     if not value.isascii():
         return None
     if value[:8].lower().startswith(_SCHEMES):
         return value
+    if value.startswith("//") and scheme in ("http", "https"):
+        return f"{scheme}:{value}"
     return None
 
 
@@ -153,9 +158,9 @@ def _line(text: str, swap: Callable[[str], str | None]) -> str | None:
 
 def rewrite(body: bytes, alias_of: Callable[[str], str | None],
             scheme: str = "") -> bytes | None:
-    """*body* - an HLS playlist - with each absolute http(s) address it
-    names (``absolute``) replaced by what *alias_of* gives for it (None:
-    left as it is). None when nothing changed, *body* is no playlist, or the
+    """*body* - an HLS playlist read from an address of *scheme* - with each
+    absolute http(s) address it names (``absolute``) replaced by what
+    *alias_of* gives for it (None: left as it is). None when nothing changed, *body* is no playlist, or the
     result would be larger than OUT_MAX. Every line kept where it is, with
     its own end; one longer than FFMPEG_LINE read, and written, as FFmpeg
     keeps it."""

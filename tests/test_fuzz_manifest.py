@@ -182,7 +182,7 @@ def test_fuzz_hls_rewrite():
         return "http://" + "t" * 48 + ".stream.invalid/x" if len(url) < 4096 else None
 
     def target(data):
-        out = hls_rewrite.rewrite(data, alias)
+        out = hls_rewrite.rewrite(data, alias, "https")
         if out is not None:
             assert isinstance(out, bytes) and out.count(b"\n") == data.count(b"\n")
             assert len(out) <= hls_rewrite.OUT_MAX
@@ -190,4 +190,4 @@ def test_fuzz_hls_rewrite():
 
     fz.fuzz("hls-rewrite", target, lambda rng: fz.mutate_bytes(rng, seed, tokens=(
         "URI=\"", "https://", "http://", "#EXTM3U", "\r\n", "\"", ",", ":", "\xef\xbb\xbf",
-        "HTTPS://", "#EXT-X-MAP:URI=\"")), seeds=(seed,))
+        "HTTPS://", "#EXT-X-MAP:URI=\"", "//", "\r", "\x00", ", URI=")), seeds=(seed,))
