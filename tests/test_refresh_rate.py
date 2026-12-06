@@ -268,3 +268,20 @@ def test_xrandr_is_asked_without_a_probe_and_never_under_a_wayland_session():
     assert run.calls == [["/usr/bin/xrandr", "--query", "--current"]]
     assert rr.why_not("linux", "xcb", {"XDG_SESSION_TYPE": "wayland"}, "/x") == rr.NOT_WAYLAND
     assert rr.why_not("linux", "xcb", {"XDG_SESSION_TYPE": "x11"}, "/x") == ""
+
+
+def test_the_pop_outs_full_screen_is_the_screen_switched():
+    from dopeiptv.ui import mw_refresh
+
+    def window(name, full=False):
+        screen = SimpleNamespace(name=lambda: name)
+        return SimpleNamespace(isFullScreen=lambda: full,
+                               windowHandle=lambda: SimpleNamespace(screen=lambda: screen))
+    w = SimpleNamespace(player=SimpleNamespace(window=lambda: window("HDMI-1")),
+                        _popout_win=window("DP-2", full=True))
+    screen_of = mw_refresh._RefreshMixin._refresh_screen
+    assert screen_of(w) == "DP-2"
+    w._popout_win = window("DP-2")                  # popped out, not full screen
+    assert screen_of(w) == "HDMI-1"
+    w._popout_win = None
+    assert screen_of(w) == "HDMI-1"

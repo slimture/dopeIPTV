@@ -121,8 +121,15 @@ class _RefreshMixin:
         return None, False
 
     def _refresh_screen(self) -> str:
+        """The screen the picture fills: the pop-out's while it is full
+        screen (the docked player stays in the main window), else the
+        player's own window's."""
         p = getattr(self, "player", None)
-        win = p.window() if p is not None else None
+        pop = getattr(self, "_popout_win", None)
+        if pop is not None and pop.isFullScreen():
+            win = pop
+        else:
+            win = p.window() if p is not None else None
         handle = win.windowHandle() if win is not None else None
         screen = handle.screen() if handle is not None else None
         return screen.name() if screen is not None else ""
