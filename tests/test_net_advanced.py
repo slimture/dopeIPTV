@@ -1425,6 +1425,39 @@ def test_a_redirects_address_is_read_by_the_bridge_too(servers, tmp_path, at_hom
         bridge.close()
 
 
+def test_another_host_is_foreign_however_deep_it_is_named(servers, tmp_path, at_home):
+    """A master playlist naming the stream's own server in full, its variant
+    naming another host: that host is as foreign as one the stream's own
+    playlist names - foreign against the stream's server, never against
+    the alias it was named through - and the stream's own server named by
+    the other host's playlist is its own again."""
+    other = servers(HlsOrigin, segments=1)
+    lst = servers(HlsOrigin, segments=1)
+    own = f"http://127.0.0.1:{lst.port}"
+    lst.base = f"http://127.0.0.1:{other.port}"     # another port: another server
+    bridge = net_bridge.Bridge(Route(), headers=(("Authorization", "Bearer s3cr3t"),
+                                                 ("Referer", "https://provider.example/")))
+    try:
+        # The stream's own list read through a host alias of its own server
+        # (as its master playlist names it in full) ...
+        root = bridge.alias(f"{own}/live/master.m3u8")
+        parent = bridge._aliases[urlsplit_host(root).split(".", 1)[0]]
+        via = bridge._host_alias(parent, f"{own}/live/list.m3u8")
+        _h, body = _fetch(bridge, via)
+        seg = next(ln for ln in body.decode().splitlines() if ln.endswith("seg0.ts"))
+        _fetch(bridge, seg)
+        assert lst.requests[0]["headers"].get("authorization") == "Bearer s3cr3t"
+        got = other.requests[0]["headers"]
+        assert "authorization" not in got and got.get("referer") == "https://provider.example/"
+        # ... and its own server named again by the other host's list: its own.
+        far = bridge._aliases[urlsplit_host(seg).split(".", 1)[0]]
+        assert far.foreign and far.home == ("127.0.0.1", lst.port)
+        again = bridge._host_alias(far, f"http://u:p@127.0.0.1:{lst.port}/x.ts")
+        assert not bridge._aliases[urlsplit_host(again).split(".", 1)[0]].foreign
+    finally:
+        bridge.close()
+
+
 def test_the_sources_own_headers_go_to_its_own_server_alone(servers, tmp_path, at_home):
     """What may hold a token (Authorization, a provider's own header) goes
     with a request to the stream's own server; to another host the bridge

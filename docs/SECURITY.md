@@ -915,8 +915,9 @@ to the app's bridge (`core/net_bridge.py`):
   bridge makes that connection, judged where it lands (`Policy`), with
   that host's own trust - the pin, the authorities as the player would
   check them, or unchecked where the player would not check either; to
-  another host than the stream's own only the source's headers that open
-  nothing (`SAFE_HEADERS`). And it fails closed: a bridge handed to a
+  another host than the stream's own - however deep a playlist names it,
+  through another host's alias or the stream's own (`Alias.home`) - only
+  the source's headers that open nothing (`SAFE_HEADERS`). And it fails closed: a bridge handed to a
   program that checks no certificate itself - the recorder's ffmpeg, a
   cast's converter, server mode's copy (`hand_over`, `guard_for`'s
   *sealed*) - refuses a tunnel to any https host whose certificate is to

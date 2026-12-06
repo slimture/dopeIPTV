@@ -450,6 +450,9 @@ class Alias:
     #: and whether the host is another than that stream's own server.
     root: str = field(default="", repr=False)
     foreign: bool = False
+    #: A host's alias: the host and port of the stream's own server - what
+    #: every alias made from it is foreign against, however deep.
+    home: tuple[str, int] | None = field(default=None, repr=False)
 
     @property
     def path(self) -> str:
@@ -1261,10 +1264,13 @@ class Bridge:
                                   secrets.token_hex(24), trust, pin)
             except (ValueError, UnicodeError):
                 return None
-            home = (parent.host, parent.port) if not parent.root else None
-            made = replace(made, whole=True, source=parent.source, root=root,
-                           foreign=parent.foreign or (home is not None
-                                                      and (host, port) != home))
+            # Foreign against the stream's own server, never against the
+            # alias it was named through: B named by a playlist read
+            # through A's host alias is as foreign as B named by A's own,
+            # and A named by B's is A's own again.
+            home = parent.home if parent.root else (parent.host, parent.port)
+            made = replace(made, whole=True, source=parent.source, root=root, home=home,
+                           foreign=home is None or (host, port) != home)
             self._keep(made)
             token = made.token
             with self._lock:
