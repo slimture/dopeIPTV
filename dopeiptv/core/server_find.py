@@ -3,13 +3,14 @@ section 7.6's UDP question. No Qt.
 
 A client asks, as the HDHomeRun search server mode answers on UDP 65001 is
 asked, with one datagram to the broadcast address on UDP ``PORT`` (3676,
-the API's own number)::
+the API's own number), padded to ``DATAGRAM_MAX`` (``QUESTION``)::
 
-    {"dopeiptv": "discover", "v": 1}
+    {"dopeiptv": "discover", "v": 1, "pad": "      …"}
 
-and a server whose API runs answers, to a home address alone and at most a
+and a server whose API runs answers, to a home address alone, at most a
 few times a second (``Responder``: ``RATE`` per address, ``TOTAL_RATE`` for
-every address together)::
+every address together) and never with more bytes than the question had -
+a forged sender's address gets no larger answer than it sent - ::
 
     {"dopeiptv": "server", "v": 1, "id": "<server id>", "name": "dopeIPTV", "api": 3676}
 
@@ -44,7 +45,18 @@ from .log import log
 PORT = 3676
 #: A question or an answer is never larger than this.
 DATAGRAM_MAX = 512
-QUESTION = json.dumps({"dopeiptv": "discover", "v": 1}, separators=(",", ":")).encode("ascii")
+
+
+def _question() -> bytes:
+    """The question, padded to DATAGRAM_MAX: the answer is never larger."""
+    head = json.dumps({"dopeiptv": "discover", "v": 1, "pad": ""},
+                      separators=(",", ":")).encode("ascii")
+    pad = DATAGRAM_MAX - len(head)
+    return json.dumps({"dopeiptv": "discover", "v": 1, "pad": " " * pad},
+                      separators=(",", ":")).encode("ascii")
+
+
+QUESTION = _question()
 #: How long a search reads answers, and how many servers it keeps.
 WAIT_S = 1.5
 FOUND_MAX = 32
@@ -145,8 +157,11 @@ class Responder:
         """Listen; False - said in the log - when the port is held."""
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
-            if sys.platform != "win32":
-                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            # The port is this server's alone (core/exclusive_bind.py's way):
+            # no SO_REUSEADDR, and on Windows SO_EXCLUSIVEADDRUSE.
+            excl = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+            if sys.platform == "win32" and excl is not None:
+                s.setsockopt(socket.SOL_SOCKET, excl, 1)
             s.bind((self.host, self.port))
             s.settimeout(0.5)
         except OSError as e:
@@ -182,7 +197,8 @@ class Responder:
 
     def one(self, s: Any, data: bytes, ip: str, port: int) -> bool:
         """One datagram from *ip*: answered when it is the question from a
-        home address within the budgets. Whether it was."""
+        home address within the budgets, and the answer no larger than it.
+        Whether it was."""
         if not self._allowed(ip) or not is_question(data):
             return False
         if not self._rate.allow(ip):
@@ -190,7 +206,10 @@ class Responder:
         got = self._who()
         if got is None:
             return False
-        s.sendto(answer(*got), (ip, port))
+        reply = answer(*got)
+        if len(reply) > len(data):
+            return False                # an unpadded question gets no larger answer
+        s.sendto(reply, (ip, port))
         return True
 
     def stop(self) -> None:

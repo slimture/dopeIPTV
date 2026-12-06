@@ -19,7 +19,9 @@ unless ``nohup`` has it ignored) stops it: every recording ends with what it hol
 viewer is let go, every provider connection closed, the buffers wiped.
 
 ``--port N`` listens on N this time (the setting stays); ``--no-discovery``
-leaves UDP 65001 alone (another tuner emulator on the computer has it).
+leaves UDP 65001 alone (another tuner emulator on the computer has it) and
+UDP 3676 too - the API's answer to a search of the home network
+(core/server_find.py; services/server_api.start_api's *discovery*).
 Its API for paired devices (services/server_api.py: https on port 3676,
 ``nerd_server_api_port``) starts beside the tuner unless ``--no-api`` says
 not to, or it is a ``--standby`` on this computer alone; dopeiptvctl on this
@@ -574,7 +576,7 @@ def main(argv: list[str] | None = None) -> int:
     if "--no-api" not in argv and not standby:
         # Its API for paired devices, beside the tuner (services/server_api.py).
         from .services.server_api import start_api
-        server.api = start_api(server, settings, host._lock)
+        server.api = start_api(server, settings, host._lock, discovery=not no_udp)
     if sys.stdout.isatty():
         sys.stdout.write(f"dopeIPTV server: {base}/ - a browser there is allowed with: "
                          f"{ctl_command('page')}\n")

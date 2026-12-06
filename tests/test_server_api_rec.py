@@ -371,3 +371,46 @@ def test_an_answer_s_name_is_plain():
     got = server_find.read_answer(data, "10.0.0.2")
     assert got is not None and "\x1b" not in got.name and "‮" not in got.name
     assert len(got.name) <= server_find.NAME_MAX
+
+
+def test_an_unpadded_question_gets_no_larger_answer_and_the_port_is_its_own():
+    sent = []
+
+    class Sock:
+        def sendto(self, data, where):
+            sent.append(data)
+
+    r = server_find.Responder(lambda: ("a" * 32, "dopeIPTV", 3676), port=0)
+    assert len(server_find.QUESTION) == server_find.DATAGRAM_MAX
+    assert server_find.is_question(server_find.QUESTION)
+    assert not r.one(Sock(), b'{"dopeiptv":"discover","v":1}', "192.168.1.5", 5)
+    assert r.one(Sock(), server_find.QUESTION, "192.168.1.6", 5)
+    assert sent and len(sent[0]) <= len(server_find.QUESTION)
+    first = server_find.Responder(lambda: None, port=0)
+    assert first.start()
+    try:
+        second = server_find.Responder(lambda: None, port=first.port)
+        assert not second.start(), "no second socket on its port"
+    finally:
+        first.stop()
+
+
+def test_no_discovery_keeps_the_search_s_port_closed(served, tmp_path, monkeypatch):
+    """start_api's *discovery*: --no-discovery (headless.py) passes False;
+    None follows server mode's own discovery - its HDHomeRun answer's port."""
+    home, api, _host, settings = served
+    asked = []
+    monkeypatch.setattr(sa, "start_finder", lambda a, port=None: asked.append(a) or None)
+    for discovery, port, want in ((False, 65001, 0), (None, 0, 0), (None, 65001, 1),
+                                  (True, 0, 1)):
+        home.discovery_port = port
+        got = sa.start_api(home, settings, port=0, folder=str(tmp_path / f"tls{len(asked)}"),
+                           discovery=discovery)
+        assert got is not None
+        got.stop()
+        assert len(asked) == want, (discovery, port)
+        asked.clear()
+    import inspect
+
+    from dopeiptv import headless
+    assert "discovery=not no_udp" in inspect.getsource(headless.main)

@@ -1189,11 +1189,14 @@ def api_port(settings: Any) -> int:
 
 
 def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = None,
-              folder: str | None = None) -> ApiServer | None:
+              folder: str | None = None, discovery: bool | None = None) -> ApiServer | None:
     """The API of *home* started on its host's *settings* (read and written
     under *lock*), bound where *home* binds. None - said in the log, the
     tuner and the rest going on - when it cannot: no cryptography package,
-    its folder or key not to be had, its port taken."""
+    its folder or key not to be had, its port taken. *discovery*: whether
+    it answers a search of the home network (core/server_find.py) -
+    ``--no-discovery`` says not; None follows server mode's own discovery
+    (its HDHomeRun answer: none when its port is 0)."""
     lock = lock if lock is not None else threading.RLock()
     try:
         with lock:
@@ -1203,7 +1206,9 @@ def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = Non
         api = ApiServer(home, sd.DeviceStore(settings, lock), sid, where, port=at,
                         bind=getattr(home, "bind", "0.0.0.0"))
         api.start()
-        api.finder = start_finder(api)
+        if discovery is None:
+            discovery = bool(getattr(home, "discovery_port", 0))
+        api.finder = start_finder(api) if discovery else None
         return api
     except server_identity.Unavailable as e:
         log.warning("server: its API is off - %s; the tuner and the page go on", e)
