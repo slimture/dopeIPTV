@@ -34,13 +34,15 @@ from __future__ import annotations
 
 from PyQt6 import sip
 from PyQt6.QtCore import QPoint, Qt, QTimer
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import QMenu
 
 from ..i18n import tr
 from ..providers import radio_browser as rb
 from .list_mirror import ListMirror
 from .list_place import PlaceCard, line_of
 from .media_cards import MARK_FAV
-from .mw_radio import CATEGORIES, FAVS, GROUP_KINDS, SEARCH, station_sub
+from .mw_radio import CATEGORIES, FAVS, GROUP_KINDS, PODCAST_KINDS, PODCASTS, SEARCH, station_sub
 from .radio_place import RadioPlace, flag_path, station_line
 
 #: Stations as tiles or rows ("wide" / "list"), remembered.
@@ -125,11 +127,23 @@ class _PlaceRadioMixin:
         self._place_look_adopt(place)
         place.back_requested.connect(self._rap_back)
         place.layout_changed.connect(self._rap_layout_picked)
+        more = QMenu(place.more)
+        more.aboutToShow.connect(lambda m=more: (m.clear(), self._podcast_more_menu(m)))
+        place.more.setMenu(more)
+        self._rap_icons()
         self._rap_mirror = ListMirror(self, place, self._rap_card_of, self._place_radio_active,
                                       self._rap_context, self._rap_after)
         self._mid_stack.currentChanged.connect(self._rap_stack_changed)
         self._list_stack.addWidget(place)
         return place
+
+    def _rap_icons(self) -> None:
+        from .series_page import drawn_icon
+        from .theme import P
+        place = self._rap_page
+        if place is not None:
+            dpr = place.devicePixelRatioF() or 1.0
+            place.more.setIcon(QIcon(drawn_icon("more", 15, P["text2"], False, dpr)))
 
     # -- what the cards are of --------------------------------------------------------------
 
@@ -139,6 +153,10 @@ class _PlaceRadioMixin:
     def _rap_groups(self) -> bool:
         """A list of countries, languages or genres (none open)."""
         return self._rap_cat() in GROUP_KINDS and self._radio_group is None
+
+    def _rap_episodes(self) -> bool:
+        """A podcast's episodes (ui/mw_podcasts.py): rows, never tiles."""
+        return self._rap_cat() == PODCASTS and self._podcast_open is not None
 
     def _rap_context(self) -> tuple:
         return (self._rap_cat(), self._radio_group, self.search.text().strip())
@@ -150,7 +168,7 @@ class _PlaceRadioMixin:
                          title=str(it.get("name") or ""), data=it, fit=True)
 
     def _rap_layout(self) -> tuple[str, str]:
-        if self._rap_groups():
+        if self._rap_groups() or self._rap_episodes():
             return "list", "wide"
         v = str(self.settings.value(VIEW_KEY, "list") or "list")
         return (v if v in VIEWS else "list"), "wide"
@@ -173,6 +191,11 @@ class _PlaceRadioMixin:
         it = card.data if isinstance(card.data, dict) else {}
         card.title = str(it.get("name") or card.title)
         card.fit = True
+        if it.get("_kind") in PODCAST_KINDS:
+            card.image = str(it.get("stream_icon") or "")
+            card.line = line_of([str(it.get("_sub") or "")])
+            card.marks = ()
+            return
         if it.get("_kind") == "radiogroup":
             kind, value = (list(it.get("_group") or []) + ["", ""])[:2]
             card.image = flag_path(value) if kind == rb.COUNTRY else ""
@@ -199,6 +222,8 @@ class _PlaceRadioMixin:
             return ""
         if self._rap_groups():
             return tr(GROUP_COUNT.get(self._rap_cat(), "count_stations"), n=n)
+        if self._rap_cat() == PODCASTS:
+            return tr("count_episodes" if self._rap_episodes() else "podcast_n", n=n)
         return tr("count_stations", n=n)
 
     def _rap_head(self) -> None:
@@ -207,10 +232,13 @@ class _PlaceRadioMixin:
             return
         h = place.header
         grp = self._radio_group
-        h.set_title(grp[2] if grp else self._rap_list_name())
+        opened = self._podcast_open if self._rap_episodes() else None
+        h.set_title(grp[2] if grp else str(opened.get("name") or "") if opened
+                    else self._rap_list_name())
         h.set_count(self._rap_count())
-        place.set_back(tr("fp_back_to", name=self._rap_list_name()) if grp else None)
-        stations = not self._rap_groups()
+        place.set_back(tr("fp_back_to", name=self._rap_list_name()) if grp or opened else None)
+        place.show_tool(place.more, self._rap_cat() == PODCASTS)
+        stations = not self._rap_groups() and not self._rap_episodes()
         place.show_layout_switch(stations, self._rap_layout()[0] if stations else "")
         mirror = self._rap_mirror
         if mirror is not None and place.filter.text() != self.search.text():
@@ -233,6 +261,10 @@ class _PlaceRadioMixin:
             return tr("tmdb_no_results") if text else tr("radio_favs_empty")
         if cat == SEARCH and self._radio_group is None:
             return tr("radio_search_hint") if len(text) < 2 else tr("radio_search_none")
+        if cat == PODCASTS:
+            if self._podcast_open is not None:
+                return tr("tmdb_no_results") if text else tr("podcast_no_episodes")
+            return tr("podcast_none_yet") if len(text) < 2 else tr("podcast_search_none")
         return tr("tmdb_no_results") if text else tr("radio_none")
 
     def _rap_layout_picked(self, key: str) -> None:
@@ -253,7 +285,8 @@ class _PlaceRadioMixin:
     def _rap_fav_cards(self) -> list[PlaceCard]:
         """The favourite stations as small cards - over a list of stations
         other than My stations itself, while nothing is typed."""
-        if self._rap_cat() == FAVS or self._rap_groups() or self.search.text().strip():
+        if (self._rap_cat() in (FAVS, PODCASTS) or self._rap_groups()
+                or self.search.text().strip()):
             return []
         if getattr(self, "_offline", lambda: False)():
             return []                   # offline mode: none of them plays
@@ -315,7 +348,8 @@ class _PlaceRadioMixin:
     def _rap_back(self) -> None:
         """Back, the mouse's back button, Backspace: out of a country,
         language or genre to their list."""
-        if self.mode == "radio" and self._radio_group is not None:
+        if self.mode == "radio" and (self._radio_group is not None
+                                     or self._podcast_open is not None):
             self._radio_up()
 
     # -- what plays ---------------------------------------------------------------------------
@@ -358,6 +392,7 @@ class _PlaceRadioMixin:
             return
         place.restyle()
         place.retranslate()
+        self._rap_icons()
         if self._place_radio_active():
             self._rap_head()
             self._rap_favs_refresh()

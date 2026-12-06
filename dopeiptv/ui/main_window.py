@@ -132,6 +132,7 @@ from .mw_start_channel import _StartChannelMixin
 from .mw_hwdec_hint import _HwdecHintMixin
 from .mw_subtitles import _SubtitlesMixin
 from .mw_updates import _UpdatesMixin
+from .mw_podcasts import _PodcastsMixin
 from .mw_radio import _RadioMixin
 from .mw_webstreams import _WebStreamsMixin
 from .mw_tv import _TvMixin
@@ -178,7 +179,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _RefreshMixin, _DisplayFpsMixin, _PaletteMixin,
                  _OnboardingMixin, _SortMixin,
                  _ListsMixin,
-                 _LocalFilesMixin, _PlaceLocalMixin, _LocalWatchMixin, _RadioMixin, _WebStreamsMixin,
+                 _LocalFilesMixin, _PlaceLocalMixin, _LocalWatchMixin, _RadioMixin, _PodcastsMixin,
+                 _WebStreamsMixin,
                  _QueueMixin,
                  _PlaceRecMixin, _PlaceRadioMixin, _DownloadsMixin, _OfflineMixin,
                  _PopoutMixin, _MultiviewMixin, _PlacesMixin, _PlaceLookMixin, _PopularMixin,
@@ -709,7 +711,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             timeshift = bool(play_it) and self._timeshift_days(play_it) > 0
         except Exception:
             timeshift = False
-        pausable = (self._playing_group in ("vod", "episode", "rec")
+        pausable = (self._playing_group in ("vod", "episode", "rec", "podcast")
                     or getattr(self, "_playing_catchup", False)
                     or (self._playing_group == "live" and timeshift))
         if not pausable:
@@ -2298,6 +2300,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
     def _save_resume_position(self) -> None:
         """Remember how far into the current title the user got, so it can be
         resumed later. Positions near the very start or end are dropped."""
+        # A podcast episode keeps its place in the podcasts' own store.
+        self._podcast_save_position()
         if not (self.player and self.player.current_url and self._playing_key
                 and self._playing_group in ("vod", "episode", "rec",
                                             "local")):
@@ -2737,6 +2741,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                      len(getattr(self, "_track_queue", []) or []),
                      getattr(self, "_track_index", -1))
             return
+        if last and last.get("kind") == "podcast":
+            # An episode played to its end: played (mw_podcasts).
+            self._podcast_ended()
+            return
         if last and last.get("kind") == "recording":
             # A recording played to its end: where it stopped dropped, and
             # Watched on its card.
@@ -2975,7 +2983,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                                "episode": "episode",
                                "recording": "rec",
                                "local": "local", "radio": "radio",
-                               "web": "web"}.get(kind)
+                               "podcast": "podcast", "web": "web"}.get(kind)
 
     def _play_tell(self, title: str, key, kind: str, item, restart: bool) -> None:
         """Every place that marks what plays is told, the pane follows it, and
@@ -3060,7 +3068,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.player.show()
         self.player.set_overlay_info(self._shown_title(title, kind, item))
         # A radio station is music too: the visualiser and equaliser.
-        self._apply_audio_visuals(url, audio=kind == "radio")
+        self._apply_audio_visuals(url, audio=kind in ("radio", "podcast"))
         # Music bookkeeping - the detail panel and the play queue. Only with
         # a player (_start_playback's embedded branch calls this step): once
         # written there as a top-level "if kind == local", it closed that
@@ -3113,7 +3121,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Nerd headers only on the source's own server. A radio station
         # is no source's either: none of the source's headers go to it,
         # and where it is decides its way out (core/net_bridge.py).
-        outside = kind == "radio" or (not own_buffer and self._from_outside(url))
+        outside = kind in ("radio", "podcast") or (not own_buffer and self._from_outside(url))
         self.player.refusal = ""
         if not catchup:
             self._loop_arm(kind, item)
@@ -3377,12 +3385,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self.player.current_url = None
         # A station or a web page is no source's: nothing to diagnose or
         # fail over to, just why it did not play.
-        if (lp or {}).get("kind") in ("radio", "web"):
+        if (lp or {}).get("kind") in ("radio", "web", "podcast"):
             self._events_failed()
             self._discord_stopped()
-            self._show_stream_error(tr("radio_play_failed")
-                                    if lp.get("kind") == "radio"
-                                    else tr("web_play_failed"))
+            self._show_stream_error({"radio": tr("radio_play_failed"),
+                                     "podcast": tr("podcast_play_failed")}.get(
+                                         lp.get("kind"), tr("web_play_failed")))
             return
         # The reconnects are spent: for stream health, it did not play.
         self._health_failed(msg)
@@ -3511,7 +3519,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
 
     #: What plays from a source - a station, a web page, a file or a
     #: recording is none's, and has nothing to let play unchecked.
-    _TLS_NO_SOURCE = frozenset({"radio", "web", "local", "recording"})
+    _TLS_NO_SOURCE = frozenset({"radio", "web", "local", "recording", "podcast"})
 
     def _tls_offer(self, lp: dict | None) -> None:
         """A stream of the source in use whose certificate did not check out

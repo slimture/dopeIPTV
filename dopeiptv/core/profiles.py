@@ -114,6 +114,9 @@ OWN_KEYS = frozenset({
     "rec_watched",
     # Multiview's saved sets (core/mv_layout.py): each person's channels.
     "mv_sets",
+    # The podcasts each person follows and how far each episode got
+    # (core/podcasts.py).
+    "podcast_subscriptions", "podcast_state",
     # What the places show (core/places.py): the sidebar's entries hidden or
     # folded, the rows over the lists, Just the list.
     "places_hidden", "places_folded", "just_the_list",

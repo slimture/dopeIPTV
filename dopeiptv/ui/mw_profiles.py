@@ -82,7 +82,7 @@ def adult_ids(cats: Any, overrides: Any, mode: str) -> AdultIds:
 
 #: What a kids profile never sees or plays: files on this computer and the
 #: recordings - nothing says what they are - and addresses opened by hand.
-KIDS_NEVER = frozenset(("local", "recording", "rec", "web"))
+KIDS_NEVER = frozenset(("local", "recording", "rec", "web", "podcast"))
 #: A radio station's tags that keep it from a kids profile.
 _ADULT_TAGS = frozenset(("adult", "erotic", "erotica", "sex", "sexy", "xxx", "porn", "18+"))
 
@@ -423,6 +423,8 @@ class _ProfilesMixin:
         s = self._own(self.settings)
         self.radio_favs = FavoriteStore(s, "radio_favorites", id_key="stationuuid")
         self.web_favs = FavoriteStore(s, "web_favorites", id_key="url")
+        # The podcasts are each profile's own too (mw_podcasts): read again.
+        self._podcast_profile_changed()
 
     def _build_profile_accounts(self) -> None:
         """The profile's Trakt and Simkl accounts, watched marks and Watch

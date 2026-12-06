@@ -94,6 +94,8 @@ dopeiptv/
     opensubtitles.py   OpenSubtitles.com REST client (search, download, hash)
     radio_browser.py   Internet radio from radio-browser.info: servers from
                        its DNS round robin, falling back between them
+    podcasts.py        Apple's podcast search and a podcast's RSS feed, read as
+                       hostile XML, bounded
     chromecast.py      ChromecastManager (devices by address too)
     dlna.py            DLNA / UPnP TVs: SSDP discovery, SOAP control, file share
     casting.py         CastHub - Chromecast, DLNA and Kodi behind one object
@@ -195,6 +197,7 @@ dopeiptv/
     together.py        Watch together: the room code, sealed messages, keeping
                        in step, the relay at dopeiptv.org
     discord_rpc.py     Discord status over Discord's local IPC
+    podcasts.py        The podcasts followed and each episode's place
     privacy.py         Private viewing; Clear recent history by time range;
                        the demo's playbacks kept nowhere
     wakelock.py        Screensaver/suspend inhibitor (DBus + caffeinate)
@@ -637,6 +640,8 @@ dopeiptv/
     mw_place_radio.py  The Radio place where the list was: Back, header, My
                        stations, the stations as rows or tiles, the countries
     radio_place.py     The Radio place itself, dressed as it paints
+    mw_podcasts.py     Podcasts, a list of the Radio place: search, subscribe,
+                       episodes, played as music from where they got to
     mw_webstreams.py   Open address, YouTube/Twitch through yt-dlp, saved
                        addresses
     mw_tv.py           TV mode: on/off, its keys and inputs, the picture with

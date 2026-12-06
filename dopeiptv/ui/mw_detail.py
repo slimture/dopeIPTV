@@ -83,7 +83,7 @@ class _DetailMixin:
             # make what you are listening to disappear.
             lp = getattr(self, "_last_playback", None) or {}
             playing = lp.get("item")
-            if playing and (lp.get("kind") == "radio" or (
+            if playing and (lp.get("kind") in ("radio", "podcast") or (
                     lp.get("kind") == "local"
                     and str(lp.get("url") or "").lower().endswith(
                         getattr(self, "AUDIO_EXTS", ())))):
@@ -144,7 +144,7 @@ class _DetailMixin:
         self._detail_frame(form, name)
         self._load_detail_poster(it, form == "media", media_kind)
 
-        if it.get("_kind") in ("radio", "radiogroup", "web"):
+        if it.get("_kind") in ("radio", "radiogroup", "web", "podcast", "podcast_ep"):
             # A station (what is on, where from, what it plays), a country
             # or a genre, a web stream: no guide, no TMDB (mw_radio).
             self._radio_show_detail(it)
@@ -189,7 +189,8 @@ class _DetailMixin:
     def _detail_form(self, it: dict, media_kind, snap_kind, ckind) -> str:
         """Which form the column takes for *it*: "media" (a film, a series,
         an episode, a local film), "channel" (a live channel), "plain"."""
-        if it.get("_kind") in ("radio", "radiogroup", "web") or self._detail_is_music(it):
+        if it.get("_kind") in ("radio", "radiogroup", "web", "podcast", "podcast_ep") \
+                or self._detail_is_music(it):
             return "plain"
         if self.mode == "rec":
             return "plain"

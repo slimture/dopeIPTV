@@ -32,6 +32,9 @@ from ..i18n import tr
 from ..providers import radio_browser as rb
 
 FAVS, SEARCH = "__favs__", "__search__"
+#: Podcasts, a list of Radio's own (ui/mw_podcasts.py), and its rows' kinds.
+PODCASTS = "__podcasts__"
+PODCAST_KINDS = ("podcast", "podcast_ep")
 #: The sidebar's rows, in order: (label key, category data).
 CATEGORIES = (("radio_cat_favorites", FAVS),
               ("radio_cat_top_voted", rb.TOP_VOTED),
@@ -39,7 +42,8 @@ CATEGORIES = (("radio_cat_favorites", FAVS),
               ("radio_cat_search", SEARCH),
               ("radio_cat_countries", rb.COUNTRY),
               ("radio_cat_languages", rb.LANGUAGE),
-              ("radio_cat_genres", rb.TAG))
+              ("radio_cat_genres", rb.TAG),
+              ("radio_cat_podcasts", PODCASTS))
 GROUP_KINDS = (rb.COUNTRY, rb.LANGUAGE, rb.TAG)
 #: How often the ICY title of the station on is read.
 ICY_POLL_MS = 5000
@@ -91,7 +95,10 @@ class _RadioMixin:
 
     def _load_radio_categories(self) -> None:
         self.cat_list.blockSignals(True)
+        kids = getattr(self, "_profile_kids", lambda: False)()
         for key, data in CATEGORIES:
+            if data == PODCASTS and kids:
+                continue            # a kids profile plays no podcast (mw_profiles.KIDS_NEVER)
             it = QListWidgetItem(tr(key))
             it.setData(Qt.ItemDataRole.UserRole, data)
             self.cat_list.addItem(it)
@@ -123,6 +130,11 @@ class _RadioMixin:
             self.all_items = []
             self._apply_filter()
             return
+        if cat == PODCASTS:
+            self._radio_group = None
+            self._podcast_load(restoring)
+            return
+        self._podcast_open = None
         if cat in GROUP_KINDS:
             grp = self._radio_group
             if restoring and grp and grp[0] == cat:
@@ -213,6 +225,8 @@ class _RadioMixin:
     def _radio_search_hook(self) -> bool:
         """The search box under Radio's Search asks the whole directory, not
         the list on screen. True when it took the search."""
+        if self.mode == "radio" and self._current_cat == PODCASTS:
+            return self._podcast_search_hook()
         if (self.mode != "radio" or self._current_cat != SEARCH
                 or self._radio_group is not None):
             return False
@@ -239,6 +253,8 @@ class _RadioMixin:
                           self._radio_gen)
 
     def _radio_up(self) -> None:
+        if self._podcast_up():
+            return
         grp, self._radio_group = self._radio_group, None
         self.back_btn.hide()
         if grp is None:
@@ -253,6 +269,9 @@ class _RadioMixin:
 
     def _radio_activate(self, it: dict, player=None, external: bool = False) -> None:
         """A row in Radio (or a station from Favourites or History) chosen."""
+        if it.get("_kind") in PODCAST_KINDS:
+            self._podcast_activate(it, player, external)
+            return
         if it.get("_kind") == "radiogroup":
             kind, value = (list(it.get("_group") or []) + ["", ""])[:2]
             if kind in GROUP_KINDS and value:
@@ -362,6 +381,9 @@ class _RadioMixin:
     def _radio_show_detail(self, it: dict) -> None:
         """The detail panel for a station: its name, what is on (while it
         plays), where it is from and what it plays."""
+        if it.get("_kind") in PODCAST_KINDS:
+            self._podcast_show_detail(it)
+            return
         import html
         lp = getattr(self, "_last_playback", None) or {}
         playing = lp.get("kind") == "radio" and lp.get("key") == it.get("_key")
@@ -415,6 +437,10 @@ class _RadioMixin:
     def _radio_context_menu(self, pos, it: dict, at=None) -> None:
         """A station's menu, or a country's - at the list's *pos*, or at the
         screen's point *at* (a card of the Radio place)."""
+        if it.get("_kind") in PODCAST_KINDS:
+            self._podcast_context_menu(
+                it, at if at is not None else self.listw.viewport().mapToGlobal(pos))
+            return
         m = QMenu(self)
         if it.get("_kind") == "radiogroup":
             m.addAction(tr("ctx_open"), partial(self._radio_activate, it))

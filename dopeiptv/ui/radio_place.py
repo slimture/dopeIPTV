@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PyQt6.QtWidgets import QToolButton
+
 from ..i18n import tr
 from .list_place import ListPlace, PlaceCardView
 from .media_cards import CardRow
@@ -67,6 +69,13 @@ class RadioPlace(ListPlace):
         self.retranslate()
         self.restyle()
 
+    def _make_tools(self):
+        # Podcasts' ⋯: add one by its address; subscribe, read it again
+        # (its menu the window's, mw_podcasts); shown under Podcasts alone.
+        self.more = self.tool_button("RadioMore")
+        self.more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        return (self.more,)
+
     def _make_rows(self, loader) -> None:
         self.favs = CardRow(tr("radio_cat_favorites"), loader, picture="poster")
         self.add_row(self.favs)
@@ -75,3 +84,5 @@ class RadioPlace(ListPlace):
         self.setAccessibleName(tr("nav_radio"))
         super().retranslate()
         self.favs.set_title(tr("radio_cat_favorites"))
+        self.more.setToolTip(tr("sp_more"))
+        self.more.setAccessibleName(tr("sp_more"))

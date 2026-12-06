@@ -18,7 +18,7 @@ from ..core import source_load
 from ..core.profiles import adult_category
 from ..core.workers import run_async
 from ..i18n import tr
-from .mw_radio import SEARCH
+from .mw_radio import PODCASTS, SEARCH
 from .widgets import plain_text
 
 
@@ -39,6 +39,9 @@ class _SearchMixin:
             key = "local_search_placeholder"
         elif mode == "radio" and getattr(self, "_current_cat", None) == SEARCH:
             key = "radio_search_placeholder"
+        elif (mode == "radio" and getattr(self, "_current_cat", None) == PODCASTS
+              and getattr(self, "_podcast_open", None) is None):
+            key = "podcast_search_placeholder"
         else:
             key = "list_filter_placeholder"
         self.search.setPlaceholderText(tr(key))
