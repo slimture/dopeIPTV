@@ -183,8 +183,15 @@ def test_the_added_guide_sits_beside_the_sources_own():
     g._download_own = lambda: gzip.compress(own)
     by_id, _n, _m = epg.parse_xmltv_full(g._download(), 30000)
     assert set(by_id) == {"a.se", sd.channel_id("1").lower()}
-    # Its own failing: the added alone; the added failing: its own alone.
+    # Its own failing is a failure (the copy on disk stays, below); a source
+    # with no guide of its own has the added alone; the added failing: its own.
+    asked = []
+    g.extra = lambda _p: asked.append(1) or added
     g._download_own = lambda: (_ for _ in ()).throw(RuntimeError("down"))
+    with pytest.raises(RuntimeError, match="down"):
+        g._download()
+    assert asked == []                          # nor are they asked for a guide not kept
+    g._download_own = lambda: (_ for _ in ()).throw(epg.NoGuideSource("none"))
     assert g._download() == added
     g2 = epg.XmltvGuide(Client(), None, extra=lambda _p: (_ for _ in ()).throw(sd.SdError("x")))
     g2._download_own = lambda: own
@@ -340,3 +347,34 @@ def test_a_moment_out_of_range_is_left_out_not_a_failed_guide():
     assert [a.start for a in airs] == [NOW + 18 * 3600 - NOW % 86400]
     xml = sd.to_xmltv([sd.Station("1", "A")], {"1": airs}, {"P": sd.Program("m", "T")})
     assert b"<title>T</title>" in xml
+
+
+def test_the_sources_own_guide_failing_leaves_the_copy_of_both_on_disk(tmp_path):
+    """A provider's guide that does not answer once must not leave the
+    source's own channels without a guide: the merged copy from the last
+    good read stays until a read of both works again."""
+    own = (b'<?xml version="1.0"?><tv><channel id="a.se"><display-name>A</display-name></channel>'
+           b'<programme channel="a.se" start="20270115180000 +0000" stop="20270115190000 +0000">'
+           b"<title>Own</title></programme></tv>")
+    added = sd.to_xmltv([sd.Station("1", "B")], {"1": [sd.Airing("P1", NOW, 3600)]},
+                        {"P1": sd.Program("m", "Added")})
+
+    class Client:
+        epg_url = ""
+
+        def _ensure(self):
+            pass
+    path = tmp_path / "guide.xml"
+    g = epg.XmltvGuide(Client(), "https://guide.invalid/x.xml", cache_path=str(path),
+                       extra=lambda _p: added)
+    g._download_own = lambda: own
+    assert g.refresh_file() > 0
+    kept = path.read_bytes()
+    text = gzip.decompress(kept) if kept[:2] == b"\x1f\x8b" else kept
+    assert b"Own" in text and b"Added" in text
+    g._download_own = lambda: (_ for _ in ()).throw(RuntimeError("the provider is down"))
+    with pytest.raises(RuntimeError):
+        g.refresh_file()
+    assert path.read_bytes() == kept
+    by_id, _n, _m = epg.parse_xmltv_full(text, 30000)
+    assert set(by_id) == {"a.se", sd.channel_id("1").lower()}

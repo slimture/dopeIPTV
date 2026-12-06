@@ -1017,8 +1017,12 @@ class XmltvGuide:
 
     def _download(self) -> bytes:
         """The source's guide - and the one added to it (``extra``) beside
-        it as one guide. One of the two failing leaves the other; both
-        failing is a failure."""
+        it as one guide. The added one failing leaves the source's own. The
+        source's own failing is a failure, whatever the added one says: the
+        copy on disk - both guides, from the last good read - then stays,
+        where the added guide alone in its place would take the guide from
+        every channel of the source's own until the next refresh. A source
+        with no guide of its own (NoGuideSource) has the added one alone."""
         if self.extra is None or self.live_unloaded():
             return self._download_own()
         own: bytes | None = None
@@ -1027,8 +1031,6 @@ class XmltvGuide:
             own = self._download_own()
         except NoGuideSource:
             pass
-        except Exception as e:
-            log.info("EPG: the source's own guide failed (%s); the one added still read", e)
         try:
             added = self.extra(self.progress_cb)
         except Exception as e:
