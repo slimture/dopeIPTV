@@ -60,11 +60,9 @@ from .num import digits, number
 SETTING = "rec_comskip"
 #: The folder in the app's cache.
 FOLDER = "comskip"
-#: What comskip is told: write the EDL and its frames' list, nothing else
-#: worth keeping (its other outputs are off by default).
-INI = ("[Main Settings]\nverbose=0\n[Output Control]\noutput_default=1\noutput_edl=1\n"
-       "output_chapters=0\noutput_srt=0\noutput_smi=0\noutput_timing=0\noutput_tuning=0\n"
-       "output_training=0\noutput_debugwindow=0\n")
+#: What comskip is told: write the EDL and its frames' list (its other
+#: outputs are off by default; its detection as comskip's own defaults).
+INI = "[Main Settings]\nverbose=0\n[Output Control]\noutput_default=1\noutput_edl=1\n"
 #: comskip's output read no further than this.
 OUTPUT_MAX = 256 * 1024
 LINES_MAX = 2000
