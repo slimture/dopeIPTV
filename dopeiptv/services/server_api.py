@@ -89,6 +89,7 @@ from ..core import server_devices as sd
 from ..core import server_pair as sp
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
 from ..core.log import log, register_secrets
+from . import server_events
 
 DEFAULT_PORT = 3676
 K_API_PORT = "nerd_server_api_port"
@@ -300,6 +301,9 @@ class ApiServer:
         self._said_lock = threading.Lock()
         self.started = 0.0
         self.name = server_name()
+        #: The event stream's (step 6): what happens, told to the devices
+        #: that follow it (services/server_events.py).
+        self.events = server_events.EventHub(look=self._look_jobs)
 
     # -- on and off ------------------------------------------------------------------------
     @property
@@ -318,12 +322,17 @@ class ApiServer:
         self.started = time.monotonic()
         self._thread = threading.Thread(target=httpd.serve_forever, name="server-api", daemon=True)
         self._thread.start()
+        self.home.restream.on_event = self.events.from_restream
         self._write_local()
         log.info("server: its API on port %d (https, key %s)", self.port, ident.pin_text)
 
     def stop(self) -> None:
         httpd, self._httpd = self._httpd, None
         self.pairing.end()
+        self.events.close()
+        restream = getattr(self.home, "restream", None)
+        if restream is not None and restream.on_event == self.events.from_restream:
+            restream.on_event = None
         if httpd is not None:
             httpd.shutdown()
             httpd.server_close()
@@ -471,6 +480,7 @@ class ApiServer:
         p_s = sp.server_proof(offer.k_server, ident.pin, self.pairing.sid, n_d, n_s, dev.id)
         log.info("server: a device paired - %s (%s, %s%s)", dev.name, dev.kind,
                  ", ".join(dev.scopes), ", kids" if dev.kids else "")
+        self.events.publish("device.paired", {"device": _device_brief(dev)})
         return 201, {"device_id": dev.id, "token": token, "scopes": list(dev.scopes),
                      "kids": dev.kids, "nonce": sp.b64(n_s), "proof": sp.b64(p_s),
                      "server": {"id": self.sid, "name": self.name}}
@@ -497,7 +507,7 @@ class ApiServer:
         if dev is not None and dev.may("watch"):
             from .. import __version__
             out["server"].update(version=__version__, kind=self.home.mark)
-            out["capabilities"] = list(CAPABILITIES)
+            out["capabilities"] = self.capabilities()
             out["device"] = _device_view(dev)
         return out
 
@@ -600,10 +610,37 @@ class ApiServer:
             raise ApiError(404, "not_found", "no such device")
         log.info("server: a device revoked - %s (%s)", gone.name,
                  "by itself" if by.id == did else f"by {by.name}")
+        self.events.end_device(did, "revoked")
+        self.events.publish("device.revoked", {"device": _device_brief(gone)})
+
+    def holds(self, dev: sd.Device, token: str, who: str) -> bool:
+        """Whether *token* still opens *dev*: not revoked, not replaced - a
+        stream it opened looks again and again."""
+        if dev.local:
+            return self.local_device(token, who) is not None
+        now = self.store.get(dev.id)
+        return now is not None and hmac.compare_digest(
+            now.token_sha256.encode("ascii"), sd.token_hash(token).encode("ascii"))
+
+    def _look_jobs(self) -> tuple[list[Any], dict[str, int] | None]:
+        """(the events' watcher) What the server's own recorder holds - its
+        jobs, read as its page reads them - and the recordings' disk."""
+        rec = getattr(getattr(self.home.host, "recorder", None), "rec", None)
+        jobs = list(getattr(rec, "jobs", None) or [])
+        return jobs, self._disk()
+
+    def capabilities(self) -> list[str]:
+        """What the server can do now, for ``info`` with a token."""
+        return [*CAPABILITIES, "events"]
 
 
 def _device_view(dev: sd.Device) -> dict[str, Any]:
     return dev.public()
+
+
+def _device_brief(dev: sd.Device) -> dict[str, Any]:
+    """A device as an event names it: its id, name and kind."""
+    return {"id": dev.id, "name": dev.name, "kind": dev.kind}
 
 
 def _recordings_view(got: dict[str, Any]) -> dict[str, Any]:
@@ -878,7 +915,27 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             raise ApiError(429, "too_many", "this device asks too often", {"Retry-After": "2"})
         if not dev.local:
             api.store.saw(dev.id)
+        if route == "events":
+            self._only(method, "GET")
+            self._need(dev, "record")
+            self._events(dev, token, who)
+            return
         self._answer(route, method, dev, q)
+
+    def _events(self, dev: sd.Device, token: str, who: str) -> None:
+        """``GET /api/v1/events``: the event stream (services/server_events.py),
+        until its device's token no longer opens it."""
+        api = self.api
+        try:
+            sub = api.events.subscribe(dev.id, dev.may("admin"),
+                                       server_events.last_id(self.headers.get("Last-Event-ID")))
+        except server_events.Full as e:
+            raise ApiError(429, "too_many", str(e), {"Retry-After": "30"}) from e
+        self._body_done = True
+        server_events.serve(self, sub, api.events,
+                            lambda: api.running and api.holds(dev, token, who),
+                            api.home.mark, {k: v for k, v in SAFE_HEADERS.items()
+                                            if k != "Content-Security-Policy"})
 
     def _device(self, token: str, who: str) -> sd.Device | None:
         """The device of *token*: a paired one, or dopeiptvctl's from this
@@ -991,6 +1048,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             if token is None:
                 raise ApiError(404, "not_found", "no such device")
             register_secrets(token)
+            api.events.end_device(dev.id, "its token was replaced")
             self._send(200, {"token": token})
         elif route.startswith("devices/"):
             did = route[len("devices/"):]

@@ -1,7 +1,8 @@
 """``dopeiptvctl``: the home server's API (services/server_api.py) from a
 terminal on the server's own computer - ``status``, ``devices`` (``list``,
 ``revoke ID``), ``pair new`` (docs/design/server-api.md, sections 13.2
-and 17) and ``page``: a browser that asks to open the server's page, shown
+and 17), ``events`` (the event stream followed, a line an event) and
+``page``: a browser that asks to open the server's page, shown
 by the code it shows and allowed on y alone. Installed beside ``dopeiptv`` as a command of its own, and run by
 the app itself as ``dopeiptv --ctl ...`` where there is no such command (an
 AppImage, the Flatpak, a frozen build; ``docker exec dopeiptv dopeiptvctl``
@@ -314,6 +315,7 @@ def _parser() -> argparse.ArgumentParser:
     pair.add_argument("--profile", metavar="NAME",
                       help="the kids profile a child's device belongs to (its name)")
     sub.add_parser("page", help="allow a browser that asks to open the server's page")
+    sub.add_parser("events", help="follow the server's events (Ctrl+C to stop)")
     return p
 
 
@@ -384,7 +386,90 @@ def run(args: argparse.Namespace, cred: Credential, out: IO[str],
                                  indent=2) + "\n")
         else:
             return run_page(cred, out, inp)
+    elif args.command == "events":
+        return follow_events(cred, out, args.json)
     return 0
+
+
+# -- the event stream --------------------------------------------------------------------------
+
+#: A line of the event stream, read no further than this.
+EVENT_LINE_MAX = 64 * 1024
+
+
+def follow_events(cred: Credential, out: IO[str], as_json: bool = False) -> int:
+    """``events``: the server's event stream (services/server_events.py)
+    followed until it ends or Ctrl+C - each event a line: its time and
+    kind and what it says, printable; ``--json`` the event as a JSON line."""
+    conn = _Connection(cred)
+    try:
+        conn.request("GET", "/api/v1/events", headers={
+            "Authorization": f"Bearer {cred.token}", "Accept": "text/event-stream"})
+        r = conn.getresponse()
+        if r.status != 200:
+            raw = r.read(ANSWER_MAX)
+            try:
+                answer = safe_json.loads(raw.decode("utf-8")) if raw else None
+            except (ValueError, UnicodeDecodeError):
+                answer = None
+            _ok(r.status, answer, 200)
+        out.write("Following the server's events (Ctrl+C to stop)...\n")
+        out.flush()
+        kind, data, eid = "", "", ""
+        while True:
+            line = r.readline(EVENT_LINE_MAX + 1)
+            if not line:
+                break
+            text = line.decode("utf-8", "replace").rstrip("\r\n")
+            if text == "":
+                if kind and data:
+                    _show_event(out, eid, kind, data, as_json)
+                kind, data = "", ""
+            elif text.startswith(":"):
+                continue
+            elif text.startswith("event: "):
+                kind = text[7:71]
+            elif text.startswith("data: "):
+                data = text[6:EVENT_LINE_MAX]
+            elif text.startswith("id: "):
+                eid = text[4:28]
+    except ssl.SSLError as e:
+        raise CtlError(f"The server's connection failed ({e.reason or e}).") from None
+    except (socket.timeout, TimeoutError):
+        raise CtlError("The server stopped sending.") from None
+    except ConnectionRefusedError:
+        raise CtlError(f"The server does not answer on port {cred.port} - is it running?") from None
+    except (OSError, http.client.HTTPException) as e:
+        raise CtlError(f"The server could not be asked ({type(e).__name__}).") from None
+    finally:
+        conn.close()
+    out.write("The server ended the stream.\n")
+    return 0
+
+
+def _show_event(out: IO[str], eid: str, kind: str, data: str, as_json: bool) -> None:
+    try:
+        what = safe_json.loads(data)
+    except ValueError:
+        return
+    if not isinstance(what, dict):
+        return
+    if as_json:
+        out.write(json.dumps({"id": eid, "event": kind, "data": what}, ensure_ascii=False) + "\n")
+        out.flush()
+        return
+    t = num.whole(what.get("at"), None, lo=0, hi=10 ** 11)
+    when = datetime.fromtimestamp(t).strftime("%H:%M:%S") if t is not None else "--:--:--"
+    shown = ", ".join(f"{_plain(k)}={_plain(v)}" for k, v in list(what.items())[:12]
+                      if k != "at" and not isinstance(v, (dict, list)))
+    dev = what.get("device")
+    if isinstance(dev, dict):
+        shown = f"device={_plain(dev.get('name'))} ({_plain(dev.get('kind'))})" + \
+            (", " + shown if shown else "")
+    out.write(f"{when}  {_plain(kind)}  {shown}\n")
+    out.flush()
+
+
 
 
 _CODE = re.compile(r"[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4,6}")

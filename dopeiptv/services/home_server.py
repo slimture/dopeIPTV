@@ -1248,6 +1248,9 @@ class HomeServer:
         self.refresh(cfg)
         if K_PORT in changes and cfg.port != self.port:
             threading.Timer(0.5, self.move, args=(cfg.port,)).start()
+        api = self.api
+        if api is not None and changes:
+            api.events.publish("settings.changed", {})
 
 
 def _attr(value: Any) -> str:

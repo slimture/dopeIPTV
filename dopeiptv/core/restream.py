@@ -33,6 +33,12 @@ room a new channel needs and ``make_room`` - one a device watches, never
 let go for a scheduled recording (*idle_only*), but for the app's own
 viewing as a channel would be.
 
+What happens is told to *on_event* when one is set (the API's event
+stream, services/server_events.py): a channel opened or let go, a viewer
+joined or left, the tuners in use - each with whether the person's own
+viewing of that channel is private (``_tell``: a hook that must not block
+and never raises here; told under the lock, so in the order it happened).
+
 It counts, decides and moves bytes; the HTTP side only asks.
 """
 from __future__ import annotations
@@ -282,8 +288,28 @@ class Restreamer:
         self._epoch = 0
         self._closed = False
         self._stop = threading.Event()
+        #: Told what happens (``_tell``): (kind, what) - None, nothing told.
+        self.on_event: Callable[[str, dict[str, Any]], None] | None = None
         self._thread = threading.Thread(target=self._tick, name="restream", daemon=True)
         self._thread.start()
+
+    def _tell(self, kind: str, ch: Channel | None = None, **more: Any) -> None:
+        """(under the lock) *kind* told to ``on_event``: the channel, whether
+        the person's own viewing of it is private (named to nobody then),
+        its viewers and the tuners in use. Never raises."""
+        hook = self.on_event
+        if hook is None:
+            return
+        what: dict[str, Any] = {"in_use": self._count(), "total": self._total()}
+        if ch is not None:
+            what.update(source=ch.source, stream=ch.stream, name=ch.name,
+                        viewers=len(ch.viewers),
+                        private=self._app_uses(ch) and _private(ch.stream))
+        what.update(more)
+        try:
+            hook(kind, what)
+        except Exception as e:  # noqa: BLE001 - never in a stream's way
+            log.debug("restream: an event not told: %s", e)
 
     # -- what holds a connection -------------------------------------------------
 
@@ -378,6 +404,7 @@ class Restreamer:
                          joined_app=True)
             self._channels[key] = ch
             log.info("restream: %s joins the app's own connection", _named(stream, name))
+            self._tell("channel.started", ch)
         if ch is None:
             if not self._room_for(source, others):
                 return None
@@ -393,9 +420,12 @@ class Restreamer:
             self._channels[key] = ch
             log.info("restream: %s opened (%s) - %d of %d tuner(s) in use", _named(stream, name),
                      privacy.url_for_log(url), self._count(), self._total())
+            self._tell("channel.started", ch)
+            self._tell("tuners.changed")
         v = Viewer(next(self._ids), client, ch, self._clock())
         ch.viewers.append(v)
         ch.idle_since = None
+        self._tell("viewer.joined", ch)
         return v
 
     def _room_for(self, source: str, others: int) -> bool:
@@ -437,6 +467,7 @@ class Restreamer:
                 self._held[h.id] = h
                 log.info("restream: a device reads %s - %d of %d tuner(s) in use",
                          privacy.for_log(name or "a title"), self._count(), self._total())
+                self._tell("tuners.changed")
                 return h
         raise Busy(TUNERS, "all tuners in use")
 
@@ -448,12 +479,14 @@ class Restreamer:
                 log.info("restream: a device stopped reading %s after %.0f s, %.1f MB%s",
                          privacy.for_log(h.name or "a title"), self._clock() - h.opened,
                          h.sent / 1e6, f" ({h.why})" if h.why else "")
+                self._tell("tuners.changed")
 
     def _end_held(self, h: Held, why: str) -> None:
         """(under the lock) *h* ended for *why*: its read closed."""
         h.gone = True
         h.why = h.why or why
-        self._held.pop(h.id, None)
+        if self._held.pop(h.id, None) is not None:
+            self._tell("tuners.changed")
         try:
             h.close()
         except Exception as e:
@@ -468,6 +501,7 @@ class Restreamer:
                 log.info("restream: a viewer left %s after %.0f s, %.1f MB%s",
                          _named(ch.stream, ch.name), self._clock() - v.since, v.sent / 1e6,
                          f" ({v.why})" if v.why else "")
+                self._tell("viewer.left", ch)
             if not ch.viewers and ch.idle_since is None:
                 ch.idle_since = self._clock()
 
@@ -569,11 +603,14 @@ class Restreamer:
         ch.viewers.clear()
         if self._channels.get(ch.key) is ch:
             del self._channels[ch.key]
+        private = self._app_uses(ch) and _private(ch.stream)
         try:
             ch.pool.let_go(ch.session, SERVER)
         except Exception as e:
             log.debug("restream: letting go failed: %s", e)
         log.info("restream: %s let go (%s)", _named(ch.stream, ch.name), why)
+        self._tell("channel.stopped", ch, private=private)
+        self._tell("tuners.changed")
 
     def _tick(self) -> None:
         while not self._stop.wait(self.TICK):
