@@ -1,0 +1,44 @@
+name: CodeQL
+
+# GitHub's code scanning, set up here rather than by GitHub's default setup,
+# so it can leave the tests out (.github/codeql/codeql-config.yml). It runs
+# where the default setup did - main and pull requests to it, and once a
+# week - and never on testing: every push there starts CI and a test build,
+# and an account runs 20 jobs at once. The default setup must be off for
+# this one's results to be taken (Settings -> Code security -> CodeQL).
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "27 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    # Pinned, not ubuntu-latest - as ci.yml says.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write   # the results go to code scanning
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, actions]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea   # v4.39.4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
+      - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea   # v4.39.4
+        with:
+          category: /language:${{ matrix.language }}

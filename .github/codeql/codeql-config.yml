@@ -1,0 +1,8 @@
+# CodeQL's own settings (.github/workflows/codeql.yml). The tests are left
+# out: their fake servers, test regexes and sockets on every interface are
+# the tests' own, never the app's, and every one of them was a finding to
+# answer again on each scan (docs/SECURITY_REVIEWS.md, November 2026).
+# Everything the app ships, the tools and the workflows are analysed.
+name: dopeIPTV
+paths-ignore:
+  - tests

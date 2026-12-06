@@ -120,6 +120,14 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
   Settings → General → Update channel → Test builds get these. Only the
   newest three are kept; pre-releases never count as "latest", so the
   website and the Releases channel never see them.
+- **`codeql.yml`** - GitHub's code scanning on `main`, pull requests to it
+  and once a week, never on `testing`: Python and the workflows, with the
+  tests left out (`.github/codeql/codeql-config.yml` - their fake servers
+  and test regexes were findings to answer again on every scan). GitHub's
+  default setup must be off for its results to be taken (Settings → Code
+  security → CodeQL). A finding in the app's own code is looked at against
+  the code; one that is by design or a false positive is dismissed with its
+  reason (`docs/SECURITY_REVIEWS.md` has the ones answered so far).
 - **`release.yml`** - on a `v*` tag: builds and attaches every package -
   sdist + wheel, AppImage + .deb (x86_64 and aarch64), macOS .dmg (arm64
   and x86_64), the Windows installer and .zip (x64 and arm64), Flatpak -
