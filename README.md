@@ -56,10 +56,6 @@ servers at home, a full **EPG**, rewinding live TV, and an
 
 See [FEATURES.md](docs/FEATURES.md) for the full feature list.
 
-What has been tried on real hardware, and by whom, is in
-[COMPATIBILITY.md](docs/COMPATIBILITY.md) - have a box or server that is
-not verified yet? A short report helps.
-
 ## What dopeIPTV will not do
 
 Written down so nobody has to ask:
