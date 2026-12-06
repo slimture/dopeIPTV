@@ -1963,6 +1963,60 @@ class RecordingManager(QObject):
         except RuntimeError:            # the app closed meanwhile
             pass
 
+    #: How long the closing waits for the system to take the wake away.
+    WAKE_CLOSE_S = 8.0
+
+    def _wake_other_runs(self) -> bool:
+        """Whether the other recorder runs and records what comes due: for
+        the window a `dopeiptv --server` (standby too), for the server the
+        window - their presence among the claims, the look the closing
+        window carries its recordings on by."""
+        from . import rec_claims
+        if self.claims is None or self._no_claims:
+            return False
+        other = rec_claims.WINDOW if self.claims.who == rec_claims.SERVER else rec_claims.SERVER
+        try:
+            return bool(self.claims.present(other))
+        except Exception as e:
+            log.debug("record: whether the other recorder runs not known: %s", e)
+            return False
+
+    def _wake_at_close(self) -> None:
+        """(shutdown) The wake this computer set taken away - nothing would
+        record what it wakes for - unless the other recorder runs on: then
+        it stays, that one's to move. The system's tool is given
+        WAKE_CLOSE_S; one that takes longer ends by itself, and the next
+        start looks at what is kept. Never raises."""
+        from . import rec_wake, wake_timer
+        try:
+            have = self.wake_kept()
+            if have is None or rec_wake.available():
+                return
+            if self._wake_other_runs():
+                log.info("record: the wake before the next recording stays - the other "
+                         "recorder runs on")
+                return
+            said: list[str] = []
+
+            def work() -> None:
+                try:
+                    said.append(wake_timer.clear(have[0], have[1]))
+                except Exception as e:
+                    said.append(f"{type(e).__name__}: {e}")
+
+            t = threading.Thread(target=work, name="rec-wake-close")
+            t.start()
+            t.join(self.WAKE_CLOSE_S)
+            if said == [""]:
+                self.settings.remove(rec_wake.KEPT_KEY)
+                log.info("record: the wake before the next recording taken away - dopeIPTV "
+                         "closes, and nothing would record it")
+            else:
+                log.warning("record: the wake before the next recording not taken away as "
+                            "dopeIPTV closes - %s", said[0] if said else "no answer in time")
+        except Exception:
+            log.warning("record: the wake not looked at as dopeIPTV closes", exc_info=True)
+
     #: How long what the computer allows is taken as known.
     WAKE_CHECK_S = 600.0
 
@@ -3137,7 +3191,8 @@ class RecordingManager(QObject):
         self._shut = True
         self._timer.stop()
         if self._wake_timer is not None:
-            self._wake_timer.stop()     # what is set stays: the next start moves it
+            self._wake_timer.stop()
+        self._wake_at_close()
         self._ended_on_quit = [j for j in self.jobs if j["status"] == "recording"]
         # MP4s being written are ended: each keeps its .ts and is done at
         # the next start (rec_mp4's journal), as is any due from now on.

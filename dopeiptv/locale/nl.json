@@ -3793,6 +3793,7 @@
   "rec_comskip_missing": "comskip is niet geïnstalleerd op deze computer. dopeIPTV downloadt het nooit: installeer het uit de pakketten van je systeem of van comskip.org en open daarna Instellingen opnieuw.",
   "rec_wake_setting": "De computer wekken voor opnames",
   "rec_wake_hint": "Een paar minuten voor de volgende geplande opname ontwaakt de computer uit de slaapstand om die op te nemen. dopeIPTV - of dopeiptv --server - moet dan nog draaien, of met de computer starten. Het wekt de computer alleen: er wordt nooit iets door uitgezet.",
+  "rec_wake_closes": "dopeIPTV moet draaien om op te nemen; het wekken wordt weggehaald als het sluit, tenzij de server ervan blijft draaien.",
   "rec_wake_ready": "Klaar: wekt de computer via {how}.",
   "rec_wake_at": "Volgende keer wekken: {time}.",
   "rec_wake_checking": "Nagaan wat deze computer toestaat…",

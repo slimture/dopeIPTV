@@ -3793,6 +3793,7 @@
   "rec_comskip_missing": "comskip nije instaliran na ovom računalu. dopeIPTV ga nikad ne preuzima: instalirajte ga iz paketa svog sustava ili s comskip.org pa ponovno otvorite Postavke.",
   "rec_wake_setting": "Probudi računalo za snimanja",
   "rec_wake_hint": "Nekoliko minuta prije sljedećeg zakazanog snimanja računalo se budi iz mirovanja da ga snimi. dopeIPTV - ili dopeiptv --server - mora i dalje raditi ili se pokretati s računalom. Samo budi računalo: ništa se time nikad ne isključuje.",
+  "rec_wake_closes": "dopeIPTV mora raditi da bi snimao; buđenje se uklanja kad se zatvori, osim ako njegov poslužitelj nastavi raditi.",
   "rec_wake_ready": "Spremno: budi računalo putem {how}.",
   "rec_wake_at": "Sljedeće buđenje: {time}.",
   "rec_wake_checking": "Provjerava se što ovo računalo dopušta…",

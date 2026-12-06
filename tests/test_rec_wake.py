@@ -260,6 +260,60 @@ def test_offline_only_a_recording_at_home_wakes_it(rec, monkeypatch):
     assert w is not None and w.job == home["id"]
 
 
+def test_as_the_window_closes_the_wake_is_taken_away(rec):
+    """Nothing would record what it wakes for: a computer that powered on
+    from off for it would stay on with nothing running."""
+    now = time.time()
+    rec.add_job("http://a.example.com/1.ts", "News", now + 3 * H, now + 4 * H)
+    _settle(rec)
+    assert rec.wake_kept() is not None
+    rec.shutdown()
+    assert rec.told[-1][0] == "clear" and rec.wake_kept() is None
+
+
+def _with_claims(tmp_path, monkeypatch, who, other_runs):
+    from PyQt6.QtCore import QSettings
+
+    from dopeiptv.core import rec_claims
+    from dopeiptv.core.recording import RecordingManager
+    s = QSettings(str(tmp_path / "c.ini"), QSettings.Format.IniFormat)
+    s.setValue("recordings_dir", str(tmp_path / "rec"))
+    s.setValue(rec_wake.SETTING, "true")
+    s.setValue(rec_wake.KEPT_KEY, wake_timer.kept_value("rtcwake", time.time() + H))
+    told: list = []
+    monkeypatch.setattr(rec_wake, "available", lambda *a, **k: "")
+    monkeypatch.setattr(wake_timer, "clear", lambda how, at=None, *a: told.append(how) or "")
+    folder = str(tmp_path / "claims")
+    other = rec_claims.Claims(folder, rec_claims.SERVER if who == rec_claims.WINDOW
+                              else rec_claims.WINDOW)
+    if other_runs:
+        assert other.hold_presence()
+    m = RecordingManager(s, claims=rec_claims.Claims(folder, who))
+    m._timer.stop()
+    return m, told, other
+
+
+@pytest.mark.parametrize("who", ["window", "server"])
+def test_at_the_close_the_wake_stays_only_while_the_other_recorder_runs_on(
+        app, tmp_path, monkeypatch, who):
+    """The window closing with `dopeiptv --server` there (standby too) -
+    and the server stopping with a window there - leaves the wake to it."""
+    m, told, other = _with_claims(tmp_path, monkeypatch, who, True)
+    m.shutdown()
+    assert told == [] and m.wake_kept() is not None
+    other.let_go_all()
+    m, told, other = _with_claims(tmp_path, monkeypatch, who, False)
+    m.shutdown()
+    assert told == ["rtcwake"] and m.wake_kept() is None
+
+
+def test_a_tool_that_fails_at_the_close_keeps_what_is_set_for_the_next_start(rec, monkeypatch):
+    rec.settings.setValue(rec_wake.KEPT_KEY, wake_timer.kept_value("rtcwake", time.time() + H))
+    monkeypatch.setattr(wake_timer, "clear", lambda *a: "exit 1: no")
+    rec.shutdown()
+    assert rec.wake_kept() is not None
+
+
 def test_what_it_runs_takes_no_more_than_its_time(monkeypatch):
     def slow(argv, **kw):
         raise subprocess.TimeoutExpired(argv, kw.get("timeout"))

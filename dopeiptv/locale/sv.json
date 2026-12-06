@@ -3793,6 +3793,7 @@
   "rec_comskip_missing": "comskip är inte installerat på den här datorn. dopeIPTV laddar aldrig ner det: installera det från systemets paket eller comskip.org och öppna sedan Inställningar igen.",
   "rec_wake_setting": "Väck datorn för inspelningar",
   "rec_wake_hint": "Några minuter före nästa schemalagda inspelning vaknar datorn ur viloläge för att spela in den. dopeIPTV - eller dopeiptv --server - måste fortfarande vara igång, eller starta med datorn. Den väcker bara datorn: inget stängs någonsin av av den.",
+  "rec_wake_closes": "dopeIPTV måste vara igång för att spela in; väckningen tas bort när det stängs, om inte dess server fortsätter köra.",
   "rec_wake_ready": "Klart: väcker datorn via {how}.",
   "rec_wake_at": "Nästa väckning: {time}.",
   "rec_wake_checking": "Kontrollerar vad den här datorn tillåter …",

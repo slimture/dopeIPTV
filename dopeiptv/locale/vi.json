@@ -3793,6 +3793,7 @@
   "rec_comskip_missing": "comskip chưa được cài trên máy tính này. dopeIPTV không bao giờ tải nó về: hãy cài từ gói của hệ thống hoặc comskip.org, rồi mở lại Cài đặt.",
   "rec_wake_setting": "Đánh thức máy tính để ghi",
   "rec_wake_hint": "Vài phút trước bản ghi đã lên lịch tiếp theo, máy tính thức dậy từ chế độ ngủ để ghi. dopeIPTV - hoặc dopeiptv --server - phải vẫn đang chạy, hoặc khởi động cùng máy tính. Nó chỉ đánh thức máy tính: không bao giờ tắt thứ gì.",
+  "rec_wake_closes": "dopeIPTV phải đang chạy thì mới ghi được; việc đánh thức bị hủy khi đóng ứng dụng, trừ khi máy chủ của nó vẫn chạy.",
   "rec_wake_ready": "Sẵn sàng: đánh thức máy tính qua {how}.",
   "rec_wake_at": "Lần đánh thức tiếp theo: {time}.",
   "rec_wake_checking": "Đang xem máy tính này cho phép gì…",

@@ -534,6 +534,8 @@ def _wake_card(win, d, c):
         nxt = win.rec.wake_next() if box.isChecked() else None
         if nxt is not None:
             parts.append(tr("rec_wake_at", time=format_when(nxt.at)))
+        # What is set does not outlive the app (RecordingManager._wake_at_close).
+        parts.append(tr("rec_wake_closes"))
         return "\n".join(parts)
 
     def say() -> None:

@@ -3793,6 +3793,7 @@
   "rec_comskip_missing": "此电脑未安装 comskip。dopeIPTV 绝不会下载它：请从系统的软件包或 comskip.org 安装，然后重新打开设置。",
   "rec_wake_setting": "为录制唤醒电脑",
   "rec_wake_hint": "在下一个预定录制开始前几分钟，电脑会从睡眠中唤醒以录制它。dopeIPTV（或 dopeiptv --server）必须仍在运行，或随电脑启动。它只唤醒电脑：绝不会关闭任何东西。",
+  "rec_wake_closes": "dopeIPTV 必须在运行才能录制；关闭它时会取消唤醒，除非它的服务器仍在运行。",
   "rec_wake_ready": "就绪：通过 {how} 唤醒电脑。",
   "rec_wake_at": "下次唤醒：{time}。",
   "rec_wake_checking": "正在查看此电脑允许的操作…",

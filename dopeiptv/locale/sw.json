@@ -3793,6 +3793,7 @@
   "rec_comskip_missing": "comskip haijasakinishwa kwenye kompyuta hii. dopeIPTV haiipakui kamwe: isakinishe kutoka kwa vifurushi vya mfumo wako au comskip.org, kisha fungua Mipangilio tena.",
   "rec_wake_setting": "Amsha kompyuta kwa ajili ya rekodi",
   "rec_wake_hint": "Dakika chache kabla ya rekodi inayofuata iliyoratibiwa, kompyuta huamka kutoka usingizini kuirekodi. dopeIPTV - au dopeiptv --server - lazima iwe bado inaendeshwa, au ianze pamoja na kompyuta. Inaamsha kompyuta tu: haizimi kitu chochote kamwe.",
+  "rec_wake_closes": "dopeIPTV lazima iwe inaendeshwa ili kurekodi; uamshaji huondolewa inapofungwa, isipokuwa seva yake iendelee kuendeshwa.",
   "rec_wake_ready": "Tayari: inaamsha kompyuta kupitia {how}.",
   "rec_wake_at": "Kuamsha kunakofuata: {time}.",
   "rec_wake_checking": "Inaangalia kile kompyuta hii inaruhusu…",

@@ -3793,6 +3793,7 @@
   "rec_comskip_missing": "Bu bilgisayarda comskip kurulu değil. dopeIPTV onu asla indirmez: sisteminizin paketlerinden veya comskip.org'dan kurun, sonra Ayarlar'ı yeniden açın.",
   "rec_wake_setting": "Kayıtlar için bilgisayarı uyandır",
   "rec_wake_hint": "Bir sonraki zamanlanmış kayıttan birkaç dakika önce bilgisayar onu kaydetmek için uykudan uyanır. dopeIPTV - ya da dopeiptv --server - hâlâ çalışıyor olmalı veya bilgisayarla birlikte başlamalıdır. Yalnızca bilgisayarı uyandırır: hiçbir şeyi asla kapatmaz.",
+  "rec_wake_closes": "Kayıt için dopeIPTV çalışıyor olmalıdır; kapatıldığında uyandırma kaldırılır, sunucusu çalışmayı sürdürmedikçe.",
   "rec_wake_ready": "Hazır: bilgisayarı {how} ile uyandırır.",
   "rec_wake_at": "Sonraki uyandırma: {time}.",
   "rec_wake_checking": "Bu bilgisayarın neye izin verdiğine bakılıyor…",

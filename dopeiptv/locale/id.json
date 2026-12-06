@@ -3793,6 +3793,7 @@
   "rec_comskip_missing": "comskip tidak terpasang di komputer ini. dopeIPTV tidak pernah mengunduhnya: pasang dari paket sistem Anda atau comskip.org, lalu buka Pengaturan lagi.",
   "rec_wake_setting": "Bangunkan komputer untuk rekaman",
   "rec_wake_hint": "Beberapa menit sebelum rekaman terjadwal berikutnya, komputer bangun dari tidur untuk merekamnya. dopeIPTV - atau dopeiptv --server - harus tetap berjalan, atau mulai bersama komputer. Ini hanya membangunkan komputer: tidak pernah mematikan apa pun.",
+  "rec_wake_closes": "dopeIPTV harus berjalan untuk merekam; pembangunan komputer dibatalkan saat dopeIPTV ditutup, kecuali servernya tetap berjalan.",
   "rec_wake_ready": "Siap: membangunkan komputer melalui {how}.",
   "rec_wake_at": "Bangun berikutnya: {time}.",
   "rec_wake_checking": "Memeriksa apa yang diizinkan komputer ini…",

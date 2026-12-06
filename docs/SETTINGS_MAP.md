@@ -103,7 +103,8 @@ has two profiles or more.
   records it
 - (untitled): `rec_wake` (Wake the computer for recordings: a few minutes before the
   next scheduled recording, off by default; Windows through Task Scheduler, Linux only
-  where allowed without a password - what this computer allows said under it, and
+  where allowed without a password - what this computer allows said under it, that the
+  wake is taken away as dopeIPTV closes unless its server keeps running, and
   Windows' "Allow wake timers" read, never changed; not on macOS or in the Flatpak;
   core/rec_wake.py). `rec_wake_set` (no row): the wake this computer set. Both this
   computer's: never synced, never in a backup

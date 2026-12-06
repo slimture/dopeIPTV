@@ -3793,6 +3793,7 @@
   "rec_comskip_missing": "이 컴퓨터에 comskip이 설치되어 있지 않습니다. dopeIPTV는 절대 다운로드하지 않습니다. 시스템 패키지나 comskip.org에서 설치한 뒤 설정을 다시 여세요.",
   "rec_wake_setting": "녹화를 위해 컴퓨터 깨우기",
   "rec_wake_hint": "다음 예약 녹화 몇 분 전에 컴퓨터가 녹화를 위해 절전 상태에서 깨어납니다. dopeIPTV(또는 dopeiptv --server)가 계속 실행 중이거나 컴퓨터와 함께 시작되어야 합니다. 컴퓨터를 깨울 뿐, 무엇도 끄지 않습니다.",
+  "rec_wake_closes": "녹화하려면 dopeIPTV가 실행 중이어야 합니다. 종료하면 깨우기 예약이 해제됩니다(서버가 계속 실행되는 경우 제외).",
   "rec_wake_ready": "준비됨: {how}(으)로 컴퓨터를 깨웁니다.",
   "rec_wake_at": "다음 깨우기: {time}",
   "rec_wake_checking": "이 컴퓨터가 허용하는 것을 확인하는 중…",

@@ -483,6 +483,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "rec_comskip_missing": {"en": "comskip is not installed on this computer. dopeIPTV never downloads it: install it from your system's packages or comskip.org, then open Settings again."},
     "rec_wake_setting": {"en": "Wake the computer for recordings"},
     "rec_wake_hint": {"en": "A few minutes before the next scheduled recording the computer wakes from sleep to record it. dopeIPTV - or dopeiptv --server - must still be running, or start with the computer. It only wakes the computer: nothing is ever powered off by it."},
+    "rec_wake_closes": {"en": "dopeIPTV must be running to record; the wake is taken away when it closes, unless its server keeps running."},
     "rec_wake_ready": {"en": "Ready: wakes the computer through {how}."},
     "rec_wake_at": {"en": "Next wake-up: {time}."},
     "rec_wake_checking": {"en": "Looking at what this computer allows…"},

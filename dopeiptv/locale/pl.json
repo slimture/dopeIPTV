@@ -3793,6 +3793,7 @@
   "rec_comskip_missing": "comskip nie jest zainstalowany na tym komputerze. dopeIPTV nigdy go nie pobiera: zainstaluj go z pakietów systemu lub z comskip.org, a potem otwórz ponownie Ustawienia.",
   "rec_wake_setting": "Wybudzaj komputer do nagrań",
   "rec_wake_hint": "Kilka minut przed następnym zaplanowanym nagraniem komputer budzi się z uśpienia, żeby je nagrać. dopeIPTV - lub dopeiptv --server - musi nadal działać albo uruchamiać się z komputerem. To tylko budzi komputer: nic nigdy nie jest przez to wyłączane.",
+  "rec_wake_closes": "dopeIPTV musi działać, żeby nagrywać; budzenie jest usuwane przy zamknięciu, chyba że jego serwer działa dalej.",
   "rec_wake_ready": "Gotowe: budzi komputer przez {how}.",
   "rec_wake_at": "Następne wybudzenie: {time}.",
   "rec_wake_checking": "Sprawdzanie, na co pozwala ten komputer…",

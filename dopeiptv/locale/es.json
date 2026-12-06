@@ -3793,6 +3793,7 @@
   "rec_comskip_missing": "comskip no está instalado en este ordenador. dopeIPTV nunca lo descarga: instálalo desde los paquetes de tu sistema o desde comskip.org y vuelve a abrir Ajustes.",
   "rec_wake_setting": "Despertar el ordenador para las grabaciones",
   "rec_wake_hint": "Unos minutos antes de la siguiente grabación programada, el ordenador sale de la suspensión para grabarla. dopeIPTV - o dopeiptv --server - debe seguir en marcha o iniciarse con el ordenador. Solo despierta el ordenador: nunca apaga nada.",
+  "rec_wake_closes": "dopeIPTV debe estar en marcha para grabar; el despertar se quita al cerrarlo, salvo que su servidor siga en marcha.",
   "rec_wake_ready": "Listo: despierta el ordenador mediante {how}.",
   "rec_wake_at": "Próximo despertar: {time}.",
   "rec_wake_checking": "Comprobando qué permite este ordenador…",

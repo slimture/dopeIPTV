@@ -3793,6 +3793,7 @@
   "rec_comskip_missing": "comskip n'est pas installé sur cet ordinateur. dopeIPTV ne le télécharge jamais : installez-le depuis les paquets de votre système ou comskip.org, puis rouvrez les Réglages.",
   "rec_wake_setting": "Réveiller l'ordinateur pour les enregistrements",
   "rec_wake_hint": "Quelques minutes avant le prochain enregistrement programmé, l'ordinateur sort de veille pour l'enregistrer. dopeIPTV - ou dopeiptv --server - doit toujours tourner, ou démarrer avec l'ordinateur. Il ne fait que réveiller l'ordinateur : rien n'est jamais éteint par lui.",
+  "rec_wake_closes": "dopeIPTV doit tourner pour enregistrer ; le réveil est retiré à sa fermeture, sauf si son serveur continue de tourner.",
   "rec_wake_ready": "Prêt : réveille l'ordinateur via {how}.",
   "rec_wake_at": "Prochain réveil : {time}.",
   "rec_wake_checking": "Vérification de ce que cet ordinateur permet…",

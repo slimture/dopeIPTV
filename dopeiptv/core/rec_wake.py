@@ -12,7 +12,10 @@ system's clock.
 scheduled recording that is not recording already - its start has the
 padding in. One whose start is nearer than ``LEAST_AHEAD_S`` is left
 alone: the computer is awake for it (``near``). Only the next wake is kept
-set, moved as the jobs change and taken away when none is left; it only
+set, moved as the jobs change and taken away when none is left - and as
+the app closes, unless the other recorder runs on to record it
+(core/recording.py's ``_wake_at_close``): the app must be running to
+record, and a computer never switches itself on for nothing; it only
 wakes - nothing is ever powered off or put to sleep by it. While offline
 mode is on, only a recording of a source at home wakes it (the caller's
 *allowed*).

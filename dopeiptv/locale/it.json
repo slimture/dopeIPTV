@@ -3793,6 +3793,7 @@
   "rec_comskip_missing": "comskip non è installato su questo computer. dopeIPTV non lo scarica mai: installalo dai pacchetti del tuo sistema o da comskip.org, poi riapri le Impostazioni.",
   "rec_wake_setting": "Riattiva il computer per le registrazioni",
   "rec_wake_hint": "Qualche minuto prima della prossima registrazione programmata il computer esce dalla sospensione per registrarla. dopeIPTV - o dopeiptv --server - deve essere ancora in esecuzione, o avviarsi con il computer. Riattiva soltanto il computer: non spegne mai nulla.",
+  "rec_wake_closes": "dopeIPTV deve essere in esecuzione per registrare; la riattivazione viene tolta quando si chiude, a meno che il suo server resti in esecuzione.",
   "rec_wake_ready": "Pronto: riattiva il computer tramite {how}.",
   "rec_wake_at": "Prossimo risveglio: {time}.",
   "rec_wake_checking": "Verifica di ciò che questo computer consente…",
