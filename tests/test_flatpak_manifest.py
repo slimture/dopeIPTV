@@ -141,3 +141,26 @@ def test_the_flatpak_takes_the_same_vaapi_patch():
     assert os.path.isfile(os.path.join(ROOT, "packaging", "linux-media", "mpv-vaapi-drm.patch"))
     # After the source it patches.
     assert block.index("type: git") < block.index("type: patch")
+
+
+def test_the_wheels_are_the_release_lock_s_and_carry_the_api_s_cryptography():
+    """Every package the Flatpak vendors as a wheel at the version the
+    release lock pins - the same Python packages in every package - and
+    the server's API's cryptography with what it needs (cffi, pycparser)
+    among them, as an abi3 wheel the runtime's Python takes."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("audit_deps",
+                                                  os.path.join(ROOT, "tools", "audit_deps.py"))
+    audit = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(audit)
+    with open(os.path.join(ROOT, "packaging", "requirements-release.txt"), encoding="utf-8") as fh:
+        lock = dict(audit.lock_pins(fh.read()))
+    text = _manifest()
+    wheels = dict(audit.flatpak_pins(text))
+    for name, version in wheels.items():
+        if name in lock:
+            assert lock[name] == version, (name, version, lock[name])
+    for name in ("cryptography", "cffi", "pycparser"):
+        assert wheels.get(name) == lock.get(name), name
+    assert re.search(r"/cryptography-[\d.]+-cp311-abi3-manylinux_2_28_x86_64\.whl\n\s+sha256: "
+                     r"[0-9a-f]{64}\n", text)

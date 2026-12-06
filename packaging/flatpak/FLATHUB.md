@@ -38,7 +38,7 @@ with the release tag + its commit:
         commit: <full 40-char sha of that tag>
 ```
 
-Everything else (the 17 vendored wheels, libmpv/libplacebo/libass) stays the
+Everything else (the 20 vendored wheels, libmpv/libplacebo/libass) stays the
 same.
 
 ## Submission steps
@@ -74,3 +74,9 @@ pip download --only-binary=:all: --python-version 3.14 --implementation cp \
 # the PyPI JSON API (check it against the file's own) and paste them as
 # `- type: file` entries.
 ```
+
+`cryptography` (the server's API makes its key and certificate with it)
+comes as its `cp311-abi3-manylinux_2_28_x86_64` wheel, with `cffi`'s
+`cp314-cp314-manylinux2014_x86_64` one and `pycparser`'s `py3-none-any`;
+`tests/test_flatpak_manifest.py` fails while a wheel's version differs from
+the release lock's, or one of those three is missing.

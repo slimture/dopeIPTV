@@ -109,14 +109,18 @@ hiddenimports += [
 # The home server's API makes its key and certificate with cryptography,
 # imported where they are made (core/server_identity.py): named here so
 # the bundle carries it whatever the analysis sees (its own hook, in
-# pyinstaller-hooks-contrib, brings its Rust bindings).
-hiddenimports += [
-    "cryptography.x509",
-    "cryptography.x509.oid",
-    "cryptography.hazmat.primitives.hashes",
-    "cryptography.hazmat.primitives.serialization",
-    "cryptography.hazmat.primitives.asymmetric.ec",
-]
+# pyinstaller-hooks-contrib, brings its Rust bindings) - only where it is
+# installed: the Intel Mac has no wheel of it (requirements.txt), and its
+# build goes on without it, the API off there.
+import importlib.util as _iu
+if _iu.find_spec("cryptography") is not None:
+    hiddenimports += [
+        "cryptography.x509",
+        "cryptography.x509.oid",
+        "cryptography.hazmat.primitives.hashes",
+        "cryptography.hazmat.primitives.serialization",
+        "cryptography.hazmat.primitives.asymmetric.ec",
+    ]
 
 # The System Media Transport Controls (services/media_windows.py) go through
 # PyWinRT, where every namespace is a module plus a table it reads from

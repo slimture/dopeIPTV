@@ -1090,6 +1090,10 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    answers `401`, so a revoked device learns it; dopeiptvctl on the
    server's computer uses a credential of each run over loopback (0600
    beside the key) rather than a local socket; its words are English.
+   `cryptography` is pinned to 50.0.2 and left out on an Intel Mac (no
+   macOS x86_64 wheel since 49.0.0), where the API stays off; the
+   server's name in `info` is discover.json's "dopeIPTV", never the
+   computer's (the maintainer's answer to step 1's report).
 2. **The desktop as a remote, reading.** Connect to a server (typed address
    and UDP), pairing, the *Home server* page with the status; the server's
    recordings listed and played.

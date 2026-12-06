@@ -863,11 +863,15 @@ Server for the home, off by default; `dopeiptv --server` without a window,
   computer (`dopeiptv/ctl.py`; `dopeiptv --ctl` in the AppImage, the
   Flatpak and the frozen builds, `/usr/bin/dopeiptvctl` in the .deb). The
   window offers it too while server mode is on; `--no-api` leaves it off
-  without a window. The release lock and the Flatpak's wheels must carry
-  `cryptography` with `cffi` and `pycparser` - the release build refuses a
-  package the lock does not name -: regenerate them (the `uv pip compile`
-  line in `packaging/requirements-release.in`, `packaging/flatpak/FLATHUB.md`'s
-  recipe) whenever its pin moves.
+  without a window. The release lock and the Flatpak's wheels carry
+  `cryptography` (pinned to the newest release older than two weeks) with
+  `cffi` and `pycparser` - the release build refuses a package the lock does
+  not name -: regenerate them (the `uv pip compile` line in
+  `packaging/requirements-release.in`, `packaging/flatpak/FLATHUB.md`'s
+  recipe) whenever its pin moves. The Intel Mac takes none (no macOS x86_64
+  wheel since 49.0.0: the marker in `requirements.txt`), its spec names the
+  hidden imports only where the package is installed, and the API is off
+  there.
 - **Recordings without a window** (`services/server_recorder.py`,
   November 2026): `--server` records the household's scheduled jobs and
   series rules while no window runs - the window's presence, its jobs and

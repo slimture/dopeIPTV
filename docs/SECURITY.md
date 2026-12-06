@@ -68,7 +68,8 @@ disagree, the code is what runs and the sentence is a bug: report it.
   cast's run only while it does. They answer home addresses only, take a
   long token on every request but server mode's tuner's, and do not let a
   web page or a stranger use them as a way in or out. Server mode's API
-  (port 3676, `services/server_api.py`) is TLS alone, with a key of the
+  (port 3676, `services/server_api.py`; not on an Intel Mac, where the
+  package that makes its key has no build) is TLS alone, with a key of the
   server's own that a paired device pins, and a token per device
   ([below](#the-servers-api-what-pairing-and-its-key-leave)).
 - **The update path.** Only what dopeIPTV's release key signed is
@@ -367,7 +368,7 @@ GitHub Action, a build runner, GitHub itself - or the release key.
 | A download swapped on GitHub or on the site | The signed `SHA256SUMS` (`tools/sign_sums.py`) checked by the app and by the site; GitHub's artifact attestations: `gh attestation verify <file> --repo slimture/dopeIPTV` |
 | A changed or added file in a package | The signed build manifest (`core/build_check.py`, `tools/build_manifest.py`): such a build calls itself modified and uses no service of the site |
 | A Mac app that is not ours as the next update | `core/macupdate.py`: Solecraft AB's Team ID and Apple's notarisation checked before anything is replaced |
-| A new dependency slipped in | AGENTS.md rule 10: a reason in its commit and a pinned version. The newest, PyCA's `cryptography` (exactly 51.0.1 in `requirements.txt`), makes server mode's API key and certificate and nothing else: imported in those two functions alone (`core/server_identity.py`, `_new_key`, `_new_certificate`; a test fails on any other import of it), and without it - or with one that does not load - only the API does not start |
+| A new dependency slipped in | AGENTS.md rule 10: a reason in its commit and a pinned version. The newest, PyCA's `cryptography` (exactly 50.0.2 in `requirements.txt` - the newest release older than two weeks - and in the release lock with its hashes; not on an Intel Mac, which has had no wheel of it since 49.0.0), makes server mode's API key and certificate and nothing else: imported in those two functions alone (`core/server_identity.py`, `_new_key`, `_new_certificate`; a test fails on any other import of it), and without it - or with one that does not load - only the API does not start |
 | A changed yt-dlp download, or its checksum list swapped beside it | `tools/ytdlp_pin.py` in `release.yml`'s `ytdlp-pin` job: the release's `SHA2-256SUMS` checked with `gpgv` against yt-dlp's own key (`packaging/yt-dlp-signing-key.asc`, its fingerprint in `core/ytdlp_pin.py`), the SHA-256s written into the app's signed release; the app installs only those bytes and runs only a copy it marked itself (`core/ytdlp.py`: `install`, `own_copy`) |
 | A changed package or tool in a build job that changes a release's files | The build jobs have read rights alone and hand their files on; the publish job, which builds, installs and starts nothing of theirs, attaches them (`release.yml`, `publish`; `tests/test_nightly_workflow.py`) |
 | The update key taken from a build job that ran a changed package or tool | The build jobs never get it: they sign their manifest with `DOPEIPTV_BUILD_KEY`, which signs nothing else (`tools/build_manifest.py`, `BUILD_KEYS`) |
@@ -685,6 +686,13 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   make the internet look like home.
 - **Logos** are not handed out yet (`logo` is `null`): a client is never
   sent to a logo's host.
+- **Not on an Intel Mac.** `cryptography` has shipped no macOS x86_64
+  wheel since 49.0.0, so the Intel Mac build carries none and the API stays
+  off there (`core/server_identity.Unavailable`, said in the log); the
+  tuner, the playlist and the page run as before.
+- **The server's name** a device without a token learns is the one the
+  HDHomeRun discover.json gives every device already, "dopeIPTV"
+  (`server_api.server_name`) - never the computer's own name.
 
 *Why:* a certificate a device's system trusts would need a public name per
 computer; pinning the server's own key at pairing gives the same assurance

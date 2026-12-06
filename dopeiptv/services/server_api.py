@@ -74,7 +74,6 @@ import json
 import os
 import secrets
 import shutil
-import socket
 import ssl
 import sys
 import threading
@@ -84,7 +83,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlsplit
 
-from ..core import home_gate, num, safe_json, server_identity, source_load
+from ..core import hdhr, home_gate, num, safe_json, server_identity, source_load
 from ..core import server_devices as sd
 from ..core import server_pair as sp
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
@@ -150,13 +149,12 @@ def kids_lineup(chans: list[Any]) -> list[Any]:
 
 
 def server_name() -> str:
-    """What the server is called to its devices: "dopeIPTV on <computer>"."""
-    try:
-        host = socket.gethostname().split(".")[0]
-    except OSError:
-        host = ""
-    host = sd.clean_name(host)
-    return f"dopeIPTV on {host}" if host else "dopeIPTV"
+    """What the server is called to its devices, a device without a token
+    among them: the name server mode's HDHomeRun discover.json gives every
+    device already (core/hdhr.FRIENDLY_NAME) - never the computer's own
+    name, which often holds a person's (the maintainer's answer to step 1's
+    report)."""
+    return hdhr.FRIENDLY_NAME
 
 
 def forwarded(headers: Any) -> bool:

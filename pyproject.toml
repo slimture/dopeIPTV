@@ -40,8 +40,9 @@ dependencies = [
     "python-mpv>=1.0,<2",
     "pychromecast>=13.0,<15",
     # The home server's API: its key and certificate are made with it alone
-    # (see requirements.txt). Pinned exactly (AGENTS.md rule 10).
-    "cryptography==51.0.1",
+    # (see requirements.txt). Pinned exactly (AGENTS.md rule 10); not on an
+    # Intel Mac, which has no wheel of it - the API stays off there.
+    "cryptography==50.0.2; sys_platform != 'darwin' or platform_machine != 'x86_64'",
     # The system's media controls, each only on its own system (see
     # requirements.txt): Now Playing on macOS, the SMTC on Windows.
     "pyobjc-framework-MediaPlayer>=10.0,<14; sys_platform == 'darwin'",

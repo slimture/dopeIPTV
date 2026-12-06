@@ -707,3 +707,15 @@ def test_a_body_an_answer_did_not_need_is_not_read_as_the_next_request(served):
         assert r.status == 200 and json.loads(r.read())["id"] == _d
     finally:
         conn.close()
+
+
+def test_the_server_is_never_named_by_the_computer(served, monkeypatch):
+    """The maintainer's answer to step 1: what a device without a token learns is the name the
+    HDHomeRun discover.json gives already - never the computer's own name,
+    which often holds a person's."""
+    import socket as sk
+    monkeypatch.setattr(sk, "gethostname", lambda: "annas-macbook")
+    _home, api, _host, _s = served
+    assert sa.server_name() == hdhr.FRIENDLY_NAME == "dopeIPTV"
+    info = Client(api).call("GET", "/api/v1/info")[2]
+    assert info["server"]["name"] == "dopeIPTV" and "anna" not in json.dumps(info)

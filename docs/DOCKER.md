@@ -121,7 +121,8 @@ let in by their token alone.
 
 ## Paired devices: the API on port 3676
 
-Beside the tuner the server runs its API for the apps that pair with it -
+Beside the tuner the server runs its API for the apps that pair with it
+(the image carries what makes its key; an Intel Mac's app build does not) -
 https on port 3676, its own key, a token per device
 (`docs/design/server-api.md`). A device pairs with a code made inside the
 container:
