@@ -99,3 +99,45 @@ def test_a_tip_is_for_the_app_and_gives_nothing():
     for form in forms:
         assert form["description"] == donate.NAME and not [k for k in form if "supporter" in k]
     assert not hasattr(donate, "key_for") and not hasattr(donate, "find_key")
+
+
+def test_the_tip_form_makes_so_many_payment_intents_an_hour_and_the_admins_are_told():
+    # Card testing through the tip form: each try a PaymentIntent, from as
+    # many addresses as the tester has. Past PAY_PER_HOUR in an hour,
+    # everyone together, /pay/ is busy and the admins' devices told once.
+    import http.client
+    import json
+    import threading
+    from http.server import ThreadingHTTPServer
+    donate = _donate()
+    donate.PUBLISHABLE = "pk_test_stand_in"
+    made, told = [], []
+    donate._intent = lambda form, key: (made.append(form) or (200, {"client_secret": "pi_x_secret_y"}))
+    donate.push_ready = lambda: True
+    donate.push = lambda title, body, url="", tag="": told.append((title, body, tag)) or (1, "")
+    donate.PAY_PER_HOUR = 5
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), donate.Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def ask(ip: str) -> tuple:
+        conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+        conn.request("POST", "/pay/session", body=json.dumps({"amount": 500, "currency": "eur"}).encode(),
+                     headers={"X-Real-IP": ip, "Origin": donate.ORIGIN, "Content-Type": "application/json"})
+        r = conn.getresponse()
+        got = (r.status, json.loads(r.read()))
+        conn.close()
+        return got
+    try:
+        got = [ask(f"198.51.{n}.1")[0] for n in range(8)]       # every one from a network of its own
+        assert got == [200] * 5 + [503] * 3 and len(made) == 5
+        assert ask("203.0.113.1") == (503, {"error": "busy"})
+        for _ in range(50):
+            if told:
+                break
+            threading.Event().wait(0.05)
+        assert len(told) == 1 and told[0][2] == "pay-ceiling" and "5 payment forms" in told[0][1]
+        # An hour later there is room again.
+        donate._PAID[:] = [t - 3601 for t in donate._PAID]
+        assert ask("203.0.113.2")[0] == 200
+    finally:
+        srv.shutdown()

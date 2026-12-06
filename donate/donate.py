@@ -94,6 +94,9 @@ named by DONATE_CONFIG (default /usr/local/etc/iptv-donate.conf):
     DONATE_RETURN_URL       where Stripe sends the payer back after a payment
                             method that leaves the page (Klarna and the like)
     DONATE_ORIGIN           the site's origin; other origins are refused
+    DONATE_PER_HOUR         PaymentIntents made in an hour, everyone together
+                            (60): past it the dialog is busy until the hour
+                            has room, and the admins' devices are told once
     STRIPE_API_VERSION      empty: the account's default
     LISTEN                  unix:/var/run/iptv_donate/donate.sock (default),
                             or host:port for TCP
@@ -500,6 +503,41 @@ def _post(url: str, form: dict | None, key: str) -> tuple[int, dict]:
 
 
 # -- PaymentIntents ----------------------------------------------------------------
+
+#: PaymentIntents made in an hour, everyone together. Someone testing stolen
+#: cards uses a tip form for it - each try a PaymentIntent, from as many
+#: addresses as they have, so the per-address limits alone do not hold them;
+#: real tips come a few a day. Past it /pay/ answers 503 "busy" until the
+#: hour has room again, and the admins' devices are told, once an hour at
+#: the most. Nothing about who asked is kept: the times alone.
+PAY_PER_HOUR = _int("DONATE_PER_HOUR", 60)
+_PAID: list[float] = []
+_PAY_TOLD = [-1e18]
+
+
+def pay_room() -> bool:
+    """Whether one more PaymentIntent fits in the last hour's PAY_PER_HOUR:
+    counted if it does; the admins told when it does not."""
+    now = time.monotonic()
+    with _LOCK:
+        _PAID[:] = [t for t in _PAID if now - t < 3600]
+        if len(_PAID) < PAY_PER_HOUR:
+            _PAID.append(now)
+            return True
+        tell = now - _PAY_TOLD[0] >= 3600
+        if tell:
+            _PAY_TOLD[0] = now
+    if tell:
+        print(f"[support] {PAY_PER_HOUR} payment forms in the last hour - /pay/ busy until there is room",
+              file=sys.stderr, flush=True)
+        if push_ready():
+            threading.Thread(target=push, args=(
+                "Tips paused for now",
+                f"{PAY_PER_HOUR} payment forms in the last hour - more than tips ever bring. "
+                "Someone may be testing cards: look at Stripe's payments (Radar).",
+                "/admin/#payments", "pay-ceiling"), daemon=True).start()
+    return False
+
 
 def _intent(form: dict, key: str) -> tuple[int, dict]:
     """POST a PaymentIntent with this site's extras - the statement suffix
@@ -2154,6 +2192,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": "amount", "min": lo, "max": hi})
         if currency in WHOLE_UNITS and amount % 100:
             return self._send(400, {"error": "amount"})
+        if not pay_room():
+            return self._send(503, {"error": "busy"})
         if path == "/pay/session":
             status, body = create_session(amount, currency)
             return self._send(status, body)
