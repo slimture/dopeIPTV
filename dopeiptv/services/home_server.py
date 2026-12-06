@@ -137,7 +137,10 @@ _WSAEADDRINUSE = 10048
 #: The server's page holds no secret and opens with none in its address. A
 #: browser without a session asks to be allowed (PageKeys.ask) and shows a
 #: short code; the person allows the browser that shows it - in the window,
-#: or with dopeiptvctl page - and that browser gets a session (COOKIE).
+#: or with dopeiptvctl page - and that browser gets a session it keeps in
+#: its tab's sessionStorage, its origin's alone (so this port's), and sends
+#: in SESSION_HEADER: no cookie, which a browser would hand every port of
+#: the computer.
 #: ASK_S a code's time, ASKS_MAX waiting at once (one per address),
 #: ASK_RATE / ASK_BURST each address's asks and ASK_TOTAL_* every address's.
 ASK_S = 120.0
@@ -147,7 +150,7 @@ CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"   # no 0/O, 1/I/L
 CODE_LEN = 4
 SESSION_S = 12 * 3600
 SESSIONS_MAX = 16
-COOKIE = "dopeiptv_page"
+SESSION_HEADER = "X-Dopeiptv-Session"
 REQUEST_HEADER = "X-Dopeiptv-Request"
 ASK_RATE, ASK_BURST = 1 / 20, 3.0
 ASK_TOTAL_RATE, ASK_TOTAL_BURST = 0.2, 6.0
@@ -168,17 +171,6 @@ def new_code() -> str:
     """A browser's short code: CODE_LEN characters from CODE_ALPHABET (no
     look-alikes), from ``secrets``."""
     return "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LEN))
-
-
-def cookie_value(header: Any, name: str = COOKIE) -> str:
-    """The value of the cookie *name* in a ``Cookie`` header - read as from
-    outside: at most 4 KiB, 32 cookies, the first of that name; "" else."""
-    text = str(header or "")[:4096]
-    for part in text.split(";")[:32]:
-        key, eq, value = part.strip().partition("=")
-        if eq and key.strip() == name:
-            return value.strip().strip('"')
-    return ""
 
 
 class PageKeys:
@@ -1254,9 +1246,11 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
             return home_gate.host_ok(host) and not cross_site(self.headers, host)
 
         def _session(self) -> bool:
-            """The page's session cookie, while it is good - only under a
-            home name and not from a web page of another site."""
-            value = cookie_value(self.headers.get("Cookie"))
+            """The page's session, in a header of its own (SESSION_HEADER: a
+            web page of another origin cannot send it without a preflight,
+            which this server never grants), while it is good - only under
+            a home name and not for a web page of another site."""
+            value = (self.headers.get(SESSION_HEADER) or "").strip()
             return bool(value) and self._same_site() and server.page_keys.session_ok(value)
 
         def _page_ask(self) -> None:
@@ -1290,9 +1284,9 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
             elif not got:
                 self._json(200, {"state": "waiting"})
             else:
-                self._send(200, b'{"state": "allowed"}', "application/json", {
-                    "Set-Cookie": f"{COOKIE}={got}; Path=/; Max-Age={int(SESSION_S)}; "
-                                  "HttpOnly; SameSite=Strict"})
+                # In the answer alone (no-store): the page keeps it in its
+                # tab's sessionStorage - this port's, no other's.
+                self._json(200, {"state": "allowed", "session": got})
 
         def _handle(self, method: str) -> None:
             who = str(self.client_address[0])

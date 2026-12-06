@@ -666,8 +666,13 @@ shows each waiting browser's address and code and asks y/N, No the
 default; it answers through the server's API with this run's own
 credential over its pinned TLS (`server_api` `page_requests`: that
 credential alone, never a paired device). Only an allowed browser gets a
-session: a cookie (`dopeiptv_page`: 32 random bytes, `HttpOnly`,
-`SameSite=Strict`, `Path=/`, twelve hours, in memory alone). Asking is
+session - 32 random bytes, twelve hours, in memory alone - and it is no
+cookie: a browser hands a cookie to every port of the computer, another
+program's page on another port too. The page keeps it in its tab's
+`sessionStorage`, which is its origin's - so its port's - alone, and sends
+it in a header of its own (`X-Dopeiptv-Session`); a web page of another
+origin cannot send that header without a preflight, which the server never
+grants. Asking is
 bounded - four waiting at most, one per address, each address's asks paced
 and every address's together (`ASK_RATE`, `ASK_TOTAL_RATE`) -, a denied or
 run-out request is gone, and no code, request or session is ever logged.
@@ -678,7 +683,8 @@ a rebinding page's name gets nothing. The session opens the page and its
 code is what the person compares - someone at home who asks at the same
 moment shows another code, and allowing a browser without looking lets it
 in; the page is plain http, so the session crosses the home network
-readable, as the token always did; and the token itself, typed or
+readable, as the token always did; a script running in the page's own
+origin could read it, as it could the token in the address; and the token itself, typed or
 bookmarked, still opens the page.
 
 ### The server's API: what pairing and its key leave

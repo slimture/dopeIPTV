@@ -1,6 +1,7 @@
 """Server mode's page in a browser (services/home_server.py serves it at
-``/``, opened by a one-time link or the admin token): what it is doing - the tuners in use, who watches what from
-which address, the provider connection of each channel, and without a window
+``/``, with no secret in its address): what it is doing - the tuners in
+use, who watches what from which address, the provider connection of each
+channel, and without a window
 what it records, waits to record and records next (services/server_recorder.py;
 what the window plays privately unnamed) - the addresses to
 give Plex, Jellyfin, VLC or Kodi, and its few settings: port, channels at
@@ -21,11 +22,12 @@ HTML, CSS and JavaScript in one answer, nothing from anywhere else (a home
 network may have no internet), styled as the app is - flat surfaces,
 hairlines, filled controls - in its dark palette, or its light one when the
 browser asks for light; the colours as #rrggbb only, the words in the
-app's language (i18n.py). Opened by a one-time link (the app's, or
-``dopeiptvctl page``) it works on the session cookie the server traded the
-link for (services/home_server.py PageKeys: HttpOnly, SameSite=Strict);
-opened by its address with the admin token, it sends that token as a
-header with each request. The Content-Security-Policy allows exactly its
+app's language (i18n.py). It holds no secret: opened with none, it asks to
+be allowed and shows its code (services/home_server.py PageKeys), and once
+the person allowed it keeps its session in its tab's sessionStorage - its
+origin's, so this port's alone; never a cookie - and sends it in a header
+of its own with each request; opened by its address with the admin token,
+it sends that token as a header instead. The Content-Security-Policy allows exactly its
 own script and style (by their hashes) and requests to itself, like the
 phone remote's (core/phone_page.py).
 """
@@ -215,6 +217,14 @@ _JS = r"""
 const W = @@WORDS@@;
 const $ = (id) => document.getElementById(id);
 const token = new URLSearchParams(location.search).get("token") || "";
+// The session the person allowed this browser: this tab's alone, and this
+// origin's - so this port's - in sessionStorage; never a cookie.
+const KEPT = "dopeiptv_session";
+function keptSession() { try { return sessionStorage.getItem(KEPT) || ""; } catch (e) { return ""; } }
+function keepSession(v) {
+  try { if (v) sessionStorage.setItem(KEPT, v); else sessionStorage.removeItem(KEPT); } catch (e) {}
+}
+let session = token ? "" : keptSession();
 let settings = null, cats = {}, asking = null, askTimer = null, started = false;
 
 function el(tag, cls, text) {
@@ -227,14 +237,15 @@ function fill(s, vals) { return s.replace(/\{(\w+)\}/g, (m, k) => (k in vals ? S
 async function api(path, body) {
   // Opened by its address with the token: that token; else the session
   // the person allowed this browser (ask).
-  const opts = {headers: {}, cache: "no-store", credentials: "same-origin"};
+  const opts = {headers: {}, cache: "no-store", credentials: "omit"};
   if (token) opts.headers["X-Dopeiptv-Token"] = token;
+  else if (session) opts.headers["X-Dopeiptv-Session"] = session;
   if (body !== undefined) {
     opts.method = "POST"; opts.body = JSON.stringify(body);
     opts.headers["Content-Type"] = "application/json";
   }
   const r = await fetch(path, opts);
-  if (r.status === 401 && !token) { ask(); }
+  if (r.status === 401 && !token) { session = ""; keepSession(""); ask(); }
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
 }
@@ -253,7 +264,7 @@ async function ask() {
   $("askCode").textContent = ""; $("askLeft").textContent = "";
   let r;
   try {
-    r = await fetch("api/page/ask", {method: "POST", cache: "no-store", body: "{}",
+    r = await fetch("api/page/ask", {method: "POST", cache: "no-store", body: "{}", credentials: "omit",
                                      headers: {"Content-Type": "application/json"}});
   } catch (e) { asking = null; askShow(W.srv_offline); return; }
   if (!r.ok) { asking = null; askShow(r.status === 429 || r.status === 503 ? W.srv_ask_busy : W.srv_offline); return; }
@@ -279,14 +290,16 @@ async function askWait() {
   if (Date.now() > asking.until + 5000) { askGone(W.srv_ask_gone); return; }
   let r;
   try {
-    r = await fetch("api/page/wait", {cache: "no-store", headers: {"X-Dopeiptv-Request": asking.request}});
+    r = await fetch("api/page/wait", {cache: "no-store", credentials: "omit",
+                                      headers: {"X-Dopeiptv-Request": asking.request}});
   } catch (e) { setTimeout(askWait, 3000); return; }
   if (!r.ok) { askGone(W.srv_ask_gone); return; }
   const a = await r.json();
-  if (a.state === "allowed") { allowed(a); return; }
+  if (a.state === "allowed" && a.session) { allowed(a); return; }
   setTimeout(askWait, 1500);
 }
 function allowed(a) {
+  session = String(a.session); keepSession(session);
   asking = null; if (askTimer) clearInterval(askTimer); askTimer = null;
   $("sAsk").hidden = true; $("app").hidden = false;
   start();

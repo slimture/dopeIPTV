@@ -185,8 +185,9 @@ def test_fuzz_what_dopeiptvctl_prints_of_an_answer():
 
 def test_fuzz_what_a_browser_asking_for_the_page_sends():
     """What a browser on the network sends the server's page while it asks
-    to be allowed (services/home_server.PageKeys): its request in a header,
-    its session, its Cookie header, and a code as dopeiptvctl hands it back -
+    to be allowed (services/home_server.PageKeys): its request and its
+    session, each in a header of its own, and a code as dopeiptvctl hands
+    it back -
     each read within its bounds, a session only for one allowed, a decision
     only for a code that waits, never an exception."""
     from dopeiptv.services import home_server as hs
@@ -198,20 +199,16 @@ def test_fuzz_what_a_browser_asking_for_the_page_sends():
     assert session
 
     def target(text: str) -> object:
-        value = hs.cookie_value(text)
-        assert isinstance(value, str) and len(value) <= 4096 and ";" not in value
         assert keys.session_ok(text) is (text == session)
         got = keys.wait(text)
         assert got is None or (text == waiting and got == "")
         decided = keys.decide(text, False) if text != code else False
         assert decided is False, "only the code that waits"
-        return value, got
+        return got
 
     def make(rng: random.Random) -> str:
-        return fz.mutate_text(rng, rng.choice((f"a=1; {hs.COOKIE}={session}", waiting, session,
-                                               code)))
-    fz.fuzz("server-page-ask", target, make,
-            seeds=[f"{hs.COOKIE}={session}", waiting, session, code, "", ";;=;"])
+        return fz.mutate_text(rng, rng.choice((waiting, session, code)))
+    fz.fuzz("server-page-ask", target, make, seeds=[waiting, session, code, "", ";;=;"])
 
 
 def test_fuzz_dopeiptvctl_s_credential(tmp_path):

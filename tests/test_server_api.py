@@ -959,9 +959,10 @@ def _allowed(home):
     status, asked = _browser_asks(home)
     assert status == 200, status
     assert home.page_keys.decide(asked["code"], True)
-    status, h, body = _ask(home, "/api/page/wait", {hs.REQUEST_HEADER: asked["request"]})
-    assert status == 200 and json.loads(body)["state"] == "allowed"
-    return {"Cookie": h["set-cookie"].split(";", 1)[0]}
+    status, _h, body = _ask(home, "/api/page/wait", {hs.REQUEST_HEADER: asked["request"]})
+    got = json.loads(body)
+    assert status == 200 and got["state"] == "allowed"
+    return {hs.SESSION_HEADER: got["session"]}
 
 
 def test_the_page_opens_with_no_secret_and_a_browser_is_allowed_by_its_code(served, caplog):
@@ -984,19 +985,20 @@ def test_the_page_opens_with_no_secret_and_a_browser_is_allowed_by_its_code(serv
     assert [(a.code, a.who) for a in home.page_keys.pending()] == [(code, "127.0.0.1")]
     assert home.page_keys.decide(code, True)
     assert home.page_keys.pending() == [], "allowed: no longer waiting to be"
-    status, h, body = _ask(home, "/api/page/wait", wait)
-    assert status == 200 and json.loads(body)["state"] == "allowed"
-    session = h["set-cookie"].split(";", 1)[0]
-    status, _h, body = _ask(home, "/api/pair", {"Cookie": session})
+    status, _h, body = _ask(home, "/api/page/wait", wait)
+    got = json.loads(body)
+    assert status == 200 and got["state"] == "allowed" and len(got["session"]) == 43
+    session = {hs.SESSION_HEADER: got["session"]}
+    status, _h, body = _ask(home, "/api/pair", session)
     assert status == 200 and json.loads(body)["here"] is True
     assert _ask(home, "/api/page/wait", wait)[0] == 410, "its request is spent"
     # The session opens the page's api/ alone: never the playlist, the guide
     # or a stream, which take the playlist's token.
-    assert _ask(home, "/playlist.m3u", {"Cookie": session})[0] == 401
-    assert _ask(home, "/xmltv.xml", {"Cookie": session})[0] == 401
+    assert _ask(home, "/playlist.m3u", session)[0] == 401
+    assert _ask(home, "/xmltv.xml", session)[0] == 401
     text = caplog.text
     assert "asks to open the page" in text
-    assert code not in text and request not in text and session.split("=", 1)[1] not in text
+    assert code not in text and request not in text and got["session"] not in text
 
 
 def test_a_denied_or_run_out_browser_is_gone(served):
@@ -1140,11 +1142,36 @@ def test_dopeiptvctl_s_api_lists_and_answers_the_waiting_browsers(served, monkey
     assert got["page"] == [f"http://127.0.0.1:{home.port}/", f"http://192.168.1.20:{home.port}/"]
 
 
-def test_a_cookie_is_read_as_from_outside():
-    assert hs.cookie_value("a=1; dopeiptv_page=xyz; b=2") == "xyz"
-    assert hs.cookie_value("dopeiptv_pagex=1; xdopeiptv_page=2") == ""
-    assert hs.cookie_value(None) == "" and hs.cookie_value("") == ""
-    assert hs.cookie_value("a=1;" * 40 + "dopeiptv_page=late") == "", "32 cookies, no more"
+def test_the_session_is_kept_per_port_never_a_cookie(served):
+    """A cookie goes to every port of the computer; the session goes in a
+    header of its own, kept by the page in its origin's - its port's -
+    sessionStorage. A web page of another origin (another port too) cannot
+    send that header: its preflight is never granted."""
+    from dopeiptv.core import server_page
+    home, _api, _host, _s = served
+    status, asked = _browser_asks(home)
+    home.page_keys.decide(asked["code"], True)
+    status, h, body = _ask(home, "/api/page/wait", {hs.REQUEST_HEADER: asked["request"]})
+    session = json.loads(body)["session"]
+    assert "set-cookie" not in h and h["cache-control"] == "no-store"
+    assert _ask(home, "/api/pair", {"Cookie": f"dopeiptv_page={session}"})[0] == 401, \
+        "a cookie opens nothing"
+    assert _ask(home, "/api/pair", {hs.SESSION_HEADER: session})[0] == 200
+    status, h, _b = _ask(home, "/api/status", {
+        "Origin": "http://192.168.1.20:8080", "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": hs.SESSION_HEADER.lower()}, "OPTIONS")
+    assert status >= 400 and not any(k.startswith("access-control-allow") for k in h), (status, h)
+    other = hs.PageKeys()
+    request, code = other.ask("127.0.0.1")
+    other.decide(code, True)
+    assert _ask(home, "/api/pair", {hs.SESSION_HEADER: other.wait(request)})[0] == 401, \
+        "another server's - another port's - session opens nothing here"
+    html = server_page.render({"bg": "#101010"}, {"bg": "#ffffff"}, {})[0].decode()
+    assert "sessionStorage" in html and '"X-Dopeiptv-Session"' in html
+    assert "document.cookie" not in html and 'credentials: "same-origin"' not in html
+
+
+def test_a_browser_s_request_and_session_are_read_as_from_outside():
     keys = hs.PageKeys()
     assert keys.wait("") is None and keys.wait(None) is None and keys.wait("a" * 32) is None
     assert keys.session_ok("") is False and keys.session_ok(["x"]) is False

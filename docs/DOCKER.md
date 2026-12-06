@@ -42,7 +42,8 @@ docker exec -it dopeiptv dopeiptvctl page
 
 It shows each browser that waits by its address and its code and asks y/N -
 allow only the one that shows the code you see. The code is good for two
-minutes; an allowed browser keeps a session of its own for twelve hours.
+minutes; an allowed browser tab keeps a session of its own for twelve hours
+(no cookie: it closes with the tab).
 From there the sources and categories the server shares, its port and its
 tuners are chosen, as on Nerd > Remote and automation in the app. The page's
 own token (`nerd_server_admin_token` in the settings) still opens it typed

@@ -117,7 +117,11 @@ assert asked[0][1]["default_yes"] is False and asked[0][1]["no"] == tr("srv_deny
 req = urllib.request.Request(f"http://127.0.0.1:{port}/api/page/wait",
                              headers={"X-Dopeiptv-Request": got["request"]})
 status, headers, body = fetch(req)
-assert json.loads(body)["state"] == "allowed" and "dopeiptv_page=" in headers["Set-Cookie"]
+got = json.loads(body)
+assert got["state"] == "allowed" and len(got["session"]) == 43 and "Set-Cookie" not in headers
+status, _h, body = fetch(urllib.request.Request(f"http://127.0.0.1:{port}/api/settings",
+                                                headers={"X-Dopeiptv-Session": got["session"]}))
+assert json.loads(body)["port"] == port
 status, _h, body = fetch(f"http://127.0.0.1:{port}/api/settings?token=" + str(s.value("nerd_server_admin_token")))
 assert json.loads(body)["port"] == port
 # The playlist's token, which every TV and player holds, opens no settings.
