@@ -102,3 +102,34 @@ def test_fuzz_schedules_direct_cache_and_xmltv():
         epg.parse_xmltv_full(xml, 100000)           # what it writes always parses
         return c
     fz.fuzz("sd_cache", target, lambda rng: fz.json_body(rng, doc), check=fz.bounded())
+
+
+def test_fuzz_schedules_direct_answers_written_as_xmltv():
+    """What their answers say goes on into the XMLTV the guide reads: a
+    schedule and its programmes, however odd, are written and parse (an
+    airing in the year 9999 once made the writer raise)."""
+    from dopeiptv.providers import epg
+    from dopeiptv.providers import schedules_direct as sd
+    seed = {"sched": SD_SCHED, "progs": SD_PROGS, "lineup": SD_LINEUP}
+    odd = {"sched": [{"stationID": "10001", "metadata": {"startDate": "2027-01-15"},
+                      "programs": [{"programID": "EP0001", "airDateTime": t, "duration": 86400}
+                                   for t in ("9999-12-31T23:59:59Z", "0001-01-01T00:00:00Z",
+                                             "1969-12-31T23:59:59Z", "3300-01-01T00:00:00Z")]}],
+           "progs": SD_PROGS, "lineup": SD_LINEUP}
+
+    def target(doc):
+        doc = doc if isinstance(doc, dict) else {}
+        try:
+            stations = sd.read_lineup(doc.get("lineup"))
+            days = sd.read_schedules(doc.get("sched"))
+            progs = sd.read_programs(doc.get("progs"))
+        except sd.SdError:
+            return None
+        airings: dict = {}
+        for (sid, _day), (_md5, airs) in days.items():
+            airings.setdefault(sid, []).extend(airs)
+        xml = sd.to_xmltv(stations, airings, progs)
+        epg.parse_xmltv_full(xml, 100000)
+        return xml
+    fz.fuzz("sd_to_xmltv", target, lambda rng: fz.json_value(rng, seed), check=fz.bounded(),
+            seeds=[seed, odd])

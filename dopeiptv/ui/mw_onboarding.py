@@ -85,7 +85,7 @@ _SYNC_MISS = {"net": "onb_sync_err_net", "none": "onb_sync_err_none",
               "read": "sync_err_read", "newer": "sync_err_newer", "stale": "sync_err_stale",
               "pair": "sync_err_pair"}
 #: What plays from no source at all: kept as ever while the demo is in use.
-_OWN_KINDS = frozenset({"local", "radio", "web", "recording"})
+_OWN_KINDS = frozenset({"local", "radio", "web", "recording", "podcast"})
 #: The places no source fills: the strip leaves them be.
 _OWN_PLACES = frozenset({"local", "radio", "rec"})
 #: Chosen at the guide: no source, files and radio (the guide stays away).

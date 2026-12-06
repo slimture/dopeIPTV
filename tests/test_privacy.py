@@ -192,6 +192,9 @@ def test_a_private_film_keeps_no_resume_point_or_watched_mark_after_private_ends
         _AUTO_WATCHED_PCT=MainWindow._AUTO_WATCHED_PCT,
         resume=SimpleNamespace(record=lambda *a, **k: recorded.append(a)),
         _mark_movie_watched=lambda item, push_to_trakt: marked.append(item["name"]))
+    # The podcasts' own place (ui/mw_podcasts.py) is asked first, by the
+    # window's real method: nothing of a film is a podcast's.
+    w._podcast_save_position = lambda: MainWindow._podcast_save_position(w)
     try:
         privacy.playback_stopped()
         privacy.set_private(True)

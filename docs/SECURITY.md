@@ -1010,6 +1010,47 @@ the provider chose where it is.
 *Why:* posters and details are what most people want from a list of
 films; turning them off is one choice away, said where it is chosen.
 
+### Podcasts: Apple learns what is searched, a feed's server what is opened
+
+The box over Podcasts sends the words typed - nothing else, no country or
+id - to Apple's podcast search (`itunes.apple.com`), and with them this
+computer's address, as to any service; only when the person searches
+(`providers/podcasts.search`). The pictures of what it found come from
+Apple's picture servers as the list shows them. A podcast opened is read
+from its own feed's address and an episode played from the address the
+feed names: those servers learn that this computer asked, and when - as a
+web browser's would. Nothing is asked at start or by itself: a
+subscription is read again only when it is opened.
+
+Apple's answer and a feed on the internet are outsiders: an address they
+name - a feed, an episode, a picture - is never this computer, a
+link-local host or the home network, as written, and its name may not
+resolve there for the app's own requests (`providers/podcasts.refusal`,
+`core/dest_guard.note_outside`); the player takes an episode through the
+bridge, which judges each redirect the same way. A picture kept with a
+subscription is judged again every run (`picture`). A feed the person
+**typed** is their own, as a source's server is: its name may lead home
+(`note_own` - whoever runs that name's DNS can point it there, a GET the
+feed's reader then fails to parse), and one typed at a home address may
+name episodes and pictures at home; never this computer.
+
+*Why:* a podcast is an RSS feed on somebody's server - there is no way to
+read it without asking that server. The search is the one service in
+between, asked only on purpose.
+
+### Schedules Direct's stored hash is as good as its password
+
+Schedules Direct's API takes the SHA-1 of the account's password as the
+password. The app keeps that hash instead of the password
+(`providers/schedules_direct.HASH_KEY`), in the settings files as every
+login (0600), masked in the log, never synced, left out of a backup
+without a password, refused in anything sent to dopeiptv.org. But whoever
+reads the hash can sign in to Schedules Direct's API with it, and an
+unsalted SHA-1 of a weak password can be turned back into the password:
+it is a login, and is treated as one - not a safer stand-in for it.
+
+*Why:* their protocol's own; nothing stronger can be sent.
+
 ### What the in-app player opens itself
 
 (Before 1.6.11: "The player and the recorder look names up themselves".)

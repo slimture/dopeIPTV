@@ -170,6 +170,23 @@ def test_a_subscriptions_picture_is_judged_again_when_read_back():
     assert not mw_podcasts.sub_row({**typed, "stream_icon": "http://192.168.1.5/a.png"})["stream_icon"]
 
 
+def test_an_episode_keeps_its_place_while_the_demo_is_the_source():
+    """A podcast is no source's: while the demo is in use - whose playbacks
+    are kept nowhere - an episode's place is kept as radio's and files' are,
+    and leaving the demo does not stop it."""
+    from dopeiptv.core import privacy
+    from dopeiptv.ui import mw_onboarding
+    privacy.keep_nothing(True, mw_onboarding._OWN_KINDS)
+    try:
+        privacy.playback_started("podcast", "podcast:abc")
+        assert not privacy.playback_private("podcast", "podcast:abc")
+        privacy.playback_started("live", "1")
+        assert privacy.playback_private("live", "1")           # the demo's own still is
+    finally:
+        privacy.keep_nothing(False)
+        privacy.playback_started("", None)
+
+
 def test_a_date_no_clock_can_say_is_none():
     feed = FEED.replace(b"Tue, 02 Jan 2024", b"Tue, 02 Jan 3100")
     eps = {e.title: e for e in pc.parse_feed(feed, "https://feeds.example/f").episodes}
