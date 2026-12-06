@@ -1348,7 +1348,11 @@ class Bridge:
     def _open_plain(self, host: str, port: int) -> tuple[socket.socket, bool]:
         """For a plain http request to *host*:*port*: (the connection, whether
         it is to the person's proxy - the request then goes there in its
-        absolute form, ``_via``)."""
+        absolute form, ``_via``). Never a plex.direct name for a source on
+        the internet: Plex uses those with https alone, and plain http to
+        one reaches the home address it spells (stream_address.PLEX_PLAIN)."""
+        if self.policy.internet and stream_address.plex_plain(f"http://{_shown(host)}/"):
+            raise Guarded(host, port, stream_address.PLEX_PLAIN, True)
         if self._up is None:
             return self._open(host, port, secure=False), False
         why = (self._offline(host, port) or self.policy.written(host, port)

@@ -390,6 +390,24 @@ def _head_refusal(head: str, home: bool = False) -> str:
     return host_refusal(head, home)
 
 
+#: Why a source on the internet's address with a plex.direct name is not
+#: opened: not over TLS. Plex uses those names with https alone - the name's
+#: certificate is what proves the server - and Plex's DNS answers each with
+#: the (home) address it spells, so plain http to one reaches a device at
+#: home with nothing in between to say it is a Plex server.
+PLEX_PLAIN = "a plex.direct name over plain http"
+#: The protocols that check a server's certificate (TLS).
+_TLS_SCHEMES = frozenset(("https", "rtsps", "rtmps", "rtmpts"))
+
+
+def plex_plain(address: str) -> bool:
+    """Whether *address* names a plex.direct host, by any reader's reading,
+    over a protocol without TLS."""
+    if scheme_of(address) in _TLS_SCHEMES or ".plex.direct" not in address.lower():
+        return False
+    return any(h.lower().rstrip(".").endswith(".plex.direct") for h in _hosts(address))
+
+
 def picture_refusal(address: str, home: bool = False) -> str:
     """host_refusal for a picture's address from a source on the internet
     (a logo, a poster), the same rule as a stream's: THIS_COMPUTER,
@@ -400,7 +418,8 @@ def picture_refusal(address: str, home: bool = False) -> str:
     if start < 0:
         return ""
     ends = [i for i in (address.find("/", start + 3), address.find("?", start + 3)) if i >= 0]
-    return _head_refusal(address[:min(ends)] if ends else address, home)
+    head = address[:min(ends)] if ends else address
+    return _head_refusal(head, home) or (PLEX_PLAIN if plex_plain(head) else "")
 
 
 def on_internet(address: str) -> bool:
@@ -586,6 +605,8 @@ def refusal(address: str, remote: bool = True, internet: bool = False,
         return share_refusal(address) if listed else ""
     if scheme not in MEDIA:
         return f"{scheme}://{_INTERNET}"
+    if plex_plain(address):
+        return PLEX_PLAIN + _INTERNET
     where = host_refusal(address, home=not home_ok)
     if where == THIS_COMPUTER and acestream(address):
         return ""

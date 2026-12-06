@@ -977,3 +977,39 @@ def test_a_plex_direct_name_is_spelled_for_https_alone(monkeypatch):
             pass
     assert (name, True) in calls and all(secure for _h, secure in calls)
     monkeypatch.setattr(net_route, "open_connection", real)
+
+
+def test_plain_http_to_a_plex_direct_name_from_the_internet_is_refused(monkeypatch):
+    """Plex uses its plex.direct names with https alone - the certificate
+    proves the server - and its DNS answers each with the home address it
+    spells: a source on the internet naming http://192-168-1-1.x.plex.direct/
+    reached the router. Refused for its streams, its pictures and what the
+    player fetches through the bridge; https, and a source at home, as ever."""
+    from dopeiptv.core import net_bridge
+    from dopeiptv.core import stream_address as sa
+    why = sa.PLEX_PLAIN + " from the internet"
+    for address in ("http://192-168-1-1.x.plex.direct/cgi-bin/x", "http://192-168-1-1.X.PLEX.DIRECT.:80/",
+                    "mmsh://192-168-1-1.x.plex.direct/a", "rtsp://10-0-0-1.x.plex.direct:554/s",
+                    "http://u@192-168-1-1.x.plex.direct:32400/library"):
+        assert sa.refusal(address, remote=True, internet=True) == why, address
+        assert sa.played(address, True, "plex", internet=True) == "", address
+    assert sa.picture_refusal("http://192-168-1-1.x.plex.direct/photo/1.png") == sa.PLEX_PLAIN
+    for address in ("https://192-168-1-1.x.plex.direct:32400/library/parts/1/f.mkv",
+                    "http://plex.direct.example.com/a.ts", "http://media.example.com/plex.direct/a.ts"):
+        assert sa.refusal(address, remote=True, internet=True) == "", address
+    assert sa.picture_refusal("https://192-168-1-1.x.plex.direct:32400/photo") == ""
+    assert sa.refusal("http://192-168-1-5.x.plex.direct:32400/a", remote=True) == ""   # a source at home
+    tried: list = []
+
+    def opened(*a, **_k):
+        tried.append(a)
+        raise OSError("not here")
+    monkeypatch.setattr(net_bridge.net_route, "open_connection", opened)
+    bridge = net_bridge.Bridge(net_bridge.net_route.Route(), policy=net_bridge.Policy(internet=True))
+    with pytest.raises(net_bridge.Guarded) as got:
+        bridge._open_plain("192-168-1-1.x.plex.direct", 80)
+    assert sa.PLEX_PLAIN in str(got.value) and tried == []
+    home = net_bridge.Bridge(net_bridge.net_route.Route(), policy=net_bridge.Policy(internet=False))
+    with pytest.raises(OSError):
+        home._open_plain("192-168-1-5.x.plex.direct", 32400)
+    assert tried, "a source at home: as before"
