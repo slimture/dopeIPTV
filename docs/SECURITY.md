@@ -361,15 +361,35 @@ headers, Trakt's, Simkl's and OpenSubtitles' sign-ins, the sync code, a
 Kodi's password, MQTT's and the webhooks' - go in only with a password,
 and then the file is encrypted ([below](#a-backups-password)). Without
 one they are left out (`backup.without_logins`, `LOGIN_SETTINGS`,
-`LOGIN_FIELDS`): the file says so, and putting it back keeps the logins of
-the computer it is put back on - a playlist that is there too keeps its
-own, but only when the file's is the same account: the same kind, user
-name and server, and no backup address that is not one of its own
-(`same_account`, `_logins_from_here`). A file whose playlist of the same
-id names another server takes no login from here, so a backup sent back
-"fixed" never hands that server the password, token or MAC. The honest limit: a login written into an
-address's path (`/live/user/pass/`, a playlist's own form) cannot be told
-from a folder and stays; a source's server holds none. The file is
+`LOGIN_FIELDS`), and so is a webhook's address (it opens the hook). Every
+other value of every file is looked through too (`_Logins`, `scrub`): an
+address kept anywhere - History's and a resume point's (an Xtream one has
+the password in its path), a scheduled recording's, a favourite's picture
+(a Plex one has the token in its query), a web stream's - holds no login
+in the file. A source's own login there - its password, token or MAC,
+the login in its addresses, as written or percent-encoded - becomes a
+mark that names the source and which login (`_MARK`); a login of no
+source - one before a host, a query's login word (`player_exec.LOGIN_WORDS`,
+the log's own, X-Plex-Token among them), an Xtream address's password
+of no source here - is taken out. Last, the file is refused, nothing
+written, if a login of any source or of the person's other accounts, in
+any of its encoded forms, is still in it (`stayed`, `LoginStayed`; the
+log names where, never the value). The file says it holds no logins, and
+putting it back keeps the logins of the computer it is put back on - a
+playlist that is there too keeps its own, but only when the file's is the
+same account: the same kind, user name and server, and no backup address
+that is not one of its own (`same_account`, `_logins_from_here`) - and its
+marks take that computer's own login of the same account, so History,
+recordings and favourites play there as before; anywhere else they take
+nothing (`_filled`). A file whose playlist of the same id names another
+server takes no login from here, so a backup sent back "fixed" never
+hands that server the password, token or MAC. The honest limits: a
+source's user name stays (the playlist keeps it); a login shorter than
+six characters, or one of digits only, is looked for where an address
+holds a login - before its host, in a query's login word, in its path on
+the source's own hosts or right after the source's user name - but not
+anywhere else in the text; and a login in a path of a source no longer
+here, not in the Xtream form, cannot be told from a folder and stays. The file is
 written readable only by its owner where the system has such a thing.
 Left out either way: the remote API's, the phone remote's and server
 mode's tokens, the media servers' device id, where the windows sit,
@@ -1211,7 +1231,7 @@ what the provider says of it; with it, by a grown-up's choice.
 
 ### A backup's password is as strong as the password
 
-A backup without a password holds every login as plain text; it is made
+A backup without a password leaves the logins out (above); it is made
 only after a warning that says so, Cancel the default
 (`ui/mw_settings._backup_save`). With one - at least `PASSWORD_MIN` (10)
 characters - a copy of the file can be tried offline as fast as PBKDF2's

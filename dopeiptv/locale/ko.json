@@ -3549,5 +3549,6 @@
   "fav_carry_offer_one": "{source}에 {other}의 즐겨찾는 채널이 있습니다. 복사할까요?",
   "fav_carry_copy": "복사",
   "fav_carry_done": "즐겨찾는 채널 {n}개를 복사했습니다",
-  "fav_carry_done_one": "즐겨찾는 채널 1개를 복사했습니다"
+  "fav_carry_done_one": "즐겨찾는 채널 1개를 복사했습니다",
+  "backup_login_stayed": "백업에서 로그인 정보를 빼낼 수 없어 저장하지 않았습니다. 비밀번호를 지정하면 로그인 정보를 암호화하여 함께 보관합니다."
 }

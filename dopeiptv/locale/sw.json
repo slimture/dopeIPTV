@@ -3549,5 +3549,6 @@
   "fav_carry_offer_one": "{source} ina chaneli yako unayoipenda kutoka {other}. Inakili?",
   "fav_carry_copy": "Nakili",
   "fav_carry_done": "Chaneli {n} unazopenda zimenakiliwa",
-  "fav_carry_done_one": "Chaneli 1 unayoipenda imenakiliwa"
+  "fav_carry_done_one": "Chaneli 1 unayoipenda imenakiliwa",
+  "backup_login_stayed": "Taarifa moja ya kuingia haikuweza kuondolewa kwenye nakala, kwa hiyo haikuhifadhiwa. Iwekee nenosiri ili taarifa zako za kuingia zibaki ndani yake, zikiwa zimesimbwa."
 }

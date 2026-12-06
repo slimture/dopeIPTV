@@ -335,6 +335,76 @@ def test_fuzz_carried_recordings_and_the_last_channel():
 
 # -- what is opened: a backup, a synced copy, a room's message ---------------------------
 
+def test_fuzz_backup_without_logins_put_back():
+    """A backup without logins someone else made, put back: its marks
+    (core/backup._MARK) filled in or taken out, whatever the file holds -
+    BackupError for what is no backup, ValueError for one with nothing to
+    put back, never another exception, and no mark left behind."""
+    pls = [{"id": "a1b2c3d4", "kind": "xtream", "server": "http://x.example:8080", "username": "u"},
+           {"id": "p", "kind": "plex", "server": "http://10.0.0.2:32400"}]
+    mark = "{dopeiptv-login~a1b2c3d4~password~raw}"
+    doc = {backup.MAGIC: 1, backup.NO_LOGINS: "left out", "stores": {
+        "main": {"playlists": json.dumps(pls), "theme": "dark",
+                 "history_a1b2c3d4": json.dumps([{"_url": f"http://x.example:8080/live/u/{mark}/1.ts"}]),
+                 "favorites_p": json.dumps({"F": [{"stream_icon": "http://10.0.0.2:32400/p?X-Plex-Token="
+                                                   "{dopeiptv-login~p~token~q}"}]})},
+        "resume": {"resume_positions_a1b2c3d4": json.dumps({mark: {"_url": mark}})}}}
+    here = [dict(pls[0], password="pw-here"), dict(pls[1], token="tok-here")]
+
+    class Store(dict):
+        def value(self, k, d=None):
+            return self.get(k, d)
+
+        def setValue(self, k, v):  # noqa: N802
+            self[k] = v
+
+        def remove(self, k):
+            self.pop(k, None)
+
+        def allKeys(self):  # noqa: N802
+            return list(self)
+
+        def sync(self):
+            pass
+
+    def target(data: bytes) -> object:
+        b = backup.parse(backup._decoded(data))
+        stores = {"main": Store(playlists=json.dumps(here)), "resume": Store()}
+        backup.restore(b, stores)
+        for st in stores.values():
+            assert not b.logins_out or not backup._MARK.search(json.dumps(st)), st
+        return stores
+
+    def make(rng: random.Random) -> bytes:
+        return fz.json_body(rng, doc) if rng.random() < 0.85 else \
+            fz.mutate_bytes(rng, json.dumps(doc).encode())
+    fz.fuzz("backup-put-back", target, make,
+            allowed=(backup.BackupError, ValueError, UnicodeDecodeError),
+            seeds=[json.dumps(doc).encode()])
+
+
+def test_fuzz_backup_login_scrub():
+    """A string a backup keeps - an address a provider's list gave, a
+    title - looked through for logins: always a string, the same on a
+    second look (core/backup._Logins.scrub)."""
+    rows = [{"id": "a1b2c3d4", "kind": "xtream", "server": "http://x.example:8080", "username": "u",
+             "password": "pw/1@2"},
+            {"id": "m", "kind": "m3u", "server": "http://l.example/get.php?username=bob&password=s3cr3t"},
+            {"id": "s", "kind": "stalker", "server": "http://p.example/c/", "mac": "00:1A:79:00:00:01"}]
+    logins = backup._Logins.of({"playlists": json.dumps(rows), "nerd_proxy": "http://a:proxypw@h:1"})
+    seeds = ADDRESSES + ("http://x.example:8080/live/u/pw%2F1%402/9.ts", "http://cdn.example/bob/s3cr3t/2.ts",
+                         "ffmpeg http://p.example/play?mac=00:1A:79:00:00:01&x=1", "rtsp://bob:s3cr3t@[::1]:554/x",
+                         "News at 9 - u", "http://a:proxypw@h:1/x?token=", "{dopeiptv-login~m~x~raw}")
+
+    def target(text: str) -> object:
+        out = logins.scrub(text)
+        assert isinstance(out, str)
+        assert logins.scrub(out) == out, (text, out)
+        return out
+    fz.fuzz("backup-scrub", target, lambda rng: text_from(rng, seeds, TEXT_TOKENS + ("s3cr3t", "pw/1@2", "bob")),
+            seeds=list(seeds))
+
+
 def test_fuzz_backup_files(tmp_path):
     path = str(tmp_path / "backup.json")
     doc = {backup.MAGIC: 1, "app_version": "1.6.12", "created": "2026-05-28",

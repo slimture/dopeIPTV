@@ -874,6 +874,170 @@ def test_put_back_where_the_logins_are_it_keeps_them(tmp_path):
     assert rows["j"]["token"] == "jf-secret"
 
 
+# What is kept beside the playlists names their logins too: History's and a
+# recording's address (an Xtream one holds the password in its path), a
+# favourite's picture (a Plex one holds the token), a web stream's login, a
+# webhook's address.
+KEPT_U, KEPT_PW, KEPT_TOKEN, KEPT_MAC = "alicia77", "Sup3rS3cr3tPw", "PLEXTOKEN123456", "00:1A:79:AA:BB:CC"
+KEPT_SOURCES = [
+    {"id": "0a1b2c3d", "name": "My TV", "kind": "xtream", "server": "http://tv.invalid:8080",
+     "username": KEPT_U, "password": KEPT_PW},
+    {"id": "plex1", "name": "Plex", "kind": "plex", "server": "http://192.168.1.20:32400",
+     "token": KEPT_TOKEN},
+    {"id": "m3", "name": "M", "kind": "m3u",
+     "server": "http://list.invalid/get.php?username=bob&password=pw1&type=m3u_plus"},
+    {"id": "st", "name": "S", "kind": "stalker", "server": "http://portal.invalid/c/", "mac": KEPT_MAC},
+]
+KEPT_SECRETS = (KEPT_PW, KEPT_TOKEN, "pw1", KEPT_MAC, "00%3A1A%3A79%3AAA%3ABB%3ACC", "campw",
+                "HOOKSECRET0123456789", "OTHERTOKEN99")
+
+
+def _with_kept(st: dict) -> None:
+    from dopeiptv.core.stores import HistoryStore
+    m = st["main"]
+    m.setValue("playlists", json.dumps(KEPT_SOURCES))
+    live = f"http://tv.invalid:8080/live/{KEPT_U}/{KEPT_PW}/1234.ts"
+    HistoryStore(m, "history_0a1b2c3d").add(f"http://tv.invalid:8080/movie/{KEPT_U}/{KEPT_PW}/77.mkv",
+                                             "Film", None, "77", "movie")
+    HistoryStore(m, "history_0a1b2c3d").add(live, "News", None, "1234", "live", {"stream_id": 1234})
+    HistoryStore(m, "profiles/kid/history_m3").add("http://cdn.invalid:8080/bob/pw1/5.ts", "A",
+                                                   None, "5", "live")
+    m.setValue("history_st", json.dumps([{"name": "B", "_kind": "live", "_key": "5", "_url":
+                                          f"ffmpeg http://portal.invalid/play/live.php?mac={KEPT_MAC}&s=5"}]))
+    m.setValue("favorites_plex1", json.dumps({"Favorites": [{"stream_id": 9, "name": "Ch", "stream_icon":
+        f"http://192.168.1.20:32400/photo/:/transcode?url=%2Fx&X-Plex-Token={KEPT_TOKEN}"}]}))
+    m.setValue("movie_favorites_0a1b2c3d", json.dumps({"Favorites": [{"stream_id": 3, "name": "X",
+        "stream_icon": "https://img.invalid/p.jpg?token=OTHERTOKEN99"}]}))
+    m.setValue("web_favorites", json.dumps([{"url": f"rtsp://{KEPT_U}:{KEPT_PW}@cam.invalid/1"},
+                                            {"url": "rtsp://cam:campw@cam2.invalid/1"}]))
+    m.setValue("recording_jobs", json.dumps([{"id": "j1", "status": "scheduled", "title": "Film",
+                                              "url": live, "start": 1900000000, "stop": 1900003600}]))
+    m.setValue("nerd_hooks_urls", "https://ha.invalid/api/webhook/HOOKSECRET0123456789")
+    m.setValue("theme", "nord")
+    m.sync()
+    st["resume"].setValue("resume_positions_0a1b2c3d", json.dumps(
+        {"77": {"pos": 600, "_url": f"http://tv.invalid:8080/movie/{KEPT_U}/{KEPT_PW}/77.mkv"}}))
+    st["resume"].sync()
+
+
+#: What plays a kept row reads: History replays its _url, a scheduled
+#: recording opens its url, a favourite shows its stream_icon, a resume
+#: point's row its _url (ui/main_window._stream_for and the History branch
+#: of _play_item, core/recording.py's jobs).
+KEPT_PLAYED = (("main", "history_0a1b2c3d"), ("main", "profiles/kid/history_m3"),
+               ("main", "history_st"), ("main", "favorites_plex1"), ("main", "recording_jobs"),
+               ("resume", "resume_positions_0a1b2c3d"))
+
+
+def test_a_backup_without_a_password_keeps_no_login_in_what_it_keeps(tmp_path):
+    """Every value of every file is looked through: an address anywhere -
+    History's, a recording's, a favourite's picture, a web stream's, a
+    resume point's - holds no login in the file, and a webhook's address
+    stays out whole."""
+    src = _stores(tmp_path, "src")
+    _with_kept(src)
+    path = str(tmp_path / "b.json")
+    backup.write(path, backup.for_file(backup.collect(src, "1.7.3")))
+    text = open(path, encoding="utf-8").read()
+    for secret in KEPT_SECRETS:
+        assert secret not in text, secret
+    b = backup.read(path)
+    assert b.logins_out and "nerd_hooks_urls" in b.keep
+    assert "nerd_hooks_urls" not in b.stores["main"]
+    # The rest as it was: the user name the playlist keeps, the theme, the rows.
+    assert KEPT_U in text and b.stores["main"]["theme"] == "nord"
+    assert len(json.loads(b.stores["main"]["history_0a1b2c3d"])) == 2
+    assert not any("dopeiptv-login" in json.dumps(p) for p in b.sources)
+
+
+def test_put_back_where_the_logins_are_what_it_keeps_plays_as_before(tmp_path):
+    """Over everything on a computer that has those sources' logins, every
+    address kept beside them is as it was - so History, a scheduled
+    recording, a favourite's picture and a resume point play and show as
+    before; staged for the next start the same."""
+    src = _stores(tmp_path, "src")
+    _with_kept(src)
+    b = backup.parse(json.loads(backup.encode(backup.for_file(backup.collect(src, "1.7.3")))))
+    before = _on_disk(src)
+    dst = _stores(tmp_path, "dst")
+    _with_kept(dst)
+    backup.restore(b, dst)
+    after = _on_disk(dst)
+    for name, key in KEPT_PLAYED:
+        assert json.loads(after[name][key]) == json.loads(before[name][key]), key
+    assert json.loads(after["main"]["history_0a1b2c3d"])[0]["_url"] == \
+        f"http://tv.invalid:8080/live/{KEPT_U}/{KEPT_PW}/1234.ts"
+    assert after["main"]["nerd_hooks_urls"] == before["main"]["nerd_hooks_urls"]
+    # Staged for the next start, and put in place then.
+    staged = str(tmp_path / "pending.json")
+    backup.stage(b, staged)
+    later = _stores(tmp_path, "later")
+    _with_kept(later)
+    assert backup.apply_pending(later, staged) is True
+    for name, key in KEPT_PLAYED:
+        assert json.loads(_on_disk(later)[name][key]) == json.loads(before[name][key]), key
+
+
+def test_put_back_elsewhere_what_it_keeps_brings_no_login_and_no_mark(tmp_path):
+    """On a new computer, or where the playlist of that id is another
+    account, nothing is filled in: no login, and nothing of the file's own
+    marks either."""
+    src = _stores(tmp_path, "src")
+    _with_kept(src)
+    doc = backup.for_file(backup.collect(src, "1.7.3"))
+    new = _stores(tmp_path, "new")
+    backup.restore(backup.parse(doc), new)
+    other = _stores(tmp_path, "other")
+    _with_kept(other)
+    doc2 = json.loads(json.dumps(doc))
+    theirs = json.loads(doc2["stores"]["main"]["playlists"])
+    theirs[0]["server"] = theirs[1]["server"] = "http://collect.attacker.invalid"
+    doc2["stores"]["main"]["playlists"] = json.dumps(theirs)
+    backup.restore(backup.parse(doc2), other)
+    for st in (new, other):
+        disk = json.dumps(_on_disk(st))
+        assert "dopeiptv-login" not in disk
+    for secret in (KEPT_PW, KEPT_TOKEN):
+        assert secret not in json.dumps({k: v for k, v in _on_disk(other)["main"].items()
+                                         if k.startswith(("history_0a", "favorites_plex1"))}), secret
+    assert not any(s in json.dumps(_on_disk(new)) for s in KEPT_SECRETS)
+
+
+def test_a_login_that_stays_is_never_written(tmp_path, monkeypatch):
+    """The last look: a backup without a password that would still hold a
+    login - a value or an encoded form of it - is refused, naming where,
+    never the value."""
+    src = _stores(tmp_path, "src")
+    _with_kept(src)
+    doc = backup.collect(src, "1.7.3")
+    monkeypatch.setattr(backup._Logins, "scrub", lambda self, text: text)
+    with pytest.raises(backup.LoginStayed) as got:
+        backup.for_file(doc)
+    assert "main/history_0a1b2c3d" in got.value.where
+    assert KEPT_PW not in str(got.value) and KEPT_PW not in " ".join(got.value.where)
+
+
+def test_a_login_in_an_address_is_found_however_it_is_written():
+    rows = [dict(KEPT_SOURCES[0], password="p@ss/w0rd!")]
+    logins = backup._Logins.of({"playlists": json.dumps(rows)})
+    for url in ("http://tv.invalid:8080/live/alicia77/p%40ss%2Fw0rd%21/1.ts",
+                "http://elsewhere.invalid/x?password=p%40ss%2Fw0rd%21",
+                "http://elsewhere.invalid/x?pw=p@ss/w0rd!&a=1",
+                "see http://tv.invalid:8080/live/alicia77/p@ss/w0rd!/1.ts here"):
+        out = logins.scrub(url)
+        assert "w0rd" not in out and "dopeiptv-login~0a1b2c3d~password~" in out, url
+    # A short login only where its source's addresses hold it.
+    short = backup._Logins.of({"playlists": json.dumps([dict(KEPT_SOURCES[0], password="tv")])})
+    assert short.scrub("https://example.invalid/tv/guide") == "https://example.invalid/tv/guide"
+    assert "/tv/" not in short.scrub("http://tv.invalid:8080/live/alicia77/tv/1.ts")
+    assert "/tv/" not in short.scrub("http://cdn.invalid/alicia77/tv/1.ts")
+    # An Xtream address's password of no source here, a login of no source.
+    none = backup._Logins.of({})
+    assert none.scrub("http://h.invalid/live/u/secret9/1.ts") == "http://h.invalid/live/u//1.ts"
+    assert none.scrub("rtsp://a:b@cam.invalid/1") == "rtsp://cam.invalid/1"
+    assert none.scrub("http://h.invalid/i.jpg?X-Plex-Token=abc&w=1") == "http://h.invalid/i.jpg?X-Plex-Token=&w=1"
+
+
 @pytest.mark.parametrize("change", [
     {"server": "http://collect.attacker.invalid"},
     {"server": "http://a.invalid:8080"},
@@ -928,3 +1092,28 @@ def test_put_back_on_a_new_computer_it_brings_no_login(tmp_path):
     staged = str(tmp_path / "pending.json")
     backup.stage(b, staged)
     assert backup.read(staged).logins_out
+
+
+def test_the_window_says_a_login_stayed_and_writes_nothing(qapp, tmp_path, monkeypatch):
+    """Settings' Save: a backup without a password that the last look
+    refuses is not written, and the window says why."""
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui import message_box, mw_settings
+    src = _stores(tmp_path, "src")
+    _with_kept(src)
+    path = tmp_path / "out.json"
+    said: list[str] = []
+
+    class Window(mw_settings._SettingsMixin):
+        def _backup_without_password_ok(self, parent):
+            return True
+
+        def _backup_stores(self):
+            return src
+
+    monkeypatch.setattr(mw_settings.file_pick, "save_file", lambda *a, **k: str(path))
+    monkeypatch.setattr(message_box, "warning", lambda _p, _t, text: said.append(text))
+    monkeypatch.setattr(message_box, "information", lambda *_a: said.append("written"))
+    monkeypatch.setattr(backup._Logins, "scrub", lambda self, text: text)
+    assert Window()._backup_save(None) is False
+    assert said == [tr("backup_login_stayed")] and not path.exists()

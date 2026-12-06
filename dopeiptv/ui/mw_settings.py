@@ -761,6 +761,11 @@ class _SettingsMixin:
                             lambda: backup.write(path, backup.for_file(doc, password)))
             else:
                 backup.write(path, backup.for_file(doc))
+        except backup.LoginStayed:
+            # The last look found a login it could not take out: nothing
+            # is written (the log names where, never the value).
+            message_box.warning(parent, tr("backup_title"), tr("backup_login_stayed"))
+            return False
         except OSError as exc:
             log.warning("backup: not written: %s", exc)
             message_box.warning(parent, tr("backup_title"),

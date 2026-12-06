@@ -528,7 +528,10 @@ def for_file(doc: Mapping[str, Any], password: str = "") -> Mapping[str, Any]:
 LOGIN_SETTINGS = ("trakt_access_token", "trakt_refresh_token", "trakt_client_secret",
                   "simkl_access_token", "simkl_refresh_token", "simkl_token_expires",
                   "os_password", "os_api_key", "tmdb_api_key", SYNC_CODE,
-                  "nerd_mqtt_pass", "nerd_hooks_header")
+                  "nerd_mqtt_pass", "nerd_hooks_header",
+                  # A webhook's address is itself what opens it (Home
+                  # Assistant's /api/webhook/<id>).
+                  "nerd_hooks_urls")
 #: Settings that hold a login only sometimes - a proxy's address with one,
 #: a header that opens something, a Kodi's password: left out then.
 _LOGIN_IN = ("nerd_proxy", "nerd_headers", "kodi_devices")
@@ -639,6 +642,7 @@ def without_logins(doc: Mapping[str, Any]) -> dict[str, Any]:
     a playlist that is there takes that computer's login (_logins_from_here)."""
     stores = {name: dict(values) for name, values in dict(doc.get("stores") or {}).items()}
     main = stores.get("main", {})
+    logins = _Logins.of(main)
     keep = set(doc.get("keep") or [])
     for key in list(main):
         base = _base(key)
@@ -647,12 +651,406 @@ def without_logins(doc: Mapping[str, Any]) -> dict[str, Any]:
             keep.add(base)
         elif base == "playlists" and isinstance(main[key], str):
             main[key] = _playlists_without_logins(main[key])
+    # Every other value of every file: an address kept anywhere - History's,
+    # a recording's, a favourite's picture, a web stream's - without a login.
+    for values in stores.values():
+        for key in list(values):
+            values[key] = _map_strings(values[key], logins.scrub)
     out: dict[str, Any] = {k: v for k, v in doc.items() if k not in ("stores", "keep")}
     out["stores"] = stores
     out[NO_LOGINS] = _LEFT
     if keep:
         out["keep"] = sorted(keep)[:_KEEP_MAX]
+    stayed = logins.stayed(stores)
+    if stayed:
+        log.error("backup: a login stayed in %s - the file is not written", ", ".join(stayed))
+        raise LoginStayed(stayed)
     return out
+
+
+# -- a login inside an address the backup keeps ------------------------------------
+
+class LoginStayed(ValueError):
+    """A backup without a password that would still hold a login: not
+    written. *where*: the settings it is in, by name - never the value."""
+
+    def __init__(self, where: list[str]) -> None:
+        super().__init__("a login stayed in the backup")
+        self.where = list(where)
+
+
+#: Where a backup without logins took a source's login out of an address it
+#: keeps elsewhere: the source's id, which of its logins (_Logins.named),
+#: how it was written there - as it was (raw), percent-encoded (q), a
+#: form's encoding (qp). A restore puts back that computer's own login of
+#: the same account (same_account), and nothing otherwise.
+_MARK = re.compile(r"\{dopeiptv-login~([A-Za-z0-9_-]{1,64})~([A-Za-z0-9_.-]{1,80})~(raw|q|qp)\}")
+#: A source's id a mark may name: one the app makes (8 hex digits,
+#: "default") and the like - nothing a URL or JSON reads otherwise.
+_ID_OK = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_NAME_OK = re.compile(r"[A-Za-z0-9_.-]{1,80}")
+#: An address in a value: a scheme, then everything to the next space or quote.
+_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{1,15}://[^\s'\"<>]+")
+#: How deep a JSON document kept as text inside another is read, and how
+#: deep such a document may be (the first as deep as safe_json reads).
+_NESTED = 4
+_NESTED_DEPTH = 32
+
+
+def _map_strings(value: Any, fn: Callable[[str], str], depth: int = 0) -> Any:
+    """*value* - a setting's value - with *fn* applied to every string in
+    it: a JSON document kept as text read and written back, only when
+    something in it changed; a list's items; a mapping's keys and values."""
+    if isinstance(value, str):
+        if depth < _NESTED and value.lstrip()[:1] in ("[", "{"):
+            try:
+                doc = safe_json.loads(value, limit=safe_json.MAX_DEPTH if not depth else _NESTED_DEPTH)
+            except (ValueError, RecursionError):
+                doc = None
+            if isinstance(doc, (list, dict)):
+                new = _map_json(doc, fn, depth + 1)
+                return json.dumps(new) if new != doc else value
+        return fn(value)
+    if isinstance(value, list):
+        return [_map_strings(v, fn, depth) for v in value]
+    return value
+
+
+def _map_json(doc: Any, fn: Callable[[str], str], depth: int) -> Any:
+    if isinstance(doc, dict):
+        return {(fn(k) if isinstance(k, str) else k): _map_json(v, fn, depth)
+                for k, v in doc.items()}
+    if isinstance(doc, list):
+        return [_map_json(v, fn, depth) for v in doc]
+    if isinstance(doc, str):
+        return _map_strings(doc, fn, depth)
+    return doc
+
+
+def _hosts(text: Any) -> set[str]:
+    from urllib.parse import urlsplit
+    out = set()
+    for line in str(text or "").splitlines():
+        try:
+            host = urlsplit(line.strip()).hostname
+        except ValueError:
+            continue
+        if host:
+            out.add(host.lower())
+    return out
+
+
+def _anywhere(value: str) -> bool:
+    """A login looked for anywhere, not only where an address holds one:
+    long enough not to be a word of something else, and not a number,
+    which a stream's id may be as well (core/site_out.LONG)."""
+    from .site_out import LONG
+    return len(value) >= LONG and not value.isdigit()
+
+
+class _Logins:
+    """Every login a backup's app settings hold, and how to take each out
+    of an address kept anywhere else in it: a source's (``named``: its
+    password, token and MAC, the login in its addresses) as a mark a
+    restore fills in again (_MARK); the person's other logins
+    (core/site_out.account_logins) as nothing."""
+
+    def __init__(self) -> None:
+        #: A source's login -> (its id, which login, its hosts).
+        self.marks: dict[str, tuple[str, str, frozenset[str]]] = {}
+        #: Logins of no source: taken out, nothing put back.
+        self.blank: set[str] = set()
+        #: User names the file keeps anyway (a playlist's own field).
+        self.public: set[str] = set()
+        #: HTTP Basic's base64 of a source's user name and password.
+        self.basic: set[str] = set()
+        #: Per source, its user names: a short login right after one in an
+        #: address's path is its password whatever the host (a playlist's
+        #: streams on another host than the playlist, /<user>/<pass>/<id>).
+        self.users: dict[str, set[str]] = {}
+        self._long: re.Pattern[str] | None = None
+        self._long_to: dict[str, str] = {}
+
+    @staticmethod
+    def named(p: Mapping[str, Any]) -> list[tuple[str, str]]:
+        """(which login, its value) of a playlist, in an order that is the
+        same on every computer: the fields, then the login in each of its
+        addresses by the line it is on."""
+        from urllib.parse import parse_qsl, unquote, urlsplit
+
+        from .player_exec import LOGIN_WORDS
+        out: list[tuple[str, str]] = []
+        for f in LOGIN_FIELDS:
+            v = str(p.get(f) or "").strip()
+            if v:
+                out.append((f, v))
+                if f == "mac":
+                    bare = v.replace(":", "")
+                    out += [("mac.lower", v.lower()), ("mac.upper", v.upper()),
+                            ("mac.bare", bare), ("mac.bare_lower", bare.lower()),
+                            ("mac.bare_upper", bare.upper())]
+        got = p.get("options")
+        opts: Mapping[str, Any] = got if isinstance(got, Mapping) else {}
+        places = [(k, p.get(k)) for k in _LOGIN_URLS] + [(k, opts.get(k)) for k in _LOGIN_URL_OPTIONS]
+        for where, text in places:
+            if not isinstance(text, str):
+                continue
+            for i, line in enumerate(text.splitlines()):
+                try:
+                    parts = urlsplit(line.strip())
+                except ValueError:
+                    continue
+                info = parts.netloc.rpartition("@")[0]
+                if info:
+                    user, _c, password = info.partition(":")
+                    out += [(f"{where}.{i}.user", unquote(user)), (f"{where}.{i}.pass", unquote(password))]
+                for k, v in parse_qsl(parts.query, keep_blank_values=True):
+                    word = k.strip().lower()
+                    if word in LOGIN_WORDS and _NAME_OK.fullmatch(word):
+                        out.append((f"{where}.{i}.q.{word}", v))
+        if isinstance(opts.get("headers"), (str, Mapping)):
+            from .site_out import _header_logins
+            for v in sorted(_header_logins(opts["headers"])):
+                out.append(("", v))         # a header's: taken out, not put back
+        return [(n, v) for n, v in out if v and v.strip()]
+
+    @classmethod
+    def of(cls, main: Mapping[str, Any]) -> _Logins:
+        """The logins of the app settings *main* (a backup's "main")."""
+        from .log import basic_forms
+        from .site_out import account_logins
+        got = cls()
+        rows: list[dict] = []
+        for key, value in main.items():
+            if _base(key) != "playlists" or not isinstance(value, str):
+                continue
+            try:
+                found = safe_json.loads(value)
+            except (ValueError, RecursionError):
+                continue
+            rows += [p for p in found if isinstance(p, dict)] if isinstance(found, list) else []
+        for p in rows:
+            if p.get("username"):
+                got.public.add(str(p["username"]))
+        for p in rows:
+            sid = str(p.get("id") or "")
+            hosts = frozenset(_hosts("\n".join(str(p.get(k) or "") for k in _LOGIN_URLS)))
+            if p.get("username") and p.get("password"):
+                got.basic |= basic_forms(str(p["username"]), str(p["password"]))
+            users = got.users.setdefault(sid, set())
+            if p.get("username"):
+                users.add(str(p["username"]))
+            for name, v in cls.named(p):
+                if name.endswith((".user", ".q.user", ".q.username", ".q.login")):
+                    users.add(v)
+                if v in got.marks or v in got.blank or v in got.public:
+                    continue        # a user name the file keeps anyway
+                if name and _ID_OK.fullmatch(sid):
+                    got.marks[v] = (sid, name, hosts)
+                else:
+                    got.blank.add(v)
+        try:
+            others = account_logins(_Plain(main))
+        except Exception:
+            others = set()
+        for v in others:
+            for piece in [v, *v.splitlines()]:
+                piece = piece.strip()
+                if piece and piece not in got.marks:
+                    got.blank.add(piece)
+        got._prepare()
+        return got
+
+    def _prepare(self) -> None:
+        from urllib.parse import quote, quote_plus
+
+        from .log import encoded_forms
+        to: dict[str, str] = {}
+        for v, (sid, name, _where) in self.marks.items():
+            if not _anywhere(v):
+                continue
+            for f in {v, *encoded_forms(v)}:
+                form = "raw" if f == v else "qp" if f == quote_plus(v, safe="") else "q"
+                to.setdefault(f, f"{{dopeiptv-login~{sid}~{name}~{form}}}")
+            if quote(v, safe="") not in to:
+                to[quote(v, safe="")] = f"{{dopeiptv-login~{sid}~{name}~q}}"
+        for v in self.blank:
+            if _anywhere(v):
+                for f in {v, *encoded_forms(v)}:
+                    to.setdefault(f, "")
+        for f in self.basic:
+            to.setdefault(f, "")
+        self._long_to = to
+        self._long = (re.compile("|".join(re.escape(f) for f in sorted(to, key=len, reverse=True)))
+                      if to else None)
+
+    def _mark(self, written: str, host: str, plus: bool = False, after: str = "") -> str | None:
+        """What a piece of an address (*written*) on *host* becomes: its
+        mark when it is a source's login - one shorter than _anywhere's
+        only on that source's own hosts or right *after* one of its user
+        names in a path -, "" for another login, None when it is none."""
+        from urllib.parse import quote_plus, unquote, unquote_plus
+        if not written or _MARK.fullmatch(written):
+            return None
+        value = unquote_plus(written) if plus else unquote(written)
+        got = self.marks.get(value)
+        if got is not None:
+            sid, name, hosts = got
+            if not _anywhere(value) and host not in hosts \
+                    and unquote(after) not in self.users.get(sid, ()):
+                return None
+            form = "raw" if written == value else "qp" if written == quote_plus(value, safe="") else "q"
+            return f"{{dopeiptv-login~{sid}~{name}~{form}}}"
+        return "" if value in self.blank else None
+
+    def _url(self, url: str) -> str:
+        """*url* without a login: the one before its host (a source's put
+        back as marks, another's - or one of no known login - taken out
+        whole), a query's login words' values, a path's piece that is a
+        known login, an Xtream address's password that is no known one."""
+        from urllib.parse import unquote, unquote_plus, urlsplit, urlunsplit
+
+        from .log import _CRED_PARAMS, _CRED_PREFIXES, _STREAM_ID
+        from .player_exec import LOGIN_WORDS
+        try:
+            parts = urlsplit(url)
+            host = (parts.hostname or "").lower()
+        except ValueError:
+            return _no_login_url(url) if "://" in url else url
+        netloc = parts.netloc
+        info, at, rest = netloc.rpartition("@")
+        if at:
+            user, colon, password = info.partition(":")
+            u = self._kept(user, host)
+            if u is None and unquote(user) in self.public:
+                u = user
+            pw = self._kept(password, host)
+            netloc = rest if u is None or pw is None else f"{u}{colon}{pw}@{rest}"
+        segs = parts.path.split("/")
+        for i, seg in enumerate(segs):
+            m = self._mark(seg, host, after=segs[i - 1] if i else "")
+            if m is not None:
+                segs[i] = m
+        if (len(segs) >= 5 and segs[1] in _CRED_PREFIXES and _STREAM_ID.fullmatch(segs[-1])
+                and segs[3] and not _MARK.fullmatch(segs[3])):
+            segs[3] = ""            # an Xtream address's password, of no source here
+        words = LOGIN_WORDS | _CRED_PARAMS
+        pieces = []
+        for piece in parts.query.split("&") if parts.query else []:
+            key, eq, value = piece.partition("=")
+            if not eq:
+                m = self._mark(key, host, plus=True)
+                pieces.append(piece if m is None else m)
+                continue
+            m = self._mark(value, host, plus=True)
+            if m is not None:
+                piece = f"{key}={m}"
+            elif value and not _MARK.fullmatch(value) and unquote_plus(key).strip().lower() in words:
+                piece = f"{key}="
+            pieces.append(piece)
+        new = (parts.scheme, netloc, "/".join(segs), "&".join(pieces), parts.fragment)
+        if new == tuple(parts):
+            return url
+        return urlunsplit(new)
+
+    def _kept(self, piece: str, host: str) -> str | None:
+        """A login before an address's host (its user name or password):
+        nothing or a mark as it is, a source's as its mark, else None - the
+        login is taken out whole."""
+        if not piece or _MARK.fullmatch(piece):
+            return piece
+        return self._mark(piece, host) or None
+
+    def scrub(self, text: str) -> str:
+        """*text* - a string a backup keeps - without a login (_url for each
+        address in it, then every login long enough to look for anywhere)."""
+        if self._long is not None:
+            # First: a login written raw may hold what splits an address
+            # ("/", "@"); a mark holds nothing of the kind.
+            text = self._long.sub(lambda m: self._long_to[m.group(0)], text)
+        if "://" in text:
+            if not any(c.isspace() for c in text):
+                text = self._url(text)
+            else:
+                text = _URL.sub(lambda m: self._url(m.group(0)), text)
+        return text
+
+    def stayed(self, stores: Mapping[str, Mapping[str, Any]]) -> list[str]:
+        """The settings (file/key) of *stores* that still hold a login - its
+        value or an encoded form, long enough to look for anywhere, or one
+        where an address holds a login - after scrub(): the last look."""
+        long = sorted((f for f in self._long_to if f), key=len, reverse=True)
+        found = re.compile("|".join(map(re.escape, long))) if long else None
+        out = []
+        for name, values in stores.items():
+            for key, value in values.items():
+                hits: list[str] = []
+
+                def look(text: str, hits: list[str] = hits) -> str:
+                    if (found is not None and found.search(text)) or \
+                            ("://" in text and self.scrub(text) != text):
+                        hits.append(text)
+                    return text
+
+                _map_strings(value, look)
+                if hits or (found is not None and found.search(json.dumps(value, ensure_ascii=False))):
+                    out.append(f"{name}/{key}")
+        return out
+
+
+class _Plain:
+    """A backup's settings as core/site_out.account_logins reads settings."""
+
+    def __init__(self, values: Mapping[str, Any]) -> None:
+        self._values = values
+
+    def allKeys(self) -> list[str]:  # noqa: N802 - Qt's name
+        return list(self._values)
+
+    def value(self, key: str, default: Any = None) -> Any:
+        return self._values.get(key, default)
+
+
+def _filled(incoming: Mapping[str, Any], here: Any) -> Callable[[str], str]:
+    """What puts the logins back into a string of a backup without logins
+    (its marks, _MARK): this computer's own login of each source that is
+    the same account here (same_account; *incoming* the file's app
+    settings, *here* this computer's playlists as text), "" for any other."""
+    from urllib.parse import quote, quote_plus
+    try:
+        mine = json.loads(here) if isinstance(here, str) and here.strip() else []
+    except ValueError:
+        mine = []
+    by_id = {str(h.get("id")): h for h in mine if isinstance(h, dict) and h.get("id")} \
+        if isinstance(mine, list) else {}
+    theirs: list[dict] = []
+    for key, value in incoming.items():
+        if _base(key) == "playlists":
+            try:
+                theirs += _sources(value)
+            except BackupError:
+                pass
+    table: dict[str, dict[str, str]] = {}
+    for p in theirs:
+        sid = str(p.get("id") or "")
+        h = by_id.get(sid)
+        if h is not None and same_account(_unmark(p), h):
+            table[sid] = dict(_Logins.named(h))
+
+    def fill(m: re.Match[str]) -> str:
+        sid, name, form = m.groups()
+        value = table.get(sid, {}).get(name, "")
+        if not value:
+            return ""
+        return quote(value, safe="") if form == "q" else \
+            quote_plus(value, safe="") if form == "qp" else value
+
+    return lambda text: _MARK.sub(fill, text) if "{dopeiptv-login~" in text else text
+
+
+def _unmark(value: Any) -> Any:
+    """*value* with the marks of a backup without logins taken out."""
+    return _map_json(value, lambda t: _MARK.sub("", t) if "{dopeiptv-login~" in t else t, 0)
 
 
 def _lines(value: Any) -> set[str]:
@@ -880,7 +1278,11 @@ def parse(data: Any) -> Backup:
     keep = data.get("keep")
     keep = ([k for k in keep if _good_key(k)][:_KEEP_MAX]
             if isinstance(keep, list) and all(isinstance(k, str) for k in keep) else [])
-    return Backup("full", clean, _sources(clean.get("main", {}).get("playlists")),
+    # The playlists as added beside the ones here: a mark of a backup
+    # without logins (_MARK) is nothing there - a restore over everything
+    # fills it from the app settings (_filled).
+    sources = [_unmark(p) for p in _sources(clean.get("main", {}).get("playlists"))]
+    return Backup("full", clean, sources,
                   app_version, created if isinstance(created, str) else "", keep,
                   data.get(NO_LOGINS) == _LEFT)
 
@@ -888,11 +1290,13 @@ def parse(data: Any) -> Backup:
 # -- what it holds ---------------------------------------------------------------
 
 def _json(value: Any) -> Any:
+    """A value of a backup read as JSON - from outside, so no deeper than
+    safe_json reads (a document nested past it is none)."""
     if not isinstance(value, str) or not value:
         return None
     try:
-        return json.loads(value)
-    except ValueError:
+        return safe_json.loads(value)
+    except (ValueError, RecursionError):
         return None
 
 
@@ -1190,12 +1594,25 @@ def restore(b: Backup, stores: Mapping[str, Settings | None],
         raise ValueError("the backup holds no playlists or settings to put back")
     plan: list[tuple[Settings, list[str], dict[str, Any]]] = []
     left: list[str] = []
+    fill: Callable[[str], str] | None = None
+    if b.logins_out:
+        # A backup without logins: its marks (_MARK) - where it took a
+        # source's login out of an address - take this computer's own of
+        # the same account, nothing otherwise.
+        here_main = stores.get("main")
+        here_rows = ""
+        if here_main is not None:
+            with _no_fallbacks(here_main):
+                here_rows = here_main.value("playlists") or ""
+        fill = _filled(b.stores.get("main", {}), here_rows)
     for name in STORES:
         s = stores.get(name)
         if s is None or name not in b.stores:
             continue
         incoming = {k: v for k, v in b.stores.get(name, {}).items()
                     if covered(name, k)}
+        if fill is not None:
+            incoming = {k: _map_strings(v, fill) for k, v in incoming.items()}
         keep_here: set[str] = set()
         if name == "main" and b.keep:
             # The risky settings not ticked (without): this computer's own

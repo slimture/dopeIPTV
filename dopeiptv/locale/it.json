@@ -3549,5 +3549,6 @@
   "fav_carry_offer_one": "{source} ha il tuo canale preferito di {other}. Copiarlo?",
   "fav_carry_copy": "Copia",
   "fav_carry_done": "{n} canali preferiti copiati",
-  "fav_carry_done_one": "1 canale preferito copiato"
+  "fav_carry_done_one": "1 canale preferito copiato",
+  "backup_login_stayed": "Non è stato possibile togliere un accesso dal backup, quindi non è stato salvato. Proteggilo con una password per tenere i tuoi accessi al suo interno, cifrati."
 }

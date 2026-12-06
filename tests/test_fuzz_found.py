@@ -526,3 +526,12 @@ def test_only_hls_own_line_ends_split_a_master_playlist():
     out = manifest_pick.pick(body)
     assert out is not None and b"lo.m3u8" not in out and b"mid.m3u8" in out
     assert out.count(b"\n#EXT-X-STREAM-INF:") == 1
+
+
+def test_a_backups_favourites_nested_past_what_json_reads_count_nothing():
+    """Found by backup-put-back: a backup's favourites nested deeper than
+    Python's json reads raised RecursionError from the summary (and so from
+    a restore); counted as nothing instead."""
+    deep = "{" + '"":[{' * 1200 + "}]" * 1200 + "}"
+    b = backup.parse({backup.MAGIC: 1, "stores": {"main": {"favorites": deep, "theme": "x"}}})
+    assert backup.summary(b)["favorites"] == 0 and backup.replaceable(b)

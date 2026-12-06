@@ -3549,5 +3549,6 @@
   "fav_carry_offer_one": "{source} ma Twój ulubiony kanał z {other}. Skopiować go?",
   "fav_carry_copy": "Kopiuj",
   "fav_carry_done": "Skopiowano ulubione kanały: {n}",
-  "fav_carry_done_one": "Skopiowano 1 ulubiony kanał"
+  "fav_carry_done_one": "Skopiowano 1 ulubiony kanał",
+  "backup_login_stayed": "Nie udało się usunąć danych logowania z kopii zapasowej, więc nie została zapisana. Nadaj jej hasło, aby zachować w niej dane logowania w postaci zaszyfrowanej."
 }

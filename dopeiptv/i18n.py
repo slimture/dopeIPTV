@@ -1580,6 +1580,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "backup_title": {"en": "Back up dopeIPTV"},
     "backup_done": {"en": "Backup saved.\n\n{what}\n\nFile: {path}\n\nIt holds no logins: after a restore, sign in to your playlists and services again."},
     "backup_done_locked": {"en": "Backup saved, encrypted with your password.\n\n{what}\n\nFile: {path}\n\nIt cannot be restored without the password, and nobody can recover a lost one."},
+    "backup_login_stayed": {"en": "A login could not be taken out of the backup, so it was not saved. Give it a password to keep your logins in it, encrypted."},
     "backup_count": {"en": "{what}: {n}"},
     "backup_kind_sources": {"en": "Playlists"},
     "backup_kind_favorites": {"en": "Favorites"},

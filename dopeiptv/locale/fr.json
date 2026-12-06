@@ -3549,5 +3549,6 @@
   "fav_carry_offer_one": "{source} propose votre chaîne favorite de {other}. La copier ?",
   "fav_carry_copy": "Copier",
   "fav_carry_done": "{n} chaînes favorites copiées",
-  "fav_carry_done_one": "1 chaîne favorite copiée"
+  "fav_carry_done_one": "1 chaîne favorite copiée",
+  "backup_login_stayed": "Un identifiant n'a pas pu être retiré de la sauvegarde, elle n'a donc pas été enregistrée. Donnez-lui un mot de passe pour y garder vos identifiants, chiffrés."
 }

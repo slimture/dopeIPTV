@@ -3549,5 +3549,6 @@
   "fav_carry_offer_one": "{source} ima vaš omiljeni kanal iz {other}. Kopirati ga?",
   "fav_carry_copy": "Kopiraj",
   "fav_carry_done": "Kopirano omiljenih kanala: {n}",
-  "fav_carry_done_one": "Kopiran 1 omiljeni kanal"
+  "fav_carry_done_one": "Kopiran 1 omiljeni kanal",
+  "backup_login_stayed": "Jedna se prijava nije mogla ukloniti iz sigurnosne kopije pa ona nije spremljena. Zaštitite je lozinkom da biste u njoj zadržali svoje prijave, šifrirane."
 }

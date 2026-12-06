@@ -3549,5 +3549,6 @@
   "fav_carry_offer_one": "{source} có kênh yêu thích của bạn từ {other}. Sao chép?",
   "fav_carry_copy": "Sao chép",
   "fav_carry_done": "Đã sao chép {n} kênh yêu thích",
-  "fav_carry_done_one": "Đã sao chép 1 kênh yêu thích"
+  "fav_carry_done_one": "Đã sao chép 1 kênh yêu thích",
+  "backup_login_stayed": "Không thể gỡ một thông tin đăng nhập khỏi bản sao lưu nên bản sao lưu chưa được lưu. Hãy đặt mật khẩu để giữ thông tin đăng nhập trong đó, ở dạng mã hóa."
 }
