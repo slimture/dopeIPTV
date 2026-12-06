@@ -1560,6 +1560,14 @@ class _RecordingMixin(_TimeshiftMixin):
         if cur and cur.data(Qt.ItemDataRole.UserRole) in ("__jobs__", "__upcoming__"):
             self._remove_jobs_selected(clicked_item)
             return
+        if cur and cur.data(Qt.ItemDataRole.UserRole) == "__server__":
+            # The home server's: deleted there, with admin alone, asked
+            # first - one at a time (mw_home_server).
+            ix = self.listw.currentIndex()
+            it = clicked_item or (self.list_model.item_at(ix.row()) if ix.isValid() else None)
+            if it and it.get("_srv"):
+                self._hs_rec_delete(it)
+            return
         items = self._selected_recordings(clicked_item)
         if not items:
             return
