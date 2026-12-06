@@ -677,3 +677,51 @@ a test that fails without its fix.
 | Player | Behind Nerd's or the source's proxy, the player skipped the route's bridge and a pinned certificate was compared nowhere | medium | The pinned host read through the route's bridge going on through the proxy |
 | Bridge | A playlist read whole lost the server's own headers - a CDN's segment cookie with them; a host alias long gone still counted toward its stream's cap | low | The server's head kept but for framing and range; only live aliases counted |
 | Player | On a libmpv older than 0.36 the open guard refused the rewind buffer's own reopen for a source on the internet | low (stability) | The reopen told to the guard as the app's own |
+
+## December 2026 - server mode, standby and the recorders (testing at cbcfebc)
+
+Before the server's API was built on them, a reviewer took the parts it
+stands on - the two recorders and their claims, standby and power off,
+server mode, the HDHomeRun tuner and the new terminal commands - as a
+device or web page at home, another account on the computer and a hostile
+source, and looked as hard for ways to lose a recording. Each finding
+below was shown against the code and has a test that fails without its
+fix.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| Recordings | A job whose time is no clock's (`Infinity`, `1e999`, from a restored backup or an edit) raised in the recorder's tick every five seconds - no job after it ever started, and the server's status raised on it | high (stability) | A job's start and stop taken only finite and in a clock's range |
+| Server | `dopeiptv --server` kept Python's own excepthook, so PyQt6 ended the process on any exception out of a timer | high (stability) | An uncaught exception logged and the server goes on |
+| Server | Closing the terminal or ssh session (SIGHUP) killed the server outright - no clean stop of what recorded | medium (stability) | It stops as SIGTERM does; a hangup `nohup` ignores stays ignored |
+| Restore | A second `--server` started beside a running one put a staged restore in place under it | medium | It waits while another server is present too |
+| Tuner | The HDHomeRun discovery ended on any socket error | low-medium | It goes on, giving up only after twenty errors in a row |
+| Power off | "Power off when recordings are done" in the window did not count a device watching through server mode | medium (stability) | Counted, as the standby server already did |
+| Servers | A request line that is no address (`GET http://[x/`) raised in server mode, the remote API, the phone remote and the browser sign-in's listener - no answer and a log line each time | low | Answered 400 |
+
+What it could not show - two recorders scheduling one airing in the same
+instant, a sync review racing a server's round, more than 500 claims - is
+in its report; a 192-bit token behind a 0.25 s wait per wrong guess was
+judged out of reach.
+
+## December 2026 - the server's API, step 1 (testing after cbcfebc)
+
+The API on port 3676 was reviewed as it was built: a device or web page at
+home, someone on the network while a device pairs (a code guessed or
+replayed, a man in the middle with a certificate of their own), a paired
+device reaching past its scope, another account on the computer, and the
+new dependency. TLS, the pairing proofs (bound to the key's pin, the
+server's id and both nonces, the device's proof to the device as sent),
+revocation and token rotation, scopes, the files' permissions and
+dopeiptvctl's credential held.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| Kids devices | A kids device got channels of a category the source does not list (a kids profile never sees one) | medium | Only listed categories; a source whose categories cannot be read gives a kids device nothing |
+| Pairing | Behind a reverse proxy on the server's computer every request comes from loopback, so the plain-http page made and showed a pairing code to anyone holding the page's token | medium | A request that says it was forwarded is never "this computer"; a proxy that says nothing is written down as a limit |
+| API | An address that does not read answered 500 and logged a line each time, no token needed | low | Answered 400, nothing logged |
+
+Left for the maintainer: whether the page may count the server's own LAN
+address as "this computer" (a rootless container's forwarder can make
+every client look like it), a kids device and "Only what a grown-up
+allows", a category renamed to an adult name in the app, and the page's
+token handed to the browser in its address.
