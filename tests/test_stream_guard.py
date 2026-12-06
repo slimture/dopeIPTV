@@ -580,9 +580,14 @@ def test_guard_for_child_env_and_the_bridges_kept(monkeypatch, fresh_bridges):
     # whose alias a recorder reads stays.
     assert not b.closed and others[0].closed and len(net_bridge._bridges) == 3
     assert _get(b, held).startswith(b"HTTP/1.1 502 ")           # still answering, still guarding
-    # The in-app player's: the same bridge's address, key and all; none
-    # for what is no http(s) address (it plays as it always did).
-    assert net_bridge.proxy_for(src, "http://provider.example/live/1.m3u8") == b.address
+    # The in-app player's: a bridge of its own, the same guard but not
+    # sealed - mpv checks every tunnel's certificate itself, the programs
+    # (b) do not; none for what is no http(s) address (it plays as it
+    # always did).
+    player = net_bridge.proxy_for(src, "http://provider.example/live/1.m3u8")
+    assert player and player != b.address and b.sealed
+    assert net_bridge.proxy_for(src, "http://provider.example/live/2.m3u8") == player
+    assert not next(x for x in net_bridge._bridges.values() if x.address == player).sealed
     assert net_bridge.proxy_for(src, "udp://@239.0.0.1:1234") == ""
     monkeypatch.setattr(net_bridge, "Bridge", _no_bridge)
     assert net_bridge.guard_for(src, "http://elsewhere.example/1.ts") is None

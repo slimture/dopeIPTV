@@ -16,7 +16,7 @@ def _alias(url: str) -> str | None:
 MEDIA = (b"#EXTM3U\r\n#EXT-X-VERSION:6\r\n"
          b'#EXT-X-KEY:METHOD=AES-128,URI="https://keys.example/k?id=1",IV=0x1\r\n'
          b'#EXT-X-MAP:URI="init.mp4"\r\n'
-         b"#EXTINF:4.0,Caf\xc3\xa9\r\n  https://cdn.example/a/seg1.ts?x=1  \r\n"
+         b"#EXTINF:4.0,Caf\xc3\xa9\r\nhttps://cdn.example/a/seg1.ts?x=1  \r\n"
          b"#EXTINF:4.0,\r\nseg2.ts\r\n"
          b"#EXTINF:4.0,\r\nHTTP://CDN.example/a/seg3.ts\r\n"
          b'#EXT-X-SESSION-DATA:DATA-ID="x",X-URI="https://other.example/no"\r\n'
@@ -30,7 +30,7 @@ def test_what_is_rewritten_and_what_goes_on_as_it_came():
     lines = out.split(b"\n")
     assert len(lines) == len(MEDIA.split(b"\n")) and all(ln.endswith(b"\r") for ln in lines[:-1])
     assert b'URI="http://T.stream.invalid/k?id=1",IV=0x1' in out
-    assert b"  http://T.stream.invalid/a/seg1.ts?x=1  \r" in out     # its spaces kept
+    assert b"\nhttp://T.stream.invalid/a/seg1.ts?x=1  \r" in out     # its blanks kept
     assert b"http://T.stream.invalid/a/seg3.ts" in out                # any case of scheme
     assert b'#EXT-X-MAP:URI="init.mp4"' in out and b"\nseg2.ts\r" in out
     assert b'X-URI="https://other.example/no"' in out                # not a URI attribute
@@ -51,13 +51,48 @@ def test_nothing_made_where_nothing_changes_or_it_is_no_playlist():
 
 
 def test_bounded():
-    long = b"#EXTM3U\nhttps://x.example/" + b"a" * (hls_rewrite.LINE_MAX + 1) + b"\n"
-    assert hls_rewrite.rewrite(long, _alias) is None
     many = b"#EXTM3U\n" + b"https://x.example/a\n" * 200_000
     grow = hls_rewrite.rewrite(many, lambda u: "http://" + "y" * 60 + ".stream.invalid/a")
     assert grow is None                                               # past OUT_MAX
     n = 100_000
-    body = b"#EXTM3U\n" + b'#EXT-X-KEY:URI="' * n + b"\n"
+    body = b"#EXTM3U\n#EXT-X-KEY:" + b'URI="' * n + b"\n"
     t = time.monotonic()
-    assert hls_rewrite.rewrite(body, _alias) is None
+    hls_rewrite.rewrite(body, _alias)
     assert time.monotonic() - t < 2.0
+    body = b"#EXTM3U\n" + b"\r" * 300_000 + b"\x00" * 300_000 + b"https://x.example/a\n"
+    t = time.monotonic()
+    assert hls_rewrite.rewrite(body, _alias) is not None
+    assert time.monotonic() - t < 2.0
+
+
+def test_read_as_ffmpeg_reads_it():
+    """Each form FFmpeg's HLS reader takes for an address is rewritten: an
+    outside review of 1.7.3 found the recorder's ffmpeg reaching these
+    itself, through a tunnel, its certificate unchecked."""
+    cases = {
+        "a bare CR as a line's end": b"#EXTM3U\n#EXTINF:4,\rhttps://cdn.example/a/s.ts\n",
+        "a NUL as a line's end": b"#EXTM3U\n#EXTINF:4,\x00https://cdn.example/a/s.ts\n",
+        "a key's URI after a comma and a blank":
+            b'#EXTM3U\n#EXT-X-KEY:METHOD=AES-128, URI="https://cdn.example/a/k"\n',
+        "an unquoted URI": b"#EXTM3U\n#EXT-X-MAP:URI=https://cdn.example/a/init.mp4\n",
+        "a quoted URI with escapes": b'#EXTM3U\n#EXT-X-KEY:URI="https:\\/\\/cdn.example/a/k"\n',
+        "a line FFmpeg cuts at 4095 bytes":
+            b"#EXTM3U\n#EXTINF:4,\nhttps://cdn.example/a/s.ts?" + b"a" * 17_000 + b"\n",
+    }
+    for name, body in cases.items():
+        out = hls_rewrite.rewrite(body, _alias)
+        assert out is not None and b"cdn.example" not in out, (name, out)
+        assert b"http://T.stream.invalid/a/" in out, name
+    # Each line keeps its own end; the cut line is what FFmpeg keeps of it.
+    out = hls_rewrite.rewrite(cases["a bare CR as a line's end"], _alias)
+    assert out == b"#EXTM3U\n#EXTINF:4,\rhttp://T.stream.invalid/a/s.ts\n"
+    out = hls_rewrite.rewrite(cases["a line FFmpeg cuts at 4095 bytes"], _alias)
+    line = out.split(b"\n")[2]
+    assert len(line) <= hls_rewrite.FFMPEG_LINE + 64
+    assert hls_rewrite.lines(b"a\r\nb\rc\x00d\ne") == [
+        (b"a", b"\r\n"), (b"b", b"\r"), (b"c", b"\x00"), (b"d", b"\n"), (b"e", b"")]
+    # What FFmpeg takes for no address stays: X-URI, a key spelt otherwise.
+    for body in (b'#EXTM3U\n#EXT-X-KEY:X-URI="https://cdn.example/k"\n',
+                 b'#EXTM3U\n#EXT-X-KEY:uri="https://cdn.example/k"\n',
+                 b"#EXTM3U\n https://cdn.example/s.ts\n"):
+        assert hls_rewrite.rewrite(body, _alias) is None, body

@@ -419,3 +419,101 @@ def test_ffmpeg_keeping_its_connection_hands_the_server_no_key(monkeypatch, way)
     finally:
         bridge.close()
         srv.close()
+
+
+def test_a_bridge_for_a_program_that_checks_no_certificate_tunnels_nowhere_checked(monkeypatch):
+    """A bridge handed to a program that checks no certificate itself (the
+    recorder's ffmpeg, a cast's converter, server mode's copy) refuses a
+    tunnel to an https host whose certificate is to be checked: what the
+    bridge does not read for it under an alias is never fetched unchecked
+    (an outside review of 1.7.3). Where the player would not check either -
+    a home server, a source let play unchecked - as before; the player's
+    own bridge, whose mpv checks every tunnel, as before."""
+    for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.delenv(k, raising=False)
+    opened: list = []
+    sealed = net_bridge.Bridge(Route(), sealed=True)
+    monkeypatch.setattr(sealed, "_open", lambda h, p: opened.append((h, p)) or (_ for _ in ()).throw(
+        OSError("not here")))
+    loose = net_bridge.Bridge(Route(), sealed=True, loose=True)
+    monkeypatch.setattr(loose, "_open", lambda h, p: opened.append((h, p)) or (_ for _ in ()).throw(
+        OSError("not here")))
+    player = net_bridge.Bridge(Route())
+    monkeypatch.setattr(player, "_open", lambda h, p: opened.append((h, p)) or (_ for _ in ()).throw(
+        OSError("not here")))
+    try:
+        got = _ask(sealed, f"CONNECT cdn.example:443 HTTP/1.1\r\nHost: cdn.example:443\r\n{_login(sealed)}\r\n")
+        assert got.startswith(b"HTTP/1.1 502") and opened == []
+        assert any("no tunnel" in f for f in sealed.failures)
+        # A server at home is not checked by the player either: tunnelled.
+        _ask(sealed, f"CONNECT 192.168.1.5:443 HTTP/1.1\r\nHost: x\r\n{_login(sealed)}\r\n")
+        assert opened == [("192.168.1.5", 443)]
+        _ask(loose, f"CONNECT cdn.example:443 HTTP/1.1\r\nHost: x\r\n{_login(loose)}\r\n")
+        _ask(player, f"CONNECT cdn.example:443 HTTP/1.1\r\nHost: x\r\n{_login(player)}\r\n")
+        assert opened[1:] == [("cdn.example", 443), ("cdn.example", 443)]
+    finally:
+        for b in (sealed, loose, player):
+            b.close()
+
+
+def test_which_bridges_are_sealed(monkeypatch):
+    """Every program the app starts on a stream gets a sealed bridge
+    (hand_over, a recording's ffmpeg); the player's are not."""
+    from dopeiptv.core import nerd
+    for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(net_bridge, "_bridges", type(net_bridge._bridges)())
+    nerd.install(None)
+    src = {"_kind": "xtream", "_server": "http://provider.example"}
+    url = "http://provider.example/live/u/p/1.m3u8"
+    try:
+        way = net_bridge.hand_over(src, url)
+        assert way is not None and way.bridge.sealed and not way.bridge.loose
+        way.close()
+        loose = net_bridge.hand_over({**src, nerd.TLS_UNCHECKED: "true"}, url)
+        assert loose is not None and loose.bridge.sealed and loose.bridge.loose
+        px = net_bridge.player_proxy(src, url)
+        mine = next(b for b in net_bridge._bridges.values() if b.address == px)
+        assert not mine.sealed
+    finally:
+        for b in list(net_bridge._bridges.values()):
+            b.close()
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="no ffmpeg here")
+def test_ffmpeg_reaching_what_the_rewrite_left_is_refused(monkeypatch):
+    """The real ffmpeg through a sealed bridge, its playlist naming an
+    https host the bridge could not read for it (past HOSTS_MAX here): no
+    tunnel, so nothing fetched with its certificate unchecked."""
+    import os
+    for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(net_bridge, "HOSTS_MAX", 0)
+    body = b"#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nhttps://cdn.example/seg.ts\n#EXT-X-ENDLIST\n"
+
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.apple.mpegurl")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_a):
+            pass
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    tunnels: list = []
+    real_pipe = net_bridge.pipe
+    monkeypatch.setattr(net_bridge, "pipe", lambda a, b: tunnels.append(1) or real_pipe(a, b))
+    bridge = net_bridge.Bridge(Route(), sealed=True)
+    try:
+        alias = bridge.alias(f"http://127.0.0.1:{srv.server_port}/live/u/p/1.m3u8")
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", alias, "-t", "1",
+                        "-f", "null", "-"], env={**os.environ, **net_bridge.child_env(bridge)},
+                       capture_output=True, timeout=60, check=False)
+        assert tunnels == []
+        assert any("cdn.example" in f and "no tunnel" in f for f in bridge.failures), bridge.failures
+    finally:
+        bridge.close()
+        srv.shutdown()

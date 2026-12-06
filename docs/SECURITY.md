@@ -756,10 +756,9 @@ certificate is noted and offered for review (`cert_pin.PinMismatch`,
 (`net_route.route_for`); it covers https, not rtmp, rtsp or udp; an address
 on the pinned server named in full anywhere but an HLS playlist or a
 redirect - a DASH manifest's, a playlist over 2 MB or sent compressed -
-is a tunnel, so it does not play; the recorder's ffmpeg, which takes no
-TLS option for the alias it reads over plain http, checks another https
-host it reaches by such a tunnel only as its own default says (FFmpeg 6
-does not check by default); with a proxy of Nerd's for the player the
+is a tunnel, so it does not play, and the recorder's ffmpeg, which takes
+no TLS option for the alias it reads over plain http, is refused a tunnel
+to another https host (`_sealed_tunnel`); with a proxy of Nerd's for the player the
 stream goes through that proxy and the guard's bridge, not the route's -
 the pin is not checked there (`nerd.player_route`); and a cast cannot carry
 it - the app asks first (`ui/mw_cast._cast_pin_ok`).
@@ -903,16 +902,28 @@ to the app's bridge (`core/net_bridge.py`):
   FFmpeg 6 checks no certificate by default. Since 1.7.4 the bridge reads
   every HLS playlist it hands on through an alias and puts each absolute
   http(s) address in it, and a redirect's `Location`, in a form it reads
-  itself (`Bridge._host_alias`, `core/hls_rewrite.py`: line by line, no
-  regular expression, at most `PICK_MAX` read, one alias per host and
-  `HOSTS_MAX` hosts a stream): the bridge makes that connection, judged
-  where it lands (`Policy`), with that host's own trust - the pin, the
-  authorities as the player would check them, or unchecked where the
-  player would not check either; to another host than the stream's own
-  only the source's headers that open nothing (`SAFE_HEADERS`). A
-  playlist it cannot rewrite (compressed, too large, a DASH manifest) goes
-  on as it came, read as before. A stream that played only because a
-  segment's certificate went unchecked now fails there.
+  itself (`Bridge._host_alias`, `core/hls_rewrite.py`, read as FFmpeg's
+  HLS reader reads it: a line ends at a newline, a carriage return or a
+  NUL and is cut at FFmpeg's 4095 bytes; a tag's `URI=` attribute quoted
+  or not, after a comma and blanks; no regular expression, at most
+  `PICK_MAX` read, one alias per host and `HOSTS_MAX` hosts a stream): the
+  bridge makes that connection, judged where it lands (`Policy`), with
+  that host's own trust - the pin, the authorities as the player would
+  check them, or unchecked where the player would not check either; to
+  another host than the stream's own only the source's headers that open
+  nothing (`SAFE_HEADERS`). And it fails closed: a bridge handed to a
+  program that checks no certificate itself - the recorder's ffmpeg, a
+  cast's converter, server mode's copy (`hand_over`, `guard_for`'s
+  *sealed*) - refuses a tunnel to any https host whose certificate is to
+  be checked (`_sealed_tunnel`), so an address the rewrite did not put in
+  its form - in a compressed or too large playlist, a DASH manifest, past
+  `HOSTS_MAX` - is refused, never fetched unchecked; a home server or a
+  source let play unchecked is tunnelled to as before. The player's own
+  bridge tunnels as before: mpv checks every tunnel's certificate itself.
+  A stream that played only because a segment's certificate went
+  unchecked now fails there; so does a recording, a cast or a ClearKey
+  channel decrypted here (core/decrypt_here.py) of a DASH stream whose
+  manifest names another https host in full - DASH is not rewritten.
 * **A playlist a stream answers with.** A channel's address may answer with
   an M3U or PLS list, and mpv expands it and opens its entries itself - over
   rtsp, rtmp, mmsh, srt and whatever else it calls safe for a list from the

@@ -1087,12 +1087,20 @@ class Bridge:
     least any bridge checks - when none is given). *upstream*: the person's
     http proxy every connection goes through (the module's docstring), ""
     for none; ValueError for one it cannot go through. *headers*: the
-    source's own, added to every request the bridge reads (header_lines)."""
+    source's own, added to every request the bridge reads (header_lines).
+    *sealed*: handed to a program that checks no certificate itself (the
+    recorder's ffmpeg, a cast's converter, server mode's copy): a tunnel to
+    an https host whose certificate is to be checked - every one but where
+    the player would not check either (*loose*: the source the person let
+    play unchecked) - is refused, so an address a playlist's rewrite left
+    as it came is never fetched unchecked (``_sealed_tunnel``)."""
 
     def __init__(self, route: Route, cafile: str | None = None,
                  policy: Policy | None = None, upstream: str = "",
-                 headers: Headers = ()) -> None:
+                 headers: Headers = (), sealed: bool = False, loose: bool = False) -> None:
         self.route = route
+        self.sealed = sealed
+        self.loose = loose
         self.cafile = cafile
         self.policy = policy if policy is not None else HOME_POLICY
         self._up = upstream_of(upstream)
@@ -1436,6 +1444,29 @@ class Bridge:
             raise
         return sock
 
+    def _sealed_tunnel(self, host: str, port: int) -> None:
+        """A CONNECT through a bridge whose client checks no certificate
+        itself (*sealed*): refused where the certificate is to be checked
+        (core/nerd.checks_certificate, as the player would) - the bridge
+        reads such a host itself under an alias (_host_alias); one it was
+        not handed in that form is never fetched unchecked. Said once per
+        host."""
+        from . import nerd
+        name = _shown(host if host.isascii() else host.encode("idna").decode("ascii"))
+        if not nerd.checks_certificate({nerd.TLS_UNCHECKED: "true"} if self.loose else {},
+                                       f"https://{name}:{port}/"):
+            return
+        key = (_name(host), "sealed")
+        with self._lock:
+            first = key not in self._said and len(self._said) < _SAID_MAX
+            if first:
+                self._said.add(key)
+        if first:
+            log.warning("net bridge: %s:%s - an address a program would reach itself, its "
+                        "certificate unchecked; not tunnelled to (only what the bridge reads "
+                        "for it under an alias goes)", name, port)
+        raise Refused(f"{name}:{port}: no tunnel for a program that checks no certificate")
+
     def _pinned_tunnel(self, host: str, port: int) -> None:
         """A CONNECT to a host and port the route pins: refused - the TLS
         in a tunnel is the client's, and no check of the bridge's own on
@@ -1654,6 +1685,8 @@ class Bridge:
                     raise Refused("an alias is asked for over plain http")
                 if self.route.pin(host, port) is not None:
                     self._pinned_tunnel(host, port)
+                if self.sealed:
+                    self._sealed_tunnel(host, port)
                 up = self._open(host, port)
                 client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
                 if rest:
@@ -1717,7 +1750,8 @@ class Bridge:
         return None
 
 
-_bridges: dict[tuple[Route, Policy, str, Headers], Bridge] = OrderedDict()
+_Key = tuple[Route, Policy, str, Headers, bool, bool]
+_bridges: dict[_Key, Bridge] = OrderedDict()
 _lock = threading.Lock()
 #: Bridges kept at once: one per route, policy - a source's stream host in
 #: it -, proxy and headers in use this session. Past them one is let go -
@@ -1730,7 +1764,7 @@ HARD_MAX = 4 * MAX_BRIDGES
 IDLE_S = 120.0
 
 
-def _let_go(now: float) -> tuple[Route, Policy, str, Headers] | None:
+def _let_go(now: float) -> _Key | None:
     """The bridge bridge_for lets go of to make room (the note above)."""
     free = [(k, v) for k, v in _bridges.items() if not v.aliases and not v.busy]
     for k, v in free:
@@ -1744,13 +1778,14 @@ def _let_go(now: float) -> tuple[Route, Policy, str, Headers] | None:
 
 
 def bridge_for(route: Route, policy: Policy | None = None, upstream: str = "",
-               headers: Headers = ()) -> Bridge:
+               headers: Headers = (), sealed: bool = False, loose: bool = False) -> Bridge:
     """The bridge for *route*, *policy* (HOME_POLICY when none), the
-    person's *upstream* proxy ("" none) and the source's own *headers*
-    (header_lines), made when there is none yet; ValueError for a proxy a
-    bridge cannot go through."""
+    person's *upstream* proxy ("" none), the source's own *headers*
+    (header_lines) and whether its client checks certificates itself
+    (*sealed*, *loose*: Bridge), made when there is none yet; ValueError
+    for a proxy a bridge cannot go through."""
     lines = header_lines(headers)
-    key = (route, policy if policy is not None else HOME_POLICY, upstream, lines)
+    key = (route, policy if policy is not None else HOME_POLICY, upstream, lines, sealed, loose)
     with _lock:
         b = _bridges.pop(key, None)
         if b is not None and not b.closed:
@@ -1761,10 +1796,12 @@ def bridge_for(route: Route, policy: Policy | None = None, upstream: str = "",
             if gone is None:
                 break
             _bridges.pop(gone).close()
-        b = _bridges[key] = Bridge(route, policy=key[1], upstream=upstream, headers=lines)
-        log.info("net bridge on %s (%s; %s%s%s)", b.where, describe(route), key[1].describe(),
+        b = _bridges[key] = Bridge(route, policy=key[1], upstream=upstream, headers=lines,
+                                   sealed=sealed, loose=loose)
+        log.info("net bridge on %s (%s; %s%s%s%s)", b.where, describe(route), key[1].describe(),
                  "; through a proxy" if upstream else "",
-                 f"; {len(lines)} header(s) of the source's" if lines else "")
+                 f"; {len(lines)} header(s) of the source's" if lines else "",
+                 "; for a program that checks no certificate" if sealed else "")
         return b
 
 
@@ -1809,7 +1846,8 @@ def child_env(bridge: Bridge | None) -> dict[str, str]:
 
 def guard_for(source: dict | None, url: str, n: object = None,
               proxy: str = "", route: Route | None = None,
-              headers: dict[str, str] | Headers | None = None) -> Bridge | None:
+              headers: dict[str, str] | Headers | None = None,
+              sealed: bool = True) -> Bridge | None:
     """The bridge for a stream of *source* (its options and kind as
     core/nerd.set_source keeps them - with ``_server``, make_client's form,
     where its server is) at *url*: its route (Nerd's, else none; *route*
@@ -1820,13 +1858,17 @@ def guard_for(source: dict | None, url: str, n: object = None,
     which the bridge adds (Bridge). None when *url* is no http(s) address,
     *proxy* no http proxy, or the bridge cannot start: a program the app
     starts must then not be given the address (a recording fails, say why);
-    the in-app player, which takes no arguments, may play it as before."""
+    the in-app player, which takes no arguments, may play it as before.
+    *sealed* (Bridge): the program checks no certificate itself - every
+    one the app starts on a stream but the player, which says so (False)."""
     if net_route.url_host(url) is None:
         return None
     if route is None:
         route = net_route.route_for(source, n)
+    from . import nerd
     try:
-        return bridge_for(route, policy_for(source, url), proxy, header_lines(headers))
+        return bridge_for(route, policy_for(source, url), proxy, header_lines(headers),
+                          sealed=sealed, loose=sealed and nerd.tls_unchecked(source))
     except ValueError as e:
         log.warning("net bridge: not through that proxy (%s)", e)
         return None
@@ -1842,7 +1884,7 @@ def proxy_for(source: dict | None, url: str, n: object = None) -> str:
     address that is no http(s) one, or when the bridge could not start: the
     player then connects itself, as it always did (no stream left unplayed
     for want of a bridge)."""
-    bridge = guard_for(source, url, n)
+    bridge = guard_for(source, url, n, sealed=False)
     return bridge.address if bridge is not None else ""
 
 
@@ -1974,7 +2016,8 @@ def player_proxy(source: dict | None, url: str, proxy: str = "", n: object = Non
         return proxy
     if not policy_for(source, url).internet:
         return proxy
-    bridge = guard_for(source, url, n, proxy=effective_proxy(proxy, url), route=net_route.INACTIVE)
+    bridge = guard_for(source, url, n, proxy=effective_proxy(proxy, url), route=net_route.INACTIVE,
+                       sealed=False)
     if bridge is not None:
         return bridge.address
     if "player" not in _player_said:

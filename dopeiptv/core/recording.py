@@ -1848,8 +1848,11 @@ class RecordingManager(QObject):
                 theirs = stream_extras.merged(n.headers(src), theirs)
                 if n.own_user_agent(src):
                     theirs["User-Agent"] = n.own_user_agent(src)
+            # ffmpeg checks no certificate of what it reaches itself through
+            # the bridge: a tunnel to a host that is to be checked refused
+            # (sealed); mpv checks it, as told (_certificate_options).
             bridge = net_bridge.guard_for(src, url, proxy=self._proxy_for(src, url),
-                                          headers=theirs)
+                                          headers=theirs, sealed=kind == "ffmpeg")
             try:
                 # One picture quality of an adaptive channel, the best (as
                 # ffmpeg picks one): the recorder fetched the others too.
