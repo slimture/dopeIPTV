@@ -3602,5 +3602,9 @@
   "ab_to_here": "…досюда (B)",
   "ab_stop": "Остановить повтор",
   "sc_frame_back": "Кадр назад (на паузе)",
-  "sc_frame_next": "Кадр вперёд (на паузе)"
+  "sc_frame_next": "Кадр вперёд (на паузе)",
+  "opt_chapters": "Главы",
+  "chapter_n": "Глава {n}",
+  "sc_chapter_prev": "Предыдущая глава",
+  "sc_chapter_next": "Следующая глава"
 }

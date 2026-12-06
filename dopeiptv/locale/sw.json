@@ -3602,5 +3602,9 @@
   "ab_to_here": "…hadi hapa (B)",
   "ab_stop": "Acha kurudia",
   "sc_frame_back": "Fremu moja nyuma (ikisitishwa)",
-  "sc_frame_next": "Fremu moja mbele (ikisitishwa)"
+  "sc_frame_next": "Fremu moja mbele (ikisitishwa)",
+  "opt_chapters": "Sura",
+  "chapter_n": "Sura {n}",
+  "sc_chapter_prev": "Sura iliyotangulia",
+  "sc_chapter_next": "Sura inayofuata"
 }

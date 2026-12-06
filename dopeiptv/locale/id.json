@@ -3602,5 +3602,9 @@
   "ab_to_here": "…sampai sini (B)",
   "ab_stop": "Hentikan pengulangan",
   "sc_frame_back": "Satu bingkai mundur (saat dijeda)",
-  "sc_frame_next": "Satu bingkai maju (saat dijeda)"
+  "sc_frame_next": "Satu bingkai maju (saat dijeda)",
+  "opt_chapters": "Bab",
+  "chapter_n": "Bab {n}",
+  "sc_chapter_prev": "Bab sebelumnya",
+  "sc_chapter_next": "Bab berikutnya"
 }

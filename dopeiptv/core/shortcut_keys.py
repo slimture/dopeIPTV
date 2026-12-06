@@ -43,6 +43,10 @@ ACTIONS: tuple[tuple[str, str, str], ...] = (
     ("speed_normal", "=", "sc_speed_normal"),
     # A picture of what plays, saved (media/snapshot.py): mpv's own key.
     ("snapshot", "S", "sc_snapshot"),
+    # A title's chapters (media/chapters.py). Not PgUp / PgDn, mpv's: the
+    # keys are the whole window's, and they page every list.
+    ("chapter_prev", "Alt+Left", "sc_chapter_prev"),
+    ("chapter_next", "Alt+Right", "sc_chapter_next"),
     # Nerd: one frame back and forward while paused (media/ab_loop.py) -
     # mpv's keys; listed in Settings only while Nerd is on (NERD_ONLY).
     ("frame_back", ",", "sc_frame_back"),

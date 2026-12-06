@@ -17,6 +17,10 @@ in a message with Open folder. While what plays is private it is asked
 first, as a recording is, and then named without its title; nothing of the
 title goes to the log.
 
+A title's chapters (media/chapters.py): the keys to the next and the
+previous one where it has some, the chapter gone to said in the picture's
+corner.
+
 Nerd's frame stepping (media/ab_loop.py): its keys one frame back and
 forward while paused, for what can be sought.
 
@@ -43,7 +47,7 @@ SAY_MS = 1200
 #: The rebindable actions of the player's tools: in the command palette only
 #: where they apply (_player_tool_applies).
 TOOL_ACTIONS = frozenset({"speed_slower", "speed_faster", "speed_normal", "snapshot",
-                          "frame_back", "frame_next"})
+                          "chapter_prev", "chapter_next", "frame_back", "frame_next"})
 #: How long "Picture saved" is said in the picture's corner (ms).
 SAVED_MS = 1500
 
@@ -73,6 +77,8 @@ class _PlayerToolsMixin:
             return bool(p.speed_offered() and not p.speed_locked())
         if sid == "snapshot":
             return bool(p.picture_offered())
+        if sid in ("chapter_prev", "chapter_next"):
+            return bool(p.chapter_list())
         if sid in ("frame_back", "frame_next"):
             return bool(p.ab_offered() and getattr(p, "_paused", False))
         return False
@@ -220,3 +226,19 @@ class _PlayerToolsMixin:
     def _shortcut_frame_next(self) -> None:
         if not self._typing() and self._player_up():
             self.player.frame_step(back=False)
+
+    # -- chapters ------------------------------------------------------------------------
+
+    def _shortcut_chapter(self, direction: int) -> None:
+        if self._typing() or not self._player_up():
+            return
+        p = self.player
+        ch = p.chapter_step(direction)
+        if ch is not None:
+            p.show_number_entry(p.chapter_label(ch), SAY_MS)
+
+    def _shortcut_chapter_prev(self) -> None:
+        self._shortcut_chapter(-1)
+
+    def _shortcut_chapter_next(self) -> None:
+        self._shortcut_chapter(1)

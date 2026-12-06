@@ -3602,5 +3602,9 @@
   "ab_to_here": "…buraya kadar (B)",
   "ab_stop": "Döngüyü durdur",
   "sc_frame_back": "Bir kare geri (duraklatılmışken)",
-  "sc_frame_next": "Bir kare ileri (duraklatılmışken)"
+  "sc_frame_next": "Bir kare ileri (duraklatılmışken)",
+  "opt_chapters": "Bölümler",
+  "chapter_n": "Bölüm {n}",
+  "sc_chapter_prev": "Önceki bölüm",
+  "sc_chapter_next": "Sonraki bölüm"
 }

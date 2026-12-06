@@ -3602,5 +3602,9 @@
   "ab_to_here": "…do tego miejsca (B)",
   "ab_stop": "Zakończ zapętlanie",
   "sc_frame_back": "Jedna klatka wstecz (w pauzie)",
-  "sc_frame_next": "Jedna klatka do przodu (w pauzie)"
+  "sc_frame_next": "Jedna klatka do przodu (w pauzie)",
+  "opt_chapters": "Rozdziały",
+  "chapter_n": "Rozdział {n}",
+  "sc_chapter_prev": "Poprzedni rozdział",
+  "sc_chapter_next": "Następny rozdział"
 }

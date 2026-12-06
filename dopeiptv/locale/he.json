@@ -3602,5 +3602,9 @@
   "ab_to_here": "…עד כאן (B)",
   "ab_stop": "הפסקת הלולאה",
   "sc_frame_back": "פריים אחד אחורה (בהשהיה)",
-  "sc_frame_next": "פריים אחד קדימה (בהשהיה)"
+  "sc_frame_next": "פריים אחד קדימה (בהשהיה)",
+  "opt_chapters": "פרקים",
+  "chapter_n": "פרק {n}",
+  "sc_chapter_prev": "הפרק הקודם",
+  "sc_chapter_next": "הפרק הבא"
 }

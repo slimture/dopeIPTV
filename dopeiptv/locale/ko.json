@@ -3602,5 +3602,9 @@
   "ab_to_here": "…여기까지 (B)",
   "ab_stop": "반복 중지",
   "sc_frame_back": "한 프레임 뒤로 (일시 정지 중)",
-  "sc_frame_next": "한 프레임 앞으로 (일시 정지 중)"
+  "sc_frame_next": "한 프레임 앞으로 (일시 정지 중)",
+  "opt_chapters": "챕터",
+  "chapter_n": "챕터 {n}",
+  "sc_chapter_prev": "이전 챕터",
+  "sc_chapter_next": "다음 챕터"
 }

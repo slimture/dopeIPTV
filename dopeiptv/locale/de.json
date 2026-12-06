@@ -3602,5 +3602,9 @@
   "ab_to_here": "…bis hier (B)",
   "ab_stop": "Schleife beenden",
   "sc_frame_back": "Ein Bild zurück (pausiert)",
-  "sc_frame_next": "Ein Bild vor (pausiert)"
+  "sc_frame_next": "Ein Bild vor (pausiert)",
+  "opt_chapters": "Kapitel",
+  "chapter_n": "Kapitel {n}",
+  "sc_chapter_prev": "Vorheriges Kapitel",
+  "sc_chapter_next": "Nächstes Kapitel"
 }

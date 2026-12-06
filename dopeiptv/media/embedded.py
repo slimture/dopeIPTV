@@ -25,6 +25,7 @@ from ..i18n import tr
 from .ab_loop import AbLoopMixin
 from .audio_effects import AudioEffectsMixin
 from .audio_only import AudioOnlyMixin
+from .chapters import ChaptersMixin
 from .control_icons import _control_icon
 from .dvr_player import DvrPlayerMixin
 from .key_watch import KeyWatchMixin
@@ -456,7 +457,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                      AudioOnlyMixin, KeyWatchMixin, RewindBarMixin, DvrPlayerMixin,
                      PopoutMirrorMixin, PlayerOverlaysMixin, AudioEffectsMixin,
                      SleepTimerMixin, SpeedMixin, SnapshotMixin, SoundOutputMixin, AbLoopMixin,
-                     StatsOverlayMixin, TracksMixin, QWidget):
+                     ChaptersMixin, StatsOverlayMixin, TracksMixin, QWidget):
     """Video pane with libmpv OpenGL rendering, control bar, and fullscreen overlay."""
 
     _info_loaded = pyqtSignal(str)
@@ -585,8 +586,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.find_subtitles = None
         # A picture of what plays, saved where the window says (snapshot).
         self._snapshot_init()
-        # Nerd's A-B loop (ab_loop).
+        # Nerd's A-B loop (ab_loop), and a title's chapters (chapters).
         self._ab_init()
+        self._chapters_init()
         self._popout_bar_timer = QTimer(self)
         self._popout_bar_timer.setSingleShot(True)
         self._popout_bar_timer.setInterval(2500)
@@ -2024,7 +2026,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
     def _play_fresh(self, title: str) -> None:
         """A fresh play cycle: the stop and stall flags down, the last
-        title's card, blackout and seek row gone, this title shown."""
+        title's card, chapters, blackout and seek row gone, this title
+        shown."""
         # Fresh play cycle - drop the stop-in-progress flag so any real
         # error from this new stream (auth failed, 404, ...) is surfaced.
         self._stopping = False
@@ -2033,6 +2036,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._frame_told = False
         self._contest_told = False
         self._hide_nextup()     # new title: no stale card
+        self._chapters_fresh()  # nor the last title's chapters
         self._blackout.hide()
         self.video.set_blank(False)
         self.title_lbl.setText(title or "")
@@ -2577,9 +2581,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         output, night mode, equaliser, visualiser), subtitles and text
         (teletext), the picture (aspect, video, a picture of it saved),
         watching it elsewhere (the window's: cast, multiview, Watch
-        together), how it plays on (its speed where one is offered, Nerd's
-        A-B loop, the sleep timer), the technical (network buffer, stats,
-        Nerd's stream analysis) - and Settings last.
+        together), how it plays on (its speed where one is offered, its
+        chapters where it has some, Nerd's A-B loop, the sleep timer), the
+        technical (network buffer, stats, Nerd's stream analysis) - and
+        Settings last.
         Shared by the options button and the video right-click menu, which
         puts Pause, Stop and full screen above it. *extras*: the window's
         own entries and Settings - left out by a menu that puts them at its
@@ -2728,9 +2733,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             for text, action in extra["elsewhere"]:
                 menu.addAction(text, action)
 
-        # -- how it plays on: its speed, the sleep timer ----------------------
+        # -- how it plays on: speed, chapters, Nerd's loop, the sleep timer --
         menu.addSeparator()
         self.fill_speed_menu(menu)
+        # A title's chapters, where it has some.
+        self.fill_chapters(menu)
         # Nerd: an A-B loop, for what can be sought.
         self.fill_ab_loop(menu)
         sleep = menu.addMenu(tr("opt_sleep_timer"))
@@ -2873,6 +2880,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             pos = self._dvr_pos(pos)    # the app's own buffer keeps its time
         local_window = self._update_local_buffer(pos)
         self._update_nextup(float(pos or 0.0), float(dur or 0.0))
+        self._chapters_poll(dur)           # once per stream (media/chapters.py)
         # Freeze watchdog: mpv reports core-idle while it has nothing to render
         # (buffer starved / stream stalled). If that persists while we're not
         # paused, the stream has frozen - ask for a reconnect. Covers live too,
@@ -3152,6 +3160,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
     def stop(self) -> None:
         self.ab_loop_stop()
+        self._chapters_fresh()
         self._reset_stream_info()
         self._ao_reset()
         self._kw_stop()

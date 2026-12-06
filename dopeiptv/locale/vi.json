@@ -3602,5 +3602,9 @@
   "ab_to_here": "…đến đây (B)",
   "ab_stop": "Dừng lặp",
   "sc_frame_back": "Lùi một khung hình (khi tạm dừng)",
-  "sc_frame_next": "Tiến một khung hình (khi tạm dừng)"
+  "sc_frame_next": "Tiến một khung hình (khi tạm dừng)",
+  "opt_chapters": "Chương",
+  "chapter_n": "Chương {n}",
+  "sc_chapter_prev": "Chương trước",
+  "sc_chapter_next": "Chương sau"
 }

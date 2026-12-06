@@ -3602,5 +3602,9 @@
   "ab_to_here": "…ここまで (B)",
   "ab_stop": "リピートをやめる",
   "sc_frame_back": "1フレーム戻る（一時停止中）",
-  "sc_frame_next": "1フレーム進む（一時停止中）"
+  "sc_frame_next": "1フレーム進む（一時停止中）",
+  "opt_chapters": "チャプター",
+  "chapter_n": "チャプター {n}",
+  "sc_chapter_prev": "前のチャプター",
+  "sc_chapter_next": "次のチャプター"
 }

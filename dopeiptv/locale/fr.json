@@ -3602,5 +3602,9 @@
   "ab_to_here": "…jusqu'ici (B)",
   "ab_stop": "Arrêter la boucle",
   "sc_frame_back": "Une image en arrière (en pause)",
-  "sc_frame_next": "Une image en avant (en pause)"
+  "sc_frame_next": "Une image en avant (en pause)",
+  "opt_chapters": "Chapitres",
+  "chapter_n": "Chapitre {n}",
+  "sc_chapter_prev": "Chapitre précédent",
+  "sc_chapter_next": "Chapitre suivant"
 }

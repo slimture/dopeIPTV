@@ -3602,5 +3602,9 @@
   "ab_to_here": "…dovde (B)",
   "ab_stop": "Prekini ponavljanje",
   "sc_frame_back": "Jedan kadar unazad (pauzirano)",
-  "sc_frame_next": "Jedan kadar unapred (pauzirano)"
+  "sc_frame_next": "Jedan kadar unapred (pauzirano)",
+  "opt_chapters": "Poglavlja",
+  "chapter_n": "Poglavlje {n}",
+  "sc_chapter_prev": "Prethodno poglavlje",
+  "sc_chapter_next": "Sledeće poglavlje"
 }

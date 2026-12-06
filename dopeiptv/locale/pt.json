@@ -3602,5 +3602,9 @@
   "ab_to_here": "…até aqui (B)",
   "ab_stop": "Parar de repetir",
   "sc_frame_back": "Um quadro para trás (pausado)",
-  "sc_frame_next": "Um quadro para a frente (pausado)"
+  "sc_frame_next": "Um quadro para a frente (pausado)",
+  "opt_chapters": "Capítulos",
+  "chapter_n": "Capítulo {n}",
+  "sc_chapter_prev": "Capítulo anterior",
+  "sc_chapter_next": "Próximo capítulo"
 }

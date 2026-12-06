@@ -3602,5 +3602,9 @@
   "ab_to_here": "…تا اینجا (B)",
   "ab_stop": "توقف تکرار",
   "sc_frame_back": "یک فریم عقب (هنگام مکث)",
-  "sc_frame_next": "یک فریم جلو (هنگام مکث)"
+  "sc_frame_next": "یک فریم جلو (هنگام مکث)",
+  "opt_chapters": "فصل‌ها",
+  "chapter_n": "فصل {n}",
+  "sc_chapter_prev": "فصل قبلی",
+  "sc_chapter_next": "فصل بعدی"
 }

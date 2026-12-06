@@ -3602,5 +3602,9 @@
   "ab_to_here": "…hasta aquí (B)",
   "ab_stop": "Dejar de repetir",
   "sc_frame_back": "Un fotograma atrás (en pausa)",
-  "sc_frame_next": "Un fotograma adelante (en pausa)"
+  "sc_frame_next": "Un fotograma adelante (en pausa)",
+  "opt_chapters": "Capítulos",
+  "chapter_n": "Capítulo {n}",
+  "sc_chapter_prev": "Capítulo anterior",
+  "sc_chapter_next": "Capítulo siguiente"
 }

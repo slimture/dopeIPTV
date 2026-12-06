@@ -3602,5 +3602,9 @@
   "ab_to_here": "…hit (B)",
   "ab_stop": "Sluta upprepa",
   "sc_frame_back": "En bildruta bakåt (pausad)",
-  "sc_frame_next": "En bildruta framåt (pausad)"
+  "sc_frame_next": "En bildruta framåt (pausad)",
+  "opt_chapters": "Kapitel",
+  "chapter_n": "Kapitel {n}",
+  "sc_chapter_prev": "Föregående kapitel",
+  "sc_chapter_next": "Nästa kapitel"
 }

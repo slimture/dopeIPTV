@@ -3602,5 +3602,9 @@
   "ab_to_here": "…یہاں تک (B)",
   "ab_stop": "دہرانا بند کریں",
   "sc_frame_back": "ایک فریم پیچھے (رکے ہوئے)",
-  "sc_frame_next": "ایک فریم آگے (رکے ہوئے)"
+  "sc_frame_next": "ایک فریم آگے (رکے ہوئے)",
+  "opt_chapters": "ابواب",
+  "chapter_n": "باب {n}",
+  "sc_chapter_prev": "پچھلا باب",
+  "sc_chapter_next": "اگلا باب"
 }

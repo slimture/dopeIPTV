@@ -3602,5 +3602,9 @@
   "ab_to_here": "…到这里 (B)",
   "ab_stop": "停止循环",
   "sc_frame_back": "后退一帧（暂停时）",
-  "sc_frame_next": "前进一帧（暂停时）"
+  "sc_frame_next": "前进一帧（暂停时）",
+  "opt_chapters": "章节",
+  "chapter_n": "第 {n} 章",
+  "sc_chapter_prev": "上一章",
+  "sc_chapter_next": "下一章"
 }

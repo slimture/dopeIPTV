@@ -2978,6 +2978,11 @@ _STRINGS: dict[str, dict[str, str]] = {
     "ab_stop": {"en": "Stop looping"},
     "sc_frame_back": {"en": "One frame back (while paused)"},
     "sc_frame_next": {"en": "One frame forward (while paused)"},
+    # A title's chapters (media/chapters.py, core/chapters.py)
+    "opt_chapters": {"en": "Chapters"},
+    "chapter_n": {"en": "Chapter {n}"},
+    "sc_chapter_prev": {"en": "Previous chapter"},
+    "sc_chapter_next": {"en": "Next chapter"},
     "rec_mp4_setting": {"en": "Save recordings as MP4"},
     "rec_mp4_hint": {"en": "When a recording has ended, it is copied into an MP4 that plays anywhere - nothing is re-encoded - and the .ts is removed. Subtitles and teletext stay only in a .ts; if anything goes wrong, the .ts is kept."},
     "rec_mp4_saving": {"en": "saving as MP4…"},
