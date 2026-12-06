@@ -110,6 +110,23 @@ def set_epg_map(settings: Any, pid: str, stream_id: int | str, epg_id: str | Non
     settings.setValue(key, json.dumps(data))
 
 
+def set_epg_maps(settings: Any, pid: str, chosen: dict[str, str]) -> None:
+    """Many channels' guide channels chosen at once (Match channels to the
+    guide, core/guide_match.py): one read and one write, as set_epg_map
+    keeps them."""
+    key = f"nerd_epg_map_{pid}"
+    try:
+        data = json.loads(settings.value(key, "") or "{}")
+    except ValueError:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    for sid, epg_id in chosen.items():
+        if epg_id:
+            data[str(sid)] = str(epg_id)
+    settings.setValue(key, json.dumps(data))
+
+
 def decorate(rows: list[dict], source: dict | None, pid: str | None) -> list[dict]:
     """A source's channels with Nerd's picons, guide mapping and the
     user's channel numbers applied (the source's numbers come back with

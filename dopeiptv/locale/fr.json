@@ -3726,5 +3726,20 @@
   "sport_on_now": "En ce moment",
   "sport_view_tip": "Le sport en ce moment et plus tard sur ces chaînes",
   "sport_more_channels": "{name} +{n}",
-  "sport_none": "Aucun sport sur ces chaînes dans le guide pour les prochaines 24 heures. Un programme apparaît ici quand le guide indique sa catégorie."
+  "sport_none": "Aucun sport sur ces chaînes dans le guide pour les prochaines 24 heures. Un programme apparaît ici quand le guide indique sa catégorie.",
+  "gm_menu": "Associer les chaînes au guide…",
+  "gm_title": "Associer les chaînes au guide",
+  "gm_row_hint": "Les chaînes de la source utilisée pour lesquelles le guide ne trouve aucun programme, chacune avec la chaîne du guide qui lui ressemble - par son identifiant de guide, son nom ou son logo. Tu choisis lesquelles garder.",
+  "gm_hint": "Les chaînes pour lesquelles le guide ne trouve aucun programme, et la chaîne du guide qui ressemble à chacune. Coche les bonnes ; chacune est gardée comme chaîne de guide choisie à la main.",
+  "gm_none": "Rien à proposer : chaque chaîne que le guide peut associer a déjà ses programmes.",
+  "gm_col_guide": "Chaîne du guide",
+  "gm_col_match": "Correspondance",
+  "gm_by_id": "identifiant de guide",
+  "gm_by_name": "même nom",
+  "gm_by_similar": "nom proche",
+  "gm_by_logo": "même logo",
+  "gm_keep_ticked": "Garder les cochées",
+  "gm_keep_all": "Tout garder",
+  "gm_kept": "Chaînes du guide gardées : {n}",
+  "gm_failed": "Les chaînes n’ont pas pu être associées au guide."
 }

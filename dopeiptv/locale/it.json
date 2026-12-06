@@ -3726,5 +3726,20 @@
   "sport_on_now": "In onda ora",
   "sport_view_tip": "Lo sport in onda ora e più tardi su questi canali",
   "sport_more_channels": "{name} +{n}",
-  "sport_none": "Nessuno sport su questi canali nella guida per il prossimo giorno. Un programma compare qui quando la guida ne indica la categoria."
+  "sport_none": "Nessuno sport su questi canali nella guida per il prossimo giorno. Un programma compare qui quando la guida ne indica la categoria.",
+  "gm_menu": "Abbina i canali alla guida…",
+  "gm_title": "Abbina i canali alla guida",
+  "gm_row_hint": "I canali della sorgente in uso per cui la guida non trova programmi, ognuno con il canale della guida che gli somiglia - per id della guida, nome o logo. Scegli tu quali tenere.",
+  "gm_hint": "I canali per cui la guida non trova programmi e il canale della guida che somiglia a ciascuno. Spunta quelli giusti; ognuno viene tenuto come canale della guida scelto a mano.",
+  "gm_none": "Niente da suggerire: ogni canale che la guida può abbinare ha già i suoi programmi.",
+  "gm_col_guide": "Canale della guida",
+  "gm_col_match": "Corrispondenza",
+  "gm_by_id": "id della guida",
+  "gm_by_name": "stesso nome",
+  "gm_by_similar": "nome simile",
+  "gm_by_logo": "stesso logo",
+  "gm_keep_ticked": "Tieni quelli spuntati",
+  "gm_keep_all": "Tieni tutti",
+  "gm_kept": "Canali della guida tenuti: {n}",
+  "gm_failed": "Non è stato possibile abbinare i canali alla guida."
 }

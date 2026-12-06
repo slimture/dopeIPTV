@@ -3726,5 +3726,20 @@
   "sport_on_now": "Sedang tayang",
   "sport_view_tip": "Olahraga apa yang tayang sekarang dan nanti di saluran ini",
   "sport_more_channels": "{name} +{n}",
-  "sport_none": "Tidak ada olahraga di saluran ini dalam panduan untuk sehari ke depan. Acara muncul di sini jika panduan menyebut kategorinya."
+  "sport_none": "Tidak ada olahraga di saluran ini dalam panduan untuk sehari ke depan. Acara muncul di sini jika panduan menyebut kategorinya.",
+  "gm_menu": "Cocokkan saluran dengan panduan…",
+  "gm_title": "Cocokkan saluran dengan panduan",
+  "gm_row_hint": "Saluran sumber yang dipakai yang acaranya tidak ditemukan panduan, masing-masing dengan saluran panduan yang mirip - menurut id panduan, nama, atau logonya. Anda memilih mana yang disimpan.",
+  "gm_hint": "Saluran yang acaranya tidak ditemukan panduan, dan saluran panduan yang mirip dengan masing-masing. Centang yang benar; masing-masing disimpan sebagai saluran panduan pilihan manual.",
+  "gm_none": "Tidak ada saran: setiap saluran yang bisa dicocokkan panduan sudah punya acaranya.",
+  "gm_col_guide": "Saluran panduan",
+  "gm_col_match": "Kecocokan",
+  "gm_by_id": "id panduan",
+  "gm_by_name": "nama sama",
+  "gm_by_similar": "nama mirip",
+  "gm_by_logo": "logo sama",
+  "gm_keep_ticked": "Simpan yang dicentang",
+  "gm_keep_all": "Simpan semua",
+  "gm_kept": "Saluran panduan disimpan: {n}",
+  "gm_failed": "Saluran tidak dapat dicocokkan dengan panduan."
 }

@@ -3726,5 +3726,20 @@
   "sport_on_now": "Şimdi yayında",
   "sport_view_tip": "Bu kanallarda şimdi ve sonra hangi spor var",
   "sport_more_channels": "{name} +{n}",
-  "sport_none": "Rehberde önümüzdeki gün bu kanallarda spor yok. Rehber kategorisini belirttiğinde bir program burada görünür."
+  "sport_none": "Rehberde önümüzdeki gün bu kanallarda spor yok. Rehber kategorisini belirttiğinde bir program burada görünür.",
+  "gm_menu": "Kanalları rehberle eşleştir…",
+  "gm_title": "Kanalları rehberle eşleştir",
+  "gm_row_hint": "Kullanılan kaynağın rehberin program bulamadığı kanalları, her biri ona benzeyen rehber kanalıyla - rehber kimliği, adı ya da logosuyla. Hangilerinin kalacağını sen seçersin.",
+  "gm_hint": "Rehberin program bulamadığı kanallar ve her birine benzeyen rehber kanalı. Doğru olanları işaretle; her biri elle seçilmiş bir rehber kanalı olarak saklanır.",
+  "gm_none": "Önerilecek bir şey yok: rehberin eşleştirebildiği her kanalın programları zaten var.",
+  "gm_col_guide": "Rehber kanalı",
+  "gm_col_match": "Eşleşme",
+  "gm_by_id": "rehber kimliği",
+  "gm_by_name": "aynı ad",
+  "gm_by_similar": "benzer ad",
+  "gm_by_logo": "aynı logo",
+  "gm_keep_ticked": "İşaretlileri sakla",
+  "gm_keep_all": "Hepsini sakla",
+  "gm_kept": "Saklanan rehber kanalları: {n}",
+  "gm_failed": "Kanallar rehberle eşleştirilemedi."
 }

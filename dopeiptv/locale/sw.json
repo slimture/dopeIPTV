@@ -3726,5 +3726,20 @@
   "sport_on_now": "Sasa hewani",
   "sport_view_tip": "Michezo inayoonyeshwa sasa na baadaye kwenye chaneli hizi",
   "sport_more_channels": "{name} +{n}",
-  "sport_none": "Hakuna michezo kwenye chaneli hizi katika mwongozo kwa siku inayofuata. Kipindi huonekana hapa mwongozo ukitaja aina yake."
+  "sport_none": "Hakuna michezo kwenye chaneli hizi katika mwongozo kwa siku inayofuata. Kipindi huonekana hapa mwongozo ukitaja aina yake.",
+  "gm_menu": "Linganisha chaneli na mwongozo…",
+  "gm_title": "Linganisha chaneli na mwongozo",
+  "gm_row_hint": "Chaneli za chanzo kinachotumika ambazo mwongozo haupati vipindi vyake, kila moja na chaneli ya mwongozo inayofanana nayo - kwa kitambulisho, jina au nembo. Wewe unachagua zipi zibaki.",
+  "gm_hint": "Chaneli ambazo mwongozo haupati vipindi vyake, na chaneli ya mwongozo inayofanana na kila moja. Weka alama kwenye sahihi; kila moja huhifadhiwa kama chaneli ya mwongozo uliyochagua mwenyewe.",
+  "gm_none": "Hakuna cha kupendekeza: kila chaneli ambayo mwongozo unaweza kulinganisha tayari ina vipindi vyake.",
+  "gm_col_guide": "Chaneli ya mwongozo",
+  "gm_col_match": "Ulinganifu",
+  "gm_by_id": "kitambulisho cha mwongozo",
+  "gm_by_name": "jina lilelile",
+  "gm_by_similar": "jina linalofanana",
+  "gm_by_logo": "nembo ileile",
+  "gm_keep_ticked": "Hifadhi zilizowekwa alama",
+  "gm_keep_all": "Hifadhi zote",
+  "gm_kept": "Chaneli za mwongozo zilizohifadhiwa: {n}",
+  "gm_failed": "Chaneli hazikuweza kulinganishwa na mwongozo."
 }

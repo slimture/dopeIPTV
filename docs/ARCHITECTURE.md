@@ -221,6 +221,8 @@ dopeiptv/
                        options, user agent, proxy, IP version, VPN guard)
     nerd_lists.py      Nerd on a source's lists: a picon folder, a channel's
                        guide picked by hand, udpxy
+    guide_match.py     A source's channels matched to the guide's channels:
+                       guide id, name, name loosely, logo - an index each
     nerd_check.py      Does a Nerd setting work? Each tried for real
     mirrors.py         Nerd: a source's backup addresses - the next when the
                        one in use is down (never on a refused login)
@@ -666,6 +668,8 @@ dopeiptv/
     genre_colours.py   The guide's calm tint per genre, and "S2 E5 · New"
     sport_list.py      The Guide's Sport view: events under On now, Later
                        today, Tomorrow, painted
+    guide_match_dialog.py  The guide channels suggested for a source's channels,
+                       ticked, kept
     reminders.py       Reminders manager dialog
     calendar_export.py Export to calendar… (an .ics, the subscription addresses)
     phone_remote.py    Phone remote… dialog: the code (QrView), the address

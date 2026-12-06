@@ -1364,6 +1364,14 @@ class EpgGrid(QWidget):
             rect = self.sport_list.visualRect(self.sport_list.currentIndex())
             self._sport_menu(ev, self.sport_list.viewport().mapToGlobal(rect.center()))
 
+    def _match_entry(self, m: QMenu) -> None:
+        """Nerd: Match channels to the guide… in the guide's menu."""
+        from ..core import nerd
+        w = self.window
+        if nerd.current().on and hasattr(w, "_match_guide_channels") \
+                and not getattr(w, "_profile_kids", lambda: False)():
+            m.addAction(tr("gm_menu"), lambda: w._match_guide_channels(self))
+
     def _sport_switch(self, m: QMenu) -> None:
         """The Sport view's switch in the guide's menu - where the bar has
         no room for its button."""
@@ -2682,6 +2690,7 @@ class EpgGrid(QWidget):
         if not data:
             m.addAction(tr("btn_refresh_epg"), self._refresh_guide)
             self._sport_switch(m)
+            self._match_entry(m)
             self._genre_menu(m)
             self._settings_link(m)
             popup_menu_over_video(m, global_pos)
@@ -2696,6 +2705,7 @@ class EpgGrid(QWidget):
             m.addSeparator()
             m.addAction(tr("btn_refresh_epg"), self._refresh_guide)
             self._sport_switch(m)
+            self._match_entry(m)
             self._genre_menu(m)
             self._settings_link(m)
             popup_menu_over_video(m, global_pos)
@@ -2704,6 +2714,7 @@ class EpgGrid(QWidget):
         m.addSeparator()
         m.addAction(tr("btn_refresh_epg"), self._refresh_guide)
         self._sport_switch(m)
+        self._match_entry(m)
         self._genre_menu(m)
         self._settings_link(m)
         popup_menu_over_video(m, global_pos)

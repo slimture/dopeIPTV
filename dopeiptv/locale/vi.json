@@ -3726,5 +3726,20 @@
   "sport_on_now": "Đang phát",
   "sport_view_tip": "Thể thao đang và sắp phát trên các kênh này",
   "sport_more_channels": "{name} +{n}",
-  "sport_none": "Lịch phát sóng không có thể thao trên các kênh này trong ngày tới. Một chương trình hiện ở đây khi lịch ghi thể loại của nó."
+  "sport_none": "Lịch phát sóng không có thể thao trên các kênh này trong ngày tới. Một chương trình hiện ở đây khi lịch ghi thể loại của nó.",
+  "gm_menu": "Ghép kênh với lịch phát sóng…",
+  "gm_title": "Ghép kênh với lịch phát sóng",
+  "gm_row_hint": "Các kênh của nguồn đang dùng mà lịch phát sóng không tìm thấy chương trình, mỗi kênh kèm kênh trong lịch trông giống nó - theo id lịch, tên hoặc logo. Bạn chọn giữ cái nào.",
+  "gm_hint": "Các kênh mà lịch phát sóng không tìm thấy chương trình, và kênh trong lịch trông giống từng kênh. Đánh dấu những cái đúng; mỗi cái được giữ như kênh lịch chọn tay.",
+  "gm_none": "Không có gì để gợi ý: mọi kênh mà lịch có thể ghép đều đã có chương trình.",
+  "gm_col_guide": "Kênh lịch phát sóng",
+  "gm_col_match": "Mức khớp",
+  "gm_by_id": "id lịch",
+  "gm_by_name": "cùng tên",
+  "gm_by_similar": "tên tương tự",
+  "gm_by_logo": "cùng logo",
+  "gm_keep_ticked": "Giữ những mục đã đánh dấu",
+  "gm_keep_all": "Giữ tất cả",
+  "gm_kept": "Kênh lịch đã giữ: {n}",
+  "gm_failed": "Không thể ghép các kênh với lịch phát sóng."
 }

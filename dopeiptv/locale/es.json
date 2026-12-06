@@ -3726,5 +3726,20 @@
   "sport_on_now": "Ahora",
   "sport_view_tip": "Qué deporte hay ahora y más tarde en estos canales",
   "sport_more_channels": "{name} +{n}",
-  "sport_none": "No hay deporte en estos canales en la guía para el próximo día. Un programa aparece aquí cuando la guía indica su categoría."
+  "sport_none": "No hay deporte en estos canales en la guía para el próximo día. Un programa aparece aquí cuando la guía indica su categoría.",
+  "gm_menu": "Emparejar canales con la guía…",
+  "gm_title": "Emparejar canales con la guía",
+  "gm_row_hint": "Los canales de la fuente en uso para los que la guía no encuentra programas, cada uno con el canal de la guía que se le parece: por su id de guía, su nombre o su logo. Tú eliges cuáles conservar.",
+  "gm_hint": "Canales para los que la guía no encuentra programas y el canal de la guía que se parece a cada uno. Marca los correctos; cada uno se guarda como canal de guía elegido a mano.",
+  "gm_none": "Nada que sugerir: cada canal que la guía puede emparejar ya tiene sus programas.",
+  "gm_col_guide": "Canal de la guía",
+  "gm_col_match": "Coincidencia",
+  "gm_by_id": "id de guía",
+  "gm_by_name": "mismo nombre",
+  "gm_by_similar": "nombre parecido",
+  "gm_by_logo": "mismo logo",
+  "gm_keep_ticked": "Conservar los marcados",
+  "gm_keep_all": "Conservar todos",
+  "gm_kept": "Canales de guía guardados: {n}",
+  "gm_failed": "No se pudieron emparejar los canales con la guía."
 }

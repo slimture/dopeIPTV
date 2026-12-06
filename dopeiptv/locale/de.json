@@ -3726,5 +3726,20 @@
   "sport_on_now": "Läuft jetzt",
   "sport_view_tip": "Welcher Sport jetzt und später auf diesen Sendern läuft",
   "sport_more_channels": "{name} +{n}",
-  "sport_none": "Im Guide läuft auf diesen Sendern in den nächsten 24 Stunden kein Sport. Eine Sendung erscheint hier, wenn der Guide ihre Kategorie nennt."
+  "sport_none": "Im Guide läuft auf diesen Sendern in den nächsten 24 Stunden kein Sport. Eine Sendung erscheint hier, wenn der Guide ihre Kategorie nennt.",
+  "gm_menu": "Sender dem Guide zuordnen…",
+  "gm_title": "Sender dem Guide zuordnen",
+  "gm_row_hint": "Die Sender der aktiven Quelle, für die der Guide keine Sendungen findet, jeweils mit dem Guide-Sender, der ihm ähnelt - nach Guide-ID, Name oder Logo. Du wählst, welche bleiben.",
+  "gm_hint": "Sender, für die der Guide keine Sendungen findet, und der Guide-Sender, der jedem ähnelt. Hake die richtigen an; jeder bleibt als von Hand gewählter Guide-Sender.",
+  "gm_none": "Nichts vorzuschlagen: Jeder Sender, den der Guide zuordnen kann, hat seine Sendungen schon.",
+  "gm_col_guide": "Guide-Sender",
+  "gm_col_match": "Übereinstimmung",
+  "gm_by_id": "Guide-ID",
+  "gm_by_name": "gleicher Name",
+  "gm_by_similar": "ähnlicher Name",
+  "gm_by_logo": "gleiches Logo",
+  "gm_keep_ticked": "Angehakte behalten",
+  "gm_keep_all": "Alle behalten",
+  "gm_kept": "Guide-Sender übernommen: {n}",
+  "gm_failed": "Die Sender konnten dem Guide nicht zugeordnet werden."
 }

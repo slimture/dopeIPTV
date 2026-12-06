@@ -3726,5 +3726,20 @@
   "sport_on_now": "Pågår nu",
   "sport_view_tip": "Vilken sport som går nu och senare på de här kanalerna",
   "sport_more_channels": "{name} +{n}",
-  "sport_none": "Ingen sport på de här kanalerna i guiden det närmaste dygnet. Ett program visas här när guiden anger dess kategori."
+  "sport_none": "Ingen sport på de här kanalerna i guiden det närmaste dygnet. Ett program visas här när guiden anger dess kategori.",
+  "gm_menu": "Matcha kanaler mot guiden…",
+  "gm_title": "Matcha kanaler mot guiden",
+  "gm_row_hint": "Kanalerna i källan som används som guiden inte hittar några program för, var och en med den guidekanal som liknar den - efter guide-id, namn eller logga. Du väljer vilka som behålls.",
+  "gm_hint": "Kanaler som guiden inte hittar några program för, och den guidekanal som liknar var och en. Bocka för de rätta; var och en sparas som en guidekanal vald för hand.",
+  "gm_none": "Inget att föreslå: alla kanaler guiden kan matcha har redan sina program.",
+  "gm_col_guide": "Guidekanal",
+  "gm_col_match": "Matchning",
+  "gm_by_id": "guide-id",
+  "gm_by_name": "samma namn",
+  "gm_by_similar": "liknande namn",
+  "gm_by_logo": "samma logga",
+  "gm_keep_ticked": "Behåll de förbockade",
+  "gm_keep_all": "Behåll alla",
+  "gm_kept": "Guidekanaler sparade: {n}",
+  "gm_failed": "Kanalerna kunde inte matchas mot guiden."
 }

@@ -3978,6 +3978,21 @@ _STRINGS: dict[str, dict[str, str]] = {
     "sport_view_tip": {"en": "What sport is on now and later on these channels"},
     "sport_more_channels": {"en": "{name} +{n}"},
     "sport_none": {"en": "No sport on these channels in the guide for the next day. A programme shows here when the guide names its category."},
+    "gm_menu": {"en": "Match channels to the guide…"},
+    "gm_title": {"en": "Match channels to the guide"},
+    "gm_row_hint": {"en": "The source in use's channels the guide finds no programmes for, each with the guide channel that looks like its own - by its guide id, its name or its logo. You choose which to keep."},
+    "gm_hint": {"en": "Channels the guide finds no programmes for, and the guide channel that looks like each one's. Tick the right ones; each is kept as a guide channel chosen by hand."},
+    "gm_none": {"en": "Nothing to suggest: every channel the guide can match has its programmes already."},
+    "gm_col_guide": {"en": "Guide channel"},
+    "gm_col_match": {"en": "Match"},
+    "gm_by_id": {"en": "guide id"},
+    "gm_by_name": {"en": "same name"},
+    "gm_by_similar": {"en": "similar name"},
+    "gm_by_logo": {"en": "same logo"},
+    "gm_keep_ticked": {"en": "Keep the ticked ones"},
+    "gm_keep_all": {"en": "Keep all"},
+    "gm_kept": {"en": "Guide channels kept: {n}"},
+    "gm_failed": {"en": "The channels could not be matched to the guide."},
 }
 
 

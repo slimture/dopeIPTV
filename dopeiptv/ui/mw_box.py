@@ -115,6 +115,70 @@ class _BoxMixin:
         if cur.isValid():
             self._on_current_changed(cur)
 
+    def _match_guide_channels(self, parent=None) -> None:
+        """Nerd: the source in use's channels the guide finds no programmes
+        for, matched to the guide channels it holds - its own guide, those
+        added (an XMLTV address, Schedules Direct) - and shown to be kept
+        (core/guide_match.py, ui/guide_match_dialog.py). Its list and the
+        match on the pool; nothing fetched. What is kept is kept as a guide
+        channel chosen by hand is (nerd_lists.set_epg_maps)."""
+        from ..core import guide_match, nerd
+        from ..providers.epg import channel_key
+        pl = self.playlist_store.active() if self.playlist_store else None
+        pid = (pl or {}).get("id")
+        if not pid or not nerd.current().on or getattr(self, "_profile_kids", lambda: False)():
+            return
+        x = self.xmltv
+        if not x.is_loaded():
+            self._ensure_xmltv_loaded()
+            message_box.information(parent or self, tr("gm_title"),
+                                    tr("status_loading_programme_guide"))
+            return
+        client, keep = self.client, self._catalog_filter("live")
+
+        def work():
+            rows = [r for r in (client.live_streams(None) or [])
+                    if r.get("stream_id") is not None and keep(r)]
+            _kept, by_name = x.tables()
+            ids = x.channel_ids()
+            known = frozenset(ids)
+            found = {}
+            for r in rows:
+                cid = channel_key(r, known, by_name)
+                if cid is not None:
+                    found[str(r["stream_id"])] = cid
+            return rows, guide_match.suggest(rows, guide_match.guide_channels(ids, by_name), found)
+
+        def done(got) -> None:
+            rows, found = got
+            self._guide_match_show(pid, rows, found, parent)
+
+        def failed(e) -> None:
+            log.info("guide match: %s", e)
+            message_box.warning(parent or self, tr("gm_title"), tr("gm_failed"))
+        run_async(self.pool, work, done, failed)
+
+    def _guide_match_show(self, pid: str, rows: list, found: list, parent=None) -> None:
+        from ..core import nerd_lists
+        from .guide_match_dialog import GuideMatchDialog
+        dlg = GuideMatchDialog(found, parent or self)
+        picked: list = []
+        dlg.keep.connect(picked.extend)
+        dlg.exec()
+        if not picked:
+            return
+        nerd_lists.set_epg_maps(self.settings, pid, {s.stream_id: s.guide_id for s in picked})
+        by_sid = {s.stream_id: s.guide_id for s in picked}
+        for r in rows:
+            cid = by_sid.get(str(r.get("stream_id")))
+            if cid:
+                r.setdefault("_epg_own", r.get("epg_channel_id") or "")
+                r["epg_channel_id"] = cid
+        # The guide channels chosen read back where they were let go.
+        self._guide_keep_channels()
+        self.listw.viewport().update()
+        self._show_toast(tr("gm_kept", n=len(picked)))
+
     def _copy_stream_url(self, it: dict) -> None:
         """A live channel's address to the clipboard. A media server's is
         never asked for (that opens the channel - a tuner - for an address

@@ -3726,5 +3726,20 @@
   "sport_on_now": "Sada",
   "sport_view_tip": "Koji sport ide sada i kasnije na ovim kanalima",
   "sport_more_channels": "{name} +{n}",
-  "sport_none": "U vodiču nema sporta na ovim kanalima za sledeći dan. Emisija se ovde prikazuje kada vodič navede njenu kategoriju."
+  "sport_none": "U vodiču nema sporta na ovim kanalima za sledeći dan. Emisija se ovde prikazuje kada vodič navede njenu kategoriju.",
+  "gm_menu": "Upari kanale sa vodičem…",
+  "gm_title": "Upari kanale sa vodičem",
+  "gm_row_hint": "Kanali izvora u upotrebi za koje vodič ne nalazi emisije, svaki sa kanalom vodiča koji mu liči - po ID-u vodiča, imenu ili logotipu. Ti biraš koje da zadržiš.",
+  "gm_hint": "Kanali za koje vodič ne nalazi emisije i kanal vodiča koji liči na svaki. Označi tačne; svaki se čuva kao ručno izabran kanal vodiča.",
+  "gm_none": "Nema predloga: svaki kanal koji vodič može da upari već ima svoje emisije.",
+  "gm_col_guide": "Kanal vodiča",
+  "gm_col_match": "Podudaranje",
+  "gm_by_id": "ID vodiča",
+  "gm_by_name": "isto ime",
+  "gm_by_similar": "slično ime",
+  "gm_by_logo": "isti logotip",
+  "gm_keep_ticked": "Zadrži označene",
+  "gm_keep_all": "Zadrži sve",
+  "gm_kept": "Zadržani kanali vodiča: {n}",
+  "gm_failed": "Kanale nije bilo moguće upariti sa vodičem."
 }

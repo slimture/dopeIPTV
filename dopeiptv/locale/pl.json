@@ -3726,5 +3726,20 @@
   "sport_on_now": "Teraz",
   "sport_view_tip": "Jaki sport jest teraz i później na tych kanałach",
   "sport_more_channels": "{name} +{n}",
-  "sport_none": "W przewodniku nie ma sportu na tych kanałach na najbliższą dobę. Program pojawia się tu, gdy przewodnik podaje jego kategorię."
+  "sport_none": "W przewodniku nie ma sportu na tych kanałach na najbliższą dobę. Program pojawia się tu, gdy przewodnik podaje jego kategorię.",
+  "gm_menu": "Dopasuj kanały do przewodnika…",
+  "gm_title": "Dopasuj kanały do przewodnika",
+  "gm_row_hint": "Kanały używanego źródła, dla których przewodnik nie znajduje programów, każdy z kanałem przewodnika, który go przypomina - po identyfikatorze, nazwie lub logo. Ty wybierasz, które zachować.",
+  "gm_hint": "Kanały, dla których przewodnik nie znajduje programów, i kanał przewodnika, który przypomina każdy z nich. Zaznacz właściwe; każdy zostaje zapisany jak kanał przewodnika wybrany ręcznie.",
+  "gm_none": "Nic do zaproponowania: każdy kanał, który przewodnik może dopasować, ma już swoje programy.",
+  "gm_col_guide": "Kanał przewodnika",
+  "gm_col_match": "Dopasowanie",
+  "gm_by_id": "identyfikator przewodnika",
+  "gm_by_name": "ta sama nazwa",
+  "gm_by_similar": "podobna nazwa",
+  "gm_by_logo": "to samo logo",
+  "gm_keep_ticked": "Zachowaj zaznaczone",
+  "gm_keep_all": "Zachowaj wszystkie",
+  "gm_kept": "Zachowane kanały przewodnika: {n}",
+  "gm_failed": "Nie udało się dopasować kanałów do przewodnika."
 }
