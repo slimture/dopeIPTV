@@ -1,0 +1,1131 @@
+# dopeIPTV's server as the household's hub - design and API
+
+**Status: a proposal for the maintainer to approve. Nothing marked
+*Proposed* is built.** Sections marked *Today* describe dopeIPTV 1.7.3 and
+the Docker image of server mode (`docs/DOCKER.md`, in the commit that adds
+the image; not yet released). Where a *Today* sentence and the code
+disagree, the code is what runs.
+
+The API this document proposes is meant to be **open from its first
+release**: anyone - the Apple apps (closed source, Swift), an Android TV
+app, a script, a dashboard - should be able to implement a client from this
+document alone. Its request and answer formats are therefore written out in
+full (section 8), and the security they rest on is part of the design, not
+an addition to it.
+
+Contents: [1 Goals](#1-goals-and-the-simplicity-rule) ·
+[2 Today](#2-today-what-server-mode-is) ·
+[3 Principles](#3-principles) ·
+[4 The shape](#4-the-shape-two-listeners-one-server) ·
+[5 Identity and TLS](#5-the-servers-identity-and-tls) ·
+[6 Devices, tokens, scopes](#6-devices-tokens-and-scopes) ·
+[7 Pairing](#7-pairing) ·
+[8 The API](#8-the-api) ·
+[9 Watching through the server](#9-watching-through-the-server) ·
+[10 Recordings and rules](#10-recordings-and-series-rules) ·
+[11 Status, events, metrics](#11-status-events-and-metrics) ·
+[12 Xtream output](#12-the-xtream-compatible-output) ·
+[13 Clients](#13-clients) ·
+[14 Privacy](#14-privacy) ·
+[15 What stays as it is](#15-what-stays-exactly-as-today) ·
+[16 Threat model](#16-threat-model) ·
+[17 Build order](#17-build-order) ·
+[18 Open questions](#18-open-questions)
+
+---
+
+## 1. Goals and the simplicity rule
+
+*Proposed.* dopeIPTV's server - `dopeiptv --server` on a NAS, a Raspberry
+Pi or in Docker, or the desktop app with server mode on - becomes the
+household's hub:
+
+1. **The desktop app as the server's remote.** It finds and pairs with a
+   server on the home network. Once paired:
+   - **Record on the server** is what Record does; recording here stays one
+     click away.
+   - The server's recordings are listed in Recordings and played from it.
+   - Series rules can live on the server, which records them while every
+     computer is off.
+   - The server's state is in sight: tuners in use, what records and is to
+     come, the disk.
+   - Its settings are changed from the app (with the right to).
+   - **Household members watching the same channel share one provider
+     connection** through the server's restream - from the desktop too, not
+     only from TVs.
+2. **Later clients on the same API:** the phone remote as a native app, the
+   Apple apps, a web player in the server, an Android TV app.
+3. **An Xtream-compatible output**, so a third-party player (TiviMate,
+   IPTV Smarters, ...) can log in to the server as to a provider.
+4. **An open, documented API** (`/api/v1`) from day one, so enthusiasts can
+   build on it; `/metrics` for Prometheus and an event stream (SSE) for
+   automation; a command-line client, `dopeiptvctl`.
+5. **Per-device tokens**, each revocable from the server.
+6. **Reachable only from the home network or the person's VPN** - never
+   port-forwarded. A built-in WireGuard is planned later (its own design).
+
+**The simplicity rule.** For a person without a server, none of this shows:
+no menu, no page, no search on the network, no new setting. What appears
+before pairing is one way in (open question 6 asks where); everything else
+appears once a server is paired. The server's side is off unless server
+mode is on, as it is today.
+
+## 2. Today: what server mode is
+
+### 2.1 How it runs
+
+| | |
+|---|---|
+| In the window | Nerd > Remote and automation > Server mode (`nerd_server`, off by default); `ui/mw_server.py` is its host |
+| Without a window | `dopeiptv --server` (`headless.py`): QtCore only, no widget; `--port N`, `--no-discovery`; SIGINT/SIGTERM end every recording, then the server |
+| In Docker | the official .deb in an image (`packaging/docker/Dockerfile`), uid 1000, `/config`, `/cache`, `/recordings`, `--network host` recommended; the page's address with its admin token is in `docker logs` (`docs/DOCKER.md`). A source comes in by the sync pair code or a backup - described there, still to be built |
+
+Either way it serves the household's sources and settings, never a
+profile's own (`services/home_server.py`).
+
+### 2.2 What it serves, and to whom
+
+**Port 3675** (TCP, HTTP/1.0, all interfaces; `nerd_server_port`) and
+**UDP 65001** (the HDHomeRun discovery).
+
+| Path | Token | For |
+|---|---|---|
+| `/t/<token>/discover.json`, `lineup.json`, `lineup_status.json`, `device.xml`, `lineup.post`, `auto/v<n>` | the playlist token, in the path | Plex, Jellyfin, Emby, Channels as an HDHomeRun tuner |
+| the same without `/t/<token>` | none - only for the devices let in without it (`nerd_server_open`: nobody by default; listed addresses; or every device on this computer's own networks, what 1.6.0-1.6.8 did) | a media server that cannot take a path (Plex) |
+| `/playlist.m3u`, `/xmltv.xml` (`/guide.xml`), `/stream/<source>/<stream>` | the playlist token (or the admin token) | VLC, Kodi, a TV's IPTV app |
+| `/` (the page), `/api/status`, `/api/settings` (GET, POST), `/api/categories?source=` | the admin token (`nerd_server_admin_token`) | the server's page in a browser |
+
+- **Tokens** are 192 bits from `secrets` (`secrets.token_urlsafe(24)`),
+  kept in the settings file (0600 in a 0700 folder), never synced or in a
+  backup. A request brings one as `Authorization: Bearer`, an
+  `X-Dopeiptv-Token` header or `?token=` (`core/home_gate.given_token`);
+  every comparison is constant-time against every token that opens that
+  door (`home_gate.token_ok`). The playlist token opens the playlist, the
+  guide and the streams; it never opens the page or its `api/`.
+- **The gate** (`core/home_gate.py`, shared with the phone remote and the
+  remote API): only this computer or a home address - loopback, every
+  private IPv4 range, link-local, IPv6 ULA - never a public one
+  (`at_home`). A wrong token counts towards a 10-minute lock-out after 10
+  in a minute, never for this computer or a web page, and a 401 waits a
+  quarter of a second (`RateLimiter`, `wrong_token`). The tuner endpoints
+  without a token are refused to a web page (`cross_site`: `Sec-Fetch-Site`,
+  `Origin`), under a Host that is not the home's (`host_ok`: DNS rebinding),
+  and asked at most 10 times a second per address (`TUNER_RATE`).
+- **Every answer:** `Cache-Control: no-store`, `nosniff`, `no-referrer`,
+  `X-Frame-Options: DENY`, and `X-dopeIPTV-Server: window | headless`.
+  At most 256 connections at once and 64 per address
+  (`core/exclusive_bind.py`); a client that takes or sends nothing for 60
+  seconds is let go (30 for a stream); a body is at most 64 KiB.
+- **What is served:** the sources chosen (else the active one), in each the
+  categories chosen; never a hidden, locked or adult category (unless
+  `nerd_server_adult`), nor a channel hidden by hand; a logo with a login
+  in it left out (`services/share.public_logo`).
+
+### 2.3 One connection per channel
+
+`core/restream.py`: a channel is fetched once into a rewind-buffer session
+and every viewer reads it from about 3 seconds behind live. A viewer more
+than 20 seconds behind is dropped; the connection is kept 10 seconds after
+the last viewer leaves (at once when another channel needs the tuner).
+Never more channels at once than a source allows - the account's limit,
+else one, or what the person set - nor the server's total. The app's own
+use counts first: when the window hosts the server, its player takes the
+connection of a channel nobody watches, else of the one with the fewest
+viewers (`Restreamer.make_room`); a scheduled recording takes only a
+channel nobody watches - a device watching is never cut off for it. A
+device's request that would need one more connection is refused - `503`,
+and to a tuner client `X-HDHomeRun-Error: 805 All Tuners In Use` or `807 No
+Video Data`.
+
+### 2.4 Recordings without a window
+
+`services/server_recorder.py`: `dopeiptv --server` records the household's
+scheduled recordings (`recording_jobs`) and series rules
+(`series_rules_<source>`) while no window runs; each job is claimed by
+exactly one recorder (`core/rec_claims.py`). A recording waits when the
+account is full (and fails at its stop time, `NO_ROOM`), rides the
+restream's buffer when a device watches that channel, and looks through
+each source's guide on disk every 20 minutes for its series rules. The
+page shows what records, waits and comes next (`api/status`'s
+`recordings`); a recording of what the window plays privately is unnamed
+there.
+
+### 2.5 What it keeps and says
+
+No request log (`log_message` is silent). Log lines name titles through
+`privacy.for_log` and addresses without logins (`redact_url`). The page's
+`api/status` today:
+
+```json
+{
+  "in_use": 1, "tuners": 2,
+  "channels": [{"source": "a1b2c3d4", "source_name": "Example", "stream": "12345",
+                "name": "Channel One HD", "private": false, "state": "streaming",
+                "connections": 1, "shared": false, "since": 420,
+                "viewers": [{"client": "192.168.1.31", "since": 400, "mb": 210.4}]}],
+  "addresses": {"tuner": "http://192.168.1.20:3675/t/…", "tuner_tokened": "…",
+                "playlist": "…", "guide": "…", "page": "…"},
+  "recordings": {"now": [], "next": [], "more": 0}
+}
+```
+
+### 2.6 What today's design leaves for this one
+
+- Every device that holds the playlist holds the same token, and it is in
+  the playlist's addresses on plain http: one device cannot be shut out
+  alone, and a reader of the home network's traffic can use it
+  (`docs/SECURITY.md`, "The home network's servers speak plain http").
+- Nothing lets an app *change* what the server records, or play its
+  recordings.
+- The desktop app does not know a server is there: its player and the
+  server's restream can hold two connections for one account.
+
+## 3. Principles
+
+*Proposed.* AGENTS.md's rules, applied to this design:
+
+1. **One connection.** The server is the one place that counts every
+   connection of the household's accounts it serves. A request that needs
+   one more than allowed is refused with who holds them, never served
+   beyond the limit; nothing pre-empts what a device watches without the
+   person saying so (section 9).
+2. **Home only.** The new listener admits exactly whom today's gate admits
+   (`home_gate.at_home`), plus the networks the person lists for their VPN
+   (Nerd's other networks). Never UPnP, never port-forwarding advice.
+3. **Every client is a paired device** with a token of its own: 256 bits,
+   kept on the server only as its SHA-256, revocable alone.
+4. **TLS with the server's own key, pinned at pairing.** Someone who reads
+   the home network's traffic reads nothing of the API. Pairing binds the
+   pin to a code the person carries from the server to the device, so
+   someone who can change that traffic cannot put their own key in its
+   place.
+5. **Nothing leaves.** Pairing, discovery and the API are on the home
+   network. The server contacts nothing new; the transparency page gains no
+   host.
+6. **Everything from outside is hostile:** request bodies, a device's name,
+   a provider's names shown to a client, the Xtream login. Size-limited,
+   parsed with the safe helpers, numbers range-checked, never markup.
+7. **Private viewing holds across devices** (section 14).
+8. **What exists stays:** the HDHomeRun tuner, the playlist and guide, the
+   page, the phone remote and the remote API work exactly as today
+   (section 15).
+
+## 4. The shape: two listeners, one server
+
+*Proposed.*
+
+```
+                  home network / the person's VPN
+   Plex, Jellyfin, VLC, Kodi          dopeIPTV apps, dopeiptvctl, scripts
+   TiviMate (Xtream), Prometheus      (paired devices)
+            │                                   │
+     http :3675 (as today)              https :3676 (new)
+            │  + /metrics (opt-in)              │  /api/v1/...
+            │  + Xtream output (opt-in)         │  pinned TLS, device tokens
+            └──────────────┬────────────────────┘
+                     HomeServer (services/home_server.py)
+          restream · recorder · guides · lineup · devices · pairing
+                           │
+                 the providers (as today)
+```
+
+- **Port 3675, plain http, unchanged.** Media servers and players cannot
+  take a self-made certificate; their endpoints stay exactly as they are.
+  Two opt-in additions only: `/metrics` and the Xtream output.
+- **Port 3676, https only: the API** (`/api/v1/...`). Its own port rather
+  than TLS sniffed on 3675: simpler to reason about, to test and to
+  firewall (open question 2). `nerd_server_api_port`; in Docker's bridge
+  mode it is published beside 3675.
+- **Both are one `HomeServer`**, so the API sees the same lineup, restream,
+  recorder and limits as the tuner.
+- **Discovery** (section 7.6): an answer to a UDP question on 3676, and
+  DNS-SD `_dopeiptv._tcp` over mDNS; a typed address always works (a VPN
+  carries neither).
+
+## 5. The server's identity and TLS
+
+*Proposed.*
+
+- **Server id:** 16 random bytes made once, shown as 32 hex characters
+  (`nerd_server_id`). Not a secret; it names the server to its devices and
+  salts its pairing codes.
+- **Key:** an ECDSA P-256 key made at the first start of the API, kept in
+  `server-tls/key.pem` beside the settings (0600, the folder 0700), never
+  synced, never in a backup by default (open question 9).
+- **Certificate:** self-signed X.509 v3 over that key: subject
+  `CN=dopeIPTV server <first 8 of the server id>`, SAN
+  `DNS:<server id>.dopeiptv.invalid`, valid 825 days, made again with the
+  same key 30 days before it ends.
+- **The pin is the key, not the certificate:** `F = SHA-256 of the
+  certificate's SubjectPublicKeyInfo (DER)`, written `sha256/<base64>`.
+  Clients pin `F` and ignore the certificate's names, dates and issuer - a
+  renewed certificate keeps every pairing. A new key (a reinstall without
+  `/config`, a key replaced on purpose) means every device pairs again.
+- **TLS:** Python's `ssl` (OpenSSL) serves it; TLS 1.3 preferred, TLS 1.2
+  allowed with ECDHE and AEAD suites only (older Android TV boxes); no
+  compression, no renegotiation, no session tickets across restarts. The
+  handshake runs on the connection's own thread with a time limit, never on
+  the accepting one.
+- **Making the key** is the one new piece of cryptography: Python's `ssl`
+  cannot make keys. AGENTS.md rule 9 asks for a written design, test
+  vectors and a line on the transparency page; open question 1 asks which
+  way: P-256 in plain Python (made once; every connection's signing is
+  OpenSSL's), the `cryptography` package as a new dependency, or Ed25519
+  with the plain-Python `core/ed25519.py` (which clients may not accept in
+  TLS).
+
+## 6. Devices, tokens and scopes
+
+*Proposed.*
+
+### 6.1 A device
+
+Kept in the server's settings (`nerd_server_devices`, a JSON list; never
+synced: sync denies `nerd_`; never in a backup):
+
+```json
+{"id": "d_7f3a9c2e1b4d5a60", "name": "Living room Apple TV", "kind": "apple-tv",
+ "scopes": ["watch"], "kids": false,
+ "token_sha256": "9b1c…64 hex…", "created": 1767225600, "seen": "2026-12-06"}
+```
+
+- `id`: `d_` and 16 hex characters from `secrets`.
+- `name`: what the device said, as the person may change it; at most 64
+  characters, control characters removed, always shown as plain text.
+- `kind`: `desktop`, `phone`, `tablet`, `apple-tv`, `android-tv`, `web`,
+  `cli`, `xtream`, `metrics`, `other`.
+- `seen`: the **day** it last asked, nothing finer, and no address.
+
+### 6.2 The token
+
+- 32 bytes from `secrets`, given to the device **once**, at pairing, as
+  `dpt1_<base64url without padding>` (48 characters; the prefix lets a
+  secret scanner find a leaked one).
+- The server keeps only `SHA-256(token text)`; a request's token is hashed
+  and looked up, the hash compared with `hmac.compare_digest`. A stolen
+  device list opens nothing.
+- Sent **only** in `Authorization: Bearer <token>`. The API never takes a
+  token in a query string or a cookie - a query is logged by proxies and
+  kept in histories, and a cookie is sent by a browser for a web page. (The
+  one exception is a stream's own short-lived key, 9.2.)
+- A device can replace its token (`POST /api/v1/devices/self/token`: the
+  old one stops at once). The admin revokes a device on the server's page,
+  from a paired app or with `dopeiptvctl devices revoke`: its token and every
+  session and event stream it holds end at once.
+
+### 6.3 Scopes
+
+| Scope | Opens |
+|---|---|
+| `watch` | the server's info; sources (names and kinds), categories, channels, guide; watching (its own sessions); the recordings' list and playing them; its own status |
+| `record` | `watch`, and scheduled recordings and series rules (make, change, cancel), deleting recordings, the event stream |
+| `admin` | `record`, and the server's settings, devices and pairing codes, everyone's sessions (and stopping one), the full status with the devices' names |
+| `metrics` | `/metrics` alone |
+| `xtream` | the Xtream output alone (section 12) |
+
+`watch` ⊂ `record` ⊂ `admin`; `metrics` and `xtream` open nothing else.
+A device marked **kids** gets what a TV in a child's room gets today and
+less: never an adult or locked category, whatever `nerd_server_adult` says;
+no recordings unless the admin allows them (open question 3).
+
+## 7. Pairing
+
+*Proposed.* The person carries a secret from the server to the device - a
+code they read, or a QR code they scan. The device proves it knows the code
+**over the TLS connection it has**, bound to the key it sees, and the server
+proves it knows the code too. Someone in between, with their own key, can do
+neither.
+
+### 7.1 Pairing by code (built first)
+
+**On the server** (its page, a paired app with `admin`, or
+`dopeiptvctl pair new`): *Pair a device* - the person picks the scopes (and
+kids) - and the server shows:
+
+```
+K7PQM-2XDH9        valid for 10:00         [QR]
+```
+
+- The code: 10 characters of `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (the
+  alphabet of sync's pair code: no 0/O, 1/I/L), about 49.5 bits, in two
+  groups of five; read back as sync's pair code is (upper-cased, letters
+  and digits only).
+- **One code at a time**: a new one replaces the one before. It lives 10
+  minutes, opens one pairing, and is gone after **3 wrong proofs** (7.2).
+  Kept in memory only.
+
+**On the device:** *Connect to a server*, pick it from the ones found (or
+type its address), type the code.
+
+### 7.2 The exchange
+
+```
+code      the 10 characters, without the dash, as ASCII
+sid       the server id's 16 bytes
+F         SHA-256 of the SubjectPublicKeyInfo of the certificate on this connection
+          (the device: the one it sees; the server: its own)
+
+seed      = PBKDF2-HMAC-SHA256(code, salt = "dopeIPTV server pair v1" || sid,
+                               iterations = 600000, length = 32)
+k_device  = HKDF-SHA256(seed, salt = "dopeIPTV server pair v1", info = "device", 32)
+k_server  = HKDF-SHA256(seed, salt = "dopeIPTV server pair v1", info = "server", 32)
+```
+
+The salt carries the server id, so no work done against one server's codes
+helps against another's. Text labels are ASCII; "canonical JSON of device"
+is the `device` object as `docs/SYNC_PROTOCOL.md` 6.3 writes it; nonces and
+proofs travel as base64. These are the primitives sync's pair code uses
+(`core/sync_pair.py`), under labels of their own; test vectors come with the
+code (AGENTS.md rule 9).
+
+```
+device                                                  server
+  │  TLS (certificate not trusted yet; F_d noted)          │
+  │── GET /api/v1/info ───────────────────────────────────▶│
+  │◀── {"server": {"id": sid, "name": …}, "pairing": …} ───│
+  │                                                         │
+  │  n_d = 32 random bytes                                  │
+  │  p_d = HMAC-SHA256(k_device, "pair-request" || F_d ||   │
+  │        sid || n_d || SHA-256(canonical JSON of device)) │
+  │── POST /api/v1/pair {nonce: n_d, device, proof: p_d} ──▶│
+  │                                    with its own F_s:    │
+  │                                    p_d checks out?      │
+  │                                    no: 401, a wrong     │
+  │                                    proof counted        │
+  │                                    yes: device made,    │
+  │                                    token T, code spent  │
+  │       n_s = 32 random bytes; p_s = HMAC-SHA256(k_server,│
+  │       "pair-answer" || F_s || sid || n_d || n_s ||      │
+  │       the new device's id)                              │
+  │◀── 201 {device_id, token: T, scopes, nonce: n_s, ──────│
+  │         proof: p_s, server}                             │
+  │  p_s checks out with F_d?                               │
+  │  yes: pin F_d, keep T in the keychain                   │
+  │  no:  forget T, say "this is not the server whose code  │
+  │       you typed", stop                                  │
+```
+
+- **Someone in between** (their key `F_m`): the device's proof is over
+  `F_m`; the server checks it over `F_s` and refuses. They cannot make the
+  server's proof either. What they can do is try codes against the proof
+  they saw, offline: each try costs 600 000 rounds of PBKDF2, and the code
+  is dead after 10 minutes - by `docs/SECURITY.md`'s own measure for sync's
+  pair code, a graphics card works for millennia to find one.
+- **A fake server** (announcing itself on the network) does not know the
+  code shown on the real server's page: it cannot make `p_s`, and the device
+  refuses whatever it answers. The device trusts **nothing** in the answer -
+  not even keeps the token - before `p_s` checks out.
+- **Guessing online:** 3 wrong proofs end the code, one code at a time, and
+  every wrong proof counts towards the address's lock-out.
+
+### 7.3 Pairing by QR
+
+The QR code the server shows beside the code holds, as plain text,
+
+```
+dopeiptv-server:<server id>:<F as base64url>:<code>:<address:port>[,<address:port>…]
+```
+
+**Deliberately no URL scheme** a system hands to an app: no web page, mail
+or other app can bring a device a pairing. Only the app's own camera scanner
+reads it. A device that scans it checks, **before sending anything**, that
+the certificate it is shown has the key `F`; then the exchange of 7.2 runs
+as above. Someone in between is shut out by the pin itself, not by the
+code's strength.
+
+### 7.4 Pairing by request (the reverse, built later)
+
+For a device on which typing is hard and that has no camera, and for the
+admin who wants to approve rather than hand out codes:
+
+1. The device: `POST /api/v1/pair/requests {"device": …, "commit": SHA-256(n_d)}`
+   → `202 {"request": "<id>", "nonce": n_s, "expires": …}`.
+2. The device: `POST /api/v1/pair/requests/<id>/reveal {"nonce": n_d}`.
+3. Both show the same six digits:
+   `SAS = (first 8 bytes of SHA-256("dopeIPTV server pair sas v1" || F || sid || n_d || n_s), as a big-endian number) mod 1 000 000`,
+   written `123 456` - the device with its `F_d`, the server's page (and
+   every paired app with `admin`) with its own `F_s`, beside the device's
+   name, kind and address.
+4. The admin compares and approves, choosing the scopes, or refuses.
+5. The device waits (`GET /api/v1/pair/requests/<id>?wait=25`, a long poll)
+   and gets its token once, then pins `F_d`.
+
+The device commits to its nonce before it sees the server's, so someone in
+between cannot pick nonces that make the digits agree on both sides: one
+chance in a million per try. At most 4 requests wait at once, one per
+address, each 10 minutes; nothing is ever approved by itself. This is the
+weaker flow - it leans on the admin really comparing the digits - and it
+comes after the code.
+
+### 7.5 What pairing never does
+
+- Pair from a link (`dopeiptv://…`, a web page, a mail).
+- Send the code, the token or anything secret over plain http.
+- Approve a device by itself, or trust a device's own word for its scopes.
+- Pair from an address the gate does not admit.
+
+### 7.6 Finding the server
+
+- **UDP question:** a client sends
+  `{"dopeiptv": "discover", "v": 1}` to the broadcast address on UDP 3676;
+  a server with the API on answers, to home addresses only and at most a
+  few times a second, `{"dopeiptv": "server", "v": 1, "id": sid, "name":
+  "…", "api": 3676}`. Nothing secret - and nothing in it is trusted:
+  pairing proves the server.
+- **DNS-SD:** `_dopeiptv._tcp.local` with `id` and `api` in its TXT record.
+  The Apple apps need it: iOS lets an app browse Bonjour with the local
+  network permission, while sending a broadcast needs an entitlement Apple
+  grants on request. The server would answer mDNS questions for its own
+  service only (a small responder beside `providers/mdns.py`'s reader;
+  open question 12).
+- **A typed address** always works - over a VPN, where neither of the above
+  goes.
+- **Asked, never by itself:** a client searches when the person presses
+  *Find* (AGENTS.md rule 1), as "Find on my network" does today.
+
+## 8. The API
+
+*Proposed.* `https://<server>:3676/api/v1/`, JSON, UTF-8.
+
+### 8.1 Conventions
+
+- **Versions.** `v1` changes only by adding: new endpoints, new fields, new
+  values of an enumeration a client must treat as unknown. A client ignores
+  fields it does not know. A breaking change is `v2`, served beside `v1`
+  for at least two releases. `GET /api/v1/info` lists the versions and the
+  server's capabilities.
+- **Requests.** Reading is `GET`; anything that changes something is
+  `POST`, `PATCH` or `DELETE`. A body is a JSON object of at most 64 KiB,
+  `Content-Type: application/json`; anything else is `415`. Numbers are
+  range-checked; text is length-limited and stripped of control characters;
+  nesting is limited (`core/safe_json.py`).
+- **Ids** are opaque text: a client never builds one, only passes back what
+  it was given.
+- **Times** are whole seconds since 1970-01-01 UTC.
+- **Lists** are pages: `?limit=` (1-500, default 100) and `?cursor=` from
+  the last answer's `next` (`null` at the end). A cursor holds the list's
+  version; a list that changed answers `410 cursor_expired`, and the client
+  starts again. Each list answer carries an `ETag`; `If-None-Match` gives
+  `304`.
+- **Every answer:** `Cache-Control: no-store`, `X-Content-Type-Options:
+  nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`,
+  `X-dopeIPTV-Server`.
+- **HTTP/1.1** with keep-alive (today's port speaks 1.0).
+
+### 8.2 The gate, in this order
+
+1. The address: `home_gate.at_home`, or one of Nerd's other networks (a
+   VPN's); else the connection is closed without a word.
+2. `Forwarded`, `X-Forwarded-For` or `X-Real-IP` in the request: `403
+   proxied`. A reverse proxy in front would make the internet look like the
+   home network; the API takes none (open question 13).
+3. The `Host`: none, an address or a home name (`home_gate.host_ok`); else
+   `421 misdirected` - before anything is counted.
+4. A web page's request (`home_gate.cross_site`): `403 cross_site` - before
+   anything is counted. (The web player's own page, same-origin, passes.)
+5. Shut out, or over budget (per address, and every address together):
+   `429` with `Retry-After`.
+6. The token: none or unknown, `401` with `WWW-Authenticate: Bearer`, the
+   wrong try counted (never this computer's); a scope the device lacks,
+   `403 scope`.
+7. A device's own budget: 20 requests a second, 120 at once.
+
+### 8.3 Errors
+
+```json
+{"error": {"code": "connection_limit",
+           "message": "Every connection of this account is in use.",
+           "retry_after": 10,
+           "holders": [{"device": "Living room TV", "channel": "Channel One HD", "since": 1767225000}]}}
+```
+
+`message` is English for logs and scripts; an app shows its own words for
+`code`.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `bad_request` | a body or query that does not read |
+| 401 | `unauthorized`, `pair_refused` | no token or an unknown one; a pairing proof that did not check out |
+| 403 | `scope`, `cross_site`, `proxied`, `kids` | the device may not; a web page; through a proxy; not for a kids device |
+| 404 | `not_found` | no such thing (or not this device's to see) |
+| 405 | `method` | |
+| 409 | `connection_limit`, `conflict`, `busy_tuner` | the account is full; the thing changed meanwhile; a box's tuners are all taken |
+| 410 | `cursor_expired`, `pairing_expired` | |
+| 413 | `too_large` | |
+| 415 | `media_type` | |
+| 421 | `misdirected` | a Host that is no name of the home |
+| 422 | `invalid` | a value out of range, with `field` |
+| 429 | `too_many` | with `Retry-After` |
+| 503 | `no_data`, `starting`, `unavailable` | the provider sent nothing; the server is starting; the app is busy |
+| 507 | `disk_full` | less than the recordings' floor (1 GiB) free |
+
+### 8.4 Resources
+
+Each with the least scope it needs.
+
+**Server**
+
+| Request | Scope | Answer |
+|---|---|---|
+| `GET /api/v1/info` | none | `{"server": {"id", "name"}, "api": ["v1"], "pairing": {"code": true, "request": false}}` |
+| `GET /api/v1/info` with a token | `watch` | the same, and `version`, `kind` (`window`, `headless`), `capabilities`, `device` (this device's record without its token hash) |
+
+```json
+{"server": {"id": "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", "name": "dopeIPTV on nas",
+            "version": "1.8.0", "kind": "headless"},
+ "api": ["v1"],
+ "capabilities": ["watch", "recordings", "rules", "events", "metrics", "xtream"],
+ "device": {"id": "d_7f3a9c2e1b4d5a60", "name": "MacBook", "kind": "desktop",
+            "scopes": ["admin"], "kids": false}}
+```
+
+**Pairing and devices**
+
+| Request | Scope | Answer |
+|---|---|---|
+| `POST /api/v1/pairings` `{"scopes": ["watch"], "kids": false}` | `admin` | `201 {"code": "K7PQM-2XDH9", "expires": 1767226200, "qr": "dopeiptv-server:…"}` |
+| `DELETE /api/v1/pairings` | `admin` | `204`: the live code ended |
+| `POST /api/v1/pair` | none (the proof) | 7.2 |
+| `POST /api/v1/pair/requests`, `…/<id>/reveal`, `GET …/<id>` | none | 7.4 |
+| `GET /api/v1/pair/requests` | `admin` | the waiting requests with their six digits |
+| `POST /api/v1/pair/requests/<id>` `{"approve": true, "scopes": […], "kids": false}` | `admin` | `200` |
+| `GET /api/v1/devices` | `admin` | a page of devices (6.1, without `token_sha256`) |
+| `PATCH /api/v1/devices/<id>` `{"name"?, "scopes"?, "kids"?}` | `admin` | the device |
+| `DELETE /api/v1/devices/<id>` | `admin` (or the device itself) | `204`: revoked |
+| `GET /api/v1/devices/self` | any | this device |
+| `POST /api/v1/devices/self/token` | any | `{"token": "dpt1_…"}`: the old one stops |
+
+**What is served**
+
+| Request | Scope | Answer |
+|---|---|---|
+| `GET /api/v1/sources` | `watch` | the served sources: `id`, `name`, `kind`, `limit`, `in_use` - never an address, a login or an option |
+| `GET /api/v1/categories?source=` | `watch` | `{"items": [{"id", "name"}]}` |
+| `GET /api/v1/channels?source=&category=` | `watch` | a page of channels (below) |
+| `GET /api/v1/guide?source=&streams=&from=&to=` | `watch` | programmes, at most 100 channels and 24 hours a request |
+| `GET /api/v1/logos/<id>` | `watch` | a channel's logo from the server's picture cache |
+
+```json
+{"items": [{"source": "a1b2c3d4", "stream": "12345", "number": "101",
+            "name": "Channel One HD", "category": "7", "guide_id": "one.example",
+            "logo": "/api/v1/logos/9f2c41d0a7", "archive": false}],
+ "next": "eyJ2IjozLCJvIjoxMDB9", "total": 812}
+```
+
+```json
+{"items": [{"source": "a1b2c3d4", "stream": "12345",
+            "programmes": [{"start": 1767225600, "stop": 1767229200,
+                            "title": "News at Nine", "desc": "…"}]}]}
+```
+
+The lineup is the one the tuner serves (2.2): the same rules for hidden,
+locked and adult categories, the person's own channel numbers first. A
+**logo** is fetched by the server, through its guarded request path and
+picture checks (`core/workers.fetch_file`, `checked_picture`), and served
+from its cache: a client never contacts a logo's host, and a logo with a
+login in its address is never fetched for a client. (`logo` is `null`
+when there is none.)
+
+**Watching** (section 9)
+
+| Request | Scope | Answer |
+|---|---|---|
+| `POST /api/v1/sessions` `{"source", "stream", "private": false}` | `watch` | `201` a session, or `409 connection_limit`, `503 no_data` |
+| `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | the sessions |
+| `GET /api/v1/sessions/<id>/stream.ts` | the session's device | `video/mp2t` |
+| `DELETE /api/v1/sessions/<id>` | the session's device / `admin` | `204` |
+
+**Recordings** (section 10)
+
+| Request | Scope | Answer |
+|---|---|---|
+| `GET /api/v1/recordings?folder=` | `watch` | a page of recordings |
+| `GET /api/v1/recordings/<id>/file` | `watch` | the file, with `Range` |
+| `GET /api/v1/recordings/<id>/thumbnail` | `watch` | a JPEG frame |
+| `DELETE /api/v1/recordings/<id>` | `record` | `204` |
+| `GET /api/v1/jobs` | `watch` | what records, waits and is to come |
+| `POST /api/v1/jobs` | `record` | `201` a job |
+| `PATCH /api/v1/jobs/<id>` `{"start", "stop"}` | `record` | a scheduled job's times |
+| `DELETE /api/v1/jobs/<id>` | `record` | cancelled, or a running one stopped |
+| `GET /api/v1/rules?source=` | `watch` | the series rules |
+| `POST /api/v1/rules` | `record` | `201` a rule |
+| `DELETE /api/v1/rules/<id>` | `record` | `204` |
+
+**The server**
+
+| Request | Scope | Answer |
+|---|---|---|
+| `GET /api/v1/status` | `watch` | 11.1 |
+| `GET /api/v1/events` | `record` | 11.2 |
+| `GET /api/v1/settings` | `admin` | 8.5 |
+| `PATCH /api/v1/settings` | `admin` | the settings as stored |
+| `POST /api/v1/sync/join` `{"code": "…"}` | `admin` | the server joins the household's sync (13.1) |
+| `GET /metrics` (on both ports) | `metrics` | 11.3 |
+
+### 8.5 Settings
+
+```json
+{"name": "dopeIPTV on nas", "port": 3675, "api_port": 3676,
+ "tuners": 0, "auto_tuners": 2, "adult": false,
+ "open": "off", "open_hosts": [],
+ "sources": [{"id": "a1b2c3d4", "name": "Example", "kind": "xtream",
+              "served": true, "categories": null}],
+ "metrics": false, "xtream": false, "vpn_networks": ["100.64.0.0/10"]}
+```
+
+`PATCH` takes the same fields, each checked as the page's `changes_from_page`
+checks today (a port 1024-65535, tuners 0-64, sources this server has, at
+most 32 open hosts, home addresses only). `open` other than `off` and
+`adult` on are said back in plain words in the answer's `warnings`, as the
+page says them (`home_server.exposure`).
+
+## 9. Watching through the server
+
+*Proposed.*
+
+### 9.1 A session
+
+```
+POST /api/v1/sessions {"source": "a1b2c3d4", "stream": "12345", "private": false}
+
+201 {"session": "s_c41e8a0b9d", "shared": true, "viewers": 2,
+     "stream_url": "https://192.168.1.20:3676/api/v1/sessions/s_c41e8a0b9d/stream.ts",
+     "stream_key": "Yk3…22 characters…", "expires_idle": 30}
+```
+
+- The session joins the restream's channel (2.3): **devices on the same
+  channel share its one connection** - the desktop as well as the TVs.
+- The stream is MPEG-TS over the same pinned TLS. A player that can send
+  the device's `Authorization` header uses it; one that cannot gets the
+  stream with `?key=<stream_key>` - 128 bits, good for this session alone,
+  dead when it ends. An Apple player that cannot pin a certificate reads it
+  through the app's own loopback relay.
+- A session ends with `DELETE`, when its stream has had no reader for 30
+  seconds, or with its device's revocation.
+- Several sessions per device (picture in picture, multiview): at most the
+  server's tuners.
+
+### 9.2 When the account is full
+
+The server knows every connection it holds and what each paired device told
+it (9.3). A session that would need one more answers:
+
+```json
+409 {"error": {"code": "connection_limit",
+               "message": "Every connection of this account is in use.",
+               "holders": [{"device": "Living room TV", "channel": "Channel One HD"},
+                            {"device": "the server", "recording": "News at Nine"}]}}
+```
+
+- **A channel nobody watches gives way at once**, as today; nobody is asked.
+- **A channel a device watches is never stopped** by another device's
+  request. The app shows who holds the connections in plain words; the
+  person can ask that person, choose one of those channels instead (joining
+  costs nothing), or - with `admin` - stop that session
+  (`DELETE /api/v1/sessions/<id>`), asked first in the app.
+- **A recording is never stopped** for watching; it waits for room as
+  today, and a device watching is never stopped for it.
+- **The window that hosts the server** keeps today's rule for its own
+  player (2.3: it may take a watched channel's connection); a paired
+  desktop that is not the host is a device like the others (open question
+  5).
+- A private playback is listed as `{"device": "…", "private": true}` - who,
+  never what.
+- Unknown limit (the provider says none, the person set none): one
+  connection is assumed, as today.
+
+### 9.3 The desktop's own connections
+
+A paired desktop, for a source the server serves:
+
+1. **Plays live channels through the server** by default (open question
+   14): its player - and its rewind buffer, which reads the server's
+   stream - takes no connection of its own, and shares one with every
+   device on that channel.
+2. **Counts the server's connections** in its own count
+   (`core/connections.py`): `GET /api/v1/status` gives each source's
+   `in_use` and `limit`, so a film, a catch-up programme or anything the
+   desktop opens directly is asked about first when the account is full.
+3. **Tells the server what it opens directly** (`POST /api/v1/sessions`
+   with `"direct": true`: no stream, a hold on the count until `DELETE`),
+   so other devices are told who holds the connection.
+4. **When the server does not answer**, says so, and plays directly only
+   after asking when the limit is full or unknown.
+
+## 10. Recordings and series rules
+
+*Proposed.*
+
+### 10.1 Jobs
+
+```
+POST /api/v1/jobs {"source": "a1b2c3d4", "stream": "12345",
+                   "start": 1767297600, "stop": 1767301200,
+                   "title": "News at Nine",
+                   "programme": {"start": 1767297600, "stop": 1767301200}}
+
+201 {"id": "a1b2c3d4e5", "title": "News at Nine", "channel": "Channel One HD",
+     "source": "a1b2c3d4", "stream": "12345",
+     "start": 1767297420, "stop": 1767301500,
+     "state": "scheduled", "by": "server", "rule": null, "error": ""}
+```
+
+- With `programme`, the server pads it as Settings > Recording says; `start`
+  and `stop` as given otherwise.
+- `state`: `scheduled`, `held` (waiting for room), `recording`, `done`,
+  `failed`, `cancelled`; `by`: `server` or `window` (the server's own
+  recorder or a window sharing the settings folder: `core/rec_claims.py`).
+- A job becomes the household's list (`recording_jobs`), recorded by the
+  server's recorder (2.4) - one connection, claimed once, `NO_ROOM` when no
+  room came.
+- **"Record on the server"** in the desktop: the record menu's default once
+  a server is paired; "Record on this computer" one entry below. A server
+  that does not answer is said; recording here is then offered, asked first
+  when the account is full.
+
+### 10.2 Recordings
+
+```json
+{"items": [{"id": "r_5e1f09c2ab", "title": "News at Nine", "channel": "Channel One HD",
+            "start": 1767297420, "length": 4080, "size": 1288490188, "format": "mp4",
+            "folder": "", "watched": false}],
+ "next": null}
+```
+
+- `id` names a file without saying its path: the server lists the
+  recordings folder and keeps a map of ids to files (a hash of the relative
+  path with a key of the server's). A client never sends a path, and an id
+  never reaches a file outside the folder (AGENTS.md rule 5).
+- The file is served with `Range`, finished ones only in step 2 of the build
+  order; one still recording later.
+- `watched` is the household's mark (`rec_watched` is a profile's today:
+  open question 10).
+- The desktop lists them in Recordings under the server's name and plays
+  them from it, with its resume points as for its own.
+
+### 10.3 Series rules
+
+```
+POST /api/v1/rules {"source": "a1b2c3d4", "kind": "title", "text": "News at Nine",
+                    "channel": {"stream": "12345"}, "action": "record"}
+```
+
+`kind` is `title` (the exact title) or `word`; `channel` `null` for any
+channel; `action` `record` (a reminder needs a screen: it stays the
+window's). The server looks through the guide every 20 minutes as it does
+today, and its jobs carry the rule's id.
+
+## 11. Status, events and metrics
+
+*Proposed.*
+
+### 11.1 Status
+
+```json
+{"server": {"id": "3f9c…", "name": "dopeIPTV on nas", "uptime": 86400},
+ "tuners": {"total": 2, "in_use": 1,
+            "sources": [{"source": "a1b2c3d4", "limit": 2, "in_use": 1}]},
+ "channels": [{"source": "a1b2c3d4", "stream": "12345", "name": "Channel One HD",
+               "viewers": 2, "since": 420, "private": false,
+               "devices": ["Living room TV", "MacBook"]}],
+ "recordings": {"now": [{"id": "a1b2c3d4e5", "title": "News at Nine", "state": "recording"}],
+                "next": [], "more": 0},
+ "disk": {"recordings": {"free": 120394752000, "total": 2000398934016,
+                         "used_by_recordings": 81604378624, "floor": 1073741824}}}
+```
+
+- `watch` sees the counts, its own sessions, the recordings, the disk.
+  Other devices' channels are counted, not named (open question 4).
+- `admin` sees each channel and the devices watching it, by name.
+- A private playback is `{"private": true}` with no stream, name or channel
+  - for every scope, `admin` too.
+
+### 11.2 Events (Server-Sent Events)
+
+`GET /api/v1/events` (`Accept: text/event-stream`), scope `record`:
+
+```
+id: 1842
+event: recording.started
+data: {"job": "a1b2c3d4e5", "title": "News at Nine", "channel": "Channel One HD", "at": 1767297420}
+
+: keep-alive
+```
+
+- Events: `channel.started`, `channel.stopped`, `viewer.joined`,
+  `viewer.left`, `tuners.changed`, `recording.started`, `recording.ended`,
+  `recording.failed`, `job.added`, `job.changed`, `job.removed`,
+  `disk.low`, `device.paired`, `device.revoked` (`admin` only),
+  `settings.changed`.
+- `id` grows through the server's run; a reconnect with `Last-Event-ID`
+  gets what it missed of the last 256 events, else
+  `event: reset`.
+- A comment line every 15 seconds keeps a connection alive. At most 4
+  streams per device and 32 in all.
+- An event of a private playback says what happened, never what (as
+  `core/events.py` does today for webhooks and MQTT).
+- Today's webhooks and MQTT (Nerd's) can take the same events from
+  `--server` too - later, beside this.
+
+### 11.3 Metrics
+
+`GET /metrics`, Prometheus' text format, a `metrics` token (on 3675 too, so
+Prometheus needs no TLS set-up; off unless turned on):
+
+```
+# HELP dopeiptv_tuners Channels the server may stream at once.
+# TYPE dopeiptv_tuners gauge
+dopeiptv_tuners 2
+dopeiptv_tuners_in_use 1
+dopeiptv_viewers 3
+dopeiptv_source_connections{source="a1b2c3d4"} 1
+dopeiptv_source_limit{source="a1b2c3d4"} 2
+dopeiptv_recordings_active 1
+dopeiptv_recordings_scheduled 4
+dopeiptv_recordings_failed_total 2
+dopeiptv_disk_free_bytes{volume="recordings"} 120394752000
+dopeiptv_devices_paired 5
+dopeiptv_build_info{version="1.8.0"} 1
+```
+
+Counts and opaque ids only: never a title, a channel's name, a device's name
+or an address. On 3675 the metrics token crosses the network in the clear;
+it opens nothing but these counts.
+
+## 12. The Xtream-compatible output
+
+*Proposed; off by default.* Third-party players speak the Xtream Codes API:
+a server address, a user name and a password, in every request's query or
+path. The output makes the server such a provider, on port 3675 (plain
+http: these players do not take a self-made certificate).
+
+### 12.1 Credentials, per device
+
+The admin makes an **Xtream login** for each player (`kind: "xtream"`,
+scope `xtream`): a user name of 8 characters and a password of 20, both
+random, from the pairing code's alphabet - together about 139 bits. The pair
+is looked up as one (`SHA-256("user:password")` in the device list), so a
+wrong user name and a wrong password answer alike and no user name can be
+found first. Wrong tries count towards the address's lock-out. Each login is
+revoked alone. (Twenty-eight characters typed on a TV remote is the price;
+open question 7.)
+
+### 12.2 What it answers
+
+| Request | Answer |
+|---|---|
+| `GET /player_api.php?username=&password=` | `user_info` and `server_info` (below) |
+| `…&action=get_live_categories` | the lineup's categories |
+| `…&action=get_live_streams[&category_id=]` | the lineup's channels: `stream_id` (a stable number per source and channel), `name`, `num`, `stream_icon` (the server's logo address), `epg_channel_id`, `category_id` |
+| `…&action=get_short_epg&stream_id=` | a few programmes |
+| `GET /get.php?username=&password=&type=m3u_plus` | the lineup as an M3U |
+| `GET /xmltv.php?username=&password=` | the guide (`/xmltv.xml`'s) |
+| `GET /live/<user>/<password>/<stream_id>.ts` | the stream, through the restream (2.3) |
+
+```json
+{"user_info": {"username": "tv7k2m9q", "password": "…", "auth": 1, "status": "Active",
+               "exp_date": null, "is_trial": "0", "active_cons": "1",
+               "max_connections": "2", "allowed_output_formats": ["ts"]},
+ "server_info": {"url": "192.168.1.20", "port": "3675", "server_protocol": "http",
+                 "timezone": "UTC", "timestamp_now": 1767225600}}
+```
+
+- **What it never gives:** a provider's address or login (every stream goes
+  through the restream - one connection, counted), a hidden, locked or
+  adult category, the server's settings, other devices, anything that
+  changes something.
+- **Films, series and the server's recordings** as Xtream's VOD are a later
+  step (each film played is a provider connection the server would have to
+  proxy and count).
+- **What is left:** on plain http the login is readable on the home network,
+  and a player keeps it in its own history and sometimes its cloud backup.
+  It watches and nothing more, only from home, and is revoked alone.
+
+## 13. Clients
+
+*Proposed.*
+
+### 13.1 The desktop app
+
+- **Before pairing:** one way in (open question 6), nothing else.
+- **Pairing:** *Find* (UDP and DNS-SD) or a typed address, then the code
+  (7.1). The token goes into the settings file with the other secrets (rule
+  6), the pin beside it.
+- **Once paired:** a *Home server* page in Settings (status, the server's
+  settings with `admin`, its devices, unpair); Record on the server
+  (10.1); the server's recordings in Recordings; series rules there; live
+  channels through the server (9.3).
+- **The server's sources:** a server in Docker has no window to add one in.
+  With `admin`, the desktop can **hand the server the household's sync code
+  over the pinned connection** (`POST /api/v1/sync/join`), asked first in
+  plain words; the server then joins sync as a computer does and takes the
+  playlists from it - no pair code through dopeiptv.org, nothing typed on the
+  server (open question 11).
+
+### 13.2 dopeiptvctl
+
+A command-line client, installed with the app and in the Docker image.
+
+```
+dopeiptvctl status                          tuners, sessions, recordings, disk
+dopeiptvctl devices [list|revoke ID|rename ID NAME]
+dopeiptvctl pair new [--scope watch|record|admin] [--kids]   prints the code and the QR in the terminal
+dopeiptvctl pair SERVER                     pairs this command with a server (asks the code)
+dopeiptvctl jobs [list|add|cancel ID] · rules [list|add|remove ID]
+dopeiptvctl recordings [list|delete ID]
+dopeiptvctl settings [get|set KEY VALUE]
+dopeiptvctl events                          follows the event stream
+dopeiptvctl xtream [new NAME|list|revoke ID]
+```
+
+- **On the server's own computer** (or `docker exec dopeiptv dopeiptvctl
+  …`) it speaks to the running server over a local socket in the app's
+  private folder (0700), accepted only from the same user (`SO_PEERCRED`, as
+  `core/instance.py` does): whoever can read the settings file is the
+  server's admin already. This is how the first device is paired without a
+  browser.
+- **From elsewhere** it is a paired device: its token and pin in
+  `~/.config/dopeiptv/ctl.json` (0600).
+
+### 13.3 Later clients
+
+The phone remote as a native app, the Apple apps, an Android TV app: paired
+devices with `watch` or `record`, on this API alone. The **web player** in
+the server is open question 8: in a browser, a self-made certificate brings
+a warning the person must accept, which proves nothing to them; plain http
+with the phone remote's signed requests protects the controls but not the
+picture.
+
+## 14. Privacy
+
+*Proposed.*
+
+- **What the server keeps:** the devices (name, kind, scopes, the token's
+  hash, created, the day last seen - no address); pairing codes and requests
+  in memory only; the limits in memory only; no request log; no history of
+  what anyone watched.
+- **What it logs:** a device paired, renamed or revoked (by name, never a
+  token); a recording's title through `privacy.for_log`; refused requests
+  once per address and reason, as today.
+- **Private viewing across devices.** A session started with `"private":
+  true` - the client's own private viewing on, or a playback that began in
+  it - is private to its end, whatever is switched meanwhile:
+  - named nowhere: in the status, the conflict answer and the events it is
+    "private" - who, never what - for every scope;
+  - logged without its title;
+  - never counted into anything kept;
+  - a recording made of it is unnamed on every device (as the claim's
+    `private` is today).
+- **Between household members:** a `watch` device sees what records and the
+  counts, not what another device watches (open question 4).
+- **Nothing leaves:** no new host; the transparency page's list stays as it
+  is. `docs/FEATURES.md` and `docs/SECURITY.md` gain the new port, pairing
+  and the honest limits of section 16 in the same change.
+
+## 15. What stays exactly as today
+
+| | Stays |
+|---|---|
+| The HDHomeRun tuner (`/t/<token>/…`, the open modes, UDP 65001) | as it is: Plex, Jellyfin, Emby, Channels notice nothing |
+| `/playlist.m3u`, `/xmltv.xml`, `/stream/…` with the playlist token | as it is: every TV, Kodi and VLC keeps its address |
+| The page (`/?token=`) and its `/api/status`, `/api/settings`, `/api/categories` | as they are; the page gains *Pair a device* and *Devices* |
+| The phone remote (3674), the remote API and shared lists (3673) | the window's, as they are; a native phone remote later is a paired device beside them |
+| The window's own player and recordings | first, as today, when the window hosts the server |
+| A person without a server | nothing changes |
+
+The playlist token keeps its honest limit (`docs/SECURITY.md`): one token
+for every device given the playlist. The Xtream output and per-device tokens
+are the way out of it for a player that can use them.
+
+## 16. Threat model
+
+*Proposed* - what the design above would make true. `docs/SECURITY.md`
+gains this in the change that builds it.
+
+| Attacker | Could try | What stops it | What is left |
+|---|---|---|---|
+| A device on the home network, no token | Guess a device token or the pairing code | Tokens of 256 bits; one code at a time, 49.5 bits, 10 minutes, 3 wrong proofs, the address's lock-out and the whole server's budget | - |
+| Someone reading the home network's traffic | Read what the apps ask and watch, and their tokens | The API is TLS only, with a key pinned at pairing | What stays on plain http: the tuner, the playlist and its token, the Xtream login, `/metrics` on 3675 |
+| Someone who can change that traffic (ARP or DHCP spoofing) | Put their own key in at pairing, then read or change everything | Both proofs are bound to the key the device sees; the code is never sent; the QR carries the pin itself | Trying codes offline against a proof seen, within 10 minutes, at 600 000 PBKDF2 rounds a try; and pairing by request, if the admin approves without comparing the digits |
+| A fake server announcing itself | Get a device to pair with it - then its recordings, what it watches, its sources | The code is read from the real server's page; the device trusts an answer only once the server's proof checks out; pairing never from a link | A person who reads a code off the fake server's own page |
+| A web page in a browser at home | Drive the API from the page, rebind a name to the server, open a pairing | The token only in a header a page cannot set; a Host that is not the home's refused (`421`); a cross-site request refused before it is counted; no URL scheme for pairing | - |
+| A household member's device (`watch`, kids) | Change settings, pair devices, stop another's stream, see what others watch, delete recordings | Scopes on every endpoint; another device's stream never stopped by a request; others' channels counted, not named; private ones named nowhere; kids devices never see adult or locked categories | What the admin grants |
+| A lost or stolen paired device | Use its token | The token in the platform's keychain; home only; revoked alone on the page, from an app or the CLI; every session it holds ends | Until it is revoked |
+| A player given an Xtream login, and its cloud backup | The login leaving the home | Watch only, home only, no provider address or login in anything it gets, revoked alone | Readable on the home network and in the player's own backups |
+| Someone on the internet | Reach the server | Public addresses refused before anything is read; no UPnP; a request through a reverse proxy refused | A VPN or proxy the person sets up that hands on requests from a private address |
+| A Prometheus or automation host | Learn what is watched | Metrics hold counts and ids only; events need `record`; a metrics token opens nothing else | The counts it keeps |
+| A provider (names, logos, guide text) | Script in a client, a request from a client to its hosts | Plain text everywhere; the page's CSP of its own hashes; logos fetched by the server's guarded path and served from its cache - no client contacts a logo's host | - |
+| Another program or account on the server's computer | Take the tokens or the key | Settings 0600 in a 0700 folder, the container's own user; only token hashes kept; the key in a file of its own, 0600 | A program running as that user reads the key and can stand in for the server at home: every device pairs again |
+| dopeiptv.org | - | Not involved: pairing, discovery and the API are on the home network | - |
+| A device flooding the server | Tie up threads, tuners or sessions | 256 connections at once and 64 per address, budgets per address, per device and in all, sessions within the tuners, 32 event streams | A device at home can still slow it |
+
+## 17. Build order
+
+*Proposed.* Each step releasable alone, each with its tests, fuzz targets for
+what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
+`docs/FEATURES.md` and the transparency page in the same change.
+
+1. **The foundation.** The server id, the key and certificate (after open
+   question 1), the API's listener on 3676, `GET /api/v1/info`, devices and
+   pairing by code from the page, `status`, `sources`, `channels`,
+   revocation; `dopeiptvctl` on the server's computer (`status`, `devices`,
+   `pair new`). Enthusiasts can read the server from here.
+2. **The desktop as a remote, reading.** Connect to a server (typed address
+   and UDP), pairing, the *Home server* page with the status; the server's
+   recordings listed and played.
+3. **Recording on the server.** Jobs and series rules from the app; Record
+   on the server as the default once paired.
+4. **Watching through the server.** Sessions, the desktop's live channels
+   through it, its connections counted together, the conflict answer.
+5. **Running the server from the app.** Its settings and devices with
+   `admin`; handing it the household's sync code (13.1).
+6. **Automation.** The event stream, `/metrics`.
+7. **The Xtream output**, live channels.
+8. **More ways to pair.** QR, pairing by request, DNS-SD.
+9. **Later clients and more:** the native phone remote, the Apple apps, an
+   Android TV app, the web player, films and recordings in the Xtream
+   output, the household's resume points on the server.
+10. **WireGuard built in** - its own design.
+
+## 18. Open questions
+
+1. **Making the TLS key** (rule 9): P-256 in plain Python, made once and
+   then served by OpenSSL (a written design, NIST and RFC 6979 vectors, a
+   line on the transparency page); or the `cryptography` package as a new,
+   pinned dependency; or Ed25519 from `core/ed25519.py`, which every
+   client's TLS may not accept (Apple's and browsers' are in doubt)?
+2. **A port of its own** (3676) for the API, or TLS told apart from plain
+   http on 3675?
+3. **Recordings for `watch` and kids devices:** may a `watch` device see and
+   play every recording? Should deleting need `admin` rather than `record`?
+4. **Household members' privacy:** should a `watch` device see what other
+   devices watch (status, the conflict answer), or only that a connection is
+   taken and by which device?
+5. **The window as a host:** should the desktop app with server mode on
+   offer the API and pairing too, or only `dopeiptv --server`?
+6. **The way in before pairing**, and the *Home server* page's place:
+   a kind in the add-a-source window beside boxes and media servers (where
+   "Find on my network" already looks), a row on Settings > Recording, or a
+   page under SERVICES? (AGENTS.md: if no page fits, ask.)
+7. **The Xtream password's length:** 20 characters with the user name's 8
+   (looked up together, about 139 bits), or 26 on its own (128 bits) at the
+   cost of typing on a TV?
+8. **The web player:** TLS with the browser's warning, plain http with the
+   phone remote's signed requests (the picture readable at home), or not
+   until a certificate story exists? Does it need HLS rather than MPEG-TS?
+9. **A backup and the server's key and devices:** left out (every device
+   pairs again after a move), or kept with the backup's password?
+10. **Watched marks and resume points on the server:** the household's, or
+    each profile's - and a profile on a device?
+11. **The server's sources:** hand it the sync code over the pinned
+    connection (13.1), send it the playlists once, or the sync pair code
+    through dopeiptv.org as `docs/DOCKER.md` describes?
+12. **mDNS:** a small responder of the app's own (Apple's apps need
+    Bonjour), or only the UDP answer and a typed address on other systems?
+13. **Reverse proxies:** refuse every request that says it was forwarded
+    (as proposed), or let the person name one trusted proxy?
+14. **The desktop's default:** live channels of a served source through the
+    server once paired (shares the connection, depends on the server), or
+    only when the person turns it on?
+15. **This document's license:** CC0, as `docs/SYNC_PROTOCOL.md`, so that
+    anyone may implement the API?
