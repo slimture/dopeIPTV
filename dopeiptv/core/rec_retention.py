@@ -15,7 +15,8 @@ without one, one of another rule, or one a recording started by hand made.
 - never one the person marked Keep (its sidecar's ``keep``) - neither
   counted nor deleted;
 - never the one just done, nor one still being recorded or saved as MP4
-  (the caller leaves those out);
+  (the caller leaves those out), nor one written to in the last minutes
+  (core/recording.RETAIN_FRESH_S: someone may be recording it);
 - LATEST: as many as the rule holds past its newest N - the watched ones
   first, the oldest of them first; an unwatched one only when the watched
   ones cannot make up the number, the oldest first;

@@ -97,13 +97,16 @@ def _setup(tmp_path, limit=(rr.LATEST, 2), claims=None):
     return s, rec, rule["id"], root
 
 
-def _recording(rec, folder, name, rule, age_days, keep=None):
+def _recording(rec, folder, name, rule, age_days, keep=None, fresh=False):
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(str(folder), name)
     with open(path, "wb") as f:
         f.write(b"\x47" * 188)
-    rec.write_info(path, "", "", channel="One", start=time.time() - age_days * DAY,
-                   rule=rule, keep=keep)
+    start = time.time() - age_days * DAY
+    rec.write_info(path, "", "", channel="One", start=start, rule=rule, keep=keep)
+    if not fresh:
+        # Done a while ago: one written to just now is left alone.
+        os.utime(path, (start + 3600, start + 3600) if age_days else (start - 3600,) * 2)
     return path
 
 
@@ -183,6 +186,31 @@ def test_nothing_outside_the_folder_nor_a_link_nor_what_is_busy(app, tmp_path):
     assert removed == [gone]
     for path in (far, str(root / "link.ts"), saving, recording, new):
         assert os.path.lexists(path), path
+
+
+def test_one_that_began_after_the_look_at_the_jobs_is_never_deleted(app, tmp_path):
+    """Two episodes back to back, the rule keeping its latest one: the
+    second began as the first ended - after the look at the jobs - and is
+    being written. It is the rule's newest, and nobody's to delete."""
+    s, rec, rid, root = _setup(tmp_path, (rr.LATEST, 1))
+    old = _recording(rec, root, "old.ts", rid, 3)
+    new = _recording(rec, root, "new.ts", rid, 0)
+    began = _recording(rec, root, "began.ts", rid, 0, fresh=True)
+    removed: list = []
+    rec.files_removed.connect(removed.extend)
+    rec._after({"id": "n", "status": "done", "path": new, "rule": rid, "source": "a"})
+    assert _wait(app, lambda: removed)
+    assert removed == [old]
+    assert os.path.exists(began) and os.path.exists(new)
+
+
+def test_a_busy_file_is_left_alone_however_its_path_is_spelt(app, tmp_path):
+    s, rec, rid, root = _setup(tmp_path, (rr.LATEST, 1))
+    old = _recording(rec, root, "old.ts", rid, 3)
+    recording = _recording(rec, root / "sub", "now.ts", rid, 2)
+    odd = os.path.join(str(root), ".", "sub", "..", "sub", "now.ts")
+    got = rule_recordings(str(root), rid, leave={odd})
+    assert [r.path for r in got] == [old] and os.path.exists(recording)
 
 
 def test_only_one_recorder_deletes_at_a_time(app, tmp_path):

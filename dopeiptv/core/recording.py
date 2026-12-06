@@ -289,6 +289,10 @@ EPISODES_SCAN_MAX = 5000
 #: A series rule's id as a recording's sidecar keeps it (the rule that
 #: scheduled it: what its retention deletes, core/rec_retention.py).
 _RULE_ID = re.compile(r"[0-9A-Za-z_-]{1,64}")
+#: A recording written to this lately is left alone by a series rule's
+#: retention: someone may be recording it - a recording that began after
+#: the look at the jobs, the other recorder's, another computer's.
+RETAIN_FRESH_S = 300.0
 
 
 def kept_icon(icon: object) -> str:
@@ -421,21 +425,33 @@ def _inside(root: str, path: str) -> bool:
         return False
 
 
+def _same_file(path: str) -> str:
+    """*path* as two spellings of one file compare."""
+    return os.path.normcase(os.path.abspath(path))
+
+
 def rule_recordings(root: str, rule_id: str, watched: AbstractSet[str] = frozenset(),
                     leave: AbstractSet[str] = frozenset(),
-                    most: int = EPISODES_SCAN_MAX) -> list:
+                    most: int = EPISODES_SCAN_MAX, newest: str = "",
+                    fresh: float = RETAIN_FRESH_S, now: float | None = None) -> list:
     """(off the window's thread) Series rule *rule_id*'s recordings under
     *root*, as its retention sees them (core/rec_retention.Rec): those whose
     sidecar names the rule - no other file -, a recording's own file
     (RecordingManager.VIDEO_EXTS, no download, inside *root*, no link
     followed), when it began (its sidecar's, else the file's time), whether
     it is in *watched*, whether the person marked it Keep; *leave* (being
-    recorded or saved as MP4) left out. At most *most* sidecars read."""
+    recorded or saved as MP4) left out, however their paths are spelt -
+    and every file but *newest* (the one just done) written to in the last
+    *fresh* seconds: it may be being recorded by someone *leave* does not
+    know of. At most *most* sidecars read."""
     from .rec_retention import Rec
     out: list = []
     if not rule_id or not root or not os.path.isdir(root):
         return out
     seen = 0
+    left = {_same_file(p) for p in leave if p}
+    last = _same_file(newest) if newest else ""
+    now = time.time() if now is None else now
     for dirpath, _dirs, names in os.walk(root):
         for n in names:
             if not n.endswith(".info.json"):
@@ -444,19 +460,23 @@ def rule_recordings(root: str, rule_id: str, watched: AbstractSet[str] = frozens
             if seen > most:
                 return out
             video = os.path.join(dirpath, n[:-len(".info.json")])
-            if (video in leave or os.path.splitext(video)[1].lower()
+            same = _same_file(video)
+            if (same in left or os.path.splitext(video)[1].lower()
                     not in RecordingManager.VIDEO_EXTS or os.path.exists(video + ".dl.json")
                     or not _inside(root, video)):
                 continue
             info = _read_info_file(os.path.join(dirpath, n))[0]
             if info.get("rule") != rule_id:
                 continue
+            try:
+                written = os.path.getmtime(video)
+            except OSError:
+                continue
+            if same != last and abs(now - written) < fresh:
+                continue                # being written, for all this one knows
             start = float(info.get("start") or 0)
             if start <= 0:
-                try:
-                    start = os.path.getmtime(video)
-                except OSError:
-                    continue
+                start = written
             out.append(Rec(video, start, video in watched, info.get("keep") is True))
     return out
 
@@ -2098,9 +2118,11 @@ class RecordingManager(QObject):
                              "rules no longer keep now; left to it", rule_id)
                 else:
                     # The one just done counted, never deleted (plan's newest).
-                    recs = rule_recordings(root, rule_id, watched, busy - {newest})
+                    recs = rule_recordings(root, rule_id, watched, busy - {newest},
+                                           newest=newest)
+                    held = {_same_file(p) for p in busy | {newest} if p}
                     for path in rec_retention.plan(recs, limit, time.time(), newest):
-                        if path in busy or path == newest or not _inside(root, path):
+                        if _same_file(path) in held or not _inside(root, path):
                             continue
                         try:
                             self.remove_files(path)
