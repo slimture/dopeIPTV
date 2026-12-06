@@ -48,7 +48,20 @@ def screen_rate(screen: Any) -> float | None:
         return None
     if not RATE_MIN <= rate <= RATE_MAX:        # NaN is no rate either
         return None
-    return round(rate, 3)
+    return round(ntsc(rate), 3)
+
+
+#: Whole rates a system says for a screen that runs at n * 1000/1001 Hz:
+#: Windows' display settings give 59 for 59.94 and 23 for 23.976.
+_NTSC_BELOW = (23, 29, 47, 59, 71, 119, 143, 239)
+
+
+def ntsc(rate: float) -> float:
+    """*rate* as the screen really runs it: a whole 59 (Windows rounds
+    59.94 Hz down) is 60 * 1000/1001 - display sync timed to 59 drifts."""
+    if rate.is_integer() and int(rate) in _NTSC_BELOW:
+        return (rate + 1) * 1000 / 1001
+    return rate
 
 
 def _disconnect(signal_of, slot) -> None:

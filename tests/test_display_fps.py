@@ -309,3 +309,11 @@ def test_the_window_wires_it():
         assert '"_dfps_soon"' in inspect.getsource(fn), fn.__name__
     src = inspect.getsource(dfps)
     assert "QTimer(" not in src and "singleShot(0, self._dfps_sync)" in src
+
+
+def test_a_whole_rate_windows_rounds_down_is_the_screens_real_one():
+    from types import SimpleNamespace
+    from dopeiptv.ui import mw_display_fps as d
+    rate = lambda r: d.screen_rate(SimpleNamespace(refreshRate=lambda: r))
+    assert rate(59) == 59.94 and rate(23) == 23.976 and rate(29) == 29.97
+    assert rate(60) == 60 and rate(59.94) == 59.94 and rate(144) == 144
