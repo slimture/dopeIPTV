@@ -1344,6 +1344,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "playlist_name_placeholder": {"en": "e.g. My provider"},
     "playlist_epg_placeholder": {"en": "optional - overrides the provider's xmltv.php"},
     "playlist_http_note": {"en": "Plain http: the login goes unencrypted in every address, readable by anyone on the way. Use https if the provider offers it."},
+    "playlist_http_note_login": {"en": "Plain http: the login and what it opens go unencrypted, readable by anyone on the way. Use https if the server offers it."},
 
     # ── Content manager dialog ────────────────────────────────────────────
     "cm_title": {"en": "Manage categories"},

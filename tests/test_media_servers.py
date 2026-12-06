@@ -865,3 +865,63 @@ def test_a_plex_stream_on_a_plex_direct_name_plays_through_the_bridge_nerd_or_no
     assert off.player_route({"_kind": "jellyfin", "_server": "http://192.168.1.5:8096"},
                             "http://192.168.1.5:8096/Videos/1/stream") == ("", False)
 
+
+def test_a_media_servers_name_typed_without_https_is_asked_over_https_first(monkeypatch):
+    """media.example.com typed for Jellyfin or Emby became http://...:8096
+    and the password went there in the clear. A name on the internet typed
+    without a scheme is asked over https first (a login-free page) and the
+    sign-in goes there when it answers; http only when it does not."""
+    from dopeiptv.core import stream_address
+    from dopeiptv.providers import jellyfin
+    asked: list[tuple[str, str, object]] = []
+    https_up = {"on": True}
+
+    class Answer:
+        def __init__(self, url, status=200, js=None):
+            self.url, self.status_code, self._js = url, status, js
+            self.ok = status < 400
+
+        def json(self):
+            return self._js
+
+        def raise_for_status(self):
+            pass
+
+    class Session:
+        headers: dict = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+        def get(self, url, **_k):
+            return self.request("GET", url)
+
+        def request(self, method, url, json=None, **_k):
+            asked.append((method, url, json))
+            if url.startswith("https://") and not https_up["on"]:
+                raise jellyfin.requests.ConnectionError("no tls here")
+            if url.endswith("/System/Info/Public"):
+                return Answer(url, js={"Id": "srv"})
+            return Answer(url, js={"AccessToken": "tok", "User": {"Id": "u1", "Name": "me"},
+                                   "ServerId": "srv"})
+
+    monkeypatch.setattr(jellyfin, "_session", lambda *_a, **_k: Session())
+    monkeypatch.setattr(stream_address, "on_internet", lambda text: "example" in text)
+    got = jellyfin.sign_in("media.example.com", "me", "pw")
+    assert got["server"] == "https://media.example.com"
+    assert [u for m, u, b in asked if m == "POST"] == ["https://media.example.com/Users/AuthenticateByName"]
+    asked.clear()
+    https_up["on"] = False
+    got = jellyfin.sign_in("media.example.com", "me", "pw", "emby")
+    assert got["server"] == "http://media.example.com:8096"
+    assert [u for m, u, b in asked if m == "POST"] == [
+        "http://media.example.com:8096/emby/Users/AuthenticateByName"]
+    # As typed: a scheme the person wrote, a host at home - no probe at all.
+    for typed, base in (("http://media.example.com:8096", "http://media.example.com:8096"),
+                        ("192.168.1.5", "http://192.168.1.5:8096")):
+        asked.clear()
+        assert jellyfin.sign_in(typed, "me", "pw")["server"] == base
+        assert all(not u.endswith("/System/Info/Public") for _m, u, _b in asked), typed

@@ -139,9 +139,35 @@ def _signed_in(js: Any, server: str, flavor: str) -> dict:
             "server_id": str(js.get("ServerId") or ""), "server": server_url(server, flavor)}
 
 
+def secure_first(text: str, flavor: str = "jellyfin") -> str:
+    """Where to sign in for the address typed: as typed when it names its
+    scheme or a host at home; a name on the internet typed without one
+    asked over https first - its public, login-free /System/Info/Public -
+    and taken so when the server answers there, else as before (http, the
+    usual port: server_url). The password never goes over http when https
+    was there to be had."""
+    s = (text or "").strip()
+    from ..core import stream_address
+    if not s or "://" in s or not stream_address.on_internet(s):
+        return s
+    https = "https://" + s.rstrip("/")
+    base = server_url(https, flavor)
+    try:
+        with _session(flavor, base) as sess:
+            r = sess.get(base + _prefix(flavor) + "/System/Info/Public", timeout=(4.0, 8.0))
+        if r.ok and isinstance(r.json(), dict):
+            log.info("%s: the server answers over https - signing in there", flavor)
+            return https
+    except (requests.RequestException, ValueError):
+        pass
+    return s
+
+
 def sign_in(server: str, username: str, password: str, flavor: str = "jellyfin") -> dict:
     """AuthenticateByName: {"token", "user_id", "user", "server_id",
-    "server"}. The password goes this once and is kept nowhere."""
+    "server"}. The password goes this once and is kept nowhere - over
+    https where a name typed without a scheme answers there (secure_first)."""
+    server = secure_first(server, flavor)
     r = _call(flavor, server, "POST", "/Users/AuthenticateByName",
               body={"Username": username, "Pw": password})
     if r.status_code in (400, 401, 403):

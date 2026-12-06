@@ -3550,5 +3550,6 @@
   "fav_carry_copy": "Salin",
   "fav_carry_done": "{n} saluran favorit disalin",
   "fav_carry_done_one": "1 saluran favorit disalin",
-  "backup_login_stayed": "Satu info masuk tidak bisa dikeluarkan dari cadangan, jadi cadangan tidak disimpan. Beri kata sandi agar info masuk Anda tetap ada di dalamnya, terenkripsi."
+  "backup_login_stayed": "Satu info masuk tidak bisa dikeluarkan dari cadangan, jadi cadangan tidak disimpan. Beri kata sandi agar info masuk Anda tetap ada di dalamnya, terenkripsi.",
+  "playlist_http_note_login": "http biasa: info masuk dan apa yang dibukanya terkirim tanpa enkripsi, bisa dibaca siapa pun di jalan. Gunakan https jika server menyediakannya."
 }

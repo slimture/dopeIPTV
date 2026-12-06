@@ -3550,5 +3550,6 @@
   "fav_carry_copy": "Kopieren",
   "fav_carry_done": "{n} Lieblingssender kopiert",
   "fav_carry_done_one": "1 Lieblingssender kopiert",
-  "backup_login_stayed": "Eine Anmeldung ließ sich nicht aus der Sicherung entfernen, deshalb wurde sie nicht gespeichert. Gib ihr ein Passwort, um deine Anmeldungen verschlüsselt darin zu behalten."
+  "backup_login_stayed": "Eine Anmeldung ließ sich nicht aus der Sicherung entfernen, deshalb wurde sie nicht gespeichert. Gib ihr ein Passwort, um deine Anmeldungen verschlüsselt darin zu behalten.",
+  "playlist_http_note_login": "Unverschlüsseltes http: Die Anmeldung und was sie öffnet gehen unverschlüsselt, für jeden auf dem Weg lesbar. Nutze https, wenn der Server es anbietet."
 }

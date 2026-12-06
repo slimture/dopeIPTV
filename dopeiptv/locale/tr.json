@@ -3550,5 +3550,6 @@
   "fav_carry_copy": "Kopyala",
   "fav_carry_done": "{n} favori kanal kopyalandı",
   "fav_carry_done_one": "1 favori kanal kopyalandı",
-  "backup_login_stayed": "Bir giriş bilgisi yedekten çıkarılamadı, bu yüzden yedek kaydedilmedi. Giriş bilgilerinizi içinde şifreli olarak tutmak için ona bir parola verin."
+  "backup_login_stayed": "Bir giriş bilgisi yedekten çıkarılamadı, bu yüzden yedek kaydedilmedi. Giriş bilgilerinizi içinde şifreli olarak tutmak için ona bir parola verin.",
+  "playlist_http_note_login": "Düz http: giriş bilgileri ve açtıkları şifrelenmeden gider, yoldaki herkes okuyabilir. Sunucu sunuyorsa https kullanın."
 }

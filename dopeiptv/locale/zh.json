@@ -3550,5 +3550,6 @@
   "fav_carry_copy": "复制",
   "fav_carry_done": "已复制 {n} 个收藏频道",
   "fav_carry_done_one": "已复制 1 个收藏频道",
-  "backup_login_stayed": "无法从备份中移除一项登录信息，因此未保存备份。为它设置密码，即可加密保留你的登录信息。"
+  "backup_login_stayed": "无法从备份中移除一项登录信息，因此未保存备份。为它设置密码，即可加密保留你的登录信息。",
+  "playlist_http_note_login": "普通 http：登录信息及其能打开的内容以未加密方式传输，途中任何人都能读取。如果服务器支持 https，请使用 https。"
 }

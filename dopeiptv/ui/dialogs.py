@@ -212,18 +212,36 @@ class SourceFields:
             self.kind, {"server": self.server, "user": self.user, "pw": self.pw,
                         "mac": self.mac}, self.signin)
 
+    #: Kinds whose every request carries the account: an Xtream login, a
+    #: portal's MAC, a media server's sign-in and token.
+    ALWAYS_LOGIN = ("xtream", "stalker", "jellyfin", "emby", "plex")
+
+    def _carries_login(self, kind: str, text: str) -> bool:
+        """Whether a source of *kind* at *text* sends a login: always for
+        ALWAYS_LOGIN, a box only with one typed, a playlist's address only
+        with one in it (user:password@, a login word in its query)."""
+        if kind in self.ALWAYS_LOGIN:
+            return True
+        if kind in LOGIN_KINDS:
+            return bool(self.user.text().strip() or self.pw.text().strip())
+        if kind == "m3u":
+            from ..core.player_exec import carries_login
+            return carries_login(text if "://" in text else "http://" + text)
+        return False
+
     def plain_http(self) -> bool:
         """Whether the address typed sends a login over plain http to the
-        internet: an Xtream server or a portal at http:// - or with no
-        scheme, which the Xtream client takes as http - on a host outside
-        the home network."""
-        if self.kind.currentData() not in ("xtream", "stalker"):
-            return False
+        internet: any kind that carries one (_carries_login) at http:// -
+        or with no scheme, which the clients take as http - on a host
+        outside the home network."""
+        kind = str(self.kind.currentData() or "")
         text = self.server.text().strip()
         low = text.lower()
         if not text or low.startswith("https://"):
             return False
         if "://" in low and not low.startswith("http://"):
+            return False
+        if not self._carries_login(kind, text):
             return False
         from ..core import stream_address
         return stream_address.on_internet(text)
@@ -298,6 +316,10 @@ class SourceFields:
             else "http://portal.example.com/c/" if stalker
             else PLACEHOLDERS.get(kind, "http://server:port"))
         hint = tr("playlist_login_optional") if box else ""
+        # The note under a plain http address on the internet, in the kind's
+        # words: a login in every address, or a login and what it opens.
+        self.http_note.setText(tr("playlist_http_note" if kind in ("xtream", "stalker", "m3u")
+                                  else "playlist_http_note_login"))
         pin = kind in PIN_KINDS
         self.user.setPlaceholderText(hint)
         self.pw.setPlaceholderText(tr("playlist_pin_hint") if pin else hint)
@@ -544,7 +566,9 @@ class PlaylistDialog(SourceFields, QDialog):
             form.addRow("", self.presets)
         form.addRow(self._server_lbl, self.server)
         form.addRow("", self.http_note)
-        self.server.textChanged.connect(lambda _t: self.http_note.setVisible(self.plain_http()))
+        for field in (self.server, self.user, self.pw):     # a box's login typed too
+            field.textChanged.connect(lambda _t: self.http_note.setVisible(
+                not self.server.isHidden() and self.plain_http()))
         form.addRow("", self.finder.row)
         form.addRow(self._user_lbl, self.user)
         form.addRow(self._pw_lbl, self.pw)

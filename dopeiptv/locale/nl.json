@@ -3550,5 +3550,6 @@
   "fav_carry_copy": "Kopiëren",
   "fav_carry_done": "{n} favoriete zenders gekopieerd",
   "fav_carry_done_one": "1 favoriete zender gekopieerd",
-  "backup_login_stayed": "Een inloggegeven kon niet uit de back-up worden gehaald, dus die is niet opgeslagen. Geef hem een wachtwoord om je inloggegevens er versleuteld in te bewaren."
+  "backup_login_stayed": "Een inloggegeven kon niet uit de back-up worden gehaald, dus die is niet opgeslagen. Geef hem een wachtwoord om je inloggegevens er versleuteld in te bewaren.",
+  "playlist_http_note_login": "Gewone http: de inloggegevens en wat ze openen gaan onversleuteld, leesbaar voor iedereen onderweg. Gebruik https als de server het aanbiedt."
 }

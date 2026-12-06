@@ -734,7 +734,16 @@ and an Xtream login travels in every address (`player_api.php?username=…`,
 encrypted", `core/conn_test.py`), and since 1.6.11 so does the address
 field itself while an Xtream server or a portal on the internet is typed
 at http:// or with no scheme (`SourceFields.plain_http`,
-`playlist_http_note`) - a note, nothing refused.
+`playlist_http_note`) - a note, nothing refused. The same note is said
+for every kind that sends a login there: a media server's sign-in and
+token (Jellyfin, Emby, Plex typed by hand), a box with a login typed, a
+playlist whose address holds one (`_carries_login`,
+`playlist_http_note_login`). A Jellyfin or Emby server's name on the
+internet typed without a scheme is asked over https first - its
+login-free public page - and signed in to there when it answers, over
+http only when it does not (`jellyfin.secure_first`, Quick Connect too).
+A box's address typed without a scheme still becomes http (the add form
+asks it nothing before it is kept): the note says so.
 
 *Why:* it is the provider's choice; the app can only use what it offers.
 

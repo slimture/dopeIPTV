@@ -3550,5 +3550,6 @@
   "fav_carry_copy": "Kopiera",
   "fav_carry_done": "{n} favoritkanaler kopierade",
   "fav_carry_done_one": "1 favoritkanal kopierad",
-  "backup_login_stayed": "En inloggning gick inte att ta bort ur säkerhetskopian, så den sparades inte. Ge den ett lösenord för att behålla dina inloggningar i den, krypterade."
+  "backup_login_stayed": "En inloggning gick inte att ta bort ur säkerhetskopian, så den sparades inte. Ge den ett lösenord för att behålla dina inloggningar i den, krypterade.",
+  "playlist_http_note_login": "Vanlig http: inloggningen och det den öppnar går okrypterat och kan läsas av vem som helst på vägen. Använd https om servern erbjuder det."
 }

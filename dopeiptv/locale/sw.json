@@ -3550,5 +3550,6 @@
   "fav_carry_copy": "Nakili",
   "fav_carry_done": "Chaneli {n} unazopenda zimenakiliwa",
   "fav_carry_done_one": "Chaneli 1 unayoipenda imenakiliwa",
-  "backup_login_stayed": "Taarifa moja ya kuingia haikuweza kuondolewa kwenye nakala, kwa hiyo haikuhifadhiwa. Iwekee nenosiri ili taarifa zako za kuingia zibaki ndani yake, zikiwa zimesimbwa."
+  "backup_login_stayed": "Taarifa moja ya kuingia haikuweza kuondolewa kwenye nakala, kwa hiyo haikuhifadhiwa. Iwekee nenosiri ili taarifa zako za kuingia zibaki ndani yake, zikiwa zimesimbwa.",
+  "playlist_http_note_login": "http ya kawaida: taarifa za kuingia na kile zinachofungua huenda bila kusimbwa, zinasomeka na yeyote njiani. Tumia https ikiwa seva inaitoa."
 }

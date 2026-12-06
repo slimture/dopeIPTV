@@ -3550,5 +3550,6 @@
   "fav_carry_copy": "Copiar",
   "fav_carry_done": "{n} canales favoritos copiados",
   "fav_carry_done_one": "1 canal favorito copiado",
-  "backup_login_stayed": "No se pudo quitar una credencial de la copia de seguridad, así que no se guardó. Ponle una contraseña para conservar en ella tus credenciales, cifradas."
+  "backup_login_stayed": "No se pudo quitar una credencial de la copia de seguridad, así que no se guardó. Ponle una contraseña para conservar en ella tus credenciales, cifradas.",
+  "playlist_http_note_login": "http sin cifrar: las credenciales y lo que abren viajan sin cifrar, legibles para cualquiera en el camino. Usa https si el servidor lo ofrece."
 }

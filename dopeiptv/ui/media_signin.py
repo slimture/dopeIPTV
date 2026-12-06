@@ -391,9 +391,12 @@ class MediaSignIn(QWidget):
     @staticmethod
     def _qc_begin(server: str) -> dict:
         from ..providers import jellyfin
+        # A name on the internet typed without a scheme: over https where
+        # it answers there, the polls and the token after it too.
+        server = jellyfin.secure_first(server, "jellyfin")
         if not jellyfin.quick_connect_enabled(server):
             raise LocalizedError("err_ms_qc_off")
-        return jellyfin.quick_connect_start(server)
+        return dict(jellyfin.quick_connect_start(server), server=server)
 
     def _qc_started(self, got: Any) -> None:
         if not self._alive(got):

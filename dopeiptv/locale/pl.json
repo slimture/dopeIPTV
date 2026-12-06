@@ -3550,5 +3550,6 @@
   "fav_carry_copy": "Kopiuj",
   "fav_carry_done": "Skopiowano ulubione kanały: {n}",
   "fav_carry_done_one": "Skopiowano 1 ulubiony kanał",
-  "backup_login_stayed": "Nie udało się usunąć danych logowania z kopii zapasowej, więc nie została zapisana. Nadaj jej hasło, aby zachować w niej dane logowania w postaci zaszyfrowanej."
+  "backup_login_stayed": "Nie udało się usunąć danych logowania z kopii zapasowej, więc nie została zapisana. Nadaj jej hasło, aby zachować w niej dane logowania w postaci zaszyfrowanej.",
+  "playlist_http_note_login": "Zwykłe http: dane logowania i to, co otwierają, idą bez szyfrowania, czytelne dla każdego po drodze. Użyj https, jeśli serwer je oferuje."
 }

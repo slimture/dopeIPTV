@@ -3550,5 +3550,6 @@
   "fav_carry_copy": "Copiar",
   "fav_carry_done": "{n} canais favoritos copiados",
   "fav_carry_done_one": "1 canal favorito copiado",
-  "backup_login_stayed": "Não foi possível tirar um login do backup, por isso ele não foi salvo. Dê a ele uma senha para manter seus logins nele, criptografados."
+  "backup_login_stayed": "Não foi possível tirar um login do backup, por isso ele não foi salvo. Dê a ele uma senha para manter seus logins nele, criptografados.",
+  "playlist_http_note_login": "http simples: o login e o que ele abre vão sem criptografia, legíveis por qualquer um no caminho. Use https se o servidor oferecer."
 }
