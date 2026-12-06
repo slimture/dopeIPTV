@@ -104,3 +104,31 @@ def test_an_older_manifests_episodes_keep_their_names(tmp_path):
     _export(tmp_path)
     assert set(_files(tmp_path)) == before
 
+
+
+def test_two_first_requests_read_a_sources_list_once():
+    """A media server scanning its library asks for many titles at once:
+    the source's list is fetched once, the others wait for it."""
+    import threading
+    import time
+
+    class Slow(_Client):
+        def __init__(self):
+            super().__init__()
+            self.fetched = 0
+
+        def vod_streams(self, _cat=None):
+            self.fetched += 1
+            time.sleep(0.2)
+            return super().vod_streams()
+
+    client = Slow()
+    cat = vs.Catalogue(lambda _pid: client, lambda _pid, _mode: (set(), set()), lambda: False)
+    got = []
+    threads = [threading.Thread(target=lambda: got.append(cat.film("p1", "1"))) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert client.fetched == 1
+    assert len(got) == 6 and all(r and r["name"] == "Inception (2010)" for r in got)

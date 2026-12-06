@@ -117,13 +117,33 @@ class Catalogue:
         self._clock = clock
         self._lock = threading.Lock()
         self._lists: dict[tuple[str, str], tuple[float, dict[str, dict], dict[str, str]]] = {}
+        self._reading: dict[tuple[str, str], threading.Lock] = {}
 
-    def _rows(self, pid: str, mode: str) -> tuple[dict[str, dict], dict[str, str]]:
-        key = (pid, mode)
+    def _held(self, key: tuple[str, str]) -> tuple[dict[str, dict], dict[str, str]] | None:
         with self._lock:
             held = self._lists.get(key)
             if held is not None and self._clock() - held[0] < LIST_TTL:
                 return held[1], held[2]
+        return None
+
+    def _rows(self, pid: str, mode: str) -> tuple[dict[str, dict], dict[str, str]]:
+        key = (pid, mode)
+        got = self._held(key)
+        if got is not None:
+            return got
+        # One read of a list at a time: a media server scanning its library
+        # asks for many titles at once, and each would have fetched the
+        # source's whole list. The others wait and take what it read.
+        with self._lock:
+            reading = self._reading.setdefault(key, threading.Lock())
+        with reading:
+            got = self._held(key)
+            if got is not None:
+                return got
+            return self._read(pid, mode)
+
+    def _read(self, pid: str, mode: str) -> tuple[dict[str, dict], dict[str, str]]:
+        key = (pid, mode)
         client = self._client_of(pid)
         if client is None:
             return {}, {}
