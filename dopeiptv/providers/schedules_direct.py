@@ -21,7 +21,9 @@ Careful with their servers, as their rules ask:
 - at most ``STATIONS_PER_ASK`` stations and ``PROGRAMS_PER_ASK`` programmes
   an answer (their limit is 5000), ``DAYS`` days, and nothing at all again
   within ``FRESH_S`` of the last time the guide was read (``SdGuide``);
-- an answer that says the service is offline stops there.
+- an answer that says the service is offline stops there, and after any
+  read that failed they are not asked again within ``RETRY_S`` - what was
+  read before is the guide meanwhile.
 
 Everything it answers is read as from outside (AGENTS.md rule 5): each
 answer within ``RESPONSE_MAX`` (core/_lazy_requests), JSON to a bounded
@@ -80,6 +82,17 @@ GENRES_MAX = 6
 FRESH_S = 12 * 3600
 #: A token kept this long at most (theirs last a day).
 TOKEN_S = 20 * 3600
+#: A token kept at least this long whatever end they give it (a clock here
+#: that runs ahead would otherwise sign in again for every request); one
+#: they let go sooner is asked again once (``_with_token``).
+TOKEN_LEAST_S = 3600
+#: After a read of theirs failed - the service offline, the account refused,
+#: no answer - they are not asked again for this long in this run: the guide
+#: is looked at far more often than that, and a refused login asked again
+#: each time locks the account on their side.
+RETRY_S = 3600
+#: A moment of theirs is read within these (seconds since the epoch).
+MOMENT_MAX = 4e10
 TIMEOUT = (15, 120)
 #: The cache on disk read back no larger than this.
 CACHE_MAX = 256 * 1024 * 1024
@@ -92,6 +105,8 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff￾￿]")
 
 _TOKENS: dict[str, tuple[str, float]] = {}
 _TOKEN_LOCK = threading.Lock()
+#: Per account (``_token_key``): when a read of theirs last failed, and how.
+_FAILED: dict[str, tuple[float, "SdError"]] = {}
 
 
 class SdError(Exception):
@@ -152,7 +167,10 @@ def _moment(v: Any) -> float | None:
         dt = datetime.strptime(v.strip(), "%Y-%m-%dT%H:%M:%SZ")
     except ValueError:
         return None
-    return dt.replace(tzinfo=timezone.utc).timestamp()
+    ts = dt.replace(tzinfo=timezone.utc).timestamp()
+    # In range for every platform's clock - and for the cache, which reads
+    # it back within the same bounds (a year 9999 could not be written out).
+    return ts if 0 < ts < MOMENT_MAX else None
 
 
 def days_from(now: float, days: int = DAYS) -> list[str]:
@@ -494,7 +512,7 @@ class SdClient:
         from ..core.log import register_secrets
         register_secrets(tok)
         with _TOKEN_LOCK:
-            _TOKENS[key] = (tok, min(ends, now + TOKEN_S))
+            _TOKENS[key] = (tok, min(max(ends, now + TOKEN_LEAST_S), now + TOKEN_S))
         return tok
 
     def _with_token(self, method: str, path: str, body: Any = None) -> Any:
@@ -506,7 +524,12 @@ class SdClient:
             return self._ask(method, path, body, self.token(fresh=True))
 
     def status(self) -> Status:
-        return read_status(self._with_token("GET", "/status"))
+        got = read_status(self._with_token("GET", "/status"))
+        # They answer this account again (Sign in asks this): a read that
+        # failed before is tried again at the next look.
+        with _TOKEN_LOCK:
+            _FAILED.pop(_token_key(self.username, self.pw_hash), None)
+        return got
 
     def lineup(self, lineup_id: str) -> list[Station]:
         lid = ident(lineup_id)
@@ -597,7 +620,7 @@ class Cache:
                 airs = []
                 for a in v[1][:AIRINGS_MAX]:
                     if isinstance(a, list) and len(a) == 5 and ident(a[0]):
-                        start = num.number(a[1], None, lo=0, hi=4e10)
+                        start = num.number(a[1], None, lo=0, hi=MOMENT_MAX)
                         dur = num.whole(a[2], 0, lo=0, hi=86400)
                         if start is not None and dur > 0:
                             airs.append(Airing(ident(a[0]), start, dur, _md5(a[3]), a[4] is True))
@@ -644,6 +667,7 @@ class SdGuide:
         self.folder = folder or cache_dir()
         self.clock = clock
         self.account = hashlib.sha256(f"sd\0{username}".encode()).hexdigest()[:32]
+        self._key = _token_key(str(username or "").strip(), str(pw_hash or "").strip().lower())
 
     @property
     def path(self) -> Path:
@@ -672,13 +696,31 @@ class SdGuide:
 
     def xmltv(self, progress: Callable[[int], None] | None = None) -> bytes:
         """The guide as XMLTV: from the cache while it is fresh, else read
-        again where their md5s say something changed."""
+        again where their md5s say something changed. A read that failed is
+        not tried again within RETRY_S; what the cache holds is the guide
+        meanwhile, and with nothing in it the failure is raised."""
         with _LOCK:
             cache = self._load()
             now = self.clock()
-            if not cache.fetched or now - cache.fetched >= FRESH_S:
-                cache = self._refresh(cache, now, progress)
-                self._save(cache)
+            # A cache from a clock that ran ahead is not fresh for ever.
+            if not cache.fetched or not 0 <= now - cache.fetched < FRESH_S:
+                with _TOKEN_LOCK:
+                    failed = _FAILED.get(self._key)
+                error = failed[1] if failed and 0 <= now - failed[0] < RETRY_S else None
+                if error is None:
+                    try:
+                        cache = self._refresh(cache, now, progress)
+                    except SdError as e:
+                        with _TOKEN_LOCK:
+                            _FAILED[self._key] = (now, e)
+                        error = e
+                    else:
+                        self._save(cache)
+                if error is not None:
+                    if not cache.stations():
+                        raise error
+                    log.info("Schedules Direct: not read again (code %d); the guide from before "
+                             "shown", error.code)
             airings = {sid: sorted((a for d in sorted(days) for a in days[d][1]),
                                    key=lambda a: a.start)
                        for sid, days in cache.days.items()}

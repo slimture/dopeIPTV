@@ -84,8 +84,10 @@ class FakeSd:
 @pytest.fixture(autouse=True)
 def _no_tokens():
     sd._TOKENS.clear()
+    sd._FAILED.clear()
     yield
     sd._TOKENS.clear()
+    sd._FAILED.clear()
 
 
 def _guide(tmp_path, fake, clock=lambda: NOW):
@@ -255,3 +257,66 @@ def test_the_settings_card_keeps_the_hash_alone(tmp_path, monkeypatch):
     assert sign_out.isEnabled()
     sign_out.click()
     assert s.value(sd.HASH_KEY) is None and s.value(sd.USER_KEY) is None
+
+
+def test_a_failed_read_is_not_tried_again_at_once_and_the_guide_from_before_stays(tmp_path):
+    """Their limits: the guide is looked at far more often than they may be
+    asked. After a read that failed - offline, a refused account - nothing
+    is asked again within RETRY_S, and what was read before is the guide."""
+    fake = FakeSd()
+    with fz.FakeNet(fake):
+        data = _guide(tmp_path, fake).xmltv()
+    later = NOW + sd.FRESH_S + 1
+    fake.online = False
+    fake.asked.clear()
+    with fz.FakeNet(fake):
+        assert _guide(tmp_path, fake, lambda: later).xmltv() == data     # no error: the cache
+    assert [p for p, _b in fake.asked] == ["/status"]
+    fake.asked.clear()
+    with fz.FakeNet(fake):
+        assert _guide(tmp_path, fake, lambda: later + 600).xmltv() == data
+    assert fake.asked == []                                 # not asked again so soon
+    # A refused login, nothing read before: said - and not asked again each look.
+    sd._TOKENS.clear()
+    sd._FAILED.clear()
+    fake = FakeSd()
+    fake.refuse = True
+    empty = tmp_path / "none"
+    for _ in range(3):
+        with fz.FakeNet(fake), pytest.raises(sd.SdLoginError):
+            sd.SdGuide("me", HASH, folder=empty, clock=lambda: NOW).xmltv()
+    assert [p for p, _b in fake.asked] == ["/token"]
+    # Once RETRY_S has passed - or Sign in was answered - they are asked again.
+    fake.refuse = False
+    with fz.FakeNet(fake):
+        assert sd.SdGuide("me", HASH, folder=empty, clock=lambda: NOW + sd.RETRY_S + 1).xmltv()
+
+
+def test_a_token_is_kept_though_their_clock_or_ours_is_off(tmp_path):
+    """tokenExpires in the past (a clock here that runs ahead) must not mean
+    a login for every request."""
+    fake = FakeSd()
+    real = fake.__call__
+
+    def net(asked):
+        got = real(asked)
+        if asked.path.endswith("/token"):
+            return json.dumps({"code": 0, "token": "tok123456789", "tokenExpires": NOW - 86400})
+        return got
+    with fz.FakeNet(net):
+        _guide(tmp_path, fake).xmltv()
+    assert [p for p, _b in fake.asked].count("/token") == 1
+
+
+def test_a_moment_out_of_range_is_left_out_not_a_failed_guide():
+    got = sd.read_schedules([{"stationID": "1", "metadata": {"startDate": "2027-01-15", "md5": "a"},
+                              "programs": [{"programID": "P", "airDateTime": "9999-12-31T23:59:59Z",
+                                            "duration": 3600, "md5": "m"},
+                                           {"programID": "P", "airDateTime": "0001-01-01T00:00:00Z",
+                                            "duration": 3600, "md5": "m"},
+                                           {"programID": "P", "airDateTime": "2027-01-15T18:00:00Z",
+                                            "duration": 3600, "md5": "m"}]}])
+    airs = got[("1", "2027-01-15")][1]
+    assert [a.start for a in airs] == [NOW + 18 * 3600 - NOW % 86400]
+    xml = sd.to_xmltv([sd.Station("1", "A")], {"1": airs}, {"P": sd.Program("m", "T")})
+    assert b"<title>T</title>" in xml
