@@ -63,6 +63,9 @@ class FakeMpv(dict):
     def __init__(self):
         super().__init__()
         object.__setattr__(self, "_pause", False)
+        # What a core reads for its sound output as it starts: mpv's own
+        # choice (or the one it was made with), never a word told to it.
+        dict.__setitem__(self, "ao", [])
 
     def __setitem__(self, k, v):
         # The certificate bundle is wherever this machine keeps it (the

@@ -88,11 +88,6 @@
     true
    ],
    [
-    "set",
-    "ao",
-    "null"
-   ],
-   [
     "pause",
     false
    ],
@@ -199,11 +194,6 @@
     "set",
     "mute",
     false
-   ],
-   [
-    "set",
-    "ao",
-    ""
    ],
    [
     "pause",
@@ -402,11 +392,6 @@
     false
    ],
    [
-    "set",
-    "ao",
-    ""
-   ],
-   [
     "pause",
     false
    ],
@@ -515,11 +500,6 @@
     true
    ],
    [
-    "set",
-    "ao",
-    "null"
-   ],
-   [
     "pause",
     false
    ],
@@ -620,11 +600,6 @@
     "set",
     "mute",
     false
-   ],
-   [
-    "set",
-    "ao",
-    ""
    ],
    [
     "pause",
@@ -894,11 +869,6 @@
     false
    ],
    [
-    "set",
-    "ao",
-    ""
-   ],
-   [
     "pause",
     false
    ],
@@ -1007,11 +977,6 @@
     false
    ],
    [
-    "set",
-    "ao",
-    ""
-   ],
-   [
     "pause",
     false
    ],
@@ -1113,11 +1078,6 @@
     "set",
     "mute",
     false
-   ],
-   [
-    "set",
-    "ao",
-    ""
    ],
    [
     "pause",
@@ -1253,11 +1213,6 @@
     "set",
     "mute",
     false
-   ],
-   [
-    "set",
-    "ao",
-    ""
    ],
    [
     "pause",
@@ -1429,11 +1384,6 @@
     "set",
     "mute",
     false
-   ],
-   [
-    "set",
-    "ao",
-    ""
    ],
    [
     "pause",

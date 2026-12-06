@@ -3108,9 +3108,15 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         stays open: swapping it there (an ao-reload) restarted the sound,
         and the picture, kept in time by the sound, stalled for a moment.
         Unmuted, the system's own output again - *reload*: for the stream
-        playing now, which a stream that started muted needs."""
+        playing now, which a stream that started muted needs.
+
+        What it set is its own (`_quiet_ao`, for the core it set it on):
+        sharing the audio-only check's flag, every play read "not the
+        output it set" and wrote the person's back as mpv's own choice -
+        undoing macOS's (platform_macos.MAC_AO) on each stream."""
         want = QUIET_AO if getattr(self, "_muted", False) else ""
-        if getattr(self, "_ao_now", "") == want:
+        now = getattr(self, "_quiet_ao", ("", None))
+        if (now[0] if now[1] == id(m) else "") == want:
             return
         if want == QUIET_AO and reload and getattr(m, "path", None) is not None:
             return                       # muted now: mute alone, no reload
@@ -3121,7 +3127,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 want = getattr(self, "_ao_user", "")
             aid = m.aid if reload else None
             m["ao"] = want
-            self._ao_now = QUIET_AO if want == QUIET_AO else ""
+            self._quiet_ao = (QUIET_AO if want == QUIET_AO else "", id(m))
             if reload and m.path is not None:
                 m.command("ao-reload")
                 # A device that could not be opened drops the sound track;
