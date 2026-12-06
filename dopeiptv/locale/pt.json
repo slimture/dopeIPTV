@@ -3578,5 +3578,11 @@
   "srv_sync_held_one": "1 configuração de conexão da sincronização espera – o servidor não a usa sem perguntar. Para vê-la, execute isto no computador onde ele roda:",
   "ms_plain_title": "Enviar a senha sem criptografia?",
   "ms_plain_body": "{server} não responde por HTTPS. Seu usuário e senha iriam por http simples, sem criptografia - qualquer um no caminho poderia lê-los. Se o servidor oferecer HTTPS, digite o endereço com https://.",
-  "ms_plain_not_sent": "Nada foi enviado."
+  "ms_plain_not_sent": "Nada foi enviado.",
+  "opt_speed": "Velocidade",
+  "opt_speed_normal": "Normal",
+  "speed_together": "Ao assistir junto, a velocidade fica normal para que todos continuem sincronizados.",
+  "sc_speed_slower": "Mais devagar (velocidade de reprodução)",
+  "sc_speed_faster": "Mais rápido (velocidade de reprodução)",
+  "sc_speed_normal": "Velocidade normal"
 }

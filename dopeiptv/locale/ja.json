@@ -3578,5 +3578,11 @@
   "srv_sync_held_one": "同期で届いた接続設定が 1 件保留中です。サーバーは確認なしに使いません。確認するには、サーバーが動いているパソコンでこれを実行してください：",
   "ms_plain_title": "パスワードを暗号化せずに送りますか？",
   "ms_plain_body": "{server} は HTTPS で応答しません。ユーザー名とパスワードは暗号化されない http で送られ、経路上の誰でも読めます。サーバーが HTTPS に対応していれば、アドレスを https:// で入力してください。",
-  "ms_plain_not_sent": "何も送信していません。"
+  "ms_plain_not_sent": "何も送信していません。",
+  "opt_speed": "再生速度",
+  "opt_speed_normal": "標準",
+  "speed_together": "一緒に見る中は、全員がそろって見られるよう再生速度は標準のままです。",
+  "sc_speed_slower": "遅く（再生速度）",
+  "sc_speed_faster": "速く（再生速度）",
+  "sc_speed_normal": "標準の速度"
 }

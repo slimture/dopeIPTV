@@ -3578,5 +3578,11 @@
   "srv_sync_held_one": "Mpangilio 1 wa muunganisho kutoka usawazishaji unasubiri – seva haiutumii bila kuulizwa. Ili kuuangalia, endesha hii kwenye kompyuta inayoendesha seva:",
   "ms_plain_title": "Tuma nenosiri bila kusimbwa?",
   "ms_plain_body": "{server} haijibu kupitia HTTPS. Jina la mtumiaji na nenosiri lako vingeenda huko kwa http ya kawaida bila kusimbwa - yeyote njiani angeweza kuvisoma. Ikiwa seva inatoa HTTPS, andika anwani yake ukianza na https://.",
-  "ms_plain_not_sent": "Hakuna kilichotumwa."
+  "ms_plain_not_sent": "Hakuna kilichotumwa.",
+  "opt_speed": "Kasi",
+  "opt_speed_normal": "Kawaida",
+  "speed_together": "Mnapotazama pamoja, kasi hubaki ya kawaida ili kila mtu aende sambamba.",
+  "sc_speed_slower": "Polepole zaidi (kasi ya kucheza)",
+  "sc_speed_faster": "Haraka zaidi (kasi ya kucheza)",
+  "sc_speed_normal": "Kasi ya kawaida"
 }

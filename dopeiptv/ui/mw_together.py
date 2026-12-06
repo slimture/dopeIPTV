@@ -25,7 +25,7 @@ from typing import Any
 from PyQt6 import sip
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 
-from ..core import build_check, offline, privacy, together
+from ..core import build_check, offline, play_speed, privacy, together
 from ..core.log import log
 from ..core.privacy import for_log
 from ..core.workers import run_async
@@ -222,6 +222,11 @@ class _TogetherMixin:
         self._together_identity = together.new_identity()
         self._together_room = together.Room(code, self._together_identity.id, clean, clock,
                                             seen=together.remembered(code))
+        # The room keeps everyone in step: what plays here at normal speed,
+        # and locked there while the room is open (mw_player_tools).
+        p = getattr(self, "player", None)
+        if callable(getattr(p, "set_speed", None)):
+            p.set_speed(play_speed.NORMAL)
         self._together_down_at = 0.0
         self._together_joining = joining
         self._together_conn = ("connecting", 0)

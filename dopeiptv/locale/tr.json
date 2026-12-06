@@ -3578,5 +3578,11 @@
   "srv_sync_held_one": "Eşitlemeden gelen 1 bağlantı ayarı bekliyor – sunucu onu sormadan kullanmaz. Ona bakmak için sunucunun çalıştığı bilgisayarda şunu çalıştır:",
   "ms_plain_title": "Parola şifrelenmeden gönderilsin mi?",
   "ms_plain_body": "{server} HTTPS üzerinden yanıt vermiyor. Kullanıcı adınız ve parolanız oraya düz http ile şifrelenmeden gider - yoldaki herkes okuyabilir. Sunucu HTTPS sunuyorsa adresini https:// ile yazın.",
-  "ms_plain_not_sent": "Hiçbir şey gönderilmedi."
+  "ms_plain_not_sent": "Hiçbir şey gönderilmedi.",
+  "opt_speed": "Hız",
+  "opt_speed_normal": "Normal",
+  "speed_together": "Birlikte izlerken hız normal kalır; böylece herkes aynı yerde kalır.",
+  "sc_speed_slower": "Daha yavaş (oynatma hızı)",
+  "sc_speed_faster": "Daha hızlı (oynatma hızı)",
+  "sc_speed_normal": "Normal hız"
 }

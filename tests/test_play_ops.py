@@ -4,7 +4,7 @@ EmbeddedPlayer.play() was cut into steps, so the cut changes nothing.
 A real EmbeddedPlayer with a stand-in mpv that notes every property set,
 command and load in its order plays: a live channel with mpv's own
 rewind, one from the app's rewind buffer, a film from where it got to, a
-film with its tracks and a subtitle kept, a channel with subtitles off, a
+film after one played faster, a film with its tracks and a subtitle kept, a channel with subtitles off, a
 web page (its own file options), a channel after it, an RTSP address of
 no SAT>IP source (played as it is), a channel while muted, the demo's film
 on a loop and a channel after it, an address that is no stream, a
@@ -118,6 +118,18 @@ run("live_buffer", "http://192.0.2.1/live/u/p/2.ts", "Two", local_buffer=True,
     if p._settings is not None else None)
 dvr["url"] = None
 run("movie_resume", "http://192.0.2.1/movie/u/p/9.mp4", "Film", 600.0, buffer_key="movie:9")
+
+
+def faster():
+    # The film played at 1.5x (media/speed.py): the next stream starts at
+    # normal speed again - the one word more it is told.
+    object.__setattr__(p.video.mpv, "duration", 5400.0)
+    assert p.set_speed(1.5)
+    object.__delattr__(p.video.mpv, "duration")
+
+
+run("speed", "http://192.0.2.1/movie/u/p/10.mp4", "Film 2", 0.0, buffer_key="movie:10",
+    before=faster)
 
 
 def prefs():
@@ -249,3 +261,10 @@ def test_what_the_record_says_holds():
     u = k["unchecked"]
     assert not u["ok"] and u["refusal"] and ["command", "stop"] in u["ops"]
     assert not any(o[0] == "play" for o in u["ops"])
+    # A film after one played faster starts at normal speed, before its
+    # load; no other stream is told a speed at all.
+    sp = k["speed"]["ops"]
+    assert sp.index(["set", "speed", 1.0]) < next(i for i, o in enumerate(sp) if o[0] == "play")
+    for way, rec in k.items():
+        if way != "speed":
+            assert not any(o[:2] == ["set", "speed"] for o in rec["ops"]), way

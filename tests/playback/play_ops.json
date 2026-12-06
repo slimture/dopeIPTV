@@ -918,6 +918,119 @@
   ],
   "refusal": ""
  },
+ "speed": {
+  "args": [
+   "http://192.0.2.1/movie/u/p/10.mp4",
+   0.0,
+   {
+    "buffer_key": "movie:10",
+    "local_buffer": false,
+    "outside": false,
+    "own_buffer": true,
+    "web": false
+   }
+  ],
+  "buffer": false,
+  "current": "http://192.0.2.1/movie/u/p/10.mp4",
+  "ok": true,
+  "ops": [
+   [
+    "set",
+    "speed",
+    1.5
+   ],
+   [
+    "set",
+    "vid",
+    "auto"
+   ],
+   [
+    "set",
+    "aid",
+    "auto"
+   ],
+   [
+    "set",
+    "force-media-title",
+    "Film 2"
+   ],
+   [
+    "set",
+    "cache",
+    "yes"
+   ],
+   [
+    "set",
+    "cache-secs",
+    10.0
+   ],
+   [
+    "set",
+    "cache-on-disk",
+    "no"
+   ],
+   [
+    "set",
+    "demuxer-max-back-bytes",
+    "50MiB"
+   ],
+   [
+    "set",
+    "hwdec",
+    "no"
+   ],
+   [
+    "set",
+    "speed",
+    1.0
+   ],
+   [
+    "set",
+    "http-proxy",
+    "@BRIDGE@"
+   ],
+   [
+    "command",
+    "change-list",
+    "sub-files",
+    "clr",
+    ""
+   ],
+   [
+    "set",
+    "volume",
+    70.0
+   ],
+   [
+    "set",
+    "mute",
+    false
+   ],
+   [
+    "set",
+    "ao",
+    ""
+   ],
+   [
+    "pause",
+    false
+   ],
+   [
+    "set",
+    "start",
+    "none"
+   ],
+   [
+    "play",
+    "http://192.0.2.1/movie/u/p/10.mp4"
+   ],
+   [
+    "pause",
+    false
+   ]
+  ],
+  "refusal": ""
+ },
  "subs_off_live": {
   "args": [
    "http://192.0.2.1/live/u/p/1.ts",

@@ -3578,5 +3578,11 @@
   "srv_sync_held_one": "有 1 项来自同步的连接设置在等待——服务器不经询问不会使用它。要查看它，请在运行它的电脑上执行：",
   "ms_plain_title": "以未加密方式发送密码？",
   "ms_plain_body": "{server} 未通过 HTTPS 应答。你的用户名和密码将以未加密的普通 http 发送，途中任何人都能读取。如果服务器支持 HTTPS，请改用 https:// 开头的地址。",
-  "ms_plain_not_sent": "未发送任何内容。"
+  "ms_plain_not_sent": "未发送任何内容。",
+  "opt_speed": "播放速度",
+  "opt_speed_normal": "正常",
+  "speed_together": "一起看时播放速度保持正常，让大家保持同步。",
+  "sc_speed_slower": "减慢（播放速度）",
+  "sc_speed_faster": "加快（播放速度）",
+  "sc_speed_normal": "正常速度"
 }

@@ -3578,5 +3578,11 @@
   "srv_sync_held_one": "1 podešavanje veze iz sinhronizacije čeka – server ga ne koristi bez pitanja. Da ga pogledaš, pokreni ovo na računaru na kom radi:",
   "ms_plain_title": "Poslati lozinku nešifrovano?",
   "ms_plain_body": "{server} ne odgovara preko HTTPS-a. Vaše korisničko ime i lozinka išli bi do njega običnim http-om, nešifrovano - svako usput mogao bi da ih pročita. Ako server nudi HTTPS, upišite njegovu adresu sa https://.",
-  "ms_plain_not_sent": "Ništa nije poslato."
+  "ms_plain_not_sent": "Ništa nije poslato.",
+  "opt_speed": "Brzina",
+  "opt_speed_normal": "Normalna",
+  "speed_together": "Dok gledate zajedno, brzina ostaje normalna da bi svi ostali usklađeni.",
+  "sc_speed_slower": "Sporije (brzina reprodukcije)",
+  "sc_speed_faster": "Brže (brzina reprodukcije)",
+  "sc_speed_normal": "Normalna brzina"
 }

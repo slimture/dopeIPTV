@@ -215,6 +215,10 @@ class _ShortcutsMixin:
             "popout": self._shortcut_popout,
             "record": self._shortcut_record,
             "stats": self._shortcut_stats,
+            # The player's tools (mw_player_tools).
+            "speed_slower": self._shortcut_speed_slower,
+            "speed_faster": self._shortcut_speed_faster,
+            "speed_normal": self._shortcut_speed_normal,
             "epg_guide": self._shortcut_epg_guide,
             "epg_search": self._shortcut_search,
             "reminders": self._open_reminders,

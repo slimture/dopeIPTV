@@ -3578,5 +3578,11 @@
   "srv_sync_held_one": "1 pengaturan koneksi dari sinkron menunggu – server tidak memakainya tanpa ditanya. Untuk melihatnya, jalankan ini di komputer tempat server berjalan:",
   "ms_plain_title": "Kirim kata sandi tanpa enkripsi?",
   "ms_plain_body": "{server} tidak menjawab lewat HTTPS. Nama pengguna dan kata sandi Anda akan dikirim lewat http biasa tanpa enkripsi - siapa pun di jalan bisa membacanya. Jika server menyediakan HTTPS, ketik alamatnya dengan https://.",
-  "ms_plain_not_sent": "Tidak ada yang dikirim."
+  "ms_plain_not_sent": "Tidak ada yang dikirim.",
+  "opt_speed": "Kecepatan",
+  "opt_speed_normal": "Normal",
+  "speed_together": "Selama nonton bareng, kecepatan tetap normal agar semua tetap sinkron.",
+  "sc_speed_slower": "Lebih lambat (kecepatan putar)",
+  "sc_speed_faster": "Lebih cepat (kecepatan putar)",
+  "sc_speed_normal": "Kecepatan normal"
 }

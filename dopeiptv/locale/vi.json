@@ -3578,5 +3578,11 @@
   "srv_sync_held_one": "1 cài đặt kết nối từ đồng bộ đang chờ – máy chủ không dùng nó mà không hỏi. Để xem nó, hãy chạy lệnh này trên máy tính đang chạy máy chủ:",
   "ms_plain_title": "Gửi mật khẩu mà không mã hóa?",
   "ms_plain_body": "{server} không trả lời qua HTTPS. Tên người dùng và mật khẩu của bạn sẽ được gửi qua http thường, không mã hóa - ai trên đường truyền cũng đọc được. Nếu máy chủ hỗ trợ HTTPS, hãy nhập địa chỉ với https://.",
-  "ms_plain_not_sent": "Chưa gửi gì cả."
+  "ms_plain_not_sent": "Chưa gửi gì cả.",
+  "opt_speed": "Tốc độ",
+  "opt_speed_normal": "Bình thường",
+  "speed_together": "Khi xem cùng nhau, tốc độ luôn ở mức bình thường để mọi người cùng nhịp.",
+  "sc_speed_slower": "Chậm hơn (tốc độ phát)",
+  "sc_speed_faster": "Nhanh hơn (tốc độ phát)",
+  "sc_speed_normal": "Tốc độ bình thường"
 }

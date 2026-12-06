@@ -3578,5 +3578,11 @@
   "srv_sync_held_one": "1 anslutningsinställning från synk väntar – servern använder den inte utan att fråga. Kör det här på datorn den körs på för att titta på den:",
   "ms_plain_title": "Skicka lösenordet okrypterat?",
   "ms_plain_body": "{server} svarar inte över HTTPS. Ditt användarnamn och lösenord skulle gå dit över vanlig http, okrypterat - vem som helst på vägen kan läsa dem. Erbjuder servern HTTPS, skriv i stället dess adress med https://.",
-  "ms_plain_not_sent": "Inget skickades."
+  "ms_plain_not_sent": "Inget skickades.",
+  "opt_speed": "Hastighet",
+  "opt_speed_normal": "Normal",
+  "speed_together": "När ni tittar tillsammans är hastigheten normal, så att alla håller takten.",
+  "sc_speed_slower": "Långsammare (uppspelningshastighet)",
+  "sc_speed_faster": "Snabbare (uppspelningshastighet)",
+  "sc_speed_normal": "Normal hastighet"
 }

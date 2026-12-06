@@ -88,6 +88,7 @@ from .mw_favorites import _FavoritesMixin
 from .mw_follow import _FollowMixin
 from .mw_pane_follow import _PaneFollowMixin, from_pane
 from .mw_place_tv import _PlaceTvMixin
+from .mw_player_tools import _PlayerToolsMixin
 from .mw_detail import _DetailMixin
 from .mw_detail_channel import _DetailChannelMixin
 from .mw_detail_media import _DetailMediaMixin
@@ -169,7 +170,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _ContextMenuMixin, _FavoritesMixin, _FavFoldersMixin, _FavCarryMixin, _DetailMixin, _DetailMediaMixin,
                  _DetailChannelMixin, _PersonMixin, _RemindersMixin,
                  _BusyMixin, _UpdatesMixin, _SearchMixin, _SidebarMixin,
-                 _NavMixin, _SourceLabelMixin, _ShortcutsMixin, _PaletteMixin, _OnboardingMixin, _SortMixin,
+                 _NavMixin, _SourceLabelMixin, _ShortcutsMixin, _PlayerToolsMixin, _PaletteMixin,
+                 _OnboardingMixin, _SortMixin,
                  _ListsMixin,
                  _LocalFilesMixin, _PlaceLocalMixin, _LocalWatchMixin, _RadioMixin, _WebStreamsMixin,
                  _QueueMixin,

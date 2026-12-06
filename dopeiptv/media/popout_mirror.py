@@ -137,6 +137,8 @@ class PopoutMirrorMixin:
         # a timer is armed (then it fades / stays pinned per the countdown).
         self.sleep_badge.setParent(parent)
         self.sleep_badge.hide()
+        self.speed_badge.setParent(parent)
+        self.speed_badge.hide()
         self.number_badge.setParent(parent)
         self.number_badge.hide()
         self._show_dock_placeholder(True)
@@ -146,6 +148,7 @@ class PopoutMirrorMixin:
         # (the intermittent "video over the control bar").
         QTimer.singleShot(0, lambda: self._show_dock_placeholder(True))
         self._reveal_sleep_badge()
+        self._sync_speed_badge()
         # Stats that were on come along: now, and once more against the
         # settled window (the caller adds the mirror and the bar after this).
         self._keep_stats_up()
@@ -337,6 +340,8 @@ class PopoutMirrorMixin:
                 ov.hide()
         self.sleep_badge.setParent(self)
         self.sleep_badge.hide()
+        self.speed_badge.setParent(self)
+        self.speed_badge.hide()
         self.number_badge.setParent(self)
         self.number_badge.hide()
         self._mirror = None
@@ -347,6 +352,7 @@ class PopoutMirrorMixin:
         self._relayout_controls()
         self.video.update()
         self._reveal_sleep_badge()
+        self._sync_speed_badge()
         self._keep_stats_up()
         QTimer.singleShot(0, self._keep_stats_up)
         self._ld_refresh()

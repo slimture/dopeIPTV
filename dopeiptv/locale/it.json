@@ -3578,5 +3578,11 @@
   "srv_sync_held_one": "1 impostazione di connessione dalla sincronizzazione è in attesa: il server non la usa senza chiedere. Per vederla, esegui questo sul computer dove gira:",
   "ms_plain_title": "Inviare la password senza cifratura?",
   "ms_plain_body": "{server} non risponde in HTTPS. Nome utente e password andrebbero in http semplice, senza cifratura: chiunque lungo il percorso potrebbe leggerli. Se il server offre HTTPS, scrivi il suo indirizzo con https://.",
-  "ms_plain_not_sent": "Non è stato inviato nulla."
+  "ms_plain_not_sent": "Non è stato inviato nulla.",
+  "opt_speed": "Velocità",
+  "opt_speed_normal": "Normale",
+  "speed_together": "Durante Guarda insieme la velocità resta normale, così tutti restano al passo.",
+  "sc_speed_slower": "Più lento (velocità di riproduzione)",
+  "sc_speed_faster": "Più veloce (velocità di riproduzione)",
+  "sc_speed_normal": "Velocità normale"
 }

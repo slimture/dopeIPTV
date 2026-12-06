@@ -3578,5 +3578,11 @@
   "srv_sync_held_one": "1 verbindingsinstelling uit synchronisatie wacht – de server gebruikt hem niet zonder te vragen. Om hem te bekijken, voer dit uit op de computer waarop hij draait:",
   "ms_plain_title": "Het wachtwoord onversleuteld versturen?",
   "ms_plain_body": "{server} antwoordt niet via HTTPS. Je gebruikersnaam en wachtwoord zouden er via gewone http heen gaan, onversleuteld - iedereen onderweg kan ze lezen. Biedt de server HTTPS, typ dan het adres met https://.",
-  "ms_plain_not_sent": "Er is niets verstuurd."
+  "ms_plain_not_sent": "Er is niets verstuurd.",
+  "opt_speed": "Snelheid",
+  "opt_speed_normal": "Normaal",
+  "speed_together": "Tijdens samen kijken blijft de snelheid normaal, zodat iedereen gelijk blijft lopen.",
+  "sc_speed_slower": "Langzamer (afspeelsnelheid)",
+  "sc_speed_faster": "Sneller (afspeelsnelheid)",
+  "sc_speed_normal": "Normale snelheid"
 }

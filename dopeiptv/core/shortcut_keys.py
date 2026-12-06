@@ -37,6 +37,10 @@ ACTIONS: tuple[tuple[str, str, str], ...] = (
     ("popout", "P", "sc_popout"),
     ("record", "R", "sc_record"),
     ("stats", "I", "sc_stats"),
+    # Playback speed, for what has a length (media/speed.py): VLC's keys.
+    ("speed_slower", "[", "sc_speed_slower"),
+    ("speed_faster", "]", "sc_speed_faster"),
+    ("speed_normal", "=", "sc_speed_normal"),
     ("epg_guide", "Ctrl+G", "sc_epg_guide"),
     # The Search page, across every source (it was the guide's search: the
     # id is kept, so a key of the user's for it carries over).

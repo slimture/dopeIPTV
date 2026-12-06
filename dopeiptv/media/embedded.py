@@ -33,6 +33,7 @@ from .popout_mirror import PopoutMirrorMixin
 from .rewind_bar import RewindBarMixin, live_button
 from .seek_slider import _SeekSlider, _format_time
 from .sleep_timer import SleepTimerMixin
+from .speed import SpeedMixin
 # aspect_name and on_off stay importable from here, as the tests import them.
 from .stats_overlay import StatsOverlayMixin, _StatsLabel, aspect_name, on_off  # noqa: F401
 from .stream_info import StreamInfoMixin
@@ -451,7 +452,7 @@ def end_file_options(m, wait: float = FILE_END_WAIT) -> bool:
 class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                      AudioOnlyMixin, KeyWatchMixin, RewindBarMixin, DvrPlayerMixin,
                      PopoutMirrorMixin, PlayerOverlaysMixin, AudioEffectsMixin,
-                     SleepTimerMixin, StatsOverlayMixin, TracksMixin, QWidget):
+                     SleepTimerMixin, SpeedMixin, StatsOverlayMixin, TracksMixin, QWidget):
     """Video pane with libmpv OpenGL rendering, control bar, and fullscreen overlay."""
 
     _info_loaded = pyqtSignal(str)
@@ -1089,6 +1090,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # on a pop-out reparent. Anchored to the video's top-left corner.
         self.live_badge = QLabel("", self)
         self.live_badge.hide()
+        # Beside it, the speed while it is not normal (media/speed.py).
+        self._speed_init()
 
         # Sleep-timer badge: a top-right pill counting down the time left until
         # playback stops, so an armed sleep timer is always visible. Like the
@@ -1516,13 +1519,15 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if self._mirror is not None:
             self.popout_requested.emit()     # back to docked first
         again = self._play_args if self.current_url is not None else None
+        self._speed_key = None          # a core of its own: normal speed again
         self.video = swap_for_fallback(old, self._wire_video)
         self._video_swapped = True
         self._ov_surface = self.video
         self._lock_video_box()
         for ov in (self.seek_overlay, self.ts_timeline, self._stats_overlay, self.nextup_btn,
                    self.local_buffer_bar, self.stream_info_badge, self._ld_overlay,
-                   self.live_badge, self.sleep_badge, self.number_badge, self._blackout):
+                   self.live_badge, self.speed_badge, self.sleep_badge, self.number_badge,
+                   self._blackout):
             if ov is not None and ov.parentWidget() is self:
                 ov.raise_()
         log.warning("video: the window's thread draws the picture from now on (%s)", reason)
@@ -1595,6 +1600,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if self.live_badge.isVisible():
             tl = self.video.geometry().topLeft()
             self.live_badge.move(tl.x() + 12, tl.y() + 12)
+        if self.speed_badge.isVisible():
+            self._place_speed_badge()
         if self.sleep_badge.isVisible():
             self._place_sleep_badge()
         if self.number_badge.isVisible():
@@ -1889,9 +1896,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                                                "outside": outside})
         # Its steps, in the order mpv must hear them (tests/test_play_ops.py
         # holds every word): this stream's state, where it is read from, a
-        # fresh start, the core, its base options, the app's defaults and
-        # night mode, Nerd's and the way out, the tracks kept, the sound,
-        # then the load.
+        # fresh start, the core, its base options, normal speed, the app's
+        # defaults and night mode, Nerd's and the way out, the tracks kept,
+        # the sound, then the load.
         live = local_buffer
         self._play_outside = outside
         chan, loading_art, local_buffer = self._play_arm(url, buffer_key, local_buffer)
@@ -1900,6 +1907,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self._play_fresh(title)
             m = self._play_core()
             self._play_base_options(m, title, local_buffer)
+            # Normal speed again - but for the same title opened again (a
+            # reconnect, a programme's archive sought): media/speed.py.
+            self._speed_fresh(m, buffer_key)
             self.apply_default_options(load=True, live=live)
             # Night mode: on a core that has not had it yet (nothing at all
             # is written while it is off and always was).
@@ -2546,7 +2556,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         are about with a line between them: the sound (its track, delay,
         night mode, equaliser, visualiser), subtitles and text (teletext),
         the picture (aspect, video), watching it elsewhere (the window's:
-        cast, multiview, Watch together), the sleep timer, the technical
+        cast, multiview, Watch together), how it plays on (its speed where
+        one is offered, the sleep timer), the technical
         (network buffer, stats, Nerd's stream analysis) - and Settings last.
         Shared by the options button and the video right-click menu, which
         puts Pause, Stop and full screen above it. *extras*: the window's
@@ -2692,8 +2703,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             for text, action in extra["elsewhere"]:
                 menu.addAction(text, action)
 
-        # -- the sleep timer ---------------------------------------------------
+        # -- how it plays on: its speed, the sleep timer ----------------------
         menu.addSeparator()
+        self.fill_speed_menu(menu)
         sleep = menu.addMenu(tr("opt_sleep_timer"))
         off_s = sleep.addAction(tr("opt_off"))
         off_s.setCheckable(True)
@@ -3168,6 +3180,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self._stats_timer.stop()
             self.stats_shown.emit(False)
         self.live_badge.hide()
+        self.speed_badge.hide()
+        self._speed_key = None          # the next play() starts at normal speed
         self.ts_timeline.hide()
         self._sync_pause_label(True)
         self._mac_show_cursor()

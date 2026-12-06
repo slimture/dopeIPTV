@@ -3578,5 +3578,11 @@
   "srv_sync_held_one": "1 ustawienie połączenia z synchronizacji czeka – serwer nie używa go bez pytania. Aby je przejrzeć, uruchom to na komputerze, na którym działa:",
   "ms_plain_title": "Wysłać hasło bez szyfrowania?",
   "ms_plain_body": "{server} nie odpowiada przez HTTPS. Nazwa użytkownika i hasło trafiłyby tam zwykłym http, bez szyfrowania - każdy po drodze mógłby je odczytać. Jeśli serwer oferuje HTTPS, wpisz jego adres z https://.",
-  "ms_plain_not_sent": "Nic nie zostało wysłane."
+  "ms_plain_not_sent": "Nic nie zostało wysłane.",
+  "opt_speed": "Prędkość",
+  "opt_speed_normal": "Normalna",
+  "speed_together": "Podczas wspólnego oglądania prędkość pozostaje normalna, żeby wszyscy byli zsynchronizowani.",
+  "sc_speed_slower": "Wolniej (prędkość odtwarzania)",
+  "sc_speed_faster": "Szybciej (prędkość odtwarzania)",
+  "sc_speed_normal": "Normalna prędkość"
 }

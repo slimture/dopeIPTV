@@ -2950,6 +2950,13 @@ _STRINGS: dict[str, dict[str, str]] = {
     "night_off": {"en": "Night mode off"},
     "night_refused": {"en": "Night mode could not be turned on for this stream"},
     "sc_night_mode": {"en": "Night mode (sound)"},
+    # Playback speed (media/speed.py, core/play_speed.py)
+    "opt_speed": {"en": "Speed"},
+    "opt_speed_normal": {"en": "Normal"},
+    "speed_together": {"en": "The speed stays normal while you watch together, so everyone stays in step."},
+    "sc_speed_slower": {"en": "Slower (playback speed)"},
+    "sc_speed_faster": {"en": "Faster (playback speed)"},
+    "sc_speed_normal": {"en": "Normal speed"},
     "rec_mp4_setting": {"en": "Save recordings as MP4"},
     "rec_mp4_hint": {"en": "When a recording has ended, it is copied into an MP4 that plays anywhere - nothing is re-encoded - and the .ts is removed. Subtitles and teletext stay only in a .ts; if anything goes wrong, the .ts is kept."},
     "rec_mp4_saving": {"en": "saving as MP4…"},

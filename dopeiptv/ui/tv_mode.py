@@ -612,8 +612,10 @@ class ChannelsScreen(TvScreen):
 
 
 class OptionsScreen(TvScreen):
-    """What matters on a TV: the sound and subtitles of what plays,
-    recording it, the sleep timer, the posters' size (Movies and Series
+    """What matters on a TV: the sound and subtitles of what plays, its
+    speed (only for what has a length or plays from the archive - OK steps
+    round the speeds, greyed with the reason while Watch together's room
+    keeps it at normal), recording it, the sleep timer, the posters' size (Movies and Series
     here: Smaller, Normal, Larger - OK steps through them, the phone's
     remote too), starting in TV mode, and leaving it.
     Record is the player's record button's (ui/mw_tv.py ``_tv_record``):
@@ -646,6 +648,7 @@ class OptionsScreen(TvScreen):
         self.tiles: dict[str, TvTile] = {}
         for key, label in (("audio", tr("opt_audio_track")),
                            ("subtitles", tr("opt_subtitles")),
+                           ("speed", tr("opt_speed")),
                            ("record", tr("rec_record")),
                            ("sleep", tr("opt_sleep_timer")),
                            ("posters", tr("tv_poster_size")),
@@ -701,6 +704,7 @@ class OptionsScreen(TvScreen):
             tile = self.tiles[key]
             tile.setEnabled(playing)
             tile.set_text(tile.title, w._tv_track_label(key) if playing else "")
+        self.refresh_speed()
         self.refresh_rec()
         self.note.setText("" if playing else tr("tv_nothing_playing"))
         mins = w._tv_sleep_minutes()
@@ -721,6 +725,16 @@ class OptionsScreen(TvScreen):
         key = getattr(w, "_tv_leave_key_text", lambda: "")()
         self.tiles["exit"].set_text(self.tiles["exit"].title, key)
 
+    def refresh_speed(self) -> None:
+        """Speed's tile: only where a speed is offered (media/speed.py), the
+        speed in force under it - or, greyed, why it cannot change now."""
+        get = getattr(self.w, "_tv_speed_tile", None)
+        shown, sub, on = get() if callable(get) else (False, "", False)
+        tile = self.tiles["speed"]
+        tile.setVisible(shown)
+        tile.setEnabled(shown and on)
+        tile.set_text(tile.title, sub)
+
     def _clicked(self) -> None:
         tile = self.sender()
         if not isinstance(tile, TvTile) or not isinstance(tile.payload, tuple):
@@ -728,6 +742,8 @@ class OptionsScreen(TvScreen):
         key, w = tile.payload[1], self.w
         if key in ("audio", "subtitles"):
             w._tv_cycle_track(key)
+        elif key == "speed":
+            w._tv_speed_next()
         elif key == "sleep":
             mins = w._tv_sleep_minutes()
             nxt = next((m for m in self.SLEEP_STEPS if m > mins), 0)

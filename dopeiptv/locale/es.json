@@ -3578,5 +3578,11 @@
   "srv_sync_held_one": "1 ajuste de conexión de la sincronización espera; el servidor no lo usa sin preguntar. Para revisarlo, ejecuta esto en el ordenador donde se ejecuta:",
   "ms_plain_title": "¿Enviar la contraseña sin cifrar?",
   "ms_plain_body": "{server} no responde por HTTPS. Tu usuario y contraseña irían por http sin cifrar: cualquiera en el camino podría leerlos. Si el servidor ofrece HTTPS, escribe su dirección con https://.",
-  "ms_plain_not_sent": "No se envió nada."
+  "ms_plain_not_sent": "No se envió nada.",
+  "opt_speed": "Velocidad",
+  "opt_speed_normal": "Normal",
+  "speed_together": "En Ver juntos la velocidad se queda en normal, para que todos vayan a la par.",
+  "sc_speed_slower": "Más lento (velocidad de reproducción)",
+  "sc_speed_faster": "Más rápido (velocidad de reproducción)",
+  "sc_speed_normal": "Velocidad normal"
 }

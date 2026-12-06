@@ -221,6 +221,8 @@ class _BuildDetailMixin:
             # The teletext viewer, in the player's menu while a channel plays.
             self.player.open_teletext = self.open_teletext
             self.player.teletext_key = self._ttx_key_text
+            # Its tools: what only the window knows (mw_player_tools).
+            self._player_tools_wire(self.player)
             dl.addWidget(self.player)
 
     def _build_info_column(self, det: QWidget, dl: QVBoxLayout) -> QVBoxLayout:

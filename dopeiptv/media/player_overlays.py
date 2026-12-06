@@ -137,6 +137,7 @@ class PlayerOverlaysMixin:
         b = self.live_badge
         if kind != "timeshift":
             b.hide()
+            self._resettle_speed_badge()
             return
         b.setText("⧗ " + tr("player_timeshift"))
         b.setStyleSheet(
@@ -148,6 +149,13 @@ class PlayerOverlaysMixin:
         b.move(tl.x() + 12, tl.y() + 12)
         b.show()
         b.raise_()
+        self._resettle_speed_badge()
+
+    def _resettle_speed_badge(self) -> None:
+        # The speed's pill sits beside this one (media/speed.py).
+        badge = getattr(self, "speed_badge", None)
+        if badge is not None and badge.isVisible():
+            self._place_speed_badge()
 
     def set_seek_mode(self, mode: str) -> None:
         """Pick which seek UI this stream uses (see _seek_mode). Hides the VOD
@@ -164,6 +172,10 @@ class PlayerOverlaysMixin:
             self._program_base = 0.0
         if mode in ("live", "timeline"):
             self._hide_seek_ui()
+            # A live channel plays at normal speed (media/speed.py).
+            m = self.video.mpv
+            if m is not None:
+                self._speed_fresh(m)
         elif mode == "program" and self._fs_ui:
             # A program-scrub re-load runs play() -> _hide_seek_ui(); re-show the
             # fullscreen scrubber right away so the full-width bar isn't left as

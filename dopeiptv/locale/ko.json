@@ -3578,5 +3578,11 @@
   "srv_sync_held_one": "동기화로 온 연결 설정 1개가 대기 중입니다. 서버는 묻지 않고는 사용하지 않습니다. 확인하려면 서버가 실행 중인 컴퓨터에서 다음을 실행하세요:",
   "ms_plain_title": "비밀번호를 암호화하지 않고 보낼까요?",
   "ms_plain_body": "{server}이(가) HTTPS로 응답하지 않습니다. 사용자 이름과 비밀번호가 암호화되지 않은 http로 전송되어 중간에 누구나 읽을 수 있습니다. 서버가 HTTPS를 지원하면 주소를 https://로 입력하세요.",
-  "ms_plain_not_sent": "아무것도 보내지 않았습니다."
+  "ms_plain_not_sent": "아무것도 보내지 않았습니다.",
+  "opt_speed": "재생 속도",
+  "opt_speed_normal": "보통",
+  "speed_together": "함께 보기 중에는 모두가 같은 장면을 보도록 재생 속도가 보통으로 유지됩니다.",
+  "sc_speed_slower": "느리게 (재생 속도)",
+  "sc_speed_faster": "빠르게 (재생 속도)",
+  "sc_speed_normal": "보통 속도"
 }

@@ -50,6 +50,7 @@ from ..i18n import tr
 from .app_menu import GROUPS as MENU_GROUPS
 from .app_menu import in_app_menu
 from .command_palette import CommandPalette, Entry
+from .mw_player_tools import TOOL_ACTIONS
 from .qt_i18n import format_when
 
 #: The guide is looked through from now for this long.
@@ -240,8 +241,10 @@ class _PaletteMixin:
                 continue
             if sid in _LOCAL_ONLY and getattr(self, "mode", None) != "local":
                 continue          # Rescan is Local files' own
+            if sid in TOOL_ACTIONS and not (up and self._player_tool_applies(sid)):
+                continue          # the player's tools, only where they apply
             labels[fold(tr(label))] = sid
-            kind = (tr("pal_kind_player") if sid in _PLAYER_KIND
+            kind = (tr("pal_kind_player") if sid in _PLAYER_KIND or sid in TOOL_ACTIONS
                     else tr("nav_local") if sid in _LOCAL_ONLY
                     else tr("menu_view"))
             out.append(Entry("actions", kind, tr(label), keys=keys.get(sid, ""),
