@@ -1458,6 +1458,27 @@ def test_another_host_is_foreign_however_deep_it_is_named(servers, tmp_path, at_
         bridge.close()
 
 
+def test_a_hosts_alias_pushed_out_counts_no_more(monkeypatch):
+    """HOSTS_MAX counts the hosts' aliases of a stream that still answer:
+    one pushed out past MAX_ALIASES made room for the next host at once,
+    not only once the books were cleaned at twice MAX_ALIASES."""
+    monkeypatch.setattr(net_bridge, "HOSTS_MAX", 2)
+    monkeypatch.setattr(net_bridge, "MAX_ALIASES", 3)
+    bridge = net_bridge.Bridge(Route())
+    try:
+        root = bridge.alias("http://provider.example/live/list.m3u8")
+        stream = bridge._aliases[urlsplit_host(root).split(".", 1)[0]]
+        assert bridge._host_alias(stream, "https://a.example/1.ts")
+        assert bridge._host_alias(stream, "https://b.example/1.ts")
+        assert bridge._host_alias(stream, "https://c.example/1.ts") is None   # the cap
+        bridge._aliases.move_to_end(stream.token)          # the stream read again ...
+        bridge.alias("http://provider.example/live/other.m3u8")   # ... a.example's pushed out
+        assert bridge.aliases == 3 and stream.token in bridge._aliases
+        assert bridge._host_alias(stream, "https://c.example/1.ts")
+    finally:
+        bridge.close()
+
+
 def test_the_sources_own_headers_go_to_its_own_server_alone(servers, tmp_path, at_home):
     """What may hold a token (Authorization, a provider's own header) goes
     with a request to the stream's own server; to another host the bridge

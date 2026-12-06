@@ -1253,6 +1253,11 @@ class Bridge:
                 self._aliases.move_to_end(token)
             else:
                 token = None
+                # Only the hosts' aliases that still answer count: one pushed
+                # out past MAX_ALIASES is no host of the stream's any more.
+                for gone in [k for k, t in self._hosts.items()
+                             if k[0] == root and t not in self._aliases]:
+                    del self._hosts[gone]
                 if sum(1 for k in self._hosts if k[0] == root) >= HOSTS_MAX:
                     return None
         if token is None:
