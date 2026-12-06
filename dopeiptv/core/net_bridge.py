@@ -1486,6 +1486,18 @@ class Bridge:
             raise
         return sock
 
+    def _headers_to(self, target: str) -> Headers:
+        """The source's own headers for a plain http request to *target*:
+        all of them to the stream's own server (the policy's entry), to any
+        other host only those that open nothing - as a tunnel there, or a
+        foreign host's alias (Alias.foreign), has them."""
+        try:
+            u = urlsplit(target)
+            own = self.policy.is_entry(u.hostname or "", u.port or 80)
+        except ValueError:
+            own = False
+        return self.headers if own else self._safe_headers
+
     def _sealed_tunnel(self, host: str, port: int) -> None:
         """A CONNECT through a bridge whose client checks no certificate
         itself (*sealed*): refused where the certificate is to be checked
@@ -1754,7 +1766,7 @@ class Bridge:
                     return None
             else:
                 host, port, request = origin_head(method, target, version, fields,
-                                                  self.headers)
+                                                  self._headers_to(target))
                 where = f"{_shown(host)}:{port}"
                 up, proxied = self._open_plain(host, port)
                 if proxied:

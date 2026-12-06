@@ -1223,7 +1223,9 @@ proxy or a header that may hold a token as an argument:
   arguments.
 * **Nerd's proxy** is the bridge's to go through (`stream_proxy`,
   `upstream`), never `-http_proxy`; **Nerd's headers** are the bridge's to
-  add to every request it reads - one to the alias and any plain http one -
+  add to every request it reads - one to the alias and any plain http one;
+  to another host than the stream's own, an alias's or a plain one, only
+  those that open nothing (`Alias.foreign`, `_headers_to`) -
   and only those that open nothing (`net_bridge.SAFE_HEADERS`: Referer,
   Origin, Accept... - a value with a login in it never) are ffmpeg's
   `-headers` (`split_headers`). `tests/test_security_rules.py` fails on a

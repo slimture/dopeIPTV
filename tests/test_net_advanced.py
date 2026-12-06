@@ -1479,6 +1479,32 @@ def test_a_hosts_alias_pushed_out_counts_no_more(monkeypatch):
         bridge.close()
 
 
+def test_a_plain_request_to_another_host_carries_only_what_opens_nothing(servers, at_home):
+    """A plain http request through the bridge - an address a manifest
+    names that the bridge did not rewrite - takes the source's headers
+    that may hold a token to the stream's own server alone (the policy's
+    entry); to another host only those that open nothing, as a tunnel
+    there or a foreign host's alias has them."""
+    own = servers(HlsOrigin, segments=1)
+    other = servers(HlsOrigin, segments=1)
+    policy = net_bridge.Policy(entry=("127.0.0.1", own.port))
+    bridge = net_bridge.Bridge(Route(), policy=policy,
+                               headers=(("Authorization", "Bearer s3cr3t"), ("X-Token", "t0k"),
+                                        ("Cookie", "sid=c00k1e"),
+                                        ("Referer", "https://provider.example/")))
+    try:
+        for srv in (own, other):
+            h, b = _fetch(bridge, f"http://127.0.0.1:{srv.port}/live/seg0.ts")
+            assert b" 200 " in h.split(b"\r\n", 1)[0] and b == TS
+        mine, theirs = own.requests[0]["headers"], other.requests[0]["headers"]
+        assert mine.get("authorization") == "Bearer s3cr3t" and mine.get("x-token") == "t0k"
+        assert mine.get("cookie") == "sid=c00k1e"
+        assert not {"authorization", "x-token", "cookie"} & set(theirs)
+        assert theirs.get("referer") == "https://provider.example/"
+    finally:
+        bridge.close()
+
+
 def test_the_sources_own_headers_go_to_its_own_server_alone(servers, tmp_path, at_home):
     """What may hold a token (Authorization, a provider's own header) goes
     with a request to the stream's own server; to another host the bridge
