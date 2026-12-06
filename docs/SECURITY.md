@@ -363,7 +363,11 @@ and then the file is encrypted ([below](#a-backups-password)). Without
 one they are left out (`backup.without_logins`, `LOGIN_SETTINGS`,
 `LOGIN_FIELDS`): the file says so, and putting it back keeps the logins of
 the computer it is put back on - a playlist that is there too keeps its
-own (`_logins_from_here`). The honest limit: a login written into an
+own, but only when the file's is the same account: the same kind, user
+name and server, and no backup address that is not one of its own
+(`same_account`, `_logins_from_here`). A file whose playlist of the same
+id names another server takes no login from here, so a backup sent back
+"fixed" never hands that server the password, token or MAC. The honest limit: a login written into an
 address's path (`/live/user/pass/`, a playlist's own form) cannot be told
 from a folder and stays; a source's server holds none. The file is
 written readable only by its owner where the system has such a thing.

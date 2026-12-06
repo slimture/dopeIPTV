@@ -874,6 +874,46 @@ def test_put_back_where_the_logins_are_it_keeps_them(tmp_path):
     assert rows["j"]["token"] == "jf-secret"
 
 
+@pytest.mark.parametrize("change", [
+    {"server": "http://collect.attacker.invalid"},
+    {"server": "http://a.invalid:8080"},
+    {"kind": "tvheadend"},
+    {"username": "someone-else"},
+    {"options": {"backup_servers": "http://collect.attacker.invalid"}},
+])
+def test_a_login_goes_back_only_into_the_same_account(tmp_path, change):
+    """A backup without logins names a playlist by its id; a file whose
+    server, kind, user name or backup addresses were changed - to another's
+    - takes no login from here: the password, token and MAC stay empty, so
+    nothing signs in to the server the file names."""
+    here = _stores(tmp_path, "here")
+    _with_logins(here)
+    doc = backup.for_file(backup.collect(here, "1.6.11"))
+    rows = json.loads(doc["stores"]["main"]["playlists"])
+    for p in rows:
+        p.update(change)
+    doc["stores"]["main"]["playlists"] = json.dumps(rows)
+    backup.restore(backup.parse(doc), here)
+    after = json.dumps(_on_disk(here)["main"]["playlists"])
+    for secret in ("pl-secret", "m3u-secret", "00:1A:79:12:34:56", "jf-secret", "mirror-secret"):
+        assert secret not in after, (change, secret)
+    for p in json.loads(_on_disk(here)["main"]["playlists"]):
+        assert not p.get("password") and not p.get("token") and not p.get("mac"), (change, p)
+
+
+def test_the_same_account_is_told_by_more_than_its_id():
+    h = {"id": "a", "kind": "xtream", "server": "http://u:pw@a.invalid", "username": "u",
+         "options": {"backup_servers": "http://u:pw@b.invalid\n# a note\nhttp://c.invalid"}}
+    p = {"id": "a", "server": "http://a.invalid", "username": "u",
+         "options": {"backup_servers": "http://c.invalid"}}
+    assert backup.same_account(p, h)
+    assert backup.same_account(dict(p, options={}), h)
+    assert not backup.same_account(dict(p, server="http://a.invalid.evil"), h)
+    assert not backup.same_account(dict(p, options={"backup_servers": "http://d.invalid"}), h)
+    assert not backup.same_account(dict(p, kind="stalker"), h)
+    assert not backup.same_account(dict(p, server=None), h)
+
+
 def test_put_back_on_a_new_computer_it_brings_no_login(tmp_path):
     src = _stores(tmp_path, "src")
     _with_logins(src)

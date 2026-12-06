@@ -653,11 +653,44 @@ def without_logins(doc: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _lines(value: Any) -> set[str]:
+    """The addresses a playlist's backup_servers names (core/mirrors.py)."""
+    from .mirrors import lines_of
+    return {text for _n, text in lines_of(value)}
+
+
+def same_account(p: Any, h: Any) -> bool:
+    """Whether the playlist *p* of a backup without logins is this
+    computer's playlist *h* - the same account, so *h*'s login may be put
+    back into it: the same kind, the same user name, the same server but
+    for its login (as without_logins leaves it), and no backup address
+    that is not one of *h*'s own. An id alone says nothing: a file whose
+    server was changed to another's would hand that server this
+    computer's password, token or MAC."""
+    if not isinstance(p, dict) or not isinstance(h, dict):
+        return False
+    if str(p.get("kind") or "xtream") != str(h.get("kind") or "xtream"):
+        return False
+    if str(p.get("username") or "") != str(h.get("username") or ""):
+        return False
+    if not isinstance(h.get("server"), str) or not isinstance(p.get("server"), str):
+        return False
+    if p["server"].strip() != _no_login_url(h["server"]).strip():
+        return False
+    opts, theirs = p.get("options"), h.get("options")
+    mirrors = _lines(opts.get("backup_servers")) if isinstance(opts, dict) else set()
+    here = {_no_login_url(m).strip() for m in _lines(theirs.get("backup_servers"))} \
+        if isinstance(theirs, dict) else set()
+    return mirrors <= here
+
+
 def _logins_from_here(incoming: Any, here: Any) -> Any:
     """A playlist list from a backup without logins (*incoming*, JSON text)
-    with this computer's logins for the playlists it has too (*here*): the
-    fields emptied filled in again, an address that is this one's but for
-    its login this one's. Anything that does not read as playlists stays as
+    with this computer's logins for the playlists it has too (*here*), the
+    same account (same_account): the fields emptied filled in again, an
+    address that is this one's but for its login this one's. A playlist of
+    the same id that is another account - another server, kind or user
+    name - takes nothing. Anything that does not read as playlists stays as
     it came."""
     try:
         rows, mine = json.loads(incoming), json.loads(here) if here else []
@@ -668,7 +701,10 @@ def _logins_from_here(incoming: Any, here: Any) -> Any:
     by_id = {str(h.get("id")): h for h in mine if isinstance(h, dict) and h.get("id")}
     for p in rows:
         h = by_id.get(str(p.get("id"))) if isinstance(p, dict) else None
-        if h is None:
+        if h is None or not same_account(p, h):
+            if h is not None:
+                log.info("restore: a playlist of the same id is another account here - "
+                         "no login put back into it")
             continue
         for f in LOGIN_FIELDS:
             if not p.get(f) and h.get(f):
