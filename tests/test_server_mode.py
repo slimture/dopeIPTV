@@ -557,6 +557,24 @@ def test_the_responder_answers_a_broadcast_on_the_network():
         r.stop()
 
 
+def test_a_request_line_that_is_no_address_is_answered_not_raised(server, caplog):
+    """urlsplit raises ValueError for "http://[x/": it came out of the
+    request's thread, which closed the connection with no answer and wrote
+    a line in the log for every such request any device at home sent."""
+    import logging
+    srv, _host, _provider, _pool = server
+    caplog.set_level(logging.INFO, logger="dopeiptv")
+    for _ in range(3):
+        s = socket.create_connection(("127.0.0.1", srv.port), timeout=5)
+        try:
+            s.sendall(b"GET http://[bad/ HTTP/1.0\r\n\r\n")
+            answer = s.recv(4096)
+        finally:
+            s.close()
+        assert answer.startswith(b"HTTP/1.0 400 ")
+    assert "a request failed" not in caplog.text
+
+
 def test_the_responder_goes_on_after_an_error_on_its_socket():
     """Windows hands a UDP socket the "port unreachable" that came back for
     an answer it sent - the asker closed its port - as an error from its

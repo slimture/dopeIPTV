@@ -1018,7 +1018,13 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 self._text(403, "only the home network")
                 return
             lim = server.limiter
-            parts = urlsplit(self.path)
+            try:
+                parts = urlsplit(self.path)
+            except ValueError:
+                # "http://[x/": no address at all. Answered, not raised out
+                # of the request - a line in the log for each one asked.
+                self._text(400, "not an address")
+                return
             path = parts.path.rstrip("/") or "/"
             query = parse_qs(parts.query, keep_blank_values=False)
             reading = method in ("GET", "HEAD")
