@@ -1930,6 +1930,7 @@
   "conn_times": "{what} ×{n}",
   "conn_anyway": "Yine de devam et",
   "conn_what_multiview": "Bunu çoklu görünümde oynatmak sağlayıcına bir bağlantı daha açar.",
+  "conn_what_mv_set": "Bu seti açmak multiview'da {n} kanal oynatır; her biri sağlayıcınıza kendi bağlantısını kullanır.",
   "nerd_card_dns": "Kendi DNS'in",
   "nerd_dns_intro": "Kaynaklarının adları HTTPS üzerinden çözülür (DNS over HTTPS): ağının DNS'i, çoğu zaman internet sağlayıcınınki, onları hiç görmez.",
   "nerd_dns": "DNS over HTTPS",

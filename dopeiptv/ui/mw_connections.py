@@ -413,14 +413,14 @@ class _ConnectionsMixin:
             note(said + " " + tr("phone_answer_there"))
 
     def _conn_ask(self, v: connections.Verdict | None, what: str,
-                  tuner: tuners.Verdict | None = None) -> bool:
+                  tuner: tuners.Verdict | None = None, **values) -> bool:
         """Warn about *v* (the account's limit) and *tuner* (the box's
-        tuners) before *what* (an i18n key: what is about to open the
-        stream); True to go ahead."""
+        tuners) before *what* (an i18n key, with its *values*: what is
+        about to open the stream); True to go ahead."""
         self._conn_tell_phone(v, tuner)
         if what == "tuner_what" and tuner is not None and tuner.counted:
             what = "satip_what"
-        parts = [tr(what)]
+        parts = [tr(what, **values)]
         if v is not None:
             parts.append(self._conn_warning(v))
         if tuner is not None:
@@ -473,12 +473,35 @@ class _ConnectionsMixin:
                               getattr(win, "_focused", None) or cells[0])
         uses = self._conn_uses(free_player=free_player, free_cell=target)
         v = self._conn_verdict(uses, source=source)
+        # A saved set's cell the person said go ahead for, with the whole
+        # set, in one question (_conn_ok_set): not asked again, once.
+        agreed = getattr(win, "set_agreed", None)
+        if agreed and cell in agreed:
+            agreed.discard(cell)
+            v = None
         t = self._tuner_verdict(url, uses)
         go = v is None and t is None or self._conn_ask(
             v, "conn_what_multiview" if v is not None else "tuner_what", t)
         if go:
             self._conn_server_room(uses, source or None)
         return go
+
+    def _conn_ok_set(self, cells: list[int]) -> set[int] | None:
+        """A saved multiview set that opens *cells*, each a connection: over
+        the account's limit - full or not known - asked once for the whole
+        set, naming how many it opens, the grid there is now counted as
+        closed (the set takes its place). None: not to be opened; else the
+        cells already agreed to, which ``_conn_ok_multiview`` does not ask
+        about again ({}: within the limit, or one cell - its own question
+        as ever). A box's tuners are still asked about cell by cell."""
+        if len(cells) < 2:
+            return set()
+        free_player = self.settings.value("mv_stop_docked", "true") == "true"
+        uses = [u for u in self._conn_uses(free_player=free_player) if u.kind != "multiview"]
+        v = self._conn_verdict(uses, adding=len(cells))
+        if v is None:
+            return set()
+        return set(cells) if self._conn_ask(v, "conn_what_mv_set", n=len(cells)) else None
 
     def _conn_ok_cast(self, url: str = "", source_id: str = "") -> bool:
         """*url* cast to a TV: the player hands its stream over (it stops

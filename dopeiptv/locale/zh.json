@@ -1930,6 +1930,7 @@
   "conn_times": "{what} ×{n}",
   "conn_anyway": "仍然继续",
   "conn_what_multiview": "在多画面中播放它会再打开一个到服务商的连接。",
+  "conn_what_mv_set": "打开此组合会在多画面中播放 {n} 个频道，每个频道各用一个到提供商的连接。",
   "nerd_card_dns": "自定义 DNS",
   "nerd_dns_intro": "通过 HTTPS 解析你的来源的域名（DNS over HTTPS）：你网络的 DNS（通常是运营商的）永远看不到它们。",
   "nerd_dns": "DNS over HTTPS",

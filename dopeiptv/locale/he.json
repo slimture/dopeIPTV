@@ -1930,6 +1930,7 @@
   "conn_times": "{what} ×{n}",
   "conn_anyway": "להמשיך בכל זאת",
   "conn_what_multiview": "ניגון בתצוגה מרובה פותח חיבור נוסף אל הספק שלכם.",
+  "conn_what_mv_set": "פתיחת הערכה הזו מנגנת {n} ערוצים בתצוגה מרובה, כל אחד בחיבור משלו לספק שלך.",
   "nerd_card_dns": "DNS משלך",
   "nerd_dns_intro": "שמות המקורות שלך נבדקים דרך HTTPS (DNS over HTTPS): ה-DNS של הרשת שלך, לרוב של ספק האינטרנט, לא רואה אותם לעולם.",
   "nerd_dns": "DNS over HTTPS",

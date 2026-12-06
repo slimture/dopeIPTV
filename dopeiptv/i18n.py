@@ -2885,6 +2885,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "conn_times": {"en": "{what} ×{n}"},
     "conn_anyway": {"en": "Go ahead anyway"},
     "conn_what_multiview": {"en": "Playing this in multiview opens another connection to your provider."},
+    "conn_what_mv_set": {"en": "Opening this set plays {n} channels in multiview, each over a connection of its own to your provider."},
     "conn_k_cast": {"en": "cast to a TV"},
     "conn_what_cast": {"en": "Casting this opens another connection to your provider."},
     "conn_what_cast_buffer": {"en": "Keeping the rewind buffer recording while you cast uses one more connection to your provider, next to the cast's own."},

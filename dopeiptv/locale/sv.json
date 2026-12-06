@@ -1930,6 +1930,7 @@
   "conn_times": "{what} ×{n}",
   "conn_anyway": "Fortsätt ändå",
   "conn_what_multiview": "Att spela det här i multiview öppnar ytterligare en anslutning till din leverantör.",
+  "conn_what_mv_set": "Att öppna den här uppsättningen spelar {n} kanaler i multiview, var och en över en egen anslutning till din leverantör.",
   "nerd_card_dns": "Egen DNS",
   "nerd_dns_intro": "Dina källors namn slås upp över HTTPS (DNS over HTTPS): ditt nätverks DNS, ofta internetleverantörens, ser dem aldrig.",
   "nerd_dns": "DNS over HTTPS",

@@ -200,3 +200,44 @@ def test_the_window_lays_out_a_big_place_and_takes_a_cell_to_it():
     out = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT, env=env,
                          capture_output=True, text=True, timeout=180)
     assert "LAYOUT_OK" in out.stdout, out.stdout + out.stderr[-3000:]
+
+
+def test_a_set_over_the_limit_asks_once_for_the_whole_set(monkeypatch):
+    # One question for the set, naming how many it opens - not one per cell;
+    # Cancel opens nothing and leaves the grid there is.
+    from dopeiptv.core import connections
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui import mw_connections as mc
+    rows = [{"stream_id": n, "name": f"Ch{n}"} for n in (1, 2, 3)]
+    o, toasts, opened, added = _owner(monkeypatch, None, rows)
+    o.settings[ml.SETS_KEY] = ml.dump_sets([{"name": "Trio", "layout": "4", "cells": [
+        {"source": "s1", "stream": str(n), "name": f"Ch{n}"} for n in (1, 2, 3)]}])
+    asked, answer, verdicts = [], [False], []
+    over = connections.Verdict(limit=1, own=1, after=4, kinds=("recording",))
+    state = {"over": True}
+
+    def verdict(uses, adding=1, source=""):
+        verdicts.append((len(uses), adding))
+        return over if state["over"] else None
+
+    def ask(v, what, tuner=None, **values):
+        asked.append(tr(what, **values))
+        return answer[0]
+    o._conn_uses = lambda free_player=False, free_cell=None: [
+        connections.Use("multiview", "s1"), connections.Use("recording", "s1")]
+    o._conn_verdict, o._conn_ask = verdict, ask
+    o._conn_ok_set = mc._ConnectionsMixin._conn_ok_set.__get__(o)
+    o._mv_open_set("Trio")
+    assert asked == [tr("conn_what_mv_set", n=3)] and "3" in asked[0]
+    assert verdicts == [(1, 3)]                 # the grid there is gives way: not counted
+    assert opened == [] and added == []         # Cancel: nothing opened, nothing closed
+    answer[0] = True
+    o._mv_open_set("Trio")
+    assert len(asked) == 2 and opened == ["4"] and len(added) == 3
+    assert o._multiview_win.set_agreed == {0, 1, 2}
+    # Within the limit: no question, and no cell excused from its own.
+    state["over"] = False
+    o._mv_open_set("Trio")
+    assert len(asked) == 2 and o._multiview_win.set_agreed == set()
+    # One cell: its own question, as ever.
+    assert o._conn_ok_set([0]) == set()

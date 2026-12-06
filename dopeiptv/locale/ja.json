@@ -1930,6 +1930,7 @@
   "conn_times": "{what} ×{n}",
   "conn_anyway": "このまま続ける",
   "conn_what_multiview": "これをマルチビューで再生すると、プロバイダーへの接続がもう 1 つ開きます。",
+  "conn_what_mv_set": "このセットを開くと、マルチビューで {n} チャンネルを再生します。それぞれがプロバイダーへの個別の接続を使います。",
   "nerd_card_dns": "独自の DNS",
   "nerd_dns_intro": "ソースの名前を HTTPS 経由で引きます（DNS over HTTPS）。ネットワークの DNS（多くはプロバイダーのもの）には一切見えません。",
   "nerd_dns": "DNS over HTTPS",

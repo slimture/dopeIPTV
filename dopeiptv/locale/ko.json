@@ -1930,6 +1930,7 @@
   "conn_times": "{what} ×{n}",
   "conn_anyway": "그래도 계속",
   "conn_what_multiview": "이것을 멀티뷰에서 재생하면 제공자와의 연결이 하나 더 열립니다.",
+  "conn_what_mv_set": "이 세트를 열면 멀티뷰에서 채널 {n}개를 재생하며, 각각 공급자에 대한 별도의 연결을 사용합니다.",
   "nerd_card_dns": "자체 DNS",
   "nerd_dns_intro": "소스의 이름을 HTTPS로 조회합니다(DNS over HTTPS). 네트워크의 DNS(대개 인터넷 사업자의 것)는 이를 볼 수 없습니다.",
   "nerd_dns": "DNS over HTTPS",

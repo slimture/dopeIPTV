@@ -21,7 +21,9 @@ set…" keeps the layout and each cell's channel by its source and stream id
 - never while watching privately -, a set's name opens the grid in its
 layout with those channels again, looked up among what the lists show
 (hidden, locked, a kids profile's); a cell of another source than the one
-in use is left out and said. The sets are a profile's own setting
+in use is left out and said; over the account's connection limit, or
+with none known, it asks once for the whole set (``_conn_ok_set``), not once
+per cell. The sets are a profile's own setting
 (``mv_layout.SETS_KEY``), synced as the other multiview settings are.
 
 Heads-up for the user: each cell is a separate stream = a separate connection
@@ -507,10 +509,17 @@ class _MultiviewMixin:
             if not hits:
                 self._show_toast(tr("mv_set_none_found"), 4000)
                 return
+            # Over the account's limit, or with none known: asked once for
+            # the whole set, before the grid there is gives way to it.
+            ok_set = getattr(self, "_conn_ok_set", None)
+            agreed = ok_set(sorted(hits)) if callable(ok_set) else set()
+            if agreed is None:
+                return
             if self._multiview_win is not None:
                 self._close_multiview()
             win = self._ensure_multiview_window(st["layout"])
             win.from_set = True
+            win.set_agreed = agreed
             for i, it in sorted(hits.items()):
                 self._add_channel_to_multiview(it, cell=i)
 

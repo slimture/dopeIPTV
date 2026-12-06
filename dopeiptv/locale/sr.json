@@ -1930,6 +1930,7 @@
   "conn_times": "{what} ×{n}",
   "conn_anyway": "Ipak nastavi",
   "conn_what_multiview": "Puštanje ovoga u višestrukom prikazu otvara još jednu vezu ka tvom provajderu.",
+  "conn_what_mv_set": "Otvaranje ovog skupa pušta {n} kanala u multiviewu, svaki preko sopstvene veze sa vašim provajderom.",
   "nerd_card_dns": "Sopstveni DNS",
   "nerd_dns_intro": "Imena tvojih izvora traže se preko HTTPS-a (DNS over HTTPS): DNS tvoje mreže, često tvog internet provajdera, nikad ih ne vidi.",
   "nerd_dns": "DNS over HTTPS",

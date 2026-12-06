@@ -1930,6 +1930,7 @@
   "conn_times": "{what} ×{n}",
   "conn_anyway": "Tetap lanjutkan",
   "conn_what_multiview": "Memutar ini di tampilan ganda membuka satu koneksi lagi ke penyediamu.",
+  "conn_what_mv_set": "Membuka set ini memutar {n} saluran di multiview, masing-masing melalui koneksi sendiri ke penyedia Anda.",
   "nerd_card_dns": "DNS sendiri",
   "nerd_dns_intro": "Nama sumbermu dicari lewat HTTPS (DNS over HTTPS): DNS jaringanmu, sering milik penyedia internet, tidak pernah melihatnya.",
   "nerd_dns": "DNS over HTTPS",

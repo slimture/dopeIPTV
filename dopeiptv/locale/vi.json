@@ -1930,6 +1930,7 @@
   "conn_times": "{what} ×{n}",
   "conn_anyway": "Vẫn tiếp tục",
   "conn_what_multiview": "Phát nội dung này trong xem đa kênh sẽ mở thêm một kết nối tới nhà cung cấp.",
+  "conn_what_mv_set": "Mở bộ này sẽ phát {n} kênh trong multiview, mỗi kênh qua một kết nối riêng tới nhà cung cấp của bạn.",
   "nerd_card_dns": "DNS riêng",
   "nerd_dns_intro": "Tên của các nguồn được tra qua HTTPS (DNS over HTTPS): DNS của mạng bạn, thường là của nhà mạng, không bao giờ thấy chúng.",
   "nerd_dns": "DNS over HTTPS",

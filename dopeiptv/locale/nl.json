@@ -1930,6 +1930,7 @@
   "conn_times": "{what} ×{n}",
   "conn_anyway": "Toch doorgaan",
   "conn_what_multiview": "Dit in multiview afspelen opent nog een verbinding met je provider.",
+  "conn_what_mv_set": "Deze set openen speelt {n} zenders af in multiview, elk via een eigen verbinding met je provider.",
   "nerd_card_dns": "Eigen DNS",
   "nerd_dns_intro": "De namen van je bronnen worden via HTTPS opgezocht (DNS over HTTPS): de DNS van je netwerk, vaak die van je provider, ziet ze nooit.",
   "nerd_dns": "DNS over HTTPS",

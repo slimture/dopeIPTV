@@ -434,3 +434,27 @@ def test_a_stream_found_on_the_next_address_starts_again():
     assert w.retried == 1                           # another channel since
     w._mirror_found(None)
     assert w.retried == 1
+
+
+def test_a_saved_set_over_the_limit_is_asked_about_once_for_all_its_cells():
+    # mw_multiview._mv_open_set: one question naming how many cells, the
+    # grid there is counted as closed; then no cell of it asks again - once
+    # each - while any other cell still does.
+    url = "http://h.example.com/live/u/p/%d.ts"
+    w = _window(limit=2, cells=[_Cell(url % 8, "pl1"), _Cell(url % 9, "pl1"), _Cell(), _Cell()])
+    w.answer = 1                                   # Cancel
+    assert w._conn_ok_set([0, 1, 2]) is None
+    assert len(w.asked) == 1 and tr("conn_what_mv_set", n=3) in w.asked[0]
+    assert tr("conn_count_own", own=0, max=2) in w.asked[0]     # the old grid gives way
+    w.answer = 0                                   # Go ahead anyway
+    agreed = w._conn_ok_set([0, 1, 2])
+    assert agreed == {0, 1, 2} and len(w.asked) == 2
+    assert w._conn_ok_set([0, 1]) == set() and len(w.asked) == 2   # within the limit
+    assert w._conn_ok_set([0]) == set()                            # one cell: its own question
+    w._multiview_win.set_agreed = agreed
+    w.answer = 1
+    assert w._conn_ok_multiview(2, url % 3) and len(w.asked) == 2  # agreed with the set
+    assert agreed == {0, 1}
+    assert not w._conn_ok_multiview(2, url % 4)                    # again: asked as ever
+    assert len(w.asked) == 3 and tr("conn_what_multiview") in w.asked[2]
+    assert not w._conn_ok_multiview(3, url % 5) and len(w.asked) == 4

@@ -1930,6 +1930,7 @@
   "conn_times": "{what} ×{n}",
   "conn_anyway": "Endelea hata hivyo",
   "conn_what_multiview": "Kucheza hiki kwenye mtazamo wa wingi kunafungua muunganisho mmoja zaidi kwa mtoa huduma wako.",
+  "conn_what_mv_set": "Kufungua seti hii hucheza chaneli {n} katika multiview, kila moja kupitia muunganisho wake kwa mtoa huduma wako.",
   "nerd_card_dns": "DNS yako mwenyewe",
   "nerd_dns_intro": "Majina ya vyanzo vyako hutafutwa kupitia HTTPS (DNS over HTTPS): DNS ya mtandao wako, mara nyingi ya mtoa huduma wa intaneti, haiyaoni kamwe.",
   "nerd_dns": "DNS over HTTPS",

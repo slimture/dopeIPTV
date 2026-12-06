@@ -1930,6 +1930,7 @@
   "conn_times": "{what} ×{n}",
   "conn_anyway": "Procedi comunque",
   "conn_what_multiview": "Riprodurlo nel multiview apre un'altra connessione con il tuo provider.",
+  "conn_what_mv_set": "Aprire questo set riproduce {n} canali in multiview, ciascuno con una propria connessione al tuo provider.",
   "nerd_card_dns": "DNS personale",
   "nerd_dns_intro": "I nomi delle tue sorgenti vengono risolti via HTTPS (DNS over HTTPS): il DNS della tua rete, spesso del tuo provider, non li vede mai.",
   "nerd_dns": "DNS over HTTPS",
