@@ -168,3 +168,19 @@ def test_the_settings_page_turns_them_on():
     for bad in ({"metrics": "yes"}, {"xtream": 1}):
         with pytest.raises(ValueError):
             hs.changes_from_page(bad, [])
+
+
+def test_scrapes_share_a_small_budget_on_both_ports(served):  # noqa: F811
+    home, api, _host, _s = served
+    home.config.metrics = True
+    token, _d = _token(api)
+    auth = {"Authorization": f"Bearer {token}"}
+    assert sm.rate_of(home) is sm.rate_of(home), "one budget for the server"
+    home._metrics_rate = home_gate.RateLimiter(rate=0.001, burst=2)
+    assert [_plain(home, headers=auth)[0] for _ in range(2)] == [200, 200]
+    status, h, _t = _plain(home, headers=auth)
+    assert status == 429 and h["Retry-After"] == "5"
+    status, _h, err = _api(api, token)
+    assert status == 429 and '"too_many"' in err, "the API's port draws on the same"
+    status, _h, _t = _plain(home, headers={"Authorization": f"Bearer {sd.new_token()}"})
+    assert status == 429, "over the budget before any token is looked at"

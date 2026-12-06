@@ -227,6 +227,16 @@ def test_xmltv_php_is_the_guide_under_the_lineup_s_numbers(xt):
     assert b"Secret" not in body
 
 
+def test_head_on_xmltv_php_says_what_it_is_and_sends_no_guide(xt):
+    home, api, _s, _p, tmp = xt
+    user, password, _d = _login(api)
+    (tmp / "epg_p1.xml").write_text('<?xml version="1.0"?><tv></tv>')
+    status, h, body = _get(home, f"/xmltv.php?username={user}&password={password}",
+                           method="HEAD")
+    assert status == 200 and h["Content-Type"].startswith("application/xml") and body == b""
+    assert _get(home, f"/xmltv.php?username={user}&password=x", method="HEAD")[0] == 401
+
+
 def test_the_short_guide_comes_from_the_guide_s_texts_on_disk(xt):
     home, api, _s, _p, tmp = xt
     login = _login(api)[:2]
@@ -443,6 +453,13 @@ def test_the_server_s_page_lists_makes_and_revokes_logins(xt):
     assert "made" not in page(), "a secret only in the answer that made it"
     got = page({"revoke": made["device"]["id"]})
     assert [d["name"] for d in got["logins"]] == ["Grafana"]
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{home.port}/api/logins", headers=head,
+        data=json.dumps({"kind": "xtream", "kids": True, "profile": "nobody"}).encode())
+    with pytest.raises(urllib.error.HTTPError) as e:
+        OPENER.open(req, timeout=10)
+    assert e.value.code == 400 and "kids profiles" in json.loads(e.value.read())["error"], \
+        "the page shows what the server refused, in its words"
     paired, did = _pair(api, "watch")
     req = urllib.request.Request(f"http://127.0.0.1:{home.port}/api/logins",
                                  data=json.dumps({"revoke": did}).encode(), headers=head)

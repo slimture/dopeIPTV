@@ -426,6 +426,9 @@ def _serve(handler: Any, server: Any, path: str, method: str, raw_query: str, wh
             raise Refused(400, "type is m3u or m3u_plus")
         handler._send(200, _m3u(handler, out, login).encode("utf-8"),
                       "audio/x-mpegurl; charset=utf-8")
+    elif method == "HEAD":
+        # What it would answer, without the guide read for it.
+        handler._chunks("application/xml; charset=utf-8", iter(()))
     else:
         _guide(handler, server, out, login)
 

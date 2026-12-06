@@ -18,7 +18,10 @@ On 3675 the token is taken from ``Authorization: Bearer`` alone, as on the
 API (a query is kept in proxies' and servers' logs) - it crosses the home
 network in the clear there, and opens nothing but these counts (``serve``:
 home addresses only, a Host of the home, no web page, a wrong token counted
-towards the address's lock-out, never this computer's). The counter of
+towards the address's lock-out, never this computer's). Each address may
+ask them METRICS_RATE times a second (METRICS_BURST at once), every address
+together METRICS_TOTAL_RATE, on both ports alike (``rate_of``: one budget
+per server) - Prometheus scrapes every few seconds at most. The counter of
 recordings that failed counts each job once (``Failed``), from the first
 scrape on.
 """
@@ -36,6 +39,11 @@ CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 LABEL_MAX = 64
 #: Failed jobs remembered, so each is counted once.
 FAILED_MAX = 4096
+#: Each address's scrapes (a second, and at once), and every address's.
+METRICS_RATE = 1.0
+METRICS_BURST = 10.0
+METRICS_TOTAL_RATE = 5.0
+METRICS_TOTAL_BURST = 30.0
 
 
 def label(value: Any) -> str:
@@ -70,6 +78,19 @@ class Failed:
 
 
 _FAILED_LOCK = threading.Lock()
+
+
+def rate_of(home: Any) -> home_gate.RateLimiter:
+    """The scrapes' budget of *home* (a HomeServer): one for both its ports,
+    made the first time it is asked."""
+    with _FAILED_LOCK:
+        got = getattr(home, "_metrics_rate", None)
+        if not isinstance(got, home_gate.RateLimiter):
+            got = home_gate.RateLimiter(rate=METRICS_RATE, burst=METRICS_BURST,
+                                        total_rate=METRICS_TOTAL_RATE,
+                                        total_burst=METRICS_TOTAL_BURST)
+            home._metrics_rate = got
+        return got
 
 
 def _failed_of(api: Any) -> Failed:
@@ -173,6 +194,9 @@ def serve(handler: Any, server: Any, method: str, who: str) -> None:
     if not home_gate.host_ok(handler.headers.get("Host")):
         server.refused_name(handler.headers.get("Host"))
         handler._text(403, "ask the server by this computer's address")
+        return
+    if not rate_of(server).allow(who):
+        handler._text(429, "asked too often - try again in a moment", {"Retry-After": "5"})
         return
     if api is None:
         handler._text(503, "the server's API is off - its tokens with it",

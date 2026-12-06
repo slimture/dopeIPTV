@@ -1131,7 +1131,9 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    add `dopeiptv_channels_streaming`, `dopeiptv_disk_total_bytes`,
    `dopeiptv_xtream_logins`, `dopeiptv_metrics_tokens` and
    `dopeiptv_event_streams`, and `dopeiptv_build_info` has a `kind`;
-   `dopeiptv_recordings_scheduled` counts the held ones too; the metrics
+   `dopeiptv_recordings_scheduled` counts the held ones too; the scrapes
+   have a budget of their own, one a second per address and five in all,
+   shared by both ports; the metrics
    and the Xtream output answer 503 while the API is off (`--no-api`, an
    Intel Mac): their credentials are its devices.
 7. **The Xtream output**, live channels.

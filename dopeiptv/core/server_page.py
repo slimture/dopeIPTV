@@ -19,7 +19,8 @@ connection settings from sync wait for a person (``api/status``'
 (``dopeiptv --sync-review``) - the answer is given on the terminal too;
 and the logins for players and Prometheus (services/server_xtream.py,
 services/server_metrics.py: ``api/logins``) - listed by name and kind, one
-made and its secret shown in that answer alone, one revoked after asking -
+made and its secret shown in that answer alone, one revoked after asking,
+what the server refused said in its own words (plain text) -
 with the two switches that turn the Xtream output and ``/metrics`` on.
 
 HTML, CSS and JavaScript in one answer, nothing from anywhere else (a home
@@ -280,7 +281,13 @@ async function api(path, body) {
   }
   const r = await fetch(path, opts);
   if (r.status === 401 && !token) { session = ""; keepSession(""); ask(); }
-  if (!r.ok) throw new Error(String(r.status));
+  if (!r.ok) {
+    // What the server says it refused, for the places that show it (words).
+    const e = new Error(String(r.status));
+    try { const j = await r.json(); if (j && typeof j.error === "string") e.words = j.error; }
+    catch (x) {}
+    throw e;
+  }
   return r.json();
 }
 
@@ -553,7 +560,7 @@ function showLogins(st) {
     b.addEventListener("click", async () => {
       if (!confirm(fill(W.srv_login_revoke_ask, {name: d.name}))) return;
       try { $("loginMade").hidden = true; showLogins(await api("api/logins", {revoke: d.id})); }
-      catch (e) { banner(W.srv_offline); }
+      catch (e) { banner(e.words || W.srv_offline); }
     });
     r.append(w, b);
     box.appendChild(r);
@@ -584,8 +591,8 @@ async function loginNew() {
   const kind = $("loginKind").value, kids = kind === "xtream" && $("loginKids").checked;
   const body = {kind: kind, name: $("loginName").value, kids: kids};
   if (kids) body.profile = $("loginProfile").value;
-  try { showLogins(await api("api/logins", body)); $("loginName").value = ""; }
-  catch (e) { banner(W.srv_offline); }
+  try { banner(""); showLogins(await api("api/logins", body)); $("loginName").value = ""; }
+  catch (e) { banner(e.words || W.srv_offline); }
 }
 
 let pollTimer = null;

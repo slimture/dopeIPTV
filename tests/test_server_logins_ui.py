@@ -28,6 +28,8 @@ def test_the_page_has_its_logins_section_in_plain_words():
                  'id="cLoginMade"', 'id="xtream"', 'id="metrics"', 'api("api/logins"'):
         assert part in text, part
     assert "innerHTML" not in text and "script-src 'sha256-" in csp
+    assert text.count("banner(e.words || W.srv_offline)") == 2, \
+        "a refused login said in the server's words, not as the server being away"
     assert "connect-src 'self'" in csp
 
 

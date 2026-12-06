@@ -952,7 +952,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         if path == "/metrics":
             # Prometheus with a metrics token (section 11.3), on this port
             # as on 3675's plain http (services/server_metrics.py).
-            self._metrics(method, self._device(token, who) if token else None)
+            self._metrics(method, token, who)
             return
         if len(path) > PATH_MAX or not path.startswith(PREFIX):
             raise ApiError(404, "not_found", "no such thing")
@@ -1000,14 +1000,19 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
                             api.home.mark, {k: v for k, v in SAFE_HEADERS.items()
                                             if k != "Content-Security-Policy"})
 
-    def _metrics(self, method: str, dev: sd.Device | None) -> None:
+    def _metrics(self, method: str, token: str, who: str) -> None:
         """``GET /metrics``: Prometheus' text, with a metrics token alone -
-        off unless server mode's ``nerd_server_metrics`` is on."""
+        off unless server mode's ``nerd_server_metrics`` is on; within the
+        scrapes' budget both ports share (server_metrics.rate_of)."""
         from . import server_metrics
         self._only(method, "GET", "HEAD")
         api = self.api
         if not getattr(getattr(api.home, "config", None), "metrics", False):
             raise ApiError(404, "not_found", "the metrics are off (the server's page)")
+        if not server_metrics.rate_of(api.home).allow(who):
+            raise ApiError(429, "too_many", "asked too often - try again in a moment",
+                           {"Retry-After": "5"})
+        dev = self._device(token, who) if token else None
         if dev is None:
             raise ApiError(401, "unauthorized", "a metrics token is needed",
                            {"WWW-Authenticate": 'Bearer realm="dopeIPTV"'})
