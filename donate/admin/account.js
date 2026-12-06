@@ -3,7 +3,10 @@
  * removing one), and signing out here or everywhere. /admin/account and
  * /admin/account/* in donate.py, admin_auth.py behind them. Before the new
  * sign-in has its first admin (still on nginx's password) it offers only
- * that: an invite for yourself. An external file for the CSP.
+ * that: an invite for yourself. Inviting, adding a passkey, removing the
+ * password or an admin asks for the passkey or password again first (the
+ * service says so: {"confirm": true}), then goes on. An external file for
+ * the CSP.
  */
 (function () {
   "use strict";
@@ -14,8 +17,69 @@
   const when = (t) => (t ? date.format(new Date(t * 1000)) : "never");
   let acct = null;
 
-  function api(action, body) {
-    return P.post("/admin/account/" + action, body || {}).then((res) => { if (res && res.me) { acct = res; } return res; });
+  function api(action, body, again) {
+    return P.post("/admin/account/" + action, body || {})
+      .then((res) => { if (res && res.me) { acct = res; } return res; })
+      .catch((err) => {
+        if (again || !(err && err.body && err.body.confirm)) { throw err; }
+        return confirmIt().then(() => api(action, body, true));
+      });
+  }
+  // Confirming it is you: your passkey asked again, else your password (and
+  // your authenticator's code) - a copied cookie alone changes nothing here.
+  function confirmIt() {
+    return P.post("/admin/account/confirm-options").then((o) => {
+      const byPassword = () => {
+        if (!o.password) { throw new Error("Confirm with your passkey: this browser could not use it."); }
+        return askPassword(o.totp).then((v) => P.post("/admin/account/confirm", v));
+      };
+      if (o.passkey && P.supported()) {
+        return P.get(o.passkey).then((cred) => P.post("/admin/account/confirm", { credential: cred }),
+          (err) => (o.password ? byPassword() : Promise.reject(err)));
+      }
+      return byPassword();
+    });
+  }
+  function askPassword(withCode) {
+    return new Promise((resolve, reject) => {
+      const dlg = mk("dialog", "confirm-dialog");
+      const form = mk("form", "acct-form");
+      form.method = "dialog";
+      form.append(mk("h2", "", "Confirm it is you"),
+        mk("p", "muted", "Changing who can sign in asks for your password again."));
+      const pw = input("password", "current-password", { required: true });
+      form.append(field("Password", pw));
+      const code = input("text", "one-time-code", { inputMode: "numeric", pattern: "[0-9 ]{6,7}", required: true });
+      if (withCode) { form.append(field("Code from your authenticator app", code)); }
+      const acts = mk("div", "a-acts");
+      const ok = mk("button", "btn-primary", "Confirm");
+      ok.type = "submit";
+      const cancel = mk("button", "btn", "Cancel");
+      cancel.type = "button";
+      acts.append(cancel, ok);
+      form.append(acts);
+      dlg.append(form);
+      document.body.append(dlg);
+      let done = false;
+      const end = (value) => {
+        if (done) { return; }
+        done = true;
+        dlg.remove();
+        if (value) { resolve(value); } else { reject(new Error("Not confirmed - nothing was changed.")); }
+      };
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const v = { password: pw.value, code: withCode ? code.value : "" };
+        pw.value = "";
+        code.value = "";
+        dlg.close();
+        end(v);
+      });
+      cancel.addEventListener("click", () => { dlg.close(); end(null); });
+      dlg.addEventListener("close", () => end(null));
+      dlg.showModal();
+      pw.focus();
+    });
   }
   function button(text, cls, onClick) {
     const b = mk("button", cls || "btn", text);

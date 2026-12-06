@@ -11,6 +11,13 @@ the server - a copy of the cookie made before is worth nothing after - and
 removed and invited again under the same name starts afresh: no cookie
 from before fits.
 
+A cookie is not enough to change who can sign in: inviting an admin,
+adding a passkey (and asking for its options), removing the password or
+removing an admin asks for the passkey or the password (and code) again,
+and holds CONFIRM_SECS for that session alone (confirm_options,
+confirm_passkey, confirm_password, confirmed) - a copied cookie cannot add
+a way in of its own, and "sign out everywhere" then ends it for good.
+
 Kept in <STATS_DIR>/admin-users.json (mode 600): password hashes (scrypt),
 the passkeys' public keys, authenticator secrets, invites as hashes of their
 tokens. Nothing of it leaves the server. Passkeys are checked here (CBOR and
@@ -34,6 +41,9 @@ from urllib.parse import quote, urlsplit
 
 SESSION_SECS = 400 * 86400
 INVITE_SECS = 7 * 86400
+#: How long a session's confirmation (the passkey or password asked again)
+#: holds for the changes that ask for one.
+CONFIRM_SECS = 300
 CHALLENGE_SECS = 300
 MIN_PASSWORD = 10
 FAIL_WINDOW = 15 * 60
@@ -61,6 +71,7 @@ _CFG: dict = {"path": "", "origin": "", "key": b""}
 _challenges: dict = {}        # challenge -> (until, purpose, subject)
 _tickets: dict = {}           # second-step ticket -> (until, user)
 _pending_totp: dict = {}      # user -> (until, secret)
+_confirmed: dict = {}         # a session's key (_ended_key) -> until
 _fails: dict = {}             # address or user -> [times]
 _SEEN: dict = {"stamp": None, "data": None}     # the admins as last read, for the checks every request makes
 
@@ -566,6 +577,8 @@ def forget(now: float | None = None) -> None:
         for store in (_challenges, _tickets, _pending_totp):
             for k in [k for k, v in store.items() if v[0] < now]:
                 del store[k]
+        for k in [k for k, until in _confirmed.items() if until < now]:
+            del _confirmed[k]
 
 
 def blocked(*keys: str) -> bool:
@@ -740,6 +753,97 @@ def login_code(ticket: str, code: str, addr: str, known: str = "") -> str:
         _save(data)
         _tickets.pop(str(ticket), None)
     return user
+
+
+# -- confirming it is you, before a change to who can sign in -------------------------
+def confirm_options(user: str) -> dict:
+    """How *user* can confirm it is them: a passkey challenge for their own
+    passkeys (None without one), and whether a password - and a code with
+    it - can do instead."""
+    rec = _users().get(user)
+    if not rec:
+        raise AuthError("unknown admin")
+    keys = rec.get("passkeys") or []
+    passkey = {"challenge": _challenge("confirm", user), "rpId": rp_id(), "userVerification": "preferred",
+               "timeout": 120000, "allowCredentials": [{"type": "public-key", "id": p["id"]} for p in keys]}
+    return {"passkey": passkey if keys else None, "password": bool(rec.get("password")),
+            "totp": bool(rec.get("totp"))}
+
+
+def confirm_passkey(user: str, cred: dict, addr: str) -> None:
+    """*user*'s own passkey, asked again; AuthError unless it proves them.
+    A failure counts as a failed sign-in does; held back by the address's
+    failures alone, as a passkey sign-in is (a passkey is not guessed)."""
+    _guard(addr)
+    try:
+        resp = cred.get("response") if isinstance(cred, dict) else None
+        if not isinstance(resp, dict):
+            raise AuthError("No passkey came back.")
+        client = _client(resp.get("clientDataJSON", ""), "webauthn.get", "confirm", user)
+        raw_ad = unb64u(resp.get("authenticatorData", ""))
+        ad = _read_passkey(lambda: auth_data(raw_ad))
+        _rp_ok(ad)
+        cid = str(cred.get("rawId") or cred.get("id") or "")
+        with _LOCK:
+            data = _load()
+            rec = data["users"].get(user) or {}
+            pk = next((p for p in rec.get("passkeys", []) if p["id"] == cid), None)
+            if pk is None:
+                raise AuthError("That passkey is not one of yours.")
+            if not verify(pk["key"], unb64u(resp.get("signature", "")), raw_ad + hashlib.sha256(client).digest()):
+                raise AuthError("The passkey's signature did not match.")
+            if (ad["count"] or pk.get("count")) and ad["count"] <= pk.get("count", 0):
+                raise AuthError("This passkey looks copied; it was refused.")
+            pk["count"], pk["used"] = ad["count"], _now()
+            _save(data)
+    except AuthError:
+        _failed(_at(addr), "u:" + user)
+        raise
+
+
+def confirm_password(user: str, password: str, code: str, addr: str) -> None:
+    """*user*'s password asked again, and their authenticator's code when
+    they have one; AuthError unless both fit. A failure counts as a failed
+    sign-in does."""
+    _guard(addr, user)
+    rec = _load()["users"].get(user) or {}
+    stored = rec.get("password") or ""
+    if not stored or not check_password(str(password or ""), stored):
+        _failed(_at(addr), "u:" + user)
+        raise AuthError("That password is not right.", f"wrong password for {user} (confirming)")
+    if rec.get("totp"):
+        with _LOCK:
+            data = _load()
+            totp = (data["users"].get(user) or {}).get("totp") or {}
+            step = totp_match(totp.get("secret", ""), code, int(totp.get("last", 0))) if totp else None
+            if step is None:
+                _failed(_at(addr), "u:" + user)
+                raise AuthError("That code is not right. Codes change every 30 seconds.",
+                                f"wrong code for {user} (confirming)")
+            totp["last"] = step
+            _save(data)
+
+
+def _session_key_of(value: str) -> str:
+    got = _read_cookie(value)
+    return _ended_key(got[3], value) if got else ""
+
+
+def mark_confirmed(value: str) -> None:
+    """The session *value* names has confirmed it is its admin: for
+    CONFIRM_SECS, that session alone."""
+    key = _session_key_of(value)
+    if key:
+        with _LOCK:
+            _confirmed[key] = _now() + CONFIRM_SECS
+
+
+def confirmed(value: str) -> bool:
+    """Whether the session *value* names confirmed it is its admin within
+    CONFIRM_SECS."""
+    key = _session_key_of(value)
+    with _LOCK:
+        return bool(key) and _confirmed.get(key, 0) >= _now()
 
 
 # -- invites -------------------------------------------------------------------------

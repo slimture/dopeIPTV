@@ -648,8 +648,24 @@ def create_session(amount: int, currency: str) -> tuple[int, dict]:
 # cookie (400 days, renewed by every visit). Deleting the key signs every
 # browser out. Until admin_auth has its first admin, nginx's old password
 # prompt and its cookie still let the owner in - to make that first invite.
-SESSION_COOKIE = "iptv_admin"
+#: __Host-: set only over https by this host itself, for the whole site and
+#: no subdomain - nothing else can put a cookie of this name in front of a
+#: browser's own. HttpOnly, so the site's pages (and Stripe.js on them)
+#: cannot read it. Until December 2026 it was iptv_admin, for /admin/: that
+#: one is taken away where it comes, and its browser signs in once more.
+SESSION_COOKIE = "__Host-iptv_admin"
+OLD_SESSION_COOKIE = "iptv_admin"
 SESSION_SECS = 400 * 86400
+#: The admin page's own policy, sent with each of its answers beside the
+#: site's (both hold): nothing from anywhere but this site - the site's
+#: policy lets the tip dialog load Stripe, the admin page has no use for it.
+ADMIN_CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+             "connect-src 'self'; frame-src 'none'; font-src 'self'; object-src 'none'; "
+             "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+#: The changes to who can sign in that ask for the passkey or password again
+#: first (admin_auth: confirm_*), and how the page is told to ask.
+CONFIRM_FIRST = ("invite", "passkey-options", "passkey-add", "password-remove", "remove")
+CONFIRM_ASK = {"error": "Confirm it is you first.", "confirm": True}
 #: Tells the site's own pages that this browser is the owner's, so that only
 #: its pages ask /admin/news. No secret; the answer is the session's to give.
 HINT_COOKIE = "iptv_admin_hint"
@@ -1066,6 +1082,15 @@ def waitlist_notice(picked: list, total: int | None) -> bool:
                   lambda n: (f"{n} more on the waiting list", "The Apple app's test"))
 
 
+def admin_notice(title: str, body: str) -> None:
+    """A change to who can sign in - an invite made or taken up, a passkey
+    added - to every device that turned notifications on, at once: an
+    admin who did not make it learns of it. Never a token or a password,
+    and nothing in the service's log."""
+    if push_ready():
+        threading.Thread(target=push, args=(title, body, "/admin/#account", "account"), daemon=True).start()
+
+
 def _watch_donations() -> None:
     """Every minute and a half: any payment newer than the newest already
     told - a tip, monthly support - goes to the devices. The first look only
@@ -1207,6 +1232,13 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:  # noqa: BLE001 - nobody there to tell
                     pass
 
+    def end_headers(self) -> None:
+        # Every answer under /admin/ - the page, its scripts, its data, the
+        # sign-in - with the admin page's own policy (ADMIN_CSP).
+        if str(getattr(self, "path", "")).split("?", 1)[0].startswith("/admin"):
+            self.send_header("Content-Security-Policy", ADMIN_CSP)
+        super().end_headers()
+
     def _send(self, status: int, body: dict) -> None:
         data = json.dumps(body).encode()
         self.send_response(status)
@@ -1277,11 +1309,20 @@ class Handler(BaseHTTPRequestHandler):
             # opening the page is a visit from elsewhere, and a Strict cookie
             # stayed home - signed out, again and again.
             self.send_header("Set-Cookie", f"{SESSION_COOKIE}={session}; Max-Age={SESSION_SECS}; "
-                                           "Path=/admin/; Secure; HttpOnly; SameSite=Lax")
+                                           "Path=/; Secure; HttpOnly; SameSite=Lax")
+            self._drop_old_session()
             # Readable by the site's own pages, so only this browser's pages
             # ask /admin/news; it proves nothing (the session does).
             self.send_header("Set-Cookie", f"{HINT_COOKIE}=1; Max-Age={SESSION_SECS}; Path=/; "
                                            "Secure; SameSite=Lax")
+
+    def _drop_old_session(self) -> None:
+        """The session cookie of before December 2026 (OLD_SESSION_COOKIE,
+        for /admin/), taken away where a browser still sends it."""
+        if any(p.strip().partition("=")[0] == OLD_SESSION_COOKIE
+               for p in (self.headers.get("Cookie") or "").split(";")[:40]):
+            self.send_header("Set-Cookie", f"{OLD_SESSION_COOKIE}=; Max-Age=0; Path=/admin/; Secure; HttpOnly; "
+                                           "SameSite=Lax")
 
     def _known(self) -> str:
         """This browser's mark of an earlier sign-in (KNOWN_COOKIE), or ""."""
@@ -1323,7 +1364,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Set-Cookie", f"{SESSION_COOKIE}=; Max-Age=0; Path=/admin/; Secure; HttpOnly; SameSite=Lax")
+        self.send_header("Set-Cookie", f"{SESSION_COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax")
+        self._drop_old_session()
         self.send_header("Set-Cookie", f"{HINT_COOKIE}=; Max-Age=0; Path=/; Secure; SameSite=Lax")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -1514,10 +1556,13 @@ class Handler(BaseHTTPRequestHandler):
             if action == "invite-options":
                 return self._send(200, auth.invite_passkey_options(token))
             if action == "invite-password":
-                return self._signed_in(auth.invite_password(token, str(data.get("password") or "")))
+                joined = auth.invite_password(token, str(data.get("password") or ""))
+                admin_notice("A new admin", f"{joined} took up their invite and can open the admin page")
+                return self._signed_in(joined)
             if action == "invite-passkey":
-                return self._signed_in(auth.invite_passkey(token, data.get("credential") or {},
-                                                           str(data.get("label") or "")))
+                joined = auth.invite_passkey(token, data.get("credential") or {}, str(data.get("label") or ""))
+                admin_notice("A new admin", f"{joined} took up their invite and can open the admin page")
+                return self._signed_in(joined)
             if not auth.has_users():
                 return self._send(409, {"error": "There is no admin in the new sign-in yet, so no name or "
                                                  "password works here. A browser still signed in makes "
@@ -1556,6 +1601,18 @@ class Handler(BaseHTTPRequestHandler):
                 token, until = auth.invite(user, str(data.get("user") or ""), str(data.get("name") or ""))
                 return self._send(200, {"link": f"{ORIGIN}/admin/login?invite={token}", "until": until,
                                         "legacy": True, "user": user, "invites": auth.account_invites()})
+            if action == "confirm-options":
+                return self._send(200, auth.confirm_options(user))
+            if action == "confirm":
+                if data.get("credential"):
+                    auth.confirm_passkey(user, data.get("credential") or {}, self._asker())
+                else:
+                    auth.confirm_password(user, str(data.get("password") or ""), str(data.get("code") or ""),
+                                          self._asker())
+                auth.mark_confirmed(self._session)
+                return self._send(200, auth.account(user))
+            if action in CONFIRM_FIRST and not auth.confirmed(self._session):
+                return self._send(403, CONFIRM_ASK)
             if action == "passkey-options":
                 return self._send(200, auth.passkey_options(user))
             if action == "totp-begin":
@@ -1565,6 +1622,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._signed_out()
             if action == "invite":
                 token, until = auth.invite(user, str(data.get("user") or ""), str(data.get("name") or ""))
+                admin_notice("An admin invite was made", f"{user} invited {str(data.get('user') or '')[:32]}")
                 return self._send(200, {"link": f"{ORIGIN}/admin/login?invite={token}", "until": until,
                                         **auth.account(user)})
             done = {
@@ -1581,6 +1639,8 @@ class Handler(BaseHTTPRequestHandler):
             if not done:
                 return self._send(404, {"error": "not found"})
             done()
+            if action == "passkey-add":
+                admin_notice("A passkey was added", f"{user} added a passkey ({str(data.get('label') or 'Passkey')[:40]})")
             return self._send(200, auth.account(user))
         except auth.AuthError as e:
             return self._send(400, {"error": str(e)})

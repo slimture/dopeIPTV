@@ -83,7 +83,12 @@
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}),
     }).then((r) => r.json().catch(() => ({})).then((j) => {
-      if (!r.ok) { const err = new Error(j.error || "The service answered " + r.status + "."); err.status = r.status; throw err; }
+      if (!r.ok) {
+        const err = new Error(j.error || "The service answered " + r.status + ".");
+        err.status = r.status;
+        err.body = j;
+        throw err;
+      }
       return j;
     }));
   }

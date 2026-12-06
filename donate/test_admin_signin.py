@@ -268,16 +268,25 @@ def test_what_cannot_be_read_is_answered_and_a_fault_is_said_without_its_words()
         # signing out ends it for every copy.
         status, _body, r = _call(srv, "POST", "/admin/auth/password", {"user": "pontus", "password": PASSWORD}, site)
         assert status == 200
-        cookie = [v.split(";")[0] for k, v in r.getheaders() if k == "Set-Cookie" and v.startswith("iptv_admin=")][0]
-        flags = [v for k, v in r.getheaders() if k == "Set-Cookie" and v.startswith("iptv_admin=")][0]
-        for flag in ("Secure", "HttpOnly", "SameSite=Lax", "Path=/admin/"):
-            assert flag in flags, flag
+        name = donate.SESSION_COOKIE + "="
+        cookie = [v.split(";")[0] for k, v in r.getheaders() if k == "Set-Cookie" and v.startswith(name)][0]
+        flags = [v for k, v in r.getheaders() if k == "Set-Cookie" and v.startswith(name)][0]
+        for flag in ("Secure", "HttpOnly", "SameSite=Lax", "Path=/;"):
+            assert flag in flags + ";", flag
+        assert name.startswith("__Host-") and "Domain" not in flags
         assert _call(srv, "GET", "/admin/account", headers={"Cookie": cookie})[0] == 200
         status, _page, r = _call(srv, "GET", "/admin/", headers={"Cookie": cookie})
-        renewed = [v.split(";")[0] for k, v in r.getheaders() if k == "Set-Cookie" and v.startswith("iptv_admin=")][0]
+        renewed = [v.split(";")[0] for k, v in r.getheaders() if k == "Set-Cookie" and v.startswith(name)][0]
         assert status == 200 and renewed.split(".")[-2] == cookie.split(".")[-2]
         # A cookie that names nobody, put before the browser's own, does not hide it.
-        assert _call(srv, "GET", "/admin/account", headers={"Cookie": f"iptv_admin=x.1.1.y; {cookie}"})[0] == 200
+        assert _call(srv, "GET", "/admin/account", headers={"Cookie": f"{name}x.1.1.y; {cookie}"})[0] == 200
+        # The cookie of before (iptv_admin, for /admin/) signs nobody in, and goes.
+        old = "iptv_admin=" + cookie.split("=", 1)[1]
+        assert _call(srv, "GET", "/admin/account", headers={"Cookie": old})[0] == 401
+        status, _body, r = _call(srv, "POST", "/admin/auth/password", {"user": "pontus", "password": PASSWORD},
+                                 {**site, "Cookie": old})
+        assert status == 200 and [v for k, v in r.getheaders() if k == "Set-Cookie" and v.startswith(
+            "iptv_admin=;") and "Max-Age=0" in v and "Path=/admin/" in v]
         assert _call(srv, "POST", "/admin/auth/signout", {}, {**site, "Cookie": renewed})[0] == 200
         for value in (cookie, renewed):
             assert _call(srv, "GET", "/admin/account", headers={"Cookie": value})[0] == 401
