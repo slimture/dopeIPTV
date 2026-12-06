@@ -36,10 +36,26 @@ sock = socket.socket()
 sock.bind(("127.0.0.1", 0))
 port = sock.getsockname()[1]
 sock.close()
-for k, v in (("nerd_enabled", "true"), ("nerd_server", "true"), ("nerd_server_port", str(port))):
+sock = socket.socket()
+sock.bind(("127.0.0.1", 0))
+api_port = sock.getsockname()[1]
+sock.close()
+for k, v in (("nerd_enabled", "true"), ("nerd_server", "true"), ("nerd_server_port", str(port)),
+             ("nerd_server_api_port", str(api_port))):
     s.setValue(k, v)
 st = w._server_apply()
 assert st["running"] and st["port"] == port, st
+# Its API beside it (decision 5): the same code, on while server mode is.
+api = w._home.api
+try:
+    import cryptography  # noqa: F401 - a machine without it runs no API
+    has_crypto = True
+except Exception:
+    has_crypto = False
+if has_crypto:
+    assert api is not None and api.running and api.port == api_port, api
+    local = os.path.join(api.folder, "local.json")
+    assert os.path.dirname(api.folder) == tmp and os.path.exists(local)
 if hooked:
     assert p.live_hook == w._server_live_hook
     assert p._dvr_pool is not None and p._dvr_pool is w._home_host.kept_pool
@@ -99,8 +115,11 @@ assert w._home is None and getattr(p, "live_hook", None) is None
 s.setValue("nerd_enabled", "true")
 w._server_apply()
 assert w._home is not None
+api = w._home.api
 w._server_stop(wait=True)
 assert getattr(p, "live_hook", None) is None
+if has_crypto:
+    assert not api.running and not os.path.exists(os.path.join(api.folder, "local.json"))
 print("OK")
 """
 
