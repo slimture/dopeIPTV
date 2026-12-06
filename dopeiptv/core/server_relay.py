@@ -40,7 +40,7 @@ from typing import Any
 
 from . import home_gate
 from .exclusive_bind import ExclusiveBindMixin, IdleTimeoutMixin
-from .log import log
+from .log import log, register_secrets
 
 #: Seconds without a connection before the relay ends.
 IDLE_S = 600.0
@@ -173,6 +173,7 @@ class Relay:
         self.paired = paired
         self.idle_s = idle_s
         self.key = secrets.token_urlsafe(24)
+        register_secrets(self.key)      # an address mpv logs never says it
         self._active = 0
         self._held = False
         self._last = time.monotonic()

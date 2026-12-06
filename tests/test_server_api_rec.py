@@ -366,6 +366,27 @@ def test_a_device_sees_only_what_is_on_its_own_lineup_and_admin_sees_all(rec, tm
     assert a.call("DELETE", f"/api/v1/rules/{anywhere['id']}")[0] == 204
 
 
+def test_a_channel_known_here_by_another_name_is_refused(rec):
+    _home, api, fake, _p = rec
+    record, _r = _pair(api, "record")
+    c = Client(api, record)
+    start = int(time.time()) + 3600
+    body = {"source": "p1", "stream": "1", "start": start, "stop": start + 600}
+    for name, code in (("One", 201), ("  one ", 201), ("", 201), ("Two", 409)):
+        status, _h, got = c.call("POST", "/api/v1/jobs", {**body, "channel_name": name})
+        assert status == code, (name, got)
+        if code == 409:
+            assert got["error"]["code"] == "conflict"
+            assert got["error"]["field"] == "channel_name"
+    assert c.call("POST", "/api/v1/jobs", {**body, "channel_name": 5})[0] == 422
+    assert len(fake.jobs) == 3
+    rule = {"source": "p1", "kind": "word", "text": "News"}
+    assert c.call("POST", "/api/v1/rules",
+                  {**rule, "channel": {"stream": "1", "name": "Two"}})[0] == 409
+    assert c.call("POST", "/api/v1/rules",
+                  {**rule, "channel": {"stream": "1", "name": "ONE"}})[0] == 201
+
+
 def test_jobs_and_rules_made_over_the_api_are_capped_with_the_window_s_own(rec, monkeypatch):
     from dopeiptv.core import series_rules
     assert (sr.JOBS_MAX, sr.RULES_MAX) == (500, 200)

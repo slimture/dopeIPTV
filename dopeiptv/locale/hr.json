@@ -3888,5 +3888,6 @@
   "hs_err_other": "Poslužitelj to nije prihvatio.",
   "hs_one_conn_title": "Druga veza s pružateljem",
   "hs_one_conn_one": "Poslužitelj snima vlastitom vezom s pružateljem. Ovaj račun dopušta jednu vezu, pa bi gledanje ovog izvora na ovom računalu dok poslužitelj snima bila druga - pružatelj je može odbiti ili prekinuti jednu od njih.",
-  "hs_one_conn_unknown": "Poslužitelj snima vlastitom vezom s pružateljem. Nije poznato koliko veza ovaj račun dopušta: ako je jedna, gledanje ovog izvora na ovom računalu dok poslužitelj snima bila bi druga - pružatelj je može odbiti ili prekinuti jednu od njih."
+  "hs_one_conn_unknown": "Poslužitelj snima vlastitom vezom s pružateljem. Nije poznato koliko veza ovaj račun dopušta: ako je jedna, gledanje ovog izvora na ovom računalu dok poslužitelj snima bila bi druga - pružatelj je može odbiti ili prekinuti jednu od njih.",
+  "hs_cast_refused": "Snimka kućnog poslužitelja reproducira se samo na ovom računalu: dolazi kroz vlastitu sigurnu vezu ovog računala, koju televizor ne može koristiti."
 }

@@ -3888,5 +3888,6 @@
   "hs_err_other": "Servern tog inte emot det.",
   "hs_one_conn_title": "En andra anslutning till leverantören",
   "hs_one_conn_one": "Servern spelar in med en egen anslutning till leverantören. Det här kontot tillåter en anslutning, så att titta på den här källan på den här datorn medan servern spelar in skulle vara en andra - leverantören kan neka den eller bryta en av dem.",
-  "hs_one_conn_unknown": "Servern spelar in med en egen anslutning till leverantören. Hur många anslutningar det här kontot tillåter är inte känt: är det en, skulle det vara en andra att titta på den här källan på den här datorn medan servern spelar in - leverantören kan neka den eller bryta en av dem."
+  "hs_one_conn_unknown": "Servern spelar in med en egen anslutning till leverantören. Hur många anslutningar det här kontot tillåter är inte känt: är det en, skulle det vara en andra att titta på den här källan på den här datorn medan servern spelar in - leverantören kan neka den eller bryta en av dem.",
+  "hs_cast_refused": "En inspelning på hemservern spelas bara på den här datorn: den kommer genom en säker länk som är den här datorns egen, och den kan en tv inte använda."
 }

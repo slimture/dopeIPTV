@@ -3888,5 +3888,6 @@
   "hs_err_other": "De server nam het niet aan.",
   "hs_one_conn_title": "Een tweede verbinding met de provider",
   "hs_one_conn_one": "De server neemt op met een eigen verbinding met de provider. Dit account staat één verbinding toe, dus deze bron op deze computer bekijken terwijl de server opneemt zou een tweede zijn - de provider kan die weigeren of een van beide verbreken.",
-  "hs_one_conn_unknown": "De server neemt op met een eigen verbinding met de provider. Hoeveel verbindingen dit account toestaat is niet bekend: is het er één, dan zou deze bron op deze computer bekijken terwijl de server opneemt een tweede zijn - de provider kan die weigeren of een van beide verbreken."
+  "hs_one_conn_unknown": "De server neemt op met een eigen verbinding met de provider. Hoeveel verbindingen dit account toestaat is niet bekend: is het er één, dan zou deze bron op deze computer bekijken terwijl de server opneemt een tweede zijn - de provider kan die weigeren of een van beide verbreken.",
+  "hs_cast_refused": "Een opname van de thuisserver speelt alleen op deze computer: ze komt via een eigen beveiligde verbinding van deze computer, die een tv niet kan gebruiken."
 }

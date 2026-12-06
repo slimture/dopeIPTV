@@ -106,6 +106,11 @@ class _CastMixin(_CastMomentMixin):
             return
         if self._cast_refused_row(it):
             return
+        # A recording of the home server plays through the loopback relay
+        # (mw_home_server): no TV can open that address.
+        srv = getattr(self, "_hs_cast_refused", None)
+        if callable(srv) and srv(it):
+            return
         row_kind = it.get("_kind")
         if row_kind:
             live = row_kind == "live"

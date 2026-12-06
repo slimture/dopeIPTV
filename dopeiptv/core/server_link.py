@@ -48,6 +48,7 @@ import json
 import re
 import socket
 import ssl
+import threading
 import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
@@ -76,6 +77,9 @@ STORED_MAX = 8 * 1024
 #: device's too); a recording's stream between two reads.
 TIMEOUT = 10.0
 PAIR_TIMEOUT = 60.0
+#: A request's whole time at most - connecting, TLS, the answer however it
+#: trickles in - is its timeout this many times over (``call``).
+DEADLINE_TIMES = 3
 STREAM_TIMEOUT = 30.0
 TEXT_MAX = 200
 #: Pages of a list read at most (each at most 500).
@@ -273,14 +277,24 @@ def _context() -> ssl.SSLContext:
     return ctx
 
 
-def _tls(sock: socket.socket, host: str, pin: bytes | None) -> tuple[ssl.SSLSocket, bytes]:
+def _tls(sock: socket.socket, host: str, pin: bytes | None,
+         keep: Any = None) -> tuple[ssl.SSLSocket, bytes]:
     """TLS on *sock*: (the connection, the pin of the key it shows). With
-    *pin*, a different key is refused before anything is sent."""
+    *pin*, a different key is refused before anything is sent. *keep* is
+    handed the TLS socket before its handshake (a deadline's way to it)."""
     from .server_identity import pin_of
     try:
-        tls = _context().wrap_socket(sock, server_hostname=None if _literal(host) else host)
+        tls = _context().wrap_socket(sock, server_hostname=None if _literal(host) else host,
+                                     do_handshake_on_connect=False)
     except (ssl.SSLError, OSError):
         sock.close()
+        raise LinkError(UNREACHABLE) from None
+    if keep is not None:
+        keep(tls)
+    try:
+        tls.do_handshake()
+    except (ssl.SSLError, OSError):
+        tls.close()
         raise LinkError(UNREACHABLE) from None
     try:
         der = tls.getpeercert(binary_form=True)
@@ -303,10 +317,39 @@ class _Conn(http.client.HTTPSConnection):
         super().__init__(host, port, timeout=timeout, context=_context())
         self._pin = pin
         self.seen = b""
+        self._live: socket.socket | None = None
+        self._cut = False
 
     def connect(self) -> None:
+        if self._cut:
+            raise LinkError(UNREACHABLE)
         sock = _connect(self.host, self.port, float(self.timeout or TIMEOUT))
-        self.sock, self.seen = _tls(sock, self.host, self._pin)
+        self._live = sock
+        if self._cut:
+            sock.close()
+            raise LinkError(UNREACHABLE)
+        self.sock, self.seen = _tls(sock, self.host, self._pin, self._keep)
+
+    def _keep(self, tls: ssl.SSLSocket) -> None:
+        self._live = tls
+        if self._cut:
+            self.cut()
+
+    @property
+    def was_cut(self) -> bool:
+        return self._cut
+
+    def cut(self) -> None:
+        """The deadline: whatever the connection waits for ends now (its
+        socket shut down from the deadline's thread; one already closed is
+        none of another's - a closed socket has no descriptor)."""
+        self._cut = True
+        live = self._live
+        if live is not None:
+            try:
+                socket.socket.shutdown(live, socket.SHUT_RDWR)
+            except OSError:
+                pass
 
 
 _CODES = {"scope": SCOPE, "kids": KIDS, "cursor_expired": CONFLICT, "conflict": CONFLICT,
@@ -344,11 +387,16 @@ def call(host: str, port: int, pin: bytes | None, method: str, path: str, token:
     if body is not None:
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
         headers["Content-Type"] = "application/json"
+    deadline = threading.Timer(max(1.0, timeout) * DEADLINE_TIMES, conn.cut)
+    deadline.daemon = True
+    deadline.start()
     try:
         conn.request(method, path, body=data, headers=headers)
         r = conn.getresponse()
         raw = r.read(ANSWER_MAX + 1)
         status = int(r.status)
+        if conn.was_cut:
+            raise LinkError(UNREACHABLE)    # what came before the cut is no answer
     except LinkError:
         raise
     except (socket.timeout, TimeoutError):
@@ -358,6 +406,7 @@ def call(host: str, port: int, pin: bytes | None, method: str, path: str, token:
     except (OSError, http.client.HTTPException):
         raise LinkError(UNREACHABLE) from None
     finally:
+        deadline.cancel()
         seen = conn.seen
         conn.close()
     if len(raw) > ANSWER_MAX or 300 <= status < 400:
@@ -680,10 +729,14 @@ def delete_recording(paired: Paired, rid: str) -> None:
 
 
 def add_job(paired: Paired, source: str, stream: str, title: str, start: int, stop: int,
-            programme: bool = False) -> Job:
+            programme: bool = False, channel: str = "") -> Job:
     """A recording on the server: of a programme from *start* to *stop*
-    (padded there, as its Settings > Recording says), else those times."""
+    (padded there, as its Settings > Recording says), else those times.
+    *channel*, the channel's name here: the server refuses one it knows by
+    another (a source's legacy "default" id may be another provider there)."""
     body: dict[str, Any] = {"source": source, "stream": str(stream), "title": title}
+    if channel:
+        body["channel_name"] = channel[:200]
     if programme:
         body["programme"] = {"start": int(start), "stop": int(stop)}
     else:
@@ -692,11 +745,16 @@ def add_job(paired: Paired, source: str, stream: str, title: str, start: int, st
 
 
 def add_rule(paired: Paired, source: str, kind: str, words: str, stream: str | None,
-             new_only: bool = False) -> str:
-    """A series rule on the server (record): its id."""
+             new_only: bool = False, channel: str = "") -> str:
+    """A series rule on the server (record): its id. *channel*, the channel's
+    name here, as for add_job."""
+    given: dict[str, Any] | None = None
+    if stream:
+        given = {"stream": str(stream)}
+        if channel:
+            given["name"] = channel[:200]
     body: dict[str, Any] = {"source": source, "kind": kind, "text": words, "action": "record",
-                            "new_only": bool(new_only),
-                            "channel": {"stream": str(stream)} if stream else None}
+                            "new_only": bool(new_only), "channel": given}
     got = _dict(request(paired, "POST", "/api/v1/rules", body, expected=(201,)))
     rid = got.get("id")
     if not (isinstance(rid, str) and _ID.fullmatch(rid)):

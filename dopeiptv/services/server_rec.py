@@ -44,7 +44,9 @@ following a link.
 **Jobs**: with a programme its padding is Settings > Recording's, else the
 times as given; never longer than ``LENGTH_MAX`` nor further ahead than
 ``AHEAD_MAX``; the channel one of the device's lineup (services/server_api's
-``lineup_for``), its address the server's own - a portal's asked as the
+``lineup_for``) - and, when the client names it (``channel_name``, a rule's
+``channel.name``), known here by that name, else ``409``: one source id on
+two computers, a legacy "default", may be two providers -, its address the server's own - a portal's asked as the
 recording starts (core/series_plan.links_later), as the window does. Less
 than the recordings' floor free: ``507 disk_full``. What plays privately is
 named to nobody (a job's ``private``). Rules: ``title`` or ``word``, one
@@ -458,7 +460,15 @@ def _job_of(ctx: RecCtx, jid: str, seen: Seen | None = None) -> dict:
     return j
 
 
-def _channel(api: Any, dev: Any, body: dict) -> Any:
+def _fold(name: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", name).casefold().split())
+
+
+def _channel(api: Any, dev: Any, body: dict, name: Any = None) -> Any:
+    """The lineup channel *body* names (``source``, ``stream``) for *dev*;
+    with *name* - the channel's name as the client knows it - one known
+    here by another name is refused (409): the same id of a source on two
+    computers - a legacy "default" - may be two providers."""
     source, stream = body.get("source"), body.get("stream")
     if type(stream) is int:
         stream = str(stream)
@@ -471,6 +481,12 @@ def _channel(api: Any, dev: Any, body: dict) -> Any:
     ch = next((c for c in api.lineup_for(dev) if c.source == source and c.stream == stream), None)
     if ch is None:
         raise _api_error(404, "not_found", "no such channel")
+    if name is not None:
+        if not isinstance(name, str) or len(name) > TITLE_MAX:
+            raise _api_error(422, "invalid", "the channel's name is text", field="channel_name")
+        if name.strip() and _fold(name) != _fold(str(ch.name)):
+            raise _api_error(409, "conflict", "that channel has another name here",
+                             field="channel_name")
     return ch
 
 
@@ -512,7 +528,7 @@ def add_job(api: Any, dev: Any, body: dict, now: float | None = None) -> dict[st
     from ..core import series_plan, series_rules
     from ..core.recording import RecordingManager
     now = time.time() if now is None else now
-    ch = _channel(api, dev, body)
+    ch = _channel(api, dev, body, body.get("channel_name"))
     start, stop, prog = _times(body, now)
     title = _text(body.get("title")) or ch.name
     pl = api.home.source(ch.source) or {}
@@ -633,7 +649,8 @@ def add_rule(api: Any, dev: Any, body: dict) -> dict[str, Any]:
     if given is not None:
         if not isinstance(given, dict):
             raise _api_error(422, "invalid", "channel is {stream} or null", field="channel")
-        ch = _channel(api, dev, {"source": source, "stream": given.get("stream")})
+        ch = _channel(api, dev, {"source": source, "stream": given.get("stream")},
+                      given.get("name"))
         channel = {"stream_id": ch.stream, "name": ch.name, "epg_channel_id": ch.epg_id,
                    "num": ch.number}
     rule = series_rules.make_rule(text, kind, channel, series_rules.RECORD, new_only=new_only)

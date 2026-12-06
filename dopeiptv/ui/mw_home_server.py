@@ -26,7 +26,9 @@ mw_profiles' KIDS_NEVER - decisions 3 and 4).
 **Recording on the server** (step 3): while this computer may record there
 and Record on the server is on (``home_server_record``, the default once
 paired), a programme to come of a source the server serves (``_hs_takes``:
-its id among the server's, as last asked) is scheduled on the server -
+its id among the server's, as last asked; the channel's name sent with it,
+which the server compares - a legacy "default" id may be another provider
+there) is scheduled on the server -
 padded there as its Settings > Recording says - and a series rule made in
 "Record series…" goes there too (its box, ticked by default); the record
 menu offers Schedule on the server first. The server records with a
@@ -258,11 +260,16 @@ class _HomeServerMixin:
             self._hs_loading = False
             if self._hs_paired() != paired:
                 return
+            # The status line and the list are the folder's only while it
+            # is the one shown: Recordings left meanwhile, nothing is said.
+            shown = (getattr(self, "mode", "") == "rec"
+                     and getattr(self, "_current_cat", None) == CATEGORY)
             if got[0] != "ok":
-                self._set_status(error_words(got[1]), error=True)
+                if shown:
+                    self._set_status(error_words(got[1]), error=True)
                 return
             self._hs_rows, self._hs_rows_sid = self._hs_rec_rows(paired, got[1]), paired.sid
-            if getattr(self, "mode", "") == "rec" and getattr(self, "_current_cat", None) == CATEGORY:
+            if shown:
                 self.all_items = list(self._hs_rows)
                 self._apply_filter()
                 if not self._hs_rows:
@@ -363,6 +370,18 @@ class _HomeServerMixin:
         self._start_playback(url, title, None, str(it.get("_key") or ""), "recording",
                              record=False)
         self._hs_hold_relay()
+
+    def _hs_cast_refused(self, it: dict | None) -> bool:
+        """A recording of the server is not cast: it reaches this computer
+        through the relay on loopback, an address no TV can open - said,
+        and True (mw_cast's _open_cast_dialog)."""
+        it = it or {}
+        relay = self._hs_relay
+        if not (it.get("_srv") or (relay is not None and any(
+                relay.owns(it.get(k)) for k in ("_cast_url", "_url")))):
+            return False
+        self._show_toast(tr("hs_cast_refused"), 6000)
+        return True
 
     def _hs_rec_menu(self, it: dict, at: Any) -> None:
         paired = self._hs_paired()
@@ -487,8 +506,9 @@ class _HomeServerMixin:
         def ok(job: Any) -> None:
             hub_of(self).post(tr("hs_rec_scheduled", title=title,
                                  when=format_when(job.start or start_ts)), ms=6000)
+        name = str(ch.get("name") or "")
         self._hs_send(lambda: sl.add_job(paired, source, stream, title, int(start_ts),
-                                         int(stop_ts), programme=True),
+                                         int(stop_ts), programme=True, channel=name),
                       ok, here, "hs_rec_failed_q", "hs_rec_here_btn")
         return True
 
@@ -511,7 +531,9 @@ class _HomeServerMixin:
         def ok(job: Any) -> None:
             hub_of(self).post(tr("hs_rec_scheduled", title=title,
                                  when=format_when(job.start or start_ts)), ms=6000)
-        self._hs_send(lambda: sl.add_job(paired, source, stream, title, start_ts, stop_ts),
+        name = str(it.get("name") or "")
+        self._hs_send(lambda: sl.add_job(paired, source, stream, title, start_ts, stop_ts,
+                                         channel=name),
                       ok, here, "hs_rec_failed_q", "hs_rec_here_btn")
 
     def _hs_rule(self, kind: str, words: str, ch: dict | None, new_only: bool,
@@ -534,8 +556,9 @@ class _HomeServerMixin:
 
         def ok(_rid: Any) -> None:
             self._show_toast(tr("hs_series_added", title=words), 4000)
+        name = str((ch or {}).get("name") or "")
         self._hs_send(lambda: sl.add_rule(paired, source, api_kind, words, stream or None,
-                                          new_only),
+                                          new_only, channel=name),
                       ok, here, "hs_series_failed_q", "hs_series_here_btn")
 
     # -- Settings > Home server -------------------------------------------------------------

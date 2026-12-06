@@ -3888,5 +3888,6 @@
   "hs_err_other": "Máy chủ không nhận.",
   "hs_one_conn_title": "Kết nối thứ hai tới nhà cung cấp",
   "hs_one_conn_one": "Máy chủ ghi bằng kết nối riêng của nó tới nhà cung cấp. Tài khoản này cho phép một kết nối, nên xem nguồn này trên máy tính này trong khi máy chủ đang ghi sẽ là kết nối thứ hai - nhà cung cấp có thể từ chối nó hoặc cắt một trong hai.",
-  "hs_one_conn_unknown": "Máy chủ ghi bằng kết nối riêng của nó tới nhà cung cấp. Không rõ tài khoản này cho phép bao nhiêu kết nối: nếu là một, xem nguồn này trên máy tính này trong khi máy chủ đang ghi sẽ là kết nối thứ hai - nhà cung cấp có thể từ chối nó hoặc cắt một trong hai."
+  "hs_one_conn_unknown": "Máy chủ ghi bằng kết nối riêng của nó tới nhà cung cấp. Không rõ tài khoản này cho phép bao nhiêu kết nối: nếu là một, xem nguồn này trên máy tính này trong khi máy chủ đang ghi sẽ là kết nối thứ hai - nhà cung cấp có thể từ chối nó hoặc cắt một trong hai.",
+  "hs_cast_refused": "Bản ghi của máy chủ tại nhà chỉ phát trên máy tính này: nó đến qua một liên kết an toàn riêng của máy tính này, thứ mà TV không dùng được."
 }

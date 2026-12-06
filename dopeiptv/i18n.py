@@ -4141,6 +4141,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "hs_err_busy": {"en": "The server is busy - try again in a moment."},
     "hs_err_disk_full": {"en": "The server's disk for recordings is nearly full."},
     "hs_err_other": {"en": "The server did not take it."},
+    "hs_cast_refused": {"en": "A recording of the home server plays on this computer alone: it comes through a secure link of this computer's own, which a TV cannot use."},
     "hs_one_conn_title": {"en": "A second connection to the provider"},
     "hs_one_conn_one": {"en": "The server records with a connection of its own to the provider. This account allows one connection, so watching this source on this computer while the server records would be a second one - the provider may refuse it or cut one of them off."},
     "hs_one_conn_unknown": {"en": "The server records with a connection of its own to the provider. How many connections this account allows is not known: if it is one, watching this source on this computer while the server records would be a second one - the provider may refuse it or cut one of them off."},

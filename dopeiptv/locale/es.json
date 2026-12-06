@@ -3888,5 +3888,6 @@
   "hs_err_other": "El servidor no lo aceptó.",
   "hs_one_conn_title": "Una segunda conexión con el proveedor",
   "hs_one_conn_one": "El servidor graba con una conexión propia con el proveedor. Esta cuenta permite una conexión, así que ver esta fuente en este ordenador mientras el servidor graba sería una segunda; el proveedor puede rechazarla o cortar una de las dos.",
-  "hs_one_conn_unknown": "El servidor graba con una conexión propia con el proveedor. No se sabe cuántas conexiones permite esta cuenta: si es una, ver esta fuente en este ordenador mientras el servidor graba sería una segunda; el proveedor puede rechazarla o cortar una de las dos."
+  "hs_one_conn_unknown": "El servidor graba con una conexión propia con el proveedor. No se sabe cuántas conexiones permite esta cuenta: si es una, ver esta fuente en este ordenador mientras el servidor graba sería una segunda; el proveedor puede rechazarla o cortar una de las dos.",
+  "hs_cast_refused": "Una grabación del servidor doméstico solo se reproduce en este ordenador: llega por un enlace seguro propio de este ordenador, que un televisor no puede usar."
 }

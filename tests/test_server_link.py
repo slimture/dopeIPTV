@@ -251,3 +251,69 @@ def test_what_the_server_answers_is_read_as_from_outside():
         sl.read_status([])
     with pytest.raises(sl.LinkError):
         sl.read_info({"server": {"id": "x"}})
+
+
+def test_a_request_has_a_deadline_however_its_answer_trickles_in(server):
+    import threading
+    api, _fake, _root = server
+    ctx = api.identity.context()
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+    stop = threading.Event()
+
+    def serve():
+        raw, _a = srv.accept()
+        try:
+            c = ctx.wrap_socket(raw, server_side=True)
+            c.recv(4096)                                # the request
+            c.sendall(b"HTTP/1.1 200 OK\r\nX-Slow: ")
+            while not stop.is_set():                    # a byte at a time, each in time
+                c.sendall(b"a")
+                time.sleep(0.1)
+        except OSError:
+            pass
+        finally:
+            raw.close()
+    threading.Thread(target=serve, daemon=True).start()
+    began = time.monotonic()
+    try:
+        with pytest.raises(sl.LinkError) as e:
+            sl.call("127.0.0.1", port, None, "GET", "/api/v1/info", timeout=0.5)
+    finally:
+        stop.set()
+        srv.close()
+    took = time.monotonic() - began
+    assert e.value.code == sl.UNREACHABLE
+    assert 1.0 * sl.DEADLINE_TIMES - 0.5 < took < 1.0 * sl.DEADLINE_TIMES + 2, took
+
+
+def test_the_relay_hands_on_no_header_of_the_client_s(server, monkeypatch):
+    api, _fake, root = server
+    _old(root / "a.ts", bytes(range(256)) * 8)
+    p = _paired(api, "watch")
+    rid = sl.recordings(p)[0].id
+    reached = []
+    serve = sr.serve_file
+
+    def watch(h, item, head):
+        reached.append({k.lower(): v for k, v in h.headers.items()})
+        return serve(h, item, head)
+    monkeypatch.setattr(sr, "serve_file", watch)
+    relay = Relay(p)
+    try:
+        url = relay.url(rid, "ts")
+        for rng, sent in (("bytes=0-9", "bytes=0-9"), ("bytes=0-1,4-5", None)):
+            req = urllib.request.Request(url, headers={
+                "Range": rng, "Cookie": "session=abc", "Authorization": "Basic dXNlcjpwdw==",
+                "X-Forwarded-For": "8.8.8.8", "Referer": "http://evil.example/"})
+            with OPENER.open(req, timeout=10) as r:
+                r.read()
+            got = reached.pop()
+            assert got.get("range") == sent
+            assert got["authorization"] == f"Bearer {p.token}", "the device's own, alone"
+            assert not {"cookie", "x-forwarded-for", "referer"} & set(got)
+        assert relay.key not in redact(f"mpv opened {url}"), "the relay's key masked in the log"
+    finally:
+        relay.close()

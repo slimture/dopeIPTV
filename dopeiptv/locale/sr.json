@@ -3888,5 +3888,6 @@
   "hs_err_other": "Server to nije prihvatio.",
   "hs_one_conn_title": "Druga veza ka provajderu",
   "hs_one_conn_one": "Server snima sopstvenom vezom ka provajderu. Ovaj nalog dozvoljava jednu vezu, pa bi gledanje ovog izvora na ovom računaru dok server snima bila druga - provajder može da je odbije ili da prekine jednu od njih.",
-  "hs_one_conn_unknown": "Server snima sopstvenom vezom ka provajderu. Nije poznato koliko veza ovaj nalog dozvoljava: ako je jedna, gledanje ovog izvora na ovom računaru dok server snima bila bi druga - provajder može da je odbije ili da prekine jednu od njih."
+  "hs_one_conn_unknown": "Server snima sopstvenom vezom ka provajderu. Nije poznato koliko veza ovaj nalog dozvoljava: ako je jedna, gledanje ovog izvora na ovom računaru dok server snima bila bi druga - provajder može da je odbije ili da prekine jednu od njih.",
+  "hs_cast_refused": "Snimak kućnog servera reprodukuje se samo na ovom računaru: stiže kroz sopstvenu bezbednu vezu ovog računara, koju televizor ne može da koristi."
 }

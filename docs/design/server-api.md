@@ -779,6 +779,10 @@ POST /api/v1/jobs {"source": "a1b2c3d4", "stream": "12345",
 
 - With `programme`, the server pads it as Settings > Recording says; `start`
   and `stop` as given otherwise.
+- `channel_name` (optional): the channel's name as the client knows it; one
+  the server knows by another name is `409 conflict` - one source id on two
+  computers, a legacy "default", may be two providers. A rule's `channel`
+  takes a `name` the same way.
 - `state`: `scheduled`, `held` (waiting for room), `recording`, `done`,
   `failed`, `cancelled`; `by`: `server` or `window` (the server's own
   recorder or a window sharing the settings folder: `core/rec_claims.py`).
