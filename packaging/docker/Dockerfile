@@ -36,11 +36,15 @@ RUN useradd --uid 1000 --user-group --no-create-home --home-dir /config \
  && chown dopeiptv:dopeiptv /config /cache /recordings \
  && chmod 0700 /config /cache
 
+# DOPEIPTV_RECORDINGS: the recordings go to the volume while no folder is
+# chosen (core/recording.py). Nothing turns off an update check here: the
+# server has none - a new image is the update.
 ENV HOME=/config \
     XDG_CONFIG_HOME=/config \
     XDG_DATA_HOME=/config/data \
     XDG_CACHE_HOME=/cache \
-    QT_QPA_PLATFORM=offscreen
+    QT_QPA_PLATFORM=offscreen \
+    DOPEIPTV_RECORDINGS=/recordings
 
 USER dopeiptv
 VOLUME ["/config", "/cache", "/recordings"]

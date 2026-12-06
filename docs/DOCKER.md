@@ -84,7 +84,7 @@ keyboard to the app and nowhere else - never into a log.
 |---|---|
 | `/config` | The settings - every login, the sync code, the tokens. The container's user's alone (0700); keep its folder on the host private too. |
 | `/cache` | Guides, logos, the rewind buffers. Can be emptied at any time. |
-| `/recordings` | What the server records. |
+| `/recordings` | What the server records - the image names it with `DOPEIPTV_RECORDINGS`, which any install can set; a folder chosen in the settings (a backup's, if that folder exists in the container) wins. |
 
 The container runs as a user of its own (uid 1000), never as root. Give that
 uid the host folders (`chown -R 1000:1000 /srv/dopeiptv`), or run the
@@ -117,8 +117,9 @@ a given one, `:nightly` the newest test build. An update is a new image:
 docker pull ghcr.io/slimture/dopeiptv:latest && docker restart dopeiptv
 ```
 
-(with Compose: `docker compose pull && docker compose up -d`). The app's own
-update check is not offered in a container.
+(with Compose: `docker compose pull && docker compose up -d`). The server
+has no update check of its own - in a container or anywhere else; a new
+image is the update.
 
 Every image's provenance is signed by the release workflow that built it:
 

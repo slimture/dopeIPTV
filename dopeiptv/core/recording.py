@@ -179,6 +179,15 @@ NO_KEY = "its stream is encrypted and its key is not at hand"
 KEYS_NEED_FFMPEG = "its stream's keys need ffmpeg 5 or later"
 DISK_FLOOR = 1024 ** 3
 _LIST_PREFIX = "dopeiptv-rec-"
+#: The recordings' folder while none is set in the settings - the Docker
+#: image names its volume, /recordings (packaging/docker/Dockerfile).
+FOLDER_ENV = "DOPEIPTV_RECORDINGS"
+
+
+def env_folder(environ: Any = None) -> str:
+    """FOLDER_ENV's folder: an absolute path as it is written, else ""."""
+    d = str((os.environ if environ is None else environ).get(FOLDER_ENV) or "")
+    return d if os.path.isabs(d) and "\0" not in d else ""
 
 
 _ffmpeg_majors: dict[str, int | None] = {}
@@ -523,9 +532,11 @@ class RecordingManager(QObject):
     # -- storage location ---------------------------------------------------
 
     def directory(self) -> str:
+        """Where recordings go: the folder chosen in Settings, else the one
+        DOPEIPTV_RECORDINGS names (a container's volume), else ~/Videos/dopeIPTV."""
         d = self.settings.value("recordings_dir", "")
         if not d:
-            d = os.path.join(os.path.expanduser("~"), "Videos", "dopeIPTV")
+            d = env_folder() or os.path.join(os.path.expanduser("~"), "Videos", "dopeIPTV")
         return d
 
     def set_directory(self, d: str) -> None:
