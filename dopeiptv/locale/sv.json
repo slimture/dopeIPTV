@@ -3722,5 +3722,9 @@
   "refresh_not_tool": "Uppdateringsfrekvensen kan inte bytas: xrandr är inte installerat",
   "option_deint_auto": "Automatiskt",
   "option_deint_always": "Alltid",
-  "setting_deinterlace_hint": "För kanaler som sänds sammanflätat - 1080i och 576i är vanligt på tv - vars rörliga bild visar kamliknande linjer. Automatiskt bearbetar bara de bilderna och lämnar filmer och andra bilder som de är; Alltid bearbetar varje bild. Båda visar dubbelt så många bilder (25i som 50 per sekund), mer arbete för processorn eller grafikkortet. Ser en bild mjuk ut, stäng av det för den kanalen."
+  "setting_deinterlace_hint": "För kanaler som sänds sammanflätat - 1080i och 576i är vanligt på tv - vars rörliga bild visar kamliknande linjer. Automatiskt bearbetar bara de bilderna och lämnar filmer och andra bilder som de är; Alltid bearbetar varje bild. Båda visar dubbelt så många bilder (25i som 50 per sekund), mer arbete för processorn eller grafikkortet. Ser en bild mjuk ut, stäng av det för den kanalen.",
+  "sport_on_now": "Pågår nu",
+  "sport_view_tip": "Vilken sport som går nu och senare på de här kanalerna",
+  "sport_more_channels": "{name} +{n}",
+  "sport_none": "Ingen sport på de här kanalerna i guiden det närmaste dygnet. Ett program visas här när guiden anger dess kategori."
 }

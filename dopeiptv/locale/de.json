@@ -3722,5 +3722,9 @@
   "refresh_not_tool": "Die Bildwiederholrate lässt sich nicht umschalten: xrandr ist nicht installiert",
   "option_deint_auto": "Automatisch",
   "option_deint_always": "Immer",
-  "setting_deinterlace_hint": "Für Sender, die im Zeilensprung senden – 1080i und 576i sind im Fernsehen üblich – und deren bewegtes Bild kammartige Linien zeigt. Automatisch bearbeitet nur diese Bilder und lässt Filme und andere Bilder, wie sie sind; Immer bearbeitet jedes Bild. Beides spielt doppelt so viele Bilder (25i als 50 pro Sekunde), mehr Arbeit für Prozessor oder Grafikkarte. Wirkt ein Bild weich, schalte es für diesen Sender aus."
+  "setting_deinterlace_hint": "Für Sender, die im Zeilensprung senden – 1080i und 576i sind im Fernsehen üblich – und deren bewegtes Bild kammartige Linien zeigt. Automatisch bearbeitet nur diese Bilder und lässt Filme und andere Bilder, wie sie sind; Immer bearbeitet jedes Bild. Beides spielt doppelt so viele Bilder (25i als 50 pro Sekunde), mehr Arbeit für Prozessor oder Grafikkarte. Wirkt ein Bild weich, schalte es für diesen Sender aus.",
+  "sport_on_now": "Läuft jetzt",
+  "sport_view_tip": "Welcher Sport jetzt und später auf diesen Sendern läuft",
+  "sport_more_channels": "{name} +{n}",
+  "sport_none": "Im Guide läuft auf diesen Sendern in den nächsten 24 Stunden kein Sport. Eine Sendung erscheint hier, wenn der Guide ihre Kategorie nennt."
 }

@@ -3722,5 +3722,9 @@
   "refresh_not_tool": "Impossibile cambiare la frequenza di aggiornamento: xrandr non è installato",
   "option_deint_auto": "Automatico",
   "option_deint_always": "Sempre",
-  "setting_deinterlace_hint": "Per i canali trasmessi interlacciati - 1080i e 576i sono comuni in TV - la cui immagine in movimento mostra righe a pettine. Automatico deinterlaccia solo quelle immagini e lascia film e altre immagini come sono; Sempre le tratta tutte. Entrambi mostrano il doppio dei fotogrammi (25i come 50 al secondo), più lavoro per il processore o la scheda grafica. Se un'immagine sembra morbida, disattivalo per quel canale."
+  "setting_deinterlace_hint": "Per i canali trasmessi interlacciati - 1080i e 576i sono comuni in TV - la cui immagine in movimento mostra righe a pettine. Automatico deinterlaccia solo quelle immagini e lascia film e altre immagini come sono; Sempre le tratta tutte. Entrambi mostrano il doppio dei fotogrammi (25i come 50 al secondo), più lavoro per il processore o la scheda grafica. Se un'immagine sembra morbida, disattivalo per quel canale.",
+  "sport_on_now": "In onda ora",
+  "sport_view_tip": "Lo sport in onda ora e più tardi su questi canali",
+  "sport_more_channels": "{name} +{n}",
+  "sport_none": "Nessuno sport su questi canali nella guida per il prossimo giorno. Un programma compare qui quando la guida ne indica la categoria."
 }

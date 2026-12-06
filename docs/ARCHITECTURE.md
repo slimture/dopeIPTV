@@ -284,6 +284,8 @@ dopeiptv/
                        row (no id of the source in use's), the sections under
                        their headings, another source's guide around now
     genres.py          A programme's broad genre from its guide's categories
+    sport.py           What sport is on now and later: the guide's sport
+                       airings as events, one per title and start, sections
     mitt.py            Mine's content: entries out of the stores, the filter,
                        favourites by habit, the queue's order, History by day,
                        the favourites' folders across every source
@@ -662,6 +664,8 @@ dopeiptv/
     epg_grid.py        The guide (EpgGrid): timeline grid, filter, bar -
                        on the Guide page or in its window (EpgGridDialog)
     genre_colours.py   The guide's calm tint per genre, and "S2 E5 · New"
+    sport_list.py      The Guide's Sport view: events under On now, Later
+                       today, Tomorrow, painted
     reminders.py       Reminders manager dialog
     calendar_export.py Export to calendar… (an .ics, the subscription addresses)
     phone_remote.py    Phone remote… dialog: the code (QrView), the address

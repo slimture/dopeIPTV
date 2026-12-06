@@ -194,6 +194,8 @@ class HomeScreen(TvScreen):
 
     key = "home"
     LIVE_MAX = 18
+    #: The most events the Sport shelf shows.
+    SPORT_MAX = 18
 
     def __init__(self, page: "TvPage") -> None:
         super().__init__(page)
@@ -212,6 +214,8 @@ class HomeScreen(TvScreen):
         self._live: TvShelf | None = None
         self._lineup: list | None = None
         self._body: QVBoxLayout | None = None
+        self._sport: TvShelf | None = None
+        self._sport_gen = 0
 
     def enter(self) -> None:
         self.rebuild()
@@ -265,6 +269,12 @@ class HomeScreen(TvScreen):
             shelf.hide()
         if len(live) < self.LIVE_MAX:
             self._fetch_lineup()
+        # What sport is on now and later on the channels the lists show
+        # (core/sport.py), filled in once read on the pool.
+        self._sport = TvShelf(tr("genre_sport"))
+        self._sport.hide()
+        self._add(self._sport)
+        self._fetch_sport()
         if not rows and not favs and not live:
             self.empty_tile = TvTile(tr("fav_channels"), w=420, h=90, kind="option")
             self.empty_tile.payload = ("screen", "channels")
@@ -342,6 +352,54 @@ class HomeScreen(TvScreen):
                 shelf.add(self._channel_tile(it, live))
         shelf.setVisible(bool(shelf.tiles()))
 
+    def _fetch_sport(self) -> None:
+        """The Sport shelf's events, looked for on the pool in the guide in
+        memory - over every channel the lists show; nothing is loaded for
+        it, and offline there is none."""
+        w = self.w
+        try:
+            guide = w.xmltv
+            if not guide.is_loaded() or getattr(w, "_offline", lambda: False)():
+                return
+            delay = int(w._epg_delay_minutes()) * 60
+        except Exception:
+            return
+        from ..core import genres, sport
+        self._sport_gen += 1
+        gen, client, most = self._sport_gen, w.client, self.SPORT_MAX
+        keep = w._catalog_filter("live")
+        kids = _kids(w)
+
+        def work():
+            rows = [c for c in (client.live_streams(None) or [])
+                    if c.get("stream_id") is not None and keep(c)
+                    and not (kids and adult_item(c))]
+            now = time.time()
+            start, stop = sport.window(now, delay)
+            return gen, sport.events(guide.airings_where(rows, start, stop, genres.SPORT),
+                                     now, delay, most=most)
+
+        run_async(w.pool, work, self._sport_in, lambda _e: None)
+
+    def _sport_in(self, got) -> None:
+        gen, evs = got
+        shelf = self._sport
+        if gen != self._sport_gen or shelf is None or sip.isdeleted(self) \
+                or sip.isdeleted(shelf) or shelf.tiles() or not evs:
+            return
+        now = time.time()
+        for ev in evs:
+            ch = ev.channel
+            when = (f"{time.strftime('%H:%M', time.localtime(ev.start))}–"
+                    f"{time.strftime('%H:%M', time.localtime(ev.stop))}")
+            tile = TvTile(ev.title, f"{when}  {ch.get('name') or ''}", w=300, h=170,
+                          kind="logo", progress=ev.progress(now))
+            tile.payload = ("channel", ch, None)
+            tile.clicked.connect(self._clicked)
+            _set_image(tile, ch.get("stream_icon"), self.w.logos)
+            shelf.add(tile)
+        shelf.show()
+
     def _clicked(self) -> None:
         tile = self.sender()
         if isinstance(tile, TvTile) and isinstance(tile.payload, tuple):
@@ -351,14 +409,17 @@ class HomeScreen(TvScreen):
         """The guide is in: each channel tile says what is on, in place -
         the focus stays where it is."""
         for shelf in self.shelves:
-            if sip.isdeleted(shelf):
-                continue
+            if sip.isdeleted(shelf) or shelf is self._sport:
+                continue        # an event's line is its own time, not what is on now
             for tile in shelf.tiles():
                 payload = tile.payload
                 if isinstance(payload, tuple) and payload and payload[0] == "channel":
                     on, _next, frac = now_next(self.w, payload[1])
                     tile.progress = frac
                     tile.set_text(tile.title, on)
+        if self._sport is not None and not sip.isdeleted(self._sport) \
+                and not self._sport.tiles():
+            self._fetch_sport()
 
     def focusables(self) -> list[QWidget]:
         out: list[QWidget] = []

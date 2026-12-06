@@ -60,7 +60,7 @@ class TvGuide(EpgGrid):
         return [self.title_lbl, self.scope_lbl, self.filter, self.popout_btn,
                 self.search_btn, self.day_back_btn, self.now_btn,
                 self.tonight_btn, self.day_fwd_btn, self.playing_btn,
-                self._zoom_box, self.refresh_btn, self.reminders_btn,
+                self.sport_btn, self._zoom_box, self.refresh_btn, self.reminders_btn,
                 self.rec_sched_btn, self.play_btn, self.close_btn]
 
     def _hide_chrome(self) -> None:

@@ -3974,6 +3974,10 @@ _STRINGS: dict[str, dict[str, str]] = {
     "set_sidebar_entries": {"en": "In the sidebar"},
     "set_sidebar_entries_note": {"en": "A place taken out of the sidebar still opens from its shortcut, the command palette and the menus."},
     "set_places_fold_hint": {"en": "The places as a row of icons at the top of the sidebar, so the categories get the room - the arrow under the places does the same."},
+    "sport_on_now": {"en": "On now"},
+    "sport_view_tip": {"en": "What sport is on now and later on these channels"},
+    "sport_more_channels": {"en": "{name} +{n}"},
+    "sport_none": {"en": "No sport on these channels in the guide for the next day. A programme shows here when the guide names its category."},
 }
 
 

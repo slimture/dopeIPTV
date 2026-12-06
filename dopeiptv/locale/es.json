@@ -3722,5 +3722,9 @@
   "refresh_not_tool": "No se puede cambiar la frecuencia de refresco: xrandr no está instalado",
   "option_deint_auto": "Automático",
   "option_deint_always": "Siempre",
-  "setting_deinterlace_hint": "Para canales emitidos entrelazados - 1080i y 576i son habituales en la televisión - cuya imagen en movimiento muestra líneas como un peine. Automático desentrelaza solo esas imágenes y deja las películas y demás imágenes como están; Siempre lo hace con todas. Ambos reproducen el doble de fotogramas (25i como 50 por segundo), más trabajo para el procesador o la tarjeta gráfica. Si una imagen se ve suave, desactívalo para ese canal."
+  "setting_deinterlace_hint": "Para canales emitidos entrelazados - 1080i y 576i son habituales en la televisión - cuya imagen en movimiento muestra líneas como un peine. Automático desentrelaza solo esas imágenes y deja las películas y demás imágenes como están; Siempre lo hace con todas. Ambos reproducen el doble de fotogramas (25i como 50 por segundo), más trabajo para el procesador o la tarjeta gráfica. Si una imagen se ve suave, desactívalo para ese canal.",
+  "sport_on_now": "Ahora",
+  "sport_view_tip": "Qué deporte hay ahora y más tarde en estos canales",
+  "sport_more_channels": "{name} +{n}",
+  "sport_none": "No hay deporte en estos canales en la guía para el próximo día. Un programa aparece aquí cuando la guía indica su categoría."
 }

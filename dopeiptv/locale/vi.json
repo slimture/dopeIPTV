@@ -3722,5 +3722,9 @@
   "refresh_not_tool": "Không thể đổi tần số quét: chưa cài xrandr",
   "option_deint_auto": "Tự động",
   "option_deint_always": "Luôn luôn",
-  "setting_deinterlace_hint": "Dành cho các kênh phát xen kẽ - 1080i và 576i thường gặp trên TV - có hình chuyển động hiện vạch như răng lược. Tự động chỉ xử lý những hình đó và giữ nguyên phim cùng các hình khác; Luôn luôn xử lý mọi hình. Cả hai đều phát gấp đôi số khung hình (25i thành 50 mỗi giây), tốn thêm sức xử lý hoặc card đồ họa. Nếu hình trông mờ, hãy tắt cho kênh đó."
+  "setting_deinterlace_hint": "Dành cho các kênh phát xen kẽ - 1080i và 576i thường gặp trên TV - có hình chuyển động hiện vạch như răng lược. Tự động chỉ xử lý những hình đó và giữ nguyên phim cùng các hình khác; Luôn luôn xử lý mọi hình. Cả hai đều phát gấp đôi số khung hình (25i thành 50 mỗi giây), tốn thêm sức xử lý hoặc card đồ họa. Nếu hình trông mờ, hãy tắt cho kênh đó.",
+  "sport_on_now": "Đang phát",
+  "sport_view_tip": "Thể thao đang và sắp phát trên các kênh này",
+  "sport_more_channels": "{name} +{n}",
+  "sport_none": "Lịch phát sóng không có thể thao trên các kênh này trong ngày tới. Một chương trình hiện ở đây khi lịch ghi thể loại của nó."
 }

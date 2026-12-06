@@ -3722,5 +3722,9 @@
   "refresh_not_tool": "Nie można przełączyć częstotliwości odświeżania: xrandr nie jest zainstalowany",
   "option_deint_auto": "Automatycznie",
   "option_deint_always": "Zawsze",
-  "setting_deinterlace_hint": "Dla kanałów nadawanych z przeplotem - 1080i i 576i są częste w telewizji - których ruchomy obraz pokazuje linie jak grzebień. Automatycznie usuwa przeplot tylko z takich obrazów, a filmy i inny obraz zostawia bez zmian; Zawsze przetwarza każdy obraz. Oba tryby wyświetlają dwa razy więcej klatek (25i jako 50 na sekundę), więcej pracy dla procesora lub karty graficznej. Jeśli obraz wydaje się miękki, wyłącz to dla tego kanału."
+  "setting_deinterlace_hint": "Dla kanałów nadawanych z przeplotem - 1080i i 576i są częste w telewizji - których ruchomy obraz pokazuje linie jak grzebień. Automatycznie usuwa przeplot tylko z takich obrazów, a filmy i inny obraz zostawia bez zmian; Zawsze przetwarza każdy obraz. Oba tryby wyświetlają dwa razy więcej klatek (25i jako 50 na sekundę), więcej pracy dla procesora lub karty graficznej. Jeśli obraz wydaje się miękki, wyłącz to dla tego kanału.",
+  "sport_on_now": "Teraz",
+  "sport_view_tip": "Jaki sport jest teraz i później na tych kanałach",
+  "sport_more_channels": "{name} +{n}",
+  "sport_none": "W przewodniku nie ma sportu na tych kanałach na najbliższą dobę. Program pojawia się tu, gdy przewodnik podaje jego kategorię."
 }

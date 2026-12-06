@@ -3722,5 +3722,9 @@
   "refresh_not_tool": "Osvježavanje nije moguće mijenjati: xrandr nije instaliran",
   "option_deint_auto": "Automatski",
   "option_deint_always": "Uvijek",
-  "setting_deinterlace_hint": "Za kanale koji se emitiraju isprepleteno - 1080i i 576i česti su na televiziji - čija pokretna slika pokazuje linije poput češlja. Automatski obrađuje samo te slike, a filmove i ostale slike ostavlja kakve jesu; Uvijek obrađuje svaku sliku. Oboje prikazuje dvostruko više sličica (25i kao 50 u sekundi), više posla za procesor ili grafičku karticu. Ako slika izgleda mekano, isključite ga za taj kanal."
+  "setting_deinterlace_hint": "Za kanale koji se emitiraju isprepleteno - 1080i i 576i česti su na televiziji - čija pokretna slika pokazuje linije poput češlja. Automatski obrađuje samo te slike, a filmove i ostale slike ostavlja kakve jesu; Uvijek obrađuje svaku sliku. Oboje prikazuje dvostruko više sličica (25i kao 50 u sekundi), više posla za procesor ili grafičku karticu. Ako slika izgleda mekano, isključite ga za taj kanal.",
+  "sport_on_now": "Sada",
+  "sport_view_tip": "Koji sport ide sada i kasnije na ovim kanalima",
+  "sport_more_channels": "{name} +{n}",
+  "sport_none": "U vodiču nema sporta na ovim kanalima za sljedeći dan. Emisija se ovdje prikazuje kad vodič navede njezinu kategoriju."
 }

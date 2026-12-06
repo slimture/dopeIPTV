@@ -3722,5 +3722,9 @@
   "refresh_not_tool": "La fréquence d'affichage ne peut pas être changée : xrandr n'est pas installé",
   "option_deint_auto": "Automatique",
   "option_deint_always": "Toujours",
-  "setting_deinterlace_hint": "Pour les chaînes diffusées en entrelacé - le 1080i et le 576i sont courants à la télévision - dont l'image en mouvement montre des lignes en peigne. Automatique ne désentrelace que ces images et laisse les films et les autres images tels quels ; Toujours traite chaque image. L'un comme l'autre affiche deux fois plus d'images (25i en 50 par seconde), plus de travail pour le processeur ou la carte graphique. Si une image paraît floue, désactivez-le pour cette chaîne."
+  "setting_deinterlace_hint": "Pour les chaînes diffusées en entrelacé - le 1080i et le 576i sont courants à la télévision - dont l'image en mouvement montre des lignes en peigne. Automatique ne désentrelace que ces images et laisse les films et les autres images tels quels ; Toujours traite chaque image. L'un comme l'autre affiche deux fois plus d'images (25i en 50 par seconde), plus de travail pour le processeur ou la carte graphique. Si une image paraît floue, désactivez-le pour cette chaîne.",
+  "sport_on_now": "En ce moment",
+  "sport_view_tip": "Le sport en ce moment et plus tard sur ces chaînes",
+  "sport_more_channels": "{name} +{n}",
+  "sport_none": "Aucun sport sur ces chaînes dans le guide pour les prochaines 24 heures. Un programme apparaît ici quand le guide indique sa catégorie."
 }

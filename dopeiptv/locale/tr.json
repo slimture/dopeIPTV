@@ -3722,5 +3722,9 @@
   "refresh_not_tool": "Yenileme hızı değiştirilemiyor: xrandr kurulu değil",
   "option_deint_auto": "Otomatik",
   "option_deint_always": "Her zaman",
-  "setting_deinterlace_hint": "Geçmeli yayınlanan kanallar için - 1080i ve 576i televizyonda yaygındır - hareketli görüntüsünde tarak gibi çizgiler görünen. Otomatik yalnızca bu görüntüleri işler, filmleri ve diğer görüntüleri olduğu gibi bırakır; Her zaman her görüntüyü işler. İkisi de iki kat kare oynatır (25i saniyede 50 olarak), işlemci ya da ekran kartı için daha çok iş. Görüntü yumuşak görünürse o kanal için kapatın."
+  "setting_deinterlace_hint": "Geçmeli yayınlanan kanallar için - 1080i ve 576i televizyonda yaygındır - hareketli görüntüsünde tarak gibi çizgiler görünen. Otomatik yalnızca bu görüntüleri işler, filmleri ve diğer görüntüleri olduğu gibi bırakır; Her zaman her görüntüyü işler. İkisi de iki kat kare oynatır (25i saniyede 50 olarak), işlemci ya da ekran kartı için daha çok iş. Görüntü yumuşak görünürse o kanal için kapatın.",
+  "sport_on_now": "Şimdi yayında",
+  "sport_view_tip": "Bu kanallarda şimdi ve sonra hangi spor var",
+  "sport_more_channels": "{name} +{n}",
+  "sport_none": "Rehberde önümüzdeki gün bu kanallarda spor yok. Rehber kategorisini belirttiğinde bir program burada görünür."
 }

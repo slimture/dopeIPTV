@@ -385,6 +385,14 @@ class EpgGrid(QWidget):
         self.playing_btn.clicked.connect(self._scroll_to_playing)
         self.playing_btn.hide()
         bar.addWidget(self.playing_btn)
+        # What sport is on now and later on these channels, as a list in the
+        # board's place (core/sport.py, ui/sport_list.py).
+        self.sport_btn = self._tile(tr("genre_sport"))
+        self.sport_btn.setCheckable(True)
+        self.sport_btn.setToolTip(tr("sport_view_tip"))
+        self.sport_btn.setAccessibleName(tr("genre_sport"))
+        self.sport_btn.toggled.connect(self._set_sport)
+        bar.addWidget(self.sport_btn)
         bar.addStretch(1)
         # Zoom along the time axis: − shows more hours, + fewer, Fit (lit
         # while the scale follows the room by itself) the hours that fit.
@@ -462,6 +470,11 @@ class EpgGrid(QWidget):
         # name that changes on the focus is read out.
         self.view.setAccessibleName(tr("nav_guide"))
         outer.addWidget(self.view, 1)
+        # The Sport view, made the first time it is asked for (_set_sport).
+        self._outer = outer
+        self.sport_list = None
+        self._sport_gen = 0
+        self._sport_events: list = []
 
         # Programme description panel: fed from the XMLTV desc of whatever
         # block is selected - the data was always there, just never shown.
@@ -578,6 +591,7 @@ class EpgGrid(QWidget):
                           (self.refresh_btn, "refresh"),
                           (self.reminders_btn, "bell"),
                           (self.rec_sched_btn, "record"),
+                          (self.sport_btn, "sport"),
                           (self.popout_btn, "popout"),
                           (self.zoom_out_btn, "zoom_out"),
                           (self.fit_btn, "fit"),
@@ -587,6 +601,8 @@ class EpgGrid(QWidget):
         self.day_back_btn.setIcon(self._tri_icon(left=True))
         self.day_fwd_btn.setIcon(self._tri_icon(left=False))
         self.view.setBackgroundBrush(QColor(P["bg"]))
+        if getattr(self, "sport_list", None) is not None:
+            self.sport_list.restyle()
         # Chunky, accent-coloured scrollbars: the thin grey default blended
         # into the background and was easy to miss, and the horizontal one
         # matters here since the board is wide.
@@ -626,13 +642,14 @@ class EpgGrid(QWidget):
         self._compact = compact
         for btn, key in ((self.search_btn, "epg_search_btn"),
                          (self.reminders_btn, "reminders_title"),
-                         (self.rec_sched_btn, "rec_scheduled_title")):
+                         (self.rec_sched_btn, "rec_scheduled_title"),
+                         (self.sport_btn, "genre_sport")):
             btn.setText("" if compact else tr(key))
             btn.setAccessibleName(tr(key))          # its words when they give way to its icon
             if compact:
                 btn.setFixedWidth(30)
-                btn.setToolTip(tr("rec_manage_scheduled")
-                               if btn is self.rec_sched_btn else tr(key))
+                btn.setToolTip(tr("rec_manage_scheduled") if btn is self.rec_sched_btn
+                               else tr("sport_view_tip") if btn is self.sport_btn else tr(key))
             else:
                 # The words are no minimum: one would keep the bar from
                 # being narrowed to where they go (a big font made it wider
@@ -667,12 +684,16 @@ class EpgGrid(QWidget):
     def _fit_bar(self) -> None:
         """The zoom buttons give way in a bar with no room for them (a very
         narrow pane, where an hour is all the board shows anyway) rather
-        than squeeze the day jumps; Ctrl + wheel and the keys still zoom."""
-        zoom = self._zoom_box
-        extra = zoom.sizeHint().width() + self._bar.spacing()
-        need = self._bar.minimumSize().width() - (0 if zoom.isHidden()
-                                                   else extra)
-        zoom.setHidden(need + extra > self.width())
+        than squeeze the day jumps; Ctrl + wheel and the keys still zoom.
+        Narrower still the Sport button goes too - the guide's menu has it."""
+        zoom, sp = self._zoom_box, self.sport_btn
+        gap = self._bar.spacing()
+        extra = zoom.sizeHint().width() + gap
+        extra_sp = max(30, sp.minimumWidth()) + gap
+        need = (self._bar.minimumSize().width() - (0 if zoom.isHidden() else extra)
+                - (0 if sp.isHidden() else extra_sp))
+        zoom.setHidden(need + extra + extra_sp > self.width())
+        sp.setHidden(need + extra_sp > self.width())
 
     # -- on screen or not --------------------------------------------------------
 
@@ -1150,6 +1171,16 @@ class EpgGrid(QWidget):
                                s * 0.06, s * 0.06)
             pr.drawRoundedRect(QRectF(s * 0.14 + off, s * 0.14, side, side),
                                s * 0.06, s * 0.06)
+        elif kind == "sport":
+            # A ball: a ring with its seam across it.
+            pen = QPen(col)
+            pen.setWidthF(s * 0.09)
+            pr.setPen(pen)
+            pr.setBrush(Qt.BrushStyle.NoBrush)
+            ball = QRectF(s * 0.16, s * 0.16, s * 0.68, s * 0.68)
+            pr.drawEllipse(ball)
+            pr.drawArc(QRectF(s * -0.10, s * 0.30, s * 0.70, s * 0.70), 0, 90 * 16)
+            pr.drawArc(QRectF(s * 0.40, s * 0.00, s * 0.70, s * 0.70), 180 * 16, 90 * 16)
         else:                                   # "record": a plain filled dot
             pr.setPen(Qt.PenStyle.NoPen)
             pr.setBrush(col)
@@ -1246,6 +1277,109 @@ class EpgGrid(QWidget):
     def _on_filter(self, _text: str = "") -> None:
         self._build()
 
+    # -- the Sport view ----------------------------------------------------------
+
+    def sport_on(self) -> bool:
+        return self.sport_list is not None and not self.sport_list.isHidden()
+
+    def _set_sport(self, on: bool) -> None:
+        """The board, or what sport is on now and later on its channels in
+        its place - the same channels, filter and all."""
+        if on and self.sport_list is None:
+            from .sport_list import SportList
+            self.sport_list = SportList(self)
+            self.sport_list.play.connect(self._sport_play)
+            self.sport_list.menu.connect(self._sport_menu)
+            self._outer.insertWidget(self._outer.indexOf(self.view) + 1, self.sport_list, 1)
+        if self.sport_btn.isChecked() != on:
+            self.sport_btn.setChecked(on)
+        if self.sport_list is not None:
+            self.sport_list.setVisible(on)
+        self.view.setVisible(not on)
+        if on:
+            self.desc.hide()
+            self._sport_refresh()
+            self.sport_list.setFocus(Qt.FocusReason.OtherFocusReason)
+        else:
+            self.view.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _sport_channels(self) -> list:
+        text = self.filter.text().lower().strip()
+        return [c for c in self._all_channels
+                if not text or text in (c.get("name") or "").lower()]
+
+    def _sport_refresh(self) -> None:
+        """The events read again from the guide in memory, on the pool - a
+        line-up of thousands is looked through there, never on the window's
+        thread. Nothing is loaded for it."""
+        lst = self.sport_list
+        if lst is None:
+            return
+        if not self._epg_ready():
+            lst.set_events([])
+            lst.set_empty(tr("status_loading_programme_guide"))
+            return
+        from ..core import sport
+        from ..core.workers import run_async
+        w = self.window
+        guide = w.xmltv
+        chans = self._sport_channels()
+        try:
+            delay = int(w._epg_delay_minutes()) * 60
+        except Exception:
+            delay = 0
+        self._sport_gen += 1
+        gen = self._sport_gen
+
+        def work():
+            now = time.time()
+            start, stop = sport.window(now, delay)
+            airs = guide.airings_where(chans, start, stop, genres.SPORT)
+            return gen, sport.events(airs, now, delay)
+        pool = getattr(w, "pool", None)
+        if pool is None:
+            self._sport_in(work())
+            return
+        run_async(pool, work, self._sport_in, lambda _e: None)
+
+    def _sport_in(self, got) -> None:
+        gen, evs = got
+        lst = self.sport_list
+        if gen != self._sport_gen or lst is None:
+            return
+        from ..core import sport
+        if sport.changed(self._sport_events, evs) or not lst.model_.rowCount():
+            lst.set_events(evs)
+        else:
+            lst.tick()
+        self._sport_events = evs
+        lst.set_empty(tr("sport_none"))
+
+    def _sport_play(self, ev) -> None:
+        """An event picked: on now, its channel tuned; later, its menu
+        (Remind me, Record) - nothing starts by itself."""
+        if ev.on_now(time.time()):
+            self._tune(ev.channel)
+        elif self.sport_list is not None:
+            rect = self.sport_list.visualRect(self.sport_list.currentIndex())
+            self._sport_menu(ev, self.sport_list.viewport().mapToGlobal(rect.center()))
+
+    def _sport_switch(self, m: QMenu) -> None:
+        """The Sport view's switch in the guide's menu - where the bar has
+        no room for its button."""
+        act = m.addAction(tr("genre_sport"))
+        act.setCheckable(True)
+        act.setChecked(self.sport_on())
+        act.toggled.connect(self._set_sport)
+
+    def _sport_menu(self, ev, global_pos) -> None:
+        m = QMenu(self)
+        self._selected = {"channel": ev.channel, "prog": ev.entry}
+        self._programme_actions(m, ev.channel, ev.entry)
+        m.addSeparator()
+        self._sport_switch(m)
+        popup_menu_over_video(m, global_pos)
+
     def _day_back(self) -> None:
         self._scroll_hours(-24)
 
@@ -1286,6 +1420,8 @@ class EpgGrid(QWidget):
         if hasattr(self, "playing_btn"):
             self.playing_btn.setVisible(self._playing_row is not None)
             self._fit_bar()
+        if self.sport_on():
+            self._sport_refresh()
 
     def _relayout(self) -> None:
         """The board again at a new scale: the axis, its width and (as
@@ -2162,6 +2298,8 @@ class EpgGrid(QWidget):
         beside the player). The block layout itself stays put."""
         self._mark_now()
         self.refresh_playing()
+        if self.sport_on():
+            self._sport_refresh()
 
     def refresh_playing(self) -> None:
         """Mark the channel playing now: its row and the one it took over
@@ -2543,6 +2681,7 @@ class EpgGrid(QWidget):
         m = QMenu(self)
         if not data:
             m.addAction(tr("btn_refresh_epg"), self._refresh_guide)
+            self._sport_switch(m)
             self._genre_menu(m)
             self._settings_link(m)
             popup_menu_over_video(m, global_pos)
@@ -2556,10 +2695,23 @@ class EpgGrid(QWidget):
             m.addAction(tr("epg_play_channel"), lambda: self._tune(ch))
             m.addSeparator()
             m.addAction(tr("btn_refresh_epg"), self._refresh_guide)
+            self._sport_switch(m)
             self._genre_menu(m)
             self._settings_link(m)
             popup_menu_over_video(m, global_pos)
             return
+        self._programme_actions(m, ch, p)
+        m.addSeparator()
+        m.addAction(tr("btn_refresh_epg"), self._refresh_guide)
+        self._sport_switch(m)
+        self._genre_menu(m)
+        self._settings_link(m)
+        popup_menu_over_video(m, global_pos)
+
+    def _programme_actions(self, m: QMenu, ch: dict, p: dict) -> None:
+        """A programme's part of the guide's menu: what the guide says of
+        it, play it or its channel, record, remind - the board's and the
+        Sport view's alike."""
         # What the guide says of it - its episode, New - at the menu's
         # head, read only.
         facts = genre_colours.facts_words(p, genre=True)
@@ -2596,11 +2748,6 @@ class EpgGrid(QWidget):
                 m.addAction(
                     tr("reminder_add"),
                     lambda: self.window._add_reminder(ch, p))
-        m.addSeparator()
-        m.addAction(tr("btn_refresh_epg"), self._refresh_guide)
-        self._genre_menu(m)
-        self._settings_link(m)
-        popup_menu_over_video(m, global_pos)
 
     def _genre_menu(self, m: QMenu) -> None:
         """The genre colours in the guide's menu: their switch and, while

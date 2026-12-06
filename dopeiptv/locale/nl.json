@@ -3722,5 +3722,9 @@
   "refresh_not_tool": "De verversingsfrequentie kan niet worden gewijzigd: xrandr is niet geïnstalleerd",
   "option_deint_auto": "Automatisch",
   "option_deint_always": "Altijd",
-  "setting_deinterlace_hint": "Voor zenders die geïnterlinieerd uitzenden - 1080i en 576i komen veel voor op tv - waarvan het bewegende beeld kamachtige lijnen toont. Automatisch bewerkt alleen die beelden en laat films en andere beelden zoals ze zijn; Altijd bewerkt elk beeld. Beide spelen twee keer zoveel beelden af (25i als 50 per seconde), meer werk voor de processor of videokaart. Ziet een beeld er zacht uit, zet het dan uit voor die zender."
+  "setting_deinterlace_hint": "Voor zenders die geïnterlinieerd uitzenden - 1080i en 576i komen veel voor op tv - waarvan het bewegende beeld kamachtige lijnen toont. Automatisch bewerkt alleen die beelden en laat films en andere beelden zoals ze zijn; Altijd bewerkt elk beeld. Beide spelen twee keer zoveel beelden af (25i als 50 per seconde), meer werk voor de processor of videokaart. Ziet een beeld er zacht uit, zet het dan uit voor die zender.",
+  "sport_on_now": "Nu bezig",
+  "sport_view_tip": "Welke sport er nu en straks op deze zenders is",
+  "sport_more_channels": "{name} +{n}",
+  "sport_none": "Geen sport op deze zenders in de gids voor de komende dag. Een programma verschijnt hier als de gids de categorie noemt."
 }

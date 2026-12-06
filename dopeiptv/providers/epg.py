@@ -1603,5 +1603,40 @@ class XmltvGuide:
                 j += 1
         return out
 
+    def airings_where(self, items, win_start: float, win_stop: float, genre: str,
+                      limit: int = 5000) -> list[tuple[dict, dict]]:
+        """Every programme of the broad *genre* (core/genres.py, from the
+        categories its guide gives it) on the air within [win_start,
+        win_stop) on the channels of *items*, as (channel item, programme)
+        in the channels' order and air order - the Sport view
+        (core/sport.py). A programme its guide gives no category never
+        counts. Only a guide already in memory - this never loads one. At
+        most *limit*."""
+        if not self._loaded:
+            return []
+        from ..core import genres
+        out: list[tuple[dict, dict]] = []
+        judged: dict[str, bool] = {}
+        for item in items:
+            sched, facts = self._found(item)
+            if not sched or not facts:
+                continue
+            starts, stops = sched[0], sched[1]
+            n = len(starts)
+            j = bisect_left(starts, win_start - self._MAX_PROG_SECS)
+            while j < n and starts[j] < win_stop:
+                text = facts[j]
+                if text and stops[j] > win_start:
+                    hit = judged.get(text)
+                    if hit is None:
+                        hit = judged[text] = (
+                            genres.genre_of_entry(epg_meta.entry_fields(text)) == genre)
+                    if hit:
+                        out.append((item, self._entry(sched, j, facts)))
+                        if len(out) >= limit:
+                            return out
+                j += 1
+        return out
+
     def _parse(self, data: bytes) -> None:
         self._by_id, self._by_name, self._meta = parse_xmltv_full(data, self.KEEP_PAST_DAYS)

@@ -3722,5 +3722,9 @@
   "refresh_not_tool": "Refresh rate tidak bisa diubah: xrandr tidak terpasang",
   "option_deint_auto": "Otomatis",
   "option_deint_always": "Selalu",
-  "setting_deinterlace_hint": "Untuk saluran yang dikirim secara interlaced - 1080i dan 576i umum di TV - yang gambarnya bergerak tampak bergaris seperti sisir. Otomatis hanya memproses gambar tersebut dan membiarkan film serta gambar lain apa adanya; Selalu memproses setiap gambar. Keduanya memutar dua kali lipat bingkai (25i menjadi 50 per detik), lebih berat bagi prosesor atau kartu grafis. Jika gambar tampak lembek, matikan untuk saluran itu."
+  "setting_deinterlace_hint": "Untuk saluran yang dikirim secara interlaced - 1080i dan 576i umum di TV - yang gambarnya bergerak tampak bergaris seperti sisir. Otomatis hanya memproses gambar tersebut dan membiarkan film serta gambar lain apa adanya; Selalu memproses setiap gambar. Keduanya memutar dua kali lipat bingkai (25i menjadi 50 per detik), lebih berat bagi prosesor atau kartu grafis. Jika gambar tampak lembek, matikan untuk saluran itu.",
+  "sport_on_now": "Sedang tayang",
+  "sport_view_tip": "Olahraga apa yang tayang sekarang dan nanti di saluran ini",
+  "sport_more_channels": "{name} +{n}",
+  "sport_none": "Tidak ada olahraga di saluran ini dalam panduan untuk sehari ke depan. Acara muncul di sini jika panduan menyebut kategorinya."
 }

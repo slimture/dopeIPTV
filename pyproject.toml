@@ -147,6 +147,7 @@ files = [
     "dopeiptv/core/search_all.py",
     "dopeiptv/core/every_source.py",
     "dopeiptv/core/genres.py",
+    "dopeiptv/core/sport.py",
     "dopeiptv/core/strm_export.py",
     "dopeiptv/core/strm_served.py",
     "dopeiptv/core/places.py",
