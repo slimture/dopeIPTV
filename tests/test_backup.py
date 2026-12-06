@@ -969,9 +969,10 @@ def test_put_back_where_the_logins_are_what_it_keeps_plays_as_before(tmp_path):
     assert json.loads(after["main"]["history_0a1b2c3d"])[0]["_url"] == \
         f"http://tv.invalid:8080/live/{KEPT_U}/{KEPT_PW}/1234.ts"
     assert after["main"]["nerd_hooks_urls"] == before["main"]["nerd_hooks_urls"]
-    # On another host than the source's own: no login put back there.
+    # On another host than the source's own: no login put back there (an
+    # M3U's user name in its query is a login of it, as its password).
     assert json.loads(after["main"]["profiles/kid/history_m3"])[0]["_url"] == \
-        "http://cdn.invalid:8080/bob//5.ts"
+        "http://cdn.invalid:8080///5.ts"
     # Staged for the next start, and put in place then.
     staged = str(tmp_path / "pending.json")
     backup.stage(b, staged)
@@ -1055,6 +1056,70 @@ def test_a_mark_is_filled_only_on_its_own_accounts_host_and_port(tmp_path):
     icon = json.loads(after["favorites_plex1"])["F"][0]["stream_icon"]
     assert icon == f"http://192.168.1.20:32400/photo?X-Plex-Token={KEPT_TOKEN}"
     assert "dopeiptv-login" not in json.dumps(after)
+
+
+@pytest.mark.parametrize("password", ["8374629105", "ab12", "correct-horse"])
+def test_a_short_or_numeric_login_goes_too(password):
+    """A login shorter than six characters or all digits was looked for
+    only as a whole path piece or query value: in a CDN's path beside the
+    user name, an address encoded in a proxy's query, base64 of the stream's
+    address, it stayed - and the last look, judging the same way, let it."""
+    import base64
+
+    from urllib.parse import quote
+    user = "alice"
+    stream = f"http://xt.invalid:8080/live/{user}/{password}/5.ts"
+    urls = [stream, f"http://cdn7.invalid/hls/{password}/{user}/5.m3u8",
+            f"http://cdn7.invalid/play?u={user}&p={password}&id=5", f"http://cdn7.invalid/5.ts?{user}-{password}",
+            "http://192.168.1.5:4022/proxy?url=" + quote(stream, safe=""),
+            "http://192.168.1.5:4022/proxy?url=" + quote(quote(stream, safe=""), safe=""),
+            f"http://wsrv.invalid/?url=xt.invalid:8080/live/{user}/{password}/5.png",
+            "http://cdn7.invalid/b64/" + base64.b64encode(stream.encode()).decode(),
+            f"http://cdn7.invalid/live/{user}/{password}.m3u8", f"http://cdn7.invalid/live/{user}:{password}/5.ts",
+            f"rtsp://cdn7.invalid/{user}/x/{password}/5", f"http://xt.invalid:8080/x.php?data={user}%7C{password}"]
+    main = {"playlists": json.dumps([{"id": "1f2e3d4c", "kind": "xtream", "server": "http://xt.invalid:8080",
+                                      "username": user, "password": password}]),
+            "history_1f2e3d4c": json.dumps([{"name": f"c{i}", "_url": u} for i, u in enumerate(urls)])}
+    out = backup.without_logins({backup.MAGIC: 1, "stores": {"main": main}})
+    rows = json.loads(out["stores"]["main"]["history_1f2e3d4c"])
+    for row, url in zip(rows, urls, strict=True):
+        got = row["_url"]
+        assert password not in got.replace("{dopeiptv-login~1f2e3d4c~password~", ""), (url, got)
+        assert base64.b64encode(stream.encode()).decode() not in got
+    # Put back on the source's own host it is the same address again.
+    here = {"playlists": main["playlists"]}
+
+    class Store(dict):
+        def value(self, k, d=None):
+            return self.get(k, d)
+
+        def setValue(self, k, v):  # noqa: N802
+            self[k] = v
+
+        def remove(self, k):
+            self.pop(k, None)
+
+        def allKeys(self):  # noqa: N802
+            return list(self)
+
+        def sync(self):
+            pass
+
+    st = Store(here)
+    backup.restore(backup.parse(out), {"main": st})
+    back = [r["_url"] for r in json.loads(st["history_1f2e3d4c"])]
+    assert back[0] == stream and back[-1] == urls[-1]
+
+
+def test_the_last_look_finds_a_short_login_as_scrub_does(monkeypatch):
+    rows = [{"id": "1f2e3d4c", "kind": "xtream", "server": "http://xt.invalid:8080",
+             "username": "alice", "password": "8374629105"}]
+    logins = backup._Logins.of({"playlists": json.dumps(rows)})
+    left = {"main": {"history_x": json.dumps([{"_url": "http://cdn.invalid/hls/8374629105/alice/5.ts"}])}}
+    assert logins.stayed(left) == ["main/history_x"]
+    assert logins.stayed({"main": {"t": "aHR0cDovL2NkbjcuaW52YWxpZC9saXZlL2FsaWNlLzgzNzQ2MjkxMDUvNS50cw=="}}) \
+        == ["main/t"]
+    assert logins.stayed({"main": {"t": "channel 8374629105 at 9"}}) == []
 
 
 def test_a_login_that_stays_is_never_written(tmp_path, monkeypatch):

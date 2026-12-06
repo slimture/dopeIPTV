@@ -71,6 +71,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import functools
 import hashlib
 import json
 import math
@@ -874,6 +875,10 @@ class _Logins:
                 to.setdefault(f, f"{{dopeiptv-login~{sid}~{name}~{form}}}")
             if quote(v, safe="") not in to:
                 to[quote(v, safe="")] = f"{{dopeiptv-login~{sid}~{name}~q}}"
+            # An address inside another's query, encoded once more.
+            twice = quote(quote(v, safe=""), safe="")
+            if twice != quote(v, safe=""):
+                to.setdefault(twice, f"{{dopeiptv-login~{sid}~{name}~qq}}")
         for v in self.blank:
             if _anywhere(v):
                 for f in {v, *encoded_forms(v)}:
@@ -881,6 +886,25 @@ class _Logins:
         for f in self.basic:
             to.setdefault(f, "")
         self._long_to = to
+        # A login too short to look for anywhere, or all digits: as a token
+        # of its own (between what is no letter or digit, a %XX escape one
+        # too) in an address on its source's hosts or one that holds the
+        # source's user name - an address nested in another's query, a
+        # CDN's path, a proxy's - per source.
+        self._tokens_of: dict[str, tuple[re.Pattern[str], re.Pattern[str] | None,
+                                         frozenset[str], dict[str, str]]] = {}
+        short: dict[str, dict[str, str]] = {}
+        hosts: dict[str, frozenset[str]] = {}
+        for v, (sid, name, where) in self.marks.items():
+            hosts[sid] = where
+            if not _anywhere(v):
+                for f in {v, quote(v, safe="")}:
+                    form = "raw" if f == v else "q"
+                    short.setdefault(sid, {}).setdefault(f, f"{{dopeiptv-login~{sid}~{name}~{form}}}")
+        for sid, forms in short.items():
+            users = [u for u in self.users.get(sid, ()) if len(u) >= 3]
+            self._tokens_of[sid] = (_token_re(forms), _token_re(users) if users else None,
+                                    hosts[sid], forms)
         self._long = (re.compile("|".join(re.escape(f) for f in sorted(to, key=len, reverse=True)))
                       if to else None)
 
@@ -961,18 +985,53 @@ class _Logins:
             return piece
         return self._mark(piece, host) or None
 
+    def _tokens(self, url: str) -> str:
+        """*url* with each source's short or all-digit logins (_prepare's
+        tokens) taken out as tokens of their own where the address is on
+        that source's hosts or holds its user name."""
+        if not self._tokens_of:
+            return url
+        from urllib.parse import urlsplit
+        try:
+            host = (urlsplit(url).hostname or "").lower()
+        except ValueError:
+            host = ""
+        for pattern, users, hosts, forms in self._tokens_of.values():
+            if host in hosts or (users is not None and users.search(url)):
+                url = pattern.sub(functools.partial(_form_of, forms), url)
+        return url
+
+    def _base64(self, text: str) -> str:
+        """*text* without a run of base64 that reads as text holding a
+        login (core/log.base64_masked): no mark can stand inside one."""
+        if not (self.marks or self.blank):
+            return text
+        from .log import base64_masked
+        return base64_masked(text, self._holds, "")
+
+    def _holds(self, said: str) -> bool:
+        if self._long is not None and self._long.search(said):
+            return True
+        if "://" in said and said != self._tokens(said):
+            return True
+        return any(_token_re([v]).search(said) for v in list(self.marks) + list(self.blank)
+                   if v and not _anywhere(v) and len(v) >= 3)
+
     def scrub(self, text: str) -> str:
         """*text* - a string a backup keeps - without a login (_url for each
-        address in it, then every login long enough to look for anywhere)."""
+        address in it, then every login long enough to look for anywhere,
+        a short or all-digit one as a token of its own, base64 that holds
+        one)."""
+        text = self._base64(text)
         if self._long is not None:
             # First: a login written raw may hold what splits an address
             # ("/", "@"); a mark holds nothing of the kind.
             text = self._long.sub(lambda m: self._long_to[m.group(0)], text)
         if "://" in text:
             if not any(c.isspace() for c in text):
-                text = self._url(text)
+                text = self._tokens(self._url(text))
             else:
-                text = _URL.sub(lambda m: self._url(m.group(0)), text)
+                text = _URL.sub(lambda m: self._tokens(self._url(m.group(0))), text)
         return text
 
     def stayed(self, stores: Mapping[str, Mapping[str, Any]]) -> list[str]:
@@ -987,8 +1046,7 @@ class _Logins:
                 hits: list[str] = []
 
                 def look(text: str, hits: list[str] = hits) -> str:
-                    if (found is not None and found.search(text)) or \
-                            ("://" in text and self.scrub(text) != text):
+                    if (found is not None and found.search(text)) or self.scrub(text) != text:
                         hits.append(text)
                     return text
 
@@ -996,6 +1054,19 @@ class _Logins:
                 if hits or (found is not None and found.search(json.dumps(value, ensure_ascii=False))):
                     out.append(f"{name}/{key}")
         return out
+
+
+def _form_of(forms: Mapping[str, str], m: re.Match[str]) -> str:
+    return forms[m.group(0)]
+
+
+def _token_re(words: Any) -> re.Pattern[str]:
+    """Each of *words* as a token of its own: not between letters or
+    digits, a %XX escape - or %25XX, encoded once more - counting as no
+    letter (an address encoded inside another's query)."""
+    alts = "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
+    return re.compile(r"(?:(?<=%25[0-9A-Fa-f]{2})|(?<=%[0-9A-Fa-f]{2})|(?<![0-9A-Za-z]))(?:"
+                      + alts + r")(?=%[0-9A-Fa-f]{2}|[^0-9A-Za-z]|$)")
 
 
 class _Plain:

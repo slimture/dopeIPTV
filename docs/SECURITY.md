@@ -407,10 +407,16 @@ server takes no login from here, so a backup sent back "fixed" never
 hands that server the password, token or MAC. The honest limits: a
 source's user name stays (the playlist keeps it); a login shorter than
 six characters, or one of digits only, is looked for where an address
-holds a login - before its host, in a query's login word, in its path on
-the source's own hosts or right after the source's user name - but not
-anywhere else in the text; and a login in a path of a source no longer
-here, not in the Xtream form, cannot be told from a folder and stays. The file is
+holds a login - before its host, in a query's login word - and as a token
+of its own (between what is no letter or digit, a %XX escape counted as
+none) in any address on the source's own hosts or one that holds its
+user name (`_tokens`), but not in an address elsewhere without the user
+name nor in text that is no address; a login is found as written,
+percent-encoded once or twice and in base64 that reads as text holding it
+(`log.base64_masked`), not in any other encoding; and a login in a path
+of a source no longer here, not in the Xtream form, cannot be told from a
+folder and stays. The last look (`stayed`) judges by the same rules, so
+it cannot find more than they do. The file is
 written readable only by its owner where the system has such a thing.
 Left out either way: the remote API's, the phone remote's and server
 mode's tokens, the media servers' device id, where the windows sit,
