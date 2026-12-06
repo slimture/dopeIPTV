@@ -58,13 +58,16 @@ from . import server_pair as sp
 from .log import log, register_secrets
 
 #: The paired server (JSON: id, name, address, port, pin, device, scopes,
-#: kids), its token, whether a served source's recordings go to it, and the
-#: sources it serves as last asked.
+#: kids), its token, whether a served source's recordings go to it, the
+#: sources it serves as last asked, and "true" once the person said not to
+#: be asked again before a recording goes to it on an account of one
+#: connection or an unknown number (the household's; ui/mw_home_server.py).
 K_PAIRED = "home_server"
 K_TOKEN = "home_server_token"
 K_RECORD = "home_server_record"
 K_SOURCES = "home_server_sources"
-KEYS = (K_PAIRED, K_TOKEN, K_RECORD, K_SOURCES)
+K_ONE_CONN = "home_server_one_conn"
+KEYS = (K_PAIRED, K_TOKEN, K_RECORD, K_SOURCES, K_ONE_CONN)
 DEFAULT_PORT = 3676
 #: An answer is read no further than this; the stored record neither.
 ANSWER_MAX = 4 * 1024 * 1024

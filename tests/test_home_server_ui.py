@@ -139,8 +139,11 @@ settle(lambda: "p1" in w._hs_served(), what="the served sources")
 assert w._hs_takes("p1")
 here = []
 start = int(time.time()) + 7200
+asked = []
+w._choice_dialog = lambda title, *a, **k: asked.append(title) or 0
 assert w._hs_record_programme({"stream_id": 1, "name": "One"}, "News at Nine", start,
                               start + 1800, lambda: here.append(1))
+assert asked == [tr("hs_one_conn_title")], "no limit known here: asked first"
 settle(lambda: any(j.get("title") == "News at Nine"
                    for j in sl.request(p, "GET", "/api/v1/jobs").get("items", [])),
        what="the job on the server")

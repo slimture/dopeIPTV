@@ -3847,7 +3847,7 @@
   "hs_forget_q": "Este ordenador deja de usar {name}: sus grabaciones ya no aparecen aquí, y las grabaciones vuelven a hacerse en este ordenador. El emparejamiento también se retira en el servidor.",
   "hs_forgot_offline": "{name} no respondió, así que solo se olvida aquí. Retira este ordenador allí con: dopeiptvctl devices revoke",
   "hs_record": "Grabar en el servidor",
-  "hs_record_hint": "Una grabación programada en un canal que ofrece el servidor, y una regla de serie, se crean en el servidor - las graba mientras este ordenador está apagado. Desactivado: se crean en este ordenador.",
+  "hs_record_hint": "Una grabación programada en un canal que ofrece el servidor, y una regla de serie, se crean en el servidor - las graba mientras este ordenador está apagado, con una conexión propia con el proveedor: ver la misma cuenta aquí a la vez es una segunda. Desactivado: se crean en este ordenador.",
   "hs_card_status": "Estado",
   "hs_status_asking": "Preguntando al servidor…",
   "hs_status_tuners": "Canales a la vez: {used} de {total} en uso",
@@ -3885,5 +3885,8 @@
   "hs_err_scope": "Este ordenador no puede hacer eso en el servidor.",
   "hs_err_busy": "El servidor está ocupado - inténtalo de nuevo en un momento.",
   "hs_err_disk_full": "El disco de grabaciones del servidor está casi lleno.",
-  "hs_err_other": "El servidor no lo aceptó."
+  "hs_err_other": "El servidor no lo aceptó.",
+  "hs_one_conn_title": "Una segunda conexión con el proveedor",
+  "hs_one_conn_one": "El servidor graba con una conexión propia con el proveedor. Esta cuenta permite una conexión, así que ver esta fuente en este ordenador mientras el servidor graba sería una segunda; el proveedor puede rechazarla o cortar una de las dos.",
+  "hs_one_conn_unknown": "El servidor graba con una conexión propia con el proveedor. No se sabe cuántas conexiones permite esta cuenta: si es una, ver esta fuente en este ordenador mientras el servidor graba sería una segunda; el proveedor puede rechazarla o cortar una de las dos."
 }

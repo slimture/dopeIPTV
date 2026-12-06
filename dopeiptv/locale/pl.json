@@ -3847,7 +3847,7 @@
   "hs_forget_q": "Ten komputer przestaje używać {name}: jego nagrania nie są już tu widoczne, a nagrania znów powstają na tym komputerze. Parowanie zostaje też usunięte na serwerze.",
   "hs_forgot_offline": "{name} nie odpowiedział, więc jest zapomniany tylko tutaj. Usuń ten komputer tam poleceniem: dopeiptvctl devices revoke",
   "hs_record": "Nagrywaj na serwerze",
-  "hs_record_hint": "Zaplanowane nagranie na kanale udostępnianym przez serwer i reguła serialu powstają na serwerze - nagrywa je, gdy ten komputer jest wyłączony. Wyłączone: powstają na tym komputerze.",
+  "hs_record_hint": "Zaplanowane nagranie na kanale udostępnianym przez serwer i reguła serialu powstają na serwerze - nagrywa je, gdy ten komputer jest wyłączony, własnym połączeniem z dostawcą: oglądanie tego samego konta tutaj w tym samym czasie to drugie połączenie. Wyłączone: powstają na tym komputerze.",
   "hs_card_status": "Stan",
   "hs_status_asking": "Pytam serwer…",
   "hs_status_tuners": "Kanały jednocześnie: {used} z {total} w użyciu",
@@ -3885,5 +3885,8 @@
   "hs_err_scope": "Ten komputer nie może tego zrobić na serwerze.",
   "hs_err_busy": "Serwer jest zajęty - spróbuj ponownie za chwilę.",
   "hs_err_disk_full": "Dysk serwera na nagrania jest prawie pełny.",
-  "hs_err_other": "Serwer tego nie przyjął."
+  "hs_err_other": "Serwer tego nie przyjął.",
+  "hs_one_conn_title": "Drugie połączenie z dostawcą",
+  "hs_one_conn_one": "Serwer nagrywa własnym połączeniem z dostawcą. To konto pozwala na jedno połączenie, więc oglądanie tego źródła na tym komputerze, gdy serwer nagrywa, byłoby drugim - dostawca może je odrzucić albo przerwać jedno z nich.",
+  "hs_one_conn_unknown": "Serwer nagrywa własnym połączeniem z dostawcą. Nie wiadomo, na ile połączeń pozwala to konto: jeśli na jedno, oglądanie tego źródła na tym komputerze, gdy serwer nagrywa, byłoby drugim - dostawca może je odrzucić albo przerwać jedno z nich."
 }

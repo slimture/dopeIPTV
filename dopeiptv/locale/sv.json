@@ -3847,7 +3847,7 @@
   "hs_forget_q": "Den här datorn slutar använda {name}: dess inspelningar visas inte längre här, och inspelningar görs på den här datorn igen. Parkopplingen tas bort på servern också.",
   "hs_forgot_offline": "{name} svarade inte, så den glöms bara här. Ta bort den här datorn där med: dopeiptvctl devices revoke",
   "hs_record": "Spela in på servern",
-  "hs_record_hint": "En schemalagd inspelning på en kanal som servern delar, och en serieregel, görs på servern - den spelar in dem medan den här datorn är avstängd. Av: de görs på den här datorn.",
+  "hs_record_hint": "En schemalagd inspelning på en kanal som servern delar, och en serieregel, görs på servern - den spelar in dem medan den här datorn är avstängd, med en egen anslutning till leverantören: att titta på samma konto här samtidigt är en andra. Av: de görs på den här datorn.",
   "hs_card_status": "Status",
   "hs_status_asking": "Frågar servern…",
   "hs_status_tuners": "Kanaler samtidigt: {used} av {total} används",
@@ -3885,5 +3885,8 @@
   "hs_err_scope": "Den här datorn får inte göra det på servern.",
   "hs_err_busy": "Servern är upptagen - försök igen om en stund.",
   "hs_err_disk_full": "Serverns disk för inspelningar är nästan full.",
-  "hs_err_other": "Servern tog inte emot det."
+  "hs_err_other": "Servern tog inte emot det.",
+  "hs_one_conn_title": "En andra anslutning till leverantören",
+  "hs_one_conn_one": "Servern spelar in med en egen anslutning till leverantören. Det här kontot tillåter en anslutning, så att titta på den här källan på den här datorn medan servern spelar in skulle vara en andra - leverantören kan neka den eller bryta en av dem.",
+  "hs_one_conn_unknown": "Servern spelar in med en egen anslutning till leverantören. Hur många anslutningar det här kontot tillåter är inte känt: är det en, skulle det vara en andra att titta på den här källan på den här datorn medan servern spelar in - leverantören kan neka den eller bryta en av dem."
 }

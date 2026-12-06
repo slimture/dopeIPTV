@@ -3847,7 +3847,7 @@
   "hs_forget_q": "Questo computer smette di usare {name}: le sue registrazioni non compaiono più qui, e le registrazioni tornano a farsi su questo computer. L'abbinamento viene rimosso anche sul server.",
   "hs_forgot_offline": "{name} non ha risposto, quindi viene dimenticato solo qui. Rimuovi questo computer lì con: dopeiptvctl devices revoke",
   "hs_record": "Registra sul server",
-  "hs_record_hint": "Una registrazione programmata su un canale offerto dal server, e una regola per le serie, vengono create sul server - le registra mentre questo computer è spento. Disattivato: vengono create su questo computer.",
+  "hs_record_hint": "Una registrazione programmata su un canale offerto dal server, e una regola per le serie, vengono create sul server - le registra mentre questo computer è spento, con una propria connessione al fornitore: guardare lo stesso account qui nello stesso momento è una seconda. Disattivato: vengono create su questo computer.",
   "hs_card_status": "Stato",
   "hs_status_asking": "Interrogo il server…",
   "hs_status_tuners": "Canali contemporanei: {used} di {total} in uso",
@@ -3885,5 +3885,8 @@
   "hs_err_scope": "Questo computer non può farlo sul server.",
   "hs_err_busy": "Il server è occupato - riprova tra un momento.",
   "hs_err_disk_full": "Il disco delle registrazioni del server è quasi pieno.",
-  "hs_err_other": "Il server non l'ha accettato."
+  "hs_err_other": "Il server non l'ha accettato.",
+  "hs_one_conn_title": "Una seconda connessione al fornitore",
+  "hs_one_conn_one": "Il server registra con una propria connessione al fornitore. Questo account consente una connessione, quindi guardare questa sorgente su questo computer mentre il server registra sarebbe una seconda - il fornitore può rifiutarla o interromperne una delle due.",
+  "hs_one_conn_unknown": "Il server registra con una propria connessione al fornitore. Non si sa quante connessioni consenta questo account: se è una, guardare questa sorgente su questo computer mentre il server registra sarebbe una seconda - il fornitore può rifiutarla o interromperne una delle due."
 }

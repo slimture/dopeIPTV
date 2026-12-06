@@ -3847,7 +3847,7 @@
   "hs_forget_q": "Bu bilgisayar {name} sunucusunu kullanmayı bırakır: kayıtları artık burada görünmez ve kayıtlar yeniden bu bilgisayarda yapılır. Eşleştirme sunucuda da kaldırılır.",
   "hs_forgot_offline": "{name} yanıt vermedi, bu yüzden yalnızca burada unutuldu. Bu bilgisayarı orada şununla kaldırın: dopeiptvctl devices revoke",
   "hs_record": "Sunucuda kaydet",
-  "hs_record_hint": "Sunucunun sunduğu bir kanaldaki zamanlanmış kayıt ve bir dizi kuralı sunucuda oluşturulur - bu bilgisayar kapalıyken onları kaydeder. Kapalı: bu bilgisayarda oluşturulur.",
+  "hs_record_hint": "Sunucunun sunduğu bir kanaldaki zamanlanmış kayıt ve bir dizi kuralı sunucuda oluşturulur - bu bilgisayar kapalıyken onları sağlayıcıya kendi bağlantısıyla kaydeder: aynı anda aynı hesabı burada izlemek ikinci bir bağlantıdır. Kapalı: bu bilgisayarda oluşturulur.",
   "hs_card_status": "Durum",
   "hs_status_asking": "Sunucuya soruluyor…",
   "hs_status_tuners": "Aynı anda kanal: {total} kanaldan {used} kullanımda",
@@ -3885,5 +3885,8 @@
   "hs_err_scope": "Bu bilgisayar sunucuda bunu yapamaz.",
   "hs_err_busy": "Sunucu meşgul - birazdan yeniden deneyin.",
   "hs_err_disk_full": "Sunucunun kayıt diski neredeyse dolu.",
-  "hs_err_other": "Sunucu bunu kabul etmedi."
+  "hs_err_other": "Sunucu bunu kabul etmedi.",
+  "hs_one_conn_title": "Sağlayıcıya ikinci bir bağlantı",
+  "hs_one_conn_one": "Sunucu, sağlayıcıya kendi bağlantısıyla kayıt yapar. Bu hesap bir bağlantıya izin verir; sunucu kayıt yaparken bu kaynağı bu bilgisayarda izlemek ikinci bir bağlantı olur - sağlayıcı onu reddedebilir ya da ikisinden birini kesebilir.",
+  "hs_one_conn_unknown": "Sunucu, sağlayıcıya kendi bağlantısıyla kayıt yapar. Bu hesabın kaç bağlantıya izin verdiği bilinmiyor: birse, sunucu kayıt yaparken bu kaynağı bu bilgisayarda izlemek ikinci bir bağlantı olur - sağlayıcı onu reddedebilir ya da ikisinden birini kesebilir."
 }

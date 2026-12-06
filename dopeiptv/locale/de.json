@@ -3847,7 +3847,7 @@
   "hs_forget_q": "Dieser Computer nutzt {name} nicht mehr: seine Aufnahmen erscheinen hier nicht mehr, und Aufnahmen werden wieder auf diesem Computer gemacht. Die Kopplung wird auch auf dem Server entfernt.",
   "hs_forgot_offline": "{name} hat nicht geantwortet, also ist er nur hier vergessen. Entferne diesen Computer dort mit: dopeiptvctl devices revoke",
   "hs_record": "Auf dem Server aufnehmen",
-  "hs_record_hint": "Eine geplante Aufnahme auf einem Sender, den der Server anbietet, und eine Serienregel werden auf dem Server angelegt - er nimmt sie auf, während dieser Computer aus ist. Aus: Sie werden auf diesem Computer angelegt.",
+  "hs_record_hint": "Eine geplante Aufnahme auf einem Sender, den der Server anbietet, und eine Serienregel werden auf dem Server angelegt - er nimmt sie auf, während dieser Computer aus ist, mit einer eigenen Verbindung zum Anbieter: Dasselbe Konto gleichzeitig hier anzusehen ist eine zweite. Aus: Sie werden auf diesem Computer angelegt.",
   "hs_card_status": "Status",
   "hs_status_asking": "Frage den Server…",
   "hs_status_tuners": "Sender gleichzeitig: {used} von {total} belegt",
@@ -3885,5 +3885,8 @@
   "hs_err_scope": "Dieser Computer darf das auf dem Server nicht.",
   "hs_err_busy": "Der Server ist beschäftigt - versuche es gleich noch einmal.",
   "hs_err_disk_full": "Die Festplatte des Servers für Aufnahmen ist fast voll.",
-  "hs_err_other": "Der Server hat es nicht angenommen."
+  "hs_err_other": "Der Server hat es nicht angenommen.",
+  "hs_one_conn_title": "Eine zweite Verbindung zum Anbieter",
+  "hs_one_conn_one": "Der Server nimmt mit einer eigenen Verbindung zum Anbieter auf. Dieses Konto erlaubt eine Verbindung, also wäre es eine zweite, diese Quelle auf diesem Computer anzusehen, während der Server aufnimmt - der Anbieter kann sie ablehnen oder eine der beiden trennen.",
+  "hs_one_conn_unknown": "Der Server nimmt mit einer eigenen Verbindung zum Anbieter auf. Wie viele Verbindungen dieses Konto erlaubt, ist nicht bekannt: Ist es eine, wäre es eine zweite, diese Quelle auf diesem Computer anzusehen, während der Server aufnimmt - der Anbieter kann sie ablehnen oder eine der beiden trennen."
 }

@@ -3847,7 +3847,7 @@
   "hs_forget_q": "Este computador deixa de usar {name}: as suas gravações deixam de aparecer aqui, e as gravações voltam a ser feitas neste computador. O emparelhamento também é retirado no servidor.",
   "hs_forgot_offline": "{name} não respondeu, por isso só é esquecido aqui. Retire este computador lá com: dopeiptvctl devices revoke",
   "hs_record": "Gravar no servidor",
-  "hs_record_hint": "Uma gravação agendada num canal que o servidor serve, e uma regra de série, são criadas no servidor - ele grava-as enquanto este computador está desligado. Desligado: são criadas neste computador.",
+  "hs_record_hint": "Uma gravação agendada num canal que o servidor serve, e uma regra de série, são criadas no servidor - ele grava-as enquanto este computador está desligado, com uma conexão própria com o provedor: assistir a mesma conta aqui ao mesmo tempo é uma segunda. Desligado: são criadas neste computador.",
   "hs_card_status": "Estado",
   "hs_status_asking": "A perguntar ao servidor…",
   "hs_status_tuners": "Canais em simultâneo: {used} de {total} em uso",
@@ -3885,5 +3885,8 @@
   "hs_err_scope": "Este computador não pode fazer isso no servidor.",
   "hs_err_busy": "O servidor está ocupado - tente de novo daqui a pouco.",
   "hs_err_disk_full": "O disco de gravações do servidor está quase cheio.",
-  "hs_err_other": "O servidor não o aceitou."
+  "hs_err_other": "O servidor não o aceitou.",
+  "hs_one_conn_title": "Uma segunda conexão com o provedor",
+  "hs_one_conn_one": "O servidor grava com uma conexão própria com o provedor. Esta conta permite uma conexão, então assistir esta fonte neste computador enquanto o servidor grava seria uma segunda - o provedor pode recusá-la ou cortar uma delas.",
+  "hs_one_conn_unknown": "O servidor grava com uma conexão própria com o provedor. Não se sabe quantas conexões esta conta permite: se for uma, assistir esta fonte neste computador enquanto o servidor grava seria uma segunda - o provedor pode recusá-la ou cortar uma delas."
 }

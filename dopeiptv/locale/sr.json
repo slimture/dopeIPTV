@@ -3847,7 +3847,7 @@
   "hs_forget_q": "Ovaj računar prestaje da koristi {name}: njegovi snimci se ovde više ne prikazuju, a snimanja se opet rade na ovom računaru. Uparivanje se uklanja i na serveru.",
   "hs_forgot_offline": "{name} nije odgovorio, pa je zaboravljen samo ovde. Ukloni ovaj računar tamo sa: dopeiptvctl devices revoke",
   "hs_record": "Snimaj na serveru",
-  "hs_record_hint": "Zakazano snimanje na kanalu koji server deli i pravilo za seriju prave se na serveru - on ih snima dok je ovaj računar ugašen. Isključeno: prave se na ovom računaru.",
+  "hs_record_hint": "Zakazano snimanje na kanalu koji server deli i pravilo za seriju prave se na serveru - on ih snima dok je ovaj računar ugašen, sopstvenom vezom ka provajderu: gledanje istog naloga ovde u isto vreme je druga veza. Isključeno: prave se na ovom računaru.",
   "hs_card_status": "Stanje",
   "hs_status_asking": "Pitam server…",
   "hs_status_tuners": "Kanala istovremeno: {used} od {total} u upotrebi",
@@ -3885,5 +3885,8 @@
   "hs_err_scope": "Ovaj računar ne sme to da radi na serveru.",
   "hs_err_busy": "Server je zauzet - pokušaj ponovo za trenutak.",
   "hs_err_disk_full": "Disk servera za snimke je skoro pun.",
-  "hs_err_other": "Server to nije prihvatio."
+  "hs_err_other": "Server to nije prihvatio.",
+  "hs_one_conn_title": "Druga veza ka provajderu",
+  "hs_one_conn_one": "Server snima sopstvenom vezom ka provajderu. Ovaj nalog dozvoljava jednu vezu, pa bi gledanje ovog izvora na ovom računaru dok server snima bila druga - provajder može da je odbije ili da prekine jednu od njih.",
+  "hs_one_conn_unknown": "Server snima sopstvenom vezom ka provajderu. Nije poznato koliko veza ovaj nalog dozvoljava: ako je jedna, gledanje ovog izvora na ovom računaru dok server snima bila bi druga - provajder može da je odbije ili da prekine jednu od njih."
 }

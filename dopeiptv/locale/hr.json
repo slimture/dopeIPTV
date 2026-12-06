@@ -3847,7 +3847,7 @@
   "hs_forget_q": "Ovo računalo prestaje koristiti {name}: njegove se snimke ovdje više ne prikazuju, a snimanja se opet rade na ovom računalu. Uparivanje se uklanja i na poslužitelju.",
   "hs_forgot_offline": "{name} nije odgovorio, pa je zaboravljen samo ovdje. Ukloni ovo računalo ondje s: dopeiptvctl devices revoke",
   "hs_record": "Snimaj na poslužitelju",
-  "hs_record_hint": "Zakazano snimanje na kanalu koji poslužitelj dijeli i pravilo za seriju rade se na poslužitelju - on ih snima dok je ovo računalo ugašeno. Isključeno: rade se na ovom računalu.",
+  "hs_record_hint": "Zakazano snimanje na kanalu koji poslužitelj dijeli i pravilo za seriju rade se na poslužitelju - on ih snima dok je ovo računalo ugašeno, vlastitom vezom s pružateljem: gledanje istog računa ovdje u isto vrijeme druga je veza. Isključeno: rade se na ovom računalu.",
   "hs_card_status": "Stanje",
   "hs_status_asking": "Pitam poslužitelj…",
   "hs_status_tuners": "Kanala istodobno: {used} od {total} u upotrebi",
@@ -3885,5 +3885,8 @@
   "hs_err_scope": "Ovo računalo to ne smije raditi na poslužitelju.",
   "hs_err_busy": "Poslužitelj je zauzet - pokušaj ponovno za trenutak.",
   "hs_err_disk_full": "Disk poslužitelja za snimke gotovo je pun.",
-  "hs_err_other": "Poslužitelj to nije prihvatio."
+  "hs_err_other": "Poslužitelj to nije prihvatio.",
+  "hs_one_conn_title": "Druga veza s pružateljem",
+  "hs_one_conn_one": "Poslužitelj snima vlastitom vezom s pružateljem. Ovaj račun dopušta jednu vezu, pa bi gledanje ovog izvora na ovom računalu dok poslužitelj snima bila druga - pružatelj je može odbiti ili prekinuti jednu od njih.",
+  "hs_one_conn_unknown": "Poslužitelj snima vlastitom vezom s pružateljem. Nije poznato koliko veza ovaj račun dopušta: ako je jedna, gledanje ovog izvora na ovom računalu dok poslužitelj snima bila bi druga - pružatelj je može odbiti ili prekinuti jednu od njih."
 }

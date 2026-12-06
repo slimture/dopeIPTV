@@ -29,8 +29,10 @@ paired), a programme to come of a source the server serves (``_hs_takes``:
 its id among the server's, as last asked) is scheduled on the server -
 padded there as its Settings > Recording says - and a series rule made in
 "Record series…" goes there too (its box, ticked by default); the record
-menu offers Schedule on the server first. A server that does not take it
-says why, and recording on this computer is offered then. What plays now is
+menu offers Schedule on the server first. The server records with a
+connection of its own: on an account of one connection, or of a number not
+known, the person is asked first (``_hs_connection_ok``). A server that does
+not take it says why, and recording on this computer is offered then. What plays now is
 recorded here as before (the player's own stream: no connection more).
 Only one recorder records a job: the server's alone for what is made there
 (services/server_rec.py) - this window never holds it.
@@ -419,15 +421,57 @@ class _HomeServerMixin:
             done(("err", sl.BAD_ANSWER))
         run_async(self.pool, _try(job), done, failed)
 
+    def _hs_connection_ok(self, source: str, here_words: str) -> str:
+        """Before something of *source* is scheduled on the server: the
+        server records with a connection of its own to the provider, so with
+        the account's limit one or not known (core/connections: the person's
+        own, else the provider's - mw_connections' ``_conn_cap``) the person
+        is asked first, in plain words - Record on the server, on this
+        computer (*here_words*), or Cancel - with "Don't show this again"
+        (``K_ONE_CONN``, the household's, kept only with Record on the
+        server). A known limit with room asks nothing. "server", "here" or
+        "" (nothing)."""
+        sl = _sl()
+        if str(self.settings.value(sl.K_ONE_CONN, "") or "") == "true":
+            return "server"
+        cap_of = getattr(self, "_conn_cap", None)
+        account_of = getattr(self, "_conn_account", None)
+        cap: int | None = None
+        try:
+            if callable(cap_of) and callable(account_of):
+                cap = cap_of(account_of(source))
+        except Exception as e:  # noqa: BLE001 - not known: asked
+            log.debug("home server: the account's limit not read: %s", e)
+        if cap is not None and cap > 1:
+            return "server"
+        before = self.settings.value(sl.K_ONE_CONN, None)
+        idx = self._choice_dialog(
+            tr("hs_one_conn_title"),
+            tr("hs_one_conn_one" if cap == 1 else "hs_one_conn_unknown"),
+            [(tr("hs_record"), message_box.PRIMARY), (tr(here_words), message_box.NORMAL),
+             (tr("common_cancel"), message_box.NORMAL)],
+            dont_ask_setting=sl.K_ONE_CONN)
+        if idx != 0:
+            # "Don't show this again" means: record on the server unasked.
+            if before is None:
+                self.settings.remove(sl.K_ONE_CONN)
+            else:
+                self.settings.setValue(sl.K_ONE_CONN, before)
+        return {0: "server", 1: "here"}.get(idx, "") if idx is not None else ""
+
     def _hs_record_programme(self, ch: dict, title: str, start_ts: float, stop_ts: float,
                              here: Callable[[], None]) -> bool:
         """A programme to come recorded on the server (padded there), when it
-        takes the active source's recordings - True: sent, *here* offered
-        should it not take it. False: record it here."""
+        takes the active source's recordings - True: sent (or the person
+        cancelled), *here* offered should it not take it. False: record it
+        here."""
         sl = _sl()
         source = str(self._rec_source().get("source") or "")
         if ch.get("stream_id") is None or not self._hs_takes(source):
             return False
+        way = self._hs_connection_ok(source, "hs_rec_here_btn")
+        if way != "server":
+            return way != "here"
         paired = self._hs_paired()
         assert paired is not None
         stream = str(ch["stream_id"])
@@ -449,6 +493,11 @@ class _HomeServerMixin:
         if paired is None or it.get("stream_id") is None:
             here()
             return
+        way = self._hs_connection_ok(source, "hs_rec_here_btn")
+        if way != "server":
+            if way == "here":
+                here()
+            return
         stream = str(it["stream_id"])
 
         def ok(job: Any) -> None:
@@ -466,6 +515,11 @@ class _HomeServerMixin:
         paired = self._hs_paired()
         if paired is None:
             here()
+            return
+        way = self._hs_connection_ok(source, "hs_series_here_btn")
+        if way != "server":
+            if way == "here":
+                here()
             return
         stream = series_rules.stream_key(ch) if ch is not None else None
         api_kind = "word" if kind == series_rules.WORD else "title"

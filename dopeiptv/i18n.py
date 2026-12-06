@@ -4102,7 +4102,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "hs_forget_q": {"en": "This computer stops using {name}: its recordings no longer show here, and recordings are made on this computer again. The pairing is taken away on the server too."},
     "hs_forgot_offline": {"en": "{name} did not answer, so it is only forgotten here. Take this computer away there with: dopeiptvctl devices revoke"},
     "hs_record": {"en": "Record on the server"},
-    "hs_record_hint": {"en": "A recording scheduled on a channel the server serves, and a series rule, are made on the server - it records them while this computer is off. Off: they are made on this computer."},
+    "hs_record_hint": {"en": "A recording scheduled on a channel the server serves, and a series rule, are made on the server - it records them while this computer is off, with a connection of its own to the provider: watching the same account here at the same time is a second one. Off: they are made on this computer."},
     "hs_card_status": {"en": "Status"},
     "hs_status_asking": {"en": "Asking the server…"},
     "hs_status_tuners": {"en": "Channels at once: {used} of {total} in use"},
@@ -4141,6 +4141,9 @@ _STRINGS: dict[str, dict[str, str]] = {
     "hs_err_busy": {"en": "The server is busy - try again in a moment."},
     "hs_err_disk_full": {"en": "The server's disk for recordings is nearly full."},
     "hs_err_other": {"en": "The server did not take it."},
+    "hs_one_conn_title": {"en": "A second connection to the provider"},
+    "hs_one_conn_one": {"en": "The server records with a connection of its own to the provider. This account allows one connection, so watching this source on this computer while the server records would be a second one - the provider may refuse it or cut one of them off."},
+    "hs_one_conn_unknown": {"en": "The server records with a connection of its own to the provider. How many connections this account allows is not known: if it is one, watching this source on this computer while the server records would be a second one - the provider may refuse it or cut one of them off."},
 }
 
 

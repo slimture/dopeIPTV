@@ -3847,7 +3847,7 @@
   "hs_forget_q": "Komputer ini berhenti memakai {name}: rekamannya tidak tampil lagi di sini, dan rekaman kembali dibuat di komputer ini. Pemasangan juga dicabut di server.",
   "hs_forgot_offline": "{name} tidak menjawab, jadi hanya dilupakan di sini. Cabut komputer ini di sana dengan: dopeiptvctl devices revoke",
   "hs_record": "Rekam di server",
-  "hs_record_hint": "Rekaman terjadwal pada saluran yang disajikan server, dan aturan serial, dibuat di server - ia merekamnya saat komputer ini mati. Mati: dibuat di komputer ini.",
+  "hs_record_hint": "Rekaman terjadwal pada saluran yang disajikan server, dan aturan serial, dibuat di server - ia merekamnya saat komputer ini mati, dengan koneksinya sendiri ke penyedia: menonton akun yang sama di sini pada saat yang sama adalah koneksi kedua. Mati: dibuat di komputer ini.",
   "hs_card_status": "Status",
   "hs_status_asking": "Menanyai server…",
   "hs_status_tuners": "Saluran sekaligus: {used} dari {total} terpakai",
@@ -3885,5 +3885,8 @@
   "hs_err_scope": "Komputer ini tidak boleh melakukan itu di server.",
   "hs_err_busy": "Server sedang sibuk - coba lagi sebentar lagi.",
   "hs_err_disk_full": "Disk rekaman server hampir penuh.",
-  "hs_err_other": "Server tidak menerimanya."
+  "hs_err_other": "Server tidak menerimanya.",
+  "hs_one_conn_title": "Koneksi kedua ke penyedia",
+  "hs_one_conn_one": "Server merekam dengan koneksinya sendiri ke penyedia. Akun ini mengizinkan satu koneksi, jadi menonton sumber ini di komputer ini saat server merekam akan menjadi koneksi kedua - penyedia bisa menolaknya atau memutus salah satunya.",
+  "hs_one_conn_unknown": "Server merekam dengan koneksinya sendiri ke penyedia. Berapa koneksi yang diizinkan akun ini tidak diketahui: jika satu, menonton sumber ini di komputer ini saat server merekam akan menjadi koneksi kedua - penyedia bisa menolaknya atau memutus salah satunya."
 }

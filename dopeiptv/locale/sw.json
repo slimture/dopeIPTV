@@ -3847,7 +3847,7 @@
   "hs_forget_q": "Kompyuta hii inaacha kutumia {name}: rekodi zake hazionekani tena hapa, na rekodi zinafanywa tena kwenye kompyuta hii. Uoanishaji unaondolewa kwenye seva pia.",
   "hs_forgot_offline": "{name} haikujibu, hivyo imesahaulika hapa tu. Ondoa kompyuta hii huko kwa: dopeiptvctl devices revoke",
   "hs_record": "Rekodi kwenye seva",
-  "hs_record_hint": "Rekodi iliyopangwa kwenye chaneli ambayo seva inatoa, na kanuni ya mfululizo, hutengenezwa kwenye seva - inazirekodi wakati kompyuta hii imezimwa. Imezimwa: hutengenezwa kwenye kompyuta hii.",
+  "hs_record_hint": "Rekodi iliyopangwa kwenye chaneli ambayo seva inatoa, na kanuni ya mfululizo, hutengenezwa kwenye seva - inazirekodi wakati kompyuta hii imezimwa, kwa muunganisho wake yenyewe kwa mtoa huduma: kutazama akaunti hiyo hiyo hapa kwa wakati huo huo ni muunganisho wa pili. Imezimwa: hutengenezwa kwenye kompyuta hii.",
   "hs_card_status": "Hali",
   "hs_status_asking": "Inauliza seva…",
   "hs_status_tuners": "Chaneli kwa wakati mmoja: {used} kati ya {total} zinatumika",
@@ -3885,5 +3885,8 @@
   "hs_err_scope": "Kompyuta hii hairuhusiwi kufanya hivyo kwenye seva.",
   "hs_err_busy": "Seva ina shughuli nyingi - jaribu tena baada ya muda mfupi.",
   "hs_err_disk_full": "Diski ya rekodi ya seva karibu imejaa.",
-  "hs_err_other": "Seva haikukipokea."
+  "hs_err_other": "Seva haikukipokea.",
+  "hs_one_conn_title": "Muunganisho wa pili kwa mtoa huduma",
+  "hs_one_conn_one": "Seva hurekodi kwa muunganisho wake yenyewe kwa mtoa huduma. Akaunti hii inaruhusu muunganisho mmoja, kwa hiyo kutazama chanzo hiki kwenye kompyuta hii wakati seva inarekodi kungekuwa muunganisho wa pili - mtoa huduma anaweza kuukataa au kukata mmoja wao.",
+  "hs_one_conn_unknown": "Seva hurekodi kwa muunganisho wake yenyewe kwa mtoa huduma. Haijulikani akaunti hii inaruhusu miunganisho mingapi: ikiwa ni mmoja, kutazama chanzo hiki kwenye kompyuta hii wakati seva inarekodi kungekuwa muunganisho wa pili - mtoa huduma anaweza kuukataa au kukata mmoja wao."
 }

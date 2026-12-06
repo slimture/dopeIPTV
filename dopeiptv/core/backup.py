@@ -148,6 +148,7 @@ _LEFT_OUT = frozenset({
     # device pairs again after a move (decision 9) - and what it serves is
     # asked of it again.
     "home_server", "home_server_token", "home_server_sources", "home_server_record",
+    "home_server_one_conn",
     # Caches the app fills again by itself.
     "local_tmdb_posters", "local_tmdb_posters_v2", "local_tmdb_posters_v3",
     "music_art_v1",

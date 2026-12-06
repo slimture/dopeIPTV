@@ -3847,7 +3847,7 @@
   "hs_forget_q": "Cet ordinateur n'utilise plus {name} : ses enregistrements n'apparaissent plus ici, et les enregistrements se font de nouveau sur cet ordinateur. L'appairage est aussi retiré sur le serveur.",
   "hs_forgot_offline": "{name} n'a pas répondu, il est donc seulement oublié ici. Retirez cet ordinateur là-bas avec : dopeiptvctl devices revoke",
   "hs_record": "Enregistrer sur le serveur",
-  "hs_record_hint": "Un enregistrement programmé sur une chaîne que le serveur propose, et une règle de série, sont créés sur le serveur - il les enregistre pendant que cet ordinateur est éteint. Désactivé : ils sont créés sur cet ordinateur.",
+  "hs_record_hint": "Un enregistrement programmé sur une chaîne que le serveur propose, et une règle de série, sont créés sur le serveur - il les enregistre pendant que cet ordinateur est éteint, avec sa propre connexion au fournisseur : regarder le même compte ici en même temps en est une deuxième. Désactivé : ils sont créés sur cet ordinateur.",
   "hs_card_status": "État",
   "hs_status_asking": "Interrogation du serveur…",
   "hs_status_tuners": "Chaînes simultanées : {used} sur {total} utilisées",
@@ -3885,5 +3885,8 @@
   "hs_err_scope": "Cet ordinateur n'a pas le droit de faire cela sur le serveur.",
   "hs_err_busy": "Le serveur est occupé - réessayez dans un instant.",
   "hs_err_disk_full": "Le disque des enregistrements du serveur est presque plein.",
-  "hs_err_other": "Le serveur ne l'a pas accepté."
+  "hs_err_other": "Le serveur ne l'a pas accepté.",
+  "hs_one_conn_title": "Une deuxième connexion au fournisseur",
+  "hs_one_conn_one": "Le serveur enregistre avec sa propre connexion au fournisseur. Ce compte autorise une connexion : regarder cette source sur cet ordinateur pendant que le serveur enregistre en serait une deuxième - le fournisseur peut la refuser ou couper l'une des deux.",
+  "hs_one_conn_unknown": "Le serveur enregistre avec sa propre connexion au fournisseur. On ne sait pas combien de connexions ce compte autorise : s'il n'en autorise qu'une, regarder cette source sur cet ordinateur pendant que le serveur enregistre en serait une deuxième - le fournisseur peut la refuser ou couper l'une des deux."
 }
