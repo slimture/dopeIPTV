@@ -196,6 +196,8 @@ class _Ctx:
     in_use: Callable[[Callable[[list[tuple[str, str]]], None]], None] | None = None
     analysis: Callable[[], None] | None = None
     server: Callable[[], dict] | None = None
+    #: A one-time link to the running server's page (ui/mw_server.py).
+    server_link: Callable[[], str | None] | None = None
     #: Every check line made, started once Nerd is on and the window shows.
     lines: list[CheckLine] = field(default_factory=list)
     #: Nerd's switch, on Status (Remote and automation asks it).
@@ -245,6 +247,7 @@ def build(page: SettingsPage, settings: Any, parent: QWidget,
           in_use: Callable[[Callable[[list[tuple[str, str]]], None]], None] | None = None,
           analysis: Callable[[], None] | None = None,
           server: Callable[[], dict] | None = None,
+          server_link: Callable[[], str | None] | None = None,
           ) -> Callable[[Callable[[str, Any], None]], None]:
     """*page* is Nerd's own, Status: the switch, what is in Nerd, how it
     works. *pages* ("net", "boxes", "player", "serve", "diag") take the
@@ -271,7 +274,8 @@ def build(page: SettingsPage, settings: Any, parent: QWidget,
     ctx = _Ctx(n=n, settings=settings, parent=parent, page=page, sub=sub, source=source,
                boxes=boxes, edit=edit, add=add, channels=channels, rec_dir=rec_dir,
                playlists=playlists, remote=remote, health_store=health_store,
-               numbers=numbers, in_use=in_use, analysis=analysis, server=server)
+               numbers=numbers, in_use=in_use, analysis=analysis, server=server,
+               server_link=server_link)
     lines = ctx.lines
 
     # -- Nerd's own page: the switch, then how it works -------------------------
@@ -890,7 +894,7 @@ def _build_serve(ctx: _Ctx) -> _Serve:
     server mode, webhooks and MQTT. Its values() and the port it is on."""
     n, at, val, check, lines = ctx.n, ctx.at, ctx.val, ctx.check, ctx.lines
     settings, switch, playlists = ctx.settings, ctx.switch, ctx.playlists
-    remote, server = ctx.remote, ctx.server
+    remote, server, server_link = ctx.remote, ctx.server, ctx.server_link
     # -- remote control and sharing --------------------------------------------------------
     from ..core import remote_api
     c = at("serve").card(tr("nerd_card_remote"))
@@ -954,13 +958,16 @@ def _build_serve(ctx: _Ctx) -> _Serve:
             share_token[0] = remote_api.new_token()     # copied before sharing is on: kept on Close
         return f"http://{(ips or ['127.0.0.1'])[0]}:{port.value()}{path}?token={share_token[0]}"
 
-    def copy(btn: QPushButton, text: str) -> None:
+    def flash(btn: QPushButton, words: str) -> None:
         from PyQt6.QtCore import QTimer
+        label = btn.text()
+        btn.setText(words)
+        QTimer.singleShot(1500, lambda: btn.setText(label) if not sip.isdeleted(btn) else None)
+
+    def copy(btn: QPushButton, text: str) -> None:
         from PyQt6.QtWidgets import QApplication
         QApplication.clipboard().setText(text)
-        label = btn.text()
-        btn.setText("✓ " + tr("problem_copied"))
-        QTimer.singleShot(1500, lambda: btn.setText(label) if not sip.isdeleted(btn) else None)
+        flash(btn, "✓ " + tr("problem_copied"))
     copy_m3u.clicked.connect(lambda _c=False: copy(copy_m3u, address("/playlist.m3u")))
     copy_epg.clicked.connect(lambda _c=False: copy(copy_epg, address("/guide.xml.gz")))
     copy_tok.clicked.connect(lambda _c=False: (ensure_token(), copy(copy_tok, token.text().strip())))
@@ -1004,7 +1011,7 @@ def _build_serve(ctx: _Ctx) -> _Serve:
     c.note(tr("nerd_applies_remote"))
 
     # -- server mode: dopeIPTV as the home's server ----------------------------------------
-    server_values = _server_card(at("serve"), n, settings, lines, playlists, server)
+    server_values = _server_card(at("serve"), n, settings, lines, playlists, server, server_link)
     server_on = server_values.switch  # type: ignore[attr-defined]
 
     # -- events pushed out: webhooks and MQTT ------------------------------------------------
@@ -1207,10 +1214,13 @@ def _build_diag(ctx: _Ctx) -> Callable[[], dict[str, str]]:
 
 def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[CheckLine],
                  playlists: Callable[[], tuple[list[dict], str | None]] | None,
-                 state: Callable[[], dict] | None) -> Callable[[], dict[str, str]]:
+                 state: Callable[[], dict] | None,
+                 link: Callable[[], str | None] | None = None) -> Callable[[], dict[str, str]]:
     """Server mode (services/home_server.py): the switch, channels at once,
     the port, the sources served, the addresses and how it stands. Returns
-    what the card holds, as the settings it is stored as."""
+    what the card holds, as the settings it is stored as. Its page opens
+    by *link*, a one-time link of the running server's (never the admin
+    token in the browser's command line)."""
     import json
 
     from ..services import home_server as hs
@@ -1292,13 +1302,6 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
             got = hs.read_config(settings).token
         return got
 
-    def admin_token() -> str:
-        """The page's own (hs.K_ADMIN): the playlist's does not open it."""
-        got = str(settings.value(hs.K_ADMIN, "") or "").strip()
-        if not got or got == token():
-            got = hs.read_config(settings).admin
-        return got
-
     def base() -> str:
         from ..core.remote_api import lan_addresses
         return f"http://{(lan_addresses() or ['127.0.0.1'])[0]}:{port.value()}"
@@ -1307,19 +1310,27 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     copy_tuner = QPushButton(tr("nerd_server_copy_tuner"))
     copy_m3u = QPushButton(tr("nerd_server_copy_m3u"))
 
-    def copy(btn: QPushButton, text: str) -> None:
+    def flash(btn: QPushButton, words: str) -> None:
         from PyQt6.QtCore import QTimer
-        from PyQt6.QtWidgets import QApplication
-        QApplication.clipboard().setText(text)
         label = btn.text()
-        btn.setText("✓ " + tr("problem_copied"))
+        btn.setText(words)
         QTimer.singleShot(1500, lambda: btn.setText(label) if not sip.isdeleted(btn) else None)
 
-    def open_page() -> None:
-        from urllib.parse import quote
+    def copy(btn: QPushButton, text: str) -> None:
+        from PyQt6.QtWidgets import QApplication
+        QApplication.clipboard().setText(text)
+        flash(btn, "✓ " + tr("problem_copied"))
 
+    def open_page() -> None:
+        # A one-time link (services/home_server.PageKeys): good once, for a
+        # minute, traded by the page for a session cookie - the admin token
+        # never on the browser's command line. None: the server is not up.
         from ..core.xdg import open_url
-        open_url(f"http://127.0.0.1:{port.value()}/?token={quote(admin_token())}")
+        url = link() if link is not None else None
+        if url:
+            open_url(url)
+        else:
+            flash(open_btn, tr("nerd_ck_server_off"))
     open_btn.clicked.connect(lambda _c=False: open_page())
     def tuner_address() -> str:
         if open_box.currentData() == hs.OPEN_OFF:

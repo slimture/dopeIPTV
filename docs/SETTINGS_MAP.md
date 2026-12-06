@@ -359,7 +359,7 @@ while Nerd is on, and so are the link rows that lead to them.
   networks; nobody for a new install); open the page, copy the tuner's and the playlist's
   addresses, how it stands. Not shown: `nerd_server_token` (the playlist's,
   guide's and streams'), `nerd_server_admin_token` (the page's and its
-  `api/`, opened from here), `nerd_server_device_id` (made once, never in a
+  `api/`; opened from here by a one-time link, never the token), `nerd_server_device_id` (made once, never in a
   backup)
 - Webhooks: `nerd_hooks`, `nerd_hooks_urls`, `nerd_hooks_header`
 - MQTT: `nerd_mqtt`, `nerd_mqtt_host`, `nerd_mqtt_port`, `nerd_mqtt_tls`,

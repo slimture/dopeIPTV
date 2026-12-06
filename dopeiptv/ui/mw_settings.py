@@ -1397,7 +1397,8 @@ class _SettingsMixin:
                 numbers=self._chno_settings,
                 in_use=getattr(self, "_in_use_card", None),
                 analysis=lambda: (d.accept(), QTimer.singleShot(0, self.open_ts_analysis)),
-                server=getattr(self, "_server_state", None))
+                server=getattr(self, "_server_state", None),
+                server_link=getattr(self, "_server_page_link", None))
             # The link rows to Nerd's pages follow its switch (a turn of it
             # runs every page's filter again); shown now if it is on.
             nerd_switch["box"] = getattr(nerd_commit, "switch", None)

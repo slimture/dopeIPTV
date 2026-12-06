@@ -312,6 +312,7 @@ def _parser() -> argparse.ArgumentParser:
                                                           "nothing for adults, no recordings")
     pair.add_argument("--profile", metavar="NAME",
                       help="the kids profile a child's device belongs to (its name)")
+    sub.add_parser("page", help="a one-time link to the server's page in a browser")
     return p
 
 
@@ -375,7 +376,31 @@ def run(args: argparse.Namespace, cred: Credential, out: IO[str]) -> int:
             out.write(json.dumps(made, indent=2) + "\n")
         else:
             show_pairing(made, cred, out, name)
+    elif args.command == "page":
+        made = _ok(*call(cred, "POST", "/api/v1/page_link"), 200)
+        if args.json:
+            out.write(json.dumps(made, indent=2) + "\n")
+        else:
+            show_page_links(made, out)
     return 0
+
+
+_LINK = re.compile(r"http://[0-9A-Fa-f.:\[\]]{3,47}:[0-9]{1,5}/\?link=[A-Za-z0-9_-]{32}")
+
+
+def show_page_links(made: Any, out: IO[str]) -> None:
+    """``dopeiptvctl page``'s answer: a one-time link to the page, good once
+    and for its minute - only links of the page's own form printed."""
+    given = _dict(made).get("links")
+    links = [x for x in (given[:8] if isinstance(given, list) else [])
+             if isinstance(x, str) and _LINK.fullmatch(x)]
+    if not links:
+        raise CtlError("The server's answer does not read.")
+    secs = num.whole(_dict(made).get("seconds"), 60, lo=1, hi=3600)
+    out.write(f"The server's page - the link works once, within {_span(secs)}:\n")
+    out.write(f"  on this computer: {links[0]}\n")
+    for link in links[1:]:
+        out.write(f"  from the network: {link}\n")
 
 
 def main(argv: list[str] | None = None, folder: str | None = None,

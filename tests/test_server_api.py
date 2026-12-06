@@ -931,3 +931,146 @@ def test_the_hosts_hand_over_the_categories_own_names():
     from dopeiptv.ui.mw_server import _ServerMixin
     win = types.SimpleNamespace(settings=s)
     assert _ServerMixin._server_do(win, "names", {"pid": "p1"}) == {"1": "XXX late"}
+
+
+# -- the page's one-time link -----------------------------------------------------------------
+
+def _ask(home, path, headers=None, method="GET"):
+    """One request to the server's plain http port, a redirect not
+    followed: (status, headers, body)."""
+    conn = http.client.HTTPConnection("127.0.0.1", home.port, timeout=10)
+    try:
+        conn.request(method, path, headers=dict(headers or {}))
+        r = conn.getresponse()
+        return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
+    finally:
+        conn.close()
+
+
+def _cookie_of(home, link):
+    status, h, _b = _ask(home, link.split(f":{home.port}", 1)[1])
+    assert status == 303 and h["location"] == "/", (status, h)
+    return h["set-cookie"].split(";", 1)[0]
+
+
+def test_a_one_time_link_opens_the_page_once_for_a_session_cookie(served, caplog):
+    home, _api, _host, _s = served
+    caplog.set_level("DEBUG")
+    link = home.page_link()
+    assert link.startswith(f"http://127.0.0.1:{home.port}/?link=") and ADMIN not in link
+    code = link.rsplit("=", 1)[1]
+    assert len(code) == 32
+    status, h, _b = _ask(home, f"/?link={code}", method="HEAD")
+    assert status == 200 and "set-cookie" not in h, "a link's preview spends nothing"
+    status, h, _b = _ask(home, f"/?link={code}")
+    assert status == 303 and h["location"] == "/"
+    attrs = [a.strip() for a in h["set-cookie"].split(";")]
+    name, value = attrs[0].split("=", 1)
+    assert name == hs.COOKIE and len(value) == 43
+    assert {"Path=/", "HttpOnly", "SameSite=Strict", f"Max-Age={hs.SESSION_S}"} <= set(attrs)
+    assert not any(a.lower() == "secure" for a in attrs), "plain http: a Secure one never comes back"
+    cookie = {"Cookie": attrs[0]}
+    status, h, body = _ask(home, "/", cookie)
+    assert status == 200 and b"<html" in body and "script-src" in h["content-security-policy"]
+    status, _h, body = _ask(home, "/api/pair", cookie)
+    assert status == 200 and json.loads(body)["here"] is True
+    # Spent: the same link again opens nothing, and no cookie is the page's.
+    assert _ask(home, f"/?link={code}")[0] == 401
+    assert _ask(home, "/")[0] == 401
+    assert _ask(home, "/api/pair", {"Cookie": f"{hs.COOKIE}={'A' * 43}"})[0] == 401
+    # The page's cookie opens the page and its api alone: never the playlist,
+    # the guide or a stream, which take the playlist's token.
+    assert _ask(home, "/playlist.m3u", cookie)[0] == 401
+    assert _ask(home, "/xmltv.xml", cookie)[0] == 401
+    # The admin token, typed or bookmarked, still opens it.
+    assert _ask(home, f"/?token={ADMIN}")[0] == 200
+    assert code not in caplog.text and value not in caplog.text
+
+
+def test_a_link_runs_out_after_its_minute_and_a_session_after_its_own(served):
+    home, _api, _host, _s = served
+    now = [1000.0]
+    home.page_keys = hs.PageKeys(clock=lambda: now[0])
+    late = home.page_link()
+    now[0] += hs.LINK_S + 1
+    assert _ask(home, late.split(f":{home.port}", 1)[1])[0] == 401, "a minute, no more"
+    cookie = {"Cookie": _cookie_of(home, home.page_link())}
+    now[0] += hs.SESSION_S - 1
+    assert _ask(home, "/api/pair", cookie)[0] == 200
+    now[0] += 2
+    assert _ask(home, "/api/pair", cookie)[0] == 401, "the session has run out"
+    # A link is 24 bytes from secrets, a session 32: two are never alike.
+    assert len({home.page_keys.link() for _ in range(50)}) == 50
+    assert len(home.page_keys._links) == hs.LINKS_MAX, "unspent links kept few"
+
+
+@pytest.mark.parametrize("extra, refused", [
+    ({"Host": "evil.example.com"}, 421),
+    ({"Origin": "http://evil.example"}, 403),
+    ({"Sec-Fetch-Site": "cross-site"}, 403),
+    ({"Sec-Fetch-Site": "same-site"}, 403),
+])
+def test_the_cookie_holds_only_under_a_home_name_and_never_for_a_web_page(served, extra, refused):
+    """A browser sends a cookie by itself: a rebinding page's name or a web
+    page of another site gets nothing with it - nor spends a link."""
+    home, _api, _host, _s = served
+    cookie = {"Cookie": _cookie_of(home, home.page_link())}
+    status = _ask(home, "/api/pair", {**cookie, **extra})[0]
+    assert status in (refused, 401), status
+    assert _ask(home, "/api/pair", cookie)[0] == 200, "the session itself still good"
+    code = home.page_link().rsplit("=", 1)[1]
+    assert _ask(home, f"/?link={code}", extra)[0] != 303
+    assert _ask(home, f"/?link={code}")[0] == 303, "not spent by the refused try"
+
+
+def test_the_page_s_own_requests_go_with_its_cookie():
+    from dopeiptv.core import server_page
+    html = server_page.render({"bg": "#101010"}, {"bg": "#ffffff"}, {})[0].decode()
+    assert 'credentials: "same-origin"' in html
+    assert 'if (token) opts.headers["X-Dopeiptv-Token"] = token;' in html
+
+
+def test_dopeiptvctl_page_asks_the_api_for_a_link(served, monkeypatch):
+    home, api, _host, _s = served
+    doc = json.loads(open(os.path.join(api.folder, sa.LOCAL_FILE), encoding="utf-8").read())
+    local = Client(api, doc["token"])
+    status, _h, made = local.call("POST", "/api/v1/page_link")
+    assert status == 200 and made["seconds"] == 60
+    assert made["links"] == [f"http://127.0.0.1:{home.port}/?link=" + made["links"][0][-32:]]
+    assert ADMIN not in json.dumps(made)
+    assert _cookie_of(home, made["links"][0]).startswith(hs.COOKIE + "=")
+    assert local.call("GET", "/api/v1/page_link")[0] == 405
+    admin, _d = _pair(api, "admin")
+    assert Client(api, admin).call("POST", "/api/v1/page_link")[0] == 403, \
+        "a paired device, admin or not, never: only dopeiptvctl on this computer"
+    # On the network too where the page is: its address there, the same code.
+    monkeypatch.setattr(home, "bind", "0.0.0.0")
+    import dopeiptv.core.remote_api as ra
+    monkeypatch.setattr(ra, "lan_addresses", lambda: ["192.168.1.20"])
+    made = local.call("POST", "/api/v1/page_link")[2]
+    assert [x.split("/?")[0] for x in made["links"]] == [f"http://127.0.0.1:{home.port}",
+                                                          f"http://192.168.1.20:{home.port}"]
+    assert len({x[-32:] for x in made["links"]}) == 1
+
+
+def test_a_cookie_is_read_as_from_outside():
+    assert hs.cookie_value("a=1; dopeiptv_page=xyz; b=2") == "xyz"
+    assert hs.cookie_value('dopeiptv_page="xyz"') == "xyz"
+    assert hs.cookie_value("dopeiptv_pagex=1; xdopeiptv_page=2") == ""
+    assert hs.cookie_value(None) == "" and hs.cookie_value("") == ""
+    assert hs.cookie_value("a=1;" * 40 + "dopeiptv_page=late") == "", "32 cookies, no more"
+    assert hs.cookie_value("x" * 5000 + "; dopeiptv_page=far") == "", "4 KiB, no more"
+    keys = hs.PageKeys()
+    assert keys.trade("") is None and keys.trade(None) is None and keys.trade("a" * 32) is None
+    assert keys.session_ok("") is False and keys.session_ok(["x"]) is False
+
+
+def test_the_server_s_terminal_and_log_hand_no_admin_token():
+    """The log says where the page is and the command for a link; neither
+    the admin token nor a link's code is in it."""
+    import inspect
+
+    from dopeiptv import headless
+    src = inspect.getsource(headless.main)
+    assert 'addresses(server.base())["page"]' not in src
+    assert "server.page_link(base)" in src and 'ctl_command("page")' in src

@@ -142,6 +142,8 @@ DEVICE_PAGE = {"items": [{"id": "d_7f3a9c2e1b4d5a60", "name": "TV", "kind": "app
                           "scopes": ["watch"], "kids": False, "seen": "2026-12-06"}],
                "next": None, "total": 1}
 MADE = {"code": "K7PQM-2XDH9", "expires": 1767226200, "scopes": ["watch"], "kids": False}
+LINKS = {"links": ["http://127.0.0.1:3675/?link=" + "A" * 32,
+                   "http://192.168.1.20:3675/?link=" + "A" * 32], "seconds": 60}
 
 
 def test_fuzz_what_dopeiptvctl_prints_of_an_answer():
@@ -163,7 +165,8 @@ def test_fuzz_what_dopeiptvctl_prints_of_an_answer():
             return None
         out = io.StringIO()
         for show in (lambda: ctl.show_status(doc, out), lambda: ctl.show_devices(doc, out),
-                     lambda: ctl.show_pairing(doc, cred, out)):
+                     lambda: ctl.show_pairing(doc, cred, out),
+                     lambda: ctl.show_page_links(doc, out)):
             try:
                 show()
             except ctl.CtlError:
@@ -173,10 +176,38 @@ def test_fuzz_what_dopeiptvctl_prints_of_an_answer():
         return text
 
     def make(rng: random.Random) -> bytes:
-        return fz.json_body(rng, rng.choice((STATUS, DEVICE_PAGE, MADE)))
+        return fz.json_body(rng, rng.choice((STATUS, DEVICE_PAGE, MADE, LINKS)))
     fz.fuzz("dopeiptvctl-print", target, make,
             seeds=[json.dumps(STATUS).encode(), json.dumps(DEVICE_PAGE).encode(),
-                   json.dumps(MADE).encode()])
+                   json.dumps(MADE).encode(), json.dumps(LINKS).encode()])
+
+
+def test_fuzz_the_page_s_cookie_and_a_link_s_code():
+    """What a browser on the network sends the server's page
+    (services/home_server.py): its Cookie header and a one-time link's code
+    in the address - read within their bounds, a session only for a link
+    the server made, never an exception."""
+    from dopeiptv.services import home_server as hs
+    keys = hs.PageKeys()
+    made = keys.link()
+    session = keys.trade(keys.link())
+    assert session is not None
+
+    def target(text: str) -> object:
+        value = hs.cookie_value(text)
+        assert isinstance(value, str) and len(value) <= 4096 and ";" not in value
+        ok = keys.session_ok(value)
+        assert ok is (value == session)
+        got = keys.trade(text)
+        assert got is None or text == made
+        return value, ok, got
+
+    def make(rng: random.Random) -> str:
+        if rng.random() < 0.5:
+            return fz.mutate_text(rng, f"a=1; {hs.COOKIE}={session}; b=2")
+        return fz.mutate_text(rng, made)
+    fz.fuzz("server-page-cookie", target, make,
+            seeds=[f"{hs.COOKIE}={session}", made, "", ";;=;"])
 
 
 def test_fuzz_dopeiptvctl_s_credential(tmp_path):

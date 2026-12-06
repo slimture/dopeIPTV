@@ -414,6 +414,22 @@ class ApiServer:
         """The kids profile *pid*, or None - gone, or no longer for a kid."""
         return next((p for p in self.kids_profiles() if p.id == pid), None) if pid else None
 
+    def page_link(self) -> dict[str, Any]:
+        """dopeiptvctl page's answer: one one-time link to the page (good
+        once, for home_server.LINK_S seconds) under this computer's loopback
+        and, where the page is on the network, its address there - the
+        admin token never in it (home_server.PageKeys)."""
+        from ..core.remote_api import lan_addresses
+        from .home_server import LINK_S
+        home = self.home
+        code = home.page_keys.link()
+        port = int(home.port)
+        hosts = ["127.0.0.1"]
+        if not home_gate.this_computer(str(getattr(home, "bind", "0.0.0.0"))):
+            hosts += lan_addresses()
+        return {"links": [f"http://{h}:{port}/?link={code}" for h in hosts],
+                "seconds": int(LINK_S)}
+
     def new_pairing(self, scopes: tuple[str, ...], kids: bool, by: str,
                     profile: str = "") -> sp.Offer:
         """A new pairing code (the one before ends). Slow: PBKDF2. A kids
@@ -937,6 +953,11 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             self._send(201, {"code": offer.code, "expires": int(offer.expires),
                              "scopes": list(offer.scopes), "kids": offer.kids,
                              "profile": offer.profile or None})
+        elif route == "page_link":
+            self._only(method, "POST")
+            if not dev.local:
+                raise ApiError(403, "scope", "only dopeiptvctl on the server's own computer")
+            self._send(200, api.page_link())
         elif route == "profiles":
             self._only(method, "GET")
             self._need(dev, "admin")

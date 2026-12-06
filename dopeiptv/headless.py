@@ -524,14 +524,19 @@ def main(argv: list[str] | None = None) -> int:
             log.error("server: cannot listen on port %d (%s)", cfg.port, e)
         host.close()
         return 2
-    page = server.addresses(server.base())["page"]
-    log.info("server: settings in a browser at %s", page)
+    # Its page: the address alone in the log - never the admin token, nor a
+    # one-time link (services/home_server.PageKeys) - and how to open it.
+    base = server.base()
+    log.info("server: settings in a browser at %s/ - opened with a one-time link from: %s",
+             base, ctl_command("page"))
     if "--no-api" not in argv and not standby:
         # Its API for paired devices, beside the tuner (services/server_api.py).
         from .services.server_api import start_api
         server.api = start_api(server, settings, host._lock)
     if sys.stdout.isatty():
-        sys.stdout.write(f"dopeIPTV server: {page}\n")
+        # A one-time link on this terminal alone: good once, for a minute.
+        sys.stdout.write(f"dopeIPTV server: {server.page_link(base)} (works once, for a "
+                         f"minute; a new one: {ctl_command('page')})\n")
         if server.api is not None:
             sys.stdout.write(f"dopeIPTV server API: port {server.api.port}, key "
                              f"{server.api.identity.pin_text} - pair a device with: "

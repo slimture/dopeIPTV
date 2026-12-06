@@ -343,6 +343,13 @@ class _ServerMixin:
                                                        daemon=True)
             t.start()
 
+    def _server_page_link(self) -> str | None:
+        """A one-time link to the running server's page on this computer's
+        loopback (home_server.HomeServer.page_link) - what Settings opens it
+        with; None while it does not run."""
+        srv = self._home
+        return srv.page_link() if srv is not None and srv.running else None
+
     def _server_state(self) -> dict[str, Any]:
         """How it stands, for the Nerd page's line: *taken* the port found in
         use (0: none), *avoid* the app's other servers' ports."""

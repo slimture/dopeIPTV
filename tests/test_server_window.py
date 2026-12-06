@@ -11,7 +11,7 @@ import sys
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 _CHILD = r"""
-import json, os, socket, tempfile, urllib.request
+import json, os, socket, tempfile, urllib.error, urllib.request
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QSettings
 from PyQt6.QtWidgets import QApplication
@@ -59,7 +59,10 @@ if has_crypto:
 if hooked:
     assert p.live_hook == w._server_live_hook
     assert p._dvr_pool is not None and p._dvr_pool is w._home_host.kept_pool
-opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+import http.cookiejar
+jar = http.cookiejar.CookieJar()
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                     urllib.request.HTTPCookieProcessor(jar))
 
 
 def fetch(url):
@@ -87,13 +90,24 @@ def fetch(url):
 
 status, _h, body = fetch(f"http://127.0.0.1:{port}/discover.json")
 assert json.loads(body)["FriendlyName"] == "dopeIPTV"
-status, headers, body = fetch(st["addresses"]["page"].replace(st["addresses"]["tuner"],
-                                                              f"http://127.0.0.1:{port}"))
+# Its page opens by a one-time link, traded for a session cookie: the admin
+# token never in the browser's command line, nor in what devices are given.
+admin = str(s.value("nerd_server_admin_token"))
+link = w._server_page_link()
+assert link.startswith(f"http://127.0.0.1:{port}/?link=") and admin not in link, link
+assert admin not in json.dumps(st["addresses"]) and "page" not in st["addresses"]
+status, headers, body = fetch(link)
 assert status == 200 and "script-src" in headers["Content-Security-Policy"]
+try:
+    fetch(link)
+    raise AssertionError("a one-time link opened the page twice")
+except urllib.error.HTTPError as e:
+    assert e.code == 401, e.code
+assert [c.name for c in jar] == ["dopeiptv_page"]
+jar.clear()
 status, _h, body = fetch(f"http://127.0.0.1:{port}/api/settings?token=" + str(s.value("nerd_server_admin_token")))
 assert json.loads(body)["port"] == port
 # The playlist's token, which every TV and player holds, opens no settings.
-import urllib.error
 try:
     fetch(f"http://127.0.0.1:{port}/api/settings?token=" + str(s.value("nerd_server_token")))
     raise AssertionError("the playlist's token opened the settings")

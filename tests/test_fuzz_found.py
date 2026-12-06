@@ -549,3 +549,14 @@ def test_dopeiptvctl_prints_a_size_or_a_time_that_is_no_number_as_unknown():
                      "server": {"uptime": 1e999}, "tuners": []}, out)
     text = out.getvalue()
     assert "Recordings: ? free of ?" in text and "up ?" in text
+
+
+def test_dopeiptvctl_page_with_links_that_are_no_list_says_it_does_not_read():
+    """Found by dopeiptvctl-print: ``{"links": true}`` ended dopeiptvctl page
+    with a TypeError; "does not read" instead."""
+    import io
+
+    from dopeiptv import ctl
+    for links in (True, 7, "http://127.0.0.1:3675/?link=" + "A" * 32, {"a": 1}):
+        with pytest.raises(ctl.CtlError):
+            ctl.show_page_links({"links": links}, io.StringIO())

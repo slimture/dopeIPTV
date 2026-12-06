@@ -640,12 +640,37 @@ the home network, a 192-bit token, the lock-out and New address.
 Every TV, Kodi or VLC given server mode's playlist holds its token, which
 opens the playlist, the guide and every stream served
 (`services/home_server.py`, `_authorized`). Its page and its `api/` take a
-token of their own (`nerd_server_admin_token`), which only this computer's
-Settings opens the page with and which is never in a backup: a device with
-the playlist cannot change what is served.
+token of their own (`nerd_server_admin_token`), never in a backup: a device
+with the playlist cannot change what is served.
 
 *Why:* a playlist of its own per device is not built; the playlist token
 is for watching only.
+
+### The server's page opens by a one-time link
+
+The app never hands a browser the page's token: a command line is read by
+every account on the computer, and a browser keeps what it is opened with
+in its history. Settings' *Open in the browser*, the terminal's line at a
+`dopeiptv --server` start and `dopeiptvctl page` (`docker exec dopeiptv
+dopeiptvctl page` in a container) give a one-time link instead
+(`home_server.PageKeys`): 24 random bytes from `secrets`, good once and for
+60 seconds, kept only as their hash, never logged - the log says where the
+page is and the command for a link. The page trades it at its first
+request for a session cookie (`dopeiptv_page`: 32 random bytes, `HttpOnly`,
+`SameSite=Strict`, `Path=/`, twelve hours, in memory alone - a restart
+forgets it) and goes to `/`, the code gone from the address bar. The cookie
+opens the page and its `api/` alone - never the playlist, the guide or a
+stream - and only under a home name and not for a web page of another site
+(`home_gate.host_ok`, `cross_site`), the rules the token keeps: a
+rebinding page's name and a page of another site get nothing with it, nor
+spend a link. A wrong or spent link counts as a wrong token. `dopeiptvctl
+page` asks the server's API for the link with this run's own credential,
+over its pinned TLS, so a program sitting on the page's port while the
+server is down learns nothing (`server_api.ApiServer.page_link`: that
+credential alone, never a paired device). What is left: the page is plain
+http, so the cookie is not `Secure` and crosses the home network readable,
+as the token always did; and the token itself, typed or bookmarked, still
+opens the page.
 
 ### The server's API: what pairing and its key leave
 

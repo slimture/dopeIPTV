@@ -1,5 +1,5 @@
 """Server mode's page in a browser (services/home_server.py serves it at
-``/?token=…``): what it is doing - the tuners in use, who watches what from
+``/``, opened by a one-time link or the admin token): what it is doing - the tuners in use, who watches what from
 which address, the provider connection of each channel, and without a window
 what it records, waits to record and records next (services/server_recorder.py;
 what the window plays privately unnamed) - the addresses to
@@ -21,10 +21,13 @@ HTML, CSS and JavaScript in one answer, nothing from anywhere else (a home
 network may have no internet), styled as the app is - flat surfaces,
 hairlines, filled controls - in its dark palette, or its light one when the
 browser asks for light; the colours as #rrggbb only, the words in the
-app's language (i18n.py). The page sends the token from its own address
-as a header with each request; the Content-Security-Policy allows exactly
-its own script and style (by their hashes) and requests to itself, like
-the phone remote's (core/phone_page.py).
+app's language (i18n.py). Opened by a one-time link (the app's, or
+``dopeiptvctl page``) it works on the session cookie the server traded the
+link for (services/home_server.py PageKeys: HttpOnly, SameSite=Strict);
+opened by its address with the admin token, it sends that token as a
+header with each request. The Content-Security-Policy allows exactly its
+own script and style (by their hashes) and requests to itself, like the
+phone remote's (core/phone_page.py).
 """
 
 from __future__ import annotations
@@ -211,7 +214,10 @@ function el(tag, cls, text) {
 }
 function fill(s, vals) { return s.replace(/\{(\w+)\}/g, (m, k) => (k in vals ? String(vals[k]) : m)); }
 async function api(path, body) {
-  const opts = {headers: {"X-Dopeiptv-Token": token}, cache: "no-store"};
+  // Opened by the app's one-time link: the session cookie the server set
+  // goes by itself; opened by its address with the token: that token.
+  const opts = {headers: {}, cache: "no-store", credentials: "same-origin"};
+  if (token) opts.headers["X-Dopeiptv-Token"] = token;
   if (body !== undefined) {
     opts.method = "POST"; opts.body = JSON.stringify(body);
     opts.headers["Content-Type"] = "application/json";

@@ -134,6 +134,85 @@ HOLDER_OURS = "dopeiptv"
 HOLDER_OTHER = "other"
 #: Windows' WSAEADDRINUSE, whichever errno a Python there gives with it.
 _WSAEADDRINUSE = 10048
+#: The page opened by the app: a one-time link - good once, for LINK_S
+#: seconds - the page trades at its first request for a session cookie
+#: (COOKIE, SESSION_S); the admin token never in a browser's command line
+#: (PageKeys).
+LINK_S = 60.0
+SESSION_S = 12 * 3600
+LINKS_MAX = 8
+SESSIONS_MAX = 16
+COOKIE = "dopeiptv_page"
+_LINK_FORM = re.compile(r"[A-Za-z0-9_-]{32}")
+_SESSION_FORM = re.compile(r"[A-Za-z0-9_-]{43}")
+
+
+class PageKeys:
+    """The page's one-time links and the sessions they open, in memory
+    alone (a restart forgets them both): a link is 24 bytes from
+    ``secrets``, good once and for LINK_S seconds; a session 32 bytes, for
+    SESSION_S. Only their SHA-256 is kept; neither is ever logged."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self.clock = clock
+        self._lock = threading.Lock()
+        self._links: dict[str, float] = {}
+        self._sessions: dict[str, float] = {}
+
+    @staticmethod
+    def _key(value: str) -> str:
+        import hashlib
+        return hashlib.sha256(value.encode("ascii")).hexdigest()
+
+    @staticmethod
+    def _keep(table: dict[str, float], now: float, most: int) -> None:
+        for k in [k for k, until in table.items() if until <= now]:
+            del table[k]
+        while len(table) > most:
+            del table[min(table, key=table.__getitem__)]
+
+    def link(self) -> str:
+        """A new one-time link's code."""
+        code = secrets.token_urlsafe(24)
+        now = self.clock()
+        with self._lock:
+            self._links[self._key(code)] = now + LINK_S
+            self._keep(self._links, now, LINKS_MAX)
+        return code
+
+    def trade(self, code: Any) -> str | None:
+        """A session for a link's *code*, which is spent; None for one that
+        is no link, spent or run out."""
+        if not isinstance(code, str) or not _LINK_FORM.fullmatch(code):
+            return None
+        now = self.clock()
+        with self._lock:
+            until = self._links.pop(self._key(code), None)
+            if until is None or until <= now:
+                return None
+            session = secrets.token_urlsafe(32)
+            self._sessions[self._key(session)] = now + SESSION_S
+            self._keep(self._sessions, now, SESSIONS_MAX)
+        return session
+
+    def session_ok(self, value: Any) -> bool:
+        if not isinstance(value, str) or not _SESSION_FORM.fullmatch(value):
+            return False
+        now = self.clock()
+        with self._lock:
+            until = self._sessions.get(self._key(value))
+            return until is not None and until > now
+
+
+def cookie_value(header: Any, name: str = COOKIE) -> str:
+    """The value of the cookie *name* in a ``Cookie`` header - read as from
+    outside: at most 4 KiB, 32 cookies, the first of that name; "" else."""
+    text = str(header or "")[:4096]
+    for part in text.split(";")[:32]:
+        key, eq, value = part.strip().partition("=")
+        if eq and key.strip() == name:
+            return value.strip().strip('"')
+    return ""
 
 
 # -- the settings ------------------------------------------------------------------------
@@ -503,6 +582,8 @@ class HomeServer:
         #: Its API on its own port, TLS only (services/server_api.py): started
         #: by the host beside it, stopped with it; None while there is none.
         self.api: Any = None
+        #: The page's one-time links and sessions (PageKeys).
+        self.page_keys = PageKeys()
 
     def refused_name(self, host: str | None) -> bool:
         """A tuner endpoint asked under a name that is not the home's
@@ -857,6 +938,13 @@ class HomeServer:
         ip = hdhr.address_towards(client) if client else (lan_addresses() or ["127.0.0.1"])[0]
         return f"http://{ip}:{self.port}"
 
+    def page_link(self, base: str | None = None) -> str:
+        """A one-time link to the page - good once, for LINK_S seconds -
+        under *base*, this computer's loopback by default (where its page
+        also makes pairing codes): what the app opens the page with, never
+        the admin token."""
+        return f"{base or f'http://127.0.0.1:{self.port}'}/?link={self.page_keys.link()}"
+
     def tuner_address(self, base: str) -> str:
         """The tuner's address for a media server: under its token unless
         devices are let in without it (K_OPEN)."""
@@ -865,11 +953,11 @@ class HomeServer:
         return base
 
     def addresses(self, base: str) -> dict[str, str]:
+        """What devices are given - the tuner, the playlist, the guide; never
+        the page's admin token (it opens by a one-time link: page_link)."""
         q = f"?token={quote(self.config.token)}"
-        page = f"?token={quote(self.config.admin or self.config.token)}"
         return {"tuner": self.tuner_address(base), "tuner_tokened": f"{base}/t/{self.config.token}",
-                "playlist": f"{base}/playlist.m3u{q}",
-                "guide": f"{base}/xmltv.xml{q}", "page": f"{base}/{page}"}
+                "playlist": f"{base}/playlist.m3u{q}", "guide": f"{base}/xmltv.xml{q}"}
 
     def open_to(self, ip: str, own: str = "") -> bool:
         """May *ip* use the tuner without its token (K_OPEN)? Nobody by
@@ -1079,6 +1167,37 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
         def _base(self) -> str:
             return server.base(self.headers.get("Host"), str(self.client_address[0]))
 
+        def _same_site(self) -> bool:
+            """Asked under a name of the home (no DNS rebinding) and not by
+            a web page of another site - what a cookie, which a browser
+            sends by itself, is taken only with."""
+            host = self.headers.get("Host")
+            return home_gate.host_ok(host) and not cross_site(self.headers, host)
+
+        def _session(self) -> bool:
+            """The page's session cookie, while it is good - only under a
+            home name and not from a web page of another site."""
+            value = cookie_value(self.headers.get("Cookie"))
+            return bool(value) and self._same_site() and server.page_keys.session_ok(value)
+
+        def _trade_link(self, code: str) -> None:
+            """A one-time link: spent for a session cookie, then on to the
+            page itself, the code gone from the address bar."""
+            who = str(self.client_address[0])
+            session = server.page_keys.trade(code) if self._same_site() else None
+            if session is None:
+                home_gate.wrong_token(server.limiter, who, self.headers, here=_loopback(who),
+                                      said="server: an address on the network kept trying "
+                                           "the page's links")
+                time.sleep(0.25)
+                self._text(401, "this link was used or has run out - open the page again from "
+                                "dopeIPTV, or with: " + ctl_command("page"))
+                return
+            self._send(303, b"", "text/plain; charset=utf-8", {
+                "Location": "/",
+                "Set-Cookie": f"{COOKIE}={session}; Path=/; Max-Age={int(SESSION_S)}; "
+                              "HttpOnly; SameSite=Strict"})
+
         def _handle(self, method: str) -> None:
             who = str(self.client_address[0])
             if not home_gate.at_home(who, _own(self)):
@@ -1156,9 +1275,16 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 if lim.blocked(who):
                     self._text(429, "too many wrong tokens - try again later", {"Retry-After": "60"})
                     return
+                if path == "/" and "link" in query and reading:
+                    # Spent by a GET alone: a HEAD - a link's preview - leaves it.
+                    if method == "GET":
+                        self._trade_link((query.get("link") or [""])[0])
+                    else:
+                        self._send(200, b"", "text/html; charset=utf-8")
+                    return
                 given = home_gate.given_token(self.headers, query)
                 admin = path == "/" or path.startswith("/api/")
-                if not self._authorized(given, admin):
+                if not self._authorized(given, admin) and not (admin and self._session()):
                     # Only a try at the token counts: a browser asks for
                     # /favicon.ico by itself. Never this computer's nor a
                     # web page's: a page in a browser here would shut out

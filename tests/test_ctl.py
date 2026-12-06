@@ -67,6 +67,27 @@ def test_pair_new_makes_a_code_a_device_pairs_with(served):  # noqa: F811
     assert sp.raw_code(made["code"])
 
 
+def test_page_prints_a_one_time_link_and_never_the_admin_token(served):  # noqa: F811
+    """``dopeiptvctl page``: a link to the server's page, good once and for
+    a minute, asked of the API by this computer's credential - the admin
+    token neither printed, nor taken, nor sent."""
+    from tests.test_server_api import ADMIN, _ask
+    home, api, _host, _s = served
+    code, out, err = _run(api, "page")
+    assert code == 0, err
+    assert "works once, within 1 min" in out and ADMIN not in out
+    link = out.splitlines()[1].split(": ", 1)[1]
+    assert link.startswith(f"http://127.0.0.1:{home.port}/?link=")
+    status, h, _b = _ask(home, link.split(f":{home.port}", 1)[1])
+    assert status == 303 and h["set-cookie"].startswith("dopeiptv_page=")
+    code, out, _e = _run(api, "--json", "page")
+    assert code == 0 and json.loads(out)["seconds"] == 60
+    # An answer that is not the page's own links prints nothing of it.
+    with pytest.raises(ctl.CtlError):
+        ctl.show_page_links({"links": ["javascript:alert(1)", "http://x/?link=\x1b[2J"]},
+                            io.StringIO())
+
+
 def test_devices_are_listed_and_revoked(served):  # noqa: F811
     _home, api, _host, _s = served
     code, out, _e = _run(api, "devices")
