@@ -182,6 +182,11 @@ class _Call:
         self.done = threading.Event()
         self.result: Any = None
         self.error: BaseException | None = None
+        #: Under *lock*: begun on the main thread, or given up by the API
+        #: (timed out, answered 503): then it is never run.
+        self.lock = threading.Lock()
+        self.started = False
+        self.abandoned = False
 
 
 class ServerRecorder(QObject):
@@ -203,8 +208,10 @@ class ServerRecorder(QObject):
     _found = pyqtSignal(object)
     # (from the API's threads) a function to run here, with its answer back.
     _asked = pyqtSignal(object)
-    #: How long the API waits for the main thread to answer it.
+    #: How long the API waits for the main thread to take its call, and for
+    #: one it has begun to end.
     CALL_S = 10.0
+    BEGUN_S = 60.0
 
     def __init__(self, settings: Any, server: Any, pool: Callable[[], Any],
                  claims: Any, guide_path: Callable[[str], str] | None = None,
@@ -672,13 +679,25 @@ class ServerRecorder(QObject):
         else:
             self._asked.emit(job)
             if not job.done.wait(self.CALL_S if timeout is None else timeout):
-                raise TimeoutError("the server's main thread did not answer")
+                with job.lock:
+                    if not job.started:
+                        # Answered 503: never done later - a job added
+                        # after all would be a second recording.
+                        job.abandoned = True
+                        raise TimeoutError("the server's main thread did not answer")
+                if not job.done.wait(self.BEGUN_S):     # begun: its answer is the one
+                    raise TimeoutError("the server's main thread did not answer")
         if job.error is not None:
             raise job.error
         return job.result
 
     def _run_call(self, job: "_Call") -> None:
         from .server_rec import RecCtx
+        with job.lock:
+            if job.abandoned:
+                job.done.set()
+                return
+            job.started = True
         try:
             self.settings.sync()
             ctx = RecCtx(self.rec, self.settings,

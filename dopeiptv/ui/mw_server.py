@@ -131,7 +131,7 @@ class _WindowHost:
         """(the API's threads) *fn* run on the window's thread with its
         recorder (services/server_rec.py) - the window records what the API
         schedules while it hosts the server."""
-        return self.bridge.call("rec_call", {"fn": fn})
+        return self.bridge.call("rec_call", {"fn": fn}, abandon=True)
 
 
 def server_wanted(settings: Any) -> bool:

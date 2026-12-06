@@ -19,6 +19,9 @@ from ..core.remote_api import DEFAULT_PORT, SHARE_TOKEN_KEY, RemoteServer, new_t
 from ..i18n import tr
 
 _WAIT_S = 5.0
+#: How long a job the window's thread has begun is waited for once the
+#: wait above is over (a call that gives a late job up: _Bridge.call).
+_BEGUN_S = 60.0
 #: What waits while "Who's watching?" asks a profile's PIN at start: what
 #: plays or lists the profile's own (stop, pause, the volume and seeking
 #: harm nobody, and TV mode has the picker of its own).
@@ -32,6 +35,11 @@ class _Job:
         self.done = threading.Event()
         self.result: Any = None
         self.error: BaseException | None = None
+        #: Under *lock*: begun on the window's thread, or given up by the
+        #: asking thread (a call with *abandon*: it is then never run).
+        self.lock = threading.Lock()
+        self.started = False
+        self.abandoned = False
 
 
 class _Bridge(QObject):
@@ -45,6 +53,11 @@ class _Bridge(QObject):
         self.asked.connect(self._run)
 
     def _run(self, job: _Job) -> None:
+        with job.lock:
+            if job.abandoned:           # the asker was told it did not happen
+                job.done.set()
+                return
+            job.started = True
         try:
             job.result = self._do(job.action, job.params)
         except BaseException as e:      # handed back to the asking thread
@@ -52,14 +65,26 @@ class _Bridge(QObject):
         finally:
             job.done.set()
 
-    def call(self, action: str, params: dict) -> Any:
+    def call(self, action: str, params: dict, abandon: bool = False) -> Any:
+        """*action* done on the window's thread: its answer, or what it
+        raised. TimeoutError when that thread does not take it within
+        _WAIT_S - and with *abandon* it is then never done (an answer of
+        503 must not be followed by the job after all: the home server's
+        recordings, services/server_rec.py). One already begun is waited for."""
         job = _Job(action, params)
         if QThread.currentThread() is self.thread():
             self._run(job)
         else:
             self.asked.emit(job)
             if not job.done.wait(_WAIT_S):
-                raise TimeoutError(action)
+                if not abandon:
+                    raise TimeoutError(action)
+                with job.lock:
+                    if not job.started:
+                        job.abandoned = True
+                        raise TimeoutError(action)
+                if not job.done.wait(_BEGUN_S):
+                    raise TimeoutError(action)
         if job.error is not None:
             raise job.error
         return job.result

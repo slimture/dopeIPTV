@@ -1082,3 +1082,47 @@ def test_the_api_s_work_runs_on_the_recorder_s_thread(served):
     host = HeadlessHost(served.settings)
     with pytest.raises(LookupError):
         host.rec_call(work)
+
+
+def test_a_call_that_timed_out_is_never_run_later(served, monkeypatch):
+    """The API answered 503 when the main thread did not take its call in
+    time: the call is given up under its lock and never run when the main
+    thread comes to it - a job added after all would be a second recording."""
+    import threading
+    monkeypatch.setattr(served.rec, "CALL_S", 0.2)
+    ran: list = []
+    out: dict = {}
+
+    def run():
+        try:
+            served.rec.call(lambda ctx: ran.append(1))
+        except TimeoutError:
+            out["timeout"] = True
+    t = threading.Thread(target=run)
+    t.start()
+    t.join(5)                           # the main thread turned no event meanwhile
+    assert out == {"timeout": True}
+    spin(timeout=0.5)                   # now it comes to it
+    assert ran == [], "a call given up is never run"
+
+
+def test_the_window_bridge_gives_up_a_late_job_only_when_asked(app, monkeypatch):
+    """ui/mw_remote._Bridge: with *abandon* (the home server's rec_call) a
+    job the window's thread did not take in time is never done; without it
+    (the phone remote, the remote API) it is, as before."""
+    import threading
+
+    from PyQt6.QtCore import QCoreApplication
+
+    from dopeiptv.ui import mw_remote
+    monkeypatch.setattr(mw_remote, "_WAIT_S", 0.2)
+    done: list = []
+    bridge = mw_remote._Bridge(lambda action, params: done.append(action))
+    for action, abandon in (("given_up", True), ("late", False)):
+        t = threading.Thread(target=lambda a=action, b=abandon: (
+            pytest.raises(TimeoutError, bridge.call, a, {}, abandon=b)))
+        t.start()
+        t.join(5)
+    for _ in range(20):
+        QCoreApplication.processEvents()
+    assert done == ["late"], done
