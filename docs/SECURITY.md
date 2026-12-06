@@ -47,7 +47,9 @@ disagree, the code is what runs and the sentence is a bug: report it.
   status and the phone remote's state then say only that something plays
   (`private: true`) - no title, channel, programme, episode, nor a track's
   own name in the phone's sheet of tracks (`ui/mw_remote._remote_status`,
-  `ui/mw_phone._phone_state_parts`, `_phone_tracks`). What a channel's
+  `ui/mw_phone._phone_state_parts`, `_phone_tracks`); what records then is
+  not named on the phone either, and one begun then to its end
+  (`ui/mw_phone_rec._phone_rec_private`). What a channel's
   archive teaches while it plays privately - that it failed, how far back
   it reaches - is kept in memory for the run alone, never in the settings
   (`ui/mw_timeshift._ts_held`).

@@ -1603,7 +1603,7 @@ function libRow(it) {
   b.className = "row";
   b.dataset.k = it.k || "";
   b.dataset.name = it.name || "";
-  for (const f of ["p", "ref", "sid", "id", "state"]) if (it[f]) b.dataset[f] = it[f];
+  for (const f of ["p", "ref", "sid", "id", "state", "private"]) if (it[f]) b.dataset[f] = it[f];
   const lg = document.createElement("span");
   if (it.k === "dir") { lg.className = "lg dir"; lg.innerHTML = FOLDER; }
   else if (it.k === "job") { lg.className = "lg dir" + (it.state === "rec" ? " recIcon" : ""); lg.innerHTML = it.state === "rec" ? RECDOT : CLOCK; }
@@ -1649,7 +1649,7 @@ function libPressed(e) {
   const k = b.dataset.k;
   if (k === "dir") libPush(b.dataset.p, b.dataset.name);
   else if (k === "series") openEps(b.dataset.sid, b.dataset.ref || "", b.dataset.name);
-  else if (k === "job") jobSheet(b.dataset.id, b.dataset.state, b.dataset.name);
+  else if (k === "job") jobSheet(b.dataset.id, b.dataset.state, b.dataset.private ? "" : b.dataset.name);
   else if (k === "play" && b.dataset.ref) {
     b.classList.add("pending");
     send("api/play_ref", {ref: b.dataset.ref}).then(() => b.classList.remove("pending"));
@@ -2040,7 +2040,8 @@ function recAsk() {
 }
 
 function stopAsk(id, title) {
-  const b = openSheet("rec", W.rec_stop_ask.replace("{title}", title || ""));
+  // Recorded privately: no title, and no question built round an empty one.
+  const b = openSheet("rec", title ? W.rec_stop_ask.replace("{title}", title) : W.rec_stop);
   sheetButtons(b, [[W.rec_stop, "danger", () => { closeSheet(); send("api/rec_stop", {id}); }],
                    [W.cancel, "", () => closeSheet()]]);
 }

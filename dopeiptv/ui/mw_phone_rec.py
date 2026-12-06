@@ -24,6 +24,11 @@ left waiting on this screen with nobody at it. A "Don't show this again"
 the app offers is the phone's to tick too, the same key. A question that
 comes later in such a request (a play waiting for its address,
 _links_later) is said in the state for a minute, for the page to ask.
+
+While private viewing is on, and to its end for a recording begun then
+(as core/events.RecordingWatch has it), what records is not named on the
+phone - its Record button and state stay, its title and channel go
+(_phone_rec_private).
 """
 
 from __future__ import annotations
@@ -34,6 +39,7 @@ from contextlib import contextmanager
 from functools import partial
 from typing import Any
 
+from ..core import privacy
 from ..core.log import log
 from ..i18n import tr
 
@@ -165,16 +171,40 @@ class _PhoneRecMixin:
         settings = getattr(self, "settings", None)
         return settings is None or str(settings.value(REC_ASK_KEY, "true")) != "false"
 
+    def _phone_rec_private(self) -> set[str]:
+        """The running recordings the phone does not name: every one while
+        private viewing is on (core/privacy), and one begun then to its end.
+        Kept up as the jobs change (mw_recording._recordings_changed) and
+        whenever the phone reads them; a recording seen first while private
+        viewing is on counts as begun in it."""
+        d = self.__dict__
+        jobs = getattr(getattr(self, "rec", None), "jobs", []) or []
+        running = {str(j.get("id")) for j in jobs if j.get("status") == "recording"}
+        private = privacy.playing_private()
+        known = d.get("_phone_rec_known")
+        if known is None:
+            known = set() if private else running
+        begun: set[str] = d.setdefault("_phone_rec_begun_private", set())
+        if private:
+            begun |= running - known
+        begun &= running
+        d["_phone_rec_known"] = running
+        return set(running) if private else set(begun)
+
     def _phone_rec_state(self) -> dict[str, Any] | None:
         """The recording running now as Now playing shows it - the one of
-        what plays first - or None."""
+        what plays first - or None; one recorded privately unnamed."""
         jobs = [j for j in getattr(getattr(self, "rec", None), "jobs", []) or []
                 if j.get("status") == "recording"]
+        unnamed = self._phone_rec_private()
         if not jobs:
             return None
         j = next((k for k in jobs if k.get("inplayer")), jobs[0])
-        return {"id": str(j.get("id") or ""), "title": str(j.get("title") or ""),
-                "start": int(float(j.get("start") or 0)), "here": bool(j.get("inplayer"))}
+        out = {"id": str(j.get("id") or ""), "title": str(j.get("title") or ""),
+               "start": int(float(j.get("start") or 0)), "here": bool(j.get("inplayer"))}
+        if out["id"] in unnamed:
+            out.update(title="", private=True)
+        return out
 
     def _phone_rec_item(self) -> dict | None:
         """The live channel the docked player plays now - what the phone's
@@ -271,14 +301,19 @@ class _PhoneRecMixin:
         return {"ok": True}
 
     def _phone_rec_jobs(self) -> list[dict[str, Any]]:
-        """The recordings running and to come, for the phone's Recordings."""
+        """The recordings running and to come, for the phone's Recordings
+        (one recorded privately named as private viewing, nothing of it)."""
         out = []
+        unnamed = self._phone_rec_private()
         for j in getattr(getattr(self, "rec", None), "jobs", []) or []:
             status = j.get("status")
             if status not in ("recording", "scheduled"):
                 continue
-            out.append({"id": str(j.get("id") or ""), "title": str(j.get("title") or ""),
-                        "channel": str(j.get("channel") or ""), "status": status,
+            hidden = status == "recording" and str(j.get("id") or "") in unnamed
+            out.append({"id": str(j.get("id") or ""),
+                        "title": tr("private_menu") if hidden else str(j.get("title") or ""),
+                        "channel": "" if hidden else str(j.get("channel") or ""), "status": status,
+                        "private": hidden,
                         "start": float(j.get("start") or 0),
                         # Held here: the phone's Record anyway (not the server's).
                         "held": bool(j.get("_held")) and not j.get("_elsewhere"),

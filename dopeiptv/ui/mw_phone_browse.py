@@ -429,9 +429,12 @@ class _PhoneBrowseMixin:
                 wins = j.get("wins") or ""
                 sub = " · ".join(t for t in (j["channel"], when,
                                              wins or (snap["waiting"] if j["held"] else "")) if t)
-                out.append({"k": "job", "id": j["id"], "name": j["title"], "sub": sub,
-                            "state": "rec" if status == "recording" else "wins" if wins
-                            else "held" if j["held"] else "sched"})
+                row = {"k": "job", "id": j["id"], "name": j["title"], "sub": sub,
+                       "state": "rec" if status == "recording" else "wins" if wins
+                       else "held" if j["held"] else "sched"}
+                if j.get("private"):
+                    row["private"] = True       # recorded privately: named as such alone
+                out.append(row)
         if rows:
             out.append({"k": "head", "name": snap["files_title"]})
         return out + rows

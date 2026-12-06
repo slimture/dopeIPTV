@@ -184,6 +184,9 @@ class _RecordingMixin(_TimeshiftMixin):
         tv = getattr(self, "_tv_rec_changed", None)
         if callable(tv):
             tv()                        # TV mode's Record and REC mark (mw_tv)
+        phone = getattr(self, "_phone_rec_private", None)
+        if callable(phone):
+            phone()                     # which the phone names not (begun privately)
         self._rec_held_cards_settle()
         n = self.rec.active_count()
         self.rec_indicator.setText(

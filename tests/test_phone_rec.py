@@ -482,6 +482,54 @@ def test_the_recordings_list_shows_what_records_and_what_is_to_come(window):
     assert "WAITING" in rows[3]["sub"] and rows[4]["sub"].startswith("K5 · ")
 
 
+def test_what_records_privately_is_not_named_on_the_phone(window):
+    """While private viewing is on, the phone's Now playing and Recordings
+    say that something records - its Record button and state stay - but
+    not what: no title, no channel. One begun privately stays so to its
+    end (as core/events.RecordingWatch has it); one begun before is named
+    again once private viewing is off."""
+    from dopeiptv.core import privacy
+    w = window
+    now = time.time()
+    before = {"id": "b4", "title": "Open News", "status": "recording", "start": now - 600,
+              "channel": "Open One", "inplayer": False}
+    w.rec.jobs.append(before)
+    assert w._phone_rec_state()["title"] == "Open News"
+    privacy.set_private(True)
+    try:
+        privacy.playback_started("live", 7)
+        assert w._phone_rec_state() == {"id": "b4", "title": "", "start": int(before["start"]),
+                                        "here": False, "private": True}
+        secret = {"id": "s1", "title": "Secret Show", "status": "recording", "start": now,
+                  "channel": "Hidden Channel", "inplayer": True}
+        w.rec.jobs.append(secret)
+        w._phone_rec_private()           # the jobs changed (mw_recording._recordings_changed)
+        st = w._phone_rec_state()
+        assert st["id"] == "s1" and st["title"] == "" and st["private"] is True
+        snap = {"dir": "/nowhere/at/all", "rec_exts": (".ts",), "read_info": lambda p: {},
+                "jobs": w._phone_rec_jobs(), "now_title": "NOW", "later_title": "LATER",
+                "files_title": "FILES", "waiting": "WAITING"}
+        rows = w._pb_recordings(snap)
+        assert "Secret" not in str(rows) and "Hidden" not in str(rows) and "Open" not in str(rows)
+        assert [r["name"] for r in rows if r["k"] == "job"] == [tr("private_menu")] * 2
+        assert all(r.get("private") for r in rows if r["k"] == "job")
+    finally:
+        privacy.set_private(False)
+        privacy.playback_stopped()
+    # Off again: the one begun privately stays unnamed to its end, the other is named.
+    named = {j["id"]: j["title"] for j in w._phone_rec_jobs()}
+    assert named == {"b4": "Open News", "s1": tr("private_menu")}
+    assert w._phone_rec_state()["title"] == "" and w._phone_rec_state()["private"] is True
+    w.rec.jobs.remove(secret)
+    w._phone_rec_private()
+    assert w._phone_rec_state() == {"id": "b4", "title": "Open News", "start": int(before["start"]),
+                                    "here": False}
+    # The page asks to stop one recorded privately without a title built in.
+    script = phone_page._JS
+    assert 'title ? W.rec_stop_ask.replace("{title}", title) : W.rec_stop' in script
+    assert 'b.dataset.private ? "" : b.dataset.name' in script
+
+
 def test_the_page_asks_before_recording_and_always_before_stopping():
     script, html = phone_page._JS, phone_page._HTML
     # Its own row under Now playing's others, never among the transport keys.
