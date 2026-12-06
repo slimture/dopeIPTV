@@ -2,7 +2,9 @@
 (tests/fuzz_util.py): a download's sidecar (core/downloads.read_sidecar - a
 downloads folder on a NAS or a shared disk, another computer's copy of the
 app, a hand that edited one), a series' episodes kept for offline
-(known_episodes), a recording's claim (core/rec_claims.parse - written by
+(known_episodes), a recording's sidecar (core/recording.read_info - a
+recordings folder on a share, a recording copied from elsewhere), a
+recording's claim (core/rec_claims.parse - written by
 the other recorder, or planted), Mine's folders' order (core/mitt -
 a backup restored brings it back) and Local files' pictures found on the
 disk (core/local_art_cache.parse). Each says "not one" or gives values of
@@ -18,7 +20,10 @@ from dopeiptv.core import downloads as dl
 from dopeiptv.core import local_art_cache as lac
 from dopeiptv.core import mitt
 from dopeiptv.core import rec_claims as rc
+from dopeiptv.core import recording as rec
+from dopeiptv.core.log import redact_url
 from dopeiptv.core.names import holds_login
+from dopeiptv.core.player_exec import carries_login
 from tests import fuzz_util as fz
 
 SIDECAR = {"format": 1, "kind": "episode", "source": "a1b2c3d4", "stream_id": "501", "key": "501",
@@ -33,6 +38,8 @@ FILM = {"format": 1, "kind": "movie", "source": "a1b2c3d4", "stream_id": "9001",
 EPISODES = {"format": 1, "source": "a1b2c3d4", "series_id": "77",
             "episodes": [{"id": "501", "season": 1, "episode": 2, "title": "Piloten"},
                          {"id": 502, "season": "1", "episode": "3", "title": "Två"}]}
+REC_INFO = {"title": "Nyheterna", "description": "Kvällens nyheter.\n\nDel två.", "channel": "SVT1",
+            "icon": "https://logos.example/svt1.png", "start": 1_780_000_000}
 CLAIM = {"v": 1, "job": "j1", "who": "window", "state": "recording", "pid": 4242,
          "host": "kontoret", "started": "boot+1234",
          "info": {"title": "News", "channel": "One", "start": 1.7e9, "stop": 1.7e9 + 3600,
@@ -81,6 +88,32 @@ def test_fuzz_download_sidecars(tmp_path):
         return info
     fz.fuzz("download-sidecar", target, lambda rng: _make(rng.choice((SIDECAR, FILM)))(rng),
             seeds=[json.dumps(SIDECAR).encode(), json.dumps(FILM).encode()])
+
+
+def test_fuzz_recording_sidecars(tmp_path):
+    video = str(tmp_path / "Nyheterna.ts")
+    with open(video, "wb") as f:
+        f.write(b"\x47" * 188)
+    path = rec.RecordingManager.info_path(video)
+    texts = {"title": rec.INFO_TITLE_MAX, "description": rec.INFO_DESC_MAX,
+             "channel": rec.INFO_CHANNEL_MAX}
+
+    def target(data: bytes) -> object:
+        with open(path, "wb") as f:
+            f.write(data)
+        info = rec.read_info(video)
+        assert isinstance(info, dict) and set(info) <= {*texts, "icon", "start"}, info
+        for k, most in texts.items():
+            assert k not in info or (isinstance(info[k], str) and 0 < len(info[k]) <= most), k
+        assert "start" not in info or (type(info["start"]) is int and 0 < info["start"] <= 1e11)
+        if "icon" in info:
+            icon = info["icon"]
+            assert icon == rec.kept_icon(icon), icon
+            assert icon.startswith(("http://", "https://", "drawn:", "/", "file://")), icon
+            if icon.startswith("http"):
+                assert not carries_login(icon) and redact_url(icon) == icon, icon
+        return info
+    fz.fuzz("recording-sidecar", target, _make(REC_INFO), seeds=[json.dumps(REC_INFO).encode()])
 
 
 def test_fuzz_a_series_episodes_kept_for_offline(tmp_path):

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -259,6 +260,104 @@ def format_size(nbytes: float) -> str:
     return f"{nbytes:.1f} TB"
 
 
+#: A recording's sidecar (``<file>.info.json``) is read no further than
+#: this, and what it holds no longer than these: it lies in the recordings
+#: folder - a share, a NAS, a copy from another computer - and is read as
+#: from outside (rule 5).
+INFO_MAX = 64 * 1024
+INFO_TITLE_MAX, INFO_DESC_MAX, INFO_CHANNEL_MAX, INFO_ICON_MAX = 500, 8000, 200, 4096
+_INFO_START_MAX = 1e11
+
+
+def kept_icon(icon: object) -> str:
+    """*icon* - a channel's logo - as a recording's sidecar keeps it: a
+    picture the app draws (``drawn:``), one of this computer's (Nerd's
+    picons: the loader reads a file only from the app's own folders,
+    core/picture_files), or an http(s) address with no login in it; ""
+    for anything else. A media server's picture carries the account's
+    token (Plex's X-Plex-Token), an M3U logo may carry user:password@, and
+    the sidecar lies beside the recording at the folder's modes, often on
+    a share, and travels with it when it is copied."""
+    from .drawn_art import is_drawn
+    from .log import redact_url
+    from .picture_files import local_path
+    text = icon.strip() if isinstance(icon, str) else ""
+    if not text or len(text) > INFO_ICON_MAX or any(c < " " or c == "\x7f" for c in text):
+        return ""
+    if is_drawn(text):
+        return text
+    if text.lower().startswith(("http://", "https://")):
+        try:
+            host = urlsplit(text).hostname
+        except ValueError:
+            return ""
+        if not host or carries_login(text) or redact_url(text) != text:
+            return ""
+        return text
+    return text if local_path(text) is not None else ""
+
+
+def _info_text(value: object, most: int, lines: bool = False) -> str:
+    """A sidecar's words: text only, at most *most* characters, control
+    characters as spaces (a description keeps its line breaks)."""
+    if not isinstance(value, str):
+        return ""
+    keep = "\n\t" if lines else ""
+    return "".join(c if (c >= " " and c != "\x7f") or c in keep else " "
+                   for c in value[:most]).strip()
+
+
+def _read_info_file(path: str) -> tuple[dict, bool]:
+    """A recording's sidecar at *path* as the app reads it - only title,
+    description, channel (bounded text), start (a time, core/num.py) and
+    icon (``kept_icon``), each of its type - and whether its icon held what
+    ``kept_icon`` leaves out (the file is to be written again without it).
+    ``{}`` for a file that is not one: missing, a link, larger than
+    INFO_MAX, not UTF-8 JSON, nested past safe_json's depth."""
+    from . import safe_json
+    from .num import number
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        return {}, False
+    try:
+        with os.fdopen(fd, "rb") as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                return {}, False
+            raw = fh.read(INFO_MAX + 1)
+    except OSError:
+        return {}, False
+    if len(raw) > INFO_MAX:
+        return {}, False
+    try:
+        data = safe_json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        return {}, False
+    if not isinstance(data, dict):
+        return {}, False
+    out: dict[str, Any] = {}
+    for key, most, lines in (("title", INFO_TITLE_MAX, False),
+                             ("description", INFO_DESC_MAX, True),
+                             ("channel", INFO_CHANNEL_MAX, False)):
+        text = _info_text(data.get(key), most, lines)
+        if text:
+            out[key] = text
+    start = int(number(data.get("start"), 0.0, lo=0, hi=_INFO_START_MAX))
+    if start > 0:
+        out["start"] = start
+    raw_icon = data.get("icon")
+    icon = kept_icon(raw_icon)
+    if icon:
+        out["icon"] = icon
+    return out, bool(isinstance(raw_icon, str) and raw_icon.strip() and not icon)
+
+
+def read_info(video_path: str) -> dict:
+    """What recording *video_path*'s sidecar says (``_read_info_file``)."""
+    return _read_info_file(RecordingManager.info_path(video_path))[0]
+
+
 #: Why a recording from a box failed when what came is encrypted: the box
 #: has no card, CI module or rights for the channel (ui/mw_box.py).
 SCRAMBLED = "the box cannot decrypt this channel"
@@ -463,14 +562,14 @@ class RecordingManager(QObject):
                         st = os.stat(p)
                     except OSError:
                         continue
-                    info = self.read_info(p)
+                    info = self._scrubbed_info(p)
                     out.append({
                         "name": info.get("title") or os.path.splitext(n)[0],
                         "_path": p, "_key": p, "_kind": "recording",
                         "_size": st.st_size, "added": str(int(st.st_mtime)),
                         "_desc": info.get("description", ""),
                         "stream_icon": info.get("icon", ""),
-                        "_channel": str(info.get("channel") or ""),
+                        "_channel": info.get("channel", ""),
                         "_start": info.get("start") or 0,
                         "_filename": os.path.splitext(n)[0]})
         out.sort(key=lambda f: f["added"], reverse=True)
@@ -504,12 +603,21 @@ class RecordingManager(QObject):
         return video_path + ".info.json"
 
     def read_info(self, video_path: str) -> dict:
-        try:
-            with open(self.info_path(video_path), "r", encoding="utf-8") as fh:
-                data = json.load(fh)
-            return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            return {}
+        """What the sidecar says, as read from outside (``read_info``)."""
+        return read_info(video_path)
+
+    def _scrubbed_info(self, video_path: str) -> dict:
+        """The sidecar as ``read_info``, written again first when its icon
+        held what ``kept_icon`` leaves out - a token, a login (a sidecar an
+        older release wrote): gone from the file, not only from the list."""
+        info, scrub = _read_info_file(self.info_path(video_path))
+        if scrub:
+            self.write_info(video_path, info.get("title", ""), info.get("description", ""),
+                            icon="", channel=info.get("channel", ""),
+                            start=float(info.get("start") or 0))
+            log.info("record: a recording's sidecar held a logo address with a login: "
+                     "written again without it")
+        return info
 
     def write_info(self, video_path: str, title: str, description: str,
                    icon: str | None = None, channel: str | None = None,
@@ -529,14 +637,14 @@ class RecordingManager(QObject):
         if icon is None:
             icon = old.get("icon", "")
         if channel is None:
-            channel = str(old.get("channel") or "")
+            channel = old.get("channel", "")
         if start is None:
-            try:
-                start = float(old.get("start") or 0)
-            except (TypeError, ValueError):
-                start = 0.0
-        title, description, icon, channel = (title.strip(), description.strip(),
-                                             (icon or "").strip(), channel.strip())
+            start = float(old.get("start") or 0)
+        title = _info_text(title, INFO_TITLE_MAX)
+        description = _info_text(description, INFO_DESC_MAX, lines=True)
+        channel = _info_text(channel, INFO_CHANNEL_MAX)
+        # Never an address with a login or a token in it (kept_icon).
+        icon = kept_icon(icon)
         if not title and not description and not icon and not channel:
             try:
                 os.remove(sidecar)
@@ -546,12 +654,15 @@ class RecordingManager(QObject):
         data: dict[str, Any] = {"title": title, "description": description, "icon": icon}
         if channel:
             data["channel"] = channel
-        if start:
+        if 1 <= start <= _INFO_START_MAX:
             data["start"] = int(start)
         try:
-            with open(sidecar, "w", encoding="utf-8") as fh:
+            # A link planted in its place is not written through.
+            fd = os.open(sidecar, os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+                         | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o666)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 json.dump(data, fh)
-        except OSError:
+        except (OSError, ValueError):
             pass
 
     def drop_info(self, video_path: str) -> None:

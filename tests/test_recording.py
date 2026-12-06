@@ -1,5 +1,7 @@
 """Unit tests for dopeiptv.core.recording utilities."""
 
+import json
+
 from dopeiptv.core.recording import format_size, safe_filename
 
 
@@ -319,3 +321,101 @@ def test_a_recording_stops_while_a_gibibyte_is_still_free(tmp_path, monkeypatch)
                         lambda _p: usage(10**12, 10**12, recording.DISK_FLOOR - 1))
     rm.tick()
     assert j["status"] == "done" and said == [recording.DISK_FULL]
+
+
+def _manager(tmp_path, name):
+    from PyQt6.QtCore import QSettings
+    from dopeiptv.core.recording import RecordingManager
+    s = QSettings(str(tmp_path / f"{name}.ini"), QSettings.Format.IniFormat)
+    s.setValue("recordings_dir", str(tmp_path))
+    return RecordingManager(s)
+
+
+def test_info_sidecar_keeps_no_logo_with_a_login(tmp_path):
+    """A channel's logo with a login or a token in it - a Plex picture's
+    X-Plex-Token, an M3U logo's user:password@ - never goes into the
+    sidecar beside the recording (the recordings folder is often a share,
+    the file the folder's modes); one without stays."""
+    rm = _manager(tmp_path, "logins")
+    vid = tmp_path / "News.ts"
+    vid.write_bytes(b"\0" * 16)
+    side = tmp_path / "News.ts.info.json"
+    plex = ("http://192.168.1.20:32400/photo/:/transcode?width=160&url=%2Flibrary%2F1"
+            "&X-Plex-Token=FAKE-PLEX-TOKEN-0123456789")
+    for icon in (plex, "http://alicia:Sup3rS3cret@logos.example/one.png",
+                 "https://logos.example/one.png?token=abcdef0123",
+                 "http://tv.example:8080/live/alicia/Sup3rS3cret/logo.png"):
+        rm.write_info(str(vid), "", "", icon=icon, channel="News", start=1_780_000_000)
+        text = side.read_text()
+        assert "FAKE-PLEX-TOKEN" not in text and "Sup3rS3cret" not in text and "abcdef0123" not in text
+        assert json.loads(text)["icon"] == "" and json.loads(text)["channel"] == "News"
+    rm.write_info(str(vid), "", "", icon="https://logos.example/one.png")
+    assert json.loads(side.read_text())["icon"] == "https://logos.example/one.png"
+    for icon in ("drawn:logo?t=SVT", "/home/me/picons/svt1.png"):
+        rm.write_info(str(vid), "", "", icon=icon)
+        assert json.loads(side.read_text())["icon"] == icon
+    rm.write_info(str(vid), "", "", icon="smb://nas/share/one.png", channel="")
+    assert not side.exists()
+
+
+def test_a_sidecar_with_a_token_is_written_again_without_it(tmp_path):
+    """A sidecar an older release wrote with the token in its logo address
+    loses it as the folder is read - in the file, not only in the list."""
+    rm = _manager(tmp_path, "older")
+    vid = tmp_path / "News.ts"
+    vid.write_bytes(b"\0" * 16)
+    side = tmp_path / "News.ts.info.json"
+    side.write_text(json.dumps({"title": "Nyheterna", "description": "Kväll", "channel": "One",
+                                "icon": "http://plex:32400/photo?X-Plex-Token=SECRETTOKEN1",
+                                "start": 1_780_000_000}))
+    row = next(r for r in rm.files(None) if r["_path"] == str(vid))
+    assert row["stream_icon"] == "" and row["name"] == "Nyheterna" and row["_channel"] == "One"
+    data = json.loads(side.read_text())
+    assert "SECRETTOKEN1" not in side.read_text()
+    assert data == {"title": "Nyheterna", "description": "Kväll", "icon": "",
+                    "channel": "One", "start": 1_780_000_000}
+
+
+def test_a_sidecar_is_read_as_from_outside(tmp_path):
+    """The sidecar is read no further than INFO_MAX, through a link never,
+    at no depth that raises, and only as text, a time and a picture's
+    address of the kinds kept_icon keeps."""
+    import os
+
+    from dopeiptv.core import recording as rec
+    rm = _manager(tmp_path, "outside")
+    vid = tmp_path / "show.ts"
+    vid.write_bytes(b"\x47" * 188)
+    side = tmp_path / "show.ts.info.json"
+
+    def row():
+        return next(r for r in rm.files(None) if r["_path"] == str(vid))
+
+    side.write_text("[" * 200_000 + "]" * 200_000)
+    assert row()["name"] == "show"
+    side.write_text(json.dumps({"title": ["a", {"b": 1}], "description": 7, "icon": {"x": 1},
+                                "start": "soon", "channel": None}))
+    r = row()
+    assert (r["name"], r["_desc"], r["stream_icon"], r["_start"], r["_channel"]) == \
+        ("show", "", "", 0, "")
+    side.write_text(json.dumps({"title": "x\x1b[31m\nY", "start": 1e999, "icon": "https://logos.example/a\x1b.png",
+                                "description": "a\nb\x00c"}))
+    r = row()
+    assert r["name"] == "x [31m Y" and r["_start"] == 0 and r["stream_icon"] == ""
+    assert r["_desc"] == "a\nb c"
+    for icon, kept in (("ftp://logos.example/a.png", ""), ("javascript:alert(1)", ""),
+                       ("https://" + "x" * rec.INFO_ICON_MAX, ""),
+                       ("file:///home/me/picons/a.png", "file:///home/me/picons/a.png")):
+        side.write_text(json.dumps({"icon": icon}))
+        assert row()["stream_icon"] == kept, icon
+    side.write_text(json.dumps({"title": "x" * 5000, "description": "y" * 50_000}))
+    assert len(row()["name"]) == rec.INFO_TITLE_MAX and len(row()["_desc"]) == rec.INFO_DESC_MAX
+    side.write_text(json.dumps({"title": "big", "description": "z" * rec.INFO_MAX}))
+    assert row()["name"] == "show"
+    side.unlink()
+    elsewhere = tmp_path / "elsewhere.json"
+    elsewhere.write_text(json.dumps({"title": "Through a link"}))
+    os.symlink(elsewhere, side)
+    assert row()["name"] == "show"
+    rm.write_info(str(vid), "Mine", "")
+    assert json.loads(elsewhere.read_text()) == {"title": "Through a link"}
