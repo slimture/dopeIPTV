@@ -160,6 +160,13 @@ def test_too_many_rooms_and_waiters():
     relay = together.Relay()
     for i in range(together.MAX_ROOMS):
         assert relay.poll(f"{i:064x}", A, 0, 0)[0] == 200
+    # Full of rooms nobody spoke in: a new one takes one's place.
+    assert relay.post("f" * 64, A, _blob())[0] == 200 and relay.counts()["rooms"] == together.MAX_ROOMS
+    # Full of rooms where two have spoken: no more.
+    relay = together.Relay()
+    for i in range(together.MAX_ROOMS):
+        assert relay.post(f"{i:064x}", A, _blob())[0] == 200
+        assert relay.post(f"{i:064x}", B, _blob())[0] == 200
     assert relay.post("f" * 64, A, _blob()) == (503, {"error": "busy"})
     # An address holding its share of long polls is answered at once.
     relay = together.Relay()
@@ -266,7 +273,8 @@ def test_one_address_keeps_so_many_rooms_and_a_room_lives_a_day_at_the_most():
     status, body = relay.poll(rooms[0], B, 10, 0, ip, KEY_B)
     assert status == 200 and body["reset"] is True and body["n"] == 1 and body["msgs"] == []
     assert relay._rooms[rooms[0]].auth == together._seal(KEY_B)
-    assert relay._made_by == {relay._tag(ip): 1}
+    import asker
+    assert relay._made_by == {relay._tag(ip): 1, relay._tag("net:" + asker.network(ip)): 1}
 
 
 def test_a_long_poll_on_a_room_forgotten_answers_and_the_next_starts_over():
@@ -454,10 +462,13 @@ def test_a_room_nobody_spoke_in_goes_soon_and_makes_way_when_full():
         assert relay.post(spoken, A, _blob(100))[0] == 200
         for rid in silent:
             assert relay.poll(rid, A, 0, 0)[0] == 200
-        assert relay.poll("cc" * 32, A, 0, 0)[0] == 503             # full
+        # Full: a room nobody spoke in makes way (one where two have
+        # spoken never does - test_shared_budgets.py).
+        assert relay.poll("cc" * 32, A, 0, 0)[0] == 200
+        assert relay.has(spoken) and not relay.has(silent[0]) and relay.has(silent[1])
         clock.t += together.EMPTY_SECS + 1
-        assert relay.poll("cc" * 32, A, 0, 0)[0] == 200             # the silent ones went
-        assert relay.has(spoken) and not relay.has(silent[0])
+        assert relay.poll("dd" * 32, A, 0, 0)[0] == 200             # the silent ones went
+        assert relay.has(spoken) and not relay.has(silent[1]) and not relay.has("cc" * 32)
     finally:
         together.MAX_ROOMS = old
 

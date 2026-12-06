@@ -16,7 +16,10 @@ alone to read (0600 in its 0700 folder), never in git:
 - whether and when it was invited, once an admin marks it so.
 
 Nothing else: no IP address (the rate limit holds it in memory only, for
-ten minutes, as for feedback), no name, no browser, no cookie. Nothing is
+ten minutes, as for feedback, and its network - an IPv4 address's /24, an
+IPv6 one's /64 - for a day: one network puts WAITLIST_NET_PER_DAY
+addresses on the list in a day, donate.py), no name, no browser, no
+cookie. Nothing is
 sent anywhere: this step sends no e-mail, and the list goes to nobody.
 
 An address is gone the moment its code is used or an admin removes it.

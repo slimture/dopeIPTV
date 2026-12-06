@@ -39,7 +39,15 @@ can say that someone on an older app was left out.
 is how many are in the room. 403: the room is full (MAX_MEMBERS seen in the
 last MEMBER_SECS, the asker not among them) or refused. 429: the member
 posted MAX_PER_MINUTE messages in the last minute, or the address has
-ROOMS_PER_ADDR rooms kept already. 503: too many rooms.
+ROOMS_PER_ADDR rooms kept already, or its network (asker.network: an IPv4
+address's /24, an IPv6 one's /64) ROOMS_PER_NET. 503: too many rooms.
+
+MAX_ROOMS rooms full, a new one takes the place of a room where no more
+than one member has ever said anything (a room of one, or one a robot
+made) - one where nobody spoke first, then the one asked for least
+recently; only when every room has two who spoke is a new one turned
+away. A room of people watching together
+has two that spoke within a minute of the second's joining.
 
 In memory only: nothing is written to disk and nothing is logged but
 counts. A room keeps its last KEEP_MESSAGES messages (ROOM_BYTES at most)
@@ -48,8 +56,9 @@ ever said anything in it), and LIFETIME_SECS after it was made however busy
 it is; a member who has not asked for MEMBER_SECS gives up their seat. The
 next request makes a forgotten room again, empty and unbound, and the app
 goes on by itself ("reset"), as after a restart, which forgets every room.
-To count how many rooms an address has made, a room keeps a keyed hash of
-it (the key random, this run's alone, never written) - never the address.
+To count how many rooms an address and its network have made, a room keeps
+a keyed hash of each (the key random, this run's alone, never written) -
+never the address.
 """
 
 from __future__ import annotations
@@ -94,9 +103,11 @@ MEMBER_SECS = 90
 #: What one member posts in a room in a minute: the app says a few things a
 #: minute (hellos and their answers, a keepalive, a play or a pause).
 MAX_PER_MINUTE = 60
-#: Rooms one address has made that are kept at once. Far above a household's
+#: Rooms one address has made that are kept at once. Above a household's
 #: rooms; many people can share one address (a carrier's NAT).
-ROOMS_PER_ADDR = 20
+ROOMS_PER_ADDR = 8
+#: ...and one network (asker.network): neighbouring addresses together.
+ROOMS_PER_NET = 32
 MAX_WAIT = 25.0
 #: Long polls held at once: in all, and from one address.
 MAX_WAITING = 400
@@ -118,9 +129,9 @@ def where(addr: str) -> str:
 
 class _Room:
     __slots__ = ("seq", "msgs", "size", "members", "touched", "cond", "born", "auth", "open",
-                 "sent", "refused", "opener")
+                 "sent", "refused", "opener", "net", "spoke")
 
-    def __init__(self, lock: threading.Lock, now: float, opener: str = "") -> None:
+    def __init__(self, lock: threading.Lock, now: float, opener: str = "", net: str = "") -> None:
         self.seq = 0
         self.msgs: deque = deque()          # (seq, member, blob)
         self.size = 0
@@ -133,6 +144,8 @@ class _Room:
         self.sent: dict[str, deque] = {}    # each member's posts of the last minute
         self.refused = float("-inf")        # one without the credential turned down
         self.opener = opener                # the keyed hash of the address that made it
+        self.net = net                      # ...and of its network
+        self.spoke: set[str] = set()        # the first two members who posted
 
 
 class Relay:
@@ -161,12 +174,14 @@ class Relay:
         room = self._rooms.pop(rid, None)
         if room is None:
             return
-        if room.opener:
-            n = self._made_by.get(room.opener, 1) - 1
+        for tag in (room.opener, room.net):
+            if not tag:
+                continue
+            n = self._made_by.get(tag, 1) - 1
             if n > 0:
-                self._made_by[room.opener] = n
+                self._made_by[tag] = n
             else:
-                self._made_by.pop(room.opener, None)
+                self._made_by.pop(tag, None)
         room.cond.notify_all()          # its long polls answer now; the next finds the room anew
 
     @staticmethod
@@ -187,25 +202,41 @@ class Relay:
         with self._lock:
             return rid in self._rooms
 
+    def _make_way(self) -> bool:
+        """MAX_ROOMS full: a room where no more than one member has ever
+        spoken dropped - one nobody spoke in first, then the one asked for
+        least recently. False when every room has two who spoke."""
+        lone = [(len(room.spoke), room.touched, rid) for rid, room in self._rooms.items()
+                if len(room.spoke) < 2]
+        if not lone:
+            return False
+        self._drop(min(lone)[2])
+        return True
+
     def _room(self, rid: str, now: float, addr: str = "") -> tuple[_Room | None, int]:
         """The room, made if need be: (room, 200), or (None, 503) when there
-        are MAX_ROOMS, (None, 429) when *addr* has made ROOMS_PER_ADDR."""
+        are MAX_ROOMS that all have two who spoke, (None, 429) when *addr*
+        has made ROOMS_PER_ADDR or its network ROOMS_PER_NET."""
         self._sweep(now)
         room = self._rooms.get(rid)
         if room is not None and now - room.born > LIFETIME_SECS:
             self._drop(rid)
             room = None
         if room is None:
-            if len(self._rooms) >= MAX_ROOMS:
-                self._sweep(now, force=True)
-            if len(self._rooms) >= MAX_ROOMS:
-                return None, 503
             tag = self._tag(addr)
+            net = self._tag("net:" + asker.network(addr)) if addr else ""
             if tag and self._made_by.get(tag, 0) >= ROOMS_PER_ADDR:
                 return None, 429
-            room = self._rooms[rid] = _Room(self._lock, now, tag)
-            if tag:
-                self._made_by[tag] = self._made_by.get(tag, 0) + 1
+            if net and self._made_by.get(net, 0) >= ROOMS_PER_NET:
+                return None, 429
+            if len(self._rooms) >= MAX_ROOMS:
+                self._sweep(now, force=True)
+            if len(self._rooms) >= MAX_ROOMS and not self._make_way():
+                return None, 503
+            room = self._rooms[rid] = _Room(self._lock, now, tag, net)
+            for t in (tag, net):
+                if t:
+                    self._made_by[t] = self._made_by.get(t, 0) + 1
             self.opened += 1
         return room, 200
 
@@ -289,6 +320,8 @@ class Relay:
                 return 403, {"error": "full", "most": MAX_MEMBERS}
             if not self._paced(room, member, now):
                 return 429, {"error": "slow down"}
+            if len(room.spoke) < 2:
+                room.spoke.add(member)
             room.seq += 1
             room.msgs.append((room.seq, member, bytes(blob)))
             room.size += len(blob)

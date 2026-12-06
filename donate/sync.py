@@ -15,11 +15,15 @@ opens nothing. A slot only an older app has written (it sends no
 credential) is read and written as before until a newer app writes it. Nothing ties a slot to anyone or logs one; nginx does not log
 /sync/ at all. What is kept, per slot, is the ciphertext, a version number
 and when it was written. A slot nobody has read or written for KEEP_DAYS
-goes (cleanup, once a day).
+goes (cleanup, once a day) - and one written once and never read back goes
+after UNREAD_DAYS: the app reads its slot every round, so only a slot
+nobody syncs with is never read. Whether it was read is the file's own
+time: a read moves it on (the first read at once, later ones once a day),
+a write sets it to when it was written ("t").
 
 Since anyone may store, there are limits: MAX_BLOB per slot, a number of
-requests and of writes per address (donate.py, in memory only), and
-MAX_TOTAL for all slots together - past it a new slot is refused (507)
+requests and of writes per address and of bytes written per network a day
+(donate.py, in memory only), and MAX_TOTAL for all slots together - past it a new slot is refused (507)
 while the slots there can still be written. Past WARN_SHARE of it the
 admin page says so and the owner's devices are told (donate.py).
 
@@ -68,6 +72,10 @@ MAX_BODY = (MAX_BLOB + 2) // 3 * 4 + 4096
 MIN_BLOB = 1 + 12 + 16
 #: A slot nobody has read or written for this long goes (the privacy policy).
 KEEP_DAYS = 180
+#: A slot written once and never read back goes after this many days.
+UNREAD_DAYS = 7
+#: A slot's file time this close to its write ("t") means nobody read it since.
+_READ_SLACK = 2
 #: All slots together, on disk: past it a new slot is refused (507).
 MAX_TOTAL = 5 * 1024 ** 3
 #: A slot there already may still grow past MAX_TOTAL, but not past this:
@@ -211,6 +219,29 @@ def exists(stats_dir: str, slot: str) -> bool:
     return os.path.exists(_path(stats_dir, slot))
 
 
+def _unread(mtime: float, data: dict) -> bool:
+    """Whether a slot's file time says nobody has read it since its last
+    write (*data*'s "t"): a read moves the time on."""
+    try:
+        return mtime < float(data.get("t") or 0) + _READ_SLACK
+    except (TypeError, ValueError):
+        return False
+
+
+_HEAD = re.compile(rb'^\{"version":(\d{1,12}),"t":(\d{1,12}),')
+
+
+def _written_once_unread(path: str, mtime: float) -> bool:
+    """Whether the slot at *path* was written once and never read: version
+    1, its file time still its write's. Only the file's start is read."""
+    try:
+        with open(path, "rb") as fh:
+            m = _HEAD.match(fh.read(64))
+    except OSError:
+        return False
+    return bool(m) and int(m.group(1)) == 1 and _unread(mtime, {"t": int(m.group(2))})
+
+
 def get(stats_dir: str, slot: str, auth: str = "") -> dict | None:
     """{"version", "t", "blob"} kept under *slot*, or None. Refused when
     the slot is bound and *auth* is not its credential."""
@@ -221,7 +252,8 @@ def get(stats_dir: str, slot: str, auth: str = "") -> dict | None:
             return None
         _check(data, auth)
         try:
-            if time.time() - os.path.getmtime(path) > TOUCH_SECS:
+            mtime = os.path.getmtime(path)
+            if time.time() - mtime > TOUCH_SECS or _unread(mtime, data):
                 os.utime(path)
         except OSError:
             pass
@@ -291,9 +323,10 @@ def delete(stats_dir: str, slot: str, auth: str = "") -> bool:
 
 
 def cleanup(stats_dir: str, now: float | None = None) -> int:
-    """Remove the slots nobody has read or written for KEEP_DAYS (and
-    temporary files a crash left), then count what is left (usage).
-    Returns how many slots went."""
+    """Remove the slots nobody has read or written for KEEP_DAYS, those
+    written once and never read for UNREAD_DAYS (and temporary files a
+    crash left), then count what is left (usage). Returns how many slots
+    went."""
     now = time.time() if now is None else now
     where = folder(stats_dir)
     try:
@@ -306,9 +339,11 @@ def cleanup(stats_dir: str, now: float | None = None) -> int:
         slot = name[:-5] if name.endswith(".json") else ""
         try:
             age = now - os.path.getmtime(path)
-            if SLOT.match(slot) and age > KEEP_DAYS * 86400:
+            if SLOT.match(slot) and age > UNREAD_DAYS * 86400:
                 with _lock(slot):
-                    if now - os.path.getmtime(path) > KEEP_DAYS * 86400:
+                    mtime = os.path.getmtime(path)
+                    if now - mtime > KEEP_DAYS * 86400 or (
+                            now - mtime > UNREAD_DAYS * 86400 and _written_once_unread(path, mtime)):
                         os.unlink(path)
                         gone += 1
             elif name.endswith(".tmp") and age > 86400:

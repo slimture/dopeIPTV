@@ -16,13 +16,23 @@ or the site's box can send, counted in bytes (MAX_BYTES, SITE_BYTES,
 THREAD_BYTES - letters outside ASCII take several); the same report twice
 in a day is kept once; past SAME_SIG_DAY reports of one problem in a day
 the rest are only counted (no text); once a day's texts together reach
-DAY_BYTES, the day's later ones keep their first LATE_BYTES; past DAY_MOST
-reports a day, everyone together, none are taken until the next day; and
-the file never grows past MAX_FILE - the oldest reports go first to make
-room (make_room), so a full file never refuses what comes. (The app waits
-a minute between two and stops at a few a day; nginx and donate.py limit
+DAY_BYTES, the day's later ones keep their first LATE_BYTES; and the file
+never grows past MAX_FILE - the oldest reports go first to make room
+(make_room), so a full file never refuses what comes. (The app waits a
+minute between two and stops at a few a day; nginx and donate.py limit
 each address as well, and donate.py sends the admins one notice at a time,
 a few minutes apart.)
+
+Nor a way for a few addresses to keep everyone else out. A day keeps the
+text of DAY_MOST reports, everyone together, and donate.py says how many
+reports the sender's network (asker.network: an IPv4 address's /24, an
+IPv6 one's /64) has sent today, holding it in memory for that day alone:
+one network's reports keep their text up to NET_DAY_MOST a day, and the
+day's last quarter (past DAY_SHARED) is kept for networks that have sent
+NET_FEW or fewer. Past either, an error or crash report is still counted
+- its problem's number stays right - without its text, and feedback is
+refused (429) until the next day; past ROWS_MOST rows a day, everyone
+together, nothing more is taken.
 
 Answers, without a support desk: the app keeps a random code for a report
 the person wants an answer to and sends only its SHA-256 ("reply"). An
@@ -96,6 +106,15 @@ BUILDS = ("official", "source", "unknown")
 _HASH = re.compile(r"^[0-9a-f]{64}$")
 _ID = re.compile(r"^[0-9a-f]{8,40}$")
 DAY_MOST = 2000
+#: Past this many texts a day only networks that have sent little keep one:
+#: the day's last quarter is theirs.
+DAY_SHARED = DAY_MOST * 3 // 4
+#: Reports a day from one network (asker.network) that keep their text.
+NET_DAY_MOST = 50
+#: A network with this many reports today or fewer is one that has sent little.
+NET_FEW = 3
+#: Rows a day, everyone together, the ones counted without text included.
+ROWS_MOST = 10 * DAY_MOST
 SAME_SIG_DAY = 50
 MAX_FILE = 64 << 20
 _LOCK = threading.Lock()
@@ -222,12 +241,12 @@ def _head(text: str, most: int) -> str:
 
 def _memory(stats_dir: str, now: float) -> dict:
     """The limits' memory for *stats_dir*: hashes of the last day's
-    reports, today's count, today's count per problem, today's texts'
-    bytes. Under _LOCK."""
+    reports, today's count (rows, and those with their text), today's count
+    per problem, today's texts' bytes. Under _LOCK."""
     today = dt.date.fromtimestamp(now).isoformat()
     mem = _seen.get(stats_dir)
     if mem is None:
-        mem = {"hashes": {}, "day": today, "n": 0, "sigs": {}, "bytes": 0}
+        mem = {"hashes": {}, "day": today, "n": 0, "kept": 0, "sigs": {}, "bytes": 0}
         for r in _rows(stats_dir):
             if not isinstance(r, dict):
                 continue
@@ -238,22 +257,26 @@ def _memory(stats_dir: str, now: float) -> dict:
                 mem["hashes"][_same(r.get("kind", ""), str(r["text"]), str(r.get("thread_of") or ""))] = t
             if dt.date.fromtimestamp(t).isoformat() == today:
                 mem["n"] += 1
+                mem["kept"] += bool(r.get("text"))
                 sig = r.get("sig") or ""
                 mem["sigs"][sig] = mem["sigs"].get(sig, 0) + 1
                 mem["bytes"] += _bytes(str(r.get("text") or ""))
         _seen[stats_dir] = mem
     if mem["day"] != today:
-        mem.update(day=today, n=0, sigs={}, bytes=0)
+        mem.update(day=today, n=0, kept=0, sigs={}, bytes=0)
     if len(mem["hashes"]) > 20000 or any(now - t >= 86400 for t in list(mem["hashes"].values())[:1]):
         mem["hashes"] = {h: t for h, t in mem["hashes"].items() if now - t < 86400}
     return mem
 
 
-def accept(stats_dir: str, body: dict, build: str = "unknown") -> tuple[int, dict]:
+def accept(stats_dir: str, body: dict, build: str = "unknown", today: int = 1) -> tuple[int, dict]:
     """One report from the app; (status, answer). *build*: what its
-    X-dopeIPTV-Build header said (official.kind), never the body's word. A
-    report already taken answers ok with "duplicate" (the app need not try
-    again), and is not kept twice.
+    X-dopeIPTV-Build header said (official.kind), never the body's word.
+    *today*: how many reports its sender's network has sent today, this one
+    counted (donate.py) - past NET_DAY_MOST, or past NET_FEW once the day
+    holds DAY_SHARED texts, an error or crash report is counted without
+    its text and feedback is refused. A report already taken answers ok
+    with "duplicate" (the app need not try again), and is not kept twice.
 
     With "thread" (a report's code hash) it is a follow-up to that report's
     latest answer: taken only while that answer lets them reply and they
@@ -310,10 +333,18 @@ def accept(stats_dir: str, body: dict, build: str = "unknown") -> tuple[int, dic
             if to is None:
                 return 409, {"error": "closed"}
             row.update(thread_of=rid, to=to)
-        if mem["n"] >= DAY_MOST:
+        if mem["n"] >= ROWS_MOST:
+            return 429, {"error": "enough for today"}
+        crowded = (mem["kept"] >= DAY_MOST or today > NET_DAY_MOST
+                   or (mem["kept"] >= DAY_SHARED and today > NET_FEW))
+        if crowded and kind == "feedback":
             return 429, {"error": "enough for today"}
         sig = row["sig"]
-        if kind != "feedback" and mem["sigs"].get(sig, 0) >= SAME_SIG_DAY:
+        if crowded:
+            # Counted, so the problem's number stays right - but the day's
+            # texts are not this network's to take.
+            row["text"], row["counted"] = "", True
+        elif kind != "feedback" and mem["sigs"].get(sig, 0) >= SAME_SIG_DAY:
             # Counted, so the problem's number stays right; its text is
             # already here many times over today.
             row["text"], row["counted"] = "", True
@@ -325,6 +356,7 @@ def accept(stats_dir: str, body: dict, build: str = "unknown") -> tuple[int, dic
                 row["text"], row["cut"] = short.rstrip() + " …", True
         mem["hashes"][same] = now
         mem["n"] += 1
+        mem["kept"] += bool(row["text"])
         mem["sigs"][sig] = mem["sigs"].get(sig, 0) + 1
         mem["bytes"] += _bytes(row["text"])
         with open(path, "a", encoding="utf-8") as fh:

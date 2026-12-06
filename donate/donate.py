@@ -27,7 +27,8 @@ device on the admin page (needs Python's cryptography package).
     GET/PUT/DELETE /sync/<slot>
                           settings sync, for everyone (sync.py): ciphertext
                           kept per slot, nothing about the person; requests,
-                          writes and new slots limited per address
+                          writes and new slots limited per address, the
+                          bytes written per network a day
     GET/PUT/DELETE /sync/pair/<slot>[/state]
                           a one-time pair code's package (sync_pair.py): the
                           sealed sync code one computer hands another, in
@@ -304,9 +305,18 @@ TOGETHER_NEW_PER_WINDOW = 30      # rooms one address opens in WINDOW
 # The waiting list: a person sends the form once, or a few times for a
 # typo; many share an address. Joining and leaving count together.
 WAITLIST_PER_WINDOW = 10
+# What everyone shares - a day's reports, the rooms, sync's disk, the
+# waiting list - has a budget per network as well (asker.network: an IPv4
+# address's /24, an IPv6 one's /64), so a handful of neighbouring addresses
+# cannot take it between them. Each is held in memory for a day, as the
+# daily limits above are.
+FEEDBACK_NET_KEEP = 64            # how many of a network's reports today are told apart (feedback.py)
+SYNC_BYTES_PER_DAY = 128 << 20    # bytes one network writes to sync in a day (a household's KBs)
+WAITLIST_NET_PER_DAY = 20         # addresses one network puts on the waiting list in a day
 
 
 _SPAN: dict[str, float] = {}       # a limit's own window, where it is not WINDOW
+_SPENT: dict[str, list] = {}       # a daily byte budget: key -> [since, bytes]
 
 
 _SWEPT = [0.0]
@@ -325,7 +335,10 @@ def _forget_quiet(now: float) -> int:
     for key in gone:
         _SEEN.pop(key, None)
         _SPAN.pop(key, None)
-    return len(gone)
+    spent = [k for k, (since, _n) in _SPENT.items() if now - since > DAY]
+    for key in spent:
+        _SPENT.pop(key, None)
+    return len(gone) + len(spent)
 
 
 def _forget_loop() -> None:
@@ -372,6 +385,36 @@ def _allowed(addr: str, most: int = PER_WINDOW, window: float = WINDOW) -> bool:
         _SEEN[addr] = hits
         if len(_SEEN) > 5000 or now - _SWEPT[0] >= FORGET_EVERY:
             _forget_quiet(now)
+        return True
+
+
+def _count(key: str, most: int, window: float = DAY) -> int:
+    """How many times *key* came in the last *window*, this time counted -
+    told apart up to *most* (a count past it says *most* + 1): a daily
+    budget's count, held as _allowed holds its address."""
+    now = time.monotonic()
+    with _LOCK:
+        hits = [t for t in _SEEN.get(key, []) if now - t < window]
+        hits.append(now)
+        _SEEN[key] = hits[-(most + 1):]
+        _SPAN[key] = window
+        if len(_SEEN) > 5000 or now - _SWEPT[0] >= FORGET_EVERY:
+            _forget_quiet(now)
+        return len(hits)
+
+
+def _spend(key: str, size: int, most: int) -> bool:
+    """Whether *size* bytes more fit in *key*'s budget of *most* a day
+    (counted from its first spending): spent if they do."""
+    now = time.monotonic()
+    with _LOCK:
+        since, spent = _SPENT.get(key) or (now, 0)
+        if now - since > DAY:
+            since, spent = now, 0
+        if spent + size > most:
+            _SPENT[key] = [since, spent]
+            return False
+        _SPENT[key] = [since, spent + size]
         return True
 
 
@@ -1156,6 +1199,12 @@ class Handler(BaseHTTPRequestHandler):
         import asker
         return asker.one(self.headers.get("X-Real-IP") or "local")
 
+    def _network(self) -> str:
+        """The asker's network, as the budgets everyone shares count it: an
+        IPv4 address's /24, an IPv6 one's /64 (asker.network)."""
+        import asker
+        return asker.network(self._asker())
+
     def _user(self) -> str:
         """The signed-in admin: the one this request's signed session cookie
         names - or "". nginx's X-Admin-User proves nothing on its own:
@@ -1607,8 +1656,11 @@ class Handler(BaseHTTPRequestHandler):
         import admin
         import feedback
         import official
+        # This network's reports today: past a share of its own the day's
+        # texts are left for everyone else (feedback.py).
+        today = _count("fb-net:" + self._network(), FEEDBACK_NET_KEEP)
         status, body = feedback.accept(CONF.get("STATS_DIR", os.path.join(admin.SITE, "stats")), data,
-                                       official.kind(self.headers.get(official.HEADER)))
+                                       official.kind(self.headers.get(official.HEADER)), today)
         if status == 200 and not body.get("duplicate") and push_ready():
             kind = str(data.get("kind") or "feedback")
             feedback_notice(
@@ -1698,6 +1750,11 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(data, dict):
             return self._send(400, {"error": "body"})
         if not sync.exists(where, slot) and not _allowed("sync-new:" + addr, SYNC_NEW_PER_DAY, DAY):
+            return self._send(429, {"error": "slow down"})
+        # What one network writes in a day, slots old and new together: the
+        # disk everyone shares is not a few neighbours' to fill.
+        if not _spend("sync-bytes:" + self._network(), max(0, sync.blob_size(data.get("blob"))),
+                      SYNC_BYTES_PER_DAY):
             return self._send(429, {"error": "slow down"})
         try:
             status, body = sync.put(where, slot, data.get("version_seen"), data.get("blob"), auth)
@@ -1897,6 +1954,9 @@ class Handler(BaseHTTPRequestHandler):
         email, ascii_domain = addr
         if mx.takes_mail(ascii_domain) is False:
             return again("email", "wl_err_domain")
+        # The list everyone shares is not a few neighbours' to fill.
+        if not _allowed("wl-net:" + self._network(), WAITLIST_NET_PER_DAY, DAY):
+            return again("email", "wl_err_busy", 429)
         try:
             code, new = _waitlist().add(email, picked, lang, w.get("wl_fine", ""), time.time(),
                                         waitlist.in_store(site))
