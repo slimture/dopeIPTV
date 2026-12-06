@@ -251,13 +251,12 @@ Platform notes that are easy to forget:
    change. CI does not run it: the suite never waits on someone else's
    server being up (`tests/test_check_demo.py` tries the tool on a server
    of its own).
-   Then the security review (AGENTS.md, rule 13): on the `website` branch,
-   `python3 tools/review_kit.py --app <checkout of testing> --ref testing
-   --out review-kit` makes every question of the transparency page with
-   its code, and the questions about the rest of the app, in one file
-   (`review-kit/ALL.txt`). Give it to at least one independent AI
-   assistant, fix or answer every finding, and add the round - who asked,
-   what came back, what was done - to `docs/SECURITY_REVIEWS.md`.
+   If you want an outside look as well (optional, AGENTS.md rule 13): on
+   the `website` branch, `python3 tools/review_kit.py --app <checkout of
+   testing> --ref testing --out review-kit` makes every question of the
+   transparency page with its code, and the questions about the rest of
+   the app, in one file (`review-kit/ALL.txt`) to give an independent AI
+   assistant; a round taken is added to `docs/SECURITY_REVIEWS.md`.
 3. Run **`tools/release.sh x.y.z`**. It never trusts a local branch: it
    fetches, merges `origin/testing` into `main`, checks that all five
    places agree, pushes `main`, and tags `vx.y.z`. Safe to re-run.

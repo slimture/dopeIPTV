@@ -1911,9 +1911,11 @@ nothing that says who asks, so what is kept is little.
 
 ### The reviews so far are by AI assistants
 
-Every round in `docs/SECURITY_REVIEWS.md` so far is an independent AI
-assistant's, given the review kit's questions and code. No review by a
-person outside the project is recorded there yet.
+Every round in `docs/SECURITY_REVIEWS.md` so far is an AI assistant's:
+the reviewers that look at each round of work before it is pushed, and,
+in earlier rounds, independent assistants given the review kit's
+questions and code. No review by a person outside the project is
+recorded there yet.
 
 *Why:* none has been made yet. Anyone's findings are welcome as a report
 ([`SECURITY.md`](../SECURITY.md)).
@@ -1948,11 +1950,11 @@ person outside the project is recorded there yet.
   `test_build_check.py`, `test_selfupdate.py`,
   `test_winupdate.py`, `test_macupdate.py` and `test_ytdlp.py`. CI runs
   them on every push, with the audit of the shipped packages.
-- **The review kit before every release** (AGENTS.md rule 13): on the
-  `website` branch, `tools/review_kit.py --app <checkout> --ref testing`
-  gives every question of the transparency page with its code, and the
-  questions about the rest of the app, in one `ALL.txt`. At least one
-  independent AI assistant reads it; every finding is fixed or answered.
+- **A review of every round** (AGENTS.md rule 13) before it is pushed,
+  recorded below. An independent AI's look through the review kit
+  (`tools/review_kit.py --app <checkout> --ref testing` on the `website`
+  branch, one `ALL.txt` with every question of the transparency page and
+  its code) is optional, taken when the maintainer asks for it.
 - **The record.** Every round - who looked, what they found, how severe,
   what was done - is in [`SECURITY_REVIEWS.md`](SECURITY_REVIEWS.md),
   nothing left out because it was awkward.

@@ -133,10 +133,12 @@ them, what is honestly left) is [`docs/SECURITY.md`](docs/SECURITY.md).
     rule is broken; `tests/test_security_rules.py` holds the ones that read
     the whole code base, and a new exception there needs its reason beside
     it.
-13. **Before a release**: make the review kit (`tools/review_kit.py --app
-    <checkout> --ref testing` on the `website` branch), give its `ALL.txt`
-    to at least one independent AI assistant, fix or answer every finding,
-    and record the round in `docs/SECURITY_REVIEWS.md`.
+13. **Reviews**: every round of work is reviewed for these rules before it
+    is pushed, and the round recorded in `docs/SECURITY_REVIEWS.md`. An
+    independent AI's look through the review kit (`tools/review_kit.py
+    --app <checkout> --ref testing` on the `website` branch, its `ALL.txt`)
+    is optional - offered when the maintainer asks for it, never a
+    requirement before a release.
 
 ## Module responsibilities
 

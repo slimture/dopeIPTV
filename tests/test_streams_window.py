@@ -20,7 +20,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp()
 for var in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
     os.environ.pop(var, None)
-from PyQt6.QtCore import QSettings
+from PyQt6.QtCore import QSettings, Qt
 from PyQt6.QtWidgets import QApplication
 app = QApplication.instance() or QApplication([])
 tmp = tempfile.mkdtemp()
@@ -70,7 +70,8 @@ w.show()
 keys = list(w.nav_btns)
 assert keys.index("radio") == keys.index("local") + 1, keys
 w._on_nav_clicked("radio")
-assert w.mode == "radio" and w.cat_list.count() == 7
+assert w.mode == "radio" and w.cat_list.count() == 8   # Podcasts last
+assert w.cat_list.item(7).data(Qt.ItemDataRole.UserRole) == "__podcasts__"
 assert w.cat_list.currentRow() == 1                       # no favourites yet: Most voted
 assert wait(lambda: names() == ["Jazz Radio", "Rock FM", "News 24"]), names()
 assert "Sweden" in rows()[0]["_sub"] and "jazz" in rows()[0]["_sub"]
