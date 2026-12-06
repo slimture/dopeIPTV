@@ -188,7 +188,7 @@ def search(words: str) -> list[Podcast]:
         return []
     try:
         r = requests.get(SEARCH_URL, params={"media": "podcast", "entity": "podcast",
-                                             "term": term, "limit": RESULTS},
+                                             "term": term, "limit": str(RESULTS)},
                          headers={"User-Agent": f"dopeIPTV/{VERSION}",
                                   "Accept": "application/json"},
                          timeout=TIMEOUT, allow_redirects=False)

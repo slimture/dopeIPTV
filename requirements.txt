@@ -6,9 +6,10 @@ pychromecast>=13.0,<15
 # self-signed certificate are made with it, nothing else - Python's ssl
 # cannot make a key. Pinned exactly (AGENTS.md rule 10): the newest release
 # older than two weeks. Not on an Intel Mac: cryptography has shipped no
-# macOS x86_64 wheel since 49.0.0; without it the app runs and only the
-# API does not start.
-cryptography==50.0.2; sys_platform != "darwin" or platform_machine != "x86_64"
+# macOS x86_64 wheel since 49.0.0; nor on Windows on ARM, where it has none
+# to install and will not build. Without it the app runs and only the API
+# does not start.
+cryptography==50.0.2; (sys_platform != "darwin" or platform_machine != "x86_64") and (sys_platform != "win32" or platform_machine != "ARM64")
 # The system's media controls (services/media_session.py), each only on its
 # own system: Now Playing on macOS through PyObjC, the System Media Transport
 # Controls on Windows through PyWinRT. Without them the app runs as before.

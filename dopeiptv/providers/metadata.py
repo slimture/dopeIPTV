@@ -894,7 +894,7 @@ class PosterResolver(QObject):
             callback(got if isinstance(got, str) and trailer_url(got) else None)
             return True
 
-        def fetch(t: int = tid, k: str = kind) -> object:
+        def fetch(t: int = int(tid), k: str = kind) -> object:
             # Asked again just before the request: it began to play
             # privately meanwhile, nothing is sent.
             if privacy.title_private(title) or offline.on():
