@@ -708,6 +708,21 @@ def test_standby_listens_on_this_computer_alone(tmp_path):
             proc.wait()
 
 
+def test_a_standby_server_that_cannot_record_ends_at_once(tmp_path):
+    """Its recorder is all it is for: with none - the recordings' claims
+    cannot be kept - it stayed, a server on loopback recording nothing, for
+    as long as nobody ended it. The window that started it sees it gone and
+    stays open, as when standby does not come up."""
+    claims = tmp_path / "config" / "dopeiptv" / "recording-claims"
+    claims.parent.mkdir(parents=True)
+    claims.write_text("not a folder")
+    r = subprocess.run([sys.executable, str(ROOT / "dopeiptv.py"), "--server", "--standby"],
+                       cwd=str(tmp_path), env=_env(tmp_path), capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert "standby ends" in r.stderr and "server: done" in r.stderr
+
+
 _NO_WIDGETS = r"""
 import os, signal, sys, threading, time
 def later():

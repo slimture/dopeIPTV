@@ -281,10 +281,14 @@ def power_off_look(recorder: Any, countdown: Any, clock: Any = None) -> str:
 
 def standby_look(recorder: Any, lifetime: Any, clock: Any = None) -> bool:
     """(--standby, every POWER_LOOK_S) Whether the standby server ends now:
-    a window runs again and it records nothing itself (core/standby.Lifetime)."""
+    a window runs again and it records nothing itself (core/standby.Lifetime)
+    - or it has no recorder at all (its claims could not be kept)."""
     import time
     if recorder is None:
-        return False
+        # It cannot record, and recording in the window's place is all a
+        # standby server is for.
+        log.warning("server: it records nothing - standby ends")
+        return True
     try:
         window, recording = recorder.window_runs(), recorder.records_here()
     except Exception as e:
@@ -514,6 +518,8 @@ def main(argv: list[str] | None = None) -> int:
         log.info("server: the computer powers off once the recordings are done")
     from .core import standby as standby_mod
     lifetime = standby_mod.Lifetime() if standby_mod.FLAG in argv else None
+    if lifetime is not None and host.recorder is None and standby_look(None, lifetime):
+        stop.set()                      # at once: the window sees it gone and stays open
     look_every = int(POWER_LOOK_S / 0.25)
     ticks = [0]
     syncer = host.syncer = None if standby_mod.FLAG in argv else start_sync(host)

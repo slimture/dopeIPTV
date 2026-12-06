@@ -263,7 +263,7 @@ def test_the_standby_server_ends_once_the_window_is_back():
     assert not headless.standby_look(r, life, lambda: 0)
     r.window = True
     assert headless.standby_look(r, life, lambda: 10 + standby.Lifetime.GRACE_S)
-    assert not headless.standby_look(None, standby.Lifetime())
+    assert headless.standby_look(None, standby.Lifetime()), "no recorder: nothing to stand by for"
 
 
 def test_standby_stays_on_this_computer_unless_server_mode_is_on(tmp_path):
