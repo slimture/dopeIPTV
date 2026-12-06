@@ -40,7 +40,8 @@ its own; not in ``--standby``, nor while the app's window runs), and a code
 where a computer without a window gets its sources and answers what sync
 held back - are dopeiptv/terminal.py's, after the same start's steps.
 A restore that waits (core/backup.stage) is put in place as it starts,
-before anything reads the settings, unless the app's window runs.
+before anything reads the settings, unless the app's window or another
+``dopeiptv --server`` runs.
 """
 from __future__ import annotations
 
@@ -294,20 +295,23 @@ def standby_look(recorder: Any, lifetime: Any, clock: Any = None) -> bool:
 def restore_at_start(settings: Any) -> bool | None:
     """A restore that waits (core/backup.stage: the window's, or one put
     there while a server ran) put in place now, before anything reads the
-    settings - unless the app's window runs: it holds its stores in memory
-    and would write them over it, and puts it in place itself as it starts
-    again. None when none was put in place, else whether it went in."""
+    settings - unless the app's window runs, or another ``dopeiptv
+    --server`` (this one, started beside it, is about to find its port
+    taken): either holds its stores in memory and would write them over it,
+    and it goes in place as that one starts again. None when none was put
+    in place, else whether it went in."""
     from .core import backup, rec_claims
     if not os.path.exists(backup.pending_path()):
         return None
     claims = rec_claims.for_settings(settings, rec_claims.SERVER)
     try:
-        window = claims is None or claims.present(rec_claims.WINDOW)
+        others = (claims is None or claims.present(rec_claims.WINDOW)
+                  or claims.present(rec_claims.SERVER))
     except OSError:
-        window = True
-    if window:
-        log.info("restore: a backup waits - the app's window runs (or may: not known), "
-                 "so it is put in place as that starts again")
+        others = True
+    if others:
+        log.info("restore: a backup waits - the app's window or another server runs (or "
+                 "may: not known), so it is put in place as that starts again")
         return None
     ok = backup.put_back_waiting()
     settings.sync()

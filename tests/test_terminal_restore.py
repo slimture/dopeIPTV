@@ -157,6 +157,16 @@ def test_with_a_server_or_the_window_running_it_waits_for_the_next_start(tmp_pat
         assert os.path.exists(tmp_path / "pending.json")
     finally:
         window.let_go_all()
+    # ...or another `dopeiptv --server` does: it holds its recordings and
+    # the sources in memory just as the window does.
+    server = rec_claims.for_settings(here["main"], rec_claims.SERVER)
+    assert server is not None and server.hold_presence()
+    try:
+        assert headless.restore_at_start(here["main"]) is None
+        assert os.path.exists(tmp_path / "pending.json")
+        assert here["main"].value("playlists") is None
+    finally:
+        server.let_go_all()
     assert headless.restore_at_start(here["main"]) is True
     assert [p["id"] for p in json.loads(here["main"].value("playlists"))] == ["a", "c"]
     assert not os.path.exists(tmp_path / "pending.json")
