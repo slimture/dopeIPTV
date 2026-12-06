@@ -12,8 +12,9 @@ runs on a worker of its own, its progress and Cancel in the notices
 (ui/notices.py), one at a time; what it did said when it ends. Films go at
 once, series one every two seconds (core/strm_export.py's round, noted in
 the folder's manifest): a later export carries on where it stopped, and so
-does the next start when the app was closed during one (``PENDING``, the
-folder and the source; ``_strm_resume_arm``, ``_strm_close``) - never after
+does the next start when the app was closed during one - its films too,
+where it was closed while writing them (``PENDING``, the
+folder and the source; core/strm_export.unfinished; ``_strm_resume_arm``, ``_strm_close``) - never after
 Cancel or a failure. Only what the source's lists show, as server mode
 hands a title out (services/share.kept_out with its "channels for
 adults"): the window's thread reads which categories and rows are hidden or
@@ -388,17 +389,17 @@ class _StrmMixin:
             job.say(tr("strm_series_progress", n=min(done + 1, total), total=total)
                     if total and what else tr("strm_working"), done=done, total=max(1, total))
 
-        def look() -> tuple[tuple[str, str] | None, Any]:
-            return strm_export.read_export(folder), strm_export.round_of(folder, pid)
+        def look() -> tuple[tuple[str, str] | None, bool]:
+            return strm_export.read_export(folder), strm_export.unfinished(folder, pid)
 
-        def looked(got: tuple[tuple[str, str] | None, Any]) -> None:
+        def looked(got: tuple[tuple[str, str] | None, bool]) -> None:
             if self._strm_job is not job:
                 return
-            held, rnd = got
+            held, unfinished = got
             if holder.get("stop"):
                 self._strm_done(None)
                 return
-            if resume and (rnd is None or rnd.complete or held is None
+            if resume and (not unfinished or held is None
                            or not self._strm_key_kept(held)):
                 # Nothing to carry on - or its key forgotten since.
                 self._strm_set_pending(None)

@@ -32,7 +32,9 @@ there wrote too, nor a series whose episodes could not be read this time.
 A list that comes back empty changes nothing (a provider's hiccup, not
 every title gone), and so does a listed series that says no episode.
 
-Films are written at once. Series go by the categories ticked, one series'
+Films are written at once; an export stopped while it wrote them (Cancel,
+the app closed) says so in the manifest (``Kept.films_pending``), and the
+next one finishes them whether Movies is ticked or not. Series go by the categories ticked, one series'
 episode list asked of the provider every ``SERIES_PAUSE_S`` - never two
 requests at a time -, the round noted in the manifest as it goes (``Round``:
 its categories, the series done, whether it is complete), so a later export
@@ -123,6 +125,9 @@ class Kept:
     series: dict[str, dict[Parts, tuple[str, str]]] = field(default_factory=dict)
     dirs: set[Parts] = field(default_factory=set)
     round: Round | None = None
+    #: The films were being written when the export stopped (Cancel, the
+    #: app closed): the next export finishes them, Movies ticked or not.
+    films_pending: bool = False
     #: The address the files were last written with (``Export.stamp``).
     stamp: str = ""
 
@@ -358,6 +363,7 @@ def read_state(root: str) -> dict[str, Kept]:
             if cats:
                 k.round = Round(cats=cats, done=set(_ids(rnd.get("done"))),
                                 complete=rnd.get("complete") is True)
+        k.films_pending = entry.get("films_pending") is True
         stamp = entry.get("stamp")
         k.stamp = stamp if isinstance(stamp, str) and len(stamp) <= 2048 else ""
         out[pid] = k
@@ -380,6 +386,8 @@ def _write_manifest(root: str, state: dict[str, Kept],
                        for sid, got in sorted(k.series.items()) if got},
             "dirs": sorted(_rel(p) for p in k.dirs),
             "stamp": k.stamp}
+        if k.films_pending:
+            entry["films_pending"] = True
         if k.round is not None:
             entry["round"] = {"cats": list(k.round.cats), "done": sorted(k.round.done),
                               "complete": k.round.complete}
@@ -414,6 +422,16 @@ def round_of(root: str, pid: str) -> Round | None:
     """Source *pid*'s round of series in the folder, as its manifest says."""
     k = read_state(root).get(str(pid))
     return k.round if k is not None else None
+
+
+def unfinished(root: str, pid: str) -> bool:
+    """Whether source *pid*'s export into the folder stopped part way: its
+    films still being written, or a round of series not complete - what the
+    app's next start carries on."""
+    k = read_state(root).get(str(pid))
+    if k is None:
+        return False
+    return k.films_pending or (k.round is not None and not k.round.complete)
 
 
 class Folder:
@@ -554,7 +572,7 @@ class Export:
     *root*: ``run`` on a worker; ``cancel`` from any thread.
 
     *films*: write the films the lists show (False: leave them as they
-    are). *cats*: the series categories ticked - a round over their series
+    are - but finish them where an export before stopped while writing them). *cats*: the series categories ticked - a round over their series
     (an unfinished round over the same ones carried on); none: an unfinished
     round carried on, else the series left as they are. *wait* is how the
     pause between two series is waited (the tests' seam); *saved* is told
@@ -617,7 +635,7 @@ class Export:
         self._films_current = False
         out = self.result = Result()
         try:
-            if self.films:
+            if self.films or mine.films_pending:
                 self._films()
             self._readdress()
             self._save()
@@ -675,10 +693,12 @@ class Export:
 
     def _films(self) -> None:
         mine = self._mine
+        was, mine.films_pending = mine.films_pending, True
         rows = [r for r in self.client.vod_streams(None) or [] if isinstance(r, dict)]
         self._check()
         if not rows:
             log.info("strm: the source listed no film - the films stay as they are")
+            mine.films_pending = was
             return
         self._names.release(mine.films)
         got: dict[Parts, tuple[str, str]] = {}
@@ -701,6 +721,7 @@ class Export:
             raise
         self._remove(set(mine.films) - set(got))
         mine.films = got
+        mine.films_pending = False
         self._films_current = True
 
     def _readdress(self) -> None:

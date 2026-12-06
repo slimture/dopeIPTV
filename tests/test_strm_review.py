@@ -9,7 +9,7 @@ import pytest
 
 from dopeiptv.core import strm_export as se
 from dopeiptv.services import vod_serve as vs
-from tests.test_strm_export import BASE, _Client, _export, _files, _keep
+from tests.test_strm_export import BASE, _Client, _addr, _export, _files, _keep
 
 
 def test_a_series_whose_answer_lists_no_episode_keeps_its_files(tmp_path):
@@ -132,3 +132,39 @@ def test_two_first_requests_read_a_sources_list_once():
         t.join(10)
     assert client.fetched == 1
     assert len(got) == 6 and all(r and r["name"] == "Inception (2010)" for r in got)
+
+
+def test_films_stopped_part_way_are_finished_by_the_export_that_carries_on(tmp_path):
+    """Cancel, or the app closed, while the films are written: the folder
+    says so, and the export the next start carries on with - Movies not
+    ticked, no category - finishes them."""
+    c = _Client()
+    c.films = [{"stream_id": i, "name": f"Film {i}", "category_id": "1"} for i in range(1, 451)]
+    c.series = []
+    seen = []
+
+    def keep(mode, row):
+        seen.append(row)
+        if len(seen) == 250:
+            export.cancel()
+        return _keep(mode, row)
+    export = se.Export(str(tmp_path), "p1", c, _addr, keep, cats=[], pause=0)
+    with pytest.raises(se.Cancelled):
+        export.run()
+    part = [k for k in _files(tmp_path) if k.startswith("Movies/")]
+    assert 0 < len(part) < 450 and se.unfinished(str(tmp_path), "p1")
+    got = se.Export(str(tmp_path), "p1", c, _addr, _keep, films=False, cats=[], pause=0).run()
+    assert got.films == 450 and not se.unfinished(str(tmp_path), "p1")
+    assert len([k for k in _files(tmp_path) if k.startswith("Movies/")]) == 450
+    # Finished: Movies unticked leaves them alone again.
+    c.films = c.films[:10]
+    got = se.Export(str(tmp_path), "p1", c, _addr, _keep, films=False, cats=[], pause=0).run()
+    assert got.films == 450 and got.removed == 0
+
+
+def test_the_window_carries_on_with_what_the_folder_says_is_unfinished():
+    import inspect
+
+    from dopeiptv.ui import mw_strm
+    src = inspect.getsource(mw_strm._StrmMixin._strm_start)
+    assert "strm_export.unfinished(folder, pid)" in src and "not unfinished" in src
