@@ -638,16 +638,24 @@ def status(paired: Paired) -> Status:
 
 
 def _pages(paired: Paired, path: str, read: Any) -> list[Any]:
-    items: list[Any] = []
-    cursor: str | None = ""
-    for _ in range(PAGES_MAX):
-        sep = "&" if "?" in path else "?"
-        got, cursor = read(request(paired, "GET", f"{path}{sep}limit=500"
-                                   + (f"&cursor={cursor}" if cursor else "")))
-        items += got
-        if not cursor:
-            break
-    return items
+    """Every page of a list, at most PAGES_MAX; a list that changed while it
+    was read (410, its cursor's version gone) read once more from its start."""
+    for attempt in range(2):
+        items: list[Any] = []
+        cursor: str | None = ""
+        try:
+            for _ in range(PAGES_MAX):
+                sep = "&" if "?" in path else "?"
+                got, cursor = read(request(paired, "GET", f"{path}{sep}limit=500"
+                                           + (f"&cursor={cursor}" if cursor else "")))
+                items += got
+                if not cursor:
+                    break
+            return items
+        except LinkError as e:
+            if e.status != 410 or attempt:
+                raise
+    return []
 
 
 def devices(paired: Paired) -> list[Device]:
