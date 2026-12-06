@@ -3099,6 +3099,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.player.refusal = ""
         if not catchup:
             self._loop_arm(kind, item)
+            self._ytdl_arm(url, kind, own_buffer)
         if self.player.play(url, title, start=resume_at,
                             local_buffer=kind == "live" and not catchup,
                             buffer_key=f"{kind}:{key}" if key else None,
@@ -3145,6 +3146,19 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         except Exception:
             on = False
         arm = getattr(self.player, "loop_next", None) if on else None
+        if callable(arm):
+            arm()
+
+    def _ytdl_arm(self, url: str, kind: str, own_buffer: bool) -> None:
+        """The person's own address (mw_commands._play_address, and its
+        reconnect): the player told to try it once more through yt-dlp
+        should it not load - as mpv's ytdl hook did by itself for any
+        address before it was kept to the app's own web pages
+        (media/video_surface.YTDL_OWN_ONLY). Never a source's address, nor
+        what a playlist it answers with names."""
+        if own_buffer or kind != "live" or not url or url != getattr(self, "_own_word", ""):
+            return
+        arm = getattr(self.player, "ytdl_next", None)
         if callable(arm):
             arm()
 

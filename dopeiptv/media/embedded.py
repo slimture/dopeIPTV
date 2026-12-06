@@ -606,6 +606,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._own_file_options = False
         # loop_next(): the next play() a file played over and over.
         self._loop_armed = False
+        self._ytdl_armed = False
+        self._ytdl_retry = ""
         self._loop_this = False
         # Night mode for the sound (core/night_mode.py): whether it is
         # wanted, and what the core was last given (its weakref, on/off) -
@@ -1302,6 +1304,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # play() has cleared the flag is a real one and gets forwarded.
         if self._stopping:
             return
+        # The person's own address that did not load: once more through
+        # yt-dlp (ytdl_next) - the window hears of it only if that fails.
+        if getattr(self, "_ytdl_retry", "") and self._ytdl_fallback():
+            return
         # The window says what went wrong; nothing is loading any more.
         self._ld_clear()
         self.playback_error.emit(msg)
@@ -1803,6 +1809,38 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         title = meta.get("icy-title") or meta.get("title") or ""
         return " ".join(str(title).split())[:200]
 
+    def ytdl_next(self) -> None:
+        """Arm the next play() as the person's own address (an address
+        opened by hand): should that stream not load, it is tried once more
+        as a web page through mpv's ytdl hook (ytdl://<address>) - never a
+        source's. One-shot, consumed by play()."""
+        self._ytdl_armed = True
+
+    def _ytdl_fallback(self) -> bool:
+        """The armed address did not load (_on_playback_error): tried once
+        more through yt-dlp, as a web page plays. Whether it was."""
+        url, self._ytdl_retry = getattr(self, "_ytdl_retry", ""), ""
+        m = self.video.mpv
+        if not url or m is None or getattr(self, "_ao_loaded", False):
+            return False
+        try:
+            from ..core import offline, ytdlp
+            if offline.refusal(url) or not self.has_ytdl_hook():
+                return False
+            page = ytdlp.mpv_address(url)
+            _expect(m, page, True, True)
+            try:
+                self._arm_stream_info(m, page)
+                self._ao_arm(m, page)
+            except Exception as e:
+                log.debug("play: the page's watches not armed: %s", e)
+            self._own_file_options = load_with_options(m, page, WEB_FILE_OPTIONS)
+        except Exception as e:
+            log.debug("play: not tried through yt-dlp: %s", e)
+            return False
+        log.info("play: an address opened by hand did not load - tried once more through yt-dlp")
+        return True
+
     def loop_next(self) -> None:
         """Arm the next play() as a file played over and over - a channel
         that is a film on a loop (the demo's, providers/demo.py): no rewind
@@ -1838,6 +1876,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._loop_this, self._loop_armed = self._loop_armed, False
         if self._loop_this:
             local_buffer = False
+        # The person's own address, tried through yt-dlp should it not load
+        # (ytdl_next, one-shot): only an http(s) address, never a web page
+        # already on its way there.
+        armed, self._ytdl_armed = getattr(self, "_ytdl_armed", False), False
+        self._ytdl_retry = (url if armed and not web
+                            and url.lower().startswith(("http://", "https://")) else "")
         # What a fallback of the video surface plays again (_video_fallback).
         self._play_args = (url, title, start, {"local_buffer": local_buffer,
                                                "buffer_key": buffer_key, "web": web,

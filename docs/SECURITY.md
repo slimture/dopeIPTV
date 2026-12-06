@@ -923,8 +923,13 @@ player plays as before and says so once in the log - never no playback.
   the app gives such a page (`ytdl://`) alone, never - as libmpv's default
   had it - any http(s) address that fails to load (its "full hook",
   shut by `video_surface.YTDL_OWN_ONLY` since 1.7.4: a provider's channel
-  that answered with no stream had yt-dlp fetch it, past the bridge). A
-  source's own `ytdl://` is refused where it is handed out
+  that answered with no stream had yt-dlp fetch it, past the bridge). An
+  address the person opened by hand (Open address, `--play`, a link they
+  let play, a saved address) that does not load is tried once more as
+  such a page (`EmbeddedPlayer.ytdl_next`, armed by
+  `main_window._ytdl_arm`) - their own word, as before; never a source's
+  address, a list's entry, or an address a program asks for through the
+  remote API. A source's own `ytdl://` is refused where it is handed out
   (`stream_address`), and in a list a stream answers with by the open
   guard, before the hook runs.
 - **A libmpv older than 0.36** has no `playlist-path`: the open guard tells

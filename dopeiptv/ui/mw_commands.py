@@ -179,6 +179,11 @@ class _CommandsMixin:
             self._play_web(url, title)
             return
         title = title or os.path.basename(url.split("?")[0].rstrip("/")) or url
+        # The person's own word (Open address, --play, a link they let play,
+        # a saved address): one that does not load is tried once more
+        # through yt-dlp (main_window._ytdl_arm). Not a program's on the
+        # network asking through the remote API.
+        self._own_word = "" if getattr(self, "_remote_asks", False) else url
         self._start_playback(url, title, None, url, "live", record=False,
                              own_buffer=False)
 

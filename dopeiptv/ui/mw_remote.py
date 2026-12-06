@@ -231,7 +231,14 @@ class _RemoteMixin:
             if url and not stream_url_ok(url):
                 # A program on the network plays streams, never a file here.
                 raise ValueError('"url" is a stream address: http, https, rtsp, rtmp, rtp, udp or srt')
-            self.handle_command({"play": url} if url else {"channel": channel})
+            # A program on the network asks: never the person's own word,
+            # which an address that does not load is tried through yt-dlp
+            # for (mw_commands._play_address).
+            self._remote_asks = True
+            try:
+                self.handle_command({"play": url} if url else {"channel": channel})
+            finally:
+                self._remote_asks = False
             return {"ok": True}
         if action == "volume":
             try:
