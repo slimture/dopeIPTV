@@ -674,7 +674,9 @@ it in a header of its own (`X-Dopeiptv-Session`); a web page of another
 origin cannot send that header without a preflight, which the server never
 grants. Asking is
 bounded - four waiting at most, one per address, each address's asks paced
-and every address's together (`ASK_RATE`, `ASK_TOTAL_RATE`) -, a denied or
+and every address's together (`ASK_RATE`, `ASK_TOTAL_RATE`), this
+computer's own browser never kept out by what the network asks (a place
+and a pace of its own) -, a denied or
 run-out request is gone, and no code, request or session is ever logged.
 The answer to an ask names the command that allows a browser; only this
 computer's own browser gets it whole - any other, which needs no token to

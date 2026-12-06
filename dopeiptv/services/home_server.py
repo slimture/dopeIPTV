@@ -141,7 +141,8 @@ _WSAEADDRINUSE = 10048
 #: its tab's sessionStorage, its origin's alone (so this port's), and sends
 #: in SESSION_HEADER: no cookie, which a browser would hand every port of
 #: the computer.
-#: ASK_S a code's time, ASKS_MAX waiting at once (one per address),
+#: ASK_S a code's time, ASKS_MAX waiting at once (one per address; this
+#: computer's own browser beside them, never kept out by them),
 #: ASK_RATE / ASK_BURST each address's asks and ASK_TOTAL_* every address's.
 ASK_S = 120.0
 ASKS_MAX = 4
@@ -203,15 +204,17 @@ class PageKeys:
         while len(self._sessions) > SESSIONS_MAX:
             del self._sessions[min(self._sessions, key=self._sessions.__getitem__)]
 
-    def ask(self, who: str) -> tuple[str, str] | None:
+    def ask(self, who: str, here: bool = False) -> tuple[str, str] | None:
         """A browser at *who* asks: (its request, its code) - the one before
-        from that address gone -, None while ASKS_MAX others wait."""
+        from that address gone -, None while ASKS_MAX others wait. Never
+        None for this computer's own browser (*here*): devices at home that
+        fill every place do not keep the person at the server out."""
         now = self.clock()
         with self._lock:
             self._settle(now)
             for k in [k for k, a in self._asks.items() if a[1] == who]:
                 del self._asks[k]
-            if len(self._asks) >= ASKS_MAX:
+            if len(self._asks) >= ASKS_MAX and not here:
                 return None
             taken = {a[0] for a in self._asks.values()}
             code = new_code()
@@ -669,8 +672,10 @@ class HomeServer:
         #: without a window to ask, a new one is said in the log (no code).
         self.page_keys = PageKeys()
         self.page_keys.on_ask = self._asked_note
+        # This computer's own browser paced by its own bucket alone: never
+        # by what every address at home asks together.
         self.ask_rate = RateLimiter(rate=ASK_RATE, burst=ASK_BURST, total_rate=ASK_TOTAL_RATE,
-                                    total_burst=ASK_TOTAL_BURST)
+                                    total_burst=ASK_TOTAL_BURST, spare=home_gate.this_computer)
 
     def refused_name(self, host: str | None) -> bool:
         """A tuner endpoint asked under a name that is not the home's
@@ -1277,7 +1282,7 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 self._send(429, b'{"error": "asked too often"}', "application/json",
                            {"Retry-After": "60"})
                 return
-            got = server.page_keys.ask(who)
+            got = server.page_keys.ask(who, here=self._here())
             if got is None:
                 self._send(503, b'{"error": "too many browsers wait"}', "application/json",
                            {"Retry-After": "60"})

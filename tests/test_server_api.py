@@ -1065,11 +1065,37 @@ def test_asks_are_few_one_per_address_and_paced(served, monkeypatch):
     assert keys.ask("192.168.1.99") is None, "a few at most"
     codes = [a.code for a in keys.pending()]
     assert len(codes) == hs.ASKS_MAX and len(set(codes)) == len(codes)
+    monkeypatch.setattr(hs, "_loopback", lambda _w: False)     # a device on the network
     assert _browser_asks(home)[0] == 503
+    monkeypatch.undo()
     home.page_keys = hs.PageKeys()
     home.ask_rate = hs.RateLimiter(rate=hs.ASK_RATE, burst=hs.ASK_BURST)
     statuses = [_browser_asks(home)[0] for _ in range(int(hs.ASK_BURST) + 1)]
     assert statuses[:-1] == [200] * int(hs.ASK_BURST) and statuses[-1] == 429, statuses
+
+
+def test_devices_that_fill_the_queue_never_keep_this_computer_s_browser_out(served):
+    """Four addresses at home asking in turn held every place and used up
+    every address's budget together: the person's own browser, on the
+    server's computer, got 503 or 429 for as long as they went on."""
+    home, _api, _host, _s = served
+    keys = home.page_keys
+    for i in range(hs.ASKS_MAX):
+        assert keys.ask(f"192.168.1.{30 + i}") is not None
+    assert keys.ask("192.168.1.99") is None, "full for the network"
+    # Every address's budget together spent by the network too.
+    while home.ask_rate.allow("192.168.1.30") or home.ask_rate.allow("192.168.1.31") \
+            or home.ask_rate.allow("192.168.1.32") or home.ask_rate.allow("192.168.1.33"):
+        pass
+    status, asked = _browser_asks(home)
+    assert status == 200, status
+    assert ("127.0.0.1", asked["code"]) in [(a.who, a.code) for a in keys.pending()]
+    assert len(keys.pending()) == hs.ASKS_MAX + 1
+    # Through a proxy on this computer it is no browser of this computer's.
+    assert _browser_asks(home, {"X-Forwarded-For": "192.168.1.9"})[0] == 503
+    # Its own pace still holds: one per address, a few at once.
+    statuses = [_browser_asks(home)[0] for _ in range(int(hs.ASK_BURST) + 1)]
+    assert 429 in statuses
 
 
 @pytest.mark.parametrize("extra, refused", [
