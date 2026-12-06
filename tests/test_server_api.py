@@ -1001,6 +1001,35 @@ def test_the_page_opens_with_no_secret_and_a_browser_is_allowed_by_its_code(serv
     assert code not in text and request not in text and got["session"] not in text
 
 
+def test_a_browser_on_the_network_is_not_told_where_the_app_is_kept(served, monkeypatch):
+    """Asking needs no token: the command the answer names would tell any
+    device at home the folder the app runs from - often the person's own
+    name (/home/<name>/...). Only this computer's browser gets it whole."""
+    home, _api, _host, _s = served
+    monkeypatch.setattr(hs, "in_container", lambda: False)
+    monkeypatch.setenv("APPIMAGE", "/home/alice.smith/Apps/dopeIPTV-x86_64.AppImage")
+    status, asked = _browser_asks(home)
+    assert status == 200
+    assert asked["command"] == '"/home/alice.smith/Apps/dopeIPTV-x86_64.AppImage" --ctl page'
+    monkeypatch.setattr(hs, "_loopback", lambda _w: False)
+    status, asked = _browser_asks(home)
+    assert status == 200 and "alice" not in json.dumps(asked) and "/home" not in json.dumps(asked)
+    assert asked["command"] == "dopeIPTV-x86_64.AppImage --ctl page"
+    # Through a proxy on this computer every device asks from loopback.
+    monkeypatch.undo()
+    monkeypatch.setattr(hs, "in_container", lambda: False)
+    monkeypatch.setenv("APPIMAGE", "/home/alice.smith/Apps/dopeIPTV-x86_64.AppImage")
+    home.ask_rate = hs.RateLimiter()
+    status, asked = _browser_asks(home, {"X-Forwarded-For": "192.168.1.9"})
+    assert status == 200 and "alice" not in json.dumps(asked)
+    assert hs.without_folders('"C:\\Users\\Alice\\dopeiptv.exe" --ctl page') == \
+        "dopeiptv.exe --ctl page"
+    assert hs.without_folders('"/usr/bin/python3" "/home/a b/src/dopeiptv.py" --ctl page') == \
+        "python3 dopeiptv.py --ctl page"
+    assert hs.without_folders("docker exec -it dopeiptv dopeiptvctl page") == \
+        "docker exec -it dopeiptv dopeiptvctl page"
+
+
 def test_a_denied_or_run_out_browser_is_gone(served):
     home, _api, _host, _s = served
     now = [1000.0]

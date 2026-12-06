@@ -558,6 +558,19 @@ def ctl_command(rest: str) -> str:
     return launch_command().rsplit(" --server", 1)[0] + " --ctl " + rest
 
 
+_QUOTED = re.compile(r'"([^"]*)"')
+
+
+def without_folders(command: str) -> str:
+    """*command* (launch_command's, ctl_command's) with each program and
+    file by its name alone: what a browser that has not been allowed yet is
+    told - the folder the app runs from often holds the person's name
+    (/home/<name>/...), and asking needs no token."""
+    def name(m: "re.Match[str]") -> str:
+        return m.group(1).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    return _QUOTED.sub(name, command)
+
+
 # -- what the server asks of the app -------------------------------------------------------
 
 class Host(Protocol):
@@ -1269,8 +1282,11 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 self._send(503, b'{"error": "too many browsers wait"}', "application/json",
                            {"Retry-After": "60"})
                 return
+            # The command whole only for this computer's own browser: it
+            # names the folder the app runs from, and this needs no token.
+            command = ctl_command("page")
             self._json(200, {"request": got[0], "code": got[1], "seconds": int(ASK_S),
-                             "command": ctl_command("page")})
+                             "command": command if self._here() else without_folders(command)})
 
         def _page_wait(self) -> None:
             """``GET api/page/wait``: the asking browser, by its request

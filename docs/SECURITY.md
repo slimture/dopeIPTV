@@ -676,6 +676,10 @@ grants. Asking is
 bounded - four waiting at most, one per address, each address's asks paced
 and every address's together (`ASK_RATE`, `ASK_TOTAL_RATE`) -, a denied or
 run-out request is gone, and no code, request or session is ever logged.
+The answer to an ask names the command that allows a browser; only this
+computer's own browser gets it whole - any other, which needs no token to
+ask, gets each program by its name alone (`home_server.without_folders`):
+the folder the app runs from often holds the person's name.
 The asking, the looking again and the session hold only under a home name
 and not for a web page of another site (`home_gate.host_ok`, `cross_site`):
 a rebinding page's name gets nothing. The session opens the page and its
