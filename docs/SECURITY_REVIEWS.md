@@ -795,3 +795,43 @@ what a failure leaves playing, and the programs started.
 Left as built on purpose: a clip of what plays privately is saved only after
 a question with Cancel as its default, with no title, channel or sidecar, as
 Save a picture and a recording are.
+
+## December 2026 - the sport view, channel matching, Schedules Direct and podcasts
+
+A reviewer took the round as a hostile feed, a hostile guide service, a
+backup put back and a person who signs in with a wrong password. The
+feeds' and services' answers (size caps, no DTD, depth limits, numbers and
+text cleaned), the Schedules Direct login (only its SHA-1, kept as a login,
+never logged), rule 1 (Apple asked only on a search with the words alone,
+Schedules Direct only for a source it is on for, a feed only when opened or
+added) and private viewing held.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| Schedules Direct | A failed read - the service down, an account expired, a wrong password - signed in again at every look at the guide, which risks their lock-out; the copy on disk was not shown meanwhile | medium | Asked again after an hour at most; the copy shown meanwhile |
+| Schedules Direct | A clock ahead made every request sign in again; one airing dated year 9999 failed the whole guide; a copy stamped by a clock ahead counted as fresh for ever | medium | A token kept an hour at least; moments read within the copy's range; a fuzz target for answers to XMLTV |
+| Podcasts | A subscription's picture address kept in the settings - from a backup put back - was fetched without being judged, so it could name a home address | medium | Every stored picture judged before it is fetched |
+| Guide | The source's own guide failing for a moment replaced the copy of both with Schedules Direct's alone, the source's channels without a guide until the next refresh | medium | The copy stays; with none yet, the added guide alone shows |
+| Podcasts | A feed cut off mid-read logged requests' error with its address; dates far ahead raised on Windows | small | One error of its own; dates bounded |
+
+Written down as limits: a private feed whose address is its login stays in a
+backup without a password; Apple sees the words of a search and a feed's
+server the address of whoever reads it.
+
+## December 2026 - priority, retention, comskip and the wake for recordings
+
+The recording round was reviewed with one rule above the others: no
+recording may be lost. The programs started (argument lists, full paths,
+nothing of a title in the PowerShell script), comskip's output read as
+outside data, the wake never set for a past or running job and private
+recordings never analysed held.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| Retention | Two episodes back to back with "keep the latest 1": the second was deleted while it was being recorded | high (data loss) | A file written to in the last five minutes is never deleted, the one just done aside |
+| Retention | A recording in two parts - carried to the server, cut by a crash, stopped for a higher priority - lost its first part when the second finished | high (data loss) | Parts carry their airing, are counted once and deleted together |
+| Priority | A higher priority stopped a lower recording even when that made no room - the lower lost its rest and the higher still did not record | high | Stopped only when the connection count says it makes room |
+| Priority | In `dopeiptv --server` the stopped recording took the room straight back, so priority never worked there | high | The lower lets the higher start first |
+| Retention | A recording playing now, or the `.ts` an MP4 was made from, could be deleted on its own | medium | What plays is never deleted; the `.ts` goes only with its MP4 |
+| Wake | The wake stayed set after the app closed: the computer could start at night with nothing to record | medium | Taken away at close unless a server runs on; it wakes from sleep |
+| Wake | A systemd timer that had fired was never taken away | small | Its "not loaded" counts as gone |
