@@ -3671,12 +3671,16 @@
   "strm_failed_series": "De afleveringen van {n} series konden niet worden gelezen; hun bestanden zijn behouden.",
   "strm_failed": "De .strm-bestanden konden niet worden geschreven.",
   "strm_busy": "Er loopt al een export.",
-  "strm_stopped": "De export is gestopt.",
+  "strm_stopped": "De export is gestopt. De volgende export gaat verder waar hij stopte.",
   "srv_state_file": "een film of aflevering, gelezen van de provider",
   "strm_key_note": "De bestanden hebben een eigen sleutel die de geëxporteerde titels via de servermodus opent: wie ze kan lezen, kan die titels vanaf het thuisnetwerk afspelen. „De sleutel van de .strm-bestanden vergeten” in de instellingen van de servermodus laat elk bestand ophouden te werken.",
   "strm_forget": "De sleutel van de .strm-bestanden vergeten",
   "strm_forget_hint": "Geen enkel geëxporteerd .strm-bestand speelt nog af totdat de volgende export een nieuwe sleutel schrijft.",
   "strm_forget_ask": "De sleutel vergeten? Geen enkel geëxporteerd .strm-bestand speelt nog af totdat je opnieuw exporteert.",
   "strm_forget_yes": "Sleutel vergeten",
-  "strm_forgotten": "Vergeten: de geëxporteerde bestanden spelen niet meer af."
+  "strm_forgotten": "Vergeten: de geëxporteerde bestanden spelen niet meer af.",
+  "strm_cats_loading": "Categorieën worden gelezen…",
+  "strm_cats_failed": "De categorieën konden niet worden gelezen.",
+  "strm_cats_none": "Deze bron heeft geen series.",
+  "strm_series_note": "Films worden meteen geschreven. Series per aangevinkte categorie: hun afleveringslijsten worden op de achtergrond gelezen, één serie per 2 seconden, en een latere export - of de volgende start - gaat verder waar hij stopte. Wat niet is aangevinkt, blijft zoals het is."
 }

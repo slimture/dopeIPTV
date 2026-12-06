@@ -3671,12 +3671,16 @@
   "strm_failed_series": "{n} dizinin bölümleri okunamadı; dosyaları korundu.",
   "strm_failed": ".strm dosyaları yazılamadı.",
   "strm_busy": "Zaten süren bir dışa aktarma var.",
-  "strm_stopped": "Dışa aktarma durduruldu.",
+  "strm_stopped": "Dışa aktarma durduruldu. Sonraki dışa aktarma kaldığı yerden devam eder.",
   "srv_state_file": "sağlayıcıdan okunan bir film ya da bölüm",
   "strm_key_note": "Dosyalar, dışa aktarılan başlıkları sunucu modu üzerinden açan kendi anahtarlarını taşır: onları okuyabilen herkes bu başlıkları ev ağından oynatabilir. Sunucu modu ayarlarındaki \".strm dosyalarının anahtarını unut\" her dosyanın çalışmasını durdurur.",
   "strm_forget": ".strm dosyalarının anahtarını unut",
   "strm_forget_hint": "Bir sonraki dışa aktarma yeni bir anahtar yazana kadar dışa aktarılan hiçbir .strm dosyası oynatılmaz.",
   "strm_forget_ask": "Anahtar unutulsun mu? Yeniden dışa aktarana kadar dışa aktarılan hiçbir .strm dosyası oynatılmaz.",
   "strm_forget_yes": "Anahtarı unut",
-  "strm_forgotten": "Unutuldu: dışa aktarılan dosyalar artık oynatılmıyor."
+  "strm_forgotten": "Unutuldu: dışa aktarılan dosyalar artık oynatılmıyor.",
+  "strm_cats_loading": "Kategoriler okunuyor…",
+  "strm_cats_failed": "Kategoriler okunamadı.",
+  "strm_cats_none": "Bu kaynakta dizi yok.",
+  "strm_series_note": "Filmler hemen yazılır. Diziler işaretlenen kategorilere göre: bölüm listeleri arka planda, her 2 saniyede bir dizi olmak üzere okunur ve sonraki bir dışa aktarma - ya da bir sonraki başlatma - kaldığı yerden devam eder. İşaretlenmeyen olduğu gibi kalır."
 }

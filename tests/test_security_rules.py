@@ -53,8 +53,9 @@ def _calls_in(tree: ast.AST, fn: ast.AST | None = None):
 
 #: Where a category's name is the provider's own already (server mode's
 #: lineup and the share read the client's categories, never a name given
-#: in the app).
-PROVIDER_NAMES_ONLY = {"services/share.py", "services/home_server.py"}
+#: in the app; so does the .strm export's list of series categories, which
+#: hands titles out as server mode does).
+PROVIDER_NAMES_ONLY = {"services/share.py", "services/home_server.py", "ui/mw_strm.py"}
 
 
 def test_a_category_for_adults_is_judged_by_the_providers_name_too():

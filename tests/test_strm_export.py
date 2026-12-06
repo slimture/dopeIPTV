@@ -78,6 +78,7 @@ def _addr(kind, ident, ext, sid):
 
 
 def _export(root, client=None, pid="p1", **kw):
+    kw.setdefault("cats", ["1"])
     return se.Export(str(root), pid, client or _Client(), _addr, _keep, pause=0, **kw).run()
 
 
@@ -131,7 +132,7 @@ def test_a_second_export_brings_the_folder_up_to_date_and_touches_nothing_else(t
     # A file of the person's own where the export would write: left alone.
     target = tmp_path / "Shows" / "The Show" / "Season 01" / "The Show S01E01.strm"
     manifest = json.loads((tmp_path / se.MANIFEST).read_text())
-    manifest["sources"]["p1"]["files"].remove("Shows/The Show/Season 01/The Show S01E01.strm")
+    manifest["sources"]["p1"]["series"]["10"].pop("Shows/The Show/Season 01/The Show S01E01.strm")
     (tmp_path / se.MANIFEST).write_text(json.dumps(manifest))
     target.write_text("my own words\n")
     got = _export(tmp_path, c)
@@ -145,15 +146,27 @@ def test_a_series_not_read_keeps_its_files_and_another_sources_stay(tmp_path):
     _export(tmp_path, c)
     other = _Client()
     other.series = []
-    _export(tmp_path, other, pid="p2", series=False)       # the same films from another source
+    _export(tmp_path, other, pid="p2", cats=[])          # the same films from another source
+    files = _files(tmp_path)
+    # Never under the first one's names: a name of their own.
+    assert files["Movies/Inception (2010)/Inception (2010).strm"].endswith("/vod/p1/m/1.mkv?token=" + KEY + "\n")
+    p1 = {"/".join(p) for p in se.read_manifest(str(tmp_path))["p1"]["files"]}
+    p2 = {k for k in files if k.startswith("Movies/") and k not in p1}
+    assert len(p2) == 3, p2
     c.fail = {"11"}
     got = _export(tmp_path, c)
     files = _files(tmp_path)
     assert "Shows/Broken/Season 01/Broken S01E01.strm" in files and got.failed_series == 1
-    c.films = []
+    c.films = [f for f in c.films if f["stream_id"] == 3]
     _export(tmp_path, c)
-    # Source p2's export wrote the films too: they stay.
-    assert "Movies/Inception (2010)/Inception (2010).strm" in _files(tmp_path)
+    files = _files(tmp_path)
+    assert "Movies/Inception (2010)/Inception (2010).strm" not in files
+    # Source p2's films stay.
+    assert p2 <= set(files)
+    # A list that comes back empty changes nothing.
+    c.films, c.series = [], []
+    got = _export(tmp_path, c)
+    assert _files(tmp_path) == files and got.removed == 0
 
 
 @pytest.mark.skipif(os.name != "posix", reason="links as POSIX makes them")
@@ -178,29 +191,42 @@ def test_nothing_is_written_through_a_link_or_outside_the_folder(tmp_path):
         ("Shows", "The Show", "Season 02", "The Show S02E01.strm")}
 
 
-def test_cancelled_writes_nothing():
-    stop = se.Export("/nonexistent", "p1", _Client(), _addr, _keep, pause=0)
+def test_cancelled_writes_nothing(tmp_path):
+    stop = se.Export(str(tmp_path), "p1", _Client(), _addr, _keep, pause=0)
     stop.cancel()
     with pytest.raises(se.Cancelled):
-        stop.plan()
+        stop.run()
+    assert os.listdir(tmp_path) == []
 
 
 def test_fuzz_the_folders_manifest(tmp_path):
-    seed = json.dumps({"app": "dopeIPTV", "version": 1, "sources": {"p1": {
+    seeds = [json.dumps({"app": "dopeIPTV", "version": 1, "sources": {"p1": {
         "files": ["Movies/A (2000)/A (2000).strm", "Shows/S/Season 01/S S01E01.strm"],
-        "dirs": ["Movies/A (2000)"]}}})
+        "dirs": ["Movies/A (2000)"]}}}),
+        json.dumps({"app": "dopeIPTV", "version": 2, "export": {"id": EXPORT, "key": KEY},
+                    "sources": {"p1": {
+                        "films": {"Movies/A (2000)/A (2000).strm": ["1", "mkv"]},
+                        "series": {"10": {"Shows/S/Season 01/S S01E01.strm": ["100", "mp4"]}},
+                        "dirs": ["Movies/A (2000)", "Shows/S"], "stamp": "http://x/vod",
+                        "round": {"cats": ["1", "2"], "done": ["10"], "complete": False}}}})]
 
     def target(text: str) -> object:
         (tmp_path / se.MANIFEST).write_text(text, encoding="utf-8", errors="surrogatepass")
-        got = se.read_manifest(str(tmp_path))
-        for entry in got.values():
-            for parts in entry["files"] | entry["dirs"]:
+        got = se.read_state(str(tmp_path))
+        for k in got.values():
+            for parts in k.files() | k.dirs:
                 assert parts[0] in (se.MOVIES, se.SHOWS)
                 assert all(p not in ("", ".", "..") and "/" not in p and "\\" not in p for p in parts)
+            for t in k.titles():
+                assert t[0] in ("m", "e") and all(se._ID.fullmatch(x) for x in t[1:])
+            if k.round is not None:
+                assert k.round.cats and all(se._ID.fullmatch(c) for c in k.round.cats)
+                assert isinstance(k.round.complete, bool)
+        se.read_export(str(tmp_path))
         return got
-    fz.fuzz("strm-manifest", target, lambda rng: fz.mutate_text(rng, seed, tokens=(
-        "..", "/", "\\", '"', "[", "]", "{", "}", "\x00", ".strm")), seeds=[seed],
-        allowed=(UnicodeEncodeError,))
+    fz.fuzz("strm-manifest", target, lambda rng: fz.mutate_text(rng, rng.choice(seeds), tokens=(
+        "..", "/", "\\", '"', "[", "]", "{", "}", "\x00", ".strm", "true", "null", "1e999")),
+        seeds=seeds, allowed=(UnicodeEncodeError,))
 
 
 # -- the server's side ---------------------------------------------------------------------
@@ -459,10 +485,28 @@ out = os.path.join(tmp, "out")
 os.mkdir(out)
 asked, opened = [], []
 
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QListWidget
+from dopeiptv.core import strm_export
+strm_export.SERIES_PAUSE_S = 0.05
+tick = [["1"]]
+
 def dialog(self):
     if self.windowTitle() == tr("strm_title"):
         boxes = [b for b in self.findChildren(QCheckBox)]
-        assert [b.text() for b in boxes] == [tr("nav_movies"), tr("nav_series")]
+        assert [b.text() for b in boxes] == [tr("nav_movies")]
+        cats = self.findChild(QListWidget, "strmCategories")
+        deadline = time.monotonic() + 10
+        # The categories read on a worker; none ticked.
+        while time.monotonic() < deadline and not (cats.count() and cats.item(0).data(Qt.ItemDataRole.UserRole)):
+            app.processEvents()
+            time.sleep(0.02)
+        items = [cats.item(i) for i in range(cats.count())]
+        assert [i.text() for i in items] == ["Shows"], [i.text() for i in items]
+        assert all(i.checkState() == Qt.CheckState.Unchecked for i in items) or tick[0] is None
+        for i in items:
+            if tick[0] and i.data(Qt.ItemDataRole.UserRole) in tick[0]:
+                i.setCheckState(Qt.CheckState.Checked)
         return 1
     return 0
 QDialog.exec = dialog
@@ -484,6 +528,8 @@ while w._strm_job is not None and time.monotonic() < deadline:
 assert w._strm_job is None
 written = sorted(os.listdir(os.path.join(out, "Movies")))
 assert "Inception (2010)" in written and "Hidden film" not in " ".join(written), written
+assert sorted(os.listdir(os.path.join(out, "Shows"))) == ["The Show"]
+assert w._strm_pending() is None
 assert os.path.exists(os.path.join(out, ".dopeiptv-strm.json"))
 text = open(os.path.join(out, "Movies", "Inception (2010)", "Inception (2010).strm")).read()
 assert "/vod/" in text and "token=" in text and "x.invalid" not in text, text
@@ -542,6 +588,41 @@ def forget(self):
 QDialog.exec = forget
 w.open_settings()
 assert strm_served.read_keys(s) == {} and told[-1] == tr("strm_forgotten")
+# Series paced and carried on: closed during one, the next start carries on.
+from dopeiptv.ui.notices import hub_of
+from tests.test_strm_export import _Counting
+many = _Counting()
+client_mod.make_client = lambda pl: many
+strm_export.SERIES_PAUSE_S = 0.4
+QDialog.exec = dialog
+def run_until(test, secs=20):
+    deadline = time.monotonic() + secs
+    while not test() and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    assert test()
+for name in ("out2", "out3"):
+    os.mkdir(os.path.join(tmp, name))
+file_pick.folder = lambda parent, title, start="": os.path.join(tmp, "out2")
+w._strm_export(None, lambda: opened.append(1))
+run_until(lambda: w._strm_export_now is not None and w._strm_export_now.result.series_done >= 2)
+w._strm_close()
+run_until(lambda: w._strm_job is None)
+assert w._strm_pending() == (os.path.join(tmp, "out2"), pid)
+rnd = strm_export.round_of(os.path.join(tmp, "out2"), pid)
+assert rnd is not None and not rnd.complete and 2 <= len(rnd.done) < 5, rnd
+w._strm_resume()
+run_until(lambda: w._strm_job is None)
+assert strm_export.round_of(os.path.join(tmp, "out2"), pid).complete and w._strm_pending() is None
+assert len(many.asked) == 5 and len(set(many.asked)) == 5 and many.most == 1, many.asked
+# Cancel in the notices: not carried on by itself.
+file_pick.folder = lambda parent, title, start="": os.path.join(tmp, "out3")
+w._strm_export(None, lambda: opened.append(1))
+run_until(lambda: w._strm_export_now is not None and w._strm_export_now.result.series_done >= 1)
+hub_of(w).request_cancel([w._strm_job.token])
+run_until(lambda: w._strm_job is None)
+assert w._strm_pending() is None
+assert not strm_export.round_of(os.path.join(tmp, "out3"), pid).complete
 print("STRM_OK", flush=True)
 """
 
@@ -646,3 +727,104 @@ def test_film_names_and_episodes_read_as_from_outside():
 def test_no_backup_carries_the_files_keys():
     from dopeiptv.core import backup, strm_served
     assert strm_served.KEYS in backup._LEFT_OUT
+
+
+class _Counting(_Client):
+    """Counts the requests in flight: never more than one at a time."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.series = [{"series_id": i, "name": f"S{i}", "category_id": "1" if i < 25 else "2"}
+                       for i in range(20, 30)]
+        self.infos = {str(i): {"episodes": {"1": [{"id": str(i * 10), "episode_num": 1}]}}
+                      for i in range(20, 30)}
+        self.fail = set()
+        self.asked: list[str] = []
+        self.lists = 0
+        self.flight = self.most = 0
+        self.lock = threading.Lock()
+
+    def _request(self) -> None:
+        with self.lock:
+            self.flight += 1
+            self.most = max(self.most, self.flight)
+        time.sleep(0.001)
+        with self.lock:
+            self.flight -= 1
+
+    def vod_streams(self, _cat=None):
+        self._request()
+        return super().vod_streams(_cat)
+
+    def series_list(self, _cat=None):
+        self._request()
+        self.lists += 1
+        return super().series_list(_cat)
+
+    def series_info(self, sid):
+        self._request()
+        self.asked.append(str(sid))
+        return super().series_info(sid)
+
+
+def _shows(root):
+    return sorted({k.split("/")[1] for k in _files(root) if k.startswith("Shows/")})
+
+
+def test_films_at_once_then_series_one_every_two_seconds_carried_on_where_it_stopped(tmp_path):
+    c = _Counting()
+    waits, films_first = [], []
+    holder = {}
+
+    def wait(secs):
+        waits.append(secs)
+        films_first.append((tmp_path / "Movies" / "Inception (2010)" / "Inception (2010).strm").exists()
+                           and "Movies/Inception (2010)/Inception (2010).strm"
+                           in json.loads((tmp_path / se.MANIFEST).read_text())["sources"]["p1"]["films"])
+        if len(c.asked) == 3:
+            holder["e"].cancel()
+    holder["e"] = se.Export(str(tmp_path), "p1", c, _addr, _keep, cats=["1"], wait=wait,
+                            export=(EXPORT, KEY))
+    with pytest.raises(se.Cancelled):
+        holder["e"].run()
+    # The films written - and noted - before a series is asked; one series
+    # every two seconds.
+    assert se.SERIES_PAUSE_S == 2.0 and set(waits) == {2.0} and all(films_first) and len(waits) == 4
+    assert c.asked == ["20", "21", "22"] and _shows(tmp_path) == ["S20", "S21", "S22"]
+    rnd = se.round_of(str(tmp_path), "p1")
+    assert rnd is not None and rnd.cats == ["1"] and rnd.done == {"20", "21", "22"} and not rnd.complete
+    # A later export with nothing ticked carries the round on where it stopped.
+    c.asked.clear()
+    got = se.Export(str(tmp_path), "p1", c, _addr, _keep, films=False, wait=lambda s: None).run()
+    assert c.asked == ["23", "24"] and got.complete and (got.series_done, got.series_total) == (5, 5)
+    assert _shows(tmp_path) == ["S20", "S21", "S22", "S23", "S24"]
+    assert se.round_of(str(tmp_path), "p1").complete
+    # Nothing ticked once it is done: the series stay as they are, nothing asked.
+    c.asked.clear()
+    lists = c.lists
+    got = se.Export(str(tmp_path), "p1", c, _addr, _keep, films=False).run()
+    assert c.asked == [] and c.lists == lists and got.complete is None and len(_shows(tmp_path)) == 5
+    # Another category ticked: its series asked, the first one's removed once the round ends.
+    got = se.Export(str(tmp_path), "p1", c, _addr, _keep, films=False, cats=["2"],
+                    wait=lambda s: None).run()
+    assert c.asked == ["25", "26", "27", "28", "29"] and got.complete
+    assert _shows(tmp_path) == ["S25", "S26", "S27", "S28", "S29"]
+    # Never more than one request to the provider at a time.
+    assert c.most == 1
+
+
+def test_a_new_key_reaches_the_series_without_asking_the_provider_again(tmp_path):
+    c = _Counting()
+    se.Export(str(tmp_path), "p1", c, _addr, _keep, cats=["1"], pause=0).run()
+    c.asked.clear()
+
+    def new(kind, ident, ext, sid):
+        return vs.address(BASE, "n" * 32, "p1", kind, ident, ext, sid)
+    # Movies unticked: the films stay as they are - their address too.
+    got = se.Export(str(tmp_path), "p1", c, new, _keep, films=False).run()
+    files = _files(tmp_path)
+    assert c.asked == [] and got.written == 5
+    assert all("n" * 32 in t for k, t in files.items() if k.startswith("Shows/"))
+    assert all(KEY in t for k, t in files.items() if k.startswith("Movies/"))
+    got = se.Export(str(tmp_path), "p1", c, new, _keep).run()
+    assert all("n" * 32 in t for k, t in _files(tmp_path).items() if k != se.MANIFEST)

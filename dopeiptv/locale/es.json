@@ -3671,12 +3671,16 @@
   "strm_failed_series": "No se pudieron leer los episodios de {n} series; sus archivos se conservaron.",
   "strm_failed": "No se pudieron escribir los archivos .strm.",
   "strm_busy": "Ya hay una exportación en curso.",
-  "strm_stopped": "Se detuvo la exportación.",
+  "strm_stopped": "Se detuvo la exportación. La próxima exportación continúa donde se quedó.",
   "srv_state_file": "una película o un episodio, leído del proveedor",
   "strm_key_note": "Los archivos llevan una clave propia que abre los títulos exportados a través del modo servidor: quien pueda leerlos puede reproducir esos títulos desde la red doméstica. «Olvidar la clave de los archivos .strm» en los ajustes del modo servidor hace que todos dejen de funcionar.",
   "strm_forget": "Olvidar la clave de los archivos .strm",
   "strm_forget_hint": "Ningún archivo .strm exportado se reproduce hasta que la próxima exportación escriba una clave nueva.",
   "strm_forget_ask": "¿Olvidar la clave? Ningún archivo .strm exportado se reproducirá hasta que vuelvas a exportar.",
   "strm_forget_yes": "Olvidar la clave",
-  "strm_forgotten": "Olvidada: los archivos exportados dejan de reproducirse."
+  "strm_forgotten": "Olvidada: los archivos exportados dejan de reproducirse.",
+  "strm_cats_loading": "Leyendo las categorías…",
+  "strm_cats_failed": "No se pudieron leer las categorías.",
+  "strm_cats_none": "Esta fuente no tiene series.",
+  "strm_series_note": "Las películas se escriben enseguida. Las series, según las categorías marcadas: sus listas de episodios se leen en segundo plano, una serie cada 2 segundos, y una exportación posterior - o el próximo inicio - continúa donde se quedó. Lo que no está marcado se queda como está."
 }

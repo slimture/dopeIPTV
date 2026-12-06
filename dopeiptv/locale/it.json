@@ -3671,12 +3671,16 @@
   "strm_failed_series": "Non è stato possibile leggere gli episodi di {n} serie; i loro file sono stati mantenuti.",
   "strm_failed": "Non è stato possibile scrivere i file .strm.",
   "strm_busy": "È già in corso un'esportazione.",
-  "strm_stopped": "L'esportazione è stata interrotta.",
+  "strm_stopped": "L'esportazione è stata interrotta. La prossima esportazione riprende da dove si era fermata.",
   "srv_state_file": "un film o un episodio, letto dal fornitore",
   "strm_key_note": "I file portano una chiave propria che apre i titoli esportati tramite la modalità server: chiunque possa leggerli può riprodurre quei titoli dalla rete di casa. «Dimentica la chiave dei file .strm» nelle impostazioni della modalità server smette di farli funzionare tutti.",
   "strm_forget": "Dimentica la chiave dei file .strm",
   "strm_forget_hint": "Nessun file .strm esportato si riproduce finché la prossima esportazione non scrive una nuova chiave.",
   "strm_forget_ask": "Dimenticare la chiave? Nessun file .strm esportato si riprodurrà finché non esporti di nuovo.",
   "strm_forget_yes": "Dimentica la chiave",
-  "strm_forgotten": "Dimenticata: i file esportati non si riproducono più."
+  "strm_forgotten": "Dimenticata: i file esportati non si riproducono più.",
+  "strm_cats_loading": "Lettura delle categorie…",
+  "strm_cats_failed": "Impossibile leggere le categorie.",
+  "strm_cats_none": "Questa sorgente non elenca serie.",
+  "strm_series_note": "I film vengono scritti subito. Le serie secondo le categorie spuntate: i loro elenchi di episodi vengono letti in background, una serie ogni 2 secondi, e un'esportazione successiva - o il prossimo avvio - riprende da dove si era fermata. Ciò che non è spuntato resta com'è."
 }

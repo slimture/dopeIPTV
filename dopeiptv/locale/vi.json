@@ -3671,12 +3671,16 @@
   "strm_failed_series": "Không đọc được các tập của {n} phim bộ; các tệp của chúng được giữ lại.",
   "strm_failed": "Không thể ghi các tệp .strm.",
   "strm_busy": "Đang có một lần xuất.",
-  "strm_stopped": "Đã dừng xuất.",
+  "strm_stopped": "Đã dừng xuất. Lần xuất sau sẽ tiếp tục từ chỗ đã dừng.",
   "srv_state_file": "một phim hoặc một tập, đang đọc từ nhà cung cấp",
   "strm_key_note": "Các tệp mang một khóa riêng mở các tựa đã xuất qua chế độ máy chủ: ai đọc được chúng đều có thể phát các tựa đó từ mạng gia đình. \"Quên khóa của tệp .strm\" trong cài đặt chế độ máy chủ khiến mọi tệp ngừng hoạt động.",
   "strm_forget": "Quên khóa của tệp .strm",
   "strm_forget_hint": "Mọi tệp .strm đã xuất sẽ ngừng phát cho đến khi lần xuất tiếp theo ghi khóa mới.",
   "strm_forget_ask": "Quên khóa? Mọi tệp .strm đã xuất sẽ ngừng phát cho đến khi bạn xuất lại.",
   "strm_forget_yes": "Quên khóa",
-  "strm_forgotten": "Đã quên: các tệp đã xuất ngừng phát."
+  "strm_forgotten": "Đã quên: các tệp đã xuất ngừng phát.",
+  "strm_cats_loading": "Đang đọc danh mục…",
+  "strm_cats_failed": "Không thể đọc danh mục.",
+  "strm_cats_none": "Nguồn này không có loạt phim nào.",
+  "strm_series_note": "Phim được ghi ngay. Loạt phim theo các danh mục đã chọn: danh sách tập được đọc ở chế độ nền, mỗi 2 giây một loạt phim, và lần xuất sau - hoặc lần khởi động tới - sẽ tiếp tục từ chỗ đã dừng. Những gì không được chọn giữ nguyên."
 }

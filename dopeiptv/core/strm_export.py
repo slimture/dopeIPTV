@@ -21,10 +21,24 @@ opened with O_NOFOLLOW), a name that would leave it refused. A file there
 that the app did not write is left as it is (``skipped``).
 
 What was written is kept in the folder's manifest (``MANIFEST``, per
-source), so a second export brings it up to date: a file it wrote before
+source: each file's title - a film's id, a series' episode's - and its
+extension), so a second export brings it up to date: a file it wrote before
 that is gone from the source's lists now is removed - and a folder it made
 that is empty then - never anything else, nor one another source's export
 there wrote too, nor a series whose episodes could not be read this time.
+A list that comes back empty changes nothing (a provider's hiccup, not
+every title gone).
+
+Films are written at once. Series go by the categories ticked, one series'
+episode list asked of the provider every ``SERIES_PAUSE_S`` - never two
+requests at a time -, the round noted in the manifest as it goes (``Round``:
+its categories, the series done, whether it is complete), so a later export
+- or the app's next start - carries on where it stopped. Series of a
+category no longer ticked are removed once a round ends; none ticked
+leaves the series as they are (or carries an unfinished round on), as
+Movies unticked leaves the films. Every file the manifest keeps is given
+the current address (``stamp``): a new key or server address reaches the
+series not asked again too.
 
 No Qt; the window runs ``Export.run`` on a worker of its own, cancelable.
 """
@@ -35,6 +49,7 @@ import os
 import re
 import stat
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
@@ -44,8 +59,8 @@ from .recording import safe_filename
 
 #: The folder's own record of what was written in it.
 MANIFEST = ".dopeiptv-strm.json"
-MANIFEST_MAX = 16 << 20
-MANIFEST_VERSION = 1
+MANIFEST_MAX = 64 << 20
+MANIFEST_VERSION = 2
 MOVIES, SHOWS = "Movies", "Shows"
 #: A title's extension in its address: what a provider gives.
 _EXT = re.compile(r"[A-Za-z0-9]{1,5}")
@@ -53,12 +68,19 @@ _ID = re.compile(r"[0-9A-Za-z_-]{1,40}")
 #: A file's own words are read no further than this (is it the app's?).
 _OWN_MAX = 4096
 #: Between two series' episode lists asked of the provider: a calm pace.
-SERIES_PAUSE_S = 0.1
+SERIES_PAUSE_S = 2.0
+#: How often the manifest is written while a round of series goes on.
+SAVE_EVERY_S = 30.0
 _YEAR_END = re.compile(r"\s*[\[(]?\s*(?:19|20)\d{2}\s*[\])]?\s*$")
 
 
 class Cancelled(Exception):
     """The person stopped the export."""
+
+
+Parts = tuple[str, ...]
+#: Who a file is: ("m", film id), ("e", series id, episode id), ("o", source).
+Owner = tuple[str, ...]
 
 
 @dataclass
@@ -71,29 +93,74 @@ class Result:
     failed_series: int = 0
     films: int = 0
     episodes: int = 0
+    #: The series round: how many of its series are done, of how many; None
+    #: where there was none.
+    series_done: int = 0
+    series_total: int = 0
+    complete: bool | None = None
 
 
 @dataclass
-class Plan:
-    """The files to be there: relative path (parts) -> its address."""
-    files: dict[tuple[str, ...], str] = field(default_factory=dict)
-    #: Paths of the source's that stay as they were (a series not read).
-    kept: set[tuple[str, ...]] = field(default_factory=set)
+class Round:
+    """A round of series: the categories ticked, the series done so far."""
+    cats: list[str]
+    done: set[str] = field(default_factory=set)
+    complete: bool = False
 
-    def add(self, parts: tuple[str, ...], address: str) -> tuple[str, ...]:
-        """*parts* for *address* - another title already there under that
-        name: " (2)", " (3)" on its file and folder."""
-        if parts not in self.files:
-            self.files[parts] = address
+
+@dataclass
+class Kept:
+    """What an export of one source wrote in the folder."""
+    #: parts -> (film id, extension); an id "" where an older manifest
+    #: did not say (removed in time, never written again).
+    films: dict[Parts, tuple[str, str]] = field(default_factory=dict)
+    #: series id -> parts -> (episode id, extension).
+    series: dict[str, dict[Parts, tuple[str, str]]] = field(default_factory=dict)
+    dirs: set[Parts] = field(default_factory=set)
+    round: Round | None = None
+    #: The address the files were last written with (``Export.stamp``).
+    stamp: str = ""
+
+    def files(self) -> set[Parts]:
+        out = set(self.films)
+        for got in self.series.values():
+            out |= set(got)
+        return out
+
+    def titles(self) -> set[tuple[str, ...]]:
+        """The titles its files point at: ("m", film id), ("e", series id,
+        episode id)."""
+        out: set[tuple[str, ...]] = {("m", fid) for fid, _e in self.films.values() if fid}
+        for sid, got in self.series.items():
+            if sid:
+                out |= {("e", sid, eid) for eid, _e in got.values() if eid}
+        return out
+
+
+class Names:
+    """Which title each file name is, so two never share one: another
+    title already there under a name gets " (2)", " (3)" on its file and,
+    for a film, its folder."""
+
+    def __init__(self) -> None:
+        self.owner: dict[Parts, Owner] = {}
+
+    def claim(self, parts: Parts, who: Owner) -> Parts | None:
+        if self.owner.get(parts, who) == who:
+            self.owner[parts] = who
             return parts
         stem, ext = os.path.splitext(parts[-1])
         for n in range(2, 100):
             alt = (*parts[:-2], f"{parts[-2]} ({n})", f"{stem} ({n}){ext}") \
                 if parts[0] == MOVIES else (*parts[:-1], f"{stem} ({n}){ext}")
-            if alt not in self.files:
-                self.files[alt] = address
+            if self.owner.get(alt, who) == who:
+                self.owner[alt] = who
                 return alt
-        return parts
+        return None
+
+    def release(self, parts: Iterable[Parts]) -> None:
+        for p in parts:
+            self.owner.pop(p, None)
 
 
 def _name(text: Any) -> str:
@@ -223,39 +290,98 @@ def read_export(root: str) -> tuple[str, str] | None:
     return None
 
 
-def read_manifest(root: str) -> dict[str, dict[str, set[tuple[str, ...]]]]:
-    """The folder's manifest: per source id, the files and folders written
-    ({"files": {parts}, "dirs": {parts}}) - read as from outside: bounded,
-    no link followed, each path checked; {} for none or one damaged."""
+def _title_of(value: Any) -> tuple[str, str]:
+    """(id, extension) a manifest says of a file - ("", "") for none or
+    another shape."""
+    if isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value) \
+            and _ID.fullmatch(value[0]) and _EXT.fullmatch(value[1]):
+        return value[0], value[1]
+    return "", ""
+
+
+def _ids(value: Any, most: int = 1_000_000) -> list[str]:
+    out = [v for v in value if isinstance(v, str) and _ID.fullmatch(v)] \
+        if isinstance(value, list) else []
+    return out[:most]
+
+
+def read_state(root: str) -> dict[str, Kept]:
+    """The folder's manifest: what each source's export wrote - read as
+    from outside: bounded, no link followed, each path and id checked; {}
+    for none or one damaged. An older manifest's bare list of files is read
+    as titles it does not name (removed in time, never written again)."""
     data = _raw_manifest(root)
     sources = data.get("sources")
-    out: dict[str, dict[str, set[tuple[str, ...]]]] = {}
+    out: dict[str, Kept] = {}
     for pid, entry in (sources.items() if isinstance(sources, dict) else ()):
-        if not isinstance(entry, dict) or not isinstance(pid, str) or len(pid) > 128:
+        if not isinstance(entry, dict) or not isinstance(pid, str) or not 0 < len(pid) <= 128:
             continue
-        got: dict[str, set[tuple[str, ...]]] = {"files": set(), "dirs": set()}
-        for key in ("files", "dirs"):
-            listed = entry.get(key)
-            for rel in listed if isinstance(listed, list) else []:
+        k = Kept()
+        films = entry.get("films")
+        for rel, title in (films.items() if isinstance(films, dict) else ()):
+            parts = _parts_of(rel)
+            if parts is not None and parts[0] == MOVIES and parts[-1].endswith(".strm"):
+                k.films[parts] = _title_of(title)
+        series = entry.get("series")
+        for sid, got in (series.items() if isinstance(series, dict) else ()):
+            if not (isinstance(sid, str) and _ID.fullmatch(sid)) or not isinstance(got, dict):
+                continue
+            for rel, title in got.items():
                 parts = _parts_of(rel)
-                if parts is not None and (key == "dirs" or parts[-1].endswith(".strm")):
-                    got[key].add(parts)
-        out[pid] = got
+                if parts is not None and parts[0] == SHOWS and parts[-1].endswith(".strm"):
+                    k.series.setdefault(sid, {})[parts] = _title_of(title)
+        listed = entry.get("files")             # an older manifest's
+        for rel in listed if isinstance(listed, list) else []:
+            parts = _parts_of(rel)
+            if parts is None or not parts[-1].endswith(".strm") or parts in k.files():
+                continue
+            if parts[0] == MOVIES:
+                k.films[parts] = ("", "")
+            else:
+                k.series.setdefault("", {})[parts] = ("", "")
+        dirs = entry.get("dirs")
+        for rel in dirs if isinstance(dirs, list) else []:
+            parts = _parts_of(rel)
+            if parts is not None:
+                k.dirs.add(parts)
+        rnd = entry.get("round")
+        if isinstance(rnd, dict):
+            cats = _ids(rnd.get("cats"), 10_000)
+            if cats:
+                k.round = Round(cats=cats, done=set(_ids(rnd.get("done"))),
+                                complete=rnd.get("complete") is True)
+        stamp = entry.get("stamp")
+        k.stamp = stamp if isinstance(stamp, str) and len(stamp) <= 2048 else ""
+        out[pid] = k
     return out
 
 
-def _write_manifest(root: str, manifest: dict[str, dict[str, set[tuple[str, ...]]]],
+def read_manifest(root: str) -> dict[str, dict[str, set[Parts]]]:
+    """Per source id the files and folders the folder's manifest names
+    ({"files": {parts}, "dirs": {parts}}) - ``read_state`` in short."""
+    return {pid: {"files": k.files(), "dirs": set(k.dirs)} for pid, k in read_state(root).items()}
+
+
+def _write_manifest(root: str, state: dict[str, Kept],
                     export: tuple[str, str] | None = None) -> None:
-    data: dict[str, Any] = {
-        "app": "dopeIPTV", "version": MANIFEST_VERSION,
-        "sources": {pid: {"files": sorted(_rel(p) for p in e["files"]),
-                          "dirs": sorted(_rel(p) for p in e["dirs"])}
-                    for pid, e in manifest.items()}}
+    sources: dict[str, Any] = {}
+    for pid, k in state.items():
+        entry: dict[str, Any] = {
+            "films": {_rel(p): list(t) for p, t in sorted(k.films.items())},
+            "series": {sid: {_rel(p): list(t) for p, t in sorted(got.items())}
+                       for sid, got in sorted(k.series.items()) if got},
+            "dirs": sorted(_rel(p) for p in k.dirs),
+            "stamp": k.stamp}
+        if k.round is not None:
+            entry["round"] = {"cats": list(k.round.cats), "done": sorted(k.round.done),
+                              "complete": k.round.complete}
+        sources[pid] = entry
+    data: dict[str, Any] = {"app": "dopeIPTV", "version": MANIFEST_VERSION, "sources": sources}
     if export is not None:
         # The key the files carry: a later export takes it again while
         # its hash is kept (core/strm_served.py).
         data["export"] = {"id": export[0], "key": export[1]}
-    body = json.dumps(data, ensure_ascii=False, indent=1).encode("utf-8")
+    body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     path = os.path.join(root, MANIFEST)
     tmp = path + ".part"
     try:
@@ -274,6 +400,12 @@ def _write_manifest(root: str, manifest: dict[str, dict[str, set[tuple[str, ...]
         except OSError:
             pass
         raise
+
+
+def round_of(root: str, pid: str) -> Round | None:
+    """Source *pid*'s round of series in the folder, as its manifest says."""
+    k = read_state(root).get(str(pid))
+    return k.round if k is not None else None
 
 
 class Folder:
@@ -395,20 +527,33 @@ Progress = Callable[[int, int, str], None]
 
 class Export:
     """One export of source *pid*'s films and series from *client* into
-    *root*: ``run`` on a worker; ``cancel`` from any thread."""
+    *root*: ``run`` on a worker; ``cancel`` from any thread.
+
+    *films*: write the films the lists show (False: leave them as they
+    are). *cats*: the series categories ticked - a round over their series
+    (an unfinished round over the same ones carried on); none: an unfinished
+    round carried on, else the series left as they are. *wait* is how the
+    pause between two series is waited (the tests' seam); *saved* is told
+    the folder's state each time the manifest is written."""
 
     def __init__(self, root: str, pid: str, client: Any, address: Address, keep: Keep,
-                 films: bool = True, series: bool = True,
-                 progress: Progress | None = None, pause: float = SERIES_PAUSE_S,
-                 export: tuple[str, str] | None = None) -> None:
+                 films: bool = True, cats: Iterable[str] | None = None,
+                 progress: Progress | None = None, pause: float | None = None,
+                 export: tuple[str, str] | None = None,
+                 wait: Callable[[float], Any] | None = None,
+                 saved: Callable[[dict[str, Kept]], None] | None = None) -> None:
         self.root, self.pid, self.client = root, str(pid), client
         #: (export id, key) the files carry - kept in the manifest.
         self.export = export
         self.address, self.keep = address, keep
-        self.films, self.series = films, series
+        self.films = films
+        self.cats = sorted({str(c) for c in cats or () if _ID.fullmatch(str(c))})
         self.progress = progress or (lambda _d, _t, _w: None)
-        self.pause = pause
+        self.pause = SERIES_PAUSE_S if pause is None else pause
+        self.saved = saved
         self._stop = threading.Event()
+        self._wait = wait or self._stop.wait
+        self.result = Result()
 
     def cancel(self) -> None:
         self._stop.set()
@@ -417,94 +562,218 @@ class Export:
         if self._stop.is_set():
             raise Cancelled()
 
-    def plan(self) -> tuple[Plan, int]:
-        """What the source's lists say should be there, and how many series'
-        episodes could not be read (their files are kept as they were)."""
-        plan, failed = Plan(), 0
-        if self.films:
-            rows = [r for r in self.client.vod_streams(None) or [] if isinstance(r, dict)]
-            for r in rows:
-                fid = str(r.get("stream_id") or "")
-                if _ID.fullmatch(fid) and self.keep("vod", r):
-                    plan.add(film_parts(r), self.address("m", fid, ext_of(r), ""))
-            self._check()
-        if self.series:
-            rows = [r for r in self.client.series_list(None) or [] if isinstance(r, dict)]
-            rows = [r for r in rows if _ID.fullmatch(str(r.get("series_id") or ""))
-                    and self.keep("series", r)]
-            for i, r in enumerate(rows):
-                self._check()
-                self.progress(i, len(rows), str(r.get("name") or ""))
-                sid = str(r["series_id"])
-                try:
-                    info = self.client.series_info(sid)
-                except Exception as e:
-                    log.info("strm: a series' episodes not read (%s)", type(e).__name__)
-                    plan.kept.add((SHOWS, series_name(r)))
-                    failed += 1
-                    continue
-                for season, number, ep in episodes_of(info):
-                    plan.add(episode_parts(r, season, number),
-                             self.address("e", str(ep["id"]), ext_of(ep), sid))
-                if self.pause:
-                    self._stop.wait(self.pause)
-        return plan, failed
+    @property
+    def stamp(self) -> str:
+        """What the files' addresses are made of now (the key, the server's
+        address): another one and every file kept is written again."""
+        return self.address("e", "0", "mp4", "0")
+
+    # -- the steps --------------------------------------------------------------------------
 
     def run(self) -> Result:
-        folder = Folder(self.root)
-        plan, failed = self.plan()
         self._check()
-        manifest = read_manifest(folder.root)
-        mine = manifest.get(self.pid, {"files": set(), "dirs": set()})
-        others: set[tuple[str, ...]] = set()
-        for pid, entry in manifest.items():
+        folder = Folder(self.root)
+        state = read_state(folder.root)
+        mine = state.setdefault(self.pid, Kept())
+        self._folder, self._state, self._mine = folder, state, mine
+        self._names = Names()
+        self._others: set[Parts] = set()
+        for pid, k in state.items():
+            for parts, (fid, _e) in k.films.items():
+                self._names.owner[parts] = ("m", fid) if pid == self.pid else ("o", pid)
+            for sid, got in k.series.items():
+                for parts, (eid, _e) in got.items():
+                    self._names.owner[parts] = ("e", sid, eid) if pid == self.pid else ("o", pid)
             if pid != self.pid:
-                others |= entry["files"]
-        out = Result(failed_series=failed)
-        made: set[tuple[str, ...]] = set()
-        written: set[tuple[str, ...]] = set()
-        total = len(plan.files)
-        for i, (parts, address) in enumerate(plan.files.items()):
-            if i % 200 == 0:
-                self._check()
-                self.progress(i, total, "")
-            text = address + "\n"
-            there = folder.read_own(parts)
-            if there is not None and parts not in mine["files"] and parts not in others \
-                    and not _ours(there):
-                out.skipped += 1            # a file the app did not write
-                continue
-            if there == text:
-                out.unchanged += 1
-                written.add(parts)
-                continue
-            try:
-                if folder.write(parts, text, made):
-                    out.written += 1
-                    written.add(parts)
-                else:
-                    out.skipped += 1
-            except OSError as e:
-                log.info("strm: a file not written (%s)", type(e).__name__)
-                out.skipped += 1
-        out.films = sum(1 for p in written if p[0] == MOVIES)
-        out.episodes = sum(1 for p in written if p[0] == SHOWS)
-        # What it wrote before and the source no longer lists: gone - never
-        # a file another source's export wrote too, nor a series not read.
-        kept = {p for p in mine["files"] if any(p[:len(k)] == k for k in plan.kept)}
-        for parts in sorted(mine["files"] - written - kept - others):
-            if folder.remove_file(parts):
-                out.removed += 1
-        dirs = (mine["dirs"] | made)
-        for parts in sorted(dirs, key=len, reverse=True):
-            if not any(f[:len(parts)] == parts for f in written | kept | others):
-                folder.remove_dir(parts)
-        still = {d for d in dirs if folder.inside(d) and os.path.isdir(folder.inside(d) or "")}
-        manifest[self.pid] = {"files": written | kept, "dirs": still}
-        _write_manifest(folder.root, manifest, self.export)
+                self._others |= k.files()
+        self._before = mine.files()
+        self._made: set[Parts] = set()
+        out = self.result = Result()
+        try:
+            if self.films:
+                self._films()
+                self._save()
+            self._readdress()
+            self._series()
+        except Cancelled:
+            self._save()
+            raise
+        self._save()
         log.info("strm: %d written, %d as they were, %d removed, %d left alone, %d series not "
-                 "read", out.written, out.unchanged, out.removed, out.skipped, failed)
+                 "read", out.written, out.unchanged, out.removed, out.skipped, out.failed_series)
         return out
+
+    def _put(self, parts: Parts, address: str) -> bool:
+        """File *parts* holding *address* - never over a file the app did
+        not write."""
+        out, text = self.result, address + "\n"
+        there = self._folder.read_own(parts)
+        if there is not None and parts not in self._before and parts not in self._others \
+                and not _ours(there):
+            out.skipped += 1                # a file the app did not write
+            return False
+        if there == text:
+            out.unchanged += 1
+            return True
+        try:
+            if self._folder.write(parts, text, self._made):
+                out.written += 1
+                return True
+        except OSError as e:
+            log.info("strm: a file not written (%s)", type(e).__name__)
+        out.skipped += 1
+        return False
+
+    def _remove(self, parts: Iterable[Parts]) -> None:
+        """Files the export wrote that are no longer its titles - never one
+        another source's export wrote too."""
+        for p in sorted(parts):
+            self._names.release([p])
+            if p not in self._others and self._folder.remove_file(p):
+                self.result.removed += 1
+
+    def _films(self) -> None:
+        mine = self._mine
+        rows = [r for r in self.client.vod_streams(None) or [] if isinstance(r, dict)]
+        self._check()
+        if not rows:
+            log.info("strm: the source listed no film - the films stay as they are")
+            return
+        self._names.release(mine.films)
+        got: dict[Parts, tuple[str, str]] = {}
+        try:
+            for i, r in enumerate(rows):
+                if i % 200 == 0:
+                    self._check()
+                    self.progress(i, len(rows), "")
+                fid = str(r.get("stream_id") or "")
+                if not _ID.fullmatch(fid) or not self.keep("vod", r):
+                    continue
+                ext = ext_of(r)
+                parts = self._names.claim(film_parts(r), ("m", fid))
+                if parts is not None and self._put(parts, self.address("m", fid, ext, "")):
+                    got[parts] = (fid, ext)
+                elif parts is not None:
+                    self._names.release([parts])
+        except Cancelled:
+            mine.films.update(got)          # what it wrote kept in mind
+            raise
+        self._remove(set(mine.films) - set(got))
+        mine.films = got
+
+    def _readdress(self) -> None:
+        """Every series file kept given the current address, where the
+        address changed since (a new key, another server address)."""
+        mine, stamp = self._mine, self.stamp
+        if mine.stamp == stamp:
+            return
+        for sid, got in mine.series.items():
+            self._check()
+            for parts, (eid, ext) in got.items():
+                if sid and eid:
+                    self._put(parts, self.address("e", eid, ext, sid))
+        mine.stamp = stamp
+
+    def _round(self) -> Round | None:
+        old = self._mine.round
+        unfinished = old is not None and not old.complete
+        if self.cats:
+            if unfinished and old is not None and old.cats == self.cats:
+                return old
+            return Round(cats=list(self.cats), done=set(old.done) if unfinished and old else set())
+        return old if unfinished else None
+
+    def _series(self) -> None:
+        rnd = self._round()
+        if rnd is None:
+            return
+        out, mine = self.result, self._mine
+        listed = [r for r in self.client.series_list(None) or [] if isinstance(r, dict)]
+        self._check()
+        if not listed:
+            log.info("strm: the source listed no series - the series stay as they are")
+            return
+        cats = set(rnd.cats)
+        rows = [r for r in listed if _ID.fullmatch(str(r.get("series_id") or ""))
+                and str(r.get("category_id")) in cats and self.keep("series", r)]
+        ids = {str(r["series_id"]) for r in rows}
+        rnd.done &= ids
+        mine.round = rnd
+        out.series_total, out.complete = len(ids), False
+        last = time.monotonic()
+        for r in rows:
+            sid = str(r["series_id"])
+            if sid in rnd.done:
+                continue
+            self._check()
+            out.series_done = len(rnd.done)
+            self.progress(out.series_done, out.series_total, str(r.get("name") or ""))
+            if self.pause:
+                self._wait(self.pause)
+                self._check()
+            try:
+                info = self.client.series_info(sid)
+            except Exception as e:
+                # Kept as it was; asked again in the next round.
+                log.info("strm: a series' episodes not read (%s)", type(e).__name__)
+                out.failed_series += 1
+                rnd.done.add(sid)
+                continue
+            self._one_series(sid, r, info)
+            rnd.done.add(sid)
+            out.series_done = len(rnd.done)
+            if time.monotonic() - last >= SAVE_EVERY_S:
+                self._save()
+                last = time.monotonic()
+        # The round is done: the series no longer in it go.
+        rnd.complete, out.complete = True, True
+        out.series_done = len(rnd.done)
+        for sid in [s for s in mine.series if s not in ids]:
+            self._remove(mine.series.pop(sid))
+
+    def _one_series(self, sid: str, row: dict, info: Any) -> None:
+        mine = self._mine
+        before = mine.series.get(sid, {})
+        self._names.release(before)
+        got: dict[Parts, tuple[str, str]] = {}
+        for season, number, ep in episodes_of(info):
+            eid, ext = str(ep["id"]), ext_of(ep)
+            parts = self._names.claim(episode_parts(row, season, number), ("e", sid, eid))
+            if parts is not None and self._put(parts, self.address("e", eid, ext, sid)):
+                got[parts] = (eid, ext)
+            elif parts is not None:
+                self._names.release([parts])
+        self._remove(set(before) - set(got))
+        if got:
+            mine.series[sid] = got
+        else:
+            mine.series.pop(sid, None)
+
+    def _tidy(self) -> None:
+        """Every folder it made that holds none of its files - nor another
+        source's - removed when empty; those still there kept in mind."""
+        folder, mine = self._folder, self._mine
+        holding = {f[:i] for f in mine.files() | self._others for i in range(1, len(f))}
+        dirs = mine.dirs | self._made
+        for parts in sorted(dirs, key=len, reverse=True):
+            if parts not in holding:
+                folder.remove_dir(parts)
+        mine.dirs = {d for d in dirs if os.path.isdir(folder.inside(d) or "")}
+        self._made = set()
+
+    def _save(self) -> None:
+        mine, out = self._mine, self.result
+        if not mine.series:
+            mine.stamp = self.stamp         # nothing kept with another address
+        self._tidy()
+        out.films = len(mine.films)
+        out.episodes = sum(len(g) for g in mine.series.values())
+        _write_manifest(self._folder.root, self._state, self.export)
+        if self.saved is not None:
+            try:
+                self.saved(self._state)
+            except Exception:
+                log.debug("strm: told of the manifest, the listener failed", exc_info=True)
 
 
 def _ours(text: str) -> bool:

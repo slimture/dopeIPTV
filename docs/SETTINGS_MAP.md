@@ -328,9 +328,11 @@ while Nerd is on, and so are the link rows that lead to them.
 - Multicast (udpxy): `nerd_udpxy`
 - Failover: `nerd_failover`
 - Guide: how to give a source several guides, a channel its guide by hand
-- For Jellyfin, Emby and Kodi: Export as .strm files… (a source, Movies and Series, a folder;
-  the folder keeps its own `.dopeiptv-strm.json`; the files' key kept as its hash in
-  `nerd_server_strm_keys`, the note before the first export `nerd_strm_told`)
+- For Jellyfin, Emby and Kodi: Export as .strm files… (a source, Movies and the series
+  categories to tick, a folder; the folder keeps its own `.dopeiptv-strm.json`, with the
+  round of series under way; the files' key kept as its hash in `nerd_server_strm_keys`,
+  the note before the first export `nerd_strm_told`, an export the app was closed during
+  `nerd_strm_pending` - this computer's)
 - Channel numbers: `nerd_numbers_keep`; number all, clear (`nerd_chno_<source id>`)
 
 **Player** (`nerd_player`)

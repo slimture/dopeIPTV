@@ -3671,12 +3671,16 @@
   "strm_failed_series": "Nie udało się odczytać odcinków {n} seriali; ich pliki zachowano.",
   "strm_failed": "Nie udało się zapisać plików .strm.",
   "strm_busy": "Eksport już trwa.",
-  "strm_stopped": "Eksport został zatrzymany.",
+  "strm_stopped": "Eksport został zatrzymany. Następny eksport kontynuuje tam, gdzie przerwano.",
   "srv_state_file": "film lub odcinek, czytany od dostawcy",
   "strm_key_note": "Pliki mają własny klucz, który otwiera wyeksportowane tytuły przez tryb serwera: każdy, kto może je odczytać, może odtwarzać te tytuły z sieci domowej. „Zapomnij klucz plików .strm” w ustawieniach trybu serwera sprawia, że każdy plik przestaje działać.",
   "strm_forget": "Zapomnij klucz plików .strm",
   "strm_forget_hint": "Żaden wyeksportowany plik .strm nie będzie się odtwarzał, dopóki następny eksport nie zapisze nowego klucza.",
   "strm_forget_ask": "Zapomnieć klucz? Żaden wyeksportowany plik .strm nie będzie się odtwarzał, dopóki nie wyeksportujesz ponownie.",
   "strm_forget_yes": "Zapomnij klucz",
-  "strm_forgotten": "Zapomniano: wyeksportowane pliki przestają się odtwarzać."
+  "strm_forgotten": "Zapomniano: wyeksportowane pliki przestają się odtwarzać.",
+  "strm_cats_loading": "Wczytywanie kategorii…",
+  "strm_cats_failed": "Nie udało się wczytać kategorii.",
+  "strm_cats_none": "To źródło nie ma seriali.",
+  "strm_series_note": "Filmy są zapisywane od razu. Seriale według zaznaczonych kategorii: ich listy odcinków są wczytywane w tle, jeden serial co 2 sekundy, a późniejszy eksport - lub następne uruchomienie - kontynuuje tam, gdzie przerwano. To, co nie jest zaznaczone, pozostaje bez zmian."
 }

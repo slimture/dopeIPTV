@@ -3671,12 +3671,16 @@
   "strm_failed_series": "Avsnitten i {n} serier kunde inte läsas; deras filer behölls.",
   "strm_failed": ".strm-filerna kunde inte skrivas.",
   "strm_busy": "En export pågår redan.",
-  "strm_stopped": "Exporten stoppades.",
+  "strm_stopped": "Exporten stoppades. Nästa export fortsätter där den slutade.",
   "srv_state_file": "en film eller ett avsnitt, läses från leverantören",
   "strm_key_note": "Filerna har en egen nyckel som öppnar de exporterade titlarna genom serverläget: den som kan läsa dem kan spela titlarna från hemnätverket. ”Glöm .strm-filernas nyckel” i serverlägets inställningar får varje fil att sluta fungera.",
   "strm_forget": "Glöm .strm-filernas nyckel",
   "strm_forget_hint": "Ingen exporterad .strm-fil spelas förrän nästa export skriver en ny nyckel.",
   "strm_forget_ask": "Glömma nyckeln? Ingen exporterad .strm-fil spelas förrän du exporterar igen.",
   "strm_forget_yes": "Glöm nyckeln",
-  "strm_forgotten": "Glömd: de exporterade filerna slutar spelas."
+  "strm_forgotten": "Glömd: de exporterade filerna slutar spelas.",
+  "strm_cats_loading": "Läser kategorierna…",
+  "strm_cats_failed": "Kategorierna kunde inte läsas.",
+  "strm_cats_none": "Den här källan har inga serier.",
+  "strm_series_note": "Filmer skrivs direkt. Serier efter de kategorier som är ikryssade: deras avsnittslistor läses i bakgrunden, en serie varannan sekund, och en senare export – eller nästa start – fortsätter där den slutade. Det som inte är ikryssat förblir som det är."
 }

@@ -3671,12 +3671,16 @@
   "strm_failed_series": "Epizode {n} serija nisu mogle da se pročitaju; njihove datoteke su zadržane.",
   "strm_failed": "Datoteke .strm nisu mogle da se zapišu.",
   "strm_busy": "Izvoz je već u toku.",
-  "strm_stopped": "Izvoz je zaustavljen.",
+  "strm_stopped": "Izvoz je zaustavljen. Sledeći izvoz nastavlja tamo gde je stao.",
   "srv_state_file": "film ili epizoda, čita se od dobavljača",
   "strm_key_note": "Datoteke nose sopstveni ključ koji otvara izvezene naslove kroz serverski režim: ko god može da ih pročita, može te naslove da pusti iz kućne mreže. „Zaboravi ključ .strm datoteka” u podešavanjima serverskog režima zaustavlja svaku datoteku.",
   "strm_forget": "Zaboravi ključ .strm datoteka",
   "strm_forget_hint": "Nijedna izvezena .strm datoteka se ne pušta dok sledeći izvoz ne zapiše novi ključ.",
   "strm_forget_ask": "Zaboraviti ključ? Nijedna izvezena .strm datoteka se neće puštati dok ponovo ne izvezeš.",
   "strm_forget_yes": "Zaboravi ključ",
-  "strm_forgotten": "Zaboravljeno: izvezene datoteke se više ne puštaju."
+  "strm_forgotten": "Zaboravljeno: izvezene datoteke se više ne puštaju.",
+  "strm_cats_loading": "Čitanje kategorija…",
+  "strm_cats_failed": "Kategorije nije bilo moguće pročitati.",
+  "strm_cats_none": "Ovaj izvor nema serija.",
+  "strm_series_note": "Filmovi se upisuju odmah. Serije prema označenim kategorijama: njihovi spiskovi epizoda čitaju se u pozadini, jedna serija svake 2 sekunde, a kasniji izvoz - ili sledeće pokretanje - nastavlja tamo gde je stao. Ono što nije označeno ostaje kakvo jeste."
 }

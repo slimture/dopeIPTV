@@ -3671,12 +3671,16 @@
   "strm_failed_series": "Die Folgen von {n} Serien konnten nicht gelesen werden; ihre Dateien blieben erhalten.",
   "strm_failed": "Die .strm-Dateien konnten nicht geschrieben werden.",
   "strm_busy": "Es läuft bereits ein Export.",
-  "strm_stopped": "Der Export wurde angehalten.",
+  "strm_stopped": "Der Export wurde angehalten. Der nächste Export macht dort weiter, wo er aufgehört hat.",
   "srv_state_file": "ein Film oder eine Folge, vom Anbieter gelesen",
   "strm_key_note": "Die Dateien tragen einen eigenen Schlüssel, der die exportierten Titel über den Servermodus öffnet: Wer sie lesen kann, kann diese Titel aus dem Heimnetz abspielen. „Schlüssel der .strm-Dateien vergessen“ in den Einstellungen des Servermodus lässt jede Datei nicht mehr funktionieren.",
   "strm_forget": "Schlüssel der .strm-Dateien vergessen",
   "strm_forget_hint": "Jede exportierte .strm-Datei spielt nicht mehr, bis der nächste Export einen neuen Schlüssel schreibt.",
   "strm_forget_ask": "Schlüssel vergessen? Jede exportierte .strm-Datei spielt nicht mehr, bis du erneut exportierst.",
   "strm_forget_yes": "Schlüssel vergessen",
-  "strm_forgotten": "Vergessen: Die exportierten Dateien spielen nicht mehr."
+  "strm_forgotten": "Vergessen: Die exportierten Dateien spielen nicht mehr.",
+  "strm_cats_loading": "Kategorien werden gelesen…",
+  "strm_cats_failed": "Die Kategorien konnten nicht gelesen werden.",
+  "strm_cats_none": "Diese Quelle listet keine Serien.",
+  "strm_series_note": "Filme werden sofort geschrieben. Serien nach den angehakten Kategorien: Ihre Episodenlisten werden im Hintergrund gelesen, eine Serie alle 2 Sekunden, und ein späterer Export – oder der nächste Start – macht dort weiter, wo er aufgehört hat. Was nicht angehakt ist, bleibt, wie es ist."
 }

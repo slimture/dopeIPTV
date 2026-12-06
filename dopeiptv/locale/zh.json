@@ -3671,12 +3671,16 @@
   "strm_failed_series": "无法读取 {n} 部剧集的剧集列表；已保留其文件。",
   "strm_failed": "无法写入 .strm 文件。",
   "strm_busy": "已有一个导出正在进行。",
-  "strm_stopped": "导出已停止。",
+  "strm_stopped": "导出已停止。下次导出会从中断处继续。",
   "srv_state_file": "正从提供商读取的电影或剧集",
   "strm_key_note": "这些文件带有自己的密钥，可通过服务器模式打开所导出的作品：能读取文件的人都可以从家庭网络播放这些作品。在服务器模式设置中选择“忘记 .strm 文件的密钥”会使所有文件失效。",
   "strm_forget": "忘记 .strm 文件的密钥",
   "strm_forget_hint": "在下次导出写入新密钥之前，所有已导出的 .strm 文件都将无法播放。",
   "strm_forget_ask": "要忘记密钥吗？在您再次导出之前，所有已导出的 .strm 文件都将无法播放。",
   "strm_forget_yes": "忘记密钥",
-  "strm_forgotten": "已忘记：已导出的文件将无法播放。"
+  "strm_forgotten": "已忘记：已导出的文件将无法播放。",
+  "strm_cats_loading": "正在读取分类…",
+  "strm_cats_failed": "无法读取分类。",
+  "strm_cats_none": "此来源没有剧集。",
+  "strm_series_note": "电影会立即写入。剧集按勾选的分类：其剧集列表在后台读取，每 2 秒一部剧集，之后的导出或下次启动会从中断处继续。未勾选的保持原样。"
 }

@@ -906,7 +906,11 @@ Server for the home, off by default; `dopeiptv --server` without a window,
   it comes, a range passed on, no video refused. Each read holds a
   connection counted with the channels (`Restreamer.hold`): in the tuners,
   refused past the limit, let go by `make_room` for the app's own viewing
-  (never for a scheduled recording, `idle_only`).
+  (never for a scheduled recording, `idle_only`). The export writes the
+  films at once and asks the provider for one series' episodes every two
+  seconds, never two requests at a time, its round noted in the folder's
+  manifest so a later export - or the next start, `nerd_strm_pending` -
+  carries on where it stopped.
 - **One connection**: the tuners are the account's limit when it says
   (else one, or what the person sets - its hint says what it costs); a
   request beyond them gets 503 (`X-HDHomeRun-Error: 805 All Tuners In

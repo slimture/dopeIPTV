@@ -519,6 +519,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Hardware decoding suggested once where the processor does not
         # keep up (mw_hwdec_hint).
         self._hwdec_hint_arm()
+        # An export of .strm files the app was closed during carried on
+        # (mw_strm).
+        self._strm_resume_arm()
 
     # -- UI construction -------------------------------------------------------
 
@@ -4168,6 +4171,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         else:
             self.rec.shutdown()
         self._dl_shutdown()             # the download carries on at the next start
+        self._strm_close()              # so does an export of .strm files
         clock.mark("recordings")
         if self.player:
             self.player.shutdown()

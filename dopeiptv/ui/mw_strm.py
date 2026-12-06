@@ -3,14 +3,21 @@ and Kodi, in the window (``_StrmMixin``; core/strm_export.py writes them,
 services/vod_serve.py serves what they point at).
 
 Nerd > Boxes and lists' "Export as .strm files…" asks which source and
-what of it (Movies, Series), says so first when server mode is off or does
-not serve that source - the files play only through it - with the way to
-its setting, then a folder (ui/file_pick.py). The export runs on a worker
-of its own, its progress and Cancel in the notices (ui/notices.py), one at
-a time; what it did said when it ends. Only what the source's lists show,
-as server mode hands a title out (services/share.kept_out with its
-"channels for adults"): the window's thread reads which categories and
-rows are hidden or locked, the worker the lists.
+what of it - Movies, and the series of the categories ticked (none by
+default; the categories read on a worker, ``_strm_load_cats``, those of an
+unfinished round of that source ticked) -, says so first when server mode
+is off or does not serve that source - the files play only through it -
+with the way to its setting, then a folder (ui/file_pick.py). The export
+runs on a worker of its own, its progress and Cancel in the notices
+(ui/notices.py), one at a time; what it did said when it ends. Films go at
+once, series one every two seconds (core/strm_export.py's round, noted in
+the folder's manifest): a later export carries on where it stopped, and so
+does the next start when the app was closed during one (``PENDING``, the
+folder and the source; ``_strm_resume_arm``, ``_strm_close``) - never after
+Cancel or a failure. Only what the source's lists show, as server mode
+hands a title out (services/share.kept_out with its "channels for
+adults"): the window's thread reads which categories and rows are hidden or
+locked, the worker the lists.
 
 The files carry a key of their own (core/strm_served.py: never server
 mode's playlist token), the folder's own from an export before while its
@@ -20,10 +27,14 @@ server mode from home (``TOLD``).
 """
 from __future__ import annotations
 
+import json
+import os
 from typing import Any, Callable
 
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QWidget,
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QListWidget,
+    QListWidgetItem, QWidget,
 )
 
 from ..core.log import log
@@ -37,12 +48,18 @@ from .theme import P
 #: The household's: said once that the files open their titles to whoever
 #: can read them.
 TOLD = "nerd_strm_told"
+#: This computer's: the export the app was closed during ({"folder", "pid"}),
+#: carried on at the next start; never in a backup.
+PENDING = "nerd_strm_pending"
+#: How long after the start an export left by the app's close carries on.
+RESUME_MS = 60_000
 
 
 class _StrmMixin:
     """MainWindow mixin: Export as .strm files."""
 
     _strm_job: Any = None
+    _strm_asking = False
 
     def _strm_sources(self) -> list[dict]:
         """The sources that may have films or series: every one but the
@@ -70,6 +87,13 @@ class _StrmMixin:
         if self._strm_job is not None:
             message_box.information(parent, tr("strm_title"), tr("strm_busy"))
             return
+        self._strm_asking = True
+        try:
+            self._strm_ask(parent, open_server)
+        finally:
+            self._strm_asking = False
+
+    def _strm_ask(self, parent: QWidget, open_server: Callable[[], None] | None) -> None:
         sources = self._strm_sources()
         if not sources:
             message_box.information(parent, tr("strm_title"), tr("strm_no_source"))
@@ -89,12 +113,15 @@ class _StrmMixin:
         f.addRow(tr("strm_source"), pick)
         films = QCheckBox(tr("nav_movies"))
         films.setChecked(True)
-        series = QCheckBox(tr("nav_series"))
-        series.setChecked(True)
         f.addRow("", films)
-        f.addRow("", series)
-        note = QLabel(tr("strm_note"))
+        cats = QListWidget()
+        cats.setObjectName("strmCategories")
+        cats.setAccessibleName(tr("nav_series"))
+        cats.setMinimumHeight(150)
+        f.addRow(tr("nav_series"), cats)
+        note = QLabel(tr("strm_note") + "\n\n" + tr("strm_series_note"))
         note.setWordWrap(True)
+        note.setTextFormat(Qt.TextFormat.PlainText)
         note.setStyleSheet(f"color:{P['muted2']}; font-size:11px;")
         f.addRow(note)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
@@ -102,15 +129,35 @@ class _StrmMixin:
         ok = bb.button(QDialogButtonBox.StandardButton.Ok)
         ok.setText(tr("strm_export_btn"))
 
-        def sync(_on: bool = False) -> None:
-            ok.setEnabled(films.isChecked() or series.isChecked())
+        def ticked() -> list[str]:
+            out = []
+            for i in range(cats.count()):
+                item = cats.item(i)
+                if item is not None and item.checkState() == Qt.CheckState.Checked:
+                    out.append(str(item.data(Qt.ItemDataRole.UserRole) or ""))
+            return [c for c in out if c]
+
+        def sync(*_a: Any) -> None:
+            ok.setEnabled(films.isChecked() or bool(ticked()))
         films.toggled.connect(sync)
-        series.toggled.connect(sync)
+        cats.itemChanged.connect(sync)
         bb.accepted.connect(d.accept)
         bb.rejected.connect(d.reject)
         f.addRow(bb)
-        if not d.exec():
+        asked = {"n": 0}
+
+        def load(_i: int = 0) -> None:
+            asked["n"] += 1
+            pl_now = next((p for p in sources if str(p["id"]) == str(pick.currentData() or "")), None)
+            self._strm_load_cats(cats, pl_now, asked["n"], lambda: asked["n"], sync)
+        pick.currentIndexChanged.connect(load)
+        load()
+        sync()
+        got_exec = d.exec()
+        asked["n"] += 1                         # a late answer: nothing
+        if not got_exec:
             return
+        chosen = ticked()
         pid = str(pick.currentData() or "")
         pl = next((p for p in sources if str(p["id"]) == pid), None)
         if pl is None:
@@ -139,7 +186,78 @@ class _StrmMixin:
         if str(self.settings.value(TOLD, "") or "") != "true":
             message_box.information(parent, tr("strm_title"), tr("strm_key_note"))
             self.settings.setValue(TOLD, "true")
-        self._strm_start(pl, folder, films.isChecked(), series.isChecked())
+        if self._strm_job is not None:          # one carried on meanwhile
+            message_box.information(parent, tr("strm_title"), tr("strm_busy"))
+            return
+        self._strm_start(pl, folder, films.isChecked(), chosen)
+
+    def _strm_load_cats(self, view: QListWidget, pl: dict | None, n: int,
+                        now: Callable[[], int], sync: Callable[[], None]) -> None:
+        """Source *pl*'s series categories into *view*, read on a worker:
+        those its lists show, as server mode hands a title out (hidden and
+        locked ones never, for adults only where it lets them out), none
+        ticked - but those of an unfinished round of that source's in the
+        folder left by the app's close."""
+        from ..core.profiles import adult_category
+        from ..services.home_server import K_ADULT, read_flag
+        from ..services.share import catalogue_filters
+        view.clear()
+        if pl is None:
+            return
+        placeholder = QListWidgetItem(tr("strm_cats_loading"))
+        placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
+        view.addItem(placeholder)
+        pid = str(pl["id"])
+        excluded, _hidden = catalogue_filters(self.settings, pid, "series")
+        adult = read_flag(self.settings.value(K_ADULT, False))
+        pending = self._strm_pending()
+        folder = pending[0] if pending and pending[1] == pid else ""
+
+        def work() -> tuple[list[tuple[str, str]], list[str]]:
+            from ..core import strm_export
+            from ..providers.client import make_client
+            listed = make_client(pl).series_categories() or []
+            out = [(str(c.get("category_id")), " ".join(str(c.get("category_name") or "").split()))
+                   for c in listed if isinstance(c, dict) and c.get("category_id") is not None]
+            rnd = strm_export.round_of(folder, pid) if folder else None
+            return out, (list(rnd.cats) if rnd is not None and not rnd.complete else [])
+
+        def done(got: tuple[list[tuple[str, str]], list[str]]) -> None:
+            if now() != n:
+                return
+            listed, carry = got
+            try:
+                view.clear()
+                shown = [(cid, name) for cid, name in listed if cid not in excluded
+                         and (adult or not adult_category(name))]
+                for cid, name in shown:
+                    item = QListWidgetItem(name or cid)
+                    item.setData(Qt.ItemDataRole.UserRole, cid)
+                    item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
+                    item.setCheckState(Qt.CheckState.Checked if cid in carry
+                                       else Qt.CheckState.Unchecked)
+                    view.addItem(item)
+                if not shown:
+                    none = QListWidgetItem(tr("strm_cats_none"))
+                    none.setFlags(Qt.ItemFlag.NoItemFlags)
+                    view.addItem(none)
+                sync()
+            except RuntimeError:                # the window closed meanwhile
+                pass
+
+        def failed(err: Any) -> None:
+            if now() != n:
+                return
+            log.info("strm: the series categories not read (%s)", type(err).__name__
+                     if isinstance(err, BaseException) else "error")
+            try:
+                view.clear()
+                item = QListWidgetItem(tr("strm_cats_failed"))
+                item.setFlags(Qt.ItemFlag.NoItemFlags)
+                view.addItem(item)
+            except RuntimeError:
+                pass
+        run_async(self.pool, work, done, failed)
 
     def _strm_base(self) -> str:
         """The way to server mode from the home network, as a .strm file's
@@ -152,17 +270,69 @@ class _StrmMixin:
         ip = (lan_addresses() or ["127.0.0.1"])[0]
         return f"http://{ip}:{read_config(self.settings).port}"
 
-    def _strm_key(self, folder: str) -> tuple[str, str]:
-        """(export id, key) for the files in *folder*: those they carry while
-        their key's hash is kept - the files go on working -, else new, its
-        hash kept (core/strm_served.py)."""
-        from ..core import strm_export, strm_served
-        held = strm_export.read_export(folder)
+    def _strm_key(self, held: tuple[str, str] | None) -> tuple[str, str]:
+        """(export id, key) for a folder whose files carry *held*: those
+        while their key's hash is kept - the files go on working -, else
+        new, its hash kept (core/strm_served.py)."""
+        from ..core import strm_served
         if held is not None and strm_served.key_for(self.settings, *held):
             return held
         export_id, key = strm_served.new_export_id(), strm_served.new_key()
         strm_served.keep_key(self.settings, export_id, key)
         return export_id, key
+
+    def _strm_pending(self) -> tuple[str, str] | None:
+        """(folder, source id) of the export the app was closed during."""
+        try:
+            data = json.loads(str(self.settings.value(PENDING, "") or "{}"))
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        folder, pid = data.get("folder"), data.get("pid")
+        if isinstance(folder, str) and isinstance(pid, str) and folder and pid \
+                and len(folder) < 4096 and len(pid) <= 128:
+            return folder, pid
+        return None
+
+    def _strm_set_pending(self, folder: str | None, pid: str = "") -> None:
+        if folder:
+            self.settings.setValue(PENDING, json.dumps({"folder": folder, "pid": pid}))
+        else:
+            self.settings.remove(PENDING)
+
+    def _strm_resume_arm(self) -> None:
+        """From the end of the window's ``__init__``: an export the app was
+        closed during carried on a minute later."""
+        if self._strm_pending() is not None:
+            QTimer.singleShot(RESUME_MS, self._strm_resume)
+
+    def _strm_resume(self) -> None:
+        pending = self._strm_pending()
+        if pending is None or self._strm_job is not None:
+            return
+        if getattr(self, "_strm_asking", False):
+            QTimer.singleShot(RESUME_MS, self._strm_resume)     # after the questions
+            return
+        from ..core import offline
+        if offline.on():
+            return                              # kept for the next start
+        folder, pid = pending
+        pl = next((p for p in self._strm_sources() if str(p["id"]) == pid), None)
+        if pl is None or not os.path.isdir(folder):
+            self._strm_set_pending(None)
+            return
+        log.info("strm: carrying on with the export the app was closed during")
+        self._strm_start(pl, folder, False, [], resume=True)
+
+    def _strm_close(self) -> None:
+        """The window closes: a running export stopped where it is - its
+        round noted - and carried on at the next start."""
+        job = self._strm_job
+        export = getattr(self, "_strm_export_now", None)
+        if job is not None and export is not None:
+            self._strm_closing = True
+            export.cancel()
 
     def _strm_keep(self, pid: str) -> Callable[[Any], Callable[[str, dict], bool]]:
         """Which rows of source *pid* are exported - as server mode hands a
@@ -189,48 +359,94 @@ class _StrmMixin:
             return keep
         return make
 
-    def _strm_start(self, pl: dict, folder: str, films: bool, series: bool) -> None:
+    def _strm_start(self, pl: dict, folder: str, films: bool, cats: list[str],
+                    resume: bool = False) -> None:
+        """Export *pl*'s films (*films*) and the series of *cats* into
+        *folder*: the folder's key and round read on a worker, then the
+        export on one - one request to the provider at a time."""
         from ..core import strm_export
         from ..services import vod_serve
         base = self._strm_base()
-        export_id, token = self._strm_key(folder)
         pid = str(pl["id"])
         keep_of = self._strm_keep(pid)
         holder: dict[str, Any] = {}
-        job = activity(self, tr("strm_working"), kind="folder", mine=True,
-                       cancel=lambda: holder["export"].cancel() if "export" in holder else None)
+        self._strm_stopped = False
+        self._strm_closing = False
 
-        def progress(done: int, total: int, _what: str) -> None:
-            job.say(tr("strm_series_progress", n=done + 1, total=total) if total and _what
-                    else tr("strm_working"), done=done, total=max(1, total))
+        def stop() -> None:
+            self._strm_stopped = True
+            if "export" in holder:
+                holder["export"].cancel()
+            else:
+                holder["stop"] = True
+        job = activity(self, tr("strm_working"), kind="folder", mine=True, cancel=stop)
+        self._strm_job = job
+        self._strm_export_now = None
+        self._strm_set_pending(folder, pid)
 
-        def work() -> Any:
-            from ..providers.client import make_client
-            client = make_client(pl)
+        def progress(done: int, total: int, what: str) -> None:
+            job.say(tr("strm_series_progress", n=min(done + 1, total), total=total)
+                    if total and what else tr("strm_working"), done=done, total=max(1, total))
+
+        def look() -> tuple[tuple[str, str] | None, Any]:
+            return strm_export.read_export(folder), strm_export.round_of(folder, pid)
+
+        def looked(got: tuple[tuple[str, str] | None, Any]) -> None:
+            if self._strm_job is not job:
+                return
+            held, rnd = got
+            if holder.get("stop"):
+                self._strm_done(None)
+                return
+            if resume and (rnd is None or rnd.complete or held is None
+                           or not self._strm_key_kept(held)):
+                # Nothing to carry on - or its key forgotten since.
+                self._strm_set_pending(None)
+                self._strm_job = None
+                job.finish()
+                return
+            export_id, token = self._strm_key(held)
 
             def addr(kind: str, ident: str, ext: str, sid: str) -> str:
                 return vod_serve.address(base, token, pid, kind, ident, ext, sid)
-            export = strm_export.Export(folder, pid, client, addr, keep_of(client),
-                                        films=films, series=series, progress=progress,
-                                        export=(export_id, token))
-            holder["export"] = export
-            try:
-                return export.run()
-            except strm_export.Cancelled:
-                return None
-        self._strm_job = job
-        log.info("strm: exporting a source's %s into a folder picked",
-                 "films and series" if films and series else "films" if films else "series")
-        run_async(self.pool, work, self._strm_done, self._strm_failed)
+
+            def work() -> Any:
+                from ..providers.client import make_client
+                client = make_client(pl)
+                export = strm_export.Export(folder, pid, client, addr, keep_of(client),
+                                            films=films, cats=cats, progress=progress,
+                                            export=(export_id, token))
+                holder["export"] = export
+                self._strm_export_now = export
+                if holder.get("stop"):
+                    export.cancel()
+                try:
+                    return export.run()
+                except strm_export.Cancelled:
+                    return None
+            log.info("strm: exporting a source's %s into a folder picked",
+                     "films and series" if films and cats else "films" if films
+                     else "series" if cats else "series still to do")
+            run_async(self.pool, work, self._strm_done, self._strm_failed)
+        run_async(self.pool, look, looked, self._strm_failed)
+
+    def _strm_key_kept(self, held: tuple[str, str]) -> bool:
+        from ..core import strm_served
+        return strm_served.key_for(self.settings, *held)
 
     def _strm_done(self, result: Any) -> None:
         job, self._strm_job = self._strm_job, None
+        self._strm_export_now = None
         if job is None:
             return
         if result is None:
             job.cancel()
-            self._flash_status(tr("strm_stopped"))
+            if not getattr(self, "_strm_closing", False):
+                # Cancel: not carried on by itself - the next export does.
+                self._strm_set_pending(None)
+                self._flash_status(tr("strm_stopped"))
             return
+        self._strm_set_pending(None)
         job.finish()
         text = tr("strm_done", films=result.films, episodes=result.episodes, removed=result.removed)
         if result.skipped:
@@ -241,6 +457,8 @@ class _StrmMixin:
 
     def _strm_failed(self, err: Any) -> None:
         job, self._strm_job = self._strm_job, None
+        self._strm_export_now = None
+        self._strm_set_pending(None)
         log.info("strm: the export failed: %s", type(err).__name__ if isinstance(err, BaseException)
                  else str(err)[:200])
         if job is not None:

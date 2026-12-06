@@ -3671,12 +3671,16 @@
   "strm_failed_series": "Episode dari {n} serial tidak dapat dibaca; berkasnya dipertahankan.",
   "strm_failed": "Berkas .strm tidak dapat ditulis.",
   "strm_busy": "Ekspor sedang berjalan.",
-  "strm_stopped": "Ekspor dihentikan.",
+  "strm_stopped": "Ekspor dihentikan. Ekspor berikutnya melanjutkan dari tempat berhenti.",
   "srv_state_file": "film atau episode, dibaca dari penyedia",
   "strm_key_note": "Berkas membawa kunci sendiri yang membuka judul yang diekspor melalui mode server: siapa pun yang dapat membacanya dapat memutar judul itu dari jaringan rumah. \"Lupakan kunci berkas .strm\" di setelan mode server membuat semua berkas berhenti berfungsi.",
   "strm_forget": "Lupakan kunci berkas .strm",
   "strm_forget_hint": "Setiap berkas .strm yang diekspor berhenti diputar hingga ekspor berikutnya menulis kunci baru.",
   "strm_forget_ask": "Lupakan kunci? Setiap berkas .strm yang diekspor berhenti diputar sampai Anda mengekspor lagi.",
   "strm_forget_yes": "Lupakan kunci",
-  "strm_forgotten": "Dilupakan: berkas yang diekspor berhenti diputar."
+  "strm_forgotten": "Dilupakan: berkas yang diekspor berhenti diputar.",
+  "strm_cats_loading": "Membaca kategori…",
+  "strm_cats_failed": "Kategori tidak dapat dibaca.",
+  "strm_cats_none": "Sumber ini tidak memiliki serial.",
+  "strm_series_note": "Film ditulis seketika. Serial menurut kategori yang dicentang: daftar episodenya dibaca di latar belakang, satu serial setiap 2 detik, dan ekspor berikutnya - atau saat aplikasi dibuka lagi - melanjutkan dari tempat berhenti. Yang tidak dicentang tetap seperti apa adanya."
 }
