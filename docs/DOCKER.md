@@ -160,14 +160,21 @@ and list its addresses under the server's other networks.
 
 ## Updates and versions
 
-`ghcr.io/slimture/dopeiptv:latest` is the newest release, `:1.7.3` and so on
-a given one, `:nightly` the newest test build. An update is a new image:
+`ghcr.io/slimture/dopeiptv:latest` is the newest release, a release's own
+number (`:<version>`) that release, `:nightly` the newest test build. An
+update is a new image, and a container keeps the image it was made from -
+`docker restart` alone starts the old one again. So the container is made
+anew from the new image, with the same folders, which keep the settings,
+sources and recordings:
 
 ```sh
-docker pull ghcr.io/slimture/dopeiptv:latest && docker restart dopeiptv
+docker pull ghcr.io/slimture/dopeiptv:latest
+docker rm -f dopeiptv
+docker run -d --name dopeiptv ...   # the same command as the first time
 ```
 
-(with Compose: `docker compose pull && docker compose up -d`). The server
+(with Compose: `docker compose pull && docker compose up -d`, which makes it
+anew by itself). The server
 has no update check of its own - in a container or anywhere else; a new
 image is the update.
 

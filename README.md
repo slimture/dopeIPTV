@@ -51,7 +51,7 @@ servers at home, a full **EPG**, rewinding live TV, and an
 - **Night mode, statistics and private viewing** — night mode (`N`) brings loud adverts, bangs and scenes down towards speech, never louder; **Your statistics** shows what you watch, counted on this computer only; private viewing keeps nothing until the app closes
 - **Sync and backup** — favorites and settings, and if you like playlists and watch history, the same on all your computers, encrypted on your computer with a code only your computers know; or everything in one backup file
 - **Themes** — 25 themes picked from previews — dark and light, and some with a colour of their own (sea, forest, wine, neon, an amber terminal, coffee, sand, sky) — 10 accent colours or any colour you like, follow the desktop's light/dark mode, corner style and interface size — all applied live
-- **Nerd** — off until you turn it on, for those who like to tinker: Test connection, backup addresses, own DNS over HTTPS, a trusted certificate per source, low latency for live, stream analysis (a simple TR 101 290), failover to another source, stream health, picons, udpxy, a server for the home (an HDHomeRun tuner for Plex, Jellyfin and Emby, a playlist for VLC and Kodi, also as `dopeiptv --server` without a window), a remote API, webhooks and MQTT for Home Assistant, and searching the other parts of a home network split in VLANs
+- **Nerd** — off until you turn it on, for those who like to tinker: Test connection, backup addresses, own DNS over HTTPS, a trusted certificate per source, low latency for live, stream analysis (a simple TR 101 290), failover to another source, stream health, picons, udpxy, a server for the home (an HDHomeRun tuner for Plex, Jellyfin and Emby, a playlist for VLC and Kodi, also as `dopeiptv --server` without a window and [in Docker](docs/DOCKER.md)), a remote API, webhooks and MQTT for Home Assistant, and searching the other parts of a home network split in VLANs
 - **Updates itself** — the AppImage, the installed Windows app and the Mac app download, verify and swap in a new release from the update banner; official builds carry a signed list of their own files, so a changed copy is told apart; **Settings → General → Update channel → Test builds** offers the next version's test builds early
 
 See [FEATURES.md](docs/FEATURES.md) for the full feature list.
@@ -152,6 +152,25 @@ Advanced → Create shortcut**, and the bundled `README.txt` covers removing
 every trace of the app. The app isn't code-signed for Windows yet, so
 SmartScreen may show *"Windows protected your PC"* — click **More info →
 Run anyway**.
+
+**Docker** — the server alone, without a window: the home's tuner for Plex,
+Jellyfin, Emby and Channels, its shared playlist and guide, and what is
+scheduled recorded, on a NAS, a Raspberry Pi or any Linux machine that is
+always on. The image is the official Linux build, for x86_64 and ARM64:
+
+```bash
+docker run -d --name dopeiptv --network host --restart unless-stopped \
+  -v /srv/dopeiptv/config:/config \
+  -v /srv/dopeiptv/cache:/cache \
+  -v /srv/dopeiptv/recordings:/recordings \
+  ghcr.io/slimture/dopeiptv:latest
+```
+
+Your sources come from dopeIPTV on your computer, end-to-end encrypted:
+`docker exec -it dopeiptv /opt/dopeiptv/dopeiptv --pair` and the short code
+from **Settings → Sync between computers → Add another computer**.
+`:nightly` is the newest test build. The first start, the server's page,
+Compose and updates: [docs/DOCKER.md](docs/DOCKER.md).
 
 > Linux is the primary target; macOS and Windows are a bonus.
 
