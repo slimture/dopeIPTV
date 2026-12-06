@@ -2,7 +2,8 @@
 against the real API: Settings > Home server pairs by the code (the code not
 kept), asks the status only while the page shows, Forget takes the pairing
 away there too; the server's recordings in Recordings as a folder of their
-own, each card saying it is on the server, played through the relay; a
+own, each card saying it is on the server, played through the relay (held
+while the player has it loaded, closed as that ends); a
 programme recorded on the server; none of it for a kids profile."""
 from __future__ import annotations
 
@@ -117,6 +118,20 @@ assert url.startswith("http://127.0.0.1:") and p.token not in url
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 with opener.open(urllib.request.Request(url, headers={"Range": "bytes=0-9"}), timeout=10) as r:
     assert r.status == 206 and len(r.read()) == 10
+# held while the player has it loaded (a long pause), closed as it ends
+from types import SimpleNamespace
+relay = w._hs_relay
+assert relay.held and w._hs_hold_timer.isActive()
+settle(relay.idle, what="the relay's request ended")
+real_player = w.player
+w.player = SimpleNamespace(current_url=url)
+w._hs_hold_look()
+assert relay.held and relay.running and w._hs_relay is relay
+w.player = SimpleNamespace(current_url=None)
+w._hs_hold_look()
+w.player = real_player
+assert not relay.held and not relay.running and w._hs_relay is None
+assert not w._hs_hold_timer.isActive()
 
 # -- a programme recorded on the server ---------------------------------------------------
 w._rec_source = lambda: {"source": "p1", "source_kind": "xtream"}

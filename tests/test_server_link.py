@@ -160,6 +160,24 @@ def test_the_relay_ends_by_itself_once_nothing_plays(server):
         socket.create_connection(("127.0.0.1", relay.port), 1).close()
 
 
+def test_a_held_relay_outlasts_a_long_pause_and_ends_once_let_go():
+    relay = Relay(None, idle_s=0.2)
+    try:
+        relay.hold(True)
+        time.sleep(1.2)
+        assert relay.running and relay.held, "held: paused for longer than idle_s"
+        assert relay.owns(relay.url("r_" + "0" * 20, "ts"))
+        assert not relay.owns(f"http://127.0.0.1:{relay.port}/{'x' * 32}/r.ts")
+        assert not relay.owns(None) and relay.idle()
+        relay.hold(False)
+        end = time.monotonic() + 5
+        while relay.running and time.monotonic() < end:
+            time.sleep(0.05)
+        assert not relay.running, "let go, it ends once idle as before"
+    finally:
+        relay.close()
+
+
 def test_the_pairing_is_kept_in_the_settings_alone_and_read_as_from_outside(server, caplog):
     api, _fake, _root = server
     p = _paired(api)

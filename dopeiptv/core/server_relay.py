@@ -15,8 +15,13 @@ answer only its status (200, 206, 416), its length and range (checked),
 recording is read as it comes, ``CHUNK`` at a time.
 
 It starts when a recording of the server first plays and ends by itself
-once no connection has been open for ``IDLE_S`` - no thread or timer of it
-runs while nothing plays from the server (tests/test_perf_idle.py). The key
+once no connection has been open for ``IDLE_S`` - its thread, which looks
+every half second, does not outlive it, so none runs once nothing has played
+from the server for that long. While the in-app player has one of its
+addresses loaded the window holds it (``hold``): a recording paused for
+longer than that - the server's own connection long gone - goes on from the
+same address when it is played again; let go as that playback ends, it is
+closed (``close``) unless an external player was handed an address. The key
 is in no program's arguments: the in-app player is libmpv, in this very
 process; an external player is handed the address in a private file
 (media/players.py).
@@ -169,6 +174,7 @@ class Relay:
         self.idle_s = idle_s
         self.key = secrets.token_urlsafe(24)
         self._active = 0
+        self._held = False
         self._last = time.monotonic()
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -183,13 +189,39 @@ class Relay:
     def running(self) -> bool:
         return not self._stop.is_set()
 
+    @property
+    def prefix(self) -> str:
+        return f"http://127.0.0.1:{self.port}/{self.key}/"
+
     def url(self, rid: str, fmt: str) -> str:
-        return f"http://127.0.0.1:{self.port}/{self.key}/{rid}.{fmt if fmt in TYPES else 'ts'}"
+        return f"{self.prefix}{rid}.{fmt if fmt in TYPES else 'ts'}"
+
+    def owns(self, url: object) -> bool:
+        """Whether *url* is one of this relay's addresses."""
+        return isinstance(url, str) and url.startswith(self.prefix)
 
     def touch(self, delta: int) -> None:
         with self._lock:
             self._active += delta
             self._last = time.monotonic()
+
+    def hold(self, on: bool) -> None:
+        """Held, the relay does not end by itself however long nothing
+        reads it (the in-app player has one of its addresses loaded); let go,
+        it ends ``idle_s`` after the last connection as before."""
+        with self._lock:
+            self._held = bool(on)
+            self._last = time.monotonic()
+
+    @property
+    def held(self) -> bool:
+        with self._lock:
+            return self._held
+
+    def idle(self) -> bool:
+        """No connection open now."""
+        with self._lock:
+            return self._active <= 0
 
     def say(self, why: str) -> None:
         if why not in self._said and len(self._said) < 16:
@@ -201,7 +233,8 @@ class Relay:
             while not self._stop.is_set():
                 self._srv.handle_request()
                 with self._lock:
-                    idle = self._active <= 0 and time.monotonic() - self._last > self.idle_s
+                    idle = (not self._held and self._active <= 0
+                            and time.monotonic() - self._last > self.idle_s)
                 if idle:
                     break
         finally:
@@ -211,8 +244,11 @@ class Relay:
             except OSError:
                 pass
 
-    def close(self) -> None:
+    def close(self, wait: bool = True) -> None:
+        """Ended: no new connection is taken (one open reads on to its end).
+        *wait* False for the window's thread: the relay's own thread closes
+        its socket within half a second."""
         self._stop.set()
         t = self._thread
-        if t is not threading.current_thread():
+        if wait and t is not threading.current_thread():
             t.join(2.0)

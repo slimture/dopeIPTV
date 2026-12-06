@@ -16,7 +16,8 @@ and Forget (the pairing taken away on the server too, where it answers).
 dopeIPTV", ``CATEGORY``), asked of the server as it is opened - never by
 itself -, each card saying it is on the server; played from it through the
 app's own relay on loopback (``Range``, finished recordings alone, the
-server's rule), with their resume points and watched marks this profile's
+server's rule; held while the in-app player has one loaded, however long it
+is paused, and closed as that playback ends - ``_hs_hold_look``), with their resume points and watched marks this profile's
 under the server's id and the recording's (decision 10); deleted from it
 with ``admin`` alone, asked first. A kids profile, and a computer paired as
 a child's device, see none of it (a kids profile plays no recording:
@@ -65,6 +66,9 @@ STATUS_EVERY_MS = 15_000
 #: How long the server's sources, as last asked, stand before they are asked
 #: again (as the record menu or the guide's Record needs them).
 SOURCES_KEEP_S = 600.0
+#: While the in-app player has a recording of the server loaded, how often
+#: the window looks whether it still has (the relay held until it has not).
+HOLD_LOOK_MS = 5_000
 #: A LinkError's code (core/server_link.py, imported only once it is
 #: needed - the start stays light) and its words.
 _ERRORS = {"address": "hs_err_address", "unreachable": "hs_err_unreachable",
@@ -119,6 +123,8 @@ class _HomeServerMixin:
 
     _hs_cache: tuple[str, str, Any] | None = None
     _hs_relay: Any = None
+    _hs_relay_external: bool = False
+    _hs_hold_timer: QTimer | None = None
     _hs_rows: list | None = None
     _hs_rows_sid: str = ""
     _hs_sources_at: float = 0.0
@@ -151,7 +157,7 @@ class _HomeServerMixin:
         relay = self._hs_relay
         if relay is not None:
             if paired is None:
-                relay.close()
+                relay.close(wait=False)
                 self._hs_relay = None
             else:
                 relay.paired = paired
@@ -287,8 +293,41 @@ class _HomeServerMixin:
         if relay is None or not relay.running:
             from ..core.server_relay import Relay
             relay = self._hs_relay = Relay(paired)
+            self._hs_relay_external = False
         relay.paired = paired
         return relay
+
+    def _hs_hold_relay(self) -> None:
+        """The in-app player took a recording of the server: its relay held
+        - however long it stays paused - and looked at every HOLD_LOOK_MS."""
+        relay = self._hs_relay
+        if relay is None:
+            return
+        relay.hold(True)
+        timer = self._hs_hold_timer
+        if timer is None:
+            timer = self._hs_hold_timer = QTimer(self)
+            timer.setInterval(HOLD_LOOK_MS)
+            timer.timeout.connect(self._hs_hold_look)
+        timer.start()
+
+    def _hs_hold_look(self) -> None:
+        """Still loaded in the player, the relay stays held; else let go and
+        closed - unless an external player was handed one of its addresses
+        or a connection is still open (then it ends by itself, idle)."""
+        relay = self._hs_relay
+        player = getattr(self, "player", None)
+        if (relay is not None and relay.running and player is not None
+                and relay.owns(getattr(player, "current_url", None))):
+            return
+        if self._hs_hold_timer is not None:
+            self._hs_hold_timer.stop()
+        if relay is None:
+            return
+        relay.hold(False)
+        if not self._hs_relay_external and relay.idle():
+            relay.close(wait=False)
+            self._hs_relay = None
 
     def _hs_rec_play(self, it: dict, external: bool = False, player: str | None = None) -> None:
         """A recording of the server played from it, through the relay - as
@@ -308,10 +347,12 @@ class _HomeServerMixin:
         if external or player == "vlc":
             if self._kids_may_play("recording", it):
                 from ..media.players import launch_player
+                self._hs_relay_external = True
                 launch_player(player or "mpv", url, title, self)
             return
         self._start_playback(url, title, None, str(it.get("_key") or ""), "recording",
                              record=False)
+        self._hs_hold_relay()
 
     def _hs_rec_menu(self, it: dict, at: Any) -> None:
         paired = self._hs_paired()
