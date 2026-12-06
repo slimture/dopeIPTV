@@ -1105,3 +1105,264 @@ def test_low_latency_on_a_real_mpv():
         assert check.state == "ok" and check.key == "nerd_ck_latency_ok"
     finally:
         m.terminate()
+
+
+# -- a playlist's absolute addresses, read by the bridge ----------------------------------
+
+class HlsOrigin:
+    """An HLS stream: /live/list.m3u8 names its segments in full on *base*
+    (set after the servers are up) - or, with *relative*, by their names;
+    each segment the test clip. Records each request's path and Host, the
+    TLS server name and the headers asked for."""
+
+    def __init__(self, cert: tuple[str, str] | None = None, segments: int = 3,
+                 redirect: str | None = None):
+        self.base = ""
+        self.segments = segments
+        self.redirect = redirect
+        self.requests: list[dict] = []
+        self.sni: list[str | None] = []
+        me = self
+
+        class H(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                me.requests.append({"path": self.path, "host": self.headers.get("Host"),
+                                    "headers": {k.lower(): v for k, v in self.headers.items()}})
+                if me.redirect and self.path.endswith(".m3u8"):
+                    self.send_response(302)
+                    self.send_header("Location", me.redirect)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if self.path.endswith(".m3u8"):
+                    body = ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n"
+                            + "".join(f"#EXTINF:3.0,\n{me.base}/live/seg{i}.ts\n"
+                                      for i in range(me.segments))
+                            + "#EXT-X-ENDLIST\n").encode()
+                    kind = "application/vnd.apple.mpegurl"
+                else:
+                    body, kind = TS, "video/mp2t"
+                self.send_response(200)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except OSError:
+                    pass
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        if cert is not None:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(*cert)
+
+            def sni(_sock, name, _ctx):
+                me.sni.append(name)
+            ctx.sni_callback = sni
+            self.httpd.socket = ctx.wrap_socket(self.httpd.socket, server_side=True)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def segs(self) -> list[str]:
+        return [r["path"] for r in self.requests if r["path"].endswith(".ts")]
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def _fetch(bridge, url: str, extra: str = "") -> tuple[bytes, bytes]:
+    """A client's GET of *url* through the bridge, read to its end."""
+    with socket.create_connection(("127.0.0.1", bridge.port), timeout=20) as s:
+        s.sendall(f"GET {url} HTTP/1.1\r\nHost: {urlsplit_host(url)}\r\n{_login(bridge)}"
+                  f"{extra}\r\n".encode())
+        got = b""
+        while True:
+            data = s.recv(65536)
+            if not data:
+                break
+            got += data
+    head, _sep, body = got.partition(b"\r\n\r\n")
+    return head, body
+
+
+def _pinned_hls(servers, tmp_path, path_port: int | None = None):
+    """A home server's HLS whose list names its segments in full on itself,
+    its certificate pinned; *path_port*: the port the source knows it by
+    (someone on the way there)."""
+    cert = _make_cert(tmp_path, "nas.example", "n")
+    home = servers(HlsOrigin, cert)
+    port = path_port or home.port
+    home.base = f"https://nas.example:{port}"
+    dns = servers(FakeDoh, {"nas.example": ["127.0.0.1"]})
+    source = {"dns": "custom", "dns_url": dns.url, "home_addresses": True,
+              **cert_pin.pin_options("nas.example", port, _fp(cert))}
+    return home, source, cert
+
+
+def test_a_pinned_streams_playlist_names_its_segments_in_full_and_they_are_read_by_pin(
+        servers, tmp_path, at_home):
+    """An HLS list that names its segments in full on the pinned server:
+    a tunnel there is refused (nobody could check the pin in it), so the
+    bridge hands the list on with each address in a form it reads itself -
+    one alias for the host, however many segments - and makes each of
+    those connections, comparing the pin on it."""
+    home, source, _cert = _pinned_hls(servers, tmp_path)
+    route = net_route.route_for(source, on())
+    bridge = net_bridge.Bridge(route)
+    try:
+        alias = bridge.alias(f"https://nas.example:{home.port}/live/list.m3u8", source)
+        head, body = _fetch(bridge, alias)
+        assert head.startswith(b"HTTP/1.1 200")
+        lines = [ln for ln in body.decode().splitlines() if ln and not ln.startswith("#")]
+        assert len(lines) == 3 and all(urlsplit_host(ln).endswith(".stream.invalid") for ln in lines)
+        assert all(ln.startswith("http://") and ln.endswith(f"/live/seg{i}.ts")
+                   for i, ln in enumerate(lines))
+        assert "nas.example" not in body.decode()
+        assert bridge.aliases == 2                              # the stream's and the host's
+        for ln in lines:
+            h, b = _fetch(bridge, ln)
+            assert h.startswith(b"HTTP/1.") and b" 200 " in h.split(b"\r\n", 1)[0] and b == TS
+        assert home.segs() == [f"/live/seg{i}.ts" for i in range(3)]
+        assert set(home.sni) == {"nas.example"}
+        assert all(r["host"] == f"nas.example:{home.port}" for r in home.requests)
+        assert bridge.aliases == 2
+        bridge.forget(alias)
+        assert bridge.aliases == 0                              # its host's goes with it
+    finally:
+        bridge.close()
+
+
+def test_someone_who_swaps_the_certificate_on_a_later_segment_is_refused_there(
+        servers, tmp_path, at_home):
+    """The list comes through the real server; every later connection gets
+    a certificate of someone else's - each segment's connection is the
+    bridge's, the pin compared on it: refused, nothing sent to them."""
+    nas = _make_cert(tmp_path, "nas.example", "n")
+    theirs = _make_cert(tmp_path, "nas.example", "x")
+    home = servers(HlsOrigin, nas)
+    path = _Path(home.port, theirs)
+    home.base = f"https://nas.example:{path.port}"
+    dns = servers(FakeDoh, {"nas.example": ["127.0.0.1"]})
+    source = {"dns": "custom", "dns_url": dns.url, "home_addresses": True,
+              **cert_pin.pin_options("nas.example", path.port, _fp(nas))}
+    bridge = net_bridge.Bridge(net_route.route_for(source, on()))
+    try:
+        alias = bridge.alias(f"https://nas.example:{path.port}/live/list.m3u8", source)
+        head, body = _fetch(bridge, alias)
+        assert head.startswith(b"HTTP/1.1 200")
+        seg = next(ln for ln in body.decode().splitlines() if ln.endswith("seg0.ts"))
+        h, b = _fetch(bridge, seg)
+        assert h.startswith(b"HTTP/1.1 502") and TS not in b
+        assert not any(path.read)                            # no request reached them
+        assert any("changed" in f for f in bridge.failures)
+        assert home.segs() == []
+    finally:
+        bridge.close()
+        path.close()
+
+
+def test_a_pinned_hls_stream_naming_its_segments_in_full_plays_in_mpv(servers, tmp_path, at_home):
+    try:
+        import mpv
+        m = mpv.MPV(vo="null", ao="null", terminal=False, keep_open="yes")
+    except Exception as e:
+        pytest.skip(f"libmpv not available: {e}")
+    home, source, _cert = _pinned_hls(servers, tmp_path)
+    nerd.install(S(nerd_enabled="true"))
+    try:
+        url = f"https://nas.example:{home.port}/live/list.m3u8"
+        nerd.apply_stream(m, source, False, url=url)
+        assert m["tls-verify"] is True
+        m.command("loadfile", nerd.opened_for(m, url))
+        end = time.monotonic() + 30
+        while time.monotonic() < end and len(home.segs()) < 3:
+            time.sleep(0.1)
+        assert home.segs() == [f"/live/seg{i}.ts" for i in range(3)], home.requests
+        assert set(home.sni) == {"nas.example"}
+    finally:
+        m.terminate()
+        for b in list(net_bridge._bridges.values()):
+            b.close()
+        net_bridge._bridges.clear()
+
+
+@pytest.mark.parametrize("to, plays", [("cdn", True), ("other", False)])
+def test_the_recorder_reads_segments_on_another_https_host_with_the_bridges_checked_tls(
+        servers, tmp_path, at_home, to, plays):
+    """ffmpeg reads an alias over plain http and takes no TLS option: a
+    segment on another https host it once reached through a tunnel and
+    checked as its own default said (FFmpeg 6: not at all). Now the bridge
+    reads it - one an authority signed plays, one nobody signed is refused
+    (no route of its own needed: a source with no pin the same)."""
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("no ffmpeg here")
+    ca = _make_ca(tmp_path)
+    other = servers(Origin, _make_cert(tmp_path, "other.example", "o"))
+    cdn = servers(Origin, _make_signed(tmp_path, ca, "cdn.example", "c"))
+    dns = servers(FakeDoh, {n: ["127.0.0.1"] for n in ("provider.example", "other.example",
+                                                       "cdn.example")})
+    lst = servers(HlsOrigin, segments=2)
+    lst.base = (f"https://cdn.example:{cdn.port}" if to == "cdn"
+                else f"https://other.example:{other.port}")
+    source = {"dns": "custom", "dns_url": dns.url}
+    bridge = net_bridge.Bridge(net_route.route_for(source, on()), cafile=ca[0])
+    try:
+        cmd, env = _recorder(bridge, source, f"http://provider.example:{lst.port}/live/list.m3u8")
+        r = subprocess.run(cmd, capture_output=True, timeout=60, env=env)
+        reached = cdn if plays else other
+        if plays:
+            assert r.returncode == 0, r.stderr[-400:]
+            assert [q["path"] for q in cdn.requests] == ["/live/seg0.ts", "/live/seg1.ts"]
+        else:
+            assert r.returncode != 0 and other.requests == []
+            assert any("certificate verify failed" in f for f in bridge.failures), bridge.failures
+        assert all(q["host"].startswith(urlsplit_host(lst.base)) for q in reached.requests)
+    finally:
+        bridge.close()
+
+
+def test_a_redirects_address_is_read_by_the_bridge_too(servers, tmp_path, at_home):
+    ca = _make_ca(tmp_path)
+    cdn = servers(Origin, _make_signed(tmp_path, ca, "cdn.example", "c"))
+    dns = servers(FakeDoh, {"provider.example": ["127.0.0.1"], "cdn.example": ["127.0.0.1"]})
+    panel = servers(HlsOrigin, redirect=f"https://cdn.example:{cdn.port}/live/5.ts?t=1")
+    source = {"dns": "custom", "dns_url": dns.url}
+    bridge = net_bridge.Bridge(net_route.route_for(source, on()), cafile=ca[0])
+    try:
+        head, _body = _fetch(bridge, bridge.alias(
+            f"http://provider.example:{panel.port}/live/list.m3u8", source))
+        assert head.startswith(b"HTTP/1.1 302")
+        where = next(ln.split(b":", 1)[1].strip().decode() for ln in head.split(b"\r\n")
+                     if ln.lower().startswith(b"location:"))
+        assert urlsplit_host(where).endswith(".stream.invalid") and where.endswith("/live/5.ts?t=1")
+        h, b = _fetch(bridge, where)
+        assert b" 200 " in h.split(b"\r\n", 1)[0] and b == TS
+        assert cdn.requests[0]["path"] == "/live/5.ts?t=1" and cdn.sni == ["cdn.example"]
+    finally:
+        bridge.close()
+
+
+def test_the_sources_own_headers_go_to_its_own_server_alone(servers, tmp_path, at_home):
+    """What may hold a token (Authorization, a provider's own header) goes
+    with a request to the stream's own server; to another host the bridge
+    now reads, only what opens nothing - as a tunnel there had it."""
+    other = servers(HlsOrigin)
+    lst = servers(HlsOrigin, segments=1)
+    lst.base = f"http://127.0.0.1:{other.port}"              # another server than the stream's
+    bridge = net_bridge.Bridge(Route(), headers=(("Authorization", "Bearer s3cr3t"),
+                                                 ("Referer", "https://provider.example/")))
+    try:
+        _h, body = _fetch(bridge, bridge.alias(f"http://127.0.0.1:{lst.port}/live/list.m3u8"))
+        seg = next(ln for ln in body.decode().splitlines() if ln.endswith("seg0.ts"))
+        _fetch(bridge, seg)
+        assert lst.requests[0]["headers"].get("authorization") == "Bearer s3cr3t"
+        got = other.requests[0]["headers"]
+        assert "authorization" not in got and got.get("referer") == "https://provider.example/"
+    finally:
+        bridge.close()

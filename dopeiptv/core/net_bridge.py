@@ -41,9 +41,9 @@ shape - each folder a "~", the last part "~" with its extension - and a
 request to it is mapped back by position (``real_target``): a "~" at place i
 is the real folder i, the alias's own last part the real last part, the rest
 as it came. So a playlist's relative addresses ("seg_1.ts", "../key.bin",
-"/hls/x.ts") resolve exactly as they would against the real address, and no
-playlist is rewritten - but for one thing a feature may ask of an alias
-(its *pick*, core/manifest_pick.py): the manifest at the alias's own
+"/hls/x.ts") resolve exactly as they would against the real address. A
+feature may ask one thing more of an alias (its *pick*,
+core/manifest_pick.py): the manifest at the alias's own
 address, as its server sent it, with one picture quality, where ffmpeg
 would otherwise fetch every quality - an encrypted stream read through a
 private list (FFmpeg's concat reader passes on nothing of what goes
@@ -59,9 +59,28 @@ connection itself, with the stream's own trust: checked as the player
 checks it (core/nerd.checks_certificate - certifi's authorities, the name),
 by the pin where the route pins that host, and otherwise - a server at
 home, a source the person let play unchecked - not checked, exactly the
-trust the recorder had when it read the address itself. Redirects go back
-to the client as they came, and it follows them through the bridge, where
-they are judged as any connection.
+trust the recorder had when it read the address itself.
+
+**What a playlist names in full** (``_host_alias``, core/hls_rewrite.py).
+An address an alias's HLS playlist writes out whole - a segment, a key, a
+variant, on a CDN or on the stream's own server - and a redirect's
+Location would have the program reach that host itself, through a tunnel
+whose TLS it makes and checks itself: ffmpeg reading an alias takes no TLS
+option (FFmpeg 6 then checks nothing), and a pinned host is never
+tunnelled to. So each such answer (a 200, or a 206 that holds it all: what
+FFmpeg's "bytes=0-" gets) is read whole within ``PICK_MAX`` and handed on
+with every absolute http(s) address as a host's alias - every path passed
+through as asked (``Alias.whole``), one per stream, scheme, host and port
+however many segments a live stream asks for, at most ``HOSTS_MAX``,
+forgotten with the stream's alias. The bridge then makes that connection,
+judged where it lands as any (``Policy``), with that host's own trust - the
+pin where the route pins it, else as the player would check it - and to a
+host other than the stream's own only the source's headers that open
+nothing (``SAFE_HEADERS``: as a tunnel there had them). What it cannot
+rewrite - compressed, too large, no HLS playlist - goes on as it came, and
+the client reaches what it names as before. A relative redirect goes back
+as it came; the client follows it through the bridge, judged as any
+connection.
 
 **A source's route** (Nerd, core/net_route.py): its own DNS, its IP version
 and a pinned certificate. Through a proxy, ffmpeg asks for an https stream
@@ -111,11 +130,12 @@ real server and answer the tunnel with a certificate of their own. So a
 pinned host is never tunnelled to. The player and the recorder read it
 through an alias (checks_pin): the bridge makes the TLS connection itself
 and compares the fingerprint on that very connection, each time
-(``_upstream``). A CONNECT to a pinned host and port - a playlist's or a
-redirect's address that names it in full - is refused, said once. Every
-other https host of such a stream is a tunnel whose TLS the player or the
-recorder makes and checks itself, against the authorities, as for any
-stream (core/nerd.py ``_apply_tls``).
+(``_upstream``) - its HLS playlists' and redirects' addresses that name it
+in full too (above). A CONNECT to a pinned host and port - an address that
+names it in full anywhere else, a DASH manifest's - is refused, said once.
+Every other https host such a stream reaches by a tunnel is one whose TLS
+the player or the recorder makes and checks itself, against the
+authorities, as for any stream (core/nerd.py ``_apply_tls``).
 
 Only this computer connects (127.0.0.1), each route and policy has a bridge
 of its own on a port of its own, and what is not a proxy's request (a web
@@ -151,11 +171,12 @@ import ssl
 import threading
 import time
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
-from . import cert_pin, dest_guard, doh, net_route, offline, player_exec, stream_address
+from . import (cert_pin, dest_guard, doh, hls_rewrite, net_route, offline, player_exec,
+               stream_address)
 from .log import log
 from .net_route import Route
 
@@ -187,8 +208,12 @@ _CHALLENGE = (b"HTTP/1.1 407 Proxy Authentication Required\r\n"
 #: An alias's host ends so: .invalid resolves nowhere (RFC 6761), so the
 #: address works through the bridge alone.
 ALIAS_HOST = ".stream.invalid"
-#: Aliases a bridge keeps; past them the oldest is forgotten.
+#: Aliases a bridge keeps; past them the one used longest ago is forgotten.
 MAX_ALIASES = 256
+#: The hosts a stream's playlists and redirects may name in full that the
+#: bridge reads for it under an alias each (Bridge._host_alias); past them
+#: an address goes on as it came.
+HOSTS_MAX = 16
 #: How an alias's https server is trusted: as the player checks it, by the
 #: route's pin, or - where the player and recorder would not check either -
 #: not checked.
@@ -415,6 +440,16 @@ class Alias:
     pin: str | None = None
     #: The manifest at its own address with one picture (module docstring).
     pick: Any = field(default=None, repr=False, compare=False)
+    #: A host's alias (Bridge._host_alias): every path passed through as it
+    #: is asked, for the absolute addresses a stream's playlists name.
+    whole: bool = False
+    #: Whose stream it is (core/nerd.source()'s form): another host's trust
+    #: is decided by it.
+    source: Any = field(default=None, repr=False, compare=False)
+    #: The stream's own alias a host's alias was made for ("" for that one),
+    #: and whether the host is another than that stream's own server.
+    root: str = field(default="", repr=False)
+    foreign: bool = False
 
     @property
     def path(self) -> str:
@@ -461,8 +496,11 @@ def make_alias(url: str, token: str, trust: str = CHECKED, pin: str | None = Non
 def real_target(alias: Alias, path: str, query: str = "") -> str:
     """The request's target on the real server ("/live/u/p/seg.ts?x") for a
     request to *alias* at *path* and *query*: mapped by position (the
-    module's docstring), the real query only on the alias's own path."""
+    module's docstring), the real query only on the alias's own path; a
+    host's alias (*whole*) every path and query as asked."""
     path = _without_dots(path or "/")
+    if alias.whole:
+        return path + (f"?{query}" if query else "")
     own = path == alias.path and not query
     parts = path[1:].split("/")
     n, last = len(alias.dirs), len(parts) - 1
@@ -751,7 +789,8 @@ def _picked(client: socket.socket, up: socket.socket, head: bytes, more: bytes,
     chunked = b"chunked" in fields.get(b"transfer-encoding", b"").lower()
     length = _length_of(fields.get(b"content-length")) if not chunked else None
     raw = bytearray(more)
-    if code != 200 or encoding not in (b"", b"identity") or (length or 0) > PICK_MAX:
+    if (not _whole_answer(code, fields, length) or encoding not in (b"", b"identity")
+            or (length or 0) > PICK_MAX):
         client.sendall(head + b"\r\n\r\n" + bytes(raw))
         return False
     deadline = time.monotonic() + ANSWER_TIMEOUT
@@ -807,6 +846,25 @@ def _picked(client: socket.socket, up: socket.socket, head: bytes, more: bytes,
     if close:
         up.close()
     return True
+
+
+_REDIRECTS = (b"301", b"302", b"303", b"307", b"308")
+
+
+def _whole_answer(code: int, fields: dict[bytes, bytes], length: int | None) -> bool:
+    """Whether an answer holds its whole body: a 200, or a 206 whose range
+    is all of it from the first byte (FFmpeg asks "bytes=0-", and many
+    servers answer a playlist so)."""
+    if code == 200:
+        return True
+    if code != 206 or length is None:
+        return False
+    unit, _sp, spec = fields.get(b"content-range", b"").strip().partition(b" ")
+    span, _sl, total = spec.partition(b"/")
+    first, _d, last = span.partition(b"-")
+    return (unit.lower() == b"bytes" and first.strip() == b"0" and last.strip().isdigit()
+            and total.strip().isdigit() and len(total) <= 15
+            and int(last) + 1 == int(total) == length)
 
 
 def _length_of(value: bytes | None) -> int | None:
@@ -1039,6 +1097,10 @@ class Bridge:
         self.policy = policy if policy is not None else HOME_POLICY
         self._up = upstream_of(upstream)
         self.headers = header_lines(headers)
+        #: What of them goes to another host than the stream's own: what
+        #: opens nothing (split_headers).
+        safe, _held = split_headers(dict(self.headers))
+        self._safe_headers = header_lines(safe)
         #: Connections being served now, and when one last began or ended:
         #: a bridge a stream reads is not the one let go (bridge_for).
         self.busy = 0
@@ -1068,6 +1130,8 @@ class Bridge:
         #: (``_proxied``): (when, why) per host and port.
         self._proxied_seen: dict[tuple[str, int], tuple[float, str]] = {}
         self._aliases: OrderedDict[str, Alias] = OrderedDict()
+        #: A host's alias per stream, scheme, host, port and login.
+        self._hosts: dict[tuple[str, str, str, int, str | None, str | None], str] = {}
         self._said: set[tuple[str, str]] = set()
         self._lock = threading.Lock()
         self._closed = False
@@ -1107,12 +1171,68 @@ class Bridge:
         pin = self.route.pin(parts.hostname, port) if scheme == "https" else None
         trust = (PINNED if pin else CHECKED if scheme == "https"
                  and nerd.checks_certificate(source, url) else UNCHECKED)
-        made = make_alias(url, secrets.token_hex(24), trust, pin, pick)
+        made = replace(make_alias(url, secrets.token_hex(24), trust, pin, pick), source=source)
+        self._keep(made)
+        return made.address
+
+    def _keep(self, made: Alias) -> None:
         with self._lock:
             self._aliases[made.token] = made
             while len(self._aliases) > MAX_ALIASES:
                 self._aliases.popitem(last=False)
-        return made.address
+            if len(self._hosts) > 2 * MAX_ALIASES:
+                self._hosts = {k: t for k, t in self._hosts.items() if t in self._aliases}
+
+    def _host_alias(self, parent: Alias, url: str) -> str | None:
+        """What a playlist or a redirect of the stream *parent* is read
+        through names *url* (an absolute http(s) address) as: the host's own
+        alias - one per stream, scheme, host and port, every path passed
+        through (Alias.whole) - so the bridge makes that connection itself,
+        judged where it lands as any (Policy), its TLS with that host's own
+        trust: the pin where the route pins it, else as the player would
+        check it (core/nerd.checks_certificate, the stream's source). None
+        to leave *url* as it is: no host, an alias already, past HOSTS_MAX."""
+        from . import nerd
+        try:
+            parts = urlsplit(url)
+            port = parts.port
+        except ValueError:
+            return None
+        scheme = parts.scheme.lower()
+        host = _name(parts.hostname or "")
+        if scheme not in ("http", "https") or not host or host.endswith(ALIAS_HOST[1:]):
+            return None
+        port = port or (443 if scheme == "https" else 80)
+        root = parent.root or parent.token
+        key = (root, scheme, host, port, parts.username, parts.password)
+        with self._lock:
+            token = self._hosts.get(key)
+            if token is not None and token in self._aliases:
+                self._aliases.move_to_end(token)
+            else:
+                token = None
+                if sum(1 for k in self._hosts if k[0] == root) >= HOSTS_MAX:
+                    return None
+        if token is None:
+            pin = self.route.pin(host, port) if scheme == "https" else None
+            trust = (PINNED if pin else CHECKED if scheme == "https"
+                     and nerd.checks_certificate(parent.source, url) else UNCHECKED)
+            try:
+                made = make_alias(urlunsplit((scheme, parts.netloc, "/", "", "")),
+                                  secrets.token_hex(24), trust, pin)
+            except (ValueError, UnicodeError):
+                return None
+            home = (parent.host, parent.port) if not parent.root else None
+            made = replace(made, whole=True, source=parent.source, root=root,
+                           foreign=parent.foreign or (home is not None
+                                                      and (host, port) != home))
+            self._keep(made)
+            token = made.token
+            with self._lock:
+                self._hosts[key] = token
+        query = _ascii(parts.query)
+        return (f"http://{token}{ALIAS_HOST}{_ascii(parts.path or '/')}"
+                + (f"?{query}" if query else ""))
 
     def forget(self, alias: str) -> None:
         """The alias *alias* (an address ``alias`` gave) answers no more."""
@@ -1121,8 +1241,12 @@ class Bridge:
         except ValueError:
             return
         if host.endswith(ALIAS_HOST):
+            token = host[:-len(ALIAS_HOST)]
             with self._lock:
-                self._aliases.pop(host[:-len(ALIAS_HOST)], None)
+                self._aliases.pop(token, None)
+                # The hosts' aliases made for that stream go with it.
+                for key in [k for k in self._hosts if k[0] == token]:
+                    self._aliases.pop(self._hosts.pop(key), None)
 
     @property
     def aliases(self) -> int:
@@ -1138,6 +1262,10 @@ class Bridge:
         for key, value in kept:
             if hmac.compare_digest(key, token):
                 found = value
+        if found is not None:
+            with self._lock:
+                if found.token in self._aliases:
+                    self._aliases.move_to_end(found.token)      # a stream's in use stays
         return found
 
     # -- serving ------------------------------------------------------------------
@@ -1356,7 +1484,10 @@ class Bridge:
 
     def _alias_request(self, alias: Alias, proxied: bool, method: str, real: str,
                        version: str, fields: bytes, login: bytes | None = None) -> bytes:
-        head = alias_head(method, real, version, fields, alias, login, self.headers)
+        # The source's own headers to its own server; to another host what
+        # opens nothing - as a tunnel there had them.
+        headers = self._safe_headers if alias.foreign else self.headers
+        head = alias_head(method, real, version, fields, alias, login, headers)
         if not proxied:
             return head
         return _via(head, f"http://{alias.netloc}{real}", self._up.login if self._up else None)
@@ -1385,22 +1516,16 @@ class Bridge:
         up, proxied = self._upstream(alias)
         try:
             up.sendall(self._alias_request(alias, proxied, method, real, version, fields) + body)
-            if pick is None and (alias.user is None or method.upper() not in ("GET", "HEAD")):
+            if method.upper() not in ("GET", "HEAD"):
                 return up
-            # The login: basic went with the request; a 401 that asks for
-            # digest is answered once, on a new connection.
-            up.settimeout(ANSWER_TIMEOUT)
-            got = _read_head(up, ANSWER_TIMEOUT)
-            if got is None:
-                raise Refused("the server sent no answer")
-            head, more = got
+            # Its answer read here: the login (basic went with the request;
+            # a 401 that asks for digest is answered once, on a new
+            # connection), a redirect's and a playlist's addresses.
+            head, more = self._answer_head(up)
             challenge = _digest_challenge(head) if alias.user is not None else ""
             login = _digest(alias, challenge, method, real) if challenge else None
             if login is None:
-                if pick is not None:
-                    return None if _picked(client, up, head, more, pick, close=True) else up
-                client.sendall(head + b"\r\n\r\n" + more)
-                return up
+                return self._hand_on(client, up, alias, method, head, more, pick)
         except BaseException:
             up.close()
             raise
@@ -1408,17 +1533,70 @@ class Bridge:
         up, proxied = self._upstream(alias)
         try:
             up.sendall(self._alias_request(alias, proxied, method, real, version, fields, login))
-            if pick is not None:
-                up.settimeout(ANSWER_TIMEOUT)
-                got = _read_head(up, ANSWER_TIMEOUT)
-                if got is None:
-                    raise Refused("the server sent no answer")
-                if _picked(client, up, got[0], got[1], pick, close=True):
-                    return None
+            head, more = self._answer_head(up)
+            return self._hand_on(client, up, alias, method, head, more, pick)
         except BaseException:
             up.close()
             raise
-        return up
+
+    @staticmethod
+    def _answer_head(up: socket.socket) -> tuple[bytes, bytes]:
+        up.settimeout(ANSWER_TIMEOUT)
+        got = _read_head(up, ANSWER_TIMEOUT)
+        if got is None:
+            raise Refused("the server sent no answer")
+        return got
+
+    def _hand_on(self, client: socket.socket, up: socket.socket, alias: Alias, method: str,
+                 head: bytes, more: bytes, pick: Any) -> socket.socket | None:
+        """An alias's answer (*head* read, *more* after it) to *client*: a
+        redirect's address and an HLS playlist's absolute ones in the forms
+        the bridge reads (_host_alias), the manifest picked from where the
+        alias asks (Alias.pick). None when it went whole (*up* closed), else
+        *up* to relay the rest."""
+        head = self._redirected(alias, head)
+        if method.upper() != "GET":
+            client.sendall(head + b"\r\n\r\n" + more)
+            return up
+
+        def handed(body: bytes) -> bytes | None:
+            base = body
+            if pick is not None:
+                try:
+                    chosen = pick(body)
+                except Exception as e:      # a pick never stands in the stream's way
+                    log.debug("net bridge: the manifest not picked from (%s)", type(e).__name__)
+                    chosen = None
+                if isinstance(chosen, (bytes, bytearray)) and chosen:
+                    base = bytes(chosen)
+            try:
+                made = hls_rewrite.rewrite(base, lambda url: self._host_alias(alias, url))
+            except Exception as e:          # as it came: read as it always was
+                log.debug("net bridge: a playlist not rewritten (%s)", type(e).__name__)
+                made = None
+            return made if made is not None else (base if base is not body else None)
+
+        return None if _picked(client, up, head, more, handed, close=True) else up
+
+    def _redirected(self, alias: Alias, head: bytes) -> bytes:
+        """A redirect's absolute http(s) Location in the form the bridge
+        reads (_host_alias): the client follows it through the bridge, the
+        bridge making that connection with its host's own trust."""
+        line, sep, rest = head.partition(b"\r\n")
+        parts = line.split(b" ", 2)
+        if not sep or len(parts) < 2 or parts[1] not in _REDIRECTS:
+            return head
+        out = []
+        for raw in rest.split(b"\r\n"):
+            name, colon, value = raw.partition(b":")
+            if colon and name.strip().lower() == b"location":
+                target = value.strip().decode("latin-1")
+                new = (self._host_alias(alias, target) if target.isascii()
+                       and target[:8].lower().startswith(("http://", "https://")) else None)
+                if new:
+                    raw = b"Location: " + new.encode("ascii")
+            out.append(raw)
+        return line + b"\r\n" + b"\r\n".join(out)
 
     def _serve(self, client: socket.socket) -> None:
         """A client's connection: each request on it read, its key checked,

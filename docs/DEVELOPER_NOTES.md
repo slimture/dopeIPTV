@@ -317,9 +317,13 @@ nothing - while Nerd is off or nothing is set.
   every time (`Bridge._upstream`), and a CONNECT to the pinned host and
   port is refused (`_pinned_tunnel`). Every other https host - a redirect,
   a segment elsewhere - is a tunnel whose certificate the player checks
-  itself (`tls-verify` on for such a stream). An address on the pinned
-  server written out in full in a playlist or a redirect therefore does
-  not play.
+  itself (`tls-verify` on for such a stream). An address written out in
+  full in an alias's HLS playlist or in a redirect is handed on as a host
+  alias of the bridge's (`Bridge._host_alias`, core/hls_rewrite.py), so the
+  pinned server's own segments named so are read by pin too, and another
+  https host's with the bridge's own check - the recorder's ffmpeg takes
+  no TLS option for an alias. One named in a DASH manifest is still a
+  tunnel, refused for the pinned host.
 - **Not covered**: rtmp / rtsp / udp streams and multiview cells use the
   system's resolver; names only the home network knows are never sent to a
   public DNS; a custom DoH server's own name is resolved by the system (the

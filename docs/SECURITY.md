@@ -717,25 +717,29 @@ read that server through an alias of the loopback bridge (`nerd.opened_for`,
 `net_bridge.Bridge.alias`): the bridge makes the TLS connection itself and
 compares the fingerprint on that very connection, every time, and refuses
 it when it differs (`net_bridge.Bridge._upstream`) - never a check of its
-own on one connection that vouches for the next. A tunnel to the pinned
-server is refused (`_pinned_tunnel`): in a tunnel the TLS is the
-player's, and the bridge cannot see the certificate there. Every other
-https host of such a stream - a redirect, an HLS segment elsewhere - is a
-tunnel whose certificate the player checks itself against the authorities
-(`nerd._apply_tls`: tls-verify on), and so does the recorder's mpv
-(`strict_tls_recorder`'s *pinned*). A changed certificate is noted and
-offered for review (`cert_pin.PinMismatch`, `cert_trust.offer_review`).
-Its limits: it holds only while Nerd is on (`net_route.route_for`); it
-covers https, not rtmp, rtsp or udp; an address on the pinned server that
-a playlist or a redirect names in full (`https://server/...`) is a tunnel,
-so it does not play - only what is named relative to the stream's own
-address goes through its alias; the recorder's ffmpeg reads the alias over
-plain http and so takes no TLS option - another https host it reaches
-itself is checked only as its own default says (FFmpeg 6 does not check
-by default); with a proxy of Nerd's for the player the stream goes
-through that proxy and the guard's bridge, not the route's - the pin is
-not checked there (`nerd.player_route`); and a cast cannot carry it - the
-app asks first (`ui/mw_cast._cast_pin_ok`).
+own on one connection that vouches for the next. An HLS playlist or a
+redirect that names an address in full - on the pinned server or another
+host - is handed on with that address in a form the bridge reads itself,
+one alias per host however many segments (`Bridge._host_alias`,
+`core/hls_rewrite.py`), so that connection too is the bridge's: the pin
+for the pinned server, the authorities for another https host. A tunnel
+to the pinned server is refused (`_pinned_tunnel`): in a tunnel the TLS is
+the player's, and the bridge cannot see the certificate there. Every
+other https host a stream reaches by a tunnel is checked by the player
+itself against the authorities (`nerd._apply_tls`: tls-verify on), and by
+the recorder's mpv (`strict_tls_recorder`'s *pinned*). A changed
+certificate is noted and offered for review (`cert_pin.PinMismatch`,
+`cert_trust.offer_review`). Its limits: it holds only while Nerd is on
+(`net_route.route_for`); it covers https, not rtmp, rtsp or udp; an address
+on the pinned server named in full anywhere but an HLS playlist or a
+redirect - a DASH manifest's, a playlist over 2 MB or sent compressed -
+is a tunnel, so it does not play; the recorder's ffmpeg, which takes no
+TLS option for the alias it reads over plain http, checks another https
+host it reaches by such a tunnel only as its own default says (FFmpeg 6
+does not check by default); with a proxy of Nerd's for the player the
+stream goes through that proxy and the guard's bridge, not the route's -
+the pin is not checked there (`nerd.player_route`); and a cast cannot carry
+it - the app asks first (`ui/mw_cast._cast_pin_ok`).
 
 ### A provider on plain http
 
@@ -858,6 +862,23 @@ to the app's bridge (`core/net_bridge.py`):
   converter and ffprobe, the readers of a cast's archive and rewind buffer,
   AirPlay's converter and probe, server mode's HLS copy - reads an alias
   through it (`net_bridge.hand_over`); with no bridge it is not started.
+* **What a playlist names in full.** A program reading an alias makes the
+  TLS connection itself to every https host a playlist names in full - a
+  segment, a key, a variant on a CDN - through a tunnel: the recorder's
+  ffmpeg takes no TLS option for the alias it reads over plain http, and
+  FFmpeg 6 checks no certificate by default. Since 1.7.4 the bridge reads
+  every HLS playlist it hands on through an alias and puts each absolute
+  http(s) address in it, and a redirect's `Location`, in a form it reads
+  itself (`Bridge._host_alias`, `core/hls_rewrite.py`: line by line, no
+  regular expression, at most `PICK_MAX` read, one alias per host and
+  `HOSTS_MAX` hosts a stream): the bridge makes that connection, judged
+  where it lands (`Policy`), with that host's own trust - the pin, the
+  authorities as the player would check them, or unchecked where the
+  player would not check either; to another host than the stream's own
+  only the source's headers that open nothing (`SAFE_HEADERS`). A
+  playlist it cannot rewrite (compressed, too large, a DASH manifest) goes
+  on as it came, read as before. A stream that played only because a
+  segment's certificate went unchecked now fails there.
 * **A playlist a stream answers with.** A channel's address may answer with
   an M3U or PLS list, and mpv expands it and opens its entries itself - over
   rtsp, rtmp, mmsh, srt and whatever else it calls safe for a list from the

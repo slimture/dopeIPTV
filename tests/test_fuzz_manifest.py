@@ -3,13 +3,14 @@ tests/fuzz_util.py): a DASH manifest and an HLS master playlist as a
 provider sends them, mutated as a tree, as text and as bytes - never an
 exception, never more than it came with, an MPD that stays a document, a
 chunked answer read whole or refused (core/net_bridge.dechunk), a
-request's length a number or refused (net_bridge.body_length)."""
+request's length a number or refused (net_bridge.body_length), a playlist's
+absolute addresses rewritten line for line or not at all (hls_rewrite)."""
 from __future__ import annotations
 
 import warnings
 import xml.parsers.expat as expat
 
-from dopeiptv.core import manifest_pick, net_bridge
+from dopeiptv.core import hls_rewrite, manifest_pick, net_bridge
 from dopeiptv.core.hls_cap import Cap
 from tests import fuzz_util as fz
 from tests.test_manifest_pick import MASTER, MPD
@@ -168,3 +169,25 @@ def test_on_demand_takes_linear_time():
         se.hls_variant(text, "https://cdn.example/a/chan.m3u8")
     fz.linear(run, lambda n: "#EXTM3U\n" + "#EXTINF:4,\nseg.ts\n" * n, 500)
     fz.linear(run, lambda n: "#EXTM3U\n" + "#EXT-X-STREAM-INF:BANDWIDTH=1\n" * n, 500)
+
+
+def test_fuzz_hls_rewrite():
+    """The bridge's rewrite of a playlist's absolute addresses: bytes or
+    None, a line for each line, never out of proportion, never another
+    exception (net_bridge.Bridge._hand_on hands on what it cannot read)."""
+    seed = (b"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-KEY:METHOD=AES-128,URI=\"https://k.example/k\"\n"
+            b"#EXTINF:2,\nhttps://cdn.example/a/1.ts?t=1\n#EXTINF:2,\nseg2.ts\n#EXT-X-ENDLIST\n")
+
+    def alias(url):
+        return "http://" + "t" * 48 + ".stream.invalid/x" if len(url) < 4096 else None
+
+    def target(data):
+        out = hls_rewrite.rewrite(data, alias)
+        if out is not None:
+            assert isinstance(out, bytes) and out.count(b"\n") == data.count(b"\n")
+            assert len(out) <= hls_rewrite.OUT_MAX
+        return out
+
+    fz.fuzz("hls-rewrite", target, lambda rng: fz.mutate_bytes(rng, seed, tokens=(
+        "URI=\"", "https://", "http://", "#EXTM3U", "\r\n", "\"", ",", ":", "\xef\xbb\xbf",
+        "HTTPS://", "#EXT-X-MAP:URI=\"")), seeds=(seed,))
