@@ -1633,6 +1633,8 @@
   "nerd_share_addresses": "Direcciones para el otro reproductor",
   "nerd_share_addresses_hint": "Pégalas en el otro reproductor. Llevan el token.",
   "nerd_share_token_own": "Su token es solo suyo: abre la lista, la guía y las emisiones, nunca el control remoto. Una lista guardada en un reproductor antes de esta actualización debe copiarse de nuevo.",
+  "nerd_share_new_address": "Nueva dirección de la lista",
+  "nerd_share_new_address_tip": "Un token nuevo para las direcciones de la lista y la guía: los reproductores con las antiguas dejan de funcionar hasta que se copien de nuevo. El token del control remoto se queda como está.",
   "nerd_share_copy_m3u": "Copiar dirección de la lista",
   "nerd_share_copy_epg": "Copiar dirección de la guía",
   "nerd_card_access": "Quién puede acceder",

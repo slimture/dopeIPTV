@@ -1633,6 +1633,8 @@
   "nerd_share_addresses": "Adrese za drugi plejer",
   "nerd_share_addresses_hint": "Nalepi ih u drugi plejer. Sadrže token.",
   "nerd_share_token_own": "Njihov token je samo njihov: otvara listu, vodič i strimove, nikad daljinski upravljač. Listu koju je plejer sačuvao pre ovog ažuriranja treba ponovo kopirati.",
+  "nerd_share_new_address": "Nova adresa liste",
+  "nerd_share_new_address_tip": "Novi token za adrese liste i vodiča: plejeri sa starim adresama prestaju da rade dok se adrese ponovo ne kopiraju. Token daljinskog upravljača ostaje kakav jeste.",
   "nerd_share_copy_m3u": "Kopiraj adresu plejliste",
   "nerd_share_copy_epg": "Kopiraj adresu vodiča",
   "nerd_card_access": "Ko može da pristupi",

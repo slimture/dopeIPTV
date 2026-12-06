@@ -1633,6 +1633,8 @@
   "nerd_share_addresses": "Adrese za drugi player",
   "nerd_share_addresses_hint": "Zalijepi ih u drugi player. Sadrže token.",
   "nerd_share_token_own": "Njihov token samo je njihov: otvara popis, vodič i streamove, nikad daljinski upravljač. Popis koji je player spremio prije ovog ažuriranja treba ponovno kopirati.",
+  "nerd_share_new_address": "Nova adresa popisa",
+  "nerd_share_new_address_tip": "Novi token za adrese popisa i vodiča: playeri sa starim adresama prestaju raditi dok se adrese ponovno ne kopiraju. Token daljinskog upravljača ostaje kakav jest.",
   "nerd_share_copy_m3u": "Kopiraj adresu playliste",
   "nerd_share_copy_epg": "Kopiraj adresu vodiča",
   "nerd_card_access": "Tko može pristupiti",

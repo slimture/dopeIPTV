@@ -1633,6 +1633,8 @@
   "nerd_share_addresses": "给其他播放器的地址",
   "nerd_share_addresses_hint": "粘贴到其他播放器中。地址里含有令牌。",
   "nerd_share_token_own": "这些地址有自己的令牌：只能打开播放列表、节目指南和直播流，绝不能打开遥控。在此更新之前保存在播放器中的播放列表需要重新复制。",
+  "nerd_share_new_address": "新的播放列表地址",
+  "nerd_share_new_address_tip": "为播放列表和节目指南地址生成新令牌：拿到旧地址的播放器将无法使用，直到重新复制地址。遥控的令牌保持不变。",
   "nerd_share_copy_m3u": "复制播放列表地址",
   "nerd_share_copy_epg": "复制节目单地址",
   "nerd_card_access": "谁能访问",

@@ -1633,6 +1633,8 @@
   "nerd_share_addresses": "Adressen für den anderen Player",
   "nerd_share_addresses_hint": "Füge sie im anderen Player ein. Sie enthalten das Token.",
   "nerd_share_token_own": "Ihr Token gehört nur ihnen: Es öffnet die Playlist, den Programmführer und die Streams, nie die Fernbedienung. Eine Playlist, die ein Player vor diesem Update gespeichert hat, muss neu eingefügt werden.",
+  "nerd_share_new_address": "Neue Playlist-Adresse",
+  "nerd_share_new_address_tip": "Ein neues Token für die Adressen von Playlist und Programmführer: Player mit den alten Adressen funktionieren nicht mehr, bis die Adressen neu eingefügt werden. Das Token der Fernbedienung bleibt, wie es ist.",
   "nerd_share_copy_m3u": "Playlist-Adresse kopieren",
   "nerd_share_copy_epg": "Programmführer-Adresse kopieren",
   "nerd_card_access": "Wer es erreicht",

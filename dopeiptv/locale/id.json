@@ -1633,6 +1633,8 @@
   "nerd_share_addresses": "Alamat untuk pemutar lain",
   "nerd_share_addresses_hint": "Tempelkan di pemutar lain. Alamat ini memuat token.",
   "nerd_share_token_own": "Tokennya milik mereka sendiri: membuka playlist, panduan, dan stream, tidak pernah remote control. Playlist yang disimpan di pemutar sebelum pembaruan ini harus disalin ulang.",
+  "nerd_share_new_address": "Alamat playlist baru",
+  "nerd_share_new_address_tip": "Token baru untuk alamat playlist dan panduan: pemutar yang memakai alamat lama berhenti bekerja sampai alamatnya disalin ulang. Token remote control tetap seperti semula.",
   "nerd_share_copy_m3u": "Salin alamat daftar putar",
   "nerd_share_copy_epg": "Salin alamat panduan",
   "nerd_card_access": "Siapa yang bisa mengakses",

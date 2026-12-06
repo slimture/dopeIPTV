@@ -342,7 +342,8 @@ while Nerd is on, and so are the link rows that lead to them.
 **Remote and automation** (`nerd_serve`)
 - Remote control: `nerd_remote`
 - Share with other players: `nerd_share`; copy the playlist and guide addresses
-  (they carry the shared lists' own token, `nerd_share_token`, made when needed)
+  (they carry the shared lists' own token, `nerd_share_token`, made when needed;
+  New playlist address renews it alone, New token the remote control's alone)
 - Who can reach it: `nerd_remote_lan`, `nerd_remote_port`, `nerd_remote_token`
 - Server for the home (server mode, `services/home_server.py`): `nerd_server`,
   `nerd_server_tuners` (0: the account's limit), `nerd_server_port`,

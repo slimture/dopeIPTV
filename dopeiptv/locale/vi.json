@@ -1633,6 +1633,8 @@
   "nerd_share_addresses": "Địa chỉ cho trình phát khác",
   "nerd_share_addresses_hint": "Dán chúng vào trình phát khác. Chúng chứa token.",
   "nerd_share_token_own": "Mã thông báo của chúng là riêng: mở danh sách phát, lịch phát sóng và luồng, không bao giờ mở điều khiển từ xa. Danh sách phát đã lưu trong trình phát trước bản cập nhật này phải được sao chép lại.",
+  "nerd_share_new_address": "Địa chỉ danh sách phát mới",
+  "nerd_share_new_address_tip": "Mã thông báo mới cho địa chỉ danh sách phát và lịch phát sóng: các trình phát đã nhận địa chỉ cũ sẽ ngừng hoạt động cho đến khi sao chép lại địa chỉ. Mã thông báo của điều khiển từ xa giữ nguyên.",
   "nerd_share_copy_m3u": "Sao chép địa chỉ danh sách phát",
   "nerd_share_copy_epg": "Sao chép địa chỉ lịch phát sóng",
   "nerd_card_access": "Ai có thể truy cập",

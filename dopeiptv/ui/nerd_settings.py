@@ -908,7 +908,9 @@ def _build_serve(ctx: _Ctx) -> _Serve:
           search="server share M3U XMLTV Kodi TiviMate VLC playlist guide")
     copy_m3u = QPushButton(tr("nerd_share_copy_m3u"))
     copy_epg = QPushButton(tr("nerd_share_copy_epg"))
-    c.row(tr("nerd_share_addresses"), _fitted(copy_m3u, copy_epg),
+    new_share = QPushButton(tr("nerd_share_new_address"))
+    new_share.setToolTip(tr("nerd_share_new_address_tip"))
+    c.row(tr("nerd_share_addresses"), _fitted(copy_m3u, copy_epg, new_share),
           tr("nerd_share_addresses_hint") + " " + tr("nerd_share_token_own"),
           search="address URL copy playlist guide")
 
@@ -962,13 +964,15 @@ def _build_serve(ctx: _Ctx) -> _Serve:
     copy_m3u.clicked.connect(lambda _c=False: copy(copy_m3u, address("/playlist.m3u")))
     copy_epg.clicked.connect(lambda _c=False: copy(copy_epg, address("/guide.xml.gz")))
     copy_tok.clicked.connect(lambda _c=False: (ensure_token(), copy(copy_tok, token.text().strip())))
-    def renew() -> None:
-        """New tokens lock out the old: the remote control's, and the shared
-        lists' while sharing is on (the other player's addresses copied
-        again)."""
-        share_token[0] = remote_api.new_token() if share_on.isChecked() else ""
-        token.setText(remote_api.new_token())
-    new_tok.clicked.connect(lambda _c=False: renew())
+    # Each token renewed alone, so renewing one never shuts out the other's
+    # users: New token the remote control's (Home Assistant, scripts), New
+    # playlist address the shared lists' (the TVs, Kodi, VLC).
+    new_tok.clicked.connect(lambda _c=False: token.setText(remote_api.new_token()))
+
+    def renew_share() -> None:
+        share_token[0] = remote_api.new_token()
+        remote_line.changed()
+    new_share.clicked.connect(lambda _c=False: renew_share())
 
     def drop_token() -> None:
         """Nobody gets in without a token: both off; turning one on again

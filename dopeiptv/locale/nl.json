@@ -1633,6 +1633,8 @@
   "nerd_share_addresses": "Adressen voor de andere speler",
   "nerd_share_addresses_hint": "Plak ze in de andere speler. Ze bevatten het token.",
   "nerd_share_token_own": "Hun token is van henzelf: het opent de afspeellijst, de gids en de streams, nooit de afstandsbediening. Een afspeellijst die vóór deze update in een speler is opgeslagen, moet opnieuw worden gekopieerd.",
+  "nerd_share_new_address": "Nieuw afspeellijstadres",
+  "nerd_share_new_address_tip": "Een nieuw token voor de adressen van de afspeellijst en de gids: spelers met de oude werken niet meer tot de adressen opnieuw zijn gekopieerd. Het token van de afstandsbediening blijft zoals het is.",
   "nerd_share_copy_m3u": "Adres afspeellijst kopiëren",
   "nerd_share_copy_epg": "Adres gids kopiëren",
   "nerd_card_access": "Wie erbij kan",

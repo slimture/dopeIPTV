@@ -424,7 +424,9 @@ The remote API's shared playlist likewise carries a token of its own
 the guide and the streams alone, never `/api/` (play any address, try a
 profile's PIN) or the calendar, and the remote API's token opens none of
 the shared lists (`core/remote_api.is_shared`, `authorized`); neither is
-synced or in a backup.
+synced or in a backup, and each is renewed alone - New token the remote
+control's, New playlist address the shared lists' - so shutting out the
+one's users never shuts out the other's.
 
 ## A backup's password
 

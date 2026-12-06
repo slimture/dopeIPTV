@@ -1633,6 +1633,8 @@
   "nerd_share_addresses": "다른 플레이어용 주소",
   "nerd_share_addresses_hint": "다른 플레이어에 붙여 넣으세요. 토큰이 포함되어 있습니다.",
   "nerd_share_token_own": "이 주소의 토큰은 따로 있습니다. 재생목록, 편성표, 스트림만 열고 리모컨은 열지 않습니다. 이 업데이트 전에 플레이어에 저장한 재생목록은 다시 복사해야 합니다.",
+  "nerd_share_new_address": "새 재생목록 주소",
+  "nerd_share_new_address_tip": "재생목록과 편성표 주소의 새 토큰입니다. 이전 주소를 쓰는 플레이어는 주소를 다시 복사할 때까지 작동하지 않습니다. 리모컨 토큰은 그대로입니다.",
   "nerd_share_copy_m3u": "재생목록 주소 복사",
   "nerd_share_copy_epg": "편성표 주소 복사",
   "nerd_card_access": "접근 가능 범위",

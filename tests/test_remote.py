@@ -1013,6 +1013,17 @@ def test_the_page_turns_it_on_tests_it_and_stores_it(tmp_path):
         assert len(shared) >= 30 and shared != token
         commit(lambda k, v: stored.__setitem__(k, v))
         assert stored["nerd_share_token"] == shared
+        # Each token renewed alone: a new playlist address leaves the remote
+        # control's token (Home Assistant, scripts) as it is ...
+        renew_share = next(b for b in serve.findChildren(QPushButton)
+                           if b.text() == tr("nerd_share_new_address"))
+        assert renew_share.toolTip() == tr("nerd_share_new_address_tip")
+        renew_share.click()
+        copy.click()
+        shared2 = QApplication.clipboard().text().split("token=", 1)[1]
+        commit(lambda k, v: stored.__setitem__(k, v))
+        assert shared2 != shared and len(shared2) >= 30
+        assert stored["nerd_share_token"] == shared2 and stored["nerd_remote_token"] == token
         # A new token locks the old one out once tested (as it would once stored).
         new = next(b for b in serve.findChildren(QPushButton) if b.text() == tr("nerd_remote_new_token"))
         new.click()
@@ -1023,6 +1034,12 @@ def test_the_page_turns_it_on_tests_it_and_stores_it(tmp_path):
                 break
         assert win._remote.token != token
         assert ask(free, "GET", "/", token=token)[0] == 401
+        # ... and a new token leaves the playlist's address as it is.
+        copy.click()
+        assert QApplication.clipboard().text().split("token=", 1)[1] == shared2
+        assert win._remote.share_token == shared2
+        commit(lambda k, v: stored.__setitem__(k, v))
+        assert stored["nerd_share_token"] == shared2 and stored["nerd_remote_token"] == win._remote.token
         assert ask(free, "GET", "/", token=win._remote.token)[0] == 200
         # Removed: both off, the port closed, and turning one on makes a new token.
         drop = next(b for b in serve.findChildren(QPushButton) if b.text() == tr("nerd_remote_drop_token"))

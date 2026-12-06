@@ -1633,6 +1633,8 @@
   "nerd_share_addresses": "Adresy dla drugiego odtwarzacza",
   "nerd_share_addresses_hint": "Wklej je w drugim odtwarzaczu. Zawierają token.",
   "nerd_share_token_own": "Ich token jest tylko ich: otwiera playlistę, przewodnik i strumienie, nigdy pilota. Playlistę zapisaną w odtwarzaczu przed tą aktualizacją trzeba skopiować ponownie.",
+  "nerd_share_new_address": "Nowy adres playlisty",
+  "nerd_share_new_address_tip": "Nowy token dla adresów playlisty i przewodnika: odtwarzacze ze starymi przestaną działać, dopóki adresy nie zostaną skopiowane ponownie. Token pilota pozostaje bez zmian.",
   "nerd_share_copy_m3u": "Kopiuj adres playlisty",
   "nerd_share_copy_epg": "Kopiuj adres przewodnika",
   "nerd_card_access": "Kto ma dostęp",
