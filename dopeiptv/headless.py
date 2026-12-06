@@ -279,6 +279,28 @@ def power_off_look(recorder: Any, countdown: Any, clock: Any = None) -> str:
     return step
 
 
+def power_off_asked(recorder: Any) -> Any:
+    """(every second, while no power off is chosen) A window of this
+    computer that closes asked this server to power the computer off when
+    the recordings are done (core/rec_claims.ask_power_off): its Countdown,
+    as if started with --power-off-when-done - None when none asked, or
+    where this computer cannot be powered off from here (the ask is left
+    there: the window sees it not taken and stays open)."""
+    from .core import power_off
+    claims = getattr(recorder, "claims", None)
+    if claims is None or not (power_off.available() and power_off.command()):
+        return None
+    try:
+        if not claims.power_off_asked():
+            return None
+    except Exception as e:
+        log.debug("server: a power off asked not looked at: %s", e)
+        return None
+    log.info("server: the app's window asked - the computer powers off once the recordings "
+             "are done")
+    return power_off.Countdown()
+
+
 def standby_look(recorder: Any, lifetime: Any, clock: Any = None) -> bool:
     """(--standby, every POWER_LOOK_S) Whether the standby server ends now:
     a window runs again and it records nothing itself (core/standby.Lifetime)
@@ -513,8 +535,9 @@ def main(argv: list[str] | None = None) -> int:
         log.info("server: in standby - recording what is scheduled; the tuner on this "
                  "computer alone")
     from .core import power_off
-    countdown = power_off.Countdown() if "--power-off-when-done" in argv else None
-    if countdown is not None:
+    # In a list: a window that closes may ask for it later (power_off_asked).
+    counting = [power_off.Countdown() if "--power-off-when-done" in argv else None]
+    if counting[0] is not None:
         log.info("server: the computer powers off once the recordings are done")
     from .core import standby as standby_mod
     lifetime = standby_mod.Lifetime() if standby_mod.FLAG in argv else None
@@ -539,6 +562,9 @@ def main(argv: list[str] | None = None) -> int:
                 and standby_look(host.recorder, lifetime):
             stop.set()
             return
+        if counting[0] is None and ticks[0] % 4 == 0:
+            counting[0] = power_off_asked(host.recorder)
+        countdown = counting[0]
         if countdown is not None and ticks[0] % look_every == 0:
             if power_off_look(host.recorder, countdown) == "now":
                 why = power_off.run()

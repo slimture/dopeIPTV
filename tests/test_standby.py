@@ -226,6 +226,32 @@ def test_the_server_powers_off_after_its_notice():
     assert headless.power_off_look(None, power_off.Countdown(), lambda: 0) == ""
 
 
+def test_a_server_that_runs_takes_the_power_off_a_closing_window_asks(tmp_path, monkeypatch):
+    """Power off when done, then Close and keep recording with a `dopeiptv
+    --server` running already: the choice was dropped with the window, and
+    the computer stayed on. The server takes it as if started with it."""
+    from dopeiptv.core import rec_claims
+    monkeypatch.setattr(power_off, "command", lambda *a, **k: ["/sbin/poweroff"])
+    monkeypatch.delenv("FLATPAK_ID", raising=False)
+    window = rec_claims.Claims(str(tmp_path / "c"), rec_claims.WINDOW)
+    rec = _FakeServerRecorder(jobs=[{"status": "scheduled", "start": 2 * H, "stop": 3 * H}])
+    rec.claims = rec_claims.Claims(str(tmp_path / "c"), rec_claims.SERVER)
+    assert headless.power_off_asked(rec) is None
+    window.ask_power_off()
+    c = headless.power_off_asked(rec)
+    assert isinstance(c, power_off.Countdown) and not window.power_off_waits()
+    assert headless.power_off_asked(rec) is None, "once"
+    # The recordings listed then, and a window back later drops it, as ever.
+    assert headless.power_off_look(rec, c, lambda: 0) == "" and c.until == 3 * H
+    rec._window_flag = True
+    assert headless.power_off_look(rec, c, lambda: 10) == "dropped"
+    # Where this computer cannot be powered off from here the ask is left:
+    # the window sees it not taken, and stays open.
+    monkeypatch.setattr(power_off, "command", lambda *a, **k: [])
+    window.ask_power_off()
+    assert headless.power_off_asked(rec) is None and window.power_off_waits()
+
+
 def test_the_server_waits_for_what_was_listed_as_it_started():
     rec = _FakeServerRecorder(jobs=[{"status": "scheduled", "start": 2 * H, "stop": 3 * H}])
     c = power_off.Countdown(notice=60)
@@ -397,6 +423,47 @@ def test_a_server_that_runs_takes_it_at_once(app, monkeypatch):
     monkeypatch.setattr(standby, "start", lambda **kw: pytest.fail("nothing started"))
     w._standby_close()
     assert w.closed == 1
+
+
+class _Asks:
+    """The claims as the window's hand-over uses them."""
+
+    def __init__(self, taken: bool):
+        self.taken, self.asked, self.dropped = taken, 0, 0
+
+    def ask_power_off(self):
+        self.asked += 1
+
+    def power_off_waits(self):
+        return self.asked > self.dropped and not self.taken
+
+    def drop_power_off(self):
+        self.dropped += 1
+
+
+def test_the_power_off_goes_to_a_server_that_runs_already(app, monkeypatch, said):
+    monkeypatch.setattr(standby, "start", lambda **kw: pytest.fail("nothing started"))
+    w = _Win()
+    w.server = True
+    w.rec.claims = _Asks(taken=True)
+    w._power_off_set(True)
+    w._standby_close()
+    assert w.closed == 0 and w.rec.claims.asked == 1, "not before the server took it"
+    w._power_off_hand_look()
+    assert w.closed == 1 and not said and w._standby_timer is None
+    # A server that does not take it: the window stays, its choice with it.
+    w = _Win()
+    w.server = True
+    w.rec.claims = _Asks(taken=False)
+    w._power_off_set(True)
+    w._standby_close()
+    w._power_off_hand_look()
+    assert w.closed == 0 and not said, "still its time"
+    w._standby_until = 0.0
+    w._power_off_hand_look()
+    assert w.closed == 0 and len(said) == 1 and w._power_off_on
+    assert w.rec.claims.dropped == 1 and w._standby_timer is None
+    w._power_off_set(False)
 
 
 def test_the_window_closes_once_the_server_is_there(app, monkeypatch):

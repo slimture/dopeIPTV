@@ -23,6 +23,10 @@ until ``KEEP_S`` after its end (``sweep``). A cancel takes the claim and
 finishes it, or, when another holds it, asks that one to stop
 (``ask_stop``: a ``.stop`` file beside it, seen at its next look).
 
+A window that closes with Power off when done chosen asks a server that
+runs to do it (``ask_power_off``: ``power-off.ask``, taken out by the server
+- ``power_off_asked`` - within ``POWER_OFF_FRESH_S`` or nobody's).
+
 Beside the claims: ``window.alive``, locked while a window runs (``hold
 presence``) - the server takes no new job while one does (``present``) -
 and ``server.alive``, locked while a server records: a window that closes
@@ -63,6 +67,11 @@ FOLDER = "recording-claims"
 SUFFIX = ".claim"
 STOP = ".stop"
 PRESENCE = ".alive"
+#: The window asks a server that runs to power the computer off when the
+#: recordings are done (ask_power_off): taken by it within this long, or
+#: nobody's.
+POWER_OFF = "power-off.ask"
+POWER_OFF_FRESH_S = 120.0
 JOBS_LOCK = "jobs.lock"
 JOBS_STAMP = "jobs.stamp"
 #: A claim of another computer not touched for this long is nobody's.
@@ -640,6 +649,53 @@ class Claims:
         with contextlib.suppress(OSError):
             os.remove(path)
         return True
+
+    # -- asking the server to power off when done ----------------------------------------------
+    def ask_power_off(self) -> None:
+        """(the window) Ask the server that runs to power the computer off
+        once the recordings are done, as if started with
+        ``--power-off-when-done`` - it takes the ask out (power_off_waits
+        then says no)."""
+        self.ensure()
+        fd = _open(self._path(POWER_OFF))
+        try:
+            _write(fd, self._content("", HELD, {}))
+        finally:
+            os.close(fd)
+
+    def power_off_waits(self) -> bool:
+        """Whether an ask is still there, not taken."""
+        return os.path.lexists(self._path(POWER_OFF))
+
+    def drop_power_off(self) -> None:
+        with contextlib.suppress(OSError):
+            os.remove(self._path(POWER_OFF))
+
+    def power_off_asked(self) -> bool:
+        """(the server) Whether a window of this computer asked for the
+        power off just now - the ask taken out either way. Read as from
+        outside: this user's own file, no link, a window's of this computer,
+        written within POWER_OFF_FRESH_S (one left by a server that ended
+        before it took it is nobody's)."""
+        path = self._path(POWER_OFF)
+        if not os.path.lexists(path):
+            return False
+        ok = False
+        try:
+            fd = _open(path, create=False)
+            try:
+                c = _read_fd("", fd)
+            finally:
+                os.close(fd)
+            ok = (c.who == WINDOW and c.host == self.host
+                  and abs(self._clock() - c.beat) <= POWER_OFF_FRESH_S)
+        except OSError:
+            ok = False
+        try:
+            os.remove(path)
+        except OSError:
+            return False                # not taken out: never taken twice
+        return ok
 
     # -- the window's presence --------------------------------------------------------------
     def hold_presence(self) -> bool:

@@ -49,6 +49,8 @@ STANDBY_PORT_LOOK_MS = 50
 #: tried again this often, this many times.
 STANDBY_RETRY_MS = 10_000
 STANDBY_RETRIES = 18
+#: How long a server that runs is given to take the power off asked of it.
+POWER_HAND_WAIT_S = 10.0
 
 
 class _StandbyMixin:
@@ -96,6 +98,9 @@ class _StandbyMixin:
             return                      # starting already
         if self._rec_close_server():
             log.info("standby: a server runs already - it records from now on")
+            if self._power_off_on:
+                self._power_off_hand_over()     # the window closes once it took it
+                return
             self._standby_done()
             return
         if offline.on():
@@ -105,6 +110,48 @@ class _StandbyMixin:
         if self._standby_pause_server():
             return                      # its port free first: _standby_launch then
         self._standby_launch()
+
+    # -- the power off handed to a server that runs already -------------------------------
+    def _power_off_hand_over(self) -> None:
+        """Power off when done is chosen and a server runs already: it is
+        asked to do it (core/rec_claims.ask_power_off, taken by it within a
+        second or so). The window closes once it took it; one that does not
+        - an older server, one that cannot power off - leaves the window
+        open, the choice still its own, and says so."""
+        claims = getattr(getattr(self, "rec", None), "claims", None)
+        try:
+            claims.ask_power_off()
+        except Exception as e:
+            log.warning("power off when done: the server not asked: %s", e)
+            self._power_off_not_handed()
+            return
+        self._standby_until = time.monotonic() + POWER_HAND_WAIT_S
+        t = self._standby_timer = QTimer(self)
+        t.setInterval(STANDBY_LOOK_MS)
+        t.timeout.connect(self._power_off_hand_look)
+        t.start()
+
+    def _power_off_hand_look(self) -> None:
+        claims = getattr(getattr(self, "rec", None), "claims", None)
+        try:
+            waits = bool(claims.power_off_waits())
+        except Exception:
+            waits = True
+        if not waits:
+            self._standby_stop_timer()
+            log.info("power off when done: the server took it - the window closes")
+            self._standby_done()
+        elif time.monotonic() >= self._standby_until or not self._rec_close_server():
+            self._standby_stop_timer()
+            try:
+                claims.drop_power_off()
+            except Exception:
+                pass
+            log.warning("power off when done: the server did not take it - the window stays")
+            self._power_off_not_handed()
+
+    def _power_off_not_handed(self) -> None:
+        message_box.warning(self, tr("power_off_title"), tr("power_off_failed"))
 
     def _standby_launch(self) -> None:
         argv = standby.server_argv()

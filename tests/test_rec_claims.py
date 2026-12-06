@@ -281,3 +281,40 @@ def test_finished_claims_are_swept_after_a_while_and_live_ones_never(folder):
     assert window.sweep(later) >= 1
     assert window.read("done") is None
     assert server.mine("live") and window.read("live").live
+
+
+def test_the_window_asks_a_server_that_runs_to_power_off_when_done(folder):
+    """Taken once, by the server; read as from outside - this user's own
+    file, a window's of this computer, written just now."""
+    now = [1000.0]
+    window = rc.Claims(folder, rc.WINDOW, host="pc", clock=lambda: now[0])
+    server = rc.Claims(folder, rc.SERVER, host="pc", clock=lambda: now[0])
+    assert not server.power_off_asked() and not window.power_off_waits()
+    window.ask_power_off()
+    path = os.path.join(folder, rc.POWER_OFF)
+    assert window.power_off_waits() and stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    os.utime(path, (now[0], now[0]))
+    assert server.power_off_asked()
+    assert not window.power_off_waits() and not server.power_off_asked(), "taken once"
+    # One a server that ended never took: nobody's by now, and taken out.
+    window.ask_power_off()
+    os.utime(path, (now[0] - rc.POWER_OFF_FRESH_S - 1, now[0] - rc.POWER_OFF_FRESH_S - 1))
+    assert not server.power_off_asked() and not os.path.lexists(path)
+    # Not a window's, another computer's, damaged, or a link: no.
+    for who, host in ((rc.SERVER, "pc"), (rc.WINDOW, "other")):
+        rc.Claims(folder, who, host=host, clock=lambda: now[0]).ask_power_off()
+        os.utime(path, (now[0], now[0]))
+        assert not server.power_off_asked() and not os.path.lexists(path)
+    Path(path).write_bytes(b"{" * 5000)
+    os.utime(path, (now[0], now[0]))
+    assert not server.power_off_asked()
+    if os.name == "posix":
+        real = Path(folder) / "elsewhere"
+        window.ask_power_off()
+        os.replace(path, real)
+        os.symlink(real, path)
+        assert not server.power_off_asked() and real.exists()
+    # The window takes its ask back when the server did not.
+    window.ask_power_off()
+    window.drop_power_off()
+    assert not window.power_off_waits()
