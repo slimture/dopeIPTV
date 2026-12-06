@@ -3592,5 +3592,10 @@
   "snap_failed": "No se pudo guardar la imagen",
   "snap_private_title": "¿Guardar una imagen durante la visualización privada?",
   "snap_private_body": "Estás viendo en privado. La imagen se guarda en tu carpeta Imágenes y se queda allí cuando termina la visualización privada, sin el título en su nombre.",
-  "snap_private_go": "Guardar de todos modos"
+  "snap_private_go": "Guardar de todos modos",
+  "opt_sound_output": "Salida de sonido",
+  "opt_sound_default": "Predeterminada del sistema",
+  "sound_device_gone": "La salida de sonido que elegiste no está conectada: suena la predeterminada del sistema.",
+  "setting_channel_volume": "Recordar el volumen de cada canal",
+  "setting_channel_volume_hint": "Si bajas o subes un canal poco después de cambiar a él, conserva esa diferencia la próxima vez: un canal más alto que los demás se queda más bajo. Los cambios posteriores, y todo lo que no sea un canal, cambian el volumen de todos los canales. No se guarda nada durante la visualización privada."
 }

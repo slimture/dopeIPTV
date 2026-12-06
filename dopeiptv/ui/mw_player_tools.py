@@ -17,6 +17,10 @@ in a message with Open folder. While what plays is private it is asked
 first, as a recording is, and then named without its title; nothing of the
 title goes to the log.
 
+The sound output (media/sound_output.py): a device chosen that is not
+there now gives way to the system's default - said once, in the picture's
+corner while something plays, else in a note.
+
 Mixed into MainWindow; thin dispatch into self.player.
 """
 from __future__ import annotations
@@ -47,6 +51,7 @@ class _PlayerToolsMixin:
         p.save_picture = self._save_picture
         p.picture_key = lambda: self._tool_key_text("snapshot")
         p.picture_taken.connect(self._picture_taken)
+        p.sound_device_gone.connect(self._sound_device_gone)
 
     def _tool_key_text(self, sid: str) -> str:
         """The key in force for *sid* as this system writes it, for the
@@ -190,3 +195,12 @@ class _PlayerToolsMixin:
             p.show_number_entry(tr("snap_failed"), 3000)
         else:
             self._flash_status(tr("snap_failed"))
+
+    # -- the sound output --------------------------------------------------------------
+
+    def _sound_device_gone(self) -> None:
+        p = getattr(self, "player", None)
+        if p is not None and p.isVisible() and p.current_url:
+            p.show_number_entry(tr("sound_device_gone"), 5000)
+        else:
+            self._flash_status(tr("sound_device_gone"))

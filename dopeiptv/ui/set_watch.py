@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
     QComboBox, QLabel, QListWidget, QListWidgetItem, QPushButton,
 )
 
-from ..core import night_mode, rec_mp4
+from ..core import channel_volume, night_mode, rec_mp4
 from ..core.local_buffer import own_buffer
 from ..core.recording import format_size
 from ..core.workers import dir_size_bytes, run_async
@@ -184,7 +184,7 @@ def build_playback(ctx: SettingsContext) -> None:
 def build_audio(ctx: SettingsContext) -> None:
     """Picture and sound on one page (they were two pages of four and five
     rows, both about how a stream plays): the audio and subtitle languages,
-    night mode for the sound, the subtitles' look, the picture and its
+    night mode for the sound, the volume per channel, the subtitles' look, the picture and its
     decoding."""
     win, audio = ctx.win, ctx.pages["audio"]
     is_on, flag, own, nerd_link = ctx.is_on, ctx.flag, ctx.own, ctx.nerd_link
@@ -212,6 +212,9 @@ def build_audio(ctx: SettingsContext) -> None:
     # the player's menu and its key turn it on too, live.
     night_box = c.toggle(tr("night_mode"), night_mode.enabled(win.settings),
                          tr("night_mode_hint"))
+    # Each channel's own volume, learnt by itself (core/channel_volume.py).
+    chvol_box = c.toggle(tr("setting_channel_volume"), channel_volume.enabled(win.settings),
+                         tr("setting_channel_volume_hint"))
     c.row(tr("setting_subtitles"), sub_box, badge=own())
     subs_on = lambda: sub_box.currentData() != "off"  # noqa: E731
     c.shown_if(c.row(tr("setting_sub_lang"), slang_box,
@@ -312,6 +315,8 @@ def build_audio(ctx: SettingsContext) -> None:
             put(night_mode.KEY, flag(night_box))
         if night_mode.KEY in changed and win.player:
             win.player.set_night_mode(night_box.isChecked())
+        if chvol_box.isChecked() != channel_volume.enabled(win.settings):
+            put(channel_volume.SWITCH, flag(chvol_box))     # on and never set: no setting
         put("sub_mode", sub_box.currentData())
         put("sub_lang", slang_box.currentData())
         put("sub_lang2", slang2_box.currentData())

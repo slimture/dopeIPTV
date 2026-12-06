@@ -3592,5 +3592,10 @@
   "snap_failed": "Nie udało się zapisać obrazu",
   "snap_private_title": "Zapisać obraz podczas oglądania prywatnego?",
   "snap_private_body": "Oglądasz prywatnie. Obraz zostanie zapisany w folderze Obrazy i pozostanie tam po zakończeniu oglądania prywatnego - bez tytułu w nazwie.",
-  "snap_private_go": "Zapisz mimo to"
+  "snap_private_go": "Zapisz mimo to",
+  "opt_sound_output": "Wyjście dźwięku",
+  "opt_sound_default": "Domyślne systemowe",
+  "sound_device_gone": "Wybrane wyjście dźwięku nie jest podłączone - gra domyślne wyjście systemowe.",
+  "setting_channel_volume": "Zapamiętuj głośność każdego kanału",
+  "setting_channel_volume_hint": "Ścisz lub podgłośnij kanał krótko po przełączeniu na niego, a następnym razem zachowa tę różnicę - kanał głośniejszy od innych pozostanie cichszy. Późniejsze zmiany, i wszystko, co nie jest kanałem, zmieniają głośność wszystkich kanałów. Podczas oglądania prywatnego nic nie jest zapamiętywane."
 }

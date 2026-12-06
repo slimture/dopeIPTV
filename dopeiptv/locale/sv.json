@@ -3592,5 +3592,10 @@
   "snap_failed": "Bilden kunde inte sparas",
   "snap_private_title": "Spara en bild i privat läge?",
   "snap_private_body": "Du tittar privat. Bilden sparas i din Bilder-mapp och ligger kvar där när privat läge är slut - utan titeln i namnet.",
-  "snap_private_go": "Spara ändå"
+  "snap_private_go": "Spara ändå",
+  "opt_sound_output": "Ljudutgång",
+  "opt_sound_default": "Systemets standard",
+  "sound_device_gone": "Ljudutgången du valde är inte ansluten - systemets standard spelar i stället.",
+  "setting_channel_volume": "Kom ihåg volymen per kanal",
+  "setting_channel_volume_hint": "Sänk eller höj en kanal strax efter att du bytt till den, så behåller den den skillnaden nästa gång - en kanal som låter högre än de andra förblir lägre. Senare ändringar, och allt som inte är en kanal, ändrar volymen för alla kanaler. Inget sparas i privat läge."
 }

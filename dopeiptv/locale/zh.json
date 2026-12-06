@@ -3592,5 +3592,10 @@
   "snap_failed": "无法保存画面",
   "snap_private_title": "在隐私观看时保存画面？",
   "snap_private_body": "你正在隐私观看。画面会保存到图片文件夹，隐私观看结束后仍会保留——文件名中不含标题。",
-  "snap_private_go": "仍然保存"
+  "snap_private_go": "仍然保存",
+  "opt_sound_output": "声音输出",
+  "opt_sound_default": "系统默认",
+  "sound_device_gone": "你选择的声音输出未连接——改用系统默认输出播放。",
+  "setting_channel_volume": "按频道记住音量",
+  "setting_channel_volume_hint": "切换到某个频道后不久调低或调高音量，下次它会保持这个差值——比其他频道响的频道会保持小一些。之后的调整以及非频道内容的调整，会改变所有频道的音量。隐私观看时不会记住任何内容。"
 }

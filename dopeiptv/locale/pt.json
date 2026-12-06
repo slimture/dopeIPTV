@@ -3592,5 +3592,10 @@
   "snap_failed": "Não foi possível salvar a imagem",
   "snap_private_title": "Salvar uma imagem no modo privado?",
   "snap_private_body": "Você está no modo privado. A imagem é salva na sua pasta Imagens e continua lá depois que o modo privado termina - sem o título no nome.",
-  "snap_private_go": "Salvar mesmo assim"
+  "snap_private_go": "Salvar mesmo assim",
+  "opt_sound_output": "Saída de som",
+  "opt_sound_default": "Padrão do sistema",
+  "sound_device_gone": "A saída de som que você escolheu não está conectada - o padrão do sistema toca no lugar.",
+  "setting_channel_volume": "Lembrar o volume de cada canal",
+  "setting_channel_volume_hint": "Abaixe ou aumente um canal logo depois de mudar para ele, e ele mantém essa diferença na próxima vez - um canal mais alto que os outros continua mais baixo. Mudanças feitas depois, e tudo o que não é canal, mudam o volume de todos os canais. Nada é guardado no modo privado."
 }

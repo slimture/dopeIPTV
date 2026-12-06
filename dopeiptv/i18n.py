@@ -2966,6 +2966,12 @@ _STRINGS: dict[str, dict[str, str]] = {
     "snap_private_title": {"en": "Save a picture while watching privately?"},
     "snap_private_body": {"en": "You are watching privately. The picture is saved in your Pictures folder and stays there after private viewing ends - named without the title."},
     "snap_private_go": {"en": "Save anyway"},
+    # Sound output and the volume per channel (media/sound_output.py)
+    "opt_sound_output": {"en": "Sound output"},
+    "opt_sound_default": {"en": "System default"},
+    "sound_device_gone": {"en": "The sound output you chose isn't connected - the system's default plays instead."},
+    "setting_channel_volume": {"en": "Remember the volume per channel"},
+    "setting_channel_volume_hint": {"en": "Turn a channel down or up soon after switching to it, and it keeps that difference next time - a channel louder than the others stays lower. Later changes, and anything that isn't a channel, change the volume for every channel. Nothing is kept while watching privately."},
     "rec_mp4_setting": {"en": "Save recordings as MP4"},
     "rec_mp4_hint": {"en": "When a recording has ended, it is copied into an MP4 that plays anywhere - nothing is re-encoded - and the .ts is removed. Subtitles and teletext stay only in a .ts; if anything goes wrong, the .ts is kept."},
     "rec_mp4_saving": {"en": "saving as MP4…"},

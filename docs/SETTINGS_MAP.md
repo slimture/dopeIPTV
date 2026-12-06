@@ -39,8 +39,11 @@ has two profiles or more.
 
 **Picture & sound** (`audio`)
 - Audio & subtitles: `audio_lang`, `night_mode` (night mode for the sound;
-  it was on Playback), `sub_mode`, `sub_lang`, `sub_lang2`, `sub_live` (subtitles on live channels too, or films and series alone) (this profile's; the language picks a teletext subtitle page too; the page chosen per channel in the player's menu is `teletext_pages`, no row)
+  it was on Playback), `channel_volume_on` (the volume per channel: each
+  channel's offsets are `channel_volume`, no row; core/channel_volume.py), `sub_mode`, `sub_lang`, `sub_lang2`, `sub_live` (subtitles on live channels too, or films and series alone) (this profile's; the language picks a teletext subtitle page too; the page chosen per channel in the player's menu is `teletext_pages`, no row)
 - How subtitles look: `sub_scale`, `sub_color`, `sub_background`
+- (no row) `audio_device`: the sound output picked in the player's menu
+  (core/sound_output.py; this computer's, never synced or backed up)
 - Decoding (before Video): `hwdec_mode` - Off (the processor), On - safe,
   On - direct; under it what decodes the picture now (the processor, the
   graphics card copying back, or directly, with mpv's name; no row of its

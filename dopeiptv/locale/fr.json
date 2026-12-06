@@ -3592,5 +3592,10 @@
   "snap_failed": "L'image n'a pas pu être enregistrée",
   "snap_private_title": "Enregistrer une image pendant le visionnage privé ?",
   "snap_private_body": "Tu regardes en privé. L'image est enregistrée dans ton dossier Images et y reste une fois le visionnage privé terminé - sans le titre dans son nom.",
-  "snap_private_go": "Enregistrer quand même"
+  "snap_private_go": "Enregistrer quand même",
+  "opt_sound_output": "Sortie audio",
+  "opt_sound_default": "Par défaut du système",
+  "sound_device_gone": "La sortie audio choisie n'est pas branchée - celle par défaut du système joue à la place.",
+  "setting_channel_volume": "Mémoriser le volume de chaque chaîne",
+  "setting_channel_volume_hint": "Baisse ou monte une chaîne peu après l'avoir choisie, et elle garde cet écart la prochaine fois - une chaîne plus forte que les autres reste plus basse. Les changements faits plus tard, et tout ce qui n'est pas une chaîne, changent le volume de toutes les chaînes. Rien n'est gardé pendant le visionnage privé."
 }

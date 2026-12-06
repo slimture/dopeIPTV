@@ -3592,5 +3592,10 @@
   "snap_failed": "Slika nije mogla da se sačuva",
   "snap_private_title": "Sačuvati sliku tokom privatnog gledanja?",
   "snap_private_body": "Gledaš privatno. Slika se čuva u tvojoj fascikli Slike i ostaje tamo i kad se privatno gledanje završi - bez naslova u imenu.",
-  "snap_private_go": "Ipak sačuvaj"
+  "snap_private_go": "Ipak sačuvaj",
+  "opt_sound_output": "Izlaz zvuka",
+  "opt_sound_default": "Podrazumevano u sistemu",
+  "sound_device_gone": "Izlaz zvuka koji si izabrao nije povezan - umesto njega svira podrazumevani izlaz sistema.",
+  "setting_channel_volume": "Zapamti jačinu zvuka za svaki kanal",
+  "setting_channel_volume_hint": "Utišaj ili pojačaj kanal ubrzo pošto pređeš na njega i on sledeći put zadržava tu razliku - kanal glasniji od ostalih ostaje tiši. Kasnije promene, i sve što nije kanal, menjaju jačinu zvuka za sve kanale. Tokom privatnog gledanja ništa se ne pamti."
 }

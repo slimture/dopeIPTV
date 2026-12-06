@@ -3592,5 +3592,10 @@
   "snap_failed": "Picha haikuweza kuhifadhiwa",
   "snap_private_title": "Uhifadhi picha ukiwa unatazama kwa faragha?",
   "snap_private_body": "Unatazama kwa faragha. Picha huhifadhiwa kwenye folda yako ya Picha na hubaki hapo hata kutazama kwa faragha kukiisha - bila kichwa katika jina lake.",
-  "snap_private_go": "Hifadhi hata hivyo"
+  "snap_private_go": "Hifadhi hata hivyo",
+  "opt_sound_output": "Kutoa sauti",
+  "opt_sound_default": "Chaguo-msingi la mfumo",
+  "sound_device_gone": "Kutoa sauti ulikochagua hakujaunganishwa - chaguo-msingi la mfumo linacheza badala yake.",
+  "setting_channel_volume": "Kumbuka sauti ya kila chaneli",
+  "setting_channel_volume_hint": "Punguza au ongeza sauti ya chaneli muda mfupi baada ya kuihamia, na itashika tofauti hiyo wakati ujao - chaneli yenye sauti kubwa kuliko nyingine hubaki chini. Mabadiliko ya baadaye, na chochote kisicho chaneli, hubadilisha sauti ya chaneli zote. Hakuna kinachohifadhiwa unapotazama kwa faragha."
 }

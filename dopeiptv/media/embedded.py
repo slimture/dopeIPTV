@@ -34,6 +34,7 @@ from .rewind_bar import RewindBarMixin, live_button
 from .seek_slider import _SeekSlider, _format_time
 from .sleep_timer import SleepTimerMixin
 from .snapshot import SnapshotMixin
+from .sound_output import SoundOutputMixin
 from .speed import SpeedMixin
 # aspect_name and on_off stay importable from here, as the tests import them.
 from .stats_overlay import StatsOverlayMixin, _StatsLabel, aspect_name, on_off  # noqa: F401
@@ -453,8 +454,8 @@ def end_file_options(m, wait: float = FILE_END_WAIT) -> bool:
 class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                      AudioOnlyMixin, KeyWatchMixin, RewindBarMixin, DvrPlayerMixin,
                      PopoutMirrorMixin, PlayerOverlaysMixin, AudioEffectsMixin,
-                     SleepTimerMixin, SpeedMixin, SnapshotMixin, StatsOverlayMixin, TracksMixin,
-                     QWidget):
+                     SleepTimerMixin, SpeedMixin, SnapshotMixin, SoundOutputMixin, StatsOverlayMixin,
+                     TracksMixin, QWidget):
     """Video pane with libmpv OpenGL rendering, control bar, and fullscreen overlay."""
 
     _info_loaded = pyqtSignal(str)
@@ -525,6 +526,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     # (mpv's thread, or this one) A picture of what plays: its path, and
     # whether it was saved (media/snapshot.py).
     picture_taken = pyqtSignal(str, bool)
+    # The sound output chosen is not here: the system's default plays, and
+    # the window says so - once per device and run (media/sound_output.py).
+    sound_device_gone = pyqtSignal()
 
     OVERLAY_HIDE_MS = 3000
     VIDEO_BOX_HEIGHT = 260
@@ -1022,6 +1026,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             s.blockSignals(True)
             s.setValue(vol)
             s.blockSignals(False)
+        # The general level, and the sound output (media/sound_output.py).
+        self._sound_init(vol)
         self._overlay_text = ""
         self._overlay_timer = QTimer(self)
         self._overlay_timer.setSingleShot(True)
@@ -2206,8 +2212,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             log.debug("sub-files %r failed: %s", for_log(sub_files), e)
 
     def _play_sound(self, m) -> None:
-        """The volume - the real level while muted - mute, the sound output,
-        and not paused."""
+        """The volume - a channel's own level where it has one, the real
+        level while muted - mute, the sound output, and not paused."""
+        self._volume_for_stream()
         try:
             # While muted the slider reads 0. Sending that as the volume
             # would leave the stream silent even after unmuting, since mute
@@ -2220,6 +2227,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             m["mute"] = self._muted
         except Exception:
             pass
+        self._sync_device(m)
         self._quiet_output(m, reload=False)
         self._sync_pause_label(False)
         try:
@@ -2561,7 +2569,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     def populate_options_menu(self, menu, extras: bool = True) -> None:
         """Fill *menu* with the full playback options, in groups by what they
         are about with a line between them: the sound (its track, delay,
-        night mode, equaliser, visualiser), subtitles and text (teletext),
+        output, night mode, equaliser, visualiser), subtitles and text (teletext),
         the picture (aspect, video, a picture of it saved), watching it
         elsewhere (the window's: cast, multiview, Watch together), how it
         plays on (its speed where one is offered, the sleep timer), the
@@ -2593,6 +2601,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             act.triggered.connect(
                 lambda _c, v=val: (self._set_mpv("audio-delay", v),
                                    self._remember_delay(v)))
+        # Where it goes: the system's default or a device of its own.
+        self.fill_sound_outputs(menu)
 
         # Night mode: loud and quiet evened out, on the fly. The key the
         # window gives it, after a tab, is only shown.
@@ -2989,6 +2999,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     # -- volume ----------------------------------------------------------------
 
     def _set_volume(self, value: int) -> None:
+        # The level a stream starts at, shown (media/sound_output.py): not
+        # the person's change.
+        if getattr(self, "_vol_applying", False):
+            return
         # Dragging the slider up while muted implicitly unmutes, so the slider
         # never lies about what you'll hear.
         if value > 0 and getattr(self, "_muted", False):
@@ -3007,8 +3021,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 s.blockSignals(True)
                 s.setValue(value)
                 s.blockSignals(False)
-        if self._settings is not None:
-            self._settings.setValue("volume", int(value))
+        # The general level, or the channel's own offset from it.
+        self._volume_kept(int(value))
 
     def refresh_icons(self) -> None:
         """(Re)draw every control-button icon in the current theme's text
@@ -3192,6 +3206,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.live_badge.hide()
         self.speed_badge.hide()
         self._speed_key = None          # the next play() starts at normal speed
+        self._vol_chan = None           # a change now is the general level's
         self.ts_timeline.hide()
         self._sync_pause_label(True)
         self._mac_show_cursor()

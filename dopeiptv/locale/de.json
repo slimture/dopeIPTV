@@ -3592,5 +3592,10 @@
   "snap_failed": "Das Bild konnte nicht gespeichert werden",
   "snap_private_title": "Bild beim privaten Ansehen speichern?",
   "snap_private_body": "Du siehst privat. Das Bild wird in deinem Bilder-Ordner gespeichert und bleibt dort, auch wenn privates Ansehen endet - ohne den Titel im Namen.",
-  "snap_private_go": "Trotzdem speichern"
+  "snap_private_go": "Trotzdem speichern",
+  "opt_sound_output": "Tonausgabe",
+  "opt_sound_default": "Systemstandard",
+  "sound_device_gone": "Die gewählte Tonausgabe ist nicht angeschlossen - stattdessen spielt die Systemstandardausgabe.",
+  "setting_channel_volume": "Lautstärke pro Sender merken",
+  "setting_channel_volume_hint": "Stellst du einen Sender kurz nach dem Umschalten leiser oder lauter, behält er diesen Unterschied beim nächsten Mal - ein Sender, der lauter ist als die anderen, bleibt leiser. Spätere Änderungen und alles, was kein Sender ist, ändern die Lautstärke für alle Sender. Beim privaten Ansehen wird nichts behalten."
 }

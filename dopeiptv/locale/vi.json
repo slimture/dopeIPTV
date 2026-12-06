@@ -3592,5 +3592,10 @@
   "snap_failed": "Không lưu được ảnh",
   "snap_private_title": "Lưu ảnh khi đang xem riêng tư?",
   "snap_private_body": "Bạn đang xem riêng tư. Ảnh được lưu trong thư mục Ảnh và vẫn ở đó sau khi xem riêng tư kết thúc - tên tệp không có tiêu đề.",
-  "snap_private_go": "Vẫn lưu"
+  "snap_private_go": "Vẫn lưu",
+  "opt_sound_output": "Đầu ra âm thanh",
+  "opt_sound_default": "Mặc định của hệ thống",
+  "sound_device_gone": "Đầu ra âm thanh bạn chọn chưa được kết nối - đang phát qua mặc định của hệ thống.",
+  "setting_channel_volume": "Nhớ âm lượng cho từng kênh",
+  "setting_channel_volume_hint": "Giảm hoặc tăng âm lượng một kênh ngay sau khi chuyển sang, lần sau kênh đó sẽ giữ mức chênh lệch này - kênh to hơn các kênh khác sẽ luôn nhỏ hơn. Các thay đổi sau đó, và mọi thứ không phải kênh, sẽ đổi âm lượng cho tất cả các kênh. Không lưu gì khi xem riêng tư."
 }

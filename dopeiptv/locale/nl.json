@@ -3592,5 +3592,10 @@
   "snap_failed": "De afbeelding kon niet worden opgeslagen",
   "snap_private_title": "Afbeelding opslaan tijdens privé kijken?",
   "snap_private_body": "Je kijkt privé. De afbeelding wordt opgeslagen in je map Afbeeldingen en blijft daar als privé kijken voorbij is - zonder de titel in de naam.",
-  "snap_private_go": "Toch opslaan"
+  "snap_private_go": "Toch opslaan",
+  "opt_sound_output": "Geluidsuitvoer",
+  "opt_sound_default": "Systeemstandaard",
+  "sound_device_gone": "De gekozen geluidsuitvoer is niet aangesloten - de systeemstandaard speelt in plaats daarvan.",
+  "setting_channel_volume": "Volume per zender onthouden",
+  "setting_channel_volume_hint": "Zet je een zender kort na het overschakelen zachter of harder, dan houdt hij dat verschil de volgende keer - een zender die harder is dan de rest blijft zachter. Latere wijzigingen, en alles wat geen zender is, veranderen het volume van alle zenders. Tijdens privé kijken wordt niets bewaard."
 }

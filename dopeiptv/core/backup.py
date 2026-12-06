@@ -147,6 +147,9 @@ _LEFT_OUT = frozenset({
     # The PIN's wrong guesses and how long they lock it (core/pins.Tries):
     # an older file put back would give the guesses back.
     "pin_tries",
+    # The sound output chosen in the player: this computer's own devices
+    # (core/sound_output.py).
+    "audio_device",
 })
 # update_*: the update channel and what its check last found; ts_*: what a
 # source's timeshift probe learned; "_": the files' own markers;

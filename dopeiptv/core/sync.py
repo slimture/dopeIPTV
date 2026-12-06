@@ -435,6 +435,8 @@ SETTINGS_DENY = frozenset({
     # so neither does the order of it - nor the favourites' folders' order,
     # as the favourites do not.
     "watch_later_order", "mitt_folder_order",
+    # The sound output chosen: another computer has other devices.
+    "audio_device",
 })
 # Simkl's sign-in like Trakt's; a Kodi's login, and Discord's status, are
 # this computer's.

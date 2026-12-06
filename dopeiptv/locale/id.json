@@ -3592,5 +3592,10 @@
   "snap_failed": "Gambar tidak dapat disimpan",
   "snap_private_title": "Simpan gambar saat tontonan pribadi?",
   "snap_private_body": "Kamu sedang menonton secara pribadi. Gambar disimpan di folder Gambar dan tetap ada setelah tontonan pribadi berakhir - tanpa judul di namanya.",
-  "snap_private_go": "Tetap simpan"
+  "snap_private_go": "Tetap simpan",
+  "opt_sound_output": "Keluaran suara",
+  "opt_sound_default": "Bawaan sistem",
+  "sound_device_gone": "Keluaran suara yang kamu pilih tidak tersambung - bawaan sistem diputar sebagai gantinya.",
+  "setting_channel_volume": "Ingat volume tiap saluran",
+  "setting_channel_volume_hint": "Kecilkan atau besarkan suara saluran tak lama setelah pindah ke sana, dan saluran itu menyimpan selisihnya untuk lain kali - saluran yang lebih keras dari yang lain tetap lebih pelan. Perubahan setelahnya, dan apa pun yang bukan saluran, mengubah volume semua saluran. Tidak ada yang disimpan saat tontonan pribadi."
 }

@@ -3592,5 +3592,10 @@
   "snap_failed": "Impossibile salvare l'immagine",
   "snap_private_title": "Salvare un'immagine durante la visione privata?",
   "snap_private_body": "Stai guardando in privato. L'immagine viene salvata nella cartella Immagini e resta lì anche quando la visione privata finisce - senza il titolo nel nome.",
-  "snap_private_go": "Salva comunque"
+  "snap_private_go": "Salva comunque",
+  "opt_sound_output": "Uscita audio",
+  "opt_sound_default": "Predefinita di sistema",
+  "sound_device_gone": "L'uscita audio scelta non è collegata: suona quella predefinita di sistema.",
+  "setting_channel_volume": "Ricorda il volume di ogni canale",
+  "setting_channel_volume_hint": "Abbassa o alza un canale poco dopo esserci passato e la volta successiva mantiene quella differenza: un canale più forte degli altri resta più basso. Le modifiche successive, e tutto ciò che non è un canale, cambiano il volume di tutti i canali. Durante la visione privata non si conserva nulla."
 }
