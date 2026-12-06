@@ -157,6 +157,20 @@ CODE: dict[str, list[dict]] = {
          "names": ["_new_key", "_new_certificate", "pin_of", "server_context"]},
         {"id": "gate", "repo": "app", "path": "dopeiptv/services/server_api.py",
          "names": ["bearer", "_Listener.verify_request", "_Handler._route", "_Handler._device"]},
+        # The server's page with no secret in its address: a browser asks,
+        # shows a code, and only the one the person allows gets a session -
+        # kept per port in the tab, sent in a header, never a cookie.
+        {"id": "page", "repo": "app", "path": "dopeiptv/services/home_server.py",
+         "names": ["ASK_S", "ASKS_MAX", "GRANT_S", "CODE_ALPHABET", "CODE_LEN", "SESSION_S",
+                   "SESSIONS_MAX", "SESSION_HEADER", "REQUEST_HEADER", "new_code", "PageKeys.ask",
+                   "PageKeys.decide", "PageKeys.wait", "PageKeys.session_ok", "without_folders"],
+         "with": [{"repo": "app", "path": "dopeiptv/services/home_server.py",
+                   "from": r"^        def _same_site\(self\)",
+                   "to": r'^                self\._json\(200, \{"state": "allowed", "session": got\}\)'},
+                  {"repo": "app", "path": "dopeiptv/core/server_page.py",
+                   "from": r"^// The session the person allowed this browser", "to": r"^let session = token"},
+                  {"repo": "app", "path": "dopeiptv/core/server_page.py",
+                   "from": r"^async function api\(path, body\)", "to": r'^  else if \(session\) opts\.headers'}]},
     ],
     "together": [
         {"id": "key", "repo": "app", "path": "dopeiptv/core/together.py",
@@ -288,7 +302,14 @@ TESTS: dict[str, list[tuple[str, str]]] = {
         "test_a_foreign_host_and_a_web_page_are_refused",
         "test_a_kids_device_takes_its_kids_profile_s_allowed_list",
         "test_only_an_admin_device_sees_what_others_watch_and_a_private_one_by_nobody",
-        "test_the_page_shows_a_code_only_on_this_computer")],
+        "test_the_page_shows_a_code_only_on_this_computer",
+        "test_the_page_opens_with_no_secret_and_a_browser_is_allowed_by_its_code",
+        "test_a_denied_or_run_out_browser_is_gone",
+        "test_the_window_asks_allow_or_deny_deny_the_default",
+        "test_the_session_is_kept_per_port_never_a_cookie",
+        "test_a_browser_on_the_network_is_not_told_where_the_app_is_kept")]
+    + [("tests/test_server_page_ask.py", n) for n in (
+        "test_only_the_first_local_browser_after_the_press_is_asked_about_at_once",)],
     "together": [("tests/test_together.py", n) for n in (
         "test_an_unsigned_message_never_speaks_for_anyone",
         "test_an_old_frame_handed_again_after_a_rejoin_is_ignored",
