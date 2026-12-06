@@ -472,8 +472,10 @@ def test_plex_pin_flow_and_servers(fake, monkeypatch):
     assert plex.account_name("plex-account-token") == "anna"
     found = plex.servers("plex-account-token")
     assert [x["name"] for x in found] == ["Den", "Shared"]
+    # Never a plain http:// twin of the home's https address (the token in
+    # the clear to whoever answers there).
     assert found[0]["token"] == "den-tok" and found[0]["connections"] == [
-        "https://192-168-1-5.x.plex.direct:32400", "http://192.168.1.5:32400",
+        "https://192-168-1-5.x.plex.direct:32400",
         "https://9-9-9-9.x.plex.direct:32400", "https://relay.plex.direct:8443"]
     assert s.hits("GET", "/api/v2/resources")[0][4]["x-plex-token"] == "plex-account-token"
 
@@ -484,6 +486,75 @@ def test_plex_pick_connection_keeps_the_first_that_answers(fake):
     dead = "http://127.0.0.1:9"
     assert plex.pick_connection([dead, other.base, good.base], "m1", timeout=1.0) == good.base
     assert plex.pick_connection([dead], "m1", timeout=0.5) == ""
+    # The identity probe tells nothing of this install: no client id, no token.
+    sent = good.hits("GET", "/identity")[0][4]
+    assert "x-plex-client-identifier" not in sent and "x-plex-token" not in sent
+
+
+def test_plex_never_falls_back_to_a_plain_http_twin(fake):
+    """An https address of the home network was also tried over plain http,
+    proven only by the public machine id: whoever answered there - another
+    device on the network, a café's router where the stored list still
+    names it - got the token in the clear. No twin is made, and one an
+    older release kept is never asked again: the source moves to https."""
+    impostor = fake({("GET", "/identity"): {"MediaContainer": {"machineIdentifier": "m1"}},
+                     ("GET", "/"): {"MediaContainer": {"machineIdentifier": "m1"}}})
+    port = int(impostor.base.rsplit(":", 1)[1])
+    res = {"connections": [{"uri": "https://127.0.0.1:9", "local": True, "protocol": "https",
+                            "address": "127.0.0.1", "port": port}]}
+    order = plex._connection_order(res)
+    assert order == ["https://127.0.0.1:9"]
+    assert plex.pick_connection(order, "m1", timeout=0.5) == ""
+    # A list an older release stored, its twin in it, and a source kept on it.
+    twin = f"http://127.0.0.1:{port}"
+    plexdirect = f"https://127-0-0-1.abc.plex.direct:{port}"
+    c = plex.PlexClient(twin, "PLEX-TOKEN", "m1", options={"connections": f"{plexdirect} {twin}"})
+    assert c.connections == [plexdirect] and c.server == plexdirect
+    c2 = plex.PlexClient("https://127.0.0.1:9", "PLEX-TOKEN", "m1",
+                         options={"connections": f"https://127.0.0.1:{port} {twin}"})
+    with pytest.raises(OSError):         # requests' errors are OSErrors
+        c2._probe()
+    assert not [h for h in impostor.calls if h[4].get("x-plex-token")]
+    # A server's own plain address plex.tv lists (secure connections off) stays.
+    assert plex._twins(["http://192.168.1.5:32400", "https://9-9-9-9.x.plex.direct:32400"]) == set()
+    assert plex._twins(["http://192.168.1.5:32400", "https://192-168-1-5.x.plex.direct:32400"]) == \
+        {"http://192.168.1.5:32400"}
+
+
+def test_a_plex_direct_name_connects_to_the_address_it_spells():
+    """A router that drops DNS answers naming a home address took the
+    plex.direct name away; a Plex source's route connects it to the address
+    it spells, no lookup, over https with the name's certificate."""
+    from dopeiptv.core import net_route
+    spell = net_route.plex_direct_address
+    assert spell("192-168-1-20.0123abcd.plex.direct") == "192.168.1.20"
+    assert spell("192-168-1-20.0123abcd.plex.direct.") == "192.168.1.20"
+    assert spell("2001-db8--5.0123abcd.plex.direct") == "2001:db8::5"
+    for odd in ("192-168-1-20.plex.direct", "relay.plex.direct", "192-168-1-256.h.plex.direct",
+                "192-168-1-20.h.plex.direct.evil.example", "1-2-3.h.plex.direct", "x--y.h.plex.direct",
+                "192-168-1-20.h.example.com", "", "0300-0250-1-20.h.plex.direct"):
+        assert spell(odd) is None, odd
+    on = net_route.Route(plex_direct=True)
+    assert on.active and on.changes("192-168-1-20.h.plex.direct", 32400)
+    assert on.bridges("https", "192-168-1-20.h.plex.direct", 32400)
+    assert not on.changes("example.com", 443) and not on.bridges("https", "example.com", 443)
+    assert not net_route.INACTIVE.changes("192-168-1-20.h.plex.direct", 32400)
+    from tests.test_nerd import S
+    from dopeiptv.core import nerd
+    off = nerd.Nerd(S())
+    assert net_route.route_for({"_kind": "plex"}, off).plex_direct
+    assert not net_route.route_for({"_kind": "jellyfin"}, off).active
+    import socket
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    try:
+        port = srv.getsockname()[1]
+        sock = net_route.open_connection(on, "127-0-0-1.h.plex.direct", port, 2.0)
+        assert sock.getpeername()[:2] == ("127.0.0.1", port)
+        sock.close()
+    finally:
+        srv.close()
 
 
 # -- Plex: the catalogue ----------------------------------------------------------
@@ -775,3 +846,22 @@ def test_tokens_stay_out_of_logs_and_go_where_passwords_go():
     assert other.items[0]["token"] == "plex-tok-9" and other.items[0]["options"] == {"server_id": "m1"}
     # The install's own id never travels to another computer.
     assert not sync.syncable("media_device_id")
+
+
+def test_a_plex_stream_on_a_plex_direct_name_plays_through_the_bridge_nerd_or_not():
+    """The player looks names up itself: where a router drops the
+    plex.direct answer it plays through the bridge, which connects the
+    name to the address it spells - never a plain http twin. Another
+    source at home goes as it always did."""
+    from tests.test_nerd import S
+    from dopeiptv.core import nerd
+    off = nerd.Nerd(S())
+    url = "https://192-168-1-5.h.plex.direct:32400/library/parts/1/f.mkv"
+    proxy, pinned = off.player_route({"_kind": "plex", "_server": url.rsplit("/library", 1)[0]}, url)
+    assert proxy.startswith("http://") and "127.0.0.1" in proxy and not pinned
+    from dopeiptv.core import net_bridge
+    routes = [key[0] for key, b in list(net_bridge._bridges.items()) if b.address == proxy]
+    assert routes and all(r.plex_direct for r in routes), "the bridge that spells the name"
+    assert off.player_route({"_kind": "jellyfin", "_server": "http://192.168.1.5:8096"},
+                            "http://192.168.1.5:8096/Videos/1/stream") == ("", False)
+

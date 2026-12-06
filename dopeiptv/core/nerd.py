@@ -582,8 +582,10 @@ class Nerd:
         # reach it.
         px = (self.proxy(source, url)
               if self.flag("nerd_proxy_player", True) and not _is_loopback(target) else "")
-        if not px and self.on:
-            # The source's own DNS, IP version or pinned certificate: the
+        if not px and (self.on or str((source or {}).get("_kind") or "") == "plex"):
+            # The source's own DNS, IP version or pinned certificate - or a
+            # Plex server's plex.direct name, which its route connects to
+            # the address it spells, Nerd or not (core/net_route.py): the
             # player through the route's bridge - never where a proxy takes
             # the stream, whose DNS that is. It guards as player_proxy's.
             routed = net_bridge.address_for(source, target, self)

@@ -159,7 +159,19 @@ requests they send it.
   make for itself.
 - A Jellyfin or Emby server found on the network is sent the name and
   password typed into its sign-in (once, never kept,
-  `ui/media_signin.py`): a fake one gets them. Plex signs in at plex.tv.
+  `ui/media_signin.py`): a fake one gets them. Plex signs in at plex.tv,
+  and a Plex server is reached at the addresses plex.tv lists for it -
+  never a plain http twin of an https one (an older release's, proven only
+  by the public machine id, sent the token in the clear to whoever
+  answered there; one kept from it is dropped and the source moved to
+  https: `providers/plex._twins`). A router that drops DNS answers naming
+  a home address does not need it: a Plex source's route connects a
+  plex.direct name to the address the name spells, no lookup, over https
+  with its certificate checked (`core/net_route.plex_direct_address`), the
+  player through the bridge for it, Nerd or not (`nerd.player_route`). The
+  probe of a server's identity sends nothing that tells this install apart.
+  A server plex.tv lists only over plain http (its secure connections off)
+  is still asked so: that is its owner's setting.
 - The app's servers speak plain http: [below](#the-home-networks-servers-speak-plain-http).
 - Server mode's tuner endpoints take no token: [below](#the-tuner-endpoints-of-server-mode-take-no-token).
 - "Home" is any private address: [below](#home-means-any-private-address).

@@ -64,12 +64,21 @@ def plex_headers(token: str = "") -> dict[str, str]:
     return out
 
 
-def _session(token: str = "", server: str = "") -> Any:
+def _session(token: str = "", server: str = "", bare: bool = False) -> Any:
+    """A session for plex.tv or a server: the app's headers (*bare*: the
+    user agent alone - nothing that tells this install apart), Nerd's, and
+    a Plex source's route - a plex.direct name connects to the address it
+    spells, no lookup a router could drop (core/net_route.py)."""
     s = requests.Session()
     s.headers["User-Agent"] = USER_AGENT
-    s.headers.update(plex_headers(token))
-    from ..core import nerd
-    nerd.current().apply_session(s, {"_kind": "plex", "_server": server})
+    if bare:
+        s.headers["Accept"] = "application/json"
+    else:
+        s.headers.update(plex_headers(token))
+    from ..core import nerd, net_adapter, net_route
+    source = {"_kind": "plex", "_server": server}
+    nerd.current().apply_session(s, source)
+    net_adapter.mount(s, net_route.route_for(source))
     return s
 
 
@@ -132,9 +141,12 @@ def account_name(token: str) -> str:
 
 
 def _connection_order(res: dict) -> list[str]:
-    """A server's addresses, best first: the home network (its plain
-    http:// too, for a network that blocks plex.direct names), then from
-    outside, Plex's relay last; IPv6 after IPv4 in each."""
+    """A server's addresses as plex.tv lists them, best first: the home
+    network, then from outside, Plex's relay last; IPv6 after IPv4 in each.
+    Never a plain http:// twin of an https one: a network that blocks
+    plex.direct names reaches it over https all the same (a Plex source's
+    route connects such a name to the address it spells), and the twin
+    sent the token in the clear to whoever answered there."""
     groups: list[list[tuple[bool, str]]] = [[], [], []]
     for c in rows_of(res.get("connections")):
         if not c.get("uri"):
@@ -143,9 +155,6 @@ def _connection_order(res: dict) -> list[str]:
         v6 = bool(c.get("IPv6"))
         rank = 2 if c.get("relay") else 0 if c.get("local") else 1
         groups[rank].append((v6, uri))
-        addr, port = str(c.get("address") or ""), to_int(c.get("port")) or DEFAULT_PORT
-        if rank == 0 and not v6 and addr and str(c.get("protocol") or "") == "https":
-            groups[rank].append((v6, f"http://{addr}:{port}"))
     out: list[str] = []
     for group in groups:
         for _v6, uri in sorted(group, key=lambda x: x[0]):
@@ -176,10 +185,36 @@ def servers(token: str) -> list[dict]:
     return out
 
 
+def _twins(connections: list[str]) -> set[str]:
+    """The plain http:// twins an older release added for an https address
+    of the home network (http://<address>:<port> beside https on the same
+    address and port, or its plex.direct name): never taken again."""
+    from ..core.net_route import plex_direct_address
+    secure: set[tuple[str, int]] = set()
+    for c in connections:
+        try:
+            u = urlsplit(c)
+            if u.scheme == "https" and u.hostname:
+                secure.add((plex_direct_address(u.hostname) or u.hostname, u.port or 443))
+        except ValueError:
+            continue
+    out = set()
+    for c in connections:
+        try:
+            u = urlsplit(c)
+            if u.scheme == "http" and u.hostname and (u.hostname, u.port or 80) in secure:
+                out.add(c)
+        except ValueError:
+            out.add(c)
+    return out
+
+
 def identity(uri: str, timeout: float = 4.0) -> str:
-    """The machine identifier of the server at *uri*, "" when none answers."""
+    """The machine identifier of the server at *uri*, "" when none answers.
+    Asked with the user agent alone: not this install's client identifier,
+    which over plain http every network it is asked on would read."""
     try:
-        with _session(server=uri) as s:
+        with _session(server=uri, bare=True) as s:
             r = s.get(uri.rstrip("/") + "/identity", timeout=(timeout, timeout))
         if not r.ok:
             return ""
@@ -263,7 +298,21 @@ class PlexClient(MediaServerClient):
         super().__init__(normalize_server(server, DEFAULT_PORT), token, server_id, account, options)
         self.server_id = (server_id or "").strip()
         self.session.headers.update(plex_headers(self.token))
-        self.connections = [c for c in str(self.opt("connections", "") or "").split() if c]
+        listed = [c for c in str(self.opt("connections", "") or "").split() if c]
+        twins = _twins(listed + [self.server])
+        self.connections = [c for c in listed if c not in twins]
+        if self.server in twins or self.server.rstrip("/") in {t.rstrip("/") for t in twins}:
+            # A source an older release kept on such a twin: the same
+            # server over https, its address as plex.tv lists it.
+            from ..core.net_route import plex_direct_address
+            here = urlsplit(self.server)
+            for c in self.connections:
+                u = urlsplit(c)
+                if u.scheme == "https" and u.port == here.port and \
+                        (plex_direct_address(u.hostname or "") or u.hostname) == here.hostname:
+                    log.info("plex: the server is asked over https now, not plain http")
+                    self.server = c.rstrip("/")
+                    break
 
     # -- requests ---------------------------------------------------------------
 

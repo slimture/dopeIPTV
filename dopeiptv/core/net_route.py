@@ -11,6 +11,13 @@ connections are made exactly as before. A connection through a proxy is
 the proxy's to make - its DNS, its IP version - so a route only changes the
 ones that are not. Names only a home network knows (nerd.is_home_host) are
 always the system's to look up: no public DNS knows "nas.local".
+
+A Plex source's route, Nerd or not, connects a plex.direct name to the
+address the name itself spells (``plex_direct``, ``plex_direct_address``:
+``192-168-1-20.<hash>.plex.direct`` -> 192.168.1.20, which is all Plex's
+own DNS answers for it), with no lookup - so a network whose router drops
+DNS answers that name a home address still reaches the server over https,
+the name and its certificate checked as ever; never a plain http twin.
 """
 
 from __future__ import annotations
@@ -39,6 +46,8 @@ class Route:
     family: str = ""                    # the source's own IP version
     default_family: str = "auto"        # the Nerd page's, for own DNS
     pins: tuple[tuple[str, int, str], ...] = ()
+    #: A plex.direct name connects to the address it spells (a Plex source's).
+    plex_direct: bool = False
 
     @property
     def resolves(self) -> bool:
@@ -47,7 +56,12 @@ class Route:
 
     @property
     def active(self) -> bool:
-        return self.resolves or bool(self.pins)
+        return self.resolves or bool(self.pins) or self.plex_direct
+
+    def spelled(self, host: str) -> str | None:
+        """The address *host* spells when this route takes it so (a
+        plex.direct name on a Plex source's route), else None."""
+        return plex_direct_address(host) if self.plex_direct else None
 
     def pin(self, host: str, port: int | None) -> str | None:
         h = (host or "").strip("[]").lower()
@@ -80,6 +94,8 @@ class Route:
         h = (host or "").strip("[]").lower()
         if scheme == "https" and self.pin(h, port):
             return True
+        if self.spelled(h):
+            return True
         if not self.resolves or not h or is_ip(h) or h == "localhost":
             return False
         return bool(self.family) or self.own_dns_for(h)
@@ -93,6 +109,8 @@ class Route:
         h = (host or "").strip("[]").lower()
         if scheme == "https" and self.pin(h, port):
             return True
+        if self.spelled(h):
+            return True
         if not self.resolves or not h or h == "localhost" or (is_ip(h) and ipaddress.ip_address(
                 h.split("%", 1)[0]).is_loopback):
             return False
@@ -103,6 +121,30 @@ class Route:
 
 
 INACTIVE = Route()
+
+#: Plex's names for a server's own connections: its address, its hash.
+PLEX_DIRECT = ".plex.direct"
+
+
+def plex_direct_address(host: str) -> str | None:
+    """The address a plex.direct name spells - ``a-b-c-d.<hash>.plex.direct``
+    (IPv4), the same with an IPv6 address's colons as dashes - or None."""
+    h = (host or "").strip("[]").lower().rstrip(".")
+    if not h.endswith(PLEX_DIRECT) or h.count(".") < 3:
+        return None
+    label = h.split(".", 1)[0]
+    parts = label.split("-")
+    if len(parts) == 4 and all(p.isdigit() and 0 < len(p) <= 3 for p in parts):
+        try:
+            return str(ipaddress.IPv4Address(".".join(str(int(p)) for p in parts)))
+        except ValueError:
+            return None
+    if label.count("-") < 2:
+        return None
+    try:
+        return str(ipaddress.IPv6Address(label.replace("-", ":")))
+    except ValueError:
+        return None
 
 
 def is_ip(host: str) -> bool:
@@ -136,6 +178,8 @@ def route_for(source: dict | None, n: Any = None) -> Route:
         return memo[2]
     if not n.on:
         route = INACTIVE
+        if str((source or {}).get("_kind") or "") == "plex":
+            route = replace(route, plex_direct=True)
     else:
         src = source or {}
         choice, url = dns_choice(src, n)
@@ -150,7 +194,8 @@ def route_for(source: dict | None, n: Any = None) -> Route:
                       fallback=n.flag("nerd_dns_fallback"),
                       family=fam if fam in FAMILIES else "",
                       default_family=n.get("nerd_ip_family", "auto") or "auto",
-                      pins=(pin,) if pin else ())
+                      pins=(pin,) if pin else (),
+                      plex_direct=str(src.get("_kind") or "") == "plex")
     _memo = (n, source, route)
     return route
 
@@ -211,6 +256,11 @@ def open_connection(route: Route | None, host: str, port: int, timeout: Any = No
     by its DNS, over its IP version, each address in turn. Without a route
     (or one that changes nothing for this host): as the system does it."""
     h = (host or "").strip("[]")
+    spelled = route.spelled(h) if route is not None else None
+    if spelled:
+        # Its own address, written in its name: no lookup to be dropped.
+        family: int = socket.AF_INET6 if ":" in spelled else socket.AF_INET
+        return _connect(family, spelled, port, timeout, source_address, socket_options)
     if route is None or not route.resolves or is_ip(h) or not h:
         sock = socket.create_connection((h, port), timeout if isinstance(timeout, (int, float)) else None,
                                         source_address)
