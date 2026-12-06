@@ -192,6 +192,11 @@ class _PopoutMixin:
         detached."""
         if not self.player:
             return
+        # Nerd's display sync: the rate of the screen the picture is on once
+        # it is in its window (mw_display_fps).
+        soon = getattr(self, "_dfps_soon", None)
+        if soon is not None:
+            soon()
         if getattr(self, "_tv_on", False):
             # The picture's pop-out button in TV mode: a window of its own is
             # no full screen, so TV mode ends first (mw_tv) and the player
@@ -639,6 +644,9 @@ class _PopoutMixin:
         if win is None:
             return
         self._popout_win = None
+        soon = getattr(self, "_dfps_soon", None)    # Nerd: the docked screen's rate (mw_display_fps)
+        if soon is not None:
+            soon()
         # Any dock-back clears the mini-maximize flag (dock via context menu /
         # placeholder click too), so a later maximize starts clean.
         self._fs_via_popout = False

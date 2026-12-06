@@ -1448,6 +1448,9 @@ class _SettingsMixin:
             nerd.install(self.settings)
             # The player that is playing takes the change now.
             self._nerd_to_player()
+            # Display sync and interpolation told the screen's rate, or no
+            # longer (mw_display_fps).
+            self._dfps_sync()
             # The source's own route (own DNS, IP version): the client's
             # next request takes it.
             self._nerd_route_to_client()

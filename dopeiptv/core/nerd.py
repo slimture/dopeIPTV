@@ -48,6 +48,11 @@ UA_PRESETS: dict[str, str] = {
 # Passthrough formats mpv's audio-spdif knows.
 SPDIF_CODECS = ("ac3", "eac3", "dts", "dts-hd", "truehd")
 
+#: mpv's option for the screen's refresh rate it is told, newest name first
+#: (an older libmpv's override-display-fps): what Display sync and motion
+#: interpolation time frames to (Nerd.display_fps_wanted, ui/mw_display_fps.py).
+DISPLAY_FPS = ("display-fps-override", "override-display-fps")
+
 # mpv options that would take the picture out of the window (or the window
 # out of the app): never applied from the raw options or an mpv.conf.
 REFUSED = frozenset({"vo", "wid", "force-window", "gpu-context", "terminal",
@@ -501,11 +506,11 @@ class Nerd:
         providers' certificates do not check out. Only while Nerd is on."""
         return self.on and self.flag(STRICT_TLS)
 
-    def typed_tls(self) -> bool:
-        """Whether the person's own mpv options or mpv.conf set tls-verify:
-        theirs, left alone - Nerd's strict check and a pinned stream's alike."""
+    def typed_keys(self) -> set[str]:
+        """The options the person's own mpv options or mpv.conf set (Nerd
+        on): theirs, left alone."""
         if not self.on:
-            return False
+            return set()
         typed = parse_mpv_options(self.get("nerd_mpv_options"))
         conf = self.get("nerd_mpv_config_dir").strip()
         if conf:
@@ -515,7 +520,27 @@ class Nerd:
                     typed += parse_mpv_options(fh.read())
             except OSError:
                 pass
-        return any(k == "tls-verify" for k, _v in typed)
+        return {k for k, _v in typed}
+
+    def typed_tls(self) -> bool:
+        """Whether the person's own mpv options or mpv.conf set tls-verify:
+        theirs, left alone - Nerd's strict check and a pinned stream's alike."""
+        return "tls-verify" in self.typed_keys()
+
+    def display_fps_wanted(self) -> bool:
+        """Whether the player is told the refresh rate of the screen the
+        picture is on (mpv's display-fps-override, ui/mw_display_fps.py):
+        Nerd on with Player's Display sync - a display-* video sync - or its
+        motion interpolation, and the rate not set by the person's own mpv
+        options or mpv.conf (theirs). The render API's output tells mpv no
+        rate: without it mpv falls back to audio sync, and interpolation,
+        which needs display sync, never engages."""
+        if not self.on:
+            return False
+        sync = self.get("nerd_video_sync").strip().lower()
+        if not (sync.startswith("display-") or self.flag("nerd_interpolation")):
+            return False
+        return not (self.typed_keys() & set(DISPLAY_FPS))
 
     def hls_cap(self) -> _hls.Cap:
         """The highest quality adaptive streams play at (core/hls_cap.py):
