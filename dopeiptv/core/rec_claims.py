@@ -484,6 +484,32 @@ class Claims:
                 out.append(c)
         return out
 
+    def dead_recordings(self) -> list[Claim]:
+        """The claims that say ``recording`` whose recorder - of this
+        computer - no longer runs: it ended without finishing them (a crash,
+        a power cut, a kill). Never one whose lock is held, nor another
+        computer's (its beat cannot tell a crash from a slow share)."""
+        try:
+            names = [e.name for e in os.scandir(self.folder)
+                     if e.name.endswith(SUFFIX) and e.is_file(follow_symlinks=False)]
+        except OSError:
+            return []
+        with self._lock:
+            mine = set(self._held)
+        out = []
+        for name in sorted(names)[:500]:
+            key = name[:-len(SUFFIX)]
+            if key in mine:
+                continue
+            try:
+                c = self._read_file(key)
+            except OSError:
+                continue
+            if (c is not None and c.job and c.state == RECORDING and c.host == self.host
+                    and not self._judge(c).live):
+                out.append(c)
+        return out
+
     # -- holding -------------------------------------------------------------------------------
     def take(self, job_id: Any, info: dict[str, Any], state: str = RECORDING
              ) -> tuple[str, Claim | None]:

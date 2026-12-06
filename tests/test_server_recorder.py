@@ -649,6 +649,83 @@ def test_a_crashed_recorder_s_job_is_taken_over(app, tmp_path):
             proc.wait()
 
 
+_CUT_OFF = r"""
+import sys, time
+sys.path.insert(0, sys.argv[1])
+from dopeiptv.core import rec_claims as rc
+c = rc.Claims(sys.argv[2], sys.argv[4])
+now = time.time()
+info = {"title": "News", "channel": "One", "source": "p1", "stream_key": "1",
+        "start": now - 600, "stop": now + float(sys.argv[5]), "path": "/rec/News 2100.ts"}
+print(c.take(sys.argv[3], info)[0], flush=True)
+c.write(sys.argv[3], rc.RECORDING, info)
+print("recording", flush=True)
+time.sleep(120)
+"""
+
+
+def _cut_off(folder: str, jid: str, who: str = rc.SERVER, stop_in: float = H, kill: bool = True):
+    """A recorder that was recording job *jid* - off the list by then - and
+    ended without a word (killed), or still runs."""
+    proc = subprocess.Popen([sys.executable, "-c", _CUT_OFF, str(ROOT), folder, jid, who,
+                             str(stop_in)], stdout=subprocess.PIPE, text=True)
+    assert proc.stdout.readline().strip() == rc.TAKEN
+    assert proc.stdout.readline().strip() == "recording"
+    if kill:
+        proc.send_signal(signal.SIGKILL)
+        proc.wait(10)
+    return proc
+
+
+@pytest.mark.skipif(os.name != "posix", reason="SIGKILL")
+def test_a_recorder_that_starts_goes_on_with_what_a_crashed_one_was_recording(app, tmp_path):
+    """The job is off the list once it records: after a crash and a new
+    start of the only recorder nobody knew of it, and the rest of the
+    programme was lost."""
+    path = tmp_path / "s.ini"
+    _stored(path)
+    folder = rc.folder_for(QSettings(str(path), QSettings.Format.IniFormat))
+    _cut_off(folder, "j1")
+    _cut_off(folder, "over", stop_in=-5)                # ended meanwhile: nothing
+    _cut_off(folder, "nearly", stop_in=20)
+    live = _cut_off(folder, "held", kill=False)         # another recorder's, running
+    try:
+        spawned: list = []
+        server = _manager(path, rc.SERVER, spawned)
+        server.address_for = lambda j: (lambda: "http://a.example.com/live/u/p/1.ts")
+        mine = [j for j in server.jobs if not j.get("_elsewhere")]
+        assert [j["id"] for j in mine] == ["j1"] and mine[0]["status"] == "scheduled"
+        job = mine[0]
+        assert job["title"] == "News" and job["source"] == "p1" and not job["url"]
+        assert job[RecordingManager.CARRY]["part"] == "News 2100.ts"
+        left_off = server.resumes_at(job)
+        assert left_off is not None and abs(left_off - time.time()) < 60, "where it left off"
+        held = next(j for j in server.jobs if j["id"] == "held")
+        assert held["_elsewhere"] and held["status"] == "recording"
+        server.tick()                   # due: claimed, its address asked
+        assert server.claims.mine("j1")
+        end = time.monotonic() + 10
+        while not spawned and time.monotonic() < end:
+            app.processEvents()
+            time.sleep(0.02)
+        assert spawned == [(rc.SERVER, "News")]
+        # Another recorder starting now: it is this one's, never twice.
+        window = _manager(path, rc.WINDOW, spawned)
+        theirs = next(j for j in window.jobs if j["id"] == "j1")
+        assert theirs["_elsewhere"]["who"] == rc.SERVER
+        window.tick()
+        assert len(spawned) == 1
+        window.shutdown()
+        server.shutdown()
+        # Ended as it should now: the next start finds nothing to go on with.
+        again = _manager(path, rc.SERVER, spawned)
+        assert not [j for j in again.jobs if j["id"] == "j1" and j["status"] == "scheduled"]
+        again.shutdown()
+    finally:
+        live.kill()
+        live.wait()
+
+
 def test_the_window_shows_what_the_server_records_and_its_stop_reaches_it(app, tmp_path):
     path = tmp_path / "s.ini"
     _stored(path, _due_job("j1"))

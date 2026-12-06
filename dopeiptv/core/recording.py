@@ -476,6 +476,9 @@ class RecordingManager(QObject):
     #: on the list: {"at": when the window let go, "part": its first part's
     #: file name} - read as from outside (carried_from).
     CARRY = "carry"
+    #: A recording cut off by its recorder's end is gone on with at the next
+    #: start only when this much of it is still to come (_take_over_dead).
+    TAKE_OVER_LEAST_S = 60.0
 
     def __init__(self, settings: QSettings, parent: QObject | None = None,
                  claims: Any = None) -> None:
@@ -997,6 +1000,48 @@ class RecordingManager(QObject):
             self._share_look()
         except Exception as e:
             self._claims_off(e)
+            return
+        try:
+            self._take_over_dead()
+        except Exception:               # never in the start's way
+            log.warning("record: what a recorder that ended left not looked at", exc_info=True)
+
+    def _take_over_dead(self) -> int:
+        """(the start) Recordings a recorder of this computer was making
+        when it ended without finishing them - a crash, a power cut: each
+        whose stop is still ahead goes back on the list, due now, with where
+        it left off (CARRY: its claim's last beat, its part's file) - so
+        whoever claims it first as it comes due records the rest into a
+        recording of its own, said in its info as a carried one's is. Its
+        address is asked as it starts (its claim holds none). Never one a
+        live recorder holds (rec_claims.dead_recordings), none already known
+        here, none that ended. How many."""
+        now = time.time()
+        known = {str(j["id"]) for j in self.jobs}
+        taken = 0
+        for c in self.claims.dead_recordings():
+            if c.job.startswith("mp4:") or c.job in known:
+                continue
+            stop, start = c.info.get("stop"), c.info.get("start")
+            if not (_a_time(stop) and _a_time(start)) or stop - now < self.TAKE_OVER_LEAST_S:
+                continue                # over, nearly over, or until stopped by hand
+            j = self._from_claim(c)
+            j.pop("_from_claim", None)
+            if not self.address_later(j):
+                log.info("record: %s was cut off as its recorder ended - not gone on with: "
+                         "its claim names no channel to ask its address of",
+                         for_log(j.get("title")))
+                continue
+            at = min(max(float(c.beat), float(start)), float(stop))
+            j[self.CARRY] = {"at": at, "part": os.path.basename(str(c.info.get("path") or ""))[:255]}
+            j["path"], j["edited"] = "", now
+            self.jobs.append(j)
+            known.add(c.job)
+            taken += 1
+            log.info("record: %s was cut off as its recorder (the %s, process %d) ended - "
+                     "the rest is recorded from now, into a recording of its own",
+                     for_log(j.get("title")), c.who or "other recorder", c.pid)
+        return taken
 
     def _share_tick(self) -> bool:
         """(each tick) The claims held touched, the list read again when
