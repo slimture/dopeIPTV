@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import shutil
 import stat
@@ -382,6 +383,18 @@ _EDITABLE = ("start", "stop", "title", "folder", "prog_start", "prog_stop", "url
              "edited")
 
 
+#: No job starts or stops past this (the year 5138, as a claim's times).
+_TIME_MOST = 1e11
+
+
+def _a_time(value: object) -> bool:
+    """Whether *value* is a time a job may start or stop at: a number a
+    clock has (JSON's Infinity, 1e999 or 1e300 - from a backup put back, a
+    hand edit - raised in the tick and where the time is shown)."""
+    return (isinstance(value, (int, float)) and math.isfinite(value)
+            and 0 <= value < _TIME_MOST)
+
+
 def _stamp_of(j: dict) -> float:
     try:
         return float(j.get("edited") or 0.0)
@@ -727,8 +740,8 @@ class RecordingManager(QObject):
         for j in data if isinstance(data, list) else []:
             if (not isinstance(j, dict)
                     or not (j.get("url") or self.address_later(j))
-                    or not isinstance(j.get("start"), (int, float))
-                    or not isinstance(j.get("stop"), (int, float, type(None)))):
+                    or not _a_time(j.get("start"))
+                    or not (j.get("stop") is None or _a_time(j.get("stop")))):
                 continue
             if (j.get("status") == "scheduled"
                     and (j.get("stop") is None or j["stop"] > now)):

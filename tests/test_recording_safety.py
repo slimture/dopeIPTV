@@ -148,3 +148,61 @@ def test_a_link_inside_the_recordings_folder_never_sends_a_recording_out(tmp_pat
     os.symlink(tmp_path / "victim", stem + ".ts")
     again = rm.build_path("Nyheterna", folder="Series")
     assert again != stem + ".ts" and not os.path.lexists(tmp_path / "victim")
+
+
+@pytest.mark.parametrize("times", [
+    {"stop": float("inf")},             # JSON's Infinity, or 1e999
+    {"stop": 1e300},
+    {"start": float("-inf")},
+    {"start": -1e300},
+])
+def test_a_job_with_a_time_no_clock_has_never_stops_the_recorders_tick(tmp_path, monkeypatch,
+                                                                         times):
+    """A job from a backup put back (or a hand-edited list) whose stop is
+    Infinity raised OverflowError in the tick, every five seconds: no
+    recording after it in the list ever started, and `dopeiptv --server`,
+    whose tick runs in Qt's event loop, ended there."""
+    from dopeiptv.core import recording
+
+    s = QSettings("dopeIPTV-test", "rectimes")
+    s.clear()
+    s.setValue("recordings_dir", str(tmp_path / "rec"))
+    now = time.time()
+    bad = {"id": "bad", "url": "http://127.0.0.1:9/a.ts", "title": "Bad", "status": "scheduled",
+           "start": now - 5, "stop": now + 600, **times}
+    good = {"id": "good", "url": "http://127.0.0.1:9/b.ts", "title": "Good",
+            "status": "scheduled", "start": now - 5, "stop": now + 600}
+    s.setValue("recording_jobs", json.dumps([bad, good]))
+    started = []
+
+    class FakeProc:
+        stdin = None
+
+        def __init__(self, cmd, **_kw):
+            started.append(cmd)
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            pass
+
+        def wait(self, *_a, **_kw):
+            return 0
+
+        def kill(self):
+            pass
+
+    monkeypatch.setattr(recording.subprocess, "Popen", FakeProc)
+    monkeypatch.setattr(RecordingManager, "recorder", staticmethod(lambda: ("ffmpeg", "ffmpeg")))
+    monkeypatch.setattr(recording, "ffmpeg_major", lambda _exe: 6)
+    monkeypatch.setattr(recording, "piped", lambda _url: False)
+    rm = RecordingManager(s)
+    rm._timer.stop()
+    try:
+        assert [j["id"] for j in rm.jobs] == ["good"], "a time out of range is no job"
+        rm.tick()                       # raised OverflowError
+        assert next(j for j in rm.jobs if j["id"] == "good")["status"] != "scheduled"
+    finally:
+        rm.shutdown()
+        s.clear()
