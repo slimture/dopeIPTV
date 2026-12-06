@@ -1,7 +1,10 @@
 # dopeIPTV's server as the household's hub - design and API
 
-**Status: a proposal for the maintainer to approve. Nothing marked
-*Proposed* is built.** Sections marked *Today* describe dopeIPTV 1.7.3 and
+**Status: approved by the maintainer on 6 December 2026, with the
+decisions in section 18; built in the steps of section 17. Nothing marked
+*Proposed* is built yet.** This document is dedicated to the public domain
+(CC0 1.0): anyone may implement the API from it; dopeIPTV's code stays
+GPL. Sections marked *Today* describe dopeIPTV 1.7.3 and
 the Docker image of server mode (`docs/DOCKER.md`, in the commit that adds
 the image; not yet released). Where a *Today* sentence and the code
 disagree, the code is what runs.
@@ -30,7 +33,7 @@ Contents: [1 Goals](#1-goals-and-the-simplicity-rule) ·
 [15 What stays as it is](#15-what-stays-exactly-as-today) ·
 [16 Threat model](#16-threat-model) ·
 [17 Build order](#17-build-order) ·
-[18 Open questions](#18-open-questions)
+[18 Decisions](#18-decisions-6-december-2026)
 
 ---
 
@@ -1087,7 +1090,47 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    output, the household's resume points on the server.
 10. **WireGuard built in** - its own design.
 
-## 18. Open questions
+## 18. Decisions (6 December 2026)
+
+The maintainer's answers to the questions this proposal left open:
+
+1. **The TLS key** is made with PyCA's `cryptography` package - a pinned,
+   widely reviewed dependency (rule 10: its reason in the commit) - used for
+   making the server's P-256 key and certificate alone; never cryptography
+   of the app's own. The transparency page gets its line.
+2. **A port of its own** for the API (3676, TLS only); 3675 stays as it is.
+3. **Recordings:** a `watch` device sees and plays the household's
+   recordings, a kids device by the kids profile's rules; deleting needs
+   `admin`.
+4. **Household members' privacy:** only an `admin` device sees what others
+   watch; a `watch` device is told only that a connection is taken. A
+   private playback is named to nobody.
+5. **The window as a host** offers the API and pairing too - the same code,
+   off until server mode is on.
+6. **Its place in Settings:** a page of its own, *Home server*, under
+   SERVICES.
+7. **The Xtream password:** 20 characters with the user name's 8, looked up
+   together (about 139 bits), as proposed.
+8. **The web player** comes first over plain http on the home network with
+   the phone remote's signed requests and short sessions, written down as a
+   limit (a browser cannot pin a key); HLS for the browsers.
+9. **A backup** leaves the server's key and its devices out; every device
+   pairs again after a move.
+10. **Watched marks and resume points** are each profile's, as in the app.
+11. **The server's sources:** the pair code in the server's terminal now
+    (docs/DOCKER.md); later also "Send my sources to the server" from a
+    paired app, over the pinned connection.
+12. **mDNS:** a small responder of the app's own, in a later step, so the
+    Apple apps can find the server.
+13. **Reverse proxies:** every request that says it was forwarded is
+    refused, for now.
+14. **The desktop's default:** once a server is paired, a served source's
+    live channels go through it - that is how a second connection is
+    avoided - with the setting to turn it off.
+15. **This document's license:** CC0, as `docs/SYNC_PROTOCOL.md`.
+
+The questions as they were asked:
+
 
 1. **Making the TLS key** (rule 9): P-256 in plain Python, made once and
    then served by OpenSSL (a written design, NIST and RFC 6979 vectors, a
