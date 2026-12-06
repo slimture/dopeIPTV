@@ -320,6 +320,25 @@ def test_the_privacy_policy_has_the_waiting_list_where_the_form_links():
         assert ("Apple, för inbjudan" if lang == "sv" else "Apple, for the invitation") in text
 
 
+def test_the_privacy_policy_says_an_address_is_not_checked_to_be_its_typists():
+    # No mail confirms an address (the maintainer's choice): the policy says
+    # so plainly, how someone put on the list by another has it removed -
+    # not by the link they never saw - and that the list is looked over by
+    # hand before anyone is invited.
+    said = {"en": ("Not checked to be yours", "anyone can put down someone else's address",
+                   f'write to <a href="mailto:{waitlist.CONTACT}">{waitlist.CONTACT}</a> from that address',
+                   "we look the list over by hand"),
+            "sv": ("Inte kontrollerad som din", "vem som helst kan skriva upp någon annans adress",
+                   f'skriv till <a href="mailto:{waitlist.CONTACT}">{waitlist.CONTACT}</a> från den adressen',
+                   "går vi igenom listan för hand")}
+    for lang, anchor in (("sv", "vantelistan"), ("en", "waitlist")):
+        text = open(os.path.join(ROOT, "site", "legal", lang, "privacy.html"), encoding="utf-8").read()
+        part = text[text.index(f'<h3 id="{anchor}">'):]
+        part = part[:part.index("<h3 ", 5) if "<h3 " in part[5:] else len(part)]
+        for words in said[lang]:
+            assert words in part, (lang, words)
+
+
 def _have_jq() -> bool:
     return shutil.which("jq") is not None
 
