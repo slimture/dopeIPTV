@@ -53,6 +53,9 @@ TITLE_MAX = 200
 TEXT_MAX = 2000
 URL_MAX = 2048
 TIMEOUT = (10, 60)
+#: An episode's date is read up to here (the year 2900): past the year 3000
+#: Windows' clock cannot say a date, and the list that shows it could not.
+DATE_MAX = 2.9e10
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _ITUNES = "{http://www.itunes.com/dtds/podcast-1.0.dtd}"
@@ -106,6 +109,16 @@ def refusal(url: str, home_ok: bool = False, note: bool = True) -> str:
     if not why and not home_ok and note:
         dest_guard.note_outside(url)
     return why
+
+
+def picture(url: Any, home_ok: bool = False) -> str:
+    """A picture's address kept from before - a subscription's, read back
+    from the settings (another run, a backup put back) - as it may be
+    fetched now: http(s), never this computer, a link-local host or (unless
+    *home_ok*) the home network, its name noted again as an outsider's for
+    this run; "" when it may not."""
+    a = address(url)
+    return a if a and not refusal(a, home_ok) else ""
 
 
 def home_feed(url: str) -> bool:
@@ -244,7 +257,7 @@ def _date(v: Any) -> float:
         ts = dt.timestamp()
     except (ValueError, OverflowError, OSError):
         return 0.0
-    return ts if 0 < ts < 4e10 else 0.0
+    return ts if 0 < ts < DATE_MAX else 0.0
 
 
 def _child_text(el: ET.Element, *tags: str) -> str:
@@ -356,8 +369,12 @@ def fetch_feed(url: str, home_ok: bool = False) -> Feed:
 
 def _read(r: Any) -> bytes:
     out = bytearray()
-    for chunk in r.iter_content(1 << 16):
-        out += chunk
-        if len(out) > FEED_MAX:
-            raise PodcastError("the feed is too large")
+    try:
+        for chunk in r.iter_content(1 << 16):
+            out += chunk
+            if len(out) > FEED_MAX:
+                raise PodcastError("the feed is too large")
+    except requests.RequestException as e:
+        # Cut off on its way: said as every other miss, without its address.
+        raise PodcastError(f"no answer ({type(e).__name__})") from None
     return bytes(out)

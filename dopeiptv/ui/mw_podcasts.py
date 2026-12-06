@@ -44,7 +44,24 @@ def _date_words(ts: float) -> str:
     if ts <= 0:
         return ""
     from datetime import datetime
-    return datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
+    try:
+        return datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
+    except (OverflowError, OSError, ValueError):
+        return ""                   # a date this system's clock cannot say
+
+
+def sub_row(d: dict) -> dict:
+    """A subscription as the list's row. Its picture's address was kept in
+    the settings - from another run, or a backup put back -, so it is
+    judged again before the list fetches it: never at home for a podcast
+    that is not the person's own at home, and its name an outsider's for
+    this run too (providers/podcasts.picture)."""
+    from ..providers import podcasts as pc
+    feed = str(d.get("feed") or "")
+    home_ok = d.get("own") is True and pc.home_feed(feed)
+    return {**d, "stream_icon": pc.picture(d.get("stream_icon"), home_ok),
+            "_kind": "podcast", "_key": "podcast:feed:" + pc.feed_id(feed),
+            "_sub": d.get("author") or ""}
 
 
 def _minutes(seconds: float) -> int:
@@ -82,11 +99,7 @@ class _PodcastsMixin:
     # -- the list: subscriptions, a search, a podcast's episodes ------------------------------
 
     def _podcast_sub_rows(self) -> list[dict]:
-        rows = []
-        for d in self._podcasts().subscriptions():
-            rows.append({**d, "_kind": "podcast", "_key": self._podcast_key(d["feed"]),
-                         "_sub": d.get("author") or ""})
-        return rows
+        return [sub_row(d) for d in self._podcasts().subscriptions()]
 
     @staticmethod
     def _podcast_key(feed: str) -> str:
@@ -324,8 +337,13 @@ class _PodcastsMixin:
             # From where it got to, without the question: the playback
             # path's own once-only start (mw_series_page._sp_take_start).
             self._sp_start_once = (key, pos)
-        self._start_playback(url, title, it.get("stream_icon"), key, "podcast",
-                             record=False, item={**it})
+        try:
+            self._start_playback(url, title, it.get("stream_icon"), key, "podcast",
+                                 record=False, item={**it})
+        finally:
+            # Not started after all (a question answered no, a kids
+            # profile): the place is not left for whatever plays next.
+            self._sp_start_once = None
         log.info("podcast: playing %s", for_log(title))
 
     def _podcast_save_position(self) -> None:

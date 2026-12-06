@@ -147,6 +147,49 @@ def test_the_store_keeps_places_and_marks(tmp_path):
     assert not st.is_subscribed("https://f.example/a")
 
 
+def test_a_subscriptions_picture_is_judged_again_when_read_back():
+    """Its address was kept in the settings: another run's, or a backup's.
+    Never at home for a podcast from outside, and its name an outsider's
+    again (the DNS guard's names are this run's alone)."""
+    from dopeiptv.core import dest_guard
+    from dopeiptv.ui import mw_podcasts
+    sub = {"feed": "https://feeds.example/a", "name": "A", "author": "Ann", "own": False}
+    for bad in ("http://192.168.1.10/a.png", "http://127.0.0.1:8080/a.png",
+                "http://169.254.169.254/latest", "file:///etc/passwd", 7, None):
+        assert mw_podcasts.sub_row({**sub, "stream_icon": bad})["stream_icon"] == "", bad
+    row = mw_podcasts.sub_row({**sub, "stream_icon": "https://img.example/a.png"})
+    assert row["stream_icon"] == "https://img.example/a.png" and row["_kind"] == "podcast"
+    assert row["_key"] == "podcast:feed:" + pc.feed_id(sub["feed"]) and row["_sub"] == "Ann"
+    assert dest_guard._outside_name("img.example")
+    # The person's own feed at home may keep a picture at home - not on this computer.
+    own = {"feed": "http://192.168.1.5/feed.xml", "name": "Mine", "own": True}
+    assert mw_podcasts.sub_row({**own, "stream_icon": "http://192.168.1.5/a.png"})["stream_icon"]
+    assert not mw_podcasts.sub_row({**own, "stream_icon": "http://127.0.0.1/a.png"})["stream_icon"]
+    # One typed that is on the internet names nothing at home.
+    typed = {"feed": "https://feeds.example/a", "name": "A", "own": True}
+    assert not mw_podcasts.sub_row({**typed, "stream_icon": "http://192.168.1.5/a.png"})["stream_icon"]
+
+
+def test_a_date_no_clock_can_say_is_none():
+    feed = FEED.replace(b"Tue, 02 Jan 2024", b"Tue, 02 Jan 3100")
+    eps = {e.title: e for e in pc.parse_feed(feed, "https://feeds.example/f").episodes}
+    assert eps["New one"].published == 0.0 and eps["Old one"].published > 0
+    from dopeiptv.ui import mw_podcasts
+    assert mw_podcasts._date_words(1e18) == "" and mw_podcasts._date_words(1704189600.0)
+
+
+def test_a_feed_cut_off_on_its_way_is_a_miss_without_its_address():
+    import requests
+
+    class R:
+        def iter_content(self, _n):
+            yield b"<rss>"
+            raise requests.exceptions.ChunkedEncodingError("https://feeds.example/secret-feed")
+    with pytest.raises(pc.PodcastError) as e:
+        pc._read(R())
+    assert "feeds.example" not in str(e.value)
+
+
 _CHILD = r"""
 import json, os, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -225,6 +268,13 @@ w._save_resume_position()
 assert w._podcasts().position(ep["_key"]) == 600.0
 w._podcast_activate(ep)
 assert played[-1] == ("https://cdn.example/2.mp3", 600.0), played   # where it got to, no question
+assert w._sp_start_once is None
+# Not started after all: its place is not left for whatever plays next.
+real_start = w._start_playback
+w._start_playback = lambda *a, **k: None
+w._podcast_activate(ep)
+w._start_playback = real_start
+assert w._sp_start_once is None
 # Private viewing keeps nothing of what plays privately.
 privacy.set_private(True)
 assert privacy.playback_private("podcast", ep["_key"])
