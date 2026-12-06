@@ -3785,5 +3785,10 @@
   "series_keep_all": "Todas las grabaciones",
   "series_keep_latest": "Las {n} más recientes",
   "series_keep_hint": "Cuando termina una grabación nueva de esta regla, se borran las más antiguas que pasen de esto: primero las vistas, una sin ver solo si eso no basta. Una grabación marcada como Conservar nunca se borra.",
-  "rec_keep": "Conservar: nunca la borra una regla de serie"
+  "rec_keep": "Conservar: nunca la borra una regla de serie",
+  "skip_ad": "Saltar anuncio",
+  "rec_comskip_setting": "Buscar los anuncios en las grabaciones",
+  "rec_comskip_hint": "Cuando termina una grabación (y se guarda como MP4), comskip busca en ella las pausas publicitarias, despacio y en segundo plano; al reproducirla se ofrece Saltar anuncio en cada pausa. La grabación nunca se modifica. No para lo que viste en privado.",
+  "rec_comskip_found": "comskip encontrado: {path}",
+  "rec_comskip_missing": "comskip no está instalado en este ordenador. dopeIPTV nunca lo descarga: instálalo desde los paquetes de tu sistema o desde comskip.org y vuelve a abrir Ajustes."
 }

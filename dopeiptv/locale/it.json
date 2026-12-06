@@ -3785,5 +3785,10 @@
   "series_keep_all": "Tutte le registrazioni",
   "series_keep_latest": "Le {n} più recenti",
   "series_keep_hint": "Quando una nuova registrazione di questa regola è finita, le più vecchie oltre questo limite vengono eliminate - prima quelle viste, una non vista solo se non basta. Una registrazione segnata Conserva non viene mai eliminata.",
-  "rec_keep": "Conserva - mai eliminata da una regola di serie"
+  "rec_keep": "Conserva - mai eliminata da una regola di serie",
+  "skip_ad": "Salta pubblicità",
+  "rec_comskip_setting": "Trova la pubblicità nelle registrazioni",
+  "rec_comskip_hint": "Finita una registrazione (e salvata come MP4), comskip vi cerca le interruzioni pubblicitarie, lentamente e in background; riproducendola viene poi offerto Salta pubblicità a ogni interruzione. La registrazione non viene mai modificata. Non per ciò che hai guardato in privato.",
+  "rec_comskip_found": "comskip trovato: {path}",
+  "rec_comskip_missing": "comskip non è installato su questo computer. dopeIPTV non lo scarica mai: installalo dai pacchetti del tuo sistema o da comskip.org, poi riapri le Impostazioni."
 }

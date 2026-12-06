@@ -3785,5 +3785,10 @@
   "series_keep_all": "Her kaydı",
   "series_keep_latest": "Son {n}",
   "series_keep_hint": "Bu kuralın yeni bir kaydı bitince, bunu aşan eski kayıtları silinir - önce izlenenler, izlenmemiş biri yalnızca bu yetmezse. Sakla olarak işaretlenen bir kayıt asla silinmez.",
-  "rec_keep": "Sakla - bir dizi kuralı asla silmez"
+  "rec_keep": "Sakla - bir dizi kuralı asla silmez",
+  "skip_ad": "Reklamı atla",
+  "rec_comskip_setting": "Kayıtlardaki reklamları bul",
+  "rec_comskip_hint": "Bir kayıt bitince (ve MP4 olarak kaydedilince) comskip içinde yavaşça ve arka planda reklam aralarını arar; oynatırken her arada Reklamı atla sunulur. Kaydın kendisi asla değiştirilmez. Gizli izlediğiniz şeyler için değil.",
+  "rec_comskip_found": "comskip bulundu: {path}",
+  "rec_comskip_missing": "Bu bilgisayarda comskip kurulu değil. dopeIPTV onu asla indirmez: sisteminizin paketlerinden veya comskip.org'dan kurun, sonra Ayarlar'ı yeniden açın."
 }

@@ -3785,5 +3785,10 @@
   "series_keep_all": "Svaki snimak",
   "series_keep_latest": "Najnovijih {n}",
   "series_keep_hint": "Kad se novi snimak ovog pravila završi, njegovi stariji snimci preko toga se brišu - prvo pogledani, nepogledan samo ako to nije dovoljno. Snimak označen za zadržavanje nikad se ne briše.",
-  "rec_keep": "Zadrži - pravilo serije ga nikad ne briše"
+  "rec_keep": "Zadrži - pravilo serije ga nikad ne briše",
+  "skip_ad": "Preskoči reklamu",
+  "rec_comskip_setting": "Pronađi reklame u snimcima",
+  "rec_comskip_hint": "Kad se snimak završi (i sačuva kao MP4), comskip u njemu polako i u pozadini traži reklamne blokove; pri reprodukciji se tada na svakom bloku nudi Preskoči reklamu. Sam snimak se nikad ne menja. Ne za ono što ste gledali privatno.",
+  "rec_comskip_found": "comskip pronađen: {path}",
+  "rec_comskip_missing": "comskip nije instaliran na ovom računaru. dopeIPTV ga nikad ne preuzima: instalirajte ga iz paketa svog sistema ili sa comskip.org, pa ponovo otvorite Podešavanja."
 }

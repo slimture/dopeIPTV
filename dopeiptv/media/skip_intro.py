@@ -5,8 +5,9 @@ While the picture is in a stretch core/skip_marks.py knows of - a media
 server's own marks (``set_skip_marks``, from the window as the title starts)
 or a chapter of the file's whose title says so (media/chapters.py's list,
 read once per stream) - a small pill over the picture offers to skip it:
-"Skip intro", "Skip recap", "Skip credits", in the "Next episode" card's
-look and corner. A click - or, only while the pill is on screen, Enter on
+"Skip intro", "Skip recap", "Skip credits" - "Skip ad" at an advert break
+comskip found in a recording (core/comskip.py) - in the "Next episode"
+card's look and corner. A click - or, only while the pill is on screen, Enter on
 the picture or the remote's OK (TV mode, the phone remote through it) -
 goes to the stretch's end. It fades after ``SHOW_MS``; a move over the
 picture brings it back while the stretch lasts, and so does Enter or OK,
@@ -35,7 +36,7 @@ SETTING = "skip_intro_show"
 #: How long the pill stays up untouched (ms).
 SHOW_MS = 8000
 _WORDS = {skip_marks.INTRO: "skip_intro", skip_marks.RECAP: "skip_recap",
-          skip_marks.CREDITS: "skip_credits"}
+          skip_marks.CREDITS: "skip_credits", skip_marks.AD: "skip_ad"}
 
 
 class SkipIntroMixin:

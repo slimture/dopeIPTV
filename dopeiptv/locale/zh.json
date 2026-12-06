@@ -3785,5 +3785,10 @@
   "series_keep_all": "所有录像",
   "series_keep_latest": "最近 {n} 个",
   "series_keep_hint": "此规则的新录像完成时，超出此数的较旧录像会被删除——先删已看过的，只有不够时才删未看的。标记为保留的录像绝不会被删除。",
-  "rec_keep": "保留——系列规则绝不删除"
+  "rec_keep": "保留——系列规则绝不删除",
+  "skip_ad": "跳过广告",
+  "rec_comskip_setting": "找出录像中的广告",
+  "rec_comskip_hint": "录像结束（并保存为 MP4）后，comskip 会在后台慢慢查找其中的广告时段；播放时每段广告都会提供“跳过广告”。录像本身绝不会被修改。不用于你私密观看的内容。",
+  "rec_comskip_found": "已找到 comskip：{path}",
+  "rec_comskip_missing": "此电脑未安装 comskip。dopeIPTV 绝不会下载它：请从系统的软件包或 comskip.org 安装，然后重新打开设置。"
 }

@@ -403,8 +403,10 @@ class ServerRecorder(QObject):
             watching = bool(restream.in_use()) if restream is not None else False
         except Exception:
             watching = True             # not known: kept on
+        look = getattr(self.rec, "analysing", None)
         return power_off.blocker(list(self.rec.jobs), now, self.rec.saving(), watching,
-                                 until=until, after=self.rec.after_running())
+                                 until=until, after=self.rec.after_running(),
+                                 analysing=look() if callable(look) else 0)
 
     def window_runs(self) -> bool:
         """Whether the app's window runs (its presence among the claims)."""

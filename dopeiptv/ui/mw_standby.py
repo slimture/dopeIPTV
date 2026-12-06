@@ -419,9 +419,22 @@ class _StandbyMixin:
             after = rec.after_running(power_off.AFTER_WAIT_S) if rec is not None else 0
         except Exception:
             saving = after = 0
+        try:
+            look = getattr(rec, "analysing", None)
+            analysing = look() if callable(look) else 0
+        except Exception:
+            analysing = 0
         return power_off.blocker(list(getattr(rec, "jobs", None) or []), time.time(),
                                  saving, self._power_off_plays(),
-                                 until=self._power_off_until, after=after)
+                                 until=self._power_off_until, after=after,
+                                 analysing=analysing)
+
+    def _power_off_hold(self, on: bool) -> None:
+        """comskip starts nothing new while the power off's notice is up
+        (core/comskip.py's hold)."""
+        hold = getattr(getattr(self, "rec", None), "hold_analysis", None)
+        if callable(hold):
+            hold(on)
 
     def _power_off_look(self) -> None:
         if not self._power_off_on or self._power_off_asking:
@@ -431,6 +444,7 @@ class _StandbyMixin:
             log.debug("power off when done: waiting - %s", why)
             return
         self._power_off_asking = True
+        self._power_off_hold(True)
         until = time.time() + power_off.NOTICE_S
         try:
             idx = self._choice_dialog(
@@ -443,18 +457,22 @@ class _StandbyMixin:
         finally:
             self._power_off_asking = False
         if not self._power_off_on:
+            self._power_off_hold(False)
             return
         if idx == 1:
             log.info("power off when done: cancelled")
+            self._power_off_hold(False)
             self._power_off_set(False)
             return
         why = self._power_off_blocker()
         if why:
             log.info("power off when done: put off - %s", why)
+            self._power_off_hold(False)
             return
         if idx is None and time.time() < until - 0.5:
             # Closed without an answer before its time: as Cancel.
             log.info("power off when done: the question closed - cancelled")
+            self._power_off_hold(False)
             self._power_off_set(False)
             return
         self._power_off_go()
@@ -463,6 +481,7 @@ class _StandbyMixin:
         self._power_off_set(False)
         why = power_off.run()
         if why:
+            self._power_off_hold(False)
             log.warning("power off when done: the computer could not be powered off - %s", why)
             message_box.warning(self, tr("power_off_title"), tr("power_off_failed"))
             return

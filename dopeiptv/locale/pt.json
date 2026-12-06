@@ -3785,5 +3785,10 @@
   "series_keep_all": "Todas as gravações",
   "series_keep_latest": "As {n} mais recentes",
   "series_keep_hint": "Quando uma nova gravação desta regra termina, as mais antigas além deste limite são apagadas - primeiro as vistas, uma não vista só se isso não bastar. Uma gravação marcada como Manter nunca é apagada.",
-  "rec_keep": "Manter - nunca apagada por uma regra de série"
+  "rec_keep": "Manter - nunca apagada por uma regra de série",
+  "skip_ad": "Pular anúncio",
+  "rec_comskip_setting": "Encontrar os anúncios nas gravações",
+  "rec_comskip_hint": "Depois de uma gravação terminar (e ser salva como MP4), o comskip procura nela os intervalos comerciais, devagar e em segundo plano; ao reproduzi-la, Pular anúncio é oferecido em cada intervalo. A gravação em si nunca é alterada. Não para o que você assistiu em modo privado.",
+  "rec_comskip_found": "comskip encontrado: {path}",
+  "rec_comskip_missing": "O comskip não está instalado neste computador. O dopeIPTV nunca o baixa: instale-o pelos pacotes do seu sistema ou em comskip.org e abra as Configurações de novo."
 }

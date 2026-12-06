@@ -15,8 +15,9 @@ within ``AHEAD_S`` keeps it on too.
 **When** (``blocker``): only when nothing records - here or in the other
 recorder -, none of those recordings is still to come, no recording is
 being saved as MP4, no command after a recording runs (Nerd's: it may be
-moving or converting the file - waited for ``AFTER_WAIT_S`` at most), and
-nothing plays. A download does not keep it on (core/downloads.py: its
+moving or converting the file - waited for ``AFTER_WAIT_S`` at most), comskip
+looks through no recording for its adverts (core/comskip.py: nothing new
+starts once the notice is up), and nothing plays. A download does not keep it on (core/downloads.py: its
 queue is kept, and one in progress carries on from its ``.part`` at the
 next start). Then a notice of ``NOTICE_S`` with Cancel (the window's),
 and only then the command.
@@ -49,6 +50,8 @@ LOOK_S = 30.0
 AFTER_WAIT_S = 30 * 60.0
 
 RECORDING, DUE, SAVING, AFTER, PLAYING = "recording", "due", "saving", "after", "playing"
+#: comskip looks through a recording for its adverts (core/comskip.py).
+ANALYSING = "analysing"
 
 #: macOS: the Apple Event the power off sends, and a harmless one that asks
 #: for the person's consent to it.
@@ -77,11 +80,13 @@ def last_end(jobs: Iterable[Any], now: float) -> float:
 
 
 def blocker(jobs: Iterable[Any], now: float, saving: int = 0, playing: bool = False,
-            until: float | None = None, after: int = 0) -> str:
+            until: float | None = None, after: int = 0, analysing: int = 0) -> str:
     """What keeps the computer on now ("" - nothing): RECORDING, DUE (one
     that starts by *until* - ``last_end`` when the choice was made - or
     within AHEAD_S), SAVING (an MP4 being made), AFTER (a command after a
-    recording runs) or PLAYING."""
+    recording runs), ANALYSING (comskip looks through one for its adverts,
+    or one waits its turn - each bounded by comskip's own time limit) or
+    PLAYING."""
     horizon = max(now + AHEAD_S, until or 0.0)
     due = False
     for j in jobs or ():
@@ -102,6 +107,8 @@ def blocker(jobs: Iterable[Any], now: float, saving: int = 0, playing: bool = Fa
         return SAVING
     if after:
         return AFTER
+    if analysing:
+        return ANALYSING
     if playing:
         return PLAYING
     return ""

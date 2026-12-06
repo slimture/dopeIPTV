@@ -3785,5 +3785,10 @@
   "series_keep_all": "Elke opname",
   "series_keep_latest": "De nieuwste {n}",
   "series_keep_hint": "Als een nieuwe opname van deze regel klaar is, worden de oudere daarboven verwijderd - eerst bekeken opnames, een onbekeken opname alleen als dat niet genoeg is. Een opname gemarkeerd als Bewaren wordt nooit verwijderd.",
-  "rec_keep": "Bewaren - nooit verwijderd door een serieregel"
+  "rec_keep": "Bewaren - nooit verwijderd door een serieregel",
+  "skip_ad": "Reclame overslaan",
+  "rec_comskip_setting": "Reclame in opnames vinden",
+  "rec_comskip_hint": "Zodra een opname klaar is (en als MP4 bewaard), zoekt comskip er langzaam op de achtergrond naar reclameblokken; bij het afspelen wordt dan bij elk blok Reclame overslaan aangeboden. De opname zelf wordt nooit gewijzigd. Niet voor wat je privé keek.",
+  "rec_comskip_found": "comskip gevonden: {path}",
+  "rec_comskip_missing": "comskip is niet geïnstalleerd op deze computer. dopeIPTV downloadt het nooit: installeer het uit de pakketten van je systeem of van comskip.org en open daarna Instellingen opnieuw."
 }

@@ -3785,5 +3785,10 @@
   "series_keep_all": "모든 녹화",
   "series_keep_latest": "최근 {n}개",
   "series_keep_hint": "이 규칙의 새 녹화가 끝나면 이를 넘는 오래된 녹화가 삭제됩니다. 본 녹화부터 먼저, 보지 않은 녹화는 그것으로 부족할 때만. '보관' 표시한 녹화는 절대 삭제되지 않습니다.",
-  "rec_keep": "보관 - 시리즈 규칙이 삭제하지 않음"
+  "rec_keep": "보관 - 시리즈 규칙이 삭제하지 않음",
+  "skip_ad": "광고 건너뛰기",
+  "rec_comskip_setting": "녹화에서 광고 찾기",
+  "rec_comskip_hint": "녹화가 끝나면(그리고 MP4로 저장되면) comskip이 백그라운드에서 천천히 광고 구간을 찾습니다. 재생할 때 구간마다 '광고 건너뛰기'가 나옵니다. 녹화 자체는 절대 바뀌지 않습니다. 비공개로 본 것은 제외됩니다.",
+  "rec_comskip_found": "comskip 찾음: {path}",
+  "rec_comskip_missing": "이 컴퓨터에 comskip이 설치되어 있지 않습니다. dopeIPTV는 절대 다운로드하지 않습니다. 시스템 패키지나 comskip.org에서 설치한 뒤 설정을 다시 여세요."
 }

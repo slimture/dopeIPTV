@@ -3785,5 +3785,10 @@
   "series_keep_all": "Semua rekaman",
   "series_keep_latest": "{n} terbaru",
   "series_keep_hint": "Saat rekaman baru dari aturan ini selesai, rekaman lamanya yang melebihi batas ini dihapus - yang sudah ditonton lebih dulu, yang belum ditonton hanya jika itu tidak cukup. Rekaman bertanda Simpan tidak pernah dihapus.",
-  "rec_keep": "Simpan - tidak pernah dihapus aturan serial"
+  "rec_keep": "Simpan - tidak pernah dihapus aturan serial",
+  "skip_ad": "Lewati iklan",
+  "rec_comskip_setting": "Temukan iklan dalam rekaman",
+  "rec_comskip_hint": "Setelah rekaman selesai (dan disimpan sebagai MP4), comskip mencari jeda iklan di dalamnya, perlahan dan di latar belakang; saat diputar, Lewati iklan ditawarkan di setiap jeda. Rekamannya sendiri tidak pernah diubah. Tidak untuk yang Anda tonton secara pribadi.",
+  "rec_comskip_found": "comskip ditemukan: {path}",
+  "rec_comskip_missing": "comskip tidak terpasang di komputer ini. dopeIPTV tidak pernah mengunduhnya: pasang dari paket sistem Anda atau comskip.org, lalu buka Pengaturan lagi."
 }

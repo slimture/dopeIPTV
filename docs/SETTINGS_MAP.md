@@ -79,7 +79,10 @@ has two profiles or more.
 - Controls: `mv_autohide_secs`, `mv_seek_step_min`, show the tips again (`mv_info_seen`)
 
 **Recording** (`recording`)
-- Folder: `recordings_dir`, `rec_save_mp4`, `rec_mp4_keep_subs` (only while saving as MP4); link → Nerd › Remote and
+- Folder: `recordings_dir`, `rec_save_mp4`, `rec_mp4_keep_subs` (only while saving as MP4),
+  `rec_comskip` (Find the adverts in recordings: comskip, where it is installed - its
+  presence said on the row - looks through a finished recording for "Skip ad"; off by
+  default; core/comskip.py, the marks in the cache); link → Nerd › Remote and
   automation (file names, what runs after)
 - Limits: `rec_max_value` + `rec_max_unit`, `rec_total_value` + `rec_total_unit`
 - Downloads: `downloads_dir` (the folder; by default one in the videos

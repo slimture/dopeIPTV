@@ -558,6 +558,16 @@ def build_recording(ctx: SettingsContext) -> None:
     mp4_card = c
     c.shown_if(c.rows[-1][0], mp4_box.isChecked)
     mp4_box.toggled.connect(lambda _on: mp4_card.refresh())
+    # The adverts found by comskip where it is installed (core/comskip.py):
+    # never downloaded, the recording never changed.
+    from ..core import comskip
+    skipper = comskip.find()
+    comskip_box = c.toggle(
+        tr("rec_comskip_setting"), comskip.enabled(win.settings),
+        tr("rec_comskip_hint") + "\n" + (tr("rec_comskip_found", path=skipper) if skipper
+                                         else tr("rec_comskip_missing")))
+    # Without comskip it would do nothing: only turned off then.
+    comskip_box.setEnabled(bool(skipper) or comskip_box.isChecked())
     nerd_link(c, "set_link_rec",
               [tr("nerd_card_rec_files"), tr("nerd_card_rec_after")],
               "serve")
@@ -715,6 +725,8 @@ def build_recording(ctx: SettingsContext) -> None:
             put(rec_mp4.SETTING, flag(mp4_box))
         if keep_subs_box.isChecked() != rec_mp4.keep_subs(win.settings):
             put(rec_mp4.SUBS_SETTING, flag(keep_subs_box))
+        if comskip_box.isChecked() != comskip.enabled(win.settings):
+            put(comskip.SETTING, flag(comskip_box))
         # A size left as it was keeps its stored spelling ("2.5" TB).
         if rec_max_box.value() != rec_max_mb:
             val, unit = mb_value(rec_max_box.value())

@@ -3785,5 +3785,10 @@
   "series_keep_all": "Mọi bản ghi",
   "series_keep_latest": "{n} bản mới nhất",
   "series_keep_hint": "Khi một bản ghi mới của quy tắc này xong, các bản cũ hơn vượt quá mức này sẽ bị xóa - bản đã xem trước, bản chưa xem chỉ khi vẫn chưa đủ. Bản ghi được đánh dấu Giữ không bao giờ bị xóa.",
-  "rec_keep": "Giữ - quy tắc phim bộ không bao giờ xóa"
+  "rec_keep": "Giữ - quy tắc phim bộ không bao giờ xóa",
+  "skip_ad": "Bỏ qua quảng cáo",
+  "rec_comskip_setting": "Tìm quảng cáo trong bản ghi",
+  "rec_comskip_hint": "Khi một bản ghi đã xong (và được lưu thành MP4), comskip sẽ tìm các đoạn quảng cáo trong đó, chậm rãi và chạy nền; khi phát sẽ có Bỏ qua quảng cáo ở mỗi đoạn. Bản ghi không bao giờ bị thay đổi. Không áp dụng cho những gì bạn xem riêng tư.",
+  "rec_comskip_found": "Đã tìm thấy comskip: {path}",
+  "rec_comskip_missing": "comskip chưa được cài trên máy tính này. dopeIPTV không bao giờ tải nó về: hãy cài từ gói của hệ thống hoặc comskip.org, rồi mở lại Cài đặt."
 }

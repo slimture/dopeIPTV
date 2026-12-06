@@ -475,7 +475,7 @@ SCRAMBLED = "the box cannot decrypt this channel"
 _TRANSIENT = ("proc", "recorder", "_asking", "_held", "_go_ahead", "_feed", "_classic",
               "_alias", "_listed", "_reader", "_elsewhere", "_claim_state", "_claim_info", "_opening",
               "_since", "_own", "_from_claim", "_after_ran", "_was_elsewhere", "_carry_noted",
-              "_carrying", "_held_why")
+              "_carrying", "_held_why", "_private")
 #: What a later edit of a scheduled job changes (``edited`` says when).
 _EDITABLE = ("start", "stop", "title", "folder", "prog_start", "prog_stop", "url",
              "edited", "priority")
@@ -637,6 +637,10 @@ class RecordingManager(QObject):
         # next start).
         self._remuxing: set[str] = set()
         self._closing = False
+        # The adverts looked for (core/comskip.py): recordings to look
+        # through once saved as MP4, and the runner - made at the first.
+        self._analyse_later: set[str] = set()
+        self._comskip: Any = None
         #: Shut down (shutdown()): nothing starts any more.
         self._shut = False
         #: The carried jobs whose claims wait for let_go_carried().
@@ -831,20 +835,26 @@ class RecordingManager(QObject):
                             episode=episode if episode[1] else None, rule=rule)
 
     def drop_info(self, video_path: str) -> None:
-        """The sidecar of a recording that was deleted, gone with it."""
+        """The sidecar of a recording that was deleted, gone with it - and
+        the adverts found in it."""
         try:
             os.remove(self.info_path(video_path))
         except OSError:
             pass
+        from . import comskip
+        comskip.drop(self.comskip_folder(), video_path)
 
     def move_info(self, old_video: str, new_video: str) -> None:
-        """Keep the sidecar attached when a recording is renamed or moved."""
+        """Keep the sidecar attached when a recording is renamed or moved -
+        and the adverts found in it."""
         src = self.info_path(old_video)
         if os.path.exists(src):
             try:
                 shutil.move(src, self.info_path(new_video))
             except OSError:
                 pass
+        from . import comskip
+        comskip.move(self.comskip_folder(), old_video, new_video)
 
     # -- recorder backend ---------------------------------------------------
 
@@ -1462,12 +1472,15 @@ class RecordingManager(QObject):
         and able to go on in the background (keep_in_background). *extra*:
         what else it keeps (its source, which a recording continued over a
         connection of its own takes), never one of the keys above."""
+        from . import privacy
         job: dict[str, Any] = {
             "id": uuid.uuid4().hex[:10], "url": url, "title": title,
             "start": time.time(), "stop": stop_ts, "folder": "",
             "status": "recording", "path": path, "error": "",
             "proc": None, "inplayer": True, "stream_icon": icon or "",
             "recorder": recorder, "channel": channel or ""}
+        if privacy.playing_private():
+            job["_private"] = True      # of what plays privately: to its end
         for k, v in (extra or {}).items():
             job.setdefault(k, v)
         self.jobs.append(job)
@@ -1492,6 +1505,9 @@ class RecordingManager(QObject):
         j.pop("_go_ahead", None)
         j.update(status="recording", inplayer=player, path=path, recorder=recorder,
                  proc=None, error="", _own=False)
+        from . import privacy
+        if player and privacy.playing_private():
+            j["_private"] = True        # of what plays privately: to its end
         if not player:
             j["background"] = True
         if url and not j.get("url"):
@@ -1761,10 +1777,15 @@ class RecordingManager(QObject):
                 self._retain(j)
             except Exception:           # never in a recording's way
                 log.warning("record: a series rule's retention not looked at", exc_info=True)
+        analyse = self._analyse_wanted(j)
         if rec_mp4.enabled(self.settings) and rec_mp4.wanted(path):
+            if analyse:
+                self._analyse_later.add(path)   # once it is an MP4 (_remux_done)
             self._remux(path, j.get("title") or "", j.get("channel") or "", j)
             return
         self._post(path, j.get("title") or "", j.get("channel") or "")
+        if analyse:
+            self._analyse(path)
 
     @staticmethod
     def _drop_empty(path: object) -> None:
@@ -1794,6 +1815,55 @@ class RecordingManager(QObject):
                 # Counted while it runs: the power off when done waits for it.
                 self._post_procs = [*getattr(self, "_post_procs", []), (time.monotonic(), proc)]
 
+    # -- the adverts in a recording (core/comskip.py) -------------------------------------------
+
+    @staticmethod
+    def comskip_folder() -> str:
+        """Where the adverts found are kept: the app's cache's own folder."""
+        from PyQt6.QtCore import QStandardPaths
+
+        from . import comskip
+        cache = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
+        return os.path.join(cache or os.path.join(os.path.expanduser("~"), ".cache", "dopeiptv"),
+                            comskip.FOLDER)
+
+    def _analyse_wanted(self, j: dict) -> bool:
+        """Whether recording *j*, done, is looked through for adverts:
+        Settings > Recording says so, and it is not of what played
+        privately - never, whatever private viewing says now."""
+        from . import comskip, privacy
+        if not comskip.enabled(self.settings) or j.get("_private"):
+            return False
+        return not (j.get("inplayer") and privacy.playing_private())
+
+    def _analyse(self, path: str) -> None:
+        if self._closing or self._shut or not self._has_data(path):
+            return
+        from . import comskip
+        if self._comskip is None:
+            self._comskip = comskip.Runner(self.comskip_folder())
+        self._comskip.add(path)
+
+    def analysing(self) -> int:
+        """Recordings comskip looks through now or waits to (the power off
+        when done waits for them, core/power_off.py)."""
+        return self._comskip.busy() if self._comskip is not None else 0
+
+    def hold_analysis(self, on: bool) -> None:
+        """Nothing new looked through while the computer is about to power off."""
+        if self._comskip is not None:
+            self._comskip.hold(on)
+
+    def ad_marks(self, path: str) -> list:
+        """(off the window's thread) Recording *path*'s advert breaks as the
+        player takes them ([] for none known)."""
+        from . import comskip
+        try:
+            return comskip.marks_for(self.comskip_folder(), path)
+        except Exception as e:
+            log.debug("comskip: a recording's marks not read: %s", e)
+            return []
+
     # -- deleting a recording, and a series rule's retention ---------------------------------
 
     def remove_files(self, path: str) -> None:
@@ -1809,6 +1879,8 @@ class RecordingManager(QObject):
                 os.remove(extra)
             except OSError:
                 pass
+        from . import comskip
+        comskip.drop(self.comskip_folder(), path)
 
     def delete_recording(self, path: str) -> None:
         """(window's thread) Recording *path* deleted - the window's Delete
@@ -2017,6 +2089,9 @@ class RecordingManager(QObject):
         self.jobs_changed.emit()
         self._post(final, str(entry.get("title") or ""),
                    str(entry.get("channel") or ""))
+        if src in self._analyse_later:
+            self._analyse_later.discard(src)
+            self._analyse(final)
 
     def _resume_remuxes(self) -> None:
         """The remuxes the last run left: each whose .ts is still there done
@@ -2820,6 +2895,8 @@ class RecordingManager(QObject):
         # MP4s being written are ended: each keeps its .ts and is done at
         # the next start (rec_mp4's journal), as is any due from now on.
         self._closing = True
+        if self._comskip is not None:
+            self._comskip.stop()        # what it looks through now is left without marks
         stopped = rec_mp4.stop_all()
         if stopped:
             log.info("recording: %d MP4(s) left for the next start", stopped)

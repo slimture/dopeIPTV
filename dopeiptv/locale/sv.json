@@ -3785,5 +3785,10 @@
   "series_keep_all": "Varje inspelning",
   "series_keep_latest": "De senaste {n}",
   "series_keep_hint": "När en ny inspelning av regeln är klar tas dess äldre utöver detta bort - sedda först, en osedd bara när det inte räcker. En inspelning märkt Behåll tas aldrig bort.",
-  "rec_keep": "Behåll - tas aldrig bort av en serieregel"
+  "rec_keep": "Behåll - tas aldrig bort av en serieregel",
+  "skip_ad": "Hoppa över reklam",
+  "rec_comskip_setting": "Hitta reklamen i inspelningar",
+  "rec_comskip_hint": "När en inspelning är klar (och sparad som MP4) letar comskip efter reklampauser i den, långsamt och i bakgrunden; när den spelas erbjuds sedan Hoppa över reklam vid varje paus. Själva inspelningen ändras aldrig. Inte för det du tittade på privat.",
+  "rec_comskip_found": "comskip hittades: {path}",
+  "rec_comskip_missing": "comskip är inte installerat på den här datorn. dopeIPTV laddar aldrig ner det: installera det från systemets paket eller comskip.org och öppna sedan Inställningar igen."
 }

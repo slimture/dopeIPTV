@@ -3785,5 +3785,10 @@
   "series_keep_all": "Tous les enregistrements",
   "series_keep_latest": "Les {n} plus récents",
   "series_keep_hint": "Quand un nouvel enregistrement de cette règle est terminé, les plus anciens au-delà sont supprimés - d'abord ceux déjà vus, un non vu seulement si cela ne suffit pas. Un enregistrement marqué Conserver n'est jamais supprimé.",
-  "rec_keep": "Conserver - jamais supprimé par une règle de série"
+  "rec_keep": "Conserver - jamais supprimé par une règle de série",
+  "skip_ad": "Passer la pub",
+  "rec_comskip_setting": "Trouver les pubs dans les enregistrements",
+  "rec_comskip_hint": "Une fois un enregistrement terminé (et enregistré en MP4), comskip y cherche les coupures pub, lentement et en arrière-plan ; à la lecture, « Passer la pub » est alors proposé à chaque coupure. L'enregistrement lui-même n'est jamais modifié. Pas pour ce que vous avez regardé en privé.",
+  "rec_comskip_found": "comskip trouvé : {path}",
+  "rec_comskip_missing": "comskip n'est pas installé sur cet ordinateur. dopeIPTV ne le télécharge jamais : installez-le depuis les paquets de votre système ou comskip.org, puis rouvrez les Réglages."
 }

@@ -305,6 +305,10 @@ def power_off_look(recorder: Any, countdown: Any, clock: Any = None) -> str:
         log.warning("server: power off when done - not looked at: %s", e)
         why = "unknown"
     step = countdown.tick("" if why == WINDOW_RUNS else why, now, window=why == WINDOW_RUNS)
+    hold = getattr(getattr(recorder, "rec", None), "hold_analysis", None)
+    if callable(hold) and step in ("notice", "kept", "dropped"):
+        # comskip starts nothing new while the computer is about to power off.
+        hold(step == "notice")
     if step == "notice":
         log.info("server: the recordings are done - the computer powers off in %d s",
                  int(power_off.NOTICE_S))

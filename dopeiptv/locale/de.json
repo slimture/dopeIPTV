@@ -3785,5 +3785,10 @@
   "series_keep_all": "Jede Aufnahme",
   "series_keep_latest": "Die neuesten {n}",
   "series_keep_hint": "Ist eine neue Aufnahme dieser Regel fertig, werden ihre älteren darüber hinaus gelöscht - zuerst gesehene, eine ungesehene nur, wenn das nicht reicht. Eine als Behalten markierte Aufnahme wird nie gelöscht.",
-  "rec_keep": "Behalten - nie von einer Serienregel gelöscht"
+  "rec_keep": "Behalten - nie von einer Serienregel gelöscht",
+  "skip_ad": "Werbung überspringen",
+  "rec_comskip_setting": "Werbung in Aufnahmen finden",
+  "rec_comskip_hint": "Ist eine Aufnahme beendet (und als MP4 gespeichert), sucht comskip langsam im Hintergrund nach Werbepausen; beim Abspielen gibt es dann an jeder Pause „Werbung überspringen“. Die Aufnahme selbst wird nie verändert. Nicht für privat Angesehenes.",
+  "rec_comskip_found": "comskip gefunden: {path}",
+  "rec_comskip_missing": "comskip ist auf diesem Computer nicht installiert. dopeIPTV lädt es nie herunter: Installiere es aus den Paketen deines Systems oder von comskip.org und öffne dann die Einstellungen erneut."
 }

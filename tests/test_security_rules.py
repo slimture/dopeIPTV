@@ -541,6 +541,7 @@ OWN_PROGRAMS = {
     "core/platform_macos.py": (None, "caffeinate"),
     "core/platform_windows.py": (None, "PowerShell for the Start menu's shortcut"),
     "core/power_off.py": (None, "the system's own command that powers the computer off"),
+    "core/comskip.py": (None, "comskip on a recording's own file - no address"),
     "core/media_check.py": (None, "ffmpeg asked which formats it reads - no address"),
     "core/rec_extras.py": (None, "the command the person wrote, run after a recording"),
     "core/rec_mp4.py": (None, "ffmpeg on a recording's file"),

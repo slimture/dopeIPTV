@@ -3785,5 +3785,10 @@
   "series_keep_all": "Każde nagranie",
   "series_keep_latest": "Najnowsze: {n}",
   "series_keep_hint": "Gdy nowe nagranie tej reguły się skończy, jej starsze nagrania ponad ten limit są usuwane - najpierw obejrzane, nieobejrzane tylko wtedy, gdy to nie wystarczy. Nagranie oznaczone jako Zachowaj nigdy nie jest usuwane.",
-  "rec_keep": "Zachowaj - reguła serialu nigdy go nie usunie"
+  "rec_keep": "Zachowaj - reguła serialu nigdy go nie usunie",
+  "skip_ad": "Pomiń reklamę",
+  "rec_comskip_setting": "Znajduj reklamy w nagraniach",
+  "rec_comskip_hint": "Gdy nagranie się skończy (i zostanie zapisane jako MP4), comskip powoli, w tle szuka w nim bloków reklamowych; przy odtwarzaniu przy każdym bloku pojawi się Pomiń reklamę. Samo nagranie nigdy nie jest zmieniane. Nie dla tego, co oglądasz prywatnie.",
+  "rec_comskip_found": "Znaleziono comskip: {path}",
+  "rec_comskip_missing": "comskip nie jest zainstalowany na tym komputerze. dopeIPTV nigdy go nie pobiera: zainstaluj go z pakietów systemu lub z comskip.org, a potem otwórz ponownie Ustawienia."
 }

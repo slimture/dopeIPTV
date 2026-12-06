@@ -11,6 +11,9 @@ list, mpv's): "Intro", "Opening", "Recap", "Previously on", "Credits",
 "End credits", "Outro" - the whole title, so "The Opening Night" is no
 intro. A stretch runs from its chapter's start to the next chapter's.
 
+A recording's advert breaks are marks too (``AD``: core/comskip.py finds
+them, at most ``ADS_MAX`` beside the rest).
+
 Everything is read as from outside (``clean``): at most ``MARKS_MAX``,
 finite times, a stretch of ``LEAST_S`` to ``MOST_S`` seconds within the
 title's length. ``at`` names the stretch the picture is in - none in its
@@ -30,9 +33,12 @@ from . import chapters as _chapters
 INTRO = "intro"
 RECAP = "recap"
 CREDITS = "credits"
-KINDS = (INTRO, RECAP, CREDITS)
-#: The most marks a title is read with.
+#: An advert break comskip found in a recording (core/comskip.py).
+AD = "ad"
+KINDS = (INTRO, RECAP, CREDITS, AD)
+#: The most marks a title is read with - and, beside them, advert breaks.
 MARKS_MAX = 16
+ADS_MAX = 64
 #: A stretch shorter than this is not worth a button (s).
 LEAST_S = 5.0
 #: Nor one longer: a chapter named "Opening" that is half the film (s).
@@ -104,18 +110,21 @@ def clean(raw: Any, duration: Any = None) -> list[Mark]:
     """Marks as from outside - (kind, start, end) each, a list of them -
     kept when they hold: a kind of ours, finite times, ``LEAST_S`` to
     ``MOST_S`` long, within *duration* when it is known. In the order of
-    their starts, at most ``MARKS_MAX``."""
+    their starts, at most ``MARKS_MAX`` - and ``ADS_MAX`` advert breaks."""
     if not isinstance(raw, (list, tuple)):
         return []
     end_of = _number(duration)
     if end_of is not None and end_of <= 0:
         end_of = None
     out: list[Mark] = []
+    ads = 0
     for entry in raw[:RAW_MAX]:
         if not isinstance(entry, (list, tuple)) or len(entry) != 3:
             continue
         kind, a, b = entry
-        if kind not in KINDS:
+        if kind not in KINDS or (kind == AD and ads >= ADS_MAX):
+            continue
+        if kind != AD and len(out) - ads >= MARKS_MAX:
             continue
         start, end = _number(a), _number(b)
         if start is None or end is None:
@@ -126,8 +135,7 @@ def clean(raw: Any, duration: Any = None) -> list[Mark]:
         if not LEAST_S <= end - start <= MOST_S:
             continue
         out.append(Mark(str(kind), start, end))
-        if len(out) >= MARKS_MAX:
-            break
+        ads += kind == AD
     out.sort(key=lambda m: (m.start, m.end))
     return out
 
@@ -220,7 +228,7 @@ def merged(first: list[Mark], more: list[Mark]) -> list[Mark]:
         if not any(f.kind == m.kind and f.start < m.end and m.start < f.end for f in first):
             out.append(m)
     out.sort(key=lambda m: (m.start, m.end))
-    return out[:MARKS_MAX]
+    return out[:MARKS_MAX + ADS_MAX]
 
 
 def at(marks: list[Mark], pos: Any) -> Mark | None:

@@ -707,3 +707,33 @@ def test_a_download_does_not_keep_the_computer_on_and_the_features_say_so():
     item = next(ln for ln in text.splitlines() if ln.startswith("- **Power off when recordings"))
     assert "A download does not keep the computer on" in item
     assert "carries on where it left off at the next start" in item
+
+
+def test_the_server_waits_for_comskip_and_holds_it_once_the_notice_is_up():
+    """core/comskip.py: what it looks through keeps the computer on, and
+    nothing new starts once the power off's notice is up."""
+    rec = _FakeServerRecorder()
+    held: list = []
+    rec.rec.analysing = lambda: 1
+    rec.rec.hold_analysis = held.append
+    assert rec.power_off_blocker(0.0) == power_off.ANALYSING
+    rec.rec.analysing = lambda: 0
+    c = power_off.Countdown()
+    assert headless.power_off_look(rec, c, lambda: 0) == "notice" and held == [True]
+    rec.rec.analysing = lambda: 1
+    assert headless.power_off_look(rec, c, lambda: 1) == "kept" and held == [True, False]
+
+
+def test_the_window_waits_for_comskip_and_holds_it_while_it_asks(app, monkeypatch):
+    monkeypatch.setattr(power_off, "run", lambda: "no")
+    w = _Win()
+    w.rec.analysing = lambda: 1
+    held: list = []
+    w.rec.hold_analysis = held.append
+    w._power_off_set(True)
+    w._power_off_look()
+    assert not w.asked and not held
+    w.rec.analysing = lambda: 0
+    w.answers = [1]                         # Cancel
+    w._power_off_look()
+    assert w.asked and held == [True, False]

@@ -3785,5 +3785,10 @@
   "series_keep_all": "Kila rekodi",
   "series_keep_latest": "{n} za karibuni",
   "series_keep_hint": "Rekodi mpya ya kanuni hii ikikamilika, rekodi zake za zamani zaidi ya hapa zinafutwa - zilizotazamwa kwanza, isiyotazamwa pale tu hilo lisipotosha. Rekodi iliyowekwa alama Hifadhi haifutwi kamwe.",
-  "rec_keep": "Hifadhi - kanuni ya mfululizo haitaifuta kamwe"
+  "rec_keep": "Hifadhi - kanuni ya mfululizo haitaifuta kamwe",
+  "skip_ad": "Ruka tangazo",
+  "rec_comskip_setting": "Tafuta matangazo kwenye rekodi",
+  "rec_comskip_hint": "Rekodi ikishaisha (na kuhifadhiwa kama MP4), comskip inaitafuta mapumziko ya matangazo, polepole na chinichini; ukiicheza kisha unapewa Ruka tangazo kwenye kila pumziko. Rekodi yenyewe haibadilishwi kamwe. Si kwa ulichotazama kwa faragha.",
+  "rec_comskip_found": "comskip imepatikana: {path}",
+  "rec_comskip_missing": "comskip haijasakinishwa kwenye kompyuta hii. dopeIPTV haiipakui kamwe: isakinishe kutoka kwa vifurushi vya mfumo wako au comskip.org, kisha fungua Mipangilio tena."
 }

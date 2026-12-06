@@ -26,7 +26,8 @@ DURATIONS = (None, 0, -5, 1300.0, "1300", float("nan"), float("inf"), 10 ** 400,
 
 
 def _held(marks: list) -> None:
-    assert len(marks) <= skip_marks.MARKS_MAX
+    assert len(marks) <= skip_marks.MARKS_MAX + skip_marks.ADS_MAX
+    assert sum(m.kind != skip_marks.AD for m in marks) <= skip_marks.MARKS_MAX
     for m in marks:
         assert m.kind in skip_marks.KINDS
         assert math.isfinite(m.start) and math.isfinite(m.end) and 0 <= m.start < m.end

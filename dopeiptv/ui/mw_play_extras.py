@@ -1,7 +1,9 @@
 """What the player is told of a title as it starts that only its source
 knows (_play_open, once the player took the stream).
 
-Where to skip: a media server's marks for a film's or an episode's intro,
+Where to skip: a recording's advert breaks comskip found (core/comskip.py,
+read from the app's cache off the window's thread); a media server's marks
+for a film's or an episode's intro,
 recap and credits (providers/mediaserver.marks_of, read from what loading
 the title brought), handed to the player's "Skip intro"
 (media/skip_intro.py) at once; then the server - a media server at home,
@@ -52,6 +54,16 @@ class _PlayExtrasMixin:
                           partial(self._extras_marks_in, url, kind, key), self._extras_marks_failed)
         except Exception as e:
             log.debug("play extras: the marks to skip not handed over: %s", e)
+        rec = getattr(self, "rec", None)
+        if kind == "recording" and rec is not None:
+            # The advert breaks comskip found in it (core/comskip.py): read
+            # from the app's cache off this thread - nothing is asked of
+            # anyone, so a private playback has them too.
+            try:
+                run_async(self.pool, partial(rec.ad_marks, str(url or "")),
+                          partial(self._extras_ads_in, url), self._extras_marks_failed)
+            except Exception as e:
+                log.debug("play extras: the advert breaks not looked for: %s", e)
         try:
             src = self._timeline_thumbs(url, key, kind, item, client)
             if src is not None:
@@ -70,6 +82,17 @@ class _PlayExtrasMixin:
             p.set_skip_marks(list(marks))
         except Exception as e:
             log.debug("play extras: the server's marks not handed over: %s", e)
+
+    def _extras_ads_in(self, url: str, marks: Any) -> None:
+        """A recording's advert breaks came: to the player while it still
+        plays that recording - "Skip ad" at each (media/skip_intro.py)."""
+        p = getattr(self, "player", None)
+        if p is None or not marks or getattr(p, "current_url", None) != url:
+            return
+        try:
+            p.set_skip_marks(list(marks))
+        except Exception as e:
+            log.debug("play extras: the advert breaks not handed over: %s", e)
 
     @staticmethod
     def _extras_marks_failed(_err: Any = None) -> None:
