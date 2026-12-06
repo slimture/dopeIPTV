@@ -50,6 +50,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+      packages: write      # release.yml's docker-publish: the test build's image
     uses: ./.github/workflows/release.yml
     with:
       nightly_version: ${{ needs.version.outputs.version }}

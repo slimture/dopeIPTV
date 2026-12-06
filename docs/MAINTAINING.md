@@ -131,7 +131,13 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
 - **`release.yml`** - on a `v*` tag: builds and attaches every package -
   sdist + wheel, AppImage + .deb (x86_64 and aarch64), macOS .dmg (arm64
   and x86_64), the Windows installer and .zip (x64 and arm64), Flatpak -
-  plus `SHA256SUMS`.
+  plus `SHA256SUMS`; and server mode's Docker image, made of that run's
+  .deb for x86_64 and arm64 (the **docker** jobs: built, started, asked
+  for its page and stopped, with read rights alone), pushed to
+  `ghcr.io/slimture/dopeiptv` as `X.Y.Z` and `latest` (a test build as
+  its version and `nightly`) by **docker-publish**, the one job with
+  `packages: write`, which signs its provenance (docs/DOCKER.md). The
+  package is made public once, by hand, in its settings on GitHub.
   Each build job builds, tests and hands its own files on with read
   rights alone; the **publish** job - which builds, installs and starts
   nothing - attaches what came (`contents: write`), so a tampered build
@@ -908,9 +914,9 @@ and the loopback only):
 - **Channels DVR**, VLC and Kodi on the playlist, a TV's IPTV app.
 - A Raspberry Pi or NAS without a desktop: the headless start with no
   libGL or X libraries installed, and systemd's stop.
-- Not yet: running series rules and scheduled
-  recordings without the window, SSDP announcing (only the HDHomeRun UDP
-  discovery), and a Docker image.
+- Not yet: SSDP announcing (only the HDHomeRun UDP discovery). Series
+  rules and scheduled recordings run without the window
+  (services/server_recorder.py); the Docker image is docs/DOCKER.md's.
 
 ### Ideas, and what came of them
 

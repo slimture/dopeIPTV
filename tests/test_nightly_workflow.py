@@ -31,9 +31,10 @@ def test_the_release_workflow_can_be_called_with_a_nightly_version():
              "      - name: Nightly version\n"
              "        if: ${{ inputs.nightly_version }}\n")
     assert RELEASE.count(stamp) == 5
-    # The other four checkouts are the publish job's, the checksums job's,
-    # the ytdlp-pin job's and the audit's, which build nothing.
-    assert RELEASE.count("uses: actions/checkout@") == len(checkouts) == 9
+    # The other five checkouts are the publish job's, the checksums job's,
+    # the ytdlp-pin job's, the audit's and the Docker image's, which builds
+    # from the .deb another job made.
+    assert RELEASE.count("uses: actions/checkout@") == len(checkouts) == 10
 
 
 def test_a_release_still_attaches_only_on_a_tag():
@@ -82,7 +83,7 @@ def test_a_test_build_publishes_what_built_and_a_release_fails_loud():
     # Every job of release.yml may fail without failing a test build (a
     # download that times out sends no failure mail) - never a release.
     expr = "(inputs.nightly_version || '') != ''"
-    assert RELEASE.count(f"continue-on-error: ${{{{ {expr} }}}}") == 4
+    assert RELEASE.count(f"continue-on-error: ${{{{ {expr} }}}}") == 5   # with the Docker image's
     assert f"continue-on-error: ${{{{ matrix.experimental || {expr} }}}}" \
         in RELEASE
     # What did not build is named in the notes; no AppImage, no nightly.
@@ -114,7 +115,7 @@ def test_a_macos_rebuild_replaces_only_the_dmg_of_the_same_app():
     # version replaces the one on the release.
     assert RELEASE.count("replace_macos_dmg:") == 2
     skip = "    if: ${{ (inputs.replace_macos_dmg || '') == '' }}\n"
-    assert RELEASE.count(skip) == 4
+    assert RELEASE.count(skip) == 5   # with the Docker image's
     assert 'git diff --quiet "$TAG" HEAD -- dopeiptv requirements.txt' in RELEASE
     # The .dmg checked in its own job, put on the release by the publish
     # job alone once the macOS job passed, and the checksum list signed

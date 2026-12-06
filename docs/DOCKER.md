@@ -1,0 +1,98 @@
+# dopeIPTV's server in Docker
+
+dopeIPTV's server mode - the home's tuner for Plex, Jellyfin, Emby and
+Channels, its shared playlist and guide, and what is scheduled recorded -
+runs without a window, so it runs in a container too: on a NAS (Unraid,
+Synology, TrueNAS), a Raspberry Pi or any Linux machine that is always on.
+The image is the official Linux build itself, for x86_64 and ARM (arm64),
+and does nothing the app does not do on a desktop.
+
+```sh
+docker run -d --name dopeiptv --network host --restart unless-stopped \
+  -v /srv/dopeiptv/config:/config \
+  -v /srv/dopeiptv/cache:/cache \
+  -v /srv/dopeiptv/recordings:/recordings \
+  ghcr.io/slimture/dopeiptv:latest
+```
+
+or, with Compose:
+
+```yaml
+services:
+  dopeiptv:
+    image: ghcr.io/slimture/dopeiptv:latest
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - /srv/dopeiptv/config:/config
+      - /srv/dopeiptv/cache:/cache
+      - /srv/dopeiptv/recordings:/recordings
+```
+
+## The first start
+
+`docker logs dopeiptv` says where the server's page is - its address with a
+token of its own in it (`server: settings in a browser at ...`). Open it in a
+browser on the home network: from there the sources and categories the
+server shares, its port and its tuners are chosen, as on Nerd > Remote and
+automation in the app.
+
+A container has no window to add a source in. A source comes in one of two
+ways, and neither sends a login over the network in the clear:
+
+- **The pair code** - in dopeIPTV on your computer, Settings > Sync >
+  Add a computer shows a short code; type it on the server's page. The
+  server joins your sync (end to end encrypted, as between your computers)
+  and takes your sources and their settings from it.
+- **A backup** - make one in the app (Settings > Privacy and data), put the
+  file in the config folder and restart the container; the server reads it
+  once, as a restore in the app would, and asks its password on the page if
+  it has one. Nothing of it goes to the internet.
+
+## The folders
+
+| In the container | What it holds |
+|---|---|
+| `/config` | The settings - every login, the sync code, the tokens. The container's user's alone (0700); keep its folder on the host private too. |
+| `/cache` | Guides, logos, the rewind buffers. Can be emptied at any time. |
+| `/recordings` | What the server records. |
+
+The container runs as a user of its own (uid 1000), never as root. Give that
+uid the host folders (`chown -R 1000:1000 /srv/dopeiptv`), or run the
+container as your own user with `--user` and folders of yours.
+
+## The network
+
+`--network host` (`network_mode: host`) is what makes it work as on a
+computer:
+
+- Plex, Jellyfin and Emby find the tuner by its HDHomeRun discovery on UDP
+  65001, which does not cross Docker's own network;
+- the server lets in the devices of your home network by the networks the
+  machine itself is on - inside Docker's own network it sees only that one.
+
+On Docker's bridge network, publish the port (`-p 3675:3675`) and type the
+tuner's address into Plex or Jellyfin by hand; devices are then let in by
+their token alone.
+
+Never forward the server's port from the internet. To watch away from home,
+reach the home network over a VPN - WireGuard on the router or Tailscale -
+and list its addresses under the server's other networks.
+
+## Updates and versions
+
+`ghcr.io/slimture/dopeiptv:latest` is the newest release, `:1.7.3` and so on
+a given one, `:nightly` the newest test build. An update is a new image:
+
+```sh
+docker pull ghcr.io/slimture/dopeiptv:latest && docker restart dopeiptv
+```
+
+(with Compose: `docker compose pull && docker compose up -d`). The app's own
+update check is not offered in a container.
+
+Every image's provenance is signed by the release workflow that built it:
+
+```sh
+gh attestation verify oci://ghcr.io/slimture/dopeiptv:latest --repo slimture/dopeIPTV
+```
