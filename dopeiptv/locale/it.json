@@ -3314,6 +3314,7 @@
   "power_off_now": "Spegni ora",
   "power_off_consent": "macOS non ha consentito a dopeIPTV di spegnere il computer. Puoi consentirlo in Impostazioni di Sistema › Privacy e sicurezza › Automazione.",
   "power_off_failed": "Impossibile spegnere il computer. dopeIPTV resta aperto.",
+  "power_off_not_taken": "Il server non ha preso in carico lo spegnimento. dopeIPTV resta aperto.",
   "rec_carried_note": "La finestra dell'app è stata chiusa alle {time}: il server di dopeIPTV (dopeiptv --server) registra il resto, come registrazione a sé. Tra le due potrebbero mancare alcuni secondi.",
   "rec_carry_note": "Prosegue dalle {time}, dove la finestra dell'app ha smesso di registrare; la parte precedente è la registrazione «{part}». Tra le due potrebbero mancare alcuni secondi.",
   "nav_downloads": "Scaricati",

@@ -3314,6 +3314,7 @@
   "power_off_now": "Wyłącz teraz",
   "power_off_consent": "macOS nie zezwolił dopeIPTV na wyłączenie komputera. Możesz to zezwolić w Ustawieniach systemowych › Prywatność i ochrona › Automatyzacja.",
   "power_off_failed": "Nie udało się wyłączyć komputera. dopeIPTV pozostaje otwarty.",
+  "power_off_not_taken": "Serwer nie przejął wyłączania komputera. dopeIPTV pozostaje otwarty.",
   "rec_carried_note": "Okno aplikacji zostało zamknięte o {time}: serwer dopeIPTV (dopeiptv --server) nagrywa resztę jako osobne nagranie. Między nimi może brakować kilku sekund.",
   "rec_carry_note": "Ciąg dalszy od {time}, gdzie okno aplikacji przestało nagrywać; wcześniejsza część to nagranie „{part}”. Między nimi może brakować kilku sekund.",
   "nav_downloads": "Pobrane",

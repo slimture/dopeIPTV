@@ -448,6 +448,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "power_off_now": {"en": "Power off now"},
     "power_off_consent": {"en": "macOS did not allow dopeIPTV to power off the computer. You can allow it in System Settings › Privacy & Security › Automation."},
     "power_off_failed": {"en": "The computer could not be powered off. dopeIPTV stays open."},
+    "power_off_not_taken": {"en": "The server did not take over powering off. dopeIPTV stays open."},
     "rec_carried_note": {"en": "The app's window closed at {time}: dopeIPTV's server (dopeiptv --server) records the rest, as a recording of its own. A few seconds between the two may be missing."},
     "rec_carry_note": {"en": "Goes on from {time}, where the app's window stopped recording; the part before it is the recording \"{part}\". A few seconds between the two may be missing."},
     "notice_reading_source": {"en": "Reading {name}…"},

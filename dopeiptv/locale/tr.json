@@ -3314,6 +3314,7 @@
   "power_off_now": "Şimdi kapat",
   "power_off_consent": "macOS, dopeIPTV'nin bilgisayarı kapatmasına izin vermedi. Bunu Sistem Ayarları › Gizlilik ve Güvenlik › Otomasyon bölümünden verebilirsiniz.",
   "power_off_failed": "Bilgisayar kapatılamadı. dopeIPTV açık kalıyor.",
+  "power_off_not_taken": "Sunucu kapatma işini devralmadı. dopeIPTV açık kalıyor.",
   "rec_carried_note": "Uygulamanın penceresi kapandı (saat {time}): dopeIPTV'nin sunucusu (dopeiptv --server) geri kalanını ayrı bir kayıt olarak kaydediyor. İkisi arasında birkaç saniye eksik olabilir.",
   "rec_carry_note": "Saat {time} itibarıyla, uygulamanın penceresinin kaydı bıraktığı yerden devam eder; öncesindeki bölüm \"{part}\" kaydıdır. İkisi arasında birkaç saniye eksik olabilir.",
   "nav_downloads": "İndirilenler",

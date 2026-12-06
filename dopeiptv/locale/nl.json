@@ -3314,6 +3314,7 @@
   "power_off_now": "Nu uitschakelen",
   "power_off_consent": "macOS heeft dopeIPTV niet toegestaan de computer uit te schakelen. Je kunt dit toestaan via Systeeminstellingen › Privacy en beveiliging › Automatisering.",
   "power_off_failed": "De computer kon niet worden uitgeschakeld. dopeIPTV blijft open.",
+  "power_off_not_taken": "De server heeft het uitschakelen niet overgenomen. dopeIPTV blijft open.",
   "rec_carried_note": "Het venster van de app werd om {time} gesloten: de server van dopeIPTV (dopeiptv --server) neemt de rest op, als een eigen opname. Tussen de twee kunnen een paar seconden ontbreken.",
   "rec_carry_note": "Gaat verder vanaf {time}, waar het venster van de app stopte met opnemen; het deel ervoor is de opname ‘{part}’. Tussen de twee kunnen een paar seconden ontbreken.",
   "nav_downloads": "Gedownload",

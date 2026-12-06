@@ -3314,6 +3314,7 @@
   "power_off_now": "Stäng av nu",
   "power_off_consent": "macOS tillät inte dopeIPTV att stänga av datorn. Du kan tillåta det i Systeminställningar › Integritet och säkerhet › Automatisering.",
   "power_off_failed": "Datorn kunde inte stängas av. dopeIPTV förblir öppet.",
+  "power_off_not_taken": "Servern tog inte över avstängningen. dopeIPTV förblir öppet.",
   "rec_carried_note": "Appens fönster stängdes kl. {time}: dopeIPTV:s server (dopeiptv --server) spelar in resten, som en egen inspelning. Några sekunder mellan de två kan saknas.",
   "rec_carry_note": "Fortsätter från {time}, där appens fönster slutade spela in; delen före är inspelningen ”{part}”. Några sekunder mellan de två kan saknas.",
   "nav_downloads": "Nedladdat",

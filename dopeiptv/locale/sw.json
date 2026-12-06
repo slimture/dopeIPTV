@@ -3314,6 +3314,7 @@
   "power_off_now": "Zima sasa",
   "power_off_consent": "macOS haikuruhusu dopeIPTV kuzima kompyuta. Unaweza kuruhusu hilo katika Mipangilio ya Mfumo › Faragha na Usalama › Otomatiki.",
   "power_off_failed": "Kompyuta haikuweza kuzimwa. dopeIPTV inabaki wazi.",
+  "power_off_not_taken": "Seva haikuchukua jukumu la kuzima kompyuta. dopeIPTV inabaki wazi.",
   "rec_carried_note": "Dirisha la programu lilifungwa saa {time}: seva ya dopeIPTV (dopeiptv --server) inarekodi sehemu iliyobaki kama rekodi yake yenyewe. Huenda sekunde chache kati ya hizo mbili zikakosekana.",
   "rec_carry_note": "Inaendelea kuanzia {time}, pale dirisha la programu liliposimamisha kurekodi; sehemu ya kabla yake ni rekodi \"{part}\". Huenda sekunde chache kati ya hizo mbili zikakosekana.",
   "nav_downloads": "Vilivyopakuliwa",

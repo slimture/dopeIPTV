@@ -3314,6 +3314,7 @@
   "power_off_now": "今すぐ電源を切る",
   "power_off_consent": "macOS で dopeIPTV にコンピューターの電源を切ることが許可されませんでした。システム設定 › プライバシーとセキュリティ › オートメーション で許可できます。",
   "power_off_failed": "コンピューターの電源を切れませんでした。dopeIPTV は開いたままです。",
+  "power_off_not_taken": "サーバーが電源オフを引き継ぎませんでした。dopeIPTV は開いたままです。",
   "rec_carried_note": "アプリのウィンドウは {time} に閉じられました。残りは dopeIPTV のサーバー (dopeiptv --server) が別の録画として録画します。2 つの間の数秒が欠けている場合があります。",
   "rec_carry_note": "{time} から、アプリのウィンドウが録画を止めたところの続きです。その前の部分は録画「{part}」です。2 つの間の数秒が欠けている場合があります。",
   "nav_downloads": "ダウンロード済み",

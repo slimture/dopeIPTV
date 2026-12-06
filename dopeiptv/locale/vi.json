@@ -3314,6 +3314,7 @@
   "power_off_now": "Tắt ngay",
   "power_off_consent": "macOS không cho phép dopeIPTV tắt máy tính. Bạn có thể cho phép trong Cài đặt Hệ thống › Quyền riêng tư & Bảo mật › Tự động hóa.",
   "power_off_failed": "Không thể tắt máy tính. dopeIPTV vẫn mở.",
+  "power_off_not_taken": "Máy chủ đã không nhận việc tắt máy. dopeIPTV vẫn mở.",
   "rec_carried_note": "Cửa sổ ứng dụng đã đóng lúc {time}: máy chủ dopeIPTV (dopeiptv --server) ghi phần còn lại thành một bản ghi riêng. Có thể thiếu vài giây giữa hai phần.",
   "rec_carry_note": "Tiếp tục từ {time}, nơi cửa sổ ứng dụng dừng ghi; phần trước đó là bản ghi \"{part}\". Có thể thiếu vài giây giữa hai phần.",
   "nav_downloads": "Đã tải",

@@ -3314,6 +3314,7 @@
   "power_off_now": "Desligar agora",
   "power_off_consent": "O macOS não permitiu que o dopeIPTV desligue o computador. Pode permitir em Ajustes do Sistema › Privacidade e Segurança › Automação.",
   "power_off_failed": "Não foi possível desligar o computador. O dopeIPTV continua aberto.",
+  "power_off_not_taken": "O servidor não assumiu o desligamento. O dopeIPTV continua aberto.",
   "rec_carried_note": "A janela do app foi fechada às {time}: o servidor do dopeIPTV (dopeiptv --server) grava o resto, como uma gravação à parte. Alguns segundos entre as duas podem faltar.",
   "rec_carry_note": "Continua a partir das {time}, onde a janela do app parou de gravar; a parte anterior é a gravação \"{part}\". Alguns segundos entre as duas podem faltar.",
   "nav_downloads": "Baixados",

@@ -154,7 +154,7 @@ class _StandbyMixin:
             self._power_off_not_handed()
 
     def _power_off_not_handed(self) -> None:
-        message_box.warning(self, tr("power_off_title"), tr("power_off_failed"))
+        message_box.warning(self, tr("power_off_title"), tr("power_off_not_taken"))
 
     def _standby_launch(self) -> None:
         argv = standby.server_argv()

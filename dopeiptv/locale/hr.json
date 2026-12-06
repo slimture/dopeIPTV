@@ -3314,6 +3314,7 @@
   "power_off_now": "Isključi sada",
   "power_off_consent": "macOS nije dopustio aplikaciji dopeIPTV da isključi računalo. To možete dopustiti u Postavke sustava › Privatnost i sigurnost › Automatizacija.",
   "power_off_failed": "Računalo se nije moglo isključiti. dopeIPTV ostaje otvoren.",
+  "power_off_not_taken": "Poslužitelj nije preuzeo isključivanje računala. dopeIPTV ostaje otvoren.",
   "rec_carried_note": "Prozor aplikacije zatvoren je u {time}: poslužitelj dopeIPTV-a (dopeiptv --server) snima ostatak kao zasebnu snimku. Između njih može nedostajati nekoliko sekundi.",
   "rec_carry_note": "Nastavlja se od {time}, gdje je prozor aplikacije prestao snimati; dio prije toga je snimka „{part}”. Između njih može nedostajati nekoliko sekundi.",
   "nav_downloads": "Preuzeto",

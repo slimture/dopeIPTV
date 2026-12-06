@@ -511,6 +511,8 @@ def test_the_power_off_goes_to_a_server_that_runs_already(app, monkeypatch, said
     w._standby_until = 0.0
     w._power_off_hand_look()
     assert w.closed == 0 and len(said) == 1 and w._power_off_on
+    assert said[0][-1] == mw_standby.tr("power_off_not_taken"), "in words of its own"
+    assert "server" in mw_standby.tr("power_off_not_taken").lower()
     assert w.rec.claims.dropped == 1 and w._standby_timer is None
     w._power_off_set(False)
 
