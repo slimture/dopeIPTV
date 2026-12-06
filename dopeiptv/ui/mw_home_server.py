@@ -41,13 +41,12 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from PyQt6 import sip
 from PyQt6.QtCore import QEvent, QObject, QTimer
 from PyQt6.QtWidgets import QComboBox, QLabel, QLineEdit, QMenu, QPushButton
 
-from ..core import server_link as sl
 from ..core.log import log
 from ..core.privacy import for_log
 from ..core.workers import run_async
@@ -56,6 +55,9 @@ from . import message_box
 from .notices import hub_of
 from .qt_i18n import format_when
 
+if TYPE_CHECKING:
+    from ..core import server_link as sl_types
+
 #: The Recordings place's folder of the server's recordings.
 CATEGORY = "__server__"
 #: How often the Home server page asks the server how it is, while shown.
@@ -63,12 +65,19 @@ STATUS_EVERY_MS = 15_000
 #: How long the server's sources, as last asked, stand before they are asked
 #: again (as the record menu or the guide's Record needs them).
 SOURCES_KEEP_S = 600.0
-_ERRORS = {sl.ADDRESS: "hs_err_address", sl.UNREACHABLE: "hs_err_unreachable",
-           sl.NOT_SERVER: "hs_err_not_server", sl.CODE: "hs_err_code",
-           sl.EXPIRED: "hs_err_expired", sl.REFUSED: "hs_err_refused",
-           sl.WRONG_SERVER: "hs_err_wrong_server", sl.WRONG_KEY: "hs_err_wrong_key",
-           sl.GONE: "hs_err_gone", sl.SCOPE: "hs_err_scope", sl.KIDS: "hs_err_scope",
-           sl.BUSY: "hs_err_busy", sl.DISK_FULL: "hs_err_disk_full"}
+#: A LinkError's code (core/server_link.py, imported only once it is
+#: needed - the start stays light) and its words.
+_ERRORS = {"address": "hs_err_address", "unreachable": "hs_err_unreachable",
+           "not_server": "hs_err_not_server", "code": "hs_err_code",
+           "expired": "hs_err_expired", "refused": "hs_err_refused",
+           "wrong_server": "hs_err_wrong_server", "wrong_key": "hs_err_wrong_key",
+           "gone": "hs_err_gone", "scope": "hs_err_scope", "kids": "hs_err_scope",
+           "busy": "hs_err_busy", "disk_full": "hs_err_disk_full"}
+
+
+def _sl() -> Any:
+    from ..core import server_link
+    return server_link
 
 
 def error_words(code: str) -> str:
@@ -81,7 +90,7 @@ def _try(fn: Callable[[], Any]) -> Callable[[], tuple[str, Any]]:
     def run() -> tuple[str, Any]:
         try:
             return "ok", fn()
-        except sl.LinkError as e:
+        except _sl().LinkError as e:
             return "err", e.code
     return run
 
@@ -116,8 +125,9 @@ class _HomeServerMixin:
     _hs_loading: bool = False
 
     # -- the pairing ------------------------------------------------------------------
-    def _hs_paired(self) -> sl.Paired | None:
+    def _hs_paired(self) -> sl_types.Paired | None:
         """The server this computer paired with, as the settings hold it."""
+        sl = _sl()
         raw = str(self.settings.value(sl.K_PAIRED, "") or "")
         tok = str(self.settings.value(sl.K_TOKEN, "") or "")
         have = self._hs_cache
@@ -127,9 +137,10 @@ class _HomeServerMixin:
         self._hs_cache = (raw, tok, paired)
         return paired
 
-    def _hs_set(self, paired: sl.Paired | None) -> None:
+    def _hs_set(self, paired: sl_types.Paired | None) -> None:
         """Paired with *paired* from now on, or with none: kept or forgotten,
         the relay told, the server's recordings asked again."""
+        sl = _sl()
         if paired is None:
             sl.forget(self.settings)
         else:
@@ -156,6 +167,7 @@ class _HomeServerMixin:
 
     # -- the sources the server serves ------------------------------------------------------
     def _hs_served(self) -> set[str]:
+        sl = _sl()
         raw = self.settings.value(sl.K_SOURCES, "")
         try:
             ids = json.loads(raw) if isinstance(raw, str) and 0 < len(raw) < 16384 else []
@@ -164,12 +176,14 @@ class _HomeServerMixin:
         return {str(i) for i in ids if isinstance(i, str)} if isinstance(ids, list) else set()
 
     def _hs_keep_sources(self, items: list[tuple[str, str]]) -> None:
+        sl = _sl()
         self.settings.setValue(sl.K_SOURCES, json.dumps([sid for sid, _n in items[:200]]))
         self._hs_sources_at = time.monotonic()
 
     def _hs_sources_soon(self, force: bool = False) -> None:
         """The server's sources asked again, off this thread, when what was
         last asked is old (or *force*)."""
+        sl = _sl()
         paired = self._hs_paired()
         if paired is None or (not force and time.monotonic() - self._hs_sources_at
                               < SOURCES_KEEP_S):
@@ -184,6 +198,7 @@ class _HomeServerMixin:
     def _hs_takes(self, source: str) -> bool:
         """Whether a recording of *source* goes to the server: paired, may
         record there, Record on the server on, the source one it serves."""
+        sl = _sl()
         paired = self._hs_paired()
         if paired is None or not paired.may("record") or not sl.record_here(self.settings):
             return False
@@ -199,7 +214,7 @@ class _HomeServerMixin:
             return []
         return [(tr("hs_rec_category", name=paired.name), CATEGORY)]
 
-    def _hs_rec_rows(self, paired: sl.Paired, recs: list[sl.Recording]) -> list[dict]:
+    def _hs_rec_rows(self, paired: sl_types.Paired, recs: list[sl_types.Recording]) -> list[dict]:
         return [{"name": r.title, "_key": f"srv:{paired.sid}:{r.id}", "_srv": r.id,
                  "_srv_fmt": r.format, "_channel": r.channel, "_start": r.start,
                  "_size": r.size, "added": str(r.start), "stream_icon": "",
@@ -208,6 +223,7 @@ class _HomeServerMixin:
     def _hs_rec_load(self) -> None:
         """The server's recordings in the list: what was last asked at once,
         then asked again off this thread."""
+        sl = _sl()
         paired = self._hs_paired()
         if paired is None or paired.kids or self._hs_kids_here():
             self.all_items = []
@@ -266,7 +282,7 @@ class _HomeServerMixin:
         card.pills = ("seen",) if self._rec_watched().has(key) else ()
         card.progress = pos / dur if pos > 60 and dur > pos else None
 
-    def _hs_relay_for(self, paired: sl.Paired) -> Any:
+    def _hs_relay_for(self, paired: sl_types.Paired) -> Any:
         relay = self._hs_relay
         if relay is None or not relay.running:
             from ..core.server_relay import Relay
@@ -277,6 +293,7 @@ class _HomeServerMixin:
     def _hs_rec_play(self, it: dict, external: bool = False, player: str | None = None) -> None:
         """A recording of the server played from it, through the relay - as
         the app's own recordings play: its resume point, nothing in History."""
+        sl = _sl()
         paired = self._hs_paired()
         rid = str(it.get("_srv") or "")
         if paired is None or not rid:
@@ -311,6 +328,7 @@ class _HomeServerMixin:
 
     def _hs_rec_delete(self, it: dict) -> None:
         """A recording deleted from the server (admin), asked first."""
+        sl = _sl()
         paired = self._hs_paired()
         rid = str(it.get("_srv") or "")
         if paired is None or not rid or not paired.may("admin"):
@@ -341,6 +359,7 @@ class _HomeServerMixin:
                  here: Callable[[], None] | None, question: str, here_words: str) -> None:
         """*job* on a worker; *ok* with its answer, else why - and, with
         *here*, recording on this computer offered (No the default)."""
+        sl = _sl()
         def done(got: tuple[str, Any]) -> None:
             if got[0] == "ok":
                 ok(got[1])
@@ -364,6 +383,7 @@ class _HomeServerMixin:
         """A programme to come recorded on the server (padded there), when it
         takes the active source's recordings - True: sent, *here* offered
         should it not take it. False: record it here."""
+        sl = _sl()
         source = str(self._rec_source().get("source") or "")
         if ch.get("stream_id") is None or not self._hs_takes(source):
             return False
@@ -382,6 +402,7 @@ class _HomeServerMixin:
     def _hs_schedule(self, it: dict, title: str, start_ts: int, stop_ts: int,
                      here: Callable[[], None]) -> None:
         """The record menu's Schedule on the server: those times, as given."""
+        sl = _sl()
         source = str(self._rec_source().get("source") or "")
         paired = self._hs_paired()
         if paired is None or it.get("stream_id") is None:
@@ -398,6 +419,7 @@ class _HomeServerMixin:
     def _hs_rule(self, kind: str, words: str, ch: dict | None, new_only: bool,
                  here: Callable[[], None]) -> None:
         """A series rule made on the server (record)."""
+        sl = _sl()
         from ..core import series_rules
         source = str(self._rec_source().get("source") or "")
         paired = self._hs_paired()
@@ -416,6 +438,7 @@ class _HomeServerMixin:
     # -- Settings > Home server -------------------------------------------------------------
     def _build_home_server_page(self, ctx: Any) -> None:
         """The Home server page (ui/set_services.build_home_server)."""
+        sl = _sl()
         from .settings_ui import hbox
         page, d = ctx.pages["home_server"], ctx.dialog
         state: dict[str, Any] = {"form": False, "busy": False}
@@ -462,7 +485,7 @@ class _HomeServerMixin:
         devices.setWordWrap(True)
         devices_row = dc.widget(devices, search="devices paired")
 
-        def paired_now() -> sl.Paired | None:
+        def paired_now() -> sl_types.Paired | None:
             return self._hs_paired()
 
         def form_shown() -> bool:
@@ -480,7 +503,7 @@ class _HomeServerMixin:
         def alive() -> bool:
             return not sip.isdeleted(page) and not sip.isdeleted(status)
 
-        def scopes_words(p: sl.Paired) -> str:
+        def scopes_words(p: sl_types.Paired) -> str:
             if p.kids:
                 return tr("hs_scope_kids")
             return tr("hs_scope_admin" if p.may("admin") else "hs_scope_record"
@@ -548,7 +571,7 @@ class _HomeServerMixin:
             pair_btn.setEnabled(False)
             say(tr("hs_pairing"))
 
-            def work() -> sl.Paired:
+            def work() -> sl_types.Paired:
                 new = sl.pair(where, given_code, who)
                 if old is not None and (old.sid != new.sid or old.device != new.device):
                     try:
@@ -613,7 +636,7 @@ class _HomeServerMixin:
         timer = QTimer(page)
         timer.setInterval(STATUS_EVERY_MS)
 
-        def status_words(st: sl.Status, p: sl.Paired) -> str:
+        def status_words(st: sl_types.Status, p: sl_types.Paired) -> str:
             from ..core.recording import format_size
             lines = [tr("hs_status_tuners", used=st.in_use, total=st.total)]
             for head, rows in (("hs_status_now", st.now), ("hs_status_next", st.next[:3])):
