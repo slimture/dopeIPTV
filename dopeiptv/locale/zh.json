@@ -1632,6 +1632,7 @@
   "nerd_share_hint": "把所有来源的频道合成一个播放列表，把应用已下载的节目单合成一个节目单——供 Kodi、TiviMate、VLC 或电视的 IPTV 应用使用。之后每个播放器会自己从频道的来源获取。",
   "nerd_share_addresses": "给其他播放器的地址",
   "nerd_share_addresses_hint": "粘贴到其他播放器中。地址里含有令牌。",
+  "nerd_share_token_own": "这些地址有自己的令牌：只能打开播放列表、节目指南和直播流，绝不能打开遥控。在此更新之前保存在播放器中的播放列表需要重新复制。",
   "nerd_share_copy_m3u": "复制播放列表地址",
   "nerd_share_copy_epg": "复制节目单地址",
   "nerd_card_access": "谁能访问",

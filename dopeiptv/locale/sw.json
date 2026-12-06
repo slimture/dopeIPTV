@@ -1632,6 +1632,7 @@
   "nerd_share_hint": "Chaneli za vyanzo vyako vyote kama orodha moja ya kucheza, na miongozo ambayo programu imepakua kama mwongozo mmoja – kwa Kodi, TiviMate, VLC au programu ya IPTV ya runinga. Kila kicheza kisha huchukua chaneli chenyewe kutoka chanzo chake.",
   "nerd_share_addresses": "Anwani za kicheza kingine",
   "nerd_share_addresses_hint": "Zibandike kwenye kicheza kingine. Zina tokeni.",
+  "nerd_share_token_own": "Tokeni yake ni yake yenyewe: hufungua orodha ya kucheza, mwongozo na mitiririko, kamwe si rimoti. Orodha iliyohifadhiwa kwenye kicheza kabla ya sasisho hili lazima inakiliwe upya.",
   "nerd_share_copy_m3u": "Nakili anwani ya orodha",
   "nerd_share_copy_epg": "Nakili anwani ya mwongozo",
   "nerd_card_access": "Nani anaweza kufikia",

@@ -173,20 +173,20 @@ class _Share:
 @pytest.fixture
 def remote():
     srv = remote_api.RemoteServer("127.0.0.1", 0, "t" * 32, call=lambda _a, _p: {"ok": True},
-                                  share=_Share(), remote=True)
+                                  share=_Share(), remote=True, share_token="s" * 32)
     srv.start()
     yield srv
     srv.stop()
 
 
 def test_the_shared_playlist_is_never_written_under_a_host_of_the_asker_s_choosing(remote):
-    path = f"/playlist.m3u?token={remote.token}"
-    here = f"http://127.0.0.1:{remote.port}/stream/s/1?token={remote.token}"
+    path = f"/playlist.m3u?token={remote.share_token}"
+    here = f"http://127.0.0.1:{remote.port}/stream/s/1?token={remote.share_token}"
     for host in ("evil.example.com", "evil.example.com:80", "192.168.1.20.evil.com"):
         # Not a home name: a web page's own, rebound here - not answered at all.
         resp, body = _ask(remote.port, path, host)
         assert resp.status == 403, host
-        assert remote.token not in body.decode()
+        assert remote.share_token not in body.decode()
     resp, body = _ask(remote.port, path, None)
     assert resp.status == 200
     assert here in body.decode()
@@ -194,11 +194,11 @@ def test_the_shared_playlist_is_never_written_under_a_host_of_the_asker_s_choosi
     for host in ("mediapc.local:3673", "192.168.1.20:3673", "[fd00::1]:3673",
                  "pc.tail1234.ts.net:3673", "mediapc:3673", f"localhost:{remote.port}"):
         _resp, body = _ask(remote.port, path, host)
-        assert f"http://{host}/stream/s/1?token={remote.token}" in body.decode(), host
+        assert f"http://{host}/stream/s/1?token={remote.share_token}" in body.decode(), host
 
 
 def test_a_source_s_address_with_a_line_break_adds_no_header_to_the_redirect(remote):
-    resp, body = _ask(remote.port, f"/stream/s/1?token={remote.token}", "127.0.0.1")
+    resp, body = _ask(remote.port, f"/stream/s/1?token={remote.share_token}", "127.0.0.1")
     assert resp.status == 302 and body == b""
     assert resp.getheader("X-Injected") is None
     where = resp.getheader("Location") or ""
@@ -210,7 +210,7 @@ def test_a_source_s_address_with_a_line_break_adds_no_header_to_the_redirect(rem
 
 
 def test_no_answer_is_sniffed_or_hands_its_address_on(remote):
-    for path in (f"/?token={remote.token}", f"/guide.xml?token={remote.token}", "/api/status"):
+    for path in (f"/?token={remote.token}", f"/guide.xml?token={remote.share_token}", "/api/status"):
         resp, _body = _ask(remote.port, path, "127.0.0.1")
         assert resp.getheader("X-Content-Type-Options") == "nosniff", path
         assert resp.getheader("Referrer-Policy") == "no-referrer", path

@@ -1632,6 +1632,7 @@
   "nerd_share_hint": "Saluran dari semua sumbermu sebagai satu daftar putar, dan panduan yang sudah diunduh aplikasi sebagai satu panduan – untuk Kodi, TiviMate, VLC, atau aplikasi IPTV di TV. Setiap pemutar lalu mengambil saluran sendiri dari sumbernya.",
   "nerd_share_addresses": "Alamat untuk pemutar lain",
   "nerd_share_addresses_hint": "Tempelkan di pemutar lain. Alamat ini memuat token.",
+  "nerd_share_token_own": "Tokennya milik mereka sendiri: membuka playlist, panduan, dan stream, tidak pernah remote control. Playlist yang disimpan di pemutar sebelum pembaruan ini harus disalin ulang.",
   "nerd_share_copy_m3u": "Salin alamat daftar putar",
   "nerd_share_copy_epg": "Salin alamat panduan",
   "nerd_card_access": "Siapa yang bisa mengakses",

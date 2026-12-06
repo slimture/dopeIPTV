@@ -908,7 +908,8 @@ def _build_serve(ctx: _Ctx) -> _Serve:
           search="server share M3U XMLTV Kodi TiviMate VLC playlist guide")
     copy_m3u = QPushButton(tr("nerd_share_copy_m3u"))
     copy_epg = QPushButton(tr("nerd_share_copy_epg"))
-    c.row(tr("nerd_share_addresses"), _fitted(copy_m3u, copy_epg), tr("nerd_share_addresses_hint"),
+    c.row(tr("nerd_share_addresses"), _fitted(copy_m3u, copy_epg),
+          tr("nerd_share_addresses_hint") + " " + tr("nerd_share_token_own"),
           search="address URL copy playlist guide")
 
     c = at("serve").card(tr("nerd_card_access"))
@@ -926,22 +927,30 @@ def _build_serve(ctx: _Ctx) -> _Serve:
     drop_tok = QPushButton(tr("nerd_remote_drop_token"))
     drop_tok.setToolTip(tr("nerd_remote_drop_token_tip"))
 
+    # The shared lists' own token (remote_api.SHARE_TOKEN_KEY): in the
+    # addresses copied for the other player, never the remote control's.
+    share_token = [val(remote_api.SHARE_TOKEN_KEY).strip()]
+
     def wanted_remote() -> dict:
         return {"remote": switch.isChecked() and remote_on.isChecked(),
                 "share": switch.isChecked() and share_on.isChecked(),
                 "port": port.value(), "host": "0.0.0.0" if who.currentData() == "lan" else "127.0.0.1",
-                "token": token.text().strip()}
+                "token": token.text().strip(), "share_token": share_token[0]}
 
     def ensure_token(*_a) -> None:
         if (remote_on.isChecked() or share_on.isChecked()) and not token.text().strip():
             token.setText(remote_api.new_token())
+        if share_on.isChecked() and not share_token[0]:
+            share_token[0] = remote_api.new_token()
     remote_on.toggled.connect(ensure_token)
     share_on.toggled.connect(ensure_token)
 
     def address(path: str) -> str:
         ips = remote_api.lan_addresses() if who.currentData() == "lan" else []
         ensure_token()
-        return f"http://{(ips or ['127.0.0.1'])[0]}:{port.value()}{path}?token={token.text().strip()}"
+        if not share_token[0]:
+            share_token[0] = remote_api.new_token()     # copied before sharing is on: kept on Close
+        return f"http://{(ips or ['127.0.0.1'])[0]}:{port.value()}{path}?token={share_token[0]}"
 
     def copy(btn: QPushButton, text: str) -> None:
         from PyQt6.QtCore import QTimer
@@ -953,13 +962,20 @@ def _build_serve(ctx: _Ctx) -> _Serve:
     copy_m3u.clicked.connect(lambda _c=False: copy(copy_m3u, address("/playlist.m3u")))
     copy_epg.clicked.connect(lambda _c=False: copy(copy_epg, address("/guide.xml.gz")))
     copy_tok.clicked.connect(lambda _c=False: (ensure_token(), copy(copy_tok, token.text().strip())))
-    new_tok.clicked.connect(lambda _c=False: token.setText(remote_api.new_token()))
+    def renew() -> None:
+        """New tokens lock out the old: the remote control's, and the shared
+        lists' while sharing is on (the other player's addresses copied
+        again)."""
+        share_token[0] = remote_api.new_token() if share_on.isChecked() else ""
+        token.setText(remote_api.new_token())
+    new_tok.clicked.connect(lambda _c=False: renew())
 
     def drop_token() -> None:
         """Nobody gets in without a token: both off; turning one on again
         makes a new token."""
         remote_on.setChecked(False)
         share_on.setChecked(False)
+        share_token[0] = ""
         token.setText("")
     drop_tok.clicked.connect(lambda _c=False: drop_token())
 
@@ -1000,6 +1016,7 @@ def _build_serve(ctx: _Ctx) -> _Serve:
         put("nerd_remote_lan", "true" if who.currentData() == "lan" else "false")
         put("nerd_remote_port", port.value())
         put("nerd_remote_token", token.text().strip())
+        put(remote_api.SHARE_TOKEN_KEY, share_token[0])
         out.update(hooks())
         out.update(server_values())
         return out

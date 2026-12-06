@@ -1447,7 +1447,7 @@ class _SettingsMixin:
             if changed & {"nerd_enabled", "nerd_picon_dir", "nerd_picon_override", "nerd_udpxy"}:
                 self._nerd_lists_changed = True
             if changed & {"nerd_enabled", "nerd_remote", "nerd_share", "nerd_remote_lan",
-                          "nerd_remote_port", "nerd_remote_token"}:
+                          "nerd_remote_port", "nerd_remote_token", "nerd_share_token"}:
                 self._remote_apply()
             if "nerd_enabled" in changed or any(k.startswith(("nerd_hooks", "nerd_mqtt")) for k in changed):
                 self._events_apply()

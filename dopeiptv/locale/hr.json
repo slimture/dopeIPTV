@@ -1632,6 +1632,7 @@
   "nerd_share_hint": "Kanali svih tvojih izvora kao jedna playlista, a vodiči koje je aplikacija preuzela kao jedan vodič – za Kodi, TiviMate, VLC ili IPTV aplikaciju televizora. Svaki player zatim sam dohvaća kanale s njihova izvora.",
   "nerd_share_addresses": "Adrese za drugi player",
   "nerd_share_addresses_hint": "Zalijepi ih u drugi player. Sadrže token.",
+  "nerd_share_token_own": "Njihov token samo je njihov: otvara popis, vodič i streamove, nikad daljinski upravljač. Popis koji je player spremio prije ovog ažuriranja treba ponovno kopirati.",
   "nerd_share_copy_m3u": "Kopiraj adresu playliste",
   "nerd_share_copy_epg": "Kopiraj adresu vodiča",
   "nerd_card_access": "Tko može pristupiti",

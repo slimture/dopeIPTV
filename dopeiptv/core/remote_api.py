@@ -12,6 +12,12 @@ one this computer is on), a public one never - and every request carries the tok
 page in a browser cannot drive the player and a stranger on the network
 gets nothing. Reading is GET; anything that changes something is POST.
 
+Two tokens: the remote API's (``token``) opens ``/api/`` and the calendar;
+the shared lists' (``share_token``) - written into every address of the
+playlist a TV, Kodi or VLC keeps - opens the playlist, the guide and the
+streams alone. Neither opens the other's (as server mode splits its own:
+services/home_server._authorized).
+
 The server knows nothing about the window: *call(action, params)* does the
 work (the window hands it to its own thread), and *share* - an object with
 ``m3u(base, token)``, ``stream_url(source_id, stream_id)`` and
@@ -38,6 +44,9 @@ from .exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin
 
 DEFAULT_PORT = 3673            # D-O-P-E on a phone's keypad
 PORT_KEY = "nerd_remote_port"
+#: The shared lists' own token (``RemoteServer.share_token``): never synced
+#: (core/sync.py leaves every token out) nor in a backup (core/backup.py).
+SHARE_TOKEN_KEY = "nerd_share_token"
 MAX_BODY = 64 * 1024
 API_VERSION = 1
 # Seconds a connection may sit without a byte coming or going: a client on
@@ -58,6 +67,12 @@ CALENDAR = "/calendar.ics"
 
 def new_token() -> str:
     return secrets.token_urlsafe(24)
+
+
+def is_shared(path: str) -> bool:
+    """Whether *path* is one of the shared lists or a stream of theirs -
+    what the share's token opens."""
+    return path in SHARE or path.startswith("/stream/")
 
 
 def lan_addresses() -> list[str]:
@@ -121,8 +136,12 @@ class RemoteServer:
 
     def __init__(self, host: str, port: int, token: str,
                  call: Callable[[str, dict], Any], share: Any = None,
-                 remote: bool = True, calendar: Callable[[], str] | None = None) -> None:
+                 remote: bool = True, calendar: Callable[[], str] | None = None,
+                 share_token: str = "") -> None:
         self.host, self.port, self.token = host, int(port), token
+        # The shared lists' own token: every address in the playlist holds
+        # it, so it opens the playlist, the guide and the streams alone.
+        self.share_token = share_token
         self.call, self.share, self.remote = call, share, remote
         # The reminders and recordings as iCalendar (core/ical.py), with
         # remote control on: GET /calendar.ics?token=...
@@ -164,7 +183,15 @@ class RemoteServer:
         httpd.server_close()
         log.info("remote: stopped")
 
-    def authorized(self, given: str) -> bool:
+    def authorized(self, given: str, path: str = "/") -> bool:
+        """Whether *given* opens *path*: the shared lists and their streams
+        by the share's token alone, everything else (``/api/``, the
+        calendar) by the remote API's alone - ``/`` by either (it says only
+        what answers)."""
+        if is_shared(path):
+            return home_gate.token_ok(given, self.share_token)
+        if path == "/":
+            return home_gate.token_ok(given, self.token, self.share_token)
         return home_gate.token_ok(given, self.token)
 
     def base(self, host_header: str | None, own: str = "") -> str:
@@ -287,7 +314,7 @@ def _make_handler(server: RemoteServer) -> type[BaseHTTPRequestHandler]:
             parts = urlsplit(self.path)
             path = parts.path.rstrip("/") or "/"
             query = parse_qs(parts.query, keep_blank_values=False)
-            if not server.authorized(home_gate.given_token(self.headers, query)):
+            if not server.authorized(home_gate.given_token(self.headers, query), path):
                 # A wrong token is slowed a little; the right one is 32
                 # random characters, so this is manners, not the lock.
                 home_gate.wrong_token(server.limits, who, self.headers,
@@ -297,7 +324,7 @@ def _make_handler(server: RemoteServer) -> type[BaseHTTPRequestHandler]:
                 time.sleep(0.25)
                 self._json(401, {"error": "unauthorized", "hint": "the token is in Settings > Nerd"})
                 return
-            if (path.startswith("/stream/") or path in SHARE) and method in ("GET", "HEAD"):
+            if is_shared(path) and method in ("GET", "HEAD"):
                 try:
                     if path in SHARE:
                         self._share(path)
@@ -360,7 +387,7 @@ def _make_handler(server: RemoteServer) -> type[BaseHTTPRequestHandler]:
                 self._json(404, {"error": "sharing is off"})
                 return
             if path == "/playlist.m3u":
-                text = share.m3u(server.base(self.headers.get("Host"), _own(self)), server.token)
+                text = share.m3u(server.base(self.headers.get("Host"), _own(self)), server.share_token)
                 self._send(200, text.encode("utf-8"), "audio/x-mpegurl; charset=utf-8")
                 return
             gz = path.endswith(".gz")
@@ -512,9 +539,9 @@ def check_server(host: str, port: int, token: str, remote: bool, sharing: bool,
         lines.append(f"  {addresses[-1]}{CALENDAR}?token=<token>")
     if sharing:
         lines.append("")
-        lines.append("For another player:")
-        lines.append(f"  {addresses[-1]}/playlist.m3u?token=<token>")
-        lines.append(f"  {addresses[-1]}/guide.xml.gz?token=<token>")
+        lines.append("For another player (the playlist's own token - not the remote control's):")
+        lines.append(f"  {addresses[-1]}/playlist.m3u?token=<playlist token>")
+        lines.append(f"  {addresses[-1]}/guide.xml.gz?token=<playlist token>")
     where = addresses[-1].split("//", 1)[1]
     return Check(OK, "nerd_ck_remote_ok", {"where": where}, "\n".join(lines))
 

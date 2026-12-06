@@ -28,6 +28,7 @@ from dopeiptv.services import share as share_mod
 from dopeiptv.services.share import Share
 
 TOKEN = "test-token-0123456789abcdef"
+SHARE_TOKEN = "share-token-fedcba9876543210"
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -83,7 +84,7 @@ def served(window):
     started = []
 
     def start(share=None, remote=True, host="127.0.0.1"):
-        srv = RemoteServer(host, 0, TOKEN, window, share=share, remote=remote)
+        srv = RemoteServer(host, 0, TOKEN, window, share=share, remote=remote, share_token=SHARE_TOKEN)
         srv.start()
         started.append(srv)
         return srv
@@ -106,6 +107,51 @@ def test_every_request_needs_the_token(served):
         assert json.loads(raw) == {"app": "dopeIPTV", "api": 1, "remote": True, "sharing": False}
     code, _h, raw = ask(port, "GET", "/api/status", token=None)
     assert code == 401 and b"unauthorized" in raw
+
+
+def test_the_shared_lists_have_a_token_of_their_own(window):
+    """Every address of the shared playlist holds the share's token, which
+    a TV, Kodi or VLC keeps: it opens the playlist, the guide and the
+    streams alone - never /api/ (play anything, a profile's PIN) nor the
+    calendar - and the remote API's token opens none of the shared lists."""
+    class Lists:
+        def m3u(self, base, token):
+            return f"#EXTM3U\n#EXTINF:-1,One\n{base}/stream/s/1?token={token}\n"
+
+        def guide(self, gz):
+            yield b"<tv/>"
+
+        def stream_url(self, s, c):
+            return "http://provider.invalid/live/u/p/1.ts"
+    srv = RemoteServer("127.0.0.1", 0, TOKEN, window, share=Lists(), remote=True,
+                       calendar=lambda: "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", share_token=SHARE_TOKEN)
+    srv.start()
+    try:
+        port = srv.port
+        code, _h, raw = ask(port, "GET", "/playlist.m3u", token=SHARE_TOKEN)
+        assert code == 200 and f"token={SHARE_TOKEN}" in raw.decode() and TOKEN not in raw.decode()
+        for how in ("bearer", "header", "query"):
+            assert ask(port, "GET", "/stream/s/1", token=SHARE_TOKEN, how=how)[0] == 302, how
+        assert ask(port, "GET", "/guide.xml", token=SHARE_TOKEN)[0] == 200
+        for path in ("/playlist.m3u", "/guide.xml", "/guide.xml.gz", "/stream/s/1"):
+            assert ask(port, "GET", path, token=TOKEN)[0] == 401, path
+        assert ask(port, "GET", "/api/status", token=SHARE_TOKEN)[0] == 401
+        assert ask(port, "POST", "/api/play", token=SHARE_TOKEN, body={"url": "http://192.168.1.66/x.ts"})[0] == 401
+        assert ask(port, "POST", "/api/profile", token=SHARE_TOKEN, body={"name": "Me", "pin": "1234"})[0] == 401
+        assert ask(port, "GET", "/calendar.ics", token=SHARE_TOKEN)[0] == 401
+        assert window.calls == []
+        assert ask(port, "GET", "/api/status")[0] == 200 and ask(port, "GET", "/calendar.ics")[0] == 200
+        assert ask(port, "GET", "/", token=SHARE_TOKEN)[0] == 200 and ask(port, "GET", "/")[0] == 200
+    finally:
+        srv.stop()
+    # No share token: the shared lists open to nobody.
+    srv = RemoteServer("127.0.0.1", 0, TOKEN, window, share=Lists(), remote=True)
+    srv.start()
+    try:
+        for tok in (TOKEN, "", None):
+            assert ask(srv.port, "GET", "/playlist.m3u", token=tok)[0] == 401
+    finally:
+        srv.stop()
 
 
 def test_a_client_that_asks_too_often_or_guesses_is_held_back(served, monkeypatch):
@@ -337,11 +383,11 @@ def test_with_remote_control_off_only_sharing_answers(served, window):
     port = served(share=Lists(), remote=False).port
     assert ask(port, "GET", "/api/status")[0] == 404
     assert ask(port, "POST", "/api/pause")[0] == 404
-    assert ask(port, "GET", "/playlist.m3u")[0] == 200
+    assert ask(port, "GET", "/playlist.m3u", token=SHARE_TOKEN)[0] == 200
     assert window.calls == []
     port2 = served().port
-    assert ask(port2, "GET", "/playlist.m3u")[0] == 404
-    assert ask(port2, "GET", "/stream/a/1")[0] == 404
+    assert ask(port2, "GET", "/playlist.m3u", token=SHARE_TOKEN)[0] == 404
+    assert ask(port2, "GET", "/stream/a/1", token=SHARE_TOKEN)[0] == 404
 
 
 def test_a_taken_port_is_said(window):
@@ -381,7 +427,7 @@ def test_the_check_says_how_it_stands(served):
     free = s.getsockname()[1]
     s.close()
     assert remote_api.check_server("127.0.0.1", free, TOKEN, True, False, True).key == "nerd_ck_remote_noanswer"
-    srv.authorized = lambda given: True                 # a server that lets anyone in
+    srv.authorized = lambda given, path="/": True       # a server that lets anyone in
     assert remote_api.check_server("127.0.0.1", srv.port, TOKEN, True, False, True).key == "nerd_ck_remote_open"
 
 
@@ -472,17 +518,17 @@ def test_a_channel_is_sent_on_to_its_source_and_a_real_mpv_plays_it(served, sour
     from tests.test_nerd import _libmpv, _plays
     xt, pls = sources
     srv = served(share=Share(lambda: pls))
-    code, h, raw = ask(srv.port, "GET", "/playlist.m3u")
+    code, h, raw = ask(srv.port, "GET", "/playlist.m3u", token=SHARE_TOKEN)
     assert code == 200 and h["content-type"].startswith("audio/x-mpegurl")
     # The addresses inside are the ones this client used to reach the app.
     tv4 = next(url for info, url in _entries(raw.decode()) if info.endswith(",TV4 HD"))
-    assert tv4 == f"http://127.0.0.1:{srv.port}/stream/main/401?token={TOKEN}"
-    code, h, _ = ask(srv.port, "GET", "/stream/main/401")
+    assert tv4 == f"http://127.0.0.1:{srv.port}/stream/main/401?token={SHARE_TOKEN}"
+    code, h, _ = ask(srv.port, "GET", "/stream/main/401", token=SHARE_TOKEN)
     assert code == 302 and h["location"] == f"{xt.base}/live/anna/pw-anna/401.ts"
     # Only channels the app listed, of sources it shares.
     for path in ("/stream/main/999", "/stream/files/1", "/stream/nope/401", "/stream/main",
                  "/stream/..%2F..%2Fetc/passwd", "/stream/main/401/x"):
-        assert ask(srv.port, "GET", path)[0] == 404, path
+        assert ask(srv.port, "GET", path, token=SHARE_TOKEN)[0] == 404, path
     assert ask(srv.port, "GET", "/stream/main/401", token="wrong")[0] == 401
     if _libmpv is None:
         pytest.skip("libmpv not available")
@@ -604,16 +650,16 @@ def test_the_share_hands_out_only_what_server_mode_s_lineup_does(served):
     for sid in ("4", "5", "6", "7", "8"):
         assert sh.stream_url("p1", sid) is None, sid
     srv = served(share=sh)
-    assert ask(srv.port, "GET", "/stream/p1/1")[0] == 302
+    assert ask(srv.port, "GET", "/stream/p1/1", token=SHARE_TOKEN)[0] == 302
     for sid in ("4", "5", "6", "7", "8"):
-        assert ask(srv.port, "GET", f"/stream/p1/{sid}")[0] == 404, sid
+        assert ask(srv.port, "GET", f"/stream/p1/{sid}", token=SHARE_TOKEN)[0] == 404, sid
 
     def unreadable(_pid):
         raise TimeoutError("the app is busy")
     sh = Share(lambda: pls, make_client=lambda _pl: _Lists(), filters=unreadable)
     assert _entries(sh.m3u("http://h", TOKEN)) == [], "left out, never handed out whole"
     srv = served(share=sh)
-    assert ask(srv.port, "GET", "/stream/p1/1")[0] == 503
+    assert ask(srv.port, "GET", "/stream/p1/1", token=SHARE_TOKEN)[0] == 503
 
 
 def test_the_window_s_share_asks_server_mode_s_filters(sources, monkeypatch):
@@ -654,7 +700,8 @@ def test_the_window_s_share_asks_server_mode_s_filters(sources, monkeypatch):
 def test_a_bad_host_header_cannot_write_the_playlist(served, sources):
     _xt, pls = sources
     srv = served(share=Share(lambda: pls[:1]))
-    code, _h, raw = ask(srv.port, "GET", "/playlist.m3u", headers={"Host": 'evil.example"><script>'})
+    code, _h, raw = ask(srv.port, "GET", "/playlist.m3u", token=SHARE_TOKEN,
+                        headers={"Host": 'evil.example"><script>'})
     # Not a home name: refused whole, nothing of the playlist written.
     assert code == 403 and "evil" not in raw.decode() and "/stream/" not in raw.decode()
 
@@ -722,11 +769,11 @@ def test_not_a_guide_is_said():
 
 def test_the_guide_through_the_server(served, guides):
     srv = served(share=guides)
-    code, h, raw = ask(srv.port, "GET", "/guide.xml.gz")
+    code, h, raw = ask(srv.port, "GET", "/guide.xml.gz", token=SHARE_TOKEN)
     assert code == 200 and h["content-type"] == "application/gzip"
     plain = gzip.decompress(raw)
     assert ET.fromstring(plain).findall("programme")
-    code, h, raw = ask(srv.port, "GET", "/guide.xml")
+    code, h, raw = ask(srv.port, "GET", "/guide.xml", token=SHARE_TOKEN)
     assert code == 200 and raw == plain and h["content-type"].startswith("application/xml")
 
 
@@ -851,13 +898,20 @@ n = len(media)
 assert ask("POST", "/api/tv_key", {"action": "ok"})[1] == {"ok": False, "tv_mode": False}
 assert len(media) == n and keys == ["left"]
 
-code, raw = ask("GET", "/playlist.m3u")
+share_token = s.value("nerd_share_token")
+assert share_token and len(share_token) >= 30 and share_token != token   # its own, made at first start
+code, raw = ask("GET", "/playlist.m3u", tok=share_token)
 text = raw.decode()
-assert code == 200 and ",TV4 HD" in text and "pw-anna" not in text and f"/stream/a/401?token={token}" in text
+assert code == 200 and ",TV4 HD" in text and "pw-anna" not in text and f"/stream/a/401?token={share_token}" in text
+assert token not in text
+# Neither token opens the other's: the playlist a TV keeps drives nothing.
+assert ask("GET", "/playlist.m3u")[0] == 401 and ask("GET", "/stream/a/401")[0] == 401
+assert ask("GET", "/api/status", tok=share_token)[0] == 401
+assert ask("POST", "/api/play", {"channel": "tv4"}, tok=share_token)[0] == 401
 
 # Remote control off, sharing on: the same port, only the lists.
 s.setValue("nerd_remote", "false"); nerd.install(s); w._remote_apply()
-assert ask("GET", "/api/status")[0] == 404 and ask("GET", "/playlist.m3u")[0] == 200
+assert ask("GET", "/api/status")[0] == 404 and ask("GET", "/playlist.m3u", tok=share_token)[0] == 200
 # Both off: the port is closed.
 s.setValue("nerd_share", "false"); nerd.install(s)
 assert not w._remote_apply()["running"]
@@ -949,10 +1003,16 @@ def test_the_page_turns_it_on_tests_it_and_stores_it(tmp_path):
         commit(lambda k, v: stored.__setitem__(k, v))
         assert stored["nerd_remote"] == "true" and stored["nerd_remote_token"] == token
         assert stored["nerd_remote_port"] == str(free) and stored.get("nerd_remote_lan", "false") == "false"
-        # The playlist address on the clipboard, token and all.
+        # The playlist address on the clipboard, with the playlist's own
+        # token - never the one that drives the player - kept as it is copied.
         copy = next(b for b in serve.findChildren(QPushButton) if b.text() == tr("nerd_share_copy_m3u"))
         copy.click()
-        assert QApplication.clipboard().text() == f"http://127.0.0.1:{free}/playlist.m3u?token={token}"
+        copied = QApplication.clipboard().text()
+        assert copied.startswith(f"http://127.0.0.1:{free}/playlist.m3u?token=")
+        shared = copied.split("token=", 1)[1]
+        assert len(shared) >= 30 and shared != token
+        commit(lambda k, v: stored.__setitem__(k, v))
+        assert stored["nerd_share_token"] == shared
         # A new token locks the old one out once tested (as it would once stored).
         new = next(b for b in serve.findChildren(QPushButton) if b.text() == tr("nerd_remote_new_token"))
         new.click()

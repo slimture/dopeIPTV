@@ -1984,6 +1984,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "nerd_share_hint": {"en": "All your sources' channels as one playlist, and the guides the app has downloaded as one guide - for Kodi, TiviMate, VLC or a TV's IPTV app. Each player then fetches the channels from their source itself."},
     "nerd_share_addresses": {"en": "Addresses for the other player"},
     "nerd_share_addresses_hint": {"en": "Paste them into the other player. They carry the token."},
+    "nerd_share_token_own": {"en": "Their token is their own: it opens the playlist, the guide and the streams, never the remote control. A playlist saved in a player before this update has to be copied in again."},
     "nerd_share_copy_m3u": {"en": "Copy playlist address"},
     "nerd_share_copy_epg": {"en": "Copy guide address"},
     "nerd_card_access": {"en": "Who can reach it"},

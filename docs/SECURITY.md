@@ -417,6 +417,12 @@ made (an IPv6 address by its /64), 2 KB a message and a day's life. **The phone
 remote's address** is the remote for whoever is on the home network with
 it; New address shuts out every phone that had the old one. **Server
 mode's playlist** carries its token, which watches but changes nothing: [below](#server-modes-playlist-token-lets-a-device-watch-all-it-serves).
+The remote API's shared playlist likewise carries a token of its own
+(`nerd_share_token`, `RemoteServer.share_token`): it opens the playlist,
+the guide and the streams alone, never `/api/` (play any address, try a
+profile's PIN) or the calendar, and the remote API's token opens none of
+the shared lists (`core/remote_api.is_shared`, `authorized`); neither is
+synced or in a backup.
 
 ## A backup's password
 
@@ -531,7 +537,8 @@ traffic - not only read it - can also change the page itself on its way to
 the phone, and a changed page can read the key the phone keeps: they can
 then drive the remote (play, stop, record, the volume) until New address,
 though never reach a login, a file or anything beyond what the remote does.
-Server mode's and the remote API's tokens are in their addresses, so such a
+Server mode's and the remote API's tokens are in their addresses (the
+shared playlist's own token, which opens only the shared lists), so such a
 reader can use them - and the remote API's shared playlist hands each
 stream on as a redirect to the source's own address, an Xtream login in it
 (`core/remote_api._redirect_stream`), so its token reaches those logins

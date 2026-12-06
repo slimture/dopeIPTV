@@ -121,8 +121,9 @@ _LEFT_OUT = frozenset({
     # The reply codes of this computer's feedback reports.
     "feedback_tickets", "feedback_last", "feedback_sent",
     # Whoever has it controls the player: never from a file (a new one is
-    # made here when remote control or sharing is turned on).
-    "nerd_remote_token",
+    # made here when remote control or sharing is turned on). The shared
+    # lists' own token likewise (whoever has it watches through here).
+    "nerd_remote_token", "nerd_share_token",
     # The phone remote: its address (the token in it), its port and whether
     # it is on belong to this computer and its home network.
     "phone_remote", "phone_remote_token", "phone_remote_port",
@@ -1117,7 +1118,8 @@ def new_token_here(b: Backup) -> bool:
     """Whether a restore should say that the remote control's token is not
     taken from *b*: it has one, or turns remote control or sharing on."""
     main = b.stores.get("main", {})
-    return "nerd_remote_token" in main or any(_on(main.get(k)) for k in _LAN_ON)
+    return ("nerd_remote_token" in main or "nerd_share_token" in main
+            or any(_on(main.get(k)) for k in _LAN_ON))
 
 
 # -- putting it back -------------------------------------------------------------

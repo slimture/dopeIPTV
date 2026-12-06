@@ -1632,6 +1632,7 @@
   "nerd_share_hint": "Alla dina källors kanaler som en spellista och guiderna appen har hämtat som en guide – för Kodi, TiviMate, VLC eller en tv:s IPTV-app. Varje spelare hämtar sedan kanalerna från källan själv.",
   "nerd_share_addresses": "Adresser till den andra spelaren",
   "nerd_share_addresses_hint": "Klistra in dem i den andra spelaren. De innehåller token.",
+  "nerd_share_token_own": "Deras token är deras egen: den öppnar spellistan, guiden och strömmarna, aldrig fjärrkontrollen. En spellista som en spelare sparade före den här uppdateringen måste kopieras in igen.",
   "nerd_share_copy_m3u": "Kopiera spellistans adress",
   "nerd_share_copy_epg": "Kopiera guidens adress",
   "nerd_card_access": "Vem som når den",

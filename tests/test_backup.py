@@ -341,6 +341,26 @@ def test_the_remote_controls_token_is_never_taken_from_a_backup(tmp_path):
     assert "nerd_remote_token" not in _on_disk(fresh)["main"]    # made anew when it starts
 
 
+def test_the_shared_lists_token_is_never_in_a_backup_nor_synced(tmp_path):
+    """Whoever has the shared playlist's own token watches through this
+    computer: never written into a backup, never taken from one, never in
+    the sync copy (core/sync leaves every token out)."""
+    from dopeiptv.core import sync
+    src = _stores(tmp_path, "src")
+    src["main"].setValue("nerd_share", "true")
+    src["main"].setValue("nerd_share_token", "shared-at-home")
+    assert "nerd_share_token" not in backup.collect(src, "1.7.3")["stores"]["main"]
+    doc = {backup.MAGIC: 1, "app_version": "1.7.3", "created": "",
+           "stores": {"main": {"nerd_enabled": "true", "nerd_share_token": "known-to-them"}}}
+    b = backup.parse(doc)
+    assert backup.new_token_here(b)
+    dst = _stores(tmp_path, "dst")
+    dst["main"].setValue("nerd_share_token", "this-computers")
+    backup.restore(b, dst)
+    assert _on_disk(dst)["main"]["nerd_share_token"] == "this-computers"
+    assert not sync.syncable("nerd_share_token") and not sync.syncable("nerd_remote_token")
+
+
 def test_the_phone_remote_stays_with_this_computer_and_mqtt_commands_are_named(tmp_path):
     """The phone remote's address (its token), port and switch belong to
     this computer's home network: never in a backup, never taken from one.

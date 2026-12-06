@@ -1632,6 +1632,7 @@
   "nerd_share_hint": "De zenders van al je bronnen als één afspeellijst, en de gidsen die de app heeft gedownload als één gids – voor Kodi, TiviMate, VLC of de IPTV-app van een tv. Elke speler haalt de zenders daarna zelf bij hun bron op.",
   "nerd_share_addresses": "Adressen voor de andere speler",
   "nerd_share_addresses_hint": "Plak ze in de andere speler. Ze bevatten het token.",
+  "nerd_share_token_own": "Hun token is van henzelf: het opent de afspeellijst, de gids en de streams, nooit de afstandsbediening. Een afspeellijst die vóór deze update in een speler is opgeslagen, moet opnieuw worden gekopieerd.",
   "nerd_share_copy_m3u": "Adres afspeellijst kopiëren",
   "nerd_share_copy_epg": "Adres gids kopiëren",
   "nerd_card_access": "Wie erbij kan",

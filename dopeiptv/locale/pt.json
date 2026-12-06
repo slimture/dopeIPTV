@@ -1632,6 +1632,7 @@
   "nerd_share_hint": "Os canais de todas as suas fontes como uma só playlist e os guias que o app baixou como um só guia – para Kodi, TiviMate, VLC ou o app de IPTV de uma TV. Cada player busca os canais direto na fonte deles.",
   "nerd_share_addresses": "Endereços para o outro player",
   "nerd_share_addresses_hint": "Cole-os no outro player. Eles levam o token.",
+  "nerd_share_token_own": "O token delas é só delas: abre a playlist, o guia e as transmissões, nunca o controle remoto. Uma playlist salva num player antes desta atualização precisa ser copiada de novo.",
   "nerd_share_copy_m3u": "Copiar endereço da playlist",
   "nerd_share_copy_epg": "Copiar endereço do guia",
   "nerd_card_access": "Quem pode acessar",

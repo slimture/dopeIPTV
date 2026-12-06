@@ -1632,6 +1632,7 @@
   "nerd_share_hint": "Les chaînes de toutes tes sources en une seule playlist, et les guides que l'app a téléchargés en un seul guide – pour Kodi, TiviMate, VLC ou l'app IPTV d'un téléviseur. Chaque lecteur récupère ensuite les chaînes lui-même auprès de leur source.",
   "nerd_share_addresses": "Adresses pour l'autre lecteur",
   "nerd_share_addresses_hint": "Colle-les dans l'autre lecteur. Elles contiennent le jeton.",
+  "nerd_share_token_own": "Leur jeton leur est propre : il ouvre la playlist, le guide et les flux, jamais la télécommande. Une playlist enregistrée dans un lecteur avant cette mise à jour doit être recopiée.",
   "nerd_share_copy_m3u": "Copier l'adresse de la playlist",
   "nerd_share_copy_epg": "Copier l'adresse du guide",
   "nerd_card_access": "Qui peut y accéder",

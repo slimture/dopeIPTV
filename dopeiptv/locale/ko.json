@@ -1632,6 +1632,7 @@
   "nerd_share_hint": "모든 소스의 채널을 하나의 재생목록으로, 앱이 내려받은 편성표를 하나의 편성표로 제공합니다. Kodi, TiviMate, VLC, TV의 IPTV 앱용입니다. 각 플레이어는 채널을 원래 소스에서 직접 가져옵니다.",
   "nerd_share_addresses": "다른 플레이어용 주소",
   "nerd_share_addresses_hint": "다른 플레이어에 붙여 넣으세요. 토큰이 포함되어 있습니다.",
+  "nerd_share_token_own": "이 주소의 토큰은 따로 있습니다. 재생목록, 편성표, 스트림만 열고 리모컨은 열지 않습니다. 이 업데이트 전에 플레이어에 저장한 재생목록은 다시 복사해야 합니다.",
   "nerd_share_copy_m3u": "재생목록 주소 복사",
   "nerd_share_copy_epg": "편성표 주소 복사",
   "nerd_card_access": "접근 가능 범위",

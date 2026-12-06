@@ -15,7 +15,7 @@ from PyQt6.QtCore import QObject, QThread, pyqtSignal
 from ..core import nerd, privacy
 from ..core.commands import stream_url_ok
 from ..core.log import log
-from ..core.remote_api import DEFAULT_PORT, RemoteServer, new_token, play_refusal
+from ..core.remote_api import DEFAULT_PORT, SHARE_TOKEN_KEY, RemoteServer, new_token, play_refusal
 from ..i18n import tr
 
 _WAIT_S = 5.0
@@ -75,7 +75,8 @@ def remote_config(settings: Any) -> dict[str, Any]:
         port = DEFAULT_PORT
     return {"remote": remote, "share": share, "port": port,
             "host": "0.0.0.0" if n.flag("nerd_remote_lan") else "127.0.0.1",
-            "token": n.get("nerd_remote_token").strip()}
+            "token": n.get("nerd_remote_token").strip(),
+            "share_token": n.get(SHARE_TOKEN_KEY).strip()}
 
 
 class _RemoteMixin:
@@ -93,6 +94,11 @@ class _RemoteMixin:
         if (cfg["remote"] or cfg["share"]) and not cfg.get("token"):
             cfg["token"] = new_token()
             self.settings.setValue("nerd_remote_token", cfg["token"])
+        if cfg["share"] and not cfg.get("share_token"):
+            # The shared lists' own token (remote_api.is_shared): a playlist
+            # kept by a TV never holds the one that drives the player.
+            cfg["share_token"] = new_token()
+            self.settings.setValue(SHARE_TOKEN_KEY, cfg["share_token"])
         on = cfg["remote"] or cfg["share"]
         retry = wanted is not None or not self._remote_error
         if cfg != self._remote_cfg or (on and self._remote is None and retry):
@@ -115,7 +121,8 @@ class _RemoteMixin:
             if cfg["share"] else None
         srv = RemoteServer(cfg["host"], cfg["port"], cfg["token"], self._remote_call,
                            share=share, remote=cfg["remote"],
-                           calendar=lambda: bridge.call("_calendar", {}))
+                           calendar=lambda: bridge.call("_calendar", {}),
+                           share_token=cfg.get("share_token") or "")
         try:
             srv.start()
         except OSError as e:

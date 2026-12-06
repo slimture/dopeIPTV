@@ -1632,6 +1632,7 @@
   "nerd_share_hint": "Kanały ze wszystkich źródeł jako jedna playlista, a przewodniki pobrane przez aplikację jako jeden przewodnik – dla Kodi, TiviMate, VLC lub aplikacji IPTV w telewizorze. Każdy odtwarzacz pobiera potem kanały sam z ich źródła.",
   "nerd_share_addresses": "Adresy dla drugiego odtwarzacza",
   "nerd_share_addresses_hint": "Wklej je w drugim odtwarzaczu. Zawierają token.",
+  "nerd_share_token_own": "Ich token jest tylko ich: otwiera playlistę, przewodnik i strumienie, nigdy pilota. Playlistę zapisaną w odtwarzaczu przed tą aktualizacją trzeba skopiować ponownie.",
   "nerd_share_copy_m3u": "Kopiuj adres playlisty",
   "nerd_share_copy_epg": "Kopiuj adres przewodnika",
   "nerd_card_access": "Kto ma dostęp",
