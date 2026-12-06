@@ -3784,7 +3784,7 @@
   "series_keep": "Sakla",
   "series_keep_all": "Her kaydı",
   "series_keep_latest": "Son {n}",
-  "series_keep_hint": "Bu kuralın yeni bir kaydı bitince, bunu aşan eski kayıtları silinir - önce izlenenler, izlenmemiş biri yalnızca bu yetmezse. Sakla olarak işaretlenen bir kayıt asla silinmez.",
+  "series_keep_hint": "Bu kuralın yeni bir kaydı bitince eski kayıtları silinir. Son N: önce izlenenler, izlenmemiş biri yalnızca bu yetmezse. N gün: daha eski olan her şey silinir, izlenmiş olsun olmasın. Sakla olarak işaretlenen bir kayıt asla silinmez.",
   "rec_keep": "Sakla - bir dizi kuralı asla silmez",
   "skip_ad": "Reklamı atla",
   "rec_comskip_setting": "Kayıtlardaki reklamları bul",

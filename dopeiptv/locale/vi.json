@@ -3784,7 +3784,7 @@
   "series_keep": "Giữ lại",
   "series_keep_all": "Mọi bản ghi",
   "series_keep_latest": "{n} bản mới nhất",
-  "series_keep_hint": "Khi một bản ghi mới của quy tắc này xong, các bản cũ hơn vượt quá mức này sẽ bị xóa - bản đã xem trước, bản chưa xem chỉ khi vẫn chưa đủ. Bản ghi được đánh dấu Giữ không bao giờ bị xóa.",
+  "series_keep_hint": "Khi một bản ghi mới của quy tắc này xong, các bản cũ hơn của nó sẽ bị xóa. N bản mới nhất: bản đã xem trước, bản chưa xem chỉ khi vẫn chưa đủ. N ngày: mọi bản cũ hơn đều bị xóa, đã xem hay chưa. Bản ghi được đánh dấu Giữ không bao giờ bị xóa.",
   "rec_keep": "Giữ - quy tắc phim bộ không bao giờ xóa",
   "skip_ad": "Bỏ qua quảng cáo",
   "rec_comskip_setting": "Tìm quảng cáo trong bản ghi",

@@ -3784,7 +3784,7 @@
   "series_keep": "Zachowaj",
   "series_keep_all": "Każde nagranie",
   "series_keep_latest": "Najnowsze: {n}",
-  "series_keep_hint": "Gdy nowe nagranie tej reguły się skończy, jej starsze nagrania ponad ten limit są usuwane - najpierw obejrzane, nieobejrzane tylko wtedy, gdy to nie wystarczy. Nagranie oznaczone jako Zachowaj nigdy nie jest usuwane.",
+  "series_keep_hint": "Gdy nowe nagranie tej reguły się skończy, jej starsze nagrania są usuwane. Najnowsze N: najpierw obejrzane, nieobejrzane tylko wtedy, gdy to nie wystarczy. N dni: wszystko, co starsze, jest usuwane, obejrzane czy nie. Nagranie oznaczone jako Zachowaj nigdy nie jest usuwane.",
   "rec_keep": "Zachowaj - reguła serialu nigdy go nie usunie",
   "skip_ad": "Pomiń reklamę",
   "rec_comskip_setting": "Znajduj reklamy w nagraniach",

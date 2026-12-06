@@ -3784,7 +3784,7 @@
   "series_keep": "Conserva",
   "series_keep_all": "Tutte le registrazioni",
   "series_keep_latest": "Le {n} più recenti",
-  "series_keep_hint": "Quando una nuova registrazione di questa regola è finita, le più vecchie oltre questo limite vengono eliminate - prima quelle viste, una non vista solo se non basta. Una registrazione segnata Conserva non viene mai eliminata.",
+  "series_keep_hint": "Quando una nuova registrazione di questa regola è finita, le più vecchie vengono eliminate. Le N più recenti: prima quelle viste, una non vista solo se non basta. N giorni: tutto ciò che è più vecchio viene eliminato, visto o no. Una registrazione segnata Conserva non viene mai eliminata.",
   "rec_keep": "Conserva - mai eliminata da una regola di serie",
   "skip_ad": "Salta pubblicità",
   "rec_comskip_setting": "Trova la pubblicità nelle registrazioni",

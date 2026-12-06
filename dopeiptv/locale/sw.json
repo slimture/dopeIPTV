@@ -3784,7 +3784,7 @@
   "series_keep": "Hifadhi",
   "series_keep_all": "Kila rekodi",
   "series_keep_latest": "{n} za karibuni",
-  "series_keep_hint": "Rekodi mpya ya kanuni hii ikikamilika, rekodi zake za zamani zaidi ya hapa zinafutwa - zilizotazamwa kwanza, isiyotazamwa pale tu hilo lisipotosha. Rekodi iliyowekwa alama Hifadhi haifutwi kamwe.",
+  "series_keep_hint": "Rekodi mpya ya kanuni hii ikikamilika, rekodi zake za zamani zinafutwa. N za karibuni: zilizotazamwa kwanza, isiyotazamwa pale tu hilo lisipotosha. Siku N: kila kilicho cha zamani zaidi kinafutwa, kimetazamwa au la. Rekodi iliyowekwa alama Hifadhi haifutwi kamwe.",
   "rec_keep": "Hifadhi - kanuni ya mfululizo haitaifuta kamwe",
   "skip_ad": "Ruka tangazo",
   "rec_comskip_setting": "Tafuta matangazo kwenye rekodi",

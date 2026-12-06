@@ -3784,7 +3784,7 @@
   "series_keep": "Bewaren",
   "series_keep_all": "Elke opname",
   "series_keep_latest": "De nieuwste {n}",
-  "series_keep_hint": "Als een nieuwe opname van deze regel klaar is, worden de oudere daarboven verwijderd - eerst bekeken opnames, een onbekeken opname alleen als dat niet genoeg is. Een opname gemarkeerd als Bewaren wordt nooit verwijderd.",
+  "series_keep_hint": "Als een nieuwe opname van deze regel klaar is, worden de oudere verwijderd. De nieuwste N: eerst bekeken opnames, een onbekeken opname alleen als dat niet genoeg is. N dagen: alles wat ouder is wordt verwijderd, bekeken of niet. Een opname gemarkeerd als Bewaren wordt nooit verwijderd.",
   "rec_keep": "Bewaren - nooit verwijderd door een serieregel",
   "skip_ad": "Reclame overslaan",
   "rec_comskip_setting": "Reclame in opnames vinden",

@@ -474,7 +474,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "series_keep": {"en": "Keep"},
     "series_keep_all": {"en": "Every recording"},
     "series_keep_latest": {"en": "The latest {n}"},
-    "series_keep_hint": {"en": "As a new recording of this rule is done, its older ones past this are deleted - watched ones first, an unwatched one only when that is not enough. A recording marked Keep is never deleted."},
+    "series_keep_hint": {"en": "As a new recording of this rule is done, its older ones are deleted. The latest N: watched ones go first, an unwatched one only when that is not enough. N days: everything older goes, watched or not. A recording marked Keep is never deleted."},
     "rec_keep": {"en": "Keep - never deleted by a series rule"},
     "skip_ad": {"en": "Skip ad"},
     "rec_comskip_setting": {"en": "Find the adverts in recordings"},

@@ -3784,7 +3784,7 @@
   "series_keep": "Conservar",
   "series_keep_all": "Todas las grabaciones",
   "series_keep_latest": "Las {n} más recientes",
-  "series_keep_hint": "Cuando termina una grabación nueva de esta regla, se borran las más antiguas que pasen de esto: primero las vistas, una sin ver solo si eso no basta. Una grabación marcada como Conservar nunca se borra.",
+  "series_keep_hint": "Cuando termina una grabación nueva de esta regla, se borran las más antiguas. Las N más recientes: primero las vistas, una sin ver solo si eso no basta. N días: se borra todo lo más antiguo, visto o no. Una grabación marcada como Conservar nunca se borra.",
   "rec_keep": "Conservar: nunca la borra una regla de serie",
   "skip_ad": "Saltar anuncio",
   "rec_comskip_setting": "Buscar los anuncios en las grabaciones",

@@ -3784,7 +3784,7 @@
   "series_keep": "Zadrži",
   "series_keep_all": "Svaku snimku",
   "series_keep_latest": "Najnovijih {n}",
-  "series_keep_hint": "Kad nova snimka ovog pravila završi, njegove starije snimke preko toga brišu se - prvo pogledane, nepogledana samo ako to nije dovoljno. Snimka označena za zadržavanje nikad se ne briše.",
+  "series_keep_hint": "Kad nova snimka ovog pravila završi, njegove starije snimke brišu se. Najnovijih N: prvo pogledane, nepogledana samo ako to nije dovoljno. N dana: briše se sve starije, pogledano ili ne. Snimka označena za zadržavanje nikad se ne briše.",
   "rec_keep": "Zadrži - pravilo serije je nikad ne briše",
   "skip_ad": "Preskoči reklamu",
   "rec_comskip_setting": "Pronađi reklame u snimkama",

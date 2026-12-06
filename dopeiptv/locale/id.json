@@ -3784,7 +3784,7 @@
   "series_keep": "Simpan",
   "series_keep_all": "Semua rekaman",
   "series_keep_latest": "{n} terbaru",
-  "series_keep_hint": "Saat rekaman baru dari aturan ini selesai, rekaman lamanya yang melebihi batas ini dihapus - yang sudah ditonton lebih dulu, yang belum ditonton hanya jika itu tidak cukup. Rekaman bertanda Simpan tidak pernah dihapus.",
+  "series_keep_hint": "Saat rekaman baru dari aturan ini selesai, rekaman lamanya dihapus. N terbaru: yang sudah ditonton lebih dulu, yang belum ditonton hanya jika itu tidak cukup. N hari: semua yang lebih lama dihapus, sudah ditonton atau belum. Rekaman bertanda Simpan tidak pernah dihapus.",
   "rec_keep": "Simpan - tidak pernah dihapus aturan serial",
   "skip_ad": "Lewati iklan",
   "rec_comskip_setting": "Temukan iklan dalam rekaman",
