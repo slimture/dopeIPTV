@@ -136,7 +136,10 @@ def test_the_bridge_adds_the_sources_headers_where_it_reads_the_request():
         seen.append({k.lower(): v for k, v in handler.headers.items()})
         orig(handler)
     srv.httpd.RequestHandlerClass.do_GET = note
-    b = net_bridge.Bridge(Route(), headers=(("Authorization", "Bearer s3cret"), ("X-Token", "t0k")))
+    # The stream's own server, as policy_for names it from the address played:
+    # the source's headers that may hold a token go there alone.
+    b = net_bridge.Bridge(Route(), policy=net_bridge.Policy(entry=("127.0.0.1", srv.port)),
+                          headers=(("Authorization", "Bearer s3cret"), ("X-Token", "t0k")))
     try:
         assert _get(b, b.alias(f"http://127.0.0.1:{srv.port}/live/u/p/1.ts")).endswith(b"TS")
         assert seen[-1]["authorization"] == "Bearer s3cret" and seen[-1]["x-token"] == "t0k"
