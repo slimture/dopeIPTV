@@ -11,18 +11,24 @@ its hash is still kept, so the files go on working. The key opens the
 core/home_gate.py, a wrong one counted there) - never a stream, the tuner,
 the playlist, the guide, the page or its API. ``forget`` - "Forget the
 .strm files' key" in Settings and on server mode's page - lets go of every
-hash and of what they opened: every exported file stops working until the
-next export writes a new key.
+hash, and of the hashes alone: every exported file stops working until the
+next export writes a new key into it.
 
 What each export wrote (``TITLES``, a file of the app's own beside its
-settings, 0600): per export id, per source, its films' ids and its
-episodes' (series id, episode id) - exactly the titles its files point at,
-written again by the export each time its folder's manifest is
-(``keep_titles``). A /vod/ address opens a title only when the export its
-key belongs to wrote it (``Served.wrote``): a guessed id of another title
-is no title, and one a later export no longer holds is none either. Read
-as from outside (``read_titles``: bounded, no link followed, each id of a
-provider id's form).
+settings, 0600) is the one authority for what /vod/ serves: per export id
+its folder and, per source, its films' ids and its episodes' (series id,
+episode id) - exactly the titles the export itself wrote or found written
+by an export before (``record``: told by the export, never read back from
+the folder's manifest, which lies in a share and may only narrow it). A
+/vod/ address opens a title only when the export its key belongs to holds
+it here (``Served.wrote``): a guessed id of another title is no title, one
+a manifest names beside it is none, and one a later export no longer
+holds is none either. The record outlives its key: an export into the
+same folder after "Forget" finds what the app wrote there (``known``, by
+the folder; a record from before the folders were kept by the id the
+manifest says) and gives those files the new key. Read as from outside
+(``read_titles``: bounded, no link followed, each id of a provider id's
+form).
 """
 from __future__ import annotations
 
@@ -49,6 +55,9 @@ TITLES = "strm-titles.json"
 TITLES_MAX = 64 << 20
 #: At most this many titles an export (a big provider's whole catalogue).
 TITLES_PER_EXPORT = 400_000
+#: At most this many exports' records kept, the oldest let go.
+EXPORTS_MAX = 64
+_FOLDER_MAX = 4096
 
 #: An export's titles: source id -> ("m", film id) / ("e", series id, episode id).
 Titles = dict[str, set[tuple[str, ...]]]
@@ -122,24 +131,29 @@ def read_titles(path: str) -> dict[str, Titles]:
     """Every export's titles in *path* (export id -> source -> titles) -
     read as from outside: bounded, no link followed, each id checked; {}
     for none or one damaged."""
+    return _read(path)[0]
+
+
+def _read(path: str) -> tuple[dict[str, Titles], dict[str, str]]:
+    """(every export's titles, each export's folder) in *path*."""
     from . import safe_json
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
     except OSError:
-        return {}
+        return {}, {}
     try:
         with os.fdopen(fd, "rb") as fh:
             if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
-                return {}
+                return {}, {}
             raw = fh.read(TITLES_MAX + 1)
     except OSError:
-        return {}
+        return {}, {}
     if len(raw) > TITLES_MAX:
-        return {}
+        return {}, {}
     try:
         data = safe_json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError, RecursionError):
-        return {}
+        return {}, {}
     exports = data.get("exports") if isinstance(data, dict) else None
     out: dict[str, Titles] = {}
     for eid, sources in (exports.items() if isinstance(exports, dict) else ()):
@@ -167,10 +181,13 @@ def read_titles(path: str) -> dict[str, Titles]:
                 break
             got[pid] = titles
         out[eid] = got
-    return out
+    said = data.get("folders") if isinstance(data, dict) else None
+    folders = {eid: f for eid, f in (said.items() if isinstance(said, dict) else ())
+               if eid in out and isinstance(f, str) and 0 < len(f) <= _FOLDER_MAX}
+    return out, folders
 
 
-def _encoded(exports: dict[str, Titles]) -> bytes:
+def _encoded(exports: dict[str, Titles], folders: dict[str, str] | None = None) -> bytes:
     data: dict[str, Any] = {}
     for eid, sources in exports.items():
         d: dict[str, Any] = {}
@@ -182,16 +199,18 @@ def _encoded(exports: dict[str, Titles]) -> bytes:
                     series.setdefault(t[1], []).append(t[2])
             d[pid] = {"m": films, "e": {s: sorted(e) for s, e in sorted(series.items())}}
         data[eid] = d
-    return json.dumps({"version": 1, "exports": data}, separators=(",", ":")).encode("utf-8")
+    where = {eid: f for eid, f in (folders or {}).items() if eid in data}
+    return json.dumps({"version": 2, "exports": data, "folders": where},
+                      separators=(",", ":")).encode("utf-8")
 
 
-def _write(path: str, exports: dict[str, Titles]) -> None:
+def _write(path: str, exports: dict[str, Titles], folders: dict[str, str] | None = None) -> None:
     tmp = f"{path}.{secrets.token_hex(4)}.part"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
                  | getattr(os, "O_BINARY", 0), 0o600)
     try:
         with os.fdopen(fd, "wb") as fh:
-            fh.write(_encoded(exports))
+            fh.write(_encoded(exports, folders))
         os.replace(tmp, path)
     except OSError:
         try:
@@ -208,30 +227,73 @@ def keep_titles(path: str, export_id: str, titles: Titles, kept: set[str] | None
     if not path:
         return
     with _LOCK:
-        exports = read_titles(path)
+        exports, folders = _read(path)
         if kept is not None:
             exports = {k: v for k, v in exports.items() if k in kept}
         exports[export_id] = {pid: set(t) for pid, t in titles.items() if t}
-        _write(path, exports)
+        _write(path, exports, folders)
+
+
+def _of_folder(exports: dict[str, Titles], folders: dict[str, str], folder: str,
+               held_id: str | None) -> list[str]:
+    """The exports in the record that wrote into *folder*: by the folder
+    kept with them - one from before the folders were kept by *held_id*,
+    the id the folder's manifest says."""
+    return [eid for eid in exports
+            if (folders.get(eid) == folder if eid in folders else eid == held_id)]
+
+
+def known(path: str, folder: str, held_id: str | None = None) -> Titles:
+    """What the app's record says its exports wrote into *folder* (source
+    -> titles): what an export there may keep and write again - {} where
+    there is no record."""
+    if not path or not folder:
+        return {}
+    with _LOCK:
+        exports, folders = _read(path)
+    out: Titles = {}
+    for eid in _of_folder(exports, folders, folder, held_id):
+        for pid, titles in exports[eid].items():
+            out.setdefault(pid, set()).update(titles)
+    return out
+
+
+def record(path: str, export_id: str, folder: str, pid: str, titles: set[tuple[str, ...]],
+           held_id: str | None = None) -> None:
+    """Export *export_id* into *folder* holds exactly *titles* of source
+    *pid* now - told by the export itself. What the record says of the
+    folder's other sources comes under *export_id* with it (one key a
+    folder); the oldest exports past EXPORTS_MAX are let go."""
+    if not path or not folder or len(folder) > _FOLDER_MAX:
+        return
+    with _LOCK:
+        exports, folders = _read(path)
+        got: Titles = {}
+        for eid in _of_folder(exports, folders, folder, held_id):
+            for p, t in exports.pop(eid).items():
+                got.setdefault(p, set()).update(t)
+            folders.pop(eid, None)
+        got.pop(pid, None)
+        if titles:
+            got[pid] = set(titles)
+        exports[export_id] = got
+        folders[export_id] = folder
+        while len(exports) > EXPORTS_MAX:
+            folders.pop(next(iter(exports)), None)
+            exports.pop(next(iter(exports)))
+        _write(path, exports, folders)
 
 
 def forget(settings: Any, path: str | None = None) -> None:
-    """Every key and what it opened let go: every exported file stops
-    working until the next export writes a new key."""
+    """Every key let go - and the keys alone: every exported file stops
+    working until the next export writes a new key into it. What the
+    exports wrote stays on record (*path* is not touched): under a key no
+    longer kept it opens nothing, and the next export goes by it."""
     settings.setValue(KEYS, "{}")
     try:
         settings.remove(KEYS)
     except Exception:
         pass
-    try:
-        p = path if path is not None else path_for(settings)
-        if p:
-            with _LOCK:
-                os.unlink(p)
-    except FileNotFoundError:
-        pass
-    except Exception as e:
-        log.info("strm: what the exports wrote not removed (%s)", type(e).__name__)
     log.info("strm: the .strm files' keys forgotten - every exported file stops working")
 
 

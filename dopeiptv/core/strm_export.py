@@ -575,15 +575,21 @@ class Export:
     are - but finish them where an export before stopped while writing them). *cats*: the series categories ticked - a round over their series
     (an unfinished round over the same ones carried on); none: an unfinished
     round carried on, else the series left as they are. *wait* is how the
-    pause between two series is waited (the tests' seam); *saved* is told
-    the folder's state each time the manifest is written."""
+    pause between two series is waited (the tests' seam). *known*: the
+    titles of this source the app's own record says its exports wrote here
+    (core/strm_served.known) - what the manifest names beyond them is not
+    kept (the manifest lies in the folder and may only narrow the record;
+    None: no record to go by). *saved* is told the titles the export holds
+    now - what it wrote and what it kept - before each write of the
+    manifest."""
 
     def __init__(self, root: str, pid: str, client: Any, address: Address, keep: Keep,
                  films: bool = True, cats: Iterable[str] | None = None,
                  progress: Progress | None = None, pause: float | None = None,
                  export: tuple[str, str] | None = None,
                  wait: Callable[[float], Any] | None = None,
-                 saved: Callable[[dict[str, Kept]], None] | None = None) -> None:
+                 saved: Callable[[set[tuple[str, ...]]], None] | None = None,
+                 known: Iterable[tuple[str, ...]] | None = None) -> None:
         self.root, self.pid, self.client = root, str(pid), client
         #: (export id, key) the files carry - kept in the manifest.
         self.export = export
@@ -593,6 +599,7 @@ class Export:
         self.progress = progress or (lambda _d, _t, _w: None)
         self.pause = SERIES_PAUSE_S if pause is None else pause
         self.saved = saved
+        self.known = None if known is None else set(known)
         self._stop = threading.Event()
         self._wait = wait or self._stop.wait
         self.result = Result()
@@ -617,6 +624,7 @@ class Export:
         folder = Folder(self.root)
         state = read_state(folder.root)
         mine = state.setdefault(self.pid, Kept())
+        self._only_known(mine)
         self._folder, self._state, self._mine = folder, state, mine
         self._names = Names()
         self._others: set[Parts] = set()
@@ -647,6 +655,29 @@ class Export:
         log.info("strm: %d written, %d as they were, %d removed, %d left alone, %d series not "
                  "read", out.written, out.unchanged, out.removed, out.skipped, out.failed_series)
         return out
+
+    def _only_known(self, mine: Kept) -> None:
+        """What the manifest names that the app's record does not hold is
+        not kept: never written again, never told as held. Its file stays
+        where it is - under no title the server opens."""
+        known = self.known
+        if known is None:
+            return
+        dropped = 0
+        for parts, (fid, _e) in list(mine.films.items()):
+            if fid and ("m", fid) not in known:
+                del mine.films[parts]
+                dropped += 1
+        for sid, got in list(mine.series.items()):
+            for parts, (eid, _e) in list(got.items()):
+                if sid and eid and ("e", sid, eid) not in known:
+                    del got[parts]
+                    dropped += 1
+            if not got:
+                del mine.series[sid]
+        if dropped:
+            log.info("strm: %d file(s) the folder's manifest names are not in the app's own "
+                     "record - not kept", dropped)
 
     def _put(self, parts: Parts, address: str) -> bool:
         """File *parts* holding *address* - never over a file the app did
@@ -846,12 +877,14 @@ class Export:
         self._tidy()
         out.films = len(mine.films)
         out.episodes = sum(len(g) for g in mine.series.values())
-        _write_manifest(self._folder.root, self._state, self.export)
+        # The record first: it is the authority, and a manifest ahead of
+        # it would name titles the next export does not keep.
         if self.saved is not None:
             try:
-                self.saved(self._state)
+                self.saved(mine.titles())
             except Exception:
                 log.info("strm: what the export wrote not kept for server mode", exc_info=True)
+        _write_manifest(self._folder.root, self._state, self.export)
 
 
 def _ours(text: str) -> bool:

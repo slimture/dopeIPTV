@@ -411,21 +411,24 @@ class _StrmMixin:
             # (core/strm_served.py): the titles file beside the settings,
             # written from the worker each time the folder's manifest is.
             titles = strm_served.path_for(self.settings)
-            kept = set(strm_served.read_keys(self.settings)) | {export_id}
+            held_id = held[0] if held is not None else None
 
             def addr(kind: str, ident: str, ext: str, sid: str) -> str:
                 return vod_serve.address(base, token, pid, kind, ident, ext, sid)
 
-            def saved(state: dict[str, Any]) -> None:
-                strm_served.keep_titles(titles, export_id,
-                                        {p: k.titles() for p, k in state.items()}, kept)
-
             def work() -> Any:
                 from ..providers.client import make_client
+                where = os.path.realpath(folder)
+                # The app's own record decides what is kept and served -
+                # never the folder's manifest (core/strm_served.py).
+                known = strm_served.known(titles, where, held_id).get(pid, set()) if titles else None
+
+                def saved(mine: set[tuple[str, ...]]) -> None:
+                    strm_served.record(titles, export_id, where, pid, mine, held_id)
                 client = make_client(pl)
                 export = strm_export.Export(folder, pid, client, addr, keep_of(client),
                                             films=films, cats=cats, progress=progress,
-                                            export=(export_id, token), saved=saved)
+                                            export=(export_id, token), saved=saved, known=known)
                 holder["export"] = export
                 self._strm_export_now = export
                 if holder.get("stop"):

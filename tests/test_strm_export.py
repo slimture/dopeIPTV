@@ -536,8 +536,9 @@ def test_the_server_opens_only_what_an_export_wrote(vod_server, tmp_path):
     def export():
         return se.Export(str(folder), "p1", client, _addr, _keep, cats=["1"], pause=0,
                          export=(EXPORT, KEY),
-                         saved=lambda st: strm_served.keep_titles(
-                             host.titles, EXPORT, {p: k.titles() for p, k in st.items()})).run()
+                         known=strm_served.known(host.titles, str(folder), EXPORT).get("p1", set()),
+                         saved=lambda mine: strm_served.record(
+                             host.titles, EXPORT, str(folder), "p1", mine, EXPORT)).run()
     export()
     assert strm_served.read_titles(host.titles)[EXPORT]["p1"] == {
         ("m", "1"), ("m", "3"), ("m", "4"), ("e", "10", "100"), ("e", "10", "101"), ("e", "10", "200")}
@@ -548,14 +549,18 @@ def test_the_server_opens_only_what_an_export_wrote(vod_server, tmp_path):
     with pytest.raises(urllib.error.HTTPError) as e:
         _open(srv, f"/vod/p1/m/1.mkv?token={KEY}")
     assert e.value.code == 404
-    # Forgotten: what the exports wrote goes with the keys.
+    # Forgotten: the keys alone - what the exports wrote stays on record,
+    # and opens nothing under a key no longer kept.
     from PyQt6.QtCore import QSettings
     s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    strm_served.keep_key(s, EXPORT, KEY)
+    before = strm_served.read_titles(host.titles)
     strm_served.forget(s, host.titles)
-    assert not os.path.exists(host.titles)
+    assert strm_served.read_keys(s) == {} and strm_served.read_titles(host.titles) == before
+    host.strm_keys = lambda: strm_served.read_keys(s)
     with pytest.raises(urllib.error.HTTPError) as e:
         _open(srv, f"/vod/p1/m/3.mp4?token={KEY}")
-    assert e.value.code == 404
+    assert e.value.code == 401
 
 
 def test_what_the_exports_wrote_is_read_as_from_outside(tmp_path):
@@ -729,6 +734,9 @@ again = export()
 assert key not in again
 new_eid, new_key = strm_export.read_export(out)
 assert new_key in again and strm_served.read_keys(s) == {new_eid: strm_served.key_hash(new_key)}
+# The record of the folder comes under the new key's export, the old one gone.
+titles = strm_served.read_titles(strm_served.path_for(s))
+assert set(titles) == {new_eid} and len(titles[new_eid][pid]) == 6, titles
 # Nerd > Boxes and lists has the card and its button.
 from dopeiptv.ui.settings_ui import SettingsShell
 s.setValue("nerd_enabled", "true")
@@ -754,7 +762,8 @@ def forget(self):
 QDialog.exec = forget
 w.open_settings()
 assert strm_served.read_keys(s) == {} and told[-1] == tr("strm_forgotten")
-assert not os.path.exists(strm_served.path_for(s))
+# The keys alone: what the exports wrote stays on record.
+assert strm_served.read_titles(strm_served.path_for(s)) == titles
 # Series paced and carried on: closed during one, the next start carries on.
 from dopeiptv.ui.notices import hub_of
 from tests.test_strm_export import _Counting

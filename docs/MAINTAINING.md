@@ -903,7 +903,9 @@ Server for the home, off by default; `dopeiptv --server` without a window,
   the .strm files' key" makes every file stop working until the next
   export), a home name in Host, no web page; only a title that key's
   export wrote (`strm-titles.json` beside the settings, `Served`: a
-  guessed id is 404 before the provider is asked) and the served
+  guessed id is 404 before the provider is asked; the app's own record,
+  told by the export itself - the folder's manifest only narrows it, and
+  "Forget" leaves it) and the served
   source's lists show (the host's `catalogue_filters`); the provider's answer handed on as
   it comes, a range passed on, no video refused. Each read holds a
   connection counted with the channels (`Restreamer.hold`): in the tuners,

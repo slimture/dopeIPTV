@@ -9,7 +9,7 @@ import pytest
 
 from dopeiptv.core import strm_export as se
 from dopeiptv.services import vod_serve as vs
-from tests.test_strm_export import BASE, _Client, _addr, _export, _files, _keep
+from tests.test_strm_export import BASE, KEY, _Client, _addr, _export, _files, _keep
 
 
 def test_a_series_whose_answer_lists_no_episode_keeps_its_files(tmp_path):
@@ -168,3 +168,75 @@ def test_the_window_carries_on_with_what_the_folder_says_is_unfinished():
     from dopeiptv.ui import mw_strm
     src = inspect.getsource(mw_strm._StrmMixin._strm_start)
     assert "strm_export.unfinished(folder, pid)" in src and "not unfinished" in src
+
+
+def test_a_manifest_adds_no_title_to_what_the_server_opens(tmp_path):
+    """The app's own record is the authority (core/strm_served.py): a
+    manifest in the export folder - a share - that names one more title of
+    the source gets it neither served, nor written to the record, nor
+    kept or given an address."""
+    from dopeiptv.core import strm_served
+    record = str(tmp_path / strm_served.TITLES)
+    folder = tmp_path / "out"
+    folder.mkdir()
+    eid = "0123456789abcdef"
+
+    def export(addr=_addr, export_id=eid, **kw):
+        return se.Export(
+            str(folder), "p1", _Client(), addr, _keep, pause=0, export=(export_id, KEY),
+            known=strm_served.known(record, str(folder), eid).get("p1", set()),
+            saved=lambda mine: strm_served.record(record, export_id, str(folder), "p1", mine, eid),
+            **kw).run()
+    export(cats=["1"])
+    wrote = strm_served.read_titles(record)[eid]["p1"]
+    assert ("m", "1") in wrote and ("e", "10", "100") in wrote
+    # Crafted: a film the lists hide and an episode never exported, each
+    # with a file holding an address of the app's form.
+    path = folder / se.MANIFEST
+    data = json.loads(path.read_text(encoding="utf-8"))
+    entry = data["sources"]["p1"]
+    entry["films"]["Movies/Extra/Extra.strm"] = ["5", "mp4"]
+    entry["series"]["10"]["Shows/The Show/Season 09/The Show S09E09.strm"] = ["999", "mp4"]
+    data["sources"]["p2"] = {"films": {"Movies/Other/Other.strm": ["1", "mp4"]}}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    for rel, kind, ident, sid in (("Movies/Extra/Extra.strm", "m", "5", ""),
+                                  ("Shows/The Show/Season 09/The Show S09E09.strm", "e", "999", "10")):
+        (folder / rel).parent.mkdir(parents=True)
+        (folder / rel).write_text(_addr(kind, ident, "mp4", sid) + "\n", encoding="utf-8")
+    # Nothing ticked, and a new address: every file kept is written again.
+    new = "n" * 32
+
+    def addr(kind, ident, ext, sid):
+        return vs.address(BASE, new, "p1", kind, ident, ext, sid)
+    export(addr=addr, films=False, cats=[], export_id="fedcba9876543210")
+    got = strm_served.read_titles(record)
+    assert set(got) == {"fedcba9876543210"} and got["fedcba9876543210"] == {"p1": wrote}
+    served = strm_served.Served(record)
+    for title in (("m", "5"), ("e", "10", "999")):
+        assert not served.wrote("fedcba9876543210", "p1", title)
+    assert not served.wrote("fedcba9876543210", "p2", ("m", "1"))
+    assert served.wrote("fedcba9876543210", "p1", ("m", "1"))
+    files = _files(folder)
+    assert new not in files["Movies/Extra/Extra.strm"]
+    assert new not in files["Shows/The Show/Season 09/The Show S09E09.strm"]
+    assert new in files["Movies/Inception (2010)/Inception (2010).strm"]
+    kept = se.read_state(str(folder))["p1"]
+    assert ("m", "5") not in kept.titles() and ("e", "10", "999") not in kept.titles()
+
+
+def test_the_record_is_by_folder_and_another_folders_is_not_borrowed(tmp_path):
+    """A manifest that says another folder's export id borrows nothing of
+    that folder's record."""
+    from dopeiptv.core import strm_served
+    record = str(tmp_path / strm_served.TITLES)
+    strm_served.record(record, "a" * 16, "/media/a", "p1", {("m", "1")})
+    strm_served.record(record, "b" * 16, "/media/b", "p1", {("m", "2")})
+    assert strm_served.known(record, "/media/b", "a" * 16) == {"p1": {("m", "2")}}
+    assert strm_served.known(record, "/media/c", "a" * 16) == {}
+    # One from before the folders were kept: by the id its manifest says.
+    strm_served.keep_titles(record, "c" * 16, {"p1": {("m", "3")}})
+    assert strm_served.known(record, "/media/c", "c" * 16) == {"p1": {("m", "3")}}
+    strm_served.record(record, "d" * 16, "/media/c", "p2", {("m", "4")}, "c" * 16)
+    assert strm_served.read_titles(record)["d" * 16] == {"p1": {("m", "3")}, "p2": {("m", "4")}}
+    assert "c" * 16 not in strm_served.read_titles(record)
+    assert strm_served.known(record, "/media/a") == {"p1": {("m", "1")}}
