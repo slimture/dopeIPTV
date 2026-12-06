@@ -732,6 +732,9 @@ class _PopoutMixin:
             if not mac_mirror:
                 self.player.set_fullscreen_ui(True)
             win.showFullScreen()
+            soon = getattr(self, "_refresh_soon", None)    # Nerd: the screen's rate (mw_refresh)
+            if soon is not None:
+                soon()
         # Reset the cursor visible and re-arm the idle-hide across the
         # transition, so it neither sticks hidden nor stays up forever.
         if mac_mirror:

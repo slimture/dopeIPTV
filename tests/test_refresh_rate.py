@@ -285,3 +285,37 @@ def test_the_pop_outs_full_screen_is_the_screen_switched():
     assert screen_of(w) == "HDMI-1"
     w._popout_win = None
     assert screen_of(w) == "HDMI-1"
+
+
+def test_looked_at_only_while_a_video_fills_a_screen_with_the_setting_on(monkeypatch):
+    """No timer while idle (tests/test_perf_idle.py): full screen's start
+    starts it, only with the setting on; the look stops it once the video
+    no longer fills the screen."""
+    from dopeiptv.ui import mw_refresh
+
+    class Timer:
+        def __init__(self):
+            self.on = False
+
+        def isActive(self):
+            return self.on
+
+        def start(self):
+            self.on = True
+
+        def stop(self):
+            self.on = False
+    w, flags, asked, said, player, core, display = _window(monkeypatch)
+    w._rr_timer = Timer()
+    w._refresh_soon = mw_refresh._RefreshMixin._refresh_soon.__get__(w)
+    flags[rr.SETTING] = False
+    w._refresh_soon()
+    assert not w._rr_timer.on                    # the setting off: no timer
+    flags[rr.SETTING] = True
+    w._refresh_soon()
+    assert w._rr_timer.on
+    w._refresh_look()
+    assert w._rr_timer.on                        # filling: it goes on
+    player._fs_ui = False
+    w._refresh_look()
+    assert not w._rr_timer.on                    # out of full screen: it stops

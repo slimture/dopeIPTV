@@ -48,10 +48,12 @@ TOTAL_S = 1.8
 #: imports a few more or fewer of its own; one more library chain does not
 #: fit. The app's own grow with what the window holds: 346 once the player
 #: had its own tools (speed, a picture saved, the sound output, chapters, the
-#: A-B loop - each a mixin of the player's, December 2026), so a little room
+#: A-B loop - each a mixin of the player's, December 2026), 362 once the
+#: guide's genres, skip marks, timeline pictures, clips, multiview sets, the
+#: refresh rate, deinterlacing and the .strm export came, so a little room
 #: over that; the whole count above is what keeps a library chain out.
 MODULES = 600
-OWN_MODULES = 360
+OWN_MODULES = 375
 
 _CHILD = r"""
 import os, sys, time

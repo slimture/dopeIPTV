@@ -73,10 +73,20 @@ class _RefreshMixin:
                 self._refresh_job(left)
         except Exception as e:
             log.debug("refresh rate: what the last run left not looked at: %s", e)
+        # Looked at only while a video fills a screen with the setting on
+        # (_refresh_soon, from full screen's start): no timer while idle.
         self._rr_timer = QTimer(self)
         self._rr_timer.setInterval(LOOK_MS)
         self._rr_timer.timeout.connect(self._refresh_tick)
-        self._rr_timer.start()
+
+    def _refresh_soon(self) -> None:
+        """A video began to fill a screen: looked at once a second while it
+        does and the setting is on - the look stops the timer after."""
+        timer = getattr(self, "_rr_timer", None)
+        if timer is None or self._rr_jobs is None or not self._refresh_wanted():
+            return
+        if not timer.isActive():
+            timer.start()
 
     def _refresh_wanted(self) -> bool:
         n = nerd.current()
@@ -154,6 +164,9 @@ class _RefreshMixin:
             if steady is not None:
                 steady.reset()
             self._rr_steady_url = None
+            timer = getattr(self, "_rr_timer", None)
+            if timer is not None:
+                timer.stop()
             return
         fps, own = self._refresh_fps()
         if fps is None:
