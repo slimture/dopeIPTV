@@ -77,6 +77,21 @@ elif sys.platform == "win32":
 
 _prepare_bundled_libmpv()
 
+
+def _keep_no_proxy_from_player() -> None:
+    """FFmpeg in libmpv connects past the player's http-proxy - the app's
+    bridge - to every host the environment's no_proxy names: taken out of
+    this process's own environment before it loads (core/net_bridge
+    .keep_no_proxy_from_player; the app's own requests read it as before)."""
+    try:
+        from ..core import net_bridge
+        net_bridge.keep_no_proxy_from_player()
+    except Exception as e:
+        log.warning("no_proxy not kept from the player: %s", e)
+
+
+_keep_no_proxy_from_player()
+
 try:
     import mpv as _libmpv
 except Exception as _e:

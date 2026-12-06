@@ -1681,6 +1681,54 @@ def _no_proxy_names(text: str, host: str) -> bool:
     return False
 
 
+#: Said once: the environment's no_proxy kept from the player, or not.
+_no_proxy_said: list[str] = []
+
+
+def keep_no_proxy_from_player() -> str:
+    """Take the environment's ``no_proxy`` out of this process's own
+    environment before libmpv runs here, and say what was done ("" when
+    there was nothing to do). FFmpeg inside libmpv reads ``getenv
+    ("no_proxy")`` for every connection even with the player's http-proxy
+    set: every host it names - localhost, 127.0.0.1, a home name, a
+    provider's own domain - was connected to past the bridge, so the guard
+    never saw an HLS segment, key or redirect there. FFmpeg reads that
+    lower-case name alone.
+
+    Only the C environment changes (os.unsetenv / os.putenv): Python's
+    os.environ keeps both names as they were, so the app's own requests
+    (requests' and urllib's proxy bypass) and system_proxy read exactly
+    what they did, and a program started with an environment of the app's
+    making (core/xdg.system_env, a recorder's) gets it as before. A program
+    started with none gets the same value as ``NO_PROXY``, which every
+    reader but FFmpeg takes when the lower-case name is not there - as
+    curl and Python do, the lower-case value first. On Windows names are
+    one whatever their case, so nothing can be taken from FFmpeg alone
+    there: said once, nothing changed (docs/SECURITY.md)."""
+    value = os.environ.get("no_proxy") or ""
+    if not value.strip():
+        return ""
+    if os.name != "posix":
+        what = "kept"
+        if not _no_proxy_said:
+            _no_proxy_said.append(what)
+            log.warning("net bridge: the environment's no_proxy names hosts the player connects "
+                        "to past the bridge on this system")
+        return what
+    try:
+        os.unsetenv("no_proxy")
+        os.putenv("NO_PROXY", value)
+    except OSError as e:
+        log.warning("net bridge: the environment's no_proxy not kept from the player (%s)", e)
+        return "kept"
+    if not _no_proxy_said:
+        _no_proxy_said.append("taken")
+        log.info("net bridge: the environment's no_proxy kept from the player - every stream "
+                 "of a source on the internet goes through the bridge; the app's own requests "
+                 "read it as before")
+    return "taken"
+
+
 def system_proxy(url: str) -> str:
     """The proxy FFmpeg itself takes a stream at *url* through when it is
     handed none: the environment's http_proxy - an http:// one only - unless

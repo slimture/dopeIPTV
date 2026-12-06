@@ -873,24 +873,33 @@ to the app's bridge (`core/net_bridge.py`):
   recorder's mpv reads no list itself (`--demuxer=lavf`: FFmpeg's HLS reader
   takes http(s) segments alone, through the bridge).
 
-Every connection FFmpeg or mpv makes there - each segment, key and redirect
-hop - is judged by its host as written and on its socket before a byte is
-sent (`Policy`), so a public name whose DNS answer is 127.0.0.1, a redirect
-there, or a playlist whose segments or key are on this computer, a
-link-local host or - for a source on the internet - the home network, gets
-a 502 and nothing is sent. Nerd's proxy, where it takes streams, is
+Every connection FFmpeg or mpv makes there - each segment, key and
+redirect hop - is judged by its host as written and on its socket before a
+byte is sent (`Policy`), so a public name whose DNS answer is 127.0.0.1, a
+redirect there, or a playlist whose segments or key are on this computer,
+a link-local host or - for a source on the internet - the home network,
+gets a 502 and nothing is sent. Nerd's proxy, where it takes streams, is
 chained behind the bridge (an http proxy: `upstream`; a socks one FFmpeg
-never went through, nor does the bridge), and without one the environment's
-`http_proxy` as FFmpeg itself takes it (`system_proxy`): the way out stays
-the person's. A connection the client has left is closed at once, so a
-stalled provider's is not held against the account's one connection
-(`pipe`). A client that keeps its connection to the bridge and asks again
-on it (FFmpeg does, for an HLS stream) has each request read on its own -
-its key checked, judged and sent on a connection of its own - and nothing
-it sends past a request goes on as it came (`relay`): before 1.7.4 only the
-first was read, and the next went to the server whole, the bridge's key
-and an alias's token in it. With no bridge to be had the player plays as before and says so
-once in the log - never no playback.
+never went through, nor does the bridge), and without one the
+environment's `http_proxy` as FFmpeg itself takes it (`system_proxy`): the
+way out stays the person's. A connection the client has left is closed at
+once, so a stalled provider's is not held against the account's one
+connection (`pipe`). FFmpeg inside libmpv reads the environment's
+`no_proxy` for every connection even with the player's `http-proxy` set,
+and connected past the bridge to every host it named - a desktop's usual
+`localhost,127.0.0.1` let an internet source's HLS segment reach this
+computer. Since 1.7.4 the window takes `no_proxy` out of its own C
+environment before libmpv loads (`net_bridge.keep_no_proxy_from_player`):
+Python's `os.environ` keeps it, so the app's own requests and
+`system_proxy` read it as before, and a program started with no
+environment of the app's gets its value as `NO_PROXY`, which every reader
+but FFmpeg takes. A client that keeps its connection to the bridge and
+asks again on it (FFmpeg does, for an HLS stream) has each request read on
+its own - its key checked, judged and sent on a connection of its own -
+and nothing it sends past a request goes on as it came (`relay`): before
+1.7.4 only the first was read, and the next went to the server whole, the
+bridge's key and an alias's token in it. With no bridge to be had the
+player plays as before and says so once in the log - never no playback.
 
 *What is left:*
 
@@ -926,6 +935,10 @@ once in the log - never no playback.
   proxy connects. On such a stream the player goes through the guard's
   bridge, not a route's, so a pinned certificate is not checked there.
 - **An external player** is the person's own program.
+- **On Windows** an environment's names are one whatever their case, so
+  `no_proxy` cannot be kept from FFmpeg alone: there libmpv still connects
+  past the bridge to every host `no_proxy` (or `NO_PROXY`) names - said
+  once in the log at start.
 - **What it costs.** Every such stream is copied through the app's process,
   and a plain http request through the bridge is a connection of its own
   (`Connection: close`, so each is looked up for its own host): an HLS
