@@ -1038,6 +1038,26 @@ name episodes and pictures at home; never this computer.
 read it without asking that server. The search is the one service in
 between, asked only on purpose.
 
+### A private podcast feed's address can itself be a login
+
+A feed for paying listeners - a supporter's feed, a members' one - is
+usually opened by a token in its address's path, with no user name or
+password beside it. The app cannot tell such an address from any other:
+it is kept with the subscription (`core/podcasts.SUBS_KEY`) as every
+feed's is. A backup made **without a password** leaves out the settings
+that are logins and takes a `user:password@` or a login in a query out of
+the addresses it keeps (`core/backup.without_logins`) - but it keeps the
+subscriptions, and a token in a path with them. Whoever reads that file
+can read the feed.
+
+*What to do:* with a private feed among the subscriptions, give the backup
+a password - it is then sealed whole. The subscriptions are never synced
+and never sent to dopeiptv.org.
+
+*Why:* nothing marks a path's token as one; leaving every subscription
+out of a backup without a password would lose them for everyone who has
+none.
+
 ### Schedules Direct's stored hash is as good as its password
 
 Schedules Direct's API takes the SHA-1 of the account's password as the
