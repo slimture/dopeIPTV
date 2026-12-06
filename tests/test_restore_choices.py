@@ -216,3 +216,39 @@ def test_a_backup_with_nothing_risky_restores_as_it_always_did(qapp, tmp_path):
         assert json.dumps(b.document(), sort_keys=True) == before
     finally:
         d.deleteLater()
+
+
+def test_server_mode_s_doors_come_only_with_server_mode_brought_on(tmp_path):
+    """The Xtream output's and /metrics' switches open doors to the home
+    network beside the tuner's: brought only with server mode ticked and on
+    in the backup - never by themselves, waiting for a server mode turned
+    on later."""
+    doors = ("nerd_server_xtream", "nerd_server_metrics")
+
+    def theirs(server: str) -> backup.Backup:
+        src = _stores(tmp_path, f"doors-{server}")
+        m = src["main"]
+        m.setValue("playlists", json.dumps(PLAYLISTS[2:]))
+        m.setValue("nerd_server", server)
+        for door in doors:
+            m.setValue(door, "true")
+        return backup.parse(backup.collect(src, "1.7.3"))
+
+    off = theirs("false")
+    assert "nerd_server" not in backup.risky_choices(off)
+    got = backup.without(off, backup.risky_choices(off))
+    assert not set(doors) & set(got.stores["main"]) and set(doors) <= set(got.keep)
+    on = theirs("true")
+    got = backup.without(on, [])
+    assert not set(doors) & set(got.stores["main"]) and set(doors) <= set(got.keep)
+    got = backup.without(on, ["nerd_server"])
+    assert all(got.stores["main"].get(d) == "true" for d in doors)
+    assert not set(doors) & set(got.keep)
+    here = _stores(tmp_path, "doors-here")
+    here["main"].setValue("nerd_server_xtream", "false")
+    path = str(tmp_path / backup.PENDING_NAME)
+    backup.stage(backup.without(off, backup.risky_choices(off)), path)
+    assert backup.apply_pending(here, path) is True
+    here["main"].sync()
+    assert here["main"].value("nerd_server_xtream") == "false"
+    assert here["main"].value("nerd_server_metrics") is None

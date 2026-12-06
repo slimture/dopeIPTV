@@ -217,10 +217,12 @@ _SOURCE_WITH = {"cert_pin": ("cert_pin_for",), "catchup_template": ("catchup_mod
 #: reach with its switch, a sync's own with its code, a watch history's
 #: whole sign-in with its token (a renewal token alone would sign in again;
 #: providers/trakt.SIGN_IN_KEYS, providers/simkl.SIGN_IN_KEYS).
+#: Server mode's Xtream output and /metrics: doors to the home network it
+#: opens beside the tuner's. Brought only with server mode ticked and on -
+#: never by themselves for a server mode turned on later.
+_SERVER_DOORS = ("nerd_server_xtream", "nerd_server_metrics")
 _WITH = {"nerd_server": (_SERVER_ADULT, "nerd_server_open", "nerd_server_open_hosts",
-                         # Its Xtream output and /metrics: the doors to the
-                         # home network it opens, beside the tuner's.
-                         "nerd_server_xtream", "nerd_server_metrics"),
+                         *_SERVER_DOORS),
          SYNC_CODE: ("sync_cats", "sync_source_ids"),
          "trakt_access_token": ("trakt_refresh_token", "trakt_expires_at"),
          "simkl_access_token": ("simkl_refresh_token", "simkl_token_expires")}
@@ -1698,6 +1700,10 @@ def without(b: Backup, take: Iterable[str] = ()) -> Backup:
         if key.startswith(SOURCE_CHOICE):
             continue
         keep.update((key, *_WITH.get(key, ())))
+    if any(d in main for d in _SERVER_DOORS) and (
+            "nerd_server" not in take or not _on(main.get("nerd_server"))):
+        # Server mode not brought, or brought off: its doors stay as here.
+        keep.update(_SERVER_DOORS)
     if any(key in _LAN_ON for key in left) and not take & set(_LAN_ON):
         keep.add(_LAN)
     for k in list(main):
