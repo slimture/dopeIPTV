@@ -8,6 +8,7 @@ ui/mw_multiview.py.
 """
 from __future__ import annotations
 
+import sys
 import time
 from datetime import datetime
 from functools import partial
@@ -173,6 +174,12 @@ class _MultiviewCell(QWidget):
         # Drawn on a thread of its own like the docked player's, unless that
         # is off or cannot start (media/video_thread.py).
         self.video = make_video_surface(self)
+        if sys.platform == "darwin":
+            # A cell is never told the setting's decoder per stream as the
+            # docked player is: on macOS it decodes through VideoToolbox,
+            # copying back, as it always has (core/platform_macos).
+            from ..core.platform_macos import cell_mpv_opts
+            self.video.EXTRA_OPTS = cell_mpv_opts()
         self.video.setMinimumSize(0, 0)
         # Hover must reveal the overlays (title, controls, the window's close
         # button) without a pressed button - same as the docked player. Without

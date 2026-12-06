@@ -11,7 +11,7 @@ from dopeiptv.media.embedded import QUIET_AO, ao_text
 def test_avfoundation_first_coreaudio_after_it():
     opts = platform_macos.extra_mpv_opts()
     assert opts["ao"] == platform_macos.MAC_AO == "avfoundation,coreaudio"
-    assert opts["hwdec"] == "videotoolbox-copy"
+    assert "hwdec" not in opts            # the setting's, on every play (tests/test_mac_hwdec.py)
 
 
 def test_the_order_comes_back_after_a_mute():
