@@ -459,6 +459,21 @@ def test_power_off_waits_for_what_records_and_plays(app, monkeypatch):
     assert not w.asked and w._power_off_on
 
 
+def test_power_off_waits_while_a_device_watches_through_server_mode(app, monkeypatch):
+    """A TV in another room watching through the window's server mode was
+    not counted as playing: the computer powered off under it."""
+    monkeypatch.setattr(power_off, "run", lambda: pytest.fail("not yet"))
+    w = _Win()
+    watching = [1]
+    w._home = SimpleNamespace(restream=SimpleNamespace(in_use=lambda: watching[0]))
+    w._power_off_set(True)
+    w._power_off_look()
+    assert not w.asked and w._power_off_on
+    assert w._power_off_blocker() == power_off.PLAYING
+    watching[0] = 0
+    assert w._power_off_blocker() == ""
+
+
 def test_no_answer_by_the_deadline_powers_off(app, monkeypatch):
     ran = []
     monkeypatch.setattr(power_off, "run", lambda: ran.append(1) or "")

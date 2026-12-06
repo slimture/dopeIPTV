@@ -279,7 +279,9 @@ class _StandbyMixin:
             t.deleteLater()
 
     def _power_off_plays(self) -> bool:
-        """Whether anything plays here - the player, a multiview cell, a cast."""
+        """Whether anything plays here - the player, a multiview cell, a cast -
+        or a device watches through server mode (the standby server counts
+        that too: services/server_recorder.power_off_blocker)."""
         try:
             if self._stoppable():
                 return True
@@ -288,7 +290,10 @@ class _StandbyMixin:
                     getattr(c, "url", None) for c in getattr(mv, "cells", ())):
                 return True
             runs = getattr(self, "_cast_runs", None)
-            return bool(callable(runs) and runs())
+            if callable(runs) and runs():
+                return True
+            home = getattr(self, "_home", None)
+            return bool(home is not None and home.restream.in_use())
         except Exception:
             log.debug("power off when done: what plays not told", exc_info=True)
             return True
