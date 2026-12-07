@@ -3,8 +3,10 @@ records what is scheduled in its place (ui/mw_standby.py asks, this starts).
 
 **What starts** (``server_argv``): this very copy of the app, as it runs -
 the AppImage's own file, the frozen program, or the checkout's
-``dopeiptv.py`` under the same Python - with ``--server --standby``. An
-argument list, never a shell, and nothing from outside in it. Not offered
+``dopeiptv.py`` under the same Python - with ``--server --standby`` (with
+*standby* False ``--server`` alone: what core/server_autostart.py starts
+with the computer). An argument list, never a shell, and nothing from
+outside in it. Not offered
 in the Flatpak (``available``): a program the sandbox starts ends with it.
 
 **How** (``start``): with no console window on Windows, in a session of its
@@ -49,18 +51,22 @@ def available(env: Mapping[str, str] | None = None) -> bool:
 
 
 def server_argv(env: Mapping[str, str] | None = None, frozen: bool | None = None,
-                executable: str | None = None, root: str | None = None) -> list[str]:
-    """The command that starts this copy of the app as a standby server."""
+                executable: str | None = None, root: str | None = None,
+                standby: bool = True) -> list[str]:
+    """The command that starts this copy of the app as a standby server -
+    or, with *standby* False, as a plain ``--server`` (what starts with the
+    computer, core/server_autostart.py)."""
     env = os.environ if env is None else env
     frozen = getattr(sys, "frozen", False) if frozen is None else frozen
     executable = executable or sys.executable
+    tail = ["--server", FLAG] if standby else ["--server"]
     appimage = env.get("APPIMAGE")
     if appimage and appimage.startswith("/"):          # the runtime's own path
-        return [appimage, "--server", FLAG]
+        return [appimage, *tail]
     if frozen:
-        return [executable, "--server", FLAG]
+        return [executable, *tail]
     root = root or str(Path(__file__).resolve().parent.parent.parent)
-    return [executable, os.path.join(root, "dopeiptv.py"), "--server", FLAG]
+    return [executable, os.path.join(root, "dopeiptv.py"), *tail]
 
 
 def child_env(env: Mapping[str, str] | None = None) -> dict[str, str]:
