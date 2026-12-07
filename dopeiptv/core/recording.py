@@ -503,7 +503,7 @@ _TRANSIENT = ("proc", "recorder", "_asking", "_held", "_go_ahead", "_feed", "_cl
               "_alias", "_listed", "_reader", "_elsewhere", "_claim_state", "_claim_info", "_opening",
               "_since", "_own", "_from_claim", "_after_ran", "_was_elsewhere", "_carry_noted",
               "_carrying", "_held_why", "_private", "_yielding", "_giving", "_gave_to",
-              "_hsw_wait", "_hsw_idle_since")
+              "_hsw_wait", "_hsw_idle_since", "_win_shared_at", "_win_unknown")
 #: What a later edit of a scheduled job changes (``edited`` says when).
 _EDITABLE = ("start", "stop", "title", "folder", "prog_start", "prog_stop", "url",
              "edited", "priority")

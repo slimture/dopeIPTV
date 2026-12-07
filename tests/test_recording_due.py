@@ -635,3 +635,11 @@ def test_record_now_marks_its_job_as_asked_for_by_hand(app, tmp_path):
     w.channel_display_name = lambda it: it["name"]
     w._record_in_background({"stream_id": 8, "name": "Film"}, "Film", time.time(), None, "")
     assert added and added[0][mw_recording.BY_HAND] is True and added[0]["source"] == "a"
+
+
+def test_the_wait_for_the_home_server_s_word_is_never_stored():
+    """Its stamp is on the monotonic clock (D-L5): a stored one would mean
+    nothing after a restart."""
+    saved = RecordingManager._saved({"title": "News", "_win_shared_at": 12.5,
+                                     "_win_unknown": True})
+    assert saved == {"title": "News"}
