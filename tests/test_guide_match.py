@@ -109,6 +109,22 @@ def test_a_match_kept_applies_for_everyone_nerd_by_hand_over_it_while_on(monkeyp
         s["guide_match_pb"] = raw
         assert gm.accepted(s, "pb") in ({}, {"3": "ok.se"})
     assert gm.accepted(None, "pa") == {} and gm.accepted(s, "") == {}
+    # Never synced, as Nerd's own map is not.
+    from dopeiptv.core import sync
+    assert not sync.syncable("guide_match_pa") and not sync.syncable("nerd_epg_map_pa")
+
+
+def test_a_stored_text_is_read_once_and_handed_out_as_a_copy(monkeypatch):
+    s = _Settings({"guide_match_pc": '{"7": "Once.se", "8": "twice.se"}'})
+    reads = []
+    real = gm.safe_json.loads
+    monkeypatch.setattr(gm.safe_json, "loads", lambda raw: reads.append(raw) or real(raw))
+    first = gm.accepted(s, "pc")
+    first["7"] = "changed.se"                       # the caller's copy, not the kept reading
+    assert gm.accepted(s, "pc") == {"7": "once.se", "8": "twice.se"}
+    assert len(reads) == 1
+    gm.keep(s, "pc", {"9": "new.se"})               # a new text: read anew
+    assert gm.accepted(s, "pc")["9"] == "new.se" and len(reads) == 2
 
 
 def test_fuzz_the_matches_kept_read_back():

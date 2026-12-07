@@ -24,7 +24,8 @@ guide channels is a few dictionary passes, never a pairwise loop. Text is
 cut to ``TEXT_MAX`` before it is read, the patterns anchored and linear.
 
 What the person keeps is kept per source (``KEY_PREFIX``: {stream id:
-guide id}; ``keep``, ``forget``, read back as from outside by ``accepted``)
+guide id}; ``keep``, ``forget``, read back as from outside by ``accepted``,
+each stored text read once - ``_parsed``)
 and applies for everyone, Nerd on or off (core/nerd_lists.guide_map) -
 Nerd's guide channel chosen by hand, while Nerd is on, over it.
 """
@@ -35,6 +36,8 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass
+from functools import lru_cache
+from types import MappingProxyType
 from typing import Any, Iterable, Mapping
 
 from . import safe_json
@@ -47,6 +50,8 @@ KEY_PREFIX = "guide_match_"
 KEPT_MAX = 50_000
 #: A stored value read no further than this.
 STORED_MAX = 8 * 1024 * 1024
+#: The stored texts whose reading is kept (one per source in use or so).
+PARSED_KEPT = 4
 #: The most names one guide channel brings.
 NAMES_MAX = 8
 
@@ -310,25 +315,33 @@ def guide_channels(ids: Iterable[str], by_name: Mapping[str, str]) -> list[Guide
 
 # -- what is kept -----------------------------------------------------------------------------
 
-def _stored(settings: Any, pid: str) -> dict[str, str]:
-    try:
-        raw = settings.value(KEY_PREFIX + str(pid), "")
-    except Exception:
-        return {}
-    if not isinstance(raw, str) or not raw.strip() or len(raw) > STORED_MAX:
-        return {}
+@lru_cache(maxsize=PARSED_KEPT)
+def _parsed(raw: str) -> Mapping[str, str]:
+    """A stored value read, once per text: the lists read it each time they
+    are read (core/nerd_lists.guide_map), and it seldom changes. Read only -
+    callers get a copy."""
+    if not raw.strip() or len(raw) > STORED_MAX:
+        return MappingProxyType({})
     try:
         data = safe_json.loads(raw)
     except ValueError:
-        return {}
+        return MappingProxyType({})
     if not isinstance(data, dict):
-        return {}
+        return MappingProxyType({})
     out: dict[str, str] = {}
     for k, v in list(data.items())[:KEPT_MAX]:
         sid, cid = str(k)[:TEXT_MAX], v.strip().lower()[:TEXT_MAX] if isinstance(v, str) else ""
         if sid and cid:
             out[sid] = cid
-    return out
+    return MappingProxyType(out)
+
+
+def _stored(settings: Any, pid: str) -> dict[str, str]:
+    try:
+        raw = settings.value(KEY_PREFIX + str(pid), "")
+    except Exception:
+        return {}
+    return dict(_parsed(raw)) if isinstance(raw, str) else {}
 
 
 def accepted(settings: Any, pid: Any) -> dict[str, str]:
