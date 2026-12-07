@@ -946,7 +946,11 @@ alone, only the devices that used the tuner without its token this run -
 or, when none did, nobody, with a message that says where a device is let
 in (`closed_mode`, `note_open_use`); dismissed, it is kept and not said
 again (`nerd_server_open_told`). `dopeiptv --server` says it in the log at
-every start (`headless.open_note`).
+every start (`headless.open_note`). Server mode turned on for the first
+time stores the door with the switch, as the card shows it - nobody unless
+another choice was made there: up to 1.7.3 only the switch was stored, and
+the server's first start took it for one from before 1.6.9 and opened the
+tuner to every device while the card said nobody (`ui/nerd_settings.py`).
 
 *Why:* a device let in by its address is trusted by its address; on the
 home network another device could take that address. Never a web page

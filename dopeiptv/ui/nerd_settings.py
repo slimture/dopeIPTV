@@ -1444,7 +1444,11 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
         mode = str(open_box.currentData() or hs.OPEN_OFF)
         # Stored once chosen, or once stored: a page only looked at writes
         # nothing (the server stores what it found the first time it starts).
-        if mode != open_was or settings.value(hs.K_OPEN) is not None:
+        # And with the switch on: server mode turned on here for the first
+        # time stores the door as the card shows it - else the server's
+        # first start took the switch for one from before 1.6.9 and opened
+        # the tuner to every device while the card said nobody.
+        if mode != open_was or settings.value(hs.K_OPEN) is not None or on.isChecked():
             out[hs.K_OPEN] = mode
         if mode == hs.OPEN_HOME and mode != open_was:
             # Chosen here, its warning in sight: nothing to tell again.

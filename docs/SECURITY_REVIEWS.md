@@ -905,6 +905,20 @@ which Linux never loads.
 | Docs | What changed for every Mac user, not only the demo, was not said | low | SECURITY.md and FEATURES.md say it |
 | Tests | The fake Mac's run needed QtNetwork to load on Linux; app.py was exempt from the folders rule as a whole file | low | Each fixed |
 
+## December 2026 - the tuner's door when server mode is first turned on
+
+Found by a review of the server's settings over its API, in the code that
+was already out: Nerd's server card stored the switch alone when server
+mode was turned on for the first time, so the server's first start read
+the switch as one from before 1.6.9 and stored the open door - every
+device on this computer's networks could use the tuner without its token,
+while the card said nobody and the window's card then said it was kept
+from before 1.6.9.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| The tuner's door | Server mode turned on for the first time opened the tuner to every device on the home network unasked (since 1.6.9) | medium | The door is stored with the switch, as the card shows it; tested on the real card, and that a card only looked at with server mode off still stores nothing |
+
 ## December 2026 - the server starts with the computer
 
 Reviewed before it went in, three times over. It starts this very copy as

@@ -60,3 +60,61 @@ def test_the_window_s_server_card_stores_the_two_switches(app, tmp_path):
         assert stored[hs.K_METRICS] == "true" and stored[hs.K_XTREAM] == "false"
     finally:
         nerd.install(None)
+
+
+def test_server_mode_turned_on_for_the_first_time_keeps_the_tuner_closed(app, tmp_path):
+    """Server mode never on before, turned on on Nerd's card with the door
+    left as it shows - nobody: the door is stored with the switch, so the
+    server's first start never takes the switch for one from before 1.6.9
+    and opens the tuner to every device unasked (security rule 7)."""
+    from PyQt6.QtGui import QPixmap
+    from PyQt6.QtWidgets import QDialog
+
+    from dopeiptv.core import nerd
+    from dopeiptv.ui import nerd_settings
+    from dopeiptv.ui.settings_ui import SettingsPage, SettingsShell, ToggleSwitch, page_icon
+    i18n.set_language("en")
+    settings = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    settings.setValue("nerd_enabled", "true")
+    shell = SettingsShell("Search", "none")
+    page = shell.add_page(SettingsPage("nerd", "Nerd", ""),
+                          page_icon("nerd", lambda k, sz, c: QPixmap(sz, sz)))
+    d = QDialog()
+    try:
+        commit = nerd_settings.build(page, settings, d)
+        switches = {s.accessibleName(): s for s in page.findChildren(ToggleSwitch)}
+        on = switches[i18n.tr("nerd_server")]
+        assert not on.isChecked() and settings.value(hs.K_OPEN) is None
+        on.setChecked(True)
+        commit(settings.setValue)
+        assert settings.value(hs.K_OPEN) == hs.OPEN_OFF
+        assert hs.read_config(settings).open == hs.OPEN_OFF
+        assert not hs.open_untold(settings)
+    finally:
+        nerd.install(None)
+
+
+def test_a_card_only_looked_at_with_server_mode_off_still_writes_no_door(app, tmp_path):
+    """The other half: the door is not stored for a card only looked at
+    while server mode stays off - what an older app's server finds the
+    first time it starts is still its own."""
+    from PyQt6.QtGui import QPixmap
+    from PyQt6.QtWidgets import QDialog
+
+    from dopeiptv.core import nerd
+    from dopeiptv.ui import nerd_settings
+    from dopeiptv.ui.settings_ui import SettingsPage, SettingsShell, page_icon
+    i18n.set_language("en")
+    settings = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    settings.setValue("nerd_enabled", "true")
+    shell = SettingsShell("Search", "none")
+    page = shell.add_page(SettingsPage("nerd", "Nerd", ""),
+                          page_icon("nerd", lambda k, sz, c: QPixmap(sz, sz)))
+    d = QDialog()
+    try:
+        commit = nerd_settings.build(page, settings, d)
+        stored: dict = {}
+        commit(lambda k, v: stored.__setitem__(k, v))
+        assert hs.K_OPEN not in stored
+    finally:
+        nerd.install(None)
