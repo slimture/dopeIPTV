@@ -189,6 +189,7 @@ def page_words() -> dict[str, str]:
             "recordings": tr("nav_recordings"), "back_to": tr("btn_back"), "min": tr("opt_minutes"),
             "watched": tr("history_chip_watched"), "playing": tr("sp_playing"),
             "search_radio": tr("radio_search_placeholder"), "search_here": tr("local_search_placeholder"),
+            "search_podcasts": tr("podcast_search_placeholder"),
             "nothing_here": tr("tv_nothing_here"), "find": tr("nav_search"),
             "skip_back": tr("tooltip_back_10s"), "skip_fwd": tr("tooltip_forward_30s"),
             "seek": tr("phone_page_seek"), "tv_type": tr("phone_tv_type"),

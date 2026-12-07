@@ -22,7 +22,9 @@ Everything else the app plays is a section of its own in the same row as
 Channels and Favourites (a row that scrolls sideways on its own on a small
 phone): Movies and Series by category, Recent (Continue watching and
 History), Local files by folder with the folder search, Radio (the
-favourite stations, a search of the directory) and Recordings - lists the
+favourite stations, a search of the directory, and Podcasts first - the
+profile's podcasts, a search of Apple's directory, a podcast's episodes
+with how far each got) and Recordings - lists the
 app serves a page at a time (api/browse), asked with their tags (the same
 again is a 304), the next page asked for as the list nears its end, small
 pictures the app made (thumb/). A category or folder opened is a place
@@ -111,7 +113,8 @@ WORDS = ("channels", "favorites", "search", "nothing", "next", "paused", "offlin
          "key_red", "key_green", "key_yellow", "key_blue",
          "profile", "profile_pin", "tv_picture", "tv_now_playing", "show_in_list",
          "ep_prev", "ep_next", "episodes", "movies", "series", "recent", "local", "radio",
-         "recordings", "back_to", "min", "watched", "playing", "search_radio", "search_here",
+         "recordings", "back_to", "min", "watched", "playing", "search_radio", "search_podcasts",
+         "search_here",
          "nothing_here", "find", "skip_back", "skip_fwd", "seek", "tv_type",
          "tracks", "audio", "subtitles", "no_audio", "sleep", "off", "minutes", "sleep_left",
          "close", "rec", "rec_stop", "rec_this", "remind", "dont_ask", "cancel", "rec_anyway",
@@ -1546,7 +1549,9 @@ function crumb() {
   $("crumbTitle").textContent = deep ? libAt().title || "" : "";
   hide($("searchBox"), isLib() && !libSearchable());
   // Short enough for the smallest phone; what it searches said in full to a screen reader.
-  const full = !isLib() ? W.search : tab === "radio" ? W.search_radio : tab === "local" ? W.search_here : W.find;
+  const at = isLib() ? libAt().p : "";
+  const full = !isLib() ? W.search : at === "radio/pod" ? W.search_podcasts
+    : tab === "radio" && !at.startsWith("radio/pod/") ? W.search_radio : tab === "local" ? W.search_here : W.find;
   $("q").placeholder = isLib() ? W.find : W.search; $("q").setAttribute("aria-label", full);
 }
 

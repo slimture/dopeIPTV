@@ -68,6 +68,21 @@ def _minutes(seconds: float) -> int:
     return max(1, round(seconds / 60))
 
 
+def ep_row(feed, ep, home_ok: bool) -> dict:
+    """An episode of *feed* as the lists keep it - how far it got left to
+    its line (``_podcast_ep_line``, read where the store is: the window's
+    thread). The phone remote lists the same rows (mw_phone_browse)."""
+    return {"_kind": "podcast_ep", "_key": ep.key, "name": ep.title, "url": ep.url,
+            "stream_icon": ep.image or feed.image, "feed": feed.url, "podcast": feed.title,
+            "duration": ep.duration, "published": ep.published, "_desc": ep.desc,
+            "_home_ok": home_ok}
+
+
+def ep_facts(published: float, duration: float) -> list[str]:
+    """An episode's date and length, as its line begins."""
+    return [_date_words(published), tr("opt_minutes", n=_minutes(duration)) if duration else ""]
+
+
 class _PodcastsMixin:
     """MainWindow mixin: the Podcasts list of the Radio place."""
 
@@ -263,11 +278,8 @@ class _PodcastsMixin:
         self._set_status(tr("podcast_feed_failed"), error=True)
 
     def _podcast_ep_row(self, feed, ep, home_ok: bool) -> dict:
-        return {"_kind": "podcast_ep", "_key": ep.key, "name": ep.title, "url": ep.url,
-                "stream_icon": ep.image or feed.image, "feed": feed.url, "podcast": feed.title,
-                "duration": ep.duration, "published": ep.published, "_desc": ep.desc,
-                "_home_ok": home_ok, "_sub": self._podcast_ep_line(ep.key, ep.published,
-                                                                   ep.duration)}
+        return {**ep_row(feed, ep, home_ok),
+                "_sub": self._podcast_ep_line(ep.key, ep.published, ep.duration)}
 
     def _podcast_ep_line(self, key: str, published: float, duration: float) -> str:
         pos, length, played = self._podcasts().progress(key)
@@ -277,8 +289,7 @@ class _PodcastsMixin:
             state = tr("podcast_played")
         elif pos > 0 and length > pos:
             state = tr("home_min_left", n=_minutes(length - pos))
-        parts = [_date_words(published),
-                 tr("opt_minutes", n=_minutes(duration)) if duration else "", state]
+        parts = [*ep_facts(published, duration), state]
         return " · ".join(p for p in parts if p)
 
     def _podcast_refresh_lines(self) -> None:
@@ -314,24 +325,26 @@ class _PodcastsMixin:
             return
         self._podcast_play(it, player, external)
 
-    def _podcast_play(self, it: dict, player=None, external: bool = False) -> None:
+    def _podcast_play(self, it: dict, player=None, external: bool = False) -> bool:
+        """An episode played - in the app's player from where it got to (the
+        phone remote's too, mw_phone_browse). False when it could not be."""
         from ..core.names import collapse_repeats
         from ..providers import podcasts as pc
         url, key = str(it.get("url") or ""), str(it.get("_key") or "")
         if not url or not key.startswith("podcast:"):
-            return
+            return False
         why = pc.refusal(url, it.get("_home_ok") is True)
         if why:
             log.info("podcast: an episode's address refused (%s)", why)
             self._set_status(tr("podcast_play_failed"), error=True)
-            return
+            return False
         title = collapse_repeats(" · ".join(x for x in (str(it.get("podcast") or ""),
                                                         str(it.get("name") or "")) if x)) or url
         if external or player == "vlc":
             from ..media.players import launch_player
             if self._kids_may_play("podcast", it):
                 launch_player(player or "mpv", url, title, self)
-            return
+            return True
         pos = self._podcasts().position(key)
         if pos > 0:
             # From where it got to, without the question: the playback
@@ -345,6 +358,7 @@ class _PodcastsMixin:
             # profile): the place is not left for whatever plays next.
             self._sp_start_once = None
         log.info("podcast: playing %s", for_log(title))
+        return True
 
     def _podcast_save_position(self) -> None:
         """_save_resume_position: how far the episode playing got - nothing

@@ -2,7 +2,9 @@
 (core/phone_browse.py is the pure part, core/phone_page.py shows them):
 films and series by category, a series' episodes, Recent (Continue
 watching and History), local files with the folder search, radio (the
-favourite stations and a search) and recordings - and each played
+favourite stations and a search; Podcasts, Radio's list as in the app: the
+profile's podcasts, a search of Apple's directory for the words typed, a
+podcast's episodes from its feed) and recordings - and each played
 through the window's own path, so resume points, watched marks, Trakt and
 Simkl, the connection count and the one-connection rule hold as when it
 is played on the computer. The phone never opens a stream itself.
@@ -19,9 +21,13 @@ before (``paged_lists``): the phone never pages through a portal.
 What may be shown is what the computer shows: a hidden category is not
 there, nor a locked one while the lock is shut (the phone cannot give the
 PIN), nor anything for adults for a kids profile; while who is watching
-waits for a PIN nothing of the profile's is listed. Titles the phone
-plays start where they got to - Continue, as on a series' page - not
-with the resume question, which nobody at the computer would answer.
+waits for a PIN nothing of the profile's is listed - nor a podcast for
+a kids profile, as its Radio has none. Titles the phone plays start where
+they got to - Continue, as on a series' page - not with the resume
+question, which nobody at the computer would answer. While viewing
+privately the words of a podcast search are not kept past the answer, and
+an episode played keeps no place (the window's own path asks
+privacy.playback_private).
 """
 
 from __future__ import annotations
@@ -54,7 +60,8 @@ REC_SECS = 30
 #: How long a folder search may walk for one answer.
 SEARCH_BUDGET = 3.0
 #: The kinds of row a play goes through, by the id's kind.
-_PLAYS = frozenset({"movie", "episode", "continue", "history", "local", "radio", "rec"})
+_PLAYS = frozenset({"movie", "episode", "continue", "history", "local", "radio", "rec",
+                    "podcast_ep"})
 
 _INIT = threading.Lock()
 
@@ -155,12 +162,14 @@ class _PhoneBrowseMixin:
         head, _, rest = path.partition("/")
         if head not in ("vod", "series", "recent", "local", "radio", "rec"):
             raise ValueError("no such list")
-        snap = bridge.call("_pb_snap", {"mode": head})
+        # Podcasts: Radio's list ("radio/pod", a podcast "radio/pod/<id>").
+        pods = head == "radio" and rest.split("/")[0] == "pod"
+        snap = bridge.call("_pb_snap", {"mode": "podcasts" if pods else head})
         out: dict[str, Any] = {"path": path, "q": query, "title": ""}
         if snap.get("locked"):
             out.update(pb.paged([], 0), locked=True)
             return out
-        if snap.get("kids") and head in ("local", "rec"):
+        if snap.get("kids") and (head in ("local", "rec") or pods):
             # Never a kids profile's (mw_profiles.KIDS_NEVER), whatever asks.
             out.update(pb.paged([], 0))
             return out
@@ -171,8 +180,13 @@ class _PhoneBrowseMixin:
             title, rows = snap["section"], self._pb_recent(snap)
         elif head == "local":
             title, rows = self._pb_local(snap, rest, query)
+        elif pods:
+            title, rows = self._pb_podcasts(snap, rest, query)
         elif head == "radio":
             title, rows = snap["section"], self._pb_radio(snap, query)
+            if not query and not snap.get("kids"):
+                # Podcasts first, as Radio's own list in the app.
+                rows = [{"k": "dir", "p": "radio/pod", "name": snap["pod_title"]}, *rows]
         else:
             title, rows = snap["section"], self._pb_recordings(snap)
         if query and head not in ("local", "radio"):
@@ -390,6 +404,76 @@ class _PhoneBrowseMixin:
         rows, _b = lists.get(("radio", query), _bucket(RADIO_SECS), search)
         return rows
 
+    def _pb_podcasts(self, snap: dict, rest: str, query: str) -> tuple[str, list[dict]]:
+        """(server's thread) Podcasts: the profile's podcasts - with words
+        typed, Apple's directory searched for those words alone, as the
+        app's box does -, a podcast's episodes from its feed (the window's
+        copy when it read it a moment ago, else read here and kept a while),
+        the newest first; each episode's place marked per page
+        (``_pb_marks``). Offline, nothing is asked."""
+        from ..providers import podcasts as pc
+        from .mw_podcasts import FEED_KEEP_S, ep_facts, ep_row
+        lists, refs, _t, _l = self._pb()
+
+        def dir_row(row: dict) -> dict:
+            return {"k": "dir", "p": "radio/pod/" + refs.put("podcast", row.get("feed"), row),
+                    "name": str(row.get("name") or ""), "sub": str(row.get("author") or ""),
+                    "img": 1 if _image(row) else 0}
+        ref = rest.partition("/")[2]
+        if not ref:
+            if not query:
+                return snap["section"], [dir_row(r) for r in snap["subs"]]
+            if snap["offline"]:
+                return snap["section"], []
+
+            def search() -> list[dict]:
+                try:
+                    return [dir_row(p.row()) for p in pc.search(query)]
+                except pc.PodcastError as e:
+                    log.info("phone remote: the podcast search failed: %s", str(e)[:200])
+                    return []
+            if snap["private"]:
+                return snap["section"], search()        # the words kept nowhere
+            rows, _b = lists.get(("podsearch", query), _bucket(RADIO_SECS), search)
+            return snap["section"], rows
+        got = refs.get(pb.ref_of(ref))
+        if got is None or got[0] != "podcast":
+            raise ValueError("no such list")
+        row = got[1]
+        url = str(row.get("feed") or "")
+        own = row.get("own") is True
+        home_ok = own and pc.home_feed(url)
+        name = str(row.get("name") or "")
+        kept = snap["feeds"].get(url)
+        if kept is not None and time.monotonic() - kept[0] < FEED_KEEP_S:
+            feed = kept[1]
+        elif snap["offline"]:
+            return name, []
+        else:
+            def read() -> Any:
+                if own:
+                    from ..core import dest_guard
+                    dest_guard.note_own(url)        # the person's own address
+                try:
+                    return pc.fetch_feed(url, home_ok)
+                except pc.PodcastError as e:
+                    log.info("phone remote: a podcast was not read: %s", str(e)[:200])
+                    return None
+            feed, _b = lists.get(("podfeed", url), _bucket(FEED_KEEP_S), read)
+            if feed is None:
+                return name, []
+
+        def build() -> list[dict]:
+            out = []
+            for ep in feed.episodes:
+                it = ep_row(feed, ep, home_ok)
+                out.append({"k": "play", "ref": refs.put("podcast_ep", ep.key, it),
+                            "name": ep.title, "mark": 1, "img": 1 if _image(it) else 0,
+                            "sub": " · ".join(t for t in ep_facts(ep.published, ep.duration) if t)})
+            return out
+        rows, _b = lists.get(("podeps", url), id(feed), build)
+        return feed.title or name, pb.matching(rows, query) if query else rows
+
     def _pb_recordings(self, snap: dict) -> list[dict]:
         lists, refs, _t, _l = self._pb()
         root, exts, info = snap["dir"], snap["rec_exts"], snap["read_info"]
@@ -587,7 +671,14 @@ class _PhoneBrowseMixin:
                         section=tr("nav_local"))
         elif mode == "radio":
             snap.update(favs=[dict(s) for s in self.radio_favs.items()], radio=self._radio(),
-                        section=tr("nav_radio"))
+                        section=tr("nav_radio"), pod_title=tr("radio_cat_podcasts"))
+        elif mode == "podcasts" and not snap["kids"]:
+            from ..core import offline, privacy
+            from .mw_podcasts import sub_row
+            snap.update(subs=[sub_row(d) for d in self._podcasts().subscriptions()],
+                        feeds=dict(getattr(self, "_podcast_feeds", None) or {}),
+                        offline=offline.on(), private=privacy.private(),
+                        section=tr("radio_cat_podcasts"))
         elif mode == "rec":
             snap.update(dir=self.rec.directory(), rec_exts=tuple(self.rec.VIDEO_EXTS),
                         read_info=self.rec.read_info, section=tr("nav_recordings"),
@@ -625,6 +716,13 @@ class _PhoneBrowseMixin:
         out: dict[str, dict] = {}
         for ref in refs_wanted[:pb.PAGE]:
             got = refs.get(str(ref))
+            if got is not None and got[0] == "podcast_ep":
+                # An episode's place: how far it got, or played to its end.
+                pos, length, played = self._podcasts().progress(str(got[1].get("_key") or ""))
+                length = length or float(got[1].get("duration") or 0)
+                out[str(ref)] = {"pct": 0 if played else pb.percent(pos, length),
+                                 "w": 1 if played else 0}
+                continue
             if got is None or got[0] != "movie":
                 continue
             row = got[1]
@@ -764,6 +862,11 @@ class _PhoneBrowseMixin:
         if kind == "radio":
             self._radio_play(value)
             return {"ok": True}
+        if kind == "podcast_ep":
+            if self._profile_kids():
+                raise ValueError("no such title")   # a kids profile plays no podcast
+            # From where it got to, the window's own path (mw_podcasts).
+            return {"ok": bool(self._podcast_play(value))}
         if kind == "rec":
             path, title = value
             if not os.path.isfile(path):
