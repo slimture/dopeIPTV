@@ -2846,21 +2846,30 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                                  kind=kind, record=record, item=item, catchup=catchup,
                                  start_at=start_at, to_cast=to_cast, own_buffer=own_buffer)):
             return
-        if not self._play_may_start(url, title, icon_url, key, kind, item, catchup, to_cast):
+        if not self._play_may_start(url, title, icon_url, key, kind, item, catchup, to_cast,
+                                    own_buffer):
             return
-        self._play_leave(url, key, catchup)
-        resume_at = self._play_start_at(key, kind, item, catchup, start_at)
-        self._play_note(url, title, icon_url, key, kind, item, record, own_buffer)
-        self._play_tell(title, key, kind, item, restart)
-        log.info("play: embedded path kind=%s player=%s %s",
-                 kind, "yes" if self.player else "NO", for_log(title))
-        if self.player:
-            self._play_prepare(url, title, key, kind, item)
-            self._play_open(url, title, icon_url, key, kind, item, catchup, own_buffer,
-                            resume_at, reconnect)
-        else:
-            # No embedded player (libmpv unavailable): open externally.
-            launch_player("mpv", url, title, self)
+        try:
+            self._play_leave(url, key, catchup)
+            resume_at = self._play_start_at(key, kind, item, catchup, start_at)
+            self._play_note(url, title, icon_url, key, kind, item, record, own_buffer)
+            self._play_tell(title, key, kind, item, restart)
+            log.info("play: embedded path kind=%s player=%s %s",
+                     kind, "yes" if self.player else "NO", for_log(title))
+            if self.player:
+                self._play_prepare(url, title, key, kind, item)
+                self._play_open(url, title, icon_url, key, kind, item, catchup, own_buffer,
+                                resume_at, reconnect)
+            else:
+                # No embedded player (libmpv unavailable): open externally.
+                launch_player("mpv", url, title, self)
+        except BaseException:
+            # An external player's hold told for this play (mw_home_watch)
+            # whose launch was never reached - something raised on the way:
+            # ended now, never left for its four hours.
+            if getattr(self, "_hsw_ext_wait", None) is not None:
+                self._external_launched(None)
+            raise
         # Reflect the new playback state on the poster overlay (play -> pause /
         # stop) when the item being played is the one shown in the detail pane.
         self._apply_play_icon()
@@ -2875,7 +2884,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             QTimer.singleShot(5000, lambda t=token: self._verify_catchup(t))
 
     def _play_may_start(self, url: str, title: str, icon_url, key, kind: str, item,
-                        catchup: bool, to_cast: bool) -> bool:
+                        catchup: bool, to_cast: bool, own_buffer: bool = True) -> bool:
         """Whether this may start here at all - nothing is changed when it
         may not, nor when a running cast takes it instead."""
         # A kids profile plays only what its lists may show, however it was
@@ -2900,8 +2909,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return False
         # No embedded player (libmpv missing): an external mpv opens it next,
         # a served source's told to the home server as every external player
-        # is - asked first where the account may be full (mw_home_watch).
-        if self.player is None and not self._hsw_external(url, title, kind, key, item):
+        # is - asked first where the account may be full (mw_home_watch); an
+        # address opened by hand is no source's.
+        if self.player is None and not self._hsw_external(url, title, kind, key, item,
+                                                          own_buffer):
             return False
         return True
 
@@ -3207,7 +3218,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # hold - asked first where the account may be full - or not
             # opened (mw_home_watch).
             self._hsw_core_failed(kind, key)
-            if not self._hsw_external(url, title, kind, key, item):
+            if not self._hsw_external(url, title, kind, key, item, own_buffer):
                 return
             self.player.hide()
             launch_player("mpv", url, title, self)

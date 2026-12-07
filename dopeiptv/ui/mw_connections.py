@@ -437,24 +437,31 @@ class _ConnectionsMixin:
             note(said + " " + tr("phone_answer_there"))
 
     def _conn_ask(self, v: connections.Verdict | None, what: str,
-                  tuner: tuners.Verdict | None = None, **values) -> bool:
+                  tuner: tuners.Verdict | None = None, late: bool = False, **values) -> bool:
         """Warn about *v* (the account's limit) and *tuner* (the box's
         tuners) before *what* (an i18n key, with its *values*: what is
-        about to open the stream); True to go ahead."""
+        about to open the stream); *late*, no Verdict: the paired server's
+        counts not had in time (mw_home_watch ``_hsw_counts_now``) - how
+        many devices at home use is not known. True to go ahead."""
         self._conn_tell_phone(v, tuner)
         if what == "tuner_what" and tuner is not None and tuner.counted:
             what = "satip_what"
         parts = [tr(what, **values)]
         if v is not None:
             parts.append(self._conn_warning(v))
+        elif late:
+            parts.append(tr("hsw_direct_not_known") + ". " + tr("conn_risk"))
         if tuner is not None:
             parts.append(self._tuner_warning(tuner))
         idx = self._choice_dialog(
-            tr("conn_title" if v is not None else "tuner_title"), "\n\n".join(parts),
+            tr("conn_title" if v is not None or late else "tuner_title"), "\n\n".join(parts),
             [(tr("conn_anyway"), "normal"), (tr("common_cancel"), "primary")])
         go = idx == 0
         if v is not None:
             log.info("connections: dopeIPTV %d of %d - one more %s", v.own, v.limit,
+                     "anyway" if go else "not opened")
+        elif late:
+            log.info("connections: the home server's counts not known - one more %s",
                      "anyway" if go else "not opened")
         if tuner is not None:
             log.info("tuners: %d of %d in use on the box - one more %s", tuner.in_use,
@@ -487,11 +494,12 @@ class _ConnectionsMixin:
             return True
         free_player = self.settings.value("mv_stop_docked", "true") == "true"
         counts_now = getattr(self, "_hsw_counts_now", None)
+        late = False
         if callable(counts_now):
             # The paired server's counts fresh first - with the player's
             # channel's own word on another device watching it too, when the
-            # player goes for the cell (mw_home_watch).
-            counts_now(source or None, shared=free_player)
+            # player goes for the cell (mw_home_watch); not had: asked.
+            late = counts_now(source or None, shared=free_player) is True
         win = getattr(self, "_multiview_win", None)
         target = None
         cells = list(getattr(win, "cells", None) or [])
@@ -508,10 +516,11 @@ class _ConnectionsMixin:
         agreed = getattr(win, "set_agreed", None)
         if agreed and cell in agreed:
             agreed.discard(cell)
-            v = None
+            v, late = None, False
+        late = late and v is None
         t = self._tuner_verdict(url, uses)
-        go = v is None and t is None or self._conn_ask(
-            v, "conn_what_multiview" if v is not None else "tuner_what", t)
+        go = v is None and t is None and not late or self._conn_ask(
+            v, "conn_what_multiview" if v is not None or late else "tuner_what", t, late)
         if go:
             self._conn_server_room(uses, source or None)
         return go
@@ -527,14 +536,15 @@ class _ConnectionsMixin:
         if len(cells) < 2:
             return set()
         counts_now = getattr(self, "_hsw_counts_now", None)
-        if callable(counts_now):
-            counts_now(None)      # the paired server's counts fresh first (mw_home_watch)
+        # The paired server's counts fresh first (mw_home_watch); not had: asked.
+        late = callable(counts_now) and counts_now(None) is True
         free_player = self.settings.value("mv_stop_docked", "true") == "true"
         uses = [u for u in self._conn_uses(free_player=free_player) if u.kind != "multiview"]
         v = self._conn_verdict(uses, adding=len(cells))
-        if v is None:
+        if v is None and not late:
             return set()
-        return set(cells) if self._conn_ask(v, "conn_what_mv_set", n=len(cells)) else None
+        return set(cells) if self._conn_ask(v, "conn_what_mv_set", late=late,
+                                            n=len(cells)) else None
 
     def _conn_ok_cast(self, url: str = "", source_id: str = "") -> bool:
         """*url* cast to a TV: the player hands its stream over (it stops
@@ -545,15 +555,16 @@ class _ConnectionsMixin:
             return True
         src = str(source_id or self._conn_source())
         counts_now = getattr(self, "_hsw_counts_now", None)
-        if callable(counts_now):
-            # The paired server's counts fresh first, with the player's
-            # channel's own word on another device watching it too (mw_home_watch).
-            counts_now(src, shared=True)
+        # The paired server's counts fresh first, with the player's channel's
+        # own word on another device watching it too (mw_home_watch); not
+        # had: asked.
+        late = callable(counts_now) and counts_now(src, shared=True) is True
         uses = [u for u in self._conn_uses(free_player=True) if u.kind != "cast"]
         v = self._conn_verdict(uses, source=src)
+        late = late and v is None
         t = self._tuner_verdict(url, uses)
-        go = v is None and t is None or self._conn_ask(
-            v, "conn_what_cast" if v is not None else "tuner_what", t)
+        go = v is None and t is None and not late or self._conn_ask(
+            v, "conn_what_cast" if v is not None or late else "tuner_what", t, late)
         if go:
             self._conn_server_room(uses, src)
         return go
@@ -569,8 +580,8 @@ class _ConnectionsMixin:
         src, cap, v = str(source_id or active), None, None
         uses: list[Use] | None = None
         counts_now = getattr(self, "_hsw_counts_now", None)
-        if callable(counts_now):
-            counts_now(src)      # the paired server's counts fresh first (mw_home_watch)
+        # The paired server's counts fresh first (mw_home_watch); not had: asked.
+        late = callable(counts_now) and counts_now(src) is True
         try:
             self._conn_seen()
             cap = self._conn_cap(self._conn_account(src))
@@ -582,11 +593,13 @@ class _ConnectionsMixin:
         except Exception as e:
             log.debug("connections: the buffer beside the cast not counted: %s", e)
             cap, v, uses = None, None, None
-        if cap and v is None:
+        if cap and v is None and not late:
             self._conn_server_room(uses, src)
             return True
         parts = [tr("conn_what_cast_buffer"),
-                 self._conn_warning(v) if v is not None else tr("conn_limit_unknown")]
+                 self._conn_warning(v) if v is not None
+                 else tr("hsw_direct_not_known") + ". " + tr("conn_risk") if cap
+                 else tr("conn_limit_unknown")]
         idx = self._choice_dialog(
             tr("conn_title"), "\n\n".join(parts),
             [(tr("conn_anyway"), "normal"), (tr("cast_buffer_without"), "primary")])
@@ -610,8 +623,8 @@ class _ConnectionsMixin:
         own, cap, v = 1, None, None
         uses: list[Use] | None = None
         counts_now = getattr(self, "_hsw_counts_now", None)
-        if callable(counts_now):
-            counts_now(src)      # the paired server's counts fresh first (mw_home_watch)
+        # The paired server's counts fresh first (mw_home_watch); not had: asked.
+        late = callable(counts_now) and counts_now(src) is True
         try:
             self._conn_seen()
             uses = self._conn_uses()
@@ -622,11 +635,13 @@ class _ConnectionsMixin:
         except Exception as e:
             log.debug("connections: the test not counted: %s", e)
             own, cap, v = 1, None, None
-        if v is None and (cap or not own):
+        if v is None and (cap or not own) and not late:
             self._conn_server_room(uses, src)
             return True
         parts = [tr("conn_what_test"),
-                 self._conn_warning(v) if v is not None else tr("conn_test_unknown")]
+                 self._conn_warning(v) if v is not None
+                 else tr("hsw_direct_not_known") + ". " + tr("conn_risk") if cap or not own
+                 else tr("conn_test_unknown")]
         idx = self._choice_dialog(
             tr("conn_title"), "\n\n".join(parts),
             [(tr("conn_anyway"), "normal"), (tr("common_cancel"), "primary")])

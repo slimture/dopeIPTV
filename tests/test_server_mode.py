@@ -1486,7 +1486,7 @@ def _asking(answer: bool):
         def _tuner_verdict(self, _url, _uses):
             return None
 
-        def _conn_ask(self, _v, _what, _tuner=None):
+        def _conn_ask(self, _v, _what, _tuner=None, _late=False):
             return answer
 
         def _choice_dialog(self, *_a, **_k):

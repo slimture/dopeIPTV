@@ -959,11 +959,19 @@ class _RecordingMixin(_TimeshiftMixin):
             # A channel the player reads through the paired home server: the
             # server's word now on another device watching it too - never
             # the one of the countdown's start (mw_home_watch). Not had
-            # within REC_SHARED_WAIT_S, it is counted as kept.
+            # within REC_SHARED_WAIT_S, it is held and said with Record
+            # anyway, decided still once the word comes within REC_WAY_S more
+            # (D-L5); after that it is counted as kept.
             fresh = getattr(self, "_hsw_shared_now", None)
             if callable(fresh) and not fresh(str(j.get("source") or "") or None):
-                if now - float(j.setdefault("_win_shared_at", now)) < REC_SHARED_WAIT_S:
+                mono = time.monotonic()
+                waited = mono - float(j.setdefault("_win_shared_at", mono))
+                if waited < REC_SHARED_WAIT_S:
                     return RecordingManager.HOLD
+                if waited < REC_SHARED_WAIT_S + REC_WAY_S:
+                    if not j.get("_win_unknown"):
+                        j["_win_unknown"] = j["_win_tell"] = True     # said once
+                    return None
             if self._rec_held_why(j, give_way=True) is not None:
                 # Stopping what plays would make no room - a channel another
                 # device watches too stays there: held, and said, as before.
@@ -1181,8 +1189,9 @@ class _RecordingMixin(_TimeshiftMixin):
             return None                 # a file of this computer's
         src = str(j.get("source") or "") or self._conn_source()
         counts_now = getattr(self, "_hsw_counts_now", None)
-        if callable(counts_now):
-            counts_now(src, wait=wait)  # the paired server's counts (mw_home_watch)
+        # The paired server's counts (mw_home_watch); waited for and not had:
+        # not known, asked as an unknown limit is (never from the tick).
+        late = callable(counts_now) and counts_now(src, wait=wait) is True
         try:
             self._conn_seen()
             uses = (list(uses_of()) if not give_way else
@@ -1205,7 +1214,7 @@ class _RecordingMixin(_TimeshiftMixin):
             return None
         tuner = getattr(self, "_tuner_verdict", None)
         t = tuner(url, uses) if url and callable(tuner) else None
-        unknown = not cap and own > 0
+        unknown = not cap and own > 0 or late and v is None
         alone = v is None and connections.rec_held_alone(self._rec_more(src), own, cap)
         if v is None and t is None and not unknown and not alone:
             return None

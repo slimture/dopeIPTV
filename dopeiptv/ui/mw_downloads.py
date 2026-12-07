@@ -814,9 +814,9 @@ class _DownloadsMixin:
         if first is None or time.monotonic() - self._dl_born < START_GRACE_S:
             return True
         counts_now = getattr(self, "_hsw_counts_now", None)
-        if callable(counts_now):
-            counts_now(first.source)    # the paired server's counts fresh first (mw_home_watch)
-        if not self._dl_crowded(first.source):
+        # The paired server's counts fresh first (mw_home_watch); not had: asked.
+        late = callable(counts_now) and counts_now(first.source) is True
+        if not late and not self._dl_crowded(first.source):
             return True
         v = None
         try:
@@ -825,8 +825,10 @@ class _DownloadsMixin:
             v = self._conn_ledger().check(key, listed, 1, limit=cap) if cap else None
         except Exception:
             v = None
-        body = tr("dl_ask_body") + "\n\n" + (self._conn_warning(v) if v is not None
-                                            else tr("conn_limit_unknown"))
+        body = tr("dl_ask_body") + "\n\n" + (
+            self._conn_warning(v) if v is not None
+            else tr("hsw_direct_not_known") + ". " + tr("conn_risk") if late
+            else tr("conn_limit_unknown"))
         idx = self._choice_dialog(tr("dl_ask_title"), body,
                                   [(tr("dl_ask_now"), "normal"), (tr("dl_ask_later"), "primary"),
                                    (tr("common_cancel"), "normal")])

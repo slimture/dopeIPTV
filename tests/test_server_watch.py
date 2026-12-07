@@ -324,3 +324,35 @@ def test_an_end_at_once_lets_the_channel_go_there_now(watching):  # noqa: F811
     assert sw.end(p, s.session) and home.restream.in_use() == 1, "its grace"
     s = sw.open_session(p, "p1", "1")
     assert sw.end(p, s.session, at_once=True) and home.restream.in_use() == 0
+
+
+def test_a_hold_s_title_never_carries_a_login(monkeypatch):
+    # D-M2: the one body that asks the server for a hold (every hold of the
+    # window's - a film, an episode, an external player, the tick's - goes
+    # through sw.hold_direct): whatever its title was made of, an address
+    # goes as its host alone and no login, a source's own password neither.
+    import pathlib
+    import re
+
+    from dopeiptv.core import log
+    sent = []
+
+    def request(_paired, _method, _path, body=None, **_k):
+        sent.append(body)
+        return {"session": "s_" + "1" * 20, "direct": True}
+    monkeypatch.setattr(sl, "request", request)
+    log.register_secrets("hunter22xyz")
+    for title in ("http://alice:s3cret@203.0.113.9:8080/", "alice:s3cret@203.0.113.9:8080",
+                  "rtsp://admin:s3cret@10.0.0.5:554/live", "News hunter22xyz",
+                  "http://h.example/get.php?username=alice&password=s3cret",
+                  "x.ts?token=s3cretTOKEN1"):
+        sw.hold_direct(object(), "p1", title=title)
+        said = sent[-1].get("title", "")
+        assert "s3cret" not in said and "hunter22xyz" not in said, (title, said)
+        assert not re.search(r"[^\s/:@]+:[^\s/@]+@", said), (title, said)
+    assert sent[0]["title"] == "http://203.0.113.9:8080"
+    assert sw.hold_direct(object(), "p1", title="Film 9001") and sent[-1]["title"] == "Film 9001"
+    root = pathlib.Path(sw.__file__).resolve().parents[1]
+    asks = [str(p.relative_to(root)) for p in root.rglob("*.py")
+            if re.search(r'["\']direct["\']:\s*True', p.read_text(encoding="utf-8"))]
+    assert sorted(asks) == ["core/server_watch.py", "services/server_sessions.py"], asks

@@ -35,6 +35,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import server_link as sl
+from .log import for_people
+from .names import holds_login
 
 #: How often a direct hold is renewed (the server: two minutes).
 RENEW_S = 60.0
@@ -251,8 +253,12 @@ def hold_direct(paired: sl.Paired, source: str, private: bool = False, title: st
     the player's, or with *external* an external player's beside it;
     never refused)."""
     body: dict[str, Any] = {"source": source, "direct": True, "private": bool(private)}
-    if title and not private:
-        body["title"] = title[:120]
+    # As the notices show words from outside: an address its host alone, a
+    # login masked (core/log.for_people) - a title can be made of an address;
+    # one that still names a login (core/names.holds_login) not sent at all.
+    said = for_people(title) if title and not private else ""
+    if said and not holds_login(said):
+        body["title"] = said[:120]
     if external:
         body["external"] = True
     return read_opened(sl.request(paired, "POST", "/api/v1/sessions", body, expected=(200, 201),

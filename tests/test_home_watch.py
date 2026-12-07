@@ -1433,14 +1433,15 @@ run_jobs()
 r["d14_loading"] = {"waiting": d14_waiting, "after": bool(getattr(player, "_ld_waiting", False))}
 
 clean()
-d = hw._Direct("s_" + "c" * 20, "p1", time.monotonic(), until=time.monotonic() + 3600,
-               private=True)
+d = hw._Direct("s_" + "c" * 20, "p1", time.monotonic(), "9001", private=True)
+player.current_url, w._playing_key = FILM_URL, 9001     # the film it is for plays
 w._hsw_direct = d
 answers["counts"] = counts(1, 2)
 answers["renew"] = {"s_" + "c" * 20: False}
 tick()
 r["d14_rehold"] = dict(state(), sid=d.sid)
 w._hsw_direct = None
+player.current_url = w._playing_key = None
 print("RESULT" + json.dumps(r), flush=True)
 os._exit(0)
 """
@@ -2371,11 +2372,13 @@ w.rec.tick, w._rec_note_held = real_tick, real_note
 clean()
 plan = hw._Plan("p1", "", 9001, "movie", "http://192.0.2.1/movie/u/p/9001.mp4", "Film",
                 False, False)
-w._hsw_hold_soon(plan, until=time.monotonic() + 60)
+player.current_url, w._playing_key = plan.url, 9001     # the film it is for plays
+w._hsw_hold_soon(plan)
 w._hsw_tick()
 wait_for(lambda: not w._hsw_ticking, 3.0)
 rj()
 r["d8"] = dict(now(), holds=sum(1 for c in calls if c[0] == "hold"))
+player.current_url = w._playing_key = None
 
 print("RESULT" + json.dumps(r), flush=True)
 os._exit(0)
@@ -4651,3 +4654,449 @@ def test_the_window_closing_ends_every_external_player_s_hold(seen_h):
     got = seen_h["x_close"]
     assert got["others"] == 1 and got["after"] is True
     assert got["ended"] == sorted([got["ea"], got["eb"]])
+
+
+_WINDOW_I = _PRE + _SERVER + _G_HELPERS + r"""
+real_counts, real_renew, real_hold = sw.counts, sw.renew, sw.hold_direct
+noted, spawned = [], []
+real_note, real_spawn = w._rec_note_held, w.rec._spawn
+w._rec_note_held = lambda j: noted.append(j.get("title"))
+w._show_action_toast = lambda *a, **k: None
+w.rec._spawn = lambda j: spawned.append(j.get("title"))
+
+
+def settle():
+    time.sleep(0.2)
+    wait_for(lambda: w._hsw_counts_asked is None, 3.0)
+    drain()
+    rj()
+    drain()
+
+
+def slow(p):
+    time.sleep(0.6)
+    return real_counts(p)
+
+
+def rec_job():
+    w.rec.add_job(URL[5], "News", time.time() - 1, time.time() + 600, extra={"source": "p1"})
+    return w.rec.jobs[-1]
+
+
+def loop(secs, stop=lambda: False, tick=True):
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < secs and not stop():
+        if tick:
+            w.rec.tick()
+        drain()
+        rj()
+        time.sleep(0.05)
+    return round(time.monotonic() - t0, 1)
+
+
+def clear_jobs():
+    for k in list(w.rec.jobs):
+        w.rec.jobs.remove(k)
+    noted.clear()
+    spawned.clear()
+
+
+# D-M3: counts held AGE s old say room; the TV opened channel 5 since; the
+# server answers in 0.6 s, past the 0.4 s wait. Older than a minute they are
+# not known: every question that asks the counts is asked.
+JOB = types.SimpleNamespace(state="queued", source="p1", id="dl1")
+for age in (30, 100):
+    for what in ("cast", "mv", "set", "ext", "test", "buffer", "dl", "rec"):
+        clean()
+        asked.clear()
+        LIMIT[0] = 3 if what in ("set", "buffer") else 1     # room for both by the count
+        w._hsw_counts = sw.Counts(time.monotonic() - age, (sw.SourceCount("p1", 0, LIMIT[0], 0),))
+        live[TV] = "ch5"
+        sw.counts = slow
+        if what == "cast":
+            ok = w._conn_ok_cast(URL[1], "p1")
+        elif what == "mv":
+            ok = w._conn_ok_multiview(None, URL[1], "p1")
+        elif what == "set":
+            ok = w._conn_ok_set([0, 1]) == set()
+        elif what == "ext":
+            ok = w._hsw_external("http://192.0.2.1/movie/u/p/9005.mp4", "Ext", "movie", 9005,
+                                 {"name": "Ext", "stream_id": 9005, "container_extension": "mp4"})
+        elif what == "test":
+            ok = w._conn_ok_test("p1")
+        elif what == "buffer":
+            ok = w._conn_ok_cast_buffer(URL[1], "p1")
+        elif what == "dl":
+            ok = w._dl_ask_room([JOB])
+        else:
+            why = w._rec_held_why({"id": "m3", "status": "scheduled", "url": URL[2],
+                                   "source": "p1"}, wait=True)
+            ok = why is None or not why[2]
+        sw.counts = real_counts
+        r[f"m3_{what}_{age}"] = {"ok": ok, "asked": list(asked),
+                                 "choices": [c["body"] for c in said["choice"]]}
+        settle()
+# ...an ordinary evening: old counts, the server answering at once, nobody
+# else - nothing asked; and a server known not to answer: what is held decides
+# as for a film.
+for label in ("m3_answers", "m3_down"):
+    clean()
+    asked.clear()
+    w._hsw_counts = sw.Counts(time.monotonic() - 100, (sw.SourceCount("p1", 0, 1, 0),))
+    if label == "m3_down":
+        w._hsw_reach_now().note(False)
+    ok = w._conn_ok_cast(URL[1], "p1")
+    r[label] = {"ok": ok, "asked": list(asked), "calls": [c[0] for c in calls]}
+    settle()
+
+# D-M2: an address opened by hand, without libmpv and with a core that fails:
+# no source's - nothing told to the server, the external player started.
+ADDR = "http://203.0.113.9:8080/live/x.ts"
+clean()
+keep = w.player
+w.__dict__["player"] = None
+try:
+    w._start_playback(ADDR, ADDR, None, None, "live", item=None, own_buffer=False)
+    rj()
+    r["m2_no_libmpv"] = {"launched": list(launched), "holds": [c for c in calls if c[0] == "hold"],
+                         "wait": w._hsw_ext_wait is not None}
+finally:
+    w.__dict__["player"] = keep
+clean()
+core_fails[0] = True
+w._start_playback(ADDR, ADDR, None, None, "live", item=None, own_buffer=False)
+core_fails[0] = False
+rj()
+r["m2_core_fails"] = {"launched": list(launched), "holds": [c for c in calls if c[0] == "hold"],
+                      "wait": w._hsw_ext_wait is not None}
+
+# D-M1: a cast of another source on the same account while the player reads
+# channel 1 of p1 through the server: the channel's word asked all the same.
+clean()
+asked.clear()
+start(1)
+rj()
+tick_now()
+w._hsw_cur.shared_at -= 10
+reset()
+need0 = w._hsw_cur.shared_need
+w._conn_ok_cast(URL[1], "p2")
+settle()
+r["m1_other_source"] = {"calls": list(calls), "sid": w._hsw_cur.sid if w._hsw_cur else None,
+                        "need": (w._hsw_cur.shared_need > need0) if w._hsw_cur else None}
+
+# D-L6: the tick's word stamped as it was asked, not as it came; a word asked
+# before a question needed it never stands for it (``_hsw_shared_now``).
+clean()
+start(1)
+rj()
+sw.renew = lambda p, sid: (time.sleep(0.3), real_renew(p, sid))[1]
+t0 = time.monotonic()
+tick_now()
+landed = time.monotonic()
+sw.renew = real_renew
+cur = w._hsw_cur
+r["l6_stamp"] = {"at": cur.shared_at - t0, "landed": landed - t0}
+reset()
+w._conn_ok_cast(URL[1], "p1")
+r["l6_fresh"] = {"renews": [c for c in calls if c[0] == "renew"], "asked": list(asked)}
+settle()
+cur.shared_need = cur.shared_at + 0.01
+r["l6_before_need"] = {"fresh": w._hsw_shared_now("p1")}
+settle()
+# ...and the channel the server let go of, asked for again: its word fresh.
+clean()
+start(1)
+rj()
+tick_now()
+del live[w._hsw_cur.sid]
+t0 = time.monotonic()
+tick_now()
+cur = w._hsw_cur
+reset()
+w._conn_ok_cast(URL[1], "p1")
+r["l6_lost"] = {"at": (cur.shared_at - t0) if cur else None,
+                "renews": [c for c in calls if c[0] == "renew"]}
+settle()
+
+# D-L4: the server let go of this computer's session (the word never comes),
+# the counts answer at once: a recording due asks a few times, never a storm.
+clean()
+clear_jobs()
+start(1)
+rj()
+tick_now()
+reset()
+w._hsw_cur.shared_at -= 10
+n = {"renew": 0, "counts": 0}
+
+
+def gone(p, sid):
+    n["renew"] += 1
+    return False
+
+
+def cnt(p):
+    n["counts"] += 1
+    return real_counts(p)
+
+
+sw.renew, sw.counts = gone, cnt
+answer[0] = 0
+j = rec_job()
+t0 = time.monotonic()
+last = 0.0
+while time.monotonic() - t0 < 4.0 and not (noted or spawned):
+    if time.monotonic() - last >= 1.0:
+        last = time.monotonic()
+        w.rec.tick()
+    app.processEvents()
+    rj()
+    time.sleep(0.002)
+sw.renew, sw.counts = real_renew, real_counts
+r["l4_storm"] = dict(n, noted=list(noted))
+clear_jobs()
+
+# D-L5: the word never comes - held and said once, never for good: once it
+# comes (nobody else watches) the recording stops what plays and records.
+clean()
+start(1)
+rj()
+tick_now()
+reset()
+w._hsw_cur.shared_at -= 10
+sw.renew = lambda p, sid: (_ for _ in ()).throw(sl.LinkError(sl.UNREACHABLE))
+answer[0] = 0
+j = rec_job()
+took = loop(8, lambda: noted or spawned)
+first = {"noted": list(noted), "spawned": list(spawned), "over": bool(j.get("_win_over")),
+         "took": took}
+sw.renew = real_renew
+noted.clear()
+loop(6, lambda: spawned)
+r["l5_word_late"] = dict(first, later={"spawned": list(spawned), "noted": list(noted),
+                                       "playing": bool(player.current_url)})
+clear_jobs()
+# ...a slow word (3 s in all) waited for quietly, nothing said - and the word's
+# arrival looks at the recorder by itself (no tick of the person's or the
+# recorder's own timer meanwhile).
+clean()
+start(1)
+rj()
+tick_now()
+reset()
+w._hsw_cur.shared_at -= 10
+sw.counts = lambda p: (time.sleep(1.5), real_counts(p))[1]
+sw.renew = lambda p, sid: (time.sleep(1.5), real_renew(p, sid))[1]
+answer[0] = 0
+w.rec._timer.stop()
+j = rec_job()
+loop(3, lambda: "_win_shared_at" in j or spawned)
+started = "_win_shared_at" in j
+loop(5, lambda: bool(spawned), tick=False)
+w.rec._timer.start()
+sw.counts, sw.renew = real_counts, real_renew
+r["l5_slow"] = {"noted": list(noted), "spawned": list(spawned), "started": started}
+clear_jobs()
+
+# D-L7: limit 2. mpv A plays a film of p1 (told); B of p1 never starts while
+# its hold is on its way - that hold replaced A's there: A's from then on.
+clean()
+LIMIT[0] = 2
+_ok, pa = external(9005)
+tick_now()
+reset()
+w._hsw_external("http://192.0.2.1/movie/u/p/9006.mp4", "Ext 9006", "movie", 9006,
+                {"name": "Ext 9006", "stream_id": 9006, "container_extension": "mp4"})
+w._external_launched(None)
+rj()
+drain()
+rj()
+r["l7_never_started"] = {"live": sorted(v[:4] for v in live.values()),
+                         "a": w._hsw_ext.sid if w._hsw_ext else None,
+                         "ends": [c for c in calls if c[0] == "end"]}
+# ...and B, told by the tick again, ends while that tick is on its way.
+clean()
+LIMIT[0] = 3
+_ok, pa = external(9005)
+_ok, pb = external(9006)
+tick_now()
+for k in [k for k, v in live.items() if v.startswith("ext:")]:
+    del live[k]
+reset()
+
+
+def hold_and_die(*a, **k):
+    pb.done = True
+    return real_hold(*a, **k)
+
+
+sw.hold_direct = hold_and_die
+tick_now()
+sw.hold_direct = real_hold
+rj()
+r["l7_tick"] = {"live": sorted(v[:4] for v in live.values()),
+                "ends": [c for c in calls if c[0] == "end"]}
+pa.done = pb.done = True
+
+# D-L8: the core fails on a film of p1 - its direct hold ends as the external
+# player's takes over: one hold for the one play.
+for lim in (1, 2):
+    clean()
+    LIMIT[0] = lim
+    real_launch = mw.launch_player
+    mw.launch_player = lambda *a, **k: (launched.append(a[1]), w._external_launched(Proc()))
+    core_fails[0] = True
+    film()
+    rj()
+    settle()
+    core_fails[0] = False
+    mw.launch_player = real_launch
+    tick_now()
+    r[f"l8_core_fails_{lim}"] = {"direct": w._hsw_direct is not None,
+                                 "live": sorted(v[:4] for v in live.values()),
+                                 "launched": list(launched)}
+
+# The settle hands a hold on only to a player of its own source; the
+# external holds counted are each source's own.
+clean()
+LIMIT[0] = 3
+SERVED[:] = ["p1", "p2"]
+_ok, pa = external(9005)
+tick_now()
+w._conn_source = lambda: "p2"
+sw.hold_direct = lambda *a, **k: (_ for _ in ()).throw(sl.LinkError(sl.UNREACHABLE))
+_ok, pb = external(9006)
+rj()
+sw.hold_direct = real_hold
+w._conn_source = lambda: "p1"
+held = {"p1": w._hsw_ext_held("p1"), "p2": w._hsw_ext_held("p2")}
+sid_a = next((x.sid for x in [w._hsw_ext, *(w._hsw_ext_others or [])]
+              if x is not None and x.source == "p1"), "")
+reset()
+pa.done = True
+w._hsw_ext_settle()
+rj()
+r["m1_heir"] = {"held": held, "sid_a": sid_a, "ends": [c for c in calls if c[0] == "end"],
+                "p2_sid": next((x.sid for x in [w._hsw_ext, *(w._hsw_ext_others or [])]
+                                if x is not None and x.source == "p2"), None)}
+pb.done = True
+
+# Two asks of the counts at once: the one already on its way waited for
+# beside the channel's word - the counts it brings decide.
+clean()
+asked.clear()
+start(1)
+rj()
+tick_now()
+reset()
+w._hsw_counts = sw.Counts(time.monotonic() - 100, (sw.SourceCount("p1", 1, 1, 0),))
+w._hsw_cur.shared_at -= 10
+live[TV] = "ch5"
+sw.counts = lambda p: (time.sleep(0.2), real_counts(p))[1]
+w._hsw_counts_tried = -1e9
+w._hsw_counts_now("p1", wait=False, look=True)
+ok = w._conn_ok_cast(URL[1], "p1")
+sw.counts = real_counts
+r["m2l_beside"] = {"ok": ok, "asked": list(asked)}
+settle()
+
+w._rec_note_held, w.rec._spawn = real_note, real_spawn
+w._conn_ask = real_ask
+print("RESULT" + json.dumps(r, default=str), flush=True)
+os._exit(0)
+"""
+
+
+@pytest.fixture(scope="module")
+def seen_i(tmp_path_factory):
+    return _child(_WINDOW_I, tmp_path_factory)
+
+
+QUESTIONS = ("cast", "mv", "set", "ext", "test", "buffer", "dl", "rec")
+
+
+@pytest.mark.parametrize("what", QUESTIONS)
+def test_d_m3_counts_older_than_a_minute_not_had_in_time_are_asked_about(seen_i, what):
+    old = seen_i[f"m3_{what}_100"]
+    assert old["ok"] is False, "not known: the person is asked, never a connection unasked"
+    # (a recording: held as one on an unknown limit is - Record anyway)
+    assert old["asked"] or old["choices"] or what == "rec"
+    if what in ("ext", "test", "buffer", "dl"):
+        assert any(tr_not_known() in c for c in old["choices"])
+    fresh = seen_i[f"m3_{what}_30"]
+    assert fresh["ok"] is True and not fresh["asked"] and not fresh["choices"], \
+        "within a minute the counts held decide, as for a film"
+
+
+def tr_not_known():
+    from dopeiptv.i18n import tr
+    return tr("hsw_direct_not_known")
+
+
+def test_d_m3_an_ordinary_evening_asks_nothing(seen_i):
+    got = seen_i["m3_answers"]
+    assert got["ok"] is True and got["asked"] == [] and "counts" in got["calls"]
+    down = seen_i["m3_down"]
+    assert down["ok"] is True and down["asked"] == [], \
+        "a server known not to answer: what is held decides, as for a film"
+
+
+@pytest.mark.parametrize("case", ["m2_no_libmpv", "m2_core_fails"])
+def test_d_m2_an_address_opened_by_hand_is_never_told_as_a_hold(seen_i, case):
+    got = seen_i[case]
+    assert got["launched"] == ["http://203.0.113.9:8080/live/x.ts"]
+    assert got["holds"] == [] and got["wait"] is False
+
+
+def test_d_m1_the_player_s_channel_is_asked_about_for_another_source(seen_i):
+    got = seen_i["m1_other_source"]
+    assert ["renew", got["sid"]] in got["calls"] and got["need"] is True
+
+
+def test_d_l6_a_word_is_stamped_as_it_was_asked(seen_i):
+    stamp = seen_i["l6_stamp"]
+    assert stamp["landed"] >= 0.3 and stamp["at"] <= stamp["landed"] - 0.25
+    assert seen_i["l6_fresh"]["renews"] == [], "the tick's word fresh: not asked again"
+    assert seen_i["l6_before_need"]["fresh"] is False
+    lost = seen_i["l6_lost"]
+    assert lost["at"] is not None and lost["at"] >= 0 and lost["renews"] == []
+
+
+def test_d_l4_a_recording_due_never_asks_in_a_storm(seen_i):
+    got = seen_i["l4_storm"]
+    assert got["renew"] <= 4 and got["counts"] <= 4
+
+
+def test_d_l5_a_word_not_had_holds_and_says_it_and_decides_once_it_comes(seen_i):
+    got = seen_i["l5_word_late"]
+    assert got["noted"] == ["News"] and got["spawned"] == [] and got["over"] is False
+    assert 3.5 <= got["took"] <= 6.0
+    assert got["later"]["spawned"] and got["later"]["playing"] is False
+    slow = seen_i["l5_slow"]
+    assert slow["started"] is True
+    assert slow["noted"] == [] and slow["spawned"], "waited for quietly, then recorded"
+
+
+def test_d_l7_a_hold_goes_on_for_the_player_it_still_covers(seen_i):
+    got = seen_i["l7_never_started"]
+    assert got["live"] == ["ext:"] and got["ends"] == [] and got["a"]
+    tick = seen_i["l7_tick"]
+    assert tick["live"] == ["ext:"] and tick["ends"] == []
+
+
+@pytest.mark.parametrize("lim", [1, 2])
+def test_d_l8_one_hold_for_a_play_the_core_could_not_start(seen_i, lim):
+    got = seen_i[f"l8_core_fails_{lim}"]
+    assert got["direct"] is False and got["live"] == ["ext:"] and len(got["launched"]) == 1
+
+
+def test_a_hold_is_handed_on_only_within_its_source(seen_i):
+    got = seen_i["m1_heir"]
+    assert got["held"] == {"p1": 1, "p2": 0}
+    assert got["sid_a"] and ["end", got["sid_a"]] in got["ends"] and not got["p2_sid"]
+
+
+def test_the_counts_on_their_way_are_waited_for_beside_the_word(seen_i):
+    got = seen_i["m2l_beside"]
+    assert got["ok"] is False and got["asked"] == ["conn_what_cast"]
