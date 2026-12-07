@@ -30,24 +30,35 @@ it on the pool (``load``). An NFO is somebody else's file (AGENTS.md rule 5):
   ``YEAR_MAX``, a season up to ``SEASON_MAX``, an episode up to
   ``EPISODE_MAX``), ids by strict patterns (TMDB's and TVDB's digits, at
   most ten; IMDb's ``tt`` and seven to ten digits);
-- every text plain (core/tagless.py), without control characters: a title
-  one line of at most ``TITLE_MAX`` characters, a plot of at most
-  ``PLOT_MAX``; the window shows them as plain text.
+- every text plain (core/tagless.py), without control characters nor the
+  marks that turn text right to left or back (``_INVISIBLE``): a title one
+  line of at most ``TITLE_MAX`` characters, a plot of at most ``PLOT_MAX``;
+  the window shows them as plain text.
+
+A URL NFO's TMDB address says whether it names a film or a show: an id
+whose kind is not the file's - a film's NFO naming a show, ``tvshow.nfo``
+naming a film, an episode's naming either - is left out.
 
 A file that cannot be read, is too large, is no NFO or says nothing usable
 gives None (``parse``, ``load``: never an exception) and the file name's
-guess stands. What was read is kept between runs (``Cache``: an entry per
-NFO file, its fields read back as from outside through the same checks -
-``from_dict``, ``parse_cache`` -, at most ``CACHE_MAX`` entries and
-``CACHE_FILE_MAX`` bytes). A row's words from it (``fields_for``): a film's
-"Title (Year)", an episode's "Show · S1 E2 · Title".
+guess stands. Why a file gave nothing is told apart (``look``): one gone
+from a folder that is there, a link, a file too large or of another kind is
+nothing any more; one a share that does not answer holds keeps what it said.
+What was read is kept between runs (``Cache``: an entry per NFO file, its
+fields read back as from outside through the same checks - ``from_dict``,
+``parse_cache`` -, at most ``CACHE_MAX`` entries and ``CACHE_FILE_MAX``
+bytes, a file name that is not UTF-8 kept as it is).
+A row's words from it: a film's "Title (Year)", an episode's "Show · S1 E2 ·
+Title".
 """
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
+import stat
 from collections import OrderedDict
 from dataclasses import dataclass, replace
 from typing import Any
@@ -62,9 +73,10 @@ MAX_DEPTH = 16
 MAX_ELEMENTS = 5000
 #: The most of an element's text kept while it is read.
 TEXT_KEPT = 8192
-#: A title's and a plot's most characters, once plain.
+#: A title's and a plot's most characters, once plain: a plot as long as a
+#: synopsis is, so twenty thousand of them stay a cache file read quickly.
 TITLE_MAX = 200
-PLOT_MAX = 1500
+PLOT_MAX = 600
 #: The years, seasons and episodes taken.
 YEAR_MIN, YEAR_MAX = 1870, 2100
 SEASON_MAX = 999
@@ -84,7 +96,7 @@ _FIELDS = frozenset({"title", "originaltitle", "showtitle", "year", "premiered",
 
 _TMDB = re.compile(r"[0-9]{1,10}")
 _IMDB = re.compile(r"tt[0-9]{7,10}")
-_DATE = re.compile(r"\s*([0-9]{4})-[0-9]{2}-[0-9]{2}")
+_DATE = re.compile(r"\s*([0-9]{4})-([0-9]{2})-([0-9]{2})")
 #: Kodi's URL NFO: one address alone on its line, nothing to run away on.
 _TMDB_URL = re.compile(
     r"https?://(?:www\.)?themoviedb\.org/(movie|tv)/([0-9]{1,10})"
@@ -96,6 +108,11 @@ _IMDB_URL = re.compile(
 _NOT_TEXT = re.compile(r"[\x00-\x1f\x7f-\x9f  ]+")
 #: What is no part of a plot: control characters but its line ends.
 _NOT_PLOT = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]+")
+#: What is dropped from either, unseen: the marks that turn text right to
+#: left and back (U+061C, U+200E/F, U+202A-202E, U+2066-2069) - an NFO's
+#: title would run the row's words around it backwards -, the BOM, and a
+#: lone surrogate (no character at all).
+_INVISIBLE = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff\ud800-\udfff]+")
 _SPACES = re.compile(r"[ \t ]+")
 _BLANK_LINES = re.compile(r"\n{3,}")
 
@@ -128,7 +145,7 @@ def clean_line(value: Any, most: int = TITLE_MAX) -> str:
     anything that is no text)."""
     if not isinstance(value, str) or not value:
         return ""
-    text = tagless.plain(value[:TEXT_KEPT])
+    text = _INVISIBLE.sub("", tagless.plain(value[:TEXT_KEPT]))
     text = _SPACES.sub(" ", _NOT_TEXT.sub(" ", text)).strip()
     return text[:most].rstrip()
 
@@ -138,7 +155,8 @@ def clean_plot(value: Any) -> str:
     kept (at most one blank line in a row)."""
     if not isinstance(value, str) or not value:
         return ""
-    text = tagless.plain(value[:TEXT_KEPT]).replace("\r\n", "\n").replace("\r", "\n")
+    text = _INVISIBLE.sub("", tagless.plain(value[:TEXT_KEPT]))
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = _NOT_PLOT.sub(" ", text.replace(" ", "\n").replace(" ", "\n\n"))
     text = "\n".join(_SPACES.sub(" ", line).strip() for line in text.split("\n"))
     text = _BLANK_LINES.sub("\n\n", text).strip()
@@ -151,10 +169,13 @@ def _year(value: Any) -> int | None:
 
 
 def _date_year(value: Any) -> int | None:
+    """The year of a date "YYYY-MM-DD", one whose month and day can be."""
     if not isinstance(value, str):
         return None
     m = _DATE.match(value[:64])
-    return _year(m.group(1)) if m else None
+    if m is None or not (1 <= int(m.group(2)) <= 12 and 1 <= int(m.group(3)) <= 31):
+        return None
+    return _year(m.group(1))
 
 
 def _count(value: Any, most: int) -> int | None:
@@ -185,13 +206,64 @@ def imdb_id(value: Any) -> str:
 
 # -- the file -----------------------------------------------------------------------
 
-def read(path: str) -> bytes | None:
-    """The bytes of the NFO at *path*: a plain file of at most ``NFO_MAX``
-    bytes, never through a link; None otherwise."""
-    from .picture_files import read_file
+#: What looking at an NFO found (``look``): its bytes; nothing to read
+#: there any more; a place that cannot be reached now.
+READ, NOTHING, AWAY = "read", "nothing", "away"
+#: Why opening one failed that says the file is there and not ours to read,
+#: or not a file: nothing, as a link is.
+_REFUSED = frozenset({errno.ELOOP, errno.ENOTDIR, errno.EISDIR, errno.EACCES,
+                      errno.EPERM, errno.ENXIO, errno.ENAMETOOLONG})
+
+
+def look(path: str) -> tuple[str, bytes | None]:
+    """(READ, the bytes) of the NFO at *path*: a plain file of at most
+    ``NFO_MAX`` bytes, never through a link nor waited on (a pipe, a
+    device). (NOTHING, None) for one that is no NFO to read any more: gone
+    from a folder that is there, a link, a folder, too large, not ours to
+    read. (AWAY, None) when it cannot be reached: a share that does not
+    answer or errs, its folder gone with its mount - what it said before
+    is kept then."""
     if not isinstance(path, str) or not path or "\x00" in path:
-        return None
-    return read_file(path, NFO_MAX, follow=False)
+        return NOTHING, None
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        try:
+            there = os.path.isdir(os.path.dirname(path))
+        except (OSError, ValueError):
+            there = False
+        return (NOTHING if there else AWAY), None
+    except OSError as e:
+        return (NOTHING if e.errno in _REFUSED else AWAY), None
+    except ValueError:
+        return NOTHING, None
+    if not stat.S_ISREG(st.st_mode) or st.st_size > NFO_MAX:
+        return NOTHING, None
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0) \
+        | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+    except FileNotFoundError:
+        return NOTHING, None                # gone between the two looks
+    except OSError as e:
+        return (NOTHING if e.errno in _REFUSED else AWAY), None
+    try:
+        with os.fdopen(fd, "rb") as fh:
+            st = os.fstat(fh.fileno())      # what was opened, swapped in or not
+            if not stat.S_ISREG(st.st_mode) or st.st_size > NFO_MAX:
+                return NOTHING, None
+            data = fh.read(NFO_MAX + 1)
+    except OSError:
+        return AWAY, None
+    if len(data) > NFO_MAX:
+        return NOTHING, None
+    return READ, data
+
+
+def read(path: str) -> bytes | None:
+    """The bytes of the NFO at *path* (``look``); None when there are none
+    to be had."""
+    return look(path)[1]
 
 
 def load(path: str, role: str = "") -> Nfo | None:
@@ -223,12 +295,23 @@ def parse(data: bytes | None, role: str = "") -> Nfo | None:
         if not (got.tmdb or got.imdb) and rest:
             url = _parse_urls(rest)
             if url is not None:
-                got = replace(got, tmdb=url.tmdb, imdb=url.imdb)
+                got = replace(got, tmdb=url.tmdb if _fits(got.kind, url.kind) else None,
+                              imdb=url.imdb)
         return got if got.says_anything() else None
     url = _parse_urls(data)
     if url is None:
         return None
-    return url if url.kind else replace(url, kind=role)
+    if url.tmdb is not None and not _fits(role, url.kind):
+        url = replace(url, tmdb=None)
+    url = replace(url, kind=role or url.kind)
+    return url if url.says_anything() else None
+
+
+def _fits(kind: str, url_kind: str) -> bool:
+    """Whether a TMDB address of *url_kind* (a film's, a show's) names what
+    a file of *kind* is: the same kind, or a file that says none. An
+    episode's never: its address would be its show's."""
+    return not kind or kind == url_kind
 
 
 def _looks_xml(data: bytes) -> bool:
@@ -383,14 +466,16 @@ def film_name(info: Nfo) -> tuple[str, str, str]:
     return (f"{title} ({year})" if year else title), title, year
 
 
-def episode_name(info: Nfo, show: str, season: int | None, number: int | None) -> str:
+def episode_name(info: Nfo, show: str, season: int | None, number: int | None,
+                 title: str = "") -> str:
     """"Show · S1 E2 · Title" for an episode: the NFO's show, season, number
-    and title over the file name's (*show*, *season*, *number*)."""
+    and title over the file name's (*show*, *season*, *number*, *title*) -
+    one the NFO does not name kept as the file name has it."""
     show = info.show or show
     season = info.season if info.season is not None else season
     number = info.episode if info.episode is not None else number
     tag = f"S{season} E{number}" if season is not None and number is not None else ""
-    return " · ".join(p for p in (show, tag, info.title) if p)
+    return " · ".join(p for p in (show, tag, info.title or title) if p)
 
 
 # -- kept between runs --------------------------------------------------------------
@@ -405,6 +490,9 @@ CACHE_FILE_MAX = 16 * 1024 * 1024
 FRESH_S = 600.0
 #: The longest path a key may be.
 PATH_MAX = 4096
+#: The files remembered as looked at this run (those that could not be
+#: read too), the newest.
+CHECKED_MAX = 2 * CACHE_MAX
 
 _SHORT = (("k", "kind"), ("t", "title"), ("o", "original_title"), ("s", "show"),
           ("y", "year"), ("p", "plot"), ("se", "season"), ("ep", "episode"),
@@ -469,7 +557,7 @@ class Cache:
 
     def __init__(self) -> None:
         self._got: OrderedDict[str, Nfo | None] = OrderedDict()
-        self._checked: dict[str, float] = {}
+        self._checked: OrderedDict[str, float] = OrderedDict()
         self._stamps: dict[str, int] = {}
         self._count = 0
         self.dirty = False
@@ -507,13 +595,19 @@ class Cache:
         """*path* looked at *now* though it could not be read: not due again
         before ``FRESH_S``, what it said before kept."""
         if _key_ok(path):
-            self._checked[path] = now
+            self._check(path, now)
+
+    def _check(self, path: str, now: float) -> None:
+        self._checked[path] = now
+        self._checked.move_to_end(path)
+        while len(self._checked) > CHECKED_MAX:
+            self._checked.popitem(last=False)
 
     def put(self, path: str, info: Nfo | None, now: float) -> bool:
         """*info* for *path*, read *now*; True when it is not what was known."""
         if not _key_ok(path):
             return False
-        self._checked[path] = now
+        self._check(path, now)
         old = self._got.get(path, _UNKNOWN)
         self._got[path] = info
         self._got.move_to_end(path)
@@ -546,6 +640,23 @@ class Cache:
     def snapshot(self) -> list[tuple[str, Nfo | None]]:
         return list(self._got.items())
 
+    def fresh(self) -> bool:
+        """Whether nothing was put in or looked at yet: what is read from the
+        file may take its place whole."""
+        return not self._got and not self._checked
+
+    def absorb(self, older: Cache) -> None:
+        """What *older* (read from the file meanwhile) knows and this does
+        not taken in under what this knows."""
+        for k, info in reversed(older.snapshot()):
+            if k not in self._got:
+                self._got[k] = info
+                self._got.move_to_end(k, last=False)
+                self._new_stamp(k)
+        while len(self._got) > CACHE_MAX:
+            gone, _i = self._got.popitem(last=False)
+            self._stamps.pop(gone, None)
+
     def load(self, text: str | bytes) -> None:
         """What a file holds taken in under what is known already."""
         for k, info in reversed(list(parse_cache(text).items())):
@@ -558,16 +669,28 @@ class Cache:
             self._stamps.pop(gone, None)
 
 
+#: A lone surrogate: a file name that is not UTF-8 ("Am\\udce9lie.nfo", an
+#: old share's), which UTF-8 cannot write.
+_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def _json_text(text: str) -> str:
+    """JSON *text* (json.dumps's, ensure_ascii off) with each lone surrogate
+    written as its escape: UTF-8 can write it, and it reads back as it was."""
+    return _SURROGATE.sub(lambda m: "\\u%04x" % ord(m.group()), text)
+
+
 def dumps(entries: list[tuple[str, Nfo | None]]) -> str:
     """*entries* as the cache file keeps them, the newest kept where all
-    would not fit ``CACHE_FILE_MAX``."""
+    would not fit ``CACHE_FILE_MAX``; a path that is not UTF-8 kept as it
+    is (``_json_text``)."""
     rows: list[str] = []
     size = 0
     for k, info in reversed(entries[-CACHE_MAX:]):
         if not _key_ok(k):
             continue
-        row = json.dumps([k, to_dict(info) if info is not None else None],
-                         ensure_ascii=False, separators=(",", ":"))
+        row = _json_text(json.dumps([k, to_dict(info) if info is not None else None],
+                                    ensure_ascii=False, separators=(",", ":")))
         size += len(row.encode("utf-8")) + 1
         if size > CACHE_FILE_MAX - 64:
             break
@@ -592,7 +715,8 @@ def parse_cache(text: str | bytes) -> dict[str, Nfo | None]:
         data = safe_json.loads(text)
     except ValueError:
         return {}
-    if not isinstance(data, dict) or data.get("v") != CACHE_VERSION:
+    if not isinstance(data, dict) or type(data.get("v")) is not int \
+            or data.get("v") != CACHE_VERSION:
         return {}
     rows = data.get("nfo")
     if not isinstance(rows, list):

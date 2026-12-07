@@ -385,12 +385,12 @@ class _SeriesPageMixin:
         # and the year over TMDB's.
         show_nfo = (getattr(self, "_local_show_nfo", None) or {}).get(title)
         nfo_cache = self._nfo_cache()
-        said = nfo_cache.get(show_nfo) if show_nfo else None
-        if said is not None:
-            if said.plot:
-                self._sp_ctx["plot"] = said.plot
-            if said.year is not None:
-                self._sp_ctx["year"] = str(said.year)
+        self._sp_show_nfo(show_nfo)
+        if show_nfo and not self._nfo_ready():
+            # The kept ones still on their way from their file: the header
+            # once they came, the page still this show's.
+            gen = self._sp_gen
+            self._nfo_later(lambda: gen == self._sp_gen and self._sp_show_nfo(show_nfo, True))
         self._sp_focus = ""
         self._sp_next = None
         self._sp_head = None
@@ -436,6 +436,19 @@ class _SeriesPageMixin:
         page.view.setFocus()
         if unread:
             self._nfo_read(unread)
+
+    def _sp_show_nfo(self, show_nfo: str | None, again: bool = False) -> None:
+        """A local show's tvshow.nfo as kept: its plot and year over TMDB's
+        (*again*: the header drawn again with them)."""
+        said = self._nfo_cache().get(show_nfo) if show_nfo else None
+        if said is None or self._sp_ctx is None:
+            return
+        if said.plot:
+            self._sp_ctx["plot"] = said.plot
+        if said.year is not None:
+            self._sp_ctx["year"] = str(said.year)
+        if again and getattr(self, "_series_page", None) is not None:
+            self._sp_fill_header()
 
     # -- the header ----------------------------------------------------------------
 

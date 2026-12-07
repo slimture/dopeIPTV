@@ -302,6 +302,9 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         self._local_shelf_art = {}
 
     def _local_clear_poster_cache(self) -> None:
+        # A batch still asking writes nothing over the cleared cache
+        # (_poster_batch).
+        self._local_poster_cleared = getattr(self, "_local_poster_cleared", 0) + 1
         self.settings.remove(self.POSTER_KEY)
         self.settings.remove("local_tmdb_posters_v2")
         self.settings.remove("music_art_v1")
@@ -731,11 +734,16 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         the disk - the walk read what a row shows, and what costs a file
         read more (tags, art) is fetched on the pool."""
         new = []
+        self._local_hit_dirs = dict(search.siblings)
+        self._local_hit_nfos = dict(getattr(search, "nfos", None) or {})
+        heres: dict[str, local_art.Names] = {}
         for h in search.hits:
             if h.path not in rows:
-                rows[h.path] = self._local_hit_row(h)
+                rows[h.path] = self._local_hit_row(h, heres)
                 new.append(rows[h.path])
-        self._local_hit_dirs = dict(search.siblings)
+        # What their NFO files said as kept, before the order is worked out
+        # (the title shown is what it is sorted by); the rest read below.
+        self._nfo_apply_known(new)
         shown = [rows[h.path] for h in search.hits]
         said = self._local_search_note(search, len(shown))
         self._local_search_said = said
@@ -756,13 +764,26 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             if state is not None:
                 state["shown"] = self.all_items
         if new:
+            self._local_find_nfo(new)
             self._local_enrich(new)
             self._local_fetch_album_art(
                 [r for r in new if r.get("_kind") != "localdir"])
 
-    def _local_hit_row(self, h) -> dict:
+    def _local_hit_row(self, h, heres: dict | None = None) -> dict:
+        """A match's row, its NFO (``_nfo``) found by name among what the
+        walk listed in its folder (core/local_search ``siblings``, ``nfos``)
+        - nothing more asked of the disk."""
         row = _dir_row(h.path) if h.is_dir else _file_row(
             h.path, self.AUDIO_EXTS, h.size, h.mtime)
+        if not h.is_dir:
+            d = os.path.dirname(h.path)
+            heres = {} if heres is None else heres
+            here = heres.get(d)
+            if here is None:
+                names = list((getattr(self, "_local_hit_dirs", None) or {}).get(d) or ())
+                names += (getattr(self, "_local_hit_nfos", None) or {}).get(d) or ()
+                here = heres[d] = local_art.Names(names)
+            nfo_beside(row, here, self.VIDEO_EXTS)
         # Where it is, muted under its name: the subfolder relative to the
         # folder searched (nothing for that folder itself).
         row["_sub"] = h.folder

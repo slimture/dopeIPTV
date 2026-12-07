@@ -145,6 +145,7 @@ files = [
     "dopeiptv/core/local_art.py",
     "dopeiptv/core/local_art_cache.py",
     "dopeiptv/core/nfo.py",
+    "dopeiptv/core/cache_file.py",
     "dopeiptv/core/local_listing.py",
     "dopeiptv/core/local_watch.py",
     "dopeiptv/core/search_all.py",

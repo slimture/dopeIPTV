@@ -859,6 +859,28 @@ assert page.playing_key == files[0][2]
 w._leave_series_page()
 assert not w._series_page_showing()
 
+# -- its NFO files, the kept ones still on their way from their file as it opens ------
+from dopeiptv.core import nfo
+show_nfo = os.path.join(lib, "tvshow.nfo")
+ep_nfo = os.path.join(lib, "Show.Name.S01E01.nfo")
+open(show_nfo, "wb").write(b"<tvshow><title>Show Name</title><plot>Sketches.</plot></tvshow>")
+open(ep_nfo, "wb").write(b"<episodedetails><title>Pilot</title><plot>Liz.</plot></episodedetails>")
+kept = nfo.Cache()
+kept.put(show_nfo, nfo.parse(open(show_nfo, "rb").read(), nfo.SHOW), 0.0)
+kept.put(ep_nfo, nfo.parse(open(ep_nfo, "rb").read(), nfo.EPISODE), 0.0)
+w._nfo_cache_path = lambda: os.path.join(lib, "local_nfo.json")
+open(w._nfo_cache_path(), "w").write(nfo.dumps(kept.snapshot()))
+w._local_nfo_cache, w._local_nfo_loaded, w._local_nfo_loading = None, False, False
+w._local_show_nfo = {"Show Name": show_nfo}
+w._local_file_nfo = {files[0][2]: ep_nfo}
+w._open_local_series_page("Show Name", {"name": "Show Name", "_kind": "localseries"})
+assert w._series_page_showing() and not (w._sp_ctx or {}).get("plot")
+settle(lambda: w._nfo_ready())
+settle(lambda: (w._sp_ctx or {}).get("plot") == "Sketches.")
+first = w._sp_seasons[0].episodes[0]
+settle(lambda: first.get("title") == "Pilot" and first.get("plot") == "Liz.")
+w._leave_series_page()
+
 # -- the command palette finds the series and opens its page ----------------------------
 w._leave_series_page()
 w._palette_load_catalogue()

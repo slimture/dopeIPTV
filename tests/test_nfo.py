@@ -91,7 +91,7 @@ def test_kodis_url_nfo_by_a_strict_pattern_and_never_fetched(monkeypatch):
     monkeypatch.setattr("urllib.request.urlopen", no)
     got = nfo.parse(b"https://www.themoviedb.org/movie/603-the-matrix\n", nfo.MOVIE)
     assert (got.kind, got.tmdb, got.imdb) == (nfo.MOVIE, 603, "")
-    got = nfo.parse(b"\xef\xbb\xbfhttps://www.themoviedb.org/tv/1399\r\n", nfo.MOVIE)
+    got = nfo.parse(b"\xef\xbb\xbfhttps://www.themoviedb.org/tv/1399\r\n", nfo.SHOW)
     assert (got.kind, got.tmdb) == (nfo.SHOW, 1399)
     got = nfo.parse(b"http://m.imdb.com/title/tt0133093/?ref_=fn_al_tt_1", nfo.MOVIE)
     assert (got.kind, got.imdb, got.tmdb) == (nfo.MOVIE, "tt0133093", None)
@@ -132,8 +132,8 @@ def test_numbers_and_ids_out_of_range_or_odd_are_none():
 def test_its_words_are_plain_one_line_and_cut():
     got = nfo.parse(b"<movie><title>  The &lt;b&gt;Big&lt;/b&gt;\n\xc2\x85\xe2\x80\xa8 Sleep\xe2\x80\xae  </title>"
                     b"<plot>" + b"word " * 2000 + b"</plot></movie>")
-    assert got.title.startswith("The Big") and got.title.endswith("Sleep\u202e")
-    assert not any(c in got.title for c in "<\n\x85\u2028")
+    assert got.title == "The Big Sleep"
+    assert not any(c in got.title for c in "<\n\x85\u2028\u202e")
     # A control character XML does not allow: no document, the guess stands.
     assert nfo.parse(b"<movie><title>A\x1bB</title></movie>") is None
     assert len(got.plot) <= nfo.PLOT_MAX
@@ -326,3 +326,161 @@ def test_a_poster_by_the_imdb_id_through_find_sends_nothing_else(monkeypatch):
     assert len(asked) == 2
     tm, _ = _tmdb(monkeypatch, lambda url: _Answer({"movie_results": "x", "tv_results": [5]}))
     assert tm.poster_by_imdb("tt0133093", "vod") == ""
+
+
+# -- what the review asked for ------------------------------------------------------
+
+def test_a_tmdb_address_keeps_its_kind_and_one_that_does_not_fit_the_file_is_dropped():
+    tv, film = b"https://www.themoviedb.org/tv/1399", b"https://www.themoviedb.org/movie/603"
+    assert nfo.parse(tv, nfo.MOVIE) is None                     # a film's file, a show's id
+    assert nfo.parse(film, nfo.SHOW) is None                    # tvshow.nfo, a film's id
+    assert nfo.parse(film, nfo.EPISODE) is None
+    got = nfo.parse(tv)                                         # a file that says nothing
+    assert (got.kind, got.tmdb) == (nfo.SHOW, 1399)
+    # The IMDb id beside it stays: it names no kind.
+    got = nfo.parse(tv + b"\nhttps://www.imdb.com/title/tt0944947/", nfo.MOVIE)
+    assert (got.kind, got.tmdb, got.imdb) == (nfo.MOVIE, None, "tt0944947")
+    # After an XML NFO: a film's document and a show's address, an episode's
+    # document and its show's address - the id not taken.
+    got = nfo.parse(b"<movie><title>Alien</title></movie>\n" + tv)
+    assert (got.title, got.tmdb) == ("Alien", None)
+    got = nfo.parse(b"<episodedetails><title>Pilot</title></episodedetails>\n" + tv)
+    assert (got.kind, got.tmdb) == (nfo.EPISODE, None)
+    got = nfo.parse(b"<tvshow><title>GoT</title></tvshow>\n" + tv)
+    assert (got.kind, got.tmdb) == (nfo.SHOW, 1399)
+
+
+@pytest.mark.parametrize("mark", ["‪", "‫", "‬", "‭", "‮", "⁦",
+                                  "⁧", "⁨", "⁩", "‎", "‏", "؜"])
+def test_the_marks_that_turn_text_around_are_dropped(mark):
+    raw = f"<movie><title>A{mark}lien</title><plot>gpj.{mark}exe</plot></movie>"
+    got = nfo.parse(raw.encode("utf-8"))
+    assert got.title == "Alien" and got.plot == "gpj.exe"
+    assert nfo.clean_line(f"x{mark}y") == "xy" and nfo.clean_plot(f"x{mark}y") == "xy"
+    kept = nfo.from_dict({"k": "movie", "t": f"A{mark}lien", "p": f"a{mark}b"})
+    assert (kept.title, kept.plot) == ("Alien", "ab")
+
+
+def test_nesting_past_the_depth_is_no_nfo_even_with_a_title():
+    deep = nfo.MAX_DEPTH
+    doc = b"<movie><title>T</title>" + b"<a>" * deep + b"</a>" * deep + b"</movie>"
+    assert nfo.parse(doc) is None
+    ok = b"<movie><title>T</title>" + b"<a>" * (deep - 2) + b"</a>" * (deep - 2) + b"</movie>"
+    assert nfo.parse(ok).title == "T"
+
+
+def test_an_elements_text_is_kept_to_its_most_while_it_is_read(monkeypatch):
+    seen = []
+    real = nfo._fields
+
+    def fields(kind, found, uniqueids):
+        seen.extend(len(v) for v in found.values())
+        return real(kind, found, uniqueids)
+    monkeypatch.setattr(nfo, "_fields", fields)
+    nfo.parse(b"<movie><title>" + b"A" * (3 * nfo.TEXT_KEPT) + b"</title>"
+              b"<plot>" + b"word " * nfo.TEXT_KEPT + b"</plot></movie>")
+    assert seen and max(seen) <= nfo.TEXT_KEPT
+
+
+def test_only_the_roots_own_children_are_read():
+    assert nfo.parse(b"<movie><set><title>The Saga</title></set></movie>") is None
+    got = nfo.parse(b"<movie><set><title>The Saga</title><year>1970</year></set>"
+                    b"<title>Alien</title></movie>")
+    assert (got.title, got.year) == ("Alien", None)
+    got = nfo.parse(b"<movie><actor><name>X</name><title>Ripley</title></actor>"
+                    b"<year>1979</year></movie>")
+    assert (got.title, got.year) == ("", 1979)
+
+
+def test_an_address_is_a_whole_line_within_the_first_lines():
+    url = b"https://www.themoviedb.org/movie/603"
+    assert nfo.parse(b"see " + url, nfo.MOVIE) is None
+    assert nfo.parse(url + b" here", nfo.MOVIE) is None
+    assert nfo.parse(b"\n" * (nfo.LINES_MAX - 1) + url, nfo.MOVIE).tmdb == 603
+    assert nfo.parse(b"\n" * nfo.LINES_MAX + url, nfo.MOVIE) is None
+
+
+def test_a_season_and_an_episode_within_their_range():
+    def ep(xml: bytes) -> nfo.Nfo:
+        return nfo.parse(b"<episodedetails><title>T</title>" + xml + b"</episodedetails>")
+    assert ep(b"<season>999</season><episode>9999</episode>").season == 999
+    assert ep(b"<season>999</season><episode>9999</episode>").episode == 9999
+    assert ep(b"<season>1000</season>").season is None
+    assert ep(b"<episode>10000</episode>").episode is None
+    assert ep(b"<season>-1</season>").season is None
+    assert nfo.from_dict({"k": "episode", "t": "T", "se": 1000, "ep": 10000}).season is None
+
+
+def test_an_aired_date_that_is_no_date_gives_no_year():
+    def year(xml: bytes) -> int | None:
+        return nfo.parse(b"<episodedetails><title>T</title>" + xml + b"</episodedetails>").year
+    assert year(b"<aired>2001-13-45</aired>") is None
+    assert year(b"<aired>2001-00-10</aired>") is None
+    assert year(b"<aired>2001-02-00</aired>") is None
+    assert year(b"<aired>2001-12-31</aired>") == 2001
+    assert year(b"<premiered>1979-05-25</premiered>") == 1979
+
+
+def test_the_cache_file_by_its_size_its_count_and_its_form_alone():
+    row = ["/m/a.nfo", {"k": "movie", "t": "A"}]
+    good = json.dumps({"v": nfo.CACHE_VERSION, "nfo": [row]})
+    assert list(nfo.parse_cache(good)) == ["/m/a.nfo"]
+    for v in (2, 0, True, 1.0, "1", None, [1]):
+        assert nfo.parse_cache(json.dumps({"v": v, "nfo": [row]})) == {}, v
+    big = good[:-2] + "]" + " " * nfo.CACHE_FILE_MAX + "}"
+    assert nfo.parse_cache(big) == {} and nfo.parse_cache(big.encode()) == {}
+    many = [[f"/m/{i}.nfo", {"k": "movie", "t": f"T{i}"}] for i in range(nfo.CACHE_MAX + 5)]
+    got = nfo.parse_cache(json.dumps({"v": nfo.CACHE_VERSION, "nfo": many}))
+    assert len(got) == nfo.CACHE_MAX and "/m/4.nfo" not in got and "/m/5.nfo" in got
+
+
+def test_a_path_that_is_not_utf8_is_written_so_it_reads_back():
+    odd = "/m/Am\udce9lie (2001)/Am\udce9lie.nfo"
+    text = nfo.dumps([(odd, nfo.Nfo(kind=nfo.MOVIE, title="Amelie")), ("/m/b.nfo", None)])
+    text.encode("utf-8")                                        # writable as it is
+    back = nfo.parse_cache(text.encode("utf-8"))
+    assert back[odd].title == "Amelie" and back["/m/b.nfo"] is None
+    cache = nfo.Cache()
+    cache.put(odd, nfo.Nfo(kind=nfo.MOVIE, title="Amelie"), 1.0)
+    again = nfo.Cache()
+    again.load(nfo.dumps(cache.snapshot()))
+    assert again.knows(odd) and again.get(odd).title == "Amelie"
+
+
+def test_the_files_looked_at_are_remembered_to_a_bound(monkeypatch):
+    monkeypatch.setattr(nfo, "CHECKED_MAX", 50)
+    cache = nfo.Cache()
+    for i in range(200):
+        cache.checked(f"/m/{i}.nfo", float(i))
+    assert len(cache._checked) == 50
+    assert not cache.due("/m/199.nfo", 199.5) and cache.due("/m/0.nfo", 199.5)
+    cache.checked("/m/x.mkv", 1.0)                              # no NFO's path: nothing
+    assert "/m/x.mkv" not in cache._checked
+
+
+def test_one_that_cannot_be_read_is_not_asked_again_and_what_it_said_is_kept():
+    cache = nfo.Cache()
+    path = "/share/Alien.nfo"
+    cache.put(path, nfo.Nfo(kind=nfo.MOVIE, title="Alien"), 0.0)
+    later = nfo.FRESH_S + 1
+    assert cache.due(path, later)
+    cache.checked(path, later)
+    assert not cache.due(path, later + 1) and cache.get(path).title == "Alien"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="links of POSIX")
+def test_what_is_no_nfo_any_more_and_what_cannot_be_reached_are_told_apart(tmp_path):
+    good = tmp_path / "a.nfo"
+    good.write_bytes(b"<movie><title>A</title></movie>")
+    assert nfo.look(str(good)) == (nfo.READ, good.read_bytes())
+    link = tmp_path / "b.nfo"
+    link.symlink_to(good)
+    assert nfo.look(str(link)) == (nfo.NOTHING, None)          # a link put in its place
+    big = tmp_path / "c.nfo"
+    big.write_bytes(b"<movie><title>A</title>" + b" " * nfo.NFO_MAX + b"</movie>")
+    assert nfo.look(str(big)) == (nfo.NOTHING, None)           # grown too large
+    assert nfo.look(str(tmp_path / "gone.nfo")) == (nfo.NOTHING, None)
+    assert nfo.look(str(tmp_path / "away" / "d.nfo")) == (nfo.AWAY, None)   # its folder gone
+    fifo = tmp_path / "e.nfo"
+    os.mkfifo(fifo)
+    assert nfo.look(str(fifo)) == (nfo.NOTHING, None)          # never waited on

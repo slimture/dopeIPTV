@@ -166,6 +166,18 @@ def playback_titles(*names: Any) -> None:
         _held_pictures = frozenset()
 
 
+def more_titles(key: Any, *names: Any) -> None:
+    """More names the playback of the title *key* goes by, learnt while it
+    plays - its NFO read after it began (ui/mw_local_nfo.py): taken in with
+    those it has, only while that playback is a private one."""
+    global _private_titles
+    if not _private_titles and _private_playback is None and _passing_playback is None:
+        return
+    if not any(p is not None and p[1] == _key(key) for p in (_private_playback, _passing_playback)):
+        return
+    _private_titles = _private_titles | frozenset(f for f in map(_fold, names) if f)
+
+
 def title_private(title: Any) -> bool:
     """Whether *title* is what plays privately now: nothing is to be asked
     about it elsewhere (TMDB), though the lists around it still fetch

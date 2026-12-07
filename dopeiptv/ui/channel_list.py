@@ -864,6 +864,29 @@ class ChannelListModel(QAbstractListModel):
             self.dataChanged.emit(
                 self.index(0), self.index(len(self._items) - 1))
 
+    #: Runs of rows past which refresh_rows draws them all again at once.
+    RUNS_MAX = 64
+
+    def refresh_rows(self, rows) -> None:
+        """The rows at the places *rows* drawn again - those alone, a run of
+        neighbours at a time (Local files' NFO files as they come); many
+        runs at once all of them."""
+        n = len(self._items)
+        at = sorted({r for r in rows if isinstance(r, int) and 0 <= r < n})
+        if not at:
+            return
+        runs: list[list[int]] = []
+        for r in at:
+            if runs and r == runs[-1][1] + 1:
+                runs[-1][1] = r
+            else:
+                runs.append([r, r])
+        if len(runs) > self.RUNS_MAX:
+            self.refresh_all()
+            return
+        for a, b in runs:
+            self.dataChanged.emit(self.index(a), self.index(b))
+
 
 class ChannelDelegate(QStyledItemDelegate):
     """Custom-painted delegate for list and grid modes at three densities."""

@@ -172,7 +172,7 @@ def test_an_nfo_that_is_a_link_is_never_read(tmp_path):
     assert all(a[0] != "id" for a in tm.asked)
 
 
-@pytest.mark.parametrize("private", ["The Matrix", "Matrix", "Matrix (1999)"])
+@pytest.mark.parametrize("private", ["The Matrix", "Matrix", "Matrix (1999)", "The Matrix (1999)"])
 def test_nothing_is_asked_about_a_title_playing_privately_by_any_name(tmp_path, monkeypatch,
                                                                       private):
     """The NFO's title, the file name's guess, the card's name: whichever
@@ -258,6 +258,7 @@ def test_what_an_nfo_said_is_kept_shown_at_once_and_read_back_as_from_outside(tm
     assert kept["v"] == nfo.CACHE_VERSION and kept["nfo"][0][1]["tm"] == 603
     # The next run: its name at once, before the file is read again.
     w2, _ = _window(tmp_path, _ById(ids={603: POSTER_ID}))
+    assert w2._nfo_ready()                       # the kept ones came from their file
     held = []
     monkeypatch.setattr(w2, "_local_run", lambda pool, job, done, fail: held.append(job),
                         raising=False)
@@ -269,6 +270,7 @@ def test_what_an_nfo_said_is_kept_shown_at_once_and_read_back_as_from_outside(tm
         [nfo_at, {"k": "movie", "t": "<i>Evil</i>\nTitle", "y": "1999", "tm": "603",
                   "im": "tt1"}]]}))
     w3, _ = _window(tmp_path, _ById())
+    assert w3._nfo_ready()
     monkeypatch.setattr(w3, "_local_run", lambda *a: None, raising=False)
     _listed(w3, root)
     row = _row(w3, path)

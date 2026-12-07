@@ -25,7 +25,7 @@ import threading
 import time
 
 from ..core.audiotags import cover_bytes, read_tags
-from ..core import local_art, local_art_cache, offline, privacy
+from ..core import cache_file, local_art, local_art_cache, offline, privacy
 from ..core import local_listing as local_order
 from ..core.local_watch import CAP as WATCH_CAP
 from ..core.log import log
@@ -83,6 +83,13 @@ def episode_info(stem: str) -> tuple[int, int, int, int] | None:
 
 #: A season's own folder - "Season 1", "S01", "Specials" - not the show's.
 _SEASON_DIR = re.compile(r"(?i)^(season\s*\d+|s\d{1,2}|specials?|extras)$")
+
+
+def episode_title(stem: str) -> str:
+    """An episode's own title in its file name - what follows its tag
+    ("30.Rock.S01E02.The.Aftermath" -> "The Aftermath"); "" for none."""
+    se = episode_info(stem)
+    return _tidied(stem[se[3]:]) if se else ""
 
 
 def episode_words(stem: str, path: str = "") -> tuple[str, str] | None:
@@ -876,34 +883,45 @@ class _LocalLibraryMixin(_LocalNfoMixin):
         if home:
             rows.append({"_header": tr("local_home_videos")})
             rows += home
+        # What their NFO files said, as kept, on them first: a search
+        # finds, and the order sorts, what the rows show - and a walk's fresh
+        # rows read as the ones on screen.
+        self._nfo_apply_known(rows)
         q = self._local_search_text()
         if q:
             # A search reaches INTO the shelves: the query may name an
             # artist or an album that lives inside "Musik", not the shelf
             # itself. Matching folders anywhere in the tree come back as
             # openable rows, matching files as playable ones.
+            found = self._local_deep_search(q, collections)
+            self._nfo_apply_known(found)
             rows = ([r for r in rows if not r.get("_header")
-                     and q in r.get("name", "").lower()]
-                    + self._local_deep_search(q, collections))
+                     and (q in str(r.get("name") or "").lower()
+                          or q in str((r.get("_guess") or {}).get("name") or "").lower())]
+                    + found)
             seen = set()
             rows = [r for r in rows
                     if not (r.get("_key") in seen or seen.add(r.get("_key")))]
         else:
             rows = [r for r in rows if r.get("_header")
                     or self._search_filter([r])]
-            order = self._local_order()
-            if order != local_order.NAME:
-                rows = local_order.order_rows(rows, order)
-        # What their NFO files said, as kept, on them before they are
-        # compared: a walk's fresh rows read as the ones on screen.
-        self._nfo_apply_known(rows)
+            # In the order picked by what each row shows - an NFO's title,
+            # not the file name it replaced; by name too.
+            rows = local_order.order_rows(rows, self._local_order())
         # The same rows as on screen (a slice of a walk, Rescan, that found
         # nothing new): left as they are. A list with section headers is
         # laid out row by row - a library of 19,000 films took the window
-        # 0.45 s each time, at every slice of a walk.
+        # 0.45 s each time, at every slice of a walk. What its NFO files
+        # said since it was shown is on it already (_lib_sig_settle): the
+        # next slice compares with that, laying it out again only where the
+        # names they gave put it in another order.
         sig = self._local_lib_sig(rows)
         model = getattr(self, "list_model", None)
         shown = getattr(self, "_local_lib_shown", None)
+        if shown is not None and getattr(self, "_local_lib_sig_stale", False):
+            self._local_lib_sig_stale = False
+            if self.all_items is shown[0]:
+                shown = self._local_lib_shown = (shown[0], self._local_lib_sig(shown[0]))
         if (model is not None and shown is not None
                 and self.all_items is shown[0] and sig == shown[1]
                 and model.rowCount() == len(self.all_items)):
@@ -977,6 +995,9 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                 if q in os.path.basename(p).lower() and len(files) < 200:
                     row = self._local_file_row(p, stat=False)
                     if row:
+                        at = (getattr(self, "_local_file_nfo", None) or {}).get(p)
+                        if at and not p.lower().endswith(self.AUDIO_EXTS):
+                            row["_nfo"] = at
                         files.append(row)
         dir_rows = [{"name": n, "_kind": "localdir", "_path": d,
                      "_key": d, "stream_icon": self._folder_tile()}
@@ -1461,11 +1482,9 @@ class _LocalLibraryMixin(_LocalNfoMixin):
         cache = getattr(self, "_local_art_cache", None)
         if cache is None:
             cache = self._local_art_cache = local_art_cache.Cache()
-            try:
-                with open(self._art_cache_path(), "rb") as fh:
-                    cache.load(fh.read(local_art_cache.FILE_MAX + 1))
-            except OSError:
-                pass
+            data = cache_file.read(self._art_cache_path(), local_art_cache.FILE_MAX)
+            if data:
+                cache.load(data)
             cache.dirty = False
         return cache
 
@@ -1483,7 +1502,9 @@ class _LocalLibraryMixin(_LocalNfoMixin):
     def _art_cache_save(self, now: bool = False) -> None:
         """What was found written to its file - on the pool, or *now* (the
         window closing) -, a copy made here and written in the order asked:
-        an older one never over a newer one, nothing after it was cleared."""
+        an older one never over a newer one, nothing after it was cleared.
+        Never raises: nothing a cache does may break the window's close
+        (core/cache_file.py: no link followed, no pipe waited on)."""
         cache = getattr(self, "_local_art_cache", None)
         if cache is None or not cache.dirty:
             return
@@ -1498,22 +1519,31 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                 if seq < getattr(self, "_local_art_written", 0) \
                         or seq <= getattr(self, "_local_art_floor", 0):
                     return
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                part = f"{path}.{threading.get_ident()}.part"
-                with open(part, "w", encoding="utf-8") as fh:
-                    fh.write(text)
-                os.replace(part, path)
+                cache_file.write(path, text)
                 self._local_art_written = seq
 
         pool = getattr(self, "pool", None)
         if now or pool is None:
             try:
                 write()
-            except OSError as e:
+            except (OSError, ValueError) as e:
                 log.debug("local pictures' cache not written: %r", e)
             return
         run_async(pool, write, lambda _r: None,
                   lambda e: log.debug("local pictures' cache not written: %r", e))
+
+    def _local_close_caches(self) -> None:
+        """The window closing: what was found beside the videos and what
+        their NFO files said written now - whatever goes wrong said in the
+        log alone: nothing a cache does may break the window's close."""
+        for save in (getattr(self, "_art_cache_save", None),
+                     getattr(self, "_nfo_cache_save", None)):
+            if save is None:
+                continue
+            try:
+                save(now=True)
+            except Exception:
+                log.exception("Local files: a cache not written as the window closed")
 
     def _art_cache_clear(self) -> None:
         """What was found forgotten, its file too (Settings > Advanced's
@@ -1617,16 +1647,11 @@ class _LocalLibraryMixin(_LocalNfoMixin):
 
     @staticmethod
     def _poster_names(row: dict) -> tuple[str, ...]:
-        """Every name *row* goes by - its NFO's, the file name's - each of
-        which private viewing may hold (core/privacy.title_private)."""
-        guess = row.get("_guess") if isinstance(row.get("_guess"), dict) else {}
-        names = {str(row.get(k) or "") for k in ("name", "_clean_title", "_nfo_title",
-                                                 "_series_title", "_episode_of")}
-        names |= {str(guess.get(k) or "") for k in ("name", "_clean_title")}
-        stem = str(row.get("_filename") or "")
-        if stem:
-            names.add(clean_title(stem)[0])
-        return tuple(n for n in names if n)
+        """Every name *row* goes by - its NFO's, the file name's, its show's
+        (ui/mw_privacy.every_name) - each of which private viewing may hold
+        (core/privacy.title_private)."""
+        from .mw_privacy import every_name
+        return every_name(row)
 
     @staticmethod
     def _tmdb_poster(url: object) -> bool:
@@ -1651,11 +1676,17 @@ class _LocalLibraryMixin(_LocalNfoMixin):
         first (``_poster_asks``: the key and the id alone), the search after
         a miss. A miss is kept too and asked again POSTER_MISS_DAYS later.
         Nothing is asked while offline, nor about a title playing privately
-        by any name it goes by (``_poster_names``). What has a picture
-        already - one of the person's own found beside it
-        (``_local_find_art``) - is never asked about; TMDB's poster for the
-        file name's guess is asked again once an NFO names the title. A row
-        whose own picture or NFO is still being read waits for it."""
+        by any name it goes by (``_poster_names``) or by the words it would
+        be asked by. What has a picture already - one of the person's own
+        found beside it (``_local_find_art``) - is never asked about; TMDB's
+        poster for the file name's guess is asked again once an NFO names
+        the title. A row whose own picture or NFO is still being read waits
+        for it.
+
+        One batch at a time: rows asked for while one runs - the NFO files'
+        as they come - wait for it and go with the next (``_poster_next``),
+        so each batch reads what the one before it wrote, and one writes at
+        a time."""
         tm = getattr(self.tmdb, "client", self.tmdb)
         if not files:
             return
@@ -1664,6 +1695,14 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                      "falling back to frame-grab thumbnails")
             self._local_make_thumbs(
                 [r for r in files if not r.get("stream_icon")])
+            return
+        chain = getattr(self, "_local_poster_chain", None)
+        if chain is None:
+            chain = self._local_poster_chain = {"busy": False, "rows": {}}
+        if chain["busy"]:
+            for f in files:
+                if isinstance(f, dict) and f.get("_key"):
+                    chain["rows"][f["_key"]] = f
             return
         cache = self._local_poster_cache()
         today = int(time.time() // 86400)
@@ -1690,8 +1729,9 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                 if first == icon:
                     continue      # the answer it shows already
                 redo.add(f["_key"])
-            cand.append({"_key": f["_key"], "asks": asks,
-                         "names": self._poster_names(f)})
+            names = self._poster_names(f) + tuple(
+                str(a[2]) for a in asks if a[1] == "search")
+            cand.append({"_key": f["_key"], "asks": asks, "names": names})
         if not cand:
             # Nothing to ask TMDB (a season's episodes, home videos): the
             # frames at once, as the lookups' end would give them.
@@ -1703,7 +1743,9 @@ class _LocalLibraryMixin(_LocalNfoMixin):
         more = len(cand) > len(todo)
         gen = self._load_gen
         token = getattr(self, "_local_list_token", 0)
+        cleared = getattr(self, "_local_poster_cleared", 0)
         state: dict[str, bool] = {}
+        chain["busy"] = True
 
         def ask(how: str, what: object, year: str, kind: str) -> str:
             if how == "id":
@@ -1743,7 +1785,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                     out[f["_key"]] = url
                 if gone_offline:
                     break
-            if changed:
+            if changed and cleared == getattr(self, "_local_poster_cleared", 0):
                 self.settings.setValue(self.POSTER_KEY, json.dumps(cache))
             # Progress is either art to show or a miss written down -
             # both shrink the next round. A round with neither (every
@@ -1756,6 +1798,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
         def done(out):
             if gen != self._load_gen \
                     or token != getattr(self, "_local_list_token", 0):
+                self._poster_next([], 0)          # what waited, if anything
                 return
             hit = False
             for r in self.all_items:
@@ -1773,8 +1816,10 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                 # The rest of the shelf. Resolved rows now carry art and
                 # misses are kept with their day, so each round starts from
                 # a strictly smaller candidate set and this terminates.
-                self._local_resolve_posters(files, _round + 1)
+                self._poster_next(files, _round + 1)
                 return
+            if self._poster_next([], 0):
+                return                            # the frames once all is asked
             if more:
                 log.info("tmdb posters: stopping with %d unresolved "
                          "(round %d, progressed=%s)",
@@ -1788,7 +1833,24 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                  if r.get("_kind") == "local"
                  and not r.get("stream_icon")])
 
-        run_async(self.pool, job, done, lambda _e: None)
+        run_async(self.pool, job, done, lambda _e: self._poster_next([], 0))
+
+    def _poster_next(self, files: list[dict], _round: int) -> bool:
+        """A batch ended: the next - the rows asked for meanwhile with
+        *files* (the rest of this one, its next round); True when there is
+        one."""
+        chain = self._local_poster_chain
+        chain["busy"] = False
+        waiting = list(chain["rows"].values())
+        chain["rows"] = {}
+        if not waiting and not files:
+            return False
+        if waiting:
+            keys = {f.get("_key") for f in waiting}
+            files = [f for f in files if f.get("_key") not in keys] + waiting
+            _round = 0                            # new rows, rounds of their own
+        self._local_resolve_posters(files, _round)
+        return True
 
     _THUMB_BATCH = 24
     _THUMB_ROUNDS = 40

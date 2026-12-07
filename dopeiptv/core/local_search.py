@@ -37,6 +37,8 @@ from .palette_match import fold, words
 MAX_DEPTH = 8
 MAX_ENTRIES = 30_000
 MAX_HITS = 500
+#: The NFO files of a folder that are remembered (a folder of episodes has one each).
+MAX_NFOS = 2000
 
 _HIDDEN = getattr(_stat, "FILE_ATTRIBUTE_HIDDEN", 2) | getattr(
     _stat, "FILE_ATTRIBUTE_SYSTEM", 4)
@@ -75,6 +77,9 @@ class TreeSearch:
         # The media files of each folder that holds a matching file, in
         # the order its own listing shows them: what a match plays on into.
         self.siblings: dict[str, list[str]] = {}
+        # The NFO files beside them (ui/mw_local_nfo.py): which is a
+        # match's, by name, without asking the disk again.
+        self.nfos: dict[str, list[str]] = {}
         self.entries = 0
         self.folders = 0
         self.done = False
@@ -133,6 +138,7 @@ class TreeSearch:
         rel = os.path.relpath(path, self.base)
         rel = "" if rel == os.curdir else rel
         files: list[str] = []
+        nfos: list[str] = []
         dir_hits: list[Hit] = []
         file_hits: list[Hit] = []
         for e in entries:
@@ -158,6 +164,9 @@ class TreeSearch:
                     self.partial = True
                 elif self._may_enter(e):
                     self._queue.append((e.path, depth + 1))
+            elif name.lower().endswith(".nfo"):
+                if len(nfos) < MAX_NFOS:
+                    nfos.append(name)
             elif name.lower().endswith(self.exts):
                 files.append(name)
                 if self.matches(os.path.splitext(name)[0]):
@@ -169,6 +178,8 @@ class TreeSearch:
                                          int(st.st_mtime)))
         if file_hits:
             self.siblings[path] = files
+            if nfos:
+                self.nfos[path] = nfos
         for h in dir_hits + file_hits:
             if len(self.hits) >= self.max_hits:
                 self.capped = True

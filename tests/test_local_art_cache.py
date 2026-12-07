@@ -136,3 +136,39 @@ def test_cleared_it_is_empty_and_said_to_be_written():
     cache.dirty = False
     cache.clear()
     assert len(cache) == 0 and cache.dirty and cache.due(ENTRIES[0][0], 2.0)
+
+
+def test_a_path_that_is_not_utf8_is_written_so_it_reads_back():
+    odd = p("Am\udce9lie (2001)")
+    entries = [(key("localdir", odd), Found(os.path.join(odd, "poster.jpg"))),
+               (key("local", os.path.join(odd, "Am\udce9lie.mkv")), Found(""))]
+    text = lac.dumps(entries)
+    text.encode("utf-8")                                        # writable as it is
+    assert lac.parse(text.encode("utf-8")) == dict(entries)
+
+
+def test_a_name_that_is_not_utf8_in_a_folder_never_stops_the_windows_close(tmp_path,
+                                                                            monkeypatch):
+    import dopeiptv.ui.mw_local as ml
+    import dopeiptv.ui.mw_local_library as mll
+    from tests.test_local_section import _art_window, _Asks, _listed
+
+    def run_now(_pool, fn, done, err=None):
+        done(fn())
+    monkeypatch.setattr(ml, "run_async", run_now)
+    monkeypatch.setattr(mll, "run_async", run_now)
+    root = tmp_path / "Movies"
+    root.mkdir()
+    folder = os.fsencode(str(root))
+    with open(os.path.join(folder, b"Am\xe9lie.2001.mkv"), "wb") as fh:
+        fh.write(b"x")
+    w, _ = _art_window(tmp_path, _Asks())
+    w._art_cache_path = lambda: str(tmp_path / "cache" / "art.json")
+    _listed(w, root)
+    assert w._art_cache().dirty
+    w._local_close_caches()
+    again = lac.Cache()
+    with open(tmp_path / "cache" / "art.json", "rb") as fh:
+        again.load(fh.read())
+    path = os.path.join(str(root), os.fsdecode(b"Am\xe9lie.2001.mkv"))
+    assert again.get(key("local", path)) is not None
