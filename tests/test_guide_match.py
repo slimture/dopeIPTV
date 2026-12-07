@@ -222,6 +222,26 @@ assert tr("gm_menu") not in [a.text() for a in m2.actions()]
 from dopeiptv.core import nerd_lists
 again = nerd_lists.decorate([dict(r, epg_channel_id="") for r in ROWS], None, "pa")
 assert again[0]["epg_channel_id"] == "svt1.se"
+# Its way back, for everyone: the channel's Edit menu, not Nerd's.
+if w.mode != "live":
+    w.switch_mode("live")
+menus = []
+def edit_entries(row):
+    m3 = QMenu()
+    menus.append(m3)                    # kept: its actions die with it
+    w._menu_edit(m3, row)
+    sub = next(a.menu() for a in m3.actions() if a.menu() is not None)
+    return {a.text(): a for a in sub.actions()}
+assert tr("gm_back_auto") not in edit_entries(ROWS[2])          # nothing kept for TV4
+entries = edit_entries(ROWS[0])
+assert tr("gm_back_auto") in entries
+entries[tr("gm_back_auto")].trigger()
+assert not s.value("guide_match_pa")
+assert ROWS[0]["epg_channel_id"] == "" and "_epg_own" not in ROWS[0]
+assert tr("gm_back_auto") not in edit_entries(ROWS[0])
+# A row read again keeps its own guide id, not the match it had.
+read_again = nerd_lists.decorate([dict(ROWS[0], epg_channel_id="svt1.se", _epg_own="")], None, "pa")
+assert read_again[0]["epg_channel_id"] == "" and "_epg_own" not in read_again[0]
 print("MATCH_OK", flush=True)
 os._exit(0)
 """

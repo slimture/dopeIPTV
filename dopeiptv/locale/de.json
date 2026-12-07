@@ -3742,6 +3742,7 @@
   "gm_keep_all": "Alle behalten",
   "gm_kept": "Guide-Sender übernommen: {n}",
   "gm_failed": "Die Sender konnten dem Guide nicht zugeordnet werden.",
+  "gm_back_auto": "Guide-Sender: zurück auf automatisch",
   "sd_hint": "Ein kostenpflichtiger Guide-Dienst (schedulesdirect.org) für Nordamerika und mehr, mit eigenem Konto; seine Lineups wählst du auf seiner Website. Schalte ihn für eine Quelle auf deren Seite ein, Reiter Guide. Gespeichert werden nur der Benutzername und ein Hash des Passworts, und der Dienst wird nur für eine Quelle gefragt, für die er an ist.",
   "sd_sign_out": "Abmelden",
   "sd_signed_in_as": "Angemeldet als {user}.",

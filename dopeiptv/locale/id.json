@@ -3742,6 +3742,7 @@
   "gm_keep_all": "Simpan semua",
   "gm_kept": "Saluran panduan disimpan: {n}",
   "gm_failed": "Saluran tidak dapat dicocokkan dengan panduan.",
+  "gm_back_auto": "Saluran panduan: kembali ke otomatis",
   "sd_hint": "Layanan panduan berbayar (schedulesdirect.org) untuk Amerika Utara dan lainnya, dengan akun Anda sendiri; lineup-nya dipilih di situs webnya. Aktifkan untuk sebuah sumber di halaman sumber itu, tab Panduan. Hanya nama pengguna dan hash kata sandi yang disimpan, dan layanan hanya ditanya untuk sumber yang mengaktifkannya.",
   "sd_sign_out": "Keluar",
   "sd_signed_in_as": "Masuk sebagai {user}.",

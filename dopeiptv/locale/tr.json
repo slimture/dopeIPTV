@@ -3742,6 +3742,7 @@
   "gm_keep_all": "Hepsini sakla",
   "gm_kept": "Saklanan rehber kanalları: {n}",
   "gm_failed": "Kanallar rehberle eşleştirilemedi.",
+  "gm_back_auto": "Rehber kanalı: otomatiğe dön",
   "sd_hint": "Kuzey Amerika ve daha fazlası için ücretli bir rehber hizmeti (schedulesdirect.org), kendi hesabınla; kanal dizilimleri kendi sitesinde seçilir. Bir kaynak için o kaynağın sayfasında, Rehber sekmesinde aç. Yalnızca kullanıcı adı ve parolanın bir özeti saklanır; hizmete yalnızca açık olduğu bir kaynak için sorulur.",
   "sd_sign_out": "Oturumu kapat",
   "sd_signed_in_as": "{user} olarak oturum açıldı.",

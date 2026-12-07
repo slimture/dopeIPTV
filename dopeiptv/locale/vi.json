@@ -3742,6 +3742,7 @@
   "gm_keep_all": "Giữ tất cả",
   "gm_kept": "Kênh lịch đã giữ: {n}",
   "gm_failed": "Không thể ghép các kênh với lịch phát sóng.",
+  "gm_back_auto": "Kênh lịch phát sóng: trở về tự động",
   "sd_hint": "Một dịch vụ lịch phát sóng trả phí (schedulesdirect.org) cho Bắc Mỹ và hơn nữa, với tài khoản của riêng bạn; danh sách kênh của nó được chọn trên trang web của nó. Bật nó cho một nguồn ở trang của nguồn đó, thẻ Lịch phát sóng. Chỉ tên người dùng và mã băm của mật khẩu được giữ, và dịch vụ chỉ được hỏi cho nguồn đã bật nó.",
   "sd_sign_out": "Đăng xuất",
   "sd_signed_in_as": "Đã đăng nhập là {user}.",

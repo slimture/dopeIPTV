@@ -3742,6 +3742,7 @@
   "gm_keep_all": "Zadrži sve",
   "gm_kept": "Zadržani kanali vodiča: {n}",
   "gm_failed": "Kanale nije bilo moguće upariti sa vodičem.",
+  "gm_back_auto": "Kanal vodiča: nazad na automatski",
   "sd_hint": "Plaćena usluga vodiča (schedulesdirect.org) za Severnu Ameriku i više, sa tvojim nalogom; njeni lineupi biraju se na njenom sajtu. Uključi je za izvor na stranici tog izvora, kartica Vodič. Čuvaju se samo korisničko ime i heš lozinke, a usluga se pita samo za izvor za koji je uključena.",
   "sd_sign_out": "Odjava",
   "sd_signed_in_as": "Prijavljen kao {user}.",

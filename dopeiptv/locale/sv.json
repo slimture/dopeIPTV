@@ -3742,6 +3742,7 @@
   "gm_keep_all": "Behåll alla",
   "gm_kept": "Guidekanaler sparade: {n}",
   "gm_failed": "Kanalerna kunde inte matchas mot guiden.",
+  "gm_back_auto": "Guidekanal: tillbaka till automatisk",
   "sd_hint": "En betald guidetjänst (schedulesdirect.org) för Nordamerika med mera, med ett eget konto; dess kanalutbud väljs på dess webbplats. Slå på den för en källa på källans sida, fliken Guide. Bara användarnamnet och en hash av lösenordet sparas, och tjänsten tillfrågas bara för en källa den är påslagen för.",
   "sd_sign_out": "Logga ut",
   "sd_signed_in_as": "Inloggad som {user}.",

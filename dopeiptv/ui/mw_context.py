@@ -309,7 +309,8 @@ class _ContextMenuMixin:
     def _menu_edit(self, m: QMenu, it: dict) -> None:
         """Edit channel ▸ (Edit ▸ for a film or a series) in the lists that
         have it: rename, match on TMDB, text and background colour, hide,
-        and put back - what is changed by hand, in one place."""
+        and put back - a guide channel kept from a match back to the
+        automatic too - what is changed by hand, in one place."""
         if self.mode not in ("live", "vod", "series") or self.series_ctx:
             return
         ov_mode = self.mode
@@ -341,8 +342,13 @@ class _ContextMenuMixin:
         sub.addAction(
             tr("ctx_hide_channel") if ov_mode == "live" else tr("ctx_hide"),
             lambda: self._hide_channel(ov_mode, key))
-        if self.channel_ov.get(ov_mode, key) or self.channel_ov.has_overrides(ov_mode):
+        # A guide channel kept from Match channels to the guide: its way
+        # back, for everyone (Nerd's own by hand is under Nerd ▸).
+        matched = ov_mode == "live" and self._guide_match_kept(it)
+        if self.channel_ov.get(ov_mode, key) or self.channel_ov.has_overrides(ov_mode) or matched:
             sub.addSeparator()
+        if matched:
+            sub.addAction(tr("gm_back_auto"), lambda: self._guide_match_back(it))
         if self.channel_ov.get(ov_mode, key):
             sub.addAction(tr("ctx_reset_channel"),
                           lambda: self._reset_channel(ov_mode, key))

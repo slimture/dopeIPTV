@@ -119,6 +119,37 @@ class _BoxMixin:
         if cur.isValid():
             self._on_current_changed(cur)
 
+    def _guide_match_kept(self, it: dict) -> bool:
+        """Whether a channel has a guide channel kept from a match
+        (core/guide_match.accepted) - for everyone, Nerd on or off."""
+        from ..core import guide_match
+        pl = self.playlist_store.active() if self.playlist_store else None
+        pid = (pl or {}).get("id")
+        sid = it.get("stream_id")
+        return bool(pid) and sid is not None and str(sid) in guide_match.accepted(self.settings, pid)
+
+    def _guide_match_back(self, it: dict) -> None:
+        """A channel's guide channel kept from a match let go - back to the
+        automatic, or to Nerd's chosen by hand while Nerd is on."""
+        from ..core import guide_match, nerd_lists
+        pl = self.playlist_store.active() if self.playlist_store else None
+        pid = (pl or {}).get("id")
+        sid = it.get("stream_id")
+        if not pid or sid is None:
+            return
+        guide_match.forget(self.settings, pid, sid)
+        still = nerd_lists.guide_map(pid).get(str(sid))
+        if still:
+            it.setdefault("_epg_own", it.get("epg_channel_id") or "")
+            it["epg_channel_id"] = still
+        else:
+            it["epg_channel_id"] = it.pop("_epg_own", it.get("epg_channel_id") or "")
+        self._guide_keep_channels()
+        self.listw.viewport().update()
+        cur = self.listw.currentIndex()
+        if cur.isValid():
+            self._on_current_changed(cur)
+
     def _match_guide_channels(self, parent=None) -> None:
         """Nerd: the source in use's channels the guide finds no programmes
         for, matched to the guide channels it holds - its own guide, those

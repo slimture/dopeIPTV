@@ -4040,6 +4040,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "gm_keep_all": {"en": "Keep all"},
     "gm_kept": {"en": "Guide channels kept: {n}"},
     "gm_failed": {"en": "The channels could not be matched to the guide."},
+    "gm_back_auto": {"en": "Guide channel: back to automatic"},
     "sd_hint": {"en": "A paid guide service (schedulesdirect.org) for North America and more, with an account of your own; its lineups are chosen on its website. Turn it on for a source on that source's page, Guide tab. Only the user name and a hash of the password are kept, and the service is asked only for a source it is on for."},
     "sd_sign_out": {"en": "Sign out"},
     "sd_signed_in_as": {"en": "Signed in as {user}."},

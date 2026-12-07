@@ -3742,6 +3742,7 @@
   "gm_keep_all": "Hifadhi zote",
   "gm_kept": "Chaneli za mwongozo zilizohifadhiwa: {n}",
   "gm_failed": "Chaneli hazikuweza kulinganishwa na mwongozo.",
+  "gm_back_auto": "Chaneli ya mwongozo: rudi kwa kiotomatiki",
   "sd_hint": "Huduma ya mwongozo ya kulipia (schedulesdirect.org) kwa Amerika Kaskazini na zaidi, kwa akaunti yako mwenyewe; orodha zake za chaneli huchaguliwa kwenye tovuti yake. Iwashe kwa chanzo kwenye ukurasa wa chanzo hicho, kichupo cha Mwongozo. Jina la mtumiaji na hashi ya nenosiri pekee ndivyo huhifadhiwa, na huduma huulizwa tu kwa chanzo ilichowashiwa.",
   "sd_sign_out": "Toka",
   "sd_signed_in_as": "Umeingia kama {user}.",

@@ -3742,6 +3742,7 @@
   "gm_keep_all": "Alles houden",
   "gm_kept": "Gidszenders bewaard: {n}",
   "gm_failed": "De zenders konden niet aan de gids worden gekoppeld.",
+  "gm_back_auto": "Gidszender: terug naar automatisch",
   "sd_hint": "Een betaalde gidsdienst (schedulesdirect.org) voor Noord-Amerika en meer, met een eigen account; de lineups kies je op de website. Zet hem aan voor een bron op de pagina van die bron, tabblad Gids. Alleen de gebruikersnaam en een hash van het wachtwoord worden bewaard, en de dienst wordt alleen gevraagd voor een bron waarvoor hij aan staat.",
   "sd_sign_out": "Afmelden",
   "sd_signed_in_as": "Aangemeld als {user}.",

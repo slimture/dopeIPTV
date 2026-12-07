@@ -3742,6 +3742,7 @@
   "gm_keep_all": "Tout garder",
   "gm_kept": "Chaînes du guide gardées : {n}",
   "gm_failed": "Les chaînes n’ont pas pu être associées au guide.",
+  "gm_back_auto": "Chaîne du guide : revenir en automatique",
   "sd_hint": "Un service de guide payant (schedulesdirect.org) pour l’Amérique du Nord et au-delà, avec ton propre compte ; ses lineups se choisissent sur son site. Active-le pour une source sur la page de cette source, onglet Guide. Seuls le nom d’utilisateur et un hash du mot de passe sont gardés, et le service n’est interrogé que pour une source où il est activé.",
   "sd_sign_out": "Se déconnecter",
   "sd_signed_in_as": "Connecté en tant que {user}.",

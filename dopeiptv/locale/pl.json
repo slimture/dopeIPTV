@@ -3742,6 +3742,7 @@
   "gm_keep_all": "Zachowaj wszystkie",
   "gm_kept": "Zachowane kanały przewodnika: {n}",
   "gm_failed": "Nie udało się dopasować kanałów do przewodnika.",
+  "gm_back_auto": "Kanał przewodnika: wróć do automatycznego",
   "sd_hint": "Płatna usługa przewodnika (schedulesdirect.org) dla Ameryki Północnej i nie tylko, z własnym kontem; jej listy kanałów wybiera się na jej stronie. Włącz ją dla źródła na jego stronie, karta Przewodnik. Zapisywane są tylko nazwa użytkownika i skrót hasła, a usługa jest pytana tylko dla źródła, dla którego jest włączona.",
   "sd_sign_out": "Wyloguj",
   "sd_signed_in_as": "Zalogowano jako {user}.",

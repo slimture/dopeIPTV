@@ -156,7 +156,7 @@ def decorate(rows: list[dict], source: dict | None, pid: str | None) -> list[dic
     folder = n.get("nerd_picon_dir").strip() if n.on else ""
     index = picon_index(folder) if folder else {}
     override = n.on and n.flag("nerd_picon_override")
-    if not index and not mapping:
+    if not index and not mapping and not any("_epg_own" in r for r in rows):
         return rows
     for row in rows:
         if index and (override or not row.get("stream_icon")):
@@ -165,12 +165,14 @@ def decorate(rows: list[dict], source: dict | None, pid: str | None) -> list[dic
                 if path:
                     row["stream_icon"] = logo_url(path)
                     break
-        if mapping:
-            mapped = mapping.get(str(row.get("stream_id")))
-            if mapped:
-                if "_epg_own" not in row:
-                    row["_epg_own"] = row.get("epg_channel_id") or ""
-                row["epg_channel_id"] = mapped
+        mapped = mapping.get(str(row.get("stream_id"))) if mapping else None
+        if mapped:
+            if "_epg_own" not in row:
+                row["_epg_own"] = row.get("epg_channel_id") or ""
+            row["epg_channel_id"] = mapped
+        elif "_epg_own" in row:
+            # Kept no more (back to the automatic, Nerd off): its own again.
+            row["epg_channel_id"] = row.pop("_epg_own")
     return rows
 
 

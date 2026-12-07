@@ -3742,6 +3742,7 @@
   "gm_keep_all": "Manter todos",
   "gm_kept": "Canais do guia guardados: {n}",
   "gm_failed": "Não foi possível associar os canais ao guia.",
+  "gm_back_auto": "Canal do guia: voltar ao automático",
   "sd_hint": "Um serviço de guia pago (schedulesdirect.org) para a América do Norte e mais, com uma conta tua; as suas listas de canais escolhem-se no site. Ativa-o para uma fonte na página dessa fonte, separador Guia. Só se guardam o nome de utilizador e um hash da palavra-passe, e o serviço só é consultado para uma fonte onde está ativo.",
   "sd_sign_out": "Terminar sessão",
   "sd_signed_in_as": "Sessão iniciada como {user}.",
