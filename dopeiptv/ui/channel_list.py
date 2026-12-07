@@ -25,7 +25,7 @@ from .a11y import keyboard_ring
 from .theme import P, corner_radius, on_accent
 from .widgets import plain_text
 from .category_flags import category_flag, flag_icon
-from .media_cards import Pictures, shared_pictures, then_text
+from .media_cards import Pictures, fav_mark_width, flat, paint_fav_mark, shared_pictures, then_text
 from .tv_place import (
     DENSITIES as TV_DENSITIES, TvRow, guide_now, guide_now_next, heading_of, name_need, paint_tv_row,
     tv_row_height,
@@ -1326,8 +1326,8 @@ class ChannelDelegate(QStyledItemDelegate):
         painter.restore()
         return w + 8
 
-    #: A favourite's star where its folder gives it no colour of its own.
-    FAV_GOLD = "#FFD700"
+    #: The dark disc behind a favourite's mark on a poster's corner.
+    BADGE_DISC = QColor(0, 0, 0, 130)
 
     def _fav_look(self, it, kind: str):
         """The favourite's mark for *it* (mw_fav_folders' ``favorite_look``:
@@ -1340,56 +1340,54 @@ class ChannelDelegate(QStyledItemDelegate):
             return Look()
         return None
 
-    def _paint_fav_mark(self, painter, box: QRect, look, pt: int) -> None:
-        """A favourite's mark at the right end of *box*: its folder's icon
-        in the folder's colour, else the star - in that colour, else gold."""
-        from . import fav_icons
-        hexv = fav_icons.accent_hex(look) if look is not None else ""
-        ink = QColor(hexv or self.FAV_GOLD)
-        if look is not None and look.icon:
-            side = min(box.height(), 16)
-            r = QRectF(box.right() + 1 - side, box.top() + (box.height() - side) / 2,
-                       side, side)
-            painter.save()
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            fav_icons.paint_icon(painter, r, look, ink)
-            painter.restore()
-            return
-        painter.setPen(ink)
+    def _row_ground(self, tint_bg: str, state) -> str:
+        """The colour a row's marks are painted on (#rrggbb): the selection's,
+        a hover's veil over the row's own colour or the theme's hover, the
+        row's own colour, else the page."""
+        if state & QStyle.StateFlag.State_Selected:
+            return P["sel"]
+        if state & QStyle.StateFlag.State_MouseOver:
+            return flat(self._hover_overlay(tint_bg), tint_bg) if tint_bg else P["hover"]
+        return tint_bg or P["bg"]
+
+    def _paint_fav_mark(self, painter, box: QRect, look, pt: int, ground: str = "") -> None:
+        """A favourite's mark at the right end of *box*, as the cards and the
+        TV rows paint it (media_cards.paint_fav_mark): its folder's icon in
+        the folder's colour, else the star - in that colour, else the warm
+        one - made to read on *ground*, the row's colour."""
         f = QFont()
         f.setPointSize(pt)
+        fm = QFontMetrics(f)
+        w = min(box.width(), fav_mark_width(fm, look))
+        painter.save()
         painter.setFont(f)
-        painter.drawText(box, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, "★")
+        paint_fav_mark(painter, QRect(box.right() + 1 - w, box.y(), w, box.height()),
+                       look, fm, ground)
+        painter.restore()
 
     def _paint_fav_star(self, painter, anchor: QRect, size: int, look=None) -> None:
         """The favourite's mark in the bottom-right corner of *anchor* - its
-        folder's icon in the folder's colour, else the star (gold where the
-        folder has no colour) - on channel tiles and movie/series posters.
-        Bottom-right so it clears the watched (top-right) and Watch Later
-        (top-left) badges. A dark disc behind it keeps it readable on
-        light posters."""
-        from . import fav_icons
+        folder's icon in the folder's colour, else the star (the warm one
+        where the folder has no colour; media_cards.paint_fav_mark) - on
+        channel tiles and movie/series posters. Bottom-right so it clears
+        the watched (top-right) and Watch Later (top-left) badges. A dark
+        disc behind it keeps it readable on light posters: the mark made to
+        read on the disc over a white poster, the lightest it gets, and
+        lighter still - so on any darker one too."""
         pad = 3
         x = anchor.right() - size - pad
         y = anchor.bottom() - size - pad
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 130))
+        painter.setBrush(self.BADGE_DISC)
         painter.drawEllipse(x, y, size, size)
-        hexv = fav_icons.accent_hex(look) if look is not None else ""
-        ink = QColor(hexv or self.FAV_GOLD)
-        if look is not None and look.icon:
-            side = size * 0.6
-            fav_icons.paint_icon(painter, QRectF(x + (size - side) / 2, y + (size - side) / 2,
-                                                 side, side), look, ink)
-        else:
-            painter.setPen(ink)
-            f = QFont()
-            f.setPointSize(max(9, int(size * 0.62)))
-            painter.setFont(f)
-            painter.drawText(QRect(x, y, size, size),
-                             Qt.AlignmentFlag.AlignCenter, "★")
+        f = QFont()
+        f.setPointSize(max(9, int(size * 0.62)))
+        painter.setFont(f)
+        white = QColor(Qt.GlobalColor.white).name()
+        paint_fav_mark(painter, QRect(x, y, size, size), look, QFontMetrics(f),
+                       flat(self.BADGE_DISC, white), side=size * 0.6, toward=white)
         painter.restore()
 
     def _is_current(self, it, kind: str, key, in_group) -> bool:
@@ -1622,6 +1620,7 @@ class ChannelDelegate(QStyledItemDelegate):
         num_w = 0
         fav_look = self._fav_look(it, kind)
         is_fav = fav_look is not None
+        ground = self._row_ground(tint_bg, option.state)
         # A live channel row shown in History counts as live for the number +
         # catch-up marker (History has no channel number, so the marker still
         # draws on its own).
@@ -1662,13 +1661,13 @@ class ChannelDelegate(QStyledItemDelegate):
             if is_fav:
                 star_rect = QRect(
                     num_rect.left() - 16, rect.top(), 16, rect.height())
-                self._paint_fav_mark(painter, star_rect, fav_look, 12)
+                self._paint_fav_mark(painter, star_rect, fav_look, 12, ground)
         elif is_fav:
             num_w = 22
             num_rect = QRect(
                 rect.right() - 12 - num_w, rect.top(),
                 num_w, rect.height())
-            self._paint_fav_mark(painter, num_rect, fav_look, 12)
+            self._paint_fav_mark(painter, num_rect, fav_look, 12, ground)
 
         # A web stream that is live (YouTube Live, Twitch): a LIVE pill
         # where a channel has its number.

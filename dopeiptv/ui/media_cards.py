@@ -357,17 +357,39 @@ def fav_mark_width(fm: QFontMetrics, look: Any = None) -> int:
     return w
 
 
-def paint_fav_mark(p: QPainter, box: QRect, look: Any, fm: QFontMetrics) -> None:
+def flat(top: QColor, under: str) -> str:
+    """*top* laid over *under* (#rrggbb) as the one solid colour it makes - a
+    hover's veil over a row's own colour, the badge's dark disc."""
+    a = top.alphaF()
+    u = QColor(under)
+    return QColor(round(top.red() * a + u.red() * (1 - a)),
+                  round(top.green() * a + u.green() * (1 - a)),
+                  round(top.blue() * a + u.blue() * (1 - a))).name()
+
+
+def fav_mark_ink(look: Any, ground: str = "", toward: str = "") -> QColor:
+    """A favourite's mark's ink on *ground* (#rrggbb, what it is painted on;
+    the page unless given): its folder's colour, else the warm one - moved
+    toward *toward* (the theme's text colour unless given) until it reads at
+    fav_icons.STAR_CONTRAST:1, as ★ Favorites' star does
+    (fav_icons.readable): gold or mint on a light theme still reads."""
+    hexv = (fav_icons.accent_hex(look) if look is not None else "") or colour("warn").name()
+    return QColor(fav_icons.readable(hexv, ground or P["bg"], toward))
+
+
+def paint_fav_mark(p: QPainter, box: QRect, look: Any, fm: QFontMetrics, ground: str = "",
+                   side: float = 0.0, toward: str = "") -> None:
     """A favourite's mark in the middle of *box*, in the painter's font
-    (*fm* its metrics): its folder's icon in the folder's colour where
-    *look* has one, else the star - in the folder's colour, else the warm
-    one. The cards' and the TV rows' alike."""
-    hexv = fav_icons.accent_hex(look) if look is not None else ""
-    ink = QColor(hexv) if hexv else colour("warn")
+    (*fm* its metrics): its folder's icon where *look* has one - *side*
+    across, else ``fav_icon_side`` -, else the star; in the folder's colour,
+    else the warm one, made to read on *ground* (``fav_mark_ink``). The
+    cards', the TV rows' and the channel list's alike."""
+    ink = fav_mark_ink(look, ground, toward)
     if look is not None and getattr(look, "icon", ""):
-        side = fav_icon_side(fm)
-        r = QRectF(box.x() + (box.width() - side) / 2, box.y() + (box.height() - side) / 2,
-                   side, side)
+        side = side or fav_icon_side(fm)
+        # Whole pixels: a box centred on x + 0.5 drew its strokes soft.
+        r = QRectF(round(box.x() + (box.width() - side) / 2),
+                   round(box.y() + (box.height() - side) / 2), side, side)
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         fav_icons.paint_icon(p, r, look, ink)
@@ -388,11 +410,12 @@ def _mark_w(fm: QFontMetrics, mark: Any) -> int:
 
 
 def paint_marks(p: QPainter, marks: Sequence[Any], x: int, line: QRect, fm: QFontMetrics,
-                rtl: bool) -> None:
+                rtl: bool, ground: str = "") -> None:
     """*marks* in the title's *line*, beginning at *x* (going left in a
-    right-to-left line): a favourite's as the TV rows draw it
-    (``paint_fav_mark``: its folder's icon and colour, else the warm star),
-    the clock drawn in the warm ink."""
+    right-to-left line), painted on *ground* (#rrggbb; the page unless
+    given): a favourite's as the TV rows draw it (``paint_fav_mark``: its
+    folder's icon and colour, else the warm star, made to read there), the
+    clock drawn in the warm ink."""
     ink = colour("warn")
     for m in marks:
         if not _is_mark(m):
@@ -403,7 +426,7 @@ def paint_marks(p: QPainter, marks: Sequence[Any], x: int, line: QRect, fm: QFon
         p.save()
         look = fav_look_of(m)
         if look is not None:
-            paint_fav_mark(p, box, look, fm)
+            paint_fav_mark(p, box, look, fm, ground)
         else:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             d = float(w)
@@ -440,16 +463,16 @@ def marks_words(marks: Sequence[Any]) -> list[str]:
 
 
 def _title_with_marks(p: QPainter, r: QRect, title: str, marks: Sequence[Any],
-                      fm: QFontMetrics, align: int, rtl: bool) -> str:
-    """A card's title cut to leave room for its marks, the marks after it;
-    the words drawn."""
+                      fm: QFontMetrics, align: int, rtl: bool, ground: str = "") -> str:
+    """A card's title cut to leave room for its marks, the marks after it
+    (made to read on *ground*, what they are painted on); the words drawn."""
     room = max(10, r.width() - marks_width(fm, marks))
     text = fm.elidedText(title, Qt.TextElideMode.ElideRight, room)
     p.drawText(r, align, text)
     if marks:
         used = fm.horizontalAdvance(text)
         x = r.right() + 1 - used if rtl else r.x() + used
-        paint_marks(p, marks, x, r, fm, rtl)
+        paint_marks(p, marks, x, r, fm, rtl, ground)
     return text
 
 
@@ -1499,9 +1522,12 @@ class CardDelegate(CutTitles, QStyledItemDelegate):
         th, lh = v.text_heights()
         parts = card_parts(box, m, th, lh)
         tile_r = corner_radius(12)
+        ground = P["bg"]
         if selected or hover:
+            tile = surface(2.0 if selected else 1.4)
+            ground = tile.name()
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(surface(2.0 if selected else 1.4))
+            p.setBrush(tile)
             p.drawRoundedRect(QRectF(box), tile_r, tile_r)
         pic = parts["picture"]
         radius = corner_radius(10)
@@ -1529,7 +1555,7 @@ class CardDelegate(CutTitles, QStyledItemDelegate):
         p.setFont(tf)
         p.setPen(colour("text"))
         self._shown = _title_with_marks(p, parts["title"], card.title, card.marks,
-                                        QFontMetrics(tf), int(align), rtl)
+                                        QFontMetrics(tf), int(align), rtl, ground)
         if card.line:
             lr = parts["line"]
             p.setFont(lf)
@@ -1539,7 +1565,8 @@ class CardDelegate(CutTitles, QStyledItemDelegate):
 
     def _paint_row(self, p, rect, row, card, rtl, playing, hover, selected) -> None:
         v = self._view
-        paint_row_surface(p, rect, row, v.model_.rowCount(), rtl, playing, hover, selected)
+        ground = paint_row_surface(p, rect, row, v.model_.rowCount(), rtl, playing, hover,
+                                   selected)
         pills = card_pills(card, playing)
         parts = list_parts(rect, v.list_picture, pills_width(pills) if pills else 0, rtl,
                            v.list_scale)
@@ -1560,7 +1587,7 @@ class CardDelegate(CutTitles, QStyledItemDelegate):
         p.setFont(tf)
         p.setPen(colour("text"))
         self._shown = _title_with_marks(p, QRect(text.x(), y, text.width(), tfm.height()),
-                                        card.title, card.marks, tfm, int(align), rtl)
+                                        card.title, card.marks, tfm, int(align), rtl, ground)
         y += tfm.height()
         if card.line:
             y += TEXT_GAP
@@ -1576,11 +1603,12 @@ class CardDelegate(CutTitles, QStyledItemDelegate):
 
 
 def paint_row_surface(p: QPainter, rect: QRect, row: int, count: int, rtl: bool,
-                      playing: bool, hover: bool, selected: bool) -> None:
+                      playing: bool, hover: bool, selected: bool) -> str:
     """A list's rows as one surface: rounded at its first row's top and its
     last row's foot, a hairline between rows (not over the first), hover and
     the chosen row a shade more, the one playing the accent's wash with its
-    bar at the start of the line."""
+    bar at the start of the line. The row's colour (#rrggbb), for what is
+    painted on it."""
     radius = corner_radius(12)
     top = row == 0
     bottom = row == count - 1
@@ -1618,6 +1646,7 @@ def paint_row_surface(p: QPainter, rect: QRect, row: int, count: int, rtl: bool,
         p.setBrush(colour("accent"))
         p.drawRoundedRect(bar, 1.5, 1.5)
     p.restore()
+    return fill.name()
 
 
 class CardView(_PaintedView):

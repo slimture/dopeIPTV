@@ -2,10 +2,12 @@
 ``item_marks``, ``paint_marks``, ``marks_width``, ``card_a11y``) is its
 folder's look as the TV rows have it (mw_fav_folders' ``favorite_look``):
 the folder's icon in its colour, a colour alone tinting the star, the plain
-warm star for a favourite in no folder of its own, of a folder locked while
-the lock is shut or of another source - its title cut to leave room for
-it, mirrored right to left, said to a screen reader; and in the real window
-the Movies and Series places' cards carry it."""
+warm star for a favourite in no folder of its own, of a folder locked (in
+any store) while the lock is shut or of another source - its title cut to
+leave room for it, mirrored right to left, said to a screen reader, its ink
+made to read at 3:1 on what each painter paints under it in every theme
+(the cards, the TV rows, the channel list's rows and badges: one painter);
+and in the real window the Movies and Series places' cards carry it."""
 
 from __future__ import annotations
 
@@ -157,10 +159,13 @@ def test_the_title_is_cut_to_leave_room_for_an_icon_mark(app):
         img, shown, fm = _title_image(marks, title=long_title, width=260)
         assert shown != long_title, "cut"
         assert fm.horizontalAdvance(shown) + mc.marks_width(fm, marks) <= 260
-    # The TV rows measure by the same rule.
+    # The TV rows measure by the same rule: the star's place as wide as the
+    # icon needs, where the star itself is narrower.
     from dopeiptv.ui import tv_place
-    mfm = QFontMetrics(tv_place._font(tv_place.SMALL_PX, tv_place.BOLD))
-    assert tv_place._mark_w(mfm, tv_place.STAR, look) == mc.fav_mark_width(mfm, look)
+    assert tv_place._mark_w(narrow, tv_place.STAR, look) == 16
+    assert tv_place._mark_w(narrow, tv_place.STAR, Look("", "blue")) == 5
+    assert tv_place._mark_w(narrow, tv_place.STAR) == 5
+    assert tv_place._mark_w(narrow, tv_place.ARCHIVE, look) == 5
 
 
 def test_a_card_in_a_view_paints_its_marks_look(app):
@@ -188,6 +193,230 @@ def test_a_screen_reader_hears_the_marks(app):
     plain = mc.card_a11y(mc.Card(key="b", title="Dune", marks=(mc.MARK_FAV,)))
     assert plain == f"Dune, {tr('sp_favorite')}"
     assert mc.card_a11y(mc.Card(key="c", title="Dune")) == "Dune"
+
+
+def test_an_icon_mark_sits_on_whole_pixels(app):
+    """A box centred on half a pixel drew the icon's strokes soft: its
+    corner is rounded to a whole pixel."""
+    got = []
+    real = fav_icons.paint_icon
+    fav_icons.paint_icon = lambda p, r, look, ink: got.append(r) or True
+    try:
+        img = QImage(40, 40, QImage.Format.Format_ARGB32)
+        p = QPainter(img)
+        fm = QFontMetrics(mc.px_font(mc.TITLE_PX, mc.BOLD))
+        side = mc.fav_icon_side(fm)
+        mc.paint_fav_mark(p, QRect(0, 0, side + 1, side + 3), Look("sport", "blue"), fm)
+        p.end()
+    finally:
+        fav_icons.paint_icon = real
+    assert got and got[0].x() == int(got[0].x()) and got[0].y() == int(got[0].y()), got
+
+
+# -- readable on every theme -----------------------------------------------------------
+
+def _grounds(th, tv_place) -> set[str]:
+    """What a favourite's mark is painted on in this theme: the page, a
+    card's hover and selection, a row's surface, hover, selection and the
+    one playing - and a row in a colour of its own, any accent's."""
+    return {th.P["bg"], th.P["sel"], th.P["hover"], mc.playing_fill().name(),
+            *(mc.surface(level).name() for level in (1.0, 1.4, 2.0, tv_place.SELECTED_LEVEL)),
+            *(entry[1] for entry in th.ACCENTS.values())}
+
+
+def test_the_mark_reads_on_every_theme_and_accent(app):
+    """The mark's ink - its folder's colour, else the warm one - reads at
+    STAR_CONTRAST:1 on whatever it is painted on, in every theme with every
+    accent: gold or mint on a light theme moved toward the text until it
+    does, as ★ Favorites' star is. On a poster's dark disc it is made to
+    read on the disc over a white poster and lighter than that, so on any
+    poster."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QColor
+    from dopeiptv.ui import theme as th
+    from dopeiptv.ui import tv_place
+    from dopeiptv.ui.channel_list import ChannelDelegate
+    white = QColor(Qt.GlobalColor.white).name()
+    black = QColor(Qt.GlobalColor.black).name()
+    disc_light = mc.flat(ChannelDelegate.BADGE_DISC, white)
+    disc_dark = mc.flat(ChannelDelegate.BADGE_DISC, black)
+    looks = [None, Look(), *(Look("", name) for name in th.ACCENTS),
+             *(Look("sport", name) for name in th.ACCENTS)]
+    need = fav_icons.STAR_CONTRAST
+    try:
+        for theme_name in th.THEMES:
+            for accent in th.ACCENTS:
+                th.apply_theme(theme=theme_name, accent=accent)
+                for ground in _grounds(th, tv_place):
+                    for look in looks:
+                        ink = mc.fav_mark_ink(look, ground).name()
+                        assert th.contrast(ink, ground) >= need, (
+                            theme_name, accent, look, ground, ink)
+            for look in looks:
+                ink = mc.fav_mark_ink(look, disc_light, white).name()
+                assert th.contrast(ink, disc_light) >= need, (theme_name, look, ink)
+                assert th.contrast(ink, disc_dark) >= need, (theme_name, look, ink)
+                assert th._luminance(ink) > th._luminance(disc_light), (theme_name, look, ink)
+    finally:
+        th.apply_theme(theme="graphite")
+
+
+def test_the_mark_is_judged_on_the_surface_under_it(app, monkeypatch):
+    """Each painter hands the mark the colour it painted under it: a TV
+    row's surface, hover, selection, the one playing or its own colour
+    (veiled on hover); a card's page, hover or selection tile; a list row's
+    surface; the channel list's row likewise."""
+    from PyQt6.QtCore import QModelIndex
+    from PyQt6.QtGui import QColor
+    from PyQt6.QtWidgets import QStyle
+    from dopeiptv.ui import theme as th
+    from dopeiptv.ui import tv_place
+    from dopeiptv.ui.channel_list import ChannelDelegate
+    seen: list[str] = []
+
+    def record(p, box, look, fm, ground="", *a, **k):
+        seen.append(ground)
+    monkeypatch.setattr(tv_place, "paint_fav_mark", record)
+    monkeypatch.setattr(mc, "paint_fav_mark", record)
+    look = Look("sport", "gold")
+    tint = th.ACCENTS["teal"][1]
+    rows = [({}, {}, mc.surface(1.0).name()),
+            ({}, {"hover": True}, mc.surface(2.0).name()),
+            ({}, {"selected": True}, mc.surface(tv_place.SELECTED_LEVEL).name()),
+            ({"playing": True}, {}, mc.playing_fill().name()),
+            ({"tint_bg": tint}, {}, QColor(tint).name()),
+            ({"tint_bg": tint}, {"hover": True}, mc.flat(tv_place._veil(tint), tint))]
+    for fields, state, want in rows:
+        seen.clear()
+        img = QImage(900, 56, QImage.Format.Format_ARGB32)
+        p = QPainter(img)
+        row = tv_place.TvRow(name="Kanal Ett", number="1", favourite=True, fav_look=look,
+                             **fields)
+        tv_place.paint_tv_row(p, QRect(0, 0, 900, 56), 1, 3, row, "compact", False, **state)
+        p.end()
+        assert seen == [want], (fields, state, seen, want)
+    # The cards: the page under a poster's title, the tile once it is chosen;
+    # a list's row its surface.
+    for layout, plain, chosen in (("poster", th.P["bg"], mc.surface(2.0).name()),
+                                  ("list", mc.surface(1.0).name(), mc.colour("sel").name())):
+        view = mc.CardView(None, layout)
+        view.set_items([mc.Card(key="a", title="Dune", marks=(look,))])
+        view.resize(520, 420)
+        view.move(700, 600)                     # not under the pointer: no hover
+        view.show()
+        for _ in range(3):
+            app.processEvents()
+        seen.clear()
+        view.viewport().repaint()
+        assert [QColor(g).name() for g in seen] == [QColor(plain).name()], (layout, seen, plain)
+        view.setCurrentIndex(view.model_.index(0, 0))
+        view.selectionModel().select(view.model_.index(0, 0),
+                                     view.selectionModel().SelectionFlag.ClearAndSelect)
+        seen.clear()
+        view.viewport().repaint()
+        assert [QColor(g).name() for g in seen] == [QColor(chosen).name()], (layout, seen, chosen)
+        view.setCurrentIndex(QModelIndex())
+        view.close()
+    # The channel list's rows: a film's row painted, plain and chosen.
+    from types import SimpleNamespace
+    from PyQt6.QtWidgets import QStyleOptionViewItem, QWidget
+    from dopeiptv.ui import channel_list
+    from dopeiptv.ui.channel_list import ChannelListModel
+
+    class _Settings(dict):
+        def value(self, key, default=None):
+            return self.get(key, default)
+
+    monkeypatch.setattr(channel_list, "paint_fav_mark", record)
+    host = QWidget()
+    host.settings = _Settings()
+    host._playing_key = host._playing_group = None
+    host.item_tint = lambda *a: (None, tint)
+    host.channel_display_name = lambda it: it["name"]
+    host.channel_stream_info = lambda *a: ""
+    host.cover = SimpleNamespace(cover_url=lambda *a: "", should_fetch=lambda *a: False)
+    host.watched_source = lambda *a: None
+    host.is_item_on_watchlist = lambda *a: False
+    host.is_favorite_item = lambda *a: True
+    host.favorite_look = lambda *a: look
+    host._timeshift_days = lambda *a: 0
+    host.xmltv = SimpleNamespace(now_for=lambda *a: None)
+    delegate = ChannelDelegate(host, "medium")
+    model = ChannelListModel()
+    model.set_items([{"name": "Dune", "stream_id": 1}], "vod")
+    for state, want in ((QStyle.StateFlag.State_None, tint),
+                        (QStyle.StateFlag.State_Selected, th.P["sel"])):
+        option = QStyleOptionViewItem()
+        option.rect = QRect(0, 0, 600, delegate.row_h)
+        option.state = state
+        img = QImage(option.rect.size(), QImage.Format.Format_ARGB32)
+        p = QPainter(img)
+        seen.clear()
+        delegate.paint(p, option, model.index(0, 0))
+        p.end()
+        assert [QColor(g).name() for g in seen] == [QColor(want).name()], (state, seen, want)
+    host.close()
+    sel, hover = QStyle.StateFlag.State_Selected, QStyle.StateFlag.State_MouseOver
+    none = QStyle.StateFlag.State_None
+    assert ChannelDelegate._row_ground(ChannelDelegate, "", none) == th.P["bg"]
+    assert ChannelDelegate._row_ground(ChannelDelegate, tint, none) == tint
+    assert ChannelDelegate._row_ground(ChannelDelegate, tint, sel) == th.P["sel"]
+    assert ChannelDelegate._row_ground(ChannelDelegate, "", hover) == th.P["hover"]
+    assert ChannelDelegate._row_ground(ChannelDelegate, tint, hover) == mc.flat(
+        ChannelDelegate._hover_overlay(tint), tint)
+
+
+def test_every_painter_paints_the_readable_ink(app):
+    """The cards, the TV rows and the channel list's rows and poster badges
+    all paint the mark in that ink - gold on a light theme moved, never the
+    raw gold that all but vanished on it."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QColor
+    from dopeiptv.ui import theme as th
+    from dopeiptv.ui import tv_place
+    from dopeiptv.ui.channel_list import ChannelDelegate
+    gold_look = Look("", "gold")
+    try:
+        th.apply_theme(theme="light")
+        raw = fav_icons.accent_hex(gold_look)
+        assert th.contrast(raw, th.P["bg"]) < fav_icons.STAR_CONTRAST, "a case that needs it"
+
+        def check(img, ground, what):
+            ink = mc.fav_mark_ink(gold_look, ground).name()
+            assert not _near(QColor(ink), raw), "the ink was moved"
+            assert _count(img, ink) > 4, (what, ink)
+            assert _count(img, raw) == 0, (what, "the raw gold")
+
+        # A card's title line, on the page.
+        img, _shown, _fm = _title_image((gold_look,))
+        check(img, th.P["bg"], "card")
+        # A TV row, on the rows' surface.
+        img = QImage(900, 56, QImage.Format.Format_ARGB32)
+        img.fill(QColor(th.P["bg"]))
+        p = QPainter(img)
+        row = tv_place.TvRow(name="Kanal Ett", number="1", favourite=True, fav_look=gold_look)
+        tv_place.paint_tv_row(p, QRect(0, 0, 900, 56), 1, 3, row, "compact", False)
+        p.end()
+        check(img, mc.surface(1.0).name(), "TV row")
+        # The channel list's row, selected.
+        img = QImage(40, 30, QImage.Format.Format_ARGB32)
+        img.fill(QColor(th.P["sel"]))
+        p = QPainter(img)
+        ChannelDelegate._paint_fav_mark(None, p, QRect(0, 0, 30, 30), gold_look, 14, th.P["sel"])
+        p.end()
+        check(img, th.P["sel"], "list row")
+        # A poster's badge, on a white poster.
+        img = QImage(48, 48, QImage.Format.Format_ARGB32)
+        img.fill(QColor(Qt.GlobalColor.white))
+        p = QPainter(img)
+        ChannelDelegate._paint_fav_star(ChannelDelegate, p, QRect(0, 0, 48, 48), 28, gold_look)
+        p.end()
+        white = QColor(Qt.GlobalColor.white).name()
+        ink = mc.fav_mark_ink(gold_look, mc.flat(ChannelDelegate.BADGE_DISC, white), white).name()
+        assert _count(img, ink) > 4, ("badge", ink)
+        assert _count(img, raw) == 0, ("badge", "the raw gold")
+    finally:
+        th.apply_theme(theme="graphite")
 
 
 # -- in the real window ----------------------------------------------------------------
@@ -285,13 +514,52 @@ assert item_marks(w, films[0], "vod") == (Look("film", "red"),)
 w._xs_is_favorite = lambda it: True
 assert item_marks(w, dict(films[0], _xs="pb"), "vod") == (MARK_FAV,)
 
-# A folder's look changed: the cards drawn again, not only where a window lay.
+# A folder locked in any store is locked everywhere, as Home reads it: one
+# locked in the channels' store alone hides its look on a film's and a
+# series' card, and Favorites first over Movies and Series leaves its titles
+# out - as it does a folder locked in their own store (Kino, Serier).
+series2 = {"series_id": 78, "name": "Hemlig serie", "category_id": "20"}
+w.movie_favs.add("Hemligt", dict(films[3]))
+w.movie_favs.set_group_look("Hemligt", icon="film", accent="red")
+w.series_favs.add("Hemligt", dict(series2))
+w.series_favs.set_group_look("Hemligt", icon="⚽", accent="blue")
+w.favs.ensure_group("Hemligt")
+w.favs.set_group_locked("Hemligt", True)
+assert not w.movie_favs.is_locked("Hemligt") and not w.series_favs.is_locked("Hemligt")
+w.parental.session_unlocked = True
+assert item_marks(w, films[3], "vod") == (Look("film", "red"),)
+assert item_marks(w, series2, "series") == (Look("⚽", "blue"),)
+open_films = {c.key for c in w._pf_fav_cards()}
+open_series = {c.key for c in w._place_series_fav_cards()}
+assert {"300", "303"} <= open_films, open_films
+assert {"77", "78"} <= {k.split(":")[-1] for k in open_series}, open_series
+w.parental.session_unlocked = False
+assert item_marks(w, films[3], "vod") == (MARK_FAV,)
+assert item_marks(w, series2, "series") == (MARK_FAV,)
+shut_films = {c.key for c in w._pf_fav_cards()}
+shut_series = {k.split(":")[-1] for k in (c.key for c in w._place_series_fav_cards())}
+assert "303" not in shut_films and "300" not in shut_films, shut_films
+assert "301" in shut_films, shut_films                 # an open folder's still there
+assert "78" not in shut_series and "77" not in shut_series, shut_series
+w.parental.session_unlocked = True
+
+# A folder's look changed: the cards drawn again, not only where a window lay -
+# the Movies place's, the Series place's and the channel list's.
 asked = []
 port = view.viewport()
 real = port.update
 port.update = lambda *a: asked.append(1) or real(*a)
 w._fav_after_change()
 assert asked, "the Movies place's cards drawn again"
+assert w._show_place("series") is True
+settle(lambda: w._place_series is not None, what="the Series place")
+drawn = {"list": [], "series": []}
+ports = {"list": w.listw.viewport(), "series": w._place_series.grid.viewport()}
+for name, vp in ports.items():
+    vp.update = (lambda name, real: lambda *a: drawn[name].append(1) or real(*a))(name, vp.update)
+w._fav_after_change()
+assert drawn["list"], "the channel list drawn again"
+assert drawn["series"], "the Series place's cards drawn again"
 print("FAV_CARD_MARKS_OK", flush=True)
 os._exit(0)
 """

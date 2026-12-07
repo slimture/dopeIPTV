@@ -155,7 +155,8 @@ class _FavFoldersMixin:
         look of its first folder (in the person's order) that has an icon -
         else of its first folder, for its colour -, a plain one for a
         favourite in no folder of its own, None for a title that is no
-        favourite. A folder locked while the lock is shut never shows."""
+        favourite. A folder locked while the lock is shut never shows - one
+        locked in any store is locked everywhere (``_fav_locks``)."""
         if not item or not self.is_favorite_item(item, kind):
             return None
         if item.get("_xs"):
@@ -171,7 +172,7 @@ class _FavFoldersMixin:
         if not names:
             return Look()
         if not getattr(self.parental, "session_unlocked", False):
-            shut = store.locked_groups()
+            shut = self._fav_locks()
             names = [n for n in names if n not in shut]
         looks = [store.group_look(n) for n in names]
         for look in looks:

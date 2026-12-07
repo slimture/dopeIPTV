@@ -604,11 +604,11 @@ class _PlaceFilmsMixin:
     def _pf_fav_cards(self) -> list[Card]:
         """The favourite films, as the lists may show them (in their
         folders' order, the favourites in no folder first; none of a folder
-        locked while it is), at most FAVS_MAX."""
+        locked while it is - in any store, ``_fav_locks``), at most FAVS_MAX."""
         store = getattr(self, "movie_favs", None)
         if store is None:
             return []
-        locked = () if self.parental.session_unlocked else tuple(self.favs.locked_groups())
+        locked = () if self.parental.session_unlocked else tuple(self._fav_locks())
         keep = self._catalog_filter("vod")
         out: list[Card] = []
         seen: set[str] = set()
