@@ -856,3 +856,17 @@ token, and no token reached a log, an address or a program's arguments.
 | Xtream | Two reads of the lineup in one request gave a 500; a stream went on after the output was turned off or its channel left the login's lineup | medium | One lineup per request; a stream ends within seconds |
 | Backup | The Xtream and metrics switches came back without server mode | small | Kept as they are here unless server mode is brought on |
 | Small | The relay's key unmasked in the log; no overall deadline on the server link; a server recording cast with a loopback address; `/metrics` unpaced | small | Each fixed |
+
+## December 2026 - small items: skip intro, the multiview window, podcasts on the phone, the podcast country, guide matches
+
+Reviewed before it went in. The phone remote's podcasts go through its signed
+requests and play only what was listed; the podcast country sends only a
+store code from the app's own list, and only with a search the person typed.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| Multiview | Where the desktop ignores a raise, View > Multiview did nothing, press after press | medium | A second press shows the grid anew, a third closes it |
+| Multiview | The "grid in front as the menu opened" reading could go stale without the menu's close | low | Timed, and cleared by another View action |
+| Guide matches | A kept match could not be undone with Nerd off | medium | "Guide channel: back to automatic" on the channel's own menu |
+| Phone podcasts | A failed read was kept as an empty list for ten minutes; a feed's version by its object id | low | Failures not kept; the version a hash of the episodes |
+| Small | A declined play answered ok to the phone; the stored matches parsed on every call | small | Each fixed |
