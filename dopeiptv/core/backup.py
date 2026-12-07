@@ -147,6 +147,9 @@ _LEFT_OUT = frozenset({
     # what this computer's desktop said - the entry itself is the system's,
     # and a backup put back elsewhere never turns it on.
     "nerd_server_autostart",
+    # Which paired device opened the tuner over the API (services/
+    # server_settings.py): the devices are left out above, so is this.
+    "nerd_server_open_by",
     # The home server this computer paired with (core/server_link.py): its
     # token is this computer's device's alone, the pin its pairing's - every
     # device pairs again after a move (decision 9) - and what it serves is

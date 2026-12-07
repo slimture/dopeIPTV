@@ -449,6 +449,9 @@ SETTINGS_DENY = frozenset({
     # Background portal said here (core/server_autostart.py) - another
     # computer's desktop never said it.
     "nerd_server_autostart",
+    # Which paired device opened this server's tuner over its API
+    # (services/server_settings.py): a device of this server's alone.
+    "nerd_server_open_by",
     # The home server this computer paired with (core/server_link.py): its
     # token and pin are this computer's device's alone.
     "home_server", "home_server_token", "home_server_sources", "home_server_record",

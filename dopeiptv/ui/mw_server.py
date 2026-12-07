@@ -26,7 +26,10 @@ A tuner kept open to every device of this computer's networks from before
 server runs: a decision card whose "Close it" lets in only the devices that
 used it so this run (home_server.closed_mode - nobody when none did, and a
 message says what a device needs then); dismissed, it stays as it is and is
-not said again (K_OPEN_TOLD).
+not said again (K_OPEN_TOLD). A paired admin device that opens it so over
+the API (services/server_settings.py) is named on that card (K_OPEN_BY), one
+that lets more devices in by their address in a message; the card closes
+when the tuner is narrowed again (``_server_open_changed``).
 
 Its port in use: whose it is - dopeIPTV's own server (a ``--server`` from a
 terminal or at login, another window) or another program - asked off the
@@ -276,12 +279,50 @@ class _ServerMixin:
         if not isinstance(hub, NoticeHub):
             return
         self._open_card_up = True
-        log.info("server: the tuner is open to every device of this computer's networks "
-                 "without its token, as before 1.6.9 - said once")
-        hub.post(tr("srv_open_carried"), title=tr("srv_open_carried_title"), level="warning",
+        by = str(self.settings.value(hs.K_OPEN_BY, "") or "").strip()
+        if by:
+            log.info("server: the tuner is open to every device of this computer's networks "
+                     "without its token - a paired admin device opened it; said once")
+            words = tr("srv_open_by", device=by)
+        else:
+            log.info("server: the tuner is open to every device of this computer's networks "
+                     "without its token, as before 1.6.9 - said once")
+            words = tr("srv_open_carried")
+        hub.post(words, title=tr("srv_open_carried_title"), level="warning",
                  action=self._server_close_open, action_label=tr("srv_open_close"),
                  decide=True, key=self._OPEN_CARD)
         hub.changed.connect(self._server_open_card_changed)
+
+    def _server_open_changed(self) -> None:
+        """(the window's thread, once a paired admin changed who may use the
+        tuner without its token over the API - services/server_settings.py)
+        Opened to every device: the card says so, naming the device; more
+        devices let in: a message names them and the device; narrowed: a
+        card that shows closes, unanswered - nothing to decide any more."""
+        from ..services import home_server as hs
+        from .notices import NoticeHub, hub_of
+        if self._home is None:
+            return
+        mode = hs.open_mode_of(self.settings)
+        if mode != hs.OPEN_HOME and self.__dict__.get("_open_card_up"):
+            hub = hub_of(self)
+            try:
+                hub.changed.disconnect(self._server_open_card_changed)
+            except (TypeError, RuntimeError):
+                pass
+            self._open_card_up = False
+            hub.dismiss_key(self._OPEN_CARD)
+        by = str(self.settings.value(hs.K_OPEN_BY, "") or "").strip()
+        if mode == hs.OPEN_HOME:
+            self._server_tell_open()
+        elif mode == hs.OPEN_DEVICES and by:
+            hub = hub_of(self)
+            if isinstance(hub, NoticeHub):
+                hosts = ", ".join(hs.parse_open_hosts(
+                    self.settings.value(hs.K_OPEN_HOSTS, "") or "")[0])
+                hub.post(tr("srv_open_by_devices", device=by, hosts=hosts), level="warning",
+                         action=lambda: self.open_settings(at_page="nerd_serve"),
+                         action_label=tr("settings_title"), key="server_open_by")
 
     def _server_open_card_changed(self) -> None:
         """The hub changed: once the card is gone - answered or dismissed -
@@ -296,6 +337,8 @@ class _ServerMixin:
             pass
         self._open_card_up = False
         from ..services import home_server as hs
+        if self.settings.value(hs.K_OPEN_BY):
+            self.settings.remove(hs.K_OPEN_BY)  # answered: no device's choice to name
         if not hs.open_told(self.settings):
             self.settings.setValue(hs.K_OPEN_TOLD, "true")
             if hs.open_mode_of(self.settings) == hs.OPEN_HOME:
@@ -315,6 +358,8 @@ class _ServerMixin:
         if hosts:
             self.settings.setValue(hs.K_OPEN_HOSTS, hosts)
         self.settings.setValue(hs.K_OPEN_TOLD, "true")
+        if self.settings.value(hs.K_OPEN_BY):
+            self.settings.remove(hs.K_OPEN_BY)
         log.info("server: the open tuner closed - %s",
                  f"{len(hosts.split(','))} device(s) let in by their address"
                  if mode == hs.OPEN_DEVICES else "every device takes its token now")
@@ -592,14 +637,18 @@ class _ServerMixin:
             own = connections.own_count(uses, key)
             return own, [u.url for u in uses if u.url and (not u.source or u.source == key)]
         if action == "save":
-            from ..services.home_server import read_config
-            for key, value in dict(params.get("changes") or {}).items():
+            from ..services.home_server import K_OPEN, read_config
+            changes = dict(params.get("changes") or {})
+            for key, value in changes.items():
                 if value == "":
                     self.settings.remove(key)
                 else:
                     self.settings.setValue(key, value)
             self._server_sources_now()
-            return read_config(self.settings)
+            cfg = read_config(self.settings)
+            if K_OPEN in changes or "nerd_server_open_hosts" in changes:
+                QTimer.singleShot(0, self._server_open_changed)
+            return cfg
         if action == "rec_call":
             return params["fn"](self._server_rec_ctx())
         if action == "page":

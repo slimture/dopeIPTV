@@ -608,13 +608,14 @@ class _HomeServerMixin:
         status.setWordWrap(True)
         status_row = s.widget(status, search="tuners recordings disk")
         dc = page.card(tr("hs_card_devices"))
-        devices = QLabel("")
-        devices.setTextFormat(Qt.TextFormat.PlainText)
-        devices.setWordWrap(True)
-        devices_row = dc.widget(devices, search="devices paired")
 
         def paired_now() -> sl_types.Paired | None:
             return self._hs_paired()
+
+        # The admin's parts - the devices with Revoke…, the server's
+        # settings, Send the sync code… (ui/mw_home_admin.py, step 5).
+        from .mw_home_admin import AdminCards
+        admin = AdminCards(self, page, d, paired_now, dc, lambda: ask_now())
 
         def form_shown() -> bool:
             return paired_now() is None or bool(state["form"])
@@ -628,7 +629,6 @@ class _HomeServerMixin:
         c.shown_if(watch_row, lambda: (p := paired_now()) is not None and p.may("watch")
                    and not state["form"])
         s.shown_if(status_row, lambda: paired_now() is not None)
-        dc.shown_if(devices_row, lambda: (p := paired_now()) is not None and p.may("admin"))
 
         def alive() -> bool:
             return not sip.isdeleted(page) and not sip.isdeleted(status)
@@ -649,6 +649,7 @@ class _HomeServerMixin:
                     address.setText(p.address)
             for card in (c, s, dc):
                 card.refresh()
+            admin.refresh()
 
         def say(text: str, error: bool = False) -> None:
             if sip.isdeleted(pair_says):
@@ -725,8 +726,10 @@ class _HomeServerMixin:
                 state["form"] = False
                 say(tr("hs_paired_ok", name=got[1].name))
                 self._hs_sources_soon(force=True)
+                admin.now = None
                 redraw()
                 ask_now()
+                admin.ask()
                 if page.isVisible():
                     timer.start()       # asked on while it stays on screen
 
@@ -754,6 +757,7 @@ class _HomeServerMixin:
             self._hs_set(None)
             timer.stop()                # nothing more to ask
             state["form"] = False
+            admin.now = None
             redraw()
 
             def done(got: tuple[str, Any]) -> None:
@@ -810,10 +814,7 @@ class _HomeServerMixin:
                 if srcs is not None:
                     self._hs_keep_sources(srcs)
                 if devs is not None:
-                    devices.setText("\n".join(
-                        f"{x.name} · {x.kind} · {', '.join(x.scopes)}"
-                        + (" · " + tr("hs_this_computer") if x.id == p.device else "")
-                        for x in devs))
+                    admin.devices_in(devs, p)
 
             def failed(_m: str) -> None:
                 state["asking"] = False
@@ -825,6 +826,7 @@ class _HomeServerMixin:
             redraw()
             if paired_now() is not None:
                 ask_now()
+                admin.ask()             # once as shown: never under the person's edits
                 timer.start()
 
         def hidden() -> None:

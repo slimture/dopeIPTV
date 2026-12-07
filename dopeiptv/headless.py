@@ -91,6 +91,10 @@ class HeadlessHost:
         self.recorder: Any = None
         #: Its sync rounds (services/server_sync.py); None without them.
         self.syncer: Any = None
+        #: A ``--standby`` run, the throwaway demo: neither joins sync when
+        #: a paired admin asks (services/server_settings.join_refusal).
+        self.standby = False
+        self.demo = False
 
     def sources(self) -> list[dict]:
         from .core.stores import PlaylistStore
@@ -205,7 +209,10 @@ class HeadlessHost:
                 else:
                     self.settings.setValue(key, value)
             self.settings.sync()
-            return read_config(self.settings)
+            cfg = read_config(self.settings)
+        if "nerd_server_open" in changes:
+            open_note(cfg)              # a paired admin opened the tuner: said as at a start
+        return cfg
 
     def page(self) -> tuple[bytes, str]:
         from .core import server_page
@@ -553,12 +560,14 @@ def main(argv: list[str] | None = None) -> int:
         HomeServer, avoided_ports, ctl_command, look_at_port, port_taken, read_config,
     )
     host = HeadlessHost(settings)
+    host.demo = demo is not None
     from .services.home_server import K_DEVICE, open_mode
     # A server run before 1.6.9 without a window keeps its tuner as it was.
     open_mode(settings, ran_before=bool(str(settings.value(K_DEVICE, "") or "").strip()))
     cfg = read_config(settings)
     register_secrets(cfg.token)
     standby = standby_bind(argv, settings)
+    host.standby = "--standby" in argv
     if not standby:
         open_note(cfg)
     port = _arg(argv, "--port")

@@ -589,6 +589,8 @@ class ApiServer:
                 # A watch-only device hears no word of recording (the
                 # events carry the recordings' too).
                 caps = [c for c in caps if c not in ("events", *REC_CAPABILITIES)]
+            if dev.may("admin"):
+                caps += ["settings", "sync_join"]   # step 5: services/server_settings.py
             out["capabilities"] = caps
             out["device"] = _device_view(dev)
         return out
@@ -1277,11 +1279,13 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             self._send(204, None)
         else:
             # Sessions (step 4), the logos and the guide, recordings, jobs
-            # and series rules (steps 2 and 3).
-            from . import server_lineup, server_rec
+            # and series rules (steps 2 and 3), the settings and joining
+            # sync (step 5).
+            from . import server_lineup, server_rec, server_settings
             if not (server_sessions.answer(self, route, method, dev, q)
                     or server_lineup.answer(self, route, method, dev, q)
-                    or server_rec.answer(self, route, method, dev, q)):
+                    or server_rec.answer(self, route, method, dev, q)
+                    or server_settings.answer(self, route, method, dev, q)):
                 raise ApiError(404, "not_found", "no such thing")
 
 

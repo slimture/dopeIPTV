@@ -1449,6 +1449,9 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
         if mode == hs.OPEN_HOME and mode != open_was:
             # Chosen here, its warning in sight: nothing to tell again.
             out[hs.K_OPEN_TOLD] = "true"
+        if mode != open_was and settings.value(hs.K_OPEN_BY):
+            # Chosen here: no paired device's choice to name any more.
+            out[hs.K_OPEN_BY] = ""
         return out
     values.switch = on  # type: ignore[attr-defined]
     values.port = port.value  # type: ignore[attr-defined]

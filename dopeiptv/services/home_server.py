@@ -96,6 +96,11 @@ K_OPEN_HOSTS = "nerd_server_open_hosts"
 #: was dismissed, or the mode was picked in Settings. Unset for a server set
 #: up before 1.6.9 that kept it unasked.
 K_OPEN_TOLD = "nerd_server_open_told"
+#: The name of the paired admin device that last widened who may use the
+#: tuner without its token over the API (services/server_settings.py) - the
+#: window's card names it; gone once the person answers it or the tuner is
+#: narrowed. This computer's alone: never synced, never in a backup.
+K_OPEN_BY = "nerd_server_open_by"
 OPEN_OFF = "off"
 OPEN_DEVICES = "devices"
 OPEN_HOME = "home"

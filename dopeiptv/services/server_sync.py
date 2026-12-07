@@ -28,6 +28,11 @@ saved more than core/sync.STALE_DAYS ago, handed to a server that joins
 again after a restore, is not taken - a server cannot ask whether to - and
 waits until another computer of the household has synced since; a modified
 build asks nothing of dopeiptv.org at all (core/build_check.allowed).
+
+A paired admin may hand a running server the code over its API
+(services/server_settings.py, ``POST /api/v1/sync/join``): that join's round
+and the server's own never run at once in this process (``ROUND``) - a
+round due meanwhile is tried again soon, a join is told busy.
 """
 from __future__ import annotations
 
@@ -52,6 +57,10 @@ SOON_S = 5.0
 _BACKOFF = (60, 120, 300, 900, 1800)
 #: A miss that trying again soon will not mend.
 _STUCK = ("refused", "newer", "read", "big", "full", "modified", "stale", "none")
+#: One round at a time in this process: the server's own, or the join a
+#: paired admin asked for over the API (services/server_settings.py) - the
+#: other waits (a round: soon again) or is told busy (a join).
+ROUND = threading.Lock()
 
 
 def context(settings: Any, state: sync.State) -> sync.Context:
@@ -216,6 +225,10 @@ class ServerSync:
         return self._waiting if self._slot else 0
 
     def _run(self, raw: bytes, state: sync.State) -> None:
+        if not ROUND.acquire(blocking=False):
+            # A join a paired admin asked for runs: this round waits for it.
+            self._next = self._clock() + SOON_S
+            return
         try:
             _result, applied = run_round(self.settings, self.lock, state, raw, self.endpoint)
         except sync.SyncError as e:
@@ -225,6 +238,8 @@ class ServerSync:
             log.warning("sync: round failed", exc_info=True)
             self._failed(sync.SyncError("fail"))
             return
+        finally:
+            ROUND.release()
         self._fails = 0
         self._said.discard("stale")
         again = applied.skipped or applied.again
