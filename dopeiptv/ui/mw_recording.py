@@ -876,17 +876,29 @@ class _RecordingMixin(_TimeshiftMixin):
                 return RecordingManager.HOLD
             if getattr(self, "_hsw_counts", None) is not before:
                 why = self._rec_held_why(j)     # they came meanwhile: judged by them
-        quiet = bool(j.pop("_hsw_wait", False))
         if why is None:
+            j.pop("_hsw_wait", None)
+            j.pop("_hsw_idle_since", None)
             self._rec_dl_room(j)
             return RecordingManager.OPEN
+        idle_wait = getattr(self, "_hsw_idle_wait", None)
+        if callable(idle_wait) and idle_wait(j):
+            # Held only by the home server's channels nobody watches, let go
+            # within moments (a Stop's grace): it waits for them quietly - a
+            # wait not said yet is said once it ends in a real hold.
+            if not j.get("_held"):
+                j["_hsw_wait"] = True
+            return RecordingManager.HOLD
         if j.get("_yielding"):
             # One of a lower priority gives its connection first
-            # (core/rec_priority.py): nothing stopped here, nothing said.
+            # (core/rec_priority.py): nothing stopped here, nothing said - a
+            # quiet wait before it still said once it is held after all.
             return RecordingManager.HOLD
         win = self._rec_win(j, why)
         if win is not None:
+            j.pop("_hsw_wait", None)
             return win
+        quiet = bool(j.pop("_hsw_wait", False))
         if not j.get("_held") or quiet or j.pop("_win_tell", False):
             self._rec_note_held(j)
         return RecordingManager.HOLD

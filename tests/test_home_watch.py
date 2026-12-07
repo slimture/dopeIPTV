@@ -135,8 +135,9 @@ sw.open_session = _open
 sw.renew = _renew
 sw.counts = _counts
 sw.end = lambda p, sid: (calls.append(["end", sid]), True)[1]
-sw.hold_direct = lambda p, source, private=False, title="": (
-    calls.append(["hold", source, bool(private), title]), "s_" + "d" * 20)[1]
+sw.hold_direct = lambda p, source, private=False, title="", external=False: (
+    calls.append(["hold", source, bool(private), title] + (["external"] if external else [])),
+    "s_" + "d" * 20)[1]
 
 jobs = []
 w._hsw_job = lambda work, done, failed: jobs.append((work, done, failed))
@@ -551,8 +552,9 @@ r["external_no"] = w._hsw_external(FILM_URL, "Film", "movie", 9001, FILM)
 answer[0] = 1
 r["external_yes"] = w._hsw_external(FILM_URL, "Film", "movie", 9001, FILM)
 run_jobs()
-r["external"] = dict(state(), until=w._hsw_direct is not None and w._hsw_direct.until is not None)
-w._hsw_direct = None
+r["external"] = dict(state(), until=w._hsw_ext is not None and w._hsw_ext.until is not None,
+                     direct=w._hsw_direct is not None)
+w._hsw_direct = w._hsw_ext = w._hsw_ext_wait = None
 
 # Private viewing: the session asked for private, the direct hold names nothing.
 reset()
@@ -864,7 +866,9 @@ def test_a_film_is_told_as_a_direct_hold_and_asked_about_over_a_full_account(see
     assert seen["film_stopped"]["calls"] == [["end", "s_" + "d" * 20]]
     assert not seen["film_stopped"]["direct"]
     assert seen["external_no"] is False and seen["external_yes"] is True
-    assert seen["external"]["calls"] == [["hold", "p1", False, "Film"]] and seen["external"]["until"]
+    assert seen["external"]["calls"] == [["hold", "p1", False, "Film", "external"]]
+    assert seen["external"]["until"] and not seen["external"]["direct"], \
+        "an external player's hold of its own, never the player's"
 
 
 def test_a_film_in_place_of_a_channel_through_the_server_ends_it_only_to_play(seen):
@@ -1067,7 +1071,8 @@ def clean():
     run_jobs()
     drain()
     reset()
-    w._hsw_cur = w._hsw_direct = w._hsw_ext_wait = None
+    w._hsw_cur = w._hsw_direct = w._hsw_ext_wait = w._hsw_ext = None
+    w._hsw_sweep = False
     w._hsw_bypass = w._hsw_ready = w._hsw_pending = w._hsw_retried = None
     w._hsw_reach = None
     w._hsw_counts = None
@@ -1570,7 +1575,8 @@ def test_d11_a_held_reconnect_is_tried_again_or_said_in_the_end(seen_d):
 def test_d12_a_core_that_cannot_start_goes_to_the_external_player_told(seen_d):
     got = seen_d["d12"]
     assert got["launched"] == [URL4]
-    assert ["end", S[4]] in got["calls"] and ["hold", "p1", False, "C4"] in got["calls"]
+    assert ["end", S[4]] in got["calls"]
+    assert ["hold", "p1", False, "C4", "external"] in got["calls"], "the external player's own hold"
     assert got["cur"] is None
 
 
@@ -1585,7 +1591,9 @@ def test_d13_counts_asked_fresh_before_a_cast_s_question(seen_d):
 
 def test_d14_the_smaller_fixes(seen_d):
     uses = seen_d["d14_uses"]
-    assert uses["kept"] == [] and uses["free"] == ["p1"] and uses["conn_free"] == ["home"]
+    # The player's own direct hold is the player's connection: counted as
+    # the player - and with the player counted as gone, gone with it.
+    assert uses["kept"] == [] and uses["free"] == [] and uses["conn_free"] == []
     assert seen_d["d14_unknown"] is False
     [q] = seen_d["d14_unknown_said"]["choice"]
     assert q["body"] == _tr("hsw_direct_body", count=_tr("hsw_direct_not_known"))
@@ -1619,7 +1627,8 @@ def clean():
     run_jobs()
     reset()
     player._eof_seen = False
-    w._hsw_cur = w._hsw_direct = w._hsw_ext_wait = None
+    w._hsw_cur = w._hsw_direct = w._hsw_ext_wait = w._hsw_ext = None
+    w._hsw_sweep = False
     w._hsw_bypass = w._hsw_ready = w._hsw_pending = w._hsw_retried = None
     w._hsw_reach = None
     w._hsw_counts = None
@@ -2105,6 +2114,7 @@ def test_n5_without_libmpv_the_hold_is_the_external_process_s():
     class Host:
         player = None
         _hsw_ext_wait = None
+        _hsw_ext = None
         _hsw_counts = None
         _hsw_end_direct = hw._HomeWatchMixin._hsw_end_direct
         _hsw_stale = None
@@ -2112,11 +2122,15 @@ def test_n5_without_libmpv_the_hold_is_the_external_process_s():
 
         def __init__(self):
             self.ended = []
+            self.marked = 0
             self._hsw_direct = hw._Direct("s_" + "d" * 20, "p1", _time.monotonic(),
                                           key="9001", until=_time.monotonic() + 60)
 
         def _hsw_end_soon(self, sids):
             self.ended.extend(sids)
+
+        def _hsw_marked_later(self):
+            self.marked += 1
     h = Host()
     proc = object()
     hw._HomeWatchMixin._external_launched(h, proc)
@@ -2171,12 +2185,13 @@ def m_end(p, sid):
     return live.pop(sid, None) is not None
 
 
-def m_hold(p, source, private=False, title=""):
-    calls.append(["hold", title])
-    for k in [k for k, v in live.items() if v == "hold"]:
-        del live[k]                     # one per device: the older replaced
+def m_hold(p, source, private=False, title="", external=False):
+    calls.append(["hold", title] + (["external"] if external else []))
+    kind = "hold:ext" if external else "hold"
+    for k in [k for k, v in live.items() if v == kind]:
+        del live[k]                     # one per device and kind: the older replaced
     sid = nid()
-    live[sid] = "hold"
+    live[sid] = kind
     return sid
 
 
@@ -2207,7 +2222,8 @@ def clean():
     rj()
     reset()
     player._eof_seen = False
-    w._hsw_cur = w._hsw_direct = w._hsw_ext_wait = None
+    w._hsw_cur = w._hsw_direct = w._hsw_ext_wait = w._hsw_ext = None
+    w._hsw_sweep = False
     w._hsw_bypass = w._hsw_ready = w._hsw_pending = w._hsw_retried = None
     w._hsw_reach = None
     w._hsw_counts = None
@@ -2511,12 +2527,15 @@ def test_an_ask_of_the_server_waits_for_this_computer_s_ends_on_their_way(monkey
 
 # -- the fourth review's round: no arithmetic on the server's counts -----------------------
 
-_WINDOW_E = _PRE + r"""
+_SERVER = r"""
 import threading
 from dopeiptv.core.recording import RecordingManager
 w._conn_player_source = lambda: "p1"
 LIMIT = [1]
 NOT_FOUND = {3}
+IDLE = [0]                              # the server's channels nobody watches (a Stop's grace)
+OPENS_LATE = [False]                    # an open that answers too late: opened there all the same
+mine = set()                            # the sessions on channels this computer opened there
 live = {}                               # sid -> what it holds: "chN" (shared) or "hold:sid"
 seq = [0]
 gate = [None]                           # an Event the counts wait for, when set
@@ -2544,8 +2563,12 @@ def m_open(p, source, stream, private=False, replaces=""):
         raise full(stream)
     live.pop(replaces, None)
     sid = nid()
+    shared = "ch" + str(stream) in live.values()
     live[sid] = "ch" + str(stream)
-    return sw.Opened(sid, replaced=replaces, shared=True)
+    mine.add(sid)
+    if OPENS_LATE[0]:
+        raise sl.LinkError(sl.UNREACHABLE)  # its answer never came
+    return sw.Opened(sid, replaced=replaces, shared=shared)
 
 
 def m_end(p, sid):
@@ -2553,12 +2576,13 @@ def m_end(p, sid):
     return live.pop(sid, None) is not None
 
 
-def m_hold(p, source, private=False, title=""):
-    calls.append(["hold", title])
-    for k in [k for k, v in live.items() if v.startswith("hold:")]:
-        del live[k]                     # one per device: the older replaced
+def m_hold(p, source, private=False, title="", external=False):
+    calls.append(["hold", title] + (["external"] if external else []))
+    kind = "ext:" if external else "hold:"
+    for k in [k for k, v in live.items() if v.startswith(kind)]:
+        del live[k]                     # one per device and kind: the older replaced
     sid = nid()
-    live[sid] = "hold:" + sid
+    live[sid] = kind + sid
     return sid
 
 
@@ -2568,16 +2592,26 @@ def m_counts(p):
         g.wait(5.0)
     calls.append(["counts", conns()])
     # Stamped as it is answered - the window's own stamp is the ask's start.
-    return sw.Counts(time.monotonic(), (sw.SourceCount("p1", conns(), LIMIT[0], 0),))
+    return sw.Counts(time.monotonic(), (sw.SourceCount("p1", conns(), LIMIT[0], IDLE[0]),))
 
 
 def m_renew(p, sid):
     calls.append(["renew", sid])
-    return sid in live
+    if sid not in live:
+        return False
+    v = live[sid]
+    if not v.startswith("ch"):
+        return sw.Renewed()             # a direct hold shares nothing
+    return sw.Renewed(sum(1 for x in live.values() if x == v) > 1)
 
 
-sw.open_session, sw.end, sw.hold_direct, sw.counts, sw.renew = (
-    m_open, m_end, m_hold, m_counts, m_renew)
+def m_own(p):
+    calls.append(["own"])
+    return [(sid, "p1") for sid in live if sid in mine]
+
+
+sw.open_session, sw.end, sw.hold_direct, sw.counts, sw.renew, sw.own_sessions = (
+    m_open, m_end, m_hold, m_counts, m_renew, m_own)
 
 
 def rj():
@@ -2592,9 +2626,18 @@ def clean():
     rj()
     wait_for(lambda: not w._hsw_ticking, 3.0)
     rj()
+    # An ask of the counts the scenario before left on its way answered
+    # before the next one begins.
+    for _ in range(5):
+        app.processEvents()
+    wait_for(lambda: w._hsw_counts_asked is None, 3.0)
+    for _ in range(5):
+        app.processEvents()
     reset()
     player._eof_seen = False
-    w._hsw_cur = w._hsw_direct = w._hsw_ext_wait = None
+    w._hsw_idle_out = False
+    w._hsw_cur = w._hsw_direct = w._hsw_ext_wait = w._hsw_ext = None
+    w._hsw_sweep = False
     w._hsw_bypass = w._hsw_ready = w._hsw_pending = w._hsw_retried = None
     w._hsw_reach = None
     w._hsw_counts = None
@@ -2603,6 +2646,9 @@ def clean():
     w._hsw_counts_asked = w._hsw_ending = w._hsw_stale = None
     answers["open"] = []
     live.clear()
+    mine.clear()
+    IDLE[0] = 0
+    OPENS_LATE[0] = False
     LIMIT[0] = 1
     NOT_FOUND.clear()
     NOT_FOUND.add(3)
@@ -2629,8 +2675,9 @@ def tick_now():
     w._hsw_tick()
     wait_for(lambda: not w._hsw_ticking, 5.0)
     rj()
+"""
 
-
+_WINDOW_E = _PRE + _SERVER + r"""
 # E1: the TV watches channel 1 through the server, this computer joins it (one
 # connection, shared), the counts say 1; Stop here - the TV still watches.
 # A film then is asked about (limit 1), never played on counts made 0 here.
@@ -2841,11 +2888,13 @@ assert w._hsw_external(f"http://192.0.2.1/movie/u/p/9005.mp4", "Ext", "movie", 9
                        {"name": "Ext", "stream_id": 9005, "container_extension": "mp4"})
 rj()
 w._external_launched(Proc())
-ext = w._hsw_direct.sid if w._hsw_direct else None
+ext = w._hsw_ext.sid if w._hsw_ext else None
 reset()
 start(2)
 rj()
-r["ext_zap"] = dict(now(), ext=ext)
+r["ext_zap"] = dict(now(), ext=ext, ext_now=(w._hsw_ext.sid if w._hsw_ext else None),
+                    uses=[[u.kind, u.source] for u in w._conn_uses(free_player=False)
+                          if u.kind == "player"])
 
 print("RESULT" + json.dumps(r), flush=True)
 os._exit(0)
@@ -2932,5 +2981,537 @@ def test_e8_the_server_s_idle_channels_hold_the_connection_for_a_recording(seen_
 def test_an_external_player_s_hold_plays_on_beside_a_zap(seen_e):
     got = seen_e["ext_zap"]
     assert got["ext"] and ["end", got["ext"]] not in got["calls"]
-    assert got["direct"] == got["ext"], "still told while its process lives"
-    assert sorted(got["live"])[0] == "ch2" and any(v.startswith("hold:") for v in got["live"])
+    assert got["ext_now"] == got["ext"], "still told while its process lives"
+    assert sorted(got["live"])[0] == "ch2" and any(v.startswith("ext:") for v in got["live"])
+
+
+# -- the review's sixth round (F1-F10): each scenario fails without its fix -----------------
+_WINDOW_F = _PRE + _SERVER + r"""
+import types
+from dopeiptv.core import downloads as dl
+from dopeiptv.core.recording import RecordingManager
+from dopeiptv.ui import message_box
+w._conn_player_source = lambda: "p1"
+w._dl_born = time.monotonic() - 1e4         # past the app's own start
+TV = "s_" + "7" * 20
+EXT_URL = "http://192.0.2.1/movie/u/p/9005.mp4"
+EXT = {"name": "Ext", "stream_id": 9005, "container_extension": "mp4"}
+
+
+def drain():
+    for _ in range(5):
+        app.processEvents()
+
+
+def homes():
+    return [u.kind for u in w._hsw_home_uses()]
+
+
+def counted():
+    c = w._hsw_counts
+    return c.of("p1").in_use if c is not None and c.of("p1") else None
+
+
+def reason(state):
+    return w._dl_hold_reason(types.SimpleNamespace(source="p1", go_ahead=False, state=state))
+
+
+def bad(p):
+    calls.append(["counts", "bad"])
+    raise sl.LinkError(sl.BAD_ANSWER)
+
+
+def held_by_hand(sid="s_" + "8" * 20):
+    # Counts held now that count one more than the server has: an end of
+    # this computer's own since (its mark).
+    w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 1, 0),))
+    time.sleep(0.01)
+    w._hsw_stale = {"p1": time.monotonic()}
+
+
+# F1: Stop on the account's one connection (limit 1, through the server alone):
+# once its end lands the counts that still count it are asked again - nothing
+# asked while the end is on its way.
+clean()
+start(1)
+rj()
+tick_now()
+reset()
+player.stop_btn.click()
+drain()                                     # its end still on its way
+before = w._hsw_counts_asked is not None
+rj()                                        # the end lands
+mid = homes()
+wait_for(lambda: counted() == 0, 5.0)
+r["f1_stop"] = dict(now(), before=before, mid=mid, homes=homes())
+
+# ...a reader that asks nothing (a download's beat) waits quietly while they
+# are asked again: a running download runs on, a waiting one waits - then
+# goes ahead once they say the account is free.
+clean()
+held_by_hand()
+mid = {"quiet": w._hsw_quiet("p1"), "waiting": reason(dl.WAITING),
+       "running": reason(dl.RUNNING)}
+wait_for(lambda: counted() == 0, 5.0)
+drain()
+r["f1_quiet"] = dict(mid=mid, quiet=w._hsw_quiet("p1"), waiting=reason(dl.WAITING),
+                     crowded=w._dl_crowded("p1"))
+
+# ...a zap (limit 2): the old channel and the new one never both counted, a
+# running download never stopped for it.
+clean()
+LIMIT[0] = 2
+start(1)
+rj()
+tick_now()
+reset()
+start(2)
+rj()
+mid = {"running": reason(dl.RUNNING)}
+wait_for(lambda: w._hsw_counts_known("p1"), 5.0)
+r["f1_zap"] = dict(now(), mid=mid, homes=homes(), crowded=w._dl_crowded("p1"),
+                   running=reason(dl.RUNNING))
+
+# ...the tick with nothing playing asks them while a mark stands.
+clean()
+held_by_hand()
+w._hsw_tick()
+r["f1_tick"] = {"asked": w._hsw_counts_asked is not None}
+wait_for(lambda: w._hsw_counts_asked is None, 3.0)
+
+# F2: what the player holds goes with it. Limit 1, this computer alone on
+# channel 1 through the server: a cast of it asks nothing, a due recording
+# held only by it gets the 30 s question; another device on it too: asked.
+asked = []
+real_ask, real_tell, real_win_ask = w._conn_ask, w._rec_win_tell, w._rec_win_ask
+w._conn_ask = lambda v, what, *a, **k: (asked.append([what, v.own if v else None]), False)[1]
+told = []
+w._rec_win_tell = lambda j: told.append(j.get("title"))
+w._rec_win_ask = lambda *a, **k: None
+
+
+def due_dict(title):
+    return {"id": "f-" + title, "status": "scheduled", "url": URL[5], "title": title,
+            "source": "p1", "start": time.time() - 1, "stop": time.time() + 600}
+
+
+def f2_case():
+    job = due_dict("Due")
+    why = w._rec_held_why(job)
+    give = w._rec_held_why(job, give_way=True)
+    win = w._rec_win(job, why) if why is not None else None
+    return {"cast": w._conn_ok_cast(URL[1], "p1"), "asked": list(asked),
+            "held": why is not None, "give_way_room": give is None, "win": win,
+            "wins_at": "_wins_at" in job, "told": list(told)}
+
+
+clean()
+start(1)
+rj()
+tick_now()
+asked.clear(); told.clear()
+r["f2_alone"] = f2_case()
+clean()
+live[TV] = "ch1"                            # the TV watches channel 1 too
+start(1)
+rj()
+tick_now()
+asked.clear(); told.clear()
+r["f2_shared"] = dict(f2_case(), shared=bool(w._hsw_cur and w._hsw_cur.shared))
+clean()
+film()
+rj()
+tick_now()
+asked.clear()
+r["f2_film"] = {"cast": w._conn_ok_cast("http://192.0.2.1/movie/u/p/9001.mp4", "p1"),
+                "asked": list(asked)}
+w._conn_ask, w._rec_win_tell, w._rec_win_ask = real_ask, real_tell, real_win_ask
+
+# F3: limit 2, the TV holds one, channel 1 through the server; the server
+# restarts and has it no more - asked for again, it plays on: counted as a
+# session of its own from then on, and an external player asked about.
+clean()
+LIMIT[0] = 2
+live["s_" + "8" * 20] = "tv:hold"
+start(1)
+rj()
+tick_now()
+first = w._hsw_cur.sid if w._hsw_cur else None
+live.pop(first, None)
+reset()
+tick_now()
+f3_homes = homes()
+ext = w._hsw_external(EXT_URL, "Ext", "movie", 9005, EXT)
+rj()
+wait_for(lambda: w._hsw_counts_asked is None, 3.0)
+r["f3"] = dict(now(), first=first, again=(w._hsw_cur.sid if w._hsw_cur else None),
+               homes=f3_homes, ext=ext)
+
+# F4: counts four minutes old say nothing in use, nothing plays here; the TV
+# has opened a channel since: a film asks them again first - and is asked.
+clean()
+w._hsw_counts = sw.Counts(time.monotonic() - 240, (sw.SourceCount("p1", 0, 1, 0),))
+live[TV] = "ch7"
+film()
+rj()
+r["f4"] = now()
+
+# F5: an external player's hold is its own: a film played in the app next
+# never replaces it, both are counted, and it ends with its process.
+clean()
+LIMIT[0] = 3
+proc_done = [False]
+
+
+class ProcF:
+    def poll(self):
+        return 0 if proc_done[0] else None
+
+
+ok = w._hsw_external(EXT_URL, "Ext", "movie", 9005, EXT)
+rj()
+w._external_launched(ProcF())
+first_calls = list(calls)
+ext_sid = w._hsw_ext.sid if w._hsw_ext else None
+reset()
+film()
+rj()
+f5_film = dict(now(), ext_now=(w._hsw_ext.sid if w._hsw_ext else None),
+               players=[u.kind for u in w._conn_uses() if u.kind == "player"])
+proc_done[0] = True
+reset()
+tick_now()
+r["f5"] = dict(now(), ok=ok, first_calls=first_calls, ext=ext_sid, film=f5_film,
+               ext_now=(w._hsw_ext.sid if w._hsw_ext else None),
+               players=[u.kind for u in w._conn_uses() if u.kind == "player"])
+
+# F6: a recording due a moment after Stop (limit 1): held only by the
+# server's channel nobody watches, in its grace - a quiet wait, then opened
+# once it is let go; never "would open one more connection".
+noted, spawned = [], []
+real_note, real_spawn = w._rec_note_held, w.rec._spawn
+w._rec_note_held = lambda j: (noted.append(j.get("title")), real_note(j))[1]
+w._show_action_toast = lambda *a, **k: None
+w.rec._spawn = lambda j: spawned.append(j.get("title"))
+
+
+def looked(job):
+    return {"held": bool(job.get("_held")), "noted": list(noted), "spawned": list(spawned),
+            "wait": bool(job.get("_hsw_wait"))}
+
+
+clean()
+noted.clear(); spawned.clear()
+live["s_" + "a" * 20] = "ch1"               # its channel in its grace there
+IDLE[0] = 1
+w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 1, 1),))
+w._hsw_counts_tried = time.monotonic()      # not asked again at once
+job = w.rec.add_job(URL[5], "Soon", time.time() - 1, time.time() + 600, extra={"source": "p1"})
+w.rec.tick()
+first = looked(job)
+live.clear()                                # let go
+IDLE[0] = 0
+w._hsw_counts_tried = -1e9
+w._hsw_counts = sw.Counts(time.monotonic() - hw.IDLE_AGAIN_S - 1,
+                          (sw.SourceCount("p1", 1, 1, 1),))
+w.rec.tick()
+wait_for(lambda: spawned or noted, 5.0)
+r["f6"] = dict(looked(job), first=first)
+
+# F10: a quiet wait that yields to one of a lower priority, then is held after
+# all: said.
+clean()
+noted.clear(); spawned.clear()
+live[TV] = "ch7"
+w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 1, 0),))
+w._hsw_counts_tried = time.monotonic()
+job = dict(due_dict("Yield"), _held=True, _hsw_wait=True, _yielding=True)
+first = [w._rec_may_open(job), list(noted)]
+job.pop("_yielding")
+second = [w._rec_may_open(job), list(noted)]
+r["f10"] = {"first": first, "second": second, "hold": RecordingManager.HOLD}
+w._rec_note_held, w.rec._spawn = real_note, real_spawn
+
+# F7: the reconnect of a channel played here (a 404, told) while the server
+# does not answer: never past counts held that say there is no room...
+clean()
+start(3)
+rj()
+held_sid = w._hsw_direct.sid if w._hsw_direct else None
+reset()
+w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 2, 1, 0),))
+w._hsw_reach_now().note(False)
+w._reconnect_key = 3
+start(3)
+rj()
+r["f7_full"] = dict(now(), first=held_sid)
+# ...nor for a token the server no longer takes.
+clean()
+start(3)
+rj()
+reset()
+w._hsw_counts = None
+answers["open"] = [sl.LinkError(sl.GONE, 401)]
+w._reconnect_key = 3
+start(3)
+rj()
+r["f7_gone"] = now()
+# An open whose answer never came opened the channel there all the same: its
+# session looked for once the server answers again, and ended.
+clean()
+LIMIT[0] = 2
+OPENS_LATE[0] = True
+start(1)
+rj()
+OPENS_LATE[0] = False
+late = sorted(mine)
+reset()
+w._hsw_reach = None                         # it answers again
+w._hsw_counts_now("p1", wait=False)
+wait_for(lambda: w._hsw_counts_asked is None and w._hsw_counts is not None, 5.0)
+for _ in range(3):
+    drain()
+    rj()
+r["f7_sweep"] = dict(now(), late=late, sweep=w._hsw_sweep)
+
+# F8: limit 3, a film plays here (told); the channel asked for ends its hold
+# there first - and a play that is nothing of the server's comes meanwhile:
+# the hold that ended is no longer named, the counts held asked again.
+clean()
+LIMIT[0] = 3
+film()
+rj()
+tick_now()
+held = w._hsw_direct.sid if w._hsw_direct else None
+reset()
+start(2)
+w._hsw_not_ours()
+rj()
+mid = dict(now(), marked="p1" in (w._hsw_stale or {}), playing=str(w._playing_key))
+tick_now()
+r["f8"] = dict(now(), held=held, mid=mid)
+
+# F9: an end slower than ENDS_WAIT_S: counts asked before it lands may count
+# it still - its mark stays until counts asked after it come.
+clean()
+start(1)
+rj()
+tick_now()
+real_wait = hw.ENDS_WAIT_S
+hw.ENDS_WAIT_S = 0.2
+reset()
+player.stop_btn.click()                     # its end on its way, not landed
+w._hsw_counts_now("p1", wait=False)
+wait_for(lambda: w._hsw_counts_asked is None, 5.0)
+mid = {"known": w._hsw_counts_known("p1"), "counted": counted(),
+       "open": bool(getattr(w._hsw_counts, "ends_open", False))}
+rj()                                        # the end lands
+wait_for(lambda: w._hsw_counts_known("p1"), 5.0)
+hw.ENDS_WAIT_S = real_wait
+r["f9"] = dict(now(), mid=mid, known=w._hsw_counts_known("p1"))
+
+# A direct hold's counting starts at its answer: counts asked before it came
+# may not count it.
+clean()
+LIMIT[0] = 2
+w._hsw_hold_soon(hw._Plan("p1", "", 9001, "movie", "", "Film", False, False))
+time.sleep(0.02)
+live["s_" + "8" * 20] = "tv:hold"
+w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 2, 0),))
+time.sleep(0.02)
+rj()                                        # its answer
+r["m_since"] = {"homes": homes(), "told": bool(w._hsw_direct and w._hsw_direct.sid)}
+
+# Counts of an older ask that answer late never replace newer ones.
+clean()
+t = time.monotonic()
+w._hsw_counts = sw.Counts(t, (sw.SourceCount("p1", 2, 2, 0),))
+w._hsw_counts_in(sw.Counts(t - 5, (sw.SourceCount("p1", 0, 2, 0),)))
+r["m_older"] = {"counted": counted(), "kept": w._hsw_counts.at == t}
+
+# Counts a few seconds old asked again before a question for a source with a
+# mark since.
+clean()
+held_by_hand()
+w._hsw_counts_now("p1", wait=False)
+r["m_marked"] = {"asked": w._hsw_counts_asked is not None}
+wait_for(lambda: w._hsw_counts_asked is None, 3.0)
+
+# The marks: a device's channel stopped there (admin), the channel the server
+# ended under the player, the channel a film took the place of, and the one
+# freed with no counts after it - the counts held not taken as they are.
+clean()
+real_confirm = message_box.confirm
+message_box.confirm = lambda *a, **k: True
+w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 1, 0),))
+answers["open"] = [full(3)]
+answer[0] = 1                               # Stop on Living room TV
+start(2)
+rj()
+wait_for(lambda: said["choice"], 5.0)
+rj()
+message_box.confirm = real_confirm
+r["m_stop"] = dict(now(), known=w._hsw_counts_known("p1"))
+
+clean()
+LIMIT[0] = 2
+start(1)
+rj()
+cur_sid = w._hsw_cur.sid if w._hsw_cur else ""
+w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 2, 0),))
+reset()
+answers["open"] = [sl.LinkError(sl.NO_DATA, 502, error={"ended": cur_sid})]
+start(2)
+rj()
+r["m_gone"] = dict(now(), known=w._hsw_counts_known("p1"))
+
+clean()
+LIMIT[0] = 2
+start(1)
+rj()
+w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 2, 0),))
+reset()
+film()
+rj()
+r["m_hold_then"] = dict(now(), known=w._hsw_counts_known("p1"))
+
+clean()
+start(1)
+rj()
+w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 1, 0),))
+reset()
+sw.counts = bad
+answers["open"] = [sl.LinkError(sl.UNREACHABLE)]
+film()
+rj()
+sw.counts = m_counts
+r["m_freed"] = dict(now(), known=w._hsw_counts_known("p1"))
+
+print("RESULT" + json.dumps(r), flush=True)
+os._exit(0)
+"""
+
+
+@pytest.fixture(scope="module")
+def seen_f(tmp_path_factory):
+    return _child(_WINDOW_F, tmp_path_factory)
+
+
+def test_f1_counts_asked_again_once_an_end_of_its_own_lands(seen_f):
+    got = seen_f["f1_stop"]
+    assert not got["before"], "nothing asked while the end is on its way"
+    assert got["mid"] == ["home"], "until then the ended channel still counts - never fewer"
+    assert ["counts", 0] in got["calls"] and got["homes"] == [], "asked once it landed: free"
+    tick = seen_f["f1_tick"]
+    assert tick["asked"], "the tick with nothing playing asks while a mark stands"
+
+
+def test_f1_a_reader_that_asks_nothing_waits_quietly_for_the_counts(seen_f):
+    got = seen_f["f1_quiet"]
+    assert got["mid"] == {"quiet": True, "waiting": "connection", "running": ""}, \
+        "a running download runs on, a waiting one waits for them"
+    assert not got["quiet"] and got["waiting"] == "" and not got["crowded"], \
+        "the counts came: the account is free - it goes ahead"
+    zap = seen_f["f1_zap"]
+    assert zap["mid"]["running"] == "" and zap["running"] == ""
+    assert zap["homes"] == ["home"] and not zap["crowded"], \
+        "the new channel alone counted after a zap - never the old one beside it"
+
+
+def test_f2_what_the_player_holds_goes_with_it(seen_f):
+    alone = seen_f["f2_alone"]
+    assert alone["cast"] is True and alone["asked"] == [], "no question over its own channel"
+    assert alone["held"] and alone["give_way_room"], "room once what plays here gives way"
+    assert alone["win"] == seen_f["f10"]["hold"] and alone["wins_at"] and alone["told"] == ["Due"], \
+        "the 30 s question runs (_rec_win)"
+    shared = seen_f["f2_shared"]
+    assert shared["shared"], "the server says the TV watches it too"
+    assert shared["cast"] is False and [a[0] for a in shared["asked"]] == ["conn_what_cast"]
+    assert not shared["give_way_room"] and shared["win"] is None, \
+        "the TV keeps the connection: held as before"
+    film = seen_f["f2_film"]
+    assert film["cast"] is True and film["asked"] == [], "a film's own hold goes with the player"
+
+
+def test_f3_a_channel_asked_for_again_is_a_session_of_its_own(seen_f):
+    got = seen_f["f3"]
+    assert got["first"] and got["again"] and got["again"] != got["first"]
+    assert got["homes"] == ["home", "home"], "the TV's hold and the channel: 2 of 2"
+    assert ["counts", 2] in got["calls"], "the counts held asked again after it"
+    assert got["ext"] is False and got["choices"] == 1, "a third asked about, never opened"
+
+
+def test_f4_the_direct_gate_asks_counts_older_than_a_minute_again(seen_f):
+    got = seen_f["f4"]
+    assert ["counts", 1] in got["calls"], "asked again: the TV's channel"
+    assert got["choices"] == 1 and got["plays"] == [], "asked about, nothing opened unasked"
+
+
+def test_f5_an_external_player_s_hold_is_kept_beside_a_film(seen_f):
+    got = seen_f["f5"]
+    assert got["ok"] is True and ["hold", "Ext", "external"] in got["first_calls"]
+    film = got["film"]
+    assert film["ext_now"] == got["ext"] and ["end", got["ext"]] not in film["calls"]
+    assert any(v.startswith("ext:") for v in film["live"]) and \
+        any(v.startswith("hold:") for v in film["live"]), "both told there"
+    assert film["players"] == ["player", "player"], "both counted as this computer's own"
+    assert ["end", got["ext"]] in got["calls"] and got["ext_now"] is None, "gone with its process"
+    assert got["players"] == ["player"]
+
+
+def test_f6_a_recording_held_only_by_idle_channels_waits_quietly(seen_f):
+    got = seen_f["f6"]
+    assert got["first"]["held"] and got["first"]["noted"] == [] and got["first"]["wait"]
+    assert got["spawned"] == ["Soon"] and got["noted"] == [], "opened once they are let go"
+
+
+def test_f7_the_reconnect_played_here_heeds_the_counts_and_the_token(seen_f):
+    full = seen_f["f7_full"]
+    assert full["first"] and full["plays"] == [], "no room by the counts held: not played"
+    assert full["direct"] == full["first"]
+    gone = seen_f["f7_gone"]
+    assert gone["plays"] == [], "a token the server no longer takes: not played at once"
+    sweep = seen_f["f7_sweep"]
+    [late] = sweep["late"]
+    assert ["own"] in sweep["calls"] and ["end", late] in sweep["calls"]
+    assert sweep["live"] == [] and not sweep["sweep"], "the open that answered too late ended"
+
+
+def test_f8_a_hold_ended_for_a_channel_is_dropped_though_the_play_moved_on(seen_f):
+    got = seen_f["f8"]
+    mid = got["mid"]
+    assert got["held"] and mid["direct"] != got["held"], "the ended hold no longer named"
+    assert mid["marked"] and mid["playing"] == "9001"
+    assert got["direct"] and got["direct"] != got["held"], "what plays on told again"
+    assert any(v.startswith("hold:") for v in got["live"])
+
+
+def test_f9_a_mark_stays_while_its_end_is_on_its_way(seen_f):
+    got = seen_f["f9"]
+    assert got["mid"] == {"known": False, "counted": 1, "open": True}, \
+        "counts asked before the end landed never stand for after it"
+    assert got["known"] and got["counted"] == 0
+
+
+def test_f10_a_quiet_wait_that_yields_is_said_once_held(seen_f):
+    got = seen_f["f10"]
+    assert got["first"] == [got["hold"], []], "yields: nothing said"
+    assert got["second"] == [got["hold"], ["Yield"]], "held after all: said"
+
+
+def test_a_hold_counts_from_its_answer_and_older_counts_never_replace_newer(seen_f):
+    assert seen_f["m_since"] == {"homes": ["home"], "told": True}, \
+        "counts asked before the hold's answer count the TV alone"
+    assert seen_f["m_older"] == {"counted": 2, "kept": True}
+    assert seen_f["m_marked"] == {"asked": True}, "fresh, but marked since: asked again"
+
+
+def test_every_end_of_this_computer_s_own_marks_the_counts(seen_f):
+    stop = seen_f["m_stop"]
+    assert ["end", "s_" + "9" * 20] in stop["calls"] and not stop["known"], "a device's channel"
+    gone = seen_f["m_gone"]
+    assert gone["error"] and gone["cur"] is None and not gone["known"], "ended under the player"
+    hold = seen_f["m_hold_then"]
+    assert hold["plays"] and hold["plays"][-1]["url"].endswith("9001.mp4") and not hold["known"]
+    freed = seen_f["m_freed"]
+    assert ["counts", "bad"] in freed["calls"] and not freed["known"], "freed, no counts after"

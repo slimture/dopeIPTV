@@ -271,6 +271,12 @@ class _DownloadsMixin:
             return "starting"
         if job.go_ahead:
             return ""
+        quiet = getattr(self, "_hsw_quiet", None)
+        if callable(quiet) and quiet(job.source):
+            # The paired home server's counts still count an end of this
+            # computer's own and are being asked again (mw_home_watch): a
+            # running download runs on, a waiting one waits for them.
+            return "" if job.state == dl.RUNNING else "connection"
         return "connection" if self._dl_crowded(job.source) else ""
 
     def _dl_crowded(self, source: str, uses: list[Use] | None = None) -> bool:
