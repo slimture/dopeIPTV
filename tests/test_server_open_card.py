@@ -322,6 +322,43 @@ def test_the_devices_field_follows_once_the_focus_leaves_it(app, settings):
     serve.close()
 
 
+def test_the_open_line_says_the_devices_let_in_while_a_change_waits_for_the_field(app, settings):
+    """An admin adds a device while the devices' field has the focus: the
+    field stays as typed, but the line says what the tuner lets in now -
+    never fewer devices than it does."""
+    from PyQt6.QtWidgets import QLineEdit
+
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui.nerd_check_line import CheckLine
+    settings.setValue(hs.K_OPEN, hs.OPEN_DEVICES)
+    settings.setValue(hs.K_OPEN_HOSTS, "192.168.1.7")
+    commit, pages = _pages(settings)
+    serve = pages["serve"]
+    serve.show()
+    serve.activateWindow()
+    field = next(e for e in serve.findChildren(QLineEdit) if e.text() == "192.168.1.7")
+    line = next(ln for ln in serve.findChildren(CheckLine) if ln._title == tr("srv_open"))
+    box = _open_box(pages)
+
+    def settle():
+        for _ in range(5):
+            app.processEvents()
+    field.setFocus()
+    settle()
+    assert field.hasFocus()
+    settings.setValue(hs.K_OPEN_HOSTS, "192.168.1.7, 192.168.1.8")   # an admin adds one
+    commit.follow({hs.K_OPEN_HOSTS})
+    _ran(app, line)
+    assert field.text() == "192.168.1.7", "the field as it was, under the cursor"
+    assert "192.168.1.8" in line.text.text() and "192.168.1.7" in line.text.text()
+    box.setFocus()                                      # followed once the focus leaves
+    settle()
+    _ran(app, line)
+    assert field.text() == "192.168.1.7, 192.168.1.8"
+    assert "192.168.1.8" in line.text.text()
+    serve.close()
+
+
 def test_a_key_settings_refused_is_still_the_page_s_to_write(app, settings):
     """Settings' put refuses a key (a profile's own, the window built for
     another profile): the page keeps it as changed, and writes it the next

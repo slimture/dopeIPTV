@@ -1407,8 +1407,13 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
 
     def open_job() -> Any:
         # What the tuner is open to, in plain words - whichever is chosen.
+        # A change behind the devices' field waits for its focus to leave
+        # it (``follow``): meanwhile the devices are those the tuner lets in
+        # now, stored - never fewer than it does - the field as typed.
         mode = str(open_box.currentData() or hs.OPEN_OFF)
-        hosts = hs.parse_open_hosts(open_hosts.text())[0]
+        text = open_hosts.text() if hosts_behind["again"] is None \
+            else str(settings.value(hs.K_OPEN_HOSTS, "") or "")
+        hosts = hs.parse_open_hosts(text)[0]
 
         def look() -> Any:
             key, params = hs.exposure(mode, hosts, hs.home_networks() if mode == hs.OPEN_HOME else ())
@@ -1646,6 +1651,7 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
         if hs.K_OPEN_HOSTS in keys:
             if open_hosts.hasFocus():
                 hosts_behind["again"] = again
+                open_line.changed()             # the devices let in now, said meanwhile
             else:
                 hosts = hs.parse_open_hosts(settings.value(hs.K_OPEN_HOSTS, "") or "")[0]
                 open_hosts.setText(", ".join(hosts))
