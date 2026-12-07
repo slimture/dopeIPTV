@@ -446,10 +446,13 @@ anyone reading it:
   characters (the same 32 bytes as `sha256/<base64>`);
 - `<code>`: the code's **ten characters without the dash**, upper case
   (the code as 7.2 hashes it);
-- `<address:port>`: the home addresses the API answers on - IPv4 first,
-  then unique local IPv6 in brackets (`[fd12:3456::20]:3676`), never
-  loopback, a public, carrier NAT or link-local IPv6 address - at most
-  three, comma-separated; an IP address, never a name.
+- `<address:port>`: the home addresses the API answers on - the address
+  of the interface the default route leaves from first, then the other
+  IPv4 ones, then unique local IPv6 in brackets (`[fd12:3456::20]:3676`),
+  never loopback, a public, carrier NAT or link-local IPv6 address, nor one
+  of a container's or virtual machine's bridge or a tunnel (`docker*`,
+  `br-*`, `virbr*`, `veth*`, a VPN's) - at most three, comma-separated; an
+  IP address, never a name.
 
 ```
 dopeiptv-server:3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8:K7PQM2XDH9:192.168.1.20:3676,[fd12:3456::20]:3676
@@ -1297,7 +1300,8 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    Where the QR went its own way, for the maintainer to confirm: the code
    in it without its dash, F without base64's padding, at most three
    addresses and only IP addresses at home (never a name, a link-local
-   IPv6 or a public address); none at all - `qr: null` - without such an
+   IPv6 or a public address, nor a container's bridge or a tunnel's; the
+   default route's first); none at all - `qr: null` - without such an
    address; in the terminal black on white by ANSI colours, or its light
    modules in the terminal's own text with `NO_COLOR`, a dumb terminal or
    Windows' console. Where DNS-SD went its own

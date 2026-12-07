@@ -716,6 +716,34 @@ def _svg_modules(image):
     return grid
 
 
+def test_the_qr_names_the_default_route_s_address_first_and_no_bridge(served, monkeypatch):
+    """7.3: the addresses a device tries - the default route's interface
+    first, never a container's or virtual machine's bridge or a tunnel,
+    at most three."""
+    from ipaddress import ip_interface
+
+    from dopeiptv.core import home_net, remote_api
+    _home, api, _host, _s = served
+    monkeypatch.setattr(api, "bind", "0.0.0.0")
+    own = [("docker0", "172.17.0.1/16"), ("br-1a2b3c4d5e6f", "172.18.0.1/16"),
+           ("virbr0", "192.168.122.1/24"), ("veth12ab", "169.254.3.3/16"),
+           ("tun0", "10.8.0.6/24"), ("wg0", "10.6.0.2/24"), ("eth0", "192.168.1.20/24"),
+           ("eth0", "fe80::20/64"), ("wlan0", "10.0.5.7/24"), ("br0", "192.168.50.2/24"),
+           ("eth0", "fd00::20/64"), ("lo", "127.0.0.1/8")]
+    monkeypatch.setattr(home_net, "own_addresses", lambda: [
+        home_net.OwnAddress(n, ip_interface(a)) for n, a in own])
+    monkeypatch.setattr(remote_api, "lan_addresses", lambda: ["10.0.5.7"])
+    port = api.port
+    assert api.pair_addresses() == [("10.0.5.7", port), ("192.168.1.20", port),
+                                    ("192.168.50.2", port)]
+    monkeypatch.setattr(remote_api, "lan_addresses", lambda: [])
+    assert api.pair_addresses()[0] == ("192.168.1.20", port)
+    monkeypatch.setattr(home_net, "own_addresses", lambda: [
+        home_net.OwnAddress("docker0", ip_interface("172.17.0.1/16")),
+        home_net.OwnAddress("eth0", ip_interface("fd00::20/64"))])
+    assert api.pair_addresses() == [("fd00::20", port)]
+
+
 def test_the_page_shows_the_qr_beside_the_code_only_on_this_computer(served, monkeypatch):
     """7.3: Pair a device's QR - the server id, its key's pin, the code and
     the home addresses it answers on - shown with the code, to the page

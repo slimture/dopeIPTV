@@ -491,16 +491,26 @@ class ApiServer:
 
     def pair_addresses(self) -> list[tuple[str, int]]:
         """The home addresses this server's API answers on, for a QR (7.3):
-        its own IPv4 ones first, then unique local IPv6 ones - never
-        loopback, a public address, carrier NAT's or a link-local IPv6 one
-        (no use without its interface) -, at most server_pair.QR_ADDRESSES;
-        only the one it listens on when it listens on one alone."""
+        the address of the interface the default route leaves from first
+        (core/remote_api.lan_addresses: nothing is sent), then its other
+        IPv4 ones, then unique local IPv6 ones - never loopback, a public
+        address, carrier NAT's, a link-local IPv6 one (no use without its
+        interface), nor one of a container's or virtual machine's bridge or
+        a tunnel (docker*, br-*, virbr*, veth*... core/home_net.is_virtual)
+        -, at most server_pair.QR_ADDRESSES; only the one it listens on
+        when it listens on one alone."""
         from ..core import home_net
+        from ..core.remote_api import lan_addresses
         from .server_mdns import own_home
         if home_gate.this_computer(self.bind):
             return []
         own = [a.address.ip for a in own_home(home_net.own_addresses(), self.bind)]
-        picked = [ip for ip in own if ip.version == 4] \
+        try:
+            routed = {str(a) for a in lan_addresses()}
+        except OSError:
+            routed = set()
+        four = [ip for ip in own if ip.version == 4]
+        picked = sorted(four, key=lambda ip: str(ip) not in routed) \
             + [ip for ip in own if ip.version == 6 and not ip.is_link_local]
         return [(str(ip), int(self.port)) for ip in dict.fromkeys(picked)][:sp.QR_ADDRESSES]
 
