@@ -27,7 +27,10 @@ a recording or a cast reads it, whose connection the player then shares
 (one connection: what they write is written for them anyway). A private
 session that a recording, a cast or the home server's restream held, let
 go while the player does not have it, is dropped - never frozen and kept
-(``_recording_done``).
+(``_recording_done``). A device's private viewing (``device_private``) is
+kept apart from this computer's own: it drops the session once let go, but
+never tells the player to open its channel again, and the player taking
+the session over makes it the app's own history.
 """
 from __future__ import annotations
 
@@ -216,7 +219,7 @@ class DvrPool:
         # A private session's address is named nowhere - whatever this
         # computer's own private viewing is (a device's, on the server).
         log.info("DVR pool: %s sent %s - played without the buffer for "
-                 "%.0f min", "<private>" if s.private else url_for_log(s.url), why,
+                 "%.0f min", "<private>" if s.any_private else url_for_log(s.url), why,
                  self.REFUSED_FOR / 60)
 
     # -- read from elsewhere (server mode, core/restream.py) ------------------
@@ -234,8 +237,10 @@ class DvrPool:
         in memory, as open()'s private one, else NoPrivateBuffer and no
         connection opened; one of before on the disk that nothing else
         reads let go first. One that something else reads is shared - what
-        it writes is written for them anyway - and marked private, so it
-        is never kept once let go."""
+        it writes is written for them anyway - and marked a device's
+        private (``device_private``), so it is never kept once let go;
+        never the one on screen or one a recording reads, which are the
+        app's own history."""
         with self._lock:
             s = self._sessions.get(key)
             if s is not None and s.closed:
@@ -260,8 +265,8 @@ class DvrPool:
                 self._sessions[key] = s
             elif s.frozen:
                 s.resume(url)
-            if private:
-                s.mark_private()
+            if private and s is not self.active and not s.recording:
+                s.mark_device_private()
             if source:
                 s.source = source
             s.hold(who)
@@ -272,8 +277,11 @@ class DvrPool:
 
     def adopt(self, s: DvrSession) -> DvrSession:
         """The player watches *s*, which another reader opened (the
-        restream's channel the person tunes to): no second connection."""
+        restream's channel the person tunes to): no second connection - and
+        its history the app's own from now (a device's private mark goes:
+        the restream marks it again once the app no longer reads it)."""
         with self._lock:
+            s.device_private = False
             if s.frozen:
                 s.resume()
             s.last_used = self._clock()
@@ -303,7 +311,7 @@ class DvrPool:
 
     def _forget_private(self, keep: DvrSession | None) -> None:
         for s in list(self._sessions.values()):
-            if s.private and s is not keep and s is not self.active \
+            if s.any_private and s is not keep and s is not self.active \
                     and not s.recording and not s.held:
                 self._drop(s, "watched privately")
 
@@ -313,7 +321,7 @@ class DvrPool:
         player's, dropped instead: never kept once let go."""
         with self._lock:
             if s is not self.active and not s.recording and not s.held:
-                if s.private and not s.closed:
+                if s.any_private and not s.closed:
                     self._drop(s, "watched privately - not kept once let go")
                 elif s.streaming:
                     s.freeze()
@@ -437,7 +445,7 @@ class DvrPool:
             s.close()
         # What was watched privately is off the disk before this returns
         # (the app may end before the closing threads get to it).
-        private = [s for s in sessions if s.private]
+        private = [s for s in sessions if s.any_private]
         for s in private:
             s.purge()
         if wait:

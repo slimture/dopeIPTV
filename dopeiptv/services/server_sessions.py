@@ -357,7 +357,15 @@ class Sessions:
                              "the server has no memory out of a disk's reach for a private "
                              "stream") from e
         except Busy as b:
-            raise self._refusal(dev, ch.source, b) from b
+            err = self._refusal(dev, ch.source, b)
+            if old is not None and old.viewer is not None and r.viewer_gone(old.viewer):
+                # Its connection went first and the old channel could not be
+                # opened again: ended, and said.
+                self.end(old, "its channel could not be opened again", at_once=True)
+                extra = getattr(err, "more", None)
+                if isinstance(extra, dict):
+                    extra["ended"] = old.id
+            raise err from b
         if not r.first_data(v):
             # Refused (a page, a message) or silent: the device is told so
             # and the session it would leave plays on - opened again where

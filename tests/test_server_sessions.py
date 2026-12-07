@@ -613,6 +613,9 @@ def test_a_lineup_built_prunes_the_logos_of_no_channel_in_it(tmp_path):
     old = time.time() - sl.PART_AGE_S - 60
     import os
     os.utime(folder / ("c" * 20 + ".png.7.part"), (old, old))
+    day = time.time() - sl.PRUNE_AGE_S - 60
+    os.utime(folder / ("b" * 20 + ".png"), (day, day))
+    os.utime(folder / (kept + ".png"), (day, day))
     assert logos.address(api.chans[0])
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline and (folder / ("b" * 20 + ".png")).exists():
@@ -886,3 +889,116 @@ def test_a_session_taken_back_after_a_refused_change_is_not_ended_as_unread(watc
     assert time.monotonic() - old.seen < 30
     api.sessions.look()
     assert Client(api, mac).call("GET", f"/api/v1/sessions/{s['session']}")[0] == 200
+
+
+def test_a_change_refused_after_its_old_channel_went_first_says_it_ended(watching, monkeypatch):
+    """The new channel refused before its first bytes (a disk's error, the
+    provider) with the old one's connection gone first and not had back:
+    the old session ended and the refusal names it."""
+    home, api, _host, _prov = watching
+    mac, _ = _pair(api, "watch", name="MacBook", kind="desktop")
+    s = _open(api, mac, {"source": "p1", "stream": "1"})[2]
+    from dopeiptv.core import restream as rs
+
+    def refused(*_a, replacing=None, **_k):
+        if replacing is not None:
+            replacing.gone = True       # its channel let go and not opened again
+        raise rs.Busy(rs.NO_DATA, "the channel could not be opened on the server")
+    monkeypatch.setattr(home.restream, "watch", refused)
+    status, _h, err = _open(api, mac, {"source": "p1", "stream": "9", "replaces": s["session"]})
+    assert status == 503 and err["error"]["code"] == "no_data"
+    assert err["error"]["ended"] == s["session"]
+    assert Client(api, mac).call("GET", f"/api/v1/sessions/{s['session']}")[0] == 404
+
+
+def test_logos_of_a_source_left_out_of_a_lineup_or_of_late_are_kept(tmp_path):
+    """A served source whose list was not read for this build keeps its
+    logos; one of no channel a moment ago (younger than PRUNE_AGE_S) too."""
+    import os
+    folder = tmp_path / "logos"
+    folder.mkdir()
+    api = _Lineup(["http://logos.example/a.png"])
+    served = [{"id": "p1"}, {"id": "p2"}]
+    api.served = lambda: served
+    logos = sl.Logos(api, b"k" * 32, str(folder))
+    day = time.time() - sl.PRUNE_AGE_S - 60
+    gone, young = folder / ("b" * 20 + ".png"), folder / ("e" * 20 + ".png")
+    gone.write_bytes(PNG)
+    young.write_bytes(PNG)
+    os.utime(gone, (day, day))
+    assert logos.address(api.chans[0])
+    time.sleep(0.3)
+    assert gone.exists() and not logos._pruning, "p2 left out of that build: nothing pruned"
+    served.pop()                        # p2 no longer served: the lineup is whole
+    api.chans = list(api.chans)         # a new build
+    assert logos.address(api.chans[0])
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and gone.exists():
+        time.sleep(0.05)
+    assert not gone.exists() and young.exists(), "only one of no channel for a day goes"
+
+
+def test_one_logo_asked_for_at_once_is_fetched_once(tmp_path, monkeypatch):
+    import threading
+    api = _Lineup(["http://logos.example/a.png"])
+    api.source = lambda pid: {"id": pid}
+    logos = sl.Logos(api, b"k" * 32, str(tmp_path / "logos"))
+    ch = api.chans[0]
+    lid = logos.id_of(ch)
+    fetched: list = []
+    gate = threading.Event()
+
+    def slow(pl, url, clock=None):
+        fetched.append(url)
+        gate.wait(2.0)
+        return PNG
+    monkeypatch.setattr(sl, "fetch", slow)
+    monkeypatch.setattr(sl, "to_png", lambda raw: raw)
+    got: list = []
+    threads = [threading.Thread(target=lambda: got.append(logos.png(ch, lid)))
+               for _ in range(5)]
+    for th in threads:
+        th.start()
+    time.sleep(0.3)
+    gate.set()
+    for th in threads:
+        th.join(5)
+    assert fetched == ["http://logos.example/a.png"], "fetched once, read by the rest"
+    assert got == [PNG] * 5
+
+
+def test_the_server_s_own_connections_are_asked_of_its_host_once_a_moment(watching,
+                                                                          monkeypatch):
+    home, api, host, _prov = watching
+    asked: list = []
+    real = host.app_use
+    monkeypatch.setattr(host, "app_use", lambda pid: (asked.append(pid), real(pid))[1])
+    token, _d = _pair(api, "watch")
+    for _ in range(3):
+        assert Client(api, token).call("GET", "/api/v1/status")[0] == 200
+        assert Client(api, token).call("GET", "/api/v1/sources")[0] == 200
+    assert asked == ["p1"], "one call to the window's thread for six answers"
+
+
+def test_tuners_changed_counts_the_server_s_own_connections_as_status_does(watching,
+                                                                           monkeypatch):
+    home, api, host, _prov = watching
+    told: list = []
+    monkeypatch.setattr(api.events, "from_restream",
+                        lambda kind, what: told.append((kind, dict(what))))
+    host.app = 1
+    token, _d = _pair(api, "watch")
+    st = Client(api, token).call("GET", "/api/v1/status")[2]
+    assert st["tuners"]["in_use"] == 1
+    host.app = 0                        # the window's player let go: room for one
+    monkeypatch.setattr(sa, "OWN_FRESH_S", 0.0)
+    assert _open(api, token, {"source": "p1", "stream": "1"})[0] == 201
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and len([k for k, _w in told
+                                               if k == "tuners.changed"]) < 2:
+        time.sleep(0.05)
+    changed = [w for k, w in told if k == "tuners.changed"]
+    assert changed[0]["in_use"] == 2, "told at once with the connections as last asked"
+    assert changed[-1]["in_use"] == 1, "told again once asked anew: as status counts it"
+    monkeypatch.setattr(sa, "OWN_FRESH_S", 60.0)
+    assert Client(api, token).call("GET", "/api/v1/status")[2]["tuners"]["in_use"] == 1

@@ -127,7 +127,8 @@ def test_a_private_viewer_on_a_shared_channel_moves_it_into_memory_once_alone(tm
         joined = [w for k, w in told if k == "viewer.joined"]
         assert joined and joined[0]["private"] is True and "name" not in joined[0], \
             "private before anything more is told of it"
-        assert disk_session.private, "marked: never kept once let go"
+        assert disk_session.device_private and not disk_session.private, \
+            "marked a device's: never kept once let go, the player told nothing"
         r.leave(tv)
         moved = mac.channel
         assert moved is not tv.channel and moved.private
@@ -299,6 +300,154 @@ def test_the_old_channel_is_not_opened_again_once_the_app_took_its_connection(tm
         _close(r, pool)
 
 
+def test_a_refused_change_goes_back_onto_its_channel_live_again_meanwhile(tmp_path):
+    """Another device tuned to the old channel while the new one was asked
+    for: the viewer goes back onto that channel - no connection more, no
+    room needed - and that device's channel is never taken over."""
+    r, pool, _told = _restream(tmp_path, None, limit=2, total=4)
+    others = [1]
+    r._others = lambda _s: others[0]
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True, device="A", device_id="a")
+        a2 = r.watch("p1", "2", URL.format(2), "a", "Two", kept=True, device="A",
+                     device_id="a", replacing=a)
+        assert a.channel.closed, "its connection went first"
+        others[0] = 0                   # the app let go of its own meanwhile
+        b = r.watch("p1", "1", URL.format(1), "b", "One", kept=True, device="B",
+                    device_id="b")
+        chb = b.channel
+        r.leave(a2, at_once=True)       # Two sent nothing
+        assert r.take_back(a) is True
+        assert a.channel is chb and r._channels[rs.channel_key("p1", "1")] is chb
+        assert _open() == 1, "the one connection B's channel has"
+        r.leave(a)
+        r.grace = 0.0
+        r.housekeep()
+        assert not b.gone and not chb.closed and chb.session.streaming
+        assert _open() == 1
+    finally:
+        _close(r, pool)
+
+
+def test_a_refused_change_goes_back_onto_the_app_s_own_session(tmp_path):
+    FakeIngest.instances.clear()
+    pool = DvrPool(tmp_path / "disk", 60.0, 10 ** 9, ingest_factory=FakeIngest, min_free=0)
+    app: list = [None]
+    r = rs.Restreamer(lambda: pool, lambda _s: 1, lambda: 4,
+                      app_session=lambda s, i: app[0] if i == "1" else None,
+                      others=lambda _s: 1 if app[0] is not None else 0)
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True, device_id="dA")
+        a2 = r.watch("p1", "2", URL.format(2), "a", "Two", kept=True, device_id="dA",
+                     replacing=a)
+        # The host's player tunes to One meanwhile, on a connection of its own.
+        app[0] = pool.open(URL.format(1), "player:1", source="p1")
+        r.leave(a2, at_once=True)
+        assert r.take_back(a) is True and a.channel.session is app[0]
+        assert a.channel.joined_app and _open() == 1
+    finally:
+        r.close()
+        pool.close_all(wait=2.0)
+
+
+def test_take_back_that_cannot_count_is_no_room(tmp_path):
+    r, pool, _told = _restream(tmp_path, None, limit=1)
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True, device_id="dA")
+        a2 = r.watch("p1", "2", URL.format(2), "a", "Two", kept=True, device_id="dA",
+                     replacing=a)
+        r.leave(a2, at_once=True)
+
+        def boom(_s):
+            raise TimeoutError("the window did not answer")
+        r._others = boom
+        assert r.take_back(a) is False and a.gone and "counted" in a.why
+        assert _open() == 0
+    finally:
+        _close(r, pool)
+
+
+def test_take_back_asks_the_box_s_tuners_again(tmp_path):
+    FakeIngest.instances.clear()
+    pool = DvrPool(tmp_path / "disk", 60.0, 10 ** 9, ingest_factory=FakeIngest, min_free=0)
+    asked: list = []
+    busy = [False]
+
+    def check(source, stream, url, urls):
+        asked.append(stream)
+        return rs.Busy(rs.BOX, "the box's tuner is taken") if busy[0] else None
+    r = rs.Restreamer(lambda: pool, lambda _s: 1, lambda: 4, check=check)
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True, device_id="dA")
+        a2 = r.watch("p1", "2", URL.format(2), "a", "Two", kept=True, device_id="dA",
+                     replacing=a)
+        r.leave(a2, at_once=True)
+        busy[0] = True                  # the box started a recording meanwhile
+        asked.clear()
+        assert r.take_back(a) is False and a.gone and "tuner" in a.why
+        assert asked == ["1"] and _open() == 0
+    finally:
+        r.close()
+        pool.close_all(wait=2.0)
+
+
+def test_a_disk_error_opening_a_channel_strands_no_viewer(tmp_path, monkeypatch):
+    r, pool, _told = _restream(tmp_path, None, limit=1)
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True, device_id="dA")
+        real = pool.acquire
+
+        def broken(url, key, *args, **kw):
+            if key.endswith(":2") or "/2." in url:
+                raise OSError("no space left")
+            return real(url, key, *args, **kw)
+        monkeypatch.setattr(pool, "acquire", broken)
+        with pytest.raises(rs.Busy) as e:
+            r.watch("p1", "2", URL.format(2), "a", "Two", kept=True, device_id="dA",
+                    replacing=a)
+        assert e.value.reason == rs.NO_DATA
+        assert not a.gone and not a.channel.closed, "the old one opened again"
+        # One that cannot be opened again either: its viewer ends, said.
+        monkeypatch.setattr(pool, "acquire", lambda *a_, **k: (_ for _ in ()).throw(
+            OSError("no space left")))
+        with pytest.raises(rs.Busy):
+            r.watch("p1", "3", URL.format(3), "a", "Three", kept=True, device_id="dA",
+                    replacing=a)
+        assert a.gone and a.why
+    finally:
+        _close(r, pool)
+
+
+def test_a_disk_error_moving_a_private_channel_ends_its_viewers(tmp_path, memory, monkeypatch):
+    r, pool, _told = _restream(tmp_path, memory)
+    try:
+        tv = r.watch("p1", "1", URL.format(1), "tv", "One", kept=True)
+        ph = r.watch("p1", "1", URL.format(1), "ph", "One", private=True, kept=True)
+        monkeypatch.setattr(pool, "acquire", lambda *a_, **k: (_ for _ in ()).throw(
+            OSError("no space left")))
+        r.leave(tv)                     # only the private viewer left: moved - or ended
+        assert ph.gone and ph.why
+    finally:
+        _close(r, pool)
+
+
+def test_a_read_waiting_for_its_channel_ends_once_the_server_closes(tmp_path):
+    r, pool, _told = _restream(tmp_path, None, limit=1)
+    r.FIRST_DATA, r.RUN_WAIT = 1.5, 1.5
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True, device_id="dA")
+        ch = a.channel
+        with r._lock:
+            ch.viewers.clear()      # off its channel without having left it
+            r._drop(ch, "its device changed channel")
+        r.close()
+        t0 = time.monotonic()
+        r._await_back(a, ch, None)
+        assert time.monotonic() - t0 < 1.0, "no spin until its deadline once closed"
+    finally:
+        _close(r, pool)
+
+
 def test_a_kept_read_waits_through_a_refused_change_and_plays_on(tmp_path):
     r, pool, _told = _restream(tmp_path, None, limit=1)
     r.FIRST_DATA = 2.0
@@ -417,7 +566,7 @@ def test_a_disk_session_a_private_viewer_shared_is_never_kept_once_let_go(tmp_pa
         a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True)
         p = r.watch("p1", "1", URL.format(1), "b", "One", private=True, kept=True)
         s = a.channel.session
-        assert s.private and not s.memory_cap
+        assert s.device_private and not s.private and not s.memory_cap
         for _ in range(20):
             s.store.append(PKT * 50)    # something it would keep frozen
         r.leave(p)                      # the private viewer first, then the other
@@ -431,6 +580,74 @@ def test_a_disk_session_a_private_viewer_shared_is_never_kept_once_let_go(tmp_pa
         assert not s.store.root.exists(), "its folder wiped (the session closes on a thread)"
     finally:
         _close(r, pool)
+
+
+def test_the_host_tuning_to_a_channel_a_device_marked_private_is_never_told_to_reopen(
+        tmp_path, memory):
+    """A device's private mark first, then the host's player adopts the
+    session: as both leave, the host's playback is not opened again and its
+    history is its own - and once the host leaves first, the device alone
+    moves into memory, the disk part dropped."""
+    r, pool, _told = _restream(tmp_path, memory)
+    hook: list = []
+    pool.on_private_disk = lambda _s: hook.append(1)
+    try:
+        tv = r.watch("p1", "1", URL.format(1), "tv", "One", kept=True)
+        ph = r.watch("p1", "1", URL.format(1), "ph", "One", private=True, kept=True)
+        s = tv.channel.session
+        assert s.device_private and not s.private
+        pool.adopt(s)                   # the host's person tunes to it
+        assert not s.device_private, "the app's own history from now"
+        assert not pool.on_disk_private() and pool.kept_on_disk_private() is None
+        r.leave(tv)
+        r.leave(ph)
+        r.grace = 0.0
+        r.housekeep()
+        assert hook == [], "the host's picture never started again"
+        assert not s.closed and pool.active is s, "kept: the host still watches it"
+    finally:
+        _close(r, pool)
+
+
+def test_a_device_marking_the_host_s_session_private_leaves_the_player_alone(tmp_path, memory):
+    """The host's player first, a device's private join after: the session
+    the player has is never marked - nor told to reopen as they leave."""
+    r, pool, _told = _restream(tmp_path, memory)
+    hook: list = []
+    pool.on_private_disk = lambda _s: hook.append(1)
+    try:
+        tv = r.watch("p1", "1", URL.format(1), "tv", "One", kept=True)
+        s = tv.channel.session
+        pool.adopt(s)
+        ph = r.watch("p1", "1", URL.format(1), "ph", "One", private=True, kept=True)
+        assert ph.channel.session is s and not s.private and not s.device_private
+        r.leave(tv)
+        r.leave(ph)
+        r.grace = 0.0
+        r.housekeep()
+        assert hook == [] and not s.closed
+    finally:
+        _close(r, pool)
+
+
+def test_acquire_never_marks_the_session_on_screen_or_a_recording_s(tmp_path, memory):
+    FakeIngest.instances.clear()
+    pool = DvrPool(tmp_path / "disk", 60.0, 10 ** 9, ingest_factory=FakeIngest, min_free=0,
+                   memory=memory)
+    try:
+        mine = pool.open(URL.format(1), "srv:k1", source="p1")
+        got = pool.acquire(URL.format(1), "srv:k1", "server", source="p1", private=True)
+        assert got is mine and not mine.private and not mine.device_private
+        other = pool.acquire(URL.format(2), "srv:k2", "server", source="p1")
+        rec = type("Rec", (), {"alive": True, "stopping": False, "stop": lambda self: None,
+                               "join": lambda self, t=None: None})()
+        other.recorders.append(rec)
+        assert other.recording
+        again = pool.acquire(URL.format(2), "srv:k2", "cast", source="p1", private=True)
+        assert again is other and not other.device_private
+        other.recorders.clear()
+    finally:
+        pool.close_all(wait=2.0)
 
 
 def test_a_stopping_server_and_the_server_s_tuners_full_are_told_apart(tmp_path):

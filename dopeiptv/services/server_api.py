@@ -106,6 +106,10 @@ DRAIN_MAX = 1024 * 1024
 #: Seconds a handshake may take; a request's wait between two on a kept-alive
 #: connection; an answer and a body.
 HANDSHAKE_S = 10.0
+#: The server's own connections (the hosting window's, a ``--server``
+#: recording's: home._others - a call to the window's thread) asked at most
+#: this often for the counts the API answers and tells.
+OWN_FRESH_S = 2.0
 IDLE_S = 30.0
 ANSWER_S = 60.0
 #: A device's own budget (8.2, step 7).
@@ -338,6 +342,10 @@ class ApiServer:
         #: The event stream's (step 6): what happens, told to the devices
         #: that follow it (services/server_events.py).
         self.events = server_events.EventHub(look=self._look_jobs)
+        #: The server's own connections per source as last asked (``_own``).
+        self._own_held: tuple[float, dict[str, int]] | None = None
+        self._own_lock = threading.Lock()
+        self._own_asking = False
         #: Its answer to a search on the home network (core/server_find.py);
         #: None while there is none.
         self.finder: Any = None
@@ -365,7 +373,7 @@ class ApiServer:
         self.started = time.monotonic()
         self._thread = threading.Thread(target=httpd.serve_forever, name="server-api", daemon=True)
         self._thread.start()
-        self.home.restream.on_event = self.events.from_restream
+        self.home.restream.on_event = self._from_restream
         self._write_local()
         log.info("server: its API on port %d (https, key %s)", self.port, ident.pin_text)
 
@@ -383,7 +391,7 @@ class ApiServer:
         if sessions is not None:
             sessions.close()
         restream = getattr(self.home, "restream", None)
-        if restream is not None and restream.on_event == self.events.from_restream:
+        if restream is not None and restream.on_event == self._from_restream:
             restream.on_event = None
         if httpd is not None:
             httpd.shutdown()
@@ -607,18 +615,66 @@ class ApiServer:
                 continue
             pid = str(ch.get("source") or "")
             per[pid] = per.get(pid, 0) + 1
-        own = 0
+        mine = self._own()
+        for pid, n in mine.items():
+            per[pid] = per.get(pid, 0) + n
+        st = dict(st, in_use=int(st.get("in_use") or 0) + sum(mine.values()))
+        return st, per
+
+    def _own(self) -> dict[str, int]:
+        """Per served source, the server's own connections (home._others):
+        asked of the host at most every OWN_FRESH_S - one call to the
+        window's thread per source -, else as last asked."""
+        now = time.monotonic()
+        with self._own_lock:
+            held = self._own_held
+            if held is not None and 0.0 <= now - held[0] <= OWN_FRESH_S:
+                return dict(held[1])
+        per: dict[str, int] = {}
         for p in self.home.served():
             pid = str(p["id"])
             try:
-                n = max(0, int(self.home._others(pid)))
+                per[pid] = max(0, int(self.home._others(pid)))
             except Exception as e:  # noqa: BLE001 - the server's own counted as none
                 log.debug("server API: the server's own connections not counted: %s", e)
-                n = 0
-            per[pid] = per.get(pid, 0) + n
-            own += n
-        st = dict(st, in_use=int(st.get("in_use") or 0) + own)
-        return st, per
+                per[pid] = 0
+        with self._own_lock:
+            self._own_held = (time.monotonic(), per)
+        return dict(per)
+
+    def _from_restream(self, kind: str, what: dict[str, Any]) -> None:
+        """The restream's events handed to the hub - ``tuners.changed``'s
+        ``in_use`` with the server's own connections, as status counts it.
+        Told under the restream's lock: the host is never asked here - the
+        connections as last asked, asked again on a thread of its own when
+        old, and a ``tuners.changed`` told again should they differ."""
+        if kind == "tuners.changed" and "in_use" in what:
+            with self._own_lock:
+                held = self._own_held
+                total = sum(held[1].values()) if held is not None else 0
+                stale = held is None or not 0.0 <= time.monotonic() - held[0] <= OWN_FRESH_S
+                ask = stale and not self._own_asking
+                if ask:
+                    self._own_asking = True
+            what = dict(what, in_use=int(what.get("in_use") or 0) + total)
+            if ask:
+                threading.Thread(target=self._own_again, args=(total,),
+                                 name="server-api-own", daemon=True).start()
+        self.events.from_restream(kind, what)
+
+    def _own_again(self, told: int) -> None:
+        try:
+            total = sum(self._own().values())
+            if total != told:
+                st = self.home.restream.status()
+                self.events.from_restream("tuners.changed", {
+                    "in_use": int(st.get("in_use") or 0) + total,
+                    "total": int(st.get("tuners") or 0)})
+        except Exception as e:  # noqa: BLE001 - best effort
+            log.debug("server API: the tuners not told again (%s)", type(e).__name__)
+        finally:
+            with self._own_lock:
+                self._own_asking = False
 
     @staticmethod
     def _idle(st: dict[str, Any]) -> dict[str, int]:
