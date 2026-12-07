@@ -163,7 +163,8 @@ def test_fuzz_what_the_server_answers_the_desktop_when_it_watches():
         assert len(sw.read_holders(body)) <= sw.HOLDERS_MAX
         try:
             o = sw.read_opened(body)
-            assert o.session.startswith("s_") and (o.direct or len(o.key) == 22)
+            assert o.session.startswith("s_") and len(o.session) == 22
+            assert o.replaced == "" or len(o.replaced) == 22
             assert 0 < o.viewers <= 10 ** 4
         except link.LinkError as e:
             assert e.code == link.BAD_ANSWER

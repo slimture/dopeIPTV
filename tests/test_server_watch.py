@@ -16,7 +16,6 @@ import pytest
 
 from dopeiptv.core import server_link as sl
 from dopeiptv.core import server_watch as sw
-from dopeiptv.core.log import redact
 from dopeiptv.core.server_relay import WATCH_MAX, Relay
 from tests.test_server_sessions import watching  # noqa: F401 - the fixture
 from tests.test_server_mode import provider  # noqa: F401 - the fixture
@@ -39,13 +38,17 @@ def test_a_session_is_read_through_the_relay_s_alias(watching):  # noqa: F811
     home, api, _host, prov = watching
     p = _paired(api)
     s = sw.open_session(p, "p1", "1")
-    assert s.session.startswith("s_") and len(s.key) == 22 and not s.direct
-    assert s.key not in repr(s) and s.key not in redact(f"opened {s.key}")
+    assert s.session.startswith("s_") and not s.direct
+    assert not hasattr(s, "key"), "the stream key is not kept: the relay sends the token"
+    # The same channel asked for again answers its session without a stream
+    # key (D1): read, the same session, nothing replaced.
+    again = sw.open_session(p, "p1", "1", replaces=s.session)
+    assert again.session == s.session and not again.direct
     relay = Relay(p, idle_s=0.2)
     try:
         alias = relay.watch(s.session)
         url = relay.watch_url(alias)
-        assert s.session not in url and p.token not in url and s.key not in url
+        assert s.session not in url and p.token not in url
         assert _first(url)[:1] == b"\x47"
         assert prov.connections == {"/live/1.ts": 1}
         time.sleep(0.4)
@@ -199,12 +202,16 @@ def test_what_the_server_says_of_a_full_account_is_read_as_from_outside():
     assert got[5].source == "" and got[5].stream == "" and got[5].sessions == ("s_" + "b" * 20,)
     assert got[6] == sw.Holder(taken=True)
     assert sw.read_holders(None) == [] and sw.read_holders({"holders": "x"}) == []
-    for bad in (None, [], {"session": "s_1"}, {"session": "s_" + "a" * 20},
-                {"session": "s_" + "a" * 20, "stream_key": "short"}):
+    for bad in (None, [], {"session": "s_1"}, {"session": "s_" + "a" * 21},
+                {"session": 5}, {"stream_key": "K" * 22}):
         with pytest.raises(sl.LinkError):
             sw.read_opened(bad)
     d = sw.read_opened({"session": "s_" + "c" * 20, "direct": True, "viewers": 10 ** 9})
-    assert d.direct and d.key == "" and d.viewers == 1
+    assert d.direct and d.viewers == 1
+    # The answer to the channel already playing has no stream_key (D1).
+    same = sw.read_opened({"session": "s_" + "a" * 20, "stream": "1", "viewers": 2,
+                           "shared": True})
+    assert same.session == "s_" + "a" * 20 and same.shared and same.viewers == 2
     c = sw.read_counts({"tuners": {"sources": [
         {"source": "p1", "in_use": 3, "limit": 2, "idle": 9},
         {"source": "p 2", "in_use": 1}, {"source": "p3", "in_use": -1, "limit": 0, "idle": True},
@@ -232,3 +239,29 @@ def test_the_api_s_codes_for_watching():
 def _fake_paired():
     return sl.Paired("0" * 32, "Home", "127.0.0.1", 1, b"\0" * 32, "d_" + "0" * 16,
                      ("watch",), False, token="dpt1_x")
+
+
+def test_only_watching_connects_within_two_seconds_a_recording_s_file_as_before(monkeypatch):
+    """server_link's CONNECT_TIMEOUT for a session's stream alone; step 3's
+    recordings relay (open_file) connects within STREAM_TIMEOUT, as before."""
+    made = []
+
+    class Conn:
+        def __init__(self, host, port, pin, timeout, connect_timeout=None):
+            made.append((timeout, connect_timeout))
+
+        def request(self, *a, **k):
+            raise sl.LinkError(sl.UNREACHABLE)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(sl, "_Conn", Conn)
+    p = sl.Paired("0" * 32, "Home", "192.168.1.20", 3676, b"\0" * 32, "d_" + "0" * 16,
+                  ("watch",), False, token="dpt1_x")
+    with pytest.raises(sl.LinkError):
+        sl.open_session_stream(p, "s_" + "a" * 20)
+    with pytest.raises(sl.LinkError):
+        sl.open_file(p, "r_" + "a" * 20)
+    assert made[0] == (sl.STREAM_TIMEOUT, sl.CONNECT_TIMEOUT)
+    assert made[1] == (sl.STREAM_TIMEOUT, None), "a recording's file keeps its old timeout"

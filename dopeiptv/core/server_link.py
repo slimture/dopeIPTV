@@ -810,15 +810,19 @@ def open_file(paired: Paired, rid: str, range_header: str = "",
 def open_session_stream(paired: Paired, sid: str,
                         method: str = "GET") -> tuple[int, dict[str, str], Any, Any]:
     """A session's stream from the pinned server (the relay's way, as
-    ``open_file``): plain MPEG-TS, opened with the device's token."""
+    ``open_file``): plain MPEG-TS, opened with the device's token -
+    connecting within CONNECT_TIMEOUT, as the rest of watching does."""
     if not _SESSION.fullmatch(sid or "") or method not in ("GET", "HEAD"):
         raise LinkError(NOT_FOUND)
-    return _open(paired, f"/api/v1/sessions/{sid}/stream.ts", "", method)
+    return _open(paired, f"/api/v1/sessions/{sid}/stream.ts", "", method,
+                 connect_timeout=CONNECT_TIMEOUT)
 
 
-def _open(paired: Paired, path: str, range_header: str,
-          method: str) -> tuple[int, dict[str, str], Any, Any]:
-    conn = _Conn(paired.host, paired.port, paired.pin, STREAM_TIMEOUT, CONNECT_TIMEOUT)
+def _open(paired: Paired, path: str, range_header: str, method: str,
+          connect_timeout: float | None = None) -> tuple[int, dict[str, str], Any, Any]:
+    """*connect_timeout*: watching's own (``open_session_stream``); a
+    recording's file connects within STREAM_TIMEOUT, as before."""
+    conn = _Conn(paired.host, paired.port, paired.pin, STREAM_TIMEOUT, connect_timeout)
     headers = {"Authorization": f"Bearer {paired.token}"}
     if range_header:
         headers["Range"] = range_header

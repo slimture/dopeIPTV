@@ -31,11 +31,10 @@ from __future__ import annotations
 
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from . import server_link as sl
-from .log import register_secrets
 
 #: How often a direct hold is renewed (the server: two minutes).
 RENEW_S = 60.0
@@ -56,7 +55,6 @@ HOLDERS_MAX = 64
 #: How the server names its own connections (services/server_sessions.THE_SERVER).
 THE_SERVER = "the server"
 _SESSION = re.compile(r"s_[0-9a-f]{20}")
-_KEY = re.compile(r"[A-Za-z0-9_-]{22}")
 _ID = re.compile(r"[0-9A-Za-z._:-]{1,64}")
 
 
@@ -121,11 +119,12 @@ def read_holders(error: Any) -> list[Holder]:
 
 @dataclass(frozen=True)
 class Opened:
-    """A session the server opened: its id, its stream's key (a secret:
-    registered with the log's mask), whether it shares a channel already
-    streamed, and the session it replaced."""
+    """A session the server opened: its id, whether it shares a channel
+    already streamed, and the session it replaced. Its stream's key is not
+    kept: the relay reads the stream with the device's token, and the same
+    session asked for again (``replaces`` naming the one that plays) is
+    answered without one."""
     session: str
-    key: str = field(repr=False, default="")
     shared: bool = False
     viewers: int = 1
     replaced: str = ""
@@ -141,15 +140,9 @@ def read_opened(answer: Any) -> Opened:
     if not (isinstance(sid, str) and _SESSION.fullmatch(sid)):
         raise sl.LinkError(sl.BAD_ANSWER)
     direct = answer.get("direct") is True
-    key = answer.get("stream_key")
-    if not direct and not (isinstance(key, str) and _KEY.fullmatch(key)):
-        raise sl.LinkError(sl.BAD_ANSWER)
-    key = key if isinstance(key, str) and _KEY.fullmatch(key) else ""
-    if key:
-        register_secrets(key)
     replaced = answer.get("replaced")
     viewers = answer.get("viewers")
-    return Opened(sid, key, answer.get("shared") is True,
+    return Opened(sid, answer.get("shared") is True,
                   viewers if type(viewers) is int and 0 < viewers <= 10 ** 4 else 1,
                   replaced if isinstance(replaced, str) and _SESSION.fullmatch(replaced)
                   else "", direct)
