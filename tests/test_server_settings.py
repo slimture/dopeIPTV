@@ -354,7 +354,7 @@ def test_the_door_changed_on_nerd_s_card_names_no_device_any_more(tmp_path):
     from dopeiptv.core import nerd
     from dopeiptv.ui import nerd_settings
     from dopeiptv.ui.settings_ui import SettingsPage, SettingsShell, page_icon
-    QApplication.instance() or QApplication([])
+    app = QApplication.instance() or QApplication([])
     i18n.set_language("en")
     settings = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
     for k, v in (("nerd_enabled", "true"), (hs.K_ON, "true"), (hs.K_OPEN, hs.OPEN_DEVICES),
@@ -380,6 +380,7 @@ def test_the_door_changed_on_nerd_s_card_names_no_device_any_more(tmp_path):
     assert hs.K_OPEN_BY not in committed(), "only looked at: the name stays"
     assert committed("192.168.1.7, 192.168.1.8")[hs.K_OPEN_BY] == "", "a device added here"
     assert committed("")[hs.K_OPEN_BY] == "", "every device taken out here"
+    del app
 
 
 # -- joining sync ------------------------------------------------------------------------------

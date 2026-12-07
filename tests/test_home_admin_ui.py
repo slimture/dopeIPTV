@@ -4,7 +4,11 @@ with Revoke… - never on its own -, the server's settings, Save sending only
 what changed and asking first before the tuner opens to more devices or
 channels for adults go out (nothing sent on No), and Send the sync code…
 asked first, the code read from this computer's settings and never in what
-the app prints."""
+the app prints. At the end the cards on their own, the server's answers
+handed in when the test chooses: an answer that comes after an edit
+dropped, a save's answer keeping what was changed after it was sent, the
+Xtream output and /metrics each asked about first, a port the server
+refuses said as such."""
 from __future__ import annotations
 
 import os
@@ -162,3 +166,105 @@ def test_the_admin_s_cards_revoke_save_ask_first_and_send_the_sync_code(joining,
         assert spelling not in printed, "the sync code is never printed"
     assert [r["raw"] for r in rounds] == [bytes(range(32))]
     assert settings.values.get("nerd_server_tuners") == "3"
+
+
+# -- the cards on their own: answers that come late, a save's answer, what it says --------------
+
+def _cards(monkeypatch):
+    from PyQt6.QtGui import QPixmap
+    from PyQt6.QtWidgets import QApplication, QDialog
+
+    from dopeiptv import i18n
+    from dopeiptv.core import server_link as sl
+    from dopeiptv.ui import message_box
+    from dopeiptv.ui import mw_home_admin as ha
+    from dopeiptv.ui.settings_ui import SettingsPage, SettingsShell, page_icon
+    _cards.app = QApplication.instance() or QApplication([])
+    i18n.set_language("en")
+    pending, asked = [], []
+    # The server's answers handed in by the test, when it chooses: nothing
+    # goes over the network.
+    monkeypatch.setattr(ha, "run_async",
+                        lambda _pool, fn, done, _err=None: pending.append(done))
+    monkeypatch.setattr(message_box, "confirm",
+                        lambda _p, title, *_a, **_k: asked.append(title) or asked_answer[0])
+    asked_answer = [True]
+    paired = sl.Paired("0" * 32, "Home", "192.168.1.20", 3676, b"\0" * 32, "d_" + "0" * 16,
+                       ("admin",), False, token="dpt1_x")
+    shell = SettingsShell("Search", "none")
+    page = shell.add_page(SettingsPage("home_server", "Home server", ""),
+                          page_icon("nerd", lambda k, sz, c: QPixmap(sz, sz)))
+    dialog = QDialog()
+    win = type("Win", (), {"pool": None})()
+    cards = ha.AdminCards(win, page, dialog, lambda: paired, page.card("Devices"), lambda: None)
+    cards._keep = (shell, dialog)
+    return cards, pending, asked, asked_answer
+
+
+def _answer(**values):
+    from dopeiptv.core import server_admin as sa
+    from tests.test_fuzz_server_settings import SETTINGS
+    rows = [{**r, "value": values[r["key"]]} if r["key"] in values else r
+            for r in SETTINGS["settings"]]
+    return sa.read_settings({**SETTINGS, "settings": rows, "warnings": []})
+
+
+def test_a_late_answer_never_goes_over_an_edit_and_a_save_keeps_what_was_changed_after(
+        monkeypatch):
+    cards, pending, _asked, _a = _cards(monkeypatch)
+    cards.ask()
+    cards.ask()
+    assert len(pending) == 1, "one ask at a time"
+    pending.pop()(("ok", _answer(tuners=2)))
+    assert cards.tuners.value() == 2 and not cards.edited()
+    # Asked again (the page shown again); the person changes the card first.
+    cards.ask()
+    cards.tuners.setValue(5)
+    assert cards.edited()
+    pending.pop()(("ok", _answer(tuners=7)))
+    assert cards.tuners.value() == 5, "the late answer is dropped: Save brings it anew"
+    assert cards.now.value("tuners") == 2 and cards.edited()
+    # Saved; changed again while the save is on its way.
+    cards.do_save()
+    assert len(pending) == 1 and cards.busy
+    cards.tuners.setValue(6)
+    pending.pop()(("ok", _answer(tuners=5)))
+    assert cards.tuners.value() == 6, "what was changed after the save stays"
+    assert cards.now.value("tuners") == 5 and cards.edited(), "the next Save sends 6"
+    # Nothing changed meanwhile: the card is the server's answer.
+    cards.do_save()
+    pending.pop()(("ok", _answer(tuners=6)))
+    assert cards.tuners.value() == 6 and not cards.edited()
+
+
+def test_the_xtream_output_and_metrics_are_each_asked_about_before_anything_is_sent(
+        monkeypatch):
+    from dopeiptv.i18n import tr
+    cards, pending, asked, answer = _cards(monkeypatch)
+    cards.ask()
+    pending.pop()(("ok", _answer(xtream=False, metrics=False)))
+    cards.xtream.setChecked(True)
+    cards.metrics.setChecked(True)
+    answer[0] = False
+    cards.do_save()
+    assert asked == [tr("hs_adm_xtream_q_title")] and pending == [], "No sends nothing"
+    answer[0] = True
+    asked.clear()
+    cards.do_save()
+    assert asked == [tr("hs_adm_xtream_q_title"), tr("hs_adm_metrics_q_title")]
+    assert len(pending) == 1
+
+
+def test_a_port_the_server_refuses_is_said_as_such(monkeypatch):
+    from dopeiptv.i18n import tr
+    cards, pending, _asked, _a = _cards(monkeypatch)
+    cards.ask()
+    pending.pop()(("ok", _answer()))
+    for got, words in ((("err", "port_taken", "", 0, "port"), "hs_adm_port_taken"),
+                       (("err", "invalid", "", 0, "port"), "hs_adm_port_refused"),
+                       (("err", "invalid", "", 0, "tuners"), "hs_adm_invalid")):
+        cards.port.setValue(cards.port.value() + 1)
+        cards.do_save()
+        pending.pop()(got)
+        assert cards.save_says.text() == tr(words), got
+        assert cards.save_btn.isEnabled() and not cards.busy
