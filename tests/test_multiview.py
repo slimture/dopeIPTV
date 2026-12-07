@@ -321,6 +321,27 @@ app.processEvents()
 assert w.isVisible() and w.geometry() == geo
 h._mv_tries = None
 
+# What the View menu saw of the grid goes stale: a global menu that never
+# says it closed is honoured MENU_OPEN_S at most; another View entry clears it.
+h._mv_front_at_menu = (True, mwm.time.monotonic() - mwm.MENU_OPEN_S - 1)
+h._mv_menu_closed_at = None
+w.left_at = mwm.time.monotonic() - 60
+h.activateWindow()
+app.processEvents()
+w.left_at = mwm.time.monotonic() - 60
+assert not h._mv_in_front(w)
+h._mv_front_at_menu = (True, mwm.time.monotonic())
+assert h._mv_in_front(w)                        # still up, opened a moment ago
+h._mv_front_at_menu = (True, mwm.time.monotonic())
+from PyQt6.QtGui import QAction
+h._menu_actions = {"multiview": QAction("mv")}
+h._mv_view_triggered(QAction("teletext"))
+assert h._mv_front_at_menu is None and not h._mv_in_front(w)
+h._mv_front_at_menu = (True, mwm.time.monotonic())
+h._mv_view_triggered(h._menu_actions["multiview"])
+assert h._mv_front_at_menu is not None
+h._mv_front_at_menu = None
+
 # With streams running the button asks first: "keep" brings the grid to
 # the front, "close" closes it - it no longer only re-raised a grid the
 # window manager could leave behind the app.

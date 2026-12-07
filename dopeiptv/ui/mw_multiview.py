@@ -57,6 +57,9 @@ from .widgets import popup_menu_over_video
 #: chosen from it (s): Qt's own menus trigger it at once, a desktop's global
 #: menu a moment later.
 MENU_GRACE_S = 1.0
+#: And at most this long after the menu opened, whatever it says - a
+#: desktop's global menu may never say it closed (s).
+MENU_OPEN_S = 30.0
 #: A press again this soon after one that only brought the grid forward,
 #: and the grid still behind: the desktop ignored it - shown anew, then the
 #: old way (s).
@@ -222,24 +225,36 @@ class _MultiviewMixin:
     def _mv_menu_shown(self) -> None:
         """The View menu opens: whether the grid was the window in front as
         it did - the click on the main window's menu bar takes the
-        activation from it before the entry is chosen."""
+        activation from it before the entry is chosen - and when."""
         w = getattr(self, "_multiview_win", None)
-        self._mv_front_at_menu = bool(w is not None and w.in_front())
+        self._mv_front_at_menu = (bool(w is not None and w.in_front()), time.monotonic())
         self._mv_menu_closed_at = None
 
     def _mv_menu_hidden(self) -> None:
         self._mv_menu_closed_at = time.monotonic()
 
+    def _mv_view_triggered(self, action) -> None:
+        """Another of the View menu's entries chosen: what the menu saw of
+        the grid is not the Multiview entry's to read any more."""
+        if action is not (getattr(self, "_menu_actions", None) or {}).get("multiview"):
+            self._mv_front_at_menu = None
+
     def _mv_in_front(self, w) -> bool:
         """Whether the grid is the window in front now, or was as the menu
-        the entry was chosen from opened (that menu just closed, within
-        ``MENU_GRACE_S``) - read once."""
-        seen = bool(getattr(self, "_mv_front_at_menu", False))
+        the entry was chosen from opened - that menu just closed (within
+        ``MENU_GRACE_S``), or is still up and opened within ``MENU_OPEN_S``
+        (a global menu may never say it closed) - read once."""
+        seen = getattr(self, "_mv_front_at_menu", None)
         closed = getattr(self, "_mv_menu_closed_at", None)
-        self._mv_front_at_menu = False
+        self._mv_front_at_menu = None
         if w.in_front():
             return True
-        return seen and (closed is None or time.monotonic() - closed <= MENU_GRACE_S)
+        if not seen or not seen[0]:
+            return False
+        now = time.monotonic()
+        if now - seen[1] > MENU_OPEN_S:
+            return False
+        return closed is None or now - closed <= MENU_GRACE_S
 
     def _confirm_close_multiview(self) -> bool:
         # Close the default (Enter), Keep for Escape and the window's close.

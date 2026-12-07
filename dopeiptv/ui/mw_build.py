@@ -117,6 +117,7 @@ class _BuildMixin(_BuildDetailMixin):
         # entry closes it then, else brings it forward (mw_multiview).
         menus["view"].aboutToShow.connect(self._mv_menu_shown)
         menus["view"].aboutToHide.connect(self._mv_menu_hidden)
+        menus["view"].triggered.connect(self._mv_view_triggered)
         # Power off when done: not a kids profile's (mw_standby).
         menus["file"].aboutToShow.connect(self._standby_menu_state)
         # Kept for live language switching (see retranslate_ui).
