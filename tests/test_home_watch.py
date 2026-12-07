@@ -4386,6 +4386,56 @@ rj()
 r["m1_direct"] = {"h2": h2, "calls": list(calls), "live": sorted(live.values()),
                   "direct": [w._hsw_direct.source, w._hsw_direct.sid] if w._hsw_direct else None}
 
+# ...and the player's own hold of p2 when one of p1 is told after a question,
+# or that tell fails: the old one ended either way.
+def two_sources():
+    clean()
+    LIMIT[0] = 2
+    LIMITS["p2"] = 2
+    SERVED[:] = ["p1", "p2"]
+    old = m_hold(paired, "p2")
+    w._hsw_direct = hw._Direct(old, "p2", time.monotonic(), key="9100")
+    reset()
+    return old
+
+
+def refused(*a, **k):
+    raise RuntimeError("not told")
+
+
+old = two_sources()
+w._hsw_hold_soon(film_plan())
+rj()
+r["m1_soon"] = {"old": old, "calls": list(calls), "live": sorted(live.values()),
+                "direct": [w._hsw_direct.source, bool(w._hsw_direct.sid)] if w._hsw_direct else None}
+old = two_sources()
+real_hold = sw.hold_direct
+sw.hold_direct = refused
+went = []
+w._hsw_hold_then(film_plan(), lambda: went.append(1))
+rj()
+sw.hold_direct = real_hold
+r["m1_then_failed"] = {"old": old, "calls": list(calls), "went": went,
+                       "direct": [w._hsw_direct.source, w._hsw_direct.sid] if w._hsw_direct else None}
+
+# D4: the newest external player's tell failed: the tick hands it the hold
+# an older one of its source still has there - renewed, nothing told anew.
+clean()
+LIMIT[0] = 2
+_ok, pa = external(9005)
+tick_now()
+ea = w._hsw_ext.sid if w._hsw_ext else None
+sw.hold_direct = refused
+_ok, pb = external(9006)
+sw.hold_direct = real_hold
+mid = {"b": w._hsw_ext.sid if w._hsw_ext else None,
+       "others": [o.sid for o in (w._hsw_ext_others or [])]}
+reset()
+tick_now()
+r["ext_hand"] = {"ea": ea, "mid": mid, "calls": list(calls), "players": players(),
+                 "b": w._hsw_ext.sid if w._hsw_ext else None,
+                 "others": [o.sid for o in (w._hsw_ext_others or [])]}
+
 # L4: no embedded player (libmpv missing): every play an external mpv, each
 # counted as D4 counts them - through the playback path and the external
 # player's own way (limit 2).
@@ -4567,6 +4617,24 @@ def test_m1_an_external_player_s_hold_is_never_handed_to_another_source(seen_h):
     assert direct["h2"] and ["end", direct["h2"]] in direct["calls"], \
         "the film of p2 is over: its hold ended, not left beside the next"
     assert direct["direct"] and direct["direct"][0] == "p1" and len(direct["live"]) == 1
+
+
+def test_m1_the_player_s_own_hold_of_another_source_ends_with_its_play(seen_h):
+    soon = seen_h["m1_soon"]
+    assert ["end", soon["old"]] in soon["calls"] and soon["old"] not in str(soon["live"])
+    assert soon["direct"] == ["p1", True] and len(soon["live"]) == 1
+    failed = seen_h["m1_then_failed"]
+    assert ["end", failed["old"]] in failed["calls"] and failed["went"] == [1]
+    assert failed["direct"] == ["p1", ""], "kept untold: the tick tells it"
+
+
+def test_d4_an_untold_player_takes_on_its_source_s_hold_there(seen_h):
+    got = seen_h["ext_hand"]
+    assert got["mid"] == {"b": "", "others": [got["ea"]]}
+    assert ["renew", got["ea"]] in got["calls"]
+    assert not any(c[0] == "hold" for c in got["calls"]), "nothing told anew"
+    assert got["b"] == got["ea"] and got["others"] == [""]
+    assert got["players"] == ["player", "player"]
 
 
 def test_l4_without_libmpv_every_external_player_is_counted(seen_h):

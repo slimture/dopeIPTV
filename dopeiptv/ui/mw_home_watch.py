@@ -1344,8 +1344,8 @@ class _HomeWatchMixin:
             if mine():
                 self._hsw_timer_on()            # kept untold: the tick tells it later
         log.debug("home server: told of a play here (%s)", "private" if private else plan.kind)
-        # The one of before is replaced there by the new one (one per device
-        # and kind).
+        # The one of before is replaced there by the new one (one per device,
+        # kind and source).
         more = {"external": True} if external else {}
         self._hsw_job(lambda: sw.hold_direct(paired, plan.source, private, title, **more),
                       done, failed)
