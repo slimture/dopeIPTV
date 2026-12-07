@@ -1,9 +1,10 @@
 """Find over a network split in VLANs (core/server_find.search's *unicast*):
 Nerd's other networks asked one address at a time, home addresses alone,
-bounded, paced, cancelable - and answers still taken from home alone."""
+bounded, paced, cancelable - and answers still taken from home alone, one
+behind many unreachable ones too; the window's Find asking them only while
+Nerd is on, and stopping with its page."""
 from __future__ import annotations
 
-import inspect
 import threading
 
 from dopeiptv.core import home_net, server_find
@@ -113,15 +114,39 @@ def test_an_answer_from_the_other_network_is_found_and_one_from_outside_is_not(m
     assert [(f.sid, f.host) for f in found] == [(SID, "192.168.30.7")]
 
 
-def test_unreachable_answers_in_a_row_end_the_read_instead_of_spinning(monkeypatch):
+def test_unreachable_answers_in_a_row_rest_the_read_instead_of_spinning(monkeypatch):
     class Refusing(FakeSock):
         def recvfrom(self, _n):
             self.reads.append(len(self.sent))
             raise ConnectionResetError("unreachable")
 
     sock = Refusing()
-    assert _search(monkeypatch, sock, wait=5.0, unicast=["10.0.0.9"]) == []
-    assert len(sock.reads) <= 2 * server_find.ERRORS_MOST
+    wait = 1.0
+    assert _search(monkeypatch, sock, wait=wait, unicast=["10.0.0.9"]) == []
+    # ERRORS_MOST in a row, then a rest of BACKOFF_S: a bounded number of
+    # reads a second, never a loop as fast as the system answers.
+    most = (wait / server_find.BACKOFF_S + 2) * server_find.ERRORS_MOST
+    assert len(sock.reads) <= most
+
+
+def test_an_answer_behind_many_unreachable_ones_is_still_heard(monkeypatch):
+    """Windows says an address that does not answer on the next read: a
+    server's answer queued behind more of them than one read takes in a
+    row - the pacing reads' and the last wait's together - is still found
+    before the wait is over."""
+    many = 4 * server_find.ERRORS_MOST + 50     # more than every read ended by them took
+
+    class Unreachable(FakeSock):
+        def recvfrom(self, _n):
+            self.reads.append(len(self.sent))
+            if len(self.reads) <= many:
+                raise ConnectionResetError("unreachable")
+            return super().recvfrom(_n)
+
+    sock = Unreachable(answers=[(_answer(), ("192.168.30.7", 3676))])
+    found = _search(monkeypatch, sock, wait=2.5, unicast=["192.168.30.7"])
+    assert [(f.sid, f.host) for f in found] == [(SID, "192.168.30.7")]
+    assert len(sock.reads) > many
 
 
 def test_a_server_on_another_network_answers_a_unicast_question():
@@ -135,10 +160,69 @@ def test_a_server_on_another_network_answers_a_unicast_question():
         r.stop()
 
 
-def test_find_asks_the_other_networks_only_as_home_net_gives_them():
-    """The window's Find passes home_net.configured() - nothing while Nerd
-    is off (tests/test_home_net.py) - read on the worker, with a cancel."""
+def _home_server_page(tmp_path, monkeypatch, nerd_on):
+    """The window's Settings > Home server page, nothing paired, the work it
+    hands to the pool done at once and the search itself recorded."""
+    from types import SimpleNamespace
+
+    from PyQt6.QtCore import QSettings
+    from PyQt6.QtGui import QPixmap
+    from PyQt6.QtWidgets import QApplication, QDialog, QPushButton, QWidget
+
+    from dopeiptv import i18n
+    from dopeiptv.core import nerd
     from dopeiptv.ui import mw_home_server
-    src = inspect.getsource(mw_home_server)
-    assert "server_find.search(cancel=stop, unicast=home_net.configured())" in src
-    assert "page.destroyed.connect(lambda *_a: stop.set())" in src
+    from dopeiptv.ui.settings_ui import SettingsPage, SettingsShell, page_icon
+    _home_server_page.app = QApplication.instance() or QApplication([])
+    i18n.set_language("en")
+    settings = QSettings(str(tmp_path / f"s{int(nerd_on)}.ini"), QSettings.Format.IniFormat)
+    settings.setValue("nerd_enabled", "true" if nerd_on else "false")
+    settings.setValue(home_net.KEY, "192.168.30.0/30\n10.20.0.5")
+    nerd.install(settings)
+    asked = []
+
+    def search(**kw):
+        asked.append(kw)
+        return []
+    monkeypatch.setattr(server_find, "search", search)
+    monkeypatch.setattr(mw_home_server, "run_async",
+                        lambda _pool, fn, done, _failed=None: done(fn()))
+
+    class W(QWidget, mw_home_server._HomeServerMixin):
+        pool = None
+
+    w = W()
+    w.settings = settings
+    shell = SettingsShell("Search", "none")
+    page = shell.add_page(SettingsPage("home_server", "Home server", ""),
+                          page_icon("nerd", lambda k, sz, c: QPixmap(sz, sz)))
+    w._build_home_server_page(SimpleNamespace(pages={"home_server": page}, dialog=QDialog(),
+                                              page_commits={}))
+    find = next(b for b in page.findChildren(QPushButton) if b.text() == i18n.tr("hs_find"))
+    return w, shell, page, find, asked
+
+
+def test_the_window_s_find_asks_no_other_network_while_nerd_is_off(tmp_path, monkeypatch):
+    from dopeiptv.core import nerd
+    try:
+        _w, _shell, _page, find, asked = _home_server_page(tmp_path, monkeypatch, False)
+        find.click()
+        assert len(asked) == 1 and asked[0]["unicast"] == [], "the broadcast alone"
+    finally:
+        nerd.install(None)
+
+
+def test_the_window_s_find_asks_nerd_s_other_networks_and_stops_with_the_page(tmp_path,
+                                                                              monkeypatch):
+    from dopeiptv.core import nerd
+    try:
+        _w, _shell, page, find, asked = _home_server_page(tmp_path, monkeypatch, True)
+        find.click()
+        (kw,) = asked
+        assert kw["unicast"] == ["192.168.30.1", "192.168.30.2", "10.20.0.5"], kw["unicast"]
+        stop = kw["cancel"]
+        assert not stop.is_set()
+        page.destroyed.emit()
+        assert stop.is_set(), "a page that goes away ends its search"
+    finally:
+        nerd.install(None)
