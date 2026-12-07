@@ -2,12 +2,16 @@
 docs/design/server-api.md, sections 8.5 and 13.1 - step 5 of its build
 order): its settings read and changed by a paired admin - every row with
 its group, bounds and read-only mark, a PATCH checked as the server's page
-checks it and stored only where it changed, a source's own categories
-kept, the tuner's door and adult channels said back -, a device that opens
-the tuner named to the window and never answering for the person
-(K_OPEN_TOLD, K_OPEN_BY), the household's sync code handed over - only the
-long one, refused where the server is not the one to sync, one round at a
-time -, and a revoked device's streams ended within seconds."""
+checks it and stored only where it changed, a port of the app's other
+servers or one in use refused, the port row where it listens, a source's
+own categories kept, the tuner's door, adult channels, the Xtream output
+and /metrics said back -, a device that opens the tuner named to the
+window and never answering for the person (K_OPEN_TOLD, K_OPEN_BY; a
+reorder names nobody, Nerd's own edit lets the name go), the household's
+sync code handed over - only the long one, refused where the server is not
+the one to sync, one round at a time, the round's lock never kept by a join
+that failed, the real round run once behind the route -, and a revoked
+device's streams ended within seconds."""
 from __future__ import annotations
 
 import json
@@ -491,6 +495,65 @@ def test_sync_turned_on_while_a_join_waited_is_seen_under_the_round(joining, mon
     status, _h, got = c.call("POST", "/api/v1/sync/join", {"code": CODE})
     assert status == 409 and got["error"]["code"] == "sync_on", got
     assert rounds == [] and not server_sync.ROUND.locked()
+
+
+def test_the_real_join_round_behind_the_route_state_first_then_the_code(admin, monkeypatch,
+                                                                        tmp_path, caplog):
+    """The round itself (server_sync.run_round), only the network a
+    stand-in for dopeiptv.org's /sync/ on 127.0.0.1: the state file written
+    first, then the code and the categories - and nothing of the code in
+    the log or in what the site was sent beyond what it needs."""
+    import os
+    import stat
+
+    from PyQt6.QtCore import QSettings
+
+    from tests.test_sync import PROVIDER, Computer, Site
+    for var in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY",
+                "all_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(sync, "ENDPOINT", "http://127.0.0.1:9/never/")
+    monkeypatch.setattr(offline, "on", lambda: False)
+    monkeypatch.setattr(st, "_window_runs", lambda _api: False)
+    _home, api, fake, _saving, c, _did = admin
+    site = Site()
+    try:
+        # Another computer of the household syncs already, with a playlist.
+        raw = os.urandom(32)
+        other = Computer(tmp_path, "a", sync.derive(raw)[0])
+        other.playlists.add(dict(PROVIDER, id="p1"))
+        other.round(sync.Remote.of(raw, site.url), sync.derive(raw)[1])
+        state_path = tmp_path / "server-sync.json"
+        order = []
+
+        class Watched(QSettings):
+            def setValue(self, key, value):  # noqa: N802
+                if key in (sync.K_CODE, sync.K_CATS):
+                    order.append((key, state_path.exists()))
+                super().setValue(key, value)
+        real = Watched(str(tmp_path / "server.ini"), QSettings.Format.IniFormat)
+        for k, v in fake.values.items():
+            real.setValue(k, v)
+        order.clear()
+        monkeypatch.setattr(api.store, "settings", real)
+        api.sync_path, api.sync_endpoint = state_path, site.url
+        code = sync.format_code(raw)
+        with caplog.at_level("DEBUG"):
+            status, _h, got = c.call("POST", "/api/v1/sync/join", {"code": code})
+        assert status == 200 and got == {"joined": True, "sources": 1}, got
+        assert stat.S_IMODE(state_path.stat().st_mode) == 0o600
+        kept = sync.State.load(state_path, sync.derive(raw)[0])
+        assert kept.version == 2 and not kept.fresh and kept.bound
+        assert order[0] == (sync.K_CODE, True), "the state before the code"
+        assert (sync.K_CATS, True) in order and sync.code_of(real) == raw
+        assert "sources" in sync.chosen(real)
+        assert not server_sync.ROUND.locked()
+        spellings = (code, code.lower(), code.replace("-", ""), raw.hex())
+        for spelling in spellings:
+            assert spelling not in caplog.text, "never in the log"
+            assert spelling not in json.dumps([site.calls, site.headers]), "never sent"
+    finally:
+        site.close()
 
 
 def test_a_copy_saved_long_ago_is_asked_about_first(joining, monkeypatch):
