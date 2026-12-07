@@ -1039,7 +1039,10 @@ open on that computer never puts the door back as it was: it writes only
 what was changed on its page, and shows what a paired admin changed
 behind it (a narrowed door, a port) where that control was left alone -
 so a door an admin closed is not opened again by the next change or
-Close there, nor its port moved back. A `dopeiptv --server --port N`
+Close there, nor its port moved back. Each door the card writes is what
+it shows: opened and closed again in one visit, it is stored closed - never
+left open while the card says Nobody -, and the device that opened it is
+named no longer whichever choice of the card's came after. A `dopeiptv --server --port N`
 keeps N through a change of anything else, so the whole settings sent
 back never store a port that was this run's alone.
 

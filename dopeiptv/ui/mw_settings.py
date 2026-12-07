@@ -1439,9 +1439,12 @@ class _SettingsMixin:
     def _settings_follow(self, keys: set[str]) -> None:
         """(the window's thread) *keys* changed behind an open Settings
         window - by the window's server (a paired admin over its API, the
-        port note, the open tuner's card): each page built shows them where
-        the person left its controls alone, and never writes back what it
-        showed before. Nothing without a Settings window open."""
+        port note, the open tuner's card): the pages that follow them -
+        Nerd's server card alone - show them where the person left its
+        controls alone. Every page writes only what was changed on it, so
+        none writes back what it showed before; the others (Nerd's other
+        keys, the Recording page's padding) show such a change once
+        Settings is opened again. Nothing without a Settings window open."""
         follows = self.__dict__.get("_settings_follows") or {}
         for key, follow in list(follows.items()):
             try:
@@ -1461,13 +1464,17 @@ class _SettingsMixin:
             return            # "Reset all" cleared everything: leave it
         changed: set[str] = set()
 
-        def put(key: str, value) -> None:
+        def put(key: str, value) -> bool:
+            # False: refused - a profile's own key, Settings built for
+            # another profile (a page that keeps what it showed keeps
+            # this as still its own to write).
             if _profiles.is_own(key) and _profiles.active_id() != built_for:
-                return
+                return False
             cur = self.settings.value(key)
             if cur is None or str(cur) != str(value):
                 self.settings.setValue(key, value)
                 changed.add(key)
+            return True
 
         for pg in shell.pages:
             page_commit = page_commits.get(pg.key)

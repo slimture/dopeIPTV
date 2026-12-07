@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from PyQt6 import sip
+from PyQt6.QtCore import QEvent, QObject, QTimer
 from PyQt6.QtWidgets import (
     QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget,
@@ -45,6 +46,21 @@ UA_CHOICES = [("", "nerd_ua_default"), ("vlc", "VLC"), ("kodi", "Kodi"), ("tivim
 SPDIF_LABELS = [("ac3", "AC3"), ("eac3", "E-AC3"), ("dts", "DTS"), ("dts-hd", "DTS-HD"),
                 ("truehd", "TrueHD")]
 CACHE_CHOICES = [0, 64, 128, 256, 512, 1024, 2048]
+
+
+class _FocusLeft(QObject):
+    """Calls *fn* each time the widget it watches has lost the focus -
+    after Qt has moved it on, so the widget no longer has it."""
+
+    def __init__(self, widget: QWidget, fn: Callable[[], None]) -> None:
+        super().__init__(widget)
+        self._fn = fn
+        widget.installEventFilter(self)
+
+    def eventFilter(self, obj: Any, event: Any) -> bool:  # noqa: N802 - Qt's name
+        if event.type() == QEvent.Type.FocusOut:
+            QTimer.singleShot(0, self._fn)
+        return False
 
 
 def combo(items: list[tuple[str, str]], current: str) -> QComboBox:
@@ -235,6 +251,11 @@ class _Serve:
     #: follow(keys): the server's settings changed behind the page - the
     #: controls of those keys the person left alone show them (server card).
     follow: Callable[[set[str]], None] | None = None
+    #: marks(out): what goes with the door when the card writes it - its
+    #: marks, from what is stored now, never compared with what was shown.
+    marks: Callable[[dict[str, str]], dict[str, str]] | None = None
+    #: written(done): what was stored of it: the card's door is that now.
+    written: Callable[[dict[str, str]], None] | None = None
 
 
 def build(page: SettingsPage, settings: Any, parent: QWidget,
@@ -394,17 +415,29 @@ def build(page: SettingsPage, settings: Any, parent: QWidget,
     shown = values()
     refresh_parts()
 
-    def commit(put: Callable[[str, Any], None]) -> None:
+    def commit(put: Callable[[str, Any], Any]) -> None:
         """Only what was changed here is written: a key whose control still
         says what the page showed - as it was built, or as last written -
         is left as it is stored, so an untouched window changes nothing and
         never writes back what changed behind it (a paired admin over the
-        server's API, the window's own note or card)."""
-        for key, value in values().items():
-            if value == shown.get(key):
+        server's API, the window's own note or card). Only the server card
+        follows such a change while the window is open (``follow``); every
+        other key here shows it once Settings is opened again. A key *put*
+        refuses (False: another profile's, the window built for one before)
+        is still the page's to write."""
+        now = values()
+        out = {k: v for k, v in now.items() if v != shown.get(k)}
+        if out and serve.marks is not None:
+            out.update(serve.marks(out))
+        done: dict[str, str] = {}
+        for key, value in out.items():
+            if put(key, value) is False:
                 continue
-            put(key, value)
-            shown[key] = value
+            done[key] = value
+            if key in now:
+                shown[key] = value
+        if done and serve.written is not None:
+            serve.written(done)
 
     def follow(keys: set[str]) -> None:
         """(the window's thread) *keys* changed behind the page: the
@@ -414,7 +447,7 @@ def build(page: SettingsPage, settings: Any, parent: QWidget,
         alone = {k for k in keys if now.get(k) == shown.get(k)}
         if not alone or serve.follow is None:
             return
-        serve.follow(alone)
+        serve.follow(alone, follow)
         after = values()
         for k in set(after) | set(shown):
             if now.get(k) == shown.get(k) and after.get(k) != now.get(k):
@@ -1092,7 +1125,8 @@ def _build_serve(ctx: _Ctx) -> _Serve:
         if server_on.isChecked():
             return server_values.port()  # type: ignore[attr-defined]
         return None
-    return _Serve(values, on_port, getattr(server_values, "follow", None))
+    return _Serve(values, on_port, getattr(server_values, "follow", None),
+                  getattr(server_values, "marks", None), getattr(server_values, "written", None))
 
 
 def _build_recordings(ctx: _Ctx) -> Callable[[], dict[str, str]]:
@@ -1340,13 +1374,14 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     # person lets a device in - its address then needs no token.
     open_was = hs.open_mode_of(settings)
     hosts_was = hs.parse_open_hosts(settings.value(hs.K_OPEN_HOSTS, "") or "")[0]
-    # The door as the card was built - or last followed (follow): its marks
-    # (told, the device that opened it, a backup's) are written only for a
-    # change made here, never from what is stored now.
+    # The door as the card was built - or last written or followed: the
+    # person's own choice is what differs from it; its marks (told, the
+    # device that opened it, a backup's) go with a door the card writes.
     door_base: dict[str, Any] = {"open": open_was, "hosts": hosts_was,
-                            "stored": settings.value(hs.K_OPEN) is not None,
-                            "by": bool(settings.value(hs.K_OPEN_BY)),
-                            "restored": bool(settings.value(hs.K_OPEN_RESTORED))}
+                                 "stored": settings.value(hs.K_OPEN) is not None}
+    # The devices' field had a change behind it while it was typed in: it
+    # follows once the focus leaves it, if the person left it as it was.
+    hosts_behind: dict[str, Any] = {"again": None}
     open_box = combo([(hs.OPEN_OFF, tr("srv_open_off")), (hs.OPEN_DEVICES, tr("srv_open_devices")),
                       (hs.OPEN_HOME, tr("srv_open_home"))], open_was)
 
@@ -1494,23 +1529,51 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
         # nothing (the server stores what it found the first time it starts).
         if mode != door_base["open"] or door_base["stored"]:
             out[hs.K_OPEN] = mode
-        if mode == hs.OPEN_HOME and mode != door_base["open"]:
-            # Chosen here, its warning in sight: nothing to tell again.
-            out[hs.K_OPEN_TOLD] = "true"
-        hosts_now = hs.parse_open_hosts(open_hosts.text())[0]
-        here = mode != door_base["open"] or hosts_now != door_base["hosts"]
-        if here and door_base["by"]:
-            # The door chosen here - its mode or its devices: no paired
-            # device's choice to name any more.
-            out[hs.K_OPEN_BY] = ""
-        if here and door_base["restored"]:
-            out[hs.K_OPEN_RESTORED] = ""     # nor a backup's
         return out
 
-    def follow(keys: set[str]) -> None:
+    def marks(out: dict[str, str]) -> dict[str, str]:
+        """The door written here - its mode or its devices, *out* being what
+        the page writes: no paired device's choice nor a backup's to name
+        any more, and home chosen with its warning in sight - nothing to
+        tell again. Read from what is stored now, every time the card
+        writes the door (never compared with what the page showed: a mark
+        set behind it since is let go too)."""
+        if hs.K_OPEN not in out and hs.K_OPEN_HOSTS not in out:
+            return {}
+        got: dict[str, str] = {}
+        if out.get(hs.K_OPEN) == hs.OPEN_HOME:
+            got[hs.K_OPEN_TOLD] = "true"
+        if str(settings.value(hs.K_OPEN_BY, "") or "").strip():
+            got[hs.K_OPEN_BY] = ""
+        if hs.read_flag(settings.value(hs.K_OPEN_RESTORED, False)):
+            got[hs.K_OPEN_RESTORED] = ""
+        return got
+
+    def written(done: dict[str, str]) -> None:
+        """What the page stored: the door as written is the card's now - a
+        choice back to what it was built with is a change again, and a
+        change behind it is followed again."""
+        if hs.K_OPEN in done:
+            door_base["open"], door_base["stored"] = done[hs.K_OPEN], True
+        if hs.K_OPEN_HOSTS in done:
+            door_base["hosts"] = hs.parse_open_hosts(done[hs.K_OPEN_HOSTS])[0]
+
+    def hosts_left() -> None:
+        # The focus left the devices' field: a change behind it while it was
+        # in it followed now - through the page's follow, so a field the
+        # person changed meanwhile stays theirs.
+        again, hosts_behind["again"] = hosts_behind["again"], None
+        if again is not None and not sip.isdeleted(open_hosts):
+            again({hs.K_OPEN_HOSTS})
+    _FocusLeft(open_hosts, hosts_left)
+
+    def follow(keys: set[str], again: Callable[[set[str]], None] | None = None) -> None:
         """The server's settings changed behind the card (*keys*, those the
-        person left alone here): each control shows what is stored now -
-        never the devices' field while it is typed in."""
+        person left alone here): each control shows what is stored now. The
+        devices' field never while it has the focus - once the focus leaves
+        it, through *again* (the page's follow). A control the person
+        changed and the page has yet to write (Settings writes a moment
+        after a change) stays theirs, the door's two controls together."""
         nonlocal chosen
         if hs.K_TUNERS in keys:
             tuners.setValue(n.num(hs.K_TUNERS, 0))
@@ -1534,15 +1597,18 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
             if at >= 0:
                 open_box.setCurrentIndex(at)
             door_base["open"], door_base["stored"] = mode, settings.value(hs.K_OPEN) is not None
-        if hs.K_OPEN_HOSTS in keys and not open_hosts.hasFocus():
-            hosts = hs.parse_open_hosts(settings.value(hs.K_OPEN_HOSTS, "") or "")[0]
-            open_hosts.setText(", ".join(hosts))
-            door_base["hosts"] = hosts
-        door_base["by"] = bool(settings.value(hs.K_OPEN_BY))
-        door_base["restored"] = bool(settings.value(hs.K_OPEN_RESTORED))
+        if hs.K_OPEN_HOSTS in keys:
+            if open_hosts.hasFocus():
+                hosts_behind["again"] = again
+            else:
+                hosts = hs.parse_open_hosts(settings.value(hs.K_OPEN_HOSTS, "") or "")[0]
+                open_hosts.setText(", ".join(hosts))
+                door_base["hosts"] = hosts
     values.switch = on  # type: ignore[attr-defined]
     values.port = port_kept  # type: ignore[attr-defined]
     values.follow = follow  # type: ignore[attr-defined]
+    values.marks = marks  # type: ignore[attr-defined]
+    values.written = written  # type: ignore[attr-defined]
     return values
 
 

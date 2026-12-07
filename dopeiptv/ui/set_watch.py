@@ -817,11 +817,12 @@ def build_recording(ctx: SettingsContext) -> None:
             win.downloads.set_full_speed(dl_full_box.isChecked())
         # Written only once changed here - as built, or as last written:
         # untouched, what is stored stays (0 the default; a paired admin
-        # may have changed it over the server's API meanwhile).
+        # may have changed it over the server's API meanwhile - shown here
+        # once Settings is opened again: this page does not follow it while
+        # open). A value Settings refused stays this page's to write.
         for skey, box in ((srules.PAD_BEFORE_KEY, pad_before_box),
                           (srules.PAD_AFTER_KEY, pad_after_box)):
-            if box.value() != pads_shown[skey]:
-                put(skey, box.value())
+            if box.value() != pads_shown[skey] and put(skey, box.value()) is not False:
                 pads_shown[skey] = box.value()
     ctx.page_commits["recording"] = commit_recording
 

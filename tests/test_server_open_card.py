@@ -209,6 +209,134 @@ def test_the_devices_field_is_not_followed_while_it_is_typed_in(app, settings):
     assert field.text() == "192.168.1.7, 192.168.1.9"
 
 
+@pytest.mark.parametrize("stored", [False, True])
+@pytest.mark.parametrize("wider", [hs.OPEN_HOME, hs.OPEN_DEVICES])
+def test_a_door_chosen_and_chosen_back_is_written_back(app, settings, stored, wider):
+    """Nobody -> every device (or listed devices) -> Nobody in one visit,
+    whether the door was stored before or not: the tuner ends closed as the
+    card shows it, never left open while it says Nobody."""
+    if stored:
+        settings.setValue(hs.K_OPEN, hs.OPEN_OFF)
+    commit, pages = _pages(settings)
+    put = _like_settings(settings)
+    box = _open_box(pages)
+    box.setCurrentIndex(box.findData(wider))
+    commit(put)
+    assert settings.value(hs.K_OPEN) == wider
+    box.setCurrentIndex(box.findData(hs.OPEN_OFF))
+    commit(put)
+    assert settings.value(hs.K_OPEN) == hs.OPEN_OFF and hs.open_mode_of(settings) == hs.OPEN_OFF
+    box.setCurrentIndex(box.findData(wider))
+    commit(put)
+    assert settings.value(hs.K_OPEN) == wider, "and open again: each choice written"
+
+
+def test_the_card_follows_the_door_again_after_its_own_change(app, settings):
+    """The person opens the door here; a paired admin (or the window's
+    Close it) closes it again: the card shows it closed and writes nothing
+    back."""
+    settings.setValue(hs.K_OPEN, hs.OPEN_OFF)
+    commit, pages = _pages(settings)
+    put = _like_settings(settings)
+    box = _open_box(pages)
+    box.setCurrentIndex(box.findData(hs.OPEN_HOME))
+    commit(put)
+    settings.setValue(hs.K_OPEN, hs.OPEN_OFF)
+    commit.follow({hs.K_OPEN})
+    assert box.currentData() == hs.OPEN_OFF
+    commit(put)
+    assert settings.value(hs.K_OPEN) == hs.OPEN_OFF
+
+
+def test_every_door_the_card_writes_lets_the_marks_go_and_says_it_told(app, settings):
+    """The marks go with each door the card writes, not only its first:
+    a device that opened it since is no longer named once the person
+    chooses again, and home chosen again here is told again - though the
+    same marks were written earlier in the visit."""
+    settings.setValue(hs.K_OPEN, hs.OPEN_OFF)
+    settings.setValue(hs.K_OPEN_BY, "Phone")
+    commit, pages = _pages(settings)
+    put = _like_settings(settings)
+    box = _open_box(pages)
+    box.setCurrentIndex(box.findData(hs.OPEN_HOME))
+    commit(put)
+    assert not settings.value(hs.K_OPEN_BY) and settings.value(hs.K_OPEN_TOLD) == "true"
+    # A paired admin closes it, then opens it to every device: told again
+    # by the window, naming the device (services/server_settings).
+    settings.setValue(hs.K_OPEN, hs.OPEN_OFF)
+    commit.follow({hs.K_OPEN})
+    settings.setValue(hs.K_OPEN, hs.OPEN_HOME)
+    settings.setValue(hs.K_OPEN_TOLD, "")
+    settings.setValue(hs.K_OPEN_BY, "Tablet")
+    commit.follow({hs.K_OPEN, hs.K_OPEN_TOLD, hs.K_OPEN_BY})
+    assert box.currentData() == hs.OPEN_HOME
+    box.setCurrentIndex(box.findData(hs.OPEN_DEVICES))
+    commit(put)
+    assert settings.value(hs.K_OPEN) == hs.OPEN_DEVICES and not settings.value(hs.K_OPEN_BY)
+    settings.setValue(hs.K_OPEN_BY, "Tablet")           # opened by it again meanwhile
+    settings.setValue(hs.K_OPEN_TOLD, "")
+    box.setCurrentIndex(box.findData(hs.OPEN_HOME))
+    commit(put)
+    assert not settings.value(hs.K_OPEN_BY), "the device's name gone again"
+    assert settings.value(hs.K_OPEN_TOLD) == "true", "chosen here again: told"
+
+
+def test_the_devices_field_follows_once_the_focus_leaves_it(app, settings):
+    """A change behind the devices' field while it has the focus waits for
+    the focus to leave it, then shows - unless the person typed meanwhile:
+    then the field stays theirs."""
+    from PyQt6.QtWidgets import QLineEdit
+    settings.setValue(hs.K_OPEN, hs.OPEN_DEVICES)
+    settings.setValue(hs.K_OPEN_HOSTS, "192.168.1.7")
+    commit, pages = _pages(settings)
+    put = _like_settings(settings)
+    serve = pages["serve"]
+    serve.show()
+    serve.activateWindow()
+    field = next(e for e in serve.findChildren(QLineEdit) if e.text() == "192.168.1.7")
+    box = _open_box(pages)
+
+    def settle():
+        for _ in range(5):
+            app.processEvents()
+    field.setFocus()
+    settle()
+    assert field.hasFocus()
+    settings.setValue(hs.K_OPEN_HOSTS, "192.168.1.8")
+    commit.follow({hs.K_OPEN_HOSTS})
+    assert field.text() == "192.168.1.7", "never under the cursor"
+    box.setFocus()
+    settle()
+    assert field.text() == "192.168.1.8"
+    commit(put)
+    assert settings.value(hs.K_OPEN_HOSTS) == "192.168.1.8"
+    # Typed into after a change behind it: the person's own.
+    field.setFocus()
+    settle()
+    settings.setValue(hs.K_OPEN_HOSTS, "192.168.1.9")
+    commit.follow({hs.K_OPEN_HOSTS})
+    field.setText("192.168.1.8, 192.168.1.20")
+    box.setFocus()
+    settle()
+    assert field.text() == "192.168.1.8, 192.168.1.20"
+    serve.close()
+
+
+def test_a_key_settings_refused_is_still_the_page_s_to_write(app, settings):
+    """Settings' put refuses a key (a profile's own, the window built for
+    another profile): the page keeps it as changed, and writes it the next
+    time it can."""
+    from dopeiptv.ui.settings_ui import Stepper
+    settings.setValue(hs.K_TUNERS, "2")
+    commit, pages = _pages(settings)
+    tuners = next(s for s in pages["serve"].findChildren(Stepper) if s.value() == 2)
+    tuners.setValue(4)
+    commit(lambda k, v: False if k == hs.K_TUNERS else _like_settings(settings)(k, v))
+    assert settings.value(hs.K_TUNERS) == "2"
+    commit(_like_settings(settings))
+    assert settings.value(hs.K_TUNERS) == "4"
+
+
 _WINDOW = r"""
 import os, sys, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
