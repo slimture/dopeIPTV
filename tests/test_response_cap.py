@@ -244,8 +244,10 @@ def test_a_route_of_nerds_has_the_ceiling_too(server, small_ceiling):
 
 def test_a_replaced_call_of_requests_own_is_the_one_called(monkeypatch):
     """A test (or anything else) that stands in for requests.get is asked,
-    as it was before the stand-in had calls of its own."""
+    as it was before the stand-in had calls of its own - also when this
+    test is the first in its process to ask the stand-in anything."""
     import requests as real
+    _lazy_requests._classes()
     monkeypatch.setattr(real, "get", lambda url, **kw: ("theirs", url))
     assert requests.get("http://x.example/") == ("theirs", "http://x.example/")
     monkeypatch.undo()

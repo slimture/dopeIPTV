@@ -886,3 +886,21 @@ settings.
 | mDNS | Sharing 5353 with avahi under another account on Linux | low | The limit written down |
 | QR | Its addresses could all be container bridges | low | The default route's first, bridges and tunnels left out |
 | Demo | A marked folder's contents were trusted - a planted link could lead to the real settings | low | The mark and every part checked: no link, this user's |
+
+## December 2026 - the demo server on a Mac
+
+Reviewed before it went in. Every folder and the main settings are asked of
+one place (core/app_folders.py): the demo's own parts while a demo runs,
+otherwise exactly what each place asked before - the review compared each
+moved call site with the old expression on Linux, macOS and Windows and
+found none changed. A Mac server reads its interfaces through QtNetwork,
+which Linux never loads.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| ffmpeg | Homebrew's prefix is writable by the admin group, so its ffmpeg was never found | medium | Group write accepted only for macOS's admin group (its members may sudo); other-writable and a foreign owner still refused |
+| mDNS | The loopback interface rule (macOS's lo0 holds fe80::1) applied on Linux too | low | macOS only; Linux as before |
+| Interfaces | bridge0, a Mac's Thunderbolt Bridge, counted as a VM's bridge | low | Only bridge100 and on are virtual |
+| Interfaces | Apple's tunnel names could have changed Linux | low | macOS only, tested on Linux |
+| Docs | What changed for every Mac user, not only the demo, was not said | low | SECURITY.md and FEATURES.md say it |
+| Tests | The fake Mac's run needed QtNetwork to load on Linux; app.py was exempt from the folders rule as a whole file | low | Each fixed |
