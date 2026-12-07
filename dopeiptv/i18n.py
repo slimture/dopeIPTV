@@ -4260,6 +4260,14 @@ _STRINGS: dict[str, dict[str, str]] = {
     "hs_adm_sync_window_runs": {"en": "The app's window runs on the server's computer - sync it there."},
     "hs_adm_sync_standby": {"en": "That server records alone and syncs nothing."},
     "hs_adm_sync_modified": {"en": "That server is a modified build: it asks nothing of dopeiptv.org."},
+    "hs_adm_port_taken": {"en": "That port is in use on the server's computer - pick another."},
+    "hs_adm_port_refused": {"en": "That port is the server API's own or another of the app's servers' - pick another."},
+    "hs_adm_xtream_q_title": {"en": "Turn on the Xtream output?"},
+    "hs_adm_xtream_q": {"en": "A player with an Xtream login made on the server can then list and watch the channels it serves. Send this to the server?"},
+    "hs_adm_metrics_q_title": {"en": "Turn on /metrics?"},
+    "hs_adm_metrics_q": {"en": "Prometheus with a metrics token made on the server can then read its counts - never a title, a channel or a device. Send this to the server?"},
+    "hs_adm_xtream_on": {"en": "The Xtream output is on: a player with a login made on the server lists and watches the channels it serves."},
+    "hs_adm_metrics_on": {"en": "/metrics is on: Prometheus with a metrics token made on the server reads its counts."},
 }
 
 

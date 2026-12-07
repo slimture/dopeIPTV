@@ -4004,5 +4004,13 @@
   "hs_adm_sync_window_host": "Dirisha la programu linaendesha seva hiyo: husawazisha kama mipangilio ya dirisha lenyewe inavyosema.",
   "hs_adm_sync_window_runs": "Dirisha la programu linaendeshwa kwenye kompyuta ya seva - isawazishe huko.",
   "hs_adm_sync_standby": "Seva hiyo hurekodi tu na haisawazishi chochote.",
-  "hs_adm_sync_modified": "Seva hiyo ni toleo lililorekebishwa: haiombi chochote kutoka dopeiptv.org."
+  "hs_adm_sync_modified": "Seva hiyo ni toleo lililorekebishwa: haiombi chochote kutoka dopeiptv.org.",
+  "hs_adm_port_taken": "Lango hilo linatumika kwenye kompyuta ya seva - chagua jingine.",
+  "hs_adm_port_refused": "Lango hilo ni la API ya seva au la seva nyingine ya programu - chagua jingine.",
+  "hs_adm_xtream_q_title": "Kuwasha towe la Xtream?",
+  "hs_adm_xtream_q": "Kicheza chenye kuingia kwa Xtream kilichoundwa kwenye seva kinaweza basi kuorodhesha na kutazama chaneli inazotoa. Kutuma hii kwa seva?",
+  "hs_adm_metrics_q_title": "Kuwasha /metrics?",
+  "hs_adm_metrics_q": "Prometheus yenye tokeni ya metrics iliyoundwa kwenye seva inaweza basi kusoma hesabu zake - kamwe si kichwa, chaneli au kifaa. Kutuma hii kwa seva?",
+  "hs_adm_xtream_on": "Towe la Xtream limewashwa: kicheza chenye kuingia kilichoundwa kwenye seva huorodhesha na kutazama chaneli inazotoa.",
+  "hs_adm_metrics_on": "/metrics imewashwa: Prometheus yenye tokeni ya metrics iliyoundwa kwenye seva husoma hesabu zake."
 }

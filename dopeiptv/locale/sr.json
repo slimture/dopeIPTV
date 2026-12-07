@@ -4004,5 +4004,13 @@
   "hs_adm_sync_window_host": "Taj server pokreće prozor aplikacije: sinhronizuje kako kažu podešavanja samog prozora.",
   "hs_adm_sync_window_runs": "Prozor aplikacije radi na računaru servera - sinhronizujte ga tamo.",
   "hs_adm_sync_standby": "Taj server samo snima i ništa ne sinhronizuje.",
-  "hs_adm_sync_modified": "Taj server je izmenjena verzija: ništa ne traži od dopeiptv.org."
+  "hs_adm_sync_modified": "Taj server je izmenjena verzija: ništa ne traži od dopeiptv.org.",
+  "hs_adm_port_taken": "Taj port je zauzet na računaru servera - izaberite drugi.",
+  "hs_adm_port_refused": "Taj port pripada API-ju servera ili nekom drugom serveru aplikacije - izaberite drugi.",
+  "hs_adm_xtream_q_title": "Uključiti Xtream izlaz?",
+  "hs_adm_xtream_q": "Plejer sa Xtream prijavom napravljenom na serveru tada može da prikaže i gleda kanale koje server poslužuje. Poslati ovo serveru?",
+  "hs_adm_metrics_q_title": "Uključiti /metrics?",
+  "hs_adm_metrics_q": "Prometheus sa metrics tokenom napravljenim na serveru tada može da čita njegove brojke - nikad naslov, kanal ili uređaj. Poslati ovo serveru?",
+  "hs_adm_xtream_on": "Xtream izlaz je uključen: plejer sa prijavom napravljenom na serveru prikazuje i gleda kanale koje server poslužuje.",
+  "hs_adm_metrics_on": "/metrics je uključen: Prometheus sa metrics tokenom napravljenim na serveru čita njegove brojke."
 }

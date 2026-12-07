@@ -4004,5 +4004,13 @@
   "hs_adm_sync_window_host": "Cửa sổ ứng dụng chạy máy chủ đó: nó đồng bộ theo cài đặt của chính cửa sổ.",
   "hs_adm_sync_window_runs": "Cửa sổ ứng dụng chạy trên máy tính của máy chủ - hãy đồng bộ ở đó.",
   "hs_adm_sync_standby": "Máy chủ đó chỉ ghi hình và không đồng bộ gì cả.",
-  "hs_adm_sync_modified": "Máy chủ đó là bản dựng đã sửa đổi: nó không yêu cầu gì từ dopeiptv.org."
+  "hs_adm_sync_modified": "Máy chủ đó là bản dựng đã sửa đổi: nó không yêu cầu gì từ dopeiptv.org.",
+  "hs_adm_port_taken": "Cổng đó đang được dùng trên máy tính của máy chủ - hãy chọn cổng khác.",
+  "hs_adm_port_refused": "Cổng đó là của API máy chủ hoặc của một máy chủ khác của ứng dụng - hãy chọn cổng khác.",
+  "hs_adm_xtream_q_title": "Bật đầu ra Xtream?",
+  "hs_adm_xtream_q": "Một trình phát có đăng nhập Xtream tạo trên máy chủ khi đó có thể liệt kê và xem các kênh máy chủ phục vụ. Gửi điều này đến máy chủ?",
+  "hs_adm_metrics_q_title": "Bật /metrics?",
+  "hs_adm_metrics_q": "Prometheus có mã metrics tạo trên máy chủ khi đó có thể đọc các số đếm của nó - không bao giờ là tên chương trình, kênh hay thiết bị. Gửi điều này đến máy chủ?",
+  "hs_adm_xtream_on": "Đầu ra Xtream đang bật: một trình phát có đăng nhập tạo trên máy chủ liệt kê và xem các kênh máy chủ phục vụ.",
+  "hs_adm_metrics_on": "/metrics đang bật: Prometheus có mã metrics tạo trên máy chủ đọc các số đếm của nó."
 }

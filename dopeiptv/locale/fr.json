@@ -4004,5 +4004,13 @@
   "hs_adm_sync_window_host": "La fenêtre de l'appli fait tourner ce serveur : il se synchronise comme le disent les réglages de la fenêtre.",
   "hs_adm_sync_window_runs": "La fenêtre de l'appli tourne sur l'ordinateur du serveur - synchronisez-le là-bas.",
   "hs_adm_sync_standby": "Ce serveur ne fait qu'enregistrer et ne synchronise rien.",
-  "hs_adm_sync_modified": "Ce serveur est une version modifiée : il ne demande rien à dopeiptv.org."
+  "hs_adm_sync_modified": "Ce serveur est une version modifiée : il ne demande rien à dopeiptv.org.",
+  "hs_adm_port_taken": "Ce port est utilisé sur l'ordinateur du serveur - choisissez-en un autre.",
+  "hs_adm_port_refused": "Ce port est celui de l'API du serveur ou d'un autre serveur de l'appli - choisissez-en un autre.",
+  "hs_adm_xtream_q_title": "Activer la sortie Xtream ?",
+  "hs_adm_xtream_q": "Un lecteur avec un identifiant Xtream créé sur le serveur peut alors lister et regarder les chaînes qu'il diffuse. Envoyer ceci au serveur ?",
+  "hs_adm_metrics_q_title": "Activer /metrics ?",
+  "hs_adm_metrics_q": "Prometheus avec un jeton metrics créé sur le serveur peut alors lire ses compteurs - jamais un titre, une chaîne ou un appareil. Envoyer ceci au serveur ?",
+  "hs_adm_xtream_on": "La sortie Xtream est activée : un lecteur avec un identifiant créé sur le serveur liste et regarde les chaînes qu'il diffuse.",
+  "hs_adm_metrics_on": "/metrics est activé : Prometheus avec un jeton metrics créé sur le serveur lit ses compteurs."
 }

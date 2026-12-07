@@ -4004,5 +4004,13 @@
   "hs_adm_sync_window_host": "Ten serwer działa w oknie aplikacji: synchronizuje tak, jak mówią ustawienia tego okna.",
   "hs_adm_sync_window_runs": "Okno aplikacji działa na komputerze serwera - zsynchronizuj go tam.",
   "hs_adm_sync_standby": "Ten serwer tylko nagrywa i niczego nie synchronizuje.",
-  "hs_adm_sync_modified": "Ten serwer to zmodyfikowana wersja: niczego nie pyta dopeiptv.org."
+  "hs_adm_sync_modified": "Ten serwer to zmodyfikowana wersja: niczego nie pyta dopeiptv.org.",
+  "hs_adm_port_taken": "Ten port jest zajęty na komputerze serwera - wybierz inny.",
+  "hs_adm_port_refused": "Ten port należy do API serwera lub do innego serwera aplikacji - wybierz inny.",
+  "hs_adm_xtream_q_title": "Włączyć wyjście Xtream?",
+  "hs_adm_xtream_q": "Odtwarzacz z loginem Xtream utworzonym na serwerze może wtedy wyświetlać i oglądać kanały, które udostępnia. Wysłać to do serwera?",
+  "hs_adm_metrics_q_title": "Włączyć /metrics?",
+  "hs_adm_metrics_q": "Prometheus z tokenem metrics utworzonym na serwerze może wtedy odczytywać jego liczniki - nigdy tytuł, kanał ani urządzenie. Wysłać to do serwera?",
+  "hs_adm_xtream_on": "Wyjście Xtream jest włączone: odtwarzacz z loginem utworzonym na serwerze wyświetla i ogląda kanały, które udostępnia.",
+  "hs_adm_metrics_on": "/metrics jest włączone: Prometheus z tokenem metrics utworzonym na serwerze odczytuje jego liczniki."
 }

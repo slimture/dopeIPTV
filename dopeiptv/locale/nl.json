@@ -4004,5 +4004,13 @@
   "hs_adm_sync_window_host": "Het venster van de app draait die server: hij synchroniseert zoals de eigen instellingen van het venster zeggen.",
   "hs_adm_sync_window_runs": "Het venster van de app draait op de computer van de server - synchroniseer hem daar.",
   "hs_adm_sync_standby": "Die server neemt alleen op en synchroniseert niets.",
-  "hs_adm_sync_modified": "Die server is een aangepaste versie: hij vraagt dopeiptv.org niets."
+  "hs_adm_sync_modified": "Die server is een aangepaste versie: hij vraagt dopeiptv.org niets.",
+  "hs_adm_port_taken": "Die poort is in gebruik op de computer van de server - kies een andere.",
+  "hs_adm_port_refused": "Die poort is die van de API van de server of van een andere server van de app - kies een andere.",
+  "hs_adm_xtream_q_title": "De Xtream-uitvoer aanzetten?",
+  "hs_adm_xtream_q": "Een speler met een Xtream-login die op de server is gemaakt kan dan de kanalen die hij aanbiedt tonen en bekijken. Dit naar de server sturen?",
+  "hs_adm_metrics_q_title": "/metrics aanzetten?",
+  "hs_adm_metrics_q": "Prometheus met een metrics-token die op de server is gemaakt kan dan zijn tellingen lezen - nooit een titel, een kanaal of een apparaat. Dit naar de server sturen?",
+  "hs_adm_xtream_on": "De Xtream-uitvoer staat aan: een speler met een login die op de server is gemaakt toont en bekijkt de kanalen die hij aanbiedt.",
+  "hs_adm_metrics_on": "/metrics staat aan: Prometheus met een metrics-token die op de server is gemaakt leest zijn tellingen."
 }

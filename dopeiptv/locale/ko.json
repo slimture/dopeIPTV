@@ -4004,5 +4004,13 @@
   "hs_adm_sync_window_host": "그 서버는 앱 창이 실행합니다: 창 자체의 설정대로 동기화합니다.",
   "hs_adm_sync_window_runs": "서버 컴퓨터에서 앱 창이 실행 중입니다 - 거기서 동기화하세요.",
   "hs_adm_sync_standby": "그 서버는 녹화만 하고 아무것도 동기화하지 않습니다.",
-  "hs_adm_sync_modified": "그 서버는 수정된 빌드입니다: dopeiptv.org에 아무것도 묻지 않습니다."
+  "hs_adm_sync_modified": "그 서버는 수정된 빌드입니다: dopeiptv.org에 아무것도 묻지 않습니다.",
+  "hs_adm_port_taken": "그 포트는 서버 컴퓨터에서 사용 중입니다 - 다른 포트를 고르세요.",
+  "hs_adm_port_refused": "그 포트는 서버 API 자체나 앱의 다른 서버가 쓰는 포트입니다 - 다른 포트를 고르세요.",
+  "hs_adm_xtream_q_title": "Xtream 출력을 켤까요?",
+  "hs_adm_xtream_q": "서버에서 만든 Xtream 로그인이 있는 플레이어가 서버가 제공하는 채널을 목록으로 보고 시청할 수 있게 됩니다. 서버로 보낼까요?",
+  "hs_adm_metrics_q_title": "/metrics를 켤까요?",
+  "hs_adm_metrics_q": "서버에서 만든 metrics 토큰이 있는 Prometheus가 서버의 수치를 읽을 수 있게 됩니다 - 제목, 채널, 기기는 절대 포함되지 않습니다. 서버로 보낼까요?",
+  "hs_adm_xtream_on": "Xtream 출력이 켜져 있습니다: 서버에서 만든 로그인이 있는 플레이어가 제공되는 채널을 목록으로 보고 시청합니다.",
+  "hs_adm_metrics_on": "/metrics가 켜져 있습니다: 서버에서 만든 metrics 토큰이 있는 Prometheus가 수치를 읽습니다."
 }

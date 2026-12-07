@@ -4004,5 +4004,13 @@
   "hs_adm_sync_window_host": "该服务器由应用的窗口运行：它按窗口自己的设置同步。",
   "hs_adm_sync_window_runs": "应用的窗口正在服务器的电脑上运行——请在那里同步。",
   "hs_adm_sync_standby": "该服务器只录制，不同步任何内容。",
-  "hs_adm_sync_modified": "该服务器是修改过的版本：它不向 dopeiptv.org 请求任何内容。"
+  "hs_adm_sync_modified": "该服务器是修改过的版本：它不向 dopeiptv.org 请求任何内容。",
+  "hs_adm_port_taken": "该端口在服务器的电脑上已被占用——请另选一个。",
+  "hs_adm_port_refused": "该端口属于服务器 API 本身或应用的另一个服务器——请另选一个。",
+  "hs_adm_xtream_q_title": "开启 Xtream 输出？",
+  "hs_adm_xtream_q": "持有在服务器上创建的 Xtream 登录的播放器随后可以列出并观看它提供的频道。发送到服务器？",
+  "hs_adm_metrics_q_title": "开启 /metrics？",
+  "hs_adm_metrics_q": "持有在服务器上创建的 metrics 令牌的 Prometheus 随后可以读取它的计数——绝不包括标题、频道或设备。发送到服务器？",
+  "hs_adm_xtream_on": "Xtream 输出已开启：持有在服务器上创建的登录的播放器可以列出并观看它提供的频道。",
+  "hs_adm_metrics_on": "/metrics 已开启：持有在服务器上创建的 metrics 令牌的 Prometheus 读取它的计数。"
 }

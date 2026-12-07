@@ -4004,5 +4004,13 @@
   "hs_adm_sync_window_host": "Jendela aplikasi menjalankan server itu: ia menyinkronkan sesuai pengaturan jendela itu sendiri.",
   "hs_adm_sync_window_runs": "Jendela aplikasi berjalan di komputer server - sinkronkan di sana.",
   "hs_adm_sync_standby": "Server itu hanya merekam dan tidak menyinkronkan apa pun.",
-  "hs_adm_sync_modified": "Server itu build yang dimodifikasi: ia tidak meminta apa pun dari dopeiptv.org."
+  "hs_adm_sync_modified": "Server itu build yang dimodifikasi: ia tidak meminta apa pun dari dopeiptv.org.",
+  "hs_adm_port_taken": "Port itu sedang dipakai di komputer server - pilih yang lain.",
+  "hs_adm_port_refused": "Port itu milik API server atau server lain dari aplikasi - pilih yang lain.",
+  "hs_adm_xtream_q_title": "Nyalakan output Xtream?",
+  "hs_adm_xtream_q": "Pemutar dengan login Xtream yang dibuat di server lalu dapat menampilkan dan menonton saluran yang disajikannya. Kirim ini ke server?",
+  "hs_adm_metrics_q_title": "Nyalakan /metrics?",
+  "hs_adm_metrics_q": "Prometheus dengan token metrics yang dibuat di server lalu dapat membaca hitungannya - tidak pernah judul, saluran, atau perangkat. Kirim ini ke server?",
+  "hs_adm_xtream_on": "Output Xtream menyala: pemutar dengan login yang dibuat di server menampilkan dan menonton saluran yang disajikannya.",
+  "hs_adm_metrics_on": "/metrics menyala: Prometheus dengan token metrics yang dibuat di server membaca hitungannya."
 }

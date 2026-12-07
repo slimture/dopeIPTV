@@ -4004,5 +4004,13 @@
   "hs_adm_sync_window_host": "Bu sunucuyu uygulamanın penceresi çalıştırıyor: pencerenin kendi ayarları ne diyorsa öyle eşitler.",
   "hs_adm_sync_window_runs": "Uygulamanın penceresi sunucunun bilgisayarında çalışıyor - orada eşitleyin.",
   "hs_adm_sync_standby": "Bu sunucu yalnızca kayıt yapar ve hiçbir şey eşitlemez.",
-  "hs_adm_sync_modified": "Bu sunucu değiştirilmiş bir sürüm: dopeiptv.org'dan hiçbir şey istemez."
+  "hs_adm_sync_modified": "Bu sunucu değiştirilmiş bir sürüm: dopeiptv.org'dan hiçbir şey istemez.",
+  "hs_adm_port_taken": "Bu port sunucunun bilgisayarında kullanımda - başka birini seçin.",
+  "hs_adm_port_refused": "Bu port sunucunun API'sine veya uygulamanın başka bir sunucusuna ait - başka birini seçin.",
+  "hs_adm_xtream_q_title": "Xtream çıkışı açılsın mı?",
+  "hs_adm_xtream_q": "Sunucuda oluşturulmuş bir Xtream girişine sahip bir oynatıcı, sunucunun sunduğu kanalları listeleyip izleyebilir. Bu sunucuya gönderilsin mi?",
+  "hs_adm_metrics_q_title": "/metrics açılsın mı?",
+  "hs_adm_metrics_q": "Sunucuda oluşturulmuş bir metrics jetonuna sahip Prometheus onun sayaçlarını okuyabilir - asla bir başlık, kanal ya da cihaz değil. Bu sunucuya gönderilsin mi?",
+  "hs_adm_xtream_on": "Xtream çıkışı açık: sunucuda oluşturulmuş bir girişe sahip bir oynatıcı, sunduğu kanalları listeler ve izler.",
+  "hs_adm_metrics_on": "/metrics açık: sunucuda oluşturulmuş bir metrics jetonuna sahip Prometheus onun sayaçlarını okur."
 }

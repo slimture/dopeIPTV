@@ -4004,5 +4004,13 @@
   "hs_adm_sync_window_host": "Appens fönster kör den servern: den synkar som fönstrets egna inställningar säger.",
   "hs_adm_sync_window_runs": "Appens fönster körs på serverns dator - synka den där.",
   "hs_adm_sync_standby": "Den servern spelar bara in och synkar ingenting.",
-  "hs_adm_sync_modified": "Den servern är en ändrad version: den frågar ingenting av dopeiptv.org."
+  "hs_adm_sync_modified": "Den servern är en ändrad version: den frågar ingenting av dopeiptv.org.",
+  "hs_adm_port_taken": "Den porten används på serverns dator - välj en annan.",
+  "hs_adm_port_refused": "Den porten är serverns API:s egen eller en av appens andra servrars - välj en annan.",
+  "hs_adm_xtream_q_title": "Slå på Xtream-utgången?",
+  "hs_adm_xtream_q": "En spelare med en Xtream-inloggning som skapats på servern kan då lista och titta på kanalerna den delar. Skicka det här till servern?",
+  "hs_adm_metrics_q_title": "Slå på /metrics?",
+  "hs_adm_metrics_q": "Prometheus med en metrics-token som skapats på servern kan då läsa dess siffror - aldrig en titel, en kanal eller en enhet. Skicka det här till servern?",
+  "hs_adm_xtream_on": "Xtream-utgången är på: en spelare med en inloggning som skapats på servern listar och tittar på kanalerna den delar.",
+  "hs_adm_metrics_on": "/metrics är på: Prometheus med en metrics-token som skapats på servern läser dess siffror."
 }

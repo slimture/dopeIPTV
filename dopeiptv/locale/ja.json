@@ -4004,5 +4004,13 @@
   "hs_adm_sync_window_host": "そのサーバーはアプリのウインドウが動かしています: ウインドウ自身の設定どおりに同期します。",
   "hs_adm_sync_window_runs": "サーバーのパソコンでアプリのウインドウが動いています - そちらで同期してください。",
   "hs_adm_sync_standby": "そのサーバーは録画だけを行い、何も同期しません。",
-  "hs_adm_sync_modified": "そのサーバーは改変されたビルドです: dopeiptv.org には何も問い合わせません。"
+  "hs_adm_sync_modified": "そのサーバーは改変されたビルドです: dopeiptv.org には何も問い合わせません。",
+  "hs_adm_port_taken": "そのポートはサーバーのパソコンで使用中です - 別のポートを選んでください。",
+  "hs_adm_port_refused": "そのポートはサーバーの API 自身か、アプリの別のサーバーのものです - 別のポートを選んでください。",
+  "hs_adm_xtream_q_title": "Xtream 出力をオンにしますか?",
+  "hs_adm_xtream_q": "サーバーで作成した Xtream ログインを持つプレーヤーが、サーバーの配信するチャンネルを一覧表示して視聴できるようになります。サーバーに送信しますか?",
+  "hs_adm_metrics_q_title": "/metrics をオンにしますか?",
+  "hs_adm_metrics_q": "サーバーで作成した metrics トークンを持つ Prometheus が、サーバーのカウントを読めるようになります - タイトル、チャンネル、デバイスは決して含まれません。サーバーに送信しますか?",
+  "hs_adm_xtream_on": "Xtream 出力はオンです: サーバーで作成したログインを持つプレーヤーが、配信中のチャンネルを一覧表示して視聴します。",
+  "hs_adm_metrics_on": "/metrics はオンです: サーバーで作成した metrics トークンを持つ Prometheus がカウントを読みます。"
 }

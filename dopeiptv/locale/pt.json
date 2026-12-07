@@ -4004,5 +4004,13 @@
   "hs_adm_sync_window_host": "A janela da app corre esse servidor: ele sincroniza como dizem as definições da própria janela.",
   "hs_adm_sync_window_runs": "A janela da app corre no computador do servidor - sincronize-o lá.",
   "hs_adm_sync_standby": "Esse servidor só grava e não sincroniza nada.",
-  "hs_adm_sync_modified": "Esse servidor é uma versão modificada: não pede nada a dopeiptv.org."
+  "hs_adm_sync_modified": "Esse servidor é uma versão modificada: não pede nada a dopeiptv.org.",
+  "hs_adm_port_taken": "Essa porta está em uso no computador do servidor - escolha outra.",
+  "hs_adm_port_refused": "Essa porta é a da API do servidor ou a de outro servidor da app - escolha outra.",
+  "hs_adm_xtream_q_title": "Ligar a saída Xtream?",
+  "hs_adm_xtream_q": "Um leitor com um acesso Xtream criado no servidor pode então listar e ver os canais que ele serve. Enviar isto ao servidor?",
+  "hs_adm_metrics_q_title": "Ligar /metrics?",
+  "hs_adm_metrics_q": "O Prometheus com um token de métricas criado no servidor pode então ler as suas contagens - nunca um título, um canal ou um dispositivo. Enviar isto ao servidor?",
+  "hs_adm_xtream_on": "A saída Xtream está ligada: um leitor com um acesso criado no servidor lista e vê os canais que ele serve.",
+  "hs_adm_metrics_on": "/metrics está ligado: o Prometheus com um token de métricas criado no servidor lê as suas contagens."
 }
