@@ -265,6 +265,15 @@ class DvrPool:
                 self._sessions[key] = s
             elif s.frozen:
                 s.resume(url)
+            elif s.state in ("failed", "stopped"):
+                # Its provider's connection gave up while something else (a
+                # recording of the server's) still holds it: never handed to
+                # a new holder so - its connection opened again, its history
+                # kept, for every holder (the dead one was the only one).
+                log.info("DVR pool: a channel whose connection gave up opened again "
+                         "for another reader")
+                s.freeze()
+                s.resume(url)
             if private and s is not self.active and not s.recording:
                 s.mark_device_private()
             if source:

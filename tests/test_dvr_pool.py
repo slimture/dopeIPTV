@@ -212,3 +212,22 @@ def test_a_cast_reading_the_buffer_keeps_the_channel_streaming(tmp_path):
     s.let_go("cast")                        # twice changes nothing more
     assert s.frozen and not s.held
     pool.close_all()
+
+
+def test_a_session_whose_connection_gave_up_is_never_handed_on_so(tmp_path):
+    # A recording of the server's holds it still; another reader asks for
+    # the channel: its connection opened again, its history kept.
+    pool = _pool(tmp_path)
+    try:
+        s = pool.acquire("http://x/1.ts", "srv:1", "recording")
+        _feed(s, 3)
+        dead = s.ingest
+        dead.state = "failed"
+        again = pool.acquire("http://x/1.ts", "srv:1", "server")
+        assert again is s, "the same channel - its history kept"
+        assert again.ingest is not dead and again.ingest.started
+        assert again.state not in ("failed", "stopped") and again.streaming
+        assert again.held_by("recording") and again.held_by("server")
+        assert len(FakeIngest.instances) == 2
+    finally:
+        pool.close_all(wait=2.0)

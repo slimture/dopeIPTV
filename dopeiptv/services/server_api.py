@@ -108,8 +108,11 @@ DRAIN_MAX = 1024 * 1024
 HANDSHAKE_S = 10.0
 #: The server's own connections (the hosting window's, a ``--server``
 #: recording's: home._others - a call to the window's thread) asked at most
-#: this often for the counts the API answers and tells.
+#: this often for the counts the API answers and tells: counts this old count
+#: as fresh. One that failed is asked again no sooner than OWN_RETRY_S, the
+#: one before standing meanwhile.
 OWN_FRESH_S = 2.0
+OWN_RETRY_S = 5.0
 IDLE_S = 30.0
 ANSWER_S = 60.0
 #: A device's own budget (8.2, step 7).
@@ -350,6 +353,8 @@ class ApiServer:
         self._own_flight: threading.Event | None = None
         #: A ``tuners.changed`` to be told once the counts are fresh.
         self._own_due = False
+        #: When a count of them last failed (``_own``: not asked again yet).
+        self._own_failed = float("-inf")
         #: Its answer to a search on the home network (core/server_find.py);
         #: None while there is none.
         self.finder: Any = None
@@ -631,12 +636,16 @@ class ApiServer:
         window's thread per source, one ask at a time: another asker waits
         for it and takes its answer -, else as last asked. A source whose
         count fails keeps the one before (none known: 0) and is asked again
-        next time - a failure is never kept as an answer."""
+        once OWN_RETRY_S have gone by - a failure is never kept as an
+        answer, nor asked again by every request meanwhile."""
         while True:
             with self._own_lock:
                 held = self._own_held
-                if held is not None and 0.0 <= time.monotonic() - held[0] <= OWN_FRESH_S:
+                now = time.monotonic()
+                if held is not None and 0.0 <= now - held[0] <= OWN_FRESH_S:
                     return dict(held[1])
+                if 0.0 <= now - self._own_failed <= OWN_RETRY_S:
+                    return dict(held[1]) if held is not None else {}    # failed of late
                 flight = self._own_flight
                 if flight is None:
                     flight = self._own_flight = threading.Event()
@@ -670,6 +679,7 @@ class ApiServer:
                 at = time.monotonic() if not failed else (held[0] if held is not None
                                                           else float("-inf"))
                 self._own_held = (at, per)
+                self._own_failed = time.monotonic() if failed else float("-inf")
                 self._own_flight = None
             flight.set()
         return dict(per)
@@ -678,8 +688,11 @@ class ApiServer:
         """The restream's events handed to the hub - ``tuners.changed``'s
         ``in_use`` with the server's own connections, as status counts it.
         Told under the restream's lock: the host is never asked here. With
-        the connections fresh it goes at once; else it is told once they
-        are asked anew, on a thread of its own - never with a stale count."""
+        the connections asked within OWN_FRESH_S (counts up to 2 s old count
+        as fresh) it goes at once; else it is told once they are asked anew,
+        on a thread of its own, one at a time (``_own_again``: those that
+        came meanwhile told once) - with the one before where that ask
+        failed (``_own``)."""
         if kind == "tuners.changed" and "in_use" in what:
             with self._own_lock:
                 held = self._own_held
@@ -692,8 +705,14 @@ class ApiServer:
                         self._own_asking = True
             if not fresh:
                 if ask:
-                    threading.Thread(target=self._own_again, name="server-api-own",
-                                     daemon=True).start()
+                    try:
+                        threading.Thread(target=self._own_again, name="server-api-own",
+                                         daemon=True).start()
+                    except Exception as e:  # noqa: BLE001 - asked by the next one
+                        with self._own_lock:
+                            self._own_asking = False
+                        log.debug("server API: the tuners not asked anew (%s)",
+                                  type(e).__name__)
                 return
             assert held is not None
             what = dict(what, in_use=int(what.get("in_use") or 0) + sum(held[1].values()))

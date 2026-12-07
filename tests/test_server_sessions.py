@@ -1113,4 +1113,70 @@ def test_the_server_s_own_connections_are_asked_once_at_a_time_and_a_failure_is_
     time.sleep(0.6)                     # stale now
     fail[0] = True
     assert api._own() == {"p1": 1}, "a failed count keeps the one before - never 0"
-    assert api._own() == {"p1": 1} and asked == ["p1"] * 3, "and is asked again next time"
+    assert api._own() == {"p1": 1} and asked == ["p1"] * 2, \
+        "a failure is not asked again by every request meanwhile"
+    monkeypatch.setattr(sa, "OWN_RETRY_S", 0.0)
+    time.sleep(0.01)
+    assert api._own() == {"p1": 1} and asked == ["p1"] * 3, "asked again after its back-off"
+
+
+def _until(test, secs=5.0):
+    deadline = time.monotonic() + secs
+    while not test() and time.monotonic() < deadline:
+        time.sleep(0.02)
+
+
+def test_tuners_changed_waits_for_fresh_counts_and_those_meanwhile_come_together(
+        watching, monkeypatch):
+    import threading
+    home, api, host, _prov = watching
+    told: list = []
+    monkeypatch.setattr(api.events, "from_restream",
+                        lambda kind, what: told.append((kind, dict(what))))
+    gate = threading.Event()
+    asked: list = []
+
+    def app_use(pid):
+        asked.append(pid)
+        gate.wait(5.0)
+        return (host.app, [])
+    monkeypatch.setattr(host, "app_use", app_use)
+    host.app = 1
+    monkeypatch.setattr(sa, "OWN_FRESH_S", 60.0)
+    with api._own_lock:
+        api._own_held = None            # never asked: not fresh
+    for n in range(5):
+        api._from_restream("tuners.changed", {"in_use": n, "total": 4})
+    _until(lambda: asked, 2.0)
+    time.sleep(0.2)
+    assert told == [], "held back until counted anew - never with counts as last asked"
+    assert asked == ["p1"], "one ask for all five"
+    gate.set()
+    _until(lambda: told and not api._own_asking)
+    changed = [w for k, w in told if k == "tuners.changed"]
+    assert 1 <= len(changed) <= 2 and asked == ["p1"], (changed, asked)
+    assert all(w["in_use"] == 1 for w in changed), "the restream's none and the window's one"
+
+
+def test_tuners_changed_whose_thread_cannot_start_is_asked_by_the_next(watching, monkeypatch):
+    import threading
+    home, api, host, _prov = watching
+    told: list = []
+    monkeypatch.setattr(api.events, "from_restream",
+                        lambda kind, what: told.append((kind, dict(what))))
+    monkeypatch.setattr(sa, "OWN_FRESH_S", 60.0)
+    with api._own_lock:
+        api._own_held = None
+    real_start = threading.Thread.start
+
+    def no_start(self):
+        if self.name == "server-api-own":
+            raise RuntimeError("can't start new thread")
+        return real_start(self)
+    monkeypatch.setattr(threading.Thread, "start", no_start)
+    api._from_restream("tuners.changed", {"in_use": 0, "total": 4})
+    assert api._own_asking is False, "never left asking for good"
+    monkeypatch.setattr(threading.Thread, "start", real_start)
+    api._from_restream("tuners.changed", {"in_use": 0, "total": 4})
+    _until(lambda: told)
+    assert [k for k, _w in told] == ["tuners.changed"]

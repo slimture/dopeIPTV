@@ -842,3 +842,154 @@ def test_a_fault_opening_a_channel_is_logged_with_where_it_happened(tmp_path, me
         assert ph.gone and "memory for a private" not in ph.why
     finally:
         _close(r, pool)
+
+
+# -- the fourth review's round (W1-W4, W6) --------------------------------------------------
+
+def test_w1_a_channel_whose_connection_gave_up_is_replaced_as_a_new_one(tmp_path):
+    r, pool, _told = _restream(tmp_path, None, limit=2, total=4)
+    asked: list = []
+    apps: list = []
+    r._check = lambda s, i, u, urls: asked.append(i) or None
+    r._app_session = lambda s, i: apps.append(i) or None
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True, device_id="dA")
+        assert asked == ["1"] and apps == ["1"]
+        dead = a.channel.session
+        dead.ingest.state = "failed"     # its provider's connection gave up
+        assert r.session_of("p1", "1") is None, "never handed to the player"
+        n = len(FakeIngest.instances)
+        b = r.watch("p1", "1", URL.format(1), "b", "One", kept=True, device_id="dB")
+        assert asked == ["1", "1"] and apps == ["1", "1"], \
+            "the box's tuners and the app's own session asked, as for a new channel"
+        assert b.channel.session is not dead and len(FakeIngest.instances) == n + 1
+        assert a.gone and r.session_of("p1", "1") is b.channel.session
+    finally:
+        _close(r, pool)
+
+
+def test_w4_a_viewer_never_joins_a_registered_channel_whose_connection_failed(tmp_path):
+    r, pool, _told = _restream(tmp_path, None, limit=2, total=4)
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True, device_id="dA")
+        dead = a.channel
+        dead.session.ingest.state = "failed"
+        b = r.watch("p1", "1", URL.format(1), "b", "One", kept=True, device_id="dB")
+        assert b.channel is not dead and dead.closed and not b.channel.session.state == "failed"
+    finally:
+        _close(r, pool)
+
+
+def _gap(r):
+    """Limit 1: A on One changes to Two - One let go to make room -, and
+    the change is refused: A is to go back to One."""
+    a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True, device_id="dA")
+    a2 = r.watch("p1", "2", URL.format(2), "a", "Two", kept=True, device_id="dA", replacing=a)
+    r.leave(a2, at_once=True)
+    return a
+
+
+def test_w2_take_back_never_counts_a_failed_channel_of_its_own_key(tmp_path):
+    r, pool, _told = _restream(tmp_path, None, limit=1, total=4)
+    try:
+        a = _gap(r)
+        # Another device opened One in the gap, and its connection failed.
+        b = r.watch("p1", "1", URL.format(1), "b", "One", kept=True, device_id="dB")
+        b.channel.session.ingest.state = "failed"
+        assert r.take_back(a) is True, a.why
+        assert not a.gone and a.channel.session.state != "failed"
+        assert b.gone, "the failed channel let go, its viewer told"
+        assert r.in_use("p1") == 1
+    finally:
+        _close(r, pool)
+
+
+def test_w4_take_back_onto_the_app_s_session_lets_a_failed_channel_of_its_key_go(tmp_path):
+    r, pool, _told = _restream(tmp_path, None, limit=1, total=4)
+    app: list = [None]
+    r._app_session = lambda s, i: app[0] if i == "1" else None
+    try:
+        a = _gap(r)
+        b = r.watch("p1", "1", URL.format(1), "b", "One", kept=True, device_id="dB")
+        failed = b.channel
+        failed.session.ingest.state = "failed"
+        app[0] = pool.open(URL.format(1), "player:1", source="p1")    # the window tunes to One
+        assert r.take_back(a) is True and a.channel.session is app[0]
+        assert failed.closed and b.gone, "let go - never overwritten while registered"
+        assert not failed.session.held_by(rs.SERVER)
+    finally:
+        _close(r, pool)
+
+
+def test_w3_the_app_s_session_is_joined_only_while_its_connection_lives(tmp_path):
+    r, pool, _told = _restream(tmp_path, None, limit=2, total=4)
+    app = pool.open(URL.format(1), "player:1", source="p1")
+    app.ingest.state = "failed"
+    r._app_session = lambda s, i: app if i == "1" else None
+    try:
+        v = r.watch("p1", "1", URL.format(1), "b", "One", kept=True, device_id="dB")
+        assert v.channel.session is not app and not v.channel.joined_app
+    finally:
+        _close(r, pool)
+
+
+def test_w3_take_back_joins_the_app_s_session_only_while_its_connection_lives(tmp_path):
+    r, pool, _told = _restream(tmp_path, None, limit=1, total=4)
+    app: list = [None]
+    r._app_session = lambda s, i: app[0] if i == "1" else None
+    try:
+        a = _gap(r)
+        app[0] = pool.open(URL.format(1), "player:1", source="p1")
+        app[0].ingest.state = "failed"
+        assert r.take_back(a) is True
+        assert a.channel.session is not app[0] and not a.channel.joined_app
+    finally:
+        _close(r, pool)
+
+
+def test_w3_a_private_join_refused_by_the_provider_is_said_as_such(tmp_path, memory):
+    from dopeiptv.core.dvr_ingest import NotAStream
+    r, pool, _told = _restream(tmp_path, memory, limit=2, total=4)
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One")
+        r.leave(a)                      # in its grace, on the disk
+        real = pool.acquire
+
+        def acquire(url, key, who, *a_, **k):
+            if k.get("private"):
+                raise NotAStream("a web page")
+            return real(url, key, who, *a_, **k)
+        pool.acquire = acquire
+        with pytest.raises(rs.Busy) as e:
+            r.watch("p1", "1", URL.format(1), "b", "One", private=True, kept=True)
+        assert not isinstance(e.value, rs.PrivateUnavailable)
+        assert e.value.reason == rs.NO_DATA and "web page" in e.value.detail
+    finally:
+        _close(r, pool)
+
+
+def test_w6_take_back_that_never_counted_says_so(tmp_path):
+    r, pool, _told = _restream(tmp_path, None, limit=1, total=4)
+
+    class Flaky:
+        """The app's session: there as it is asked for, gone by the time
+        it would be joined - every time."""
+        state = "streaming"
+
+        def __init__(self):
+            self.n = 0
+
+        @property
+        def streaming(self):
+            self.n += 1
+            return self.n % 2 == 1
+    flaky = Flaky()
+    r._app_session = lambda s, i: flaky
+    try:
+        a = _gap(r)
+        flaky.n = 0
+        assert r.take_back(a) is False and a.gone
+        assert a.why == "its connections could not be counted", a.why
+        assert flaky.n == 6, "three tries"
+    finally:
+        _close(r, pool)
