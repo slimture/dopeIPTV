@@ -140,7 +140,7 @@ def _listener_class() -> Any:
         class Listener(QObject):
             def __init__(self) -> None:
                 super().__init__()
-                self.event = threading.Event()
+                self.answered = threading.Event()
                 self.args: list | None = None
                 self.quit = False
 
@@ -148,12 +148,12 @@ def _listener_class() -> Any:
             def response(self, msg: Any) -> None:
                 if self.args is None:
                     self.args = list(msg.arguments())
-                self.event.set()
+                self.answered.set()
 
             @pyqtSlot()
             def quitting(self) -> None:
                 self.quit = True
-                self.event.set()
+                self.answered.set()
         _LISTENER = Listener
     return _LISTENER
 
@@ -198,7 +198,7 @@ def request(autostart: bool, reason: str = "", wait_s: float = WAIT_S) -> Answer
             # An older portal's own path: its answer comes there.
             paths.append(handle)
             bus.connect(SERVICE, handle, REQUEST, "Response", listener.response)
-        if not listener.event.wait(wait_s):
+        if not listener.answered.wait(wait_s):
             return Answer(FAILED, detail="no answer")
         if listener.quit and listener.args is None:
             return Answer(QUIT)
