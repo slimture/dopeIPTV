@@ -5,7 +5,9 @@ and 17: the code, and its QR drawn in the terminal - 7.3), ``xtream`` and ``metr
 a player's Xtream login, a token for Prometheus - its secret printed once,
 as it is made), ``events`` (the event stream followed, a line an event) and
 ``page``: a browser that asks to open the server's page, shown
-by the code it shows and allowed on y alone. Installed beside ``dopeiptv`` as a command of its own, and run by
+by the code it shows and allowed on y alone; ``--demo-folder DIR`` speaks
+to the throwaway demo server (``dopeiptv --server --demo``) whose folder
+that is. Installed beside ``dopeiptv`` as a command of its own, and run by
 the app itself as ``dopeiptv --ctl ...`` where there is no such command (an
 AppImage, the Flatpak, a frozen build; ``docker exec dopeiptv dopeiptvctl``
 in the image).
@@ -77,6 +79,18 @@ def settings_folder() -> str:
 
     from . import ORG
     return server_identity.folder_for(QSettings(ORG, ORG))
+
+
+def demo_folder(given: str) -> str:
+    """The identity folder of the demo server whose folder is *given*
+    (core/demo_folder.find - an existing demo's alone), its settings found
+    as it finds them."""
+    from .core import demo_folder as demo
+    try:
+        demo.point(demo.find(given))
+    except (demo.DemoError, OSError) as e:
+        raise CtlError(f"No demo server there: {e}") from None
+    return settings_folder()
 
 
 def read_credential(folder: str) -> Credential:
@@ -344,6 +358,8 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="dopeiptvctl",
                                 description="The dopeIPTV home server's API, on its own computer.")
     p.add_argument("--json", action="store_true", help="print the API's own answer")
+    p.add_argument("--demo-folder", metavar="DIR",
+                   help="a demo server's folder (dopeiptv --server --demo says it)")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("status", help="tuners, what is watched, recordings, the disk")
     dev = sub.add_parser("devices", help="the paired devices; revoke one")
@@ -694,6 +710,8 @@ def main(argv: list[str] | None = None, folder: str | None = None,
     inp = inp if inp is not None else sys.stdin
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
     try:
+        if folder is None and args.demo_folder:
+            folder = demo_folder(args.demo_folder)
         where = folder or settings_folder()
         return run(args, read_credential(where), out, inp)
     except KeyboardInterrupt:

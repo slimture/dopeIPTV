@@ -388,8 +388,10 @@ def test_the_headless_start_asks_for_the_builds_verdict_and_runs_sync():
     assert "build_check.start()" in src
     assert src.index("build_check.start()") < src.index("term.main(argv, settings)")
     assert "start_sync(host)" in src and "syncer.look()" in src
-    # Not in standby: the window's stand-in for recordings alone.
-    assert "None if standby_mod.FLAG in argv else start_sync(host)" in src
+    # Not in standby: the window's stand-in for recordings alone; nor in a
+    # throwaway demo (core/demo_folder.py), which has no sources to keep.
+    assert ("None if standby_mod.FLAG in argv or demo is not None \\\n"
+            "        else start_sync(host)") in src
 
 
 def _env(tmp_path: Path) -> dict[str, str]:

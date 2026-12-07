@@ -42,6 +42,12 @@ With a sync code it keeps the household's sources and settings in step
 (services/server_sync.py: at the start and every half hour, on a thread of
 its own; not in ``--standby``, nor while the app's window runs), and a code
 ``dopeiptv --pair`` stored in another process is taken up at its next look.
+``--demo`` is a throwaway server of the app's demo channels, no account
+(providers/demo.py: the public test streams, the drawn logos, the made
+guide), its settings, key, paired devices and recordings in a folder of its
+own - a fresh one, removed when it stops, or ``--demo-folder DIR``, kept -
+said in its first log line; this computer's own settings are never read
+nor changed (core/demo_folder.py; ``demo_start``, ``demo_seed``). No sync.
 ``--pair``, ``--restore <file>`` and ``--sync-review`` - from a terminal,
 where a computer without a window gets its sources and answers what sync
 held back - are dopeiptv/terminal.py's, after the same start's steps.
@@ -452,6 +458,11 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging()
     keep_running()
     terminal = any(a in TERMINAL for a in argv)
+    # A throwaway demo server: everything in a folder of its own, said in
+    # the first line, before anything reads a setting.
+    demo = demo_start(argv)
+    if demo is False:
+        return 2
     if terminal:
         from . import terminal as term
         term.quiet_log()
@@ -522,6 +533,8 @@ def main(argv: list[str] | None = None) -> int:
     if terminal:
         from . import terminal as term
         return term.main(argv, settings)
+    if demo is not None:
+        demo_seed(settings)
     from .services.home_server import (
         HomeServer, avoided_ports, ctl_command, look_at_port, port_taken, read_config,
     )
@@ -549,7 +562,8 @@ def main(argv: list[str] | None = None) -> int:
         cfg.port = 0                    # any free one: the window's own server's may be in use
     no_udp = "--no-discovery" in argv or standby
     server = HomeServer(host, cfg, bind="127.0.0.1" if standby else "0.0.0.0",
-                        discovery_port=0 if no_udp else 65001)
+                        discovery_port=0 if no_udp else 65001,
+                        make_client=demo_client() if demo is not None else None)
     stop = threading.Event()
 
     def ask_stop(signum: int, _frame: Any) -> None:
@@ -600,7 +614,8 @@ def main(argv: list[str] | None = None) -> int:
         stop.set()                      # at once: the window sees it gone and stays open
     look_every = int(POWER_LOOK_S / 0.25)
     ticks = [0]
-    syncer = host.syncer = None if standby_mod.FLAG in argv else start_sync(host)
+    syncer = host.syncer = None if standby_mod.FLAG in argv or demo is not None \
+        else start_sync(host)
 
     def look() -> None:
         # Python's signal handlers run between these: Ctrl+C and SIGTERM
@@ -652,6 +667,76 @@ def main(argv: list[str] | None = None) -> int:
             recorder.after_close()      # the command after each, the buffers let go
         log.info("server: done")
     return 0
+
+
+#: The throwaway demo server (core/demo_folder.py), and where it keeps it all
+#: instead of a folder of its own.
+DEMO, DEMO_FOLDER = "--demo", "--demo-folder"
+
+
+def demo_start(argv: list[str]) -> Any:
+    """``--demo``: a throwaway server of the app's demo channels
+    (providers/demo.py) - its folder made (core/demo_folder.make: a fresh
+    one, removed when it stops, or ``--demo-folder DIR``, kept) and every
+    setting, key, guide copy and recording sent there (``point``), said in
+    the first log line. None without ``--demo``; False - said - when it
+    cannot be (a folder that is not the demo's, a terminal command or
+    ``--standby`` beside it, macOS or Windows: core/demo_folder.available)."""
+    if DEMO not in argv:
+        if DEMO_FOLDER in argv:
+            log.error("server: --demo-folder goes with --demo")
+            return False
+        return None
+    from .core import demo_folder
+    from .core import standby as standby_mod
+    if not demo_folder.available():
+        log.error("server: --demo runs on Linux and in Docker - on macOS and Windows the app's "
+                  "settings are the system's own (a plist, the registry), which a demo could "
+                  "not keep apart from this computer's")
+        return False
+    if any(a in TERMINAL for a in argv) or standby_mod.FLAG in argv:
+        log.error("server: --demo is a server of its own - no --pair, --restore, --sync-review "
+                  "or --standby beside it")
+        return False
+    given = _arg(argv, DEMO_FOLDER)
+    if DEMO_FOLDER in argv and not given:
+        log.error("server: --demo-folder takes a folder")
+        return False
+    try:
+        folder = demo_folder.make(given)
+        demo_folder.point(folder)
+    except (demo_folder.DemoError, OSError) as e:
+        log.error("server: no demo - %s", e)
+        return False
+    if folder.own:
+        import atexit
+        atexit.register(demo_folder.remove, folder)
+    log.info("demo: a throwaway demo server of the app's demo channels - its settings, key, "
+             "paired devices and recordings in %s, %s; this computer's own settings are neither "
+             "read nor changed", folder.path,
+             "removed when it stops" if folder.own else "kept when it stops")
+    return folder
+
+
+def demo_seed(settings: Any) -> None:
+    """The demo's settings: its channels the one source (providers/demo.py)
+    and as many tuners as it has channels - its streams are free test
+    streams, no account counts them."""
+    from .core.stores import PlaylistStore
+    from .providers import demo
+    from .services.home_server import K_TUNERS
+    store = PlaylistStore(settings)
+    if store.get(demo.SOURCE_ID) is None:
+        store.add(demo.server_source())
+    if not str(settings.value(K_TUNERS, "") or "").strip():
+        settings.setValue(K_TUNERS, str(len(demo.CHANNELS)))
+    settings.sync()
+
+
+def demo_client() -> Any:
+    """What makes the demo server's clients: the demo's own a DemoClient."""
+    from .providers import demo
+    return demo.make_client
 
 
 def start_sync(host: HeadlessHost) -> Any:

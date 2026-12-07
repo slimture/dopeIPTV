@@ -123,7 +123,9 @@ container as your own user with `--user` and folders of yours.
 computer:
 
 - Plex, Jellyfin and Emby find the tuner by its HDHomeRun discovery on UDP
-  65001, which does not cross Docker's own network;
+  65001, and the dopeIPTV apps find its API by Bonjour (mDNS on UDP 5353,
+  `_dopeiptv._tcp`) and a broadcast on UDP 3676 - none of which crosses
+  Docker's own network;
 - the server lets in the devices of your home network by the networks the
   machine itself is on - inside Docker's own network it sees only that one.
 
@@ -153,6 +155,42 @@ new` command there instead. Its key
 and certificate are in `/config/dopeiptv/server-tls/` and never in a backup:
 after a move without `/config` every device pairs again. Start with
 `--no-api` (after the image's name) to leave the port closed.
+
+`dopeiptvctl pair new` also draws the code's QR in the terminal, which the
+dopeIPTV app's camera reads instead of typing: the code, the server's key
+and the addresses it answers on. In a container those are the container's
+own - on Docker's bridge network a device cannot reach them, so type the
+host's address and the code there. `--no-discovery` turns off the Bonjour
+answer and the broadcast's (and the HDHomeRun discovery).
+
+## A demo, without an account
+
+`--demo` starts a throwaway server of the app's demo channels - free, legal
+test streams and the Blender Foundation's open films, logos drawn by the
+app, a guide made for them - with no account and no source of yours: to try
+the server and the apps end to end, or to show them.
+
+```sh
+docker run --rm -it --name dopeiptv --network host \
+  ghcr.io/slimture/dopeiptv:nightly --demo
+```
+
+It keeps everything - its settings, its key, its paired devices, what it
+records - in a folder of its own under the container's `/tmp`, removed when
+it stops; `/config`, `/cache` and `/recordings` are not touched, so it may
+run beside no volume at all. Its first log line says where. Pairing works as
+on any server, with the folder named - the log line `pair a device with:`
+gives the exact command:
+
+```sh
+docker exec dopeiptv dopeiptvctl --demo-folder "/tmp/dopeiptv-demo-…" pair new
+```
+
+`--demo-folder DIR` (after `--demo`) keeps it in *DIR* instead, kept when it
+stops - an empty folder, or one an earlier demo made; the pairings then
+outlast a restart. It plays from the test streams' own hosts (listed in
+docs/FEATURES.md), and syncs nothing. Outside Docker it is
+`dopeiptv --server --demo`, on Linux.
 
 ## Players, Prometheus and automation
 

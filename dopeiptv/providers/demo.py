@@ -12,6 +12,11 @@ streams' addresses are in one table (providers/demo_streams.py).
 The window keeps nothing of it either (ui/main_window.start_demo): its
 stores live in memory, and what it plays is kept nowhere - leaving the demo
 for a source of one's own leaves nothing of it behind.
+
+A throwaway server serves it too: ``dopeiptv --server --demo`` (headless.py,
+core/demo_folder.py) keeps it as the one source of its own settings
+(``server_source``, kind ``SOURCE_KIND``) and has its server make a
+DemoClient for it (``make_client``) - nowhere else is that kind a source.
 """
 
 from __future__ import annotations
@@ -193,3 +198,25 @@ def _int(value: Any) -> int:
         return int(value)
     except (TypeError, ValueError):
         return -1
+
+
+# -- the throwaway demo server (dopeiptv --server --demo) ------------------------------------
+
+SOURCE_ID = "demo"
+SOURCE_KIND = "demo"
+
+
+def server_source() -> dict[str, Any]:
+    """The demo as the one source of a demo server's own settings."""
+    return {"id": SOURCE_ID, "name": tr("demo_title"), "kind": SOURCE_KIND, "server": "",
+            "epg_url": "", "refresh": "never"}
+
+
+def make_client(playlist: dict) -> Any:
+    """A demo server's clients (services/home_server.HomeServer's
+    *make_client*): its demo source a DemoClient, any other as the app
+    makes it."""
+    if (playlist or {}).get("kind") == SOURCE_KIND:
+        return DemoClient()
+    from .client import make_client as made
+    return made(playlist)

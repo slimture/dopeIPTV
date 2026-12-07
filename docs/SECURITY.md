@@ -781,6 +781,14 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   wheel since 49.0.0, so the Intel Mac build carries none and the API stays
   off there (`core/server_identity.Unavailable`, said in the log); the
   tuner, the playlist and the page run as before.
+- **A demo server** (`dopeiptv --server --demo`) is a server like any
+  other at home - the same gate, key and pairing - serving the demo's test
+  streams; its settings, key and paired devices are in a folder of its own
+  (`core/demo_folder.py`: 0700, this user's, never a link or a folder with
+  anything else in it), removed when it stops unless the person pointed it
+  at one to keep. It reads none of this computer's own settings, so none
+  of its logins either; it refuses to run where the settings are the
+  system's own (macOS, Windows).
 - **The server's name** a device without a token learns is the one the
   HDHomeRun discover.json gives every device already, "dopeIPTV"
   (`server_api.server_name`) - never the computer's own name.

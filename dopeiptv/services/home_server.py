@@ -585,12 +585,18 @@ def ctl_command(rest: str) -> str:
     it - in a container ``docker exec dopeiptv dopeiptvctl`` (the image's
     command, run from the computer it is on; docs/DOCKER.md names the
     container so), else the installed command, else the app's own with
-    ``--ctl``: shown on the server's page, never run from it."""
+    ``--ctl``: shown on the server's page, never run from it. A demo
+    server's (core/demo_folder.py) names its folder: ``--demo-folder``."""
     import os
     import shutil
+
+    from ..core import demo_folder
+    page = rest.split(" ", 1)[0] == "page"
+    if demo_folder.ACTIVE is not None:
+        rest = f"--demo-folder {demo_folder.shown(demo_folder.ACTIVE)} {rest}"
     if in_container():
         # page asks y/N in the terminal: -it gives it one.
-        it = "-it " if rest.split(" ", 1)[0] == "page" else ""
+        it = "-it " if page else ""
         return f"docker exec {it}dopeiptv dopeiptvctl {rest}"
     # An AppImage's or the Flatpak's own dopeiptvctl is no command of the
     # computer's shell: the app's own with --ctl there.

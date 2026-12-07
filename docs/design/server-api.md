@@ -1049,7 +1049,13 @@ dopeiptvctl xtream [new NAME|list|revoke ID]
 ### 13.3 Later clients
 
 The phone remote as a native app, the Apple apps, an Android TV app: paired
-devices with `watch` or `record`, on this API alone. The **web player** in
+devices with `watch` or `record`, on this API alone. To build and test one
+end to end - or to show it - without an account: `dopeiptv --server --demo`
+(in Docker `docker run --rm -it --name dopeiptv --network host
+ghcr.io/slimture/dopeiptv:nightly --demo`) serves the app's demo channels
+(free test streams, logos drawn by the app, a guide made for them) with
+every part of this API, pairing as on any server, from a throwaway folder
+of its own (`core/demo_folder.py`; `docs/DOCKER.md`). The **web player** in
 the server is open question 8: in a browser, a self-made certificate brings
 a warning the person must accept, which proves nothing to them; plain http
 with the phone remote's signed requests protects the controls but not the
