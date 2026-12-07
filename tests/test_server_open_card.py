@@ -65,3 +65,16 @@ def test_a_tuner_kept_open_and_only_looked_at_is_not_told_here(app, settings):
     stored: dict = {}
     commit(lambda k, v: stored.__setitem__(k, v))
     assert hs.K_OPEN_TOLD not in stored and hs.open_untold(settings)
+
+
+def test_the_door_chosen_here_lets_a_backup_s_mark_go(app, settings):
+    settings.setValue(hs.K_OPEN, hs.OPEN_HOME)
+    settings.setValue(hs.K_OPEN_RESTORED, "true")       # a backup put back opened it
+    commit, pages = _pages(settings)
+    stored: dict = {}
+    commit(lambda k, v: stored.__setitem__(k, v))
+    assert hs.K_OPEN_RESTORED not in stored, "only looked at: the mark stays"
+    box = _open_box(pages)
+    box.setCurrentIndex(box.findData(hs.OPEN_OFF))
+    commit(lambda k, v: stored.__setitem__(k, v))
+    assert stored[hs.K_OPEN] == hs.OPEN_OFF and stored[hs.K_OPEN_RESTORED] == ""

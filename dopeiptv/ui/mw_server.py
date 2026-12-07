@@ -284,6 +284,10 @@ class _ServerMixin:
             log.info("server: the tuner is open to every device of this computer's networks "
                      "without its token - a paired admin device opened it; said once")
             words = tr("srv_open_by", device=by)
+        elif hs.read_flag(self.settings.value(hs.K_OPEN_RESTORED, False)):
+            log.info("server: the tuner is open to every device of this computer's networks "
+                     "without its token - a backup put back opened it; said once")
+            words = tr("srv_open_restored")
         else:
             log.info("server: the tuner is open to every device of this computer's networks "
                      "without its token, as before 1.6.9 - said once")
@@ -342,6 +346,8 @@ class _ServerMixin:
         from ..services import home_server as hs
         if self.settings.value(hs.K_OPEN_BY):
             self.settings.remove(hs.K_OPEN_BY)  # answered: no device's choice to name
+        if self.settings.value(hs.K_OPEN_RESTORED) is not None:
+            self.settings.remove(hs.K_OPEN_RESTORED)  # nor a backup's
         if not hs.open_told(self.settings):
             self.settings.setValue(hs.K_OPEN_TOLD, "true")
             if hs.open_mode_of(self.settings) == hs.OPEN_HOME:
@@ -363,6 +369,8 @@ class _ServerMixin:
         self.settings.setValue(hs.K_OPEN_TOLD, "true")
         if self.settings.value(hs.K_OPEN_BY):
             self.settings.remove(hs.K_OPEN_BY)
+        if self.settings.value(hs.K_OPEN_RESTORED) is not None:
+            self.settings.remove(hs.K_OPEN_RESTORED)
         log.info("server: the open tuner closed - %s",
                  f"{len(hosts.split(','))} device(s) let in by their address"
                  if mode == hs.OPEN_DEVICES else "every device takes its token now")

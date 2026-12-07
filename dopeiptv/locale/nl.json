@@ -4012,5 +4012,6 @@
   "hs_adm_metrics_q_title": "/metrics aanzetten?",
   "hs_adm_metrics_q": "Prometheus met een metrics-token die op de server is gemaakt kan dan zijn tellingen lezen - nooit een titel, een kanaal of een apparaat. Dit naar de server sturen?",
   "hs_adm_xtream_on": "De Xtream-uitvoer staat aan: een speler met een login die op de server is gemaakt toont en bekijkt de kanalen die hij aanbiedt.",
-  "hs_adm_metrics_on": "/metrics staat aan: Prometheus met een metrics-token die op de server is gemaakt leest zijn tellingen."
+  "hs_adm_metrics_on": "/metrics staat aan: Prometheus met een metrics-token die op de server is gemaakt leest zijn tellingen.",
+  "srv_open_restored": "Een teruggezette back-up laat elk apparaat op de netwerken van deze computer de tuner gebruiken en kijken zonder token. Sluit hem om alleen de apparaten binnen te laten die hem zo gebruikten, of negeer dit om het zo te laten."
 }

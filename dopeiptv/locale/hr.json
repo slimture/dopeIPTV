@@ -4012,5 +4012,6 @@
   "hs_adm_metrics_q_title": "Uključiti /metrics?",
   "hs_adm_metrics_q": "Prometheus s metrics tokenom izrađenim na poslužitelju tada može čitati njegove brojke - nikad naslov, kanal ili uređaj. Poslati ovo poslužitelju?",
   "hs_adm_xtream_on": "Xtream izlaz je uključen: player s prijavom izrađenom na poslužitelju prikazuje i gleda kanale koje poslužuje.",
-  "hs_adm_metrics_on": "/metrics je uključen: Prometheus s metrics tokenom izrađenim na poslužitelju čita njegove brojke."
+  "hs_adm_metrics_on": "/metrics je uključen: Prometheus s metrics tokenom izrađenim na poslužitelju čita njegove brojke.",
+  "srv_open_restored": "Vraćena sigurnosna kopija dopušta svakom uređaju na mrežama ovog računala da koristi tuner i gleda bez tokena. Zatvori ga da pustiš samo uređaje koji su ga tako koristili ili odbaci ovo da ostane kako jest."
 }

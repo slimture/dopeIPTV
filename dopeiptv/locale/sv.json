@@ -4012,5 +4012,6 @@
   "hs_adm_metrics_q_title": "Slå på /metrics?",
   "hs_adm_metrics_q": "Prometheus med en metrics-token som skapats på servern kan då läsa dess siffror - aldrig en titel, en kanal eller en enhet. Skicka det här till servern?",
   "hs_adm_xtream_on": "Xtream-utgången är på: en spelare med en inloggning som skapats på servern listar och tittar på kanalerna den delar.",
-  "hs_adm_metrics_on": "/metrics är på: Prometheus med en metrics-token som skapats på servern läser dess siffror."
+  "hs_adm_metrics_on": "/metrics är på: Prometheus med en metrics-token som skapats på servern läser dess siffror.",
+  "srv_open_restored": "En återställd säkerhetskopia låter alla enheter på den här datorns nätverk använda tunern och titta utan dess token. Stäng den för att bara släppa in de enheter som använde den så, eller avfärda det här för att behålla det som det är."
 }

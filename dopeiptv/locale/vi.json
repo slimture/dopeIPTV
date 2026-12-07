@@ -4012,5 +4012,6 @@
   "hs_adm_metrics_q_title": "Bật /metrics?",
   "hs_adm_metrics_q": "Prometheus có mã metrics tạo trên máy chủ khi đó có thể đọc các số đếm của nó - không bao giờ là tên chương trình, kênh hay thiết bị. Gửi điều này đến máy chủ?",
   "hs_adm_xtream_on": "Đầu ra Xtream đang bật: một trình phát có đăng nhập tạo trên máy chủ liệt kê và xem các kênh máy chủ phục vụ.",
-  "hs_adm_metrics_on": "/metrics đang bật: Prometheus có mã metrics tạo trên máy chủ đọc các số đếm của nó."
+  "hs_adm_metrics_on": "/metrics đang bật: Prometheus có mã metrics tạo trên máy chủ đọc các số đếm của nó.",
+  "srv_open_restored": "Một bản sao lưu được khôi phục cho mọi thiết bị trong các mạng của máy tính này dùng bộ thu và xem mà không cần mã thông báo. Đóng lại để chỉ cho phép các thiết bị đã dùng theo cách đó, hoặc bỏ qua thông báo này để giữ nguyên."
 }

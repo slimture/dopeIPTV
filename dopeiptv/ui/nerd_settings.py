@@ -1455,6 +1455,8 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
             # The door chosen here - its mode or its devices: no paired
             # device's choice to name any more.
             out[hs.K_OPEN_BY] = ""
+        if (mode != open_was or hosts_now != hosts_was) and settings.value(hs.K_OPEN_RESTORED):
+            out[hs.K_OPEN_RESTORED] = ""     # nor a backup's
         return out
     values.switch = on  # type: ignore[attr-defined]
     values.port = port.value  # type: ignore[attr-defined]

@@ -101,6 +101,12 @@ K_OPEN_TOLD = "nerd_server_open_told"
 #: window's card names it; gone once the person answers it or the tuner is
 #: narrowed. This computer's alone: never synced, never in a backup.
 K_OPEN_BY = "nerd_server_open_by"
+#: Set by a backup put back (core/backup.restore) that opened the tuner to
+#: every device of this computer's networks: the window's card says a
+#: backup did it, not "what it did before 1.6.9". Gone once the card is
+#: answered or the door is chosen again. This computer's alone: never
+#: synced, never in a backup.
+K_OPEN_RESTORED = "nerd_server_open_restored"
 OPEN_OFF = "off"
 OPEN_DEVICES = "devices"
 OPEN_HOME = "home"

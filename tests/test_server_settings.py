@@ -312,6 +312,41 @@ def test_the_card_s_answer_lets_the_device_s_name_go():
     assert hs.K_OPEN_BY not in w.settings and hs.open_told(w.settings)
 
 
+def test_a_door_a_backup_opened_is_said_as_the_backup_s_and_its_answer_lets_the_mark_go():
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui.notices import hub_of
+    w = _window_with_server([])
+    w.settings.remove = lambda k: w.settings.pop(k, None)
+    w.settings[hs.K_OPEN_RESTORED] = "true"
+    w._server_tell_open()
+    card = next(m for m in hub_of(w).messages() if m.key == w._OPEN_CARD)
+    assert tr("srv_open_restored") in card.text and "1.6.9" not in card.text
+    hub_of(w).dismiss(card.id)
+    assert hs.K_OPEN_RESTORED not in w.settings and hs.open_told(w.settings)
+    # A device that opened it after the backup is the one named.
+    w = _window_with_server([])
+    w.settings.update({hs.K_OPEN_RESTORED: "true", hs.K_OPEN_BY: "Anna's iPad"})
+    w._server_tell_open()
+    card = next(m for m in hub_of(w).messages() if m.key == w._OPEN_CARD)
+    assert "Anna's iPad" in card.text
+    # Close it lets the mark go too.
+    w = _window_with_server(["192.168.1.7"])
+    w.settings.remove = lambda k: w.settings.pop(k, None)
+    w.settings[hs.K_OPEN_RESTORED] = "true"
+    w._server_close_open()
+    assert hs.K_OPEN_RESTORED not in w.settings
+
+
+def test_the_door_chosen_again_lets_the_backup_s_mark_go():
+    base = {"port": 3675, "tuners": 0, "adult": False, "metrics": False, "xtream": False,
+            "known": ("p1",)}
+    now = st.Now(open="home", open_hosts=(), told=False, open_by="", restored=True, **base)
+    plan = st.read_changes({"open": "devices", "open_hosts": ["192.168.1.7"]}, now, "TV")
+    assert plan.changes[hs.K_OPEN_RESTORED] == ""
+    plan = st.read_changes({"tuners": 2}, now, "TV")
+    assert hs.K_OPEN_RESTORED not in plan.changes, "the door untouched: the mark stays"
+
+
 def test_which_device_opened_it_is_neither_synced_nor_backed_up():
     key = hs.K_OPEN_BY
     assert key == "nerd_server_open_by"

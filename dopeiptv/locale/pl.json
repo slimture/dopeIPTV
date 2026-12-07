@@ -4012,5 +4012,6 @@
   "hs_adm_metrics_q_title": "Włączyć /metrics?",
   "hs_adm_metrics_q": "Prometheus z tokenem metrics utworzonym na serwerze może wtedy odczytywać jego liczniki - nigdy tytuł, kanał ani urządzenie. Wysłać to do serwera?",
   "hs_adm_xtream_on": "Wyjście Xtream jest włączone: odtwarzacz z loginem utworzonym na serwerze wyświetla i ogląda kanały, które udostępnia.",
-  "hs_adm_metrics_on": "/metrics jest włączone: Prometheus z tokenem metrics utworzonym na serwerze odczytuje jego liczniki."
+  "hs_adm_metrics_on": "/metrics jest włączone: Prometheus z tokenem metrics utworzonym na serwerze odczytuje jego liczniki.",
+  "srv_open_restored": "Przywrócona kopia zapasowa pozwala każdemu urządzeniu w sieciach tego komputera korzystać z tunera i oglądać bez tokenu. Zamknij go, aby wpuszczać tylko urządzenia, które tak z niego korzystały, albo odrzuć to, aby zostawić bez zmian."
 }

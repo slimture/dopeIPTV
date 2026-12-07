@@ -4012,5 +4012,6 @@
   "hs_adm_metrics_q_title": "/metrics를 켤까요?",
   "hs_adm_metrics_q": "서버에서 만든 metrics 토큰이 있는 Prometheus가 서버의 수치를 읽을 수 있게 됩니다 - 제목, 채널, 기기는 절대 포함되지 않습니다. 서버로 보낼까요?",
   "hs_adm_xtream_on": "Xtream 출력이 켜져 있습니다: 서버에서 만든 로그인이 있는 플레이어가 제공되는 채널을 목록으로 보고 시청합니다.",
-  "hs_adm_metrics_on": "/metrics가 켜져 있습니다: 서버에서 만든 metrics 토큰이 있는 Prometheus가 수치를 읽습니다."
+  "hs_adm_metrics_on": "/metrics가 켜져 있습니다: 서버에서 만든 metrics 토큰이 있는 Prometheus가 수치를 읽습니다.",
+  "srv_open_restored": "복원한 백업 때문에 이 컴퓨터 네트워크의 모든 기기가 토큰 없이 튜너를 쓰고 시청할 수 있습니다. 닫으면 그렇게 사용하던 기기만 들어올 수 있고, 그대로 두려면 이 알림을 닫으세요."
 }

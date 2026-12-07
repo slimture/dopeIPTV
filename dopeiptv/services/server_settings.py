@@ -105,6 +105,8 @@ class Now:
     pad_after: int = 0
     told: bool = False
     open_by: str = ""
+    #: A backup put back opened the door (home_server.K_OPEN_RESTORED).
+    restored: bool = False
     #: Ports the tuner may not move to: the API's own and the app's other
     #: servers' (home_server.avoided_ports).
     avoid: frozenset[int] = frozenset()
@@ -285,6 +287,8 @@ def read_changes(body: Any, now: Now, by: str = "") -> Plan:
         if hosts != now.open_hosts:
             out[hs.K_OPEN_HOSTS] = ", ".join(hosts)
     way = wider(now.open, now.open_hosts, mode, hosts)
+    if way and now.restored:
+        out[hs.K_OPEN_RESTORED] = ""        # the door chosen again: no backup's to name
     if way > 0:
         plan.widened = True
         if now.told:
@@ -328,12 +332,13 @@ def now_of(api: Any) -> Now:
         before, after = padding(settings)
         told = hs.open_told(settings)
         by = str(settings.value(hs.K_OPEN_BY, "") or "")
+        restored = hs.read_flag(settings.value(hs.K_OPEN_RESTORED, False))
         avoid = {int(api.port), api_port_of(settings)} | hs.avoided_ports(settings)
     now = Now(port=int(cfg.port), tuners=int(cfg.tuners), adult=bool(cfg.adult),
               open=str(cfg.open), open_hosts=tuple(cfg.open_hosts), metrics=bool(cfg.metrics),
               xtream=bool(cfg.xtream), sources={k: list(v) for k, v in cfg.sources.items()},
               known=tuple(everything), pad_before=before, pad_after=after, told=told,
-              open_by=by, avoid=frozenset(avoid))
+              open_by=by, restored=restored, avoid=frozenset(avoid))
     return replace(now, listening=listening(api, now))
 
 

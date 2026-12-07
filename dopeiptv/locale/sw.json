@@ -4012,5 +4012,6 @@
   "hs_adm_metrics_q_title": "Kuwasha /metrics?",
   "hs_adm_metrics_q": "Prometheus yenye tokeni ya metrics iliyoundwa kwenye seva inaweza basi kusoma hesabu zake - kamwe si kichwa, chaneli au kifaa. Kutuma hii kwa seva?",
   "hs_adm_xtream_on": "Towe la Xtream limewashwa: kicheza chenye kuingia kilichoundwa kwenye seva huorodhesha na kutazama chaneli inazotoa.",
-  "hs_adm_metrics_on": "/metrics imewashwa: Prometheus yenye tokeni ya metrics iliyoundwa kwenye seva husoma hesabu zake."
+  "hs_adm_metrics_on": "/metrics imewashwa: Prometheus yenye tokeni ya metrics iliyoundwa kwenye seva husoma hesabu zake.",
+  "srv_open_restored": "Nakala rudufu iliyorejeshwa inaruhusu kila kifaa kwenye mitandao ya kompyuta hii kutumia tuner na kutazama bila tokeni. Ifunge ili viruhusiwe tu vifaa vilivyoitumia hivyo, au puuza hili ili ibaki ilivyo."
 }

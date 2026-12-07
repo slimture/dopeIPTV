@@ -4012,5 +4012,6 @@
   "hs_adm_metrics_q_title": "/metrics einschalten?",
   "hs_adm_metrics_q": "Prometheus mit einem auf dem Server erstellten Metrics-Token kann dann seine Zahlen lesen - nie einen Titel, einen Kanal oder ein Gerät. An den Server senden?",
   "hs_adm_xtream_on": "Die Xtream-Ausgabe ist an: Ein Player mit einem auf dem Server erstellten Login listet und schaut die Kanäle, die er bereitstellt.",
-  "hs_adm_metrics_on": "/metrics ist an: Prometheus mit einem auf dem Server erstellten Metrics-Token liest seine Zahlen."
+  "hs_adm_metrics_on": "/metrics ist an: Prometheus mit einem auf dem Server erstellten Metrics-Token liest seine Zahlen.",
+  "srv_open_restored": "Eine zurückgespielte Sicherung lässt jedes Gerät in den Netzwerken dieses Computers den Tuner nutzen und ohne Token schauen. Schließe ihn, um nur die Geräte hereinzulassen, die ihn so genutzt haben, oder verwirf das hier, um es so zu lassen."
 }

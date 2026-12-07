@@ -4012,5 +4012,6 @@
   "hs_adm_metrics_q_title": "¿Activar /metrics?",
   "hs_adm_metrics_q": "Prometheus con un token de métricas creado en el servidor podrá leer sus contadores - nunca un título, un canal ni un dispositivo. ¿Enviar esto al servidor?",
   "hs_adm_xtream_on": "La salida Xtream está activada: un reproductor con un acceso creado en el servidor lista y ve los canales que sirve.",
-  "hs_adm_metrics_on": "/metrics está activado: Prometheus con un token de métricas creado en el servidor lee sus contadores."
+  "hs_adm_metrics_on": "/metrics está activado: Prometheus con un token de métricas creado en el servidor lee sus contadores.",
+  "srv_open_restored": "Una copia de seguridad restaurada deja que cualquier dispositivo de las redes de este ordenador use el sintonizador y vea sin su token. Ciérralo para dejar entrar solo a los dispositivos que lo usaron así, o descarta esto para dejarlo como está."
 }

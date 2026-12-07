@@ -4012,5 +4012,6 @@
   "hs_adm_metrics_q_title": "Activer /metrics ?",
   "hs_adm_metrics_q": "Prometheus avec un jeton metrics créé sur le serveur peut alors lire ses compteurs - jamais un titre, une chaîne ou un appareil. Envoyer ceci au serveur ?",
   "hs_adm_xtream_on": "La sortie Xtream est activée : un lecteur avec un identifiant créé sur le serveur liste et regarde les chaînes qu'il diffuse.",
-  "hs_adm_metrics_on": "/metrics est activé : Prometheus avec un jeton metrics créé sur le serveur lit ses compteurs."
+  "hs_adm_metrics_on": "/metrics est activé : Prometheus avec un jeton metrics créé sur le serveur lit ses compteurs.",
+  "srv_open_restored": "Une sauvegarde restaurée laisse tout appareil des réseaux de cet ordinateur utiliser le tuner et regarder sans son jeton. Fermez-le pour ne laisser entrer que les appareils qui l'ont utilisé ainsi, ou ignorez ceci pour le garder tel quel."
 }

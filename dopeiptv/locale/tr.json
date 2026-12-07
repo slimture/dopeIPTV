@@ -4012,5 +4012,6 @@
   "hs_adm_metrics_q_title": "/metrics açılsın mı?",
   "hs_adm_metrics_q": "Sunucuda oluşturulmuş bir metrics jetonuna sahip Prometheus onun sayaçlarını okuyabilir - asla bir başlık, kanal ya da cihaz değil. Bu sunucuya gönderilsin mi?",
   "hs_adm_xtream_on": "Xtream çıkışı açık: sunucuda oluşturulmuş bir girişe sahip bir oynatıcı, sunduğu kanalları listeler ve izler.",
-  "hs_adm_metrics_on": "/metrics açık: sunucuda oluşturulmuş bir metrics jetonuna sahip Prometheus onun sayaçlarını okur."
+  "hs_adm_metrics_on": "/metrics açık: sunucuda oluşturulmuş bir metrics jetonuna sahip Prometheus onun sayaçlarını okur.",
+  "srv_open_restored": "Geri yüklenen bir yedek, bu bilgisayarın ağlarındaki her cihazın tuner'ı token'sız kullanıp izlemesine izin veriyor. Yalnızca onu böyle kullanan cihazları içeri almak için kapatın ya da olduğu gibi bırakmak için bunu kapatın."
 }

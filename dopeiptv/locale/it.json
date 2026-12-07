@@ -4012,5 +4012,6 @@
   "hs_adm_metrics_q_title": "Attivare /metrics?",
   "hs_adm_metrics_q": "Prometheus con un token metrics creato sul server potrà leggerne i conteggi - mai un titolo, un canale o un dispositivo. Inviare questo al server?",
   "hs_adm_xtream_on": "L'uscita Xtream è attiva: un lettore con un accesso creato sul server elenca e guarda i canali che serve.",
-  "hs_adm_metrics_on": "/metrics è attivo: Prometheus con un token metrics creato sul server ne legge i conteggi."
+  "hs_adm_metrics_on": "/metrics è attivo: Prometheus con un token metrics creato sul server ne legge i conteggi.",
+  "srv_open_restored": "Un backup ripristinato lascia che ogni dispositivo delle reti di questo computer usi il sintonizzatore e guardi senza token. Chiudilo per far entrare solo i dispositivi che lo usavano così, oppure ignora questo messaggio per lasciarlo com'è."
 }
