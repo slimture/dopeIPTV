@@ -33,9 +33,11 @@ device) is a hold without a stream: the device plays something of a served
 source without the server (a film, catch-up, an external player) and says
 so, so the count is right and other devices are told the connection is
 taken. Never refused - it plays anyway, its person asked first -, one per
-device (a new one replaces the older), ended unless renewed (``GET
-sessions/<id>``) within ``DIRECT_IDLE_S``; never let go by the server
-(core/restream.py's ``make_room``).
+device and kind (a new one replaces the older): the device's own player's,
+and with ``"external": true`` an external player's beside it (each counted
+as the connection it is); ended unless renewed (``GET sessions/<id>``)
+within ``DIRECT_IDLE_S``; never let go by the server (core/restream.py's
+``make_room``).
 
 A private session (``"private": true``, the client's private viewing) is
 private to its end: in memory on the server or not at all (``409
@@ -130,6 +132,7 @@ class Session:
     private: bool = False
     direct: bool = False
     title: str = ""
+    external: bool = False      # a direct hold of an external player, beside the device's own
     key: bytes = field(default=b"", repr=False)
     viewer: Any = None
     held: Any = None
@@ -149,6 +152,7 @@ class Asked:
     direct: bool = False
     title: str = ""
     replaces: str = ""
+    external: bool = False
 
 
 def read_ask(body: Any) -> Asked:
@@ -171,11 +175,18 @@ def read_ask(body: Any) -> Asked:
     title = body.get("title")
     if title is not None and not isinstance(title, str):
         raise _api_error(422, "invalid", "title is text", field="title")
+    external = body.get("external", False)
+    if not isinstance(external, bool):
+        raise _api_error(422, "invalid", "external is true or false", field="external")
     if direct:
         if replaces is not None:
             raise _api_error(422, "invalid", "a direct hold replaces the device's own by itself",
                              field="replaces")
-        return Asked(source, private=private, direct=True, title=plain(title))
+        return Asked(source, private=private, direct=True, title=plain(title),
+                     external=external)
+    if external:
+        raise _api_error(422, "invalid", "external goes with a direct hold alone",
+                         field="external")
     stream = body.get("stream")
     if isinstance(stream, int) and not isinstance(stream, bool) and 0 <= stream < 10 ** 12:
         stream = str(stream)
@@ -410,7 +421,10 @@ class Sessions:
 
     def _direct(self, dev: sd.Device, asked: Asked, who: str) -> tuple[int, dict[str, Any]]:
         r = self._restream()
-        before = [s for s in self.of_device(dev.id) if s.direct]
+        # One hold per device and kind: its player's, and an external
+        # player's beside it - each replaces only its own older one.
+        before = [s for s in self.of_device(dev.id)
+                  if s.direct and s.external == asked.external]
         try:
             h = r.hold_direct(asked.source, who, dev.name, dev.id, asked.private)
         except Busy as b:
@@ -419,7 +433,7 @@ class Sessions:
         s = Session("s_" + secrets.token_hex(10), dev.id, dev.name, asked.source,
                     private=asked.private, direct=True,
                     title="" if (dev.kids or asked.private) else asked.title,
-                    held=h, created=now, seen=now)
+                    external=asked.external, held=h, created=now, seen=now)
         with self._lock:
             self._by_id[s.id] = s
         for old in before:
@@ -451,6 +465,8 @@ class Sessions:
         own = s.device_id == dev.id
         out: dict[str, Any] = {"session": s.id, "direct": s.direct, "private": s.private,
                                "expires_idle": int(DIRECT_IDLE_S if s.direct else SESSION_IDLE_S)}
+        if s.external:
+            out["external"] = True
         if not own:
             out["device"] = s.device_name
         if s.private and not own:

@@ -160,9 +160,12 @@ class SourceCount:
 
 @dataclass(frozen=True)
 class Counts:
-    """The server's counts, asked at *at* (time.monotonic)."""
+    """The server's counts, asked at *at* (time.monotonic). *ends_open*:
+    an end of this computer's own was still on its way when they were
+    asked - they may count what it ended (the window's mark of it stays)."""
     at: float
     sources: tuple[SourceCount, ...] = ()
+    ends_open: bool = False
 
     def fresh(self, now: float | None = None) -> bool:
         now = time.monotonic() if now is None else now
@@ -241,30 +244,68 @@ def open_session(paired: sl.Paired, source: str, stream: str, private: bool = Fa
                                   timeout=OPEN_TIMEOUT, connect_timeout=sl.CONNECT_TIMEOUT))
 
 
-def hold_direct(paired: sl.Paired, source: str, private: bool = False, title: str = "") -> str:
+def hold_direct(paired: sl.Paired, source: str, private: bool = False, title: str = "",
+                external: bool = False) -> str:
     """What this computer plays of *source* without the server, told to it:
-    the hold's id (it replaces this device's older one; never refused)."""
+    the hold's id (it replaces this device's older one of the same kind -
+    the player's, or with *external* an external player's beside it;
+    never refused)."""
     body: dict[str, Any] = {"source": source, "direct": True, "private": bool(private)}
     if title and not private:
         body["title"] = title[:120]
+    if external:
+        body["external"] = True
     return read_opened(sl.request(paired, "POST", "/api/v1/sessions", body, expected=(200, 201),
                                   timeout=QUICK_TIMEOUT,
                                   connect_timeout=sl.CONNECT_TIMEOUT)).session
 
 
-def renew(paired: sl.Paired, sid: str) -> bool:
+@dataclass(frozen=True)
+class Renewed:
+    """A session the server still has (``renew``'s answer, always true):
+    *shared* - whether another device watches its channel too, as the
+    server tells this device (a private viewer of another device is not
+    told to one without admin) - None when not said (a direct hold)."""
+    shared: bool | None = None
+
+    def __bool__(self) -> bool:
+        return True
+
+
+def renew(paired: sl.Paired, sid: str) -> Renewed | bool:
     """A session looked at (a direct hold renewed): False once the server
-    has it no more (404); LinkError when it does not answer."""
+    has it no more (404), else what it says of it; LinkError when it does
+    not answer."""
     if not _SESSION.fullmatch(sid or ""):
         return False
     try:
-        sl.request(paired, "GET", f"/api/v1/sessions/{sid}", timeout=QUICK_TIMEOUT,
-                   connect_timeout=sl.CONNECT_TIMEOUT)
+        answer = sl.request(paired, "GET", f"/api/v1/sessions/{sid}", timeout=QUICK_TIMEOUT,
+                            connect_timeout=sl.CONNECT_TIMEOUT)
     except sl.LinkError as e:
         if e.code == sl.NOT_FOUND:
             return False
         raise
-    return True
+    shared = answer.get("shared") if isinstance(answer, dict) else None
+    return Renewed(shared if isinstance(shared, bool) else None)
+
+
+def own_sessions(paired: sl.Paired) -> list[tuple[str, str]]:
+    """This device's own sessions on channels there (never a direct hold,
+    never another device's - an admin is listed every device's): (id,
+    source) each, read as from outside. LinkError when the server does not
+    answer."""
+    answer = sl.request(paired, "GET", "/api/v1/sessions", timeout=QUICK_TIMEOUT,
+                        connect_timeout=sl.CONNECT_TIMEOUT)
+    items = answer.get("items") if isinstance(answer, dict) else None
+    out: list[tuple[str, str]] = []
+    for it in items[:300] if isinstance(items, list) else []:
+        if not isinstance(it, dict) or "device" in it or it.get("direct") is not False:
+            continue
+        sid, source = it.get("session"), it.get("source")
+        if isinstance(sid, str) and _SESSION.fullmatch(sid):
+            out.append((sid, source if isinstance(source, str) and _ID.fullmatch(source)
+                        else ""))
+    return out
 
 
 def end(paired: sl.Paired, sid: str) -> bool:

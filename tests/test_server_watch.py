@@ -120,7 +120,8 @@ def test_a_direct_hold_renewed_and_ended(watching):  # noqa: F811
     p = _paired(api)
     sid = sw.hold_direct(p, "p1", title="A film (2021)")
     assert sid.startswith("s_") and home.restream.in_use() == 1
-    assert sw.renew(p, sid) is True
+    got = sw.renew(p, sid)
+    assert got and got.shared is None, "a direct hold shares nothing"
     again = sw.hold_direct(p, "p1")
     assert again != sid and home.restream.in_use() == 1, "one per device, the older replaced"
     assert sw.renew(p, sid) is False, "the older one is gone: a 404"
@@ -130,6 +131,29 @@ def test_a_direct_hold_renewed_and_ended(watching):  # noqa: F811
     assert sw.room(one, None) is False and sw.room(one, None, own_direct=1, here=1) is False
     assert sw.end(p, again) and home.restream.in_use() == 0
     assert sw.renew(p, "not a session") is False and sw.end(p, "") is False
+
+
+def test_renew_says_whether_another_device_watches_and_the_own_sessions_are_listed(
+        watching):  # noqa: F811
+    home, api, _host, _prov = watching
+    desk, tv = _paired(api, name="Desk"), _paired(api, name="TV")
+    mine = sw.open_session(desk, "p1", "1")
+    assert sw.renew(desk, mine.session).shared is False
+    theirs = sw.open_session(tv, "p1", "1")
+    assert sw.renew(desk, mine.session).shared is True, "the TV watches it too"
+    ext = sw.hold_direct(desk, "p1", external=True)
+    own = sw.hold_direct(desk, "p1")
+    assert home.restream.in_use() == 3, "the channel, and both holds beside each other"
+    assert sw.own_sessions(desk) == [(mine.session, "p1")], "no hold, no other device's"
+    assert sw.own_sessions(tv) == [(theirs.session, "p1")]
+    admin = _paired(api, "admin", name="Laptop")
+    assert sw.own_sessions(admin) == [], "an admin is listed every device's: none its own"
+    adm = sw.open_session(admin, "p1", "1")
+    assert sw.own_sessions(admin) == [(adm.session, "p1")]
+    assert sw.end(admin, adm.session)
+    for sid in (mine.session, theirs.session, ext, own):
+        assert sw.end(desk if sid != theirs.session else tv, sid)
+    assert sw.own_sessions(desk) == []
 
 
 def test_a_private_session_without_memory_is_said_as_such(watching):  # noqa: F811

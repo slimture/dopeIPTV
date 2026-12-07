@@ -313,6 +313,28 @@ def test_a_direct_hold_is_counted_renewed_replaced_and_never_refused(watching, m
     assert Client(api, mac).call("GET", f"/api/v1/sessions/{d2['session']}")[0] == 404
 
 
+def test_an_external_player_s_hold_is_kept_beside_the_device_s_own(watching):
+    # F5: one hold per device and kind - a film played in the app never
+    # replaces the external player's, nor the reverse; each is counted.
+    home, api, _host, _provider = watching
+    mac, _ = _pair(api, "watch", name="MacBook", kind="desktop")
+    status, _h, ext = _open(api, mac, {"source": "p1", "direct": True, "external": True})
+    assert status == 201 and ext["external"] is True and home.restream.in_use() == 1
+    status, _h, own = _open(api, mac, {"source": "p1", "direct": True, "title": "Film"})
+    assert status == 201 and "replaced" not in own and "external" not in own
+    assert home.restream.in_use() == 2, "both counted"
+    status, _h, own2 = _open(api, mac, {"source": "p1", "direct": True})
+    assert own2["replaced"] == own["session"] and home.restream.in_use() == 2
+    status, _h, ext2 = _open(api, mac, {"source": "p1", "direct": True, "external": True})
+    assert ext2["replaced"] == ext["session"] and home.restream.in_use() == 2
+    items = Client(api, mac).call("GET", "/api/v1/sessions")[2]["items"]
+    assert sorted(bool(i.get("external")) for i in items) == [False, True]
+    status, _h, err = _open(api, mac, {"source": "p1", "stream": "1", "external": True})
+    assert status == 422 and err["error"]["field"] == "external"
+    status, _h, err = _open(api, mac, {"source": "p1", "direct": True, "external": "yes"})
+    assert status == 422 and err["error"]["field"] == "external"
+
+
 def test_a_session_ends_unread_revoked_or_with_its_token_replaced(watching, monkeypatch):
     home, api, _host, _provider = watching
     a, da = _pair(api, "watch", name="TV")
