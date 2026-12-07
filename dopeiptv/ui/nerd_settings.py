@@ -1269,7 +1269,24 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     c.row(tr("srv_tuners"), tuners, tr("srv_tuners_hint"),
           search="tuners connections at once limit account")
     port = Stepper(lo=1024, hi=65535, value=n.num(hs.K_PORT, hs.DEFAULT_PORT), width=150)
-    c.row(tr("nerd_remote_port"), port, tr("srv_port_hint"), search="port")
+    from ..core.nerd_check import OK, WARN, Check
+
+    def port_refused() -> bool:
+        # The API's own port or another of the app's servers' (as the API's
+        # PATCH and the page refuse it): said under the field, never stored.
+        # The port stored already stays itself.
+        v = port.value()
+        return v != n.num(hs.K_PORT, hs.DEFAULT_PORT) and v in hs.avoided_ports(settings)
+
+    def port_kept() -> int:
+        return n.num(hs.K_PORT, hs.DEFAULT_PORT) if port_refused() else port.value()
+
+    def port_job() -> Any:
+        return (lambda: Check(WARN, "hs_adm_port_refused")) if port_refused() else None
+    port_line = CheckLine(port_job, tr("nerd_remote_port"))
+    lines.append(port_line)
+    port.valueChanged.connect(port_line.changed)
+    c.row(tr("nerd_remote_port"), port, tr("srv_port_hint"), search="port", below=port_line)
     chosen = hs.parse_sources(n.get(hs.K_SOURCES))
     sources = (playlists()[0] if playlists is not None else []) or []
     chips: list[tuple[str, Chip]] = []
@@ -1298,7 +1315,6 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
           search="metrics Prometheus Grafana monitoring /metrics token")
     # Who may use the tuner without its token (hs.K_OPEN): nobody unless the
     # person lets a device in - its address then needs no token.
-    from ..core.nerd_check import OK, WARN, Check
     open_was = hs.open_mode_of(settings)
     hosts_was = hs.parse_open_hosts(settings.value(hs.K_OPEN_HOSTS, "") or "")[0]
     open_box = combo([(hs.OPEN_OFF, tr("srv_open_off")), (hs.OPEN_DEVICES, tr("srv_open_devices")),
@@ -1436,7 +1452,8 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     def values() -> dict[str, str]:
         picked = {pid: chosen.get(pid, []) for pid, chip in chips if chip.isChecked()}
         out = {hs.K_ON: "true" if on.isChecked() else "false",
-               hs.K_TUNERS: str(tuners.value()), hs.K_PORT: str(port.value()),
+               hs.K_TUNERS: str(tuners.value()),
+               hs.K_PORT: str(port_kept()),
                hs.K_ADULT: "true" if adult.isChecked() else "false",
                hs.K_XTREAM: "true" if xtream.isChecked() else "false",
                hs.K_METRICS: "true" if metrics.isChecked() else "false",
@@ -1459,7 +1476,7 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
             out[hs.K_OPEN_RESTORED] = ""     # nor a backup's
         return out
     values.switch = on  # type: ignore[attr-defined]
-    values.port = port.value  # type: ignore[attr-defined]
+    values.port = port_kept  # type: ignore[attr-defined]
     return values
 
 

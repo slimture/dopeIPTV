@@ -68,7 +68,7 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "srv_logins_hint", "srv_login_kind", "srv_login_xtream", "srv_login_metrics",
          "srv_login_new", "srv_login_once", "srv_login_none", "srv_login_revoke",
          "srv_login_revoke_ask", "playlist_name", "login_server", "login_username",
-         "login_password", "nerd_remote_token")
+         "login_password", "nerd_remote_token", "hs_adm_port_refused")
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
@@ -301,8 +301,11 @@ async function api(path, body) {
   if (!r.ok) {
     // What the server says it refused, for the places that show it (words).
     const e = new Error(String(r.status));
-    try { const j = await r.json(); if (j && typeof j.error === "string") e.words = j.error; }
-    catch (x) {}
+    try {
+      const j = await r.json();
+      if (j && typeof j.error === "string") e.words = j.error;
+      if (j && typeof j.code === "string") e.code = j.code;
+    } catch (x) {}
     throw e;
   }
   return r.json();
@@ -507,7 +510,11 @@ async function save() {
     if (r.port && r.port !== Number(location.port || 80)) {
       setTimeout(() => { location.port = String(r.port); }, 800);
     }
-  } catch (e) { banner(W.srv_offline); }
+  } catch (e) {
+    // A port the API or another of the app's servers holds: said so, the
+    // field left as typed - nothing was stored.
+    banner(e.code === "port_refused" ? W.hs_adm_port_refused : W.srv_offline);
+  }
 }
 
 // Pair a device: a code for the API's pairing - made and shown only to this

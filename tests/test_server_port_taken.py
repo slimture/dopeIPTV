@@ -245,10 +245,13 @@ def test_the_next_free_port_skips_taken_ports_and_the_app_s_own(tmp_path):
         for s in held:
             s.close()
     s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
-    assert hs.avoided_ports(s) == {3673, 3674}
+    # The remote API's and the phone remote's defaults, and this server's
+    # own API's (services/server_api.py) - never offered to the tuner.
+    assert hs.avoided_ports(s) == {3673, 3674, 3676}
     s.setValue("nerd_remote_port", "4100")
     s.setValue("phone_remote_port", 3677)
-    assert hs.avoided_ports(s) == {3673, 3674, 4100, 3677}
+    s.setValue("nerd_server_api_port", 4200)
+    assert hs.avoided_ports(s) == {3673, 3674, 4100, 3677, 4200}
 
 
 def test_the_line_says_whose_port_it_is_and_offers_the_next():

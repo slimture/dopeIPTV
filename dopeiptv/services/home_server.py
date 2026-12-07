@@ -2008,11 +2008,13 @@ def avoided_ports(settings: Any) -> set[int]:
 def refused_ports(server: HomeServer) -> set[int]:
     """What the page may not move a running *server* to: avoided_ports as
     its settings were last read (``Config.avoid``) and its API's port as it
-    runs."""
+    runs - never the port it listens on, which is no move."""
     out = set(server.config.avoid)
     api = server.api
     if api is not None and isinstance(getattr(api, "port", None), int) and api.port:
         out.add(int(api.port))
+    if server.running:
+        out.discard(int(server.port))
     return out
 
 

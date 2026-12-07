@@ -78,3 +78,52 @@ def test_the_door_chosen_here_lets_a_backup_s_mark_go(app, settings):
     box.setCurrentIndex(box.findData(hs.OPEN_OFF))
     commit(lambda k, v: stored.__setitem__(k, v))
     assert stored[hs.K_OPEN] == hs.OPEN_OFF and stored[hs.K_OPEN_RESTORED] == ""
+
+
+def test_nerd_s_card_refuses_the_api_s_port_and_the_app_s_other_servers(app, settings):
+    """As the API's PATCH and the page refuse it: the port field set to the
+    API's port, or another of the app's servers', is said under it and not
+    stored - the port stored stays; a free one is stored."""
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui.nerd_check_line import CheckLine
+    from dopeiptv.ui.settings_ui import Stepper
+    settings.setValue(hs.K_PORT, "40500")
+    commit, pages = _pages(settings)
+    steppers = [s for s in pages["serve"].findChildren(Stepper) if s.value() == 40500]
+    assert len(steppers) == 1
+    port = steppers[0]
+    port.setValue(3676)                                 # the server API's own
+    stored: dict = {}
+    commit(lambda k, v: stored.__setitem__(k, v))
+    assert stored[hs.K_PORT] == "40500"
+    lines = [ln for ln in pages["serve"].findChildren(CheckLine)
+             if ln._title == tr("nerd_remote_port")]
+    assert len(lines) == 1
+    line = lines[0]
+    _ran(app, line)                                     # said under the field
+    assert tr("hs_adm_port_refused") in line.text.text() and not line.isHidden()
+    settings.setValue("phone_remote_port", 40600)       # another of the app's servers
+    port.setValue(40600)
+    commit(lambda k, v: stored.__setitem__(k, v))
+    assert stored[hs.K_PORT] == "40500"
+    port.setValue(40700)
+    commit(lambda k, v: stored.__setitem__(k, v))
+    assert stored[hs.K_PORT] == "40700"
+    _ran(app, line)
+    assert line.isHidden(), "a free port: nothing to say"
+
+
+def _ran(app, line):
+    import time
+
+    from PyQt6.QtCore import QThreadPool
+    line.run()
+    end = time.monotonic() + 5
+    while line.text.text() == tr_checking() and time.monotonic() < end:
+        QThreadPool.globalInstance().waitForDone(50)
+        app.processEvents()
+
+
+def tr_checking():
+    from dopeiptv.i18n import tr
+    return tr("nerd_ck_checking")

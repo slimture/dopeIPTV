@@ -509,6 +509,40 @@ def test_the_page_changes_only_valid_settings(server):
         hs.changes_from_page({"port": 80}, ["p1"])
 
 
+def test_the_page_refuses_the_api_s_port_and_the_app_s_other_servers_in_its_own_words(server):
+    """As the API's PATCH refuses it: a port the API or another of the
+    app's servers holds is not stored from the page; the page says so in
+    its own words, the port it has refused only when it changes."""
+    import dataclasses
+
+    from dopeiptv.i18n import tr
+    with pytest.raises(hs.PortRefused) as e:
+        hs.changes_from_page({"port": 3676}, ["p1"], {3676}, 3675)
+    assert e.value.code == "port_refused"
+    assert hs.changes_from_page({"port": 3676}, ["p1"], {3676}, 3676) == {hs.K_PORT: "3676"}
+    srv, host, _p, _pool = server
+    srv.config = dataclasses.replace(srv.config, avoid=frozenset({41999}))
+    host.saved.clear()
+    body = json.dumps({"port": 41999, "tuners": 2}).encode()
+    req = urllib.request.Request(_url(srv, "/api/settings"), data=body, method="POST",
+                                 headers={"X-Dopeiptv-Token": TOKEN, "Content-Type": "application/json"})
+    with pytest.raises(urllib.error.HTTPError) as got:
+        OPENER.open(req, timeout=5)
+    assert got.value.code == 400
+    assert json.loads(got.value.read())["code"] == "port_refused"
+    assert hs.K_PORT not in host.saved and hs.K_TUNERS not in host.saved, "nothing stored"
+    # Where it listens is never a move: refused by no list.
+    srv.config = dataclasses.replace(srv.config, avoid=frozenset({srv.port}))
+    assert srv.port not in hs.refused_ports(srv)
+    # The page says it in its own words, nothing stored: the field as typed.
+    html, _csp = server_page.render({"bg": "#101010"}, {"bg": "#ffffff"},
+                                    {k: tr(k) for k in server_page.WORDS})
+    text = html.decode("utf-8")
+    assert "hs_adm_port_refused" in server_page.WORDS
+    assert 'e.code === "port_refused" ? W.hs_adm_port_refused' in text
+    assert 'typeof j.code === "string") e.code = j.code' in text
+
+
 # -- the HDHomeRun discovery on UDP ---------------------------------------------------------------
 
 def test_device_ids_pass_libhdhomerun_s_checksum():
