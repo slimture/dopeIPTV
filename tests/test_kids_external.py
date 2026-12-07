@@ -103,7 +103,8 @@ def test_a_series_pages_episode_in_an_external_player(launched, answer):
                            _vpn_guard_blocks=lambda url: False, series_ctx=None,
                            history=SimpleNamespace(add=lambda *a, **k: None),
                            _item_key=lambda ep: "1", _history_extra=lambda *a: {},
-                           _sp_play_external=lambda *a: None)
+                           _sp_play_external=lambda *a: None,
+                           _hsw_external=lambda *a, **k: True)
     _SeriesPageMixin._sp_play_external(host, {"id": 1, "name": "E1"}, "mpv")
     assert asked == ["episode"] and bool(launched) is answer
     # A local library's series: its files are a kids profile's never.
@@ -125,7 +126,8 @@ def test_mines_titles_in_an_external_player(launched, answer):
                            _vpn_guard_blocks=lambda url: False, series_ctx=None,
                            history=SimpleNamespace(add=lambda *a, **k: None),
                            _item_key=lambda row: "9", _history_extra=lambda *a: {},
-                           _mitt_external=lambda *a: None)
+                           _mitt_external=lambda *a: None,
+                           _hsw_external=lambda *a, **k: True)
     e = SimpleNamespace(kind=mitt.FILM, row={"stream_id": 9, "name": "F"}, title="F", ident="9")
     _MittMixin._mitt_external(host, e, "mpv")
     assert asked == ["movie"] and bool(launched) is answer
@@ -137,7 +139,8 @@ def test_a_continue_watching_episode_in_an_external_player(launched, answer):
     asked: list = []
     host = SimpleNamespace(_kids_may_play=_door(answer, asked), series_ctx=None,
                            client=SimpleNamespace(episode_url=lambda i, ext: "http://p/1.mkv"),
-                           _vpn_guard_blocks=lambda url: False)
+                           _vpn_guard_blocks=lambda url: False,
+                           _hsw_external=lambda *a, **k: True)
     MainWindow._play_continue_episode(host, {"id": 1, "name": "E1", "_series_ctx": {}},
                                       "mpv", external=True)
     assert asked == ["episode"] and bool(launched) is answer
@@ -169,6 +172,7 @@ def test_the_lists_open_externally(launched, answer):
         _stream_for=lambda it: ("http://p.example/movie/u/p/9.mp4", "F"),
         _item_key=lambda it: "9", _play_kind_for=lambda it: "movie",
         _confirm_external_while_playing=lambda: True, _vpn_guard_blocks=lambda url: False,
+        _hsw_external=lambda *a, **k: True,
         history=SimpleNamespace(add=lambda *a, **k: added.append(a)))
     MainWindow.play_item(host, {"stream_id": 9, "name": "F", "_kind": "vod"}, "mpv",
                          external=True)

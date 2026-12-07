@@ -346,6 +346,58 @@ w.client = DemoClient()
 r["source_bumps"] = not w._hsw_same(stamp)
 w.client = keep_client
 
+# A guard that says no on the second time round: the session made ready for
+# the play let go there, nothing played. One that presses Stop on its way and
+# goes on: the channel still plays through the server.
+reset()
+answers["open"] = [opened("b")]
+real_guard = w._guard_stream_switch
+w._guard_stream_switch = lambda *a, **k: False
+start(5)
+run_jobs()
+r["guard_no"] = dict(state(), pending=w._hsw_pending is not None)
+
+
+def guard_stop(*a, **k):
+    player.stop_btn.click()
+    return True
+
+
+reset()
+answers["open"] = [opened("c")]
+w._guard_stream_switch = guard_stop
+start(5)
+run_jobs()
+r["guard_stop"] = state()
+w._guard_stream_switch = real_guard
+
+# A channel made ready whose session another play took meanwhile: refused,
+# never the provider's address.
+w._hsw_inflight = {"live:6": 1}
+w._hsw_pending = None
+try:
+    w._live_hook_any(URL[6], "live:6")
+    r["promised"] = "played"
+except LiveHookRefused:
+    r["promised"] = "refused"
+w._hsw_inflight = None
+
+# The list's auto-preview goes the same way.
+reset()
+player.stop_btn.click()
+run_jobs()
+reset()
+answers["open"] = [opened("e")]
+w.list_model.item_at = lambda row: ROW[6]
+w._content_kind = lambda: "live"
+w._stream_for = lambda it: (URL[it["stream_id"]], it["name"])
+w.series_ctx = None
+w.playback_mode = lambda: "embedded"
+w._play_preview()
+r["preview_wait"] = state()
+run_jobs()
+r["preview"] = state()
+
 # A channel the server let go of (a renewal's 404) asked for again once:
 # room, it plays on; it does not answer, it plays on and is asked again at
 # the next renewal; a full account stops it as Stop does and says why.
@@ -443,12 +495,42 @@ player.stop_btn.click()
 reset()
 w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 0, 2, 0),))
 w._start_playback(FILM_URL, "Film", None, 9001, "movie", item=FILM)
+r["film_room_wait"] = state()
 run_jobs()
 r["film_room"] = dict(state(), direct=w._hsw_direct.sid if w._hsw_direct else None)
+
 reset()
 player.stop_btn.click()
 run_jobs()
 r["film_stopped"] = dict(state(), direct=w._hsw_direct is not None)
+
+# A film in place of a channel read through the server, on an account of
+# one: the channel counted out, ended there only once the film is to play -
+# a Cancel leaves it playing.
+reset()
+answers["open"] = [opened("f")]
+start(1)
+run_jobs()
+reset()
+w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 1, 0),))
+w._start_playback(FILM_URL, "Film", None, 9001, "movie", item=FILM)
+r["film_for_channel_wait"] = state()
+run_jobs()
+r["film_for_channel"] = state()
+reset()
+player.stop_btn.click()
+run_jobs()
+reset()
+answers["open"] = [opened("a")]
+start(1)
+run_jobs()
+reset()
+w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 2, 1, 0),))
+w._start_playback(FILM_URL, "Film", None, 9001, "movie", item=FILM)
+r["film_for_channel_cancel"] = state()
+reset()
+player.stop_btn.click()
+run_jobs()
 reset()
 w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 2, 2, 0),))
 r["external_no"] = w._hsw_external(FILM_URL, "Film", "movie", 9001, FILM)
@@ -662,6 +744,26 @@ def test_stop_while_the_server_is_asked_plays_nothing(seen):
     assert seen["profile_bumps"] and seen["source_bumps"]
 
 
+def test_a_session_made_ready_is_the_play_s_or_let_go_and_never_the_provider_instead(seen):
+    no = seen["guard_no"]
+    assert no["plays"] == [] and not no["pending"]
+    assert no["calls"] == [["open", "p1", "5", False, ""], ["end", "s_" + "b" * 20]]
+    go_on = seen["guard_stop"]
+    [p] = go_on["plays"]
+    assert p["source"].startswith("http://127.0.0.1:9/w_") and go_on["cur"] == "s_" + "c" * 20
+    assert go_on["stopped"] == 1, "the guard's own Stop on the way"
+    assert seen["promised"] == "refused"
+
+
+def test_the_list_s_auto_preview_goes_through_the_server_too(seen):
+    wait = seen["preview_wait"]
+    assert wait["plays"] == [] and wait["jobs"] == 1
+    got = seen["preview"]
+    assert got["calls"] == [["open", "p1", "6", False, ""]]
+    [p] = got["plays"]
+    assert p["key"] == "live:6" and p["source"].startswith("http://127.0.0.1:9/w_")
+
+
 def test_a_channel_the_server_let_go_of_is_asked_for_again_once(seen):
     room = seen["lost_room"]
     assert ["renew", S[5]] in room["calls"] and ["open", "p1", "1", False, ""] in room["calls"]
@@ -701,6 +803,8 @@ def test_a_film_is_told_as_a_direct_hold_and_asked_about_over_a_full_account(see
     anyway = seen["film_anyway"]
     assert [p["url"] for p in anyway["plays"]] == ["http://192.0.2.1/movie/u/p/9001.mp4"]
     assert anyway["calls"] == [["hold", "p1", False, "Film"]]
+    assert seen["film_room_wait"]["plays"] == [] and seen["film_room_wait"]["jobs"] == 1, \
+        "the server told before the film opens: its idle channels give way first"
     room = seen["film_room"]
     assert room["choice"] == [] and room["calls"] == [["hold", "p1", False, "Film"]]
     assert room["direct"] == "s_" + "d" * 20
@@ -708,6 +812,19 @@ def test_a_film_is_told_as_a_direct_hold_and_asked_about_over_a_full_account(see
     assert not seen["film_stopped"]["direct"]
     assert seen["external_no"] is False and seen["external_yes"] is True
     assert seen["external"]["calls"] == [["hold", "p1", False, "Film"]] and seen["external"]["until"]
+
+
+def test_a_film_in_place_of_a_channel_through_the_server_ends_it_only_to_play(seen):
+    wait = seen["film_for_channel_wait"]
+    assert wait["choice"] == [] and wait["calls"] == [] and wait["stopped"] == 0
+    got = seen["film_for_channel"]
+    assert got["calls"] == [["end", "s_" + "f" * 20], ["hold", "p1", False, "Film"]], \
+        "the channel ends there before the server is told and the film opens"
+    assert [p["url"] for p in got["plays"]] == ["http://192.0.2.1/movie/u/p/9001.mp4"]
+    assert got["cur"] is None
+    cancel = seen["film_for_channel_cancel"]
+    assert len(cancel["choice"]) == 1 and cancel["calls"] == [] and cancel["plays"] == []
+    assert cancel["stopped"] == 0 and cancel["cur"] == "s_" + "a" * 20, "Cancel: it plays on"
 
 
 def test_private_viewing_asks_for_a_private_session_and_a_hold_that_names_nothing(seen):
@@ -731,6 +848,54 @@ def test_the_window_s_close_never_waits_on_the_server(seen):
     took = seen["close"]["took"]
     assert len(took) == 1 and took[0] < 0.5, took
     assert seen["close"]["thread"], "ended on a thread of its own"
+
+
+#: Functions that start an external player past the home server's gate
+#: already, with the reason.
+PAST_THE_GATE = {
+    "_start_playback": "its first step is the home server's gate (_hs_gate): a direct hold told",
+    "_play_open": "called by _start_playback alone, after its gate; a channel through the "
+                  "server never reaches its fallback (the player's refusal)",
+}
+#: ...and those that start one on what is no source's.
+NO_SOURCE_S = {
+    "_hs_rec_play": "the home server's own recording, through its relay",
+    "_podcast_play": "a podcast's episode",
+    "_radio_play": "a station",
+    "_web_activate": "a web page of the person's own",
+    "_play_web": "a web page of the person's own",
+}
+
+
+def test_every_external_player_on_a_source_s_address_is_told_to_the_home_server():
+    import ast
+    from pathlib import Path
+    seen = 0
+    for path in sorted((Path(ROOT) / "dopeiptv").rglob("*.py")):
+        if path.name == "players.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for fn in ast.walk(tree):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            calls = [c for c in ast.walk(fn) if isinstance(c, ast.Call)]
+
+            def named(c, name):
+                f = c.func
+                return (f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")) == name
+            launches = [c for c in calls if named(c, "launch_player")]
+            told = [c.lineno for c in calls if named(c, "_hsw_external")]
+            for c in launches:
+                seen += 1
+                if fn.name in PAST_THE_GATE or fn.name in NO_SOURCE_S:
+                    continue
+                address = c.args[1] if len(c.args) > 1 else None
+                if isinstance(address, ast.Name) and address.id == "path":
+                    continue                    # a file of this computer's
+                assert any(t < c.lineno for t in told), (
+                    f"{path.name}:{c.lineno} starts an external player in {fn.name}() "
+                    "without telling the home server (_hsw_external)")
+    assert seen >= 10
 
 
 _PLAYER = r"""

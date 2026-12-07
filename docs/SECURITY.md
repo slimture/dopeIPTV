@@ -945,7 +945,10 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   playing without the server would; counts older than five minutes are
   not used. A server that does not answer is remembered for a minute: what
   is played then plays here at once where the last counts showed room,
-  else the person is asked.
+  else the person is asked. An external player opens at once, judged by
+  the counts already at hand, and its direct hold reaches the server a
+  moment after its own connection to the provider: in that moment another
+  device may still be let onto a full account.
 - **Recording on the server** goes to that server's own recorder and list:
   a job made there is recorded there alone, never by this window (where a
   window and the server share the settings folder, core/rec_claims.py's

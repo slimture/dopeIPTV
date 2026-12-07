@@ -2122,6 +2122,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return
         if self.player.current_url == url:
             return
+        # A source the paired home server serves (mw_home_watch): through
+        # its session, asked first - then the preview again from here.
+        if self._hs_gate(url, title, self._item_key(it), "live", it, False, True, True, False,
+                         self._play_preview):
+            return
         if not self._guard_stream_switch(url, title):
             return
         if self._vpn_guard_blocks(url):
@@ -2354,7 +2359,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 return
             title = it.get("name") or it.get("title") or "dopeIPTV"
             if external or player == "vlc":
-                if self._kids_may_play("episode", it) and not self._vpn_guard_blocks(url):
+                # A served source's: told to the home server, asked first
+                # where the account may be full (mw_home_watch).
+                if (self._kids_may_play("episode", it) and not self._vpn_guard_blocks(url)
+                        and self._hsw_external(url, title, "episode", it.get("id"), it)):
                     launch_player(player or "mpv", url, title, self)
                 return
             # No autoplay-queue from this flat list: pin an empty override so

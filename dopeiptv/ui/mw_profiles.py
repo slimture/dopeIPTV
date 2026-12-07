@@ -239,6 +239,15 @@ class _ProfilesMixin:
         Search page, failover) only when that source's own lists, as read for
         this profile, hold it (mw_every_source._other_source_listed). Said
         once in a note."""
+        ok = self._kids_ok(kind, item, key)
+        if not ok:
+            log.info("profiles: a kids profile does not play this (%s)", kind)
+            self._show_toast(tr("profile_kids_not_here"), 4000)
+        return ok
+
+    def _kids_ok(self, kind: str, item: Any, key: Any = None) -> bool:
+        """_kids_may_play's answer, said to nobody (the home server's gate,
+        mw_home_watch, asks it before the door does)."""
         if not self._profile_kids():
             return True
         ok = False
@@ -255,10 +264,7 @@ class _ProfilesMixin:
             listed = getattr(self, "_other_source_listed", None)
             ok = bool(callable(listed) and listed(getattr(self, "_failover_source", None),
                                                   getattr(self, "_failover_row", None)))
-        if not ok:
-            log.info("profiles: a kids profile does not play this (%s)", kind)
-            self._show_toast(tr("profile_kids_not_here"), 4000)
-        return ok
+        return bool(ok)
 
     def _kids_allows(self, it: Any, mode: str = "live") -> bool:
         keep = self._kids_keep(mode)

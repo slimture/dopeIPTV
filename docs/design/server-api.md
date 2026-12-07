@@ -1342,7 +1342,17 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    used for five minutes) and plays at once with room known; a film that
    plays here is stopped before a channel opens on the server where the
    account has no room for both - one connection, so a refusal then leaves
-   nothing playing, unlike a channel change through the server; the
+   nothing playing, unlike a channel change through the server; a film in
+   place of a channel read through the server counts that channel out of
+   the account's room and ends it there only once the film is to play -
+   after the question, so its Cancel leaves the channel playing; a direct
+   play opens only once the server has its hold, or did not answer (then
+   it plays as it would without the server); the auto-preview of a
+   channel picked in the list goes through the same step as a play; with
+   no in-app player at all, what the window plays is told as a direct
+   hold; an external player opens at once, judged by the counts the window
+   holds (none fresh, or a limit not known, asked about), its hold told
+   to the server a moment after; the
    channel read through the server has a rewind buffer of its own,
    `srv:<key>`, never mixed with the same channel read from the provider,
    and where none can be had (the buffer off, a private channel without
