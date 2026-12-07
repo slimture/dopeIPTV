@@ -1713,6 +1713,11 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
             if offer is not None:
                 state.update(code=offer.code, left=offer.left(time.time()),
                              scope=offer.scopes[0] if offer.scopes else "", kids=offer.kids)
+                # Its QR beside it (7.3), to the same page alone: it holds the code.
+                qr = api.pair_qr(offer)
+                if qr:
+                    from ..core.server_page import qr_image
+                    state.update(qr=qr, qr_image=qr_image(qr))
             if api is not None and here:
                 # Which kids profile a kids device belongs to.
                 state["profiles"] = [{"id": p.id, "name": p.name} for p in api.kids_profiles()]

@@ -67,6 +67,80 @@ def test_pair_new_makes_a_code_a_device_pairs_with(served):  # noqa: F811
     assert sp.raw_code(made["code"])
 
 
+def _grid_of(lines):
+    """A QR drawn in the terminal (half blocks, ANSI colours or none) back
+    into its modules: True for a dark one, the quiet zone included."""
+    import re
+
+    from dopeiptv.core import qr
+    plain = [re.sub(r"\x1b\[[0-9;]*m", "", ln) for ln in lines]
+    inverse = {v: k for k, v in qr.BLOCKS.items()}
+    coloured = any("\x1b[" in ln for ln in lines)
+    rows: list[list[bool]] = []
+    for ln in plain:
+        top, low = zip(*(inverse[c] for c in ln), strict=True)
+        rows += [list(top), list(low)]
+    if not coloured:                    # its light modules were drawn
+        rows = [[not v for v in r] for r in rows]
+    return rows
+
+
+def _shown_qr(out):
+    lines = out.splitlines()
+    i = next(n for n, ln in enumerate(lines) if ln.startswith("Or scan this"))
+    return lines[i + 1:]
+
+
+@pytest.mark.parametrize("no_color", ["", "1"])
+def test_pair_new_draws_the_qr_that_reads_back_to_its_parts(served, monkeypatch,  # noqa: F811
+                                                            no_color):
+    """7.3: the QR in the terminal holds exactly the server id, its key's
+    pin, the code shown above it and the home addresses the API answers on
+    - drawn black on white where the terminal is told so, else as its own
+    light text."""
+    from ipaddress import ip_interface
+
+    from dopeiptv.core import home_net, qr
+    _home, api, _host, _s = served
+    monkeypatch.setattr(api, "bind", "0.0.0.0")
+    monkeypatch.setattr(home_net, "own_addresses", lambda: [
+        home_net.OwnAddress("lo", ip_interface("127.0.0.1/8")),
+        home_net.OwnAddress("eth0", ip_interface("192.168.1.20/24")),
+        home_net.OwnAddress("eth0", ip_interface("fe80::20/64")),
+        home_net.OwnAddress("eth0", ip_interface("fd00::20/64")),
+        home_net.OwnAddress("wan", ip_interface("203.0.113.5/24"))])
+    monkeypatch.setenv("NO_COLOR", no_color)
+    monkeypatch.setenv("TERM", "xterm")
+    code, out, err = _run(api, "pair", "new")
+    assert code == 0, err
+    shown = out.splitlines()[0].split(": ", 1)[1]
+    want = sp.qr_text(api.sid, api.identity.pin, shown,
+                      [("192.168.1.20", api.port), ("fd00::20", api.port)])
+    grid = _grid_of(_shown_qr(out))
+    made = qr.encode(want, "M")
+    n = made.size + 8
+    assert [r[:n] for r in grid[:n]] == [[made.dark(x, y) for x in range(-4, made.size + 4)]
+                                         for y in range(-4, made.size + 4)]
+    got = sp.read_qr(want)
+    assert got is not None and got.sid == api.sid and got.pin == api.identity.pin
+    assert got.code == shown and got.addresses == (("192.168.1.20", api.port),
+                                                   ("fd00::20", api.port))
+    assert ("\x1b[" in out) is (not no_color and os.name != "nt"), "Windows' console: none"
+    # The API's own answer has it too (8.4); --json prints it, nothing drawn.
+    code, out, _e = _run(api, "--json", "pair", "new")
+    made_json = json.loads(out)
+    assert sp.read_qr(made_json["qr"]).code == made_json["code"]
+
+
+def test_pair_new_says_why_there_is_no_qr(served):  # noqa: F811
+    _home, api, _host, _s = served
+    code, out, _e = _run(api, "pair", "new")
+    assert code == 0 and "No QR:" in out and "Or scan" not in out, \
+        "an API on loopback alone names no address a device could reach"
+    code, out, _e = _run(api, "--json", "pair", "new")
+    assert json.loads(out)["qr"] is None
+
+
 def test_page_asks_y_or_n_for_each_browser_that_waits(served, monkeypatch):  # noqa: F811
     """``dopeiptvctl page``: each browser waiting to open the server's page,
     by its address and the code it shows, allowed on y alone - No by

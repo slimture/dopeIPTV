@@ -318,6 +318,35 @@ def test_fuzz_an_mdns_question():
     fz.fuzz("server-mdns", target, make, seeds=_mdns_seeds())
 
 
+QR = ("dopeiptv-server:3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8:"
+      "K7PQM2XDH9:192.168.1.20:3676,[fd12:3456::20]:3676")
+
+
+def test_fuzz_a_pairing_qr():
+    """What a device's camera reads (core/server_pair.read_qr, 7.3): any
+    text a QR holds - "not one" or the parts within their bounds, an
+    address only an IP address at home, never an exception."""
+    import ipaddress
+
+    from dopeiptv.core import home_net
+
+    def target(text: str) -> object:
+        got = sp.read_qr(text)
+        if got is not None:
+            assert len(got.sid) == 32 and len(got.pin) == 32 and sp.raw_code(got.code)
+            assert 0 < len(got.addresses) <= sp.QR_ADDRESSES
+            for host, port in got.addresses:
+                ip = ipaddress.ip_address(host)
+                assert not ip.is_loopback and home_net.is_home_client(host)
+                assert 1 <= port <= 65535
+        return got
+
+    def make(rng: random.Random) -> str:
+        return fz.mutate_text(rng, QR, tokens=[":", ",", "[", "]", "=", "-", "_", "::1", "%eth0",
+                                                "255.255.255.255", "0", "65536", "\x00"])
+    fz.fuzz("server-pair-qr", target, make, seeds=[QR, "", ":" * 600, QR.upper()])
+
+
 JOB = {"source": "p1", "stream": "1", "title": "News", "start": 1767297600,
        "stop": 1767301200, "programme": {"start": 1767297600, "stop": 1767301200}}
 

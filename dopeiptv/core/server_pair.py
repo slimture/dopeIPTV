@@ -33,6 +33,20 @@ Someone in between, with a key of their own, can do neither.
   ``device`` object as it was sent; nonces and proofs travel as base64
   (RFC 4648's standard alphabet with padding), each exactly 32 bytes.
 
+* **The QR** (section 7.3, ``qr_text``) the server shows beside the code -
+  its page opened on loopback, ``dopeiptvctl pair new`` - holds, as plain
+  text and no URL scheme a system hands to an app::
+
+      dopeiptv-server:<server id>:<F>:<code>:<address:port>[,<address:port>...]
+
+  the server id as 32 lower-case hex digits, F as base64url without
+  padding (43 characters), the code's ten characters without the dash, and
+  the home addresses the server answers on (an IPv6 one in brackets), at
+  most QR_ADDRESSES. ``read_qr`` is a device's reading of it - every part
+  checked, an address only an IP address at home - for the app's own
+  client and for anyone writing one: before sending anything a device
+  checks the certificate it is shown has the key F.
+
 The primitives are those sync's pair code uses (core/sync_pair.py: PBKDF2,
 core/sync.hkdf, HMAC - hashlib, hmac and secrets alone), under labels of
 their own; tests/test_server_pair.py holds the test vectors (AGENTS.md
@@ -45,14 +59,16 @@ import base64
 import binascii
 import hashlib
 import hmac
+import ipaddress
 import json
+import re
 import secrets
 import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from . import site_out, sync, together
+from . import home_net, site_out, sync, together
 from .log import register_secrets
 
 SALT = b"dopeIPTV server pair v1"
@@ -266,3 +282,103 @@ def answer_ok(k_server: bytes, f: bytes, sid: bytes, n_d: bytes, answer: Any) ->
     except (PairError, UnicodeEncodeError):
         return False
     return hmac.compare_digest(server_proof(k_server, f, sid, n_d, n_s, did), p_s)
+
+
+# -- the QR (section 7.3) -------------------------------------------------------------------
+
+QR_PREFIX = "dopeiptv-server"
+#: The addresses a QR names at most, and the most its text may be.
+QR_ADDRESSES = 3
+QR_TEXT_MAX = 512
+_QR_SID = re.compile(r"[0-9a-f]{32}")
+_QR_PIN = re.compile(r"[A-Za-z0-9_-]{43}")
+_QR_CODE = re.compile(f"[{ALPHABET}]{{{CODE_LEN}}}")
+_QR_PORT = re.compile(r"[1-9][0-9]{0,4}")
+
+
+def b64url(raw: bytes) -> str:
+    """RFC 4648's URL-safe base64 without its padding."""
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def qr_address(host: str, port: int) -> str:
+    """One of a QR's addresses: an IPv6 one in brackets."""
+    return f"[{host}]:{int(port)}" if ":" in host else f"{host}:{int(port)}"
+
+
+def qr_text(sid: str, f: bytes, code: str, addresses: list[tuple[str, int]]) -> str:
+    """The QR's text for server id *sid* (32 hex), its key's pin *f* (32
+    bytes), *code* (as shown or typed) and the (address, port) pairs it
+    answers on - at most QR_ADDRESSES of them. PairError for a part that is
+    not one, or none."""
+    if not _QR_SID.fullmatch(str(sid or "")) or len(f) != 32:
+        raise PairError("not a server id and key")
+    picked = [qr_address(h, p) for h, p in addresses[:QR_ADDRESSES]]
+    if not picked:
+        raise PairError("no address to name")
+    text = ":".join((QR_PREFIX, sid, b64url(f), raw_code(code), ",".join(picked)))
+    if read_qr(text) is None:
+        raise PairError("an address that is not one at home")
+    return text
+
+
+@dataclass(frozen=True)
+class QrPairing:
+    """A QR's text as a device reads it: the server id, the pin F (32
+    bytes) of the key the certificate must have, the code in its shown
+    form and the (address, port) pairs to try."""
+    sid: str
+    pin: bytes
+    code: str
+    addresses: tuple[tuple[str, int], ...]
+
+
+def _qr_host(text: str) -> tuple[str, int] | None:
+    if text.startswith("["):
+        host, sep, port = text[1:].partition("]:")
+        if not sep or ":" not in host:
+            return None
+    else:
+        host, sep, port = text.partition(":")
+        if not sep or ":" in host:
+            return None
+    if not _QR_PORT.fullmatch(port) or not 1 <= int(port) <= 65535:
+        return None
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return None                      # a name: never - an address at home alone
+    if ip.is_loopback or ip.is_unspecified or ip.is_multicast \
+            or not home_net.is_home_client(str(ip)):
+        return None
+    return str(ip), int(port)
+
+
+def read_qr(text: Any) -> QrPairing | None:
+    """A QR's text as a device takes it (section 7.3): every part checked -
+    the prefix, a server id, a pin of 32 bytes, a code, one to QR_ADDRESSES
+    IP addresses at home (never a name, loopback, a public address) with
+    their ports. None for anything else. Never raises."""
+    if not isinstance(text, str) or not 0 < len(text) <= QR_TEXT_MAX or not text.isascii() \
+            or not text.isprintable():
+        return None
+    parts = text.split(":", 4)
+    if len(parts) != 5 or parts[0] != QR_PREFIX:
+        return None
+    _p, sid, pin, code, where = parts
+    if not (_QR_SID.fullmatch(sid) and _QR_PIN.fullmatch(pin) and _QR_CODE.fullmatch(code)):
+        return None
+    try:
+        raw = base64.urlsafe_b64decode(pin + "=")
+    except (binascii.Error, ValueError):
+        return None
+    if len(raw) != 32 or b64url(raw) != pin:
+        return None
+    entries = where.split(",")
+    if not 0 < len(entries) <= QR_ADDRESSES:
+        return None
+    hosts = [_qr_host(e) for e in entries]
+    if any(h is None for h in hosts):
+        return None
+    return QrPairing(sid, raw, together.format_code(code),
+                     tuple(h for h in hosts if h is not None))

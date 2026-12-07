@@ -3624,6 +3624,7 @@
   "srv_pair_elsewhere": "En kod visas bara på den här sidan när den är öppnad via localhost (127.0.0.1) på serverns egen dator: sidan är okrypterad http, och den som läser en kod på vägen skulle kunna para sig i enhetens ställe. Kör det här på den datorn:",
   "srv_pair_profile": "Barnprofil",
   "srv_pair_no_kids": "Ingen barnprofil än – ett barns enhet hör till en: skapa den i dopeIPTV under Inställningar › Profiler.",
+  "srv_pair_qr": "Eller skanna den med appen dopeIPTV – koden, den här serverns nyckel och dess adress finns i den.",
   "srv_ask_title": "Tillåt den här webbläsaren",
   "srv_ask_code": "Tillåt webbläsaren som visar den här koden på serverns dator:",
   "srv_ask_how": "dopeIPTV frågar där av sig självt efter Öppna i webbläsaren (Inställningar › Nerd › Fjärr och automation). Utan dess fönster kör du det här på den datorn:",

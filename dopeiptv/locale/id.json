@@ -3624,6 +3624,7 @@
   "srv_pair_elsewhere": "Kode hanya ditampilkan di halaman ini jika dibuka lewat localhost (127.0.0.1) di komputer server itu sendiri: halaman ini http tanpa enkripsi, dan orang yang membaca kode di jalan bisa berpasangan menggantikan perangkat. Di komputer itu, jalankan ini:",
   "srv_pair_profile": "Profil anak",
   "srv_pair_no_kids": "Belum ada profil anak - perangkat anak termasuk dalam salah satunya: buat di dopeIPTV lewat Pengaturan › Profil.",
+  "srv_pair_qr": "Atau pindai ini dengan aplikasi dopeIPTV - kode, kunci server ini, dan alamatnya ada di dalamnya.",
   "srv_ask_title": "Izinkan browser ini",
   "srv_ask_code": "Di komputer server, izinkan browser yang menampilkan kode ini:",
   "srv_ask_how": "dopeIPTV di sana bertanya sendiri setelah Buka di browser (Pengaturan › Nerd › Kendali & otomatisasi). Tanpa jendelanya, jalankan ini di komputer itu:",

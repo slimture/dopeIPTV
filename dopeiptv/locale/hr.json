@@ -3624,6 +3624,7 @@
   "srv_pair_elsewhere": "Kod se prikazuje samo na ovoj stranici otvorenoj preko localhosta (127.0.0.1) na računalu samog poslužitelja: ova je stranica nešifrirani http, a tko bi kod pročitao usput mogao bi se upariti umjesto uređaja. Na tom računalu pokrenite ovo:",
   "srv_pair_profile": "Dječji profil",
   "srv_pair_no_kids": "Još nema dječjeg profila - dječji uređaj pripada jednom: napravite ga u dopeIPTV-u pod Postavke › Profili.",
+  "srv_pair_qr": "Ili ovo skenirajte aplikacijom dopeIPTV – u njemu su kôd, ključ ovog poslužitelja i njegova adresa.",
   "srv_ask_title": "Dopusti ovaj preglednik",
   "srv_ask_code": "Na računalu poslužitelja dopustite preglednik koji prikazuje ovaj kod:",
   "srv_ask_how": "dopeIPTV ondje sam pita nakon Otvori u pregledniku (Postavke › Nerd › Upravljanje i automatika). Bez njegova prozora pokrenite ovo na tom računalu:",

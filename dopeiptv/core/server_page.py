@@ -10,7 +10,9 @@ computer; and, while it has no source, the two commands that bring one from
 a terminal (dopeiptv/terminal.py: ``--pair``, ``--restore``) with a line on
 what each does - shown, never run, and nothing typed here: the page is plain
 http on the home network, no place for a code or a password; Pair a
-device, a code for the API's pairing (services/server_api.py) - shown only
+device, a code for the API's pairing (services/server_api.py) and its QR
+beside it (``qr_image``: the code, the server's key and its addresses at
+home, docs/design/server-api.md 7.3) - shown only
 to the page opened on the server's own computer, for the same reason: a
 code read on its way would let someone else pair in a device's place;
 elsewhere the page shows the dopeiptvctl command that makes one there; and while
@@ -59,7 +61,7 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "srv_add_restore", "srv_sync_held", "srv_sync_held_one", "srv_pair_title",
          "srv_pair_hint", "srv_pair_scope", "srv_pair_watch", "srv_pair_record",
          "srv_pair_admin", "srv_pair_kids", "srv_pair_new", "srv_pair_end", "srv_pair_left",
-         "srv_pair_elsewhere", "srv_pair_profile", "srv_pair_no_kids", "srv_ask_title",
+         "srv_pair_elsewhere", "srv_pair_profile", "srv_pair_no_kids", "srv_pair_qr", "srv_ask_title",
          "srv_ask_code", "srv_ask_how", "srv_ask_gone", "srv_ask_busy", "srv_ask_again",
          "srv_xtream", "srv_xtream_hint", "srv_metrics", "srv_metrics_hint", "srv_logins_title",
          "srv_logins_hint", "srv_login_kind", "srv_login_xtream", "srv_login_metrics",
@@ -80,6 +82,17 @@ def render(dark: dict[str, Any], light: dict[str, Any], words: dict[str, str],
             .replace("@@BG@@", bg if _HEX.fullmatch(bg) else "")
             .replace("@@STYLE@@", style).replace("@@SCRIPT@@", script))
     return html.encode("utf-8"), csp(script, style)
+
+
+def qr_image(text: str) -> str:
+    """The pairing QR's picture for the page (docs/design/server-api.md 7.3):
+    *text* as an SVG made here (core/qr.py), as a data: address the page's
+    Content-Security-Policy lets an <img> show - a picture runs nothing."""
+    import base64
+
+    from . import qr
+    svg = qr.encode(text, "M").svg()
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("ascii")).decode("ascii")
 
 
 def csp(script: str, style: str) -> str:
@@ -148,6 +161,7 @@ _HTML = """<!doctype html>
           <select id="pairProfile"></select></div>
         <div class="row" id="pairCodeRow" hidden><div class="what"><code class="code" id="pairCode" dir="ltr"></code><small id="pairLeft"></small></div>
           <button class="btn" id="pairEnd"></button></div>
+        <div class="row" id="pairQrRow" hidden><img class="qr" id="pairQr" alt=""><small id="lPairQr"></small></div>
         <div class="row end"><button class="btn primary" id="pairNew"></button></div>
       </div>
       <div class="row col" id="pairElsewhere" hidden><small id="lPairElsewhere"></small><code class="block" id="cPairCmd" dir="ltr"></code></div>
@@ -233,6 +247,8 @@ input[type=text]:focus-visible{outline:2px solid var(--accent);outline-offset:2p
 select{font:inherit;border:0;border-radius:9px;padding:8px 10px;background:var(--input);color:var(--text)}
 select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 code.code{font-size:26px;letter-spacing:3px;flex:none;align-self:flex-start;padding:6px 12px}
+img.qr{width:200px;height:200px;flex:none;border-radius:8px;image-rendering:pixelated}
+#pairQrRow small{flex:1 1 200px}
 label.check{display:flex;align-items:center;gap:8px;padding:4px 0;cursor:pointer}
 label.check input{accent-color:var(--accent);width:18px;height:18px}
 .src{padding:6px 0}
@@ -514,14 +530,21 @@ function showPair(p) {
   if (!profiles.length) $("pairKids").checked = false;
   $("lPairNoKids").hidden = profiles.length > 0;
   kidsChanged();
-  pair = p.code ? {code: p.code, until: Date.now() + p.left * 1000} : null;
+  pair = p.code ? {code: p.code, until: Date.now() + p.left * 1000,
+                   qr: typeof p.qr_image === "string" && p.qr_image.indexOf("data:image/svg+xml;base64,") === 0
+                     ? p.qr_image : ""} : null;
   drawPair();
 }
 function drawPair() {
   const left = pair ? Math.max(0, Math.round((pair.until - Date.now()) / 1000)) : 0;
   if (pair && left <= 0) pair = null;
   $("pairCodeRow").hidden = !pair;
+  // Its QR beside it (the code and this server's key in it), from the server
+  // as a picture of its own: an <img> runs nothing.
+  $("pairQrRow").hidden = !(pair && pair.qr);
+  if (!(pair && pair.qr)) $("pairQr").removeAttribute("src");
   if (!pair) { if (pairTimer) clearInterval(pairTimer); pairTimer = null; return; }
+  if (pair.qr && $("pairQr").getAttribute("src") !== pair.qr) $("pairQr").src = pair.qr;
   $("pairCode").textContent = pair.code;
   $("pairLeft").textContent = fill(W.srv_pair_left,
     {time: Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")});
@@ -653,6 +676,7 @@ function init() {
   $("oRecord").textContent = W.srv_pair_record; $("oAdmin").textContent = W.srv_pair_admin;
   $("lPairKids").textContent = W.srv_pair_kids; $("pairNew").textContent = W.srv_pair_new;
   $("pairEnd").textContent = W.srv_pair_end; $("lPairElsewhere").textContent = W.srv_pair_elsewhere;
+  $("lPairQr").textContent = W.srv_pair_qr; $("pairQr").alt = W.srv_pair_qr;
   $("lPairProfile").textContent = W.srv_pair_profile; $("lPairNoKids").textContent = W.srv_pair_no_kids;
   $("pairKids").addEventListener("change", kidsChanged);
   $("pairNew").addEventListener("click", pairNew);

@@ -3624,6 +3624,7 @@
   "srv_pair_elsewhere": "O código só aparece nesta página aberta por localhost (127.0.0.1) no próprio computador do servidor: esta página é http sem criptografia, e quem lesse o código no caminho poderia parear no lugar do dispositivo. Nesse computador, rode isto:",
   "srv_pair_profile": "Perfil infantil",
   "srv_pair_no_kids": "Ainda não há perfil infantil – o dispositivo de uma criança pertence a um: crie-o no dopeIPTV em Configurações › Perfis.",
+  "srv_pair_qr": "Ou leia isto com a app dopeIPTV - contém o código, a chave deste servidor e o seu endereço.",
   "srv_ask_title": "Permitir este navegador",
   "srv_ask_code": "No computador do servidor, permita o navegador que mostra este código:",
   "srv_ask_how": "Lá o dopeIPTV pergunta sozinho depois de Abrir no navegador (Configurações › Nerd › Controle e automação). Sem a janela dele, rode isto naquele computador:",

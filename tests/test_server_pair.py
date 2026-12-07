@@ -296,3 +296,64 @@ def test_the_proof_covers_the_device_as_it_was_sent():
     body["device"]["name"] = "Admin's laptop"
     n, dev, proof = sp.read_request(body)
     assert p.take(f, n, dev, proof)[0] == sp.WRONG
+
+
+# -- the QR (section 7.3) -------------------------------------------------------------------
+
+QR_SID = "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6"
+QR_PIN = bytes(range(32))
+
+
+def test_the_qr_holds_exactly_what_the_design_says():
+    """dopeiptv-server:<server id>:<F as base64url>:<code>:<address:port>[,...]
+    - no URL scheme a system hands to an app; read back into its parts."""
+    text = sp.qr_text(QR_SID, QR_PIN, "k7pqm-2xdh9", [("192.168.1.20", 3676),
+                                                     ("fd12:3456::20", 3676)])
+    assert text == ("dopeiptv-server:3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6:"
+                    "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8:K7PQM2XDH9:"
+                    "192.168.1.20:3676,[fd12:3456::20]:3676")
+    assert "://" not in text
+    got = sp.read_qr(text)
+    assert got == sp.QrPairing(QR_SID, QR_PIN, "K7PQM-2XDH9",
+                               (("192.168.1.20", 3676), ("fd12:3456::20", 3676)))
+    # At most QR_ADDRESSES of them; none is no QR.
+    many = [(f"192.168.1.{i}", 3676) for i in range(1, 9)]
+    assert len(sp.read_qr(sp.qr_text(QR_SID, QR_PIN, "K7PQM-2XDH9", many)).addresses) == \
+        sp.QR_ADDRESSES
+    for bad in ([], [("8.8.8.8", 3676)], [("127.0.0.1", 3676)], [("nas.local", 3676)]):
+        with pytest.raises(sp.PairError):
+            sp.qr_text(QR_SID, QR_PIN, "K7PQM-2XDH9", bad)
+    with pytest.raises(sp.PairError):
+        sp.qr_text(QR_SID, QR_PIN, "not a code", [("192.168.1.20", 3676)])
+
+
+def test_a_qr_is_read_as_from_outside():
+    good = sp.qr_text(QR_SID, QR_PIN, "K7PQM-2XDH9", [("192.168.1.20", 3676)])
+    head, rest = good.split(":", 1)
+    pin = sp.b64url(QR_PIN)
+    bad = [None, 5, "", good + "x" * sp.QR_TEXT_MAX, "dopeiptv://" + rest,
+           "DOPEIPTV-SERVER:" + rest, good.replace(QR_SID, QR_SID.upper()),
+           good.replace(QR_SID, QR_SID[:-1]), good.replace(pin, pin + "="),
+           good.replace(pin, pin[:-1]), good.replace(pin, pin[:-1] + "B"),
+           good.replace(pin, pin.replace("A", "+", 1)),
+           good.replace("K7PQM2XDH9", "K7PQM-2XDH9"), good.replace("K7PQM2XDH9", "K7PQM2XDH0"),
+           good.replace("K7PQM2XDH9", "k7pqm2xdh9"),
+           good.replace("192.168.1.20:3676", "192.168.1.20"),
+           good.replace("192.168.1.20:3676", "192.168.1.20:0"),
+           good.replace("192.168.1.20:3676", "192.168.1.20:70000"),
+           good.replace("192.168.1.20:3676", "192.168.1.20:03676"),
+           good.replace("192.168.1.20:3676", "nas.local:3676"),
+           good.replace("192.168.1.20:3676", "203.0.113.5:3676"),
+           good.replace("192.168.1.20:3676", "127.0.0.1:3676"),
+           good.replace("192.168.1.20:3676", "[::1]:3676"),
+           good.replace("192.168.1.20:3676", "fd00::1:3676"),
+           good.replace("192.168.1.20:3676", "[fd00::1:3676"),
+           good.replace("192.168.1.20:3676", "224.0.0.251:3676"),
+           good.replace("192.168.1.20:3676", "192.168.1.20:3676,"),
+           good + ",192.168.1.21:3676,192.168.1.22:3676,192.168.1.23:3676",
+           good.replace("192.168.1.20", "192.168.1.20‏"), good.replace(":", "\n", 1),
+           head]
+    for text in bad:
+        assert sp.read_qr(text) is None, text
+    assert sp.read_qr(good.replace("192.168.1.20:3676", "[fe80::1]:3676")) is not None, \
+        "a link-local address is at home"

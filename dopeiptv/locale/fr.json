@@ -3624,6 +3624,7 @@
   "srv_pair_elsewhere": "Un code ne s'affiche que sur cette page ouverte par localhost (127.0.0.1) sur l'ordinateur du serveur lui-même : cette page est en http non chiffré, et un code lu en chemin permettrait à quelqu'un d'autre de s'associer à la place de l'appareil. Sur cet ordinateur, lance ceci :",
   "srv_pair_profile": "Profil enfant",
   "srv_pair_no_kids": "Pas encore de profil enfant – l'appareil d'un enfant appartient à l'un d'eux : crée-le dans dopeIPTV, Réglages › Profils.",
+  "srv_pair_qr": "Ou scannez-le avec l'app dopeIPTV : le code, la clé de ce serveur et son adresse y figurent.",
   "srv_ask_title": "Autoriser ce navigateur",
   "srv_ask_code": "Sur l'ordinateur du serveur, autorise le navigateur qui affiche ce code :",
   "srv_ask_how": "dopeIPTV le demande là-bas de lui-même après Ouvrir dans le navigateur (Paramètres › Nerd › Pilotage & automatismes). Sans sa fenêtre, lance ceci sur cet ordinateur :",

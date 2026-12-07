@@ -2,8 +2,8 @@
 
 **Status: approved by the maintainer on 6 December 2026, with the
 decisions in section 18; built in the steps of section 17. Steps 1, 2, 3,
-6 and 7 are built, and of step 8 DNS-SD (section 17 says where each
-went its own way); nothing else marked *Proposed* is built
+6 and 7 are built, and of step 8 the pairing QR and DNS-SD (section 17
+says where each went its own way); nothing else marked *Proposed* is built
 yet.** This document is dedicated to the public domain
 (CC0 1.0): anyone may implement the API from it; dopeIPTV's code stays
 GPL. Sections marked *Today* describe dopeIPTV 1.7.3 and
@@ -437,6 +437,30 @@ reads it. A device that scans it checks, **before sending anything**, that
 the certificate it is shown has the key `F`; then the exchange of 7.2 runs
 as above. Someone in between is shut out by the pin itself, not by the
 code's strength.
+
+*Built* (`core/server_pair.qr_text`, `read_qr`). Its parts exactly, for
+anyone reading it:
+
+- `<server id>`: the 32 lower-case hex digits of `info`'s `id`;
+- `<F as base64url>`: RFC 4648's URL-safe base64 **without padding**, 43
+  characters (the same 32 bytes as `sha256/<base64>`);
+- `<code>`: the code's **ten characters without the dash**, upper case
+  (the code as 7.2 hashes it);
+- `<address:port>`: the home addresses the API answers on - IPv4 first,
+  then unique local IPv6 in brackets (`[fd12:3456::20]:3676`), never
+  loopback, a public, carrier NAT or link-local IPv6 address - at most
+  three, comma-separated; an IP address, never a name.
+
+```
+dopeiptv-server:3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8:K7PQM2XDH9:192.168.1.20:3676,[fd12:3456::20]:3676
+```
+
+The server shows it beside the code where it shows the code - its page
+opened on loopback (a picture made on the server, `img-src data:`), and
+`dopeiptvctl pair new` (drawn in the terminal) - and `POST /api/v1/pairings`
+answers it as `qr`: `null` when the server has no address at home to name
+(an API on loopback alone, a computer on no home network), where the
+device types the address and the code.
 
 ### 7.4 Pairing by request (the reverse, built later)
 
@@ -1115,8 +1139,8 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    opened on the server's own computer (loopback, or the address it was
    reached at) - the page is plain http, and 7.5 sends no code over it;
    a kids device may hold `watch` alone; `logo` is `null` until the
-   server serves logos from its cache; `pairings` answers without `qr`
-   (step 8); a status' `in_use` counts the restream's channels, not the
+   server serves logos from its cache; `pairings` answered without `qr`
+   until step 8 brought it; a status' `in_use` counts the restream's channels, not the
    window's own connections; `info` with a token that opens nothing
    answers `401`, so a revoked device learns it; dopeiptvctl on the
    server's computer uses a credential of each run over loopback (0600
@@ -1245,7 +1269,16 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    kids login's when its lineup cannot be read, too); each request reads
    the lineup once and numbers that very list.
 8. **More ways to pair.** QR, pairing by request, DNS-SD.
-   *Built:* DNS-SD (`services/server_mdns.py`, 7.6). Where it went its own
+   *Built:* the QR (`core/server_pair.qr_text`, `read_qr`; on the page and
+   in `dopeiptvctl pair new`, `qr` in `pairings`' answer - 7.3) and DNS-SD
+   (`services/server_mdns.py`, 7.6); pairing by request is still to come.
+   Where the QR went its own way, for the maintainer to confirm: the code
+   in it without its dash, F without base64's padding, at most three
+   addresses and only IP addresses at home (never a name, a link-local
+   IPv6 or a public address); none at all - `qr: null` - without such an
+   address; in the terminal black on white by ANSI colours, or its light
+   modules in the terminal's own text with `NO_COLOR`, a dumb terminal or
+   Windows' console. Where DNS-SD went its own
    way, each the safer choice, for the maintainer to confirm: no probing
    for its names before it announces them, and no answer to a conflict;
    no known-answer suppression (the questions' answers are never read) -

@@ -71,6 +71,50 @@ class QrCode:
         rng = range(-quiet, self.size + quiet)
         return "\n".join("".join(dark if self.dark(x, y) else light for x in rng) for y in rng)
 
+    def blocks(self, quiet: int = 4, ink_dark: bool = True) -> list[str]:
+        """The grid for a terminal, two rows of modules a line in half
+        blocks (BLOCKS), the quiet zone included. *ink_dark*: the blocks
+        draw the dark modules - for a terminal told to draw dark on light;
+        False draws the light ones, for light text on a dark terminal as it
+        is (what a terminal that takes no colours shows)."""
+        rng = range(-quiet, self.size + quiet)
+        out = []
+        for y in range(-quiet, self.size + quiet, 2):
+            line = []
+            for x in rng:
+                top = self.dark(x, y) == ink_dark
+                low = y + 1 < self.size + quiet and self.dark(x, y + 1) == ink_dark
+                line.append(BLOCKS[(top, low)])
+            out.append("".join(line))
+        return out
+
+    def svg(self, quiet: int = 4) -> str:
+        """The grid as an SVG picture, the quiet zone included: one module a
+        unit, a dark run of a row one rectangle - black on white whatever
+        the theme, as a camera reads a code best."""
+        n = self.size + 2 * quiet
+        runs = []
+        for y in range(self.size):
+            x = 0
+            while x < self.size:
+                if not self.modules[y][x]:
+                    x += 1
+                    continue
+                start = x
+                while x < self.size and self.modules[y][x]:
+                    x += 1
+                runs.append(f"M{start + quiet} {y + quiet}h{x - start}v1h-{x - start}z")
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" '
+                f'shape-rendering="crispEdges"><path fill="{_LIGHT}" d="M0 0h{n}v{n}H0z"/>'
+                f'<path fill="{_DARK}" d="{"".join(runs)}"/></svg>')
+
+
+#: Half blocks by (top drawn, bottom drawn): a terminal line holds two rows.
+BLOCKS = {(True, True): "█", (True, False): "▀", (False, True): "▄",
+          (False, False): " "}
+# A code's own two colours, never a theme's: a camera reads black on white.
+_DARK, _LIGHT = "#000000", "#ffffff"
+
 
 # -- Reed-Solomon over GF(256), the polynomial x^8 + x^4 + x^3 + x^2 + 1 --------
 

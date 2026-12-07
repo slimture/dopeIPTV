@@ -745,6 +745,16 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   (`home_server.ctl_command`, `in_container`). A proxy on loopback that
   adds no such header hides this: the page behind one shows a code to
   whoever has the page's token.
+- **The QR is the code.** Shown where the code is shown and nowhere else
+  (the page on loopback, `dopeiptvctl pair new`, `pairings`' answer to an
+  `admin` device), it holds the code, the server's id, its key's pin and
+  its addresses at home (`core/server_pair.qr_text`): whoever sees it can
+  pair as the code allows, within its ten minutes, as whoever reads the
+  code can. It carries no URL scheme, so no web page, mail or other app
+  can hand a device a pairing; a device that scans it checks the key
+  before it sends anything, so someone in between is shut out by the pin
+  itself. The page draws it as an `<img>` of an SVG made on the server
+  (`img-src data:`, its script and style still by their hashes alone).
 - **The key on disk.** A program running as the server's user reads the
   key (0600 in a 0700 folder, never in a backup or a synced copy) and can
   then stand in for the server at home until the key is replaced - and

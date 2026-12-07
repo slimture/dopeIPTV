@@ -1,7 +1,7 @@
 """``dopeiptvctl``: the home server's API (services/server_api.py) from a
 terminal on the server's own computer - ``status``, ``devices`` (``list``,
 ``revoke ID``), ``pair new`` (docs/design/server-api.md, sections 13.2
-and 17), ``xtream`` and ``metrics`` (``list``, ``new NAME``, ``revoke ID``:
+and 17: the code, and its QR drawn in the terminal - 7.3), ``xtream`` and ``metrics`` (``list``, ``new NAME``, ``revoke ID``:
 a player's Xtream login, a token for Prometheus - its secret printed once,
 as it is made), ``events`` (the event stream followed, a line an event) and
 ``page``: a browser that asks to open the server's page, shown
@@ -296,6 +296,46 @@ def show_pairing(made: Any, cred: Credential, out: IO[str], profile: str = "") -
     where = ", ".join(f"{a}:{cred.port}" for a in lan_addresses()) or f"this computer, port {cred.port}"
     out.write(f"The server: {where}\n")
     out.write(f"Its key: {server_identity.pin_text(cred.pin)}\n")
+    show_qr(made, cred, out)
+
+
+def colours() -> bool:
+    """Whether the terminal is told to draw the QR dark on light: not with
+    NO_COLOR, a dumb terminal or Windows' console (which may show the
+    codes as text) - the QR's light modules drawn as the terminal's own
+    light text instead."""
+    return not (os.environ.get("NO_COLOR") or os.environ.get("TERM") == "dumb"
+                or os.name == "nt")
+
+
+def qr_lines(text: str, colour: bool) -> list[str]:
+    """*text* as a QR code in the terminal (core/qr.py, half blocks):
+    black on white where it may say so (*colour*), else its light modules
+    in the terminal's own light text."""
+    from .core import qr
+    code = qr.encode(text, "M")
+    if colour:
+        return [f"\x1b[30;47m{line}\x1b[0m" for line in code.blocks(ink_dark=True)]
+    return code.blocks(ink_dark=False)
+
+
+def show_qr(made: dict[str, Any], cred: Credential, out: IO[str]) -> None:
+    """The pairing QR (docs/design/server-api.md 7.3) under the code - only
+    one that reads back to this very server, key and code; a word on why
+    there is none."""
+    from .core import server_pair as sp
+    text = made.get("qr")
+    got = sp.read_qr(text) if isinstance(text, str) else None
+    if got is None or got.sid != cred.sid or got.pin != cred.pin \
+            or sp.together.parse_code(str(made.get("code") or "")) != got.code:
+        out.write("No QR: this computer has no address at home a device could reach - type "
+                  "its address and the code on the device.\n")
+        return
+    assert isinstance(text, str)
+    out.write("Or scan this with the dopeIPTV app on the device - the code, the server's key "
+              "and its addresses are in it:\n")
+    for line in qr_lines(text, colours()):
+        out.write(line + "\n")
 
 
 # -- the command -----------------------------------------------------------------------------

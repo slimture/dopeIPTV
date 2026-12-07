@@ -697,6 +697,49 @@ def test_the_page_shows_a_code_only_on_this_computer(served, monkeypatch):
     assert e.value.code == 401
 
 
+def _svg_modules(image):
+    """The page's QR picture (a data: address of an SVG) back into its
+    modules, the quiet zone included."""
+    import base64
+    import re
+    head = "data:image/svg+xml;base64,"
+    assert image.startswith(head)
+    svg = base64.b64decode(image[len(head):]).decode("ascii")
+    n = int(re.search(r'viewBox="0 0 (\d+) \1"', svg).group(1))
+    assert "<script" not in svg and "href" not in svg
+    grid = [[False] * n for _ in range(n)]
+    dark = re.search(r'<path fill="#000000" d="([^"]*)"', svg).group(1)
+    for x, y, w in re.findall(r"M(\d+) (\d+)h(\d+)v1h-\3z", dark):
+        for i in range(int(w)):
+            grid[int(y)][int(x) + i] = True
+    assert re.sub(r"M\d+ \d+h\d+v1h-\d+z", "", dark) == "", "nothing but its runs"
+    return grid
+
+
+def test_the_page_shows_the_qr_beside_the_code_only_on_this_computer(served, monkeypatch):
+    """7.3: Pair a device's QR - the server id, its key's pin, the code and
+    the home addresses it answers on - shown with the code, to the page
+    opened on loopback alone, as a picture made on the server."""
+    from ipaddress import ip_interface
+
+    from dopeiptv.core import home_net, qr
+    home, api, _host, _s = served
+    monkeypatch.setattr(api, "bind", "0.0.0.0")
+    monkeypatch.setattr(home_net, "own_addresses", lambda: [
+        home_net.OwnAddress("eth0", ip_interface("192.168.1.20/24"))])
+    status, state = _page(home, "POST", {"scope": "watch", "kids": False})
+    assert status == 200
+    got = sp.read_qr(state["qr"])
+    assert got is not None and got.code == state["code"] and got.sid == api.sid
+    assert got.pin == api.identity.pin and got.addresses == (("192.168.1.20", api.port),)
+    made = qr.encode(state["qr"], "M")
+    assert _svg_modules(state["qr_image"]) == [[made.dark(x, y) for x in range(-4, made.size + 4)]
+                                               for y in range(-4, made.size + 4)]
+    monkeypatch.setattr(hs, "_loopback", lambda _w: False)
+    status, state = _page(home, "GET")
+    assert "qr" not in state and "qr_image" not in state and "code" not in state
+
+
 @pytest.mark.parametrize("header", ["X-Forwarded-For", "Forwarded", "Via", "X-Real-IP",
                                     "X-Forwarded-Proto"])
 def test_the_page_behind_a_proxy_on_this_computer_shows_no_code(served, header):
@@ -746,6 +789,10 @@ def test_the_page_has_its_pair_section_in_plain_words():
     text = html.decode()
     assert 'id="sPair" hidden' in text and 'id="pairCode"' in text
     assert "innerHTML" not in text and "script-src 'sha256-" in csp
+    # The QR an <img> of a data: address alone - the policy's own hashes
+    # for the script and style, nothing else let in.
+    assert 'id="pairQr"' in text and "img-src data:;" in csp and "unsafe" not in csp
+    assert 'indexOf("data:image/svg+xml;base64,") === 0' in text
 
 
 def test_a_kept_alive_connection_asks_nothing_once_the_api_stopped(served):

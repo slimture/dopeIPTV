@@ -3624,6 +3624,7 @@
   "srv_pair_elsewhere": "Een code wordt alleen getoond als deze pagina via localhost (127.0.0.1) op de computer van de server zelf is geopend: deze pagina is onversleuteld http, en wie een code onderweg leest, kan in plaats van het apparaat koppelen. Voer op die computer dit uit:",
   "srv_pair_profile": "Kinderprofiel",
   "srv_pair_no_kids": "Nog geen kinderprofiel – het apparaat van een kind hoort bij een ervan: maak het in dopeIPTV onder Instellingen › Profielen.",
+  "srv_pair_qr": "Of scan dit met de dopeIPTV-app – de code, de sleutel van deze server en zijn adres staan erin.",
   "srv_ask_title": "Deze browser toestaan",
   "srv_ask_code": "Sta op de computer van de server de browser toe die deze code toont:",
   "srv_ask_how": "dopeIPTV vraagt het daar zelf na Openen in de browser (Instellingen › Nerd › Bediening en automatie). Zonder zijn venster voer je dit uit op die computer:",

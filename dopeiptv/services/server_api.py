@@ -489,6 +489,35 @@ class ApiServer:
                  ", kids" if kids else "", sp.TTL // 60)
         return offer
 
+    def pair_addresses(self) -> list[tuple[str, int]]:
+        """The home addresses this server's API answers on, for a QR (7.3):
+        its own IPv4 ones first, then unique local IPv6 ones - never
+        loopback, a public address, carrier NAT's or a link-local IPv6 one
+        (no use without its interface) -, at most server_pair.QR_ADDRESSES;
+        only the one it listens on when it listens on one alone."""
+        from ..core import home_net
+        from .server_mdns import own_home
+        if home_gate.this_computer(self.bind):
+            return []
+        own = [a.address.ip for a in own_home(home_net.own_addresses(), self.bind)]
+        picked = [ip for ip in own if ip.version == 4] \
+            + [ip for ip in own if ip.version == 6 and not ip.is_link_local]
+        return [(str(ip), int(self.port)) for ip in dict.fromkeys(picked)][:sp.QR_ADDRESSES]
+
+    def pair_qr(self, offer: sp.Offer) -> str | None:
+        """The QR's text for *offer* (7.3: the server id, its key's pin, the
+        code, the addresses it answers on); None with no address at home to
+        name - a device types the address and the code then."""
+        ident = self.identity
+        where = self.pair_addresses()
+        if ident is None or not where:
+            return None
+        try:
+            return sp.qr_text(self.sid, ident.pin, offer.code, where)
+        except sp.PairError as e:
+            log.debug("server: no pairing QR (%s)", e)
+            return None
+
     def pair(self, body: dict[str, Any], who: str, headers: Any) -> tuple[int, dict[str, Any]]:
         """``POST /api/v1/pair``: the device's proof over this server's own
         key, its device made and its token handed out once, with the
@@ -1117,7 +1146,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
                                     profile=profile if kids else "")
             self._send(201, {"code": offer.code, "expires": int(offer.expires),
                              "scopes": list(offer.scopes), "kids": offer.kids,
-                             "profile": offer.profile or None})
+                             "profile": offer.profile or None, "qr": api.pair_qr(offer)})
         elif route == "page_requests":
             # The browsers asking for the server's page, allowed or denied by
             # dopeiptvctl page on the server's own computer alone.

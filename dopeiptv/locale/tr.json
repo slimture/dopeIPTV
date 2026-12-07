@@ -3624,6 +3624,7 @@
   "srv_pair_elsewhere": "Kod yalnızca bu sayfa sunucunun kendi bilgisayarında localhost (127.0.0.1) üzerinden açıldığında gösterilir: bu sayfa şifresiz http'dir ve kodu yolda okuyan biri cihazın yerine eşleşebilir. O bilgisayarda şunu çalıştırın:",
   "srv_pair_profile": "Çocuk profili",
   "srv_pair_no_kids": "Henüz çocuk profili yok - bir çocuğun cihazı bunlardan birine aittir: dopeIPTV'de Ayarlar › Profiller altında oluşturun.",
+  "srv_pair_qr": "Ya da bunu dopeIPTV uygulamasıyla tarayın - kod, bu sunucunun anahtarı ve adresi içindedir.",
   "srv_ask_title": "Bu tarayıcıya izin ver",
   "srv_ask_code": "Sunucunun bilgisayarında, bu kodu gösteren tarayıcıya izin verin:",
   "srv_ask_how": "dopeIPTV orada Tarayıcıda aç'tan sonra kendiliğinden sorar (Ayarlar › Nerd › Kumanda ve otomasyon). Penceresi olmadan, o bilgisayarda şunu çalıştırın:",

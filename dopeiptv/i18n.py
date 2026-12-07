@@ -2151,6 +2151,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "srv_pair_end": {"en": "End it"},
     "srv_pair_profile": {"en": "Kids profile"},
     "srv_pair_no_kids": {"en": "No kids profile yet - a child's device belongs to one: make it in dopeIPTV under Settings › Profiles."},
+    "srv_pair_qr": {"en": "Or scan this with the dopeIPTV app - the code, this server's key and its address are in it."},
     # The page asks to be allowed with no secret in its address (services/
     # home_server.PageKeys): its code, and the window's question.
     "srv_ask_title": {"en": "Allow this browser"},
