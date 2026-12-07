@@ -1034,7 +1034,14 @@ backup put back that brings the door lets this computer's told mark and
 the device named go with it, and one that opens the tuner to every device
 is said on the card as the backup's ("A backup put back lets every device
 ...", `nerd_server_open_restored`, this computer's alone) - never "what it
-did before 1.6.9", never a device that did not open it.
+did before 1.6.9", never a device that did not open it. A Settings window
+open on that computer never puts the door back as it was: it writes only
+what was changed on its page, and shows what a paired admin changed
+behind it (a narrowed door, a port) where that control was left alone -
+so a door an admin closed is not opened again by the next change or
+Close there, nor its port moved back. A `dopeiptv --server --port N`
+keeps N through a change of anything else, so the whole settings sent
+back never store a port that was this run's alone.
 
 *Why:* a device let in by its address is trusted by its address; on the
 home network another device could take that address. Never a web page

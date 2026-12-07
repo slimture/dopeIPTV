@@ -455,7 +455,9 @@ while Nerd is on, and so are the link rows that lead to them.
   addresses, how it stands. Not shown: `nerd_server_token` (the playlist's,
   guide's and streams'), `nerd_server_admin_token` (the page's and its
   `api/`; opened from here with no secret, the browser allowed in the window), `nerd_server_device_id` (made once, never in a
-  backup)
+  backup). What a paired admin, the server's page or the port-in-use note
+  changes while Settings is open shows here where that control was left
+  alone, and the card writes back only what was changed on it
 - Forget the .strm files' key (`nerd_server_strm_keys` emptied: every file
   exported for Jellyfin, Emby and Kodi stops playing until the next export;
   also on the server's page)

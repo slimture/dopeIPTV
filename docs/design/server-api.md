@@ -1541,7 +1541,17 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    once that is bound (`moving_to`), a move that failed shows -, and the
    port stored is tried again while it still listens on the old one. The
    browser page and Nerd's card refuse the same ports, each in its own
-   words. `open` other
+   words; the page binds a new port before it stores it too, so a port in
+   use is a `409 port_taken` there as well, and a refused port leaves what
+   the server says of its own as it was. A connection the old listener
+   took is answered on after the move, and a second change within the
+   moment ends on the last port with nothing else listening. A
+   `--server` run whose port `--port` chose keeps that port through a
+   change of anything else (the whole object sent back stores no port);
+   a port the admin chooses moves it. A Settings window open on the
+   window's own server never writes back what a paired admin changed: it
+   writes only what was changed on its page, and follows a change behind
+   it where the person left that control alone. `open` other
    than `off`, `adult`, the Xtream output and `/metrics` on are said back in
    `warnings` (codes `open_home` with the networks, `open_devices` with the
    hosts, `adult`, `xtream`, `metrics`) and each asked about on the desktop
