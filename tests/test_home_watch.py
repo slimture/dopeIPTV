@@ -1051,10 +1051,21 @@ FILM2 = {"name": "Film 2", "stream_id": 9002, "container_extension": "mp4"}
 w._conn_player_source = lambda: "p1"
 
 
+def drain():
+    # An ask of the counts still on its thread from the scenario before
+    # (a slow machine): answered before this one begins, never into it.
+    a = w._hsw_counts_asked
+    if a is not None:
+        a.wait(10.0)
+    for _ in range(5):
+        app.processEvents()
+
+
 def clean():
     reset()
     player.stop_btn.click()
     run_jobs()
+    drain()
     reset()
     w._hsw_cur = w._hsw_direct = w._hsw_ext_wait = None
     w._hsw_bypass = w._hsw_ready = w._hsw_pending = w._hsw_retried = None
@@ -1341,16 +1352,21 @@ run_jobs()
 core_fails[0] = False
 r["d12"] = state()
 
-# D13: before a cast's question, counts over a minute old asked again.
+# D13: before a cast's question, counts over a minute old asked again -
+# the question asked with what they say now (a slow machine waits longer).
 clean()
 asked = []
 real_conn = (w._conn_ask, w._conn_cap)
-w._conn_ask = lambda v, what, *a, **k: (asked.append(what), False)[1]
+real_wait = hw.COUNTS_NOW_S
+hw.COUNTS_NOW_S = 20.0
+w._conn_ask = lambda v, what, *a, **k: (asked.append(
+    [what, w._hsw_counts.of("p1").in_use, v.after if v else None]), False)[1]
 w._conn_cap = lambda account: 2
 w._hsw_counts = counts(0, 2, ago=120)
 answers["counts"] = counts(2, 2)
 ok = w._conn_ok_cast(URL[1], "p1")
 w._conn_ask, w._conn_cap = real_conn
+hw.COUNTS_NOW_S = real_wait
 r["d13"] = dict(state(), asked=asked, ok=ok)
 
 # D14.
@@ -1560,7 +1576,10 @@ def test_d12_a_core_that_cannot_start_goes_to_the_external_player_told(seen_d):
 
 def test_d13_counts_asked_fresh_before_a_cast_s_question(seen_d):
     got = seen_d["d13"]
-    assert got["calls"] == [["counts"]] and got["asked"] == ["conn_what_cast"]
+    # Asked (once or more - never anything else), and the question asked
+    # with the counts the server gave now: 2 in use of 2, the cast a third.
+    assert got["calls"] and all(c == ["counts"] for c in got["calls"])
+    assert got["asked"] == [["conn_what_cast", 2, 3]]
     assert got["ok"] is False
 
 
