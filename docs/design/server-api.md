@@ -714,9 +714,9 @@ looked at. (`logo` is `null` when there is none.)
 | Request | Scope | Answer |
 |---|---|---|
 | `POST /api/v1/sessions` `{"source", "stream", "private": false, "replaces"?}` | `watch` | `201` a session; `200` the session `replaces` names when it plays that very channel already (no `stream_key`); or `409 connection_limit`, `409 busy_tuner`, `409 private_unavailable`, `409 too_many_sessions`, `503 no_data` (with `ended`, the session it was to replace, when that could not be opened again), `503 unavailable` (the server stopping, its VPN guard) |
-| `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one |
-| `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | the sessions |
-| `GET /api/v1/sessions/<id>` | the session's device / `admin` | the session; renews a direct hold |
+| `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?, "external"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one of its kind - its own player's, or with `"external": true` an external player's beside it |
+| `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | the sessions (another device's with its `device`) |
+| `GET /api/v1/sessions/<id>` | the session's device / `admin` | the session, with `shared` - whether another device watches its channel too; renews a direct hold |
 | `GET /api/v1/sessions/<id>/stream.ts` | the session's device, or `?key=` while that device is paired | `video/mp2t` |
 | `DELETE /api/v1/sessions/<id>` | the session's device / `admin` | `204` |
 
@@ -885,7 +885,9 @@ A paired desktop, for a source the server serves:
    desktop opens directly is asked about first when the account is full.
 3. **Tells the server what it opens directly** (`POST /api/v1/sessions`
    with `"direct": true`: no stream, a hold on the count until `DELETE`),
-   so other devices are told who holds the connection.
+   so other devices are told who holds the connection - one hold for its
+   own player and, with `"external": true`, one for an external player
+   beside it, each the connection it is.
 4. **When the server does not answer**, says so, and plays directly only
    after asking when the limit is full or unknown.
 5. **With Watch through the server off**, its live channels play here
@@ -1413,8 +1415,19 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    `tuners.changed` told at once with counts up to those 2 s old - else
    held back until they are asked anew, on a thread of its own, one at a
    time, those that came meanwhile told together; a direct hold lasts `DIRECT_IDLE_S` 120 s unless
-   renewed with `GET sessions/<id>`; one direct hold per device - a new one
-   replaces the older and is never refused; direct holds only for a served
+   renewed with `GET sessions/<id>`; one direct hold per device and kind -
+   the device's own player's, and with `"external": true` an external
+   player's beside it, each counted - a new one replacing only the older of
+   its kind (a server from before ignores the key and keeps one per device);
+   a hold is never refused: it reports a connection the device has decided
+   on already - asked about there first when the account is full or its
+   limit not known, on counts at most a minute old -, and a refusal would
+   leave that connection open and uncounted, which is worse for every other
+   device than counting it; `GET sessions/<id>` says whether another device
+   watches the session's channel too (`shared` - a private viewer of another
+   device left out of it for a device without `admin`, as of `viewers`),
+   and `GET sessions` names another device's sessions with their `device`;
+   direct holds only for a served
    source; a kids device may hold one, its title never kept; the title
    plain text of at most 120 characters, told to `admin` alone; a private
    session with no memory out of a disk's reach is `409
@@ -1582,9 +1595,40 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    and counts that name them are asked again 10 s on; while the server does
    not answer - known down, or the open timing out - the reconnect of a
    channel played here (its own told hold for that very channel: after a
-   404, Play here) plays again at once, still told, never held; an external
+   404, Play here) plays again at once, still told, never held - unless
+   counts held say the account has no room for it, or the server answered
+   that it no longer takes this computer's token; an external
    player's hold is never ended by a channel zapped to here - only by its
    process.
+   *The sixth review's round, for the maintainer to confirm:* once an end
+   of this computer's own lands, the counts are asked again, once, off the
+   window's thread, and the minute's tick asks them while nothing plays as
+   long as a mark stands; what reads them without asking a question - a
+   download's beat, the recorder's door - waits for them quietly meanwhile
+   (a running download runs on, a waiting one waits), never taking the
+   ended one as still in use for longer than that ask; counts asked while
+   an end was still on its way (one slower than `ENDS_WAIT_S`) keep its
+   mark, and a mark is set for every end there, whatever play came
+   meanwhile; with the player counted as gone (a cast, the 30 s question of
+   a recording due) what the player itself holds goes with it - the channel
+   it reads through the server, unless a recording reads it too or another
+   device watches it as well (the server's `shared`, so the connection
+   stays), and its own direct hold; a channel the server let go of and
+   opened again is a session of its own from then on, counted from that
+   answer, its counts asked again; the direct gate takes the counts held
+   only within a minute and asks older ones again first; an external
+   player's hold is a record of its own beside the player's (`"external":
+   true`): a film played here next never replaces it, here or there, and
+   that player counts as this computer's own connection while its process
+   lives - a second external player while one runs replaces the first's
+   hold (one per kind), and with no in-app player at all every play is the
+   external one, as before; a scheduled recording held only by the
+   server's channels nobody watches (in their grace after a Stop) waits for
+   them quietly, `IDLE_WAIT_S` 30 s at most, then is held and said as any;
+   an open whose answer never came may have opened its channel there all
+   the same: once the server answers again, this device's sessions on
+   channels there that this computer does not know of are ended - never
+   while an open or a tick is on its way, never a hold or another device's.
 5. **Running the server from the app.** Its settings and devices with
    `admin`; handing it the household's sync code (13.1).
    *Built (part):* the server started with the computer, from the computer
