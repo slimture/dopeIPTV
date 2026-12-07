@@ -80,6 +80,8 @@ class DvrSession:
         if not self.private:
             self.private = True
             mark_private(self.store.root)
+        if hasattr(self.ingest, "private"):
+            self.ingest.private = True
 
     # -- where to play from --------------------------------------------------
 
@@ -272,6 +274,8 @@ class DvrSession:
         self.url = url or self.url
         self.server = LocalServer(self.store, self._gave_up)
         self.ingest = self._factory(self.url, self.store)
+        if self.private and hasattr(self.ingest, "private"):
+            self.ingest.private = True
         self._frozen = False
         self.ingest.start()
         log.info("DVR: %s again - its history kept", self._label())

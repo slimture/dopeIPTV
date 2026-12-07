@@ -87,14 +87,18 @@ class DvrPool:
     # -- the channel on screen -----------------------------------------------
 
     def open(self, url: str, key: str | None = None,
-             source: str = "", private: bool = False) -> DvrSession:
+             source: str = "", private: bool = False,
+             ingest_factory: IngestFactory | None = None) -> DvrSession:
         """The session for a channel about to be watched: its own again if
         it was watched before (or is being recorded), else a new one - the
         connection of source *source* (its id) from now. NotAStream for one
         whose provider sent a page or a message instead of a stream: this
         session it plays as it did before the buffer (mpv opens the address
         and says what it found). *private*: watched privately from its
-        start - a new session's buffer in memory where there is room."""
+        start - a new session's buffer in memory where there is room.
+        *ingest_factory*: a new session's connection, in place of the
+        pool's (the home server's stream through the app's relay:
+        ui/mw_home_watch.py) - a session keeps the one it was made with."""
         key = key or url
         with self._lock:
             s = self._sessions.get(key)
@@ -116,7 +120,7 @@ class DvrPool:
                 # channel left's, until time or space lets it go.
                 raise NotAStream(self._refused[key][0])
             if s is None:
-                s = self._new_session(url, key, private)
+                s = self._new_session(url, key, private, ingest_factory)
                 s.on_recording_done = self._recording_done
                 self._sessions[key] = s
             elif s.frozen:
@@ -133,10 +137,12 @@ class DvrPool:
                      url_for_log(url), len(self._sessions))
             return s
 
-    def _new_session(self, url: str, key: str, private: bool) -> DvrSession:
+    def _new_session(self, url: str, key: str, private: bool,
+                     factory: IngestFactory | None = None) -> DvrSession:
+        factory = factory or self._factory
         if not private:
             return DvrSession(url, self.base, self.keep_seconds, self.max_bytes, key=key,
-                              ingest_factory=self._factory)
+                              ingest_factory=factory)
         memory = self.memory
         budget = memory_budget(memory, self.max_bytes) if memory is not None else 0
         if memory is None or not budget:
@@ -145,7 +151,7 @@ class DvrPool:
             raise NoPrivateBuffer("no memory out of a disk's reach for a private buffer")
         try:
             s = DvrSession(url, memory, self.keep_seconds, budget, key=key,
-                           ingest_factory=self._factory, min_free=MEMORY_MIN_FREE,
+                           ingest_factory=factory, min_free=MEMORY_MIN_FREE,
                            memory=True)
         except NotInMemory as e:
             # Its own folder was not in memory after all (a link, a disk
@@ -204,20 +210,29 @@ class DvrPool:
         if not why or s.key in self._refused:
             return
         self._refused[s.key] = (why, time.monotonic())
+        # A private session's address is named nowhere - whatever this
+        # computer's own private viewing is (a device's, on the server).
         log.info("DVR pool: %s sent %s - played without the buffer for "
-                 "%.0f min", url_for_log(s.url), why, self.REFUSED_FOR / 60)
+                 "%.0f min", "<private>" if s.private else url_for_log(s.url), why,
+                 self.REFUSED_FOR / 60)
 
     # -- read from elsewhere (server mode, core/restream.py) ------------------
 
     def acquire(self, url: str, key: str, who: str,
                 ingest_factory: IngestFactory | None = None,
-                source: str = "") -> DvrSession:
+                source: str = "", private: bool = False) -> DvrSession:
         """The session for a channel *who* reads without watching it here:
         its own again (resumed when frozen) or a new one - never the one on
         screen - of source *source*. Held for *who* until let_go. NotAStream,
         as for open(), for one whose provider sent a page or a message a
         moment ago: not asked again for each device that tries (a TV's app
-        retries by itself)."""
+        retries by itself). *private*: a device watches it privately (the
+        home server's session, services/server_sessions.py) - a new session
+        in memory, as open()'s private one, else NoPrivateBuffer and no
+        connection opened; one of before on the disk that nothing else
+        reads let go first. One that something else reads is shared - what
+        it writes is written for them anyway - and marked private, so it
+        is never kept once let go."""
         with self._lock:
             s = self._sessions.get(key)
             if s is not None and s.closed:
@@ -227,14 +242,23 @@ class DvrPool:
                 if time.monotonic() - said[1] <= self.REFUSED_FOR:
                     raise NotAStream(said[0])
                 del self._refused[key]
+            if private and s is not None and not s.memory_cap \
+                    and not s.recording and not s.held and s is not self.active:
+                self._drop(s, "watched privately - not kept on the disk")
+                s = None
             if s is None:
-                s = DvrSession(url, self.base, self.keep_seconds,
-                               self.max_bytes, key=key,
-                               ingest_factory=ingest_factory or self._factory)
+                if private:
+                    s = self._new_session(url, key, True, ingest_factory)
+                else:
+                    s = DvrSession(url, self.base, self.keep_seconds,
+                                   self.max_bytes, key=key,
+                                   ingest_factory=ingest_factory or self._factory)
                 s.on_recording_done = self._recording_done
                 self._sessions[key] = s
             elif s.frozen:
                 s.resume(url)
+            if private:
+                s.mark_private()
             if source:
                 s.source = source
             s.hold(who)

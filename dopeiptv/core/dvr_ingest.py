@@ -291,6 +291,9 @@ class Ingest:
         # failed ("a web page"): nothing is tried after it.
         self.refused: str | None = None
         self.connections = 0
+        #: Watched privately (DvrSession.mark_private): what ended a
+        #: connection is logged without its words, which may name the address.
+        self.private = False
         self.merged = 0             # reconnects that went on in the same run
         self.renumbered = 0         # ... of them found without the counters
         self._tail = b""            # the current run's last bytes
@@ -509,7 +512,7 @@ class Ingest:
             except Exception as e:
                 self.last_error = e
                 if not self._stop.is_set():
-                    detail = str(e).strip().replace("\n", " ")[:160]
+                    detail = "" if self.private else str(e).strip().replace("\n", " ")[:160]
                     log.info("DVR ingest: %s after %.0f s and %.1f MB%s",
                              type(e).__name__, time.monotonic() - began,
                              got / 1e6, f" ({detail})" if detail else "")
