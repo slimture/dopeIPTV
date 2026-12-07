@@ -57,6 +57,10 @@ from .widgets import popup_menu_over_video
 #: chosen from it (s): Qt's own menus trigger it at once, a desktop's global
 #: menu a moment later.
 MENU_GRACE_S = 1.0
+#: A press again this soon after one that only brought the grid forward,
+#: and the grid still behind: the desktop ignored it - shown anew, then the
+#: old way (s).
+RETRY_S = 5.0
 
 
 class _MultiviewMixin:
@@ -179,13 +183,41 @@ class _MultiviewMixin:
             w.showNormal()
             self._ensure_multiview_window()
             return
-        if not self._mv_in_front(w):
-            self._ensure_multiview_window()
+        if not self._mv_in_front(w) and self._mv_bring_forward(w):
             return
+        self._mv_tries = None
         if any(c.url for c in w.cells) and not self._confirm_close_multiview():
             self._ensure_multiview_window()
             return
         self._close_multiview(hand_back=True)
+
+    def _mv_bring_forward(self, w) -> bool:
+        """The grid behind the app brought forward - True; False when two
+        presses in a row could not (the desktop ignores a request to raise a
+        window: GNOME on Wayland can), so the entry takes the old way and
+        the grid can always be closed. The first press raises it; one again
+        within ``RETRY_S`` with the grid still behind shows it anew (hidden
+        and shown: a newly mapped window comes on top); a third, the old
+        way."""
+        now = time.monotonic()
+        tries = getattr(self, "_mv_tries", None)
+        step = tries[0] if tries is not None and now - tries[1] <= RETRY_S else 0
+        left = getattr(w, "left_at", None)
+        if step and left is not None and left > tries[1]:
+            step = 0            # it came forward since, and was left: no desktop's refusal
+        if step == 0:
+            self._ensure_multiview_window()
+            self._mv_tries = (1, now)
+            return True
+        if step == 1:
+            log.info("multiview: the grid did not come forward - shown anew")
+            w.remap()
+            self._ensure_multiview_window()
+            self._mv_tries = (2, now)
+            return True
+        log.info("multiview: the grid still did not come forward - the entry closes it")
+        self._mv_tries = None
+        return False
 
     def _mv_menu_shown(self) -> None:
         """The View menu opens: whether the grid was the window in front as

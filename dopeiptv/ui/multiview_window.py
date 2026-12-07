@@ -423,6 +423,17 @@ class _MultiviewWindow(WindowChanges, QWidget):
             return
         super().keyPressEvent(event)
 
+    def remap(self) -> None:
+        """Shown anew - hidden and shown again, its place kept, as a change
+        of its flags does (``_apply_flags``): where the desktop ignored a
+        request to raise it, a newly mapped window comes on top."""
+        geo = self.geometry()
+        self.hide()
+        self.setGeometry(geo)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
     def changeEvent(self, event) -> None:
         if event.type() == QEvent.Type.ActivationChange:
             self.left_at = None if self.isActiveWindow() else time.monotonic()

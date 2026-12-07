@@ -287,9 +287,46 @@ h._show_multiview()
 app.processEvents()
 assert not asked and QApplication.activeWindow() is w
 
+# A desktop that ignores raise and activate (GNOME on Wayland can): the
+# first press raises, one again within RETRY_S shows it anew, a third takes
+# the old way - asked first, then closed - so the grid can always be closed.
+import dopeiptv.ui.mw_multiview as mwm
+asked.clear()
+remapped = []
+real_front, real_remap = w.in_front, w.remap
+w.in_front = lambda: False
+w.remap = lambda: remapped.append(1)
+h._mv_tries = None
+h._show_multiview()
+assert not remapped and not asked
+h._show_multiview()
+assert remapped == [1] and not asked
+h._show_multiview()
+assert asked == [1] and h._multiview_win is w           # asked; "keep" keeps it
+# Pressed again later: only raised again, never closed at once.
+asked.clear()
+h._show_multiview()
+h._mv_tries = (1, h._mv_tries[1] - mwm.RETRY_S - 1)
+h._show_multiview()
+assert remapped == [1] and not asked
+# A grid that came forward since and was left: no refusal, raised again.
+w.left_at = h._mv_tries[1] + 0.5
+h._show_multiview()
+assert remapped == [1] and not asked
+w.in_front, w.remap = real_front, real_remap
+# Shown anew for real: hidden and shown, its place kept.
+geo = w.geometry()
+w.remap()
+app.processEvents()
+assert w.isVisible() and w.geometry() == geo
+h._mv_tries = None
+
 # With streams running the button asks first: "keep" brings the grid to
 # the front, "close" closes it - it no longer only re-raised a grid the
 # window manager could leave behind the app.
+asked.clear()
+w.activateWindow()
+app.processEvents()
 h._show_multiview()
 app.processEvents()
 assert asked and h._multiview_win is w and w.isVisible()
