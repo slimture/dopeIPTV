@@ -546,6 +546,105 @@ def test_a_logo_s_redirect_is_followed_by_hand_with_the_source_s_headers_only_on
         srv.close()
 
 
+def test_a_logo_takes_the_source_s_headers_only_on_its_scheme_host_and_port(monkeypatch):
+    from dopeiptv.core import nerd
+    settings = FakeSettings()
+    settings.values.update({"nerd_enabled": "true", "nerd_headers": "X-Token: abc123secret"})
+    monkeypatch.setattr(nerd, "current", lambda: nerd.Nerd(settings))
+    own, other = _LogoServer(), _LogoServer()
+    try:
+        pl = {"id": "p1", "kind": "tvheadend", "server": f"http://127.0.0.1:{own.port}"}
+        assert sl.fetch(pl, f"http://127.0.0.1:{other.port}/logo.png") == PNG
+        assert "X-Token" not in other.seen[0][1], "the same host on another port is not its own"
+        assert sl.fetch(pl, f"http://127.0.0.1:{own.port}/logo.png") == PNG
+        assert own.seen[0][1].get("X-Token") == "abc123secret"
+    finally:
+        own.close()
+        other.close()
+
+
+def test_a_playlist_file_s_logos_are_judged_as_the_window_judges_its_pictures():
+    assert sl.source_internet({"kind": "m3u", "server": "/home/me/tv.m3u"})[0] is False
+    assert sl.source_internet({"kind": "m3u", "server": ""})[0] is False
+    assert sl.source_internet({"kind": "m3u", "server": "https://provider.example/tv.m3u"})[0]
+    assert sl.source_internet({"kind": "xtream", "server": "http://provider.example"})[0]
+    assert not sl.source_internet({"kind": "tvheadend", "server": "http://192.168.1.4:9981"})[0]
+    web = {"kind": "xtream", "server": "http://provider.example",
+           "options": {"home_addresses": True}}
+    assert sl.source_internet(web) == (True, True)
+    srv = _LogoServer()
+    try:
+        base = f"http://127.0.0.1:{srv.port}"
+        mine = {"id": "p4", "kind": "m3u", "server": "/home/me/tv.m3u"}
+        assert sl.fetch(mine, f"{base}/logo.png") == PNG, "a playlist on this computer"
+    finally:
+        srv.close()
+
+
+class _Lineup:
+    def __init__(self, chans):
+        from types import SimpleNamespace
+        self.chans = [SimpleNamespace(source="p1", stream=str(i), logo=u)
+                      for i, u in enumerate(chans, 1)]
+        self.home = self
+
+    def lineup(self):
+        return self.chans
+
+
+def test_a_logo_that_holds_a_login_is_never_named(tmp_path):
+    api = _Lineup(["http://logos.example/a.png?token=abcdef123456",
+                   "http://me:pw@logos.example/b.png", "http://logos.example/c.png"])
+    logos = sl.Logos(api, b"k" * 32, str(tmp_path / "logos"))
+    a, b, c = api.chans
+    assert logos.address(a) is None and logos.address(b) is None
+    assert logos.address(c).startswith("/api/v1/logos/")
+
+
+def test_a_lineup_built_prunes_the_logos_of_no_channel_in_it(tmp_path):
+    folder = tmp_path / "logos"
+    folder.mkdir()
+    api = _Lineup(["http://logos.example/a.png"])
+    logos = sl.Logos(api, b"k" * 32, str(folder))
+    kept = logos.id_of(api.chans[0])
+    for name in (kept + ".png", "b" * 20 + ".png", "c" * 20 + ".png.7.part",
+                 "d" * 20 + ".png.8.part", "notes.txt"):
+        (folder / name).write_bytes(PNG)
+    old = time.time() - sl.PART_AGE_S - 60
+    import os
+    os.utime(folder / ("c" * 20 + ".png.7.part"), (old, old))
+    assert logos.address(api.chans[0])
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and (folder / ("b" * 20 + ".png")).exists():
+        time.sleep(0.05)
+    left = sorted(p.name for p in folder.iterdir())
+    assert left == sorted([kept + ".png", "d" * 20 + ".png.8.part", "notes.txt"])
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and logos._pruning:
+        time.sleep(0.05)
+    assert not logos._pruning
+
+
+def test_a_logo_that_waited_for_its_turn_is_asked_again_later_never_a_404(watching,
+                                                                            monkeypatch):
+    home, api, _host, _provider = watching
+    monkeypatch.setattr(sl, "fetch", lambda pl, url, clock=None: PNG)
+    monkeypatch.setattr(sl, "LOGO_DEADLINE_S", 0.2)
+    token, _ = _pair(api, "watch")
+    items = Client(api, token).call("GET", "/api/v1/channels")[2]["items"]
+    logo = next(c["logo"] for c in items if c["stream"] == "2")
+    logos = sl.logos_of(api)
+    for _ in range(sl.FETCHING_MAX):
+        assert logos._fetching.acquire(timeout=1)
+    try:
+        status, h, _d = _read(api, logo, token)
+        assert status == 503 and h.get("Retry-After") == "10"
+    finally:
+        for _ in range(sl.FETCHING_MAX):
+            logos._fetching.release()
+    assert _read(api, logo, token, n=10 ** 6)[0] == 200
+
+
 def test_a_logo_that_trickles_is_cut_off_at_its_deadline(monkeypatch):
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

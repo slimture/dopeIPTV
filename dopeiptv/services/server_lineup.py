@@ -11,11 +11,14 @@ builds (``Logos._map``). ``GET /api/v1/logos/<id>`` (``watch``, the same
 token; a kids device only its own lineup's) answers the server's own copy
 as PNG: no client ever contacts a logo's host. The server fetches it
 (``fetch``) through the source's own route, proxy and headers (core/
-net_route, Nerd) - the headers only while the host is the source's own -
-on the app's guarded request path (core/_lazy_requests: core/dest_guard
-judges every connection), never with a login in its address, never to this
-computer or - for a source on the internet - the home network
-(core/stream_address.picture_refusal, dest_guard.note_outside), with no
+net_route, Nerd) - the headers only while the scheme, host and port are the
+source's own (``_origin``) - on the app's guarded request path
+(core/_lazy_requests: core/dest_guard judges every connection), never with
+a login in its address (such a channel's ``logo`` is null), never to this
+computer or - for a source on the internet, as the window's picture loader
+judges it (``source_internet``: a playlist file on this computer is none,
+a source whose own list may name the home network lets it) - the home
+network (core/stream_address.picture_refusal, dest_guard.note_outside), with no
 redirect followed by requests: each hop by hand, judged again
 (dest_guard.redirect_refusal) and within the same size and deadline - at
 most ``LOGO_MAX`` bytes, image types alone, ``LOGO_DEADLINE_S`` in all.
@@ -25,7 +28,11 @@ picture_files.picture_size) - an SVG is never decoded here: with ``<text>``
 in it Qt's font database aborts a process without a QGuiApplication, which
 ``dopeiptv --server`` is. Made at most ``LOGO_SIDE`` pixels a side and
 written to the server's cache (``server-logos``) as PNG; a logo that could
-not be had is not asked again for ``MISS_S``.
+not be had is not asked again for ``MISS_S``. At most ``FETCHING_MAX`` are
+fetched at once: a request that waited ``LOGO_DEADLINE_S`` for its turn is
+answered ``503`` with ``Retry-After`` (``LogoBusy``), never a 404. The cache
+keeps the logos of the lineup the server holds: each lineup built prunes
+the others (``prune``, at most ``PRUNE_MAX`` entries looked at).
 
 **The guide.** ``GET /api/v1/guide?source=&streams=&from=&to=`` - at most
 ``GUIDE_CHANNELS`` channels and ``GUIDE_SPAN_S`` a request - answers each
@@ -62,6 +69,11 @@ MISS_S = 3600.0
 FRESH_S = 7 * 86400.0
 #: Logos fetched at once at most (the API's threads).
 FETCHING_MAX = 4
+#: The cache's entries looked at, at most, when a lineup prunes it.
+PRUNE_MAX = 20_000
+#: A write cut short is let go once it is this old (a write takes seconds).
+PART_AGE_S = 300.0
+_CACHED = re.compile(r"[0-9a-f]{20}\.png")
 #: The guide: channels and seconds a request, programmes a channel.
 GUIDE_CHANNELS = 100
 GUIDE_SPAN_S = 24 * 3600
@@ -75,6 +87,50 @@ USER_AGENT = "dopeIPTV"
 def _api_error(status: int, code: str, message: str, **more: Any) -> Exception:
     from .server_api import ApiError
     return ApiError(status, code, message, **more)
+
+
+class LogoBusy(Exception):
+    """Every logo fetch was taken for LOGO_DEADLINE_S: asked again later."""
+
+
+def holds_login(url: str) -> bool:
+    """Whether a logo's address holds a login: never fetched, its ``logo``
+    null."""
+    from ..core.log import redact_url
+    try:
+        parts = urlsplit(url)
+        return bool(redact_url(url) != url or parts.username or parts.password)
+    except ValueError:
+        return True
+
+
+def _origin(url: str) -> tuple[str, str, int] | None:
+    """(scheme, host, port) of *url*, the port its scheme's when it names
+    none; None for one that does not read."""
+    try:
+        parts = urlsplit(url)
+        scheme = parts.scheme.lower()
+        port = parts.port or {"http": 80, "https": 443}.get(scheme, 0)
+        return scheme, (parts.hostname or "").lower(), port
+    except ValueError:
+        return None
+
+
+def source_internet(pl: dict) -> tuple[bool, bool]:
+    """(whether source *pl*'s pictures are judged as the internet's,
+    whether its own list may name the home network) - the rule the
+    window's picture loader has for it, word for word (providers/client
+    ``_nerd_lists``: a playlist on this computer - an M3U whose server is
+    no web address - is no internet source; any other is where its server
+    and its backup addresses are, core/net_bridge's
+    ``_source_on_internet``)."""
+    from ..core import net_bridge, stream_address
+    kind = str(pl.get("kind") or "xtream")
+    server = str(pl.get("server") or "")
+    src = dict(pl.get("options") or {}, _kind=kind, _server=server)
+    home_ok = stream_address.home_allowed(src)
+    remote = kind != "m3u" or server.strip().lower().startswith(("http://", "https://"))
+    return remote and net_bridge._source_on_internet(kind, server, src), home_ok
 
 
 def raster_kind(data: bytes) -> str:
@@ -142,56 +198,52 @@ def _cut(r: Any) -> None:
         pass
 
 
-def refusal(url: str, internet: bool) -> str:
+def refusal(url: str, internet: bool, home_ok: bool = False) -> str:
     """Why *url* is not fetched for a logo: not a web address, a login in
     it, a link-local host - and for a source on the internet this computer
-    or a device of the home network (a box at home names its own, this
-    computer's Tvheadend too). "" when it may be."""
+    or (unless its own list may: *home_ok*) a device of the home network (a
+    box at home names its own, this computer's Tvheadend too). "" when it
+    may be."""
     from ..core import stream_address
-    from ..core.log import redact_url
     try:
         parts = urlsplit(url)
     except ValueError:
         return "an address that does not read"
     if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
         return "not a web address"
-    if redact_url(url) != url or parts.username or parts.password:
+    if holds_login(url):
         return "a login in it"
-    why = stream_address.picture_refusal(url, home=internet)
+    why = stream_address.picture_refusal(url, home=internet and not home_ok)
     return "" if why == stream_address.THIS_COMPUTER and not internet else why
 
 
 def fetch(pl: dict, url: str, clock: Any = time.monotonic) -> bytes | None:
     """Source *pl*'s logo at *url*, as section 8.4 and this module's word
     say: its bytes, or None when it may not or could not be had."""
-    from ..core import dest_guard, nerd, net_route, stream_address
+    from ..core import dest_guard, nerd, net_route
     from ..core.net_adapter import getter
     server = str(pl.get("server") or "")
-    internet = stream_address.on_internet(server) if server else True
+    internet, home_ok = source_internet(pl)
     src = dict(pl.get("options") or {}, _kind=pl.get("kind") or "xtream", _server=server)
     n = nerd.current()
     get = getter(net_route.route_for(src, n))
-    try:
-        own = (urlsplit(server).hostname or "").lower() if "://" in server else ""
-    except ValueError:
-        own = ""
+    own = _origin(server) if "://" in server else None
     deadline = clock() + LOGO_DEADLINE_S
     for _hop in range(LOGO_HOPS + 1):
-        why = refusal(url, internet)
+        why = refusal(url, internet, home_ok)
         if why:
             log.debug("server: a logo not fetched (%s)", why)
             return None
-        if internet:
+        if internet and not home_ok:
             dest_guard.note_outside(url)
         left = deadline - clock()
         if left <= 0:
             return None
-        host = (urlsplit(url).hostname or "").lower()
         headers = {"User-Agent": USER_AGENT, "Accept": "image/*"}
         proxies = None
-        if n.on and own and host == own:
-            # The source's own headers on its own server alone - never to a
-            # host a list names.
+        if n.on and own is not None and own[1] and _origin(url) == own:
+            # The source's own headers on its own server alone - its
+            # scheme, host and port - never to a host a list names.
             headers.update(n.headers(src))
             headers["User-Agent"] = n.user_agent(src)
         if n.on:
@@ -255,6 +307,8 @@ class Logos:
         self._missed: dict[str, float] = {}
         self._fetching = threading.BoundedSemaphore(FETCHING_MAX)
         self._one: dict[str, threading.Lock] = {}
+        self._prune_keep: set[str] | None = None
+        self._pruning = False
 
     def id_of(self, ch: Any) -> str:
         text = f"{ch.source}\x1f{ch.stream}\x1f{ch.logo}"
@@ -270,12 +324,64 @@ class Logos:
                 by_id: dict[str, Any] = {}
                 by_ch: dict[tuple[str, str], str] = {}
                 for ch in lineup:
-                    if ch.logo:
+                    # One that holds a login is never fetched: no logo.
+                    if ch.logo and not holds_login(str(ch.logo)):
                         lid = self.id_of(ch)
                         by_id[lid] = ch
                         by_ch[(ch.source, ch.stream)] = lid
                 self._by_id, self._by_channel, self._built_for = by_id, by_ch, lineup
+                # The cache kept to this lineup, on one thread of its own:
+                # a build while it runs hands it the newer lineup's ids.
+                self._prune_keep = set(by_id)
+                if not self._pruning:
+                    self._pruning = True
+                    threading.Thread(target=self._prune_loop, name="server-logos-prune",
+                                     daemon=True).start()
             return self._by_id, self._by_channel
+
+    def _prune_loop(self) -> None:
+        while True:
+            with self._lock:
+                keep, self._prune_keep = self._prune_keep, None
+                if keep is None:
+                    self._pruning = False
+                    return
+            self.prune(keep)
+
+    def prune(self, keep: set[str]) -> int:
+        """The cache's logos of no channel in *keep* (the lineup now) - and
+        what a write cut short left behind - removed: at most PRUNE_MAX
+        entries looked at. How many went. Never raises."""
+        gone = 0
+        try:
+            folder = self._dir()
+            now = time.time()
+            with os.scandir(folder) as it:
+                for n, entry in enumerate(it):
+                    if n >= PRUNE_MAX:
+                        break
+                    name = entry.name
+                    if name.endswith(".part"):
+                        if not _CACHED.fullmatch(name.split(".", 1)[0] + ".png"):
+                            continue
+                    elif not _CACHED.fullmatch(name) or name[:-4] in keep:
+                        continue
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                    try:
+                        if name.endswith(".part") and now - entry.stat(
+                                follow_symlinks=False).st_mtime < PART_AGE_S:
+                            continue
+                        os.unlink(entry.path)
+                        gone += 1
+                    except OSError:
+                        pass
+        except Exception as e:  # noqa: BLE001 - housekeeping, never a failure
+            log.debug("server: the logos' cache not pruned (%s)", type(e).__name__)
+            return gone
+        if gone:
+            log.debug("server: %d logo(s) of no channel now let go", gone)
+        return gone
 
     def address(self, ch: Any) -> str | None:
         """*ch*'s ``logo``: its address on this API, or None."""
@@ -296,7 +402,8 @@ class Logos:
 
     def png(self, ch: Any, lid: str) -> bytes | None:
         """*ch*'s logo as PNG from the server's cache - fetched first when it
-        is not there or is old -, or None. Never raises."""
+        is not there or is old -, or None. LogoBusy when every fetch stayed
+        taken for LOGO_DEADLINE_S; nothing else raises."""
         try:
             folder = self._dir()
             path = os.path.join(folder, lid + ".png")
@@ -315,7 +422,7 @@ class Logos:
                     return None
                 one = self._one.setdefault(lid, threading.Lock())
             if not self._fetching.acquire(timeout=LOGO_DEADLINE_S):
-                return None
+                raise LogoBusy()
             try:
                 with one:
                     return self._made(ch, lid, folder, path)
@@ -323,6 +430,8 @@ class Logos:
                 self._fetching.release()
                 with self._lock:
                     self._one.pop(lid, None)
+        except LogoBusy:
+            raise
         except Exception as e:  # noqa: BLE001 - a logo, never a 500
             log.debug("server: a logo not served (%s)", type(e).__name__)
             return None
@@ -435,7 +544,11 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
         if not any(c.source == ch.source and c.stream == ch.stream
                    for c in device_lineup(h.api.home, h.api.store, dev)):
             ch = None
-    data = logos.png(ch, lid) if ch is not None else None
+    try:
+        data = logos.png(ch, lid) if ch is not None else None
+    except LogoBusy:
+        raise _api_error(503, "busy", "logos are being fetched - ask again in a moment",
+                         headers={"Retry-After": "10"}) from None
     if data is None:
         raise _api_error(404, "not_found", "no logo")
     serve_png(h, data, method)
