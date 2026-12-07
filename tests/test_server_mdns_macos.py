@@ -182,3 +182,24 @@ def test_home_net_s_reading_reaches_the_responder_only_through_qt_on_a_mac(mac, 
     monkeypatch.setattr(home_net, "_linux_addresses",
                         lambda: pytest.fail("Linux's lists asked on a Mac"))
     assert {a.name for a in responder()._own} == {"en0"}
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_a_loopback_interface_is_left_out_on_macos_alone(monkeypatch, platform):
+    """macOS's lo0 holds fe80::1, a link-local address: never the home's.
+    On Linux an interface with a home address beside a loopback alias keeps
+    it, as it did."""
+    from ipaddress import ip_interface
+
+    monkeypatch.setattr(sys, "platform", platform)
+    found = [home_net.OwnAddress("lo0", ip_interface("127.0.0.1/8")),
+             home_net.OwnAddress("lo0", ip_interface("fe80::1/64")),
+             home_net.OwnAddress("eth0", ip_interface("192.168.1.20/24")),
+             home_net.OwnAddress("eth0", ip_interface("127.0.0.2/8")),
+             home_net.OwnAddress("en0", ip_interface("192.168.5.20/24"))]
+    kept = [(a.name, str(a.address.ip)) for a in sm.own_home(found)]
+    if platform == "darwin":
+        assert kept == [("en0", "192.168.5.20")]
+    else:
+        assert kept == [("lo0", "fe80::1"), ("eth0", "192.168.1.20"), ("en0", "192.168.5.20")], \
+            "Linux unchanged"

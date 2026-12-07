@@ -29,8 +29,8 @@ else. What it says, for server id ``3f9c0b5e…`` and the API on 3676::
 - **Only from this computer's own home networks** (``admits``): a sender
   inside the network of one of its own home addresses (``own_home``: RFC
   1918, link-local, unique local; never a container's or virtual machine's
-  bridge or a tunnel, core/home_net.is_virtual, nor a loopback
-  interface's - macOS's lo0 holds fe80::1 too; a network no wider than
+  bridge or a tunnel, core/home_net.is_virtual, nor on macOS a loopback
+  interface's - lo0 holds fe80::1 too; a network no wider than
   core/home_net.trusted allows), a link-local IPv6 one only on an own
   interface (by its index), or one of Nerd's other networks
   (core/home_net.configured, while Nerd is on) - never any other private
@@ -430,9 +430,10 @@ def home_address(ip: Address) -> bool:
 def own_home(found: Iterable[home_net.OwnAddress], bind: str = "") -> list[home_net.OwnAddress]:
     """This computer's own home addresses (``home_address``) - never one of
     a container's or virtual machine's bridge or a tunnel
-    (core/home_net.is_virtual), nor of a loopback interface (one that holds
-    a loopback address: macOS's lo0 holds fe80::1 too) -, only *bind* when
-    the API listens on one address alone."""
+    (core/home_net.is_virtual), nor on macOS one of its loopback interface
+    (one that holds a loopback address: lo0 holds fe80::1 too; on Linux an
+    interface with a loopback alias beside a home address keeps it, as it
+    did) -, only *bind* when the API listens on one address alone."""
     want: Address | None = None
     if bind and bind not in ("0.0.0.0", "::"):
         try:
@@ -440,7 +441,8 @@ def own_home(found: Iterable[home_net.OwnAddress], bind: str = "") -> list[home_
         except ValueError:
             return []
     found = list(found)
-    loopback = {a.name for a in found if a.name and a.address.ip.is_loopback}
+    loopback = {a.name for a in found if a.name and a.address.ip.is_loopback} \
+        if sys.platform == "darwin" else set()
     return [a for a in found if home_address(a.address.ip) and not home_net.is_virtual(a.name)
             and a.name not in loopback and (want is None or a.address.ip == want)]
 
