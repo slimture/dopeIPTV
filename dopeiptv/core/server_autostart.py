@@ -3,8 +3,9 @@ Remote and automation's server card asks, ui/nerd_autostart.py; in the
 Flatpak services/background_portal.py asks the desktop instead).
 
 **What starts** (``command``): this very copy of the app as a plain server
-- core/standby.server_argv with *standby* False: the AppImage's own file,
-the frozen program, the checkout's ``dopeiptv.py`` under the same Python
+- core/standby.server_argv with *standby* False: the AppImage's own file
+(only when this process runs from it: an APPIMAGE inherited from an
+AppImage's terminal names another program), the frozen program, the checkout's ``dopeiptv.py`` under the same Python
 (``pythonw.exe`` on Windows where it is there), or an installed
 ``dopeiptv`` command - and ``--server``. An argument list, never a shell;
 no environment and nothing secret in the entry: the server reads its
@@ -20,11 +21,14 @@ settings as it always does.
   refusal - a settings file not private, its port in use
   (``RestartPreventExitStatus=2``) - and at most every 30 s. It starts
   when the user logs in, or when the computer starts where the user
-  lingers (``loginctl enable-linger``: ``lingers``). systemd reads the
+  lingers (``loginctl enable-linger``: ``lingers``). On while the unit is
+  enabled (``systemctl --user is-enabled``) and its program is there. A
+  re-enable that fails puts the unit back as it was. systemd reads the
   program's path with ``%`` doubled and nothing else changed - it keeps
   ``$$`` there and refuses a quote mark (``"``, ``'``) and ``\\`` in it,
-  however they are escaped -, so a path with one, or a control character,
-  is refused (``BadPath``) rather than mangled. Not offered without systemd: no XDG autostart file instead - it
+  however they are escaped -, so a path with one, or any character that is
+  not printable (a control character, U+2028, a lone surrogate from a name
+  that is not UTF-8), is refused (``BadPath``) rather than mangled. Not offered without systemd: no XDG autostart file instead - it
   would start only with a desktop session, and nothing would restart it.
 * macOS (``LAUNCHD``): a LaunchAgent,
   ``~/Library/LaunchAgents/io.github.slimture.dopeIPTV.server.plist``
@@ -35,7 +39,10 @@ settings as it always does.
   (HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run), the value
   ``dopeIPTV server``, quoted as Windows reads a command line
   (``run_value``) - the program always in quotes; a path with ``"`` or
-  ``%`` refused. At sign-in; nothing restarts it.
+  ``%`` refused - and a program whose value it would not know again as
+  its own (python3.exe, a renamed program, a .cmd: ``NO_PROGRAM``) not
+  offered, for it could never be changed or removed. At sign-in; nothing
+  restarts it.
 * The Flatpak (``PORTAL``): none of these - the desktop's Background
   portal (services/background_portal.py), at login.
 
@@ -45,22 +52,31 @@ mark line in [Unit], a plist with our mark key, a Run value that starts
 dopeIPTV with ``--server`` alone. An entry of our name that is not ours -
 another's, one that cannot be read, a link - is refused and said
 (``NOT_OURS``), never replaced nor removed; on Windows the value is read
-first and changed or deleted only when it is ours.
+first and changed or deleted only when it is ours. A unit is read line by
+line as systemd reads it: one with a carriage return, a NUL, another
+separator or a line joined to the next is not ours.
 
-**What it trusts** (``untrusted``): every file the entry names - and a
-checkout's package beside its dopeiptv.py - neither group- nor
-other-writable, nor in a folder another account may change, as the path is
-written and as it resolves (core/selfupdate.shared_folder on every folder
-up to the root, the check core/desktop_entry._private_folder makes; root,
-who may change anything, not counted among a group's others). The
-folder the entry goes in likewise. Windows' access lists are not looked at.
+**What it trusts** (``untrusted``): every file the entry names neither
+group- nor other-writable, nor in a folder another account may change, as
+the path is written and as it resolves (core/selfupdate.shared_folder on
+every folder up to the root, the check core/desktop_entry._private_folder
+makes; root, who may change anything, not counted among a group's others);
+a checkout's whole package beside its dopeiptv.py walked - every folder and
+code file, a link inside it refused (``_tree_shared``). Not judged: the
+Python a checkout or a console script runs under beyond its own file, and
+the site-packages it imports from - a virtual environment's too. The
+folder the entry goes in likewise - a link to it (stow, chezmoi) judged
+where it leads. Windows' access lists are not looked at.
 
 **Off** (``disable``) removes the entry; a server it started keeps running
 until it stops or the computer restarts (``systemctl --user disable``, never
 ``--now``).
 
 **An update** (``keep_up``, core/selfupdate.install): an AppImage put in
-place under a new name moves our unit onto the new file.
+place under a new name moves our unit onto the new file - only a unit that
+starts exactly the file it replaced.
+
+**Reset all** turns it off (ui/nerd_autostart.reset_off).
 """
 from __future__ import annotations
 
@@ -113,6 +129,12 @@ ENTRY_MAX = 64 * 1024
 RUN_MAX = 4096
 #: How long systemctl may take.
 RUN_S = 30.0
+#: How long a reload may take while an update puts the new file in place.
+RELOAD_S = 5.0
+#: What a checkout's package may hold before it is judged too large to walk.
+WALK_MAX = 20_000
+#: The files of a checkout's package that run as code.
+_CODE = (".py", ".pyc", ".pyd", ".so")
 #: systemd's own: the server's refusals end with this, and are not restarted.
 REFUSED_EXIT = 2
 RESTART_S = 30
@@ -121,13 +143,19 @@ RESTART_S = 30
 @dataclass(frozen=True)
 class Look:
     """How it stands here: the way (``way``, "" none), whether our entry
-    is there (``on``), why it cannot be changed (``why``, "" when it can)
-    and the path that is about (``path``), when it starts (``when``)."""
+    starts the server (``on``: there, its program a file and, on Linux,
+    the unit enabled), why it cannot be changed (``why``, "" when it can)
+    and the path that is about (``path``), when it starts (``when``).
+    ``other``: the program our entry starts, when it is not this copy -
+    another copy, or one gone; ``idle``: our entry is there and starts
+    nothing (turned off in the system, or its program gone)."""
     way: str
     on: bool = False
     why: str = ""
     path: str = ""
     when: str = AT_LOGIN
+    other: str = ""
+    idle: bool = False
 
 
 @dataclass(frozen=True)
@@ -332,9 +360,12 @@ def _chain_shared(path: Path) -> Path | None:
 def untrusted(argv: list[str], platform: str | None = None) -> str:
     """The first file the entry would name, or folder above one, that
     another account on this computer could change - "" when there is none.
-    Every file named (the program; a checkout's dopeiptv.py and its package
-    folder beside it), as written and as it resolves. Not looked at on
-    Windows (access lists)."""
+    Every file named (the program; a checkout's dopeiptv.py), as written and
+    as it resolves, and a checkout's whole package beside it - its folders
+    and code files (``_tree_shared``). Not judged: the Python a checkout or
+    a console script runs under, beyond its own file, and the
+    site-packages it imports from (a virtual environment's too). Not looked
+    at on Windows (access lists)."""
     platform = platform or sys.platform
     if platform == "win32" or os.name != "posix":
         return ""
@@ -355,9 +386,53 @@ def untrusted(argv: list[str], platform: str | None = None) -> str:
                 return str(above)
         if real.name == "dopeiptv.py":
             pkg = real.parent / "dopeiptv"
-            if pkg.is_dir() and _shared_folder(pkg):
-                return str(pkg)
+            bad = _tree_shared(pkg) if pkg.is_dir() else ""
+            if bad:
+                return bad
     return ""
+
+
+def _tree_shared(top: Path) -> str:
+    """The first folder or code file in a checkout's package (*top*)
+    another account could change - its own, or writable by others, or by a
+    group another account is in -, a link inside it, a folder that cannot
+    be read, or *top* itself when it holds more than WALK_MAX entries; ""
+    when there is none."""
+    me = _uid()
+    groups: dict[int, bool] = {}
+
+    def shared(st: os.stat_result) -> bool:
+        if st.st_uid not in (me, 0) or st.st_mode & 0o002:
+            return True
+        if not st.st_mode & 0o020:
+            return False
+        if st.st_gid not in groups:
+            groups[st.st_gid] = _group_others(st.st_gid)
+        return groups[st.st_gid]
+
+    unread: list[str] = []
+    seen = 0
+    for folder, dirs, files in os.walk(top, followlinks=False,
+                                       onerror=lambda e: unread.append(str(e.filename))):
+        if unread:
+            return unread[0]
+        try:
+            if shared(os.lstat(folder)):
+                return folder
+        except OSError:
+            return folder
+        for name in dirs + [f for f in files if f.endswith(_CODE)]:
+            seen += 1
+            if seen > WALK_MAX:
+                return str(top)
+            path = os.path.join(folder, name)
+            try:
+                st = os.lstat(path)
+            except OSError:
+                return path
+            if stat.S_ISLNK(st.st_mode) or (name in files and shared(st)):
+                return path
+    return unread[0] if unread else ""
 
 
 def trusted(argv: list[str], platform: str | None = None) -> bool:
@@ -367,18 +442,22 @@ def trusted(argv: list[str], platform: str | None = None) -> bool:
 # -- the entries -----------------------------------------------------------------------------
 
 def _clean(path: str) -> bool:
-    return not any(ord(c) < 32 or ord(c) == 127 for c in path)
+    """Printable text alone: no control character, no line or paragraph
+    separator (U+2028, U+0085), no other invisible one, and no lone
+    surrogate - a path that was not UTF-8 (``surrogateescape``)."""
+    return path.isprintable()
 
 
 def systemd_program(path: str) -> str:
     """The program's path as ExecStart takes it: ``%`` doubled, quoted when
-    it has a space or a semicolon - BadPath for ``"``, ``'``, ``\\``, a
-    control character (systemd refuses an executable's name with any of
-    them, escaped or not), or a path that is not absolute."""
+    it has a space or a semicolon - BadPath for ``"``, ``'``, ``\\`` (systemd
+    refuses an executable's name with any of them, escaped or not), a
+    character that is not printable (``_clean``), or a path that is not
+    absolute."""
     if not path.startswith("/") or any(c in path for c in "\"'\\") or not _clean(path):
         raise BadPath(path)
     out = path.replace("%", "%%")
-    return f'"{out}"' if any(c in out for c in " \t;") else out
+    return f'"{out}"' if any(c in out for c in " ;") else out
 
 
 def systemd_arg(arg: str) -> str:
@@ -456,9 +535,17 @@ def read_unit(data: bytes) -> Entry:
         text = bytes(data).decode("utf-8")
     except UnicodeDecodeError:
         return Entry(NOT_OURS)
+    # Lines as systemd reads them: ours holds printable text and "\n"
+    # alone, so a carriage return, a NUL or another separator - which
+    # Python's splitlines and systemd would read differently - is not ours,
+    # nor is a line systemd joins to the next (a backslash at its end).
+    if not text.replace("\n", "").isprintable():
+        return Entry(NOT_OURS)
     group, ours, start = "", False, None
-    for raw in text.splitlines():
+    for raw in text.split("\n"):
         line = raw.strip()
+        if line.endswith("\\"):
+            return Entry(NOT_OURS)
         if line.startswith("[") and line.endswith("]"):
             group = line
             continue
@@ -610,21 +697,22 @@ def render(w: str, argv: list[str]) -> str | bytes:
 
 # -- reading and writing ---------------------------------------------------------------------
 
-def _read_file(path: Path, reader: Callable[[bytes], Entry]) -> Entry:
-    """Our file read without following a link: ABSENT, OURS or NOT_OURS -
-    a link, anything but a plain file, one that cannot be read or is too
-    large is not ours."""
+def _read_bytes(path: Path) -> tuple[str, bytes]:
+    """A file of our name read without following a link: (ABSENT, b""),
+    (NOT_OURS, b"") for a link, anything but a plain file, one that cannot
+    be read or is too large - else (OURS, its bytes), for the reader to
+    judge."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(path, flags)
     except FileNotFoundError:
-        return Entry(ABSENT, path=str(path))
+        return ABSENT, b""
     except OSError:
-        return Entry(NOT_OURS, path=str(path))
+        return NOT_OURS, b""
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_size > ENTRY_MAX:
-            return Entry(NOT_OURS, path=str(path))
+            return NOT_OURS, b""
         chunks, got = [], 0
         while got <= ENTRY_MAX:
             chunk = os.read(fd, 1 << 16)
@@ -633,24 +721,44 @@ def _read_file(path: Path, reader: Callable[[bytes], Entry]) -> Entry:
             chunks.append(chunk)
             got += len(chunk)
     except OSError:
-        return Entry(NOT_OURS, path=str(path))
+        return NOT_OURS, b""
     finally:
         os.close(fd)
-    found = reader(b"".join(chunks))
+    return OURS, b"".join(chunks)
+
+
+def _read_file(path: Path, reader: Callable[[bytes], Entry]) -> Entry:
+    """Our file read without following a link: ABSENT, OURS or NOT_OURS -
+    a link, anything but a plain file, one that cannot be read or is too
+    large is not ours."""
+    state, data = _read_bytes(path)
+    if state != OURS:
+        return Entry(state, path=str(path))
+    found = reader(data)
     return Entry(found.state, found.argv, str(path))
 
 
 def _folder_ok(folder: Path) -> Path | None:
     """The entry's folder made (as systemd and launchd make theirs) and no
     folder another account may change on the way to it: the one that is,
-    or None when all is well."""
+    or None when all is well. A folder that is a link - a dotfiles
+    manager's (stow, chezmoi) - is judged where it leads, and the folders on
+    the way to the link as well."""
     folder.mkdir(mode=0o755, parents=True, exist_ok=True)
-    st = os.lstat(folder)
+    try:
+        real = folder.resolve(strict=True)
+        st = os.stat(real)
+    except (OSError, RuntimeError):
+        return folder
     if not stat.S_ISDIR(st.st_mode) or (os.name == "posix" and st.st_uid not in (_uid(), 0)):
-        return folder
-    if _shared_folder(folder):
-        return folder
-    return _chain_shared(folder.resolve())
+        return real
+    if _shared_folder(real):
+        return real
+    for p in (folder, real):
+        above = _chain_shared(p)
+        if above is not None:
+            return above
+    return None
 
 
 def _write_file(path: Path, data: bytes) -> None:
@@ -673,14 +781,15 @@ def _write_file(path: Path, data: bytes) -> None:
                 pass
 
 
-def _run(argv: list[str], runner: Runner = subprocess.run) -> tuple[int, str]:
+def _run(argv: list[str], runner: Runner = subprocess.run,
+         timeout: float = RUN_S) -> tuple[int, str]:
     """(exit code, its words - at most 600 characters, one line) - (-1, why)
     when it could not run."""
     from .player_exec import NO_WINDOW
     from .xdg import system_env
     try:
         res = runner(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                     stderr=subprocess.PIPE, timeout=RUN_S, check=False,
+                     stderr=subprocess.PIPE, timeout=timeout, check=False,
                      env=system_env(), creationflags=NO_WINDOW)
     except (OSError, subprocess.SubprocessError) as e:
         return -1, f"{type(e).__name__}: {e}"
@@ -689,11 +798,26 @@ def _run(argv: list[str], runner: Runner = subprocess.run) -> tuple[int, str]:
     return int(res.returncode), "".join(c for c in words if c.isprintable())[:600]
 
 
-def _systemctl(*args: str, runner: Runner = subprocess.run) -> tuple[int, str]:
+def _systemctl(*args: str, runner: Runner = subprocess.run,
+               timeout: float = RUN_S) -> tuple[int, str]:
     ctl = shutil.which("systemctl")
     if ctl is None:
         return -1, "systemctl is not there"
-    return _run([ctl, "--user", *args], runner)
+    return _run([ctl, "--user", *args], runner, timeout)
+
+
+def _enabled(runner: Runner = subprocess.run) -> bool:
+    """Whether our unit is enabled (``systemctl --user is-enabled``) - not
+    known: no."""
+    rc, words = _systemctl("is-enabled", UNIT, runner=runner)
+    return rc == 0 and words.split()[-1:] == ["enabled"]
+
+
+def _is_file(path: str) -> bool:
+    try:
+        return os.path.isfile(path)
+    except (OSError, ValueError):
+        return False
 
 
 def _winreg() -> Any:
@@ -762,9 +886,13 @@ def _offer(w: str, argv: list[str] | None, platform: str) -> tuple[str, str]:
     if w == LAUNCHD and translocated(argv):
         return TRANSLOCATED, argv[0]
     try:
-        render(w, argv)
+        written = render(w, argv)
     except BadPath as e:
         return BAD_PATH, e.path
+    if w == RUN_KEY and read_run_value(written).state != OURS:
+        # A value it would not know again as its own - python3.exe, a
+        # renamed program, a .cmd - could never be changed or turned off.
+        return NO_PROGRAM, argv[0]
     bad = untrusted(argv, platform)
     if bad:
         return NOT_TRUSTED, bad
@@ -773,10 +901,12 @@ def _offer(w: str, argv: list[str] | None, platform: str) -> tuple[str, str]:
 
 def look(platform: str | None = None, env: Mapping[str, str] | None = None,
          systemd: bool | None = None, registry: Registry | None = None,
-         argv: list[str] | None = None) -> Look:
-    """(off the window's thread: it reads the disk and the accounts) How it
-    stands here. The portal's is not known here - what it last said is in
-    the settings (KEY)."""
+         argv: list[str] | None = None, runner: Runner = subprocess.run) -> Look:
+    """(off the window's thread: it reads the disk and the accounts, and
+    asks systemctl) How it stands here. On only while our entry starts the
+    server: its program a file and, on Linux, the unit enabled. The
+    portal's is not known here - what it last said is in the settings
+    (KEY)."""
     platform = platform or sys.platform
     w = way(platform, env, systemd)
     if w == PORTAL:
@@ -787,8 +917,13 @@ def look(platform: str | None = None, env: Mapping[str, str] | None = None,
     when = AT_BOOT if w == SYSTEMD and lingers() else AT_LOGIN
     if found.state == NOT_OURS:
         return Look(w, False, NOT_OURS, found.path, when)
-    why, path = _offer(w, argv if argv is not None else command(env, platform=platform), platform)
-    return Look(w, found.state == OURS, why, path, when)
+    mine = argv if argv is not None else command(env, platform=platform)
+    why, path = _offer(w, mine, platform)
+    if found.state != OURS:
+        return Look(w, False, why, path, when)
+    starts = bool(found.argv) and _is_file(found.argv[0]) and (w != SYSTEMD or _enabled(runner))
+    other = "" if starts and found.argv == mine else (found.argv[0] if found.argv else found.path)
+    return Look(w, starts, why, path, when, other=other, idle=not starts)
 
 
 def enable(platform: str | None = None, env: Mapping[str, str] | None = None,
@@ -821,8 +956,10 @@ def enable(platform: str | None = None, env: Mapping[str, str] | None = None,
         shared = _folder_ok(path_.parent)
         if shared is not None:
             return Done(False, NOT_TRUSTED, str(shared))
-        if entry(w, env).state == NOT_OURS:        # put there meanwhile
-            return Done(False, NOT_OURS, str(path_))
+        state, previous = _read_bytes(path_)        # ours as it was, to put back
+        reader = read_unit if w == SYSTEMD else read_plist
+        if state == NOT_OURS or (state == OURS and reader(previous).state != OURS):
+            return Done(False, NOT_OURS, str(path_))   # put there meanwhile
         data = render(w, argv)
         _write_file(path_, data.encode("utf-8") if isinstance(data, str) else data)
     except OSError as e:
@@ -832,10 +969,13 @@ def enable(platform: str | None = None, env: Mapping[str, str] | None = None,
         if rc == 0:
             rc, words = _systemctl("enable", UNIT, runner=runner)
         if rc != 0:
-            # Not left half there: the file goes again, so the switch says
-            # what is so.
+            # Not left half there: a unit that was not there goes again, one
+            # that was is put back as it was - so the switch says what is so.
             try:
-                path_.unlink()
+                if state == ABSENT:
+                    path_.unlink()
+                else:
+                    _write_file(path_, previous)
             except OSError:
                 pass
             _systemctl("daemon-reload", runner=runner)
@@ -891,9 +1031,10 @@ def disable(platform: str | None = None, env: Mapping[str, str] | None = None,
 def keep_up(new: Path, old: Path | None = None, env: Mapping[str, str] | None = None,
             systemd: bool | None = None, runner: Runner = subprocess.run) -> bool:
     """An AppImage update put *new* where *old* was: our unit, when it
-    starts *old* (or a file that is gone), moved onto *new* - only a unit
-    of ours, only onto a file it would start in the first place. True when
-    it moved. Never raises."""
+    starts exactly *old*, moved onto *new* - only a unit of ours, never one
+    whose program is merely missing now (a drive not mounted), only onto a
+    file it would start in the first place; the reload given RELOAD_S. True
+    when it moved. Never raises."""
     try:
         if way(None, env, systemd) != SYSTEMD:
             return False
@@ -903,8 +1044,8 @@ def keep_up(new: Path, old: Path | None = None, env: Mapping[str, str] | None = 
         was = found.argv[0]
         if str(new) == was:
             return False
-        if not ((old is not None and was == str(old)) or not os.path.exists(was)):
-            return False        # another file the person chose stays
+        if old is None or was != str(old):
+            return False        # another file - or one on a drive not there now - stays
         argv = [str(new), *found.argv[1:]]
         why, _path = _offer(SYSTEMD, argv, "linux")
         if why:
@@ -914,7 +1055,7 @@ def keep_up(new: Path, old: Path | None = None, env: Mapping[str, str] | None = 
         if _folder_ok(path_.parent) is not None:
             return False
         _write_file(path_, unit_text(argv).encode("utf-8"))
-        _systemctl("daemon-reload", runner=runner)
+        _systemctl("daemon-reload", runner=runner, timeout=RELOAD_S)
         log.info("autostart: the unit now starts %s", new)
         return True
     except Exception as e:      # noqa: BLE001 - an update never fails for this

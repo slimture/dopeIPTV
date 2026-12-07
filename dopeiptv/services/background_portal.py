@@ -15,6 +15,9 @@ older portal hands back when that is another (``_handle_of``). It is
 received on the application's thread and handed to the waiting worker; the
 wait ends with it, after ``WAIT_S``, or as the application quits
 (``QCoreApplication.aboutToQuit``) - a request never holds the app's exit.
+A subscription the bus refuses ends the request at once (FAILED): an
+answer that could not be heard is never waited for. The listener is kept
+(``_KEPT``) until its deleteLater has run on the application's thread.
 
 What it says (``read_response``, read as from outside): ``ALLOWED`` (with
 whether it starts at login now), ``REFUSED`` (the desktop or the person
@@ -127,6 +130,23 @@ def options(autostart: bool, token: str, reason: str) -> dict[str, Any]:
 
 
 _LISTENER: Any = None
+#: Each request's listener, kept until its deleteLater has run on the
+#: application's thread (its ``destroyed``): the worker that made it never
+#: holds the last reference, so Python never deletes it from there.
+_KEPT: dict[int, Any] = {}
+_KEPT_LOCK = threading.Lock()
+
+
+def _keep(listener: Any) -> None:
+    from PyQt6.QtCore import Qt
+    key = id(listener)
+    with _KEPT_LOCK:
+        _KEPT[key] = listener
+
+    def gone(*_: Any) -> None:
+        with _KEPT_LOCK:
+            _KEPT.pop(key, None)
+    listener.destroyed.connect(gone, Qt.ConnectionType.DirectConnection)
 
 
 def _listener_class() -> Any:
@@ -158,9 +178,11 @@ def _listener_class() -> Any:
     return _LISTENER
 
 
-def request(autostart: bool, reason: str = "", wait_s: float = WAIT_S) -> Answer:
+def request(autostart: bool, reason: str = "", wait_s: float = WAIT_S, _bus: Any = None) -> Answer:
     """(on a worker thread) Ask the desktop to start ``dopeiptv --server``
-    at login (*autostart*) or no longer; its answer."""
+    at login (*autostart*) or no longer; its answer. FAILED at once when the
+    answer could not be listened for (a subscription the bus refused).
+    *_bus* stands in for the session bus in the tests."""
     try:
         from PyQt6.QtCore import QCoreApplication
         from PyQt6.QtDBus import QDBus, QDBusConnection, QDBusMessage
@@ -173,18 +195,22 @@ def request(autostart: bool, reason: str = "", wait_s: float = WAIT_S) -> Answer
     if QThread.currentThread() is app.thread():
         # Its answer comes on this very thread, which would be waiting.
         return Answer(FAILED, detail="asked on the application's thread")
-    bus = QDBusConnection.sessionBus()
+    bus = QDBusConnection.sessionBus() if _bus is None else _bus
     if not bus.isConnected():
         return Answer(NO_PORTAL, detail="no session bus")
     listener = _listener_class()()
     # Its slots run on the application's thread, which spins while this
     # one waits: the answer and the quit reach it there.
     listener.moveToThread(app.thread())
+    _keep(listener)
     token = "dopeiptv_" + secrets.token_hex(8)
     paths = [handle_path(bus.baseService(), token)]
     app.aboutToQuit.connect(listener.quitting)
     try:
-        bus.connect(SERVICE, paths[0], REQUEST, "Response", listener.response)
+        if not bus.connect(SERVICE, paths[0], REQUEST, "Response", listener.response):
+            # Its answer would never be heard: nothing asked.
+            log.info("autostart: the background portal's answer could not be listened for")
+            return Answer(FAILED, detail="no subscription")
         msg = QDBusMessage.createMethodCall(SERVICE, PATH, INTERFACE, "RequestBackground")
         msg.setArguments(["", options(autostart, token, reason)])
         reply = bus.call(msg, QDBus.CallMode.Block, CALL_MS)
@@ -197,7 +223,9 @@ def request(autostart: bool, reason: str = "", wait_s: float = WAIT_S) -> Answer
         if handle and handle not in paths:
             # An older portal's own path: its answer comes there.
             paths.append(handle)
-            bus.connect(SERVICE, handle, REQUEST, "Response", listener.response)
+            if not bus.connect(SERVICE, handle, REQUEST, "Response", listener.response):
+                log.info("autostart: an older background portal's answer could not be listened for")
+                return Answer(FAILED, detail="no subscription")
         if not listener.answered.wait(wait_s):
             return Answer(FAILED, detail="no answer")
         if listener.quit and listener.args is None:

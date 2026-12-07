@@ -65,6 +65,94 @@ def test_on_the_window_s_thread_it_asks_nothing():
     assert got.outcome in (bp.FAILED, bp.NO_PORTAL)
 
 
+class _Bus:
+    """A session bus that says what it was asked: its subscriptions refused
+    where *refuse* says, its call answered with an error."""
+
+    def __init__(self, refuse: int | None = None) -> None:
+        self.refuse = refuse
+        self.connects = 0
+        self.called = False
+
+    def isConnected(self) -> bool:   # noqa: N802 - Qt's name
+        return True
+
+    def baseService(self) -> str:   # noqa: N802
+        return ":1.42"
+
+    def connect(self, *args) -> bool:
+        self.connects += 1
+        return self.refuse is None or self.connects < self.refuse
+
+    def disconnect(self, *args) -> bool:
+        return True
+
+    def call(self, msg, mode, timeout):
+        self.called = True
+        from PyQt6.QtDBus import QDBusMessage
+        return QDBusMessage.createErrorReply(msg, "org.freedesktop.DBus.Error.ServiceUnknown", "none")
+
+
+def _on_a_worker(fn):
+    import threading
+    out: dict = {}
+    t = threading.Thread(target=lambda: out.setdefault("a", fn()))
+    t.start()
+    from PyQt6.QtWidgets import QApplication
+    while t.is_alive():
+        QApplication.processEvents()
+        t.join(0.01)
+    return out["a"]
+
+
+def test_a_subscription_the_bus_refuses_asks_nothing():
+    """An answer that could not be heard is never waited for: FAILED at
+    once, the desktop never asked."""
+    pytest.importorskip("PyQt6.QtDBus")
+    from PyQt6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    bus = _Bus(refuse=1)
+    got = _on_a_worker(lambda: bp.request(True, wait_s=30, _bus=bus))
+    assert got == bp.Answer(bp.FAILED, detail="no subscription")
+    assert not bus.called and app is not None
+    # An older portal's own path the bus will not listen at: the same.
+    bus = _Bus(refuse=2)
+    bus.call = lambda msg, mode, timeout: msg.createReply(
+        ["/org/freedesktop/portal/desktop/request/older/1"])
+    assert _on_a_worker(lambda: bp.request(True, wait_s=30, _bus=bus)) == \
+        bp.Answer(bp.FAILED, detail="no subscription")
+
+
+def test_the_listener_is_kept_until_its_delete_later_runs_on_the_application_s_thread():
+    """The worker never holds the last reference: Python never deletes the
+    listener from there; it goes on the application's thread."""
+    pytest.importorskip("PyQt6.QtDBus")
+    import gc
+    import threading
+
+    from PyQt6.QtCore import QCoreApplication, QEvent
+    from PyQt6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+    before = set(bp._KEPT)
+    got = _on_a_worker(lambda: bp.request(True, wait_s=30, _bus=_Bus()))
+    assert got.outcome == bp.NO_PORTAL
+    gc.collect()
+    new = set(bp._KEPT) - before
+    assert len(new) == 1, "kept past the worker's end"
+    from PyQt6 import sip
+    listener = bp._KEPT[next(iter(new))]
+    assert not sip.isdeleted(listener)
+    where: list = []
+    from PyQt6.QtCore import Qt
+    listener.destroyed.connect(lambda *_: where.append(threading.current_thread()),
+                               Qt.ConnectionType.DirectConnection)
+    del listener
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+    assert not (set(bp._KEPT) & new)
+    assert where == [threading.main_thread()] and app is not None
+
+
 _CHILD = r"""
 import json, os, shutil, subprocess, sys, threading, time
 from PyQt6.QtCore import QCoreApplication, QTimer

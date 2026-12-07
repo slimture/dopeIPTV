@@ -2,7 +2,9 @@
 records what is scheduled in its place (ui/mw_standby.py asks, this starts).
 
 **What starts** (``server_argv``): this very copy of the app, as it runs -
-the AppImage's own file, the frozen program, or the checkout's
+the AppImage's own file (``own_appimage``: only when this process runs from
+it - an APPIMAGE a program inherited from an AppImage's terminal names
+another program), the frozen program, or the checkout's
 ``dopeiptv.py`` under the same Python - with ``--server --standby`` (with
 *standby* False ``--server`` alone: what core/server_autostart.py starts
 with the computer). An argument list, never a shell, and nothing from
@@ -50,6 +52,24 @@ def available(env: Mapping[str, str] | None = None) -> bool:
     return not env.get("FLATPAK_ID")
 
 
+def own_appimage(env: Mapping[str, str], frozen: bool, executable: str) -> str:
+    """The AppImage this very process runs from - "" for none. The AppImage
+    runtime hands APPIMAGE and APPDIR on to every program started under it
+    (a terminal, an IDE), so they say only that some AppImage ran: they are
+    this copy's alone when it is frozen and its program is inside that
+    APPDIR, the AppImage's own mount."""
+    appimage, appdir = env.get("APPIMAGE") or "", env.get("APPDIR") or ""
+    if not (frozen and appimage.startswith("/") and appdir.startswith("/") and executable):
+        return ""
+    try:
+        exe = os.path.realpath(executable)
+        mount = os.path.realpath(appdir)
+        inside = mount != "/" and os.path.commonpath([exe, mount]) == mount
+    except (OSError, ValueError):
+        return ""
+    return appimage if inside else ""
+
+
 def server_argv(env: Mapping[str, str] | None = None, frozen: bool | None = None,
                 executable: str | None = None, root: str | None = None,
                 standby: bool = True) -> list[str]:
@@ -60,8 +80,8 @@ def server_argv(env: Mapping[str, str] | None = None, frozen: bool | None = None
     frozen = getattr(sys, "frozen", False) if frozen is None else frozen
     executable = executable or sys.executable
     tail = ["--server", FLAG] if standby else ["--server"]
-    appimage = env.get("APPIMAGE")
-    if appimage and appimage.startswith("/"):          # the runtime's own path
+    appimage = own_appimage(env, frozen, executable)
+    if appimage:
         return [appimage, *tail]
     if frozen:
         return [executable, *tail]

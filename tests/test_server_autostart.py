@@ -50,7 +50,9 @@ def program(tmp_path):
 @pytest.fixture
 def systemctl(tmp_path, monkeypatch):
     """A stand-in systemctl on PATH: each call's arguments written down,
-    a failure where FAKE_SYSTEMCTL_FAIL names the verb."""
+    a failure where FAKE_SYSTEMCTL_FAIL names the verb, the unit enabled
+    from an enable to a disable (is-enabled says so). Its calls, the
+    is-enabled looks left out unless *every*."""
     bin_ = tmp_path / "bin"
     bin_.mkdir()
     log = tmp_path / "systemctl.log"
@@ -59,12 +61,23 @@ def systemctl(tmp_path, monkeypatch):
                       'printf "%s\\n" "$*" >> "$FAKE_SYSTEMCTL_LOG"\n'
                       'if [ "$2" = "${FAKE_SYSTEMCTL_FAIL:-}" ]; then\n'
                       '  echo "Failed to $2 unit: Access denied" >&2; exit 1\n'
-                      'fi\n')
+                      'fi\n'
+                      'case "$2" in\n'
+                      '  enable) touch "$FAKE_SYSTEMCTL_STATE" ;;\n'
+                      '  disable) rm -f "$FAKE_SYSTEMCTL_STATE" ;;\n'
+                      '  is-enabled) if [ -e "$FAKE_SYSTEMCTL_STATE" ]; then echo enabled;'
+                      ' else echo disabled; exit 1; fi ;;\n'
+                      'esac\n')
     script.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_}{os.pathsep}{os.environ.get('PATH', '')}")
     monkeypatch.setenv("FAKE_SYSTEMCTL_LOG", str(log))
+    monkeypatch.setenv("FAKE_SYSTEMCTL_STATE", str(tmp_path / "systemctl.enabled"))
     monkeypatch.delenv("FAKE_SYSTEMCTL_FAIL", raising=False)
-    return lambda: log.read_text().splitlines() if log.exists() else []
+
+    def calls(every: bool = False) -> list[str]:
+        lines = log.read_text().splitlines() if log.exists() else []
+        return [ln for ln in lines if every or "is-enabled" not in ln]
+    return calls
 
 
 class FakeRun:
@@ -97,7 +110,9 @@ class FakeRun:
 
 def test_what_starts_is_this_copy_as_a_plain_server(tmp_path, monkeypatch):
     app = "/home/me/Apps/dopeIPTV-1.7.0-x86_64.AppImage"
-    assert sa.command({"APPIMAGE": app}, frozen=False) == [app, "--server"]
+    mounted = {"APPIMAGE": app, "APPDIR": "/tmp/.mount_dopeIPabc"}
+    assert sa.command(mounted, frozen=True, executable="/tmp/.mount_dopeIPabc/usr/bin/dopeiptv") == \
+        [app, "--server"]
     assert sa.command({}, frozen=True, executable="/opt/dopeiptv/dopeiptv") == \
         ["/opt/dopeiptv/dopeiptv", "--server"]
     co = tmp_path / "checkout"
@@ -114,13 +129,33 @@ def test_what_starts_is_this_copy_as_a_plain_server(tmp_path, monkeypatch):
     assert sa.command({}, which=lambda n: None, **kw) is None
     assert sa.command({}, which=lambda n: "dopeiptv", **kw) is None
     # Never standby's command: that one ends itself once a window runs.
-    assert standby.FLAG not in sa.command({"APPIMAGE": app}, frozen=False)
-    assert standby.server_argv({"APPIMAGE": app}) == [app, "--server", standby.FLAG]
+    assert standby.FLAG not in sa.command(mounted, frozen=True,
+                                          executable="/tmp/.mount_dopeIPabc/usr/bin/dopeiptv")
+    assert standby.server_argv(mounted, frozen=True, executable="/tmp/.mount_dopeIPabc/usr/bin/x") == \
+        [app, "--server", standby.FLAG]
     # A checkout on Windows: pythonw.exe, no console window at every sign-in.
     monkeypatch.setattr(os.path, "isfile", lambda p: True)
     got = sa.command({}, frozen=False, executable="C:\\Python312\\python.exe", root="C:\\co",
                      platform="win32")
     assert got is not None and got[0] == "C:\\Python312\\pythonw.exe" and got[-1] == "--server"
+
+
+def test_an_inherited_appimage_is_never_what_starts_with_the_computer(tmp_path):
+    """A .deb's, a pip install's or a checkout's copy started from an
+    AppImage's terminal has the runtime's APPIMAGE: its entry starts itself,
+    never that other program (core/standby.own_appimage)."""
+    inherited = {"APPIMAGE": "/opt/Other.AppImage", "APPDIR": "/tmp/.mount_OtherX"}
+    assert sa.command(inherited, frozen=True, executable="/usr/lib/dopeiptv/dopeiptv") == \
+        ["/usr/lib/dopeiptv/dopeiptv", "--server"]
+    co = tmp_path / "checkout"
+    co.mkdir()
+    (co / "dopeiptv.py").write_text("")
+    assert sa.command(inherited, frozen=False, executable="/usr/bin/python3", root=str(co)) == \
+        ["/usr/bin/python3", str(co / "dopeiptv.py"), "--server"]
+    pkg = tmp_path / "site-packages"
+    pkg.mkdir()
+    assert sa.command(inherited, frozen=False, executable="/usr/bin/python3", root=str(pkg),
+                      which=lambda n: "/usr/bin/dopeiptv") == ["/usr/bin/dopeiptv", "--server"]
 
 
 def test_the_way_on_each_system():
@@ -413,7 +448,8 @@ def test_a_copy_macos_moved_aside_is_not_offered(home):
 
 # -- the Run key -------------------------------------------------------------------------------
 
-def test_the_run_key_holds_our_command_quoted_as_windows_reads_it():
+def test_the_run_key_holds_our_command_quoted_as_windows_reads_it(monkeypatch):
+    monkeypatch.setattr(sa, "_is_file", lambda p: True)     # a Windows path, here
     reg = FakeRun()
     argv = ["C:\\Program Files\\dopeIPTV\\dopeiptv.exe", "--server"]
     assert sa.enable("win32", {}, registry=reg, argv=argv) == sa.Done(True)
@@ -493,10 +529,16 @@ def test_an_appimage_update_moves_our_unit_onto_the_new_file(home, program, syst
     assert f"--user enable {sa.UNIT}" not in systemctl()[2:], "moved, not enabled again"
     # The same file again: nothing.
     assert not sa.keep_up(new, old, {}, systemd=True)
-    # A unit that starts a file that is gone follows too.
+    # A unit that starts a file merely missing now - on a drive not mounted -
+    # stays: only exactly the file the update replaced is followed.
     gone = program.with_name("dopeIPTV-1.6.0-x86_64.AppImage")
     unit.write_text(sa.unit_text([str(gone), "--server"]))
-    assert sa.keep_up(new, old, {}, systemd=True)
+    body = unit.read_bytes()
+    assert not sa.keep_up(new, old, {}, systemd=True)
+    assert unit.read_bytes() == body
+    assert not sa.keep_up(new, None, {}, systemd=True)
+    unit.write_text(sa.unit_text(["/media/usb/dopeIPTV.AppImage", "--server"]))
+    assert not sa.keep_up(new, Path("/media/usb/other.AppImage"), {}, systemd=True)
 
 
 def test_an_update_leaves_any_other_unit_where_it_is(tmp_path, home, program, systemctl):
@@ -541,3 +583,190 @@ def test_what_the_portal_said_is_never_synced_nor_in_a_backup():
     assert not sync.syncable(sa.KEY)
     assert backup.left_out(sa.KEY)
     assert not backup.covered("main", sa.KEY)
+
+
+# -- the review's second round ------------------------------------------------------------------
+
+@pytest.mark.parametrize("prog", [
+    "C:\\Python312\\python3.exe",
+    "C:\\Python312\\python3.12.exe",
+    "C:\\dopeIPTV\\dopeiptv.cmd",
+    "C:\\dopeIPTV\\dopeIPTV-1.7.0.exe",
+])
+def test_a_run_value_it_would_not_know_again_is_never_written(prog):
+    """What it writes must read back as ours, or it could never change or
+    remove it: a program read_run_value does not know is not offered."""
+    argv = [prog, "C:\\src\\dopeiptv.py", "--server"] if "python" in prog else [prog, "--server"]
+    reg = FakeRun()
+    assert sa.enable("win32", {}, registry=reg, argv=argv) == sa.Done(False, sa.NO_PROGRAM, prog)
+    assert not reg.changed()
+    assert sa.look("win32", {}, registry=reg, argv=argv).why == sa.NO_PROGRAM
+    # The ones it knows still are.
+    for ok in (["C:\\dopeIPTV\\dopeiptv.exe", "--server"],
+               ["C:\\Python312\\pythonw.exe", "C:\\src\\dopeiptv.py", "--server"]):
+        assert sa.read_run_value(sa.run_value(ok)).state == sa.OURS
+        assert sa.enable("win32", {}, registry=FakeRun(), argv=ok).ok
+
+
+def test_a_unit_is_read_line_by_line_as_systemd_reads_it():
+    body = sa.unit_text(["/opt/dopeIPTV.AppImage", "--server"])
+    assert sa.read_unit(body.encode()).state == sa.OURS
+    # Python's splitlines would see the mark on a line of its own; systemd
+    # reads one line - not ours.
+    for sep in ("\u2028", "\u0085", "\x0b", "\x0c", "\x1c", "\r"):
+        crafted = body.replace("\n" + sa.UNIT_MARK, sep + sa.UNIT_MARK)
+        assert sa.read_unit(crafted.encode()).state == sa.NOT_OURS, repr(sep)
+    assert sa.read_unit(body.replace("\n", "\r\n").encode()).state == sa.NOT_OURS
+    assert sa.read_unit(body.replace("Description=dopeIPTV server",
+                                     "Description=x\\").encode()).state == sa.NOT_OURS
+    assert sa.read_unit((body + "\x00").encode()).state == sa.NOT_OURS
+
+
+@pytest.mark.parametrize("odd", ["\u2028", "\u0085", "\u00a0", "\u200b", "\ufeff", "\udce9"])
+def test_a_path_with_an_invisible_or_undecodable_character_is_refused(odd):
+    path = f"/home/me/Apps{odd}/dopeIPTV.AppImage"
+    with pytest.raises(sa.BadPath):
+        sa.unit_text([path, "--server"])
+    with pytest.raises(sa.BadPath):
+        sa.plist_bytes([path, "--server"])
+    with pytest.raises(sa.BadPath):
+        sa.run_value([f"C:\\Apps{odd}\\dopeiptv.exe", "--server"])
+
+
+def test_a_path_that_is_not_utf_8_is_a_bad_path_never_an_exception(tmp_path, home, systemctl):
+    folder = tmp_path / "caf\udce9"          # b"caf\xe9": a name that is not UTF-8
+    folder.mkdir(mode=0o755)
+    prog = folder / "dopeIPTV.AppImage"
+    prog.write_bytes(b"#!/bin/sh\n")
+    prog.chmod(0o755)
+    argv = [str(prog), "--server"]
+    for platform in ("linux", "darwin"):
+        assert sa.enable(platform, {}, systemd=True, argv=argv) == sa.Done(False, sa.BAD_PATH, str(prog))
+        assert sa.look(platform, {}, systemd=True, argv=argv).why == sa.BAD_PATH
+    assert not sa.unit_path({}).exists() and not sa.agent_path().exists()
+    assert systemctl() == []
+
+
+def test_on_only_while_the_unit_is_enabled_and_its_program_is_there(home, program, systemctl):
+    argv = [str(program), "--server"]
+    unit = sa.unit_path({})
+    unit.parent.mkdir(parents=True)
+    unit.write_text(sa.unit_text(argv))          # there, never enabled
+    looked = sa.look("linux", {}, systemd=True, argv=argv)
+    assert (looked.on, looked.idle, looked.other) == (False, True, str(program))
+    assert f"--user is-enabled {sa.UNIT}" in systemctl(every=True)
+    assert sa.enable("linux", {}, systemd=True, argv=argv).ok
+    assert sa.look("linux", {}, systemd=True, argv=argv) == \
+        sa.Look(sa.SYSTEMD, True, when=sa.look("linux", {}, systemd=True, argv=argv).when)
+    # Enabled, its program gone: starts nothing.
+    gone = program.with_name("gone.AppImage")
+    unit.write_text(sa.unit_text([str(gone), "--server"]))
+    looked = sa.look("linux", {}, systemd=True, argv=argv)
+    assert (looked.on, looked.idle, looked.other) == (False, True, str(gone))
+    # Enabled, another copy that is there: on, and said.
+    other = program.with_name("dopeIPTV-1.6.0-x86_64.AppImage")
+    other.write_bytes(b"#!/bin/sh\n")
+    other.chmod(0o755)
+    unit.write_text(sa.unit_text([str(other), "--server"]))
+    looked = sa.look("linux", {}, systemd=True, argv=argv)
+    assert (looked.on, looked.idle, looked.other) == (True, False, str(other))
+    # A LaunchAgent or a Run value whose program is gone starts nothing either.
+    sa.agent_path().parent.mkdir(parents=True)
+    sa.agent_path().write_bytes(sa.plist_bytes([str(gone), "--server"]))
+    assert not sa.look("darwin", {}, argv=argv).on
+
+
+def test_a_failed_re_enable_puts_the_working_unit_back(home, program, systemctl, monkeypatch):
+    argv = [str(program), "--server"]
+    assert sa.enable("linux", {}, systemd=True, argv=argv).ok
+    unit = sa.unit_path({})
+    working = unit.read_bytes()
+    other = program.with_name("dopeIPTV-1.7.1-x86_64.AppImage")
+    other.write_bytes(b"#!/bin/sh\n")
+    other.chmod(0o755)
+    monkeypatch.setenv("FAKE_SYSTEMCTL_FAIL", "enable")
+    done = sa.enable("linux", {}, systemd=True, argv=[str(other), "--server"])
+    assert not done.ok and done.why == sa.FAILED and "Access denied" in done.detail
+    assert unit.read_bytes() == working, "the unit that worked is still there, as it was"
+    assert systemctl()[-1] == "--user daemon-reload"
+
+
+def _checkout(tmp_path: Path) -> list[str]:
+    co = tmp_path / "co"
+    (co / "dopeiptv" / "core").mkdir(parents=True)
+    (co / "dopeiptv.py").write_text("")
+    (co / "dopeiptv" / "__init__.py").write_text("")
+    (co / "dopeiptv" / "core" / "x.py").write_text("")
+    for p in (co, co / "dopeiptv", co / "dopeiptv" / "core"):
+        p.chmod(0o755)
+    for p in (co / "dopeiptv.py", co / "dopeiptv" / "__init__.py", co / "dopeiptv" / "core" / "x.py"):
+        p.chmod(0o644)
+    tmp_path.chmod(0o755)
+    return ["/usr/bin/python3", str(co / "dopeiptv.py"), "--server"]
+
+
+def test_a_checkout_s_whole_package_is_judged(tmp_path, monkeypatch):
+    monkeypatch.setattr(sa, "_group_others", lambda gid: True)
+    argv = _checkout(tmp_path)
+    pkg = Path(argv[1]).parent / "dopeiptv"
+    assert sa.untrusted(argv, "linux") == ""
+    deep = pkg / "core" / "x.py"
+    deep.chmod(0o666)
+    assert sa.untrusted(argv, "linux") == str(deep)
+    deep.chmod(0o664)
+    assert sa.untrusted(argv, "linux") == str(deep), "its group has another account in it"
+    monkeypatch.setattr(sa, "_group_others", lambda gid: False)
+    assert sa.untrusted(argv, "linux") == "", "a group of this user's alone"
+    monkeypatch.setattr(sa, "_group_others", lambda gid: True)
+    deep.chmod(0o644)
+    (pkg / "core").chmod(0o777)
+    assert sa.untrusted(argv, "linux") == str(pkg / "core")
+    (pkg / "core").chmod(0o755)
+    cache = pkg / "core" / "__pycache__"
+    cache.mkdir(mode=0o755)
+    (cache / "x.cpython-313.pyc").write_bytes(b"")
+    (cache / "x.cpython-313.pyc").chmod(0o646)
+    assert sa.untrusted(argv, "linux") == str(cache / "x.cpython-313.pyc")
+    (cache / "x.cpython-313.pyc").chmod(0o644)
+    (pkg / "core" / "y.py").symlink_to("/tmp/elsewhere.py")
+    assert sa.untrusted(argv, "linux") == str(pkg / "core" / "y.py"), "a link inside is refused"
+    (pkg / "core" / "y.py").unlink()
+    assert sa.untrusted(argv, "linux") == ""
+    monkeypatch.setattr(sa, "WALK_MAX", 2)
+    assert sa.untrusted(argv, "linux") == str(pkg), "too large to walk: refused"
+
+
+def test_a_symlinked_unit_folder_is_judged_where_it_leads(tmp_path, home, program, systemctl):
+    dotfiles = tmp_path / "dotfiles" / "systemd-user"
+    dotfiles.mkdir(parents=True)
+    for p in (tmp_path / "dotfiles", dotfiles):
+        p.chmod(0o755)
+    (home / ".config" / "systemd").mkdir(parents=True)
+    (home / ".config" / "systemd" / "user").symlink_to(dotfiles)
+    argv = [str(program), "--server"]
+    assert sa.enable("linux", {}, systemd=True, argv=argv) == sa.Done(True)
+    assert (dotfiles / sa.UNIT).read_text() == sa.unit_text(argv)
+    assert sa.look("linux", {}, systemd=True, argv=argv).on
+    assert sa.disable("linux", {}, systemd=True) == sa.Done(True)
+    assert not (dotfiles / sa.UNIT).exists()
+    # Where it leads another account could change: refused, that folder named.
+    dotfiles.chmod(0o777)
+    try:
+        done = sa.enable("linux", {}, systemd=True, argv=argv)
+        assert done == sa.Done(False, sa.NOT_TRUSTED, str(dotfiles))
+    finally:
+        dotfiles.chmod(0o755)
+
+
+def test_an_update_s_reload_is_short(home, program, systemctl):
+    old, new = program, program.with_name("dopeIPTV-1.7.1-x86_64.AppImage")
+    new.write_bytes(b"#!/bin/sh\n")
+    new.chmod(0o755)
+    assert sa.enable("linux", {}, systemd=True, argv=[str(old), "--server"]).ok
+    seen: list = []
+
+    def runner(argv, **kw):
+        seen.append((argv[1:], kw.get("timeout")))
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+    assert sa.keep_up(new, old, {}, systemd=True, runner=runner)
+    assert seen == [(["--user", "daemon-reload"], sa.RELOAD_S)] and sa.RELOAD_S <= 5

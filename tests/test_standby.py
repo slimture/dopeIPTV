@@ -32,8 +32,8 @@ def app():
 # -- what starts ---------------------------------------------------------------------
 
 def test_the_server_is_this_copy_of_the_app():
-    assert standby.server_argv({"APPIMAGE": "/home/a/dopeIPTV.AppImage"}, frozen=True,
-                               executable="/tmp/.mount/x") == [
+    assert standby.server_argv({"APPIMAGE": "/home/a/dopeIPTV.AppImage", "APPDIR": "/tmp/.mount"},
+                               frozen=True, executable="/tmp/.mount/usr/bin/dopeiptv") == [
         "/home/a/dopeIPTV.AppImage", "--server", "--standby"]
     assert standby.server_argv({}, frozen=True, executable="C:\\dopeIPTV\\dopeiptv.exe") == [
         "C:\\dopeIPTV\\dopeiptv.exe", "--server", "--standby"]
@@ -42,6 +42,25 @@ def test_the_server_is_this_copy_of_the_app():
     assert argv[2:] == ["--server", "--standby"]
     # A relative APPIMAGE is none of the runtime's.
     assert standby.server_argv({"APPIMAGE": "x.AppImage"}, frozen=True, executable="/e")[0] == "/e"
+
+
+def test_an_appimage_s_variables_inherited_name_no_server():
+    """The AppImage runtime hands APPIMAGE and APPDIR to every program
+    started under it: a .deb's, a checkout's or another frozen copy started
+    from an AppImage's terminal starts itself, never that AppImage."""
+    inherited = {"APPIMAGE": "/opt/Other.AppImage", "APPDIR": "/tmp/.mount_OtherX"}
+    assert standby.server_argv(inherited, frozen=True, executable="/usr/lib/dopeiptv/dopeiptv") == [
+        "/usr/lib/dopeiptv/dopeiptv", "--server", "--standby"]
+    argv = standby.server_argv(inherited, frozen=False, executable="/usr/bin/python3", root="/src")
+    assert argv[0] == "/usr/bin/python3" and argv[1] == "/src/dopeiptv.py"
+    # Without APPDIR, or an APPDIR this program is not inside, it is no AppImage of its own.
+    assert standby.server_argv({"APPIMAGE": "/opt/Other.AppImage"}, frozen=True, executable="/e")[0] == "/e"
+    assert standby.server_argv({"APPIMAGE": "/opt/O.AppImage", "APPDIR": "/tmp/.mount_O"}, frozen=True,
+                               executable="/tmp/.mount_Other/usr/bin/x")[0] == "/tmp/.mount_Other/usr/bin/x"
+    assert standby.server_argv({"APPIMAGE": "/opt/O.AppImage", "APPDIR": "/"}, frozen=True,
+                               executable="/usr/bin/x")[0] == "/usr/bin/x"
+    assert standby.own_appimage({"APPIMAGE": "/a.AppImage", "APPDIR": "/m"}, False, "/m/x") == ""
+    assert standby.own_appimage({"APPIMAGE": "/a.AppImage", "APPDIR": "/m"}, True, "/m/x") == "/a.AppImage"
 
 
 def test_not_offered_in_the_flatpak():

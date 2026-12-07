@@ -151,6 +151,21 @@ def test_an_update_moves_the_server_s_start_with_the_computer_along(env, tmp_pat
         "--user daemon-reload", f"--user enable {sa.UNIT}", "--user daemon-reload"]
 
 
+def test_a_failing_autostart_hook_never_fails_an_update(env, monkeypatch):
+    """Nothing raises out of install() after the swap: the server's start
+    with the computer following the new file is a courtesy
+    (selfupdate.move_autostart)."""
+    from dopeiptv.core import server_autostart as sa
+    current, served = env
+
+    def boom(*_a, **_k):
+        raise RuntimeError("the unit's folder went away")
+    monkeypatch.setattr(sa, "keep_up", boom)
+    new = selfupdate.install(_release(served, GOOD), "1.2.14")
+    assert new.is_file() and new.read_bytes() == GOOD
+    assert selfupdate.move_autostart(new, current) is False
+
+
 def test_a_corrupt_download_changes_nothing(env):
     current, served = env
     rel = _release(served, GOOD, digest="sha256:" + "0" * 64)

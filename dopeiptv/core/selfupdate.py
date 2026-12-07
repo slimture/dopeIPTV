@@ -475,9 +475,14 @@ def move_autostart(new: Path, old: Path | None = None) -> bool:
     """*new* put where *old* was: the server's start with the computer, a
     systemd unit of ours that starts *old*, follows it - only ours, and
     only onto a file no other account may change; never fails the update
-    (core/server_autostart.keep_up)."""
-    from . import server_autostart
-    return server_autostart.keep_up(new, old)
+    (core/server_autostart.keep_up): nothing raises out of it, so nothing
+    fails an update after the swap."""
+    try:
+        from . import server_autostart
+        return server_autostart.keep_up(new, old)
+    except Exception as e:      # noqa: BLE001 - the update is done; this is a courtesy
+        log.warning("update: the server's start with the computer not moved: %s", e)
+        return False
 
 
 def restart_into(new: Path, pid: int | None = None) -> None:
