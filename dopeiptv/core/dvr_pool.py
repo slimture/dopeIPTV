@@ -31,6 +31,14 @@ go while the player does not have it, is dropped - never frozen and kept
 kept apart from this computer's own: it drops the session once let go, but
 never tells the player to open its channel again, and the player taking
 the session over makes it the app's own history.
+
+The channel on screen whose provider's connection gave up under the player
+(auto-reconnect off, or the window hidden: the last picture stays) is never
+opened again under it - the player would play on by itself. A device that
+asks for it then gets a session of its own under the channel's key; the
+player's dead one is set apart (``_apart``), untouched under the player and
+holding no connection, until the player and whatever reads it let go - its
+history then goes, the device's session being the channel's from then on.
 """
 from __future__ import annotations
 
@@ -50,14 +58,6 @@ from .privacy import url_for_log
 class NoPrivateBuffer(RuntimeError):
     """A channel watched privately gets no rewind buffer: none in memory
     out of a disk's reach (core/memory_safe), and never one on a disk."""
-
-
-class GaveUpOnScreen(RuntimeError):
-    """(acquire) The channel on screen, whose provider's connection gave
-    up under the player: never opened again for a device - the player
-    keeps its last picture until the person plays again (auto-reconnect
-    off, or the player hidden), and a connection opened under it would be
-    played on by itself."""
 
 
 class DvrPool:
@@ -85,6 +85,10 @@ class DvrPool:
         # and when.
         self._refused: dict[str, tuple[str, float]] = {}
         self.active: DvrSession | None = None
+        # The channel on screen whose connection gave up, set apart from its
+        # key for a device's session of its own (acquire): closed once the
+        # player and whatever reads it let go.
+        self._apart: set[DvrSession] = set()
         #: Server mode reads its channels from this pool too (core/restream.py):
         #: the player must not close it when its own buffer is turned off.
         self.shared = False
@@ -210,12 +214,28 @@ class DvrPool:
             self._note_refused(s)
             if s.closed:
                 return
+            if s in self._apart:
+                self._settle_apart()
+                return
             if s.recording or s.held:
                 log.info("DVR pool: %s keeps the channel left streaming",
                          "a recording" if s.recording else "a cast")
             else:
                 s.freeze()
             self._enforce()
+
+    def refusing(self, key: str) -> str | None:
+        """What the provider of channel *key* sent in place of a stream a
+        moment ago - acquire would raise NotAStream for it -, else None
+        (the restream asks before it lets anything go for the channel)."""
+        with self._lock:
+            s = self._sessions.get(key)
+            if s is not None and not s.closed:
+                self._note_refused(s)
+            said = self._refused.get(key)
+            if said is not None and time.monotonic() - said[1] <= self.REFUSED_FOR:
+                return said[0]
+            return None
 
     def _note_refused(self, s: DvrSession) -> None:
         """Remember a channel whose provider sent no stream - before its
@@ -249,8 +269,9 @@ class DvrPool:
         private (``device_private``), so it is never kept once let go;
         never the one on screen or one a recording reads, which are the
         app's own history. One whose connection gave up opened again for
-        the holders it has - never the one on screen (GaveUpOnScreen: the
-        player's to open again, on its next play)."""
+        the holders it has - never the one on screen: that one is set apart
+        under the player, untouched, and *who* gets a session of its own
+        (one connection: the dead one holds none)."""
         with self._lock:
             s = self._sessions.get(key)
             if s is not None and s.closed:
@@ -269,6 +290,17 @@ class DvrPool:
                     and not s.recording and not s.held and s is not self.active:
                 self._drop(s, "watched privately - not kept on the disk")
                 s = None
+            if s is not None and s is self.active and not s.frozen \
+                    and s.state in ("failed", "stopped"):
+                # The player's, which gave up on it (auto-reconnect off, or
+                # the window hidden): never opened again under it - it would
+                # play on by itself. Set apart, untouched; *who* gets a
+                # session of its own.
+                self._sessions.pop(key, None)
+                self._apart.add(s)
+                log.info("DVR pool: the channel on screen gave up - another reader "
+                         "gets a session of its own")
+                s = None
             if s is None:
                 if private:
                     s = self._new_session(url, key, True, ingest_factory)
@@ -281,10 +313,6 @@ class DvrPool:
             elif s.frozen:
                 s.resume(url)
             elif s.state in ("failed", "stopped"):
-                if s is self.active:
-                    # The player's: it gave up on it (or its own reconnect
-                    # opens it again) - never opened again under it.
-                    raise GaveUpOnScreen("the channel on screen gave up")
                 # Its provider's connection gave up while something else (a
                 # recording of the server's) still holds it: never handed to
                 # a new holder so - its connection opened again, its history
@@ -348,7 +376,9 @@ class DvrPool:
         *s*: frozen once nothing reads it - and a private one, not the
         player's, dropped instead: never kept once let go."""
         with self._lock:
-            if s is not self.active and not s.recording and not s.held:
+            if s in self._apart:
+                self._settle_apart()
+            elif s is not self.active and not s.recording and not s.held:
                 if s.any_private and not s.closed:
                     self._drop(s, "watched privately - not kept once let go")
                 elif s.streaming:
@@ -382,8 +412,10 @@ class DvrPool:
 
     @property
     def sessions(self) -> list[DvrSession]:
+        """Every session it keeps - the channel on screen set apart too."""
         with self._lock:
-            return list(self._sessions.values())
+            return list(self._sessions.values()) + [
+                s for s in self._apart if s not in self._sessions.values()]
 
     def total_bytes(self) -> int:
         return sum(s.store.total_bytes() for s in self.sessions)
@@ -398,7 +430,20 @@ class DvrPool:
         with self._lock:
             self._enforce()
 
+    def _settle_apart(self) -> None:
+        """The channel on screen set apart closed once the player and
+        whatever reads it let go: the device's session of the channel is
+        its history from then on."""
+        for s in list(self._apart):
+            if s.closed:
+                self._apart.discard(s)
+            elif s is not self.active and not s.recording and not s.held:
+                self._apart.discard(s)
+                s.close()
+                log.info("DVR pool: a channel's history let go (set apart, and left)")
+
     def _enforce(self) -> None:
+        self._settle_apart()
         for s in list(self._sessions.values()):
             if s.closed:
                 self._sessions.pop(s.key, None)
@@ -462,8 +507,10 @@ class DvrPool:
         Recordings write what they hold first."""
         self._stop.set()
         with self._lock:
-            sessions = list(self._sessions.values())
+            sessions = list(self._sessions.values()) + [
+                s for s in self._apart if s not in self._sessions.values()]
             self._sessions.clear()
+            self._apart.clear()
             self.active = None
         # Taken before the close: a recorder leaves its session's list as it
         # ends, a moment before its thread does - one looked for after the

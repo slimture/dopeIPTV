@@ -182,11 +182,27 @@ def test_a_refused_change_opens_the_old_channel_again_when_it_had_to_go_first(tm
             r.watch("p1", "2", URL.format(2), "c", "Two", kept=True, replacing=old)
         assert e.value.reason == rs.NO_DATA
         assert not r.viewer_gone(old), "the session goes on"
+        assert old.channel is first and first.moved is None, \
+            "a refusal known before: nothing let go for it"
+        # One the pool cannot open after the old had to go (a disk's error):
+        # the old opened again in its place.
+        pool._refused.clear()
+        real = pool.acquire
+
+        def acquire(url, key, *a, **k):
+            if key.endswith("\x1f2"):
+                raise OSError("no room on the disk")
+            return real(url, key, *a, **k)
+        pool.acquire = acquire
+        with pytest.raises(rs.Busy) as e:
+            r.watch("p1", "2", URL.format(2), "c", "Two", kept=True, replacing=old)
+        assert e.value.reason == rs.NO_DATA
+        assert not r.viewer_gone(old), "the session goes on"
         assert old.channel is not first and old.channel.stream == "1"
         assert first.moved is old.channel and old in old.channel.viewers
         assert old.channel.session.streaming and r.in_use() == 1 and _open() == 1
         # Sending again: the new one opens in its place, the old is off.
-        pool._refused.clear()
+        pool.acquire = real
         new = r.watch("p1", "2", URL.format(2), "c", "Two", kept=True, replacing=old)
         assert new.channel.stream == "2" and old not in old.channel.viewers
         r.leave(old, at_once=True)
@@ -997,8 +1013,8 @@ def test_w6_take_back_that_never_counted_says_so(tmp_path):
 
 def test_x1_a_device_never_opens_again_the_channel_the_player_gave_up_on(tmp_path):
     # The player adopted the server's channel; its provider's connection
-    # gave up and the player gave up too: a device asking again is told
-    # no data - nothing opened under the player.
+    # gave up and the player gave up too: a device asking again gets a
+    # channel of its own - nothing opened under the player.
     r, pool, _told = _restream(tmp_path, None, limit=2, total=4)
     try:
         a = r.watch("p1", "1", URL.format(1), "a", "One")
@@ -1006,9 +1022,28 @@ def test_x1_a_device_never_opens_again_the_channel_the_player_gave_up_on(tmp_pat
         pool.adopt(session)
         session.ingest.state = "failed"
         r.leave(a)
-        with pytest.raises(rs.Busy) as e:
-            r.watch("p1", "1", URL.format(1), "b", "One")
-        assert e.value.reason == rs.NO_DATA and "gave up" in e.value.detail
-        assert len(FakeIngest.instances) == 1 and pool.active is session
+        b = r.watch("p1", "1", URL.format(1), "b", "One")
+        assert b.channel.session is not session and pool.active is session
+        assert session.state == "failed" and len(FakeIngest.instances) == 2
     finally:
         _close(r, pool)
+
+
+def test_a_channel_its_provider_refused_lets_nothing_go_for_it(tmp_path):
+    # Limit 1, a device on channel 2 asks for channel 1, whose provider sent
+    # a page a moment ago: refused at once - its own channel never let go
+    # only to be opened again (a blip on its picture each try).
+    r, pool, _told = _restream(tmp_path, None, limit=1, total=4)
+    try:
+        held = pool.acquire(URL.format(1), "srv:" + rs.channel_key("p1", "1"), "rec:1")
+        held.ingest.refused = "a web page"
+        a = r.watch("p1", "2", URL.format(2), "a", "Two")
+        ch, n = a.channel, len(FakeIngest.instances)
+        with pytest.raises(rs.Busy) as e:
+            r.watch("p1", "1", URL.format(1), "a", "One", replacing=a)
+        assert e.value.reason == rs.NO_DATA and "a web page" in e.value.detail
+        assert a.channel is ch and not ch.closed and len(FakeIngest.instances) == n
+    finally:
+        _close(r, pool)
+
+

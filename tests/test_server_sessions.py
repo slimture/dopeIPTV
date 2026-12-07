@@ -335,6 +335,67 @@ def test_an_external_player_s_hold_is_kept_beside_the_device_s_own(watching):
     assert status == 422 and err["error"]["field"] == "external"
 
 
+def test_an_external_player_s_hold_is_the_desktop_app_s_alone(watching):
+    # A phone or a TV plays only in itself: an external hold from one would
+    # be a second connection counted with nothing read.
+    home, api, _host, _provider = watching
+    tv, _ = _pair(api, "watch", name="TV", kind="android-tv")
+    status, _h, err = _open(api, tv, {"source": "p1", "direct": True, "external": True})
+    assert status == 422 and err["error"]["field"] == "external"
+    assert home.restream.in_use() == 0
+    status, _h, own = _open(api, tv, {"source": "p1", "direct": True})
+    assert status == 201 and home.restream.in_use() == 1, "its own player's as ever"
+
+
+def test_holds_asked_at_once_leave_one_per_kind_and_a_flood_is_capped(watching):
+    # A device sending many holds of one kind at once - a race, or a device
+    # meaning to pin the account - keeps one: the last in replaces the rest
+    # under the lock. A flood past its tuners and the two kinds is refused.
+    import threading
+
+    from dopeiptv.services import server_sessions as ss
+    home, api, _host, _provider = watching
+    mac, mac_id = _pair(api, "watch", name="Mac", kind="desktop")
+    for kind in (False, True, False):
+        n = 12
+        go = threading.Barrier(n)
+        out: list[int] = []
+
+        def one(ext=kind, go=go, out=out):
+            go.wait()
+            out.append(_open(api, mac, {"source": "p1", "direct": True, "external": ext})[0])
+        ts = [threading.Thread(target=one) for _ in range(n)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        assert 201 in out and set(out) <= {201, 409}, out
+        items = Client(api, mac).call("GET", "/api/v1/sessions")[2]["items"]
+        assert sorted(bool(i.get("external")) for i in items).count(kind) == 1, items
+    assert home.restream.in_use() == 2, "one hold per kind, each counted"
+    # The server's sessions in all: SESSIONS_MAX - here the rest of them
+    # asked for at this moment by other devices.
+    sessions = api.sessions
+    with sessions._lock:
+        sessions._asking["d_others"] = ss.SESSIONS_MAX - len(sessions._by_id)
+    status, _h, _own = _open(api, mac, {"source": "p1", "direct": True})
+    assert status == 201, "its own older hold replaced: not counted"
+    tv, _ = _pair(api, "watch", name="TV")
+    status, _h, err = _open(api, tv, {"source": "p1", "direct": True})
+    assert status == 409 and err["error"]["code"] == "too_many_sessions", err
+    with sessions._lock:
+        sessions._asking.pop("d_others")
+    # A device's own: its tuners and the two kinds of hold - one more asked
+    # while as many of its are on their way is refused.
+    with sessions._lock:
+        held = sum(1 for x in sessions._by_id.values() if x.device_id == mac_id)
+        sessions._asking[mac_id] = max(1, int(home.total())) + ss.HOLD_KINDS - held + 1
+    status, _h, err = _open(api, mac, {"source": "p1", "direct": True})
+    assert status == 409 and err["error"]["code"] == "too_many_sessions", err
+    with sessions._lock:
+        sessions._asking.pop(mac_id)
+
+
 def test_a_session_ends_unread_revoked_or_with_its_token_replaced(watching, monkeypatch):
     home, api, _host, _provider = watching
     a, da = _pair(api, "watch", name="TV")

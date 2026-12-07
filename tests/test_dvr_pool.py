@@ -233,25 +233,61 @@ def test_a_session_whose_connection_gave_up_is_never_handed_on_so(tmp_path):
         pool.close_all(wait=2.0)
 
 
-def test_the_channel_on_screen_that_gave_up_is_never_opened_again_for_a_device(tmp_path):
+def test_the_channel_on_screen_that_gave_up_stays_and_a_device_gets_its_own(tmp_path):
     # The player adopted the server's channel; its connection gave up and
-    # the player gave up too (auto-reconnect off): a device's retry is
-    # refused, never a connection opened under the player.
-    import pytest
-
-    from dopeiptv.core.dvr_pool import GaveUpOnScreen
+    # the player gave up too (auto-reconnect off): a device asking again gets
+    # a session of its own - never a connection opened under the player,
+    # whose dead one stays untouched until it is left.
     pool = _pool(tmp_path)
     try:
         s = pool.acquire("http://x/1.ts", "srv:p1:1", "server")
         _feed(s, 3)
         pool.adopt(s)
-        s.ingest.state = "failed"
+        s.ingest.state, s.ingest.stopped = "failed", True
         pool.let_go(s, "server")
-        with pytest.raises(GaveUpOnScreen):
-            pool.acquire("http://x/1.ts", "srv:p1:1", "server")
-        assert pool.active is s and s.state == "failed"
-        assert len(FakeIngest.instances) == 1, "no second connection opened"
-        assert not s.held_by("server")
+        dead = s.ingest
+        mine = pool.acquire("http://x/1.ts", "srv:p1:1", "server")
+        assert mine is not s and mine.held_by("server") and not s.held_by("server")
+        assert pool.active is s and s.state == "failed" and s.ingest is dead
+        assert not s.closed and s.span() is not None, "its history as the player left it"
+        assert len(FakeIngest.instances) == 2 and _open_connections() == 1
+        assert set(pool.sessions) == {s, mine}
+        assert pool.acquire("http://x/1.ts", "srv:p1:1", "other") is mine, "the channel's now"
+        pool.release(s)                     # the player plays again, or leaves
+        assert s.closed and pool.sessions == [mine]
+        assert pool.open("http://x/1.ts", "srv:p1:1") is mine, "and the player joins it"
+    finally:
+        pool.close_all(wait=2.0)
+
+
+def test_the_channel_set_apart_waits_for_its_readers_and_goes_with_the_pool(tmp_path):
+    pool = _pool(tmp_path)
+    try:
+        s = pool.acquire("http://x/1.ts", "srv:p1:1", "cast")
+        pool.adopt(s)
+        s.ingest.state = "failed"
+        mine = pool.acquire("http://x/1.ts", "srv:p1:1", "server")
+        pool.release(s)
+        assert not s.closed, "a reader of its own holds it"
+        pool.let_go(s, "cast")
+        assert s.closed and pool.sessions == [mine]
+        t = pool.acquire("http://x/2.ts", "srv:p1:2", "server")
+        pool.adopt(t)
+        t.ingest.state = "failed"
+        pool.acquire("http://x/2.ts", "srv:p1:2", "server")
+    finally:
+        pool.close_all(wait=2.0)
+    assert t.closed, "closed with the pool, though set apart"
+
+
+def test_a_refusal_is_known_before_anything_is_let_go_for_it(tmp_path):
+    pool = _pool(tmp_path)
+    try:
+        s = pool.acquire("http://x/1.ts", "srv:p1:1", "rec:1")
+        assert pool.refusing("srv:p1:1") is None
+        s.ingest.refused = "a web page"
+        assert pool.refusing("srv:p1:1") == "a web page"
+        assert pool.refusing("srv:p1:2") is None
     finally:
         pool.close_all(wait=2.0)
 

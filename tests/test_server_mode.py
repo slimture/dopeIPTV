@@ -581,6 +581,47 @@ def test_a_request_line_that_is_no_address_is_answered_not_raised(server, caplog
     assert "a request failed" not in caplog.text
 
 
+def test_the_tuner_names_nothing_watched_privately_and_never_the_app(server, caplog):
+    # Rule 4: with this computer's own viewing private, a device's stream
+    # and its refusal are logged without the channel's name or address, and
+    # a device asking for the channel on screen whose picture the player
+    # gave up on gets a session of its own - the player's dead one left
+    # untouched, one connection - its answers saying nothing of the app.
+    import logging
+
+    from dopeiptv.core import privacy
+    srv, _host, provider, pool = server
+    caplog.set_level(logging.INFO, logger="dopeiptv")
+    a = _watch(srv, f"/stream/p1/1?token={TOKEN}")
+    s = srv.restream.session_of("p1", "1")
+    pool.adopt(s)
+    privacy.set_private(True)
+    privacy.playback_started("live", 1)
+    since = len(caplog.records)
+    try:
+        s.ingest.stop()
+        s.ingest.state = "failed"            # its connection gave up, the player too
+        a.close()
+        b = _watch(srv, f"/stream/p1/1?token={TOKEN}")
+        try:
+            assert pool.active is s and s.state == "failed", "the player's left as it was"
+            assert provider.open_now == 1, "one connection: the dead one holds none"
+            with pytest.raises(urllib.error.HTTPError) as e:
+                _get(srv, "/auto/v1")        # channel 3 at one tuner
+            body = e.value.read().decode()
+            assert e.value.code == 503 and "app" not in body
+        finally:
+            b.close()
+    finally:
+        privacy.set_private(False)
+        privacy.playback_stopped()
+    said = "\n".join(r.getMessage() for r in caplog.records[since:])
+    assert "server: <private> to 127.0.0.1" in said
+    assert "server: <private> for 127.0.0.1 refused" in said
+    for word in ("One", "Three", "/live/"):
+        assert word not in said, said
+
+
 def test_the_responder_goes_on_after_an_error_on_its_socket():
     """Windows hands a UDP socket the "port unreachable" that came back for
     an answer it sent - the asker closed its port - as an error from its

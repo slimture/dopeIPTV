@@ -65,7 +65,7 @@ from ..core.nerd_check import FAIL, OK, WARN, Check
 from ..core.home_gate import RateLimiter, cross_site
 from ..core.remote_api import lan_addresses
 from ..core.restream import (BOX, NO_DATA, STOPPING, TUNERS, VPN, Busy, Restreamer,
-                             ffmpeg_opener, is_hls)
+                             channel_for_log, ffmpeg_opener, is_hls)
 from .guide_keeper import GuideKeeper
 from .share import Share, kept_out, lineup_guide, public_logo
 
@@ -1809,6 +1809,9 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 self._text(502, "the source gave no address for this channel")
                 return
             who = str(self.client_address[0])
+            # Named in the log as the restream names it: never what this
+            # computer's own viewing is privately (rule 4).
+            named = channel_for_log(ch.stream, ch.name)
             try:
                 v = server.restream.watch(ch.source, ch.stream, url, who, ch.name)
             except Busy as b:
@@ -1817,7 +1820,7 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     extra["X-HDHomeRun-Error"] = ("805 All Tuners In Use"
                                                   if b.reason in (TUNERS, BOX, STOPPING)
                                                   else "807 No Video Data")
-                log.info("server: %s for %s refused - %s", ch.name, who, b.detail)
+                log.info("server: %s for %s refused - %s", named, who, b.detail)
                 self._text(503, b.detail, extra)
                 return
             gen: Any = server.restream.stream(v)
@@ -1827,7 +1830,8 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     extra = {"X-HDHomeRun-Error": "807 No Video Data"} if hdhomerun else {}
                     self._text(503, v.why or "no picture from the provider", extra)
                     return
-                log.info("server: %s to %s (%s)", ch.name, who, redact_url(url))
+                log.info("server: %s to %s%s", named, who,
+                         "" if named == "<private>" else f" ({redact_url(url)})")
                 self.send_response(200)
                 self.send_header("Content-Type", "video/mp2t")
                 self.send_header("Cache-Control", "no-store")

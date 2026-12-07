@@ -84,7 +84,7 @@ from typing import Any, TypeGuard
 
 from . import privacy
 from .dvr_ingest import NotAStream
-from .dvr_pool import DvrPool, GaveUpOnScreen, NoPrivateBuffer
+from .dvr_pool import DvrPool, NoPrivateBuffer
 from .dvr_session import DvrSession, IngestFactory
 from .dvr_store import Segment
 from .log import log
@@ -215,6 +215,12 @@ def _named(stream: str, name: str) -> str:
     person's own viewing of it is private, or anything plays privately
     (privacy.for_log)."""
     return "<private>" if _private(stream) else str(privacy.for_log(name or "a channel"))
+
+
+def channel_for_log(stream: str, name: str) -> str:
+    """A channel as another part of the server names it in the log - the
+    rule ``_named`` keeps (the home server's tuner, services/home_server.py)."""
+    return _named(stream, name)
 
 
 def _not_opened(what: str, e: BaseException, private: bool) -> None:
@@ -537,6 +543,13 @@ class Restreamer:
         if ch is None and _alive(app):
             ch = self._app_channel(key, source, stream, name, url, app, private)
         if ch is None:
+            pool = self._pool()
+            said = pool.refusing("srv:" + key)
+            if said is not None:
+                # Its provider sent a page or a message a moment ago: asked
+                # again for nobody - nor the channel this device leaves let
+                # go of for it, only to be opened again.
+                raise Busy(NO_DATA, f"the provider sent {said}, not a stream")
             spare: Channel | None = None
             if not self._room_for(source, others):
                 spare = self._spare(replacing)
@@ -550,7 +563,6 @@ class Restreamer:
                 if not self._room_for(source, others):
                     self._reopen(spare, replacing)
                     return None
-            pool = self._pool()
             pool.shared = True
             self._pools.add(pool)
             try:
@@ -564,11 +576,6 @@ class Restreamer:
                 if spare is not None and replacing is not None:
                     self._reopen(spare, replacing)
                 raise Busy(NO_DATA, f"the provider sent {e}, not a stream") from None
-            except GaveUpOnScreen:
-                if spare is not None and replacing is not None:
-                    self._reopen(spare, replacing)
-                raise Busy(NO_DATA, "its connection gave up on the channel the app shows"
-                           ) from None
             except Exception as e:  # noqa: BLE001 - a disk, a folder: no channel
                 _not_opened("a channel not opened", e, private)
                 if spare is not None and replacing is not None:
@@ -669,7 +676,7 @@ class Restreamer:
                                        self._ingest_for(old.source), source=old.source,
                                        private=old.private)
         except Exception as e:  # noqa: BLE001 - NotAStream, NoPrivateBuffer, a disk's error
-            if not isinstance(e, (NotAStream, NoPrivateBuffer, GaveUpOnScreen)):
+            if not isinstance(e, (NotAStream, NoPrivateBuffer)):
                 _not_opened("a channel not opened again", e, old.private)
             v.gone = True
             v.why = v.why or "its channel could not be opened again"

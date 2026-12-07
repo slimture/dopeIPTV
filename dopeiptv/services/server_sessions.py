@@ -32,12 +32,15 @@ each slot taken under the lock before the channel is asked for.
 device) is a hold without a stream: the device plays something of a served
 source without the server (a film, catch-up, an external player) and says
 so, so the count is right and other devices are told the connection is
-taken. Never refused - it plays anyway, its person asked first -, one per
-device and kind (a new one replaces the older): the device's own player's,
-and with ``"external": true`` an external player's beside it (each counted
-as the connection it is); ended unless renewed (``GET sessions/<id>``)
-within ``DIRECT_IDLE_S``; never let go by the server (core/restream.py's
-``make_room``).
+taken. Never refused for the account - it plays anyway, its person asked
+first -, one per device and kind (a new one replaces the older, under the
+lock, so holds asked at once leave one): the device's own player's, and with
+``"external": true`` - a device paired as the desktop app alone, the one
+that starts other players - an external player's beside it (each counted as
+the connection it is); a device's holds and sessions together at most its
+tuners and ``HOLD_KINDS`` more, the server's all SESSIONS_MAX; ended unless
+renewed (``GET sessions/<id>``) within ``DIRECT_IDLE_S``; never let go by
+the server (core/restream.py's ``make_room``).
 
 A private session (``"private": true``, the client's private viewing) is
 private to its end: in memory on the server or not at all (``409
@@ -92,6 +95,12 @@ ALIVE_S = 5.0
 WRITE_S = 30.0
 #: Sessions on the server at most, whatever the tuners.
 SESSIONS_MAX = 256
+#: Direct holds a device may have beside its sessions: its player's and an
+#: external player's.
+HOLD_KINDS = 2
+#: The kind of device that may hold for an external player: the desktop app
+#: (core/server_link.pair), the one that starts other players.
+EXTERNAL_KIND = "desktop"
 _ID = re.compile(r"s_[0-9a-f]{20}")
 _STREAM = re.compile(r"[0-9A-Za-z._:-]{1,64}")
 _KEY = re.compile(r"[A-Za-z0-9_-]{22}")
@@ -420,22 +429,50 @@ class Sessions:
             extra["ended"] = old.id
 
     def _direct(self, dev: sd.Device, asked: Asked, who: str) -> tuple[int, dict[str, Any]]:
+        if asked.external and dev.kind != EXTERNAL_KIND:
+            # Only the desktop app starts other players: from anything else
+            # a second connection counted with nothing read.
+            raise _api_error(422, "invalid", "an external player's hold is the desktop app's",
+                             field="external")
         r = self._restream()
-        # One hold per device and kind: its player's, and an external
-        # player's beside it - each replaces only its own older one.
-        before = [s for s in self.of_device(dev.id)
-                  if s.direct and s.external == asked.external]
-        try:
-            h = r.hold_direct(asked.source, who, dev.name, dev.id, asked.private)
-        except Busy as b:
-            raise _api_error(503, "unavailable", b.detail) from b
-        now = self._clock()
-        s = Session("s_" + secrets.token_hex(10), dev.id, dev.name, asked.source,
-                    private=asked.private, direct=True,
-                    title="" if (dev.kids or asked.private) else asked.title,
-                    external=asked.external, held=h, created=now, seen=now)
+        most = max(1, int(self.api.home.total())) + HOLD_KINDS
         with self._lock:
-            self._by_id[s.id] = s
+            # Its own older hold of the kind is replaced, so not counted.
+            same = sum(1 for x in self._by_id.values() if x.device_id == dev.id
+                       and x.direct and x.external == asked.external)
+            mine = sum(1 for x in self._by_id.values() if x.device_id == dev.id) - same
+            asking = self._asking.get(dev.id, 0)
+            if mine + asking >= most \
+                    or len(self._by_id) - same + sum(self._asking.values()) >= SESSIONS_MAX:
+                raise _api_error(409, "too_many_sessions",
+                                 "this device holds as many sessions as it may")
+            self._asking[dev.id] = asking + 1
+        try:
+            try:
+                h = r.hold_direct(asked.source, who, dev.name, dev.id, asked.private)
+            except Busy as b:
+                raise _api_error(503, "unavailable", b.detail) from b
+            now = self._clock()
+            s = Session("s_" + secrets.token_hex(10), dev.id, dev.name, asked.source,
+                        private=asked.private, direct=True,
+                        title="" if (dev.kids or asked.private) else asked.title,
+                        external=asked.external, held=h, created=now, seen=now)
+            with self._lock:
+                # One hold per device and kind: its player's, and an external
+                # player's beside it - each replaces every older one of its
+                # own kind, those asked at the same moment too, under the one
+                # lock: the last in is the one kept.
+                self._by_id[s.id] = s
+                before = [x for x in self._by_id.values() if x is not s
+                          and x.device_id == dev.id and x.direct
+                          and x.external == asked.external]
+        finally:
+            with self._lock:
+                n = self._asking.get(dev.id, 0) - 1
+                if n > 0:
+                    self._asking[dev.id] = n
+                else:
+                    self._asking.pop(dev.id, None)
         for old in before:
             self.end(old, "replaced by its device")
         self._started()

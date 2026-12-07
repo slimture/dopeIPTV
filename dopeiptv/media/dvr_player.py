@@ -507,8 +507,13 @@ class DvrPlayerMixin:
         handled; False to let the app reconnect (its own connection gave up,
         or a recording in the player holds the stream)."""
         session = self._dvr
-        if (session is None or session.state == "failed"
-                or self._dvr_recording_in_player()):
+        if session is None or self._dvr_recording_in_player() or self._dvr_gave_up:
+            return False
+        if session.state in ("failed", "stopped"):
+            # As at an end of the stream: the app's own reconnect takes over
+            # - or, off, the picture stays, nothing opened under it played
+            # on by itself (``_dvr_on_eof``).
+            self._dvr_gave_up = True
             return False
         at = self._dvr_wall_now()
         seg = (session.segment_at(at) if at is not None else None) \
