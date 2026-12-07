@@ -367,6 +367,39 @@ def test_a_port_stored_without_being_bound_first_is_said_where_the_server_stands
         held.close()
 
 
+def test_a_run_s_own_port_is_kept_out_of_the_settings(admin):
+    """``dopeiptv --server --port N`` (headless.HeadlessHost.run_port): a
+    paired admin changing the tuners leaves the server's port N - the port
+    row says N -, the whole object sent back with N stores no port, so the
+    setting stays the next start's; a port the admin chose moves it."""
+    from dataclasses import replace
+
+    from dopeiptv.headless import HeadlessHost
+    home, _api, settings, _saving, c, _did = admin
+    del home.move
+    run = home.port
+    settings.values[hs.K_PORT] = "40500"             # the setting; --port chose another
+    headless = HeadlessHost(settings)
+    headless.run_port = lambda: home.config.port or home.port
+    home.host.save = headless.save
+    home.refresh(replace(hs.read_config(settings), port=run))
+    status, _h, got = c.call("PATCH", "/api/v1/settings", {"tuners": 3})
+    assert status == 200 and _row(got, "port")["value"] == run
+    assert home.config.port == run and settings.values[hs.K_TUNERS] == "3"
+    status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": run, "tuners": 3})
+    assert status == 200 and _row(got, "port")["value"] == run
+    assert settings.values[hs.K_PORT] == "40500", "the run's port never the setting"
+    time.sleep(0.6)
+    assert home.port == run and home.moving_to is None
+    new = _free_port()
+    status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": new})
+    assert status == 200 and _row(got, "port")["value"] == new
+    assert _until(lambda: home.port == new and home.moving_to is None)
+    assert settings.values[hs.K_PORT] == str(new)
+    assert c.call("PATCH", "/api/v1/settings", {"tuners": 2})[0] == 200
+    assert home.config.port == new and home.port == new
+
+
 def test_a_server_stopped_before_its_move_never_listens_again(admin):
     home, _api, _settings, _saving, c, _did = admin
     del home.move

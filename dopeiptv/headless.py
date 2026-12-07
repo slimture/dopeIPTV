@@ -95,6 +95,12 @@ class HeadlessHost:
         #: a paired admin asks (services/server_settings.join_refusal).
         self.standby = False
         self.demo = False
+        #: Where this run listens when ``--port`` (or ``--standby``) chose it:
+        #: a change of anything else keeps it as the server's port, never
+        #: the stored one - else a client sending the whole settings back
+        #: stored the run's port as the setting (as _follow_settings keeps
+        #: it); None: the setting's.
+        self.run_port: Any = None
 
     def sources(self) -> list[dict]:
         from .core.stores import PlaylistStore
@@ -201,7 +207,7 @@ class HeadlessHost:
             return self._pool
 
     def save(self, changes: dict[str, str]) -> Any:
-        from .services.home_server import read_config
+        from .services.home_server import K_PORT, read_config
         with self._lock:
             for key, value in changes.items():
                 if value == "":
@@ -210,6 +216,8 @@ class HeadlessHost:
                     self.settings.setValue(key, value)
             self.settings.sync()
             cfg = read_config(self.settings)
+        if self.run_port is not None and K_PORT not in changes:
+            cfg.port = self.run_port()
         if "nerd_server_open" in changes:
             open_note(cfg)              # a paired admin opened the tuner: said as at a start
         return cfg
@@ -587,6 +595,10 @@ def main(argv: list[str] | None = None) -> int:
     server = HomeServer(host, cfg, bind="127.0.0.1" if standby else "0.0.0.0",
                         discovery_port=0 if no_udp else 65001,
                         make_client=demo_client() if demo is not None else None)
+    if port is not None or standby:
+        # The run's port - any free one's once bound for 0 - kept through a
+        # paired admin's change of anything else (HeadlessHost.save).
+        host.run_port = lambda: server.config.port or server.port
     stop = threading.Event()
 
     def ask_stop(signum: int, _frame: Any) -> None:
