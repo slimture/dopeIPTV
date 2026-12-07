@@ -376,6 +376,13 @@ def own_home(found: Iterable[home_net.OwnAddress], bind: str = "") -> list[home_
             and (want is None or a.address.ip == want)]
 
 
+def _ip(text: str) -> Address | None:
+    try:
+        return ipaddress.ip_address(str(text).split("%", 1)[0])
+    except ValueError:
+        return None
+
+
 def _index(name: str) -> int:
     if not name:
         return 0
@@ -391,7 +398,7 @@ def addresses_for(own: list[home_net.OwnAddress], sender: str = "",
     *scope*, IPv6's): those on its network where there are any, else all of
     that family; a link-local IPv6 address only of the interface it asked
     on."""
-    ip = home_net._ip(sender) if sender else None
+    ip = _ip(sender) if sender else None
     v4 = [a for a in own if a.address.version == 4]
     near = [a for a in v4 if ip is not None and ip.version == 4 and ip in a.address.network]
     v6_all = [a for a in own if a.address.version == 6]
@@ -675,7 +682,7 @@ class Responder:
         address on its network ("" for none known)."""
         if ":" in ip:
             return scope
-        sender = home_net._ip(ip)
+        sender = _ip(ip)
         for a in self._own:
             if a.address.version == 4 and sender is not None and sender in a.address.network:
                 return str(a.address.ip)
