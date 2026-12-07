@@ -438,6 +438,9 @@ class LoadingMixin:
     _ld_overlay: LoadingOverlay | None = None
     _ld_phase: str | None = None
     _ld_buffering = False
+    # The window waits on something before play() (show_waiting): shown
+    # whatever the stream before still plays, until play() or hide_loading.
+    _ld_waiting = False
     # (pixmap, reconnect) for the next play() - set_loading_art.
     _ld_armed: tuple = (None, False)
 
@@ -480,6 +483,20 @@ class LoadingMixin:
     def hide_loading(self) -> None:
         """The window says why nothing plays: the indicator goes."""
         self._ld_clear()
+
+    @quiet
+    def show_waiting(self, title: str, reconnect: bool = False) -> None:
+        """The window asks something before play() opens the stream (the
+        home server opening a channel, up to half a minute): the indicator
+        for that stream from LOADING_SHOW_MS on, whatever the stream before
+        still plays, until play() takes it over or hide_loading."""
+        self._ld_clear(keep_shown=self.loading_shown())
+        self._ld_pixmap, self._ld_reconnect = None, bool(reconnect)
+        self._ld_title = title or ""
+        self._ld_phase = "start"
+        self._ld_waiting = True
+        self._ld_slow_timer.start(self.LOADING_SLOW_MS)
+        self._ld_show_timer.start(self.LOADING_SHOW_MS)
 
     def loading_shown(self) -> bool:
         ov = self._ld_overlay
@@ -531,7 +548,9 @@ class LoadingMixin:
     def _ld_on_event(self, name: str, value) -> None:
         """What mpv said, on the window's thread."""
         if name == "start-file":
-            if self._ld_phase == "start":
+            if self._ld_waiting:
+                pass                        # the stream before's, while play() waits
+            elif self._ld_phase == "start":
                 self._ld_seen_start = True
             elif self.current_url is not None:
                 self._ld_wait()            # the rewind buffer opened again
@@ -604,6 +623,7 @@ class LoadingMixin:
     def _ld_clear(self, keep_shown: bool = False) -> None:
         """Nothing to wait for: everything back, the indicator hidden."""
         self._ld_phase = None
+        self._ld_waiting = False
         self._ld_seen_start = self._ld_show_fired = self._ld_slow = False
         self._ld_buffering, self._ld_pct = False, None
         self._ld_wait_fired = False
@@ -616,7 +636,7 @@ class LoadingMixin:
     def _ld_show_due(self) -> None:
         if self._ld_phase != "start":
             return
-        if self._ld_core_playing():
+        if not self._ld_waiting and self._ld_core_playing():
             self._ld_started()          # it plays; the event is on its way
             return
         self._ld_show_fired = True
@@ -647,7 +667,8 @@ class LoadingMixin:
         if not playing:
             return
         if self._ld_phase == "start":
-            self._ld_started()
+            if not self._ld_waiting:    # the stream before plays on meanwhile
+                self._ld_started()
             return
         if self._ld_wait_fired:
             if self._ld_phase == "wait":

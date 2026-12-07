@@ -391,47 +391,64 @@ def allowed_page(player: str, url: str) -> bool:
 
 
 def launch_player(player: str, url: str, title: str | None = None,
-                  parent: object = None) -> None:
+                  parent: object = None) -> subprocess.Popen | None:
     """Spawn an external mpv or VLC process - never on an address offline
-    mode refuses."""
-    log.info("launching EXTERNAL %s for %s", player,
-             for_log(title or redact_url(url)))
-    title = title or "dopeIPTV"
-    name = "mpv" if player == "mpv" else "VLC"
-    if not fetchable(url) and not allowed_page(player, url):
-        # No stream's address and no file's path (player_exec.fetchable): a
-        # playlist's line that would have the player read this computer's
-        # files by another name, or one that starts with a dash. Never
-        # handed to a player, whatever "--" then does with it.
-        log.warning("external %s not started: not a stream's address (%s:)",
-                    name, address_scheme(url)[:20] or "-")
-        message_box.warning(parent, name, tr("open_address_bad"))
-        return
-    if offline.stream_refusal(url):
-        # Offline mode: the player (an external mpv's own yt-dlp too) would
-        # go to the internet itself - said as the window's door says it.
-        log.info("external %s not started: offline mode - it needs the network", name)
-        say = getattr(parent, "_offline_refused", None)
-        if callable(say):
-            say("an external player")
-        else:
-            message_box.information(parent, name, tr("offline_needs_network"))
-        return
-    exe = find_player_executable(player)
-    if not exe:
-        message_box.warning(parent, tr("status_player_not_found"),
-                            tr("status_player_not_found_msg", name=name))
-        return
-    handoff = handoff_file(url, title) if handed_over(url) else ""
-    if handed_over(url) and not handoff:
-        # Never the address in its command line instead, where every
-        # account on this computer could read it: not started, and said.
-        log.warning("external %s not started: no private file for its address", name)
-        message_box.warning(parent, name, tr("status_player_no_handoff", name=name))
-        return
-    cmd = player_command(player, exe, url, title, handoff)
-    subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True, env=_system_env())
+    mode refuses. Its process, or None when none was started - told to
+    *parent* too (``_external_launched``: the home server's direct hold for
+    it lasts as long as the process, ui/mw_home_watch.py)."""
+    proc: subprocess.Popen | None = None
+    try:
+        log.info("launching EXTERNAL %s for %s", player,
+                 for_log(title or redact_url(url)))
+        title = title or "dopeIPTV"
+        name = "mpv" if player == "mpv" else "VLC"
+        if not fetchable(url) and not allowed_page(player, url):
+            # No stream's address and no file's path (player_exec.fetchable):
+            # a playlist's line that would have the player read this
+            # computer's files by another name, or one that starts with a
+            # dash. Never handed to a player, whatever "--" then does with it.
+            log.warning("external %s not started: not a stream's address (%s:)",
+                        name, address_scheme(url)[:20] or "-")
+            message_box.warning(parent, name, tr("open_address_bad"))
+            return None
+        if offline.stream_refusal(url):
+            # Offline mode: the player (an external mpv's own yt-dlp too)
+            # would go to the internet itself - said as the window's door
+            # says it.
+            log.info("external %s not started: offline mode - it needs the network", name)
+            say = getattr(parent, "_offline_refused", None)
+            if callable(say):
+                say("an external player")
+            else:
+                message_box.information(parent, name, tr("offline_needs_network"))
+            return None
+        exe = find_player_executable(player)
+        if not exe:
+            message_box.warning(parent, tr("status_player_not_found"),
+                                tr("status_player_not_found_msg", name=name))
+            return None
+        handoff = handoff_file(url, title) if handed_over(url) else ""
+        if handed_over(url) and not handoff:
+            # Never the address in its command line instead, where every
+            # account on this computer could read it: not started, and said.
+            log.warning("external %s not started: no private file for its address", name)
+            message_box.warning(parent, name, tr("status_player_no_handoff", name=name))
+            return None
+        cmd = player_command(player, exe, url, title, handoff)
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                start_new_session=True, env=_system_env())
+        return proc
+    finally:
+        _tell_launched(parent, proc)
+
+
+def _tell_launched(parent: object, proc: subprocess.Popen | None) -> None:
+    note = getattr(parent, "_external_launched", None)
+    if callable(note):
+        try:
+            note(proc)
+        except Exception as e:  # noqa: BLE001 - the player is started either way
+            log.debug("external player: not told: %s", e)
 
 
 def _register_error_callback(mpv_instance: object, signal: pyqtSignal,

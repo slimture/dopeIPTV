@@ -3962,5 +3962,8 @@
   "hsw_direct_unknown": "Enheter hemma använder {n} av kontots anslutningar, och hur många det tillåter är inte känt",
   "hsw_play_anyway": "Spela ändå",
   "hsw_not_played": "Hemserverns kanal kunde inte spelas här.",
-  "hsw_lost": "Hemservern släppte den här kanalen och alla anslutningar används: {who}."
+  "hsw_lost": "Hemservern släppte den här kanalen och alla anslutningar används: {who}.",
+  "hsw_direct_not_known": "Hur många av kontots anslutningar enheter hemma använder är inte känt nu",
+  "hsw_counts_old": "Hemservern svarar inte - spelad här, eftersom dess siffror från för {n} min sedan lämnade plats.",
+  "hsw_no_data_ended": "Leverantören skickade ingen bild till hemservern för den här kanalen, och kanalen innan gick inte att öppna igen där."
 }

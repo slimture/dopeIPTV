@@ -3962,5 +3962,8 @@
   "hsw_direct_unknown": "Apparaten thuis gebruiken {n} verbindingen van het account, en hoeveel het toestaat is niet bekend",
   "hsw_play_anyway": "Toch afspelen",
   "hsw_not_played": "De zender van de thuisserver kon hier niet worden afgespeeld.",
-  "hsw_lost": "De thuisserver heeft deze zender losgelaten en alle verbindingen zijn in gebruik: {who}."
+  "hsw_lost": "De thuisserver heeft deze zender losgelaten en alle verbindingen zijn in gebruik: {who}.",
+  "hsw_direct_not_known": "Hoeveel verbindingen van het account apparaten thuis gebruiken, is nu niet bekend",
+  "hsw_counts_old": "De thuisserver antwoordt niet - hier afgespeeld, omdat zijn tellingen van {n} min geleden ruimte lieten.",
+  "hsw_no_data_ended": "De aanbieder stuurde de thuisserver geen beeld voor deze zender, en de zender ervoor kon daar niet opnieuw worden geopend."
 }

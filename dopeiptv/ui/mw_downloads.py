@@ -805,8 +805,12 @@ class _DownloadsMixin:
         all: the caller takes them back (a download just asked for cancelled,
         one resumed paused again)."""
         first = next((j for j in jobs if j.state != dl.RUNNING), None)
-        if first is None or time.monotonic() - self._dl_born < START_GRACE_S \
-                or not self._dl_crowded(first.source):
+        if first is None or time.monotonic() - self._dl_born < START_GRACE_S:
+            return True
+        counts_now = getattr(self, "_hsw_counts_now", None)
+        if callable(counts_now):
+            counts_now(first.source)    # the paired server's counts fresh first (mw_home_watch)
+        if not self._dl_crowded(first.source):
             return True
         v = None
         try:

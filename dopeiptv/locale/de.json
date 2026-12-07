@@ -3962,5 +3962,8 @@
   "hsw_direct_unknown": "Geräte zu Hause nutzen {n} Verbindungen des Kontos, und wie viele es erlaubt, ist nicht bekannt",
   "hsw_play_anyway": "Trotzdem abspielen",
   "hsw_not_played": "Der Sender des Heimservers konnte hier nicht abgespielt werden.",
-  "hsw_lost": "Der Heimserver hat diesen Sender losgelassen, und alle Verbindungen sind belegt: {who}."
+  "hsw_lost": "Der Heimserver hat diesen Sender losgelassen, und alle Verbindungen sind belegt: {who}.",
+  "hsw_direct_not_known": "Wie viele Verbindungen des Kontos Geräte zu Hause nutzen, ist gerade nicht bekannt",
+  "hsw_counts_old": "Der Heimserver antwortet nicht - hier abgespielt, da seine Zahlen von vor {n} Min. Platz ließen.",
+  "hsw_no_data_ended": "Der Anbieter hat dem Heimserver für diesen Sender kein Bild geschickt, und der Sender davor ließ sich dort nicht wieder öffnen."
 }

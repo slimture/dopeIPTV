@@ -3962,5 +3962,8 @@
   "hsw_direct_unknown": "I dispositivi di casa usano {n} connessioni dell'account, e non si sa quante ne consenta",
   "hsw_play_anyway": "Riproduci comunque",
   "hsw_not_played": "Non è stato possibile riprodurre qui il canale del server di casa.",
-  "hsw_lost": "Il server di casa ha lasciato questo canale e tutte le connessioni sono in uso: {who}."
+  "hsw_lost": "Il server di casa ha lasciato questo canale e tutte le connessioni sono in uso: {who}.",
+  "hsw_direct_not_known": "Non si sa ora quante connessioni dell'account usano i dispositivi di casa",
+  "hsw_counts_old": "Il server di casa non risponde - riprodotto qui, perché i suoi conteggi di {n} min fa lasciavano posto.",
+  "hsw_no_data_ended": "Il fornitore non ha inviato al server di casa alcuna immagine per questo canale, e il canale precedente non si è potuto riaprire lì."
 }

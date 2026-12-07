@@ -3962,5 +3962,8 @@
   "hsw_direct_unknown": "Vifaa vya nyumbani vinatumia miunganisho {n} ya akaunti, na haijulikani inaruhusu mingapi",
   "hsw_play_anyway": "Cheza hata hivyo",
   "hsw_not_played": "Chaneli ya seva ya nyumbani haikuweza kuchezwa hapa.",
-  "hsw_lost": "Seva ya nyumbani imeiachia chaneli hii na miunganisho yote inatumika: {who}."
+  "hsw_lost": "Seva ya nyumbani imeiachia chaneli hii na miunganisho yote inatumika: {who}.",
+  "hsw_direct_not_known": "Haijulikani sasa vifaa vya nyumbani vinatumia miunganisho mingapi ya akaunti",
+  "hsw_counts_old": "Seva ya nyumbani haijibu - imechezwa hapa, kwa kuwa hesabu zake za dakika {n} zilizopita ziliacha nafasi.",
+  "hsw_no_data_ended": "Mtoa huduma hakutuma picha yoyote kwa seva ya nyumbani kwa chaneli hii, na chaneli iliyotangulia haikuweza kufunguliwa tena huko."
 }

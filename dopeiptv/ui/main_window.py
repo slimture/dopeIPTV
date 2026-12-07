@@ -2125,9 +2125,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # A source the paired home server serves (mw_home_watch): through
         # its session, asked first - then the preview again from here.
         if self._hs_gate(url, title, self._item_key(it), "live", it, False, True, True, False,
-                         self._play_preview):
+                         self._play_preview, quiet=True):
             return
-        if not self._guard_stream_switch(url, title):
+        if self._hsw_guarded != url and not self._guard_stream_switch(url, title):
             return
         if self._vpn_guard_blocks(url):
             return
@@ -2885,7 +2885,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Offline mode: a file or a stream at home, nothing from the internet.
         if not self._offline_may_play(url, kind):
             return False
-        if not self._guard_stream_switch(url, title):
+        # The home server's gate asked the stream switch's guards already,
+        # before anything was asked of the server (mw_home_watch).
+        if self._hsw_guarded != url and not self._guard_stream_switch(url, title):
             return False
         # The guard is about streams: the user's own files always play.
         if kind not in ("local", "recording") and self._vpn_guard_blocks(url):
@@ -3191,6 +3193,13 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         else:
             log.warning("embedded play() refused %s - falling back to an "
                         "external mpv window", url_for_log(url))
+            # A channel the home server's session was to play here: that
+            # session ended there, and the external player told as a direct
+            # hold - asked first where the account may be full - or not
+            # opened (mw_home_watch).
+            self._hsw_core_failed(kind, key)
+            if not self._hsw_external(url, title, kind, key, item):
+                return
             self.player.hide()
             launch_player("mpv", url, title, self)
 

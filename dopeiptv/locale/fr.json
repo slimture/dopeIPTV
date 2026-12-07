@@ -3962,5 +3962,8 @@
   "hsw_direct_unknown": "Les appareils de la maison utilisent {n} connexions du compte, et on ne sait pas combien il en permet",
   "hsw_play_anyway": "Lire quand même",
   "hsw_not_played": "La chaîne du serveur domestique n'a pas pu être lue ici.",
-  "hsw_lost": "Le serveur domestique a lâché cette chaîne et toutes les connexions sont utilisées : {who}."
+  "hsw_lost": "Le serveur domestique a lâché cette chaîne et toutes les connexions sont utilisées : {who}.",
+  "hsw_direct_not_known": "On ne sait pas pour l'instant combien de connexions du compte les appareils de la maison utilisent",
+  "hsw_counts_old": "Le serveur domestique ne répond pas - lu ici, car ses comptes d'il y a {n} min laissaient de la place.",
+  "hsw_no_data_ended": "Le fournisseur n'a envoyé aucune image au serveur domestique pour cette chaîne, et la chaîne d'avant n'a pas pu y être rouverte."
 }

@@ -3962,5 +3962,8 @@
   "hsw_direct_unknown": "Các thiết bị trong nhà đang dùng {n} kết nối của tài khoản, và không rõ tài khoản cho phép bao nhiêu",
   "hsw_play_anyway": "Vẫn phát",
   "hsw_not_played": "Không thể phát kênh của máy chủ tại nhà ở đây.",
-  "hsw_lost": "Máy chủ tại nhà đã buông kênh này và mọi kết nối đều đang được dùng: {who}."
+  "hsw_lost": "Máy chủ tại nhà đã buông kênh này và mọi kết nối đều đang được dùng: {who}.",
+  "hsw_direct_not_known": "Hiện không rõ các thiết bị trong nhà đang dùng bao nhiêu kết nối của tài khoản",
+  "hsw_counts_old": "Máy chủ tại nhà không trả lời - đã phát ở đây, vì số liệu của nó từ {n} phút trước vẫn còn chỗ.",
+  "hsw_no_data_ended": "Nhà cung cấp không gửi hình ảnh nào của kênh này cho máy chủ tại nhà, và không thể mở lại kênh trước đó ở đó."
 }

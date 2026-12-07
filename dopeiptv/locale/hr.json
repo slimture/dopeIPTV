@@ -3962,5 +3962,8 @@
   "hsw_direct_unknown": "Uređaji kod kuće koriste {n} veza računa, a ne zna se koliko ih dopušta",
   "hsw_play_anyway": "Ipak reproduciraj",
   "hsw_not_played": "Kanal kućnog poslužitelja nije se mogao reproducirati ovdje.",
-  "hsw_lost": "Kućni poslužitelj pustio je ovaj kanal, a sve veze su zauzete: {who}."
+  "hsw_lost": "Kućni poslužitelj pustio je ovaj kanal, a sve veze su zauzete: {who}.",
+  "hsw_direct_not_known": "Trenutno se ne zna koliko veza računa koriste uređaji kod kuće",
+  "hsw_counts_old": "Kućni poslužitelj ne odgovara - pušteno ovdje, jer su njegovi brojevi od prije {n} min ostavljali mjesta.",
+  "hsw_no_data_ended": "Pružatelj nije poslao kućnom poslužitelju sliku za ovaj kanal, a prethodni kanal ondje se nije mogao ponovno otvoriti."
 }

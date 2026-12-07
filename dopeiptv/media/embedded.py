@@ -2114,11 +2114,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             return False
         except Exception as e:
             log.error("Embedded playback failed: %s: %s", type(e).__name__, e)
-            if self._hook_one_way:
-                # The home server's channel was its one way: said on the
-                # video, never handed to another player with the provider's
-                # address (a connection beside the server's).
-                self.refusal = tr("hsw_not_played")
+            # The home server's channel as its one way and a core that could
+            # not start: the window's external player takes it as it takes
+            # any other, its session ended there and the external play told
+            # as a direct hold - asked first where the account may be full
+            # (ui/main_window._play_open, mw_home_watch._hsw_core_failed).
             self._play_failed()
             return False
 

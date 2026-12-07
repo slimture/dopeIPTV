@@ -1023,6 +1023,9 @@ class _RecordingMixin(_TimeshiftMixin):
         if url and not connections.is_network(url):
             return None                 # a file of this computer's
         src = str(j.get("source") or "") or self._conn_source()
+        counts_now = getattr(self, "_hsw_counts_now", None)
+        if callable(counts_now):
+            counts_now(src)      # the paired server's counts fresh first (mw_home_watch)
         try:
             self._conn_seen()
             uses = (list(uses_of()) if not give_way else

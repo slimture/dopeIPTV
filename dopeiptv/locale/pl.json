@@ -3962,5 +3962,8 @@
   "hsw_direct_unknown": "Urządzenia w domu używają {n} połączeń konta, a nie wiadomo, ile ono dopuszcza",
   "hsw_play_anyway": "Odtwórz mimo to",
   "hsw_not_played": "Nie udało się odtworzyć tutaj kanału serwera domowego.",
-  "hsw_lost": "Serwer domowy zwolnił ten kanał, a wszystkie połączenia są w użyciu: {who}."
+  "hsw_lost": "Serwer domowy zwolnił ten kanał, a wszystkie połączenia są w użyciu: {who}.",
+  "hsw_direct_not_known": "Nie wiadomo teraz, ilu połączeń konta używają urządzenia w domu",
+  "hsw_counts_old": "Serwer domowy nie odpowiada - odtworzono tutaj, bo jego liczby sprzed {n} min zostawiały miejsce.",
+  "hsw_no_data_ended": "Dostawca nie wysłał serwerowi domowemu obrazu dla tego kanału, a poprzedniego kanału nie udało się tam ponownie otworzyć."
 }

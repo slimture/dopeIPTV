@@ -92,7 +92,7 @@ EXPECTED = {
     "refused": GATE + GUARDS + LEAVE + note() + tell() + hand_over() + ["_show_stream_error"] + END,
     # Not opened at all: an external mpv, the docked player hidden.
     "external": (GATE + GUARDS + LEAVE + note(leaving_live=True) + tell() + hand_over()
-                 + ["player.hide", "launch_player"] + END),
+                 + ["_hsw_core_failed", "_hsw_external", "player.hide", "launch_player"] + END),
     # A kids profile's lists do not show it: nothing at all.
     "kids_no": GATE + ["_kids_may_play"],
     # A cast runs: the channel goes to the TV, nothing here changes.
@@ -152,7 +152,7 @@ HOOKS = ['_hs_gate', '_kids_may_play', '_guard_stream_switch', '_vpn_guard_block
          '_chanprefs_arm', '_tv_before_play', '_arm_loading', '_from_outside', '_health_begin',
          '_events_started', '_together_started', '_stats_begin', '_discord_started',
          '_ms_started', '_player_extras', '_tv_started', '_show_stream_error', '_tv_refused', '_apply_play_icon',
-         '_apply_seek_mode', '_verify_catchup']
+         '_apply_seek_mode', '_verify_catchup', '_hsw_core_failed', '_hsw_external']
 
 s = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
 w = mw.MainWindow(DemoClient(), s, PlaylistStore(s))

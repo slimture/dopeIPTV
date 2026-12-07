@@ -24,7 +24,7 @@ import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-_WINDOW = r"""
+_PRE = r"""
 import json, os, sys, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QSettings
@@ -181,6 +181,9 @@ player._live_rewind_minutes = lambda: 0
 player._dvr_start = lambda url, key=None: dvr_started.append(url)
 
 
+core_fails = [False]
+
+
 def play(url, title, *a, **k):
     player.refusal = ""
     hook = player.live_hook
@@ -192,6 +195,11 @@ def play(url, title, *a, **k):
             player.refusal = tr("hsw_not_played")
             plays.append({"url": url, "refused": True})
             return False
+    if core_fails[0]:
+        # The core could not start (embedded.py's generic failure): no
+        # refusal - the window's external player takes it.
+        plays.append({"url": url, "source": src, "core_failed": True})
+        return False
     player.current_url = url
     plays.append({"url": url, "source": src, "key": k.get("buffer_key")})
     return True
@@ -220,10 +228,12 @@ def reset():
     for v in said.values():
         v.clear()
     answer[0] = None
+    w._hsw_asking = 0           # the gate's asks reset() threw away unanswered
+    w._hsw_held = None
 
 
 def opened(n, replaced=""):
-    return sw.Opened("s_" + str(n) * 20, "K" * 22, replaced=replaced)
+    return sw.Opened("s_" + str(n) * 20, replaced=replaced)
 
 
 def full(stream, sessions=("s_" + "9" * 20,)):
@@ -251,8 +261,15 @@ def state():
             "dvr_started": list(dvr_started), "jobs": len(jobs)}
 
 
-r = {}
+def tick():
+    w._hsw_tick()
+    wait_for(lambda: not w._hsw_ticking)
 
+
+r = {}
+"""
+
+_WINDOW = _PRE + r"""
 # A channel through the server: asked first, then played from the relay.
 reset()
 answers["open"] = [opened(1)]
@@ -408,12 +425,6 @@ run_jobs()
 alias = w._hsw_cur.alias
 answers["counts"] = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 2, 0),))
 
-
-def tick():
-    w._hsw_tick()
-    wait_for(lambda: not w._hsw_ticking)
-
-
 calls.clear()
 answers["renew"]["s_" + "5" * 20] = False
 answers["open"] = [opened(6)]
@@ -432,6 +443,7 @@ calls.clear()
 answers["renew"]["s_" + "7" * 20] = False
 answers["open"] = [full(3)]
 tick()
+wait_for(lambda: said["toast"])
 r["lost_full"] = state()
 
 # A session the player could not take: never another way to the channel.
@@ -513,6 +525,7 @@ start(1)
 run_jobs()
 reset()
 w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 1, 0),))
+answers["counts"] = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 0, 1, 0),))
 w._start_playback(FILM_URL, "Film", None, 9001, "movie", item=FILM)
 r["film_for_channel_wait"] = state()
 run_jobs()
@@ -677,7 +690,10 @@ def test_a_refused_channel_change_never_stops_the_old_channel(seen):
 
 def test_join_is_offered_only_for_a_channel_the_lists_show_and_plays_it_as_they_do(seen):
     [q] = seen["refused_hidden"]["choice"]
-    assert q["options"] == [_tr("hsw_stop", device="Living room TV"), _tr("common_cancel")]
+    # A channel the lists do not show: neither named, joined nor stopped (D9).
+    assert q["options"] == [_tr("common_cancel")]
+    who = _tr("onb_list_sep").join([_tr("hsw_h_server_title", title="News"), _tr("hsw_h_taken")])
+    assert q["body"] == _tr("hsw_full_body", who=who) and "C3" not in q["body"]
     got = seen["join"]
     assert got["joined"] == [3], "the lists' own row, through play_live_channel"
     assert got["stopped"] == 0 and got["cur"] == S[1]
@@ -747,7 +763,7 @@ def test_stop_while_the_server_is_asked_plays_nothing(seen):
 def test_a_session_made_ready_is_the_play_s_or_let_go_and_never_the_provider_instead(seen):
     no = seen["guard_no"]
     assert no["plays"] == [] and not no["pending"]
-    assert no["calls"] == [["open", "p1", "5", False, ""], ["end", "s_" + "b" * 20]]
+    assert no["calls"] == [], "the stream switch's guards are asked before the server (D5)"
     go_on = seen["guard_stop"]
     [p] = go_on["plays"]
     assert p["source"].startswith("http://127.0.0.1:9/w_") and go_on["cur"] == "s_" + "c" * 20
@@ -818,8 +834,8 @@ def test_a_film_in_place_of_a_channel_through_the_server_ends_it_only_to_play(se
     wait = seen["film_for_channel_wait"]
     assert wait["choice"] == [] and wait["calls"] == [] and wait["stopped"] == 0
     got = seen["film_for_channel"]
-    assert got["calls"] == [["end", "s_" + "f" * 20], ["hold", "p1", False, "Film"]], \
-        "the channel ends there before the server is told and the film opens"
+    assert got["calls"] == [["end", "s_" + "f" * 20], ["counts"], ["hold", "p1", False, "Film"]], \
+        "the channel ends there, the counts asked again, the server told, the film opens"
     assert [p["url"] for p in got["plays"]] == ["http://192.0.2.1/movie/u/p/9001.mp4"]
     assert got["cur"] is None
     cancel = seen["film_for_channel_cancel"]
@@ -854,8 +870,6 @@ def test_the_window_s_close_never_waits_on_the_server(seen):
 #: already, with the reason.
 PAST_THE_GATE = {
     "_start_playback": "its first step is the home server's gate (_hs_gate): a direct hold told",
-    "_play_open": "called by _start_playback alone, after its gate; a channel through the "
-                  "server never reaches its fallback (the player's refusal)",
 }
 #: ...and those that start one on what is no source's.
 NO_SOURCE_S = {
@@ -981,8 +995,548 @@ def test_the_player_plays_the_hook_s_one_way_or_nothing(player_seen):
     assert any("127.0.0.1:9/w_" in " ".join(x) for x in one["loaded"])
     assert not any("192.0.2.1" in " ".join(x) for x in one["loaded"])
     fails = player_seen["one_way_fails"]
-    assert fails["ok"] is False and fails["refusal"] == _tr("hsw_not_played"), \
-        "said on the video - never handed to another player"
+    assert fails["ok"] is False and fails["refusal"] == "", \
+        "a core that cannot start: the window's external player takes it, told (D12)"
+    assert fails["started"] == [] and not any("192.0.2.1" in " ".join(x) for x in fails["loaded"])
     none = player_seen["none"]
     assert none["ok"] is True and none["started"] == ["http://192.0.2.1/live/u/p/1.ts"], \
         "no session of the server's: played as it always was"
+
+
+# -- the review's second round (D1-D14): each scenario fails without its fix ----------------
+
+_WINDOW_D = _PRE + r"""
+S1 = "s_" + "1" * 20
+FILM2_URL = "http://192.0.2.1/movie/u/p/9002.mp4"
+FILM2 = {"name": "Film 2", "stream_id": 9002, "container_extension": "mp4"}
+w._conn_player_source = lambda: "p1"
+
+
+def clean():
+    reset()
+    player.stop_btn.click()
+    run_jobs()
+    reset()
+    w._hsw_cur = w._hsw_direct = w._hsw_ext_wait = None
+    w._hsw_bypass = w._hsw_ready = w._hsw_pending = w._hsw_retried = None
+    w._hsw_reach = None
+    w._hsw_counts = None
+    w._hsw_said_here = False
+    w._hsw_counts_tried = -1e9
+    answers["open"] = []
+    answers["counts"] = None
+    answers["renew"] = {}
+    relay.pointed.clear()
+    relay.forgot.clear()
+
+
+def counts(in_use, limit, idle=0, ago=0.0):
+    return sw.Counts(time.monotonic() - ago, (sw.SourceCount("p1", in_use, limit, idle),))
+
+
+# D1: the channel already playing asked for again - the server answers its
+# own session: the alias kept, nothing ended.
+clean()
+answers["open"] = [opened(1)]
+start(1)
+run_jobs()
+first = w._hsw_cur.alias
+reset()
+answers["open"] = [sw.Opened(S1)]
+start(1)
+run_jobs()
+run_jobs()
+r["d1"] = dict(state(), alias=w._hsw_cur.alias if w._hsw_cur else None, first=first,
+               forgot=list(relay.forgot), pointed=list(relay.pointed))
+
+# D2: what the change was to replace is gone there (a 404): asked once
+# without it; a 404 again is the channel's own - played here, asked first,
+# the channel through the server never counted out.
+clean()
+answers["open"] = [opened(1)]
+start(1)
+run_jobs()
+reset()
+answers["open"] = [sl.LinkError(sl.NOT_FOUND, 404), opened(2)]
+start(2)
+run_jobs()
+run_jobs()
+r["d2_retry"] = state()
+reset()
+w._hsw_counts = counts(1, 1)
+answers["open"] = [sl.LinkError(sl.NOT_FOUND, 404), sl.LinkError(sl.NOT_FOUND, 404)]
+start(3)
+run_jobs()
+r["d2_direct"] = state()
+
+# D3: a film in place of a channel another device watches too: ending it
+# frees nothing - the counts asked again say so, the channel taken back
+# before the question, Cancel leaves it playing.
+clean()
+answers["open"] = [opened("f")]
+start(1)
+run_jobs()
+reset()
+w._hsw_counts = counts(1, 1)
+answers["counts"] = counts(1, 1)
+answers["open"] = [opened("g")]
+w._start_playback(FILM_URL, "Film", None, 9001, "movie", item=FILM)
+run_jobs()
+r["d3"] = dict(state(), pointed=list(relay.pointed))
+
+# D4: the player plays the server's channel again itself (the picture's
+# fallback): the same session's way, never None; a take that raises is
+# refused and its session ended.
+clean()
+answers["open"] = [opened(1)]
+start(1)
+run_jobs()
+reset()
+ok = player.play(URL[1], "C1", local_buffer=True, buffer_key="live:1")
+run_jobs()
+r["d4_again"] = dict(state(), ok=ok)
+reset()
+
+
+def broken_watch(sid):
+    raise RuntimeError("the relay broke")
+
+
+relay.watch = broken_watch
+answers["open"] = [opened(2)]
+start(2)
+run_jobs()
+run_jobs()
+del relay.watch
+r["d4_raise"] = state()
+
+# D5: a guard that says no to a film: nothing ended or told there.
+clean()
+w._hsw_counts = counts(0, 2)
+real_guard = w._guard_stream_switch
+w._guard_stream_switch = lambda *a, **k: False
+w._start_playback(FILM_URL, "Film", None, 9001, "movie", item=FILM)
+run_jobs()
+w._guard_stream_switch = real_guard
+r["d5"] = state()
+
+# D6: a direct hold outlives nothing - the tick drops one for what no longer
+# plays; a play of nothing of the server's ends it once the path ran; an
+# external player's ends with its process, or at once when none started.
+clean()
+w._hsw_direct = hw._Direct("s_" + "e" * 20, "p1", time.monotonic(), key="9001")
+answers["counts"] = counts(1, 2)
+tick()
+run_jobs()
+r["d6_tick"] = dict(state(), direct=w._hsw_direct is not None)
+
+clean()
+w._hsw_counts = counts(0, 2)
+w._start_playback(FILM_URL, "Film", None, 9001, "movie", item=FILM)
+run_jobs()
+for _ in range(10):
+    app.processEvents()         # the path's own look once it ran: the film plays, kept
+had = w._hsw_direct.sid if w._hsw_direct else None
+reset()
+real_served = w._hs_served
+w._hs_served = lambda: set()
+start(2)
+wait_for(lambda: jobs, 3.0)
+run_jobs()
+w._hs_served = real_served
+r["d6_other"] = dict(state(), had=had, direct=w._hsw_direct is not None)
+
+
+class Proc:
+    def __init__(self):
+        self.rc = None
+
+    def poll(self):
+        return self.rc
+
+
+clean()
+d = hw._Direct("s_" + "7" * 20, "p1", time.monotonic(), until=time.monotonic() + 3600)
+w._hsw_direct = w._hsw_ext_wait = d
+proc = Proc()
+w._external_launched(proc)
+answers["counts"] = counts(1, 2)
+tick()
+kept = w._hsw_direct is d
+proc.rc = 0
+tick()
+run_jobs()
+r["d6_proc"] = dict(state(), kept=kept, direct=w._hsw_direct is not None)
+
+clean()
+d = hw._Direct("s_" + "8" * 20, "p1", time.monotonic(), until=time.monotonic() + 3600)
+w._hsw_direct = w._hsw_ext_wait = d
+w._external_launched(None)
+run_jobs()
+r["d6_none"] = dict(state(), direct=w._hsw_direct is not None)
+
+# D7: the tick while a play is being asked for: the channel it replaces is
+# that ask's - neither renewed nor asked for again beside it.
+clean()
+answers["open"] = [opened(1)]
+start(1)
+run_jobs()
+reset()
+answers["open"] = [opened(2)]
+answers["counts"] = counts(1, 2)
+answers["renew"] = {S1: False}
+start(2)
+asking = w._hsw_asking
+tick()
+r["d7"] = dict(state(), asking=asking)
+run_jobs()
+
+# D8: Play here kept while the server does not answer, a Stop between; room
+# from counts older than a minute said in the status line.
+clean()
+w._hsw_reach_now().note(False)
+answer[0] = 1
+start(2)
+run_jobs()
+d8_first = state()
+reset()
+player.stop_btn.click()
+run_jobs()
+reset()
+start(3)
+run_jobs()
+r["d8_kept"] = dict(state(), first=d8_first)
+clean()
+w._hsw_reach_now().note(False)
+w._hsw_counts = counts(0, 4, ago=150)
+start(4)
+run_jobs()
+r["d8_old"] = state()
+
+# D9: a kids profile hears only that a device at home holds it - no Stop.
+clean()
+answers["open"] = [opened(1)]
+start(1)
+run_jobs()
+reset()
+answers["open"] = [full(3)]
+real_kids = (w._profile_kids, w._kids_ok, w._kids_may_play)
+w._profile_kids = lambda *a, **k: True
+w._kids_ok = lambda *a, **k: True
+w._kids_may_play = lambda *a, **k: True
+start(2)
+run_jobs()
+wait_for(lambda: said["choice"], 3.0)
+w._profile_kids, w._kids_ok, w._kids_may_play = real_kids
+r["d9"] = state()
+
+# D10: the auto-preview asks nothing over a full account; a next film in
+# place of this computer's own told one is no connection more - not asked.
+clean()
+w.list_model.item_at = lambda row: ROW[6]
+w._content_kind = lambda: "live"
+w._stream_for = lambda it: (URL[it["stream_id"]], it["name"])
+w.series_ctx = None
+w.playback_mode = lambda: "embedded"
+answers["open"] = [full(3)]
+w._play_preview()
+run_jobs()
+wait_for(lambda: said["choice"], 2.0)
+r["d10_preview"] = state()
+clean()
+w._hsw_counts = counts(0, 2)
+w._start_playback(FILM_URL, "Film", None, 9001, "movie", item=FILM)
+run_jobs()
+reset()
+w._hsw_counts = counts(2, None)
+w._start_playback(FILM2_URL, "Film 2", None, 9002, "movie", item=FILM2)
+run_jobs()
+r["d10_next"] = state()
+
+# D11: a held reconnect tried again once the server answers with room; one
+# that stays held said on the video in the end.
+clean()
+answers["open"] = [opened(2)]
+start(2)
+run_jobs()
+reset()
+hw.HELD_EVERY_MS = 50
+w._hsw_reach_now().note(False)
+w._reconnect_key = 2
+start(2)
+d11_held = w._hsw_held is not None
+answers["counts"] = counts(1, 4)
+answers["open"] = [opened(3)]
+wait_for(lambda: jobs, 3.0)
+run_jobs()
+run_jobs()
+run_jobs()
+r["d11_retry"] = dict(state(), held=d11_held)
+reset()
+hw.HELD_MAX_S = 0.0
+w._hsw_retried = None
+w._hsw_counts = None
+w._hsw_reach_now().note(False)
+answers["counts"] = None
+w._reconnect_key = 2
+start(2)
+wait_for(lambda: jobs, 3.0)
+run_jobs()
+wait_for(lambda: said["error"], 3.0)
+r["d11_given_up"] = state()
+hw.HELD_EVERY_MS, hw.HELD_MAX_S = 15_000, 120.0
+
+# D12: a core that cannot start the server's channel: its session ended
+# there, the external player told as a direct hold.
+clean()
+w._hsw_counts = counts(0, 4)
+answers["open"] = [opened(4)]
+core_fails[0] = True
+start(4)
+run_jobs()
+run_jobs()
+core_fails[0] = False
+r["d12"] = state()
+
+# D13: before a cast's question, counts over a minute old asked again.
+clean()
+asked = []
+real_conn = (w._conn_ask, w._conn_cap)
+w._conn_ask = lambda v, what, *a, **k: (asked.append(what), False)[1]
+w._conn_cap = lambda account: 2
+w._hsw_counts = counts(0, 2, ago=120)
+answers["counts"] = counts(2, 2)
+ok = w._conn_ok_cast(URL[1], "p1")
+w._conn_ask, w._conn_cap = real_conn
+r["d13"] = dict(state(), asked=asked, ok=ok)
+
+# D14.
+clean()
+now = time.monotonic()
+w._hsw_counts = sw.Counts(now, (sw.SourceCount("p1", 1, 4, 0),))
+w._hsw_direct = hw._Direct("s_" + "b" * 20, "p1", now - 5)
+r["d14_uses"] = {"kept": [u.source for u in w._hsw_home_uses()],
+                 "free": [u.source for u in w._hsw_home_uses(True)],
+                 "conn_free": [u.kind for u in w._conn_uses(free_player=True)
+                               if u.kind == "home"]}
+w._hsw_direct = None
+
+clean()
+r["d14_unknown"] = w._hsw_external(FILM_URL, "Film", "movie", 9001, FILM)
+r["d14_unknown_said"] = state()
+
+clean()
+w._hsw_counts = counts(0, 2)
+w._start_playback(FILM_URL, "Film", None, 9001, "movie", item=FILM)
+run_jobs()
+reset()
+w._hsw_counts = counts(1, 1)
+r["d14_beside"] = w._hsw_external(FILM2_URL, "Film 2", "movie", 9002, FILM2)
+r["d14_beside_said"] = state()
+
+clean()
+w._hsw_counts = counts(0, 2)
+real_extras = w._extras_gate
+n_extras = [0]
+
+
+def extras_after_first(*a, **k):
+    n_extras[0] += 1
+    return n_extras[0] > 1
+
+
+w._extras_gate = extras_after_first
+w._start_playback(FILM_URL, "Film", None, 9001, "movie", item=FILM)
+run_jobs()
+wait_for(lambda: jobs, 2.0)
+run_jobs()
+r["d14_bypass"] = dict(state(), bypass=w._hsw_bypass is not None,
+                       direct=w._hsw_direct is not None)
+clean()
+n_extras[0] = 0
+answers["open"] = [opened(5)]
+start(5)
+run_jobs()
+run_jobs()
+w._extras_gate = real_extras
+r["d14_ready"] = dict(state(), ready=w._hsw_ready is not None)
+
+clean()
+answers["open"] = [opened(6)]
+start(6)
+d14_waiting = bool(getattr(player, "_ld_waiting", False))
+run_jobs()
+r["d14_loading"] = {"waiting": d14_waiting, "after": bool(getattr(player, "_ld_waiting", False))}
+
+clean()
+d = hw._Direct("s_" + "c" * 20, "p1", time.monotonic(), until=time.monotonic() + 3600,
+               private=True)
+w._hsw_direct = d
+answers["counts"] = counts(1, 2)
+answers["renew"] = {"s_" + "c" * 20: False}
+tick()
+r["d14_rehold"] = dict(state(), sid=d.sid)
+w._hsw_direct = None
+print("RESULT" + json.dumps(r), flush=True)
+os._exit(0)
+"""
+
+
+@pytest.fixture(scope="module")
+def seen_d(tmp_path_factory):
+    return _child(_WINDOW_D, tmp_path_factory)
+
+
+RELAY = "http://127.0.0.1:9/w_"
+
+
+def test_d1_the_channel_already_playing_asked_for_again_keeps_its_session(seen_d):
+    got = seen_d["d1"]
+    assert got["calls"] == [["open", "p1", "1", False, S[1]]], "nothing ended"
+    assert got["alias"] == got["first"] and got["first"] not in got["forgot"]
+    assert got["cur"] == S[1] and got["plays"][0]["source"].startswith(RELAY)
+
+
+def test_d2_a_change_whose_old_session_is_gone_is_asked_again_without_it(seen_d):
+    got = seen_d["d2_retry"]
+    assert got["calls"][:2] == [["open", "p1", "2", False, S[1]], ["open", "p1", "2", False, ""]]
+    assert got["cur"] == S[2] and got["plays"][0]["source"].startswith(RELAY)
+    direct = seen_d["d2_direct"]
+    assert direct["calls"] == [["open", "p1", "3", False, S[2]], ["open", "p1", "3", False, ""]]
+    [q] = direct["choice"]
+    assert q["body"] == _tr("hsw_direct_body", count=_tr("hsw_direct_count", n=1, limit=1)), \
+        "after a 404 the channel through the server is never counted out"
+    assert direct["plays"] == [] and direct["cur"] == S[2] and direct["stopped"] == 0
+
+
+def test_d3_a_film_in_place_of_a_shared_channel_asks_again_and_takes_it_back(seen_d):
+    got = seen_d["d3"]
+    assert got["calls"] == [["end", "s_" + "f" * 20], ["counts"], ["open", "p1", "1", False, ""]]
+    assert len(got["choice"]) == 1 and got["plays"] == [] and got["stopped"] == 0
+    assert got["cur"] == "s_" + "g" * 20, "taken back: it plays on, Cancel the answer"
+    assert [p[1] for p in got["pointed"]] == ["s_" + "g" * 20], "the same address reads it"
+
+
+def test_d4_the_player_s_own_replay_and_a_failing_take_never_reach_the_provider(seen_d):
+    again = seen_d["d4_again"]
+    assert again["ok"] and again["plays"][0]["source"].startswith(RELAY)
+    assert again["calls"] == [] and again["cur"] == S[1]
+    raised = seen_d["d4_raise"]
+    assert raised["plays"][0].get("refused") and ["end", S[2]] in raised["calls"]
+    assert raised["error"] == [_tr("hsw_not_played")] and raised["launched"] == []
+
+
+def test_d5_the_guards_are_asked_before_the_server(seen_d):
+    got = seen_d["d5"]
+    assert got["calls"] == [] and got["plays"] == []
+
+
+def test_d6_a_direct_hold_ends_with_what_it_was_for(seen_d):
+    tick = seen_d["d6_tick"]
+    assert not tick["direct"] and ["end", "s_" + "e" * 20] in tick["calls"]
+    other = seen_d["d6_other"]
+    assert other["had"] == "s_" + "d" * 20 and not other["direct"]
+    assert ["end", "s_" + "d" * 20] in other["calls"]
+    assert [p["url"] for p in other["plays"]] == ["http://192.0.2.1/live/u/p/2.ts"]
+    proc = seen_d["d6_proc"]
+    assert proc["kept"], "kept while its process runs"
+    assert not proc["direct"] and ["end", "s_" + "7" * 20] in proc["calls"]
+    none = seen_d["d6_none"]
+    assert not none["direct"] and ["end", "s_" + "8" * 20] in none["calls"]
+
+
+def test_d6_the_external_player_s_process_is_told_to_the_window(monkeypatch):
+    pytest.importorskip("PyQt6.QtCore")
+    from types import SimpleNamespace
+    from dopeiptv.media import players
+    told: list = []
+    shown: list = []
+    parent = SimpleNamespace(_external_launched=told.append)
+    monkeypatch.setattr(players, "handed_over", lambda url: False)
+    monkeypatch.setattr(players, "find_player_executable", lambda name: "/usr/bin/mpv")
+    monkeypatch.setattr(players.subprocess, "Popen", lambda cmd, **k: "PROC")
+    monkeypatch.setattr(players.message_box, "warning", lambda *a, **k: shown.append(a[1]))
+    assert players.launch_player("mpv", "http://192.0.2.1/1.ts", "T", parent) == "PROC"
+    monkeypatch.setattr(players, "find_player_executable", lambda name: None)
+    assert players.launch_player("mpv", "http://192.0.2.1/1.ts", "T", parent) is None
+    monkeypatch.setattr(players, "find_player_executable", lambda name: "/usr/bin/mpv")
+
+    def boom(cmd, **k):
+        raise OSError("no exec")
+    monkeypatch.setattr(players.subprocess, "Popen", boom)
+    with pytest.raises(OSError):
+        players.launch_player("mpv", "http://192.0.2.1/1.ts", "T", parent)
+    assert told == ["PROC", None, None], "none started is told too: the hold ends at once"
+
+
+def test_d7_the_tick_leaves_the_channel_an_ask_replaces_to_it(seen_d):
+    got = seen_d["d7"]
+    assert got["asking"] == 1
+    assert got["calls"] == [["counts"]], "neither renewed nor asked for again beside the ask"
+
+
+def test_d8_play_here_is_kept_while_the_server_does_not_answer(seen_d):
+    got = seen_d["d8_kept"]
+    assert len(got["first"]["choice"]) == 1
+    assert got["choice"] == [] and [p["url"] for p in got["plays"]] == [URL3]
+    old = seen_d["d8_old"]
+    assert old["choice"] == [] and _tr("hsw_counts_old", n=2) in old["status"]
+
+
+def test_d9_a_kids_profile_hears_only_that_a_device_holds_it(seen_d):
+    [q] = seen_d["d9"]["choice"]
+    assert q["body"] == _tr("hsw_full_body", who=_tr("hsw_h_taken"))
+    assert q["options"] == [_tr("common_cancel")], "no Stop, nothing named"
+
+
+def test_d10_the_preview_and_a_next_film_ask_nothing(seen_d):
+    pv = seen_d["d10_preview"]
+    assert pv["choice"] == [] and pv["calls"] == [["open", "p1", "6", False, ""]]
+    assert _tr("hsw_full_status") in pv["error"] + pv["status"]
+    nxt = seen_d["d10_next"]
+    assert nxt["choice"] == [] and nxt["calls"] == [["hold", "p1", False, "Film 2"]]
+    assert [p["url"] for p in nxt["plays"]] == ["http://192.0.2.1/movie/u/p/9002.mp4"]
+
+
+def test_d11_a_held_reconnect_is_tried_again_or_said_in_the_end(seen_d):
+    got = seen_d["d11_retry"]
+    assert got["held"] and ["counts"] in got["calls"]
+    assert ["open", "p1", "2", False, S[2]] in got["calls"]
+    assert [p["source"][:len(RELAY)] for p in got["plays"]] == [RELAY]
+    gone = seen_d["d11_given_up"]
+    assert gone["plays"] == [] and gone["error"] == [_tr("hsw_unanswered_status")]
+
+
+def test_d12_a_core_that_cannot_start_goes_to_the_external_player_told(seen_d):
+    got = seen_d["d12"]
+    assert got["launched"] == [URL4]
+    assert ["end", S[4]] in got["calls"] and ["hold", "p1", False, "C4"] in got["calls"]
+    assert got["cur"] is None
+
+
+def test_d13_counts_asked_fresh_before_a_cast_s_question(seen_d):
+    got = seen_d["d13"]
+    assert got["calls"] == [["counts"]] and got["asked"] == ["conn_what_cast"]
+    assert got["ok"] is False
+
+
+def test_d14_the_smaller_fixes(seen_d):
+    uses = seen_d["d14_uses"]
+    assert uses["kept"] == [] and uses["free"] == ["p1"] and uses["conn_free"] == ["home"]
+    assert seen_d["d14_unknown"] is False
+    [q] = seen_d["d14_unknown_said"]["choice"]
+    assert q["body"] == _tr("hsw_direct_body", count=_tr("hsw_direct_not_known"))
+    assert seen_d["d14_beside"] is False and len(seen_d["d14_beside_said"]["choice"]) == 1, \
+        "an external player beside a direct film is one more: asked"
+    bp = seen_d["d14_bypass"]
+    assert not bp["bypass"] and not bp["direct"] and bp["plays"] == []
+    assert ["end", "s_" + "d" * 20] in bp["calls"], "the hold for what never opened ended"
+    rd = seen_d["d14_ready"]
+    assert not rd["ready"] and ["end", S[5]] in rd["calls"] and rd["plays"] == []
+    assert seen_d["d14_loading"]["waiting"] and not seen_d["d14_loading"]["after"]
+    rh = seen_d["d14_rehold"]
+    assert ["hold", "p1", True, ""] in rh["calls"] and rh["sid"] == "s_" + "d" * 20
+
+
+URL3 = "http://192.0.2.1/live/u/p/3.ts"
+URL4 = "http://192.0.2.1/live/u/p/4.ts"

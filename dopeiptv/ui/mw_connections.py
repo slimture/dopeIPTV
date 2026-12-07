@@ -299,7 +299,7 @@ class _ConnectionsMixin:
         home = getattr(self, "_hsw_home_uses", None)
         if callable(home):
             try:
-                uses.extend(home())
+                uses.extend(home(free_player=free_player))
             except Exception as e:      # counting must never stand in the way
                 log.debug("connections: the home server's not counted: %s", e)
         return uses
@@ -482,6 +482,9 @@ class _ConnectionsMixin:
         started before a switch or from the Search page)."""
         if not connections.is_network(url):
             return True
+        counts_now = getattr(self, "_hsw_counts_now", None)
+        if callable(counts_now):
+            counts_now(source or None)      # the paired server's counts fresh first (mw_home_watch)
         free_player = self.settings.value("mv_stop_docked", "true") == "true"
         win = getattr(self, "_multiview_win", None)
         target = None
@@ -517,6 +520,9 @@ class _ConnectionsMixin:
         as ever). A box's tuners are still asked about cell by cell."""
         if len(cells) < 2:
             return set()
+        counts_now = getattr(self, "_hsw_counts_now", None)
+        if callable(counts_now):
+            counts_now(None)      # the paired server's counts fresh first (mw_home_watch)
         free_player = self.settings.value("mv_stop_docked", "true") == "true"
         uses = [u for u in self._conn_uses(free_player=free_player) if u.kind != "multiview"]
         v = self._conn_verdict(uses, adding=len(cells))
@@ -532,6 +538,9 @@ class _ConnectionsMixin:
         if not connections.is_network(url):
             return True
         src = str(source_id or self._conn_source())
+        counts_now = getattr(self, "_hsw_counts_now", None)
+        if callable(counts_now):
+            counts_now(src)      # the paired server's counts fresh first (mw_home_watch)
         uses = [u for u in self._conn_uses(free_player=True) if u.kind != "cast"]
         v = self._conn_verdict(uses, source=src)
         t = self._tuner_verdict(url, uses)
@@ -551,6 +560,9 @@ class _ConnectionsMixin:
         active = self._conn_source()
         src, cap, v = str(source_id or active), None, None
         uses: list[Use] | None = None
+        counts_now = getattr(self, "_hsw_counts_now", None)
+        if callable(counts_now):
+            counts_now(src)      # the paired server's counts fresh first (mw_home_watch)
         try:
             self._conn_seen()
             cap = self._conn_cap(self._conn_account(src))
@@ -589,6 +601,9 @@ class _ConnectionsMixin:
         src = str(source_id or active)
         own, cap, v = 1, None, None
         uses: list[Use] | None = None
+        counts_now = getattr(self, "_hsw_counts_now", None)
+        if callable(counts_now):
+            counts_now(src)      # the paired server's counts fresh first (mw_home_watch)
         try:
             self._conn_seen()
             uses = self._conn_uses()

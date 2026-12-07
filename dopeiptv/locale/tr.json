@@ -3962,5 +3962,8 @@
   "hsw_direct_unknown": "Evdeki cihazlar hesabın {n} bağlantısını kullanıyor ve hesabın kaç bağlantıya izin verdiği bilinmiyor",
   "hsw_play_anyway": "Yine de oynat",
   "hsw_not_played": "Ev sunucusunun kanalı burada oynatılamadı.",
-  "hsw_lost": "Ev sunucusu bu kanalı bıraktı ve tüm bağlantılar kullanımda: {who}."
+  "hsw_lost": "Ev sunucusu bu kanalı bıraktı ve tüm bağlantılar kullanımda: {who}.",
+  "hsw_direct_not_known": "Evdeki cihazların hesabın kaç bağlantısını kullandığı şu an bilinmiyor",
+  "hsw_counts_old": "Ev sunucusu yanıt vermiyor - {n} dk önceki sayıları yer bıraktığı için burada oynatıldı.",
+  "hsw_no_data_ended": "Sağlayıcı bu kanal için ev sunucusuna görüntü göndermedi ve önceki kanal orada yeniden açılamadı."
 }

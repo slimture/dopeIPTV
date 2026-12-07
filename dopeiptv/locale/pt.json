@@ -3962,5 +3962,8 @@
   "hsw_direct_unknown": "Dispositivos da casa usam {n} conexões da conta, e não se sabe quantas ela permite",
   "hsw_play_anyway": "Reproduzir mesmo assim",
   "hsw_not_played": "Não foi possível reproduzir aqui o canal do servidor doméstico.",
-  "hsw_lost": "O servidor doméstico largou este canal e todas as conexões estão em uso: {who}."
+  "hsw_lost": "O servidor doméstico largou este canal e todas as conexões estão em uso: {who}.",
+  "hsw_direct_not_known": "Não se sabe agora quantas conexões da conta os dispositivos da casa usam",
+  "hsw_counts_old": "O servidor doméstico não responde - reproduzido aqui, pois as contagens dele de {n} min atrás deixavam espaço.",
+  "hsw_no_data_ended": "O provedor não enviou imagem ao servidor doméstico para este canal, e o canal anterior não pôde ser aberto de novo lá."
 }
