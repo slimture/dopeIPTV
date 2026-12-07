@@ -547,8 +547,11 @@ def test_sources_say_no_address_or_login(served):
 def test_only_an_admin_device_sees_what_others_watch_and_a_private_one_by_nobody(served,
                                                                                  monkeypatch):
     home, api, host, _s = served
+    # The server's own channel, and one the hosting window's player reads
+    # too: counted once, in the app's own (its app_use).
+    monkeypatch.setattr(host, "app_use", lambda pid: (1, []))
     monkeypatch.setattr(home.restream, "status", lambda: {
-        "in_use": 2, "tuners": 3,
+        "in_use": 1, "tuners": 3,
         "channels": [{"source": "p1", "stream": "1", "name": "One", "private": False,
                       "state": "streaming", "connections": 1, "shared": False, "since": 60,
                       "viewers": [{"client": "192.168.1.31", "since": 50, "mb": 1.0}]},

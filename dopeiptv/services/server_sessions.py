@@ -9,16 +9,23 @@ on one channel share its one connection - the desktop as well as the TVs.
 is worked out before anything changes - the new channel opened first where
 there is room, else the old one's connection goes first and the old
 channel is opened again should the new one be refused (the session it
-names is then kept, unchanged).
+names is then kept, unchanged - where there is room for it still: should
+another device have joined the refused channel, or the server's own use
+taken the connection, meanwhile, that session ends too, and the refusal
+says so (``ended``: its id).
 
 ``GET sessions/<id>/stream.ts`` is plain ``video/mp2t`` over the API's TLS,
 read with the device's ``Authorization`` header or with the session's own
 ``?key=`` - 128 bits from ``secrets``, kept only as its SHA-256, compared
-in constant time, good for that session alone. A new read of a session
+in constant time, good for that session alone, its device still paired; it
+is never logged, so it is not handed to the log's mask either (which would
+grow with every session a device opens). A new read of a session
 ends the one before it (a player that reconnects). A session ends with
 ``DELETE``, when its stream has had no reader for ``SESSION_IDLE_S``, when
-its channel ends, and when its device is revoked or its token replaced.
-A device holds at most the server's tuners in sessions.
+its channel ends, and when its device is revoked or its token replaced -
+during its own ``POST`` too (looked at again once it is there). A device
+holds at most the server's tuners in sessions, the server SESSIONS_MAX:
+each slot taken under the lock before the channel is asked for.
 
 ``{"direct": true}`` (with an optional ``title``, plain text of at most
 ``TITLE_MAX``, kept for an ``admin`` device to read and never for a kids
@@ -45,7 +52,12 @@ channel (its source and stream, so it can offer to join), the sessions on
 it (so it can stop one, asked first), and a direct hold's title. A private
 one is ``{"device": "…", "private": true}`` to ``admin`` and ``{"taken":
 true}`` to the rest. A channel nobody watches gives way at once and is no
-holder. An unknown limit is one connection (home_server.limit).
+holder. An unknown limit is one connection (home_server.limit). Where the
+server's tuners in all are full rather than the source's account, the
+holders are those of every source. A device without ``admin`` hears no
+private viewer in a session's ``viewers`` and ``shared`` either. A box's
+busy tuner is said without a word of recording to a device without
+``record``; a server that is stopping answers ``503 unavailable``.
 """
 from __future__ import annotations
 
@@ -61,8 +73,8 @@ from typing import Any
 
 from ..core import home_gate
 from ..core import server_devices as sd
-from ..core.log import log, register_secrets
-from ..core.restream import BOX, NO_DATA, VPN, Busy, PrivateUnavailable
+from ..core.log import log
+from ..core.restream import BOX, NO_DATA, STOPPING, VPN, Busy, PrivateUnavailable
 
 #: Seconds a session's stream may go unread before the session ends.
 SESSION_IDLE_S = 30.0
@@ -182,6 +194,8 @@ class Sessions:
         self._clock = clock
         self._lock = threading.Lock()
         self._by_id: dict[str, Session] = {}
+        #: Slots taken by a POST still asking for its channel, per device.
+        self._asking: dict[str, int] = {}
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -264,14 +278,18 @@ class Sessions:
         return s
 
     # -- a session ---------------------------------------------------------------------------
-    def open(self, dev: sd.Device, body: Any, who: str, host: str) -> tuple[int, dict[str, Any]]:
+    def open(self, dev: sd.Device, body: Any, who: str, host: str,
+             alive: Any = None) -> tuple[int, dict[str, Any]]:
+        """A session asked for by *dev*. *alive*: whether its token still
+        opens it - looked at again once the session is there, so a device
+        revoked (or its token replaced) during its own POST keeps none."""
         asked = read_ask(body)
         home = self.api.home
         if home.source(asked.source) is None or not any(
                 str(p.get("id")) == asked.source for p in home.served()):
             raise _api_error(404, "not_found", "no such source")
         if asked.direct:
-            return self._direct(dev, asked, who)
+            return self._kept_alive(self._direct(dev, asked, who), alive)
         from .server_api import device_lineup
         ch = next((c for c in device_lineup(home, self.api.store, dev)
                    if c.source == asked.source and c.stream == asked.stream), None)
@@ -282,13 +300,50 @@ class Sessions:
             old = self.find(dev, asked.replaces)
             if old.device_id != dev.id or old.direct:
                 raise _api_error(404, "not_found", "no such session", field="replaces")
-        mine = [s for s in self.of_device(dev.id) if not s.direct and s is not old]
-        if len(mine) >= max(1, int(home.total())) or len(self.all()) >= SESSIONS_MAX:
-            raise _api_error(409, "too_many_sessions",
-                             "this device holds as many sessions as the server has tuners")
         if old is not None and old.stream == asked.stream and old.source == asked.source \
                 and old.private == asked.private:
             return 200, self._view(old, dev, key=None)
+        most = max(1, int(home.total()))
+        with self._lock:
+            mine = [s for s in self._by_id.values()
+                    if s.device_id == dev.id and not s.direct and s is not old]
+            asking = self._asking.get(dev.id, 0)
+            if len(mine) + asking >= most \
+                    or len(self._by_id) + sum(self._asking.values()) >= SESSIONS_MAX:
+                raise _api_error(409, "too_many_sessions",
+                                 "this device holds as many sessions as the server has tuners")
+            self._asking[dev.id] = asking + 1
+        try:
+            return self._kept_alive(self._open_channel(dev, ch, asked, old, who, host), alive)
+        finally:
+            with self._lock:
+                n = self._asking.get(dev.id, 0) - 1
+                if n > 0:
+                    self._asking[dev.id] = n
+                else:
+                    self._asking.pop(dev.id, None)
+
+    def _kept_alive(self, got: tuple[int, dict[str, Any]], alive: Any
+                    ) -> tuple[int, dict[str, Any]]:
+        """*got*'s session ended again when its device no longer holds its
+        token (revoked, or the token replaced, while it was asked for)."""
+        if alive is None:
+            return got
+        try:
+            ok = bool(alive())
+        except Exception:  # noqa: BLE001 - not known: not kept
+            ok = False
+        if ok:
+            return got
+        with self._lock:
+            s = self._by_id.get(str(got[1].get("session") or ""))
+        if s is not None:
+            self.end(s, "its device was revoked", at_once=True)
+        raise _api_error(401, "unauthorized", "this token opens nothing")
+
+    def _open_channel(self, dev: sd.Device, ch: Any, asked: Asked, old: Session | None,
+                      who: str, host: str) -> tuple[int, dict[str, Any]]:
+        home = self.api.home
         url = home.stream_url(ch)
         if not url:
             raise _api_error(502, "no_address", "the source gave no address for this channel")
@@ -309,11 +364,19 @@ class Sessions:
             # its connection had to go first.
             why = v.why or "no picture from the provider"
             r.leave(v, at_once=True)
-            if old is not None and old.viewer is not None and not r.take_back(old.viewer):
-                self.end(old, "its channel could not be opened again", at_once=True)
-            raise _api_error(503, "no_data", why, headers={"Retry-After": "10"})
+            more: dict[str, Any] = {}
+            if old is not None and old.viewer is not None:
+                if r.take_back(old.viewer):
+                    with self._lock:
+                        old.seen = self._clock()    # its read waited meanwhile
+                else:
+                    self.end(old, "its channel could not be opened again", at_once=True)
+                    more["ended"] = old.id
+                    why += "; the channel it was to replace could not be opened again"
+            raise _api_error(503, "no_data", why, headers={"Retry-After": "10"}, **more)
+        # Never logged, so never handed to the log's mask (which would grow
+        # with every session a device opens).
         key = secrets.token_urlsafe(16)
-        register_secrets(key)
         now = self._clock()
         s = Session("s_" + secrets.token_hex(10), dev.id, dev.name, ch.source, ch.stream,
                     asked.private, key=key_digest(key), viewer=v, created=now, seen=now)
@@ -384,7 +447,11 @@ class Sessions:
                 out["title"] = s.title
             return out
         v = s.viewer
-        viewers = len(v.channel.viewers) if v is not None else 0
+        # A device without admin hears no private viewer by inference: its
+        # own counted, another's private one not.
+        admin = dev.may("admin")
+        viewers = sum(1 for x in v.channel.viewers if admin or x is v or not x.private) \
+            if v is not None else 0
         out.update(stream=s.stream, viewers=viewers, shared=viewers > 1,
                    reading=s.reading > 0)
         if key is not None:
@@ -395,25 +462,36 @@ class Sessions:
     def _refusal(self, dev: sd.Device, source: str, b: Busy) -> Exception:
         if b.reason == NO_DATA:
             return _api_error(503, "no_data", b.detail)
+        if b.reason == STOPPING:
+            return _api_error(503, "unavailable", "the server is stopping",
+                              headers={"Retry-After": "10"})
         if b.reason == VPN:
             return _api_error(503, "unavailable", "no VPN up (the server's VPN guard)")
         if b.reason == BOX:
+            # A device that may not record hears no word of recording.
             return _api_error(409, "busy_tuner",
-                              "it would cut off a recording or what the box's TV shows")
+                              "it would cut off a recording or what the box's TV shows"
+                              if dev.may("record") else "the box has no tuner free for it")
+        if b.whole:
+            return _api_error(409, "connection_limit", "Every tuner of the server is in use.",
+                              holders=self.holders(dev, None))
         return _api_error(409, "connection_limit", "Every connection of this account is in use.",
                           holders=self.holders(dev, source))
 
-    def holders(self, dev: sd.Device, source: str) -> list[dict[str, Any]]:
-        """Who holds the connections to *source*, as *dev* may know it."""
+    def holders(self, dev: sd.Device, source: str | None) -> list[dict[str, Any]]:
+        """Who holds the connections to *source*, as *dev* may know it -
+        with None, the server's tuners in all (every source's channels and
+        holds; its own other connections are no tuner of its)."""
         r = self._restream()
         admin, record = dev.may("admin"), dev.may("record")
         live = [s for s in self.all() if not s.ended]
         by_held = {s.held.id: s for s in live if s.held is not None}
         out: list[dict[str, Any]] = []
-        for _ in range(max(0, int(self.api.home._others(source)))):
-            out.append({"device": THE_SERVER})
-        if record:
-            self._recordings_named(source, out)
+        if source is not None:
+            for _ in range(max(0, int(self.api.home._others(source)))):
+                out.append({"device": THE_SERVER})
+            if record:
+                self._recordings_named(source, out)
         for h in r.holders(source):
             if not admin:
                 out.append({"taken": True})
@@ -424,9 +502,10 @@ class Sessions:
                 out.append({"device": who, "private": True})
                 continue
             if h["kind"] == "channel":
+                src = h.get("source") or source
                 sessions = [s.id for s in live if s.viewer is not None
-                            and s.source == source and s.stream == h["stream"]]
-                out.append({"device": who, "channel": h["name"], "source": source,
+                            and s.source == src and s.stream == h["stream"]]
+                out.append({"device": who, "channel": h["name"], "source": src,
                             "stream": h["stream"], "sessions": sorted(sessions)})
             elif h["kind"] == "direct":
                 entry: dict[str, Any] = {"device": who, "direct": True}
@@ -471,6 +550,8 @@ class Sessions:
             s = self._by_id.get(sid)
         if s is None or s.direct or not hmac.compare_digest(s.key, key_digest(key)):
             return None
+        if self.api.store.get(s.device_id) is None:
+            return None                 # its device revoked meanwhile
         return s
 
     def serve(self, h: Any, s: Session, method: str, alive: Any) -> None:
@@ -554,8 +635,9 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
         if dev.local:
             raise _api_error(403, "scope", "dopeiptvctl watches nothing")
         body = h._read_body()
-        status, out = sessions.open(dev, body, str(h.client_address[0]),
-                                    str(h.headers.get("Host") or ""))
+        token, who = h._token_now, str(h.client_address[0])
+        status, out = sessions.open(dev, body, who, str(h.headers.get("Host") or ""),
+                                    alive=lambda: api.holds(dev, token, who))
         h._send(status, out)
         return True
     sid, _, what = rest.partition("/")
@@ -597,5 +679,6 @@ def by_key(h: Any, route: str, method: str, q: dict[str, str]) -> bool:
                                    "session's key")
         time.sleep(0.25)
         raise _api_error(401, "unauthorized", "this key opens nothing")
-    sessions_of(api).serve(h, s, method, lambda: not s.ended)
+    sessions_of(api).serve(h, s, method,
+                           lambda: not s.ended and api.store.get(s.device_id) is not None)
     return True

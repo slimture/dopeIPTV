@@ -630,3 +630,160 @@ def test_dopeiptv_server_s_pool_keeps_a_private_session_in_memory(tmp_path, monk
         assert pool.memory is None, "none: a private session is refused, never on the disk"
     finally:
         pool.close_all(wait=1.0)
+
+
+# -- the review's server findings ---------------------------------------------------------------
+
+def test_the_counts_say_the_server_s_own_connections_as_a_session_does(watching):
+    home, api, host, _prov = watching
+    host.app = 1        # a --server recording over a connection of its own, the window's player
+    token, _d = _pair(api, "watch")
+    st = Client(api, token).call("GET", "/api/v1/status")[2]
+    assert st["tuners"]["sources"] == [{"source": "p1", "limit": 1, "in_use": 1, "idle": 0}]
+    assert st["tuners"]["in_use"] == 1
+    assert Client(api, token).call("GET", "/api/v1/sources")[2]["items"][0]["in_use"] == 1
+    status, _h, err = _open(api, token, {"source": "p1", "stream": "1"})
+    assert status == 409 and err["error"]["code"] == "connection_limit", \
+        "the counts and a session agree: no room"
+
+
+def test_a_session_s_key_is_never_handed_to_the_log_s_mask(watching):
+    from dopeiptv.core import log as core_log
+    home, api, _host, _prov = watching
+    token, _d = _pair(api, "watch")
+    s = _open(api, token, {"source": "p1", "stream": "1"})[2]
+    before = len(core_log._secrets)
+    for _ in range(6):
+        Client(api, token).call("DELETE", f"/api/v1/sessions/{s['session']}")
+        s = _open(api, token, {"source": "p1", "stream": "1"})[2]
+        assert s.get("stream_key")
+    assert len(core_log._secrets) == before, "a device cycling sessions grows nothing"
+
+
+def test_a_device_revoked_during_its_own_post_keeps_no_session(watching, monkeypatch):
+    home, api, _host, _prov = watching
+    token, did = _pair(api, "watch", name="TV")
+    first = home.restream.first_data
+
+    def revoked_meanwhile(v, timeout=None):
+        api.store.revoke(did)           # its sessions ended before this one was there
+        return first(v, timeout)
+    monkeypatch.setattr(home.restream, "first_data", revoked_meanwhile)
+    status, _h, err = _open(api, token, {"source": "p1", "stream": "1"})
+    assert status == 401 and api.sessions.all() == []
+    home.restream.grace = 0.0
+    home.restream.housekeep()
+    assert home.restream.in_use() == 0
+
+
+def test_a_session_s_own_key_opens_nothing_once_its_device_is_gone(watching):
+    home, api, _host, _prov = watching
+    token, did = _pair(api, "watch", name="TV")
+    s = _open(api, token, {"source": "p1", "stream": "1"})[2]
+    path = f"/api/v1/sessions/{s['session']}/stream.ts?key={s['stream_key']}"
+    assert _read(api, path)[0] == 200
+    api.store.revoke(did)               # the store first; its sessions a moment later
+    assert _read(api, path)[0] == 401
+
+
+def test_a_device_s_session_slots_are_taken_before_its_channel_is_asked_for(watching,
+                                                                          monkeypatch):
+    import threading
+    home, api, _host, _prov = watching
+    token, _d = _pair(api, "watch", name="TV")
+    dev = api.store.by_token(token)
+    sessions = ss.sessions_of(api)
+    monkeypatch.setattr(home, "total", lambda: 1)
+    first = home.restream.first_data
+    asking, go_on = threading.Event(), threading.Event()
+
+    def slow(v, timeout=None):
+        asking.set()
+        go_on.wait(5)
+        return first(v, timeout)
+    monkeypatch.setattr(home.restream, "first_data", slow)
+    got: list = []
+
+    def first_post() -> None:
+        try:
+            got.append(sessions.open(dev, {"source": "p1", "stream": "1"}, "c", ""))
+        except Exception as e:  # noqa: BLE001 - said below
+            got.append(e)
+    t = threading.Thread(target=first_post, daemon=True)
+    t.start()
+    assert asking.wait(5), got
+    with pytest.raises(sa.ApiError) as e:
+        sessions.open(dev, {"source": "p1", "stream": "2"}, "c", "")
+    assert e.value.code == "too_many_sessions", "its slot was taken under the lock"
+    go_on.set()
+    t.join(5)
+    assert got and got[0][0] == 201
+
+
+def test_a_busy_tuner_a_stopping_server_and_full_tuners_are_said_as_they_are(watching,
+                                                                           monkeypatch):
+    from dopeiptv.core import restream as rs
+    home, api, host, _prov = watching
+    watch, _ = _pair(api, "watch", name="TV")
+    rec, _ = _pair(api, "record", name="Tablet")
+    admin, _ = _pair(api, "admin", name="MacBook")
+    real_watch = home.restream.watch
+    monkeypatch.setattr(home.restream, "watch", lambda *a, **k: (_ for _ in ()).throw(
+        rs.Busy(rs.BOX, "it would cut off a recording")))
+    err = _open(api, watch, {"source": "p1", "stream": "1"})[2]["error"]
+    assert err["code"] == "busy_tuner" and "record" not in err["message"].lower()
+    err = _open(api, rec, {"source": "p1", "stream": "1"})[2]["error"]
+    assert "recording" in err["message"]
+    monkeypatch.setattr(home.restream, "watch", lambda *a, **k: (_ for _ in ()).throw(
+        rs.Busy(rs.STOPPING, "the server is stopping")))
+    status, h, err = _open(api, watch, {"source": "p1", "stream": "1"})
+    assert status == 503 and err["error"]["code"] == "unavailable"
+    monkeypatch.setattr(home.restream, "watch", real_watch)
+    held = _open(api, watch, {"source": "p1", "stream": "1"})[2]
+    host.app = 1                        # the server's own: no tuner of its
+    monkeypatch.setattr(home.restream, "watch", lambda *a, **k: (_ for _ in ()).throw(
+        rs.Busy(rs.TUNERS, "all tuners in use", account=True, whole=True)))
+    err = _open(api, admin, {"source": "p1", "stream": "2"})[2]["error"]
+    assert err["code"] == "connection_limit" and "tuner" in err["message"]
+    assert err["holders"] == [{"device": "TV", "channel": "One", "source": "p1", "stream": "1",
+                               "sessions": [held["session"]]}], "the server's tuners in all"
+
+
+def test_a_private_viewer_is_left_out_of_another_device_s_viewers(watching_private):
+    home, api, _host, _prov, _memory = watching_private
+    mac, _ = _pair(api, "watch", name="MacBook", kind="desktop")
+    tv, _ = _pair(api, "watch", name="TV")
+    admin, _ = _pair(api, "admin", name="Admin")
+    _open(api, mac, {"source": "p1", "stream": "1", "private": True})
+    s = _open(api, tv, {"source": "p1", "stream": "1"})[2]
+    assert s["viewers"] == 1 and s["shared"] is False, "no private viewer by inference"
+    a = _open(api, admin, {"source": "p1", "stream": "1"})[2]
+    assert a["viewers"] == 3 and a["shared"] is True
+
+
+def test_a_refused_change_that_cannot_take_the_old_one_back_says_it_ended(watching, monkeypatch):
+    home, api, _host, _prov = watching
+    mac, _ = _pair(api, "watch", name="MacBook", kind="desktop")
+    s = _open(api, mac, {"source": "p1", "stream": "1"})[2]
+
+    def no_room(v):
+        v.gone = True
+        return False
+    monkeypatch.setattr(home.restream, "take_back", no_room)
+    status, _h, err = _open(api, mac, {"source": "p1", "stream": "9", "replaces": s["session"]})
+    assert status == 503 and err["error"]["ended"] == s["session"]
+    assert Client(api, mac).call("GET", f"/api/v1/sessions/{s['session']}")[0] == 404
+
+
+def test_a_session_taken_back_after_a_refused_change_is_not_ended_as_unread(watching,
+                                                                            monkeypatch):
+    home, api, _host, _prov = watching
+    mac, _ = _pair(api, "watch", name="MacBook", kind="desktop")
+    s = _open(api, mac, {"source": "p1", "stream": "1"})[2]
+    old = api.sessions.find(api.store.by_token(mac), s["session"])
+    old.seen = time.monotonic() - 3600       # its read ended meanwhile, long ago
+    status, _h, _err = _open(api, mac, {"source": "p1", "stream": "9", "replaces": s["session"]})
+    assert status == 503
+    assert time.monotonic() - old.seen < 30
+    api.sessions.look()
+    assert Client(api, mac).call("GET", f"/api/v1/sessions/{s['session']}")[0] == 200

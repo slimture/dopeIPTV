@@ -594,11 +594,30 @@ class ApiServer:
         return out
 
     def _in_use(self) -> tuple[dict[str, Any], dict[str, int]]:
+        """The restream's status and each served source's connections in
+        use: the server's channels and holds, and its own besides - the
+        hosting window's player, recordings, casts, a ``--server``
+        recording over a connection of its own (home._others) -, as a
+        session asked for counts them; a channel the app reads too counted
+        once, in the app's (``shared``). The status' ``in_use`` with them."""
         st = self.home.restream.status()
         per: dict[str, int] = {}
         for ch in st.get("channels") or []:
+            if ch.get("shared"):
+                continue
             pid = str(ch.get("source") or "")
             per[pid] = per.get(pid, 0) + 1
+        own = 0
+        for p in self.home.served():
+            pid = str(p["id"])
+            try:
+                n = max(0, int(self.home._others(pid)))
+            except Exception as e:  # noqa: BLE001 - the server's own counted as none
+                log.debug("server API: the server's own connections not counted: %s", e)
+                n = 0
+            per[pid] = per.get(pid, 0) + n
+            own += n
+        st = dict(st, in_use=int(st.get("in_use") or 0) + own)
         return st, per
 
     @staticmethod

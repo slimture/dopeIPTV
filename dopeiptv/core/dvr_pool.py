@@ -24,7 +24,10 @@ buffer at all (NoPrivateBuffer: the player opens the provider's address as
 it did before the buffer), never one on the disk. A buffer of the channel
 kept on the disk from before is dropped as it is watched privately - unless
 a recording or a cast reads it, whose connection the player then shares
-(one connection: what they write is written for them anyway).
+(one connection: what they write is written for them anyway). A private
+session that a recording, a cast or the home server's restream held, let
+go while the player does not have it, is dropped - never frozen and kept
+(``_recording_done``).
 """
 from __future__ import annotations
 
@@ -305,10 +308,15 @@ class DvrPool:
                 self._drop(s, "watched privately")
 
     def _recording_done(self, s: DvrSession) -> None:
+        """A recording or another reader (a cast, the restream) let go of
+        *s*: frozen once nothing reads it - and a private one, not the
+        player's, dropped instead: never kept once let go."""
         with self._lock:
-            if s is not self.active and not s.recording and not s.held \
-                    and s.streaming:
-                s.freeze()
+            if s is not self.active and not s.recording and not s.held:
+                if s.private and not s.closed:
+                    self._drop(s, "watched privately - not kept once let go")
+                elif s.streaming:
+                    s.freeze()
             self._enforce()
             left = s is self.active and s is not self._told_disk and self.on_disk_private()
             hook = self.on_private_disk
@@ -385,7 +393,8 @@ class DvrPool:
                 self._drop(s, "space for the channel watched")
 
     def _drop(self, s: DvrSession, why: str) -> None:
-        self._sessions.pop(s.key, None)
+        if self._sessions.get(s.key) is s:
+            del self._sessions[s.key]
         s.close()
         log.info("DVR pool: a channel's history let go (%s)", why)
 

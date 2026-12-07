@@ -64,7 +64,8 @@ from ..core.log import log, redact_url
 from ..core.nerd_check import FAIL, OK, WARN, Check
 from ..core.home_gate import RateLimiter, cross_site
 from ..core.remote_api import lan_addresses
-from ..core.restream import BOX, NO_DATA, TUNERS, VPN, Busy, Restreamer, ffmpeg_opener, is_hls
+from ..core.restream import (BOX, NO_DATA, STOPPING, TUNERS, VPN, Busy, Restreamer,
+                             ffmpeg_opener, is_hls)
 from .guide_keeper import GuideKeeper
 from .share import Share, kept_out, lineup_guide, public_logo
 
@@ -1813,7 +1814,8 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
             except Busy as b:
                 extra = {"Retry-After": "10"}
                 if hdhomerun:
-                    extra["X-HDHomeRun-Error"] = ("805 All Tuners In Use" if b.reason in (TUNERS, BOX)
+                    extra["X-HDHomeRun-Error"] = ("805 All Tuners In Use"
+                                                  if b.reason in (TUNERS, BOX, STOPPING)
                                                   else "807 No Video Data")
                 log.info("server: %s for %s refused - %s", ch.name, who, b.detail)
                 self._text(503, b.detail, extra)

@@ -52,10 +52,20 @@ that joins a channel streaming on the disk for others shares it (written
 for them anyway; the session is marked private, never kept once let go);
 once it alone is left there, the channel moves into memory
 (``_settle_private``) - its reads follow (``Channel.moved``) - or ends.
+A private viewer is never left alone on a channel written to the disk -
+joining one nobody else watches moves it into memory at once, and the
+housekeeping looks again every second. The app's own session (its player,
+a recording) is never marked private for a device: ``Channel.private``
+alone keeps it unnamed, and it is marked only once the app no longer reads
+it (``_mark_private``).
 A device that changes channel names the viewer it leaves (*replacing*):
 room is worked out before anything changes, the new channel opened before
 the old one is let go where there is room, and where the old one's
-connection must go first it is opened again should the new one fail.
+connection must go first it is opened again should the new one fail -
+only where there is still room then (``take_back``: another device may
+have joined the channel asked for, or the app taken the connection, in
+the meanwhile), else that viewer ends; its read waits meanwhile
+(``stream``), so the session it names plays on.
 What a device plays without the server (a film, catch-up - the desktop
 says so: ``hold_direct``) is counted as a connection a device watches:
 never let go by ``make_room`` - the device holds it, not the server.
@@ -83,19 +93,25 @@ from .num import digits
 SERVER = "server"
 #: Why a request is refused (Busy.reason).
 TUNERS, BOX, VPN, NO_DATA = "tuners", "box", "vpn", "no_data"
+#: The server is stopping: nothing opens now (the API's 503, never a full account).
+STOPPING = "stopping"
 
 
 class Busy(Exception):
     """No tuner for this request: *reason* one of TUNERS, BOX, VPN,
-    NO_DATA; *detail* a short sentence for the log and the client.
-    *account*: every connection the account and the server's tuners allow
-    is held (the API's ``409 connection_limit``)."""
+    NO_DATA, STOPPING; *detail* a short sentence for the log and the
+    client. *account*: every connection the account and the server's
+    tuners allow is held (the API's ``409 connection_limit``); *whole*:
+    it is the server's tuners in all that are full, not the source's
+    limit - its holders are every source's."""
 
-    def __init__(self, reason: str, detail: str = "", account: bool = False) -> None:
+    def __init__(self, reason: str, detail: str = "", account: bool = False,
+                 whole: bool = False) -> None:
         super().__init__(detail or reason)
         self.reason = reason
         self.detail = detail or reason
         self.account = account
+        self.whole = whole
 
 
 #: Why a private viewer is refused: no memory out of a disk's reach.
@@ -453,7 +469,7 @@ class Restreamer:
         for _attempt in range(3):
             with self._lock:
                 if self._closed:
-                    raise Busy(TUNERS, "the server is stopping")
+                    raise Busy(STOPPING, "the server is stopping")
                 epoch = self._epoch
                 ch = self._channels.get(key)
                 need_new = ch is None or ch.closed or not ch.session.streaming
@@ -470,9 +486,12 @@ class Restreamer:
                 v = self._join(key, source, stream, url, client, name, others, app,
                                private, kept, device, device_id, replacing)
                 if v is None:
+                    whole = self._count() + 1 > max(0, self._total())
                     break
                 return v
-        raise Busy(TUNERS, "all tuners in use", account=True)
+        else:
+            whole = False
+        raise Busy(TUNERS, "all tuners in use", account=True, whole=whole)
 
     def _join(self, key: str, source: str, stream: str, url: str, client: str,
               name: str, others: int, app: DvrSession | None, private: bool = False,
@@ -484,10 +503,10 @@ class Restreamer:
             ch = None
         if ch is None and app is not None and app.streaming:
             app.hold(SERVER)
+            # Never marked private: the app reads it too (its player, a
+            # recording) - Channel.private alone keeps it unnamed.
             ch = Channel(key, source, stream, name, url, app, self._pool(), self._clock(),
                          joined_app=True, private=private)
-            if private:
-                app.mark_private()
             self._channels[key] = ch
             log.info("restream: %s joins the app's own connection", _label(ch))
             self._tell("channel.started", ch)
@@ -530,13 +549,27 @@ class Restreamer:
         elif private and not ch.private:
             # Private to its end - set before anything more is told of it.
             ch.private = True
-            ch.session.mark_private()
+            self._mark_private(ch)
         v = Viewer(next(self._ids), client, ch, self._clock(), private=private, kept=kept,
                    device=device, device_id=device_id)
         ch.viewers.append(v)
         ch.idle_since = None
         self._tell("viewer.joined", ch)
+        if private:
+            # Alone on a channel written to the disk (one in its grace): into
+            # memory at once, or not at all.
+            self._settle_private(ch)
+            if v.gone:
+                raise PrivateUnavailable()
         return v
+
+    def _mark_private(self, ch: Channel) -> None:
+        """(under the lock) *ch*'s session marked private - never kept once
+        let go - unless the app reads it too: its player's or a recording's
+        history is the app's own (Channel.private keeps it unnamed)."""
+        s = ch.session
+        if ch.private and not ch.closed and not s.private and not self._app_uses(ch):
+            s.mark_private()
 
     def _spare(self, replacing: Viewer | None) -> Channel | None:
         """(under the lock) The channel *replacing* watches when letting go
@@ -612,18 +645,37 @@ class Restreamer:
     def take_back(self, v: Viewer) -> bool:
         """*v*, the viewer a refused change of channel was to replace, back
         on its own channel: where its connection went first to make room it
-        is opened again on the connection the refused one freed. Whether
-        *v* plays on."""
-        with self._lock:
-            if v.gone:
-                return False
-            ch = v.channel
-            if not ch.closed and v in ch.viewers:
-                return True
-            if ch.closed and ch.moved is None:
+        is opened again - only where there is room for it now. The wait for
+        the refused one's first bytes held no lock: another device may have
+        joined that channel, or the app taken the connection it freed, and
+        the old one is then not opened beside them - *v* ends, and says why.
+        Whether *v* plays on."""
+        for _attempt in range(3):
+            with self._lock:
+                if v.gone:
+                    return False
+                ch = v.channel
+                if not ch.closed and v in ch.viewers:
+                    return True
+                if not ch.closed or ch.moved is not None:
+                    return not v.gone
+                epoch = self._epoch
+            others = self._others(ch.source)
+            with self._lock:
+                if self._epoch != epoch:
+                    continue            # the app took a connection meanwhile: counted again
+                if v.gone or v.channel is not ch or ch.moved is not None:
+                    return not v.gone
+                if self._closed or not self._room_for(ch.source, others):
+                    break
                 ch.viewers.clear()
                 self._reopen(ch, v)
-            return not v.gone
+                return not v.gone
+        with self._lock:
+            if not v.gone:
+                v.gone = True
+                v.why = v.why or "no room left to open its channel again"
+            return False
 
     def _settle_private(self, ch: Channel) -> None:
         """(under the lock) A channel a private viewer joined while it
@@ -633,6 +685,7 @@ class Restreamer:
         if (ch.closed or not ch.private or not ch.viewers or ch.session.memory_cap
                 or self._app_uses(ch) or not all(v.private for v in ch.viewers)):
             return
+        self._mark_private(ch)          # its disk part never kept once let go
         viewers = list(ch.viewers)
         ch.viewers.clear()
         self._drop(ch, "only private viewers left - moved into memory")
@@ -684,7 +737,7 @@ class Restreamer:
         for _attempt in range(3):
             with self._lock:
                 if self._closed:
-                    raise Busy(TUNERS, "the server is stopping")
+                    raise Busy(STOPPING, "the server is stopping")
                 epoch = self._epoch
             others = self._others(source)
             with self._lock:
@@ -710,7 +763,7 @@ class Restreamer:
         others = self._others(source)
         with self._lock:
             if self._closed:
-                raise Busy(TUNERS, "the server is stopping")
+                raise Busy(STOPPING, "the server is stopping")
             self._epoch += 1
             self._room_for(source, others)
             h = Held(next(self._ids), source, "", client, self._clock(), lambda: None,
@@ -775,12 +828,28 @@ class Restreamer:
             while True:
                 ch = v.channel
                 yield from self._read(v, ch, stop)
+                if v.kept:
+                    self._await_back(v, ch, stop)
                 if v.gone or (stop is not None and stop()) or v.channel is ch \
                         or not ch.closed:
                     return
         finally:
             if not v.kept:
                 self.leave(v)
+
+    def _await_back(self, v: Viewer, ch: Channel, stop: Callable[[], bool] | None) -> None:
+        """A kept viewer off its channel without having left it - its
+        connection went first for a change of channel, or it moves into
+        memory: its read waits until it is somewhere again (``take_back``,
+        ``_settle_private``) or has ended, so the session a refused change
+        names really plays on."""
+        deadline = time.monotonic() + self.FIRST_DATA + self.RUN_WAIT
+        while time.monotonic() < deadline and not (stop is not None and stop()):
+            with self._lock:
+                if v.gone or v.channel is not ch or not ch.closed or ch.moved is not None \
+                        or v in ch.viewers:
+                    return
+            self._stop.wait(0.2)
 
     def _read(self, v: Viewer, ch: Channel, stop: Callable[[], bool] | None
               ) -> Iterator[bytes]:
@@ -904,6 +973,12 @@ class Restreamer:
                 elif (not ch.viewers and ch.idle_since is not None
                       and now - ch.idle_since >= self.grace):
                     self._drop(ch, "nobody watches it")
+                elif ch.private and not ch.closed:
+                    # In memory on the server or not at all: the app let go
+                    # of a channel a device watches privately, its other
+                    # viewers left.
+                    self._mark_private(ch)
+                    self._settle_private(ch)
 
     def close(self) -> None:
         """Every viewer ends and every channel is let go."""
@@ -952,26 +1027,28 @@ class Restreamer:
                                  **({"device": h.device} if h.device else {})}]})
             return {"in_use": self._count(), "tuners": self._total(), "channels": chans}
 
-    def holders(self, source: str) -> list[dict[str, Any]]:
-        """Who holds the server's own connections to *source* now - the
-        channels devices watch and what they hold (a channel nobody watches
-        gives way, so is none): ``kind`` ("channel", "direct", "file"),
-        whether it is private, and for a channel its stream, name and each
-        viewer's (device, device id, private). The API says of it what each
-        device may know (services/server_sessions.py)."""
+    def holders(self, source: str | None) -> list[dict[str, Any]]:
+        """Who holds the server's own connections to *source* (None: to
+        every source) now - the channels devices watch and what they hold
+        (a channel nobody watches gives way, so is none): ``kind``
+        ("channel", "direct", "file"), its ``source``, whether it is
+        private, and for a channel its stream, name and each viewer's
+        (device, device id, private). The API says of it what each device
+        may know (services/server_sessions.py)."""
         with self._lock:
             out: list[dict[str, Any]] = []
             for ch in self._own(source):
                 if not ch.viewers:
                     continue
                 hidden = self._hidden(ch)
-                out.append({"kind": "channel", "private": hidden,
+                out.append({"kind": "channel", "source": ch.source, "private": hidden,
                             "stream": "" if hidden else ch.stream,
                             "name": "" if hidden else ch.name,
                             "viewers": [(v.device, v.device_id, v.private or hidden)
                                         for v in ch.viewers]})
             for h in self._helds(source):
-                out.append({"kind": "direct" if h.direct else "file", "private": h.private,
+                out.append({"kind": "direct" if h.direct else "file", "source": h.source,
+                            "private": h.private,
                             "stream": "", "name": "", "id": h.id,
                             "viewers": [(h.device, h.device_id, h.private)]})
             return out
