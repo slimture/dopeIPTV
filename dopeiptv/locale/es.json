@@ -3141,6 +3141,8 @@
   "mitt_move_up_menu": "Subir",
   "mitt_move_down_menu": "Bajar",
   "mitt_folders_note": "Tus propias carpetas siguen aquí, por si te gusta ordenar tú mismo.",
+  "mitt_sort_own": "Tu propio orden",
+  "mitt_sort_no_drag": "Ordenado por nombre: los títulos no se pueden arrastrar a un nuevo orden. Elige «Tu propio orden» para arrastrarlos.",
   "mitt_new_folder": "Nueva carpeta",
   "mitt_folder_empty": "Aún no hay nada en esta carpeta: arrastra favoritos hasta aquí.",
   "mitt_out_of_folder": "Quitar de esta carpeta",

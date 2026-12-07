@@ -3141,6 +3141,8 @@
   "mitt_move_up_menu": "Sogeza juu",
   "mitt_move_down_menu": "Sogeza chini",
   "mitt_folders_note": "Folda zako mwenyewe bado zipo hapa, kwa anayependa kupanga mwenyewe.",
+  "mitt_sort_own": "Mpangilio wako mwenyewe",
+  "mitt_sort_no_drag": "Imepangwa kwa jina: vichwa haviwezi kuburutwa kwenye mpangilio mpya. Chagua “Mpangilio wako mwenyewe” ili kuviburuta.",
   "mitt_new_folder": "Folda mpya",
   "mitt_folder_empty": "Bado hakuna kitu kwenye folda hii – buruta vipendwa hapa.",
   "mitt_out_of_folder": "Ondoa kwenye folda hii",

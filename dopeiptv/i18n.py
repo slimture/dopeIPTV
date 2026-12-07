@@ -4021,6 +4021,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "mitt_move_up_menu": {"en": "Move up"},
     "mitt_move_down_menu": {"en": "Move down"},
     "mitt_folders_note": {"en": "Your own folders are still here, for when you like to sort things yourself."},
+    "mitt_sort_own": {"en": "Your own order"},
+    "mitt_sort_no_drag": {"en": "Sorted by name: titles cannot be dragged into a new order. Pick “Your own order” to drag them."},
     "mitt_new_folder": {"en": "New folder"},
     "mitt_folder_empty": {"en": "Nothing in this folder yet – drag favorites here."},
     "mitt_out_of_folder": {"en": "Remove from this folder"},

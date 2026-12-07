@@ -54,6 +54,7 @@ __all__ = [
     "moved_to", "new_entries", "order_kept", "order_renamed", "order_without",
     "parse_folder_orders", "parse_order", "dump_order", "playing_keys", "queue_ident",
     "queue_order", "queue_summary", "section_of", "terms_of", "timeline", "when_of",
+    "SORTS", "SORT_AZ", "SORT_KEY", "SORT_OWN", "SORT_ZA", "in_name_order", "sort_of",
 ]
 
 CHANNEL, FILM, SERIES, EPISODE = "channel", "film", "series", "episode"
@@ -87,6 +88,12 @@ FOLDER_ORDER_KEY = "mitt_folder_order"
 FOLDER_ORDERS_MAX = 64
 #: Longer than this, the value kept is no order the app wrote.
 FOLDER_ORDER_TEXT_MAX = 2 * 1024 * 1024
+#: How Home's Favorite folders list a folder's titles: the person's own
+#: order (dragged), or by name A-Z or Z-A within each kind's band
+#: (``in_name_order``) - the household's, as its Grid / List.
+SORT_KEY = "mitt_folders_sort"
+SORT_OWN, SORT_AZ, SORT_ZA = "own", "alpha_asc", "alpha_desc"
+SORTS = (SORT_OWN, SORT_AZ, SORT_ZA)
 #: History's rows shown at a time; "Show more" adds as many again.
 HISTORY_PAGE = 150
 #: The favourite channels shown until "Show all".
@@ -472,6 +479,29 @@ def dropped(entries: Sequence[Entry], shown: Sequence[str], moving: Sequence[str
     out = [next(queue, e) if e.key in placed else e for e in entries]
     if [section_of(e) for e in out] != [section_of(e) for e in entries]:
         return list(entries)
+    return out
+
+
+def sort_of(value: object) -> str:
+    """The folders' order as kept (``SORT_KEY``), read as from outside:
+    anything but A-Z or Z-A is the person's own."""
+    return value if isinstance(value, str) and value in SORTS else SORT_OWN
+
+
+def in_name_order(items: Sequence[Any], order: str, name_of: Callable[[Any], str],
+                  band_of: Callable[[Any], str]) -> list[Any]:
+    """A folder's *items* in *order* (``SORTS``): by the name each is shown
+    with (*name_of*), case, accents and punctuation aside, within each
+    kind's band (*band_of*) - the bands stay where they were, equal names
+    keep their own order. The person's own order: as they came."""
+    if sort_of(order) == SORT_OWN:
+        return list(items)
+    bands: dict[str, list[Any]] = {}
+    for it in items:
+        bands.setdefault(band_of(it), []).append(it)
+    out: list[Any] = []
+    for band in bands.values():
+        out += sorted(band, key=lambda it: fold(name_of(it)), reverse=order == SORT_ZA)
     return out
 
 

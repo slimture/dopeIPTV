@@ -3141,6 +3141,8 @@
   "mitt_move_up_menu": "Pomakni gore",
   "mitt_move_down_menu": "Pomakni dolje",
   "mitt_folders_note": "Tvoje vlastite mape i dalje su tu, ako voliš sam slagati.",
+  "mitt_sort_own": "Vlastiti redoslijed",
+  "mitt_sort_no_drag": "Poredano po nazivu: naslovi se ne mogu povući u novi redoslijed. Odaberite „Vlastiti redoslijed” da biste ih povlačili.",
   "mitt_new_folder": "Nova mapa",
   "mitt_folder_empty": "U ovoj mapi još nema ničega – povuci favorite ovamo.",
   "mitt_out_of_folder": "Ukloni iz ove mape",

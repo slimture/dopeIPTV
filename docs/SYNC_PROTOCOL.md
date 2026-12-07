@@ -955,7 +955,7 @@ change between versions; this is them in 1.7.3.
 `fav_cat_folded`, `fav_folder_order`, `films_view`, `follow_notify`,
 `guide_now_line`, `hide_upcoming_prompt`, `just_the_list`,
 `keyboard_shortcuts` (per system, 7.4), `language`, `live_rewind_minutes`,
-`metadata_source`, `mitt_folders_view`, `music_art_online`,
+`metadata_source`, `mitt_folders_sort`, `mitt_folders_view`, `music_art_online`,
 `mv_autohide_secs`, `mv_cells`, `mv_conflict_mode`, `mv_frameless`,
 `mv_new_unmuted`, `mv_on_top`, `mv_remember_geo`, `mv_seek_step_min`,
 `mv_stop_docked`, `nextup_lead_secs`, `place_row_films_continue`,

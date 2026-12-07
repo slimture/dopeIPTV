@@ -3141,6 +3141,8 @@
   "mitt_move_up_menu": "Pindah ke atas",
   "mitt_move_down_menu": "Pindah ke bawah",
   "mitt_folders_note": "Folder buatanmu sendiri masih ada di sini, kalau kamu suka mengatur sendiri.",
+  "mitt_sort_own": "Urutan Anda sendiri",
+  "mitt_sort_no_drag": "Diurutkan menurut nama: judul tidak dapat diseret ke urutan baru. Pilih “Urutan Anda sendiri” untuk menyeretnya.",
   "mitt_new_folder": "Folder baru",
   "mitt_folder_empty": "Belum ada apa-apa di folder ini – seret favorit ke sini.",
   "mitt_out_of_folder": "Keluarkan dari folder ini",

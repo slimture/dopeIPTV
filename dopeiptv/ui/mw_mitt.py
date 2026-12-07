@@ -544,6 +544,8 @@ class _MittMixin:
             page.folder_size_changed.connect(self._poster_size_pick)
             page.set_folder_layout(self._mitt_folder_layout())
             page.set_folder_size(view_size.poster_size(self.settings))
+            page.folder_sort_changed.connect(self._mitt_folder_sort_picked)
+            page.set_folder_sort(self._mitt_folder_sort())
             page.tiles.guide = self._mitt_guide
             page.tiles.line_for = self._mitt_tile_line
             page.timeline.words_for = self._mitt_row_words
@@ -2181,6 +2183,17 @@ class _MittMixin:
         if getattr(self, "_demo_kept", None) is None:   # the demo keeps nothing
             self.settings.setValue(FOLDERS_VIEW_KEY, "list" if kind == "list" else "grid")
 
+    def _mitt_folder_sort(self) -> str:
+        """A folder's titles in the person's own order or by name - the
+        household's, as the Grid / List (core/mitt.SORT_KEY, read as from
+        outside)."""
+        return mitt.sort_of(self.settings.value(mitt.SORT_KEY, ""))
+
+    def _mitt_folder_sort_picked(self, order: str) -> None:
+        if getattr(self, "_demo_kept", None) is None:   # the demo keeps nothing
+            self.settings.setValue(mitt.SORT_KEY, mitt.sort_of(order))
+        self._mitt_folders_fill()
+
     def _mitt_folder_names(self) -> list[str]:
         """The folders' names across every source - for a kids profile none
         that is locked."""
@@ -2233,8 +2246,13 @@ class _MittMixin:
         title = tr("nav_favorites") if loose else self._mitt_folder
         empty = "" if cards else (tr("mitt_nothing") if (terms or chip != mitt.ALL)
                                   else tr("mitt_folder_empty"))
-        page.set_folder_items(title, self._mitt_counts(folder), cards, empty, True,
-                              [mitt.section_of(c.data) for c in cards])
+        # By name, each kind's band kept and nothing dragged into a new
+        # order (it would be the sorted one); the person's own as it is.
+        order = mitt.sort_of(page.folder_sort)
+        cards = mitt.in_name_order(cards, order, lambda c: c.title,
+                                   lambda c: mitt.section_of(c.data))
+        page.set_folder_items(title, self._mitt_counts(folder), cards, empty,
+                              order == mitt.SORT_OWN, [mitt.section_of(c.data) for c in cards])
         page.set_folder_edit(not loose and self._mitt_folder in names)
         self._mitt_mark()
         self._mitt_sync_left()
@@ -2265,7 +2283,13 @@ class _MittMixin:
         if many and e.source:
             source = (names if names is not None else self._mitt_names()).get(e.source, "?")
         line = self._mitt_join(tr(_KIND_WORD[e.kind]), source)
-        return Card(key=e.key, title=e.title, line=line, image=image or "",
+        title = e.title
+        if e.kind == mitt.CHANNEL and e.source == self._mitt_active():
+            try:                        # a channel renamed: its new name, as its tile's
+                title = self.channel_display_name(row) or title
+            except Exception:
+                pass
+        return Card(key=e.key, title=title, line=line, image=image or "",
                     rank=FolderItemsView.LOGO if logo else 0, data=e)
 
     def _mitt_swatch(self, card: Card) -> tuple[QColor, QColor] | None:
@@ -2530,10 +2554,11 @@ class _MittMixin:
         order (one it keeps that is not shown keeps its place); how they go
         between the other sources' is the folder's order, kept
         (core/mitt.FOLDER_ORDER_KEY). A drop among another kind's - the
-        page offers none - changes nothing."""
+        page offers none - changes nothing, as does one while the titles are
+        sorted by name (the page offers none either)."""
         page = self._mitt_page
         folders = self._mitt_folders()
-        if page is None or folders is None:
+        if page is None or folders is None or mitt.sort_of(page.folder_sort) != mitt.SORT_OWN:
             return
         folder = folders.loose if self._mitt_folder == LOOSE \
             else folders.named.get(self._mitt_folder)

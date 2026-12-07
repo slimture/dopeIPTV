@@ -3141,6 +3141,8 @@
   "mitt_move_up_menu": "Yukarı taşı",
   "mitt_move_down_menu": "Aşağı taşı",
   "mitt_folders_note": "Kendi klasörlerin hâlâ burada, düzenlemeyi kendin yapmayı seviyorsan.",
+  "mitt_sort_own": "Kendi sıranız",
+  "mitt_sort_no_drag": "Ada göre sıralı: başlıklar yeni bir sıraya sürüklenemez. Sürüklemek için “Kendi sıranız” seçeneğini seçin.",
   "mitt_new_folder": "Yeni klasör",
   "mitt_folder_empty": "Bu klasörde henüz bir şey yok – favorileri buraya sürükle.",
   "mitt_out_of_folder": "Bu klasörden çıkar",

@@ -3141,6 +3141,8 @@
   "mitt_move_up_menu": "Sposta su",
   "mitt_move_down_menu": "Sposta giù",
   "mitt_folders_note": "Le tue cartelle sono ancora qui, se ti piace ordinare da solo.",
+  "mitt_sort_own": "Il tuo ordine",
+  "mitt_sort_no_drag": "Ordinati per nome: i titoli non si possono trascinare in un nuovo ordine. Scegli «Il tuo ordine» per trascinarli.",
   "mitt_new_folder": "Nuova cartella",
   "mitt_folder_empty": "Ancora niente in questa cartella – trascinaci dei preferiti.",
   "mitt_out_of_folder": "Togli da questa cartella",
