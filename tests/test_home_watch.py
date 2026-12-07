@@ -2751,14 +2751,19 @@ w._hsw_counts = sw.Counts(time.monotonic() - 90, (sw.SourceCount("p1", 1, 1, 0),
 
 def bad(p):
     calls.append(["counts", "bad"])
+    if gate[0] is not None:
+        gate[0].wait(5.0)
     raise sl.LinkError(sl.BAD_ANSWER)
 
 
 sw.counts = bad
+gate[0] = threading.Event()             # the bad answer still on its way at the first look
 job = due("Late")
 w.rec.tick()
 first = looked(job)
+gate[0].set()
 wait_for(lambda: noted or spawned, 3.0)
+gate[0] = None
 r["e4_known"] = dict(looked(job), first=first, asks=sum(1 for c in calls if c[0] == "counts"))
 # ...nothing known, the same bad answer: as before the server - opened.
 clean()
@@ -2887,6 +2892,7 @@ def test_e2_a_quiet_wait_that_ends_in_a_hold_is_said(seen_e):
 
 def test_e4_a_server_that_answers_badly_is_one_that_does_not_answer(seen_e):
     known = seen_e["e4_known"]
+    assert known["first"]["held"] and known["first"]["noted"] == [], "waits for it quietly"
     assert known["held"] and known["noted"] == ["Late"] and known["spawned"] == []
     assert known["toasts"], "Record anyway"
     assert known["asks"] == 1, "a bad answer not asked again at once"
