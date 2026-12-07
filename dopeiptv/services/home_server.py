@@ -545,7 +545,9 @@ def launch_command() -> str:
     """The command that starts the server without a window, as this copy
     of the app runs."""
     import os
-    appimage = os.environ.get("APPIMAGE")
+
+    from ..core import standby
+    appimage = standby.this_appimage()
     if appimage:
         return f'"{appimage}" --server'
     # In the Flatpak, "dopeiptv" is the sandbox's own command, not one the
@@ -590,7 +592,7 @@ def ctl_command(rest: str) -> str:
     import os
     import shutil
 
-    from ..core import demo_folder
+    from ..core import demo_folder, standby
     page = rest.split(" ", 1)[0] == "page"
     if demo_folder.ACTIVE is not None:
         rest = f"--demo-folder {demo_folder.shown(demo_folder.ACTIVE)} {rest}"
@@ -600,7 +602,7 @@ def ctl_command(rest: str) -> str:
         return f"docker exec {it}dopeiptv dopeiptvctl {rest}"
     # An AppImage's or the Flatpak's own dopeiptvctl is no command of the
     # computer's shell: the app's own with --ctl there.
-    if not os.environ.get("APPIMAGE") and not os.environ.get("FLATPAK_ID") \
+    if not standby.this_appimage() and not os.environ.get("FLATPAK_ID") \
             and shutil.which("dopeiptvctl"):
         return f"dopeiptvctl {rest}"
     return launch_command().rsplit(" --server", 1)[0] + " --ctl " + rest

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from dopeiptv.core import desktop_entry, ed25519, selfupdate, updates
+from dopeiptv.core import desktop_entry, ed25519, selfupdate, standby, updates
 from dopeiptv.core.selfupdate import UpdateError
 from dopeiptv.i18n import tr
 
@@ -67,6 +67,15 @@ class _Resp:
             yield self.body[i:i + chunk_size]
 
 
+def _from_the_appimage(monkeypatch, mount: str = "/tmp/.mount_dopeIPTVtest") -> None:
+    """This process runs from the AppImage APPIMAGE names: frozen, its
+    program inside the mount APPDIR names, as AppRun starts it
+    (core/standby.this_appimage)."""
+    monkeypatch.setenv("APPDIR", mount)
+    monkeypatch.setattr(standby, "_this_process",
+                        lambda: (True, f"{mount}/usr/dopeiptv/dopeiptv"))
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     apps = tmp_path / "Downloads"
@@ -75,6 +84,7 @@ def env(tmp_path, monkeypatch):
     current.write_bytes(GOOD)
     current.chmod(0o755)
     monkeypatch.setenv("APPIMAGE", str(current))
+    _from_the_appimage(monkeypatch)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setattr(selfupdate.platform, "machine", lambda: "x86_64")
@@ -201,6 +211,31 @@ def test_no_asset_for_this_machine(env, monkeypatch):
     assert not selfupdate.can_self_update()
     with pytest.raises(UpdateError):
         selfupdate.install(_release(served, GOOD), "1.2.14")
+
+
+def test_an_appimage_only_inherited_is_not_this_copy_s(env, monkeypatch, tmp_path):
+    """The AppImage runtime hands APPIMAGE and APPDIR on to every program
+    started under it: a .deb copy (frozen, its program outside that mount)
+    or a checkout started from that AppImage's terminal took that AppImage
+    for itself - and would have replaced it with an update, and restarted
+    into it."""
+    current, _served = env
+    seen = {}
+
+    class Popen:
+        def __init__(self, argv, env=None, **kw):
+            seen["env"] = env
+
+    monkeypatch.setattr(selfupdate.subprocess, "Popen", Popen)
+    for process in ((True, "/opt/dopeiptv/dopeiptv"), (False, sys.executable)):
+        monkeypatch.setattr(standby, "_this_process", lambda p=process: p)
+        assert selfupdate.appimage_path() is None
+        assert not selfupdate.can_self_update()
+        selfupdate.restart_into(tmp_path / "dopeIPTV.AppImage", pid=1)
+        assert "DOPEIPTV_RESTARTED_FROM" not in seen["env"]
+    # The AppImage itself, as AppRun starts it: as before.
+    _from_the_appimage(monkeypatch)
+    assert selfupdate.appimage_path() == current
 
 
 def test_not_an_appimage(monkeypatch):
@@ -429,6 +464,7 @@ def test_the_restart_keeps_the_entry_it_was_launched_from(monkeypatch, tmp_path)
     monkeypatch.setattr(selfupdate.subprocess, "Popen", Popen)
     monkeypatch.setenv("GIO_LAUNCHED_DESKTOP_FILE", "/x/applications/a.desktop")
     monkeypatch.setenv("APPIMAGE", "/old/dopeIPTV.AppImage")
+    _from_the_appimage(monkeypatch)
     selfupdate.restart_into(tmp_path / "dopeIPTV.AppImage", pid=1)
     assert seen["env"]["GIO_LAUNCHED_DESKTOP_FILE"] == "/x/applications/a.desktop"
     assert "APPIMAGE" not in seen["env"]

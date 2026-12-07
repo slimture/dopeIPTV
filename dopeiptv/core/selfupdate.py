@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import VERSION
-from . import build_check, desktop_entry, ed25519
+from . import build_check, desktop_entry, ed25519, standby
 from ._lazy_requests import requests
 from .update_keys import UPDATE_KEYS
 from .updates import GITHUB_REPO, is_nightly, offered, site_headers
@@ -58,10 +58,12 @@ class UpdateError(LocalizedError):
 
 
 def appimage_path() -> Path | None:
-    """The running AppImage file, or None when this is not one."""
+    """The running AppImage file, or None when this is not one - never an
+    AppImage whose runtime only handed its APPIMAGE on to this process
+    (core/standby.this_appimage)."""
     if not sys.platform.startswith("linux"):
         return None
-    p = os.environ.get("APPIMAGE")
+    p = standby.this_appimage()
     if not p:
         return None
     path = Path(p)
@@ -494,7 +496,7 @@ def restart_into(new: Path, pid: int | None = None) -> None:
     env = system_env()
     # The file it came from: a tool's menu entry naming that one is the
     # dock's pinned icon, and the new window takes its name (desktop_entry).
-    came_from = os.environ.get("APPIMAGE")
+    came_from = standby.this_appimage()
     for var in _RUNTIME_VARS:
         env.pop(var, None)
     if came_from:

@@ -70,6 +70,20 @@ def own_appimage(env: Mapping[str, str], frozen: bool, executable: str) -> str:
     return appimage if inside else ""
 
 
+def _this_process() -> tuple[bool, str]:
+    return bool(getattr(sys, "frozen", False)), sys.executable
+
+
+def this_appimage(env: Mapping[str, str] | None = None) -> str:
+    """`own_appimage` for this very process - the AppImage it runs from, or
+    "": never one whose runtime only handed its variables on (a .deb copy
+    started from that AppImage's terminal). What updates itself in place
+    (core/selfupdate.appimage_path), the menu entry's launcher
+    (core/desktop_entry) and server mode's page take the AppImage from."""
+    frozen, executable = _this_process()
+    return own_appimage(os.environ if env is None else env, frozen, executable)
+
+
 def server_argv(env: Mapping[str, str] | None = None, frozen: bool | None = None,
                 executable: str | None = None, root: str | None = None,
                 standby: bool = True) -> list[str]:

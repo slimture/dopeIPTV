@@ -14,13 +14,24 @@ import sys
 
 import pytest
 
-from dopeiptv.core import desktop_entry
+from dopeiptv.core import desktop_entry, standby
+
+#: The AppImage's mount these tests run "from" (core/standby.this_appimage):
+#: the program frozen and inside the folder APPDIR names, as AppRun starts it.
+MOUNT = "/tmp/.mount_dopeIPTVtest"
+
+
+def _from_the_appimage(monkeypatch, mount: str = MOUNT) -> None:
+    monkeypatch.setenv("APPDIR", mount)
+    monkeypatch.setattr(standby, "_this_process",
+                        lambda: (True, f"{mount}/usr/dopeiptv/dopeiptv"))
 
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("XDG_DATA_DIRS", str(tmp_path / "nowhere"))
+    _from_the_appimage(monkeypatch)
     return tmp_path
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"),
@@ -567,7 +578,8 @@ def test_without_the_launcher_the_entry_that_starts_this_file_names_the_window(
         "[Desktop Entry]\nExec=gnome-terminal\n")
     (apps / "gearlever_dopeiptv_ab12.desktop").write_text(
         f'[Desktop Entry]\nExec="{old}" %u\n')
-    env = {"XDG_DATA_HOME": str(home / "data"), "XDG_DATA_DIRS": str(home / "nowhere")}
+    env = {"XDG_DATA_HOME": str(home / "data"), "XDG_DATA_DIRS": str(home / "nowhere"),
+           "APPDIR": MOUNT}
     # Restarted after an update: the new file, the old one's pinned entry.
     assert desktop_entry.launch_choice(
         dict(env, APPIMAGE=str(new), DOPEIPTV_RESTARTED_FROM=str(old))) == (
@@ -590,6 +602,39 @@ def test_without_the_launcher_the_entry_that_starts_this_file_names_the_window(
     assert desktop_entry.launch_choice(dict(env, APPIMAGE=str(home / "x.AppImage")))[0] is None
     assert desktop_entry.launch_choice(env) == (None, "default")
     assert desktop_entry.launch_choice(dict(env, APPIMAGE="dopeIPTV.AppImage"))[0] is None
+
+
+def test_an_appimage_only_inherited_is_not_this_copy_s(home, monkeypatch):
+    """The AppImage runtime hands APPIMAGE and APPDIR on to every program
+    started under it: a .deb copy (frozen, its program outside that mount)
+    or a checkout started from that AppImage's terminal took that AppImage
+    for itself - its menu entry started the other file, the launcher was
+    pointed at it, and the window took that file's entry's name."""
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(desktop_entry, "_in_flatpak", lambda: False)
+    monkeypatch.setattr(desktop_entry.shutil, "which", lambda _n: "/usr/bin/dopeiptv")
+    other = home / "dopeIPTV-1.6.11-x86_64.AppImage"
+    other.write_text("")
+    monkeypatch.setenv("APPIMAGE", str(other))
+    apps = home / "data" / "applications"
+    apps.mkdir(parents=True)
+    (apps / "gearlever_dopeiptv_ab12.desktop").write_text(
+        f'[Desktop Entry]\nExec="{other}" %u\n')
+    env = {"XDG_DATA_HOME": str(home / "data"), "XDG_DATA_DIRS": str(home / "nowhere"),
+           "APPDIR": MOUNT, "APPIMAGE": str(other), "DOPEIPTV_RESTARTED_FROM": str(other)}
+    for process in ((True, "/opt/dopeiptv/dopeiptv"), (False, sys.executable)):
+        monkeypatch.setattr(standby, "_this_process", lambda p=process: p)
+        assert desktop_entry.exec_command() == "/usr/bin/dopeiptv"
+        assert desktop_entry.launch_choice(env) == (None, "default")
+        assert desktop_entry.install()
+        body = desktop_entry.entry_path().read_text(encoding="utf-8")
+        assert "Exec=/usr/bin/dopeiptv %u\n" in body
+        assert not os.path.lexists(desktop_entry.launcher())
+        assert desktop_entry.remove()
+    # The AppImage itself, as AppRun starts it: as before.
+    _from_the_appimage(monkeypatch)
+    assert desktop_entry.exec_command() == str(other)
+    assert desktop_entry.launch_choice(env) == ("gearlever_dopeiptv_ab12", "file")
 
 
 def test_the_look_for_this_files_entry_is_bounded(home, monkeypatch):

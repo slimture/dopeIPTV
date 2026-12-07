@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from dopeiptv.core import hdhr, home_gate, server_identity
+from dopeiptv.core import hdhr, home_gate, server_identity, standby
 from dopeiptv.core import server_devices as sd
 from dopeiptv.core import server_pair as sp
 from dopeiptv.core.dvr_pool import DvrPool
@@ -841,6 +841,14 @@ def test_a_kept_alive_connection_asks_nothing_once_the_api_stopped(served):
         conn.close()
 
 
+def _from_the_appimage(monkeypatch, mount: str = "/tmp/.mount_dopeIPTVtest") -> None:
+    """This process runs from the AppImage APPIMAGE names: frozen, its
+    program inside the mount APPDIR names (core/standby.this_appimage)."""
+    monkeypatch.setenv("APPDIR", mount)
+    monkeypatch.setattr(standby, "_this_process",
+                        lambda: (True, f"{mount}/usr/dopeiptv/dopeiptv"))
+
+
 def test_dopeiptvctl_s_command_as_this_copy_runs_it(monkeypatch):
     import shutil
     monkeypatch.setattr(hs, "in_container", lambda: False)
@@ -849,6 +857,10 @@ def test_dopeiptvctl_s_command_as_this_copy_runs_it(monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
     assert hs.ctl_command("pair new") == "dopeiptvctl pair new"
     monkeypatch.setenv("APPIMAGE", "/home/me/dopeIPTV.AppImage")
+    # Only inherited from another AppImage's terminal: still the computer's own.
+    assert hs.ctl_command("pair new") == "dopeiptvctl pair new"
+    assert "dopeIPTV.AppImage" not in hs.launch_command()
+    _from_the_appimage(monkeypatch)
     assert hs.ctl_command("pair new") == '"/home/me/dopeIPTV.AppImage" --ctl pair new'
     monkeypatch.delenv("APPIMAGE")
     monkeypatch.setenv("FLATPAK_ID", "io.github.slimture.dopeIPTV")
@@ -1083,6 +1095,7 @@ def test_a_browser_on_the_network_is_not_told_where_the_app_is_kept(served, monk
     home, _api, _host, _s = served
     monkeypatch.setattr(hs, "in_container", lambda: False)
     monkeypatch.setenv("APPIMAGE", "/home/alice.smith/Apps/dopeIPTV-x86_64.AppImage")
+    _from_the_appimage(monkeypatch)
     status, asked = _browser_asks(home)
     assert status == 200
     assert asked["command"] == '"/home/alice.smith/Apps/dopeIPTV-x86_64.AppImage" --ctl page'
@@ -1094,6 +1107,7 @@ def test_a_browser_on_the_network_is_not_told_where_the_app_is_kept(served, monk
     monkeypatch.undo()
     monkeypatch.setattr(hs, "in_container", lambda: False)
     monkeypatch.setenv("APPIMAGE", "/home/alice.smith/Apps/dopeIPTV-x86_64.AppImage")
+    _from_the_appimage(monkeypatch)
     home.ask_rate = hs.RateLimiter()
     status, asked = _browser_asks(home, {"X-Forwarded-For": "192.168.1.9"})
     assert status == 200 and "alice" not in json.dumps(asked)

@@ -17,8 +17,10 @@ turns it back off - which removes the file rather than leaving it behind.
 
 ``Exec`` points at a link of our own (`launcher`,
 ``~/.local/share/dopeiptv/dopeIPTV.AppImage``), which points at
-``$APPIMAGE``, the path the AppImage runtime exports - never at the
-temporary mount, which is gone the moment the app exits. An update points
+``$APPIMAGE``, the path the AppImage runtime exports - only when this very
+process runs from it (core/standby.this_appimage: the runtime hands it on
+to every program started under it) - never at the temporary mount, which
+is gone the moment the app exits. An update points
 the link at the new file and leaves the entry alone (`keep_up`): GNOME's
 shell takes an open window for another app's when its entry's Exec or Icon
 changes, and the dock showed a second dopeIPTV after every update. So the
@@ -39,6 +41,7 @@ import tempfile
 from pathlib import Path
 
 from .. import APP_NAME
+from . import standby
 from .log import log
 
 ENTRY_NAME = "dopeiptv.desktop"
@@ -127,7 +130,12 @@ def launch_choice(env: dict[str, str] | None = None) -> tuple[str | None, str]:
         program = _exec_program(text)
         if program and Path(program).name.lower().startswith("dopeiptv"):
             return path.stem, "launcher"
-    found = entry_for_files((env.get("APPIMAGE"), env.get(RESTARTED_FROM)), env)
+    # An update's restart is an AppImage's alone: neither file counts for a
+    # copy that only inherited the variables from one (a .deb copy started
+    # from that AppImage's terminal).
+    appimage = standby.this_appimage(env)
+    files = (appimage, env.get(RESTARTED_FROM)) if appimage else ()
+    found = entry_for_files(files, env)
     return (found, "file") if found else (None, "default")
 
 
@@ -213,11 +221,12 @@ def exec_command() -> str | None:
     worth writing down.
 
     $APPIMAGE is the AppImage's own path, exported by its runtime; it
-    survives the file being moved or upgraded in place. Otherwise an
+    survives the file being moved or upgraded in place - taken only when
+    this process runs from that AppImage (core/standby.this_appimage). Otherwise an
     installed console script (pipx, pip --user) is a real, stable path.
     A source checkout run as ``python -m`` is neither, and gets no
     offer at all rather than an entry that breaks on the next rename."""
-    appimage = os.environ.get("APPIMAGE")
+    appimage = standby.this_appimage()
     if appimage and Path(appimage).exists():
         return appimage
     exe = shutil.which("dopeiptv")
@@ -279,7 +288,7 @@ def install() -> bool:
     cmd = exec_command()
     if cmd is None:
         return False
-    appimage = os.environ.get("APPIMAGE")
+    appimage = standby.this_appimage()
     if appimage and cmd == appimage and point_launcher(Path(appimage)):
         cmd = str(launcher())
     path = entry_path()

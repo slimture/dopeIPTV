@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from dopeiptv.core import hdhr, server_page
+from dopeiptv.core import hdhr, server_page, standby
 from dopeiptv.core.dvr_ingest import wait_until
 from dopeiptv.core.dvr_pool import DvrPool
 from dopeiptv.core.restream import SERVER
@@ -464,6 +464,9 @@ def test_the_page_says_how_a_source_comes_in_and_takes_nothing_typed(server, mon
         assert key in server_page.WORDS
     # The commands as this copy runs them: the server's own with the flag.
     monkeypatch.setenv("APPIMAGE", "/opt/My Apps/dopeIPTV.AppImage")
+    monkeypatch.setenv("APPDIR", "/tmp/.mount_dopeIPTVtest")
+    monkeypatch.setattr(standby, "_this_process",
+                        lambda: (True, "/tmp/.mount_dopeIPTVtest/usr/dopeiptv/dopeiptv"))
     assert hs.terminal_command("--pair") == '"/opt/My Apps/dopeIPTV.AppImage" --pair'
     monkeypatch.delenv("APPIMAGE")
     view = json.loads(_get(server[0], "/api/settings", {"X-Dopeiptv-Token": TOKEN}).read())
