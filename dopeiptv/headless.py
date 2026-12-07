@@ -597,7 +597,7 @@ def main(argv: list[str] | None = None) -> int:
                         make_client=demo_client() if demo is not None else None)
     if port is not None or standby:
         # The run's port - any free one's once bound for 0 - kept through a
-        # paired admin's change of anything else (HeadlessHost.save).
+        # change of anything else, from a device or the page (HeadlessHost.save).
         host.run_port = lambda: server.config.port or server.port
     stop = threading.Event()
 
