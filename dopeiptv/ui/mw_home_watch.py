@@ -9,11 +9,14 @@ hold.
 
 The gate (``_hs_gate``) is the playback path's, before its guards: the
 stream switch's asking guards (a recording, a box's tuner, a download) are
-asked first - before anything is asked of the server or ended there - then
-what it needs of the server off the window's thread, then the play starts
-again through the whole path (``go``) - those guards not asked twice
-(``_hsw_guarded``), and nothing played when Stop, another play, another
-profile or another source came meanwhile (the generation, ``_hsw_same``).
+asked first - before anything is asked of the server or ended there, and
+only asked: what their answers ask is done once the play goes ahead
+(``_hsw_guards_done``), a recording begun meanwhile asked about - then
+what it needs of the server off the window's thread (after a tick on its
+way, never beside it), then the play starts again through the whole path
+(``go``) - those guards not asked twice (``_hsw_guarded``), and nothing
+played when Stop, another play, another profile or another source came
+meanwhile (the generation, ``_hsw_same``).
 A channel the server refuses leaves what plays playing (``replaces`` keeps
 the old one on the server; one the server no longer has is asked for once
 without it): a full account says who holds it - Join their channel (looked
@@ -22,8 +25,8 @@ asked first), or Cancel -, never "play anyway"; a kids profile, and a
 channel the lists do not show, hear only that a device at home holds it,
 with no Stop. A reconnect and the list's auto-preview ask nothing: the
 status line (or the video) says it, and a held reconnect is tried again
-once the server answers with room (``_hsw_held_look``), else said on the
-video. A server that does not answer is remembered about a minute: what
+once the server answers with room and nothing else was picked meanwhile
+(``_hsw_held_look``), else said on the video. A server that does not answer is remembered about a minute: what
 plays then plays at once where the account has room (counts older than a
 minute said so), else the person is asked - their Play here kept until the
 server answers again.
@@ -38,9 +41,14 @@ EXTERNAL_MAX_S, its process's life, or to the next play) is asked about
 first when the account is full or its limit is not known - never for what
 only takes the place of this computer's own told play (the next episode,
 the archive sought) -, renewed with the server's counts every minute while
-a served source plays (counts older than five minutes are not used), and
-ended with Stop, the next play, once the player no longer plays what it was
-for, or the window's close (best effort, on a thread of its own). A film in
+a served source plays (counts older than five minutes are not used) - one
+the server did not answer for told then -, and ended with Stop, the next
+play, once the player no longer plays what it was for or played a film to
+its end, or the window's close (best effort, on a thread of its own). A
+channel the server answers 404 for plays here, the channel read through
+it ended there first, and its reconnect plays here again, still told.
+With Watch through the server off a paired desktop still asks the
+server's counts, may ask and tells its direct plays: intended. A film in
 place of a channel read through the server counts that channel out only
 once it is ended there and the counts asked again say so - a channel
 another device watches too frees nothing, and is taken back before the

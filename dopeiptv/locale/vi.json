@@ -3936,7 +3936,7 @@
   "srv_pair_gives_kids": "Thiết bị của trẻ em ghép nối bằng mã này được phép: {scope} - không có nội dung người lớn, không ghi",
   "conn_k_home": "máy chủ tại nhà",
   "hs_watch": "Xem qua máy chủ",
-  "hs_watch_hint": "Kênh trực tiếp của nguồn mà máy chủ phục vụ sẽ phát qua máy chủ: các thiết bị cùng kênh dùng chung một kết nối, và các kết nối của tài khoản được tính chung. Phim và xem lại phát trực tiếp tại đây, và máy chủ được báo. Tắt: kênh cũng phát trực tiếp tại đây.",
+  "hs_watch_hint": "Kênh trực tiếp của nguồn mà máy chủ phục vụ sẽ phát qua máy chủ: các thiết bị cùng kênh dùng chung một kết nối, và các kết nối của tài khoản được tính chung. Phim và xem lại phát trực tiếp tại đây, và máy chủ được báo. Tắt: kênh cũng phát trực tiếp tại đây. Máy chủ vẫn được báo và được hỏi có bao nhiêu kết nối đang dùng, nên trước khi dùng quá một kết nối sẽ hỏi trước.",
   "hsw_full_title": "Mọi kết nối đều đang được dùng",
   "hsw_full_body": "Mọi kết nối của tài khoản này đều đang được dùng: {who}.",
   "hsw_full_status": "Mọi kết nối của tài khoản này đều đang được dùng - chưa mở.",

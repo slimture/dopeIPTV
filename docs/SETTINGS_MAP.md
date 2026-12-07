@@ -260,8 +260,9 @@ one way in before pairing - the maintainer's decision 6)
   backup), `home_server_watch` (Watch through the server: a served source's
   live channels play through the server's sessions, everything else of it
   told as a direct hold - ui/mw_home_watch.py, step 4; on by default, only
-  for a pairing that may watch; this computer's, never synced or in a
-  backup); `home_server_sources` (no row: the server's sources as last asked)
+  for a pairing that may watch; off, channels play here directly too and
+  the counts and direct holds go on, as its hint says; this computer's,
+  never synced or in a backup); `home_server_sources` (no row: the server's sources as last asked)
 - Status: channels at once, what records and comes next, its disk - asked
   only while the page is on screen
 - Paired devices: the server's devices (only for a pairing that may run the

@@ -4149,7 +4149,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "hs_record": {"en": "Record on the server"},
     "hs_record_hint": {"en": "A recording scheduled on a channel the server serves, and a series rule, are made on the server - it records them while this computer is off, with a connection of its own to the provider: watching the same account here at the same time is a second one. Off: they are made on this computer."},
     "hs_watch": {"en": "Watch through the server"},
-    "hs_watch_hint": {"en": "A live channel of a source the server serves plays through it: devices on the same channel share one connection, and the account's connections are counted together. Films and catch-up play here directly, and the server is told. Off: channels play here directly too."},
+    "hs_watch_hint": {"en": "A live channel of a source the server serves plays through it: devices on the same channel share one connection, and the account's connections are counted together. Films and catch-up play here directly, and the server is told. Off: channels play here directly too - the server is still told of them and asked how many connections are in use, so one connection too many is asked about first."},
     "hsw_full_title": {"en": "Every connection is in use"},
     "hsw_full_body": {"en": "Every connection of this account is in use: {who}."},
     "hsw_full_status": {"en": "Every connection of this account is in use - not opened."},

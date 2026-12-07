@@ -3936,7 +3936,7 @@
   "srv_pair_gives_kids": "Urządzenie dziecka sparowane tym kodem może: {scope} - nic dla dorosłych, bez nagrań",
   "conn_k_home": "serwer domowy",
   "hs_watch": "Oglądaj przez serwer",
-  "hs_watch_hint": "Kanał na żywo ze źródła, które udostępnia serwer, jest odtwarzany przez niego: urządzenia na tym samym kanale dzielą jedno połączenie, a połączenia konta są liczone razem. Filmy i catch-up są odtwarzane tutaj bezpośrednio, a serwer jest o tym informowany. Wyłączone: kanały też są odtwarzane tutaj bezpośrednio.",
+  "hs_watch_hint": "Kanał na żywo ze źródła, które udostępnia serwer, jest odtwarzany przez niego: urządzenia na tym samym kanale dzielą jedno połączenie, a połączenia konta są liczone razem. Filmy i catch-up są odtwarzane tutaj bezpośrednio, a serwer jest o tym informowany. Wyłączone: kanały też są odtwarzane tutaj bezpośrednio. Serwer i tak jest o tym informowany i pytany, ile połączeń jest w użyciu, więc przed jednym połączeniem za dużo pojawia się pytanie.",
   "hsw_full_title": "Wszystkie połączenia są w użyciu",
   "hsw_full_body": "Wszystkie połączenia tego konta są w użyciu: {who}.",
   "hsw_full_status": "Wszystkie połączenia tego konta są w użyciu - nie otwarto.",

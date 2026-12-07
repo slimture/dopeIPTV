@@ -3936,7 +3936,7 @@
   "srv_pair_gives_kids": "Un dispositivo di un bambino associato con questo codice può: {scope} - niente per adulti, nessuna registrazione",
   "conn_k_home": "il server di casa",
   "hs_watch": "Guarda tramite il server",
-  "hs_watch_hint": "Un canale in diretta di una fonte offerta dal server viene riprodotto tramite esso: i dispositivi sullo stesso canale condividono una connessione e le connessioni dell'account vengono contate insieme. Film e catch-up vengono riprodotti qui direttamente e il server ne viene informato. Disattivato: anche i canali vengono riprodotti qui direttamente.",
+  "hs_watch_hint": "Un canale in diretta di una fonte offerta dal server viene riprodotto tramite esso: i dispositivi sullo stesso canale condividono una connessione e le connessioni dell'account vengono contate insieme. Film e catch-up vengono riprodotti qui direttamente e il server ne viene informato. Disattivato: anche i canali vengono riprodotti qui direttamente. Il server ne viene comunque informato e gli si chiede quante connessioni sono in uso, quindi prima di una connessione di troppo viene chiesto.",
   "hsw_full_title": "Tutte le connessioni sono in uso",
   "hsw_full_body": "Tutte le connessioni di questo account sono in uso: {who}.",
   "hsw_full_status": "Tutte le connessioni di questo account sono in uso - non aperto.",

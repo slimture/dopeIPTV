@@ -3936,7 +3936,7 @@
   "srv_pair_gives_kids": "Ett barns enhet som paras med den här koden får: {scope} – inget för vuxna, inga inspelningar",
   "conn_k_home": "hemservern",
   "hs_watch": "Titta via servern",
-  "hs_watch_hint": "En livekanal från en källa som servern delar spelas via den: enheter på samma kanal delar en anslutning, och kontots anslutningar räknas tillsammans. Filmer och catch-up spelas här direkt, och servern får veta det. Av: även kanaler spelas här direkt.",
+  "hs_watch_hint": "En livekanal från en källa som servern delar spelas via den: enheter på samma kanal delar en anslutning, och kontots anslutningar räknas tillsammans. Filmer och catch-up spelas här direkt, och servern får veta det. Av: även kanaler spelas här direkt. Servern får ändå veta det och tillfrågas hur många anslutningar som används, så en anslutning för mycket frågas om först.",
   "hsw_full_title": "Alla anslutningar används",
   "hsw_full_body": "Alla anslutningar på det här kontot används: {who}.",
   "hsw_full_status": "Alla anslutningar på det här kontot används - inte öppnad.",

@@ -3936,7 +3936,7 @@
   "srv_pair_gives_kids": "Dečjem uređaju uparenom ovim kodom dozvoljeno je: {scope} - ništa za odrasle, bez snimaka",
   "conn_k_home": "kućni server",
   "hs_watch": "Gledaj preko servera",
-  "hs_watch_hint": "Kanal uživo izvora koji server nudi reprodukuje se preko njega: uređaji na istom kanalu dele jednu vezu, a veze naloga se broje zajedno. Filmovi i naknadno gledanje reprodukuju se ovde direktno, a server se o tome obaveštava. Isključeno: i kanali se reprodukuju ovde direktno.",
+  "hs_watch_hint": "Kanal uživo izvora koji server nudi reprodukuje se preko njega: uređaji na istom kanalu dele jednu vezu, a veze naloga se broje zajedno. Filmovi i naknadno gledanje reprodukuju se ovde direktno, a server se o tome obaveštava. Isključeno: i kanali se reprodukuju ovde direktno. Server se ipak o tome obaveštava i pita se koliko je veza u upotrebi, pa se pre jedne veze previše najpre pita.",
   "hsw_full_title": "Sve veze su zauzete",
   "hsw_full_body": "Sve veze ovog naloga su zauzete: {who}.",
   "hsw_full_status": "Sve veze ovog naloga su zauzete - nije otvoreno.",

@@ -703,10 +703,11 @@ logo with a login in its address is never fetched for a client and its
 window judges its pictures (a playlist file on this computer is no
 internet source; one whose options let its list name the home network
 may); at most four logos are fetched at once, and one that waited its 10
-s for its turn answers `503` with `Retry-After`, never a 404; and the
-cache keeps only the logos of the lineup it holds - each lineup built
-prunes the rest, at most 20 000 entries looked at. (`logo` is `null` when
-there is none.)
+s for its turn answers `503` with `Retry-After`, never a 404 - many asking
+for one logo at once fetch it once; and the cache drops a logo once no
+channel of a lineup names it and it is a day old - a lineup built while a
+served source was left out of it drops nothing -, at most 20 000 entries
+looked at. (`logo` is `null` when there is none.)
 
 **Watching** (section 9)
 
@@ -718,6 +719,27 @@ there is none.)
 | `GET /api/v1/sessions/<id>` | the session's device / `admin` | the session; renews a direct hold |
 | `GET /api/v1/sessions/<id>/stream.ts` | the session's device, or `?key=` while that device is paired | `video/mp2t` |
 | `DELETE /api/v1/sessions/<id>` | the session's device / `admin` | `204` |
+
+**What a client takes in its stride** - none of it an error to give up on:
+
+- `logo` is `null`: the channel has none, or its address holds a login,
+  which the server never fetches for a client.
+- `GET /api/v1/logos/<id>` answers `503` with `Retry-After` while the
+  server's logo fetches are all busy: asked again after that many seconds;
+  the logo is still there.
+- A change of channel (`replaces`) refused - any `409` or `503` - leaves
+  the old session playing. Only where its channel had to go first and could
+  not be had back does the refusal carry `"ended": "<session>"` in its
+  `error`: that session is gone and its stream ends - the client stops it
+  as its own Stop does, rather than waiting for the stream to dry up.
+- `409 connection_limit` whose `message` says the server's own tuners are
+  full (not the account's connections) lists every source's holders: a
+  holder's `source` need not be the source asked for.
+- `in_use` - `GET sources`, `GET status`, the `tuners.changed` event -
+  counts the server's own connections too (its recordings, the hosting
+  window's player and casts, a `--server` recording over a connection of
+  its own) beside the devices' sessions and direct holds: it is never the
+  number of sessions, and it may be at the limit with no device watching.
 
 **Recordings** (section 10)
 
@@ -789,6 +811,12 @@ POST /api/v1/sessions {"source": "a1b2c3d4", "stream": "12345", "private": false
 - The channel a session plays asked for again (`replaces` naming it)
   answers `200` with that very session and no `stream_key`: nothing is
   opened or ended.
+- A change refused leaves the old session playing: back on its channel -
+  on the same channel opened again meanwhile by another device, or on the
+  hosting window's own read of it, without room counted; else where the
+  account has room, a box's tuners asked again first. Only where none of
+  those can be had (no room, its connections not counted) does it end, and
+  the refusal names it (`"ended"`, 8.4).
 - A session ends with `DELETE`, when its stream has had no reader for 30
   seconds, or with its device's revocation - one revoked while its `POST`
   was on its way keeps none (`401`).
@@ -818,7 +846,8 @@ connections (its recordings, the hosting window's player and casts) are
 stream to join and the sessions to stop, a direct hold's title, or
 `{"device": "…", "private": true}`. When the server's own tuners are full
 rather than the account, the message says so and the holders are every
-source's. A box whose tuner would cut off a recording or its TV answers
+source's - a client shows them whatever their source. The `in_use` a
+client weighs against `limit` takes the server's own connections in (8.4). A box whose tuner would cut off a recording or its TV answers
 `409 busy_tuner` - its words name no recording to a device without
 `record`. A server that is stopping answers `503 unavailable` with
 `Retry-After`.
@@ -859,6 +888,12 @@ A paired desktop, for a source the server serves:
    so other devices are told who holds the connection.
 4. **When the server does not answer**, says so, and plays directly only
    after asking when the limit is full or unknown.
+5. **With Watch through the server off**, its live channels play here
+   directly too - and 2 to 4 hold all the same for a paired desktop,
+   whatever the switch: it still asks the server's counts, may ask before
+   one connection too many, and tells the server what it plays directly.
+   That is intended (the account's connections are the household's); the
+   switch's hint says it in so many words.
 
 ## 10. Recordings and series rules
 
@@ -1204,7 +1239,10 @@ From the app:
     watch is shared while they do, its disk part dropped once let go, and
     moves into memory - or ends - once only private viewers are left;
   - a recording made of it is unnamed on every device (as the claim's
-    `private` is today).
+    `private` is today);
+  - a device's private viewing never makes the hosting window's own
+    reading of that channel private: its picture is not opened again, its
+    history stays its player's - whichever came first.
 - **Between household members:** a `watch` device sees what records and the
   counts, not what another device watches (open question 4).
 - **Nothing leaves:** no new host; the transparency page's list stays as it
@@ -1343,11 +1381,15 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    the maintainer to confirm: `POST sessions` waits for the channel's first
    bytes, so a refused channel is said there (`503 no_data`) and a
    `replaces` session plays on - opened again where its connection had to
-   go first, but only where the account has room for it then (a device may
-   have joined the new channel, or the hosting window taken the connection
-   meanwhile); else it ends and the answer names it (`ended`); the counts a
-   device hears (`in_use`, 409's holders) take in the server's own
-   connections - its recordings, the hosting window's player and casts, a
+   go first: onto the same channel opened again meanwhile, or the hosting
+   window's own read of it, with no room counted, else only where the
+   account has room for it then (a device may have joined the new channel,
+   or the hosting window taken the connection meanwhile) and a box's tuners
+   say yes again; one whose connections cannot be counted (the window's
+   answer late) is no room; else it ends and the answer names it (`ended`,
+   whatever the refusal); a disk error opening a channel strands no viewer -
+   they are told it ended; the counts a device hears (`in_use`, 409's
+   holders, `tuners.changed`) take in the server's own connections - its recordings, the hosting window's player and casts, a
    `--server` recording over a connection of its own - as the session asked
    for would meet them; a direct hold lasts `DIRECT_IDLE_S` 120 s unless
    renewed with `GET sessions/<id>`; one direct hold per device - a new one
@@ -1357,7 +1399,10 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    session with no memory out of a disk's reach is `409
    private_unavailable`; a private viewer joins a channel others watch, as
    one connection, while they do - the hosting window's own read stays the
-   window's (its history its player's, named nowhere) -, and what that
+   window's (its history its player's, named nowhere; a device's private
+   mark is kept apart from the window's own, `DvrSession.device_private`,
+   so the window is never told to open its picture again for it, in either
+   order) -, and what that
    channel wrote to the disk is dropped, never kept, once let go; once only
    private viewers are left it moves into memory or ends, so nothing is
    written to a disk for private viewers alone; another device without
@@ -1375,7 +1420,9 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    logos are judged as the window judges its pictures; the source's headers
    go with a logo only on its own scheme, host and port; a logo whose
    address holds a login is `null`; one that waited its turn answers `503`
-   with `Retry-After`; each lineup built prunes the cache to its logos; a
+   with `Retry-After`, one asked for by many at once fetched once; a lineup
+   built with every served source prunes the cache of the logos no channel
+   names once they are a day old (`PRUNE_AGE_S`); a
    session's stream key is never logged, so never registered with the log's
    mask, and opens its stream only while its device is paired; a device
    revoked while its `POST sessions` was on its way keeps no session; a
@@ -1402,10 +1449,16 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    Play anyway; Join is the default of a full account's question, where a
    channel to join is offered); the stream switch's own questions (a
    recording, a box's tuner, a download) are asked before anything is asked
-   of the server or ended there; a film, catch-up or a channel the server
-   will not take waits for the server's counts before it plays (asked
-   within two seconds at most, every minute while a served source plays,
-   used for five minutes) and plays at once with room known; a film that
+   of the server or ended there - only asked: what the answers ask (a
+   recording stopped or carried on, a download giving way) is done once the
+   play goes ahead, never for a play the server refuses, and a recording
+   begun while the server was asked is asked about then; a film, catch-up
+   or a channel the server will not take waits for the server's counts
+   before it plays (asked every minute while a served source plays, used
+   for five minutes) and plays at once with room known; a gate's ask waits
+   for the minute's ask on its way, which asks for a channel the server
+   let go of again only while no play is asked for - one it asked for just
+   before is ended there before the play's ask; a film that
    plays here is stopped before a channel opens on the server where the
    account has no room for both - one connection, so a refusal then leaves
    nothing playing, unlike a channel change through the server; a film in
@@ -1414,12 +1467,25 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    device watches it too), the channel is taken back, a join and no
    connection more, before the question, so its Cancel leaves it playing; a
    channel change whose old session the server no longer knows is asked
-   again without it, and a 404 then plays here as a direct hold, the
-   channel read through the server never counted out; a direct play opens
-   only once the server has its hold, or did not answer (then it plays as
-   it would without the server); a direct hold ends with what it was for -
-   Stop, a play of nothing of the server's, the player found on something
-   else, an external player's process ending (four hours at most); the
+   again without it, and a 404 then (the channel's own) plays here as a
+   direct hold, the channel read through the server ended there first and
+   counted out of the room - no question for what takes its place; Play
+   here over a private channel the server has no memory for ends it there
+   first too; the reconnect of a channel played here after a 404 plays here
+   again at once, its hold kept through the server's answer (one whose hold
+   takes the room the channel now needs ends it and asks once more); a
+   direct play opens only once the server has its hold, or did not answer
+   (then it plays as it would without the server, and the minute's ask
+   tells the server of it once it answers); a direct hold ends with what it
+   was for - Stop, a play of nothing of the server's, the player found on
+   something else, a film or an episode played to its end (mpv's end-file:
+   a live channel's end is its reconnect's), an external player's process
+   ending (four hours at most; with no in-app player, every play's); a
+   held reconnect gives way to any other play, and its answer replaces
+   nothing picked meanwhile; an ask gone stale takes its loading indicator
+   with it - never one a newer ask put up -, and no question is asked
+   under it; a film another device plays is named in a full account's
+   holders only while no parental PIN keeps the lock shut here; the
    auto-preview of a channel picked in the list goes through the same step
    as a play but asks nothing - a full account, a server that does not
    answer or a private channel without memory there is said, as on the
@@ -1451,7 +1517,10 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    it, with no Stop; the loading indicator shows while the server opens a
    channel; before a multiview cell, a cast, a recording over its own
    connection or a download is asked about, counts older than a minute are
-   asked again, waited for two seconds at most - telling the server of
+   asked again, waited for 0.4 s at most on the window's thread and never
+   from the recorder's minute tick (it takes what is at hand) - an answer
+   that comes later is kept as it comes, for the next question; telling the
+   server of
    those connections is out of this step's scope (only the player's and the
    external players' plays are told).
 5. **Running the server from the app.** Its settings and devices with

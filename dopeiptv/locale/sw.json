@@ -3936,7 +3936,7 @@
   "srv_pair_gives_kids": "Kifaa cha mtoto kinachooanishwa kwa msimbo huu kinaruhusiwa: {scope} - hakuna cha watu wazima, hakuna rekodi",
   "conn_k_home": "seva ya nyumbani",
   "hs_watch": "Tazama kupitia seva",
-  "hs_watch_hint": "Chaneli ya moja kwa moja ya chanzo ambacho seva inahudumia huchezwa kupitia seva: vifaa vilivyo kwenye chaneli moja hushiriki muunganisho mmoja, na miunganisho ya akaunti huhesabiwa pamoja. Filamu na marudio huchezwa hapa moja kwa moja, na seva huarifiwa. Imezimwa: chaneli pia huchezwa hapa moja kwa moja.",
+  "hs_watch_hint": "Chaneli ya moja kwa moja ya chanzo ambacho seva inahudumia huchezwa kupitia seva: vifaa vilivyo kwenye chaneli moja hushiriki muunganisho mmoja, na miunganisho ya akaunti huhesabiwa pamoja. Filamu na marudio huchezwa hapa moja kwa moja, na seva huarifiwa. Imezimwa: chaneli pia huchezwa hapa moja kwa moja. Seva bado huarifiwa na huulizwa ni miunganisho mingapi inatumika, kwa hivyo muunganisho mmoja wa ziada huulizwa kwanza.",
   "hsw_full_title": "Miunganisho yote inatumika",
   "hsw_full_body": "Miunganisho yote ya akaunti hii inatumika: {who}.",
   "hsw_full_status": "Miunganisho yote ya akaunti hii inatumika - haijafunguliwa.",

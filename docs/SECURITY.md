@@ -966,9 +966,15 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   with the external player's process; the player's own ends with its
   play. A multiview cell, a cast, a recording over its own connection and
   a download are not told to the server: before they are asked about, its
-  counts are asked again when they are over a minute old (two seconds at
-  most), so the question knows of the server's devices - but the server's
-  other devices are not told of those connections.
+  counts are asked again when they are over a minute old (0.4 s at most,
+  an answer later than that kept for the next question; a scheduled
+  recording coming due takes the counts at hand and waits for none), so the
+  question knows of the server's devices - but the server's other devices
+  are not told of those connections. All of this holds for a paired
+  computer with Watch through the server off too: only its live channels
+  stop going through the server. A film another device plays is named in
+  a full account's holders only while no parental PIN keeps the lock shut
+  here - what it plays may be of a category hidden here.
 - **Recording on the server** goes to that server's own recorder and list:
   a job made there is recorded there alone, never by this window (where a
   window and the server share the settings folder, core/rec_claims.py's

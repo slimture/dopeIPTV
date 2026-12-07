@@ -3936,7 +3936,7 @@
   "srv_pair_gives_kids": "Een apparaat van een kind dat met deze code koppelt, mag: {scope} – niets voor volwassenen, geen opnames",
   "conn_k_home": "de thuisserver",
   "hs_watch": "Kijken via de server",
-  "hs_watch_hint": "Een live zender van een bron die de server aanbiedt speelt via de server: apparaten op dezelfde zender delen één verbinding, en de verbindingen van het account worden samen geteld. Films en terugkijken spelen hier rechtstreeks, en de server krijgt het te horen. Uit: zenders spelen hier ook rechtstreeks.",
+  "hs_watch_hint": "Een live zender van een bron die de server aanbiedt speelt via de server: apparaten op dezelfde zender delen één verbinding, en de verbindingen van het account worden samen geteld. Films en terugkijken spelen hier rechtstreeks, en de server krijgt het te horen. Uit: zenders spelen hier ook rechtstreeks. De server krijgt het toch te horen en wordt gevraagd hoeveel verbindingen in gebruik zijn, zodat er eerst gevraagd wordt voor één verbinding te veel.",
   "hsw_full_title": "Alle verbindingen zijn in gebruik",
   "hsw_full_body": "Alle verbindingen van dit account zijn in gebruik: {who}.",
   "hsw_full_status": "Alle verbindingen van dit account zijn in gebruik - niet geopend.",

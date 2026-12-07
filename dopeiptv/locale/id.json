@@ -3936,7 +3936,7 @@
   "srv_pair_gives_kids": "Perangkat anak yang dipasangkan dengan kode ini boleh: {scope} - tanpa konten dewasa, tanpa rekaman",
   "conn_k_home": "server rumah",
   "hs_watch": "Tonton lewat server",
-  "hs_watch_hint": "Saluran langsung dari sumber yang disajikan server diputar lewat server: perangkat di saluran yang sama berbagi satu koneksi, dan koneksi akun dihitung bersama. Film dan tayangan ulang diputar langsung di sini, dan server diberi tahu. Mati: saluran juga diputar langsung di sini.",
+  "hs_watch_hint": "Saluran langsung dari sumber yang disajikan server diputar lewat server: perangkat di saluran yang sama berbagi satu koneksi, dan koneksi akun dihitung bersama. Film dan tayangan ulang diputar langsung di sini, dan server diberi tahu. Mati: saluran juga diputar langsung di sini. Server tetap diberi tahu dan ditanya berapa koneksi yang dipakai, jadi satu koneksi berlebih ditanyakan lebih dulu.",
   "hsw_full_title": "Semua koneksi sedang dipakai",
   "hsw_full_body": "Semua koneksi akun ini sedang dipakai: {who}.",
   "hsw_full_status": "Semua koneksi akun ini sedang dipakai - tidak dibuka.",

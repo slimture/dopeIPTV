@@ -3936,7 +3936,7 @@
   "srv_pair_gives_kids": "Dječji uređaj koji se upari ovim kodom smije: {scope} - ništa za odrasle, bez snimaka",
   "conn_k_home": "kućni poslužitelj",
   "hs_watch": "Gledaj putem poslužitelja",
-  "hs_watch_hint": "Kanal uživo izvora koji poslužitelj nudi reproducira se putem njega: uređaji na istom kanalu dijele jednu vezu, a veze računa broje se zajedno. Filmovi i naknadno gledanje reproduciraju se ovdje izravno, a poslužitelj se o tome obavještava. Isključeno: i kanali se reproduciraju ovdje izravno.",
+  "hs_watch_hint": "Kanal uživo izvora koji poslužitelj nudi reproducira se putem njega: uređaji na istom kanalu dijele jednu vezu, a veze računa broje se zajedno. Filmovi i naknadno gledanje reproduciraju se ovdje izravno, a poslužitelj se o tome obavještava. Isključeno: i kanali se reproduciraju ovdje izravno. Poslužitelj ipak dobiva obavijest i pita ga se koliko je veza u upotrebi, pa se za jednu vezu previše najprije pita.",
   "hsw_full_title": "Sve veze su zauzete",
   "hsw_full_body": "Sve veze ovog računa su zauzete: {who}.",
   "hsw_full_status": "Sve veze ovog računa su zauzete - nije otvoreno.",

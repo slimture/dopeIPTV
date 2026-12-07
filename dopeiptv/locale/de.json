@@ -3936,7 +3936,7 @@
   "srv_pair_gives_kids": "Ein Gerät eines Kindes, das sich mit diesem Code koppelt, darf: {scope} – nichts für Erwachsene, keine Aufnahmen",
   "conn_k_home": "der Heimserver",
   "hs_watch": "Über den Server ansehen",
-  "hs_watch_hint": "Ein Live-Sender einer Quelle, die der Server anbietet, läuft über ihn: Geräte auf demselben Sender teilen sich eine Verbindung, und die Verbindungen des Kontos werden zusammen gezählt. Filme und Catch-up laufen hier direkt, und der Server erfährt es. Aus: Auch Sender laufen hier direkt.",
+  "hs_watch_hint": "Ein Live-Sender einer Quelle, die der Server anbietet, läuft über ihn: Geräte auf demselben Sender teilen sich eine Verbindung, und die Verbindungen des Kontos werden zusammen gezählt. Filme und Catch-up laufen hier direkt, und der Server erfährt es. Aus: Auch Sender laufen hier direkt. Der Server erfährt es trotzdem und wird gefragt, wie viele Verbindungen genutzt werden, sodass vor einer Verbindung zu viel zuerst gefragt wird.",
   "hsw_full_title": "Alle Verbindungen sind belegt",
   "hsw_full_body": "Alle Verbindungen dieses Kontos sind belegt: {who}.",
   "hsw_full_status": "Alle Verbindungen dieses Kontos sind belegt - nicht geöffnet.",

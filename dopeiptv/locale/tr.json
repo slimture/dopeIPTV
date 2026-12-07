@@ -3936,7 +3936,7 @@
   "srv_pair_gives_kids": "Bu kodla eşleşen bir çocuk cihazının izinleri: {scope} - yetişkinlere yönelik hiçbir şey yok, kayıt yok",
   "conn_k_home": "ev sunucusu",
   "hs_watch": "Sunucu üzerinden izle",
-  "hs_watch_hint": "Sunucunun sunduğu bir kaynağın canlı kanalı onun üzerinden oynatılır: aynı kanaldaki cihazlar tek bir bağlantıyı paylaşır ve hesabın bağlantıları birlikte sayılır. Filmler ve tekrar izleme burada doğrudan oynatılır ve sunucuya bildirilir. Kapalı: kanallar da burada doğrudan oynatılır.",
+  "hs_watch_hint": "Sunucunun sunduğu bir kaynağın canlı kanalı onun üzerinden oynatılır: aynı kanaldaki cihazlar tek bir bağlantıyı paylaşır ve hesabın bağlantıları birlikte sayılır. Filmler ve tekrar izleme burada doğrudan oynatılır ve sunucuya bildirilir. Kapalı: kanallar da burada doğrudan oynatılır. Sunucu yine de bilgilendirilir ve kaç bağlantının kullanıldığı sorulur; böylece fazladan bir bağlantı için önce sorulur.",
   "hsw_full_title": "Tüm bağlantılar kullanımda",
   "hsw_full_body": "Bu hesabın tüm bağlantıları kullanımda: {who}.",
   "hsw_full_status": "Bu hesabın tüm bağlantıları kullanımda - açılmadı.",
