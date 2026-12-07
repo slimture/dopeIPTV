@@ -2898,6 +2898,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if to_cast and self._cast_zap(url, title, icon_url, key, kind, item,
                                       catchup):
             return False
+        # No embedded player (libmpv missing): an external mpv opens it next,
+        # a served source's told to the home server as every external player
+        # is - asked first where the account may be full (mw_home_watch).
+        if self.player is None and not self._hsw_external(url, title, kind, key, item):
+            return False
         return True
 
     def _play_leave(self, url: str, key, catchup: bool) -> None:

@@ -90,6 +90,10 @@ REC_WINS_S = 30.0
 #: After what played was stopped, how long the account may take to have
 #: room before the recording waits as before (_rec_win).
 REC_WAY_S = 10.0
+#: How long a recording about to stop what plays waits for the home server's
+#: word on the player's channel (another device watching it too) - none by
+#: then, the channel is counted as kept.
+REC_SHARED_WAIT_S = 4.0
 
 
 def rec_reason(reason: str) -> str:
@@ -952,6 +956,21 @@ class _RecordingMixin(_TimeshiftMixin):
                 return RecordingManager.HOLD    # its question decides, until its deadline
             if not j.get("_win_now") and now < float(j["_wins_at"]):
                 return RecordingManager.HOLD
+            # A channel the player reads through the paired home server: the
+            # server's word now on another device watching it too - never
+            # the one of the countdown's start (mw_home_watch). Not had
+            # within REC_SHARED_WAIT_S, it is counted as kept.
+            fresh = getattr(self, "_hsw_shared_now", None)
+            if callable(fresh) and not fresh(str(j.get("source") or "") or None):
+                if now - float(j.setdefault("_win_shared_at", now)) < REC_SHARED_WAIT_S:
+                    return RecordingManager.HOLD
+            if self._rec_held_why(j, give_way=True) is not None:
+                # Stopping what plays would make no room - a channel another
+                # device watches too stays there: held, and said, as before.
+                j["_win_over"] = j["_win_tell"] = True
+                log.info("record: %s - stopping what plays would make no room: it waits",
+                         for_log(j.get("title")))
+                return None
             j["_way_made"] = now
             self._rec_make_way(j)
             if self._rec_held_why(j) is None:
