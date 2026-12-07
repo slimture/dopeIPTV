@@ -33,12 +33,14 @@ device) is a hold without a stream: the device plays something of a served
 source without the server (a film, catch-up, an external player) and says
 so, so the count is right and other devices are told the connection is
 taken. Never refused for the account - it plays anyway, its person asked
-first -, one per device and kind (a new one replaces the older, under the
-lock, so holds asked at once leave one): the device's own player's, and with
-``"external": true`` - a device paired as the desktop app alone, the one
-that starts other players - an external player's beside it (each counted as
-the connection it is); a device's holds and sessions together at most its
-tuners and ``HOLD_KINDS`` more, the server's all SESSIONS_MAX; ended unless
+first -, one per device, kind and source (a new one replaces the older,
+under the lock, so holds asked at once leave one - and is no new hold for
+the caps): the device's own player's, and with ``"external": true`` - a
+device paired as the desktop app alone, the one that starts other players -
+an external player's beside it (each counted as the connection it is; two
+players on two accounts two holds); a device's holds and sessions together
+at most its tuners and ``HOLD_KINDS`` more per served source, the server's
+all SESSIONS_MAX; ended unless
 renewed (``GET sessions/<id>``) within ``DIRECT_IDLE_S``; never let go by
 the server (core/restream.py's ``make_room``).
 
@@ -95,8 +97,8 @@ ALIVE_S = 5.0
 WRITE_S = 30.0
 #: Sessions on the server at most, whatever the tuners.
 SESSIONS_MAX = 256
-#: Direct holds a device may have beside its sessions: its player's and an
-#: external player's.
+#: Direct holds a device may have beside its sessions, per served source:
+#: its player's and an external player's.
 HOLD_KINDS = 2
 #: The kind of device that may hold for an external player: the desktop app
 #: (core/server_link.pair), the one that starts other players.
@@ -216,6 +218,9 @@ class Sessions:
         self._by_id: dict[str, Session] = {}
         #: Slots taken by a POST still asking for its channel, per device.
         self._asking: dict[str, int] = {}
+        #: Of those, the direct holds asked, per device, kind and source:
+        #: those of one end as one hold (the last in replaces the rest).
+        self._asking_hold: dict[tuple[str, bool, str], int] = {}
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -435,18 +440,23 @@ class Sessions:
             raise _api_error(422, "invalid", "an external player's hold is the desktop app's",
                              field="external")
         r = self._restream()
-        most = max(1, int(self.api.home.total())) + HOLD_KINDS
+        home = self.api.home
+        most = max(1, int(home.total())) + HOLD_KINDS * max(1, len(home.served()))
+        kind = (dev.id, asked.external, asked.source)
         with self._lock:
-            # Its own older hold of the kind is replaced, so not counted.
-            same = sum(1 for x in self._by_id.values() if x.device_id == dev.id
-                       and x.direct and x.external == asked.external)
+            # Its own older hold of the kind and source is replaced - and
+            # those asked at this moment end as one with this one: no new
+            # hold, so not counted.
+            same = sum(1 for x in self._by_id.values() if self._same_hold(x, kind))
             mine = sum(1 for x in self._by_id.values() if x.device_id == dev.id) - same
-            asking = self._asking.get(dev.id, 0)
-            if mine + asking >= most \
-                    or len(self._by_id) - same + sum(self._asking.values()) >= SESSIONS_MAX:
+            together = self._asking_hold.get(kind, 0)
+            asking = self._asking.get(dev.id, 0) - together
+            if mine + asking >= most or len(self._by_id) - same + sum(
+                    self._asking.values()) - together >= SESSIONS_MAX:
                 raise _api_error(409, "too_many_sessions",
                                  "this device holds as many sessions as it may")
-            self._asking[dev.id] = asking + 1
+            self._asking[dev.id] = self._asking.get(dev.id, 0) + 1
+            self._asking_hold[kind] = together + 1
         try:
             try:
                 h = r.hold_direct(asked.source, who, dev.name, dev.id, asked.private)
@@ -458,14 +468,14 @@ class Sessions:
                         title="" if (dev.kids or asked.private) else asked.title,
                         external=asked.external, held=h, created=now, seen=now)
             with self._lock:
-                # One hold per device and kind: its player's, and an external
-                # player's beside it - each replaces every older one of its
-                # own kind, those asked at the same moment too, under the one
-                # lock: the last in is the one kept.
+                # One hold per device, kind and source: its player's, and an
+                # external player's beside it - each replaces every older one
+                # of its own kind and source, those asked at the same moment
+                # too, under the one lock: the last in is the one kept. An
+                # external player on another account is held beside it.
                 self._by_id[s.id] = s
-                before = [x for x in self._by_id.values() if x is not s
-                          and x.device_id == dev.id and x.direct
-                          and x.external == asked.external]
+                before = [x for x in self._by_id.values()
+                          if x is not s and self._same_hold(x, kind)]
         finally:
             with self._lock:
                 n = self._asking.get(dev.id, 0) - 1
@@ -473,6 +483,11 @@ class Sessions:
                     self._asking[dev.id] = n
                 else:
                     self._asking.pop(dev.id, None)
+                n = self._asking_hold.get(kind, 0) - 1
+                if n > 0:
+                    self._asking_hold[kind] = n
+                else:
+                    self._asking_hold.pop(kind, None)
         for old in before:
             self.end(old, "replaced by its device")
         self._started()
@@ -480,6 +495,11 @@ class Sessions:
         if before:
             out["replaced"] = before[-1].id
         return 201, out
+
+    @staticmethod
+    def _same_hold(x: Session, kind: tuple[str, bool, str]) -> bool:
+        """Whether *x* is a direct hold of device, kind and source *kind*."""
+        return x.direct and (x.device_id, x.external, x.source) == kind
 
     def renew(self, dev: sd.Device, sid: str) -> dict[str, Any]:
         s = self.find(dev, sid)

@@ -422,6 +422,96 @@ def test_holds_asked_at_once_leave_one_per_kind_and_a_flood_is_capped(watching):
         sessions._asking.pop(mac_id)
 
 
+def test_a_hold_replacing_its_own_kind_is_no_new_hold_at_the_cap(watching, monkeypatch):
+    # A device at its cap asks for a hold of a kind it is asking for at that
+    # very moment: the two end as one, so the second is never refused - a
+    # client refused so might stop renewing the hold it meant to keep.
+    import threading
+
+    from dopeiptv.services import server_sessions as ss
+    home, api, _host, _provider = watching
+    mac, mac_id = _pair(api, "watch", name="Mac", kind="desktop")
+    Client(api, mac).call("GET", "/api/v1/sessions")
+    sessions = api.sessions
+    most = max(1, int(home.total())) + ss.HOLD_KINDS
+    entered, release = threading.Event(), threading.Event()
+    real = home.restream.hold_direct
+    calls = [0]
+
+    def hold_direct(*a, **k):
+        calls[0] += 1
+        if calls[0] == 1:
+            entered.set()
+            release.wait(10)
+        return real(*a, **k)
+    monkeypatch.setattr(home.restream, "hold_direct", hold_direct)
+    with sessions._lock:
+        sessions._asking[mac_id] = most - 1     # the rest of its room on its way
+    first: list = []
+    t = threading.Thread(target=lambda: first.append(
+        _open(api, mac, {"source": "p1", "direct": True})))
+    t.start()
+    try:
+        assert entered.wait(10)
+        with sessions._lock:                    # the server's room all but full
+            sessions._asking["d_others"] = ss.SESSIONS_MAX - most
+        status, _h, second = _open(api, mac, {"source": "p1", "direct": True})
+        assert status == 201, second
+        with sessions._lock:
+            sessions._asking.pop("d_others")
+        status, _h, err = _open(api, mac, {"source": "p1", "direct": True, "external": True})
+        assert status == 409 and err["error"]["code"] == "too_many_sessions", \
+            "another kind is a new hold"
+    finally:
+        release.set()
+        t.join(10)
+        with sessions._lock:
+            n = sessions._asking.get(mac_id, 0) - (most - 1)
+            if n > 0:
+                sessions._asking[mac_id] = n
+            else:
+                sessions._asking.pop(mac_id, None)
+    assert first and first[0][0] == 201
+    items = Client(api, mac).call("GET", "/api/v1/sessions")[2]["items"]
+    assert len(items) == 1 and home.restream.in_use() == 1, "the last in kept"
+    assert not sessions._asking and not sessions._asking_hold
+
+
+def test_holds_are_one_per_kind_and_source(watching, monkeypatch):
+    # Two external players on two accounts: both held, each counted on its
+    # own source - one on another source never replaces the other's.
+    home, api, host, _provider = watching
+    two = [{"id": "p1", "name": "Home", "kind": "xtream", "server": "http://x.invalid"},
+           {"id": "p2", "name": "Away", "kind": "xtream", "server": "http://y.invalid"}]
+    monkeypatch.setattr(host, "sources", lambda: two)
+    home.config.sources = {"p1": [], "p2": []}
+    mac, mac_id = _pair(api, "watch", name="Mac", kind="desktop")
+    _s, _h, a = _open(api, mac, {"source": "p2", "direct": True, "external": True})
+    _s, _h, b = _open(api, mac, {"source": "p1", "direct": True, "external": True})
+    assert "replaced" not in b
+    assert home.restream.in_use("p1") == 1 and home.restream.in_use("p2") == 1
+    _s, _h, c = _open(api, mac, {"source": "p1", "direct": True, "external": True})
+    assert c["replaced"] == b["session"], "its own kind and source replaced"
+    _s, _h, d = _open(api, mac, {"source": "p1", "direct": True})
+    assert "replaced" not in d, "the player's own beside the external one"
+    items = Client(api, mac).call("GET", "/api/v1/sessions")[2]["items"]
+    held = sorted((i["source"], bool(i.get("external"))) for i in items)
+    assert held == [("p1", False), ("p1", True), ("p2", True)], items
+    assert a["session"] in {i["session"] for i in items}
+    assert home.restream.in_use("p1") == 2 and home.restream.in_use("p2") == 1
+    # Its room: its tuners and the two kinds on each source served - here
+    # with a session of each tuner on its way, the fourth hold still fits.
+    sessions = api.sessions
+    with sessions._lock:
+        sessions._asking[mac_id] = int(home.total())
+    try:
+        status, _h, e = _open(api, mac, {"source": "p2", "direct": True})
+        assert status == 201, e
+    finally:
+        with sessions._lock:
+            sessions._asking.pop(mac_id)
+
+
 def test_a_session_ends_unread_revoked_or_with_its_token_replaced(watching, monkeypatch):
     home, api, _host, _provider = watching
     a, da = _pair(api, "watch", name="TV")
