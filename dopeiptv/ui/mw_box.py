@@ -151,7 +151,7 @@ class _BoxMixin:
             self._on_current_changed(cur)
 
     def _match_guide_channels(self, parent=None) -> None:
-        """Nerd: the source in use's channels the guide finds no programmes
+        """The source in use's channels the guide finds no programmes
         for, matched to the guide channels it holds - its own guide, those
         added (an XMLTV address, Schedules Direct) - and shown to be kept
         (core/guide_match.py, ui/guide_match_dialog.py). Its list and the
@@ -159,11 +159,11 @@ class _BoxMixin:
         everyone, Nerd on or off (guide_match.keep, nerd_lists.guide_map);
         a guide channel chosen by hand for one of them before is let go -
         the match is the newer choice."""
-        from ..core import guide_match, nerd
+        from ..core import guide_match
         from ..providers.epg import channel_key
         pl = self.playlist_store.active() if self.playlist_store else None
         pid = (pl or {}).get("id")
-        if not pid or not nerd.current().on or getattr(self, "_profile_kids", lambda: False)():
+        if not pid or getattr(self, "_profile_kids", lambda: False)():
             return
         x = self.xmltv
         if not x.is_loaded():

@@ -1365,10 +1365,10 @@ class EpgGrid(QWidget):
             self._sport_menu(ev, self.sport_list.viewport().mapToGlobal(rect.center()))
 
     def _match_entry(self, m: QMenu) -> None:
-        """Nerd: Match channels to the guide… in the guide's menu."""
-        from ..core import nerd
+        """Match channels to the guide… in the guide's menu - for everyone,
+        Nerd or not (never a kids profile)."""
         w = self.window
-        if nerd.current().on and hasattr(w, "_match_guide_channels") \
+        if hasattr(w, "_match_guide_channels") \
                 and not getattr(w, "_profile_kids", lambda: False)():
             m.addAction(tr("gm_menu"), lambda: w._match_guide_channels(self))
 

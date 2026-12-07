@@ -226,14 +226,14 @@ assert json.loads(s.value("guide_match_pa")) == {"1": "svt1.se"}
 assert not s.value("nerd_epg_map_pa")
 assert ROWS[0]["epg_channel_id"] == "svt1.se" and ROWS[0]["_epg_own"] == ""
 
-# Nerd off: neither the menu's entry nor the match.
+# Nerd off: the guide's menu still offers it, and the match still holds.
 s.setValue("nerd_enabled", "false")
 from dopeiptv.core import nerd
 nerd.install(s)
 m2 = QMenu()
 d = eg.EpgGridDialog(w, list(ROWS))
 d.grid._match_entry(m2)
-assert tr("gm_menu") not in [a.text() for a in m2.actions()]
+assert tr("gm_menu") in [a.text() for a in m2.actions()]
 # ... and the match kept still gives the channel its guide.
 from dopeiptv.core import nerd_lists
 again = nerd_lists.decorate([dict(r, epg_channel_id="") for r in ROWS], None, "pa")
