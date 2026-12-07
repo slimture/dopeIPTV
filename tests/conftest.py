@@ -126,6 +126,16 @@ def _build_from_source():
 
 
 @pytest.fixture(autouse=True)
+def _no_web_host_left():
+    """Which hosts a web play's addresses were on is the process's word to
+    the log (core/log.note_web): a test that played a page must not cut the
+    next test's address on that host to its scheme and host."""
+    yield
+    from dopeiptv.core import log as app_log
+    app_log.forget_web()
+
+
+@pytest.fixture(autouse=True)
 def _no_short_login_left():
     """A login of three characters or fewer is masked as a word of its own
     (core/log.py): a test's client made with "u" and "p" must not mask

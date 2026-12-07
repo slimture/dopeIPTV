@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
 from ..core import (
     channel_prefs, deinterlace, hwdec, night_mode, player_info, stream_address, stream_extras,
 )
-from ..core.log import log
+from ..core.log import log, note_web
 from ..core.nerd import CertificateUnchecked
 from ..core.privacy import for_log, url_for_log
 from ..core.local_buffer import rewind_bytes
@@ -2103,6 +2103,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             log.warning("play: a web page's sound that is no stream (%s): neither opened", why)
             self._web_file = None
             return False
+        if web:
+            # Its addresses' hosts alone in every log line from now on (the
+            # end of file, a certificate refused): core/log.web_site.
+            note_web(url, sound)
         # Why this play() did not open its stream on purpose, in the
         # person's words: the window says it on the video, and never hands
         # such a stream to another player (main_window._start_playback,

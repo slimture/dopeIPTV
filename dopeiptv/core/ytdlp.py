@@ -52,7 +52,7 @@ from urllib.parse import urlsplit
 from .. import VERSION
 from ._lazy_requests import requests
 from . import safe_json, ytdlp_pin
-from .log import for_people, log, redact_url
+from .log import for_people, log, note_web, redact_url
 from .xdg import BUNDLE_VARS, system_env
 
 RELEASES = "https://github.com/yt-dlp/yt-dlp/releases"
@@ -72,17 +72,19 @@ _MARK_FILE = "pinned.txt"
 _TAG_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}")
 _WRAPPER = "yt-dlp-run"
 #: The format the app asks for when it resolves an address itself (a libmpv
-#: without the ytdl hook): picture and sound in one stream up to 1080p - a
-#: live stream's HLS always is -, else the best picture up to 1080p with the
-#: best sound beside it - YouTube now mostly offers the two apart, and
-#: without a JavaScript runtime often nothing else -, else either at any
-#: size, else the best there is (yt-dlp's "best": one stream, its codecs
-#: told or not). The player plays a sound apart as an external track of that
-#: picture's file alone (media/embedded.web_file_options), as mpv's own hook
-#: merges what yt-dlp picks for it.
-FORMAT = ("best[vcodec!=none][acodec!=none][height<=1080]"
+#: without the ytdl hook), quality first: picture and sound in one stream
+#: from 720p up to 1080p - a live stream's HLS is, at those sizes -, else
+#: the best picture up to 1080p with the best sound beside it - YouTube now
+#: mostly offers the two apart, and its one stream with both (format 18)
+#: is 360p, which must not win over a 1080p pair -, else one stream with
+#: both up to 1080p, else any picture with any sound, else the best there
+#: is (yt-dlp's "best": one stream, its codecs told or not). The player
+#: plays a sound apart as an external track of that picture's file alone
+#: (media/embedded.web_file_options), as mpv's own hook merges what yt-dlp
+#: picks for it.
+FORMAT = ("best[vcodec!=none][acodec!=none][height>=720][height<=1080]"
           "/bestvideo[height<=1080]+bestaudio"
-          "/best[vcodec!=none][acodec!=none]"
+          "/best[vcodec!=none][acodec!=none][height<=1080]"
           "/bestvideo+bestaudio"
           "/best")
 #: The longest stream address taken from yt-dlp's answer: a googlevideo
@@ -503,7 +505,11 @@ def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
     try:
         if getattr(done, "returncode", 1) != 0:
             raise YtdlpError("failed", _last_error(said))
-        return read_answer(getattr(done, "stdout", "") or "")
+        info = read_answer(getattr(done, "stdout", "") or "")
+        # Their tokens and the person's own IP address never in a log line:
+        # each named by its scheme and host alone from now on.
+        note_web(url, info["url"], info["audio"])
+        return info
     except YtdlpError as e:
         warned = _warnings(said)
         if warned:

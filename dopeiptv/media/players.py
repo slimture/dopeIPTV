@@ -8,8 +8,8 @@ import subprocess
 import sys
 
 from ..core import offline
-from ..core.log import log, redact_url
-from ..core.privacy import for_log
+from ..core.log import log
+from ..core.privacy import for_log, url_for_log
 from ..core.xdg import system_env
 
 from PyQt6.QtCore import pyqtSignal
@@ -395,7 +395,7 @@ def launch_player(player: str, url: str, title: str | None = None,
     """Spawn an external mpv or VLC process - never on an address offline
     mode refuses."""
     log.info("launching EXTERNAL %s for %s", player,
-             for_log(title or redact_url(url)))
+             for_log(title) if title else url_for_log(url))
     title = title or "dopeIPTV"
     name = "mpv" if player == "mpv" else "VLC"
     if not fetchable(url) and not allowed_page(player, url):

@@ -36,8 +36,8 @@ from PyQt6.QtWidgets import (
 
 from ..core import offline, ytdlp
 from ..core.commands import stream_url_ok
-from ..core.log import log, redact_url
-from ..core.privacy import for_log
+from ..core.log import log, note_web
+from ..core.privacy import for_log, url_for_log
 from ..core.stores import FAV_DEFAULT_GROUP
 from ..core.workers import run_async
 from ..i18n import tr
@@ -196,7 +196,8 @@ class _WebStreamsMixin:
             QTimer.singleShot(0, partial(self._ytdlp_offer, partial(
                 self._play_web, url, title, item, player, external)))
             return
-        log.info("web stream: %s with %s", redact_url(url), ytdlp.describe(found))
+        note_web(url)          # a log line names a web page by its host alone
+        log.info("web stream: %s with %s", url_for_log(url), ytdlp.describe(found))
         pl = self.player
         if external or player == "vlc" or pl is None:
             # An external mpv runs its own ytdl hook (VLC its own scripts).

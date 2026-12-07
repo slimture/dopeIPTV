@@ -21,7 +21,7 @@ import time
 from datetime import datetime
 from typing import Any
 
-from .log import log, redact_url
+from .log import log, redact_url, web_site
 
 # (id, seconds back; 0 = everything), in the order a menu shows them.
 RANGES: tuple[tuple[str, int], ...] = (
@@ -217,10 +217,14 @@ def for_log(text: Any) -> Any:
 
 def url_for_log(url: Any) -> str:
     """A stream's address as a log line may carry it: its account taken out
-    (core/log.redact_url) - and, for what plays privately, nothing at all:
-    not the server's name either, which says whose service it is."""
+    (core/log.redact_url); a web page's - one played as kind "web", or an
+    address yt-dlp resolved one to - its scheme and host alone, since a
+    googlevideo address carries tokens and the person's own IP address
+    (core/log.web_site); and, for what plays privately, nothing at all: not
+    the server's name either, which says whose service it is."""
     if not playing_private() and _passing_playback is None:
-        return redact_url(url)
+        site = web_site(url)
+        return site if site is not None else redact_url(url)
     return "<private>"
 
 

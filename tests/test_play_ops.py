@@ -248,9 +248,27 @@ run("channel_after_arm", "http://192.0.2.1/live/u/p/1.ts", "One", local_buffer=T
     buffer_key="live:1", before=lambda: p.set_web_file(SOUND, HEADERS))
 run("web_after_channel", "https://rr1.example.invalid/videoplayback?itag=22", "Next",
     web=True, buffer_key="web:https://www.youtube.com/watch?v=z")
+# A web page's address with the person's own IP address and a token in it,
+# as googlevideo's carry them: a certificate this core will not check, then
+# the file's end as mpv says it and as the poll finds it - each line names
+# the address by its scheme and host alone (core/log.web_site).
+TOKENS = "https://rr2.example.invalid/videoplayback?expire=1&ip=203.0.113.9&sig=g,h"
+run("web_unchecked", TOKENS, "TLS", web=True, buffer_key="web:https://www.youtube.com/watch?v=t",
+    before=unchecked)
+nerd.apply_stream = unchecked.real
+run("web_tokens", TOKENS, "Ends", web=True, buffer_key="web:https://www.youtube.com/watch?v=t")
+p._eof_seen = False
+p._on_mpv_eof()
+p._eof_seen = False
+object.__setattr__(p.video.mpv, "eof_reached", True)
+p._poll_position()
+object.__delattr__(p.video.mpv, "eof_reached")
 print("RESULT" + json.dumps(out), flush=True)
-print("LOGGED" + json.dumps([w for w in ("rr1.example.invalid", "itag=", "sig=")
-                             if any(w in m for m in said)]), flush=True)
+print("LOGGED" + json.dumps({
+    "leaks": [w for w in ("videoplayback", "itag=", "sig=", "ip=", "203.0.113.9")
+              if any(w in m for m in said)],
+    "lines": [w for w in ("certificate cannot be checked", "eof event", "eof reached")
+              if any(w in m and "https://rr2.example.invalid" in m for m in said)]}), flush=True)
 os._exit(0)
 """
 
@@ -284,9 +302,13 @@ def told(child):
 
 def test_neither_address_of_a_web_page_is_logged(child):
     """A web page yt-dlp resolved in the app: nothing of the picture's or
-    the sound's address - googlevideo's carry their tokens - in any word
-    the app logs while it plays, is refused or the next plays."""
-    assert child["logged"] == []
+    the sound's address but their scheme and host - googlevideo's carry
+    tokens and the person's own IP address - in any word the app logs while
+    it plays, is refused, comes to its end or the next plays: the lines
+    that name it (a certificate refused, the end of file as mpv says it and
+    as the poll finds it) said, by the host alone."""
+    assert child["logged"]["leaks"] == []
+    assert child["logged"]["lines"] == ["certificate cannot be checked", "eof event", "eof reached"]
 
 
 def kept() -> dict:
@@ -354,9 +376,10 @@ def test_what_the_record_says_holds():
     # Without a settings store nothing of the defaults is told at all.
     for way in ("live", "movie_resume", "tracks"):
         assert not any(o[:2] == ["set", "deinterlace"] for o in k[way]["ops"]), way
-    u = k["unchecked"]
-    assert not u["ok"] and u["refusal"] and ["command", "stop"] in u["ops"]
-    assert not any(o[0] == "play" for o in u["ops"])
+    for way in ("unchecked", "web_unchecked"):
+        u = k[way]
+        assert not u["ok"] and u["refusal"] and ["command", "stop"] in u["ops"], way
+        assert not any(o[0] == "play" or o[:2] == ["command", "loadfile"] for o in u["ops"]), way
     # A film after one played faster starts at normal speed, before its
     # load; no other stream is told a speed at all.
     sp = k["speed"]["ops"]

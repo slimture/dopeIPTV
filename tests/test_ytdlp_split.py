@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import subprocess
 from types import SimpleNamespace
 
 import pytest
 
+from dopeiptv.core import log as log_mod
 from dopeiptv.core import offline, privacy, ytdlp
 from dopeiptv.core.ytdlp import YtdlpError
 
@@ -45,9 +47,11 @@ FAILED = ("ERROR: [youtube] LW6dpj1uCK8: Requested format is not available. Use 
 def _clean():
     offline.reset()
     privacy.set_private(False)
+    log_mod.forget_web()
     yield
     offline.reset()
     privacy.set_private(False)
+    log_mod.forget_web()
 
 
 def answering(stdout="", stderr="", code=0, asked=None):
@@ -67,21 +71,89 @@ def resolve(answer, **kw):
 # -- the format asked for --------------------------------------------------------------
 
 def test_the_format_takes_a_picture_and_its_sound_apart_when_there_is_no_one_stream():
-    """One stream up to 1080p first (a live stream's HLS always is), then
-    the best picture up to 1080p with the best sound - what YouTube mostly
-    offers now -, then either at any size, then the best there is: never
-    only one stream with both, which a page without one could not open
-    ("Requested format is not available")."""
-    assert ytdlp.FORMAT == ("best[vcodec!=none][acodec!=none][height<=1080]"
+    """Quality first: one stream from 720p up to 1080p (a live stream's
+    HLS at those sizes), then the best picture up to 1080p with the best
+    sound - what YouTube mostly offers now: its one stream with both
+    (format 18) is 360p and must not win over a 1080p pair -, then one
+    stream up to 1080p, then any picture with any sound, then the best
+    there is: never only one stream with both, which a page without one
+    could not open ("Requested format is not available")."""
+    assert ytdlp.FORMAT == ("best[vcodec!=none][acodec!=none][height>=720][height<=1080]"
                             "/bestvideo[height<=1080]+bestaudio"
-                            "/best[vcodec!=none][acodec!=none]"
+                            "/best[vcodec!=none][acodec!=none][height<=1080]"
                             "/bestvideo+bestaudio"
                             "/best")
+    first, pair, small, any_pair, last = ytdlp.FORMAT.split("/")
+    assert "[height>=720]" in first and "+bestaudio" in pair and "[height>=720]" not in small
+    assert ytdlp.FORMAT.index("+bestaudio") < ytdlp.FORMAT.index("[height<=1080]/bestvideo+")
+    assert (any_pair, last) == ("bestvideo+bestaudio", "best")
     asked: list = []
     ytdlp.resolve("/usr/bin/yt-dlp", PAGE, run=answering(json.dumps(SPLIT), asked=asked))
     cmd = asked[0]
     assert cmd[cmd.index("-f") + 1] == ytdlp.FORMAT
     assert "--no-warnings" not in cmd and cmd[-2:] == ["--", PAGE] and "-J" in cmd
+
+
+def _chosen(selector: str, formats: list) -> list | None:
+    """The formats *selector* takes, as yt-dlp's documentation says it
+    picks (formats listed worst first, as yt-dlp sorts them): the first of
+    its alternatives that every part of finds a format; ``best`` a format
+    whose codecs are not "none" - unknown ones count -, ``bestvideo`` one
+    without sound, ``bestaudio`` one without picture; a filter on a field
+    the format lacks leaves it out."""
+    for alternative in selector.split("/"):
+        parts = [_one_format(part, formats) for part in alternative.split("+")]
+        if all(parts):
+            return [part["format_id"] for part in parts]
+    return None
+
+
+def _one_format(spec: str, formats: list):
+    name = spec.split("[", 1)[0]
+    filters = re.findall(r"\[(\w+)(!=|>=|<=)(\w+)\]", spec)
+
+    def of_kind(f):
+        picture, sound = f.get("vcodec"), f.get("acodec")
+        return {"best": picture != "none" and sound != "none",
+                "bestvideo": picture != "none" and sound == "none",
+                "bestaudio": picture == "none" and sound != "none"}[name]
+
+    def passes(f):
+        for key, op, want in filters:
+            have = f.get(key)
+            if have is None or (op == "!=" and have == want):
+                return False
+            if (op == ">=" and have < int(want)) or (op == "<=" and have > int(want)):
+                return False
+        return True
+
+    found = [f for f in formats if of_kind(f) and passes(f)]
+    return found[-1] if found else None
+
+
+#: YouTube's formats now: its one stream with both is 360p (18), the
+#: pictures up to 4K and the sound apart.
+YOUTUBE = [{"format_id": "140", "vcodec": "none", "acodec": "mp4a.40.2"},
+           {"format_id": "18", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2", "height": 360},
+           {"format_id": "136", "vcodec": "avc1.4d401f", "acodec": "none", "height": 720},
+           {"format_id": "137", "vcodec": "avc1.640028", "acodec": "none", "height": 1080},
+           {"format_id": "313", "vcodec": "vp9", "acodec": "none", "height": 2160}]
+#: A live stream's: HLS, picture and sound together at every size.
+LIVE = [{"format_id": str(91 + i), "vcodec": "avc1", "acodec": "mp4a", "height": h}
+        for i, h in enumerate((144, 240, 360, 480, 720, 1080))]
+
+
+@pytest.mark.parametrize("formats,picked", [
+    (YOUTUBE, ["137", "140"]),                      # never the 360p stream over a 1080p pair
+    (LIVE, ["96"]),                                 # a live stream's 1080p HLS first
+    (LIVE[:5], ["95"]),                             # its 720p
+    (YOUTUBE[:2], ["18"]),                          # one stream at 360p, when that is all
+    (LIVE[:3] + YOUTUBE[2:4] + YOUTUBE[:1], ["137", "140"]),   # a pair before a small stream
+    ([{"format_id": "1440", "vcodec": "vp9", "acodec": "opus", "height": 1440}], ["1440"]),
+    ([{"format_id": "source"}], ["source"]),        # nothing known of it: the best there is
+])
+def test_the_format_puts_quality_first(formats, picked):
+    assert _chosen(ytdlp.FORMAT, formats) == picked
 
 
 # -- what yt-dlp answers ---------------------------------------------------------------
@@ -436,3 +508,94 @@ def test_the_playback_path_arms_the_player_right_before_it_opens_the_stream():
     MainWindow._play_open(host, "http://192.0.2.1/live/u/p/1.ts", "One", None, "1", "live", {},
                           False, True, 0.0, False)
     assert calls == [("armed", "", {}), ("play", "http://192.0.2.1/live/u/p/1.ts", False)]
+
+
+# -- a web page's address in the log ---------------------------------------------------
+
+#: googlevideo's addresses carry the person's own IP address and a token -
+#: in the query, or for a live stream's manifest in the path.
+TOKENED = "https://rr3---sn-a.googlevideo.example/videoplayback?expire=1&ip=203.0.113.9&id=o-x&sig=AbC"
+TOKENED_SOUND = "https://rr4---sn-a.googlevideo.example/videoplayback?ip=203.0.113.9&itag=140&sig=D"
+MANIFEST = ("https://manifest.googlevideo.example/api/manifest/hls_playlist/expire/1/ip/203.0.113.9"
+            "/sig/AbC/index.m3u8")
+LEAKS = ("ip=", "sig=", "203.0.113.9", "videoplayback", "/api/manifest")
+
+
+def _leaked(words: str) -> list[str]:
+    return [w for w in LEAKS if w in words]
+
+
+def test_a_resolved_address_is_its_scheme_and_host_alone_in_the_log():
+    """Every address yt-dlp resolved a page to - and the page, and mpv's
+    ytdl:// word for it - is named by its scheme and host alone wherever a
+    log line asks core/privacy.url_for_log for it, and by the log's filter
+    wherever one names it raw (any address on that host: a segment too).
+    Any other address as before; nothing at all while viewing privately."""
+    assert _leaked(privacy.url_for_log(TOKENED))           # not yet a web page's
+    resolve(dict(SPLIT, requested_formats=[
+        dict(SPLIT["requested_formats"][0], url=TOKENED),
+        dict(SPLIT["requested_formats"][1], url=TOKENED_SOUND)]))
+    resolve({"title": "Live", "is_live": True, "url": MANIFEST})
+    assert privacy.url_for_log(TOKENED) == "https://rr3---sn-a.googlevideo.example"
+    assert privacy.url_for_log(TOKENED_SOUND) == "https://rr4---sn-a.googlevideo.example"
+    assert privacy.url_for_log(MANIFEST) == "https://manifest.googlevideo.example"
+    assert privacy.url_for_log(PAGE) == "https://www.youtube.com"
+    assert privacy.url_for_log("ytdl://" + PAGE) == "ytdl://https://www.youtube.com"
+    assert log_mod.redact_text(f"ffmpeg: {MANIFEST[:-10]}seg/1.ts: HTTP error 403.") == \
+        "ffmpeg: https://manifest.googlevideo.example: HTTP error 403."
+    assert not _leaked(log_mod.redact_text(f"said {TOKENED} and {TOKENED_SOUND}"))
+    other = "http://192.0.2.1:8080/live/user1/pass1/1.ts"
+    assert privacy.url_for_log(other) == log_mod.redact_url(other) != other
+    privacy.set_private(True)
+    assert privacy.url_for_log(TOKENED) == "<private>"
+
+
+def test_the_window_lines_name_a_web_play_by_its_host(monkeypatch, caplog):
+    """main_window._play_open's lines - TV mode refusing what the player
+    would not open, the external mpv in its place -, media/players'
+    launching line and mw_webstreams' line naming the page: a web play by
+    its scheme and host alone, resolved or not (kind "web" is enough)."""
+    pytest.importorskip("PyQt6.QtWidgets")
+    from dopeiptv.media import players
+    from dopeiptv.ui import main_window as mw_mod
+    from dopeiptv.ui.main_window import MainWindow
+
+    caplog.set_level(logging.DEBUG, logger="dopeiptv")
+    launched: list = []
+    monkeypatch.setattr(mw_mod, "launch_player", lambda *a, **k: launched.append(a))
+
+    class Host:
+        _external_address = staticmethod(MainWindow._external_address)
+
+        def __init__(self, tv):
+            self._tv_on = tv
+            self.player = SimpleNamespace(refusal="", play=lambda *a, **k: False,
+                                          hide=lambda: None)
+
+        def _from_outside(self, url):
+            return False
+
+        def __getattr__(self, name):
+            return lambda *a, **k: None
+
+    for tv in (True, False):
+        MainWindow._play_open(Host(tv), TOKENED, "t", None, PAGE, "web", {}, False, False, 0.0, False)
+    refused = [r.getMessage() for r in caplog.records if "refused" in r.getMessage()]
+    assert len(refused) == 2 and all("https://rr3---sn-a.googlevideo.example" in m for m in refused)
+    assert launched and launched[0][1] == PAGE
+
+    monkeypatch.setattr(players, "find_player_executable", lambda p: None)
+    monkeypatch.setattr(players.message_box, "warning", lambda *a, **k: None)
+    players.launch_player("mpv", TOKENED, None)
+    assert any("EXTERNAL mpv for https://rr3---sn-a.googlevideo.example" in r.getMessage()
+               for r in caplog.records)
+
+    w = _window()
+    w.player = SimpleNamespace(has_ytdl_hook=lambda: True, set_ytdl_path=lambda p: None)
+    w._ytdlp_found = lambda: FOUND
+    w._kids_may_play = lambda kind, item: True
+    w._play_web(PAGE + "&t=42&pp=token", item={"name": "A clip", "_kind": "web"})
+    assert any(r.getMessage().startswith("web stream: https://www.youtube.com with")
+               for r in caplog.records)
+    words = " ".join(r.getMessage() for r in caplog.records)
+    assert not _leaked(words) and "t=42" not in words and "LW6dpj1uCK8" not in words

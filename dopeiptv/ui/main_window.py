@@ -23,7 +23,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import ORG
-from ..core.log import log
+from ..core.log import log, note_web
 from ..i18n import tr
 from ..providers.casting import CastHub
 from ..providers.kodi import KodiManager
@@ -3133,6 +3133,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not catchup:
             self._loop_arm(kind, item)
             self._ytdl_arm(url, kind, own_buffer)
+        if kind == "web":
+            # A web page's address - a googlevideo one carries tokens and the
+            # person's own IP address -: its host alone in every log line.
+            note_web(url)
         # A web page yt-dlp resolved here: its sound and headers for this
         # file alone (mw_webstreams._web_arm) - anything else lets them go.
         web_arm = getattr(self, "_web_arm", None)
