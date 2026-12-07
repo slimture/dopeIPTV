@@ -6,10 +6,23 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from dopeiptv.core import podcasts as store_mod
 from dopeiptv.providers import podcasts as pc
 from tests import fuzz_util as fz
 from tests.test_podcasts import FEED
+
+
+@pytest.fixture(autouse=True)
+def _names_forgotten():
+    """A feed's addresses are noted as an internet source's names (core/
+    dest_guard.note_outside, providers/podcasts.py): none of them outlives
+    its test - another test may use the same name at a home address."""
+    from dopeiptv.core import dest_guard
+    dest_guard.forget_names()
+    yield
+    dest_guard.forget_names()
 
 
 def test_fuzz_the_readers():
