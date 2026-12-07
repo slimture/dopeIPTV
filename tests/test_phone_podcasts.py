@@ -201,3 +201,52 @@ def test_the_page_says_what_its_search_asks_and_keeps_its_hashes():
     assert 'at === "radio/pod" ? W.search_podcasts' in script
     from dopeiptv.ui.mw_phone import page_words
     assert page_words()["search_podcasts"]
+
+
+def test_a_failed_read_or_search_is_not_kept_as_empty(feeds, monkeypatch):
+    w, _store = _with_podcasts()
+    show = _browse(w, "radio/pod")["items"][0]
+    fails = {"feed": 1, "search": 1}
+    real_fetch = pc.fetch_feed
+
+    def fetch(url, home_ok=False):
+        if fails["feed"]:
+            fails["feed"] -= 1
+            raise pc.PodcastError("no answer (ConnectionError)")
+        return real_fetch(url, home_ok)
+    monkeypatch.setattr(pc, "fetch_feed", fetch)
+    assert _browse(w, show["p"])["items"] == []
+    assert len(_browse(w, show["p"])["items"]) == 2           # read again, not an empty list kept
+    asked = []
+
+    def search(words, country=""):
+        asked.append(words)
+        if fails["search"]:
+            fails["search"] -= 1
+            raise pc.PodcastError("HTTP 503")
+        return [pc.Podcast("https://feeds.example/other.rss", "Other")]
+    monkeypatch.setattr(pc, "search", search)
+    assert _browse(w, "radio/pod", "other")["items"] == []
+    assert [r["name"] for r in _browse(w, "radio/pod", "other")["items"]] == ["Other"]
+    assert asked == ["other", "other"]
+
+
+def test_the_episodes_built_again_by_what_the_feed_holds_not_its_copy(feeds):
+    import time
+    w, _store = _with_podcasts()
+    lists = w._pb()[0]
+    show = _browse(w, "radio/pod")["items"][0]
+    w._podcast_feeds = {SHOW: (time.monotonic(), pc.parse_feed(FEED, SHOW))}
+    _browse(w, show["p"])
+    built = lists.builds
+    # Another copy of the same feed: nothing built again.
+    w._podcast_feeds = {SHOW: (time.monotonic(), pc.parse_feed(FEED, SHOW))}
+    _browse(w, show["p"])
+    assert lists.builds == built
+    # A new episode: built again, and listed.
+    newer = FEED.replace(b"<item><title>Old one", b"<item><title>Newest</title><guid>ep9</guid>"
+                         b"<pubDate>Wed, 03 Jan 2024 10:00:00 +0000</pubDate>"
+                         b"<enclosure url='https://cdn.example/9.mp3'/></item><item><title>Old one")
+    w._podcast_feeds = {SHOW: (time.monotonic(), pc.parse_feed(newer, SHOW))}
+    names = [e["name"] for e in _browse(w, show["p"])["items"]]
+    assert names[0] == "Newest" and lists.builds > built

@@ -427,14 +427,16 @@ class _PhoneBrowseMixin:
                 return snap["section"], []
 
             def search() -> list[dict]:
-                try:
-                    return [dir_row(p.row()) for p in pc.search(query, snap["country"])]
-                except pc.PodcastError as e:
-                    log.info("phone remote: the podcast search failed: %s", str(e)[:200])
-                    return []
-            if snap["private"]:
-                return snap["section"], search()        # the words kept nowhere
-            rows, _b = lists.get(("podsearch", snap["country"], query), _bucket(RADIO_SECS), search)
+                return [dir_row(p.row()) for p in pc.search(query, snap["country"])]
+            try:
+                if snap["private"]:
+                    return snap["section"], search()    # the words kept nowhere
+                rows, _b = lists.get(("podsearch", snap["country"], query),
+                                     _bucket(RADIO_SECS), search)
+            except pc.PodcastError as e:
+                # Not kept: the next page or search asks again.
+                log.info("phone remote: the podcast search failed: %s", str(e)[:200])
+                return snap["section"], []
             return snap["section"], rows
         got = refs.get(pb.ref_of(ref))
         if got is None or got[0] != "podcast":
@@ -454,13 +456,12 @@ class _PhoneBrowseMixin:
                 if own:
                     from ..core import dest_guard
                     dest_guard.note_own(url)        # the person's own address
-                try:
-                    return pc.fetch_feed(url, home_ok)
-                except pc.PodcastError as e:
-                    log.info("phone remote: a podcast was not read: %s", str(e)[:200])
-                    return None
-            feed, _b = lists.get(("podfeed", url), _bucket(FEED_KEEP_S), read)
-            if feed is None:
+                return pc.fetch_feed(url, home_ok)
+            try:
+                feed, _b = lists.get(("podfeed", url), _bucket(FEED_KEEP_S), read)
+            except pc.PodcastError as e:
+                # Not kept: opened again, it is read again.
+                log.info("phone remote: a podcast was not read: %s", str(e)[:200])
                 return name, []
 
         def build() -> list[dict]:
@@ -471,7 +472,9 @@ class _PhoneBrowseMixin:
                             "name": ep.title, "mark": 1, "img": 1 if _image(it) else 0,
                             "sub": " · ".join(t for t in ep_facts(ep.published, ep.duration) if t)})
             return out
-        rows, _b = lists.get(("podeps", url), id(feed), build)
+        # Built again when what the feed holds changed - never by the copy
+        # it is (an object's id may be another's once it is gone).
+        rows, _b = lists.get(("podeps", url), hash((feed.title, feed.image, feed.episodes)), build)
         return feed.title or name, pb.matching(rows, query) if query else rows
 
     def _pb_recordings(self, snap: dict) -> list[dict]:
