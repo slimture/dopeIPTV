@@ -15,10 +15,11 @@ playback. A file's chapters the player reads itself.
 
 The pictures along its timeline (media/thumbs.py): a media server's - its
 trickplay tiles or index file (mediaserver.thumbs_of), fetched from that
-server as the seek bar is hovered -, or a recording's own file's frames.
-Never for a live channel, and none at all for a playback that is private
-(core/privacy.playback_private) - asked again before each fetch, as private
-viewing may begin while it plays.
+server as the seek bar is hovered -, or a recording's own file's frames, or
+those of one of the person's own videos (Local files' kind, a video by its
+name - never music). Never for a live channel, and none at all for a
+playback that is private (core/privacy.playback_private) - asked again
+before each fetch, as private viewing may begin while it plays.
 
 Mixed into MainWindow; every step swallows its own errors - nothing here
 may keep a stream from playing.
@@ -65,7 +66,9 @@ class _PlayExtrasMixin:
             except Exception as e:
                 log.debug("play extras: the advert breaks not looked for: %s", e)
         try:
-            src = self._timeline_thumbs(url, key, kind, item, client)
+            is_video = getattr(self, "_is_video", None)
+            video = kind == "local" and callable(is_video) and bool(is_video(str(url or "")))
+            src = self._timeline_thumbs(url, key, kind, item, client, video=video)
             if src is not None:
                 p.set_thumbs(src)
         except Exception as e:
@@ -99,10 +102,13 @@ class _PlayExtrasMixin:
         log.debug("play extras: the server's marks not asked: %s", _err)
 
     @staticmethod
-    def _timeline_thumbs(url: str, key: Any, kind: str, item: Any, client: Any):
+    def _timeline_thumbs(url: str, key: Any, kind: str, item: Any, client: Any,
+                         video: bool = False):
         """The pictures along this title's timeline (media/thumbs.py), or
-        None: none for a live channel, none at all while it is private."""
-        if kind not in ("movie", "episode", "recording") or privacy.playback_private(kind, key):
+        None: none for a live channel, none for a local file that is not a
+        video by its name (*video*: music), none at all while it is private."""
+        if kind not in ("movie", "episode", "recording", "local") \
+                or (kind == "local" and not video) or privacy.playback_private(kind, key):
             return None
 
         def allowed() -> bool:
@@ -110,6 +116,8 @@ class _PlayExtrasMixin:
         from ..media import thumbs
         if kind == "recording":
             return thumbs.recording_thumbs(str(url or ""), allowed)    # the file itself
+        if kind == "local":
+            return thumbs.local_thumbs(str(url or ""), allowed)        # the person's own
         spec_of = getattr(client, "thumbs_of", None)
         get = getattr(client, "thumb_bytes", None)
         spec = spec_of(kind, key) if callable(spec_of) and key is not None else None

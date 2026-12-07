@@ -1,6 +1,7 @@
-"""Pictures on the timeline: hovering a film's, an episode's or a
-recording's seek bar shows the picture at that point in the time tip
-(media/seek_slider.py), where there is one to be had.
+"""Pictures on the timeline: hovering a film's, an episode's, a
+recording's or one of the person's own videos' seek bar shows the picture
+at that point in the time tip (media/seek_slider.py), where there is one to
+be had.
 
 Where they come from is the window's to say (ui/mw_play_extras.py) - one
 source per title, handed over as it starts (``set_thumbs``):
@@ -9,9 +10,13 @@ source per title, handed over as it starts (``set_thumbs``):
   server the title plays from (core/trickplay.py), only the thumbnail
   wanted decoded out of it (core/workers.decode_part);
 - ``BifThumbs``: Plex's index pictures, its one BIF file fetched once;
-- ``FileThumbs``: a recording's own file, a frame taken by ffmpeg for each
-  ten seconds hovered (core/rec_view.thumb_at), kept beside Local files'
-  frames.
+- ``FileThumbs``: a recording's own file, or a video of Local files
+  (``local_thumbs``), a frame taken by ffmpeg for each ten seconds hovered
+  (core/rec_view.thumb_at), kept beside Local files' frames. Nothing of a
+  local video's file is looked at on the window's thread - it may be on a
+  share that answers slowly -: whether it is there is the worker's to find
+  out, and a file that is not, or that gives ``FILE_FAILS_MAX`` frames in a
+  row none, is asked nothing more.
 
 Each fetches on a thread of its own, one thing at a time, the newest
 wanted first; what failed is not asked again for that title; what is held
@@ -19,8 +24,8 @@ is bounded (``BLOBS_MAX`` bytes, ``THUMBS_MAX`` pictures); nothing at all
 while the title plays privately (*allowed*, asked before every fetch); a
 fetch waits until the pointer has rested ``WAIT_MS`` - a cut out of what is
 held already does not. Never for a live channel or a programme from the
-archive: the bar of a title with a length alone. None is fine: the tip
-names the time as before.
+archive, nor for sound alone (the player's ``audio_only``): the bar of a
+title with a length alone. None is fine: the tip names the time as before.
 
 ``ThumbsMixin`` is mixed into EmbeddedPlayer; it reads its attributes.
 """
@@ -45,10 +50,18 @@ THUMBS_MAX = 120
 WAIT_MS = 250
 #: A recording's frames: one for each this many seconds.
 FILE_STEP_S = 10
+#: A file's frames that failed in a row, none made between, before the
+#: title is asked for no more: a file ffmpeg reads nothing of, on a share,
+#: never queues one run after another of up to rec_view.PROBE_TIMEOUT_S.
+FILE_FAILS_MAX = 3
 
 
 class ThumbSource:
     """One title's pictures along its timeline (see the module)."""
+
+    #: Failures in a row, none made between, after which nothing more is
+    #: asked for this title (0: never - each thing failed alone is not).
+    fails_max = 0
 
     def __init__(self, allowed: Callable[[], bool] | None = None) -> None:
         self.allowed = allowed or (lambda: True)
@@ -59,6 +72,8 @@ class ThumbSource:
         self._blob_bytes = 0
         self._thumbs: OrderedDict[Any, QImage] = OrderedDict()
         self._failed: set[Any] = set()
+        self._fails = 0
+        self._given_up = False
         self._wanted: tuple[Any, Any] | None = None
         self._closed = False
         self._thread: threading.Thread | None = None
@@ -103,7 +118,7 @@ class ThumbSource:
         if at is None or self._closed:
             return
         with self._lock:
-            if at[1] in self._thumbs or at[0] in self._failed:
+            if at[1] in self._thumbs or at[0] in self._failed or self._given_up:
                 return
             self._wanted = at
             if self._thread is None:
@@ -144,7 +159,13 @@ class ThumbSource:
                 if not blob:
                     with self._lock:
                         self._failed.add(key)
+                        self._fails += 1
+                        if self.fails_max and self._fails >= self.fails_max:
+                            self._given_up = True
+                            self._wanted = None
                     continue
+                with self._lock:
+                    self._fails = 0
                 self._keep_blob(key, blob)
             try:
                 img = self.cut(blob, thumb)
@@ -248,13 +269,18 @@ class BifThumbs(ThumbSource):
 
 
 class FileThumbs(ThumbSource):
-    """A recording's own file: a frame of ffmpeg's for each ``FILE_STEP_S``
-    hovered, kept beside Local files' frames (core/rec_view.thumb_at)."""
+    """A recording's own file, or a video of Local files: a frame of
+    ffmpeg's for each ``FILE_STEP_S`` hovered, kept beside Local files'
+    frames (core/rec_view.thumb_at). Whether the file is there is asked on
+    the worker, once: one gone is asked nothing more."""
+
+    fails_max = FILE_FAILS_MAX
 
     def __init__(self, path: str, ffmpeg: str, thumbs_dir: str,
                  allowed: Callable[[], bool] | None = None) -> None:
         super().__init__(allowed)
         self.path, self.ffmpeg, self.thumbs_dir = path, ffmpeg, thumbs_dir
+        self._there: bool | None = None
 
     def where(self, secs: float) -> tuple[Any, Any] | None:
         if secs < 0:
@@ -264,6 +290,12 @@ class FileThumbs(ThumbSource):
 
     def fetch(self, key: Any) -> bytes | None:
         from ..core import rec_view
+        if self._there is None:
+            self._there = os.path.isfile(self.path)     # the worker's thread
+        if not self._there:
+            with self._lock:
+                self._given_up = True
+            return None
         made = rec_view.thumb_at(self.ffmpeg, self.thumbs_dir, self.path, float(key))
         if not made:
             return None
@@ -306,7 +338,8 @@ class ThumbsMixin:
         """The hover tip's picture at *frac* of a title's bar: held, or
         asked for once the pointer rests (one held already cut at once)."""
         src = self._thumbs
-        if src is None or self.current_url is None or self._seek_mode != "vod":
+        if src is None or self.current_url is None or self._seek_mode != "vod" \
+                or bar.maximum() <= 0 or self._thumbs_sound_alone():
             return None
         secs = max(0.0, float(frac)) * max(0, bar.maximum())
         img = src.image(secs)
@@ -318,6 +351,13 @@ class ThumbsMixin:
         else:
             self._thumbs_timer.start()
         return None
+
+    def _thumbs_sound_alone(self) -> bool:
+        """What plays is sound with no picture (media/audio_only.py)."""
+        try:
+            return bool(self.audio_only())
+        except Exception:
+            return False
 
     def _thumbs_ask(self) -> None:
         src, at = self._thumbs, self._thumbs_at
@@ -333,9 +373,24 @@ class ThumbsMixin:
 
 def recording_thumbs(path: str, allowed: Callable[[], bool]) -> FileThumbs | None:
     """A recording's pictures, when ffmpeg is here and the file is."""
+    if not path or not os.path.isfile(path):
+        return None
+    return _file_thumbs(path, allowed)
+
+
+def local_thumbs(path: str, allowed: Callable[[], bool]) -> FileThumbs | None:
+    """One of the person's own videos' pictures (Local files), when ffmpeg is
+    here: nothing of the file looked at on this thread (a share may answer
+    slowly) - the worker finds out whether it is there."""
+    if not path:
+        return None
+    return _file_thumbs(path, allowed)
+
+
+def _file_thumbs(path: str, allowed: Callable[[], bool]) -> FileThumbs | None:
     from ..core.workers import default_image_cache_dir
     from ..providers.cast_bridge import ffmpeg_path
     ff = ffmpeg_path() or ""
-    if not ff or not path or not os.path.isfile(path):
+    if not ff:
         return None
     return FileThumbs(path, ff, str(default_image_cache_dir("thumbs")), allowed)
