@@ -515,13 +515,21 @@ class Restreamer:
                 urls = [c.url for c in self._own(source)]
             others = self._others(source)
             app = self._app_session(source, stream) if need_new else None
+            checked = False
             if need_new and not _alive(app) and self._check is not None:
                 refused = self._check(source, stream, url, urls)
                 if refused is not None:
                     raise refused
+                checked = True
             with self._lock:
                 if self._epoch != epoch:
                     continue            # the app took a connection meanwhile: counted again
+                if not checked and self._check is not None and self._opens(key, app):
+                    # What it was to join went between the locks (its device
+                    # let go at once, its grace ran out, a change took its
+                    # connection, it failed; the app's session ended): a new
+                    # connection is asked of the box and the guards first.
+                    continue
                 v = self._join(key, source, stream, url, client, name, others, app,
                                private, kept, device, device_id, replacing)
                 if v is None:
@@ -531,6 +539,12 @@ class Restreamer:
         else:
             whole = False
         raise Busy(TUNERS, "all tuners in use", account=True, whole=whole)
+
+    def _opens(self, key: str, app: DvrSession | None) -> bool:
+        """(under the lock) Whether ``_join`` would open a connection of its
+        own for *key*: no channel of it to join, nor the app's session."""
+        ch = self._channels.get(key)
+        return (ch is None or _ended(ch)) and not _alive(app)
 
     def _join(self, key: str, source: str, stream: str, url: str, client: str,
               name: str, others: int, app: DvrSession | None, private: bool = False,

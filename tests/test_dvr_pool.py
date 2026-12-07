@@ -292,6 +292,58 @@ def test_a_refusal_is_known_before_anything_is_let_go_for_it(tmp_path):
         pool.close_all(wait=2.0)
 
 
+def test_the_channel_on_screen_stays_the_channel_s_when_nothing_takes_its_place(
+        tmp_path, monkeypatch):
+    # A device asks for the channel on screen whose connection gave up, but
+    # its own session cannot be had - private with no memory out of a
+    # disk's reach, or a disk that fails: the player's dead one is not set
+    # apart for nothing, and its history stays when the player leaves.
+    import pytest
+
+    from dopeiptv.core import dvr_pool as dp
+    pool = _pool(tmp_path)
+    try:
+        s = pool.acquire("http://x/1.ts", "srv:p1:1", "server")
+        _feed(s, 3)
+        pool.adopt(s)
+        pool.let_go(s, "server")
+        s.ingest.state = "failed"
+        with pytest.raises(dp.NoPrivateBuffer):
+            pool.acquire("http://x/1.ts", "srv:p1:1", "server", private=True)
+
+        def broken(*_a, **_k):
+            raise OSError("the disk")
+        monkeypatch.setattr(dp, "DvrSession", broken)
+        with pytest.raises(OSError):
+            pool.acquire("http://x/1.ts", "srv:p1:1", "server")
+        monkeypatch.undo()
+        assert pool.sessions == [s] and not pool._apart
+        pool.release(s)                     # the player zaps away
+        assert not s.closed and s.frozen and s.span() is not None, "its history kept"
+        assert pool.open("http://x/1.ts", "srv:p1:1") is s
+    finally:
+        pool.close_all(wait=2.0)
+
+
+def test_a_session_set_apart_holds_no_connection_in_the_count(tmp_path):
+    # The channel on screen gave up, a device has a session of its own: one
+    # connection to the provider, counted once.
+    pool = _pool(tmp_path)
+    try:
+        s = pool.acquire("http://x/1.ts", "srv:p1:1", "server")
+        pool.adopt(s)
+        pool.let_go(s, "server")
+        s.ingest.stop()
+        s.ingest.state = "failed"
+        mine = pool.acquire("http://x/1.ts", "srv:p1:1", "server")
+        assert set(pool.sessions) == {s, mine} and _open_connections() == 1
+        assert pool.connections() == 1
+        mine.ingest.state = "reconnecting"
+        assert pool.connections() == 1, "a reconnect still holds its place"
+    finally:
+        pool.close_all(wait=2.0)
+
+
 def test_a_held_session_its_provider_refused_is_not_asked_again(tmp_path):
     # A recording still holds a session whose provider sent a page: the
     # next device is refused as one asked a moment ago is - nothing opened.

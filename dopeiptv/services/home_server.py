@@ -1809,9 +1809,6 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 self._text(502, "the source gave no address for this channel")
                 return
             who = str(self.client_address[0])
-            # Named in the log as the restream names it: never what this
-            # computer's own viewing is privately (rule 4).
-            named = channel_for_log(ch.stream, ch.name)
             try:
                 v = server.restream.watch(ch.source, ch.stream, url, who, ch.name)
             except Busy as b:
@@ -1820,7 +1817,12 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     extra["X-HDHomeRun-Error"] = ("805 All Tuners In Use"
                                                   if b.reason in (TUNERS, BOX, STOPPING)
                                                   else "807 No Video Data")
-                log.info("server: %s for %s refused - %s", named, who, b.detail)
+                # Named in the log as the restream names it, as the line is
+                # written: never what this computer's own viewing is
+                # privately (rule 4) - private viewing may have begun while
+                # the box was asked or the first bytes awaited.
+                log.info("server: %s for %s refused - %s",
+                         channel_for_log(ch.stream, ch.name), who, b.detail)
                 self._text(503, b.detail, extra)
                 return
             gen: Any = server.restream.stream(v)
@@ -1830,6 +1832,7 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     extra = {"X-HDHomeRun-Error": "807 No Video Data"} if hdhomerun else {}
                     self._text(503, v.why or "no picture from the provider", extra)
                     return
+                named = channel_for_log(ch.stream, ch.name)
                 log.info("server: %s to %s%s", named, who,
                          "" if named == "<private>" else f" ({redact_url(url)})")
                 self.send_response(200)

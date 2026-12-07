@@ -622,6 +622,45 @@ def test_the_tuner_names_nothing_watched_privately_and_never_the_app(server, cap
         assert word not in said, said
 
 
+def test_the_tuner_names_the_channel_as_its_line_is_written(server, caplog):
+    # Private viewing of the channel begun while the tuner asked the box
+    # and waited for the first bytes: its lines - a stream and a refusal -
+    # name neither the channel nor its address, as the restream's do.
+    import logging
+
+    from dopeiptv.core import privacy
+    from dopeiptv.core import restream as rs
+    srv, _host, _provider, _pool = server
+    caplog.set_level(logging.INFO, logger="dopeiptv")
+    real = srv.restream.watch
+    refuse = [False]
+
+    def watch(*a, **k):
+        privacy.set_private(True)
+        privacy.playback_started("live", 1)     # the person tunes to it privately now
+        if refuse[0]:
+            raise rs.Busy(rs.TUNERS, "all tuners in use")
+        return real(*a, **k)
+    srv.restream.watch = watch
+    since = len(caplog.records)
+    try:
+        _watch(srv, f"/stream/p1/1?token={TOKEN}").close()
+        privacy.set_private(False)
+        privacy.playback_stopped()
+        refuse[0] = True
+        with pytest.raises(urllib.error.HTTPError):
+            _get(srv, f"/stream/p1/1?token={TOKEN}")
+    finally:
+        srv.restream.watch = real
+        privacy.set_private(False)
+        privacy.playback_stopped()
+    said = "\n".join(r.getMessage() for r in caplog.records[since:])
+    assert "server: <private> to 127.0.0.1" in said
+    assert "server: <private> for 127.0.0.1 refused" in said
+    for word in ("One", "/live/"):
+        assert word not in said, said
+
+
 def test_the_responder_goes_on_after_an_error_on_its_socket():
     """Windows hands a UDP socket the "port unreachable" that came back for
     an answer it sent - the asker closed its port - as an error from its

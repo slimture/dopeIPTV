@@ -287,17 +287,15 @@ class DvrPool:
                     and not s.recording and not s.held and s is not self.active:
                 self._drop(s, "watched privately - not kept on the disk")
                 s = None
+            dead: DvrSession | None = None
             if s is not None and s is self.active and not s.frozen \
                     and s.state in ("failed", "stopped"):
                 # The player's, which gave up on it (auto-reconnect off, or
                 # the window hidden): never opened again under it - it would
-                # play on by itself. Set apart, untouched; *who* gets a
-                # session of its own.
-                self._sessions.pop(key, None)
-                self._apart.add(s)
-                log.info("DVR pool: the channel on screen gave up - another reader "
-                         "gets a session of its own")
-                s = None
+                # play on by itself. Set apart, untouched, once *who* has a
+                # session of its own: one that cannot be had (no memory for a
+                # private one, a disk) leaves it where it was, the channel's.
+                dead, s = s, None
             if s is None:
                 if private:
                     s = self._new_session(url, key, True, ingest_factory)
@@ -305,6 +303,10 @@ class DvrPool:
                     s = DvrSession(url, self.base, self.keep_seconds,
                                    self.max_bytes, key=key,
                                    ingest_factory=ingest_factory or self._factory)
+                if dead is not None:
+                    self._apart.add(dead)
+                    log.info("DVR pool: the channel on screen gave up - another reader "
+                             "gets a session of its own")
                 s.on_recording_done = self._recording_done
                 self._sessions[key] = s
             elif s.frozen:
@@ -418,8 +420,11 @@ class DvrPool:
         return sum(s.store.total_bytes() for s in self.sessions)
 
     def connections(self) -> int:
-        """Provider connections the buffers hold (or are opening) now."""
-        return sum(1 for s in self.sessions if s.streaming)
+        """Provider connections the buffers hold (or are opening) now - one
+        whose connection gave up holds none (the channel on screen set
+        apart beside a device's own)."""
+        return sum(1 for s in self.sessions
+                   if s.streaming and s.state not in ("failed", "stopped"))
 
     # -- the budget ----------------------------------------------------------
 

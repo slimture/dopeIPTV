@@ -1047,3 +1047,99 @@ def test_a_channel_its_provider_refused_lets_nothing_go_for_it(tmp_path):
         _close(r, pool)
 
 
+
+
+def _checked_restream(tmp_path: Path):
+    """A restream whose box and guards (``check``) are told apart: what it
+    asked, refused once ``vpn_down``; ``between`` runs once between a
+    watch's two locks (where *others* is asked)."""
+    FakeIngest.instances.clear()
+    pool = DvrPool(tmp_path / "disk", 60.0, 10 ** 9, ingest_factory=FakeIngest, min_free=0)
+    asked: list[str] = []
+    hook: dict = {}
+
+    def others(_source: str) -> int:
+        f = hook.pop("between", None)
+        if f is not None:
+            f()
+        return 0
+
+    def check(_source: str, stream: str, _url: str, _urls: list[str]):
+        asked.append(stream)
+        return rs.Busy(rs.VPN, "no VPN up") if hook.get("vpn_down") else None
+    r = rs.Restreamer(lambda: pool, lambda _s: 1, lambda: 4, others=others, check=check)
+    return r, pool, asked, hook
+
+
+@pytest.mark.parametrize("gone", ["at_once", "failed", "grace"])
+def test_a_channel_gone_between_the_locks_is_checked_before_it_is_opened_anew(tmp_path, gone):
+    # A device joins a channel that streams - nothing asked of the box or
+    # the guards (VPN, tuners, scheme) - but it goes before the second lock:
+    # its device ends at once, its connection fails, its grace runs out. The
+    # connection opened in its place is checked first: refused here.
+    r, pool, asked, hook = _checked_restream(tmp_path)
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True)
+        assert asked == ["1"]
+        hook["vpn_down"] = True
+        n = len(FakeIngest.instances)
+        if gone == "at_once":
+            hook["between"] = lambda: r.leave(a, at_once=True)
+        elif gone == "failed":
+            hook["between"] = lambda: setattr(a.channel.session.ingest, "state", "failed")
+        else:
+            r.leave(a)                      # in its grace: still there to join
+
+            def ran_out() -> None:
+                r.grace = 0.0
+                r.housekeep()
+            hook["between"] = ran_out
+        with pytest.raises(rs.Busy) as e:
+            r.watch("p1", "1", URL.format(1), "b", "One", kept=True)
+        assert e.value.reason == rs.VPN and asked == ["1", "1"]
+        assert len(FakeIngest.instances) == n, "no connection opened unchecked"
+        hook["vpn_down"] = False
+        b = r.watch("p1", "1", URL.format(1), "b", "One", kept=True)
+        assert not b.gone and asked == ["1", "1", "1"]
+    finally:
+        _close(r, pool)
+
+
+def test_a_channel_that_stays_is_joined_without_asking_the_box(tmp_path):
+    r, pool, asked, hook = _checked_restream(tmp_path)
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True)
+        hook["vpn_down"] = True
+        b = r.watch("p1", "1", URL.format(1), "b", "One", kept=True)
+        assert b.channel is a.channel and asked == ["1"] and _open() == 1
+    finally:
+        _close(r, pool)
+
+
+def test_a_device_letting_go_at_once_never_drops_what_the_app_reads(tmp_path):
+    # ?at_once=1 lets a channel go now only when nothing else reads it: the
+    # player watching it, or a recording, keeps it the restream's - in its
+    # grace, joined again by the next device without a new connection.
+    r, pool, _told = _restream(tmp_path, None, limit=1)
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True)
+        s = a.channel.session
+        pool.adopt(s)                       # the window plays it
+        r.leave(a, at_once=True)
+        assert not a.channel.closed and not s.frozen and _open() == 1
+        b = r.watch("p1", "1", URL.format(1), "b", "One", kept=True)
+        assert b.channel is a.channel and _open() == 1
+        r.leave(b)
+        pool.release(s)
+        c = r.watch("p1", "2", URL.format(2), "c", "Two", kept=True)
+        t = c.channel.session
+        for _ in range(3):
+            t.store.append(PKT)
+        rec = t.record(str(tmp_path / "x.ts"))
+        r.leave(c, at_once=True)            # a recording reads it
+        assert not c.channel.closed and not t.frozen
+        d = r.watch("p1", "2", URL.format(2), "d", "Two", kept=True)
+        assert d.channel is c.channel
+        rec.stop()
+    finally:
+        _close(r, pool)
