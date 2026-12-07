@@ -219,6 +219,32 @@ def test_a_batch_that_fails_lets_the_rows_that_waited_go_on(tmp_path, monkeypatc
     assert len(jobs) == 1                               # the one that waited goes on
 
 
+def test_the_frames_wait_for_the_chain_and_cover_the_batch_before(tmp_path, monkeypatch):
+    """A batch that hands on to rows with nothing to ask TMDB still has
+    frames grabbed for what TMDB could not name - once, at the chain's end."""
+    import dopeiptv.ui.mw_local_library as mll
+    w, _ = _window(tmp_path, _ById(ids={}))             # TMDB knows none of them
+    frames: list = []
+    w._local_make_thumbs = lambda rs, _round=0: frames.append(sorted(r["_key"] for r in rs))
+    rows = [{"_kind": "local", "_key": f"/m/{i}.mkv", "_path": f"/m/{i}.mkv", "name": f"F{i}",
+             "_clean_title": f"F{i}", "_year": "", "_tmdb": i, "_tmdb_kind": "vod",
+             "stream_icon": ""} for i in (1, 2)]
+    own = {"_kind": "local", "_key": "/m/own.mkv", "_path": "/m/own.mkv", "name": "Own",
+           "_clean_title": "Own", "_year": "", "stream_icon": "/m/own.jpg"}
+    w.all_items = rows + [own]
+    jobs: list = []
+    monkeypatch.setattr(mll, "run_async", lambda pool, fn, done, err=None: jobs.append((fn, done)))
+    w._local_resolve_posters(rows)
+    w._local_resolve_posters([own])                     # waits; nothing of it to ask
+    assert len(jobs) == 1 and frames == []
+    fn, done = jobs.pop()
+    done(fn())
+    assert jobs == []
+    assert frames == [["/m/1.mkv", "/m/2.mkv"]]         # the batch before's, once
+    w._local_resolve_posters([own])                     # later, on its own: its own alone
+    assert frames[-1] == []
+
+
 # -- M2: a chunk costs what it changes ---------------------------------------------------
 
 class _Counting(list):

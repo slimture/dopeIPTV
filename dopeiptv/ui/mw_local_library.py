@@ -1734,9 +1734,12 @@ class _LocalLibraryMixin(_LocalNfoMixin):
             cand.append({"_key": f["_key"], "asks": asks, "names": names})
         if not cand:
             # Nothing to ask TMDB (a season's episodes, home videos): the
-            # frames at once, as the lookups' end would give them.
+            # frames at once, as the lookups' end would give them - the
+            # whole list's when a batch before handed them on (done).
+            owed = chain.pop("frames", None) == (
+                self._load_gen, getattr(self, "_local_list_token", 0))
             self._local_make_thumbs(
-                [r for r in files if r.get("_kind") == "local"
+                [r for r in (self.all_items if owed else files) if r.get("_kind") == "local"
                  and not r.get("stream_icon")])
             return
         todo = cand[:self._POSTER_BATCH]
@@ -1818,8 +1821,10 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                 # a strictly smaller candidate set and this terminates.
                 self._poster_next(files, _round + 1)
                 return
+            chain["frames"] = (gen, token)        # the frames once all is asked
             if self._poster_next([], 0):
-                return                            # the frames once all is asked
+                return
+            chain.pop("frames", None)
             if more:
                 log.info("tmdb posters: stopping with %d unresolved "
                          "(round %d, progressed=%s)",
