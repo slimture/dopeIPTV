@@ -88,11 +88,15 @@ def why_words(why: str, path: str = "", detail: str = "") -> str:
 
 def look_words(look: sa.Look, off_only: bool = False) -> str:
     """What the line says once the look is back: when it starts - or that
-    our entry would have systemd run more, starts another copy, or nothing.
-    *off_only*: something stands in the way of turning it on, so the words
-    offer only turning it off - removing our entry."""
+    our entry has systemd run more (still starting with the computer, or
+    turned off in the system), starts another copy, or nothing. *off_only*:
+    something stands in the way of turning it on, so the words offer only
+    turning it off - removing our entry."""
+    if look.more and not look.idle:
+        # It still starts, with more: shown on, off removes ours.
+        return tr("srv_autostart_more_off", path=shown(look.more))
     if look.more:
-        return tr("srv_autostart_more_off" if off_only else "srv_autostart_more",
+        return tr("srv_autostart_more_idle_off" if off_only else "srv_autostart_more",
                   path=shown(look.more))
     if look.on and look.other:
         return tr("srv_autostart_other_off" if off_only else "srv_autostart_other",
@@ -155,17 +159,21 @@ class Row:
             self.put(_true(self.settings.value(sa.KEY, "")))
             self.say(when_words(look))
         elif not look.why:
-            self.put(look.on)
-            self.say(look_words(look))
+            # Our unit that systemd still starts with more beside it is on
+            # as far as the computer goes: shown so, turning it off removes
+            # it - written again it would not count as on, the more stays.
+            starts_more = bool(look.more) and not look.idle
+            self.put(look.on or starts_more)
+            self.say(look_words(look), warn=starts_more)
         else:
             # Something stands in the way of on: our entry, while it is
-            # there - starting this copy, another, or nothing - shows on and
-            # can still be turned off, which removes it; turned on it could
-            # not be.
-            ours = look.on or look.idle or bool(look.other)
+            # there - starting this copy, another, more, or nothing - shows
+            # on and can still be turned off, which removes it; turned on it
+            # could not be.
+            ours = look.on or look.idle or bool(look.other) or bool(look.more)
             self.put(ours, enabled=ours)
             words = why_words(look.why, look.path)
-            if look.other or look.idle:
+            if look.other or look.idle or look.more:
                 words += " " + look_words(look, off_only=True)
             self.say(words, warn=look.why not in (sa.NO_SYSTEMD, sa.NO_WAY))
 
@@ -234,16 +242,33 @@ class Row:
             self._keep(False)           # the desktop said no to the start at login
             self.put(False)
         else:
+            if answer.outcome == bp.UNKNOWN and on:
+                # Asked to start it, answer unheard: it may. Shown off as
+                # before, but Reset all asks the desktop to stop it.
+                self._keep(UNKNOWN)
             self.put(not on)            # as it was: nothing known changed
         self.say(tr(PORTAL.get(answer.outcome, "srv_autostart_portal_failed")), warn=True)
 
-    def _keep(self, starts: bool) -> None:
-        """What the portal said, this computer's alone (never synced, never
+    def _keep(self, starts: bool | str) -> None:
+        """What the portal said - yes, no, or UNKNOWN: asked to start it,
+        its answer not heard -, this computer's alone (never synced, never
         in a backup)."""
+        value = starts if isinstance(starts, str) else ("true" if starts else "false")
         try:
-            self.settings.setValue(sa.KEY, "true" if starts else "false")
+            self.settings.setValue(sa.KEY, value)
         except RuntimeError:
             pass
+
+
+#: What server_autostart.KEY holds once the desktop was asked to start the
+#: server and its answer was not heard: shown off, asked to stop at Reset all.
+UNKNOWN = "unknown"
+
+
+def _may_start(value: object) -> bool:
+    """Whether what the portal last said may have it start at login: yes,
+    or an answer to a yes not heard."""
+    return _true(value) or str(value).strip().lower() == UNKNOWN
 
 
 def _true(value: object) -> bool:
@@ -263,7 +288,8 @@ def reset_off(portal_on: bool) -> str:
     """(off the window's thread: Reset all) Start with the computer turned
     off before the settings go - our entry removed, or in the Flatpak the
     desktop asked to start nothing (only when what it last said was yes,
-    *portal_on*, read on the window's thread) - and "" when that is done or
+    or a yes asked for was not heard: *portal_on*, read on the window's
+    thread) - and "" when that is done or
     there was nothing to do; else the words to say why it still starts, or
     may. Never raises: a failure never stops the reset."""
     try:
@@ -302,7 +328,7 @@ def turn_off_for_reset(parent: Any, settings: Any) -> str:
     window's thread, which writes the settings; told to quit meanwhile, it
     waits RESET_QUIT_S at most and says nothing."""
     from .backup_dialogs import run_working
-    portal_on = sa.in_flatpak() and _true(settings.value(sa.KEY, ""))
+    portal_on = sa.in_flatpak() and _may_start(settings.value(sa.KEY, ""))
     return run_working(parent, tr("settings_reset_all"), tr("srv_autostart_reset_working"),
                        lambda: reset_off(portal_on), show_after=RESET_SHOW_MS,
                        quit_wait=RESET_QUIT_S, quit_value="")

@@ -116,9 +116,10 @@ FAILED = "failed"                   # systemctl, a write, the registry said no
 #: When it starts.
 AT_LOGIN, AT_BOOT = "login", "boot"
 
-#: What the Flatpak's portal last said (services/background_portal.py):
-#: this computer's alone - never synced (core/sync.py) or in a backup
-#: (core/backup.py).
+#: What the Flatpak's portal last said (services/background_portal.py) -
+#: "true", "false", or "unknown" when a yes was asked for and its answer not
+#: heard (ui/nerd_autostart.UNKNOWN): this computer's alone - never synced
+#: (core/sync.py) or in a backup (core/backup.py).
 KEY = "nerd_server_autostart"
 #: What the portal starts: the Flatpak's own command (its manifest's).
 PORTAL_COMMAND = ("dopeiptv", "--server")
@@ -162,7 +163,9 @@ class Look:
     another copy, or one gone; ``idle``: our entry is there and starts
     nothing (turned off in the system, or its program gone); ``more``: what
     would have systemd run more than one program with it (Entry.more) -
-    then it is not on either."""
+    then it is not on either, and ``idle`` says the unit is not enabled:
+    without it, it still starts with the computer, with what is beside
+    it."""
     way: str
     on: bool = False
     why: str = ""
@@ -416,8 +419,11 @@ def _tree_shared(top: Path) -> str:
     """The first folder or file in a checkout's package (*top*) another
     account could change - its own, or writable by others, or by a group
     another account is in -, any link inside it (to a file or a folder), a
-    folder that cannot be read, or *top* itself when it holds more than
-    WALK_MAX entries, every one counted; "" when there is none."""
+    folder or file that cannot be read, or *top* itself when it holds more
+    than WALK_MAX entries, every one counted; "" when there is none. An
+    entry gone between its folder's listing and its own look - Python's
+    ``x.cpython-313.pyc.<n>`` while a module imports - is gone, not
+    refused: only the folder's owner could have put it there."""
     me = _uid()
     groups: dict[int, bool] = {}
 
@@ -431,14 +437,23 @@ def _tree_shared(top: Path) -> str:
         return groups[st.st_gid]
 
     unread: list[str] = []
+
+    def unreadable(e: OSError) -> None:
+        # A folder gone since it was listed is gone; *top* itself never.
+        if not (isinstance(e, FileNotFoundError) and str(e.filename) != str(top)):
+            unread.append(str(e.filename))
+
     seen = 0
-    for folder, dirs, files in os.walk(top, followlinks=False,
-                                       onerror=lambda e: unread.append(str(e.filename))):
+    for folder, dirs, files in os.walk(top, followlinks=False, onerror=unreadable):
         if unread:
             return unread[0]
         try:
             if shared(os.lstat(folder)):
                 return folder
+        except FileNotFoundError:
+            if folder == str(top):
+                return folder
+            continue
         except OSError:
             return folder
         for name in dirs + files:
@@ -448,6 +463,8 @@ def _tree_shared(top: Path) -> str:
             path = os.path.join(folder, name)
             try:
                 st = os.lstat(path)
+            except FileNotFoundError:
+                continue        # gone since its folder was listed
             except OSError:
                 return path
             # A folder is judged as it is walked.
@@ -966,9 +983,14 @@ def look(platform: str | None = None, env: Mapping[str, str] | None = None,
     why, path = _offer(w, mine, platform)
     if found.state != OURS:
         return Look(w, False, why, path, when)
+    if found.more:
+        # Never on - systemd would run more than this copy with it - but
+        # whether it still starts with the computer is said (idle: not).
+        return Look(w, False, why, path, when, idle=not (w == SYSTEMD and _enabled(runner)),
+                    more=found.more)
     starts = bool(found.argv) and _is_file(found.argv[0]) and (w != SYSTEMD or _enabled(runner))
     other = "" if starts and found.argv == mine else (found.argv[0] if found.argv else found.path)
-    return Look(w, starts, why, path, when, other=other, idle=not starts, more=found.more)
+    return Look(w, starts, why, path, when, other=other, idle=not starts)
 
 
 def enable(platform: str | None = None, env: Mapping[str, str] | None = None,

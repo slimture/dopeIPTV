@@ -22,6 +22,7 @@ from dopeiptv.i18n import tr
 from dopeiptv.services import background_portal as bp
 from dopeiptv.ui import nerd_autostart as na
 from dopeiptv.ui.settings_ui import ToggleSwitch
+from dopeiptv.ui.theme import P
 
 
 @pytest.fixture(scope="module")
@@ -226,7 +227,7 @@ def test_the_portal_asked_on_a_thread_of_its_own_and_its_answer_kept(app, settin
 
 @pytest.mark.parametrize("outcome,kept", [(bp.REFUSED, "false"), (bp.CANCELLED, None),
                                           (bp.NO_PORTAL, None), (bp.FAILED, None),
-                                          (bp.UNKNOWN, None)])
+                                          (bp.UNKNOWN, na.UNKNOWN)])
 def test_a_portal_that_did_not_say_yes_puts_the_switch_back(app, settings, flatpak, monkeypatch,
                                                             outcome, kept):
     monkeypatch.setattr(bp, "request", lambda on, reason: bp.Answer(outcome, False))
@@ -312,7 +313,7 @@ def test_a_windows_program_it_would_not_know_again_and_a_path_not_utf_8_in_words
     assert "caf\\udce9" in shown
     for key in ("srv_autostart_not_known", "srv_autostart_other", "srv_autostart_stale",
                 "srv_autostart_other_off", "srv_autostart_stale_off", "srv_autostart_more",
-                "srv_autostart_more_off", "srv_autostart_portal_unknown",
+                "srv_autostart_more_off", "srv_autostart_more_idle_off", "srv_autostart_portal_unknown",
                 "srv_autostart_reset_working", "srv_autostart_reset_failed",
                 "srv_autostart_reset_portal_failed", "srv_autostart_reset_portal_unknown"):
         assert not tr(key).startswith("?"), key
@@ -486,9 +487,10 @@ def test_reset_all_s_step_waits_seconds_at_most_once_the_app_quits(app, settings
      "srv_autostart_stale_off", "/gone"),
     (sa.Look(sa.SYSTEMD, True, sa.NOT_TRUSTED, "/p", other="/opt/Old.AppImage"),
      "srv_autostart_other_off", "/opt/Old.AppImage"),
-    (sa.Look(sa.SYSTEMD, False, sa.BAD_PATH, "/p", other="/u/dopeiptv-server.service", idle=True,
-             more="/u/dopeiptv-server.service.d"),
-     "srv_autostart_more_off", "/u/dopeiptv-server.service.d"),
+    (sa.Look(sa.SYSTEMD, False, sa.BAD_PATH, "/p", idle=True, more="/u/dopeiptv-server.service.d"),
+     "srv_autostart_more_idle_off", "/u/dopeiptv-server.service.d"),
+    (sa.Look(sa.SYSTEMD, False, sa.NOT_TRUSTED, "/p", more="/u/service.d"),
+     "srv_autostart_more_off", "/u/service.d"),
 ])
 def test_our_entry_with_something_in_the_way_says_what_it_starts_and_can_be_removed(
         app, settings, monkeypatch, look, key, path):
@@ -509,6 +511,62 @@ def test_our_entry_with_something_in_the_way_says_what_it_starts_and_can_be_remo
     assert removed == [1]
     assert not row.switch.isChecked() and not row.switch.isEnabled()
     assert row.line.text() == tr("srv_autostart_off_running")
+
+
+@pytest.mark.parametrize("beside", ["/u/dopeiptv-server.service.d", "/u/service.d"])
+def test_our_unit_that_still_starts_with_more_beside_it_shows_on_and_comes_off(
+        app, settings, monkeypatch, beside):
+    """Our unit enabled with a drop-in beside it (``systemctl --user edit``,
+    a user-wide service.d) and nothing else in the way: systemd still starts
+    the server at login, with more - the switch shows on and says so, and
+    turning it off removes our unit; it never sits off while it starts."""
+    removed: list = []
+    looks = iter([sa.Look(sa.SYSTEMD, False, more=beside),
+                  sa.Look(sa.SYSTEMD, False, idle=True, more=beside)])
+    monkeypatch.setattr(sa, "look", lambda: next(looks))
+    monkeypatch.setattr(sa, "disable", lambda: removed.append(1) or sa.Done(True))
+    _commit, row, _keep = _build(settings)
+    row.start()
+    _until(lambda: row.look is not None)
+    assert row.switch.isChecked() and row.switch.isEnabled()
+    assert row.line.text() == tr("srv_autostart_more_off", path=beside)
+    assert P["warn"] in row.line.styleSheet()
+    row.switch.setChecked(False)
+    _until(lambda: not row.busy)
+    assert removed == [1] and not row.switch.isChecked() and row.switch.isEnabled()
+    assert row.line.text() == tr("srv_autostart_off_running")
+    # Turned off in the system meanwhile, the drop-in still there: off, and
+    # turning it on is offered.
+    _c, again, _k = _build(settings)
+    again.start()
+    _until(lambda: again.look is not None)
+    assert not again.switch.isChecked() and again.switch.isEnabled()
+    assert again.line.text() == tr("srv_autostart_more", path=beside)
+
+
+def test_an_unheard_yes_is_kept_so_reset_all_asks_the_desktop(app, settings, flatpak, monkeypatch):
+    """The desktop asked to start the server and its answer not heard: the
+    switch shows off as before, but what was asked is kept, so Reset all
+    asks the desktop to stop it - as it does after a yes, never after a no."""
+    monkeypatch.setattr(bp, "request", lambda on, reason: bp.Answer(bp.UNKNOWN, detail="no answer"))
+    _commit, row, _keep = _build(settings)
+    row.start()
+    _until(lambda: row.look is not None)
+    row.switch.setChecked(True)
+    _until(lambda: not row.busy)
+    assert not row.switch.isChecked() and settings.value(sa.KEY) == na.UNKNOWN
+    _c, again, _k = _build(settings)
+    again.start()
+    _until(lambda: again.look is not None)
+    assert not again.switch.isChecked(), "read as off"
+    asked: list = []
+    monkeypatch.setattr(bp, "request", lambda on, reason, wait_s=0: asked.append(on)
+                        or bp.Answer(bp.ALLOWED, False))
+    for kept, asks in (("unknown", True), ("true", True), ("false", False), ("", False)):
+        settings.setValue(sa.KEY, kept)
+        asked.clear()
+        assert na.turn_off_for_reset(None, settings) == ""
+        assert asked == ([False] if asks else []), kept
 
 
 def test_an_entry_that_would_run_more_is_said_and_written_again(app, settings, monkeypatch):

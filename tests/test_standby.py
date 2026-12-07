@@ -63,6 +63,47 @@ def test_an_appimage_s_variables_inherited_name_no_server():
     assert standby.own_appimage({"APPIMAGE": "/a.AppImage", "APPDIR": "/m"}, True, "/m/x") == "/a.AppImage"
 
 
+def test_an_appimage_not_taken_as_its_own_says_why_once(monkeypatch):
+    """A frozen copy with APPIMAGE set that it does not take - a launcher
+    that hands on APPIMAGE without APPDIR loses self-update - says why in
+    the log, once a run; nothing without APPIMAGE, nothing for a checkout,
+    nothing for the AppImage's own program."""
+    import logging
+
+    lines: list[str] = []
+
+    class Keep(logging.Handler):
+        def emit(self, record):
+            lines.append(record.getMessage())
+    keep = Keep(logging.DEBUG)
+    logger = logging.getLogger("dopeiptv")
+    logger.addHandler(keep)
+    monkeypatch.setattr(logger, "level", logging.DEBUG)
+    monkeypatch.setattr(standby, "_told_not_own", False)
+    try:
+        monkeypatch.setattr(standby, "_this_process", lambda: (True, "/opt/launcher/dopeiptv"))
+        assert standby.this_appimage({}) == ""
+        assert standby.this_appimage({"APPDIR": "/tmp/.mount_X"}) == "" and lines == []
+        assert standby.this_appimage({"APPIMAGE": "/home/me/dopeIPTV.AppImage"}) == ""
+        assert standby.this_appimage({"APPIMAGE": "/home/me/dopeIPTV.AppImage"}) == ""
+        assert len(lines) == 1 and "APPDIR is not set" in lines[0]
+        assert "update itself" in lines[0]
+        monkeypatch.setattr(standby, "_told_not_own", False)
+        lines.clear()
+        assert standby.this_appimage({"APPIMAGE": "/opt/O.AppImage", "APPDIR": "/tmp/.mount_O"}) == ""
+        assert len(lines) == 1 and "dopeiptv" in lines[0] and "inside APPDIR" in lines[0]
+        monkeypatch.setattr(standby, "_told_not_own", False)
+        lines.clear()
+        monkeypatch.setattr(standby, "_this_process", lambda: (False, "/usr/bin/python3"))
+        assert standby.this_appimage({"APPIMAGE": "/opt/O.AppImage"}) == "" and lines == []
+        monkeypatch.setattr(standby, "_this_process", lambda: (True, "/tmp/.mount_O/usr/bin/x"))
+        assert standby.this_appimage({"APPIMAGE": "/opt/O.AppImage", "APPDIR": "/tmp/.mount_O"}) == \
+            "/opt/O.AppImage"
+        assert lines == []
+    finally:
+        logger.removeHandler(keep)
+
+
 def test_not_offered_in_the_flatpak():
     assert standby.available({})
     assert not standby.available({"FLATPAK_ID": "io.github.slimture.dopeIPTV"})

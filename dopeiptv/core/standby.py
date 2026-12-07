@@ -31,6 +31,8 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from .log import log
+
 #: The server's argument that makes it a standby (headless.py).
 FLAG = "--standby"
 #: How long the window waits for the server's presence before it gives up
@@ -74,14 +76,38 @@ def _this_process() -> tuple[bool, str]:
     return bool(getattr(sys, "frozen", False)), sys.executable
 
 
+#: Whether this run said once why APPIMAGE was not taken as its own.
+_told_not_own = False
+
+
 def this_appimage(env: Mapping[str, str] | None = None) -> str:
     """`own_appimage` for this very process - the AppImage it runs from, or
     "": never one whose runtime only handed its variables on (a .deb copy
     started from that AppImage's terminal). What updates itself in place
     (core/selfupdate.appimage_path), the menu entry's launcher
-    (core/desktop_entry) and server mode's page take the AppImage from."""
+    (core/desktop_entry) and server mode's page take the AppImage from. A
+    frozen copy with APPIMAGE set that is not taken says why, once a run -
+    a launcher that hands on APPIMAGE without APPDIR loses self-update."""
     frozen, executable = _this_process()
-    return own_appimage(os.environ if env is None else env, frozen, executable)
+    env = os.environ if env is None else env
+    found = own_appimage(env, frozen, executable)
+    if not found and frozen and env.get("APPIMAGE"):
+        _say_not_own(env, executable)
+    return found
+
+
+def _say_not_own(env: Mapping[str, str], executable: str) -> None:
+    global _told_not_own
+    if _told_not_own:
+        return
+    _told_not_own = True
+    appdir = env.get("APPDIR") or ""
+    why = ("APPDIR is not set" if not appdir
+           else "APPDIR is not an absolute path" if not appdir.startswith("/")
+           else "APPIMAGE is not an absolute path" if not env.get("APPIMAGE", "").startswith("/")
+           else f"this program ({os.path.basename(executable)}) does not run from inside APPDIR")
+    log.info("AppImage: APPIMAGE is set but not taken as this copy's own - %s; "
+             "it does not update itself in place", why)
 
 
 def server_argv(env: Mapping[str, str] | None = None, frozen: bool | None = None,

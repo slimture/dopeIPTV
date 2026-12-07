@@ -791,6 +791,10 @@ def test_a_unit_of_ours_that_runs_more_is_not_on(home, program, systemctl, added
     unit.write_text(sa.unit_text(argv).replace("Restart=on-failure\n", added + "Restart=on-failure\n"))
     assert sa.read_unit(unit.read_bytes()) == sa.Entry(sa.OURS, [], more=sa.UNIT)
     looked = sa.look("linux", {}, systemd=True, argv=argv)
+    # Enabled: it still starts with the computer, with more - never on.
+    assert (looked.on, looked.more, looked.idle, looked.other) == (False, str(unit), False, "")
+    Path(os.environ["FAKE_SYSTEMCTL_STATE"]).unlink()
+    looked = sa.look("linux", {}, systemd=True, argv=argv)
     assert (looked.on, looked.more, looked.idle) == (False, str(unit), True)
     assert sa.disable("linux", {}, systemd=True).ok and not unit.exists()
 
@@ -849,3 +853,42 @@ def test_every_entry_of_a_checkout_s_package_is_counted_and_any_link_refused(tmp
     assert sa.untrusted(argv, "linux") == str(pkg), "every entry counted"
     monkeypatch.setattr(sa, "WALK_MAX", 8)
     assert sa.untrusted(argv, "linux") == ""
+
+
+def test_an_entry_gone_since_its_folder_was_listed_is_gone_not_refused(tmp_path, monkeypatch):
+    """Python writes ``x.cpython-313.pyc.<n>`` and renames it while a module
+    imports: a file listed and gone before its look - or a folder gone
+    before it is read - is skipped, not a false "not trusted"; any other
+    error on the look is still a refusal, and the package itself gone too."""
+    argv = _checkout(tmp_path)
+    pkg = Path(argv[1]).parent / "dopeiptv"
+    cache = pkg / "core" / "__pycache__"
+    cache.mkdir(mode=0o755)
+    cache.chmod(0o755)
+    temp = cache / "x.cpython-313.pyc.140234"
+    temp.write_text("")
+    temp.chmod(0o644)
+    gone = cache / "y"
+    gone.mkdir(mode=0o755)
+    gone.chmod(0o755)
+    real_lstat, real_scandir = os.lstat, os.scandir
+    fail: dict[str, type[OSError]] = {str(temp): FileNotFoundError}
+
+    def lstat(path, *a, **k):
+        if os.fspath(path) in fail:
+            raise fail[os.fspath(path)](2, "gone", os.fspath(path))
+        return real_lstat(path, *a, **k)
+
+    def scandir(path="."):
+        if os.fspath(path) == str(gone):
+            raise FileNotFoundError(2, "gone", os.fspath(path))
+        return real_scandir(path)
+
+    monkeypatch.setattr(sa.os, "lstat", lstat)
+    monkeypatch.setattr(os, "scandir", scandir)
+    assert sa.untrusted(argv, "linux") == ""
+    fail[str(temp)] = PermissionError
+    assert sa.untrusted(argv, "linux") == str(temp)
+    fail.clear()
+    fail[str(pkg)] = FileNotFoundError
+    assert sa.untrusted(argv, "linux") == str(pkg)

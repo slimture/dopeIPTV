@@ -1335,8 +1335,9 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    - *Only exactly what the app writes counts as on*: a unit with a line
      added - a second start line, ExecStartPre / Post - or a folder beside
      it that adds to it (drop-ins, `.wants`, `.requires`, `.upholds`) is
-     said as more than the server; turning it on writes the unit again,
-     the folder is the person's. The administrator's and the runtime's
+     said as more than the server - while systemd still starts it so the
+     switch shows on, so off removes the unit; turning it on writes the
+     unit again, the folder is the person's. The administrator's and the runtime's
      drop-in folders are not looked at.
 6. **Automation.** The event stream, `/metrics`.
    *Built:* `services/server_events.py` (`EventHub`: the ring of 256, the
