@@ -461,15 +461,28 @@ class _FavFoldersMixin:
 
     def _fav_after_change(self) -> None:
         """What lists favourites shown again: the ★ rows, the Favourites
-        rows over TV, Movies and Series."""
+        rows over TV, Movies and Series, a favourite's mark where the lists
+        draw one (``_fav_marks_redraw``)."""
         for name in ("_fav_cat_refresh", "_place_tv_favs", "_pf_rows_refresh",
-                     "_ps_rows_refresh"):
+                     "_ps_rows_refresh", "_fav_marks_redraw"):
             fn = getattr(self, name, None)
             if callable(fn):
                 try:
                     fn()
                 except Exception:
                     log.exception("favourites: %s did not follow", name)
+
+    def _fav_marks_redraw(self) -> None:
+        """A favourite's mark drawn again where the lists draw one - the
+        channel list, the Movies and Series places' cards: a folder's look
+        changed (Edit folder…) shows on every card, not only those a window
+        lay over."""
+        from PyQt6 import sip
+        place = getattr(self, "_place_series", None)
+        for view in (getattr(self, "listw", None), getattr(self, "_pf_view", None),
+                     getattr(place, "grid", None)):
+            if view is not None and hasattr(view, "viewport") and not sip.isdeleted(view):
+                view.viewport().update()
 
     def _fav_cat_refresh(self, reload: bool = True) -> None:
         """The ★ rows of the category column made again in place - the row

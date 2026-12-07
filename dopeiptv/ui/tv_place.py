@@ -43,11 +43,11 @@ from ..core import view_size
 from ..core.guide_rows import section_heading
 from ..i18n import tr
 from .media_cards import (
-    BOLD, CH_PAD_X, CHANNEL_DENSITY, LINE_PX, SMALL_PX, STRIP_CARD_W, STRIP_GAP, TITLE_PX, Card, CardRow,
-    NowNext, PageHeader, Pictures, _aligned, begin_paint, card_pills, channel_parts, clock, header_filter,
-    colour, initials_of, mirror_filter, paint_bar, paint_picture, paint_pills, paint_ring, pill_height,
-    pill_metrics, pills_width, playing_fill, playing_ink, px_font, size_options, surface,
-    then_text,
+    BOLD, CH_PAD_X, CHANNEL_DENSITY, LINE_PX, SMALL_PX, STAR, STRIP_CARD_W, STRIP_GAP, TITLE_PX, Card,
+    CardRow, NowNext, PageHeader, Pictures, _aligned, begin_paint, card_pills, channel_parts, clock,
+    colour, fav_icon_side, fav_mark_width, header_filter, initials_of, mirror_filter, paint_bar,
+    paint_fav_mark, paint_picture, paint_pills, paint_ring, pill_height, pill_metrics, pills_width,
+    playing_fill, playing_ink, px_font, size_options, surface, then_text,
 )
 from .theme import P, corner_radius
 
@@ -251,8 +251,9 @@ def paint_row_ground(p: QPainter, rect: QRect, row: int, count: int, rtl: bool,
 #: Below this row width the name and what is on share one column.
 NARROW_FROM = 440
 
-#: The marks after a name: the favourite's star, catch-up's rewind.
-STAR, ARCHIVE = "★", "◀◀"
+#: The marks after a name: the favourite's star (media_cards' ``STAR``, or
+#: its folder's icon), catch-up's rewind.
+ARCHIVE = "◀◀"
 #: Pixels kept free after a name before it is cut with "…": a scaled
 #: screen draws text a little wider than it measures.
 NAME_SLACK = 3
@@ -293,39 +294,29 @@ def _marks_after(r: TvRow) -> list[str]:
     return [m for m, on in ((STAR, r.favourite), (ARCHIVE, r.archive)) if on]
 
 
-def _icon_side(mfm: QFontMetrics) -> int:
-    """A folder's icon in the star's place: about the marks' height."""
-    return max(8, round(mfm.height() * 0.8))
+#: A folder's icon in the star's place: about the marks' height (the
+#: cards' rule, media_cards.fav_icon_side).
+_icon_side = fav_icon_side
 
 
 def _mark_w(mfm: QFontMetrics, m: str, look: Any = None) -> int:
     """The width mark *m* takes after a name - the star's place as wide as
-    a folder's icon needs when its look has one."""
-    w = mfm.horizontalAdvance(m)
-    if m == STAR and look is not None and getattr(look, "icon", ""):
-        return max(w, _icon_side(mfm))
-    return w
+    a folder's icon needs when its look has one (media_cards.fav_mark_width,
+    the cards' rule too)."""
+    return fav_mark_width(mfm, look) if m == STAR else mfm.horizontalAdvance(m)
 
 
 def _paint_mark(p: QPainter, box: QRect, m: str, look: Any, font: QFont,
                 mfm: QFontMetrics) -> None:
-    """Mark *m* in *box*: the favourite's folder icon in its colour where
-    its look has one, else the star - in the folder's colour, else the warm
-    one - and catch-up's rewind as ever."""
-    from . import fav_icons
-    hexv = fav_icons.accent_hex(look) if (m == STAR and look is not None) else ""
-    ink = QColor(hexv) if hexv else colour("warn")
-    if m == STAR and look is not None and getattr(look, "icon", ""):
-        side = _icon_side(mfm)
-        r = QRectF(box.x() + (box.width() - 1 - side) / 2,
-                   box.y() + (box.height() - side) / 2, side, side)
-        p.save()
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        fav_icons.paint_icon(p, r, look, ink)
-        p.restore()
-        return
+    """Mark *m* in *box*: the favourite's as the cards paint it
+    (media_cards.paint_fav_mark: its folder's icon in its colour where its
+    look has one, else the star - in the folder's colour, else the warm
+    one) and catch-up's rewind in the warm ink as ever."""
     p.setFont(font)
-    p.setPen(ink)
+    if m == STAR:
+        paint_fav_mark(p, box, look, mfm)
+        return
+    p.setPen(colour("warn"))
     p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), m)
 
 

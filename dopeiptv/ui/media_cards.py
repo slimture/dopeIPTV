@@ -56,7 +56,9 @@ from PyQt6.QtWidgets import (
 )
 
 from ..core import view_size
+from ..core.fav_look import Look
 from ..i18n import tr
+from . import fav_icons
 from .a11y import keyboard_ring
 from .qt_i18n import format_when
 from .series_cards import ImageSource
@@ -318,36 +320,90 @@ def is_heading(item: Any) -> bool:
 
 
 #: The marks after a card's title, as the TV place's rows have them after a
-#: channel's name: a favourite's star, Watch later's clock (*Card.marks*).
+#: channel's name (*Card.marks*): a favourite's - ``MARK_FAV``, the plain
+#: star, or the look of its folder (core/fav_look.Look, ``item_marks``: its
+#: icon in the star's place in the folder's colour, a colour alone the star
+#: in it) - and Watch later's clock.
 MARK_FAV, MARK_LATER = "fav", "later"
 MARK_GAP = 6
+#: A favourite's star.
+STAR = "\u2605"
 
 
-def marks_width(fm: QFontMetrics, marks: Sequence[str]) -> int:
+def fav_look_of(mark: Any) -> Look | None:
+    """The folder's look a favourite's mark carries - an empty one for the
+    plain star -, None for a mark that is no favourite's."""
+    if isinstance(mark, Look):
+        return mark
+    return Look() if mark == MARK_FAV else None
+
+
+def _is_mark(mark: Any) -> bool:
+    return mark == MARK_LATER or fav_look_of(mark) is not None
+
+
+def fav_icon_side(fm: QFontMetrics) -> int:
+    """A folder's icon in the star's place: about the line's height."""
+    return max(8, round(fm.height() * 0.8))
+
+
+def fav_mark_width(fm: QFontMetrics, look: Any = None) -> int:
+    """The width a favourite's mark takes in *fm*: the star's, or as wide
+    as a folder's icon needs where its *look* has one - the cards' and the
+    TV rows' one rule, so a title is cut to leave room for it."""
+    w = fm.horizontalAdvance(STAR)
+    if look is not None and getattr(look, "icon", ""):
+        return max(w, fav_icon_side(fm))
+    return w
+
+
+def paint_fav_mark(p: QPainter, box: QRect, look: Any, fm: QFontMetrics) -> None:
+    """A favourite's mark in the middle of *box*, in the painter's font
+    (*fm* its metrics): its folder's icon in the folder's colour where
+    *look* has one, else the star - in the folder's colour, else the warm
+    one. The cards' and the TV rows' alike."""
+    hexv = fav_icons.accent_hex(look) if look is not None else ""
+    ink = QColor(hexv) if hexv else colour("warn")
+    if look is not None and getattr(look, "icon", ""):
+        side = fav_icon_side(fm)
+        r = QRectF(box.x() + (box.width() - side) / 2, box.y() + (box.height() - side) / 2,
+                   side, side)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        fav_icons.paint_icon(p, r, look, ink)
+        p.restore()
+        return
+    p.setPen(ink)
+    p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), STAR)
+
+
+def marks_width(fm: QFontMetrics, marks: Sequence[Any]) -> int:
     """The room *marks* take after a title set in *fm*."""
-    return sum(_mark_w(fm, m) + MARK_GAP for m in marks if m in (MARK_FAV, MARK_LATER))
+    return sum(_mark_w(fm, m) + MARK_GAP for m in marks if _is_mark(m))
 
 
-def _mark_w(fm: QFontMetrics, mark: str) -> int:
-    return fm.horizontalAdvance("\u2605") if mark == MARK_FAV else round(fm.ascent() * 0.86)
+def _mark_w(fm: QFontMetrics, mark: Any) -> int:
+    look = fav_look_of(mark)
+    return fav_mark_width(fm, look) if look is not None else round(fm.ascent() * 0.86)
 
 
-def paint_marks(p: QPainter, marks: Sequence[str], x: int, line: QRect, fm: QFontMetrics,
+def paint_marks(p: QPainter, marks: Sequence[Any], x: int, line: QRect, fm: QFontMetrics,
                 rtl: bool) -> None:
     """*marks* in the title's *line*, beginning at *x* (going left in a
-    right-to-left line): the star a glyph in the warning colour, as the TV
-    rows draw it, the clock drawn in the same ink."""
+    right-to-left line): a favourite's as the TV rows draw it
+    (``paint_fav_mark``: its folder's icon and colour, else the warm star),
+    the clock drawn in the warm ink."""
     ink = colour("warn")
     for m in marks:
-        if m not in (MARK_FAV, MARK_LATER):
+        if not _is_mark(m):
             continue
         w = _mark_w(fm, m)
         left = x - MARK_GAP - w if rtl else x + MARK_GAP
         box = QRect(left, line.y(), w, line.height())
         p.save()
-        if m == MARK_FAV:
-            p.setPen(ink)
-            p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), "\u2605")
+        look = fav_look_of(m)
+        if look is not None:
+            paint_fav_mark(p, box, look, fm)
         else:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             d = float(w)
@@ -366,7 +422,24 @@ def paint_marks(p: QPainter, marks: Sequence[str], x: int, line: QRect, fm: QFon
         x = left if rtl else left + w
 
 
-def _title_with_marks(p: QPainter, r: QRect, title: str, marks: Sequence[str],
+def marks_words(marks: Sequence[Any]) -> list[str]:
+    """What a screen reader says of *marks*: Favorite - with its folder's
+    icon in words (fav_icons.words_of) where the mark is one -, Watch
+    later."""
+    out: list[str] = []
+    for m in marks:
+        look = fav_look_of(m)
+        if look is not None:
+            out.append(tr("sp_favorite"))
+            words = fav_icons.words_of(look)
+            if words:
+                out.append(words)
+        elif m == MARK_LATER:
+            out.append(tr("sp_watch_later"))
+    return out
+
+
+def _title_with_marks(p: QPainter, r: QRect, title: str, marks: Sequence[Any],
                       fm: QFontMetrics, align: int, rtl: bool) -> str:
     """A card's title cut to leave room for its marks, the marks after it;
     the words drawn."""
@@ -407,10 +480,20 @@ class CutTitles:
 
 
 def item_marks(window: Any, row: dict, kind: str) -> tuple:
-    """A row's marks as the window knows them: favourite, on Watch later."""
-    out = []
+    """A row's marks as the window knows them: a favourite's - the look of
+    its folder where the window says it (mw_fav_folders' ``favorite_look``,
+    as the TV rows ask it: the first folder with an icon, else its colour;
+    never a folder locked while the lock is shut; a favourite in no folder
+    of its own or another source's the plain ``MARK_FAV``) -, on Watch
+    later."""
+    out: list = []
     try:
-        if window.is_favorite_item(row, kind):
+        look_of = getattr(window, "favorite_look", None)
+        if callable(look_of):
+            look = look_of(row, kind)
+            if look is not None:
+                out.append(look if isinstance(look, Look) and look else MARK_FAV)
+        elif window.is_favorite_item(row, kind):
             out.append(MARK_FAV)
         if window.is_item_on_watchlist(row, kind):
             out.append(MARK_LATER)
@@ -445,14 +528,15 @@ def progress_of(card: Card) -> float:
 
 
 def card_a11y(card: Card, playing: bool = False) -> str:
-    """What a screen reader says for a card: its title, its line, its pills
-    and how far it got."""
+    """What a screen reader says for a card: its title, its line, its pills,
+    its marks (``marks_words``) and how far it got."""
     parts = [card.title]
     if card.rank:
         parts.insert(0, tr("card_rank", n=card.rank))
     if card.line:
         parts.append(card.line)
     parts += [pill_text(k, t) for k, t in card_pills(card, playing)]
+    parts += marks_words(card.marks)
     frac = progress_of(card)
     if card.progress is not None and 0 < frac < 1:
         parts.append(tr("card_progress_a11y", n=round(frac * 100)))
