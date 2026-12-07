@@ -248,9 +248,11 @@ class _Serve:
 
     values: Callable[[], dict[str, str]]
     on_port: Callable[[], int | None]
-    #: follow(keys): the server's settings changed behind the page - the
-    #: controls of those keys the person left alone show them (server card).
-    follow: Callable[[set[str]], None] | None = None
+    #: follow(keys, again): the server's settings changed behind the page -
+    #: the controls of those keys the person left alone show them (server
+    #: card); *again* the page's own follow, for a field that waits for the
+    #: focus to leave it.
+    follow: Callable[[set[str], Callable[[set[str]], None]], None] | None = None
     #: marks(out): what goes with the door when the card writes it - its
     #: marks, from what is stored now, never compared with what was shown.
     marks: Callable[[dict[str, str]], dict[str, str]] | None = None
