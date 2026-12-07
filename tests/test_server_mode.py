@@ -1181,6 +1181,27 @@ def test_a_tunnel_s_network_is_not_an_own_network_as_qt_reads_them():
         ip_network("192.168.1.0/24"), ip_network("fe80::/64"), ip_network("192.168.50.0/24")}
 
 
+def test_own_addresses_keep_the_address_and_its_interface_s_name(monkeypatch):
+    """What the home server announces of itself (services/server_mdns.py,
+    the pairing QR) is this computer's own address, not only its network;
+    a tunnel's is left out as from the networks."""
+    import sys
+    from ipaddress import ip_interface
+
+    from dopeiptv.core import home_net
+
+    up, p2p = 1, 2
+    qt = _fake_qt([("eth0", "Ethernet", up, ["192.168.1.5/24", "fe80::1/64"]),
+                   ("tun0", "Unknown", up | p2p, ["10.8.0.6/24"])])
+    assert home_net._qt_addresses(qt) == [
+        home_net.OwnAddress("eth0", ip_interface("192.168.1.5/24")),
+        home_net.OwnAddress("eth0", ip_interface("fe80::1/64"))]
+    monkeypatch.setitem(sys.modules, "PyQt6.QtNetwork", qt)
+    assert [str(a.address.ip) for a in home_net.own_addresses()] == ["192.168.1.5", "fe80::1"]
+    assert home_net.own_networks() == [ip_interface("192.168.1.5/24").network,
+                                       ip_interface("fe80::1/64").network]
+
+
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux's own interface lists")
 def test_a_tunnel_s_network_is_not_an_own_network_as_linux_reads_them(tmp_path, monkeypatch):
     import fcntl

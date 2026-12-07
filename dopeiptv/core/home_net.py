@@ -36,7 +36,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 from .log import log
 from .nerd_check import FAIL, INFO, OK, Check
@@ -350,6 +350,7 @@ def host_for_addresses(host: str | None) -> str:
 # -- this computer's own networks (what needs no token) ----------------------------------
 
 Network = ipaddress.IPv4Network | ipaddress.IPv6Network
+Interface = ipaddress.IPv4Interface | ipaddress.IPv6Interface
 #: Seconds this computer's own networks are kept; an address outside them has
 #: them read again, at most every LOCAL_RETRY (a network that changed: another
 #: Wi-Fi, a cable plugged in).
@@ -398,18 +399,30 @@ def trusted(net: Network) -> bool:
 
 
 def _network(address: str, prefix: int | str) -> Network | None:
+    got = _interface(address, prefix)
+    return got.network if got is not None else None
+
+
+def _interface(address: str, prefix: int | str) -> Interface | None:
     text = (address or "").split("%", 1)[0]
     try:
-        return ipaddress.ip_network(f"{text}/{prefix}", strict=False)
+        return ipaddress.ip_interface(f"{text}/{prefix}")
     except ValueError:
         return None
 
 
-def _qt_networks(qt: Any) -> list[Network]:
+class OwnAddress(NamedTuple):
+    """One of this computer's own addresses: its interface's name ("" where
+    it is not known) and the address with its network."""
+    name: str
+    address: Interface
+
+
+def _qt_addresses(qt: Any) -> list[OwnAddress]:
     """Every address of every interface that is up but a tunnel's, with its
     prefix, as Qt reads them (QNetworkInterface: Linux, macOS and Windows
     alike)."""
-    out: list[Network] = []
+    out: list[OwnAddress] = []
     iface_cls = qt.QNetworkInterface
     up = iface_cls.InterfaceFlag.IsUp
     p2p = iface_cls.InterfaceFlag.IsPointToPoint
@@ -422,19 +435,23 @@ def _qt_networks(qt: Any) -> list[Network]:
             continue
         for entry in iface.addressEntries():
             if entry.prefixLength() >= 0:
-                net = _network(entry.ip().toString(), entry.prefixLength())
-                if net is not None:
-                    out.append(net)
+                got = _interface(entry.ip().toString(), entry.prefixLength())
+                if got is not None:
+                    out.append(OwnAddress(str(iface.name()), got))
     return out
 
 
-def _linux_networks() -> list[Network]:
+def _qt_networks(qt: Any) -> list[Network]:
+    return [a.address.network for a in _qt_addresses(qt)]
+
+
+def _linux_addresses() -> list[OwnAddress]:
     """The same from Linux itself, without Qt: each interface's IPv4 address
     and netmask (ioctl), and /proc/net/if_inet6's IPv6 ones; a tunnel's
     (IFF_POINTOPOINT, or its name) left out."""
     import fcntl
     import struct
-    out: list[Network] = []
+    out: list[OwnAddress] = []
     tunnels: set[str] = set()
     for _index, name in socket.if_nameindex():
         req = struct.pack("256s", name.encode("utf-8", "replace")[:15])
@@ -450,9 +467,9 @@ def _linux_networks() -> list[Network]:
                 mask = socket.inet_ntoa(fcntl.ioctl(s.fileno(), _SIOCGIFNETMASK, req)[20:24])
             except OSError:
                 continue            # no IPv4 address on it
-        net = _network(addr, mask)
-        if net is not None:
-            out.append(net)
+        got = _interface(addr, mask)
+        if got is not None:
+            out.append(OwnAddress(name, got))
     try:
         with open(_IF_INET6, encoding="ascii") as fh:
             for line in fh:
@@ -460,19 +477,23 @@ def _linux_networks() -> list[Network]:
                 if len(f) >= 6 and len(f[0]) == 32 and not is_tunnel(f[5]) \
                         and f[5] not in tunnels:
                     text = ":".join(f[0][i:i + 4] for i in range(0, 32, 4))
-                    net = _network(text, int(f[2], 16))
-                    if net is not None:
-                        out.append(net)
+                    got = _interface(text, int(f[2], 16))
+                    if got is not None:
+                        out.append(OwnAddress(f[5], got))
     except (OSError, ValueError):
         pass                        # no IPv6 here
     return out
 
 
-def _routed_networks() -> list[Network]:
+def _linux_networks() -> list[Network]:
+    return [a.address.network for a in _linux_addresses()]
+
+
+def _routed_addresses() -> list[OwnAddress]:
     """The last resort: the address each route leaves from (nothing is
     sent), as its /24 or /64. It cannot tell a tunnel's address from the
     home's; ``trusted`` still keeps out any but a home range."""
-    out: list[Network] = []
+    out: list[OwnAddress] = []
     for family, probe, prefix in ((socket.AF_INET, "10.255.255.255", 24),
                                   (socket.AF_INET, "172.31.255.255", 24),
                                   (socket.AF_INET, "192.168.255.255", 24),
@@ -482,35 +503,53 @@ def _routed_networks() -> list[Network]:
         try:
             with socket.socket(family, socket.SOCK_DGRAM) as s:
                 s.connect((probe, 9))
-                net = _network(str(s.getsockname()[0]), prefix)
+                got = _interface(str(s.getsockname()[0]), prefix)
         except OSError:
             continue
-        if net is not None and net not in out:
-            out.append(net)
+        if got is not None and all(a.address != got for a in out):
+            out.append(OwnAddress("", got))
     return out
 
 
-def own_networks() -> list[Network]:
-    """The networks of this computer's own addresses, IPv4 and IPv6,
-    link-local too; a tunnel's left out. Qt's QNetworkInterface where the
-    window has loaded QtNetwork already - never imported here: the server
-    without a window has no Qt but QtCore - else Linux's own lists, else
-    the /24 or /64 of each address a route leaves from. Local calls only;
-    never raises."""
+def _routed_networks() -> list[Network]:
+    out: list[Network] = []
+    for a in _routed_addresses():
+        if a.address.network not in out:
+            out.append(a.address.network)
+    return out
+
+
+def own_addresses() -> list[OwnAddress]:
+    """This computer's own addresses, IPv4 and IPv6, link-local and loopback
+    too, each with its interface's name and network; a tunnel's left out.
+    Qt's QNetworkInterface where the window has loaded QtNetwork already -
+    never imported here: the server without a window has no Qt but QtCore -
+    else Linux's own lists, else the address each route leaves from. Local
+    calls only; never raises."""
     qt = sys.modules.get("PyQt6.QtNetwork")
     if qt is not None:
         try:
-            return _qt_networks(qt)
+            return _qt_addresses(qt)
         except Exception as e:
             log.debug("own networks: Qt cannot list them (%s)", e)
     if sys.platform.startswith("linux"):
         try:
-            found = _linux_networks()
+            found = _linux_addresses()
             if found:
                 return found
         except Exception as e:
             log.debug("own networks: Linux cannot list them (%s)", e)
-    return _routed_networks()
+    return _routed_addresses()
+
+
+def own_networks() -> list[Network]:
+    """The networks of this computer's own addresses (``own_addresses``),
+    IPv4 and IPv6, link-local too; a tunnel's left out. Never raises."""
+    out: list[Network] = []
+    for a in own_addresses():
+        if a.address.network not in out:
+            out.append(a.address.network)
+    return out
 
 
 class LocalNetworks:
