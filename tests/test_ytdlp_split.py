@@ -78,15 +78,16 @@ def test_the_format_takes_a_picture_and_its_sound_apart_when_there_is_no_one_str
     stream up to 1080p, then any picture with any sound, then the best
     there is: never only one stream with both, which a page without one
     could not open ("Requested format is not available")."""
+    whole = "[protocol!=http_dash_segments]"
     assert ytdlp.FORMAT == ("best[vcodec!=none][acodec!=none][height>=720][height<=1080]"
-                            "/bestvideo[height<=1080]+bestaudio"
+                            f"/bestvideo[height<=1080]{whole}+bestaudio{whole}"
                             "/best[vcodec!=none][acodec!=none][height<=1080]"
-                            "/bestvideo+bestaudio"
+                            f"/bestvideo{whole}+bestaudio{whole}"
                             "/best")
     first, pair, small, any_pair, last = ytdlp.FORMAT.split("/")
     assert "[height>=720]" in first and "+bestaudio" in pair and "[height>=720]" not in small
-    assert ytdlp.FORMAT.index("+bestaudio") < ytdlp.FORMAT.index("[height<=1080]/bestvideo+")
-    assert (any_pair, last) == ("bestvideo+bestaudio", "best")
+    assert ytdlp.FORMAT.index("+bestaudio") < ytdlp.FORMAT.index(small)
+    assert (any_pair, last) == (f"bestvideo{whole}+bestaudio{whole}", "best")
     asked: list = []
     ytdlp.resolve("/usr/bin/yt-dlp", PAGE, run=answering(json.dumps(SPLIT), asked=asked))
     cmd = asked[0]
@@ -133,14 +134,24 @@ def _one_format(spec: str, formats: list):
 
 #: YouTube's formats now: its one stream with both is 360p (18), the
 #: pictures up to 4K and the sound apart.
-YOUTUBE = [{"format_id": "140", "vcodec": "none", "acodec": "mp4a.40.2"},
-           {"format_id": "18", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2", "height": 360},
-           {"format_id": "136", "vcodec": "avc1.4d401f", "acodec": "none", "height": 720},
-           {"format_id": "137", "vcodec": "avc1.640028", "acodec": "none", "height": 1080},
-           {"format_id": "313", "vcodec": "vp9", "acodec": "none", "height": 2160}]
+YOUTUBE = [{"format_id": "140", "vcodec": "none", "acodec": "mp4a.40.2", "protocol": "https"},
+           {"format_id": "18", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2", "height": 360,
+            "protocol": "https"},
+           {"format_id": "136", "vcodec": "avc1.4d401f", "acodec": "none", "height": 720,
+            "protocol": "https"},
+           {"format_id": "137", "vcodec": "avc1.640028", "acodec": "none", "height": 1080,
+            "protocol": "https"},
+           {"format_id": "313", "vcodec": "vp9", "acodec": "none", "height": 2160,
+            "protocol": "https"}]
 #: A live stream's: HLS, picture and sound together at every size.
-LIVE = [{"format_id": str(91 + i), "vcodec": "avc1", "acodec": "mp4a", "height": h}
-        for i, h in enumerate((144, 240, 360, 480, 720, 1080))]
+LIVE = [{"format_id": str(91 + i), "vcodec": "avc1", "acodec": "mp4a", "height": h,
+         "protocol": "m3u8_native"} for i, h in enumerate((144, 240, 360, 480, 720, 1080))]
+#: DASH's fragments, picture and sound apart: each part's address is the
+#: manifest's (Vimeo's way).
+DASH = [{"format_id": "dv", "vcodec": "avc1", "acodec": "none", "height": 1080,
+         "protocol": "http_dash_segments", "fragments": [{"path": "s1"}]},
+        {"format_id": "da", "vcodec": "none", "acodec": "mp4a", "protocol": "http_dash_segments",
+         "fragments": [{"path": "s1"}]}]
 
 
 @pytest.mark.parametrize("formats,picked", [
@@ -151,6 +162,8 @@ LIVE = [{"format_id": str(91 + i), "vcodec": "avc1", "acodec": "mp4a", "height":
     (LIVE[:3] + YOUTUBE[2:4] + YOUTUBE[:1], ["137", "140"]),   # a pair before a small stream
     ([{"format_id": "1440", "vcodec": "vp9", "acodec": "opus", "height": 1440}], ["1440"]),
     ([{"format_id": "source"}], ["source"]),        # nothing known of it: the best there is
+    (DASH, None),                                   # never DASH's fragments as a pair
+    (DASH + YOUTUBE[1:2], ["18"]),                  # a stream of its own instead
 ])
 def test_the_format_puts_quality_first(formats, picked):
     assert _chosen(ytdlp.FORMAT, formats) == picked
@@ -216,6 +229,10 @@ def test_a_lone_picture_or_a_lone_sound_is_the_stream():
     ("two pictures", dict(SPLIT, requested_formats=[SPLIT["requested_formats"][0]] * 2)),
     ("two sounds", dict(SPLIT, requested_formats=[SPLIT["requested_formats"][1]] * 2)),
     ("parts that are no formats", dict(SPLIT, requested_formats=[PICTURE, SOUND])),
+    ("DASH's fragments, their address the manifest's", dict(SPLIT, requested_formats=[
+        SPLIT["requested_formats"][0],
+        dict(SPLIT["requested_formats"][1], protocol="http_dash_segments",
+             fragments=[{"path": "s1"}])])),
     ("parts that are no list, nothing else", {"requested_formats": {"0": PICTURE}}),
     ("no answer", "not json"),
     ("an answer that is a list", "[1, 2]"),

@@ -81,11 +81,13 @@ _WRAPPER = "yt-dlp-run"
 #: is (yt-dlp's "best": one stream, its codecs told or not). The player
 #: plays a sound apart as an external track of that picture's file alone
 #: (media/embedded.web_file_options), as mpv's own hook merges what yt-dlp
-#: picks for it.
+#: picks for it. A part of a pair is never DASH's fragments: their address
+#: is the manifest's, no stream of that part alone.
+_WHOLE = "[protocol!=http_dash_segments]"
 FORMAT = ("best[vcodec!=none][acodec!=none][height>=720][height<=1080]"
-          "/bestvideo[height<=1080]+bestaudio"
+          f"/bestvideo[height<=1080]{_WHOLE}+bestaudio{_WHOLE}"
           "/best[vcodec!=none][acodec!=none][height<=1080]"
-          "/bestvideo+bestaudio"
+          f"/bestvideo{_WHOLE}+bestaudio{_WHOLE}"
           "/best")
 #: The longest stream address taken from yt-dlp's answer: a googlevideo
 #: address is a few kilobytes; past this it is not one.
@@ -543,11 +545,13 @@ def _picked(info: dict) -> tuple[str, str, list[Any]]:
     with its own ``url`` and ``http_headers``. One part alone is played as
     the stream, sound alone too. ("", "", []) for anything else: more parts
     than two, two that are not a picture and a sound, a part that is no
-    format or whose address is no http(s) one - never a picture played
-    without the sound it was picked with."""
+    format, DASH's fragments (its address the manifest's) or whose address
+    is no http(s) one - never a picture played without the sound it was
+    picked with."""
     parts = info.get("requested_formats")
     if isinstance(parts, list) and parts:
-        if len(parts) > 2 or not all(isinstance(p, dict) for p in parts):
+        if len(parts) > 2 or not all(isinstance(p, dict) and "fragments" not in p
+                                     for p in parts):
             return "", "", []
         sound = next((p for p in parts if _sound_alone(p)), None)
         picture = next((p for p in parts if not _sound_alone(p)), None)
