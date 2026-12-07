@@ -3242,7 +3242,7 @@
   "srv_open_now_devices": "Ahora: solo {hosts} puede usar el sintonizador sin su token; cualquier otro dispositivo lo necesita.",
   "srv_open_now_home": "Ahora: cualquier dispositivo de {nets} puede usar el sintonizador y ver los canales servidos sin token, también el móvil de un invitado o una tele inteligente.",
   "srv_open_carried_title": "El sintonizador está abierto a cualquier dispositivo",
-  "srv_open_carried": "El modo servidor deja que cualquier dispositivo de las redes de este ordenador use el sintonizador y vea sin su token, como antes de la 1.6.9. Ciérralo para dejar entrar solo a los dispositivos que lo usaron así, o descarta esto para dejarlo como está.",
+  "srv_open_unasked": "Cualquier dispositivo de las redes de este ordenador puede usar el sintonizador y ver sin su token. Puede que dopeIPTV lo haya configurado por sí solo: para un servidor configurado antes de la 1.6.9 y, por error, al activar el modo servidor por primera vez en las versiones 1.6.9 a 1.7.3. Mantenlo solo si lo elegiste tú. Ciérralo para dejar entrar solo a los dispositivos que lo usaron así, o descarta esto para dejarlo como está.",
   "srv_open_close": "Cerrarlo",
   "srv_open_closed_devices": "Ahora solo {hosts} puede usar el sintonizador sin su token: los dispositivos que lo usaron así. Cualquier otro dispositivo toma la dirección del sintonizador con su token (Ajustes › Nerd › Control y automatismos).",
   "srv_open_closed_off": "El sintonizador pide ahora su token. Un dispositivo que lo usaba sin él (Plex, por ejemplo) deja de encontrarlo: dale la dirección del sintonizador desde Ajustes › Nerd › Control y automatismos, o déjalo entrar ahí por su dirección.",

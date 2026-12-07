@@ -1453,6 +1453,7 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
         if mode == hs.OPEN_HOME and mode != open_was:
             # Chosen here, its warning in sight: nothing to tell again.
             out[hs.K_OPEN_TOLD] = "true"
+            out[hs.K_OPEN_RETOLD] = "true"
         return out
     values.switch = on  # type: ignore[attr-defined]
     values.port = port.value  # type: ignore[attr-defined]

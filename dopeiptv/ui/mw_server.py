@@ -21,12 +21,15 @@ Nothing a device watches is the person's: no history, statistics, Trakt or
 Simkl, Discord or events - the restream never goes through the playback
 path those hook into.
 
-A tuner kept open to every device of this computer's networks from before
-1.6.9 (home_server.open_untold) keeps working, and is said once while the
-server runs: a decision card whose "Close it" lets in only the devices that
-used it so this run (home_server.closed_mode - nobody when none did, and a
-message says what a device needs then); dismissed, it stays as it is and is
-not said again (K_OPEN_TOLD).
+A tuner open to every device of this computer's networks that the person
+may not have chosen (home_server.open_untold: kept from before 1.6.9, or set
+unasked by 1.6.9 to 1.7.3 when server mode was first turned on) keeps
+working, and is said once while the server runs - once more for one told
+before 1.7.4, whose card called it a setting from before 1.6.9: a decision
+card whose "Close it" lets in only the devices that used it so this run
+(home_server.closed_mode - nobody when none did, and a message says what a
+device needs then); dismissed, it stays as it is and is not said again
+(K_OPEN_TOLD, K_OPEN_RETOLD).
 
 Its port in use: whose it is - dopeIPTV's own server (a ``--server`` from a
 terminal or at login, another window) or another program - asked off the
@@ -237,8 +240,8 @@ class _ServerMixin:
             self._home_timer.setInterval(30000)
             self._home_timer.timeout.connect(self._server_sources_now)
         self._home_timer.start()
-        # The tuner kept open to every device from before 1.6.9: said once,
-        # a moment after it starts (the window up by then).
+        # A tuner open to every device the person may not have chosen: said
+        # once, a moment after it starts (the window up by then).
         QTimer.singleShot(1500, self._server_tell_open)
 
     def _server_api_start(self, srv: Any) -> None:
@@ -260,16 +263,18 @@ class _ServerMixin:
         except Exception as e:          # never in the way of the tuner
             log.warning("server: its API not started: %s", e)
 
-    # -- the tuner kept open from before 1.6.9 --------------------------------------------
+    # -- the tuner open to every device, perhaps unasked ------------------------------------
     #: The decision card's key (ui/notices.py).
     _OPEN_CARD = "server_open_home"
 
     def _server_tell_open(self) -> None:
         """While server mode runs with the tuner open to every device of
-        this computer's networks, kept so unasked (home_server.open_untold):
-        a decision card says so, plainly - "Close it" lets in only the
-        devices that used it so (``_server_close_open``); dismissed, it is
-        kept as it is and not said again (K_OPEN_TOLD)."""
+        this computer's networks, perhaps unasked (home_server.open_untold):
+        a decision card says so, plainly - that dopeIPTV may have opened it
+        itself, before 1.6.9 and by mistake in 1.6.9 to 1.7.3 -; "Close it"
+        lets in only the devices that used it so (``_server_close_open``);
+        dismissed, it is kept as it is and not said again (K_OPEN_TOLD,
+        K_OPEN_RETOLD)."""
         from ..services import home_server as hs
         if self._home is None or not hs.open_untold(self.settings) \
                 or self.__dict__.get("_open_card_up"):
@@ -280,8 +285,8 @@ class _ServerMixin:
             return
         self._open_card_up = True
         log.info("server: the tuner is open to every device of this computer's networks "
-                 "without its token, as before 1.6.9 - said once")
-        hub.post(tr("srv_open_carried"), title=tr("srv_open_carried_title"), level="warning",
+                 "without its token, perhaps unasked - said once")
+        hub.post(tr("srv_open_unasked"), title=tr("srv_open_carried_title"), level="warning",
                  action=self._server_close_open, action_label=tr("srv_open_close"),
                  decide=True, key=self._OPEN_CARD)
         hub.changed.connect(self._server_open_card_changed)
@@ -299,8 +304,9 @@ class _ServerMixin:
             pass
         self._open_card_up = False
         from ..services import home_server as hs
-        if not hs.open_told(self.settings):
+        if not (hs.open_told(self.settings) and hs.open_retold(self.settings)):
             self.settings.setValue(hs.K_OPEN_TOLD, "true")
+            self.settings.setValue(hs.K_OPEN_RETOLD, "true")
             if hs.open_mode_of(self.settings) == hs.OPEN_HOME:
                 log.info("server: the open tuner is kept as it is (the card dismissed)")
 
@@ -338,6 +344,7 @@ class _ServerMixin:
         if hosts:
             self.settings.setValue(hs.K_OPEN_HOSTS, hosts)
         self.settings.setValue(hs.K_OPEN_TOLD, "true")
+        self.settings.setValue(hs.K_OPEN_RETOLD, "true")
         log.info("server: the open tuner closed - %s",
                  f"{len(hosts.split(','))} device(s) let in by their address"
                  if mode == hs.OPEN_DEVICES else "every device takes its token now")

@@ -3242,7 +3242,7 @@
   "srv_open_now_devices": "Nu: bara {hosts} kan använda tunern utan dess token; alla andra enheter behöver den.",
   "srv_open_now_home": "Nu: alla enheter på {nets} kan använda tunern och titta på de delade kanalerna utan token - även en gästs mobil eller en smart-tv.",
   "srv_open_carried_title": "Tunern är öppen för alla enheter",
-  "srv_open_carried": "Serverläget låter alla enheter på den här datorns nätverk använda tunern och titta utan dess token - som före 1.6.9. Stäng den för att bara släppa in de enheter som använde den så, eller avfärda det här för att behålla det som det är.",
+  "srv_open_unasked": "Alla enheter på den här datorns nätverk kan använda tunern och titta utan dess token. dopeIPTV kan ha ställt in det själv: för en server som ställdes in före 1.6.9, och av misstag när serverläget slogs på första gången i 1.6.9 till 1.7.3. Behåll det bara om du valde det. Stäng den för att bara släppa in de enheter som använde den så, eller avfärda det här för att behålla det som det är.",
   "srv_open_close": "Stäng",
   "srv_open_closed_devices": "Nu kan bara {hosts} använda tunern utan dess token - de enheter som använde den så. Alla andra enheter tar tunerns adress med dess token (Inställningar › Nerd › Fjärr och automation).",
   "srv_open_closed_off": "Tunern kräver nu sin token. En enhet som använde den utan - Plex till exempel - hittar den inte längre: ge den tunerns adress från Inställningar › Nerd › Fjärr och automation, eller släpp in den där med sin adress.",

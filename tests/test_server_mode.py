@@ -1672,7 +1672,9 @@ def test_an_open_tuner_kept_unasked_is_told_once_and_one_chosen_is_not():
     hs.open_mode(kept)
     assert hs.open_untold(kept), "a server set up before 1.6.9: said once"
     kept[hs.K_OPEN_TOLD] = "true"
-    assert not hs.open_untold(kept) and hs.open_told(kept)
+    assert hs.open_untold(kept), "told up to 1.7.3 as one from before 1.6.9: said once more"
+    kept[hs.K_OPEN_RETOLD] = "true"
+    assert not hs.open_untold(kept) and hs.open_told(kept) and hs.open_retold(kept)
     assert not hs.open_untold(_S({hs.K_OPEN: hs.OPEN_OFF}))
     assert not hs.open_untold(_S({hs.K_OPEN: hs.OPEN_DEVICES}))
 
@@ -1725,6 +1727,7 @@ def test_headless_logs_the_open_tuner_at_every_start(caplog):
     with caplog.at_level("WARNING"):
         line = headless.open_note(hs.Config(open=hs.OPEN_HOME))
     assert "without its token" in line and "before 1.6.9" in line
+    assert "by mistake" in line and "1.7.3" in line and "only if you chose it" in line
     assert "Devices without the token" in line and line in caplog.text
     assert headless.open_note(hs.Config(open=hs.OPEN_OFF)) == ""
     assert headless.open_note(hs.Config(open=hs.OPEN_DEVICES)) == ""
@@ -1765,8 +1768,11 @@ def test_the_card_says_it_once_and_dismissed_keeps_it():
     assert len(cards) == 1 and cards[0].decide
     w._server_tell_open()                       # not twice
     assert len([m for m in hub.messages() if m.key == w._OPEN_CARD]) == 1
+    from dopeiptv.i18n import tr
+    assert cards[0].body == tr("srv_open_unasked") and "1.7.3" in cards[0].body
     hub.dismiss(cards[0].id)                    # dismissed: kept, not said again
     assert w.settings[hs.K_OPEN] == hs.OPEN_HOME and hs.open_told(w.settings)
+    assert hs.open_retold(w.settings)
     w._server_tell_open()
     assert not [m for m in hub.messages() if m.key == w._OPEN_CARD]
 
@@ -1781,9 +1787,31 @@ def test_close_it_lets_in_only_the_devices_that_used_it():
     w = _window_with_server([])
     w._server_close_open()
     assert w.settings[hs.K_OPEN] == hs.OPEN_OFF and hs.open_told(w.settings)
+    assert hs.open_retold(w.settings)
     msg = next(m for m in hub_of(w).messages() if m.action is not None)
     msg.action()
     assert w.opened == ["nerd_serve"]
+
+
+def test_a_tuner_told_as_one_from_before_1_6_9_is_told_once_more_honestly():
+    """1.6.9 to 1.7.3 opened the tuner to every device when server mode was
+    first turned on, and the card called it a setting from before 1.6.9:
+    one told so, and kept, is told once more - with words that say it may
+    have been opened unasked -, and then never again."""
+    from dopeiptv.ui.notices import hub_of
+    w = _window_with_server([])
+    w.settings[hs.K_OPEN_TOLD] = "true"          # dismissed up to 1.7.3
+    w._server_tell_open()
+    hub = hub_of(w)
+    card = next(m for m in hub.messages() if m.key == w._OPEN_CARD)
+    assert "1.7.3" in card.body and "by mistake" in card.body
+    hub.dismiss(card.id)
+    assert hs.open_retold(w.settings) and w.settings[hs.K_OPEN] == hs.OPEN_HOME
+    w._server_tell_open()
+    assert not [m for m in hub.messages() if m.key == w._OPEN_CARD]
+    # Never in a backup: an open tuner put back is told again.
+    from dopeiptv.core import backup
+    assert hs.K_OPEN_RETOLD in backup._LEFT_OUT
 
 
 def test_the_open_tuner_s_card_goes_with_a_door_chosen_since_and_never_widens_it():

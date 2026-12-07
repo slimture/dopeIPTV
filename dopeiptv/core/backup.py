@@ -147,6 +147,11 @@ _LEFT_OUT = frozenset({
     # what this computer's desktop said - the entry itself is the system's,
     # and a backup put back elsewhere never turns it on.
     "nerd_server_autostart",
+    # Whether this computer's window said, after 1.7.3, that the tuner is
+    # open to every device and may have been opened unasked
+    # (services/home_server.K_OPEN_RETOLD): an open tuner put back is said
+    # again.
+    "nerd_server_open_retold",
     # The home server this computer paired with (core/server_link.py): its
     # token is this computer's device's alone, the pin its pairing's - every
     # device pairs again after a move (decision 9) - and what it serves is

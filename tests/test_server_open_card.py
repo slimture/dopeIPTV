@@ -57,6 +57,7 @@ def test_the_mode_chosen_is_stored_even_never_stored_before(app, settings):
     box.setCurrentIndex(box.findData(hs.OPEN_HOME))
     commit(lambda k, v: stored.__setitem__(k, v))
     assert stored[hs.K_OPEN] == hs.OPEN_HOME and stored[hs.K_OPEN_TOLD] == "true"
+    assert stored[hs.K_OPEN_RETOLD] == "true", "chosen here since 1.7.3: not told again"
 
 
 def test_a_tuner_kept_open_and_only_looked_at_is_not_told_here(app, settings):

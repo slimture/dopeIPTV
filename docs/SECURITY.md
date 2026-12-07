@@ -955,7 +955,13 @@ The open tuner's card goes, unanswered, once a door is chosen in Settings,
 and its "Close it" does nothing unless the tuner is still open to every
 device (`_server_open_card_settle`): up to 1.7.3 a card left up after
 "nobody" was chosen could, answered late, let in by address the devices
-that had used the tuner.
+that had used the tuner. Since the first of these went unseen, the card is
+said once more to anyone it told before 1.7.4 whose tuner is still open to
+every device - its words now that dopeIPTV may have opened it itself,
+before 1.6.9 and by mistake in 1.6.9 to 1.7.3, and to keep it only if they
+chose it (`nerd_server_open_retold`, this computer's alone, never in a
+backup: an open tuner put back is said again; picked in Settings since, it
+is not said); `dopeiptv --server`'s line at every start says the same.
 
 *Why:* a device let in by its address is trusted by its address; on the
 home network another device could take that address. Never a web page

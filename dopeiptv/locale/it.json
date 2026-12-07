@@ -3242,7 +3242,7 @@
   "srv_open_now_devices": "Ora: solo {hosts} può usare il sintonizzatore senza token; ogni altro dispositivo ne ha bisogno.",
   "srv_open_now_home": "Ora: qualsiasi dispositivo di {nets} può usare il sintonizzatore e guardare i canali offerti senza token, anche il telefono di un ospite o una smart TV.",
   "srv_open_carried_title": "Il sintonizzatore è aperto a ogni dispositivo",
-  "srv_open_carried": "La modalità server lascia che ogni dispositivo delle reti di questo computer usi il sintonizzatore e guardi senza token, come prima della 1.6.9. Chiudilo per far entrare solo i dispositivi che lo usavano così, oppure ignora questo messaggio per lasciarlo com'è.",
+  "srv_open_unasked": "Ogni dispositivo delle reti di questo computer può usare il sintonizzatore e guardare senza token. Potrebbe averlo impostato dopeIPTV da solo: per un server configurato prima della 1.6.9 e, per errore, quando la modalità server è stata attivata la prima volta nelle versioni dalla 1.6.9 alla 1.7.3. Tienilo solo se l'hai scelto tu. Chiudilo per far entrare solo i dispositivi che lo usavano così, oppure ignora questo messaggio per lasciarlo com'è.",
   "srv_open_close": "Chiudilo",
   "srv_open_closed_devices": "Ora solo {hosts} può usare il sintonizzatore senza token: i dispositivi che lo usavano così. Ogni altro dispositivo prende l'indirizzo del sintonizzatore con il suo token (Impostazioni › Nerd › Controllo e automazione).",
   "srv_open_closed_off": "Ora il sintonizzatore chiede il suo token. Un dispositivo che lo usava senza, Plex ad esempio, non lo trova più: dagli l'indirizzo del sintonizzatore da Impostazioni › Nerd › Controllo e automazione, oppure fallo entrare lì con il suo indirizzo.",

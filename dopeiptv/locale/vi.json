@@ -3242,7 +3242,7 @@
   "srv_open_now_devices": "Hiện tại: chỉ {hosts} dùng được bộ thu mà không cần mã thông báo; mọi thiết bị khác đều cần.",
   "srv_open_now_home": "Hiện tại: mọi thiết bị trong {nets} đều dùng được bộ thu và xem các kênh được phát mà không cần mã thông báo - kể cả điện thoại của khách hay TV thông minh.",
   "srv_open_carried_title": "Bộ thu đang mở cho mọi thiết bị",
-  "srv_open_carried": "Chế độ máy chủ cho mọi thiết bị trong các mạng của máy tính này dùng bộ thu và xem mà không cần mã thông báo - như trước 1.6.9. Đóng lại để chỉ cho phép các thiết bị đã dùng theo cách đó, hoặc bỏ qua thông báo này để giữ nguyên.",
+  "srv_open_unasked": "Mọi thiết bị trong các mạng của máy tính này đều có thể dùng bộ thu và xem mà không cần mã thông báo. Có thể dopeIPTV đã tự đặt như vậy: cho máy chủ được thiết lập trước 1.6.9, và do lỗi khi chế độ máy chủ được bật lần đầu ở các phiên bản 1.6.9 đến 1.7.3. Chỉ giữ nguyên nếu chính bạn đã chọn. Đóng lại để chỉ cho phép các thiết bị đã dùng theo cách đó, hoặc bỏ qua thông báo này để giữ nguyên.",
   "srv_open_close": "Đóng lại",
   "srv_open_closed_devices": "Giờ chỉ {hosts} dùng được bộ thu mà không cần mã thông báo - các thiết bị đã dùng theo cách đó. Mọi thiết bị khác dùng địa chỉ bộ thu kèm mã thông báo (Cài đặt › Nerd › Điều khiển & tự động hóa).",
   "srv_open_closed_off": "Bộ thu giờ yêu cầu mã thông báo. Thiết bị từng dùng mà không có mã - như Plex - sẽ không tìm thấy nữa: hãy đưa nó địa chỉ bộ thu từ Cài đặt › Nerd › Điều khiển & tự động hóa, hoặc cho phép nó ở đó theo địa chỉ.",

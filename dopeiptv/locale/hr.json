@@ -3242,7 +3242,7 @@
   "srv_open_now_devices": "Sada: samo {hosts} može koristiti tuner bez tokena; svaki drugi uređaj ga treba.",
   "srv_open_now_home": "Sada: svaki uređaj na {nets} može koristiti tuner i gledati ponuđene kanale bez tokena – i mobitel gosta ili pametni televizor.",
   "srv_open_carried_title": "Tuner je otvoren svakom uređaju",
-  "srv_open_carried": "Način poslužitelja dopušta svakom uređaju na mrežama ovog računala da koristi tuner i gleda bez tokena – kao prije verzije 1.6.9. Zatvori ga da pustiš samo uređaje koji su ga tako koristili ili odbaci ovo da ostane kako jest.",
+  "srv_open_unasked": "Svaki uređaj na mrežama ovog računala može koristiti tuner i gledati bez tokena. dopeIPTV je to možda postavio sam: za poslužitelj postavljen prije verzije 1.6.9 te greškom kad je način poslužitelja prvi put uključen u verzijama od 1.6.9 do 1.7.3. Zadrži to samo ako je to tvoj izbor. Zatvori ga da pustiš samo uređaje koji su ga tako koristili ili odbaci ovo da ostane kako jest.",
   "srv_open_close": "Zatvori",
   "srv_open_closed_devices": "Sada samo {hosts} može koristiti tuner bez tokena – uređaji koji su ga tako koristili. Svaki drugi uređaj uzima adresu tunera s tokenom (Postavke › Nerd › Upravljanje i automatika).",
   "srv_open_closed_off": "Tuner sada traži svoj token. Uređaj koji ga je koristio bez njega – recimo Plex – više ga ne nalazi: daj mu adresu tunera iz Postavke › Nerd › Upravljanje i automatika ili ga ondje pusti po njegovoj adresi.",

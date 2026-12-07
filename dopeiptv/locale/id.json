@@ -3242,7 +3242,7 @@
   "srv_open_now_devices": "Sekarang: hanya {hosts} yang dapat memakai tuner tanpa token; perangkat lain membutuhkannya.",
   "srv_open_now_home": "Sekarang: setiap perangkat di {nets} dapat memakai tuner dan menonton saluran yang disajikan tanpa token - ponsel tamu atau TV pintar juga.",
   "srv_open_carried_title": "Tuner terbuka untuk setiap perangkat",
-  "srv_open_carried": "Mode server membiarkan setiap perangkat di jaringan komputer ini memakai tuner dan menonton tanpa token - seperti sebelum 1.6.9. Tutup agar hanya perangkat yang memakainya begitu yang boleh masuk, atau abaikan ini agar tetap seperti sekarang.",
+  "srv_open_unasked": "Setiap perangkat di jaringan komputer ini bisa memakai tuner dan menonton tanpa token. dopeIPTV mungkin mengaturnya sendiri: untuk server yang disiapkan sebelum 1.6.9, dan karena kesalahan saat mode server pertama kali dinyalakan di versi 1.6.9 sampai 1.7.3. Biarkan begitu hanya jika Anda yang memilihnya. Tutup agar hanya perangkat yang memakainya begitu yang boleh masuk, atau abaikan ini agar tetap seperti sekarang.",
   "srv_open_close": "Tutup",
   "srv_open_closed_devices": "Sekarang hanya {hosts} yang dapat memakai tuner tanpa token - perangkat yang memakainya begitu. Perangkat lain mengambil alamat tuner beserta tokennya (Pengaturan › Nerd › Kendali & otomatisasi).",
   "srv_open_closed_off": "Tuner sekarang meminta tokennya. Perangkat yang memakainya tanpa token - Plex, misalnya - tidak menemukannya lagi: beri alamat tuner dari Pengaturan › Nerd › Kendali & otomatisasi, atau izinkan di sana lewat alamatnya.",
