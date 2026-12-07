@@ -167,8 +167,8 @@ requests they send it.
 | Standing in for the home server towards the desktop - a fake server announcing itself, or someone in between at pairing | `core/server_link.pair`: the key the first connection showed is the one the device proves the code over, and the answer - its token too - is kept only once the server's proof checks out over that key (`server_pair.answer_ok`; `WRONG_SERVER`); after that every request goes over TLS to that pin alone, no certificate authority trusted, checked right after the handshake and before a byte is sent (`_tls`; `WRONG_KEY`); a search's answer trusted for nothing (`core/server_find.read_answer`: the server is the address it came from) |
 | Sending the desktop's requests to the server somewhere else - the internet, this computer by a name, a redirect | `core/server_link.parse_address`: an address at home or a home name alone; `_connect`: the connection judged where it landed - at home, core/dest_guard.peer_refusal, offline mode's peer_refusal - before a byte is sent; no redirect followed (a 3xx does not read); the client never fetches an address the server names: a recording by its id, from the pinned server, through the relay |
 | The desktop's token at the home server leaving the computer | `core/server_link.py`: in the settings file alone (0600 in a 0700 folder), registered with the log's mask as it is read, never synced (`core/sync.SETTINGS_DENY`), never in a backup (`core/backup._LEFT_OUT`), never to dopeiptv.org (`core/backup.LOGIN_SETTINGS`, `core/site_out.account_logins`); sent only as `Authorization: Bearer` to the pinned server; never in the address mpv plays (`core/server_relay.py`: a key of its own, loopback alone) |
-| Using the relay that plays the server's recordings from another program, account or web page | `core/server_relay.py`: loopback alone, a 192-bit key in every path compared in constant time and masked in the log, a Host not this computer's or a web page's request refused, GET and HEAD with one Range of its own form alone handed on, nothing of mpv's headers to the server; it ends itself once nothing has played from it for ten minutes, held only while the in-app player has one of its addresses loaded and closed as that playback ends; a live channel watched through the server read by the rewind buffer under an alias of the relay's own (80 bits from `secrets`, behind the same key), never the server's session id, its key or the token - the session's stream opened with the token from the pinned server, its status alone handed on, the alias forgotten as the channel ends |
-| The paired home server making this computer open a connection of its own beside the server's, or play something else | `ui/mw_home_watch.py`: a served source's live channel plays through the server's session alone - the player's one way to it the live hook's address of the app's own (its buffer read from the relay, else the relay), and anything that fails there `LiveHookRefused` or the player's `refusal`, said on the video: never its own rewind buffer, the provider's address or an external player in its place (media/embedded.py `_play_source`, `_hook_one_way`; tests/test_home_watch.py); a refused channel change leaves the old one playing (`replaces`), never "play anyway" over a full account, nothing asked on the app's reconnect; Join only a channel the person's lists show, played through their own path (`_chno_rows`, `play_live_channel`), never an address the server names; Stop it on another device only for a computer that may run the server, asked first; what the server says of a full account read as from outside (core/server_watch.read_holders: bounded, plain text, ids of their own form, a private one by device alone) and shown as words (ui/message_box.py); its counts only decide whether to ask - none fresh, or a limit not known, is asked about; Stop, another profile or another source while the server is asked plays nothing (`_hsw_same`) |
+| Using the relay that plays the server's recordings from another program, account or web page | `core/server_relay.py`: loopback alone, a 192-bit key in every path compared in constant time and masked in the log, a Host not this computer's or a web page's request refused, GET and HEAD with one Range of its own form alone handed on, nothing of mpv's headers to the server; it ends itself once nothing has played from it for ten minutes, held only while the in-app player has one of its addresses loaded and closed as that playback ends; a live channel watched through the server read by the rewind buffer under an alias of the relay's own (80 bits from `secrets`, behind the same key), never the server's session id or the token - the session's stream opened with the token from the pinned server (the desktop keeps no stream key), its status alone handed on, the alias forgotten as the channel ends |
+| The paired home server making this computer open a connection of its own beside the server's, or play something else | `ui/mw_home_watch.py`: a served source's live channel plays through the server's session alone - the player's one way to it the live hook's address of the app's own (its buffer read from the relay, else the relay), and anything that fails there `LiveHookRefused` or the player's `refusal`, said on the video: never its own rewind buffer or the provider's address in its place, the player's own replay of the channel given the same session again (media/embedded.py `_play_source`, `_hook_one_way`; `_live_hook_any`, `_hsw_again`; tests/test_home_watch.py) - a core that cannot start at all hands the stream to the external player as any play, its session ended there and the external play told and asked about as one more connection (`_hsw_core_failed`, `_hsw_external`); a refused channel change leaves the old one playing (`replaces`), never "play anyway" over a full account, nothing asked on the app's reconnect - held and tried again once there is room; the stream switch's own questions asked before the server; Join only a channel the person's lists show, played through their own path (`_chno_rows`, `play_live_channel`), never an address the server names; Stop it on another device only for a computer that may run the server, asked first, never for a kids profile or a channel the lists do not show - those hear only that a device at home holds it; what the server says of a full account read as from outside (core/server_watch.read_holders: bounded, plain text, ids of their own form, a private one by device alone) and shown as words (ui/message_box.py); its counts only decide whether to ask - none fresh, or a limit not known, is asked about; Stop, another profile or another source while the server is asked plays nothing (`_hsw_same`) |
 | Learning what the household records from server mode's page | Its `api/status` - where `dopeiptv --server` lists what it records, waits for and records next (`services/server_recorder.status`) - needs the page's own token (`K_ADMIN`), never the playlist's; a recording the window makes of what plays privately is not named there (its claim's `private`); nothing there can start, stop or change a recording |
 | A title played through server mode by someone who is not the household's, or more of the account than it allows | Its films and episodes (`/vod/`, what `.strm` files point at: `services/vod_serve.py`) need the files' own key - never the playlist's token, which does not open them, nor does the key open anything else (`core/strm_served.py`: 192 bits from `secrets`, one per export folder, kept in the settings as its SHA-256 alone and found by it in constant time through `core/home_gate.hashed_token`, a wrong one counted towards the lock-out like any wrong token) -, a home name in Host and no web page's request (`cross_site`), as the restream does; only a title the export that key belongs to wrote (`core/strm_served.py`'s titles file beside the settings, 0600, by source, film id, series and episode id: a guessed id of another title is 404 before anything is asked of the provider, and a title a later export no longer holds stops being served; that record is the app's own and the one authority - an export tells it what it wrote itself, and the manifest in the export folder, which lies in a share, can only narrow it: a title a manifest names that the record does not hold is neither served, written again nor recorded, `strm_served.record`, `known`, `strm_export.Export`'s *known*), and only one the served source's lists show - never a hidden, locked or adult one unless server mode lets adults out (the host's `catalogue_filters`; a host that cannot say serves none); each read is one more connection counted with the channels (`core/restream.Restreamer.hold`): refused past the limit, let go when the app's own viewing needs it. The `.strm` files hold that key: anyone who reads them can play the exported titles through server mode from the home network - said once before the first export, written 0644 for a media server that runs as another user; "Forget the .strm files' key" (server mode's settings and its page) lets go of every hash - the hashes alone, the record of what was exported stays and opens nothing without a key -, so every exported file stops working until the next export writes a new key into it |
 
@@ -786,11 +786,16 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   HMAC of the channel under a key drawn from the TLS key) and never
   contacts a logo's host. The server fetches it over the source's own
   route and proxy through the guarded request path (core/dest_guard.py),
-  never with a login in its address, never from this computer or the
-  home network for a source on the internet, never from a link-local
-  host; image types alone, at most 2 MiB, within about ten seconds in all
-  (a trickle cut at its deadline); redirects followed by hand, each hop
-  judged again, the source's own headers sent to its own host alone. Only
+  never with a login in its address (such a channel's `logo` is null),
+  never from this computer or the home network for a source on the
+  internet - judged as the window judges its pictures, a playlist file
+  on this computer being none -, never from a link-local host; image
+  types alone, at most 2 MiB, within about ten seconds in all (a trickle
+  cut at its deadline); redirects followed by hand, each hop judged
+  again, the source's own headers sent only to its own scheme, host and
+  port. At most four are fetched at once - one that waited its turn
+  answers 503, asked again later - and the cache keeps the lineup's
+  logos alone. Only
   a raster picture is decoded - told by its first bytes, never an SVG,
   whose renderer would want a GUI - and only within 4096 x 4096 pixels by
   its header; it is served re-encoded as PNG, kept 0600 in the server's
@@ -798,18 +803,25 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   image decoders read a picture from outside in the server's process.
 - **A session's key can be in an address.** A player that cannot send the
   device's token gets a session's stream with `?key=` - 128 bits from
-  `secrets`, kept only as its hash, compared in constant time, good for
-  that one session and dead when it ends (with `DELETE`, after 30 s with
-  no reader, or when its device is revoked or its token replaced). A
-  player may write that address in its own log; it opens that stream
-  alone, and only while the session lasts.
+  `secrets`, kept only as its hash, compared in constant time, never
+  logged (so never handed to the log's mask, which would grow with every
+  session), good for that one session while its device is paired and
+  dead when it ends (with `DELETE`, after 30 s with no reader, or when
+  its device is revoked or its token replaced - one revoked while it
+  asked for the session keeps none). The desktop needs none: its relay
+  sends the device's token. A player may write that address in its own
+  log; it opens that stream alone, and only while the session lasts.
 - **A private session stays in memory** (`services/server_sessions.py`,
   core/restream.py): its channel is private to its end - named to nobody
   in the status, the conflict answer, the events and the log - and its
   buffer is in memory out of a disk's reach, else it is refused
   (`409 private_unavailable`) and the desktop plays it directly, asked
-  first. A channel others already watch is shared, as one connection, and
-  moves into memory once only private viewers are left.
+  first. A channel others already watch is shared, as one connection,
+  while they do - what it wrote to the disk dropped, never kept, once it
+  is let go - and moves into memory, or ends, once only private viewers
+  are left; the hosting window's own read of it stays the window's until
+  it lets go. Another device without `admin` never counts a private
+  viewer among a channel's viewers.
 - **Not on an Intel Mac.** `cryptography` has shipped no macOS x86_64
   wheel since 49.0.0, so the Intel Mac build carries none and the API stays
   off there (`core/server_identity.Unavailable`, said in the log); the
@@ -944,11 +956,19 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   there is none leads to a play here that the provider may refuse, as
   playing without the server would; counts older than five minutes are
   not used. A server that does not answer is remembered for a minute: what
-  is played then plays here at once where the last counts showed room,
-  else the person is asked. An external player opens at once, judged by
-  the counts already at hand, and its direct hold reaches the server a
-  moment after its own connection to the provider: in that moment another
-  device may still be let onto a full account.
+  is played then plays here at once where the last counts showed room -
+  said in the status line when those counts are over a minute old - else
+  the person is asked, and their Play here holds until the server answers
+  again. An external player opens at once, judged by the counts already
+  at hand beside the player here, and its direct hold reaches the server
+  a moment after its own connection to the provider: in that moment
+  another device may still be let onto a full account. That hold ends
+  with the external player's process; the player's own ends with its
+  play. A multiview cell, a cast, a recording over its own connection and
+  a download are not told to the server: before they are asked about, its
+  counts are asked again when they are over a minute old (two seconds at
+  most), so the question knows of the server's devices - but the server's
+  other devices are not told of those connections.
 - **Recording on the server** goes to that server's own recorder and list:
   a job made there is recorded there alone, never by this window (where a
   window and the server share the settings folder, core/rec_claims.py's

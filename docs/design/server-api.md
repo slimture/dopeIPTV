@@ -642,7 +642,7 @@ Each with the least scope it needs.
 | Request | Scope | Answer |
 |---|---|---|
 | `GET /api/v1/info` | none | `{"server": {"id", "name"}, "api": ["v1"], "pairing": {"code": true, "request": false}}` |
-| `GET /api/v1/info` with a token | `watch` | the same, and `version`, `kind` (`window`, `headless`), `capabilities`, `device` (this device's record without its token hash) |
+| `GET /api/v1/info` with a token | `watch` | the same, and `version`, `kind` (`window`, `headless`), `capabilities` (`events`, `recordings` and `rules` named only to a device with `record`), `device` (this device's record without its token hash) |
 
 ```json
 {"server": {"id": "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", "name": "dopeIPTV on nas",
@@ -677,7 +677,7 @@ Each with the least scope it needs.
 | `GET /api/v1/categories?source=` | `watch` | `{"items": [{"id", "name"}]}` |
 | `GET /api/v1/channels?source=&category=` | `watch` | a page of channels (below) |
 | `GET /api/v1/guide?source=&streams=&from=&to=` | `watch` | programmes, at most 100 channels and 24 hours a request |
-| `GET /api/v1/logos/<id>` | `watch` | a channel's logo from the server's picture cache |
+| `GET /api/v1/logos/<id>` | `watch` | a channel's logo from the server's picture cache; `503` with `Retry-After` while the server's fetches are all busy |
 
 ```json
 {"items": [{"source": "a1b2c3d4", "stream": "12345", "number": "101",
@@ -696,19 +696,27 @@ The lineup is the one the tuner serves (2.2): the same rules for hidden,
 locked and adult categories, the person's own channel numbers first. A
 **logo** is fetched by the server, through its guarded request path over
 the source's own route (`services/server_lineup.fetch`), and served from
-its cache as PNG: a client never contacts a logo's host, and a logo with a
-login in its address is never fetched for a client. (`logo` is `null`
-when there is none.)
+its cache as PNG: a client never contacts a logo's host. The source's own
+headers go with a logo only on the source's own scheme, host and port; a
+logo with a login in its address is never fetched for a client and its
+`logo` is `null`; a source's logos are judged by where it is, as the
+window judges its pictures (a playlist file on this computer is no
+internet source; one whose options let its list name the home network
+may); at most four logos are fetched at once, and one that waited its 10
+s for its turn answers `503` with `Retry-After`, never a 404; and the
+cache keeps only the logos of the lineup it holds - each lineup built
+prunes the rest, at most 20 000 entries looked at. (`logo` is `null` when
+there is none.)
 
 **Watching** (section 9)
 
 | Request | Scope | Answer |
 |---|---|---|
-| `POST /api/v1/sessions` `{"source", "stream", "private": false, "replaces"?}` | `watch` | `201` a session, or `409 connection_limit`, `409 private_unavailable`, `409 too_many_sessions`, `503 no_data` |
+| `POST /api/v1/sessions` `{"source", "stream", "private": false, "replaces"?}` | `watch` | `201` a session; `200` the session `replaces` names when it plays that very channel already (no `stream_key`); or `409 connection_limit`, `409 busy_tuner`, `409 private_unavailable`, `409 too_many_sessions`, `503 no_data` (with `ended`, the session it was to replace, when that could not be opened again), `503 unavailable` (the server stopping, its VPN guard) |
 | `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one |
 | `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | the sessions |
 | `GET /api/v1/sessions/<id>` | the session's device / `admin` | the session; renews a direct hold |
-| `GET /api/v1/sessions/<id>/stream.ts` | the session's device, or `?key=` | `video/mp2t` |
+| `GET /api/v1/sessions/<id>/stream.ts` | the session's device, or `?key=` while that device is paired | `video/mp2t` |
 | `DELETE /api/v1/sessions/<id>` | the session's device / `admin` | `204` |
 
 **Recordings** (section 10)
@@ -773,13 +781,20 @@ POST /api/v1/sessions {"source": "a1b2c3d4", "stream": "12345", "private": false
   channel share its one connection** - the desktop as well as the TVs.
 - The stream is MPEG-TS over the same pinned TLS. A player that can send
   the device's `Authorization` header uses it; one that cannot gets the
-  stream with `?key=<stream_key>` - 128 bits, good for this session alone,
-  dead when it ends. An Apple player that cannot pin a certificate reads it
-  through the app's own loopback relay.
+  stream with `?key=<stream_key>` - 128 bits, good for this session alone
+  while its device is paired, dead when it ends; kept only as its hash and
+  never logged, so never handed to the log's mask either. An Apple player
+  that cannot pin a certificate reads it through the app's own loopback
+  relay - with the device's token, so the desktop keeps no stream key.
+- The channel a session plays asked for again (`replaces` naming it)
+  answers `200` with that very session and no `stream_key`: nothing is
+  opened or ended.
 - A session ends with `DELETE`, when its stream has had no reader for 30
-  seconds, or with its device's revocation.
+  seconds, or with its device's revocation - one revoked while its `POST`
+  was on its way keeps none (`401`).
 - Several sessions per device (picture in picture, multiview): at most the
-  server's tuners.
+  server's tuners - a slot taken before the channel is asked for, so two
+  requests at once never pass it.
 
 ### 9.2 When the account is full
 
@@ -789,9 +804,24 @@ it (9.3). A session that would need one more answers:
 ```json
 409 {"error": {"code": "connection_limit",
                "message": "Every connection of this account is in use.",
-               "holders": [{"device": "Living room TV", "channel": "Channel One HD"},
-                            {"device": "the server", "recording": "News at Nine"}]}}
+               "holders": [{"device": "the server", "recording": "News at Nine"},
+                            {"device": "Living room TV", "channel": "Channel One HD",
+                             "source": "a1b2c3d4", "stream": "12345",
+                             "sessions": ["s_c41e8a0b9d4f7a21e3b6"]}]}}
 ```
+
+That is what `admin` hears. The holders go by scope: the server's own
+connections (its recordings, the hosting window's player and casts) are
+`{"device": "the server"}`, with what it records only to a device with
+`record`; every other connection is `{"taken": true}` to a device without
+`admin`, and to `admin` the device's name with the channel's source and
+stream to join and the sessions to stop, a direct hold's title, or
+`{"device": "…", "private": true}`. When the server's own tuners are full
+rather than the account, the message says so and the holders are every
+source's. A box whose tuner would cut off a recording or its TV answers
+`409 busy_tuner` - its words name no recording to a device without
+`record`. A server that is stopping answers `503 unavailable` with
+`Retry-After`.
 
 - **A channel nobody watches gives way at once**, as today; nobody is asked.
 - **A channel a device watches is never stopped** by another device's
@@ -805,8 +835,10 @@ it (9.3). A session that would need one more answers:
   player (2.3: it may take a watched channel's connection); a paired
   desktop that is not the host is a device like the others (open question
   5).
-- A private playback is listed as `{"device": "…", "private": true}` - who,
-  never what.
+- A private playback is listed to `admin` as `{"device": "…", "private":
+  true}` - who, never what - and as `{"taken": true}` to everyone else; a
+  device without `admin` never counts another's private viewer among a
+  channel's `viewers` either.
 - Unknown limit (the provider says none, the person set none): one
   connection is assumed, as today.
 
@@ -901,10 +933,12 @@ today, and its jobs carry the rule's id.
 
 ### 11.1 Status
 
+As a device with `admin` hears it:
+
 ```json
 {"server": {"id": "3f9c…", "name": "dopeIPTV on nas", "uptime": 86400},
  "tuners": {"total": 2, "in_use": 1,
-            "sources": [{"source": "a1b2c3d4", "limit": 2, "in_use": 1}]},
+            "sources": [{"source": "a1b2c3d4", "limit": 2, "in_use": 1, "idle": 0}]},
  "channels": [{"source": "a1b2c3d4", "stream": "12345", "name": "Channel One HD",
                "viewers": 2, "since": 420, "private": false,
                "devices": ["Living room TV", "MacBook"]}],
@@ -914,8 +948,13 @@ today, and its jobs carry the rule's id.
                          "used_by_recordings": 81604378624, "floor": 1073741824}}}
 ```
 
-- `watch` sees the counts, its own sessions, the recordings, the disk.
-  Other devices' channels are counted, not named (open question 4).
+- `watch` sees the counts - each source's `in_use` with the server's own
+  connections (its recordings, the hosting window's player and casts, a
+  `--server` recording over a connection of its own) and `idle`, the
+  channels nobody watches, which give way - and its own sessions. Other
+  devices' channels are counted, not named (open question 4). The
+  recordings and the disk only with `record`: a `watch` device hears no
+  word of recording.
 - `admin` sees each channel and the devices watching it, by name.
 - A private playback is `{"private": true}` with no stream, name or channel
   - for every scope, `admin` too.
@@ -1161,6 +1200,9 @@ From the app:
     "private" - who, never what - for every scope;
   - logged without its title;
   - never counted into anything kept;
+  - never written to a disk for private viewers alone: a channel others
+    watch is shared while they do, its disk part dropped once let go, and
+    moves into memory - or ends - once only private viewers are left;
   - a recording made of it is unnamed on every device (as the claim's
     `private` is today).
 - **Between household members:** a `watch` device sees what records and the
@@ -1295,36 +1337,58 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    *Built:* the server's side in `services/server_sessions.py` (sessions,
    their streams and keys, direct holds, the conflict answer by scope),
    `services/server_lineup.py` (`logos/<id>`, `guide`) and core/restream.py
-   (a session's viewer kept between its reads, a private channel private
-   to its end and in memory, a change of channel that never stops the old
-   one, direct holds counted and never let go). Where it went its own way,
-   for the maintainer to confirm: `POST sessions` waits for the channel's
-   first bytes, so a refused channel is said there (`503 no_data`) and a
+   (a session's viewer kept between its reads, a private channel private to
+   its end and in memory, a change of channel that never stops the old one,
+   direct holds counted and never let go). Where it went its own way, for
+   the maintainer to confirm: `POST sessions` waits for the channel's first
+   bytes, so a refused channel is said there (`503 no_data`) and a
    `replaces` session plays on - opened again where its connection had to
-   go first; a direct hold lasts `DIRECT_IDLE_S` 120 s unless renewed with
-   `GET sessions/<id>`; one direct hold per device - a new one replaces
-   the older and is never refused; direct holds only for a served source;
-   a kids device may hold one, its title never kept; the title plain text
-   of at most 120 characters, told to `admin` alone; a private session
-   with no memory out of a disk's reach is `409 private_unavailable`,
-   never on the disk; the holders in three tiers - the server's own
-   `{"device": "the server"}` with no recording's title or word to a
-   device without `record`, `{"taken": true}` per connection without
-   `admin`, and to `admin` the channel's source and stream to join and the
-   sessions to stop; `info` names no events, recordings or rules, and
-   `status` no recordings or disk, to a device without `record` (a
-   change from step 3 for `watch` devices); `status` gives each source's
-   `idle` (channels nobody watches, which give way); a logo is decoded
-   only as a raster picture told by its first bytes and served as PNG, an
-   SVG a 404; a logo of a home source may be on this computer (a
-   Tvheadend beside the server); `GET guide` answers `pending` per channel
-   and in all until the guide's texts are on disk.
-   The page's Pair a device and `dopeiptvctl pair new` give `watch`
-   unless more is chosen (the page's choice never one a reload kept), and
-   the page says beside its code what a device that pairs with it may,
-   from the server's answer; `dopeiptv --server`'s rewind buffers keep a
-   private session in memory where this user has a tmpfs out of swap's
-   reach (core/dvr_store.memory_base), else it is refused.
+   go first, but only where the account has room for it then (a device may
+   have joined the new channel, or the hosting window taken the connection
+   meanwhile); else it ends and the answer names it (`ended`); the counts a
+   device hears (`in_use`, 409's holders) take in the server's own
+   connections - its recordings, the hosting window's player and casts, a
+   `--server` recording over a connection of its own - as the session asked
+   for would meet them; a direct hold lasts `DIRECT_IDLE_S` 120 s unless
+   renewed with `GET sessions/<id>`; one direct hold per device - a new one
+   replaces the older and is never refused; direct holds only for a served
+   source; a kids device may hold one, its title never kept; the title
+   plain text of at most 120 characters, told to `admin` alone; a private
+   session with no memory out of a disk's reach is `409
+   private_unavailable`; a private viewer joins a channel others watch, as
+   one connection, while they do - the hosting window's own read stays the
+   window's (its history its player's, named nowhere) -, and what that
+   channel wrote to the disk is dropped, never kept, once let go; once only
+   private viewers are left it moves into memory or ends, so nothing is
+   written to a disk for private viewers alone; another device without
+   `admin` never counts a private viewer among a channel's `viewers`; the
+   holders in three tiers - the server's own `{"device": "the server"}`
+   with no recording's title or word to a device without `record`,
+   `{"taken": true}` per connection without `admin`, and to `admin` the
+   channel's source and stream to join and the sessions to stop; `info`
+   names no events, recordings or rules, and `status` no recordings or
+   disk, to a device without `record` (a change from step 3 for `watch`
+   devices); `status` gives each source's `idle` (channels nobody watches,
+   which give way); a logo is decoded only as a raster picture told by its
+   first bytes and served as PNG, an SVG a 404; a logo of a home source may
+   be on this computer (a Tvheadend beside the server); a playlist file's
+   logos are judged as the window judges its pictures; the source's headers
+   go with a logo only on its own scheme, host and port; a logo whose
+   address holds a login is `null`; one that waited its turn answers `503`
+   with `Retry-After`; each lineup built prunes the cache to its logos; a
+   session's stream key is never logged, so never registered with the log's
+   mask, and opens its stream only while its device is paired; a device
+   revoked while its `POST sessions` was on its way keeps no session; a
+   device's session slots are taken before its channel is asked for; a
+   box's busy tuner, a stopping server and the server's own tuners full are
+   said as such; `GET guide` answers `pending` per channel and in all until
+   the guide's texts are on disk. The page's Pair a device and `dopeiptvctl
+   pair new` give `watch` unless more is chosen (the page's choice never
+   one a reload kept), and the page says beside its code what a device that
+   pairs with it may, from the server's answer; `dopeiptv --server`'s
+   rewind buffers keep a private session in memory where this user has a
+   tmpfs out of swap's reach (core/dvr_store.memory_base), else it is
+   refused.
    *Built, the desktop's side:* core/server_watch.py (sessions, direct
    holds, their renewal and end, a full account's holders and the
    server's counts read as from outside, a server that did not answer
@@ -1336,35 +1400,60 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    or in a backup). Where it went its own way, for the maintainer to
    confirm: every question it asks has Cancel as its default (Play here,
    Play anyway; Join is the default of a full account's question, where a
-   channel to join is offered); a film, catch-up or a channel the server
+   channel to join is offered); the stream switch's own questions (a
+   recording, a box's tuner, a download) are asked before anything is asked
+   of the server or ended there; a film, catch-up or a channel the server
    will not take waits for the server's counts before it plays (asked
    within two seconds at most, every minute while a served source plays,
    used for five minutes) and plays at once with room known; a film that
    plays here is stopped before a channel opens on the server where the
    account has no room for both - one connection, so a refusal then leaves
    nothing playing, unlike a channel change through the server; a film in
-   place of a channel read through the server counts that channel out of
-   the account's room and ends it there only once the film is to play -
-   after the question, so its Cancel leaves the channel playing; a direct
-   play opens only once the server has its hold, or did not answer (then
-   it plays as it would without the server); the auto-preview of a
-   channel picked in the list goes through the same step as a play; with
-   no in-app player at all, what the window plays is told as a direct
-   hold; an external player opens at once, judged by the counts the window
-   holds (none fresh, or a limit not known, asked about), its hold told
-   to the server a moment after; the
-   channel read through the server has a rewind buffer of its own,
-   `srv:<key>`, never mixed with the same channel read from the provider,
-   and where none can be had (the buffer off, a private channel without
-   memory here) mpv reads the relay itself; an external player's direct
-   hold is renewed for four hours at most, or to the next play; a server
-   that does not answer and a full account on the app's reconnect hold -
-   the status line says why, nothing is opened past it; a zap from a
-   channel let play here past the question a moment before is not asked
-   again (the player's own connection, not one more); the server's own
-   entry in a full account's holders is said as "the server" unless it
-   names what it records - never that it records to a device the server
-   does not tell so.
+   place of a channel read through the server ends that channel there first
+   and asks the counts again - room then, the film plays; none (another
+   device watches it too), the channel is taken back, a join and no
+   connection more, before the question, so its Cancel leaves it playing; a
+   channel change whose old session the server no longer knows is asked
+   again without it, and a 404 then plays here as a direct hold, the
+   channel read through the server never counted out; a direct play opens
+   only once the server has its hold, or did not answer (then it plays as
+   it would without the server); a direct hold ends with what it was for -
+   Stop, a play of nothing of the server's, the player found on something
+   else, an external player's process ending (four hours at most); the
+   auto-preview of a channel picked in the list goes through the same step
+   as a play but asks nothing - a full account, a server that does not
+   answer or a private channel without memory there is said, as on the
+   app's reconnect; what only takes the place of this computer's own told
+   play (the next episode, the archive sought, a programme's timeshift) is
+   not asked about - the player's own connection, not one more; with no
+   in-app player at all, what the window plays is told as a direct hold,
+   and an in-app player whose core cannot start the server's channel hands
+   it to the external player as any other, its session ended there; an
+   external player is judged by the counts the window holds beside the
+   player here, which goes on - not fresh, or a limit not known, asked
+   about ("not known", never "0 of N") -, its hold told to the server a
+   moment after; the channel read through the server has a rewind buffer of
+   its own, `srv:<key>`, never mixed with the same channel read from the
+   provider, and where none can be had (the buffer off, a private channel
+   without memory here) mpv reads the relay itself; the player's own replay
+   of that channel (the picture's fallback) takes its session again, never
+   the provider's address; a server that does not answer and a full account
+   on the app's reconnect hold - the status line says why, nothing is
+   opened past it - and are looked at again every 15 s: tried again once
+   the server answers with room, said on the video after two minutes, at
+   once when one tried again is held once more; Play here, said while the
+   server does not answer, holds until it answers again (a Stop between
+   too), and room known only from counts older than a minute is said in the
+   status line; the server's own entry in a full account's holders is said
+   as "the server" unless it names what it records - never that it records
+   to a device the server does not tell so -, and a kids profile, or a
+   channel the lists do not show, hears only that a device at home holds
+   it, with no Stop; the loading indicator shows while the server opens a
+   channel; before a multiview cell, a cast, a recording over its own
+   connection or a download is asked about, counts older than a minute are
+   asked again, waited for two seconds at most - telling the server of
+   those connections is out of this step's scope (only the player's and the
+   external players' plays are told).
 5. **Running the server from the app.** Its settings and devices with
    `admin`; handing it the household's sync code (13.1).
    *Built (part):* the server started with the computer, from the computer
