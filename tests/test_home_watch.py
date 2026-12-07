@@ -4790,6 +4790,7 @@ r["m1_other_source"] = {"calls": list(calls), "sid": w._hsw_cur.sid if w._hsw_cu
 clean()
 start(1)
 rj()
+w._hsw_cur.shared_at -= 10
 sw.renew = lambda p, sid: (time.sleep(0.3), real_renew(p, sid))[1]
 t0 = time.monotonic()
 tick_now()
@@ -4803,6 +4804,22 @@ r["l6_fresh"] = {"renews": [c for c in calls if c[0] == "renew"], "asked": list(
 settle()
 cur.shared_need = cur.shared_at + 0.01
 r["l6_before_need"] = {"fresh": w._hsw_shared_now("p1")}
+settle()
+# ...a question's own ask of the word stamped as it was asked too.
+clean()
+start(1)
+rj()
+tick_now()
+w._hsw_cur.shared_at -= 10
+reset()
+sw.renew = lambda p, sid: (time.sleep(0.3), real_renew(p, sid))[1]
+t0 = time.monotonic()
+ok = w._conn_ok_cast(URL[1], "p1")
+landed = time.monotonic()
+sw.renew = real_renew
+cur = w._hsw_cur
+r["l6_ask"] = {"ok": ok, "at": cur.shared_at - t0, "landed": landed - t0,
+               "renews": len([c for c in calls if c[0] == "renew"])}
 settle()
 # ...and the channel the server let go of, asked for again: its word fresh.
 clean()
@@ -4898,6 +4915,25 @@ w.rec._timer.start()
 sw.counts, sw.renew = real_counts, real_renew
 r["l5_slow"] = {"noted": list(noted), "spawned": list(spawned), "started": started}
 clear_jobs()
+# ...a quick word asked as Record now is answered, back before the recorder
+# ticks again: its own arrival looks at the recorder (``_hsw_shared_now``).
+clean()
+start(1)
+rj()
+tick_now()
+reset()
+w.rec._timer.stop()
+answer[0] = 0
+j = rec_job()                           # its countdown begins, its question not yet asked
+w._hsw_cur.shared_at -= 10
+sw.renew = lambda p, sid: (time.sleep(0.3), real_renew(p, sid))[1]
+loop(1, lambda: "_win_shared_at" in j or spawned)
+started = "_win_shared_at" in j and not spawned
+loop(3, lambda: bool(spawned), tick=False)
+w.rec._timer.start()
+sw.renew = real_renew
+r["l5_quick"] = {"started": started, "noted": list(noted), "spawned": list(spawned)}
+clear_jobs()
 
 # D-L7: limit 2. mpv A plays a film of p1 (told); B of p1 never starts while
 # its hold is on its way - that hold replaced A's there: A's from then on.
@@ -4990,7 +5026,7 @@ start(1)
 rj()
 tick_now()
 reset()
-w._hsw_counts = sw.Counts(time.monotonic() - 100, (sw.SourceCount("p1", 1, 1, 0),))
+w._hsw_counts = sw.Counts(time.monotonic() - 100, (sw.SourceCount("p1", 0, 1, 0),))
 w._hsw_cur.shared_at -= 10
 live[TV] = "ch5"
 sw.counts = lambda p: (time.sleep(0.2), real_counts(p))[1]
@@ -5087,7 +5123,10 @@ def test_d_m1_the_player_s_channel_is_asked_about_for_another_source(seen_i):
 
 def test_d_l6_a_word_is_stamped_as_it_was_asked(seen_i):
     stamp = seen_i["l6_stamp"]
-    assert stamp["landed"] >= 0.3 and stamp["at"] <= stamp["landed"] - 0.25
+    assert stamp["landed"] >= 0.3 and 0 <= stamp["at"] <= stamp["landed"] - 0.25
+    ask = seen_i["l6_ask"]
+    assert ask["ok"] is True and ask["renews"] == 1
+    assert ask["landed"] >= 0.3 and 0 <= ask["at"] <= ask["landed"] - 0.25
     assert seen_i["l6_fresh"]["renews"] == [], "the tick's word fresh: not asked again"
     assert seen_i["l6_before_need"]["fresh"] is False
     lost = seen_i["l6_lost"]
@@ -5107,6 +5146,9 @@ def test_d_l5_a_word_not_had_holds_and_says_it_and_decides_once_it_comes(seen_i)
     slow = seen_i["l5_slow"]
     assert slow["started"] is True
     assert slow["noted"] == [] and slow["spawned"], "waited for quietly, then recorded"
+    quick = seen_i["l5_quick"]
+    assert quick["started"] is True
+    assert quick["noted"] == [] and quick["spawned"], "the word's arrival looked at the recorder"
 
 
 def test_d_l7_a_hold_goes_on_for_the_player_it_still_covers(seen_i):
