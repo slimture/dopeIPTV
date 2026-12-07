@@ -94,10 +94,11 @@ def test_server_mode_turned_on_for_the_first_time_keeps_the_tuner_closed(app, tm
         nerd.install(None)
 
 
-def test_a_card_only_looked_at_with_server_mode_off_still_writes_no_door(app, tmp_path):
-    """The other half: the door is not stored for a card only looked at
-    while server mode stays off - what an older app's server finds the
-    first time it starts is still its own."""
+def test_a_switch_from_before_1_6_9_is_still_the_server_s_to_settle(app, tmp_path):
+    """The other half: server mode on from before 1.6.9 with no door stored
+    and the card only looked at - nothing stored by the card, so the
+    server's first start still finds what that server had (every device on
+    this computer's networks) and the window tells it once."""
     from PyQt6.QtGui import QPixmap
     from PyQt6.QtWidgets import QDialog
 
@@ -107,14 +108,17 @@ def test_a_card_only_looked_at_with_server_mode_off_still_writes_no_door(app, tm
     i18n.set_language("en")
     settings = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
     settings.setValue("nerd_enabled", "true")
+    settings.setValue(hs.K_ON, "true")
     shell = SettingsShell("Search", "none")
     page = shell.add_page(SettingsPage("nerd", "Nerd", ""),
                           page_icon("nerd", lambda k, sz, c: QPixmap(sz, sz)))
     d = QDialog()
     try:
         commit = nerd_settings.build(page, settings, d)
-        stored: dict = {}
-        commit(lambda k, v: stored.__setitem__(k, v))
-        assert hs.K_OPEN not in stored
+        commit(settings.setValue)
+        assert settings.value(hs.K_OPEN) is None
+        assert settings.value(hs.K_OPEN_TOLD) is None
+        assert hs.read_config(settings).open == hs.OPEN_HOME
+        assert hs.open_untold(settings)
     finally:
         nerd.install(None)
