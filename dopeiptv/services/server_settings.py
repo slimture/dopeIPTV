@@ -239,11 +239,11 @@ def read_changes(body: Any, now: Now, by: str = "") -> Plan:
             on = _bool(body, name)
             if on != was:
                 out[key] = "true" if on else "false"
-    for name, key, most, was in (("padding_before", PAD_BEFORE_KEY, PAD_BEFORE_MAX, now.pad_before),
+    for name, key, most, had in (("padding_before", PAD_BEFORE_KEY, PAD_BEFORE_MAX, now.pad_before),
                                  ("padding_after", PAD_AFTER_KEY, PAD_AFTER_MAX, now.pad_after)):
         if name in body:
             n = _int(body, name, 0, most)
-            if n != was:
+            if n != had:
                 out[key] = str(n)
     if "sources" in body:
         served = _sources(body["sources"], now)
