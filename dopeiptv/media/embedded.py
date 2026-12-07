@@ -445,11 +445,12 @@ def _option_value(value: str) -> str:
     return f"%{len(text.encode('utf-8', 'surrogatepass'))}%{text}"
 
 
-def load_with_options(m, url: str, options: dict[str, str]) -> bool:
+def load_with_options(m, url: str, options: dict[str, str], plain: bool = True) -> bool:
     """loadfile with options for this file alone. mpv 0.38 put an index
     before the options, and python-mpv's loadfile follows the libmpv only in
-    its newer releases - so both forms are tried, then a plain play. Whether
-    the options were taken."""
+    its newer releases - so both forms are tried, then a plain play (none
+    with *plain* False: what plays wrong without them). Whether the options
+    were taken."""
     opts = ",".join(f"{k}={_option_value(v)}" for k, v in options.items())
     for args in ((url, "replace", "-1", opts), (url, "replace", opts)):
         try:
@@ -457,7 +458,8 @@ def load_with_options(m, url: str, options: dict[str, str]) -> bool:
             return True
         except Exception as e:
             log.debug("loadfile with options (%d args): %s", len(args), e)
-    m.play(url)
+    if plain:
+        m.play(url)
     return False
 
 
@@ -2495,7 +2497,16 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._ld_begin(title, loading_art)
         rtsp_opts = {} if web or source else rtsp_file_options(url)
         if web:
-            self._own_file_options = load_with_options(m, url, web_file_options(self._web_file))
+            # A picture with its sound apart is never played alone: a libmpv
+            # that takes no options for a file opens neither, and the window
+            # hands the page to an external mpv (main_window._play_open).
+            sound = bool(self._web_file and self._web_file[0])
+            self._own_file_options = load_with_options(
+                m, url, web_file_options(self._web_file), plain=not sound)
+            if sound and not self._own_file_options:
+                m.command("stop")
+                raise RuntimeError("this libmpv takes no options for a file: a web page's "
+                                   "picture is not played without its sound")
         elif rtsp_opts:
             self._own_file_options = load_with_options(m, url, rtsp_opts)
         elif self._loop_this and not source:

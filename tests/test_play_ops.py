@@ -95,6 +95,9 @@ class FakeMpv(dict):
 
     def command(self, *a):
         ops.append(["command"] + [norm(x) for x in a])
+        if self.no_options and a[:1] == ("loadfile",) and len(a) > 2:
+            # A libmpv that takes no options for a file (load_with_options).
+            raise SystemError("Invalid value for mpv parameter")
 
     def play(self, url):
         ops.append(["play", url])
@@ -248,6 +251,16 @@ run("channel_after_arm", "http://192.0.2.1/live/u/p/1.ts", "One", local_buffer=T
     buffer_key="live:1", before=lambda: p.set_web_file(SOUND, HEADERS))
 run("web_after_channel", "https://rr1.example.invalid/videoplayback?itag=22", "Next",
     web=True, buffer_key="web:https://www.youtube.com/watch?v=z")
+# A libmpv that takes no options for a file: a picture with its sound apart
+# not opened at all (the window hands the page to an external mpv) - one
+# stream alone played as it is, without them, as before.
+object.__setattr__(p.video.mpv, "no_options", True)
+run("split_no_options", "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f", "Split",
+    web=True, buffer_key="web:https://www.youtube.com/watch?v=y",
+    before=lambda: p.set_web_file(SOUND, HEADERS))
+run("web_no_options", "https://rr1.example.invalid/videoplayback?itag=22", "Next",
+    web=True, buffer_key="web:https://www.youtube.com/watch?v=z")
+object.__setattr__(p.video.mpv, "no_options", False)
 # A web page's address with the person's own IP address and a token in it,
 # as googlevideo's carry them: a certificate this core will not check, then
 # the file's end as mpv says it and as the poll finds it - each line names
@@ -410,8 +423,21 @@ def test_what_the_record_says_holds():
     # the next play() whatever it opens - a channel too, which uses none of
     # it -, and no stream after it hears of the sound or the headers.
     assert not k["split_refused"]["ok"] and k["split_refused"]["ops"] == []
+    # A libmpv that takes no options for a file: the picture with its sound
+    # apart is not opened alone - both loads refused, the stream before
+    # stopped, no plain play; play() says so and the window hands the page
+    # to an external mpv. One stream alone plays without them, as before.
+    nop = k["split_no_options"]
+    tries = [o for o in nop["ops"] if o[:2] == ["command", "loadfile"]]
+    assert not nop["ok"] and nop["current"] is None and nop["refusal"] == ""
+    assert len(tries) == 2 and all("audio-files-append=" in o[-1] for o in tries)
+    assert nop["ops"][-1] == ["command", "stop"]
+    assert not any(o[0] == "play" for o in nop["ops"])
+    one = k["web_no_options"]
+    assert one["ok"] and one["ops"][-2:] == [
+        ["play", "https://rr1.example.invalid/videoplayback?itag=22"], ["pause", False]]
     for way, rec in k.items():
-        if way != "web_split":
+        if way not in ("web_split", "split_no_options"):
             assert not any("audio-files" in str(o) or "rr1.example.invalid/videoplayback?itag=140"
                            in str(o) for o in rec["ops"]), way
             assert not any("user-agent=" in str(o) or "referrer=" in str(o)

@@ -1668,6 +1668,120 @@
   ],
   "refusal": ""
  },
+ "split_no_options": {
+  "args": [
+   "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f",
+   0.0,
+   {
+    "buffer_key": "web:https://www.youtube.com/watch?v=y",
+    "local_buffer": false,
+    "outside": false,
+    "own_buffer": true,
+    "web": true
+   }
+  ],
+  "buffer": false,
+  "current": null,
+  "ok": false,
+  "ops": [
+   [
+    "set",
+    "vid",
+    "auto"
+   ],
+   [
+    "set",
+    "aid",
+    "auto"
+   ],
+   [
+    "set",
+    "force-media-title",
+    "Split"
+   ],
+   [
+    "set",
+    "cache",
+    "yes"
+   ],
+   [
+    "set",
+    "cache-secs",
+    10.0
+   ],
+   [
+    "set",
+    "cache-on-disk",
+    "no"
+   ],
+   [
+    "set",
+    "demuxer-max-back-bytes",
+    "50MiB"
+   ],
+   [
+    "set",
+    "hwdec",
+    "no"
+   ],
+   [
+    "set",
+    "tls-verify",
+    true
+   ],
+   [
+    "set",
+    "tls-ca-file",
+    "@CA@"
+   ],
+   [
+    "command",
+    "change-list",
+    "sub-files",
+    "clr",
+    ""
+   ],
+   [
+    "set",
+    "volume",
+    70.0
+   ],
+   [
+    "set",
+    "mute",
+    true
+   ],
+   [
+    "pause",
+    false
+   ],
+   [
+    "set",
+    "start",
+    "none"
+   ],
+   [
+    "command",
+    "loadfile",
+    "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f",
+    "replace",
+    "-1",
+    "demuxer-lavf-o=,demuxer-lavf-analyzeduration=0,demuxer-lavf-probesize=5000000,cache-secs=3600000,network-timeout=60,audio-files-append=%62%https://rr1.example.invalid/videoplayback?itag=140&sig=a,b=c:d,user-agent=%48%Mozilla/5.0 (X11; Linux x86_64) Gecko/1, like it,referrer=https://www.youtube.com/"
+   ],
+   [
+    "command",
+    "loadfile",
+    "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f",
+    "replace",
+    "demuxer-lavf-o=,demuxer-lavf-analyzeduration=0,demuxer-lavf-probesize=5000000,cache-secs=3600000,network-timeout=60,audio-files-append=%62%https://rr1.example.invalid/videoplayback?itag=140&sig=a,b=c:d,user-agent=%48%Mozilla/5.0 (X11; Linux x86_64) Gecko/1, like it,referrer=https://www.youtube.com/"
+   ],
+   [
+    "command",
+    "stop"
+   ]
+  ],
+  "refusal": ""
+ },
  "split_refused": {
   "args": [
    "https://rr1.example.invalid/videoplayback?itag=22",
@@ -2310,6 +2424,124 @@
     "replace",
     "-1",
     "demuxer-lavf-o=,demuxer-lavf-analyzeduration=0,demuxer-lavf-probesize=5000000,cache-secs=3600000,network-timeout=60"
+   ],
+   [
+    "pause",
+    false
+   ]
+  ],
+  "refusal": ""
+ },
+ "web_no_options": {
+  "args": [
+   "https://rr1.example.invalid/videoplayback?itag=22",
+   0.0,
+   {
+    "buffer_key": "web:https://www.youtube.com/watch?v=z",
+    "local_buffer": false,
+    "outside": false,
+    "own_buffer": true,
+    "web": true
+   }
+  ],
+  "buffer": false,
+  "current": "https://rr1.example.invalid/videoplayback?itag=22",
+  "ok": true,
+  "ops": [
+   [
+    "set",
+    "vid",
+    "auto"
+   ],
+   [
+    "set",
+    "aid",
+    "auto"
+   ],
+   [
+    "set",
+    "force-media-title",
+    "Next"
+   ],
+   [
+    "set",
+    "cache",
+    "yes"
+   ],
+   [
+    "set",
+    "cache-secs",
+    10.0
+   ],
+   [
+    "set",
+    "cache-on-disk",
+    "no"
+   ],
+   [
+    "set",
+    "demuxer-max-back-bytes",
+    "50MiB"
+   ],
+   [
+    "set",
+    "hwdec",
+    "no"
+   ],
+   [
+    "set",
+    "tls-verify",
+    true
+   ],
+   [
+    "set",
+    "tls-ca-file",
+    "@CA@"
+   ],
+   [
+    "command",
+    "change-list",
+    "sub-files",
+    "clr",
+    ""
+   ],
+   [
+    "set",
+    "volume",
+    70.0
+   ],
+   [
+    "set",
+    "mute",
+    true
+   ],
+   [
+    "pause",
+    false
+   ],
+   [
+    "set",
+    "start",
+    "none"
+   ],
+   [
+    "command",
+    "loadfile",
+    "https://rr1.example.invalid/videoplayback?itag=22",
+    "replace",
+    "-1",
+    "demuxer-lavf-o=,demuxer-lavf-analyzeduration=0,demuxer-lavf-probesize=5000000,cache-secs=3600000,network-timeout=60"
+   ],
+   [
+    "command",
+    "loadfile",
+    "https://rr1.example.invalid/videoplayback?itag=22",
+    "replace",
+    "demuxer-lavf-o=,demuxer-lavf-analyzeduration=0,demuxer-lavf-probesize=5000000,cache-secs=3600000,network-timeout=60"
+   ],
+   [
+    "play",
+    "https://rr1.example.invalid/videoplayback?itag=22"
    ],
    [
     "pause",
