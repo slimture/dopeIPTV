@@ -406,6 +406,12 @@ while Nerd is on, and so are the link rows that lead to them.
   New playlist address renews it alone, New token the remote control's alone)
 - Who can reach it: `nerd_remote_lan`, `nerd_remote_port`, `nerd_remote_token`
 - Server for the home (server mode, `services/home_server.py`): `nerd_server`,
+  Start with the computer (`ui/nerd_autostart.py`: the system's own entry -
+  a systemd user unit, a LaunchAgent or the Run key, written by
+  `core/server_autostart.py` - not a setting; in the Flatpak what the
+  desktop's Background portal last said, `nerd_server_autostart`, this
+  computer's alone: never synced, never in a backup; the line under it says
+  when it starts),
   `nerd_server_tuners` (0: the account's limit), `nerd_server_port`,
   `nerd_server_sources` (the sources as chips; the categories in each are
   chosen on the server's page in a browser, which also changes the port, the

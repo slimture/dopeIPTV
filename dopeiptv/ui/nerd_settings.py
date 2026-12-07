@@ -1245,8 +1245,9 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
                  playlists: Callable[[], tuple[list[dict], str | None]] | None,
                  state: Callable[[], dict] | None,
                  opener: Callable[[], bool] | None = None) -> Callable[[], dict[str, str]]:
-    """Server mode (services/home_server.py): the switch, channels at once,
-    the port, the sources served, the addresses and how it stands. Returns
+    """Server mode (services/home_server.py): the switch, whether it starts
+    with the computer (ui/nerd_autostart.py), channels at once, the port,
+    the sources served, the addresses and how it stands. Returns
     what the card holds, as the settings it is stored as. Its page opens
     by *opener* with no secret in its address - the browser then asked
     about in the window (never the admin token on a command line)."""
@@ -1259,6 +1260,10 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     c.row(tr("nerd_server"), on, tr("nerd_server_hint"),
           search="server HDHomeRun Plex Jellyfin Emby Channels DVR tuner restream VLC Kodi "
                  "headless --server NAS Threadfin xTeVe")
+    # Start with the computer (ui/nerd_autostart.py): the system's own entry,
+    # not among the card's values - never synced, never from a backup.
+    from . import nerd_autostart
+    nerd_autostart.add(c, settings)
     tuners = Stepper(lo=0, hi=hs.MAX_TUNERS, value=n.num(hs.K_TUNERS, 0), width=190)
     tuners.spin.setSpecialValueText(tr("nerd_server_tuners_auto"))
     c.row(tr("srv_tuners"), tuners, tr("srv_tuners_hint"),
