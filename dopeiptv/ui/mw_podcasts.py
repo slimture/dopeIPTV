@@ -411,7 +411,9 @@ class _PodcastsMixin:
 
     def _podcast_play(self, it: dict, player=None, external: bool = False) -> bool:
         """An episode played - in the app's player from where it got to (the
-        phone remote's too, mw_phone_browse). False when it could not be."""
+        phone remote's too, mw_phone_browse). True only when it really
+        started: not for a play the path turned back (a question answered
+        no, a kids profile, offline mode)."""
         from ..core.names import collapse_repeats
         from ..providers import podcasts as pc
         url, key = str(it.get("url") or ""), str(it.get("_key") or "")
@@ -426,14 +428,16 @@ class _PodcastsMixin:
                                                         str(it.get("name") or "")) if x)) or url
         if external or player == "vlc":
             from ..media.players import launch_player
-            if self._kids_may_play("podcast", it):
-                launch_player(player or "mpv", url, title, self)
+            if not self._kids_may_play("podcast", it):
+                return False
+            launch_player(player or "mpv", url, title, self)
             return True
         pos = self._podcasts().position(key)
         if pos > 0:
             # From where it got to, without the question: the playback
             # path's own once-only start (mw_series_page._sp_take_start).
             self._sp_start_once = (key, pos)
+        before = getattr(self, "_last_playback", None)
         try:
             self._start_playback(url, title, it.get("stream_icon"), key, "podcast",
                                  record=False, item={**it})
@@ -441,6 +445,10 @@ class _PodcastsMixin:
             # Not started after all (a question answered no, a kids
             # profile): the place is not left for whatever plays next.
             self._sp_start_once = None
+        # Started: the path noted this very playback anew (_play_note).
+        now = getattr(self, "_last_playback", None)
+        if now is before or not isinstance(now, dict) or now.get("key") != key:
+            return False
         log.info("podcast: playing %s", for_log(title))
         return True
 

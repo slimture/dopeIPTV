@@ -51,6 +51,17 @@ def _with_podcasts(kids=False):
     w._podcast_country = _PodcastsMixin._podcast_country.__get__(w)
     w._kids_may_play = lambda kind, it: not w.kids
     w._podcast_play = _PodcastsMixin._podcast_play.__get__(w)
+    # The path as it notes a playback that really starts (main_window's
+    # _play_note); one turned back notes nothing.
+    w.declines = False
+    record = w._start_playback
+
+    def start(url, title, icon, key, kind, record_=True, item=None, **kw):
+        if w.declines:
+            return
+        record(url, title, icon, key, kind, item=item, **kw)
+        w._last_playback = {"url": url, "title": title, "key": key, "kind": kind}
+    w._start_playback = start
     w.bridge = Bridge(w._phone_do_now)
     return w, store
 
@@ -136,6 +147,11 @@ def test_an_episode_plays_through_the_windows_path_from_where_it_got_to(feeds):
     # Only what was listed plays.
     with pytest.raises(ValueError):
         w._phone_play_ref(w.bridge, {"ref": "p" + "0" * 15})
+    # A play the path turned back (a question answered no): not ok.
+    w.declines = True
+    assert w._phone_play_ref(w.bridge, {"ref": first["ref"]}) == {"ok": False}
+    w.declines = False
+    assert w._phone_play_ref(w.bridge, {"ref": first["ref"]}) == {"ok": True}
 
 
 def test_the_search_sends_the_words_alone_and_keeps_them_only_when_not_private(feeds, monkeypatch):
