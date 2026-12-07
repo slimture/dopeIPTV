@@ -110,6 +110,9 @@ def test_reset_all_clears_every_file_and_a_staged_restore(tmp_path, monkeypatch)
     pending.write_text("{}")
     monkeypatch.setattr(backup, "pending_path", lambda folder=None: str(pending))
     monkeypatch.setattr(mw_settings, "confirm", lambda *a, **k: True)
+    # Never the real system's start with the computer (ui/nerd_autostart.py).
+    from dopeiptv.ui import nerd_autostart
+    monkeypatch.setattr(nerd_autostart, "turn_off_for_reset", lambda *a, **k: "")
     monkeypatch.setattr(mw_settings.message_box, "information", lambda *a, **k: None)
 
     class Rec:

@@ -2092,6 +2092,12 @@ _STRINGS: dict[str, dict[str, str]] = {
     "srv_autostart_no_portal": {"en": "Your desktop has no way for a Flatpak to start when you log in. Add flatpak run io.github.slimture.dopeIPTV --server to its startup programs instead."},
     "srv_autostart_portal_failed": {"en": "Your desktop did not answer. Try again in a moment."},
     "srv_autostart_portal_reason": {"en": "To run dopeIPTV's server when you log in, so other devices can watch and recordings are made without opening the app."},
+    "srv_autostart_not_known": {"en": "Not offered for this copy: Windows would start {path}, which dopeIPTV would not recognize as its own afterwards, so it could never turn it off. Start dopeIPTV from its installed dopeiptv.exe, or a checkout with python.exe."},
+    "srv_autostart_other": {"en": "It starts another copy of dopeIPTV: {path}. Turn it off and on again to start this one instead."},
+    "srv_autostart_stale": {"en": "dopeIPTV's entry is there but starts nothing: it is turned off in the system, or {path} is gone. Turn it on to start this copy."},
+    "srv_autostart_reset_working": {"en": "Turning off Start with the computer…"},
+    "srv_autostart_reset_failed": {"en": "Start with the computer could not be turned off ({detail}), so the server may still start with the computer. Remove {path} yourself, or turn it off again in Settings > Nerd > Remote and automation."},
+    "srv_autostart_reset_portal_failed": {"en": "Your desktop did not stop starting dopeIPTV's server when you log in ({detail}). Turn it off in your desktop's settings for background apps."},
     "nerd_server_tuners_auto": {"en": "From the account"},
     "nerd_server_sources": {"en": "Sources served"},
     "nerd_server_sources_hint": {"en": "None chosen: the active source. The categories in each are chosen on the server's page in a browser. Hidden and locked categories are never served, adult ones only with Channels for adults on."},
@@ -2605,7 +2611,7 @@ _STRINGS: dict[str, dict[str, str]] = {
 
     # ── Settings: reset-to-defaults ───────────────────────────────────────
     "settings_reset_all": {"en": "Reset all settings…"},
-    "settings_reset_confirm_1": {"en": "This will erase every dopeIPTV preference on this computer: your playlists, favorites, history, theme, resume positions, PIN, Trakt/TMDB keys and the panel layout. The app's saved pictures, downloaded guides and log files go too. Your recordings are kept.\n\nContinue?"},
+    "settings_reset_confirm_1": {"en": "This will erase every dopeIPTV preference on this computer: your playlists, favorites, history, theme, resume positions, PIN, Trakt/TMDB keys and the panel layout. The app's saved pictures, downloaded guides and log files go too. Your recordings are kept. If the server starts with the computer, that is turned off too.\n\nContinue?"},
     "settings_reset_confirm_2": {"en": "Are you really sure? This can't be undone."},
     "settings_reset_done": {"en": "All settings have been reset. dopeIPTV will now close - start it again to set up your first playlist."},
 

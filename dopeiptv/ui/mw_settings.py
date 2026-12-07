@@ -636,6 +636,12 @@ class _SettingsMixin:
         if not confirm(parent_dialog, tr("settings_reset_all"),
                        tr("settings_reset_confirm_2"), default_yes=False, danger=True):
             return
+        # The server's start with the computer goes too - off the window's
+        # thread, and in the Flatpak asked of the desktop while the key that
+        # says what it last allowed is still there (ui/nerd_autostart.py);
+        # what did not go is said, and the reset goes on.
+        from . import nerd_autostart
+        autostart_left = nerd_autostart.turn_off_for_reset(parent_dialog, self.settings)
         # The recordings stay wherever they are, also inside a folder the
         # reset empties - read before the setting that names it goes.
         rec = getattr(self, "rec", None)
@@ -694,9 +700,12 @@ class _SettingsMixin:
         # that during a reset, or the freshly cleared config gets seeded
         # with those keys again.
         self._resetting = True
-        message_box.information(
-            parent_dialog, tr("settings_reset_all"),
-            tr("settings_reset_done"))
+        done = tr("settings_reset_done")
+        if autostart_left:
+            message_box.warning(parent_dialog, tr("settings_reset_all"),
+                                f"{done}\n\n{autostart_left}")
+        else:
+            message_box.information(parent_dialog, tr("settings_reset_all"), done)
         parent_dialog.reject()
         # Quit so the next launch reads a fresh (empty) config and shows the
         # login screen. Route through the main window's close (player/pool

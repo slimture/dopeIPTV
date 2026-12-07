@@ -1326,6 +1326,10 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
      and switchable in Task Manager's Startup apps; it starts at sign-in
      alone - a Windows server that must run before anyone signs in, or come
      back after a crash, is not covered.
+   - *Reset all turns it off* (decided after review, the safer side): the
+     entry removed off the window's thread, in the Flatpak the portal asked
+     with `autostart` false before the key goes; what did not go is said
+     in Reset all's last words, never stopping it.
 6. **Automation.** The event stream, `/metrics`.
    *Built:* `services/server_events.py` (`EventHub`: the ring of 256, the
    streams, `view`, `serve`; `JobWatch`, `DiskWatch`), core/restream.py's

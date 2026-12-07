@@ -22,6 +22,7 @@ thread even when Settings was closed meanwhile.
 """
 from __future__ import annotations
 
+import dataclasses
 import threading
 from typing import Any
 
@@ -70,10 +71,29 @@ def when_words(look: sa.Look) -> str:
     return tr("srv_autostart_boot" if look.when == sa.AT_BOOT else "srv_autostart_login")
 
 
+def shown(text: str) -> str:
+    """A path or the system's words as a label can show them: a name that
+    was not UTF-8 (a lone surrogate) with its bytes written out."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def why_words(why: str, path: str = "", detail: str = "") -> str:
     """Why it did not happen, in words; the system's own words after it."""
     key = WHY.get(why, "srv_autostart_failed")
-    return tr(key, path=path or "-", detail=(detail or why or "-")[:300])
+    if why == sa.NO_PROGRAM and path:
+        key = "srv_autostart_not_known"     # a program it would not know again
+    return tr(key, path=shown(path) or "-", detail=shown(detail or why or "-")[:300])
+
+
+def look_words(look: sa.Look) -> str:
+    """What the line says once the look is back and nothing stands in the
+    way: when it starts - or that our entry starts another copy, or
+    nothing."""
+    if look.on and look.other:
+        return tr("srv_autostart_other", path=shown(look.other))
+    if look.idle:
+        return tr("srv_autostart_stale", path=shown(look.other) or "-")
+    return when_words(look)
 
 
 class Row:
@@ -129,7 +149,7 @@ class Row:
             self.say(when_words(look))
         elif not look.why:
             self.put(look.on)
-            self.say(when_words(look))
+            self.say(look_words(look))
         else:
             # Something stands in the way: our entry, while it is there,
             # can still be turned off; turned on it could not be.
@@ -163,6 +183,8 @@ class Row:
         self.busy = False
         assert self.look is not None
         if done.ok:
+            # Ours now starts this copy, or is gone.
+            self.look = dataclasses.replace(self.look, on=on, other="", idle=False)
             # Off, with something in the way of on: it stays off.
             self.put(on, enabled=on or not self.look.why)
             self.say(when_words(self.look) if on else tr("srv_autostart_off_running"))
@@ -210,6 +232,57 @@ class Row:
 
 def _true(value: object) -> bool:
     return str(value).strip().lower() in ("true", "1")
+
+
+#: How long Reset all waits for the desktop's answer in the Flatpak.
+RESET_PORTAL_S = 60.0
+
+
+def reset_off(settings: Any) -> str:
+    """(off the window's thread: Reset all) Start with the computer turned
+    off before the settings go - our entry removed, or in the Flatpak the
+    desktop asked to start nothing (only when what it last said was yes) -
+    and "" when that is done or there was nothing to do; else the words to
+    say why it still starts. Never raises: a failure never stops the
+    reset."""
+    try:
+        if sa.in_flatpak():
+            if not _true(settings.value(sa.KEY, "")):
+                return ""
+            answer = bp.request(False, tr("srv_autostart_portal_reason"), wait_s=RESET_PORTAL_S)
+            if answer.outcome == bp.ALLOWED and not answer.on:
+                return ""
+            if answer.outcome == bp.QUIT:
+                return ""
+            log.warning("reset: the desktop still starts the server: %s %s",
+                        answer.outcome, answer.detail)
+            return tr("srv_autostart_reset_portal_failed",
+                      detail=shown(answer.detail or answer.outcome)[:300])
+        done = sa.disable()
+        if done.ok or done.why == sa.NOT_OURS:
+            # Another's entry of our name was never dopeIPTV's to turn off.
+            return ""
+        log.warning("reset: the server's start with the computer not removed: %s %s",
+                    done.why, done.detail)
+        return tr("srv_autostart_reset_failed", path=shown(done.path) or "-",
+                  detail=shown(done.detail or done.why)[:300])
+    except Exception as e:      # noqa: BLE001 - said, never the reset's end
+        log.warning("reset: the server's start with the computer: %s", e)
+        return tr("srv_autostart_reset_failed", path="-", detail=shown(str(e))[:300])
+
+
+def turn_off_for_reset(parent: Any, settings: Any) -> str:
+    """Reset all's step (ui/mw_settings._reset_all_settings): ``reset_off``
+    on a thread of its own while the window's thread goes on - a small
+    window says so only when it takes a moment, *parent* held meanwhile -;
+    its words, "" for none."""
+    from .backup_dialogs import run_working
+    return run_working(parent, tr("settings_reset_all"), tr("srv_autostart_reset_working"),
+                       lambda: reset_off(settings), show_after=RESET_SHOW_MS)
+
+
+#: How long Reset all's step runs before its small window shows (ms).
+RESET_SHOW_MS = 400
 
 
 def add(card: Any, settings: Any) -> Row:

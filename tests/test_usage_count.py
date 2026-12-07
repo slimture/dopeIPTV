@@ -202,6 +202,9 @@ def test_reset_all_keeps_the_copy_s_line_and_nothing_else(tmp_path, monkeypatch)
 
     monkeypatch.setattr(backup, "pending_path", lambda folder=None: str(tmp_path / "none"))
     monkeypatch.setattr(mw_settings, "confirm", lambda *a, **k: True)
+    # Never the real system's start with the computer (ui/nerd_autostart.py).
+    from dopeiptv.ui import nerd_autostart
+    monkeypatch.setattr(nerd_autostart, "turn_off_for_reset", lambda *a, **k: "")
     monkeypatch.setattr(mw_settings.message_box, "information", lambda *a, **k: None)
 
     class Window:
