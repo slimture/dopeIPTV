@@ -90,6 +90,10 @@ class AdminCards:
         self.ask_now = ask_now
         self.now: sa_types.ServerSettings | None = None
         self.busy = False
+        #: An ask on its way (one at a time), and the card as last filled -
+        #: an answer that comes once the person changed it is not put in.
+        self._asking = False
+        self._filled: dict[str, Any] | None = None
         self._devs: tuple = ()
         self._chip_ids: list[str] = []
         self._ChipGroups, self._Chip = ChipGroups, Chip
@@ -248,22 +252,33 @@ class AdminCards:
                     server_admin.stale_days(e)
         return run  # type: ignore[return-value]
 
+    def edited(self) -> bool:
+        """Whether the person changed the card since it was last filled."""
+        return self._filled is not None and self.wanted() != self._filled
+
     def ask(self) -> None:
-        """The server's settings asked again (the page shown, a save done)."""
+        """The server's settings asked again (the page shown, a save done):
+        one ask at a time, and its answer never put over what the person
+        changed meanwhile."""
         p = self.paired_now()
-        if p is None or not self._is_admin() or self.busy:
+        if p is None or not self._is_admin() or self.busy or self._asking:
             return
         sa = _admin()
+        self._asking = True
 
         def done(got: tuple) -> None:
+            self._asking = False
             if not self.alive() or self.paired_now() != p:
                 return
             if got[0] != "ok":
                 from .mw_home_server import error_words
                 self.says.setText(error_words(got[1]))
                 return
+            if self.now is not None and (self.busy or self.edited()):
+                return                  # under the person's edits: Save brings it anew
             self.fill(got[1])
-        run_async(self.win.pool, self._try(lambda: sa.get(p)), done, lambda _m: None)
+        run_async(self.win.pool, self._try(lambda: sa.get(p)), done,
+                  lambda _m: setattr(self, "_asking", False))
 
     def fill(self, now: sa_types.ServerSettings) -> None:
         """The card as the server's settings are now."""
@@ -288,6 +303,7 @@ class AdminCards:
         self.facts.setText(tr("hs_adm_facts", name=v("name", "") or "dopeIPTV",
                               port=v("api_port", 0), nets=nets))
         self.says.setText(self.warning_text(now))
+        self._filled = self.wanted()
         self.refresh()
 
     def _fill_sources(self, sources: Any) -> None:
@@ -357,6 +373,7 @@ class AdminCards:
         self.busy = True
         self.save_btn.setEnabled(False)
         self._say(tr("hs_adm_saving"))
+        snap = self.wanted()
 
         def done(got: tuple) -> None:
             self.busy = False
@@ -370,7 +387,12 @@ class AdminCards:
                 return
             log.info("home server: its settings changed from this computer - %s",
                      ", ".join(sorted(sent)))
-            self.fill(got[1])
+            if self.wanted() != snap:
+                # Changed again while it was saved: what is kept now is the
+                # next Save's starting point, the card as the person left it.
+                self.now, self._filled = got[1], snap
+            else:
+                self.fill(got[1])
             self._say(tr("hs_adm_saved"))
         run_async(self.win.pool, self._try(lambda: sa.save(p, sent)), done,
                   lambda _m: done(("err", "bad_answer")))

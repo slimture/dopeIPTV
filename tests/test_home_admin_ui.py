@@ -1,0 +1,164 @@
+"""Running the home server from the app, in the window (ui/mw_home_admin.py)
+against the real API: a computer paired as admin sees the server's devices
+with Revoke… - never on its own -, the server's settings, Save sending only
+what changed and asking first before the tuner opens to more devices or
+channels for adults go out (nothing sent on No), and Send the sync code…
+asked first, the code read from this computer's settings and never in what
+the app prints."""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+from dopeiptv.core import sync
+from dopeiptv.services import server_settings as st
+from tests.test_server_api import served  # noqa: F401 - the fixture
+from tests.test_server_settings import admin, joining  # noqa: F401 - the fixture
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CODE = sync.format_code(bytes(range(32)))
+
+_CHILD = r"""
+import os, sys, tempfile, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication, QComboBox, QDialog, QLabel, QPushButton
+
+port, code, sync_code = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+_tmp = tempfile.mkdtemp()
+QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, _tmp)
+from dopeiptv.core._lazy_requests import requests as rq
+def offline(*_a, **_k):
+    raise OSError("offline in the test")
+rq.get = offline
+from dopeiptv.core import server_link as sl
+from dopeiptv.core import sync
+from dopeiptv.i18n import tr
+from dopeiptv.providers.client import DemoClient
+from dopeiptv.ui import message_box
+from dopeiptv.ui import main_window as mw_mod
+from dopeiptv.ui.main_window import MainWindow
+from dopeiptv.ui.settings_ui import SettingsShell, Stepper, ToggleSwitch
+
+app = QApplication.instance() or QApplication([])
+settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
+settings.setValue("home_enabled", "false")
+mw_mod.launch_player = lambda *a, **k: None
+p = sl.pair(f"127.0.0.1:{port}", code, "Desk", "desktop", rounds=1000)
+sl.save(settings, p)
+w = MainWindow(DemoClient(), settings)
+w.cover.resolver = None
+w.resize(1300, 860)
+w.show()
+
+def settle(cond, secs=20, what=""):
+    end = time.time() + secs
+    while not cond() and time.time() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    app.processEvents()
+    if not cond():
+        words = [l.text() for l in QApplication.allWidgets()
+                 if isinstance(l, QLabel) and l.isVisible() and l.text()]
+        raise AssertionError("timed out: " + what + " | asked=" + repr(asked) + " | " + " / ".join(w for w in words if len(w) < 90))
+
+asked, answers = [], []
+def confirm(_parent, title, *_a, **_k):
+    asked.append(title)
+    return answers.pop(0) if answers else True
+message_box.confirm = confirm
+told = []
+message_box.information = lambda _p, title, text, *a, **k: told.append(text)
+
+def server_value(key):
+    got = sl.request(p, "GET", "/api/v1/settings")
+    return next(r["value"] for r in got["settings"] if r["key"] == key)
+
+def device_ids():
+    return {d["id"] for d in sl.request(p, "GET", "/api/v1/devices")["items"]}
+
+def admin_page(dlg):
+    dlg.show()
+    shell = dlg.findChild(SettingsShell)
+    page = next(x for x in shell.pages if x.key == "home_server")
+    shell.show_page("home_server")
+    settle(lambda: page.isVisible(), what="the page")
+
+    def buttons(words):
+        return [b for b in page.findChildren(QPushButton)
+                if b.text() == words and b.isVisibleTo(page)]
+
+    # -- the devices: Revoke… on the other device, never on this computer's own
+    settle(lambda: len(buttons(tr("hs_adm_revoke"))) == 1, what="the devices")
+    others = device_ids() - {p.device}
+    assert len(others) == 1
+    # -- the settings, filled as the server says
+    settle(lambda: buttons(tr("common_save")), what="the settings card")
+    save = buttons(tr("common_save"))[0]
+    stepper = {s.accessibleName(): s for s in page.findChildren(Stepper)}
+    switch = {s.accessibleName(): s for s in page.findChildren(ToggleSwitch)}
+    door = next(c for c in page.findChildren(QComboBox) if c.findData("home") >= 0)
+    assert door.currentData() == "off"
+    saved = tr("hs_adm_saved")
+
+    def said_saved():
+        return any(l.text() == saved and l.isVisible() for l in page.findChildren(QLabel))
+    stepper[tr("srv_tuners")].setValue(3)
+    save.click()
+    assert not save.isEnabled(), "one save at a time"
+    settle(save.isEnabled, what="tuners saved")
+    assert said_saved() and server_value("tuners") == 3
+    assert asked == [], "nothing wider: nothing asked"
+    # -- a wider door asked first; channels for adults refused: nothing sent
+    door.setCurrentIndex(door.findData("home"))
+    save.click()
+    assert not save.isEnabled()
+    settle(save.isEnabled, what="the door saved")
+    assert said_saved() and server_value("open") == "home"
+    assert asked == [tr("hs_adm_open_q_title")], asked
+    switch[tr("srv_adult")].setChecked(True)
+    answers.append(False)
+    save.click()
+    app.processEvents()
+    assert asked[-1] == tr("hs_adm_adult_q_title")
+    assert server_value("adult") is False, "No sends nothing"
+    # -- Revoke… asked first, a danger
+    buttons(tr("hs_adm_revoke"))[0].click()
+    assert asked[-1] == tr("hs_adm_revoke_q_title")
+    settle(lambda: device_ids() == {p.device}, what="revoked")
+    # -- Send the sync code…: none here yet, then asked and sent
+    settle(lambda: buttons(tr("hs_adm_sync_send")), what="the sync row")
+    n_asked = len(asked)
+    buttons(tr("hs_adm_sync_send"))[0].click()
+    assert told == [tr("hs_adm_sync_none")] and len(asked) == n_asked
+    settings.setValue(sync.K_CODE, sync_code)
+    buttons(tr("hs_adm_sync_send"))[0].click()
+    assert asked[-1] == tr("hs_adm_sync_q_title")
+    done = tr("hs_adm_sync_done", n=0).split(":")[0]
+    settle(lambda: any(l.text().startswith(done) for l in page.findChildren(QLabel)),
+           secs=30, what="joined")
+    dlg.hide()
+    return 0
+
+QDialog.exec = admin_page
+w.open_settings(at_page="home_server")
+print("HOME_ADMIN_UI_OK", flush=True)
+os._exit(0)
+"""
+
+
+def test_the_admin_s_cards_revoke_save_ask_first_and_send_the_sync_code(joining, monkeypatch):  # noqa: F811
+    _home, api, settings, _c, rounds = joining
+    monkeypatch.setattr(st, "join_refusal", lambda _api: "")
+    offer = api.new_pairing(("admin",), False, by="a test")
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    out = subprocess.run([sys.executable, "-c", _CHILD, str(api.port), offer.code, CODE],
+                         cwd=_REPO_ROOT, env=env, capture_output=True, text=True, timeout=240)
+    assert "HOME_ADMIN_UI_OK" in out.stdout, out.stdout[-2000:] + out.stderr[-4000:]
+    printed = out.stdout + out.stderr
+    assert offer.code not in printed
+    for spelling in (CODE, CODE.lower(), CODE.replace("-", "")):
+        assert spelling not in printed, "the sync code is never printed"
+    assert [r["raw"] for r in rounds] == [bytes(range(32))]
+    assert settings.values.get("nerd_server_tuners") == "3"
