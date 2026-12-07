@@ -337,6 +337,73 @@ def test_a_key_settings_refused_is_still_the_page_s_to_write(app, settings):
     assert settings.value(hs.K_TUNERS) == "4"
 
 
+def _hosts_field(pages, text):
+    from PyQt6.QtWidgets import QLineEdit
+    return next(e for e in pages["serve"].findChildren(QLineEdit) if e.text() == text)
+
+
+def test_a_door_edited_here_is_written_whole_over_a_change_behind_it(app, settings):
+    """The door is one: a paired admin changes one part while the person,
+    not yet written, changes the other - the commit writes both as the card
+    shows them, so the tuner is never open to what the card does not show."""
+    # The person edits the devices; an admin opens it to every device.
+    settings.setValue(hs.K_OPEN, hs.OPEN_DEVICES)
+    settings.setValue(hs.K_OPEN_HOSTS, "192.168.1.7")
+    commit, pages = _pages(settings)
+    put = _like_settings(settings)
+    box = _open_box(pages)
+    _hosts_field(pages, "192.168.1.7").setText("192.168.1.7, 192.168.1.8")
+    settings.setValue(hs.K_OPEN, hs.OPEN_HOME)
+    settings.setValue(hs.K_OPEN_TOLD, "")
+    settings.setValue(hs.K_OPEN_BY, "Tablet")
+    commit.follow({hs.K_OPEN, hs.K_OPEN_TOLD, hs.K_OPEN_BY})
+    commit(put)
+    commit(put)
+    assert box.currentData() == settings.value(hs.K_OPEN) == hs.OPEN_DEVICES
+    assert settings.value(hs.K_OPEN_HOSTS) == "192.168.1.7, 192.168.1.8"
+    assert not settings.value(hs.K_OPEN_BY), "the person's door: no device to name"
+
+
+def test_a_door_mode_chosen_here_takes_the_devices_the_card_shows(app, settings):
+    settings.setValue(hs.K_OPEN, hs.OPEN_OFF)
+    settings.setValue(hs.K_OPEN_HOSTS, "192.168.1.7")
+    commit, pages = _pages(settings)
+    put = _like_settings(settings)
+    box = _open_box(pages)
+    field = _hosts_field(pages, "192.168.1.7")
+    box.setCurrentIndex(box.findData(hs.OPEN_DEVICES))
+    settings.setValue(hs.K_OPEN_HOSTS, "10.0.0.99")      # an admin, meanwhile
+    commit.follow({hs.K_OPEN_HOSTS})
+    commit(put)
+    commit(put)
+    assert settings.value(hs.K_OPEN) == hs.OPEN_DEVICES
+    assert settings.value(hs.K_OPEN_HOSTS) == field.text() == "192.168.1.7"
+
+
+def test_a_change_behind_a_door_edit_taken_back_is_followed_after_the_commit(app, settings):
+    """The person starts to change the door and takes it back; a change
+    behind it meanwhile was left for them - once the commit has written
+    nothing of the door, the card follows it."""
+    settings.setValue(hs.K_OPEN, hs.OPEN_OFF)
+    settings.setValue(hs.K_OPEN_HOSTS, "192.168.1.7")
+    commit, pages = _pages(settings)
+    put = _like_settings(settings)
+    box = _open_box(pages)
+    field = _hosts_field(pages, "192.168.1.7")
+    box.setCurrentIndex(box.findData(hs.OPEN_DEVICES))
+    settings.setValue(hs.K_OPEN, hs.OPEN_HOME)            # an admin, meanwhile
+    settings.setValue(hs.K_OPEN_HOSTS, "10.0.0.99")
+    commit.follow({hs.K_OPEN, hs.K_OPEN_HOSTS})
+    assert field.text() == "192.168.1.7", "left for the person's edit"
+    box.setCurrentIndex(box.findData(hs.OPEN_OFF))        # taken back
+    commit(put)
+    assert box.currentData() == hs.OPEN_HOME and field.text() == "10.0.0.99"
+    assert settings.value(hs.K_OPEN) == hs.OPEN_HOME
+    commit(put)
+    assert settings.value(hs.K_OPEN) == hs.OPEN_HOME, "followed: nothing written back"
+    assert settings.value(hs.K_OPEN_HOSTS) == "10.0.0.99"
+
+
 _WINDOW = r"""
 import os, sys, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -414,3 +481,103 @@ def test_an_open_settings_window_follows_the_server_and_writes_nothing_back():
     assert "PORT 40900" in line and "TUNERS 3" in line, line
     assert "PAD 7" in line, "the Recording page's padding left as the admin set it: " + line
     assert "SHOWN off True" in line, "the card follows what changed behind it: " + line
+
+
+_HEAD = r"""
+import os, sys, tempfile, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication, QComboBox, QDialog
+_tmp = tempfile.mkdtemp()
+QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, _tmp)
+from dopeiptv.core._lazy_requests import requests as rq
+def offline(*_a, **_k):
+    raise OSError("offline in the test")
+rq.get = offline
+from dopeiptv.i18n import tr
+from dopeiptv.providers.client import DemoClient
+from dopeiptv.services import home_server as hs
+from dopeiptv.ui import main_window as mw_mod
+from dopeiptv.ui.main_window import MainWindow
+from dopeiptv.ui.notices import hub_of
+from dopeiptv.ui.settings_ui import SettingsShell, ToggleSwitch
+
+app = QApplication.instance() or QApplication([])
+s = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
+for k, v in (("home_enabled", "false"), ("nerd_enabled", "true"), (hs.K_PORT, "@PORT@")) + @EXTRA@:
+    s.setValue(k, v)
+mw_mod.launch_player = lambda *a, **k: None
+w = MainWindow(DemoClient(), s)
+w.cover.resolver = None
+w.show()
+seen = {}
+
+def spin(t):
+    end = time.time() + t
+    while time.time() < end:
+        app.processEvents()
+        time.sleep(0.02)
+
+def box_of(dlg):
+    return next(c for c in dlg.findChildren(QComboBox) if c.findData(hs.OPEN_HOME) >= 0)
+
+def card_up():
+    return any(m.key == w._OPEN_CARD for m in hub_of(w).messages())
+"""
+
+_FIRST_ON = r"""
+def visit(dlg):
+    dlg.findChild(SettingsShell).show_page("nerd_serve")
+    app.processEvents()
+    box = box_of(dlg)
+    seen["built"] = box.currentData()
+    if MODE == "first":
+        # Server mode turned on for the first time, the door left as shown.
+        sw = next(t for t in dlg.findChildren(ToggleSwitch)
+                  if t.accessibleName() == tr("nerd_server"))
+        sw.setChecked(True)
+        spin(2.5)
+    else:
+        # A file from before 1.6.9 whose switch came on behind the card: the
+        # server stores the open door as it starts, and the card shows it.
+        s.setValue(hs.K_ON, "true")
+        w._server_apply()
+        spin(0.5)
+    seen["after"] = box.currentData()
+    seen["cfg"] = getattr(getattr(w._home, "config", None), "open", None)
+    dlg.hide()
+    return 0
+
+QDialog.exec = visit
+w.open_settings(at_page="nerd_serve")
+spin(0.3)
+s.sync()
+print("RESULT", seen.get("built"), seen.get("after"), s.value(hs.K_OPEN), seen.get("cfg"),
+      card_up(), flush=True)
+os._exit(0)
+"""
+
+
+def _run_window(port: int, extra: str, tail: str) -> str:
+    """The window over a settings file of its own with *extra* set, then
+    *tail*; its RESULT line."""
+    import os
+    import subprocess
+    import sys
+    script = _HEAD.replace("@PORT@", str(port)).replace("@EXTRA@", extra) + tail
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    out = subprocess.run([sys.executable, "-c", script], cwd=root, env=env,
+                         capture_output=True, text=True, timeout=240)
+    line = next((ln for ln in out.stdout.splitlines() if ln.startswith("RESULT ")), "")
+    assert line, out.stdout[-2000:] + out.stderr[-4000:]
+    return line
+
+
+def test_server_mode_turned_on_in_the_window_keeps_the_tuner_closed():
+    """Server mode never on before, turned on on Nerd's card with the door
+    as it shows - nobody: the server starts with the door closed, the card
+    says so, and no card says the tuner is open as before 1.6.9."""
+    line = _run_window(40513, "()", 'MODE = "first"\n' + _FIRST_ON)
+    built, after, stored, cfg, up = line.split()[1:]
+    assert (built, after, stored, cfg, up) == ("off", "off", "off", "off", "False"), line
