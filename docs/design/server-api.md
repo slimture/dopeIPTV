@@ -1,12 +1,10 @@
 # dopeIPTV's server as the household's hub - design and API
 
 **Status: approved by the maintainer on 6 December 2026, with the
-decisions in section 18; built in the steps of section 17. Steps 1, 6
-and 7 are built (section 17 says where each went its own way); nothing
-else marked *Proposed* is built yet.** This document is dedicated to the public domain
-decisions in section 18; built in the steps of section 17. Steps 1, 2 and
-3 are built (section 17 says where each went its own way); nothing else
-marked *Proposed* is built yet.** This document is dedicated to the public domain
+decisions in section 18; built in the steps of section 17. Steps 1, 2, 3,
+6 and 7 are built, and of step 8 DNS-SD (section 17 says where each
+went its own way); nothing else marked *Proposed* is built
+yet.** This document is dedicated to the public domain
 (CC0 1.0): anyone may implement the API from it; dopeIPTV's code stays
 GPL. Sections marked *Today* describe dopeIPTV 1.7.3 and
 the Docker image of server mode (`docs/DOCKER.md`, in the commit that adds
@@ -482,9 +480,35 @@ comes after the code.
 - **DNS-SD:** `_dopeiptv._tcp.local` with `id` and `api` in its TXT record.
   The Apple apps need it: iOS lets an app browse Bonjour with the local
   network permission, while sending a broadcast needs an entitlement Apple
-  grants on request. The server would answer mDNS questions for its own
+  grants on request. The server answers mDNS questions for its own
   service only (a small responder beside `providers/mdns.py`'s reader;
-  open question 12).
+  decision 12). *Built* (`services/server_mdns.py`): while the API runs,
+  for server id `3f9c0b5e…` and the API on 3676,
+
+  ```
+  _dopeiptv._tcp.local.                   PTR   dopeIPTV 3f9c0b5e._dopeiptv._tcp.local.
+  dopeIPTV 3f9c0b5e._dopeiptv._tcp.local. SRV   0 0 3676 dopeiptv-3f9c0b5e.local.
+  dopeIPTV 3f9c0b5e._dopeiptv._tcp.local. TXT   "id=3f9c0b5e…" "api=3676"
+  dopeiptv-3f9c0b5e.local.                A     the server's home IPv4 addresses
+  dopeiptv-3f9c0b5e.local.                AAAA  its unique local and link-local IPv6 ones
+  ```
+
+  The instance and the host are named from the server id's first eight
+  digits, never the computer's name - a device without a token learns
+  "dopeIPTV" and the id, as from the UDP answer and `info` - and the TXT
+  record holds `id` and `api` alone. Only these questions are answered
+  (PTR or ANY for the service, SRV and TXT for the instance, A and AAAA
+  for the host; no service enumeration), only from a private, link-local
+  or unique local address, paced per asker and in all, a record set
+  multicast on an interface at most once a second; a QU question is
+  answered to its asker, a resolver asking from a port other than 5353
+  ("legacy", RFC 6762 6.7) with its id, its question and TTLs of ten
+  seconds. A packet is read no further than its questions. UDP 5353 is
+  shared with the computer's own responder (avahi, Bonjour); the server
+  announces itself twice as it starts and says goodbye (TTL 0) as it
+  stops; off with `--no-discovery` and with the API, and with the API on
+  loopback alone. No probing for its names: a name made from 32 random
+  bits of the server id is taken to be its own.
 - **A typed address** always works - over a VPN, where neither of the above
   goes.
 - **Asked, never by itself:** a client searches when the person presses
@@ -1221,6 +1245,16 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    kids login's when its lineup cannot be read, too); each request reads
    the lineup once and numbers that very list.
 8. **More ways to pair.** QR, pairing by request, DNS-SD.
+   *Built:* DNS-SD (`services/server_mdns.py`, 7.6). Where it went its own
+   way, each the safer choice, for the maintainer to confirm: no probing
+   for its names before it announces them, and no answer to a conflict;
+   no known-answer suppression (the questions' answers are never read) -
+   a record set is multicast on an interface at most once a second
+   instead; no service enumeration (`_services._dns-sd._udp`); a link-local
+   IPv6 address told only to an asker on that interface, and no address
+   but a home one (RFC 1918, link-local, unique local) - never a public
+   IPv6 address, which the API's gate would refuse an asker from anyway;
+   in Docker it needs `--network host`, as the HDHomeRun discovery does.
 9. **Later clients and more:** the native phone remote, the Apple apps, an
    Android TV app, the web player, films and recordings in the Xtream
    output, the household's resume points on the server.
@@ -1257,7 +1291,8 @@ The maintainer's answers to the questions this proposal left open:
     (docs/DOCKER.md); later also "Send my sources to the server" from a
     paired app, over the pinned connection.
 12. **mDNS:** a small responder of the app's own, in a later step, so the
-    Apple apps can find the server.
+    Apple apps can find the server. *Built:* `services/server_mdns.py`
+    (7.6), no new dependency.
 13. **Reverse proxies:** every request that says it was forwarded is
     refused, for now.
 14. **The desktop's default:** once a server is paired, a served source's

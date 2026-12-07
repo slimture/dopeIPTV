@@ -258,6 +258,66 @@ def test_fuzz_the_search_on_the_home_network():
             seeds=[json.dumps(FOUND).encode(), server_find.QUESTION, b"", b"x" * 600])
 
 
+def _mdns_seeds() -> list[bytes]:
+    import struct
+
+    from dopeiptv.providers import mdns
+    ptr = mdns.query([(mdns.labels("_dopeiptv._tcp.local"), mdns.T_PTR)], 7)
+    head = struct.pack("!HHHHHH", 0, 0, 3, 0, 0, 0)
+    first = mdns.encode_name(mdns.labels("_dopeiptv._tcp.local")) + b"\x00\x0c\x80\x01"
+    second = b"\x11dopeIPTV 3f9c0b5e\xc0\x0c\x00\xff\x00\x01"
+    third = b"\x11dopeiptv-3f9c0b5e\x05local\x00\x00\x1c\x00\x01"
+    return [ptr, head + first + second + third, b"", b"\x00" * 12, b"\xc0" * 600]
+
+
+def test_fuzz_an_mdns_question():
+    """What the server's mDNS answer reads (services/server_mdns.py): any
+    packet any device at home multicasts - "not a question" or questions
+    within their bounds, an answer of a bounded size, never an exception,
+    a hang or a loop through a name's pointers."""
+    from ipaddress import ip_interface
+
+    from dopeiptv.core.home_net import OwnAddress
+    from dopeiptv.services import server_mdns as sm
+
+    class Sock:
+        def __init__(self) -> None:
+            self.sent: list[bytes] = []
+
+        def sendto(self, data: bytes, _dest: object) -> None:
+            self.sent.append(bytes(data))
+
+        def setsockopt(self, *_a: object) -> None:
+            pass
+
+    own = [OwnAddress("eth0", ip_interface("192.168.1.20/24")),
+           OwnAddress("eth0", ip_interface("fd00::20/64"))]
+    clock = [0.0]
+
+    def target(data: bytes) -> object:
+        q = sm.read_query(data)
+        if q is not None:
+            assert 0 < len(q.questions) <= sm.QUESTIONS_MAX
+            for one in q.questions:
+                assert sum(len(p) + 1 for p in one.name) + 1 <= sm.NAME_MAX
+                assert all(len(p) <= 63 for p in one.name)
+        clock[0] += 2.0
+        r = sm.Responder(lambda: ("3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", 3676),
+                         addresses=lambda: list(own), clock=lambda: clock[0])
+        r._read_own(force=True)
+        sock = Sock()
+        for addr in (("192.168.1.31", 5353), ("192.168.1.31", 40000)):
+            r.one(sock, data, addr)
+        for pkt in sock.sent:
+            assert len(pkt) <= 1500
+        return q
+
+    def make(rng: random.Random) -> bytes:
+        return fz.mutate_bytes(rng, rng.choice(_mdns_seeds()),
+                               tokens=[b"\xc0\x0c", b"\xc0\x00", b"\x3f", b"\x00\xff", b"\x80"])
+    fz.fuzz("server-mdns", target, make, seeds=_mdns_seeds())
+
+
 JOB = {"source": "p1", "stream": "1", "title": "News", "start": 1767297600,
        "stop": 1767301200, "programme": {"start": 1767297600, "stop": 1767301200}}
 

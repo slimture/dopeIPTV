@@ -774,6 +774,20 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
 - **The server's name** a device without a token learns is the one the
   HDHomeRun discover.json gives every device already, "dopeIPTV"
   (`server_api.server_name`) - never the computer's own name.
+- **Found by name, in the clear.** While the API runs the server answers
+  mDNS questions for `_dopeiptv._tcp.local` (`services/server_mdns.py`):
+  "dopeIPTV" and the first eight digits of its id, its API's port, its
+  home addresses - the id and the port also in its TXT record, nothing
+  more; never the computer's name. Anyone on the link hears it, as they
+  hear the HDHomeRun discovery, and anyone on the link can answer for the
+  same names: nothing in it is trusted - pairing proves the server (the
+  code, or the QR's pin). It answers only questions for its own names,
+  only from a private, link-local or unique local address, paced per
+  asker and in all, and reads a packet no further than its questions
+  (bounded names, pointers only backwards). A QU or a legacy question is
+  answered to the address that asked, a few hundred bytes for a question
+  of a few dozen - a spoofed asker at home gets at most the pace's worth.
+  `--no-discovery` turns it off.
 - **The Xtream login and the metrics token cross the home network in the
   clear.** The Xtream output and `/metrics` on port 3675 are plain http,
   as the tuner: players such as TiviMate take no self-made certificate, and

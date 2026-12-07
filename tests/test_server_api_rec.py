@@ -498,8 +498,11 @@ def test_no_discovery_keeps_the_search_s_port_closed(served, tmp_path, monkeypat
     """start_api's *discovery*: --no-discovery (headless.py) passes False;
     None follows server mode's own discovery - its HDHomeRun answer's port."""
     home, api, _host, settings = served
-    asked = []
+    asked, named = [], []
     monkeypatch.setattr(sa, "start_finder", lambda a, port=None: asked.append(a) or None)
+    # Its mDNS answer (services/server_mdns.py) the same way: closed with
+    # --no-discovery as the UDP search is.
+    monkeypatch.setattr(sa, "start_announcer", lambda a, port=None: named.append(a) or None)
     for discovery, port, want in ((False, 65001, 0), (None, 0, 0), (None, 65001, 1),
                                   (True, 0, 1)):
         home.discovery_port = port
@@ -507,8 +510,9 @@ def test_no_discovery_keeps_the_search_s_port_closed(served, tmp_path, monkeypat
                            discovery=discovery)
         assert got is not None
         got.stop()
-        assert len(asked) == want, (discovery, port)
+        assert len(asked) == want and len(named) == want, (discovery, port)
         asked.clear()
+        named.clear()
     import inspect
 
     from dopeiptv import headless

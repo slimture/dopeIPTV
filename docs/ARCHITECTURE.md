@@ -406,6 +406,9 @@ dopeiptv/
                        what an export wrote and the source's lists show, one
                        connection each
     guide_keeper.py    Server mode's guides kept fresh, one source at a time
+    server_mdns.py     The home server found by name: DNS-SD over mDNS for
+                       _dopeiptv._tcp alone while its API runs (no new
+                       dependency; UDP 5353 shared with avahi, Bonjour)
     server_recorder.py --server records what is scheduled while no window runs:
                        counted with the restream, a watched channel from its
                        buffer, series rules from the guide on disk

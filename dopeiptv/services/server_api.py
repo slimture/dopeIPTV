@@ -341,6 +341,9 @@ class ApiServer:
         #: Its answer to a search on the home network (core/server_find.py);
         #: None while there is none.
         self.finder: Any = None
+        #: Its name on the home network by mDNS (services/server_mdns.py);
+        #: None while there is none.
+        self.announcer: Any = None
 
     # -- on and off ------------------------------------------------------------------------
     @property
@@ -368,6 +371,9 @@ class ApiServer:
         finder, self.finder = self.finder, None
         if finder is not None:
             finder.stop()
+        announcer, self.announcer = self.announcer, None
+        if announcer is not None:
+            announcer.stop()            # its goodbye: every record with a TTL of 0
         self.pairing.end()
         self.events.close()
         restream = getattr(self.home, "restream", None)
@@ -1194,7 +1200,8 @@ def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = Non
     under *lock*), bound where *home* binds. None - said in the log, the
     tuner and the rest going on - when it cannot: no cryptography package,
     its folder or key not to be had, its port taken. *discovery*: whether
-    it answers a search of the home network (core/server_find.py) -
+    it answers a search of the home network (core/server_find.py) and
+    mDNS questions for its service (services/server_mdns.py) -
     ``--no-discovery`` says not; None follows server mode's own discovery
     (its HDHomeRun answer: none when its port is 0)."""
     lock = lock if lock is not None else threading.RLock()
@@ -1209,6 +1216,7 @@ def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = Non
         if discovery is None:
             discovery = bool(getattr(home, "discovery_port", 0))
         api.finder = start_finder(api) if discovery else None
+        api.announcer = start_announcer(api) if discovery else None
         return api
     except server_identity.Unavailable as e:
         log.warning("server: its API is off - %s; the tuner and the page go on", e)
@@ -1233,3 +1241,17 @@ def start_finder(api: ApiServer, port: int | None = None) -> Any:
         port=server_find.PORT if port is None else port,
         host="" if api.bind in ("0.0.0.0", "::") else api.bind)
     return finder if finder.start() else None
+
+
+def start_announcer(api: ApiServer, port: int | None = None) -> Any:
+    """Its name on the home network by mDNS (services/server_mdns.py,
+    section 7.6 and decision 12): ``_dopeiptv._tcp`` answered while the API
+    runs - none for an API on loopback alone (a standby server's), and none
+    when UDP 5353 cannot be shared (said in the log)."""
+    from . import server_mdns
+    if home_gate.this_computer(api.bind):
+        return None
+    announcer = server_mdns.Responder(
+        lambda: (api.sid, api.port) if api.running else None, bind=api.bind,
+        port=server_mdns.PORT if port is None else port)
+    return announcer if announcer.start() else None
