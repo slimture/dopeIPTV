@@ -26,8 +26,8 @@ from .theme import P, corner_radius, on_accent
 from .widgets import plain_text
 from .category_flags import category_flag, flag_icon
 from .media_cards import (
-    BADGE_STAR, Pictures, badge_disc, fav_mark_width, flat, paint_fav_mark, shared_pictures,
-    then_text,
+    BADGE_STAR, Pictures, badge_disc, bar_room, fav_mark_width, flat, paint_fav_mark,
+    shared_pictures, then_text,
 )
 from .tv_place import (
     DENSITIES as TV_DENSITIES, TvRow, guide_now, guide_now_next, heading_of, name_need, paint_tv_row,
@@ -690,11 +690,14 @@ class ChannelListView(QListView):
             self._justifying = False
 
     def _do_justify(self, cell) -> None:
-        # Total width available to the grid = current viewport + any margins
-        # we set on a previous pass. This gives us a stable frame of reference
-        # even if Qt hasn't fully rebuilt the layout between our margin edits.
+        # Total width available to the grid = the viewport it could have,
+        # whether its scroll bar shows or not, + any margins we set on a
+        # previous pass: a stable frame of reference even if Qt hasn't fully
+        # rebuilt the layout between our margin edits. The viewport's own
+        # width loses the bar's room while it shows, and columns worked out
+        # from it flipped the bar on and off (#75).
         m = self.viewportMargins()
-        raw_vw = self.viewport().width() + m.left() + m.right()
+        raw_vw = self.maximumViewportSize().width() + m.left() + m.right()
         if raw_vw <= cell.width():
             return
         # Find the largest N of columns that will ACTUALLY render N (not one
@@ -710,9 +713,21 @@ class ChannelListView(QListView):
         cell_w = cell.width()
         slot_w = raw_vw
         cols = 1
+        # Qt's own rule over the guess above: its bound is the viewport the
+        # margin leaves less the bar's room (media_cards.bar_room - more
+        # than guessed on macOS, where the frame counts), and a row wraps
+        # once a cell would reach the bound's last pixel. A slot too wide
+        # for it: Qt gave a column less than worked out.
+        bar = bar_room(self)
+
+        def fits(n: int, slot: int) -> bool:
+            return n * slot <= raw_vw - ((raw_vw - n * slot) // 2 + 7) - bar - 1
+
         for candidate in range(raw_vw // cell_w, 1, -1):
             qt_reserve = 2 * candidate + 12
             max_slot = (raw_vw - 14 - 2 * qt_reserve) // candidate
+            while max_slot >= cell_w and not fits(candidate, max_slot):
+                max_slot -= 1
             if max_slot >= cell_w:
                 cols = candidate
                 slot_w = max_slot

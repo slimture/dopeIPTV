@@ -50,8 +50,8 @@ from PyQt6.QtGui import (
     QPainterPath, QPen, QPixmap,
 )
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLayout, QLineEdit, QListView,
-    QMenu, QPushButton, QScrollArea, QSizePolicy, QStyle, QStyledItemDelegate,
+    QAbstractItemView, QAbstractScrollArea, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLayout, QLineEdit, QListView,
+    QMenu, QPushButton, QScrollArea, QSizePolicy, QStyle, QStyledItemDelegate, QStyleOption,
     QToolButton, QToolTip, QVBoxLayout, QWidget,
 )
 
@@ -859,6 +859,47 @@ def grid_metrics(avail: int, layout: str = "poster", title_h: int = 17, line_h: 
     return GridMetrics(cols, slot_w, card_w, cell_h, gap, pic_h)
 
 
+def bar_room(view: QAbstractScrollArea) -> int:
+    """The room a wrapping left-to-right list view keeps for its vertical
+    scroll bar when it lays its items out, the bar shown or not - as Qt
+    works it out (QListViewPrivate::prepareItemsLayout): the bar's extent,
+    and the frame where the style draws it round the contents alone (macOS),
+    none for a bar over the contents or one that never shows. A grid's
+    columns worked out from anything else wrapped a column Qt would not
+    give, and from the viewport's own width - which loses the bar's room
+    while it shows - they flipped the bar on and off (#75)."""
+    if view.verticalScrollBarPolicy() != Qt.ScrollBarPolicy.ScrollBarAsNeeded:
+        return 0
+    st = view.style()
+    bar = view.verticalScrollBar()
+    if st.pixelMetric(QStyle.PixelMetric.PM_ScrollView_ScrollBarOverlap, None, bar):
+        return 0
+    room = st.pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent, None, bar)
+    if st.styleHint(QStyle.StyleHint.SH_ScrollView_FrameOnlyAroundContents, None, view):
+        opt = QStyleOption()
+        opt.initFrom(view)
+        room += 2 * st.pixelMetric(QStyle.PixelMetric.PM_DefaultFrameWidth, opt)
+    return room
+
+
+def area_bar_room(area: QAbstractScrollArea) -> int:
+    """What a scroll area's viewport loses while its vertical bar shows (Qt's
+    QAbstractScrollAreaPrivate::layoutChildren): the bar's width and, where
+    the style frames the contents alone, the space beside it; none for a bar
+    that floats over the contents or one that never shows."""
+    if area.verticalScrollBarPolicy() != Qt.ScrollBarPolicy.ScrollBarAsNeeded:
+        return 0
+    bar = area.verticalScrollBar()
+    st = bar.style()
+    if st.styleHint(QStyle.StyleHint.SH_ScrollBar_Transient, None, bar):
+        return 0
+    room = bar.sizeHint().width()
+    if area.style().styleHint(QStyle.StyleHint.SH_ScrollView_FrameOnlyAroundContents, None, area):
+        room += area.style().pixelMetric(QStyle.PixelMetric.PM_ScrollView_ScrollBarSpacing,
+                                         None, area)
+    return room
+
+
 def left_column(slot_x: int, m: GridMetrics, view_w: int, rtl: bool) -> int:
     """The column a slot at *slot_x* is in, counted from the left: Qt lays a
     right-to-left grid out from the right edge."""
@@ -1288,10 +1329,16 @@ class _PaintedView(QListView):
         less a vertical scroll bar's room when it may show one (Qt keeps
         that room for a left-to-right flow even while the bar is hidden)."""
         w = self.maximumViewportSize().width()
-        if (self.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
-                and self.flow() == QListView.Flow.LeftToRight and self.isWrapping()):
-            w -= self.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent, None,
-                                          self.verticalScrollBar())
+        if self.flow() == QListView.Flow.LeftToRight and self.isWrapping():
+            w -= bar_room(self)
+            host = self._host
+            if host is not None and not sip.isdeleted(host) \
+                    and not host.verticalScrollBar().isVisible():
+                # In a page that scrolls, laid out as with its bar shown: the
+                # bar takes that room from the view as it comes, and a grid
+                # laid out wider without it grew taller and brought the bar
+                # back - on and off for ever at some widths (#75).
+                w -= area_bar_room(host)
         return max(1, w)
 
     def _relayout(self) -> None:
