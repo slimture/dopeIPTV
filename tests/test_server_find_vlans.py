@@ -6,6 +6,7 @@ Nerd is on, and stopping with its page."""
 from __future__ import annotations
 
 import threading
+import time
 
 from dopeiptv.core import home_net, server_find
 
@@ -226,3 +227,35 @@ def test_the_window_s_find_asks_nerd_s_other_networks_and_stops_with_the_page(tm
         assert stop.is_set(), "a page that goes away ends its search"
     finally:
         nerd.install(None)
+
+
+def test_a_batch_s_read_ends_at_the_unreachable_ones_and_never_rests(monkeypatch):
+    """The reads between batches (pacing) give up after ERRORS_MOST
+    unreachable answers in a row and the next batch goes out at once; only
+    the last wait rests - every rest comes once every question is out."""
+    class Refusing(FakeSock):
+        def recvfrom(self, _n):
+            self.reads.append(len(self.sent))
+            raise ConnectionResetError("unreachable")
+
+    class Watched(threading.Event):
+        def __init__(self, sock):
+            super().__init__()
+            self.sock, self.rests = sock, []
+
+        def wait(self, timeout=None):
+            self.rests.append(len(self.sock.sent))
+            return super().wait(timeout)
+
+    # Each batch's read long enough to see every unreachable answer in it.
+    monkeypatch.setattr(server_find, "PACE_S", 1.0)
+    sock = Refusing()
+    n = server_find.BATCH * 3
+    cancel = Watched(sock)
+    started = time.monotonic()
+    _search(monkeypatch, sock, wait=0.6, cancel=cancel,
+            unicast=[f"10.0.{i // 200}.{i % 200 + 1}" for i in range(n)])
+    batch_reads = [r for r in sock.reads if r < 1 + n]
+    assert len(batch_reads) == 2 * server_find.ERRORS_MOST, "each batch's read ends at them"
+    assert cancel.rests and all(r == 1 + n for r in cancel.rests), "no rest between batches"
+    assert time.monotonic() - started < 2.0, "the batches never waited out their pace"

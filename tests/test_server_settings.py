@@ -196,6 +196,157 @@ def test_the_port_row_says_where_the_server_really_listens(admin):
     assert _row(got, "port")["value"] == home.port != 40999
 
 
+def _free_port() -> int:
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def _told(api) -> list:
+    kinds: list = []
+    real = api.events.publish
+
+    def publish(kind, data=None):
+        kinds.append(kind)
+        real(kind, data)
+    api.events.publish = publish
+    return kinds
+
+
+def _answers(port: int) -> bool:
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def _until(cond, s: float = 3.0) -> bool:
+    end = time.monotonic() + s
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.02)
+    return cond()
+
+
+def test_a_new_port_is_answered_where_the_server_moves_and_it_moves_there(admin):
+    """The real move (the Saving host stubs it): the new port is bound
+    before the answer, so the answer's port row is it; the move follows a
+    moment later, and settings.changed is told once it has moved."""
+    home, api, settings, _saving, c, _did = admin
+    del home.move
+    kinds = _told(api)
+    old, new = home.port, _free_port()
+    status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": new})
+    assert status == 200 and _row(got, "port")["value"] == new
+    assert home.moving_to == new and _answers(new), "bound before the answer"
+    assert kinds.count("settings.changed") == 1, "told as it is stored"
+    assert _until(lambda: home.port == new and home.moving_to is None)
+    assert _until(lambda: kinds.count("settings.changed") == 2), "told again once moved"
+    assert not _answers(old)
+    _s, _h, got = c.call("GET", "/api/v1/settings")
+    assert _row(got, "port")["value"] == new
+
+
+def test_a_move_that_fails_is_told_too(admin):
+    import socket
+    home, api, _settings, _saving, _c, _did = admin
+    del home.move
+    kinds = _told(api)
+    held = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        held.bind(("127.0.0.1", 0))
+        held.listen(1)
+        port, before = held.getsockname()[1], home.port
+        assert home.move(port) is False
+        assert home.port == before and home.running
+        assert kinds == ["settings.changed"], "the page and the app look again"
+    finally:
+        held.close()
+
+
+def test_the_port_it_has_is_never_refused_though_another_server_took_it(admin):
+    """A client that sends the whole object back: the port the server has
+    is no change, so another of the app's servers set to it since refuses
+    nothing - the rest is stored."""
+    from dopeiptv.core import remote_api
+    home, _api, settings, saving, c, _did = admin
+    settings.values[remote_api.PORT_KEY] = str(home.port)
+    status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": home.port, "tuners": 3})
+    assert status == 200, got
+    assert saving.calls == [{hs.K_TUNERS: "3"}]
+    time.sleep(0.6)
+    assert not [x for x in saving.calls if isinstance(x, tuple)], "no move"
+
+
+def test_the_port_stored_is_tried_again_where_the_server_still_listens_on_the_old(admin):
+    home, _api, settings, saving, c, _did = admin
+    p1 = _free_port()
+    settings.values[hs.K_PORT] = str(p1)             # stored; its move failed
+    home.refresh(hs.read_config(settings))
+    status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": p1})
+    assert status == 200 and _row(got, "port")["value"] == p1
+    assert saving.calls == [], "nothing new to store"
+    assert _until(lambda: ("move", p1) in saving.calls)
+
+
+def test_the_port_stored_tried_again_and_still_held_is_refused(admin):
+    import socket
+    home, _api, settings, saving, c, _did = admin
+    held = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        held.bind(("127.0.0.1", 0))
+        held.listen(1)
+        p1 = held.getsockname()[1]
+        settings.values[hs.K_PORT] = str(p1)
+        home.refresh(hs.read_config(settings))
+        status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": p1})
+        assert status == 409 and got["error"]["code"] == "port_taken"
+        time.sleep(0.6)
+        assert saving.calls == []
+    finally:
+        held.close()
+
+
+def test_the_port_back_to_where_it_listens_is_stored_and_no_move(admin):
+    home, _api, settings, saving, c, _did = admin
+    here = home.port
+    settings.values[hs.K_PORT] = str(_free_port())  # another stored; never bound
+    home.refresh(hs.read_config(settings))
+    status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": here})
+    assert status == 200 and _row(got, "port")["value"] == here
+    assert saving.calls == [{hs.K_PORT: str(here)}]
+    time.sleep(0.6)
+    assert not [x for x in saving.calls if isinstance(x, tuple)], "no move"
+    assert home.moving_to is None and home.port == here
+
+
+def test_the_same_port_again_moves_nothing(admin):
+    home, _api, _settings, saving, c, _did = admin
+    status, _h, _g = c.call("PATCH", "/api/v1/settings", {"port": home.port})
+    assert status == 200 and saving.calls == []
+    time.sleep(0.6)
+    assert saving.calls == [], "no move to where it is"
+
+
+def test_a_change_back_before_the_move_cancels_it(admin):
+    home, api, _settings, _saving, c, _did = admin
+    del home.move
+    here, new = home.port, _free_port()
+    status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": new})
+    assert status == 200 and _row(got, "port")["value"] == new
+    status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": here})
+    assert status == 200 and _row(got, "port")["value"] == here
+    assert home.moving_to is None and not _answers(new), "the new listener let go"
+    time.sleep(0.8)
+    assert home.port == here and _answers(here)
+
+
 def test_a_source_named_without_categories_keeps_its_own(admin):
     home, _api, settings, saving, c, _did = admin
     settings.values[hs.K_SOURCES] = json.dumps({"p1": ["1", "4"]})
