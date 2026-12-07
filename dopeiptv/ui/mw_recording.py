@@ -863,12 +863,16 @@ class _RecordingMixin(_TimeshiftMixin):
             return RecordingManager.OPEN
         why = self._rec_held_why(j)
         pending = getattr(self, "_hsw_counts_pending", None)
-        if callable(pending) and pending(str(j.get("source") or "") or None):
-            # The paired home server's counts are on their way (asked just
-            # now): it waits for them quietly - their answer ticks the
-            # recorder again (mw_home_watch) - never opening on what was at
-            # hand while another device may hold the account's connection.
-            return RecordingManager.HOLD
+        if callable(pending):
+            before = getattr(self, "_hsw_counts", None)
+            if pending(str(j.get("source") or "") or None):
+                # The paired home server's counts are on their way (asked
+                # just now): it waits for them quietly - their answer ticks
+                # the recorder again (mw_home_watch) - never opening on what
+                # was at hand while another device may hold the connection.
+                return RecordingManager.HOLD
+            if getattr(self, "_hsw_counts", None) is not before:
+                why = self._rec_held_why(j)     # they came meanwhile: judged by them
         if why is None:
             self._rec_dl_room(j)
             return RecordingManager.OPEN

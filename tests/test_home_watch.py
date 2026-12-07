@@ -2342,6 +2342,26 @@ second_answer = w._rec_may_open(rjob)
 r["d1"] = {"first": first_answer, "first_noted": first_noted, "ticked": len(ticked),
            "second": second_answer, "noted": list(noted), "HOLD": RecordingManager.HOLD,
            "OPEN": RecordingManager.OPEN}
+# ... and counts that came back before the recorder looked at them: judged
+# by them, never by what was at hand when it asked.
+clean()
+live["s_" + "7" * 20] = "ch7"
+sw.counts = real_counts
+noted.clear()
+real_why = w._rec_held_why
+
+
+def why_then_back(j, *a, **k):
+    out = real_why(j, *a, **k)
+    asked = w._hsw_counts_asked
+    if asked is not None:
+        asked.wait(5.0)                 # the ask's thread done before the look
+    return out
+
+
+w._rec_held_why = why_then_back
+r["d1_fast"] = {"answer": w._rec_may_open(dict(rjob, id="d1f")), "noted": list(noted)}
+w._rec_held_why = real_why
 sw.counts = real_counts
 w.rec.tick, w._rec_note_held = real_tick, real_note
 
@@ -2415,6 +2435,12 @@ def test_r_d1_a_due_recording_waits_for_the_counts_on_their_way(seen_r):
     assert got["ticked"] >= 1, "their answer ticks the recorder"
     assert got["second"] == got["HOLD"] and got["noted"] == ["d1"], \
         "another device holds the one connection: held, and said"
+
+
+def test_r_d1_counts_back_before_the_recorder_looked_are_used(seen_r):
+    got = seen_r["d1_fast"]
+    assert got["answer"] == seen_r["d1"]["HOLD"] and got["noted"] == ["d1f"], \
+        "the counts that came say another device holds the connection: held, said"
 
 
 def test_r_d8_a_hold_on_its_way_is_not_told_twice_by_the_tick(seen_r):
