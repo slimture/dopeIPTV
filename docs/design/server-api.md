@@ -714,11 +714,11 @@ looked at. (`logo` is `null` when there is none.)
 | Request | Scope | Answer |
 |---|---|---|
 | `POST /api/v1/sessions` `{"source", "stream", "private": false, "replaces"?}` | `watch` | `201` a session; `200` the session `replaces` names when it plays that very channel already (no `stream_key`); or `409 connection_limit`, `409 busy_tuner`, `409 private_unavailable`, `409 too_many_sessions`, `503 no_data` (with `ended`, the session it was to replace, when that could not be opened again), `503 unavailable` (the server stopping, its VPN guard) |
-| `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?, "external"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one of its kind - its own player's, or with `"external": true` an external player's beside it |
+| `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?, "external"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one of its kind - its own player's, or with `"external": true` an external player's beside it (a device paired as the desktop app alone, else `422`); `409 too_many_sessions` past the device's sessions and holds, or the server's |
 | `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | the sessions (another device's with its `device`) |
 | `GET /api/v1/sessions/<id>` | the session's device / `admin` | the session, with `shared` - whether another device watches its channel too; renews a direct hold |
 | `GET /api/v1/sessions/<id>/stream.ts` | the session's device, or `?key=` while that device is paired | `video/mp2t` |
-| `DELETE /api/v1/sessions/<id>` | the session's device / `admin` | `204` |
+| `DELETE /api/v1/sessions/<id>` `?at_once=1`? | the session's device / `admin` | `204`; with `at_once` from the session's own device its channel is let go now, not after the grace, when nobody else watches it |
 
 **What a client takes in its stride** - none of it an error to give up on:
 
@@ -819,10 +819,14 @@ POST /api/v1/sessions {"source": "a1b2c3d4", "stream": "12345", "private": false
   the refusal names it (`"ended"`, 8.4).
 - A session ends with `DELETE`, when its stream has had no reader for 30
   seconds, or with its device's revocation - one revoked while its `POST`
-  was on its way keeps none (`401`).
+  was on its way keeps none (`401`). `DELETE ...?at_once=1` from its own
+  device - handing the stream to a connection of its own (a cast, another
+  player, a recording) - lets its channel go at once instead of after the
+  grace, never while another device or the hosting window watches it.
 - Several sessions per device (picture in picture, multiview): at most the
   server's tuners - a slot taken before the channel is asked for, so two
-  requests at once never pass it.
+  requests at once never pass it - and a direct hold of each kind beside
+  them; `SESSIONS_MAX` (256) for the whole server.
 
 ### 9.2 When the account is full
 
@@ -887,7 +891,10 @@ A paired desktop, for a source the server serves:
    with `"direct": true`: no stream, a hold on the count until `DELETE`),
    so other devices are told who holds the connection - one hold for its
    own player and, with `"external": true`, one for an external player
-   beside it, each the connection it is.
+   beside it, each the connection it is. The external hold is the desktop
+   app's alone: a TV or a phone plays everything in its own player, so a
+   second hold of theirs could only count one connection twice - and would
+   give a flood of holds a way round the per-device cap.
 4. **When the server does not answer**, says so, and plays directly only
    after asking when the limit is full or unknown.
 5. **With Watch through the server off**, its live channels play here
@@ -1629,6 +1636,41 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    the same: once the server answers again, this device's sessions on
    channels there that this computer does not know of are ended - never
    while an open or a tick is on its way, never a hold or another device's.
+   *The seventh review's round, for the maintainer to confirm:* the player
+   that hands the channel it reads through the server to a connection of
+   this computer's own - a cast, a multiview cell with the docked player
+   stopping for it, a recording due that stops what plays (which now stops
+   the player too when the channel it reads through the server is on the
+   recording's account) - ends that session with `?at_once=1`: the server
+   lets the channel's connection go now, not after its grace, never while
+   another device or the hosting window watches it (a server from before
+   ignores it and keeps the grace: for those seconds both connections are
+   open - the honest limit; counts are not waited for instead, which would
+   hold the cast or the recording up for the grace on every account); a hold
+   replaced there by a newer one of its kind marks the counts held, as every
+   end of this computer's own does; every external player that plays is
+   counted as this computer's own, while the server is told one external
+   hold for them all, kept for an older one still playing when the newer
+   ends; an external player that ended has its hold ended before the gates
+   ask the server and before the account's connections are counted, not
+   only at the minute's tick; any answer of the server - a hold's too -
+   looks for an open that did not answer; a cast's and a multiview cell's
+   question asks with the counts whether another device joined the
+   player's channel since the tick - the counts alone cannot say: a join
+   adds no connection; what reads the counts without asking asks nothing
+   while an end is on its way - that end asks as it lands. On the server,
+   holds count with a device's sessions (its tuners and one per kind more)
+   and towards `SESSIONS_MAX`, and a device's hold of one kind is read,
+   replaced and put in under one lock - the last asked is the one kept; a
+   device asking for the channel the hosting window shows after its
+   connection gave up gets a session of its own beside it - the window's
+   dead one set apart from its key, kept for the player and whatever reads
+   it and closed once nothing does - one connection opened for the device
+   rather than `503 no_data` (refusing it would leave the device without a
+   picture for as long as the window stays on a dead channel); a refusal
+   the provider made of late for a channel is said before anything is let
+   go for it; the log names a channel a device watches through the privacy
+   rule - `<private>`, and no address, while it is private.
 5. **Running the server from the app.** Its settings and devices with
    `admin`; handing it the household's sync code (13.1).
    *Built (part):* the server started with the computer, from the computer

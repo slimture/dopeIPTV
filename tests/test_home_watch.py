@@ -3787,6 +3787,23 @@ drain()
 rj()
 r["g_sweep_answer"] = dict(now(), late=late, before=sweep_before, sweep=w._hsw_sweep)
 
+# ...and an external player's hold answered: the same.
+clean()
+LIMIT[0] = 3
+OPENS_LATE[0] = True
+start(1)
+rj()
+OPENS_LATE[0] = False
+late = sorted(mine)
+reset()
+w._hsw_reach = None
+w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 3, 0),))
+w._hsw_stale = None
+ok, _p = external(9005)
+drain()
+rj()
+r["g_sweep_hold"] = dict(now(), late=late, ok=ok, sweep=w._hsw_sweep)
+
 # D8: a sweep ends only what this computer does not know of.
 clean()
 LIMIT[0] = 3
@@ -3948,6 +3965,11 @@ def test_d6_any_answer_looks_for_an_open_that_did_not_answer(seen_g):
     assert ["own"] in got["calls"] and ["end", late] in got["calls"]
     assert not any(c[0] == "counts" for c in got["calls"]), "no counts were needed for it"
     assert got["sweep"] is False
+    hold = seen_g["g_sweep_hold"]
+    [late] = hold["late"]
+    assert hold["ok"] is True and ["own"] in hold["calls"] and ["end", late] in hold["calls"]
+    assert not any(c[0] == "counts" for c in hold["calls"])
+    assert hold["sweep"] is False
 
 
 def test_d8_the_surviving_mutants(seen_g):
