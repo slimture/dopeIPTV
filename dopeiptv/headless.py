@@ -183,10 +183,17 @@ class HeadlessHost:
         with self._lock:
             if self._pool is None:
                 from .core.dvr_pool import DvrPool
-                from .core.dvr_store import sweep_abandoned
+                from .core.dvr_store import memory_base, sweep_abandoned
                 base = dvr_base()
                 sweep_abandoned(base)
-                self._pool = DvrPool(base, self.POOL_KEEP_S, self.POOL_BYTES)
+                try:
+                    # A private session's buffer in memory out of a disk's
+                    # reach (services/server_sessions.py), else none at all.
+                    memory = memory_base()
+                except Exception as e:  # noqa: BLE001 - never in the way of the server
+                    log.debug("server: no buffer in memory: %s", e)
+                    memory = None
+                self._pool = DvrPool(base, self.POOL_KEEP_S, self.POOL_BYTES, memory=memory)
             return self._pool
 
     def save(self, changes: dict[str, str]) -> Any:

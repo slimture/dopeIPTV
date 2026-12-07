@@ -3931,5 +3931,7 @@
   "hs_one_conn_title": "Muunganisho wa pili kwa mtoa huduma",
   "hs_one_conn_one": "Seva hurekodi kwa muunganisho wake yenyewe kwa mtoa huduma. Akaunti hii inaruhusu muunganisho mmoja, kwa hiyo kutazama chanzo hiki kwenye kompyuta hii wakati seva inarekodi kungekuwa muunganisho wa pili - mtoa huduma anaweza kuukataa au kukata mmoja wao.",
   "hs_one_conn_unknown": "Seva hurekodi kwa muunganisho wake yenyewe kwa mtoa huduma. Haijulikani akaunti hii inaruhusu miunganisho mingapi: ikiwa ni mmoja, kutazama chanzo hiki kwenye kompyuta hii wakati seva inarekodi kungekuwa muunganisho wa pili - mtoa huduma anaweza kuukataa au kukata mmoja wao.",
-  "hs_cast_refused": "Rekodi ya seva ya nyumbani huchezwa kwenye kompyuta hii pekee: inakuja kupitia kiungo salama cha kompyuta hii yenyewe, ambacho TV haiwezi kukitumia."
+  "hs_cast_refused": "Rekodi ya seva ya nyumbani huchezwa kwenye kompyuta hii pekee: inakuja kupitia kiungo salama cha kompyuta hii yenyewe, ambacho TV haiwezi kukitumia.",
+  "srv_pair_gives": "Kifaa kinachooanishwa kwa msimbo huu kinaruhusiwa: {scope}",
+  "srv_pair_gives_kids": "Kifaa cha mtoto kinachooanishwa kwa msimbo huu kinaruhusiwa: {scope} - hakuna cha watu wazima, hakuna rekodi"
 }

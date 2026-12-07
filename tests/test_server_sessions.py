@@ -606,3 +606,27 @@ def test_server_identity_pins_the_session_s_stream_too(watching):
             got = b""
         assert not got.startswith(b"HTTP/"), "TLS alone"
     assert server_identity.server_name(api.sid)
+
+
+def test_dopeiptv_server_s_pool_keeps_a_private_session_in_memory(tmp_path, monkeypatch):
+    from PyQt6.QtCore import QSettings
+
+    from dopeiptv import headless
+    monkeypatch.setattr(headless, "dvr_base", lambda: tmp_path / "dvr")
+    monkeypatch.setattr(dvr_store, "memory_base", lambda: tmp_path / "memory")
+    host = headless.HeadlessHost(QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat))
+    pool = host.pool()
+    try:
+        assert pool.memory == tmp_path / "memory"
+    finally:
+        pool.close_all(wait=1.0)
+
+    def broken():
+        raise OSError("no runtime folder")
+    monkeypatch.setattr(dvr_store, "memory_base", broken)
+    host = headless.HeadlessHost(QSettings(str(tmp_path / "t.ini"), QSettings.Format.IniFormat))
+    pool = host.pool()
+    try:
+        assert pool.memory is None, "none: a private session is refused, never on the disk"
+    finally:
+        pool.close_all(wait=1.0)

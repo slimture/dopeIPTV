@@ -3931,5 +3931,7 @@
   "hs_one_conn_title": "Uma segunda conexão com o provedor",
   "hs_one_conn_one": "O servidor grava com uma conexão própria com o provedor. Esta conta permite uma conexão, então assistir esta fonte neste computador enquanto o servidor grava seria uma segunda - o provedor pode recusá-la ou cortar uma delas.",
   "hs_one_conn_unknown": "O servidor grava com uma conexão própria com o provedor. Não se sabe quantas conexões esta conta permite: se for uma, assistir esta fonte neste computador enquanto o servidor grava seria uma segunda - o provedor pode recusá-la ou cortar uma delas.",
-  "hs_cast_refused": "Uma gravação do servidor doméstico só toca neste computador: ela chega por um link seguro próprio deste computador, que uma TV não pode usar."
+  "hs_cast_refused": "Uma gravação do servidor doméstico só toca neste computador: ela chega por um link seguro próprio deste computador, que uma TV não pode usar.",
+  "srv_pair_gives": "Um dispositivo emparelhado com este código pode: {scope}",
+  "srv_pair_gives_kids": "Um dispositivo de criança emparelhado com este código pode: {scope} – nada para adultos, sem gravações"
 }

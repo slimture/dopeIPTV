@@ -3931,5 +3931,7 @@
   "hs_one_conn_title": "Sağlayıcıya ikinci bir bağlantı",
   "hs_one_conn_one": "Sunucu, sağlayıcıya kendi bağlantısıyla kayıt yapar. Bu hesap bir bağlantıya izin verir; sunucu kayıt yaparken bu kaynağı bu bilgisayarda izlemek ikinci bir bağlantı olur - sağlayıcı onu reddedebilir ya da ikisinden birini kesebilir.",
   "hs_one_conn_unknown": "Sunucu, sağlayıcıya kendi bağlantısıyla kayıt yapar. Bu hesabın kaç bağlantıya izin verdiği bilinmiyor: birse, sunucu kayıt yaparken bu kaynağı bu bilgisayarda izlemek ikinci bir bağlantı olur - sağlayıcı onu reddedebilir ya da ikisinden birini kesebilir.",
-  "hs_cast_refused": "Ev sunucusunun bir kaydı yalnızca bu bilgisayarda oynar: bu bilgisayarın kendi güvenli bağlantısından gelir ve bir televizyon onu kullanamaz."
+  "hs_cast_refused": "Ev sunucusunun bir kaydı yalnızca bu bilgisayarda oynar: bu bilgisayarın kendi güvenli bağlantısından gelir ve bir televizyon onu kullanamaz.",
+  "srv_pair_gives": "Bu kodla eşleşen bir cihazın izinleri: {scope}",
+  "srv_pair_gives_kids": "Bu kodla eşleşen bir çocuk cihazının izinleri: {scope} - yetişkinlere yönelik hiçbir şey yok, kayıt yok"
 }

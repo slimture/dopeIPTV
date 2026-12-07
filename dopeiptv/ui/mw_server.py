@@ -196,8 +196,8 @@ class _ServerMixin:
             host.kept_pool = shared(SERVER_KEEP_S)
         else:                       # no embedded player: a pool of the server's own
             from ..core.dvr_pool import DvrPool
-            from ..media.dvr_player import dvr_base
-            host.kept_pool = DvrPool(dvr_base(), SERVER_KEEP_S, 2 << 30)
+            from ..media.dvr_player import dvr_base, dvr_memory
+            host.kept_pool = DvrPool(dvr_base(), SERVER_KEEP_S, 2 << 30, memory=dvr_memory())
         # The player keeps it while the server runs, its own buffer off or not.
         host.kept_pool.shared = True
         self._server_sources_now()

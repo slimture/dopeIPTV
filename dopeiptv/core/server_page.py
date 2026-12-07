@@ -61,7 +61,8 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "srv_add_restore", "srv_sync_held", "srv_sync_held_one", "srv_pair_title",
          "srv_pair_hint", "srv_pair_scope", "srv_pair_watch", "srv_pair_record",
          "srv_pair_admin", "srv_pair_kids", "srv_pair_new", "srv_pair_end", "srv_pair_left",
-         "srv_pair_elsewhere", "srv_pair_profile", "srv_pair_no_kids", "srv_pair_qr", "srv_ask_title",
+         "srv_pair_elsewhere", "srv_pair_profile", "srv_pair_no_kids", "srv_pair_qr",
+         "srv_pair_gives", "srv_pair_gives_kids", "srv_ask_title",
          "srv_ask_code", "srv_ask_how", "srv_ask_gone", "srv_ask_busy", "srv_ask_again",
          "srv_xtream", "srv_xtream_hint", "srv_metrics", "srv_metrics_hint", "srv_logins_title",
          "srv_logins_hint", "srv_login_kind", "srv_login_xtream", "srv_login_metrics",
@@ -154,12 +155,12 @@ _HTML = """<!doctype html>
       <div class="row col"><small id="lPairHint"></small></div>
       <div id="pairHere">
         <div class="row"><div class="what"><b id="lPairScope"></b></div>
-          <select id="pairScope"><option value="watch" id="oWatch"></option><option value="record" id="oRecord"></option><option value="admin" id="oAdmin"></option></select></div>
+          <select id="pairScope" autocomplete="off"><option value="watch" id="oWatch" selected></option><option value="record" id="oRecord"></option><option value="admin" id="oAdmin"></option></select></div>
         <div class="row"><div class="what"><b id="lPairKids"></b><small id="lPairNoKids" hidden></small></div>
           <label class="check"><input type="checkbox" id="pairKids"></label></div>
         <div class="row" id="pairProfileRow" hidden><div class="what"><b id="lPairProfile"></b></div>
           <select id="pairProfile"></select></div>
-        <div class="row" id="pairCodeRow" hidden><div class="what"><code class="code" id="pairCode" dir="ltr"></code><small id="pairLeft"></small></div>
+        <div class="row" id="pairCodeRow" hidden><div class="what"><code class="code" id="pairCode" dir="ltr"></code><small id="pairLeft"></small><small id="pairGives"></small></div>
           <button class="btn" id="pairEnd"></button></div>
         <div class="row" id="pairQrRow" hidden><img class="qr" id="pairQr" alt=""><small id="lPairQr"></small></div>
         <div class="row end"><button class="btn primary" id="pairNew"></button></div>
@@ -531,6 +532,8 @@ function showPair(p) {
   $("lPairNoKids").hidden = profiles.length > 0;
   kidsChanged();
   pair = p.code ? {code: p.code, until: Date.now() + p.left * 1000,
+                   scope: ["watch", "record", "admin"].indexOf(p.scope) >= 0 ? p.scope : "",
+                   kids: p.kids === true,
                    qr: typeof p.qr_image === "string" && p.qr_image.indexOf("data:image/svg+xml;base64,") === 0
                      ? p.qr_image : ""} : null;
   drawPair();
@@ -546,6 +549,10 @@ function drawPair() {
   if (!pair) { if (pairTimer) clearInterval(pairTimer); pairTimer = null; return; }
   if (pair.qr && $("pairQr").getAttribute("src") !== pair.qr) $("pairQr").src = pair.qr;
   $("pairCode").textContent = pair.code;
+  // What a device that pairs with it may - said with the code, whatever the
+  // choice above says now.
+  const may = {watch: W.srv_pair_watch, record: W.srv_pair_record, admin: W.srv_pair_admin}[pair.scope];
+  $("pairGives").textContent = may ? fill(pair.kids ? W.srv_pair_gives_kids : W.srv_pair_gives, {scope: may}) : "";
   $("pairLeft").textContent = fill(W.srv_pair_left,
     {time: Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")});
   if (!pairTimer) pairTimer = setInterval(drawPair, 1000);

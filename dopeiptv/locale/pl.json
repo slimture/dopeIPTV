@@ -3931,5 +3931,7 @@
   "hs_one_conn_title": "Drugie połączenie z dostawcą",
   "hs_one_conn_one": "Serwer nagrywa własnym połączeniem z dostawcą. To konto pozwala na jedno połączenie, więc oglądanie tego źródła na tym komputerze, gdy serwer nagrywa, byłoby drugim - dostawca może je odrzucić albo przerwać jedno z nich.",
   "hs_one_conn_unknown": "Serwer nagrywa własnym połączeniem z dostawcą. Nie wiadomo, na ile połączeń pozwala to konto: jeśli na jedno, oglądanie tego źródła na tym komputerze, gdy serwer nagrywa, byłoby drugim - dostawca może je odrzucić albo przerwać jedno z nich.",
-  "hs_cast_refused": "Nagranie serwera domowego odtwarza się tylko na tym komputerze: przychodzi przez własne bezpieczne łącze tego komputera, z którego telewizor nie może korzystać."
+  "hs_cast_refused": "Nagranie serwera domowego odtwarza się tylko na tym komputerze: przychodzi przez własne bezpieczne łącze tego komputera, z którego telewizor nie może korzystać.",
+  "srv_pair_gives": "Urządzenie sparowane tym kodem może: {scope}",
+  "srv_pair_gives_kids": "Urządzenie dziecka sparowane tym kodem może: {scope} - nic dla dorosłych, bez nagrań"
 }

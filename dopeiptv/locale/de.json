@@ -3931,5 +3931,7 @@
   "hs_one_conn_title": "Eine zweite Verbindung zum Anbieter",
   "hs_one_conn_one": "Der Server nimmt mit einer eigenen Verbindung zum Anbieter auf. Dieses Konto erlaubt eine Verbindung, also wäre es eine zweite, diese Quelle auf diesem Computer anzusehen, während der Server aufnimmt - der Anbieter kann sie ablehnen oder eine der beiden trennen.",
   "hs_one_conn_unknown": "Der Server nimmt mit einer eigenen Verbindung zum Anbieter auf. Wie viele Verbindungen dieses Konto erlaubt, ist nicht bekannt: Ist es eine, wäre es eine zweite, diese Quelle auf diesem Computer anzusehen, während der Server aufnimmt - der Anbieter kann sie ablehnen oder eine der beiden trennen.",
-  "hs_cast_refused": "Eine Aufnahme des Heimservers läuft nur auf diesem Computer: Sie kommt über eine eigene sichere Verbindung dieses Computers, die ein Fernseher nicht nutzen kann."
+  "hs_cast_refused": "Eine Aufnahme des Heimservers läuft nur auf diesem Computer: Sie kommt über eine eigene sichere Verbindung dieses Computers, die ein Fernseher nicht nutzen kann.",
+  "srv_pair_gives": "Ein Gerät, das sich mit diesem Code koppelt, darf: {scope}",
+  "srv_pair_gives_kids": "Ein Gerät eines Kindes, das sich mit diesem Code koppelt, darf: {scope} – nichts für Erwachsene, keine Aufnahmen"
 }

@@ -1319,6 +1319,12 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    SVG a 404; a logo of a home source may be on this computer (a
    Tvheadend beside the server); `GET guide` answers `pending` per channel
    and in all until the guide's texts are on disk.
+   The page's Pair a device and `dopeiptvctl pair new` give `watch`
+   unless more is chosen (the page's choice never one a reload kept), and
+   the page says beside its code what a device that pairs with it may,
+   from the server's answer; `dopeiptv --server`'s rewind buffers keep a
+   private session in memory where this user has a tmpfs out of swap's
+   reach (core/dvr_store.memory_base), else it is refused.
 5. **Running the server from the app.** Its settings and devices with
    `admin`; handing it the household's sync code (13.1).
    *Built (part):* the server started with the computer, from the computer

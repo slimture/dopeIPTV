@@ -3931,5 +3931,7 @@
   "hs_one_conn_title": "Une deuxième connexion au fournisseur",
   "hs_one_conn_one": "Le serveur enregistre avec sa propre connexion au fournisseur. Ce compte autorise une connexion : regarder cette source sur cet ordinateur pendant que le serveur enregistre en serait une deuxième - le fournisseur peut la refuser ou couper l'une des deux.",
   "hs_one_conn_unknown": "Le serveur enregistre avec sa propre connexion au fournisseur. On ne sait pas combien de connexions ce compte autorise : s'il n'en autorise qu'une, regarder cette source sur cet ordinateur pendant que le serveur enregistre en serait une deuxième - le fournisseur peut la refuser ou couper l'une des deux.",
-  "hs_cast_refused": "Un enregistrement du serveur domestique ne se lit que sur cet ordinateur : il arrive par un lien sécurisé propre à cet ordinateur, qu'un téléviseur ne peut pas utiliser."
+  "hs_cast_refused": "Un enregistrement du serveur domestique ne se lit que sur cet ordinateur : il arrive par un lien sécurisé propre à cet ordinateur, qu'un téléviseur ne peut pas utiliser.",
+  "srv_pair_gives": "Un appareil associé avec ce code peut : {scope}",
+  "srv_pair_gives_kids": "Un appareil d'enfant associé avec ce code peut : {scope} – rien pour adultes, pas d'enregistrements"
 }

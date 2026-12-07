@@ -1,0 +1,59 @@
+"""What a pairing code gives, said wherever the code is shown
+(docs/design/server-api.md 6.3 and step 4): the server's page and
+dopeiptvctl pair new make a code for a device that may only watch unless the
+person chooses more, and each says what a device that pairs with it may - the
+page beside its code, from the server's own answer, whatever its choice says
+now."""
+from __future__ import annotations
+
+import io
+import re
+
+from dopeiptv import ctl
+from dopeiptv.core import server_page
+from dopeiptv.i18n import tr
+from tests.test_server_api import _page, served  # noqa: F401 - the fixture
+
+
+def _html() -> str:
+    html, _csp = server_page.render({"bg": "#101010"}, {"bg": "#ffffff"},
+                                    {k: tr(k) for k in server_page.WORDS})
+    return html.decode("utf-8")
+
+
+def test_the_page_s_pair_a_device_chooses_watch_unless_more_is_chosen():
+    html = _html()
+    select = re.search(r'<select id="pairScope"[^>]*>(.*?)</select>', html, re.S)
+    assert select and 'autocomplete="off"' in select.group(0), "never a choice a reload kept"
+    first = re.search(r"<option[^>]*>", select.group(1)).group(0)
+    assert 'value="watch"' in first and "selected" in first
+
+
+def test_the_page_says_what_its_code_gives_from_the_server_s_answer():
+    html = _html()
+    start = html.index("pair = p.code ? {")
+    made = html[start:html.index("} : null;", start)]
+    keys = re.findall(r"(?:\{|,)\s*(\w+):", made)
+    assert keys == ["code", "until", "scope", "kids", "qr"], "the pair object keeps today's fields"
+    assert 'id="pairGives"' in html
+    assert "W.srv_pair_gives_kids : W.srv_pair_gives" in html
+    assert "srv_pair_gives" in server_page.WORDS and "srv_pair_gives_kids" in server_page.WORDS
+    assert "{scope}" in tr("srv_pair_gives") and "{scope}" in tr("srv_pair_gives_kids")
+
+
+def test_the_page_s_answer_names_the_code_s_scope(served):  # noqa: F811
+    home, api, _host, _s = served
+    status, state = _page(home, "POST", {"scope": "watch", "kids": False})
+    assert status == 200 and state["scope"] == "watch" and state["kids"] is False
+    status, state = _page(home, "POST", {"scope": "admin", "kids": False})
+    assert state["scope"] == "admin"
+    _page(home, "POST", {"end": True})
+
+
+def test_dopeiptvctl_pair_new_gives_watch_and_says_so(served):  # noqa: F811
+    _home, api, _host, _s = served
+    out, err = io.StringIO(), io.StringIO()
+    assert ctl.main(["pair", "new"], folder=api.folder, out=out, err=err) == 0, err.getvalue()
+    assert api.pairing.live().scopes == ("watch",)
+    assert "It may: watch" in out.getvalue()
+    api.pairing.end()

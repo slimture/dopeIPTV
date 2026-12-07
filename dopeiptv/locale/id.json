@@ -3931,5 +3931,7 @@
   "hs_one_conn_title": "Koneksi kedua ke penyedia",
   "hs_one_conn_one": "Server merekam dengan koneksinya sendiri ke penyedia. Akun ini mengizinkan satu koneksi, jadi menonton sumber ini di komputer ini saat server merekam akan menjadi koneksi kedua - penyedia bisa menolaknya atau memutus salah satunya.",
   "hs_one_conn_unknown": "Server merekam dengan koneksinya sendiri ke penyedia. Berapa koneksi yang diizinkan akun ini tidak diketahui: jika satu, menonton sumber ini di komputer ini saat server merekam akan menjadi koneksi kedua - penyedia bisa menolaknya atau memutus salah satunya.",
-  "hs_cast_refused": "Rekaman server rumah hanya diputar di komputer ini: rekaman itu datang lewat tautan aman milik komputer ini sendiri, yang tidak bisa dipakai TV."
+  "hs_cast_refused": "Rekaman server rumah hanya diputar di komputer ini: rekaman itu datang lewat tautan aman milik komputer ini sendiri, yang tidak bisa dipakai TV.",
+  "srv_pair_gives": "Perangkat yang dipasangkan dengan kode ini boleh: {scope}",
+  "srv_pair_gives_kids": "Perangkat anak yang dipasangkan dengan kode ini boleh: {scope} - tanpa konten dewasa, tanpa rekaman"
 }

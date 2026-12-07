@@ -3931,5 +3931,7 @@
   "hs_one_conn_title": "Una seconda connessione al fornitore",
   "hs_one_conn_one": "Il server registra con una propria connessione al fornitore. Questo account consente una connessione, quindi guardare questa sorgente su questo computer mentre il server registra sarebbe una seconda - il fornitore può rifiutarla o interromperne una delle due.",
   "hs_one_conn_unknown": "Il server registra con una propria connessione al fornitore. Non si sa quante connessioni consenta questo account: se è una, guardare questa sorgente su questo computer mentre il server registra sarebbe una seconda - il fornitore può rifiutarla o interromperne una delle due.",
-  "hs_cast_refused": "Una registrazione del server di casa si riproduce solo su questo computer: arriva tramite un collegamento sicuro proprio di questo computer, che un televisore non può usare."
+  "hs_cast_refused": "Una registrazione del server di casa si riproduce solo su questo computer: arriva tramite un collegamento sicuro proprio di questo computer, che un televisore non può usare.",
+  "srv_pair_gives": "Un dispositivo associato con questo codice può: {scope}",
+  "srv_pair_gives_kids": "Un dispositivo di un bambino associato con questo codice può: {scope} - niente per adulti, nessuna registrazione"
 }
