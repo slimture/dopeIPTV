@@ -1738,6 +1738,25 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    set apart, its history kept when the window leaves it; the window counts
    no buffer whose connection gave up or stopped, as the server's recorder
    counts (the pool's own count, used nowhere, is gone).
+   On the desktop, where it cannot know for sure it asks the question that
+   is there already, never a new wait: counts older than `COUNTS_AGAIN_S`
+   (a minute) that do not come within `COUNTS_NOW_S` are not known - a
+   cast, a multiview cell or set, an external player, a test, the buffer
+   beside a cast, a download and Record anyway are asked about, as a film
+   waits for its own ask; a server known not to answer leaves what is held
+   to decide, as for a film, and the recorder's tick waits for the counts
+   quietly as before. A recording whose word on the player's channel does
+   not come within `REC_SHARED_WAIT_S` is held and said with Record anyway,
+   and still decided once the word comes within `REC_WAY_S` more (the
+   clock monotonic); after that, held as before. The word is stamped as it
+   was asked, never as it came, one ask of it at a time, one that did not
+   come not asked again within `SHARED_FRESH_S`; the window that stays is
+   a device joining within those two seconds of a word asked (or of an
+   open's answer, stamped as it lands) - the race of any answer, the honest
+   limit. An address opened by hand is no source's: never told as a hold,
+   and a hold's title never carries a login. A hold that replaced the one
+   of an external player of its source goes on for that player while it
+   plays; a play whose core failed keeps one hold, the external player's.
 5. **Running the server from the app.** Its settings and devices with
    `admin`; handing it the household's sync code (13.1).
    *Built (part):* the server started with the computer, from the computer

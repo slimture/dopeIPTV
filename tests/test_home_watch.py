@@ -5001,6 +5001,37 @@ sw.counts = real_counts
 r["m2l_beside"] = {"ok": ok, "asked": list(asked)}
 settle()
 
+# An external player of this computer's that plays is counted in the
+# question's words - counts asked before its hold do not count it yet.
+clean()
+_ok, pa = external(9005)
+w._hsw_counts = sw.Counts(time.monotonic() - 1, (sw.SourceCount("p1", 0, 1, 0),))
+reset()
+film()
+rj()
+r["ask_ext"] = {"bodies": [c["body"] for c in said["choice"]]}
+pa.done = True
+
+# Something raises between the external player's hold told and its launch:
+# the hold ended, never left for its four hours.
+clean()
+keep = w.player
+w.__dict__["player"] = None
+real_leave = w._play_leave
+w._play_leave = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
+raised = False
+try:
+    try:
+        film()
+    except RuntimeError:
+        raised = True
+    rj()
+    r["raise_ext"] = {"raised": raised, "ext": w._hsw_ext is not None,
+                      "calls": [c[0] for c in calls], "launched": list(launched)}
+finally:
+    w._play_leave = real_leave
+    w.__dict__["player"] = keep
+
 w._rec_note_held, w.rec._spawn = real_note, real_spawn
 w._conn_ask = real_ask
 print("RESULT" + json.dumps(r, default=str), flush=True)
@@ -5100,3 +5131,15 @@ def test_a_hold_is_handed_on_only_within_its_source(seen_i):
 def test_the_counts_on_their_way_are_waited_for_beside_the_word(seen_i):
     got = seen_i["m2l_beside"]
     assert got["ok"] is False and got["asked"] == ["conn_what_cast"]
+
+
+def test_an_external_player_of_this_computer_s_is_counted_in_its_question(seen_i):
+    from dopeiptv.i18n import tr
+    said = tr("hsw_direct_count", n=1, limit=1)
+    assert any(said in b for b in seen_i["ask_ext"]["bodies"])
+
+
+def test_an_external_hold_whose_launch_is_never_reached_is_ended(seen_i):
+    got = seen_i["raise_ext"]
+    assert got["raised"] is True and got["launched"] == []
+    assert "hold" in got["calls"] and "end" in got["calls"] and got["ext"] is False
