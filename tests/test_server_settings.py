@@ -367,6 +367,47 @@ def test_a_port_stored_without_being_bound_first_is_said_where_the_server_stands
         held.close()
 
 
+def test_a_connection_taken_on_the_old_port_is_answered_after_the_move(admin):
+    """A device that connected just before the move: the old listener
+    takes no new connection once it moved, and the one it took is answered
+    on - never cut off by the swap."""
+    import socket
+    home, _api, _settings, _saving, c, _did = admin
+    del home.move
+    old, new = home.port, _free_port()
+    early = socket.create_connection(("127.0.0.1", old), timeout=5)
+    try:
+        time.sleep(0.2)                              # taken: its handler waits for a request
+        status, _h, _g = c.call("PATCH", "/api/v1/settings", {"port": new})
+        assert status == 200
+        assert _until(lambda: home.port == new and home.moving_to is None)
+        time.sleep(0.3)
+        assert not _answers(old), "the old port takes nothing new"
+        early.sendall(b"GET /discover.json HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n"
+                      b"Connection: close\r\n\r\n" % old)
+        assert early.recv(4096).startswith(b"HTTP/1."), "answered on after the swap"
+    finally:
+        early.close()
+
+
+def test_a_second_port_within_the_moment_ends_there_with_nothing_else_open(admin):
+    """Two moves inside the half second before the first swap: the server
+    ends on the last port, and neither the first new port nor the old one
+    is left listening."""
+    home, _api, _settings, _saving, c, _did = admin
+    del home.move
+    old, p2, p3 = home.port, _free_port(), _free_port()
+    assert c.call("PATCH", "/api/v1/settings", {"port": p2})[0] == 200
+    status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": p3})
+    assert status == 200 and _row(got, "port")["value"] == p3
+    assert home.moving_to == p3 and not _answers(p2), "the first new listener let go at once"
+    assert _until(lambda: home.port == p3 and home.moving_to is None)
+    time.sleep(0.8)                                  # the first timer's moment long past
+    assert home.port == p3 and home.running and _answers(p3)
+    assert not home.error, "the first timer's move found the server there already"
+    assert not _answers(p2) and not _answers(old)
+
+
 def test_a_run_s_own_port_is_kept_out_of_the_settings(admin):
     """``dopeiptv --server --port N`` (headless.HeadlessHost.run_port): a
     paired admin changing the tuners leaves the server's port N - the port
