@@ -286,9 +286,19 @@ def find_program(name: str) -> str | None:
 MAC_FOLDERS = ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin")
 
 
-def _kept_safe(st: os.stat_result) -> bool:
-    """Owned by this user or root, and neither group nor others may write it."""
-    return st.st_uid in (0, os.getuid()) and not st.st_mode & 0o022
+#: macOS's admin group (gid 80). Homebrew's installer makes its prefix
+#: writable by it (``ug=rwx``, group admin: /opt/homebrew, Intel's
+#: /usr/local), and its members may become root with sudo anyway - what
+#: they could write there is nothing they could not run as root already.
+MAC_ADMIN_GID = 80
+
+
+def _kept_safe(st: os.stat_result, admin_gid: int | None = None) -> bool:
+    """Owned by this user or root, no other account may write it - its
+    group neither, unless that group is *admin_gid* (macOS's admin)."""
+    if st.st_uid not in (0, os.getuid()) or st.st_mode & 0o002:
+        return False
+    return not st.st_mode & 0o020 or (admin_gid is not None and st.st_gid == admin_gid)
 
 
 def mac_program(name: str, folders: tuple[str, ...] | None = None,
@@ -296,9 +306,10 @@ def mac_program(name: str, folders: tuple[str, ...] | None = None,
     """On macOS, *name* in one of *folders* (MAC_FOLDERS: Homebrew's, MacPorts') after the
     PATH found none - only where the folder and the file (Homebrew's bin
     holds a link into its Cellar: the file it leads to) are owned by this
-    user or root and neither may be written by the group or other accounts:
-    a program another account could have put or changed there is never
-    started. None elsewhere, and when there is none such."""
+    user or root, other accounts may not write them, and nor may their
+    group unless it is admin (MAC_ADMIN_GID: Homebrew's prefix is its; its
+    members may sudo): a program another account could have put or changed
+    there is never started. None elsewhere, and when there is none such."""
     if (sys.platform if platform is None else platform) != "darwin":
         return None
     for folder in MAC_FOLDERS if folders is None else folders:
@@ -308,9 +319,10 @@ def mac_program(name: str, folders: tuple[str, ...] | None = None,
             st = os.stat(path)
         except OSError:
             continue
-        if not (stat.S_ISDIR(where.st_mode) and _kept_safe(where)):
+        admin = MAC_ADMIN_GID
+        if not (stat.S_ISDIR(where.st_mode) and _kept_safe(where, admin)):
             continue
-        if stat.S_ISREG(st.st_mode) and _kept_safe(st) and os.access(path, os.X_OK):
+        if stat.S_ISREG(st.st_mode) and _kept_safe(st, admin) and os.access(path, os.X_OK):
             return path
     return None
 

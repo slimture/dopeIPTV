@@ -1117,12 +1117,13 @@ From the app:
   `--port` another), the API for paired devices on 3676 over https with
   the server's own certificate - pairing proves it to the device.
 - **ffmpeg**: the demo's HLS channels need it. The app carries its own;
-  from a checkout `brew install ffmpeg`. Terminal's PATH may lack
-  Homebrew's bin: the server then looks in `/opt/homebrew/bin`,
-  `/usr/local/bin` and `/opt/local/bin`, but only at a folder and a file of
-  this user's or root's that neither the group nor others may write - a
-  Homebrew bin the `admin` group may write to is passed over, so put it on
-  the PATH (`eval "$(/opt/homebrew/bin/brew shellenv)"`). Without ffmpeg
+  from a checkout `brew install ffmpeg`, with Homebrew's bin on the PATH
+  (`eval "$(/opt/homebrew/bin/brew shellenv)"`). Where Terminal's PATH
+  lacks it, the server looks in `/opt/homebrew/bin`, `/usr/local/bin` and
+  `/opt/local/bin`, but only at a folder and a file of this user's or
+  root's that other accounts may not write, nor their group unless it is
+  `admin` - as Homebrew's installer leaves its prefix; a bin another group
+  or anyone may write to is passed over. Without ffmpeg
   the API, pairing, the channel list and the guide still work, and the
   lines after the first say so. Without the `cryptography` package - an
   Intel Mac has no wheel of it - the API is off, said there too.

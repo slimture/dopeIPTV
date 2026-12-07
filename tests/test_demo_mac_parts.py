@@ -29,20 +29,36 @@ def _program(folder, name="ffmpeg", folder_mode=0o755, mode=0o755):
     return str(path)
 
 
-def test_homebrew_s_ffmpeg_where_no_other_account_could_have_put_it(tmp_path):
+def test_homebrew_s_ffmpeg_where_no_other_account_could_have_put_it(tmp_path, monkeypatch):
     good = _program(tmp_path / "brew" / "bin")
+    group = os.stat(good).st_gid            # the group what is made here is in
+    # Another group than the files' stands for admin: theirs is any other.
+    monkeypatch.setattr(player_exec, "MAC_ADMIN_GID", group + 1)
     assert player_exec.mac_program("ffmpeg", (str(tmp_path / "brew" / "bin"),),
                                    platform="darwin") == good
     assert player_exec.mac_program("ffmpeg", (str(tmp_path / "brew" / "bin"),),
                                    platform="linux") is None, "on macOS alone"
-    # A folder the admin group may write to (Homebrew's often is), a file
-    # another account may change: never started.
+    # A folder or a file a group other than admin may write to, or anyone:
+    # never started.
     _program(tmp_path / "group" / "bin", folder_mode=0o775)
     _program(tmp_path / "anyone" / "bin", folder_mode=0o757)
     _program(tmp_path / "file" / "bin", mode=0o775)
-    for name in ("group", "anyone", "file"):
+    _program(tmp_path / "all" / "bin", folder_mode=0o777, mode=0o777)
+    for name in ("group", "anyone", "file", "all"):
         folder = str(tmp_path / name / "bin")
         assert player_exec.mac_program("ffmpeg", (folder,), platform="darwin") is None, name
+    # The admin group's (Homebrew's prefix is ug=rwx, group admin; its
+    # members may sudo): its write is no other account's.
+    monkeypatch.setattr(player_exec, "MAC_ADMIN_GID", group)
+    for name in ("group", "file"):
+        folder = str(tmp_path / name / "bin")
+        assert player_exec.mac_program("ffmpeg", (folder,), platform="darwin") \
+            == os.path.join(folder, "ffmpeg"), name
+    for name in ("anyone", "all"):
+        folder = str(tmp_path / name / "bin")
+        assert player_exec.mac_program("ffmpeg", (folder,), platform="darwin") is None, \
+            f"{name}: others may write it, admin's group or not"
+    monkeypatch.setattr(player_exec, "MAC_ADMIN_GID", group + 1)
     # The first safe one, in the order given; one not executable, a folder
     # named ffmpeg, none at all: passed over.
     (tmp_path / "plain").mkdir()
@@ -64,6 +80,30 @@ def test_homebrew_s_link_into_its_cellar_is_judged_by_the_file_it_leads_to(tmp_p
         == str(bin_ / "ffmpeg")
     os.chmod(cellar, 0o777)
     assert player_exec.mac_program("ffmpeg", (str(bin_),), platform="darwin") is None
+
+
+@pytest.mark.skipif(not hasattr(os, "chown") or os.getuid() != 0,
+                    reason="giving a file to the admin group needs root")
+def test_homebrew_s_bin_as_its_installer_leaves_it(tmp_path):
+    """drwxrwxr-x user:admin (gid 80), and the same for the file: found -
+    775 with another group, or 777, never."""
+    folder = tmp_path / "bin"
+    path = _program(folder, folder_mode=0o775, mode=0o775)
+    for p in (folder, path):
+        os.chown(p, os.getuid(), 80)
+    assert player_exec.MAC_ADMIN_GID == 80
+    assert player_exec.mac_program("ffmpeg", (str(folder),), platform="darwin") == path
+    os.chown(folder, os.getuid(), 81)
+    assert player_exec.mac_program("ffmpeg", (str(folder),), platform="darwin") is None
+    os.chown(folder, os.getuid(), 80)
+    os.chown(path, os.getuid(), 81)
+    assert player_exec.mac_program("ffmpeg", (str(folder),), platform="darwin") is None
+    os.chown(path, os.getuid(), 80)
+    os.chmod(path, 0o777)
+    assert player_exec.mac_program("ffmpeg", (str(folder),), platform="darwin") is None
+    os.chmod(path, 0o775)
+    os.chmod(folder, 0o777)
+    assert player_exec.mac_program("ffmpeg", (str(folder),), platform="darwin") is None
 
 
 @pytest.mark.skipif(not hasattr(os, "chown") or os.getuid() != 0,

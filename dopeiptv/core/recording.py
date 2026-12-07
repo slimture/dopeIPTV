@@ -929,7 +929,8 @@ class RecordingManager(QObject):
         """The app's ffmpeg: the one a packaged build bundles (the Mac app's
         in Contents/Frameworks), else the system's on the PATH - and on a
         Mac Homebrew's or MacPorts' where the PATH has none, only one no
-        other account may have put there (player_exec.mac_program)."""
+        account but this user, root or the admin group may have put there
+        (player_exec.mac_program)."""
         return _bundled_ffmpeg() or find_program("ffmpeg") or mac_program("ffmpeg")
 
     @staticmethod
