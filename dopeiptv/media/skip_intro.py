@@ -18,11 +18,17 @@ Playback's "Show Skip intro" is off. Credits give way to the "Next episode"
 card when it is up: it offers more.
 
 Nothing is told to mpv at a stream's start (``_skip_fresh`` only forgets the
-last title's marks); a skip is one absolute seek.
+last title's marks); a skip is one absolute seek. mpv takes it a moment
+later, so until the picture has left the stretch skipped - or ``SETTLE_S``
+has gone by - that stretch's pill stays away (``_skip_landing``): one press
+is enough, and a recap skipped into an intro offers the intro once it is
+there.
 
 Mixed into EmbeddedPlayer; it reads the player's attributes.
 """
 from __future__ import annotations
+
+import time
 
 from PyQt6.QtCore import QPoint, Qt, QTimer
 from PyQt6.QtWidgets import QPushButton
@@ -35,6 +41,9 @@ from ..i18n import tr
 SETTING = "skip_intro_show"
 #: How long the pill stays up untouched (ms).
 SHOW_MS = 8000
+#: How long a stretch just skipped stays without its pill while mpv's seek
+#: is on its way (s) - the position poll still reads the old place meanwhile.
+SETTLE_S = 5.0
 _WORDS = {skip_marks.INTRO: "skip_intro", skip_marks.RECAP: "skip_recap",
           skip_marks.CREDITS: "skip_credits", skip_marks.AD: "skip_ad"}
 
@@ -44,6 +53,9 @@ class SkipIntroMixin:
         self._skip_source: list[skip_marks.Mark] = []
         self._skip_chapters: list[skip_marks.Mark] | None = None
         self._skip_now: skip_marks.Mark | None = None
+        # The stretch just skipped and until when it waits for the seek.
+        self._skip_left: skip_marks.Mark | None = None
+        self._skip_settle = 0.0
         # A sibling of the video like the "Next episode" card, never a child
         # of the GL surface (see EmbeddedPlayer's _blackout).
         b = self.skip_btn = QPushButton(tr("skip_intro"), self, objectName="SkipIntro")
@@ -67,6 +79,7 @@ class SkipIntroMixin:
         """A new title: none of the last one's marks, no pill."""
         self._skip_source = []
         self._skip_chapters = None
+        self._skip_left = None
         self._skip_drop()
 
     def _skip_drop(self) -> None:
@@ -104,6 +117,8 @@ class SkipIntroMixin:
             return
         marks = self._skip_marks_now(dur)
         mark = skip_marks.at(marks, pos) if marks else None
+        if self._skip_landing(pos) and mark == self._skip_left:
+            mark = None             # the seek out of it has not landed yet
         nextup = getattr(self, "nextup_btn", None)
         if mark is not None and mark.kind == skip_marks.CREDITS and nextup is not None \
                 and not nextup.isHidden():
@@ -119,6 +134,19 @@ class SkipIntroMixin:
             self._skip_show()
         elif not self.skip_btn.isHidden():
             self._place_skip()
+
+    def _skip_landing(self, pos: float) -> bool:
+        """Whether a skip's seek is still on its way: the picture still in
+        the stretch skipped and ``SETTLE_S`` not gone by. Landed - or given
+        up - the stretch is forgotten, so a seek back into it offers it
+        again."""
+        left = self._skip_left
+        if left is None:
+            return False
+        if skip_marks.at([left], pos) is None or time.monotonic() >= self._skip_settle:
+            self._skip_left = None
+            return False
+        return True
 
     def _skip_show(self) -> None:
         b = self.skip_btn
@@ -161,6 +189,8 @@ class SkipIntroMixin:
         except Exception as e:
             log.debug("skip: the seek was not taken: %s", e)
             return False
+        self._skip_left = mark
+        self._skip_settle = time.monotonic() + SETTLE_S
         log.info("skip: %s skipped (%.0f s)", mark.kind, mark.end - mark.start)
         return True
 

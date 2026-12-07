@@ -321,6 +321,11 @@ QApplication.sendEvent(p.video, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Retur
                                           Qt.KeyboardModifier.NoModifier))
 assert core.cmds == [("seek", 90.0, "absolute")], core.cmds
 assert p.skip_btn.isHidden() and not p.skip_offered()
+# mpv takes the seek a moment later: the poll still reads the old place, and
+# the pill stays away - one press is enough.
+at(40)
+at(41)
+assert p.skip_btn.isHidden() and not p.skip_offered()
 # Past it: nothing, and Enter on the picture is Enter again.
 at(95)
 assert p.skip_btn.isHidden()
@@ -379,6 +384,34 @@ at(20)
 assert p.skip_btn.text() == tr("skip_recap") and not p.skip_btn.isHidden()
 at(50)
 assert p.skip_btn.isHidden()
+# A recap skipped into an intro: nothing while the seek is on its way, the
+# intro offered once it has landed.
+p.set_skip_marks([["recap", 0, 30], ["intro", 30, 90]])
+at(10)
+assert p.skip_btn.text() == tr("skip_recap") and not p.skip_btn.isHidden()
+core.cmds.clear()
+p.skip_btn.click()
+assert core.cmds == [("seek", 30.0, "absolute")]
+at(10)
+assert p.skip_btn.isHidden()
+at(30)
+assert not p.skip_btn.isHidden() and p.skip_btn.text() == tr("skip_intro")
+# A seek that never lands (a slow server): the stretch offered again after
+# SETTLE_S, never held back for good.
+p.skip_btn.click()
+at(40)
+assert p.skip_btn.isHidden()
+import dopeiptv.media.skip_intro as _si
+_now = _si.time.monotonic
+_si.time.monotonic = lambda: _now() + _si.SETTLE_S + 1
+at(40)
+assert not p.skip_btn.isHidden() and p.skip_btn.text() == tr("skip_intro")
+_si.time.monotonic = _now
+# Landed past it, a seek back into it offers it at once.
+p.skip_btn.click()
+at(95)
+at(40)
+assert not p.skip_btn.isHidden()
 p.stop()
 assert p.skip_btn.isHidden() and p._skip_source == []
 print("SKIP_OK", flush=True)
