@@ -1189,6 +1189,7 @@ class ChannelDelegate(QStyledItemDelegate):
         y = round((logo_rect.y() + (logo_rect.height() - scaled.height() / dpr) / 2) * dpr) / dpr
         painter.drawPixmap(QPointF(x, y), scaled)
 
+
     def grid_size(self) -> QSize:
         return QSize(self.cell_w, self.cell_h)
 
@@ -1497,7 +1498,6 @@ class ChannelDelegate(QStyledItemDelegate):
         logo_x = rect.left() + (rect.width() - logo_sz) // 2
         logo_y = rect.top() + 8
         logo_rect = QRect(logo_x, logo_y, logo_sz, logo_sz)
-        radius = corner_radius(max(8, logo_sz // 5))
         # cover_url picks TMDB (title search), then a TMDB path
         # extracted from the provider's own icon URL, then the raw
         # provider URL - first that isn't blacklisted. is_dead()
@@ -1505,23 +1505,8 @@ class ChannelDelegate(QStyledItemDelegate):
         # circuit breaker.
         url = self.window.cover.cover_url(it, kind)
         pm = self.window.logos.cache.get(url) if url else None
-        if pm:
-            path = QPainterPath()
-            path.addRoundedRect(QRectF(logo_rect), radius, radius)
-            painter.setClipPath(path)
-            self._draw_logo(painter, logo_rect, pm, url)
-            painter.setClipping(False)
-        else:
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(P["sel"]))
-            painter.drawRoundedRect(logo_rect, radius, radius)
-            painter.setPen(QColor(P["text"]))
-            f = QFont()
-            f.setPointSize(max(14, logo_sz // 3))
-            f.setBold(True)
-            painter.setFont(f)
-            painter.drawText(logo_rect, Qt.AlignmentFlag.AlignCenter,
-                             name.strip()[:1].upper())
+        paint_logo_tile(painter, logo_rect, pm, url or "", name)
+        if not pm:
             # Fetch decision lives on the window: TMDB URLs go now,
             # the raw provider URL waits until the title lookup has
             # answered so pending rows don't burn requests on art
@@ -1818,3 +1803,36 @@ class ChannelDelegate(QStyledItemDelegate):
                 Qt.AlignmentFlag.AlignVCenter,
                 painter.fontMetrics().elidedText(info, Qt.TextElideMode.ElideRight, text_w))
         painter.restore()
+
+
+def grid_logo_px(level: str) -> int:
+    """The logo TV's grid draws at *level* (``ChannelDelegate.GRID``)."""
+    return ChannelDelegate.GRID.get(level, ChannelDelegate.GRID["medium"])[2]
+
+
+def paint_logo_tile(painter: QPainter, logo_rect: QRect, pm: QPixmap | None, url: str,
+                    name: str) -> None:
+    """A channel's logo as TV's grid draws it - fitted in the square
+    *logo_rect* with its rounded corners, at the screen's pixels -, else
+    its first letter on a tile of that size. Home's favourite folders draw
+    a channel so too (#75)."""
+    logo_sz = logo_rect.width()
+    radius = corner_radius(max(8, logo_sz // 5))
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    if pm is not None and not pm.isNull():
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(logo_rect), radius, radius)
+        painter.setClipPath(path)
+        ChannelDelegate._draw_logo(painter, logo_rect, pm, url)
+    else:
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(P["sel"]))
+        painter.drawRoundedRect(logo_rect, radius, radius)
+        painter.setPen(QColor(P["text"]))
+        f = QFont()
+        f.setPointSize(max(14, logo_sz // 3))
+        f.setBold(True)
+        painter.setFont(f)
+        painter.drawText(logo_rect, Qt.AlignmentFlag.AlignCenter, name.strip()[:1].upper())
+    painter.restore()

@@ -57,9 +57,11 @@ from PyQt6.QtWidgets import (
     QPushButton, QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
+from ..core import view_size
 from ..i18n import tr
 from . import a11y
 from . import media_cards as mc
+from .channel_list import grid_logo_px, paint_logo_tile
 from .list_place import layout_icon
 from .media_cards import Card, ChannelRow, NowNext
 from .theme import P, corner_radius
@@ -1400,11 +1402,29 @@ class FolderItemsView(_RowList):
 
 
 class FolderPosterDelegate(mc.CardDelegate):
-    """A folder's title as a poster card; a channel's logo fitted inside
-    its box rather than covering it."""
+    """A folder's title as a poster card; a channel's logo as TV's grid
+    draws it (#75): its square tile at the grid's logo size for the size
+    picked, the same painter, in the middle of the card's box - never
+    blown up to the poster's box, never cut by it."""
 
     def picture_fits(self, card: Card, pm) -> bool:
         return card.rank == FolderItemsView.LOGO
+
+    def paint_card_picture(self, p, pic, pm, own, card, radius) -> None:
+        if card.rank != FolderItemsView.LOGO:
+            super().paint_card_picture(p, pic, pm, own, card, radius)
+            return
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(pic), radius, radius)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillPath(path, mc.colour("btn"))
+        p.restore()
+        side = min(grid_logo_px(view_size.tv_grid_level(self._view.size)),
+                   pic.width(), pic.height())
+        tile = QRect(pic.x() + (pic.width() - side) // 2, pic.y() + (pic.height() - side) // 2,
+                     side, side)
+        paint_logo_tile(p, tile, pm, card.image or "", card.title)
 
 
 class FolderPosterView(mc.CardView):

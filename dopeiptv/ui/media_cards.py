@@ -1594,6 +1594,14 @@ class CardDelegate(CutTitles, QStyledItemDelegate):
         fit a folder's glyph or a square cover instead."""
         return False
 
+    def paint_card_picture(self, p: QPainter, pic: QRect, pm: QPixmap | None, own: bool,
+                           card: Card, radius: float) -> None:
+        """A grid card's picture in its box *pic* - a page's own delegate
+        may draw one of its cards otherwise (Home's channels, as TV's grid)."""
+        paint_picture(p, pic, pm, self._view.pictures, radius,
+                      card.initials or initials_of(card.title),
+                      fit=self.picture_fits(card, pm), dim=bool(pm) and not own)
+
     def _picture(self, card: Card) -> tuple[QPixmap | None, bool]:
         return card_picture(self._view.images, card)
 
@@ -1615,9 +1623,7 @@ class CardDelegate(CutTitles, QStyledItemDelegate):
         pic = parts["picture"]
         radius = corner_radius(10)
         pm, own = self._picture(card)
-        paint_picture(p, pic, pm, v.pictures, radius,
-                      card.initials or initials_of(card.title),
-                      fit=self.picture_fits(card, pm), dim=bool(pm) and not own)
+        self.paint_card_picture(p, pic, pm, own, card, radius)
         pills = card_pills(card, playing)
         start = [pl for pl in pills if pl[0] != "seen"]
         end = [pl for pl in pills if pl[0] == "seen"]
