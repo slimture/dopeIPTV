@@ -1042,7 +1042,18 @@ so a door an admin closed is not opened again by the next change or
 Close there, nor its port moved back. Each door the card writes is what
 it shows: opened and closed again in one visit, it is stored closed - never
 left open while the card says Nobody -, and the device that opened it is
-named no longer whichever choice of the card's came after. A `dopeiptv --server --port N`
+named no longer whichever choice of the card's came after. The door is
+one on the card: a change to who may use the tuner or to the devices
+listed writes both as the card shows them, so a change behind one part
+while the other was being chosen never leaves the tuner open to devices
+the card does not show; a change behind it that was left for the
+person's edit is followed once the edit is written or taken back. Server
+mode turned on there with no door stored stores the door with the switch,
+as the card shows it. The window's card about a tuner open to every
+device goes once the door is narrowed - over the API or in Settings -,
+and its Close it acts only while the door is still open to every device:
+answered late, it once let in the devices that had used the tuner,
+widening a door chosen closed since (also in 1.7.3). A `dopeiptv --server --port N`
 keeps N through a change of anything else, so the whole settings sent
 back never store a port that was this run's alone.
 
