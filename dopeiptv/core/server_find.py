@@ -27,9 +27,21 @@ the id 32 hex digits, the name a device name's rules, the port a number in
 range) and taken only from a home address (core/home_gate.at_home), at most
 ``FOUND_MAX`` servers. A typed address always works - over a VPN, where a
 broadcast does not go.
+
+**A network split in VLANs**: a broadcast stays on this computer's own
+network, so ``search`` also asks every address of Nerd's other networks
+(*unicast*: core/home_net.configured, only while Nerd is on - the caller
+reads it) with the same datagram, one to each: home addresses alone, each
+once, at most ``UNICAST_MAX`` (home_net's own ``MAX_TOTAL``), ``BATCH`` at a
+time with what came read for ``PACE_S`` between them, so a large list never
+floods the network or this socket's buffer, and a cancel is heard between
+batches. Answers are read as any other - from a home address alone. Bonjour
+(services/server_mdns.py) does not cross a VLAN without the router's mDNS
+reflector or repeater.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import socket
@@ -65,6 +77,13 @@ RATE, BURST = 2.0, 4.0
 TOTAL_RATE, TOTAL_BURST = 10.0, 20.0
 NAME_MAX = 64
 _SID = re.compile(r"[0-9a-f]{32}")
+#: Nerd's other networks asked by unicast: at most this many addresses
+#: (core/home_net.MAX_TOTAL), BATCH questions at once and PACE_S between.
+UNICAST_MAX = 2048
+BATCH = 64
+PACE_S = 0.02
+#: Errors in a row a search's read gives up after.
+ERRORS_MOST = 200
 
 
 @dataclass(frozen=True)
@@ -229,17 +248,78 @@ class Responder:
 
 # -- the client's side ----------------------------------------------------------------------
 
+def unicast_targets(addresses: Iterable[str]) -> list[str]:
+    """What of *addresses* a search asks by unicast: IPv4 home addresses
+    alone (core/home_gate.at_home), each once, in order, at most
+    UNICAST_MAX."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for a in addresses:
+        if len(out) >= UNICAST_MAX:
+            break
+        try:
+            ip = ipaddress.IPv4Address(str(a).strip())
+        except (ipaddress.AddressValueError, ValueError):
+            continue
+        text = str(ip)
+        if text in seen or ip.is_multicast or ip.is_unspecified or not home_gate.at_home(text):
+            continue
+        seen.add(text)
+        out.append(text)
+    return out
+
+
+def _take(s: socket.socket, found: dict[str, Found], until: float,
+          cancel: threading.Event | None) -> None:
+    """Answers read until *until* (time.monotonic), a cancel or FOUND_MAX.
+    An address that said "unreachable" to a unicast question (Windows tells
+    it on the next read) is passed over, ERRORS_MOST of them in a row at
+    most."""
+    errors = 0
+    while len(found) < FOUND_MAX and not (cancel is not None and cancel.is_set()):
+        left = until - time.monotonic()
+        if left <= 0:
+            return
+        s.settimeout(min(left, 0.25))
+        try:
+            data, addr = s.recvfrom(DATAGRAM_MAX + 1)
+        except (socket.timeout, TimeoutError):
+            continue
+        except OSError as e:
+            errors += 1
+            if errors >= ERRORS_MOST:
+                log.debug("server search: %s", e)
+                return
+            continue
+        errors = 0
+        got = read_answer(data, str(addr[0]))
+        if got is None:
+            continue
+        have = found.get(got.sid)
+        if have is None or (home_gate.this_computer(have.host)
+                            and not home_gate.this_computer(got.host)):
+            found[got.sid] = got
+
+
 def search(wait: float = WAIT_S, port: int = PORT,
            targets: Iterable[str] = ("255.255.255.255",),
-           cancel: threading.Event | None = None) -> list[Found]:
+           cancel: threading.Event | None = None,
+           unicast: Iterable[str] = ()) -> list[Found]:
     """The servers that answer the question within *wait* seconds, each once
     (by its id: an answer by another address than loopback kept first), at
-    most FOUND_MAX. Asked of *targets* (the broadcast address by default)."""
+    most FOUND_MAX. Asked of *targets* (the broadcast address by default),
+    then of each of *unicast* (Nerd's other networks: ``unicast_targets``),
+    BATCH at a time; *wait* counts from the last question."""
     found: dict[str, Found] = {}
+    one_by_one = unicast_targets(unicast)
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     except OSError:
         return []
+
+    def stopped() -> bool:
+        return cancel is not None and cancel.is_set()
+
     with s:
         try:
             s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
@@ -248,23 +328,19 @@ def search(wait: float = WAIT_S, port: int = PORT,
                     s.sendto(QUESTION, (target, port))
                 except OSError as e:
                     log.debug("server search: not asked of %s: %s", target, e)
-            deadline = time.monotonic() + wait
-            while len(found) < FOUND_MAX and not (cancel is not None and cancel.is_set()):
-                left = deadline - time.monotonic()
-                if left <= 0:
+            for at in range(0, len(one_by_one), BATCH):
+                if stopped() or len(found) >= FOUND_MAX:
                     break
-                s.settimeout(min(left, 0.25))
-                try:
-                    data, addr = s.recvfrom(DATAGRAM_MAX + 1)
-                except (socket.timeout, TimeoutError):
-                    continue
-                got = read_answer(data, str(addr[0]))
-                if got is None:
-                    continue
-                have = found.get(got.sid)
-                if have is None or (home_gate.this_computer(have.host)
-                                    and not home_gate.this_computer(got.host)):
-                    found[got.sid] = got
+                for target in one_by_one[at:at + BATCH]:
+                    try:
+                        s.sendto(QUESTION, (target, port))
+                    except OSError:
+                        pass            # no route there: the next one
+                _take(s, found, time.monotonic() + PACE_S, cancel)
+            if one_by_one:
+                log.debug("server search: %d addresses of the other networks asked",
+                          len(one_by_one))
+            _take(s, found, time.monotonic() + wait, cancel)
         except OSError as e:
             log.debug("server search: %s", e)
     return sorted(found.values(), key=lambda f: (f.name.casefold(), f.host))

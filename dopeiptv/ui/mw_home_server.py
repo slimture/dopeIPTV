@@ -45,6 +45,7 @@ window's thread never waits for the network (core/workers.run_async).
 from __future__ import annotations
 
 import json
+import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -680,7 +681,16 @@ class _HomeServerMixin:
                 if not sip.isdeleted(find_btn):
                     find_btn.setEnabled(True)
                     say(tr("hs_found_none"))
-            run_async(self.pool, server_find.search, done, failed)
+            stop = threading.Event()
+            page.destroyed.connect(lambda *_a: stop.set())
+
+            def ask() -> list:
+                # Nerd's other networks by unicast too (a network split in
+                # VLANs, which a broadcast does not cross): only while Nerd
+                # is on, read here off the window's thread.
+                from ..core import home_net
+                return server_find.search(cancel=stop, unicast=home_net.configured())
+            run_async(self.pool, ask, done, failed)
 
         def found_picked(_i: int) -> None:
             where = found.currentData()
