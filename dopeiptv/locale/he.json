@@ -2331,6 +2331,7 @@
   "web_copy_address": "העתקת הכתובת",
   "web_opening": "פותח עם yt-dlp…",
   "web_play_failed": "yt-dlp לא הצליח לפתוח את הדף: אולי הוא פרטי, הסתיים או עדיין לא בשידור חי - או ש-yt-dlp צריך עדכון (הגדרות › ניגון).",
+  "web_play_no_runtime": "yt-dlp אמר גם שלא מצא סביבת הרצה של JavaScript, ש-YouTube צריך כעת - התקנת Deno עשויה לעזור.",
   "web_rename": "שינוי שם…",
   "web_rename_prompt": "שם:",
   "web_save_offer": "לשמור את הכתובת במועדפים? לחצו כאן.",

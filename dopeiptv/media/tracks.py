@@ -327,6 +327,17 @@ class TracksMixin:
         choices."""
         self._pref_sub_files = [str(p) for p in paths if p]
 
+    def set_web_file(self, audio: str = "", headers: dict[str, str] | None = None) -> None:
+        """Arm the next play() of a web page the window asked yt-dlp for
+        itself (core/ytdlp.resolve: a libmpv without the ytdl hook): *audio*,
+        the sound's own address where yt-dlp picked it apart from the
+        picture - played as an external track of that file alone, looked at
+        as the picture's address is -, and the *headers* yt-dlp says its
+        server wants (embedded.web_file_options). One-shot, taken by the next
+        play() whatever it opens, used only for a web page; neither address
+        is ever written to the log."""
+        self._web_armed = (str(audio or ""), dict(headers or {}))
+
     def add_subtitle(self, path: str, title: str = "", lang: str = "") -> bool:
         """Load a subtitle file into what is playing and show it."""
         m = self.video.mpv

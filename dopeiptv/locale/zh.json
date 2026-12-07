@@ -2331,6 +2331,7 @@
   "web_copy_address": "复制地址",
   "web_opening": "正在用 yt-dlp 打开…",
   "web_play_failed": "yt-dlp 无法打开此页面：它可能是私密的、已结束或尚未开播——也可能是 yt-dlp 需要更新（设置 › 播放）。",
+  "web_play_no_runtime": "yt-dlp 还提到找不到 YouTube 现在需要的 JavaScript 运行时——安装 Deno 可能会有帮助。",
   "web_rename": "重命名…",
   "web_rename_prompt": "名称：",
   "web_save_offer": "把这个地址保存到收藏吗？点击这里。",

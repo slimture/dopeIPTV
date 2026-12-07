@@ -2331,6 +2331,7 @@
   "web_copy_address": "Kopiraj adresu",
   "web_opening": "Otvaranje pomoću yt-dlp…",
   "web_play_failed": "yt-dlp nije mogao otvoriti ovu stranicu: možda je privatna, gotova ili još nije uživo - ili yt-dlp treba ažurirati (Postavke › Reprodukcija).",
+  "web_play_no_runtime": "yt-dlp je također javio da nije pronašao okruženje za izvođenje JavaScripta, koje YouTube sada treba - instalacija programa Deno mogla bi pomoći.",
   "web_rename": "Preimenuj…",
   "web_rename_prompt": "Naziv:",
   "web_save_offer": "Spremiti ovu adresu u favorite? Klikni ovdje.",

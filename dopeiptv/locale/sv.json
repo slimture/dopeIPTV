@@ -2331,6 +2331,7 @@
   "web_copy_address": "Kopiera adress",
   "web_opening": "Öppnar med yt-dlp…",
   "web_play_failed": "yt-dlp kunde inte öppna sidan: den kan vara privat, slut eller inte live än - eller så behöver yt-dlp uppdateras (Inställningar › Uppspelning).",
+  "web_play_no_runtime": "yt-dlp sa också att den inte hittade någon körmiljö för JavaScript, som YouTube nu behöver - att installera Deno kan hjälpa.",
   "web_rename": "Byt namn…",
   "web_rename_prompt": "Namn:",
   "web_save_offer": "Spara adressen i dina favoriter? Klicka här.",

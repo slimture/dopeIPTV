@@ -643,8 +643,15 @@ class _OfflineMixin:
 
     def _offline_may_play(self, url: str, kind: str) -> bool:
         """The player's door while offline mode is on: a file, or a stream at
-        home - anything on the internet is not opened, said calmly."""
-        if not offline.stream_refusal(str(url or "")):
+        home - anything on the internet is not opened, said calmly. A web
+        page's sound yt-dlp picked apart (mw_webstreams._web_audio_for) goes
+        through it with its picture: neither is opened unless both may be."""
+        sound = ""
+        if kind == "web":
+            sound_of = getattr(self, "_web_audio_for", None)
+            sound = sound_of(str(url or "")) if callable(sound_of) else ""
+        if not offline.stream_refusal(str(url or "")) and not (
+                sound and offline.stream_refusal(sound)):
             return True
         self._offline_refused(kind)
         return False
