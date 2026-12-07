@@ -82,8 +82,10 @@ _SID = re.compile(r"[0-9a-f]{32}")
 UNICAST_MAX = 2048
 BATCH = 64
 PACE_S = 0.02
-#: Errors in a row a search's read gives up after.
+#: Errors in a row a pacing read gives up after; the last wait instead rests
+#: BACKOFF_S and reads on, so an answer behind them is still heard.
 ERRORS_MOST = 200
+BACKOFF_S = 0.25
 
 
 @dataclass(frozen=True)
@@ -270,11 +272,12 @@ def unicast_targets(addresses: Iterable[str]) -> list[str]:
 
 
 def _take(s: socket.socket, found: dict[str, Found], until: float,
-          cancel: threading.Event | None) -> None:
+          cancel: threading.Event | None, pacing: bool = False) -> None:
     """Answers read until *until* (time.monotonic), a cancel or FOUND_MAX.
     An address that said "unreachable" to a unicast question (Windows tells
-    it on the next read) is passed over, ERRORS_MOST of them in a row at
-    most."""
+    it on the next read) is passed over: ERRORS_MOST of them in a row end a
+    *pacing* read (the next batch goes out), and make the last wait rest
+    BACKOFF_S - never end it, so a server's answer behind them is heard."""
     errors = 0
     while len(found) < FOUND_MAX and not (cancel is not None and cancel.is_set()):
         left = until - time.monotonic()
@@ -289,7 +292,14 @@ def _take(s: socket.socket, found: dict[str, Found], until: float,
             errors += 1
             if errors >= ERRORS_MOST:
                 log.debug("server search: %s", e)
-                return
+                if pacing:
+                    return
+                errors = 0
+                rest = min(BACKOFF_S, max(0.0, until - time.monotonic()))
+                if cancel is not None:
+                    cancel.wait(rest)
+                else:
+                    time.sleep(rest)
             continue
         errors = 0
         got = read_answer(data, str(addr[0]))
@@ -336,7 +346,7 @@ def search(wait: float = WAIT_S, port: int = PORT,
                         s.sendto(QUESTION, (target, port))
                     except OSError:
                         pass            # no route there: the next one
-                _take(s, found, time.monotonic() + PACE_S, cancel)
+                _take(s, found, time.monotonic() + PACE_S, cancel, pacing=True)
             if one_by_one:
                 log.debug("server search: %d addresses of the other networks asked",
                           len(one_by_one))

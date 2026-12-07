@@ -13,9 +13,12 @@ server ends within seconds (services/server_api.ApiServer.revoke).
 shown, sent with Save - only what changed (server_admin.changes), each
 source by whether it is served, so the server keeps each one's own
 categories. Before a save that opens the tuner to more devices without its
-token, or turns channels for adults on, the person is asked first (No the
-default); what the server says back of its door and of channels for adults
-is shown as plain text, in the app's words (server_admin.warning_words).
+token, or turns channels for adults, the Xtream output or /metrics on, the
+person is asked first, each on its own (No the default); what the server
+says back of each is shown as plain text, in the app's words
+(server_admin.warning_words). A port the server refuses - the API's own,
+another of the app's servers', one in use there - is said as such
+(``save_words``).
 Never read again while the person edits it: once as the page shows, and
 after a save.
 
@@ -75,6 +78,16 @@ def sync_words(code: str, kind: str = "") -> str:
         return tr("hs_adm_sync_modified")
     from .mw_home_server import error_words
     return tr("hs_adm_sync_failed") if code == "sync_failed" else error_words(code)
+
+
+def save_words(code: str, field: str = "") -> str:
+    """Why a save did not take, in words."""
+    if code == "port_taken":
+        return tr("hs_adm_port_taken")
+    if code == "invalid":
+        return tr("hs_adm_port_refused") if field == "port" else tr("hs_adm_invalid")
+    from .mw_home_server import error_words
+    return error_words(code)
 
 
 class AdminCards:
@@ -248,8 +261,9 @@ class AdminCards:
             try:
                 return "ok", fn()
             except server_link.LinkError as e:
+                field = e.error.get("field")
                 return "err", server_admin.error_code(e), server_admin.sync_kind(e), \
-                    server_admin.stale_days(e)
+                    server_admin.stale_days(e), field if isinstance(field, str) else ""
         return run  # type: ignore[return-value]
 
     def edited(self) -> bool:
@@ -361,15 +375,11 @@ class AdminCards:
         if not sent:
             self._say(tr("cli_nothing_changed"))
             return
-        wider = sa.widens(now, sent)
-        if "open" in wider and not message_box.confirm(
-                self.d, tr("hs_adm_open_q_title"), tr("hs_adm_open_q"), danger=True,
-                default_yes=False, yes=tr("report_send")):
-            return
-        if "adult" in wider and not message_box.confirm(
-                self.d, tr("hs_adm_adult_q_title"), tr("hs_adm_adult_q"), danger=True,
-                default_yes=False, yes=tr("report_send")):
-            return
+        for door in sa.widens(now, sent):
+            # Each door opened asked about first, No the default.
+            if not message_box.confirm(self.d, tr(f"hs_adm_{door}_q_title"), tr(f"hs_adm_{door}_q"),
+                                       danger=True, default_yes=False, yes=tr("report_send")):
+                return
         self.busy = True
         self.save_btn.setEnabled(False)
         self._say(tr("hs_adm_saving"))
@@ -381,9 +391,7 @@ class AdminCards:
                 return
             self.save_btn.setEnabled(True)
             if got[0] != "ok":
-                from .mw_home_server import error_words
-                self._say(tr("hs_adm_invalid") if got[1] == "invalid" else error_words(got[1]),
-                          error=True)
+                self._say(save_words(got[1], got[4] if len(got) > 4 else ""), error=True)
                 return
             log.info("home server: its settings changed from this computer - %s",
                      ", ".join(sorted(sent)))

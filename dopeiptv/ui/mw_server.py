@@ -293,12 +293,13 @@ class _ServerMixin:
                  decide=True, key=self._OPEN_CARD)
         hub.changed.connect(self._server_open_card_changed)
 
-    def _server_open_changed(self) -> None:
+    def _server_open_changed(self, way: int = 1) -> None:
         """(the window's thread, once a paired admin changed who may use the
-        tuner without its token over the API - services/server_settings.py)
-        Opened to every device: the card says so, naming the device; more
-        devices let in: a message names them and the device; narrowed: a
-        card that shows closes, unanswered - nothing to decide any more."""
+        tuner without its token over the API - services/server_settings.py;
+        *way*: server_settings.wider's, 1 wider, -1 narrower) Opened to every
+        device: the card says so, naming the device; more devices let in: a
+        message names them and the device; narrowed: a card that shows
+        closes, unanswered - nothing to decide any more."""
         from ..services import home_server as hs
         from .notices import NoticeHub, hub_of
         if self._home is None:
@@ -312,6 +313,8 @@ class _ServerMixin:
                 pass
             self._open_card_up = False
             hub.dismiss_key(self._OPEN_CARD)
+        if way <= 0:
+            return
         by = str(self.settings.value(hs.K_OPEN_BY, "") or "").strip()
         if mode == hs.OPEN_HOME:
             self._server_tell_open()
@@ -637,17 +640,23 @@ class _ServerMixin:
             own = connections.own_count(uses, key)
             return own, [u.url for u in uses if u.url and (not u.source or u.source == key)]
         if action == "save":
-            from ..services.home_server import K_OPEN, read_config
+            from ..services import home_server as hs
+            from ..services.server_settings import wider
             changes = dict(params.get("changes") or {})
+            door = (hs.open_mode_of(self.settings),
+                    tuple(hs.parse_open_hosts(self.settings.value(hs.K_OPEN_HOSTS, "") or "")[0]))
             for key, value in changes.items():
                 if value == "":
                     self.settings.remove(key)
                 else:
                     self.settings.setValue(key, value)
             self._server_sources_now()
-            cfg = read_config(self.settings)
-            if K_OPEN in changes or "nerd_server_open_hosts" in changes:
-                QTimer.singleShot(0, self._server_open_changed)
+            cfg = hs.read_config(self.settings)
+            way = wider(*door, cfg.open, tuple(cfg.open_hosts))
+            if way:
+                # Only a real change of the door: the same devices in
+                # another order names nobody.
+                QTimer.singleShot(0, lambda: self._server_open_changed(way))
             return cfg
         if action == "rec_call":
             return params["fn"](self._server_rec_ctx())

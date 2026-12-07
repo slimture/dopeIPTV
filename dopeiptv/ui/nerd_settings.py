@@ -1300,6 +1300,7 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     # person lets a device in - its address then needs no token.
     from ..core.nerd_check import OK, WARN, Check
     open_was = hs.open_mode_of(settings)
+    hosts_was = hs.parse_open_hosts(settings.value(hs.K_OPEN_HOSTS, "") or "")[0]
     open_box = combo([(hs.OPEN_OFF, tr("srv_open_off")), (hs.OPEN_DEVICES, tr("srv_open_devices")),
                       (hs.OPEN_HOME, tr("srv_open_home"))], open_was)
 
@@ -1449,8 +1450,10 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
         if mode == hs.OPEN_HOME and mode != open_was:
             # Chosen here, its warning in sight: nothing to tell again.
             out[hs.K_OPEN_TOLD] = "true"
-        if mode != open_was and settings.value(hs.K_OPEN_BY):
-            # Chosen here: no paired device's choice to name any more.
+        hosts_now = hs.parse_open_hosts(open_hosts.text())[0]
+        if (mode != open_was or hosts_now != hosts_was) and settings.value(hs.K_OPEN_BY):
+            # The door chosen here - its mode or its devices: no paired
+            # device's choice to name any more.
             out[hs.K_OPEN_BY] = ""
         return out
     values.switch = on  # type: ignore[attr-defined]

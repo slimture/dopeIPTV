@@ -55,6 +55,7 @@ round brought what it came for.
 """
 from __future__ import annotations
 
+import re
 import threading
 from dataclasses import dataclass, field
 from typing import Any
@@ -104,6 +105,9 @@ class Now:
     pad_after: int = 0
     told: bool = False
     open_by: str = ""
+    #: Ports the tuner may not move to: the API's own and the app's other
+    #: servers' (home_server.avoided_ports).
+    avoid: frozenset[int] = frozenset()
 
     def served(self) -> dict[str, list[str]]:
         """The sources served and their categories, as the server serves
@@ -141,11 +145,17 @@ def _int(body: dict, key: str, lo: int, hi: int) -> int:
     return n
 
 
+_SEPARATOR = re.compile(r"[\s,;]")
+
+
 def _hosts(value: Any) -> tuple[str, ...]:
     from .home_server import OPEN_HOSTS_MAX, parse_open_hosts
     if not isinstance(value, list) or len(value) > OPEN_HOSTS_MAX \
             or not all(isinstance(h, str) and 0 < len(h) <= 64 for h in value):
         raise Invalid(f"open_hosts is a list of at most {OPEN_HOSTS_MAX} addresses", "open_hosts")
+    if any(_SEPARATOR.search(h.strip()) for h in value):
+        # One address an element: "a,b c" would pass the count and be cut.
+        raise Invalid("open_hosts takes one address an element", "open_hosts")
     good, bad = parse_open_hosts(" ".join(value))
     if bad:
         raise Invalid("open_hosts takes home addresses and this computer's alone", "open_hosts")
@@ -195,7 +205,7 @@ WRITABLE = ("port", "tuners", "adult", "sources", "open", "open_hosts", "metrics
 READ_ONLY = ("name", "api_port", "vpn_networks")
 
 
-def _wider(old: str, old_hosts: tuple[str, ...], new: str, new_hosts: tuple[str, ...]) -> int:
+def wider(old: str, old_hosts: tuple[str, ...], new: str, new_hosts: tuple[str, ...]) -> int:
     """1 when the tuner is open to more once changed, -1 to fewer, else 0."""
     a, b = _RANK.get(old, 0), _RANK.get(new, 0)
     if a != b:
@@ -227,6 +237,8 @@ def read_changes(body: Any, now: Now, by: str = "") -> Plan:
     out = plan.changes
     if "port" in body:
         port = _int(body, "port", 1024, 65535)
+        if port in now.avoid:
+            raise Invalid("port is the API's own or another of the app's servers'", "port")
         if port != now.port:
             out[hs.K_PORT] = str(port)
     if "tuners" in body:
@@ -260,7 +272,7 @@ def read_changes(body: Any, now: Now, by: str = "") -> Plan:
         hosts = _hosts(body["open_hosts"])
         if hosts != now.open_hosts:
             out[hs.K_OPEN_HOSTS] = ", ".join(hosts)
-    way = _wider(now.open, now.open_hosts, mode, hosts)
+    way = wider(now.open, now.open_hosts, mode, hosts)
     if way > 0:
         plan.widened = True
         if now.told:
@@ -304,11 +316,26 @@ def now_of(api: Any) -> Now:
         before, after = padding(settings)
         told = hs.open_told(settings)
         by = str(settings.value(hs.K_OPEN_BY, "") or "")
+        avoid = {int(api.port), api_port_of(settings)} | hs.avoided_ports(settings)
     return Now(port=int(cfg.port), tuners=int(cfg.tuners), adult=bool(cfg.adult),
                open=str(cfg.open), open_hosts=tuple(cfg.open_hosts), metrics=bool(cfg.metrics),
                xtream=bool(cfg.xtream), sources={k: list(v) for k, v in cfg.sources.items()},
                known=tuple(everything), pad_before=before, pad_after=after, told=told,
-               open_by=by)
+               open_by=by, avoid=frozenset(avoid))
+
+
+def api_port_of(settings: Any) -> int:
+    """The API's port as its settings have it (server_api.api_port)."""
+    from .server_api import api_port
+    return api_port(settings)
+
+
+def listening(api: Any, now: Now) -> int:
+    """Where the tuner really listens: its server's port while it runs - a
+    move that could not bind leaves it where it was -, else the setting."""
+    home = api.home
+    port = getattr(home, "port", None) if home.running else None
+    return int(port) if isinstance(port, int) and port > 0 else now.port
 
 
 def _networks(api: Any) -> list[str]:
@@ -353,6 +380,14 @@ def warnings(now: Now) -> list[dict[str, Any]]:
         out.append({"code": "adult",
                     "message": "Channels and categories for adults go out in the lineup and the "
                                "shared playlist, to every device the server serves."})
+    if now.xtream:
+        out.append({"code": "xtream",
+                    "message": "The Xtream output is on: a player with a login made on the server "
+                               "lists and watches the channels it serves."})
+    if now.metrics:
+        out.append({"code": "metrics",
+                    "message": "/metrics is on: Prometheus with a metrics token made on the server "
+                               "reads its counts - never a title, a channel or a device."})
     return out
 
 
@@ -381,7 +416,7 @@ def view(api: Any, now: Now | None = None) -> dict[str, Any]:
         {"key": "xtream", "group": "outputs", "type": "boolean", "value": now.xtream},
         {"key": "name", "group": "system", "type": "text", "value": api.name,
          "read_only": True},
-        {"key": "port", "group": "system", "type": "integer", "value": now.port,
+        {"key": "port", "group": "system", "type": "integer", "value": listening(api, now),
          "min": 1024, "max": 65535},
         {"key": "api_port", "group": "system", "type": "integer", "value": int(api.port),
          "read_only": True},
@@ -414,9 +449,20 @@ def _window_runs(api: Any) -> bool:
         return False
 
 
+def _syncs(settings: Any, lock: Any) -> bool:
+    """Whether the server syncs already: a code in its settings."""
+    from ..core import sync
+    with lock:
+        try:
+            settings.sync()
+        except Exception:  # noqa: BLE001 - a test's settings have none
+            pass
+        return sync.code_of(settings) is not None
+
+
 def join_refusal(api: Any) -> str:
     """Why this server may not join sync now ("" when it may)."""
-    from ..core import offline, sync
+    from ..core import offline
     host = api.home.host
     if getattr(host, "kind", "") == "window":
         return "window_host"
@@ -427,13 +473,7 @@ def join_refusal(api: Any) -> str:
     if offline.on():
         return "offline"
     settings, lock = _settings_of(api)
-    with lock:
-        try:
-            settings.sync()
-        except Exception:  # noqa: BLE001 - a test's settings have none
-            pass
-        on = sync.code_of(settings) is not None
-    if on:
+    if _syncs(settings, lock):
         return "sync_on"
     if _window_runs(api):
         return "window_runs"
@@ -496,25 +536,35 @@ def join(api: Any, body: Any, endpoint: str | None = None, path: Any = None,
     if not server_sync.ROUND.acquire(blocking=False):
         raise _api_error(409, "busy", "a sync round runs already - try again in a moment",
                          {"Retry-After": "10"})
-    settings, lock = _settings_of(api)
-    state = sync.State(path if path is not None else sync.state_path(), sync.derive(raw)[0])
-    state.fresh = state.joining = True
     got: dict[str, Any] = {}
+    started = False
+    try:
+        settings, lock = _settings_of(api)
+        if _syncs(settings, lock):
+            # Joined since it was asked (the server's own round, another
+            # join): what the lock now holds is the answer.
+            raise _api_error(409, "sync_on", _REFUSED["sync_on"])
+        state = sync.State(path if path is not None else sync.state_path(), sync.derive(raw)[0])
+        state.fresh = state.joining = True
 
-    def run() -> None:
-        try:
-            server_sync.run_round(settings, lock, state, raw, endpoint, stale_ok=stale_ok,
-                                  join=True)
-            got["ok"] = True
-        except sync.SyncError as e:
-            got["error"] = e
-        except Exception as e:  # noqa: BLE001 - said by its kind, never a traceback with the code
-            log.warning("sync: the server's join failed (%s)", type(e).__name__)
-            got["error"] = sync.SyncError("fail")
-        finally:
-            server_sync.ROUND.release()
-    t = threading.Thread(target=run, name="server-sync-join", daemon=True)
-    t.start()
+        def run() -> None:
+            try:
+                server_sync.run_round(settings, lock, state, raw, endpoint, stale_ok=stale_ok,
+                                      join=True)
+                got["ok"] = True
+            except sync.SyncError as e:
+                got["error"] = e
+            except Exception as e:  # noqa: BLE001 - said by its kind, never a traceback with the code
+                log.warning("sync: the server's join failed (%s)", type(e).__name__)
+                got["error"] = sync.SyncError("fail")
+            finally:
+                server_sync.ROUND.release()
+        t = threading.Thread(target=run, name="server-sync-join", daemon=True)
+        t.start()
+        started = True
+    finally:
+        if not started:
+            server_sync.ROUND.release()     # never held for good by a join that did not run
     wait = JOIN_S if wait is None else wait
     t.join(wait)
     if t.is_alive():
@@ -543,6 +593,7 @@ def join(api: Any, body: Any, endpoint: str | None = None, path: Any = None,
 def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool:
     """The routes of the settings and of joining sync for handler *h*:
     whether *route* was one of them (answered, or an ApiError raised)."""
+    from . import home_server as hs
     api = h.api
     if route == "settings":
         h._only(method, "GET", "PATCH")
@@ -556,12 +607,18 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
             plan = read_changes(body, now, dev.name)
         except Invalid as e:
             raise _api_error(422, "invalid", str(e), field=e.key or "settings") from None
+        moved = plan.changes.get(hs.K_PORT)
+        if moved and int(moved) != listening(api, now) \
+                and not hs.bindable(int(moved), api.home.bind or "0.0.0.0"):
+            # Stored, it would leave the tuner where it is now and - at the
+            # next start - on a port another program holds.
+            raise _api_error(409, "port_taken", "that port is in use on the server's computer",
+                             field="port")
         if plan.changes:
             api.home.save(plan.changes)
             log.info("server: settings changed by %s - %s", dev.name,
                      ", ".join(sorted(k for k in plan.changes)))
             if plan.widened:
-                from . import home_server as hs
                 cfg = api.home.config
                 log.warning("server: %s let %s use the tuner without its token", dev.name,
                             "every device of this computer's networks" if cfg.open == hs.OPEN_HOME

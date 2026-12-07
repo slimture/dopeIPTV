@@ -16,11 +16,12 @@ read is left out, the rest kept. The window shows all of it as plain text.
 **What is sent** (``changes``): only what differs from what the server said
 - a source by its id and whether it is served, never its categories, so
 the server keeps each one's own -, and ``widens`` says what of it opens
-the server to more (the tuner to more devices, channels for adults on) so
-the window asks first. ``revoke`` refuses this computer's own device: Forget
+the server to more (the tuner to more devices, channels for adults, the
+Xtream output or /metrics on) so the window asks first. ``revoke`` refuses this computer's own device: Forget
 is the way to leave. ``join`` sends the sync code in the request's body -
 never in an address - and waits ``JOIN_TIMEOUT``, longer than the server's
-own bound on the round (services/server_settings.JOIN_S).
+own bound on the round (services/server_settings.JOIN_S), connecting within
+server_link.CONNECT_TIMEOUT as watching does.
 """
 from __future__ import annotations
 
@@ -53,7 +54,11 @@ JOIN_TIMEOUT = 135.0
 #: The API's own error codes of step 5 (services/server_settings.py), kept as
 #: they are; any other is server_link's.
 CODES = ("window_host", "standby", "demo", "window_runs", "offline", "sync_on", "busy",
-         "sync_stale", "sync_failed", "sync_timeout", "pair_code")
+         "sync_stale", "sync_failed", "sync_timeout", "pair_code", "port_taken")
+#: What the server says back of what it opens (services/server_settings.warnings).
+WARNINGS = ("open_home", "open_devices", "adult", "xtream", "metrics")
+#: What of a change opens the server to more, in the order the window asks.
+WIDER = ("open", "adult", "xtream", "metrics")
 #: Why a join failed (core/sync.SyncError's kinds, as the server says them).
 SYNC_KINDS = ("net", "busy", "refused", "full", "big", "none", "read", "newer", "modified",
               "stale", "fail")
@@ -190,7 +195,7 @@ def read_settings(answer: Any) -> ServerSettings:
     warns: list[Warn] = []
     w_items = answer.get("warnings")
     for w in (w_items[:8] if isinstance(w_items, list) else []):
-        if not isinstance(w, dict) or w.get("code") not in ("open_home", "open_devices", "adult"):
+        if not isinstance(w, dict) or w.get("code") not in WARNINGS:
             continue
         nets = w.get("networks")
         hosts = w.get("hosts")
@@ -232,8 +237,10 @@ def changes(now: ServerSettings, wanted: dict[str, Any]) -> dict[str, Any]:
 
 
 def widens(now: ServerSettings, sent: dict[str, Any]) -> list[str]:
-    """What of *sent* opens the server to more: "open" (the tuner to more
-    devices without its token), "adult" (channels for adults turned on)."""
+    """What of *sent* opens the server to more (``WIDER``): "open" (the
+    tuner to more devices without its token), "adult" (channels for adults
+    turned on), "xtream" (the Xtream output turned on), "metrics" (/metrics
+    turned on) - each a door core/backup.py keeps apart too."""
     out = []
     mode = sent.get("open", now.value("open", "off"))
     hosts = tuple(sent.get("open_hosts", now.value("open_hosts", ())))
@@ -241,8 +248,9 @@ def widens(now: ServerSettings, sent: dict[str, Any]) -> list[str]:
     if _RANK.get(mode, 0) > _RANK.get(was, 0) or (
             mode == "devices" and was == "devices" and set(hosts) - set(was_hosts)):
         out.append("open")
-    if sent.get("adult") is True and now.value("adult") is not True:
-        out.append("adult")
+    for key in ("adult", "xtream", "metrics"):
+        if sent.get(key) is True and now.value(key) is not True:
+            out.append(key)
     return out
 
 
@@ -255,6 +263,10 @@ def warning_words(w: Warn) -> tuple[str, dict[str, Any]]:
     if w.code == "open_devices":
         return (("srv_open_now_devices", {"hosts": ", ".join(w.hosts)}) if w.hosts
                 else ("srv_open_hosts_none", {}))
+    if w.code == "xtream":
+        return "hs_adm_xtream_on", {}
+    if w.code == "metrics":
+        return "hs_adm_metrics_on", {}
     return "hs_adm_adult_on", {}
 
 
@@ -304,6 +316,7 @@ def join(paired: sl.Paired, raw: bytes, stale_ok: bool = False) -> int:
     body: dict[str, Any] = {"code": sync.format_code(raw)}
     if stale_ok:
         body["stale_ok"] = True
-    got = sl.request(paired, "POST", "/api/v1/sync/join", body, timeout=JOIN_TIMEOUT)
+    got = sl.request(paired, "POST", "/api/v1/sync/join", body, timeout=JOIN_TIMEOUT,
+                     connect_timeout=sl.CONNECT_TIMEOUT)     # a server at home answers at once
     n = got.get("sources") if isinstance(got, dict) else None
     return num.whole(n, 0, lo=0, hi=10 ** 4) if type(n) is int else 0
