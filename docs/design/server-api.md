@@ -714,7 +714,7 @@ looked at. (`logo` is `null` when there is none.)
 | Request | Scope | Answer |
 |---|---|---|
 | `POST /api/v1/sessions` `{"source", "stream", "private": false, "replaces"?}` | `watch` | `201` a session; `200` the session `replaces` names when it plays that very channel already (no `stream_key`); or `409 connection_limit`, `409 busy_tuner`, `409 private_unavailable`, `409 too_many_sessions`, `503 no_data` (with `ended`, the session it was to replace, when that could not be opened again), `503 unavailable` (the server stopping, its VPN guard) |
-| `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?, "external"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one of its kind - its own player's, or with `"external": true` an external player's beside it (a device paired as the desktop app alone, else `422`); `409 too_many_sessions` past the device's sessions and holds, or the server's |
+| `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?, "external"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one of its kind and source - its own player's, or with `"external": true` an external player's beside it (a device paired as the desktop app alone, else `422`); `409 too_many_sessions` past the device's sessions and holds, or the server's - a hold replacing the device's own of its kind and source is no new hold for either |
 | `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | the sessions (another device's with its `device`) |
 | `GET /api/v1/sessions/<id>` | the session's device / `admin` | the session, with `shared` - whether another device watches its channel too; renews a direct hold |
 | `GET /api/v1/sessions/<id>/stream.ts` | the session's device, or `?key=` while that device is paired | `video/mp2t` |
@@ -825,8 +825,8 @@ POST /api/v1/sessions {"source": "a1b2c3d4", "stream": "12345", "private": false
   grace, never while another device or the hosting window watches it.
 - Several sessions per device (picture in picture, multiview): at most the
   server's tuners - a slot taken before the channel is asked for, so two
-  requests at once never pass it - and a direct hold of each kind beside
-  them; `SESSIONS_MAX` (256) for the whole server.
+  requests at once never pass it - and a direct hold of each kind per
+  served source beside them; `SESSIONS_MAX` (256) for the whole server.
 
 ### 9.2 When the account is full
 
@@ -891,7 +891,8 @@ A paired desktop, for a source the server serves:
    with `"direct": true`: no stream, a hold on the count until `DELETE`),
    so other devices are told who holds the connection - one hold for its
    own player and, with `"external": true`, one for an external player
-   beside it, each the connection it is. The external hold is the desktop
+   beside it, each the connection it is, per source: a hold for one source
+   never replaces the device's hold for another. The external hold is the desktop
    app's alone: a TV or a phone plays everything in its own player, so a
    second hold of theirs could only count one connection twice - and would
    give a flood of holds a way round the per-device cap.
@@ -1422,10 +1423,11 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    `tuners.changed` told at once with counts up to those 2 s old - else
    held back until they are asked anew, on a thread of its own, one at a
    time, those that came meanwhile told together; a direct hold lasts `DIRECT_IDLE_S` 120 s unless
-   renewed with `GET sessions/<id>`; one direct hold per device and kind -
-   the device's own player's, and with `"external": true` an external
-   player's beside it, each counted - a new one replacing only the older of
-   its kind (a server from before ignores the key and keeps one per device);
+   renewed with `GET sessions/<id>`; one direct hold per device, kind and
+   source - the device's own player's, and with `"external": true` an
+   external player's beside it, each counted - a new one replacing only the
+   older of its kind and source (a server from before ignores the key and
+   keeps one per device);
    a hold is never refused: it reports a connection the device has decided
    on already - asked about there first when the account is full or its
    limit not known, on counts at most a minute old -, and a refusal would
@@ -1671,6 +1673,41 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    the provider made of late for a channel is said before anything is let
    go for it; the log names a channel a device watches through the privacy
    rule - `<private>`, and no address, while it is private.
+   *The eighth review's round, for the maintainer to confirm:* a device's
+   holds are one per kind and per source, so an external player of one
+   source never replaces the hold of another source's still playing, and
+   the desktop hands a hold on only within its source (the hold of a play
+   of another source that is over is ended, not left beside the next); the
+   cap a device may hold rises with the sources served (`HOLD_KINDS` per
+   source), and a hold that replaces the device's own of the same kind and
+   source - or asks for it at the same moment - is no new hold at the
+   device's cap or the server's. The player's channel is counted as kept
+   whenever the server's word on another device watching it was wanted
+   fresh and not had: counts on their way that do not ask it (it is asked
+   beside them, never stood in for by them), a server that did not answer
+   or failed within the minute, a word not given, one slower than
+   `COUNTS_NOW_S` - the person asked rather than a second connection
+   opened. The word is asked again both ways - a device that left as well
+   as one that joined - and a word under `SHARED_FRESH_S` (2 s) old is
+   taken as it is: a device joining in those two seconds is the same race
+   as one joining just after any answer, the honest limit; counts asked
+   before the player's channel opened are asked again with it, for they
+   may count what gave it room. A recording about to stop what plays asks
+   that word first, waiting `REC_SHARED_WAIT_S` (4 s) at most; a channel
+   another device watches, or one whose word did not come, is not stopped
+   for it - the recording is held and said as before. External players
+   that ended have their holds ended before the counts are asked, and with
+   no in-app player every play is an external player's, each counted. On
+   the server, the player's dead session is set apart only once the
+   device's own replaced it (none to be had, the channel stays the
+   window's), a channel gone between `watch`'s two looks is asked of the
+   box and the VPN rule before it is opened anew, the pool counts only
+   sessions that hold a live connection, and the tuner's log names a
+   channel as each line is written. A server from before this round keeps
+   one hold per device and kind across sources: a desktop with external
+   players of two sources at once then sees one hold replace the other at
+   each tell - counted on the desktop, not there - until the server is
+   updated (the API is not released yet).
 5. **Running the server from the app.** Its settings and devices with
    `admin`; handing it the household's sync code (13.1).
    *Built (part):* the server started with the computer, from the computer
