@@ -364,6 +364,42 @@ def test_a_door_edited_here_is_written_whole_over_a_change_behind_it(app, settin
     assert not settings.value(hs.K_OPEN_BY), "the person's door: no device to name"
 
 
+@pytest.mark.parametrize("was, behind", [(hs.OPEN_HOME, hs.OPEN_OFF), (hs.OPEN_OFF, hs.OPEN_HOME)])
+def test_devices_typed_while_hidden_never_put_the_card_s_mode_over_one_chosen_behind_it(
+        app, settings, was, behind):
+    """Devices picked, an address typed, the mode picked again within one
+    commit's moment; meanwhile a paired admin changes the mode. The only
+    change is the hidden devices field: the mode stored stays and the card
+    shows it - no home written back over a narrowing, no told nor device's
+    name changed - and the devices are written for when they are let in."""
+    settings.setValue(hs.K_OPEN, was)
+    settings.setValue(hs.K_OPEN_TOLD, "true")
+    commit, pages = _pages(settings)
+    put = _like_settings(settings)
+    box = _open_box(pages)
+    box.setCurrentIndex(box.findData(hs.OPEN_DEVICES))
+    from PyQt6.QtWidgets import QLineEdit
+    field = next(e for e in pages["serve"].findChildren(QLineEdit)
+                 if e.placeholderText() == "192.168.1.20, 192.168.1.21")
+    field.setText("192.168.1.9")
+    box.setCurrentIndex(box.findData(was))
+    settings.setValue(hs.K_OPEN, behind)                # an admin, meanwhile
+    keys = {hs.K_OPEN}
+    if behind == hs.OPEN_HOME:
+        settings.setValue(hs.K_OPEN_TOLD, "")
+        settings.setValue(hs.K_OPEN_BY, "Tablet")
+        keys |= {hs.K_OPEN_TOLD, hs.K_OPEN_BY}
+    commit.follow(keys)
+    commit(put)
+    commit(put)
+    assert settings.value(hs.K_OPEN) == box.currentData() == behind
+    assert settings.value(hs.K_OPEN_HOSTS) == "192.168.1.9"
+    if behind == hs.OPEN_HOME:
+        assert settings.value(hs.K_OPEN_BY) == "Tablet" and hs.open_untold(settings)
+    else:
+        assert settings.value(hs.K_OPEN_TOLD) == "true"
+
+
 def test_a_door_mode_chosen_here_takes_the_devices_the_card_shows(app, settings):
     settings.setValue(hs.K_OPEN, hs.OPEN_OFF)
     settings.setValue(hs.K_OPEN_HOSTS, "192.168.1.7")

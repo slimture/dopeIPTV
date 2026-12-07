@@ -1563,13 +1563,24 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
         compared with what the page showed). Server mode on with no door
         stored: the door as the card shows it goes with the commit - else
         the server's first start took the switch for one from before 1.6.9
-        and opened the tuner to every device while the card said nobody."""
+        and opened the tuner to every device while the card said nobody.
+        Devices typed while they were hidden - Devices picked, an address
+        typed, the mode the card had picked again - choose no mode: a mode
+        stored behind the card meanwhile stays and the card shows it, the
+        devices alone written for when they are let in; no mark changes."""
         mode = str(open_box.currentData() or hs.OPEN_OFF)
         got: dict[str, str] = {}
         if hs.K_OPEN in out or hs.K_OPEN_HOSTS in out:
-            got[hs.K_OPEN] = mode
-            got[hs.K_OPEN_HOSTS] = ", ".join(hs.parse_open_hosts(open_hosts.text())[0])
+            hosts = ", ".join(hs.parse_open_hosts(open_hosts.text())[0])
             had = settings.value(hs.K_OPEN)
+            behind = hs.open_mode_of(settings) if had is not None else mode
+            if mode == door_base["open"] and mode != hs.OPEN_DEVICES and behind != mode:
+                at = open_box.findData(behind)
+                if at >= 0:
+                    open_box.setCurrentIndex(at)
+                return {hs.K_OPEN: behind, hs.K_OPEN_HOSTS: hosts}
+            got[hs.K_OPEN] = mode
+            got[hs.K_OPEN_HOSTS] = hosts
             wider = had is not None and hs.open_mode_of(settings) != hs.OPEN_HOME
             if mode == hs.OPEN_HOME and (out.get(hs.K_OPEN) == hs.OPEN_HOME or wider):
                 got[hs.K_OPEN_TOLD] = "true"
