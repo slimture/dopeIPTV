@@ -651,6 +651,7 @@ def build_recording(ctx: SettingsContext) -> None:
     # before.
     from ..core import series_rules as srules
     pad_before, pad_after = srules.padding(win.settings)
+    pads_shown = {srules.PAD_BEFORE_KEY: pad_before, srules.PAD_AFTER_KEY: pad_after}
 
     def pad_box(grid: list[int], value: int, name: str) -> Stepper:
         spin = GridSpin(sorted(set(grid) | {value}),
@@ -814,11 +815,14 @@ def build_recording(ctx: SettingsContext) -> None:
             win.downloads.set_cap_gb(dl_box.value() / 1000)
         if dl_full_box.isChecked() != win.downloads.full_speed():
             win.downloads.set_full_speed(dl_full_box.isChecked())
-        # Untouched and never set: not written (0 is the default).
-        for skey, box, was in ((srules.PAD_BEFORE_KEY, pad_before_box, pad_before),
-                               (srules.PAD_AFTER_KEY, pad_after_box, pad_after)):
-            if box.value() != was or win.settings.value(skey) is not None:
+        # Written only once changed here - as built, or as last written:
+        # untouched, what is stored stays (0 the default; a paired admin
+        # may have changed it over the server's API meanwhile).
+        for skey, box in ((srules.PAD_BEFORE_KEY, pad_before_box),
+                          (srules.PAD_AFTER_KEY, pad_after_box)):
+            if box.value() != pads_shown[skey]:
                 put(skey, box.value())
+                pads_shown[skey] = box.value()
     ctx.page_commits["recording"] = commit_recording
 
 

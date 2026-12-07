@@ -97,7 +97,10 @@ def test_a_custom_user_agent_is_kept_as_typed(app, settings):
     commit = nerd_settings.build(page, settings, QDialog())
     stored = {}
     commit(lambda k, v: stored.__setitem__(k, v))
-    assert stored["nerd_user_agent"] == "MyBox/2.0"
+    # Untouched, nothing is written over it - never "custom" or a preset.
+    assert stored.get("nerd_user_agent", "MyBox/2.0") == "MyBox/2.0"
+    from PyQt6.QtWidgets import QLineEdit
+    assert any(e.text() == "MyBox/2.0" for e in page.findChildren(QLineEdit))
 
 
 def test_an_untouched_page_writes_nothing(app, settings):

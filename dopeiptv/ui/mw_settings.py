@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from datetime import datetime
 from typing import Any, Callable
@@ -135,6 +135,10 @@ class SettingsContext:
     #: A change made: stored and applied a moment later (set once the
     #: window's change timer is made, before any page is built).
     soon: Callable[..., None] | None = None
+    #: follow(keys) by page key: settings changed behind the window (the
+    #: window's server, from a paired admin or its own note or card) - a
+    #: page built shows them where the person left its controls alone.
+    page_follows: dict[str, Callable[[set[str]], None]] = field(default_factory=dict)
 
 
 #: Settings' everyday pages, in the sidebar's order: (key, title, what it
@@ -1364,7 +1368,11 @@ class _SettingsMixin:
         from ..i18n import current_language
         language = current_language()
 
-        d.exec()
+        self._settings_follows = ctx.page_follows
+        try:
+            d.exec()
+        finally:
+            self._settings_follows = None
         live.stop()
         commit(final=True)
         # The command palette's index, read again from what this visit
@@ -1422,8 +1430,24 @@ class _SettingsMixin:
             def commit_nerd(put, changed: set, final: bool) -> None:
                 nerd_commit(put)
             page_commits["nerd"] = commit_nerd
+            follow = getattr(nerd_commit, "follow", None)
+            if callable(follow):
+                ctx.page_follows["nerd"] = follow
 
         return build_nerd
+
+    def _settings_follow(self, keys: set[str]) -> None:
+        """(the window's thread) *keys* changed behind an open Settings
+        window - by the window's server (a paired admin over its API, the
+        port note, the open tuner's card): each page built shows them where
+        the person left its controls alone, and never writes back what it
+        showed before. Nothing without a Settings window open."""
+        follows = self.__dict__.get("_settings_follows") or {}
+        for key, follow in list(follows.items()):
+            try:
+                follow(set(keys))
+            except Exception as e:      # a page's controls never in the way of the server
+                log.warning("settings: page %s did not follow a change: %s", key, e)
 
     def _settings_commit(self, shell: SettingsShell, page_commits: dict, built_for: str,
                          visit: set[str], final: bool = False) -> None:

@@ -95,7 +95,7 @@ def test_nerd_s_card_refuses_the_api_s_port_and_the_app_s_other_servers(app, set
     port.setValue(3676)                                 # the server API's own
     stored: dict = {}
     commit(lambda k, v: stored.__setitem__(k, v))
-    assert stored[hs.K_PORT] == "40500"
+    assert stored.get(hs.K_PORT, "40500") == "40500", "never the refused port"
     lines = [ln for ln in pages["serve"].findChildren(CheckLine)
              if ln._title == tr("nerd_remote_port")]
     assert len(lines) == 1
@@ -105,7 +105,7 @@ def test_nerd_s_card_refuses_the_api_s_port_and_the_app_s_other_servers(app, set
     settings.setValue("phone_remote_port", 40600)       # another of the app's servers
     port.setValue(40600)
     commit(lambda k, v: stored.__setitem__(k, v))
-    assert stored[hs.K_PORT] == "40500"
+    assert stored.get(hs.K_PORT, "40500") == "40500"
     port.setValue(40700)
     commit(lambda k, v: stored.__setitem__(k, v))
     assert stored[hs.K_PORT] == "40700"
@@ -127,3 +127,162 @@ def _ran(app, line):
 def tr_checking():
     from dopeiptv.i18n import tr
     return tr("nerd_ck_checking")
+
+
+def _like_settings(settings):
+    """Settings' own put (mw_settings._settings_commit): what differs from
+    what is stored."""
+    def put(k, v):
+        cur = settings.value(k)
+        if cur is None or str(cur) != str(v):
+            settings.setValue(k, v)
+    return put
+
+
+def test_an_open_card_never_writes_back_what_a_paired_admin_changed(app, settings):
+    """A paired admin narrows the door and moves the port over the API
+    while the card is open: the next commit (any change, or Close) writes
+    back none of what the card showed before."""
+    settings.setValue(hs.K_OPEN, hs.OPEN_HOME)
+    settings.setValue(hs.K_OPEN_TOLD, "true")
+    settings.setValue(hs.K_PORT, "40500")
+    settings.setValue(hs.K_TUNERS, "2")
+    commit, pages = _pages(settings)
+    settings.setValue(hs.K_OPEN, hs.OPEN_OFF)
+    settings.setValue(hs.K_PORT, "40900")
+    settings.setValue(hs.K_TUNERS, "3")
+    commit(_like_settings(settings))
+    assert settings.value(hs.K_OPEN) == hs.OPEN_OFF and settings.value(hs.K_PORT) == "40900"
+    assert settings.value(hs.K_TUNERS) == "3"
+    # What the person changes here is written - that alone.
+    from dopeiptv.ui.settings_ui import ToggleSwitch
+    adult = next(t for t in pages["serve"].findChildren(ToggleSwitch)
+                 if t.accessibleName() == __import__("dopeiptv.i18n", fromlist=["tr"]).tr("srv_adult"))
+    adult.setChecked(True)
+    commit(_like_settings(settings))
+    assert settings.value(hs.K_ADULT) == "true"
+    assert settings.value(hs.K_OPEN) == hs.OPEN_OFF and settings.value(hs.K_PORT) == "40900"
+
+
+def test_the_card_follows_what_changed_behind_it_where_the_person_left_it_alone(app, settings):
+    from dopeiptv.ui.settings_ui import Stepper
+    settings.setValue(hs.K_OPEN, hs.OPEN_HOME)
+    settings.setValue(hs.K_OPEN_TOLD, "true")
+    settings.setValue(hs.K_PORT, "40500")
+    settings.setValue(hs.K_TUNERS, "2")
+    commit, pages = _pages(settings)
+    tuners = next(s for s in pages["serve"].findChildren(Stepper) if s.value() == 2)
+    tuners.setValue(5)                                  # the person's own, not yet stored
+    # A paired admin over the API: the door to listed devices, its name kept.
+    settings.setValue(hs.K_OPEN, hs.OPEN_DEVICES)
+    settings.setValue(hs.K_OPEN_HOSTS, "192.168.1.7")
+    settings.setValue(hs.K_OPEN_BY, "Anna's iPad")
+    settings.setValue(hs.K_PORT, "40900")
+    settings.setValue(hs.K_TUNERS, "3")
+    commit.follow({hs.K_OPEN, hs.K_OPEN_HOSTS, hs.K_OPEN_BY, hs.K_PORT, hs.K_TUNERS})
+    box = _open_box(pages)
+    assert box.currentData() == hs.OPEN_DEVICES
+    assert any(s.value() == 40900 for s in pages["serve"].findChildren(Stepper))
+    assert tuners.value() == 5, "the person's own change is never overwritten"
+    commit(_like_settings(settings))
+    assert settings.value(hs.K_OPEN) == hs.OPEN_DEVICES
+    assert settings.value(hs.K_OPEN_HOSTS) == "192.168.1.7"
+    assert settings.value(hs.K_OPEN_BY) == "Anna's iPad", "followed, not chosen here"
+    assert settings.value(hs.K_PORT) == "40900"
+    assert settings.value(hs.K_TUNERS) == "5"
+    # Chosen here after following: the device's name goes, as before.
+    box.setCurrentIndex(box.findData(hs.OPEN_OFF))
+    commit(_like_settings(settings))
+    assert settings.value(hs.K_OPEN) == hs.OPEN_OFF
+    assert settings.value(hs.K_OPEN_BY) in (None, "")
+
+
+def test_the_devices_field_is_not_followed_while_it_is_typed_in(app, settings):
+    from PyQt6.QtWidgets import QLineEdit
+    settings.setValue(hs.K_OPEN, hs.OPEN_DEVICES)
+    settings.setValue(hs.K_OPEN_HOSTS, "192.168.1.7")
+    commit, pages = _pages(settings)
+    field = next(e for e in pages["serve"].findChildren(QLineEdit) if e.text() == "192.168.1.7")
+    field.setText("192.168.1.7, 192.168.1.9")          # being typed: the door chosen here
+    settings.setValue(hs.K_OPEN_HOSTS, "192.168.1.8")
+    commit.follow({hs.K_OPEN_HOSTS})
+    assert field.text() == "192.168.1.7, 192.168.1.9"
+
+
+_WINDOW = r"""
+import os, sys, tempfile, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication, QComboBox, QDialog
+_tmp = tempfile.mkdtemp()
+QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, _tmp)
+from dopeiptv.core._lazy_requests import requests as rq
+def offline(*_a, **_k):
+    raise OSError("offline in the test")
+rq.get = offline
+from dopeiptv.core.series_rules import PAD_BEFORE_KEY
+from dopeiptv.providers.client import DemoClient
+from dopeiptv.services import home_server as hs
+from dopeiptv.ui import main_window as mw_mod
+from dopeiptv.ui.main_window import MainWindow
+from dopeiptv.ui.settings_ui import SettingsShell, Stepper
+
+app = QApplication.instance() or QApplication([])
+s = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
+for k, v in (("home_enabled", "false"), ("nerd_enabled", "true"), (hs.K_OPEN, hs.OPEN_HOME),
+             (hs.K_OPEN_TOLD, "true"), (hs.K_PORT, "40500"), (hs.K_TUNERS, "2"),
+             (PAD_BEFORE_KEY, "2")):
+    s.setValue(k, v)
+mw_mod.launch_player = lambda *a, **k: None
+w = MainWindow(DemoClient(), s)
+w.cover.resolver = None
+w.show()
+seen = {}
+
+def visit(dlg):
+    shell = dlg.findChild(SettingsShell)
+    shell.show_page("recording")
+    shell.show_page("nerd_serve")
+    app.processEvents()
+    # A paired admin over the server's API, through the window's bridge.
+    w._server_do("save", {"changes": {hs.K_OPEN: hs.OPEN_OFF, hs.K_PORT: "40900",
+                                      hs.K_TUNERS: "3", PAD_BEFORE_KEY: "7"}})
+    box = next(c for c in dlg.findChildren(QComboBox) if c.findData(hs.OPEN_HOME) >= 0)
+    seen["door"] = box.currentData()
+    seen["ports"] = sorted(st.value() for st in dlg.findChildren(Stepper))
+    end = time.time() + 1.0                       # the change timer's commit
+    while time.time() < end:
+        app.processEvents()
+        time.sleep(0.02)
+    dlg.hide()
+    return 0
+
+QDialog.exec = visit
+w.open_settings(at_page="nerd_serve")             # and its commit on Close
+s.sync()
+print("DOOR", s.value(hs.K_OPEN), "PORT", s.value(hs.K_PORT), "TUNERS", s.value(hs.K_TUNERS),
+      "PAD", s.value(PAD_BEFORE_KEY), "SHOWN", seen.get("door"), 40900 in seen.get("ports", []),
+      flush=True)
+os._exit(0)
+"""
+
+
+def test_an_open_settings_window_follows_the_server_and_writes_nothing_back():
+    """The window hosts the server; Settings is open on Nerd > Remote and
+    automation with Recording built; a paired admin narrows the door, moves
+    the port, sets the tuners and the padding: the cards show it, and the
+    window's commits - the change timer's and Close's - write none of what
+    they showed before."""
+    import os
+    import subprocess
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    out = subprocess.run([sys.executable, "-c", _WINDOW], cwd=root, env=env,
+                         capture_output=True, text=True, timeout=240)
+    line = next((ln for ln in out.stdout.splitlines() if ln.startswith("DOOR ")), "")
+    assert line, out.stdout[-2000:] + out.stderr[-4000:]
+    assert line.split()[1] == hs.OPEN_OFF, line
+    assert "PORT 40900" in line and "TUNERS 3" in line, line
+    assert "PAD 7" in line, "the Recording page's padding left as the admin set it: " + line
+    assert "SHOWN off True" in line, "the card follows what changed behind it: " + line

@@ -371,6 +371,8 @@ class _ServerMixin:
             self.settings.remove(hs.K_OPEN_BY)
         if self.settings.value(hs.K_OPEN_RESTORED) is not None:
             self.settings.remove(hs.K_OPEN_RESTORED)
+        self._server_settings_followed({hs.K_OPEN, hs.K_OPEN_HOSTS, hs.K_OPEN_TOLD,
+                                        hs.K_OPEN_BY, hs.K_OPEN_RESTORED})
         log.info("server: the open tuner closed - %s",
                  f"{len(hosts.split(','))} device(s) let in by their address"
                  if mode == hs.OPEN_DEVICES else "every device takes its token now")
@@ -606,7 +608,16 @@ class _ServerMixin:
         if not server_wanted(self.settings):
             return                      # turned off meanwhile: nothing to start
         self.settings.setValue(K_PORT, str(port))
+        self._server_settings_followed({K_PORT})
         self._server_apply()
+
+    def _server_settings_followed(self, keys: set[str]) -> None:
+        """The server's settings changed outside Settings (a paired admin
+        over the API, the port note, the open tuner's card): an open
+        Settings window follows them (mw_settings._settings_follow)."""
+        follow = getattr(self, "_settings_follow", None)
+        if callable(follow):
+            follow(keys)
 
     def _server_sources_now(self) -> None:
         host = self._home_host
@@ -658,6 +669,9 @@ class _ServerMixin:
                     self.settings.remove(key)
                 else:
                     self.settings.setValue(key, value)
+            # An open Settings window shows it, and never writes back what
+            # it showed before (a narrowed door opened again).
+            self._server_settings_followed(set(changes))
             self._server_sources_now()
             cfg = hs.read_config(self.settings)
             way = wider(*door, cfg.open, tuple(cfg.open_hosts))
