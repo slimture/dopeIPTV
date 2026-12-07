@@ -820,8 +820,11 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   while they do - what it wrote to the disk dropped, never kept, once it
   is let go - and moves into memory, or ends, once only private viewers
   are left; the hosting window's own read of it stays the window's until
-  it lets go. Another device without `admin` never counts a private
-  viewer among a channel's viewers.
+  it lets go - and marked private again as the channel is let go, should
+  the window have read it meanwhile. A fault opening a private channel is
+  logged with where it happened alone, never the exception's words, which
+  may name its address. Another device without `admin` never counts a
+  private viewer among a channel's viewers.
 - **Not on an Intel Mac.** `cryptography` has shipped no macOS x86_64
   wheel since 49.0.0, so the Intel Mac build carries none and the API stays
   off there (`core/server_identity.Unavailable`, said in the log); the

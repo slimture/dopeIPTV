@@ -1385,13 +1385,23 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    window's own read of it, with no room counted, else only where the
    account has room for it then (a device may have joined the new channel,
    or the hosting window taken the connection meanwhile) and a box's tuners
-   say yes again; one whose connections cannot be counted (the window's
-   answer late) is no room; else it ends and the answer names it (`ended`,
-   whatever the refusal); a disk error opening a channel strands no viewer -
-   they are told it ended; the counts a device hears (`in_use`, 409's
+   say yes again - counted afresh whenever what it was to join is gone
+   again by the time it would open one, never opened on a count not made;
+   one whose connections cannot be counted (the window's answer late) is no
+   room, unless the hosting window's own read takes it back, which needs no
+   count; a channel of its key whose provider's connection failed is let go
+   first, never joined nor left behind a new one; else it ends and the
+   answer names it (`ended`, whatever the refusal - a private one's want of
+   memory too); a disk error opening a channel strands no viewer -
+   they are told it ended, and a fault that is no disk's is logged with its
+   traceback (a private channel's frames alone, never the exception's
+   words); the counts a device hears (`in_use`, 409's
    holders, `tuners.changed`) take in the server's own connections - its recordings, the hosting window's player and casts, a
    `--server` recording over a connection of its own - as the session asked
-   for would meet them; a direct hold lasts `DIRECT_IDLE_S` 120 s unless
+   for would meet them: asked of the host at most every `OWN_FRESH_S` 2 s,
+   one ask at a time (another asker takes its answer), a failed count the
+   one before and asked again next time, and `tuners.changed` told only
+   with fresh counts - held back until they are asked anew; a direct hold lasts `DIRECT_IDLE_S` 120 s unless
    renewed with `GET sessions/<id>`; one direct hold per device - a new one
    replaces the older and is never refused; direct holds only for a served
    source; a kids device may hold one, its title never kept; the title
@@ -1403,7 +1413,9 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    mark is kept apart from the window's own, `DvrSession.device_private`,
    so the window is never told to open its picture again for it, in either
    order) -, and what that
-   channel wrote to the disk is dropped, never kept, once let go; once only
+   channel wrote to the disk is dropped, never kept, once let go - the mark
+   put back as the channel is let go should the window have read it
+   meanwhile; once only
    private viewers are left it moves into memory or ends, so nothing is
    written to a disk for private viewers alone; another device without
    `admin` never counts a private viewer among a channel's `viewers`; the
@@ -1422,7 +1434,8 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    address holds a login is `null`; one that waited its turn answers `503`
    with `Retry-After`, one asked for by many at once fetched once; a lineup
    built with every served source prunes the cache of the logos no channel
-   names once they are a day old (`PRUNE_AGE_S`); a
+   names once they are a day old (`PRUNE_AGE_S`), one that leaves a served
+   source out once they are a week old (`PRUNE_PARTIAL_S`); a
    session's stream key is never logged, so never registered with the log's
    mask, and opens its stream only while its device is paired; a device
    revoked while its `POST sessions` was on its way keeps no session; a
@@ -1451,17 +1464,27 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    recording, a box's tuner, a download) are asked before anything is asked
    of the server or ended there - only asked: what the answers ask (a
    recording stopped or carried on, a download giving way) is done once the
-   play goes ahead, never for a play the server refuses, and a recording
-   begun while the server was asked is asked about then; a film, catch-up
+   play goes ahead, never for a play the server refuses, and the recordings
+   changed in any way while the server was asked (one begun, one ended) ask
+   again; the box's tuners are asked without the recordings the answer
+   stops; without a served source the questions come exactly as before, in
+   their order, each answer carried out before the next is asked; a film, catch-up
    or a channel the server will not take waits for the server's counts
    before it plays (asked every minute while a served source plays, used
    for five minutes) and plays at once with room known; a gate's ask waits
    for the minute's ask on its way, which asks for a channel the server
    let go of again only while no play is asked for - one it asked for just
-   before is ended there before the play's ask; a film that
+   before is ended there before the play's ask, and every ask of the server
+   (the counts, a play, a hold) waits for this computer's ends on their way
+   (`ENDS_WAIT_S` 2 s at most), so its answer never counts what is let go;
+   what this computer ended itself is taken out of the counts it holds, so
+   no "1 of 1" follows its own Stop; a film that
    plays here is stopped before a channel opens on the server where the
-   account has no room for both - one connection, so a refusal then leaves
-   nothing playing, unlike a channel change through the server; a film in
+   account has no room for both - one connection: the server says yes only
+   once its own connection to the provider is open, so the film stopped
+   after the yes would be two connections at once on an account that may
+   allow one; a refusal then leaves nothing playing, said on the video,
+   unlike a channel change through the server; a film in
    place of a channel read through the server ends that channel there first
    and asks the counts again - room then, the film plays; none (another
    device watches it too), the channel is taken back, a join and no
@@ -1473,7 +1496,10 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    here over a private channel the server has no memory for ends it there
    first too; the reconnect of a channel played here after a 404 plays here
    again at once, its hold kept through the server's answer (one whose hold
-   takes the room the channel now needs ends it and asks once more); a
+   takes the room the channel now needs ends it and asks once more), and
+   neither it nor the same channel picked again is stopped first or asked
+   "Play anyway?" about; a film that plays on after a refused zap stays
+   told - its hold ended only once another opened; a
    direct play opens only once the server has its hold, or did not answer
    (then it plays as it would without the server, and the minute's ask
    tells the server of it once it answers); a direct hold ends with what it
@@ -1518,8 +1544,12 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    channel; before a multiview cell, a cast, a recording over its own
    connection or a download is asked about, counts older than a minute are
    asked again, waited for 0.4 s at most on the window's thread and never
-   from the recorder's minute tick (it takes what is at hand) - an answer
-   that comes later is kept as it comes, for the next question; telling the
+   from the recorder's minute tick - an answer that comes later is kept as
+   it comes, for the next question; a scheduled recording that comes due
+   while the counts are on their way for its source waits for them and is
+   looked at again as they come (what is at hand is used only while the
+   server is known not to answer); a hold on its way is never told twice by
+   the minute's ask; telling the
    server of
    those connections is out of this step's scope (only the player's and the
    external players' plays are told).
