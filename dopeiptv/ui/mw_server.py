@@ -164,8 +164,14 @@ class _ServerMixin:
         """Start or stop the server to match *wanted* (the settings when
         None); a running one takes changed settings (port, tuners,
         sources). Returns how it stands, for the Nerd page's line."""
+        from ..services import home_server as hs
         on = server_wanted(self.settings) if wanted is None else wanted
         srv = self._home
+        # A door the server stores as it starts (home_server.open_mode: a
+        # settings file from before 1.6.9 that never had one) shown by an
+        # open Settings window as stored.
+        door_was = self.settings.value(hs.K_OPEN)
+        self._server_open_card_settle()
         if not on:
             self._server_stop()
         elif srv is None:
@@ -183,6 +189,8 @@ class _ServerMixin:
                 self._home_taken = cfg.port if srv.taken else 0
                 if srv.taken:
                     self._server_ask_holder(cfg.port)
+        if door_was is None and self.settings.value(hs.K_OPEN) is not None:
+            self._server_settings_followed({hs.K_OPEN})
         return self._server_state()
 
     def _server_start(self) -> None:
@@ -309,14 +317,7 @@ class _ServerMixin:
         if self._home is None:
             return
         mode = hs.open_mode_of(self.settings)
-        if mode != hs.OPEN_HOME and self.__dict__.get("_open_card_up"):
-            hub = hub_of(self)
-            try:
-                hub.changed.disconnect(self._server_open_card_changed)
-            except (TypeError, RuntimeError):
-                pass
-            self._open_card_up = False
-            hub.dismiss_key(self._OPEN_CARD)
+        self._server_open_card_settle()
         if way <= 0:
             return
         by = str(self.settings.value(hs.K_OPEN_BY, "") or "").strip()
@@ -330,6 +331,25 @@ class _ServerMixin:
                 hub.post(tr("srv_open_by_devices", device=by, hosts=hosts), level="warning",
                          action=lambda: self.open_settings(at_page="nerd_serve"),
                          action_label=tr("settings_title"), key="server_open_by")
+
+    def _server_open_card_settle(self) -> None:
+        """The card about the open tuner closed, unanswered, once the door
+        is no longer open to every device - narrowed over the API, or
+        chosen in Settings (``_server_apply`` after its commit): nothing to
+        decide any more, and its "Close it" never acts on a door chosen
+        since. Not marked told: opened again, it is said again."""
+        from ..services import home_server as hs
+        from .notices import hub_of
+        if not self.__dict__.get("_open_card_up") \
+                or hs.open_mode_of(self.settings) == hs.OPEN_HOME:
+            return
+        hub = hub_of(self)
+        try:
+            hub.changed.disconnect(self._server_open_card_changed)
+        except (TypeError, RuntimeError):
+            pass
+        self._open_card_up = False
+        hub.dismiss_key(self._OPEN_CARD)
 
     def _server_open_card_changed(self) -> None:
         """The hub changed: once the card is gone - answered or dismissed -
@@ -357,9 +377,18 @@ class _ServerMixin:
         """The card's "Close it": the devices that used the tuner without
         its token this run - and those listed before - let in by their
         address alone; with none known, nobody, and a message says what a
-        device needs then (Settings, where a device is let in)."""
+        device needs then (Settings, where a device is let in). Only while
+        the door is still open to every device: chosen narrower since (in
+        Settings, over the API), it does nothing and the card goes."""
         from ..services import home_server as hs
         from .notices import hub_of
+        if hs.open_mode_of(self.settings) != hs.OPEN_HOME:
+            # A card left up after the door was chosen elsewhere: closing
+            # it never widens a door that is narrower now.
+            log.info("server: the open tuner's card answered after the door changed - "
+                     "nothing to close")
+            self._server_open_card_settle()
+            return
         srv = self._home
         seen = srv.open_seen() if srv is not None else []
         mode, hosts = hs.closed_mode(seen, self.settings.value(hs.K_OPEN_HOSTS, "") or "")

@@ -581,3 +581,52 @@ def test_server_mode_turned_on_in_the_window_keeps_the_tuner_closed():
     line = _run_window(40513, "()", 'MODE = "first"\n' + _FIRST_ON)
     built, after, stored, cfg, up = line.split()[1:]
     assert (built, after, stored, cfg, up) == ("off", "off", "off", "off", "False"), line
+
+
+def test_a_door_the_server_stores_as_it_starts_is_shown_on_the_open_card():
+    """A file from before 1.6.9 whose switch comes on behind an open
+    Settings window: the server stores the open door as it starts, and the
+    card shows that door - never Nobody over a tuner open to every device."""
+    line = _run_window(40514, "()", 'MODE = "behind"\n' + _FIRST_ON)
+    built, after, stored, cfg = line.split()[1:5]
+    assert (built, stored, cfg) == ("off", "home", "home"), line
+    assert after == "home", "the card shows the door the server stored: " + line
+
+
+_STALE = r"""
+w._server_apply()
+spin(2.5)                                         # the open tuner's card, a moment after
+seen["up"] = card_up()
+
+def visit(dlg):
+    dlg.findChild(SettingsShell).show_page("nerd_serve")
+    app.processEvents()
+    box = box_of(dlg)
+    box.setCurrentIndex(box.findData(hs.OPEN_OFF))
+    spin(1.0)                                     # the change timer's commit
+    dlg.hide()
+    return 0
+
+QDialog.exec = visit
+w.open_settings(at_page="nerd_serve")
+spin(0.5)
+seen["after"] = card_up()
+w._home.open_seen = lambda: ["192.168.1.50"]      # a device used it earlier this run
+w._server_close_open()                            # the card's Close it, answered late
+spin(0.3)
+s.sync()
+print("RESULT", seen["up"], seen["after"], s.value(hs.K_OPEN), w._home.config.open,
+      s.value(hs.K_OPEN_HOSTS) or "-", flush=True)
+os._exit(0)
+"""
+
+
+def test_the_open_tuner_s_card_goes_with_a_door_chosen_in_settings_and_never_widens_it():
+    """A file from before 1.6.9: the card about the open tuner is up; the
+    person chooses Nobody in Settings - the card goes; its Close it, answered
+    late, leaves the door closed (never the devices that used it before)."""
+    line = _run_window(40515, '((hs.K_ON, "true"),)', _STALE)
+    up, after, stored, cfg, hosts = line.split()[1:]
+    assert up == "True", "the card is up to begin with: " + line
+    assert after == "False", "gone once Nobody is chosen in Settings: " + line
+    assert (stored, cfg, hosts) == ("off", "off", "-"), "Close it never widens: " + line
