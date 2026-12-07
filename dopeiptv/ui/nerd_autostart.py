@@ -55,6 +55,7 @@ PORTAL = {
     bp.CANCELLED: "srv_autostart_portal_cancelled",
     bp.NO_PORTAL: "srv_autostart_no_portal",
     bp.FAILED: "srv_autostart_portal_failed",
+    bp.UNKNOWN: "srv_autostart_portal_unknown",
 }
 SEARCH = ("start with the computer boot login startup autostart background systemd unit "
           "LaunchAgent Run key linger --server headless NAS always on")
@@ -85,14 +86,20 @@ def why_words(why: str, path: str = "", detail: str = "") -> str:
     return tr(key, path=shown(path) or "-", detail=shown(detail or why or "-")[:300])
 
 
-def look_words(look: sa.Look) -> str:
-    """What the line says once the look is back and nothing stands in the
-    way: when it starts - or that our entry starts another copy, or
-    nothing."""
+def look_words(look: sa.Look, off_only: bool = False) -> str:
+    """What the line says once the look is back: when it starts - or that
+    our entry would have systemd run more, starts another copy, or nothing.
+    *off_only*: something stands in the way of turning it on, so the words
+    offer only turning it off - removing our entry."""
+    if look.more:
+        return tr("srv_autostart_more_off" if off_only else "srv_autostart_more",
+                  path=shown(look.more))
     if look.on and look.other:
-        return tr("srv_autostart_other", path=shown(look.other))
+        return tr("srv_autostart_other_off" if off_only else "srv_autostart_other",
+                  path=shown(look.other))
     if look.idle:
-        return tr("srv_autostart_stale", path=shown(look.other) or "-")
+        return tr("srv_autostart_stale_off" if off_only else "srv_autostart_stale",
+                  path=shown(look.other) or "-")
     return when_words(look)
 
 
@@ -151,10 +158,16 @@ class Row:
             self.put(look.on)
             self.say(look_words(look))
         else:
-            # Something stands in the way: our entry, while it is there,
-            # can still be turned off; turned on it could not be.
-            self.put(look.on, enabled=look.on)
-            self.say(why_words(look.why, look.path), warn=look.why not in (sa.NO_SYSTEMD, sa.NO_WAY))
+            # Something stands in the way of on: our entry, while it is
+            # there - starting this copy, another, or nothing - shows on and
+            # can still be turned off, which removes it; turned on it could
+            # not be.
+            ours = look.on or look.idle or bool(look.other)
+            self.put(ours, enabled=ours)
+            words = why_words(look.why, look.path)
+            if look.other or look.idle:
+                words += " " + look_words(look, off_only=True)
+            self.say(words, warn=look.why not in (sa.NO_SYSTEMD, sa.NO_WAY))
 
     def _look_failed(self, err: str) -> None:
         log.warning("autostart: how it stands could not be read: %s", err)
@@ -184,10 +197,13 @@ class Row:
         assert self.look is not None
         if done.ok:
             # Ours now starts this copy, or is gone.
-            self.look = dataclasses.replace(self.look, on=on, other="", idle=False)
+            more = self.look.more
+            self.look = dataclasses.replace(self.look, on=on, other="", idle=False, more="")
             # Off, with something in the way of on: it stays off.
             self.put(on, enabled=on or not self.look.why)
             self.say(when_words(self.look) if on else tr("srv_autostart_off_running"))
+            if on and more:
+                self.start()        # a folder beside it may still add to it
             return
         log.warning("autostart: turning it %s did not happen: %s", "on" if on else "off", done.why)
         if done.why == sa.NOT_OURS:
@@ -234,20 +250,25 @@ def _true(value: object) -> bool:
     return str(value).strip().lower() in ("true", "1")
 
 
-#: How long Reset all waits for the desktop's answer in the Flatpak.
-RESET_PORTAL_S = 60.0
+#: How long Reset all waits for the desktop's answer in the Flatpak: a few
+#: seconds, enough for a desktop that answers at once - an answer not heard
+#: by then is said so (srv_autostart_reset_portal_unknown).
+RESET_PORTAL_S = 10.0
+#: How long Reset all's step is waited for once the app is told to quit:
+#: the portal's answer could not reach a window's thread that waits.
+RESET_QUIT_S = 2.0
 
 
-def reset_off(settings: Any) -> str:
+def reset_off(portal_on: bool) -> str:
     """(off the window's thread: Reset all) Start with the computer turned
     off before the settings go - our entry removed, or in the Flatpak the
-    desktop asked to start nothing (only when what it last said was yes) -
-    and "" when that is done or there was nothing to do; else the words to
-    say why it still starts. Never raises: a failure never stops the
-    reset."""
+    desktop asked to start nothing (only when what it last said was yes,
+    *portal_on*, read on the window's thread) - and "" when that is done or
+    there was nothing to do; else the words to say why it still starts, or
+    may. Never raises: a failure never stops the reset."""
     try:
         if sa.in_flatpak():
-            if not _true(settings.value(sa.KEY, "")):
+            if not portal_on:
                 return ""
             answer = bp.request(False, tr("srv_autostart_portal_reason"), wait_s=RESET_PORTAL_S)
             if answer.outcome == bp.ALLOWED and not answer.on:
@@ -256,6 +277,8 @@ def reset_off(settings: Any) -> str:
                 return ""
             log.warning("reset: the desktop still starts the server: %s %s",
                         answer.outcome, answer.detail)
+            if answer.outcome == bp.UNKNOWN:
+                return tr("srv_autostart_reset_portal_unknown")
             return tr("srv_autostart_reset_portal_failed",
                       detail=shown(answer.detail or answer.outcome)[:300])
         done = sa.disable()
@@ -275,10 +298,14 @@ def turn_off_for_reset(parent: Any, settings: Any) -> str:
     """Reset all's step (ui/mw_settings._reset_all_settings): ``reset_off``
     on a thread of its own while the window's thread goes on - a small
     window says so only when it takes a moment, *parent* held meanwhile -;
-    its words, "" for none."""
+    its words, "" for none. What the portal last said is read here, on the
+    window's thread, which writes the settings; told to quit meanwhile, it
+    waits RESET_QUIT_S at most and says nothing."""
     from .backup_dialogs import run_working
+    portal_on = sa.in_flatpak() and _true(settings.value(sa.KEY, ""))
     return run_working(parent, tr("settings_reset_all"), tr("srv_autostart_reset_working"),
-                       lambda: reset_off(settings), show_after=RESET_SHOW_MS)
+                       lambda: reset_off(portal_on), show_after=RESET_SHOW_MS,
+                       quit_wait=RESET_QUIT_S, quit_value="")
 
 
 #: How long Reset all's step runs before its small window shows (ms).

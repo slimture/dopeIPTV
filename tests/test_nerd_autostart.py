@@ -179,7 +179,7 @@ def test_the_words_for_every_way_and_reason():
     for why in (sa.NO_SYSTEMD, sa.NO_WAY, sa.NO_PROGRAM, sa.TRANSLOCATED, sa.NOT_TRUSTED, sa.BAD_PATH,
                 sa.NOT_OURS, sa.FAILED):
         assert na.WHY[why] and not na.why_words(why, "/p", "d").startswith("?"), why
-    for outcome in (bp.REFUSED, bp.CANCELLED, bp.NO_PORTAL, bp.FAILED):
+    for outcome in (bp.REFUSED, bp.CANCELLED, bp.NO_PORTAL, bp.FAILED, bp.UNKNOWN):
         assert not tr(na.PORTAL[outcome]).startswith("?"), outcome
     assert "flatpak run" in tr("srv_autostart_no_portal")
 
@@ -225,7 +225,8 @@ def test_the_portal_asked_on_a_thread_of_its_own_and_its_answer_kept(app, settin
 
 
 @pytest.mark.parametrize("outcome,kept", [(bp.REFUSED, "false"), (bp.CANCELLED, None),
-                                          (bp.NO_PORTAL, None), (bp.FAILED, None)])
+                                          (bp.NO_PORTAL, None), (bp.FAILED, None),
+                                          (bp.UNKNOWN, None)])
 def test_a_portal_that_did_not_say_yes_puts_the_switch_back(app, settings, flatpak, monkeypatch,
                                                             outcome, kept):
     monkeypatch.setattr(bp, "request", lambda on, reason: bp.Answer(outcome, False))
@@ -310,8 +311,10 @@ def test_a_windows_program_it_would_not_know_again_and_a_path_not_utf_8_in_words
     shown.encode("utf-8")
     assert "caf\\udce9" in shown
     for key in ("srv_autostart_not_known", "srv_autostart_other", "srv_autostart_stale",
+                "srv_autostart_other_off", "srv_autostart_stale_off", "srv_autostart_more",
+                "srv_autostart_more_off", "srv_autostart_portal_unknown",
                 "srv_autostart_reset_working", "srv_autostart_reset_failed",
-                "srv_autostart_reset_portal_failed"):
+                "srv_autostart_reset_portal_failed", "srv_autostart_reset_portal_unknown"):
         assert not tr(key).startswith("?"), key
 
 
@@ -320,19 +323,19 @@ def test_a_windows_program_it_would_not_know_again_and_a_path_not_utf_8_in_words
 def test_reset_all_removes_our_entry_and_says_what_did_not_go(app, settings, monkeypatch):
     calls = Calls()
     monkeypatch.setattr(sa, "disable", calls.stand_in("disable", sa.Done(True)))
-    assert na.reset_off(settings) == ""
+    assert na.reset_off(False) == ""
     assert calls.names() == ["disable"]
     monkeypatch.setattr(sa, "disable", lambda: sa.Done(False, sa.FAILED, "/u/x.service", "Access denied"))
-    words = na.reset_off(settings)
+    words = na.reset_off(False)
     assert words == tr("srv_autostart_reset_failed", path="/u/x.service", detail="Access denied")
     # Another's entry of our name was never ours to turn off.
     monkeypatch.setattr(sa, "disable", lambda: sa.Done(False, sa.NOT_OURS, "/u/x.service"))
-    assert na.reset_off(settings) == ""
+    assert na.reset_off(False) == ""
 
     def boom():
         raise OSError("gone")
     monkeypatch.setattr(sa, "disable", boom)
-    assert "gone" in na.reset_off(settings), "said, never the reset's end"
+    assert "gone" in na.reset_off(False), "said, never the reset's end"
 
 
 def test_reset_all_in_the_flatpak_asks_the_desktop_while_the_key_is_there(app, settings, flatpak,
@@ -340,17 +343,29 @@ def test_reset_all_in_the_flatpak_asks_the_desktop_while_the_key_is_there(app, s
     calls = Calls()
     monkeypatch.setattr(bp, "request", calls.stand_in("request", bp.Answer(bp.ALLOWED, False)))
     # Never turned on here: nothing to ask.
-    assert na.reset_off(settings) == "" and calls.asked == []
-    settings.setValue(sa.KEY, "false")
-    assert na.reset_off(settings) == "" and calls.asked == []
-    settings.setValue(sa.KEY, "true")
-    assert na.reset_off(settings) == ""
+    assert na.reset_off(False) == "" and calls.asked == []
+    assert na.reset_off(True) == ""
     assert [a[1][0] for a in calls.asked] == [False]
     for outcome in (bp.REFUSED, bp.CANCELLED, bp.NO_PORTAL, bp.FAILED):
         monkeypatch.setattr(bp, "request", lambda on, reason, wait_s=0, o=outcome: bp.Answer(o, detail="x"))
-        assert na.reset_off(settings) == tr("srv_autostart_reset_portal_failed", detail="x"), outcome
+        assert na.reset_off(True) == tr("srv_autostart_reset_portal_failed", detail="x"), outcome
+    # Asked, its answer not heard: said so, never "did not stop".
+    monkeypatch.setattr(bp, "request", lambda on, reason, wait_s=0: bp.Answer(bp.UNKNOWN, detail="x"))
+    assert na.reset_off(True) == tr("srv_autostart_reset_portal_unknown")
     monkeypatch.setattr(bp, "request", lambda on, reason, wait_s=0: bp.Answer(bp.QUIT))
-    assert na.reset_off(settings) == ""
+    assert na.reset_off(True) == ""
+    # What it last said decides, read where turn_off_for_reset runs.
+    seen: list = []
+    from dopeiptv.ui import backup_dialogs
+    monkeypatch.setattr(backup_dialogs, "run_working", lambda *a, **k: seen.append(a[3]()) or "")
+    monkeypatch.setattr(na, "reset_off", lambda on: on)
+    for kept, asked in ((None, False), ("false", False), ("true", True)):
+        if kept is None:
+            settings.remove(sa.KEY)
+        else:
+            settings.setValue(sa.KEY, kept)
+        na.turn_off_for_reset(None, settings)
+        assert seen.pop() is asked, kept
 
 
 def test_reset_all_runs_it_off_the_window_s_thread_before_the_settings_go(app, settings, monkeypatch,
@@ -363,10 +378,11 @@ def test_reset_all_runs_it_off_the_window_s_thread_before_the_settings_go(app, s
     from dopeiptv.ui import mw_settings
     seen: dict = {}
 
-    def off(s):
-        seen["key"] = s.value(sa.KEY)
+    def off(portal_on):
+        seen["key"] = portal_on
         seen["gui"] = QThread.currentThread() is QApplication.instance().thread()
         return "It still starts."
+    monkeypatch.setenv("FLATPAK_ID", "io.github.slimture.dopeIPTV")
     monkeypatch.setattr(na, "reset_off", off)
     monkeypatch.setattr(backup, "pending_path", lambda folder=None: str(tmp_path / "none"))
     monkeypatch.setattr(mw_settings, "confirm", lambda *a, **k: True)
@@ -384,11 +400,11 @@ def test_reset_all_runs_it_off_the_window_s_thread_before_the_settings_go(app, s
     settings.setValue(sa.KEY, "true")
     dialog = QDialog()
     mw_settings._SettingsMixin._reset_all_settings(w, dialog)
-    assert seen == {"key": "true", "gui": False}
+    assert seen == {"key": True, "gui": False}
     assert settings.allKeys() == []
     assert said == [("warn", tr("settings_reset_done") + "\n\nIt still starts.")]
     assert dialog.isEnabled()
-    monkeypatch.setattr(na, "reset_off", lambda s: "")
+    monkeypatch.setattr(na, "reset_off", lambda on: "")
     said.clear()
     mw_settings._SettingsMixin._reset_all_settings(w, QDialog())
     assert said == [("info", tr("settings_reset_done"))]
@@ -399,14 +415,114 @@ def test_reset_all_s_step_shows_its_window_only_when_it_takes_a_moment(app, sett
     from dopeiptv.ui import backup_dialogs
     shown: list = []
     monkeypatch.setattr(backup_dialogs._Working, "show", lambda self: shown.append(self))
-    monkeypatch.setattr(na, "reset_off", lambda s: "")
+    monkeypatch.setattr(na, "reset_off", lambda on: "")
     parent = QDialog()
     assert na.turn_off_for_reset(parent, settings) == ""
     assert shown == [] and parent.isEnabled()
 
-    def slow(s):
+    def slow(on):
         time.sleep(na.RESET_SHOW_MS / 1000 + 0.4)
         return "late"
     monkeypatch.setattr(na, "reset_off", slow)
     assert na.turn_off_for_reset(parent, settings) == "late"
     assert len(shown) == 1 and parent.isEnabled()
+
+
+
+def test_reset_all_reads_what_the_portal_said_on_the_window_s_thread(app, flatpak, monkeypatch):
+    """The window's thread writes the settings: what the portal last said is
+    read there, never on the worker that asks the desktop."""
+    read: list = []
+
+    class Settings:
+        def value(self, key, default=None):
+            read.append((key, QThread.currentThread() is QApplication.instance().thread()))
+            return "true"
+    asked: list = []
+    monkeypatch.setattr(bp, "request", lambda on, reason, wait_s=0: asked.append((on, wait_s))
+                        or bp.Answer(bp.ALLOWED, False))
+    assert na.turn_off_for_reset(None, Settings()) == ""
+    assert read == [(sa.KEY, True)]
+    assert asked == [(False, na.RESET_PORTAL_S)] and na.RESET_PORTAL_S <= 10
+
+
+def test_reset_all_s_step_waits_seconds_at_most_once_the_app_quits(app, settings, monkeypatch):
+    """Told to quit while the desktop's answer is awaited - an answer that
+    could never reach a window's thread that waits -, Reset all's step is
+    let go after RESET_QUIT_S and says nothing; the window is free again."""
+    from dopeiptv.ui import backup_dialogs
+
+    class Quitting:
+        """The loop as the application's quit ends it, the work still on."""
+
+        def exec(self) -> int:
+            return 0
+
+        def quit(self) -> None:
+            pass
+    monkeypatch.setattr(backup_dialogs, "QEventLoop", Quitting)
+    monkeypatch.setattr(backup_dialogs._Working, "show", lambda self: None)
+    release = threading.Event()
+
+    def waits(on):
+        release.wait(8)
+        return "late"
+    monkeypatch.setattr(na, "reset_off", waits)
+    parent = QDialog()
+    began = time.monotonic()
+    try:
+        assert na.turn_off_for_reset(parent, settings) == ""
+    finally:
+        release.set()
+    assert time.monotonic() - began < na.RESET_QUIT_S + 1.5
+    assert parent.isEnabled()
+    # Without a quit_wait the work is still waited for whole (a backup).
+    monkeypatch.setattr(na, "reset_off", lambda on: "done")
+    assert backup_dialogs.run_working(None, "t", "x", lambda: "whole") == "whole"
+
+
+@pytest.mark.parametrize("look,key,path", [
+    (sa.Look(sa.SYSTEMD, False, sa.NOT_TRUSTED, "/p", other="/gone", idle=True),
+     "srv_autostart_stale_off", "/gone"),
+    (sa.Look(sa.SYSTEMD, True, sa.NOT_TRUSTED, "/p", other="/opt/Old.AppImage"),
+     "srv_autostart_other_off", "/opt/Old.AppImage"),
+    (sa.Look(sa.SYSTEMD, False, sa.BAD_PATH, "/p", other="/u/dopeiptv-server.service", idle=True,
+             more="/u/dopeiptv-server.service.d"),
+     "srv_autostart_more_off", "/u/dopeiptv-server.service.d"),
+])
+def test_our_entry_with_something_in_the_way_says_what_it_starts_and_can_be_removed(
+        app, settings, monkeypatch, look, key, path):
+    """Our own entry - starting nothing, another copy, or more than the
+    server - while something stands in the way of turning it on: shown on
+    and enabled, so turning it off removes it; the line says what it starts
+    after why, never "turn it on"."""
+    removed: list = []
+    monkeypatch.setattr(sa, "look", lambda: look)
+    monkeypatch.setattr(sa, "disable", lambda: removed.append(1) or sa.Done(True))
+    _commit, row, _keep = _build(settings)
+    row.start()
+    _until(lambda: row.look is not None)
+    assert row.switch.isChecked() and row.switch.isEnabled()
+    assert row.line.text() == na.why_words(look.why, "/p") + " " + tr(key, path=path)
+    row.switch.setChecked(False)
+    _until(lambda: not row.busy)
+    assert removed == [1]
+    assert not row.switch.isChecked() and not row.switch.isEnabled()
+    assert row.line.text() == tr("srv_autostart_off_running")
+
+
+def test_an_entry_that_would_run_more_is_said_and_written_again(app, settings, monkeypatch):
+    looks = iter([sa.Look(sa.SYSTEMD, False, other="/u/x.service", idle=True, more="/u/x.service"),
+                  sa.Look(sa.SYSTEMD, True)])
+    calls = Calls()
+    monkeypatch.setattr(sa, "look", calls.stand_in("look", lambda: next(looks)))
+    monkeypatch.setattr(sa, "enable", lambda: sa.Done(True))
+    _commit, row, _keep = _build(settings)
+    row.start()
+    _until(lambda: row.look is not None)
+    assert not row.switch.isChecked() and row.switch.isEnabled()
+    assert row.line.text() == tr("srv_autostart_more", path="/u/x.service")
+    row.switch.setChecked(True)
+    # Looked at again once written: a folder beside it may still add to it.
+    _until(lambda: calls.names() == ["look", "look"] and not row.busy and row.look.on)
+    assert row.line.text() == tr("srv_autostart_login")

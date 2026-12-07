@@ -1328,8 +1328,16 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
      back after a crash, is not covered.
    - *Reset all turns it off* (decided after review, the safer side): the
      entry removed off the window's thread, in the Flatpak the portal asked
-     with `autostart` false before the key goes; what did not go is said
-     in Reset all's last words, never stopping it.
+     with `autostart` false before the key goes - ten seconds for its
+     answer, one not heard said so, and two at most once the app is told to
+     quit; what did not go is said in Reset all's last words, never
+     stopping it.
+   - *Only exactly what the app writes counts as on*: a unit with a line
+     added - a second start line, ExecStartPre / Post - or a folder beside
+     it that adds to it (drop-ins, `.wants`, `.requires`, `.upholds`) is
+     said as more than the server; turning it on writes the unit again,
+     the folder is the person's. The administrator's and the runtime's
+     drop-in folders are not looked at.
 6. **Automation.** The event stream, `/metrics`.
    *Built:* `services/server_events.py` (`EventHub`: the ring of 256, the
    streams, `view`, `serve`; `JobWatch`, `DiskWatch`), core/restream.py's

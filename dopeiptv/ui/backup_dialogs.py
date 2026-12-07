@@ -100,12 +100,16 @@ class _Working(QDialog):
             e.ignore()
 
 
-def run_working(parent, title: str, text: str, work: Callable[[], T], show_after: int = 0) -> T:
+def run_working(parent, title: str, text: str, work: Callable[[], T], show_after: int = 0,
+                quit_wait: float | None = None, quit_value: Any = None) -> T:
     """*work()* on a thread of its own while a small window over *parent*
     says *text*: the window's thread goes on - the app answers, nothing
     else can be clicked meanwhile. With *show_after* (ms) the window shows
     only once the work has run that long, *parent* held until then. Its
-    result; what it raised is raised here."""
+    result; what it raised is raised here. Told to quit meanwhile, the work
+    is let finish - for *quit_wait* seconds at most when given, then
+    *quit_value* is returned while it goes on, or not, by itself (work that
+    waits for an answer only this thread could receive)."""
     thread, box = _off_thread(work, "dopeiptv-backup")
     dlg = _Working(parent, title, text)
     loop = QEventLoop()
@@ -130,13 +134,16 @@ def run_working(parent, title: str, text: str, work: Callable[[], T], show_after
     loop.exec()
     timer.stop()
     # The loop also ends when the application is told to quit: the work
-    # (seconds at most) is still let finish, whole or not at all.
-    thread.join()
+    # (seconds at most) is still let finish, whole or not at all - or, with
+    # *quit_wait*, for that long.
+    thread.join(quit_wait)
     if held:
         parent.setEnabled(True)
     dlg.done_working = True
     dlg.close()
     dlg.deleteLater()
+    if thread.is_alive():
+        return quit_value
     if "err" in box:
         raise box.pop("err")
     return box["ok"]
