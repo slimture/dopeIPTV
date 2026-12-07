@@ -951,6 +951,11 @@ time stores the door with the switch, as the card shows it - nobody unless
 another choice was made there: up to 1.7.3 only the switch was stored, and
 the server's first start took it for one from before 1.6.9 and opened the
 tuner to every device while the card said nobody (`ui/nerd_settings.py`).
+The open tuner's card goes, unanswered, once a door is chosen in Settings,
+and its "Close it" does nothing unless the tuner is still open to every
+device (`_server_open_card_settle`): up to 1.7.3 a card left up after
+"nobody" was chosen could, answered late, let in by address the devices
+that had used the tuner.
 
 *Why:* a device let in by its address is trusted by its address; on the
 home network another device could take that address. Never a web page

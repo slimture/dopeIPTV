@@ -1786,6 +1786,35 @@ def test_close_it_lets_in_only_the_devices_that_used_it():
     assert w.opened == ["nerd_serve"]
 
 
+def test_the_open_tuner_s_card_goes_with_a_door_chosen_since_and_never_widens_it():
+    """The card up, the person chooses nobody in Settings: the card goes
+    unanswered as the server takes the change, and a "Close it" answered
+    late does nothing - before, it let in by address the devices that had
+    used the tuner, a door wider than the one chosen."""
+    from dopeiptv.ui.notices import hub_of
+    w = _window_with_server(["192.168.1.50"])
+    w._server_tell_open()
+    hub = hub_of(w)
+    card = next(m for m in hub.messages() if m.key == w._OPEN_CARD)
+    w.settings[hs.K_OPEN] = hs.OPEN_OFF         # chosen in Settings
+    w._server_close_open()                      # a late "Close it"
+    assert w.settings[hs.K_OPEN] == hs.OPEN_OFF
+    assert hs.K_OPEN_HOSTS not in w.settings and w.applied == 0
+    assert not [m for m in hub.messages() if m.key == w._OPEN_CARD]
+    # And settled as the server takes the change, before any answer.
+    w = _window_with_server(["192.168.1.50"])
+    w._server_tell_open()
+    w.settings[hs.K_OPEN] = hs.OPEN_DEVICES
+    w._server_open_card_settle()
+    assert not [m for m in hub_of(w).messages() if m.key == w._OPEN_CARD]
+    # Still open to every device: the card stays.
+    w = _window_with_server([])
+    w._server_tell_open()
+    w._server_open_card_settle()
+    assert [m for m in hub_of(w).messages() if m.key == w._OPEN_CARD]
+    assert card.decide
+
+
 _SLOT_RAISES = """
 import sys
 from PyQt6.QtCore import QCoreApplication, QTimer

@@ -163,6 +163,9 @@ class _ServerMixin:
         sources). Returns how it stands, for the Nerd page's line."""
         on = server_wanted(self.settings) if wanted is None else wanted
         srv = self._home
+        # A door chosen meanwhile (Settings) takes the open tuner's card
+        # with it: its "Close it" never acts on a door no longer open.
+        self._server_open_card_settle()
         if not on:
             self._server_stop()
         elif srv is None:
@@ -301,13 +304,33 @@ class _ServerMixin:
             if hs.open_mode_of(self.settings) == hs.OPEN_HOME:
                 log.info("server: the open tuner is kept as it is (the card dismissed)")
 
+    def _server_open_card_settle(self) -> None:
+        """The open tuner's card goes, unanswered, once the tuner is no
+        longer open to every device - a door chosen in Settings meanwhile:
+        it would say what is no longer so, and its "Close it" would act on
+        a door the person already chose."""
+        from ..services import home_server as hs
+        from .notices import NoticeHub, hub_of
+        if not self.__dict__.get("_open_card_up") \
+                or hs.open_mode_of(self.settings) == hs.OPEN_HOME:
+            return
+        hub = hub_of(self)
+        if isinstance(hub, NoticeHub):
+            hub.dismiss_key(self._OPEN_CARD)
+
     def _server_close_open(self) -> None:
         """The card's "Close it": the devices that used the tuner without
         its token this run - and those listed before - let in by their
         address alone; with none known, nobody, and a message says what a
-        device needs then (Settings, where a device is let in)."""
+        device needs then (Settings, where a device is let in). Only while
+        the tuner is open to every device: a door chosen since is the
+        person's, never widened by a card answered late."""
         from ..services import home_server as hs
         from .notices import hub_of
+        if hs.open_mode_of(self.settings) != hs.OPEN_HOME:
+            log.info("server: the open tuner's card answered after its door changed - nothing done")
+            self._server_open_card_settle()
+            return
         srv = self._home
         seen = srv.open_seen() if srv is not None else []
         mode, hosts = hs.closed_mode(seen, self.settings.value(hs.K_OPEN_HOSTS, "") or "")

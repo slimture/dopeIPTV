@@ -907,8 +907,8 @@ which Linux never loads.
 
 ## December 2026 - the tuner's door when server mode is first turned on
 
-Found by a review of the server's settings over its API, in the code that
-was already out: Nerd's server card stored the switch alone when server
+Found by reviews of the server's settings over its API, in the code that
+was already out. Nerd's server card stored the switch alone when server
 mode was turned on for the first time, so the server's first start read
 the switch as one from before 1.6.9 and stored the open door - every
 device on this computer's networks could use the tuner without its token,
@@ -917,7 +917,8 @@ from before 1.6.9.
 
 | Area | Finding | Severity | Done |
 |------|---------|----------|------|
-| The tuner's door | Server mode turned on for the first time opened the tuner to every device on the home network unasked (since 1.6.9) | medium | The door is stored with the switch, as the card shows it; tested on the real card, and that a card only looked at with server mode off still stores nothing |
+| The tuner's door | Server mode turned on for the first time opened the tuner to every device on the home network unasked (since 1.6.9) | medium | The door is stored with the switch, as the card shows it; tested on the real card, and that a switch from before 1.6.9 is still the server's to settle |
+| The window's card | The open tuner's card stayed up after "nobody" was chosen in Settings; its "Close it", answered late, let in by address the devices that had used the tuner (since 1.6.11) | medium | The card goes once the door is no longer open to every device; "Close it" acts only on a door still open |
 
 ## December 2026 - the server starts with the computer
 
