@@ -109,6 +109,9 @@ def test_only_an_admin_device_reads_or_changes_them(admin):
     ({"adult": "true"}, "adult"), ({"open": "everyone"}, "open"),
     ({"open_hosts": ["8.8.8.8"]}, "open_hosts"),
     ({"open_hosts": [f"192.168.1.{i}" for i in range(1, 34)]}, "open_hosts"),
+    ({"open_hosts": ["10.0.0.1,10.0.0.2 10.0.0.3"]}, "open_hosts"),
+    ({"open_hosts": ["192.168.1.7;192.168.1.8"]}, "open_hosts"),
+    ({"open_hosts": ["192.168.1.7\t192.168.1.8"]}, "open_hosts"),
     ({"sources": [{"id": "nope"}]}, "sources"), ({"sources": [{"id": "f1"}]}, "sources"),
     ({"sources": [{"id": "p1", "served": False}]}, "sources"),
     ({"name": "mine"}, "name"), ({"api_port": 4000}, "api_port"),
@@ -146,6 +149,49 @@ def test_a_new_port_is_moved_to_and_the_api_port_never(admin):
     assert ("move", 40123) in saving.calls and api.port == port
 
 
+def test_a_port_of_the_api_or_another_of_the_app_s_servers_is_refused(admin):
+    from dopeiptv.core import phone_remote, remote_api
+    _home, api, settings, saving, c, _did = admin
+    settings.values[remote_api.PORT_KEY] = "40555"
+    from dopeiptv.services.server_api import api_port
+    for port in (api.port, api_port(settings), remote_api.DEFAULT_PORT,
+                 phone_remote.DEFAULT_PORT, 40555):
+        status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": port})
+        assert status == 422 and got["error"]["field"] == "port", (port, got)
+    settings.values["nerd_server_api_port"] = "40600"
+    status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": 40600})
+    assert status == 422 and got["error"]["field"] == "port", "the API's port as it will be"
+    assert saving.calls == []
+
+
+def test_a_port_in_use_on_the_server_s_computer_is_refused_and_nothing_stored(admin):
+    import socket
+    home, _api, settings, saving, c, _did = admin
+    held = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        held.bind(("127.0.0.1", 0))
+        held.listen(1)
+        port = held.getsockname()[1]
+        before = dict(settings.values)
+        status, _h, got = c.call("PATCH", "/api/v1/settings", {"port": port, "tuners": 3})
+        assert status == 409 and got["error"]["code"] == "port_taken", got
+        assert got["error"]["field"] == "port"
+        assert saving.calls == [] and settings.values == before, "never half taken"
+    finally:
+        held.close()
+    time.sleep(0.6)
+    assert ("move", port) not in saving.calls
+
+
+def test_the_port_row_says_where_the_server_really_listens(admin):
+    home, _api, settings, _saving, c, _did = admin
+    settings.values[hs.K_PORT] = "40999"            # stored, its move failed: never bound
+    home.refresh(hs.read_config(settings))
+    assert home.config.port == 40999
+    _s, _h, got = c.call("GET", "/api/v1/settings")
+    assert _row(got, "port")["value"] == home.port != 40999
+
+
 def test_a_source_named_without_categories_keeps_its_own(admin):
     home, _api, settings, saving, c, _did = admin
     settings.values[hs.K_SOURCES] = json.dumps({"p1": ["1", "4"]})
@@ -179,6 +225,18 @@ def test_the_tuner_s_door_and_adult_channels_are_said_back(admin, monkeypatch):
                          {"open": "devices", "open_hosts": ["192.168.1.7"], "adult": False})
     assert [w["code"] for w in got["warnings"]] == ["open_devices"]
     assert got["warnings"][0]["hosts"] == ["192.168.1.7"]
+
+
+def test_the_xtream_output_and_metrics_turned_on_are_said_back(admin):
+    _home, _api, _settings, saving, c, _did = admin
+    status, _h, got = c.call("PATCH", "/api/v1/settings", {"xtream": True, "metrics": True})
+    assert status == 200
+    assert saving.calls[-1] == {hs.K_XTREAM: "true", hs.K_METRICS: "true"}
+    codes = [w["code"] for w in got["warnings"]]
+    assert codes == ["xtream", "metrics"] and all(w["message"] for w in got["warnings"])
+    assert [w["code"] for w in c.call("GET", "/api/v1/settings")[2]["warnings"]] == codes
+    _s, _h, got = c.call("PATCH", "/api/v1/settings", {"xtream": False, "metrics": False})
+    assert got["warnings"] == []
 
 
 # -- a device opening the tuner ----------------------------------------------------------------
@@ -255,6 +313,73 @@ def test_which_device_opened_it_is_neither_synced_nor_backed_up():
     assert key == "nerd_server_open_by"
     assert backup.left_out(key) and not backup.covered("main", key)
     assert key in sync.SETTINGS_DENY and not sync.syncable(key)
+    # Told goes with it: a backup put back elsewhere never says the door
+    # was answered there while the device that opened it is forgotten.
+    told = hs.K_OPEN_TOLD
+    assert backup.left_out(told) and not backup.covered("main", told)
+    assert not sync.syncable(told)
+
+
+def test_the_same_devices_in_another_order_name_nobody_in_the_window():
+    from PyQt6.QtWidgets import QApplication
+
+    from dopeiptv.ui.notices import hub_of
+    w = _window_with_server([])
+    w.settings.remove = lambda k: w.settings.pop(k, None)
+    w._server_sources_now = lambda: None
+    w.open_settings = lambda at_page="": None
+    w.settings.update({hs.K_OPEN: hs.OPEN_DEVICES, hs.K_OPEN_HOSTS: "192.168.1.7 192.168.1.8",
+                       hs.K_OPEN_BY: "Anna's iPad"})        # from a widening before
+    hub = hub_of(w)
+
+    def said():
+        QApplication.processEvents()
+        return [m.text for m in hub.messages() if m.key == "server_open_by"]
+    w._server_do("save", {"changes": {hs.K_OPEN_HOSTS: "192.168.1.8 192.168.1.7"}})
+    assert said() == [], "nothing let in: no device to name"
+    w._server_do("save", {"changes": {hs.K_OPEN_HOSTS: "192.168.1.8"}})
+    assert said() == [], "narrowed"
+    w._server_do("save", {"changes": {hs.K_OPEN_HOSTS: "192.168.1.8 192.168.1.9",
+                                      hs.K_OPEN_BY: "Bob's phone"}})
+    texts = said()
+    assert len(texts) == 1 and "Bob's phone" in texts[0] and "Anna" not in texts[0]
+
+
+def test_the_door_changed_on_nerd_s_card_names_no_device_any_more(tmp_path):
+    from PyQt6.QtCore import QSettings
+    from PyQt6.QtGui import QPixmap
+    from PyQt6.QtWidgets import QApplication, QDialog, QLineEdit
+
+    from dopeiptv import i18n
+    from dopeiptv.core import nerd
+    from dopeiptv.ui import nerd_settings
+    from dopeiptv.ui.settings_ui import SettingsPage, SettingsShell, page_icon
+    QApplication.instance() or QApplication([])
+    i18n.set_language("en")
+    settings = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    for k, v in (("nerd_enabled", "true"), (hs.K_ON, "true"), (hs.K_OPEN, hs.OPEN_DEVICES),
+                 (hs.K_OPEN_HOSTS, "192.168.1.7"), (hs.K_OPEN_BY, "Anna's iPad")):
+        settings.setValue(k, v)
+
+    def committed(edit=None):
+        shell = SettingsShell("Search", "none")
+        page = shell.add_page(SettingsPage("nerd", "Nerd", ""),
+                              page_icon("nerd", lambda k, sz, c: QPixmap(sz, sz)))
+        d = QDialog()
+        try:
+            commit = nerd_settings.build(page, settings, d)
+            hosts = next(e for e in page.findChildren(QLineEdit)
+                         if e.placeholderText() == "192.168.1.20, 192.168.1.21")
+            if edit is not None:
+                hosts.setText(edit)
+            stored: dict = {}
+            commit(lambda k, v: stored.__setitem__(k, v))
+            return stored
+        finally:
+            nerd.install(None)
+    assert hs.K_OPEN_BY not in committed(), "only looked at: the name stays"
+    assert committed("192.168.1.7, 192.168.1.8")[hs.K_OPEN_BY] == "", "a device added here"
+    assert committed("")[hs.K_OPEN_BY] == "", "every device taken out here"
 
 
 # -- joining sync ------------------------------------------------------------------------------
@@ -340,6 +465,31 @@ def test_two_joins_or_a_join_and_the_server_s_round_never_run_at_once(joining, m
         assert rounds == [] and syncer._next > syncer._clock()
     finally:
         server_sync.ROUND.release()
+
+
+def test_a_join_that_fails_before_its_round_starts_lets_the_round_go(joining, monkeypatch):
+    _home, _api, _settings, c, rounds = joining
+
+    def breaks(*_a, **_k):
+        raise RuntimeError("the state file cannot be made")
+    monkeypatch.setattr(sync, "State", breaks)
+    status, _h, _g = c.call("POST", "/api/v1/sync/join", {"code": CODE})
+    assert status >= 500 and rounds == []
+    held = server_sync.ROUND.locked()
+    if held:
+        server_sync.ROUND.release()             # the tests after this one never wait on it
+    assert not held, "never held for good: every later join busy"
+
+
+def test_sync_turned_on_while_a_join_waited_is_seen_under_the_round(joining, monkeypatch):
+    _home, api, settings, c, rounds = joining
+    # The server's own round joined between the join's first look and its
+    # turn: what the round's lock holds now is the answer.
+    monkeypatch.setattr(st, "join_refusal", lambda _api: "")
+    settings.values[sync.K_CODE] = CODE
+    status, _h, got = c.call("POST", "/api/v1/sync/join", {"code": CODE})
+    assert status == 409 and got["error"]["code"] == "sync_on", got
+    assert rounds == [] and not server_sync.ROUND.locked()
 
 
 def test_a_copy_saved_long_ago_is_asked_about_first(joining, monkeypatch):
