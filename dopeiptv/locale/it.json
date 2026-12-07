@@ -3730,7 +3730,7 @@
   "gm_menu": "Abbina i canali alla guida…",
   "gm_title": "Abbina i canali alla guida",
   "gm_row_hint": "I canali della sorgente in uso per cui la guida non trova programmi, ognuno con il canale della guida che gli somiglia - per id della guida, nome o logo. Scegli tu quali tenere.",
-  "gm_hint": "I canali per cui la guida non trova programmi e il canale della guida che somiglia a ciascuno. Spunta quelli giusti; ognuno viene tenuto come canale della guida scelto a mano.",
+  "gm_hint": "I canali per cui la guida non trova programmi e il canale della guida che somiglia a ciascuno. Spunta quelli giusti; ognuno tenuto dà quei programmi al suo canale, con Nerd attivo o no.",
   "gm_none": "Niente da suggerire: ogni canale che la guida può abbinare ha già i suoi programmi.",
   "gm_col_guide": "Canale della guida",
   "gm_col_match": "Corrispondenza",

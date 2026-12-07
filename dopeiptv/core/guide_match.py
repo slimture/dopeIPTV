@@ -22,17 +22,31 @@ channels look alike (``AMBIGUOUS``) and none is in the source's country -,
 a logo 60. Every step is an index lookup: 20 000 channels against 20 000
 guide channels is a few dictionary passes, never a pairwise loop. Text is
 cut to ``TEXT_MAX`` before it is read, the patterns anchored and linear.
+
+What the person keeps is kept per source (``KEY_PREFIX``: {stream id:
+guide id}; ``keep``, ``forget``, read back as from outside by ``accepted``)
+and applies for everyone, Nerd on or off (core/nerd_lists.guide_map) -
+Nerd's guide channel chosen by hand, while Nerd is on, over it.
 """
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
+from . import safe_json
+
 #: What of a name or an id is read.
 TEXT_MAX = 200
+#: The guide channels kept from a match, per source: "guide_match_<id>".
+KEY_PREFIX = "guide_match_"
+#: The most channels a source's kept matches are read for.
+KEPT_MAX = 50_000
+#: A stored value read no further than this.
+STORED_MAX = 8 * 1024 * 1024
 #: The most names one guide channel brings.
 NAMES_MAX = 8
 
@@ -292,3 +306,63 @@ def guide_channels(ids: Iterable[str], by_name: Mapping[str, str]) -> list[Guide
         if len(got) < NAMES_MAX:
             got.append(str(n))
     return [GuideChannel(str(cid), tuple(names.get(str(cid), ()))) for cid in ids]
+
+
+# -- what is kept -----------------------------------------------------------------------------
+
+def _stored(settings: Any, pid: str) -> dict[str, str]:
+    try:
+        raw = settings.value(KEY_PREFIX + str(pid), "")
+    except Exception:
+        return {}
+    if not isinstance(raw, str) or not raw.strip() or len(raw) > STORED_MAX:
+        return {}
+    try:
+        data = safe_json.loads(raw)
+    except ValueError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    out: dict[str, str] = {}
+    for k, v in list(data.items())[:KEPT_MAX]:
+        sid, cid = str(k)[:TEXT_MAX], v.strip().lower()[:TEXT_MAX] if isinstance(v, str) else ""
+        if sid and cid:
+            out[sid] = cid
+    return out
+
+
+def accepted(settings: Any, pid: Any) -> dict[str, str]:
+    """{stream id: guide id} the person kept from a match for source
+    *pid* - for everyone, Nerd on or off; read as from outside (a backup,
+    an older app's settings)."""
+    if settings is None or not pid:
+        return {}
+    return _stored(settings, str(pid))
+
+
+def _save(settings: Any, pid: str, data: dict[str, str]) -> None:
+    key = KEY_PREFIX + str(pid)
+    if data:
+        settings.setValue(key, json.dumps(data, ensure_ascii=False))
+    elif callable(getattr(settings, "remove", None)):
+        settings.remove(key)
+    else:
+        settings.setValue(key, "")
+
+
+def keep(settings: Any, pid: str, chosen: Mapping[str, str]) -> None:
+    """The matches ticked (stream id -> guide id) kept beside those kept
+    before: one read, one write."""
+    data = _stored(settings, pid)
+    for sid, cid in chosen.items():
+        sid, cid = str(sid)[:TEXT_MAX], str(cid or "").strip().lower()[:TEXT_MAX]
+        if sid and cid:
+            data[sid] = cid
+    _save(settings, pid, data)
+
+
+def forget(settings: Any, pid: str, stream_id: Any) -> None:
+    """A channel's kept match let go (its guide back to the automatic)."""
+    data = _stored(settings, pid)
+    if data.pop(str(stream_id), None) is not None:
+        _save(settings, pid, data)

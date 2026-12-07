@@ -3730,7 +3730,7 @@
   "gm_menu": "Associar canais ao guia…",
   "gm_title": "Associar canais ao guia",
   "gm_row_hint": "Os canais da fonte em uso para os quais o guia não encontra programas, cada um com o canal do guia que se lhe assemelha - pelo id do guia, nome ou logótipo. Tu escolhes quais manter.",
-  "gm_hint": "Canais para os quais o guia não encontra programas e o canal do guia que se assemelha a cada um. Marca os certos; cada um é guardado como canal do guia escolhido à mão.",
+  "gm_hint": "Canais para os quais o guia não encontra programas e o canal do guia que se assemelha a cada um. Marca os certos; cada um guardado dá esses programas ao seu canal, com o Nerd ligado ou não.",
   "gm_none": "Nada a sugerir: cada canal que o guia pode associar já tem os seus programas.",
   "gm_col_guide": "Canal do guia",
   "gm_col_match": "Correspondência",

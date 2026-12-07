@@ -3,7 +3,11 @@ folder, a channel's guide chosen by hand, the user's own channel numbers
 (core/channel_numbers.py), multicast through udpxy.
 
 All of it applies only with Nerd on, and only what is set: a list from a
-source with none of these is returned as it came.
+source with none of these is returned as it came. One thing here is for
+everyone: the guide channels kept from Match channels to the guide
+(core/guide_match.accepted) give their channels the guide's programmes
+whether Nerd is on or not (``guide_map``) - a channel's guide chosen by hand
+goes over its match while Nerd is on.
 """
 
 from __future__ import annotations
@@ -17,7 +21,7 @@ import unicodedata
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import channel_numbers, nerd, picture_files
+from . import channel_numbers, guide_match, nerd, picture_files
 from .log import log
 
 PICON_EXTS = (".png", ".svg", ".webp", ".jpg")
@@ -110,35 +114,48 @@ def set_epg_map(settings: Any, pid: str, stream_id: int | str, epg_id: str | Non
     settings.setValue(key, json.dumps(data))
 
 
-def set_epg_maps(settings: Any, pid: str, chosen: dict[str, str]) -> None:
-    """Many channels' guide channels chosen at once (Match channels to the
-    guide, core/guide_match.py): one read and one write, as set_epg_map
-    keeps them."""
+def drop_epg_maps(settings: Any, pid: str, stream_ids: Any) -> None:
+    """Channels' guide channels chosen by hand let go at once - a match
+    kept for them since (Match channels to the guide) is the newer choice:
+    one read and one write, only when one of them had one."""
     key = f"nerd_epg_map_{pid}"
     try:
         data = json.loads(settings.value(key, "") or "{}")
     except ValueError:
-        data = {}
+        return
     if not isinstance(data, dict):
-        data = {}
-    for sid, epg_id in chosen.items():
-        if epg_id:
-            data[str(sid)] = str(epg_id)
-    settings.setValue(key, json.dumps(data))
+        return
+    before = len(data)
+    for sid in stream_ids:
+        data.pop(str(sid), None)
+    if len(data) != before:
+        settings.setValue(key, json.dumps(data))
+
+
+def guide_map(pid: str | None) -> dict[str, str]:
+    """{stream_id: guide channel id} for one source: the matches kept for
+    everyone, Nerd on or off, and - while Nerd is on - a channel's guide
+    chosen by hand over its match."""
+    if not pid:
+        return {}
+    out = guide_match.accepted(nerd.current().s, pid)
+    out.update(epg_map(pid))
+    return out
 
 
 def decorate(rows: list[dict], source: dict | None, pid: str | None) -> list[dict]:
-    """A source's channels with Nerd's picons, guide mapping and the
-    user's channel numbers applied (the source's numbers come back with
-    Nerd off)."""
+    """A source's channels with Nerd's picons and the user's channel
+    numbers applied (the source's numbers come back with Nerd off), and
+    each channel's guide channel as kept (``guide_map``: a match for
+    everyone, Nerd's by hand while it is on)."""
     channel_numbers.apply(rows, pid)
-    n = nerd.current()
-    if not n.on or not rows:
+    if not rows:
         return rows
-    folder = n.get("nerd_picon_dir").strip()
+    n = nerd.current()
+    mapping = guide_map(pid)
+    folder = n.get("nerd_picon_dir").strip() if n.on else ""
     index = picon_index(folder) if folder else {}
-    override = n.flag("nerd_picon_override")
-    mapping = epg_map(pid)
+    override = n.on and n.flag("nerd_picon_override")
     if not index and not mapping:
         return rows
     for row in rows:

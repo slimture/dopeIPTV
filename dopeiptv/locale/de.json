@@ -3730,7 +3730,7 @@
   "gm_menu": "Sender dem Guide zuordnen…",
   "gm_title": "Sender dem Guide zuordnen",
   "gm_row_hint": "Die Sender der aktiven Quelle, für die der Guide keine Sendungen findet, jeweils mit dem Guide-Sender, der ihm ähnelt - nach Guide-ID, Name oder Logo. Du wählst, welche bleiben.",
-  "gm_hint": "Sender, für die der Guide keine Sendungen findet, und der Guide-Sender, der jedem ähnelt. Hake die richtigen an; jeder bleibt als von Hand gewählter Guide-Sender.",
+  "gm_hint": "Sender, für die der Guide keine Sendungen findet, und der Guide-Sender, der jedem ähnelt. Hake die richtigen an; jeder behaltene gibt seinem Sender diese Sendungen, ob Nerd an ist oder nicht.",
   "gm_none": "Nichts vorzuschlagen: Jeder Sender, den der Guide zuordnen kann, hat seine Sendungen schon.",
   "gm_col_guide": "Guide-Sender",
   "gm_col_match": "Übereinstimmung",

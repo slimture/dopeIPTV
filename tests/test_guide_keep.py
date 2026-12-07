@@ -145,6 +145,29 @@ def test_nerds_guide_channels_chosen_by_hand_are_kept(tmp_path, monkeypatch):
         nerd.install(None)
 
 
+def test_a_match_kept_is_kept_by_the_guide_with_nerd_off(tmp_path, monkeypatch):
+    from PyQt6.QtCore import QSettings
+
+    from dopeiptv.core import guide_match, nerd
+    from dopeiptv.providers.client import make_client
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    s.setValue("nerd_enabled", "false")
+    s.setValue("nerd_epg_map_ab12cd34", '{"1": "Hand.US"}')        # Nerd's, off: not used
+    guide_match.keep(s, "ab12cd34", {"1": "Match.SE"})
+    nerd.install(s)
+    try:
+        from dopeiptv.providers import client as client_mod
+        monkeypatch.setattr(client_mod.XtreamClient, "_api", lambda self, **p: [
+            {"stream_id": 1, "name": "Kanal A", "epg_channel_id": "a.se", "category_id": "1"}])
+        c = make_client({"id": "ab12cd34", "kind": "xtream", "server": "http://h:8080",
+                         "username": "u", "password": "p"})
+        rows = c.live_streams()
+        assert rows[0]["epg_channel_id"] == "match.se"
+        assert ("match.se", "") in c.guide_keys() and ("hand.us", "") not in c.guide_keys()
+    finally:
+        nerd.install(None)
+
+
 def test_the_window_trims_its_own_guide_alone():
     """Only the window's guide keeps the source's channels alone: the guides
     the search and server mode read are whole (trim off by default)."""

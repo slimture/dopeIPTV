@@ -104,6 +104,10 @@ class _BoxMixin:
             return
         epg_id = "" if choice in ("", auto) else choice.strip()
         nerd_lists.set_epg_map(self.settings, pid, it["stream_id"], epg_id)
+        if not epg_id:
+            # Back to the automatic: a match kept for it goes too.
+            from ..core import guide_match
+            guide_match.forget(self.settings, pid, it["stream_id"])
         if epg_id:
             it.setdefault("_epg_own", it.get("epg_channel_id") or "")
             it["epg_channel_id"] = epg_id
@@ -120,8 +124,10 @@ class _BoxMixin:
         for, matched to the guide channels it holds - its own guide, those
         added (an XMLTV address, Schedules Direct) - and shown to be kept
         (core/guide_match.py, ui/guide_match_dialog.py). Its list and the
-        match on the pool; nothing fetched. What is kept is kept as a guide
-        channel chosen by hand is (nerd_lists.set_epg_maps)."""
+        match on the pool; nothing fetched. What is kept applies for
+        everyone, Nerd on or off (guide_match.keep, nerd_lists.guide_map);
+        a guide channel chosen by hand for one of them before is let go -
+        the match is the newer choice."""
         from ..core import guide_match, nerd
         from ..providers.epg import channel_key
         pl = self.playlist_store.active() if self.playlist_store else None
@@ -159,7 +165,7 @@ class _BoxMixin:
         run_async(self.pool, work, done, failed)
 
     def _guide_match_show(self, pid: str, rows: list, found: list, parent=None) -> None:
-        from ..core import nerd_lists
+        from ..core import guide_match, nerd_lists
         from .guide_match_dialog import GuideMatchDialog
         dlg = GuideMatchDialog(found, parent or self)
         picked: list = []
@@ -167,8 +173,9 @@ class _BoxMixin:
         dlg.exec()
         if not picked:
             return
-        nerd_lists.set_epg_maps(self.settings, pid, {s.stream_id: s.guide_id for s in picked})
         by_sid = {s.stream_id: s.guide_id for s in picked}
+        guide_match.keep(self.settings, pid, by_sid)
+        nerd_lists.drop_epg_maps(self.settings, pid, by_sid)
         for r in rows:
             cid = by_sid.get(str(r.get("stream_id")))
             if cid:

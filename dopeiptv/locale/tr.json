@@ -3730,7 +3730,7 @@
   "gm_menu": "Kanalları rehberle eşleştir…",
   "gm_title": "Kanalları rehberle eşleştir",
   "gm_row_hint": "Kullanılan kaynağın rehberin program bulamadığı kanalları, her biri ona benzeyen rehber kanalıyla - rehber kimliği, adı ya da logosuyla. Hangilerinin kalacağını sen seçersin.",
-  "gm_hint": "Rehberin program bulamadığı kanallar ve her birine benzeyen rehber kanalı. Doğru olanları işaretle; her biri elle seçilmiş bir rehber kanalı olarak saklanır.",
+  "gm_hint": "Rehberin program bulamadığı kanallar ve her birine benzeyen rehber kanalı. Doğru olanları işaretle; saklanan her biri, Nerd açık olsun ya da olmasın, kanalına bu programları verir.",
   "gm_none": "Önerilecek bir şey yok: rehberin eşleştirebildiği her kanalın programları zaten var.",
   "gm_col_guide": "Rehber kanalı",
   "gm_col_match": "Eşleşme",

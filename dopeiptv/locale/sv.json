@@ -3730,7 +3730,7 @@
   "gm_menu": "Matcha kanaler mot guiden…",
   "gm_title": "Matcha kanaler mot guiden",
   "gm_row_hint": "Kanalerna i källan som används som guiden inte hittar några program för, var och en med den guidekanal som liknar den - efter guide-id, namn eller logga. Du väljer vilka som behålls.",
-  "gm_hint": "Kanaler som guiden inte hittar några program för, och den guidekanal som liknar var och en. Bocka för de rätta; var och en sparas som en guidekanal vald för hand.",
+  "gm_hint": "Kanaler som guiden inte hittar några program för, och den guidekanal som liknar var och en. Bocka för de rätta; var och en som sparas ger sin kanal de programmen, med Nerd på eller av.",
   "gm_none": "Inget att föreslå: alla kanaler guiden kan matcha har redan sina program.",
   "gm_col_guide": "Guidekanal",
   "gm_col_match": "Matchning",

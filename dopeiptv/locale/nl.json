@@ -3730,7 +3730,7 @@
   "gm_menu": "Zenders aan de gids koppelen…",
   "gm_title": "Zenders aan de gids koppelen",
   "gm_row_hint": "De zenders van de bron in gebruik waarvoor de gids geen programma's vindt, elk met de gidszender die erop lijkt - op gids-id, naam of logo. Jij kiest welke je houdt.",
-  "gm_hint": "Zenders waarvoor de gids geen programma's vindt, en de gidszender die op elk lijkt. Vink de juiste aan; elk wordt bewaard als zelf gekozen gidszender.",
+  "gm_hint": "Zenders waarvoor de gids geen programma's vindt, en de gidszender die op elk lijkt. Vink de juiste aan; elke bewaarde geeft zijn zender die programma's, met Nerd aan of uit.",
   "gm_none": "Niets voor te stellen: elke zender die de gids kan koppelen heeft al zijn programma's.",
   "gm_col_guide": "Gidszender",
   "gm_col_match": "Overeenkomst",

@@ -4028,7 +4028,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "gm_menu": {"en": "Match channels to the guide…"},
     "gm_title": {"en": "Match channels to the guide"},
     "gm_row_hint": {"en": "The source in use's channels the guide finds no programmes for, each with the guide channel that looks like its own - by its guide id, its name or its logo. You choose which to keep."},
-    "gm_hint": {"en": "Channels the guide finds no programmes for, and the guide channel that looks like each one's. Tick the right ones; each is kept as a guide channel chosen by hand."},
+    "gm_hint": {"en": "Channels the guide finds no programmes for, and the guide channel that looks like each one's. Tick the right ones; each kept gives its channel those programmes, with Nerd on or off."},
     "gm_none": {"en": "Nothing to suggest: every channel the guide can match has its programmes already."},
     "gm_col_guide": {"en": "Guide channel"},
     "gm_col_match": {"en": "Match"},

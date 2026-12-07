@@ -372,9 +372,10 @@ while Nerd is on, and so are the link rows that lead to them.
 - Channel logos (picons): `nerd_picon_dir`, `nerd_picon_override`
 - Multicast (udpxy): `nerd_udpxy`
 - Failover: `nerd_failover`
-- Guide: how to give a source several guides, a channel its guide by hand; Match channels to the
-  guide… (the source in use's channels the guide finds no programmes for, each kept as a guide
-  channel chosen by hand: `nerd_epg_map_<source id>`)
+- Guide: how to give a source several guides, a channel its guide by hand (`nerd_epg_map_<source
+  id>`, only while Nerd is on); Match channels to the guide… (the source in use's channels the
+  guide finds no programmes for; what is kept applies for everyone, Nerd on or off:
+  `guide_match_<source id>`)
 - For Jellyfin, Emby and Kodi: Export as .strm files… (a source, Movies and the series
   categories to tick, a folder; the folder keeps its own `.dopeiptv-strm.json`, with the
   round of series under way; the files' key kept as its hash in `nerd_server_strm_keys`,

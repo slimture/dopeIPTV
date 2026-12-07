@@ -3730,7 +3730,7 @@
   "gm_menu": "Upari kanale sa vodičem…",
   "gm_title": "Upari kanale sa vodičem",
   "gm_row_hint": "Kanali izvora u upotrebi za koje vodič ne nalazi emisije, svaki sa kanalom vodiča koji mu liči - po ID-u vodiča, imenu ili logotipu. Ti biraš koje da zadržiš.",
-  "gm_hint": "Kanali za koje vodič ne nalazi emisije i kanal vodiča koji liči na svaki. Označi tačne; svaki se čuva kao ručno izabran kanal vodiča.",
+  "gm_hint": "Kanali za koje vodič ne nalazi emisije i kanal vodiča koji liči na svaki. Označi tačne; svaki zadržani daje svom kanalu te emisije, bio Nerd uključen ili ne.",
   "gm_none": "Nema predloga: svaki kanal koji vodič može da upari već ima svoje emisije.",
   "gm_col_guide": "Kanal vodiča",
   "gm_col_match": "Podudaranje",

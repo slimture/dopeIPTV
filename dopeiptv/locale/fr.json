@@ -3730,7 +3730,7 @@
   "gm_menu": "Associer les chaînes au guide…",
   "gm_title": "Associer les chaînes au guide",
   "gm_row_hint": "Les chaînes de la source utilisée pour lesquelles le guide ne trouve aucun programme, chacune avec la chaîne du guide qui lui ressemble - par son identifiant de guide, son nom ou son logo. Tu choisis lesquelles garder.",
-  "gm_hint": "Les chaînes pour lesquelles le guide ne trouve aucun programme, et la chaîne du guide qui ressemble à chacune. Coche les bonnes ; chacune est gardée comme chaîne de guide choisie à la main.",
+  "gm_hint": "Les chaînes pour lesquelles le guide ne trouve aucun programme, et la chaîne du guide qui ressemble à chacune. Coche les bonnes ; chacune gardée donne ces programmes à sa chaîne, Nerd activé ou non.",
   "gm_none": "Rien à proposer : chaque chaîne que le guide peut associer a déjà ses programmes.",
   "gm_col_guide": "Chaîne du guide",
   "gm_col_match": "Correspondance",

@@ -3730,7 +3730,7 @@
   "gm_menu": "Dopasuj kanały do przewodnika…",
   "gm_title": "Dopasuj kanały do przewodnika",
   "gm_row_hint": "Kanały używanego źródła, dla których przewodnik nie znajduje programów, każdy z kanałem przewodnika, który go przypomina - po identyfikatorze, nazwie lub logo. Ty wybierasz, które zachować.",
-  "gm_hint": "Kanały, dla których przewodnik nie znajduje programów, i kanał przewodnika, który przypomina każdy z nich. Zaznacz właściwe; każdy zostaje zapisany jak kanał przewodnika wybrany ręcznie.",
+  "gm_hint": "Kanały, dla których przewodnik nie znajduje programów, i kanał przewodnika, który przypomina każdy z nich. Zaznacz właściwe; każdy zachowany daje swojemu kanałowi te programy, z Nerdem włączonym lub nie.",
   "gm_none": "Nic do zaproponowania: każdy kanał, który przewodnik może dopasować, ma już swoje programy.",
   "gm_col_guide": "Kanał przewodnika",
   "gm_col_match": "Dopasowanie",

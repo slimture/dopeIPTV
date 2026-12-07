@@ -259,7 +259,7 @@ def _move_value(base: str, data: Any, pid: str, p: _Pass) -> Any:
         if isinstance(ov.get("live"), dict):
             ov["live"] = p.keys(ov["live"])
         return ov
-    if base in (f"nerd_chno_{pid}", f"nerd_epg_map_{pid}"):
+    if base in (f"nerd_chno_{pid}", f"nerd_epg_map_{pid}", f"guide_match_{pid}"):
         return p.keys(_load(data, {}))
     if base == f"epg_reminders_{pid}":
         rows = _load(data, [])

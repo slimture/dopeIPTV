@@ -3730,7 +3730,7 @@
   "gm_menu": "Ghép kênh với lịch phát sóng…",
   "gm_title": "Ghép kênh với lịch phát sóng",
   "gm_row_hint": "Các kênh của nguồn đang dùng mà lịch phát sóng không tìm thấy chương trình, mỗi kênh kèm kênh trong lịch trông giống nó - theo id lịch, tên hoặc logo. Bạn chọn giữ cái nào.",
-  "gm_hint": "Các kênh mà lịch phát sóng không tìm thấy chương trình, và kênh trong lịch trông giống từng kênh. Đánh dấu những cái đúng; mỗi cái được giữ như kênh lịch chọn tay.",
+  "gm_hint": "Các kênh mà lịch phát sóng không tìm thấy chương trình, và kênh trong lịch trông giống từng kênh. Đánh dấu những cái đúng; mỗi cái được giữ sẽ đem các chương trình đó cho kênh của nó, dù Nerd bật hay tắt.",
   "gm_none": "Không có gì để gợi ý: mọi kênh mà lịch có thể ghép đều đã có chương trình.",
   "gm_col_guide": "Kênh lịch phát sóng",
   "gm_col_match": "Mức khớp",

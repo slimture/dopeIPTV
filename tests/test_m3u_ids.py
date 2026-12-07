@@ -193,6 +193,7 @@ def test_everything_stored_by_place_moves_in_every_profile(tmp_path):
                                      "vod": {"1": {"hidden": True}}})
     _put(s, "nerd_chno_p1", {"1": 101, "2": 102})
     _put(s, "nerd_epg_map_p1", {"2": "bravo.se"})
+    _put(s, "guide_match_p1", {"1": "alpha.se"})
     _put(s, "profiles/me/epg_reminders_p1", [{"stream_id": 2, "name": "Bravo", "start": 5}])
     _put(s, "series_rules_p1", {"rules": [{"id": "r", "channel": {"stream_id": 1, "name": "Alpha"}}],
                                 "taken": []})
@@ -205,7 +206,7 @@ def test_everything_stored_by_place_moves_in_every_profile(tmp_path):
                                                 "movie:p1:1": {"n": "A film", "h": {}}}})
 
     found, moved = m3u_ids.migrate(s, "p1", remap)
-    assert found == moved == 16
+    assert found == moved == 17
     assert _get(s, "profiles/me/favorites_p1") == {
         "__default__": [{"stream_id": B, "name": "Bravo"}], "Kids": [{"stream_id": B}]}
     assert _get(s, "profiles/kid/favorites_p1")["__default__"][0]["stream_id"] == B
@@ -217,6 +218,7 @@ def test_everything_stored_by_place_moves_in_every_profile(tmp_path):
     assert ov["vod"] == {"1": {"hidden": True}}
     assert _get(s, "nerd_chno_p1") == {str(A): 101, str(B): 102}
     assert _get(s, "nerd_epg_map_p1") == {str(B): "bravo.se"}
+    assert _get(s, "guide_match_p1") == {str(A): "alpha.se"}       # a match kept moves too
     assert _get(s, "profiles/me/epg_reminders_p1")[0]["stream_id"] == B
     assert _get(s, "series_rules_p1")["rules"][0]["channel"]["stream_id"] == A
     assert _get(s, "nerd_channel_prefs") == {f"p1:{B}": {"audio": "sv"}, "p2:2": {"audio": "fi"}}

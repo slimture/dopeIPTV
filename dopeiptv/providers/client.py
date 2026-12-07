@@ -1800,8 +1800,9 @@ def make_client(playlist: dict):
 
 
 def _guide_by_hand(client, pid: str) -> None:
-    """The guide channels Nerd's guide mapping chose by hand counted among
-    the source's own (core/nerd_lists.epg_map): the guide keeps them."""
+    """The guide channels kept for the source's channels - a match kept
+    (for everyone) and Nerd's chosen by hand (core/nerd_lists.guide_map) -
+    counted among the source's own: the guide keeps them."""
     from ..core import nerd_lists
     keys = getattr(client, "guide_keys", None)
     if not pid or not callable(keys):
@@ -1811,7 +1812,7 @@ def _guide_by_hand(client, pid: str) -> None:
         got = keys()
         if got is None:
             return None
-        mapped = nerd_lists.epg_map(pid)
+        mapped = nerd_lists.guide_map(pid)
         if mapped:
             got = got | frozenset((str(v).strip().lower(), "") for v in mapped.values() if v)
         return got

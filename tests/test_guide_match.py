@@ -68,6 +68,64 @@ def test_the_guide_in_memory_as_the_match_reads_it():
     assert chans == [G("a.se", ("alpha", "alfa")), G("b.se", ())]
 
 
+class _Settings(dict):
+    def value(self, k, d=None):
+        return self.get(k, d)
+
+    def setValue(self, k, v):
+        self[k] = v
+
+    def remove(self, k):
+        self.pop(k, None)
+
+
+def test_a_match_kept_applies_for_everyone_nerd_by_hand_over_it_while_on(monkeypatch):
+    from dopeiptv.core import nerd, nerd_lists
+    s = _Settings()
+    monkeypatch.setattr(nerd, "_current", nerd.Nerd(s))
+    gm.keep(s, "pa", {"1": "SVT1.se", "2": "tv4.se", "3": ""})
+    assert gm.accepted(s, "pa") == {"1": "svt1.se", "2": "tv4.se"}
+    nerd_lists.set_epg_map(s, "pa", 2, "hand.se")
+    rows = lambda: [_row(1, "SVT 1"), _row(2, "TV4", "tv4own.se"), _row(3, "Other", "x.se")]  # noqa: E731
+    # Nerd off: the matches kept, Nerd's own chosen by hand not.
+    got = nerd_lists.decorate(rows(), None, "pa")
+    assert [r["epg_channel_id"] for r in got] == ["svt1.se", "tv4.se", "x.se"]
+    assert got[1]["_epg_own"] == "tv4own.se"
+    assert nerd_lists.guide_map("pa") == {"1": "svt1.se", "2": "tv4.se"}
+    # Nerd on: a channel's guide chosen by hand goes over its match.
+    s["nerd_enabled"] = "true"
+    got = nerd_lists.decorate(rows(), None, "pa")
+    assert [r["epg_channel_id"] for r in got] == ["svt1.se", "hand.se", "x.se"]
+    # A match kept since lets the one chosen by hand go; Automatic by hand the match.
+    nerd_lists.drop_epg_maps(s, "pa", ["2"])
+    assert nerd_lists.epg_map("pa") == {}
+    gm.forget(s, "pa", 1)
+    assert gm.accepted(s, "pa") == {"2": "tv4.se"}
+    gm.forget(s, "pa", 2)
+    assert "guide_match_pa" not in s
+    assert nerd_lists.decorate([_row(1, "SVT 1")], None, "pa")[0]["epg_channel_id"] == ""
+    # Read as from outside: what is no match left out, never an error.
+    for raw in ("[1, 2]", "{bad", '{"1": 5, "2": "", "3": "ok.se"}', "x" * (gm.STORED_MAX + 1), 7):
+        s["guide_match_pb"] = raw
+        assert gm.accepted(s, "pb") in ({}, {"3": "ok.se"})
+    assert gm.accepted(None, "pa") == {} and gm.accepted(s, "") == {}
+
+
+def test_fuzz_the_matches_kept_read_back():
+    import json
+
+    from tests import fuzz_util as fz
+
+    def target(raw):
+        s = _Settings({"guide_match_pa": raw})
+        got = gm.accepted(s, "pa")
+        assert all(isinstance(k, str) and isinstance(v, str) and v for k, v in got.items())
+        return got
+    fz.fuzz("guide_match_kept", target,
+            lambda rng: fz.json_body(rng, json.loads('{"1": "svt1.se", "22": "tv4.se"}')).decode(
+                "utf-8", "replace"), check=fz.bounded())
+
+
 def test_twenty_thousand_against_twenty_thousand_is_quick():
     def make(n):
         guide = [G(f"ch{i}.se", (f"Channel {i}",)) for i in range(n)]
@@ -147,7 +205,9 @@ while not shown and time.monotonic() < end:
     app.processEvents()
     time.sleep(0.01)
 assert shown == [[("SE| SVT 1 HD", "svt1.se", 70)]], shown
-assert json.loads(s.value("nerd_epg_map_pa")) == {"1": "svt1.se"}
+# Kept for everyone, not as Nerd's guide channel chosen by hand.
+assert json.loads(s.value("guide_match_pa")) == {"1": "svt1.se"}
+assert not s.value("nerd_epg_map_pa")
 assert ROWS[0]["epg_channel_id"] == "svt1.se" and ROWS[0]["_epg_own"] == ""
 
 # Nerd off: neither the menu's entry nor the match.
@@ -158,6 +218,10 @@ m2 = QMenu()
 d = eg.EpgGridDialog(w, list(ROWS))
 d.grid._match_entry(m2)
 assert tr("gm_menu") not in [a.text() for a in m2.actions()]
+# ... and the match kept still gives the channel its guide.
+from dopeiptv.core import nerd_lists
+again = nerd_lists.decorate([dict(r, epg_channel_id="") for r in ROWS], None, "pa")
+assert again[0]["epg_channel_id"] == "svt1.se"
 print("MATCH_OK", flush=True)
 os._exit(0)
 """

@@ -3730,7 +3730,7 @@
   "gm_menu": "Cocokkan saluran dengan panduan…",
   "gm_title": "Cocokkan saluran dengan panduan",
   "gm_row_hint": "Saluran sumber yang dipakai yang acaranya tidak ditemukan panduan, masing-masing dengan saluran panduan yang mirip - menurut id panduan, nama, atau logonya. Anda memilih mana yang disimpan.",
-  "gm_hint": "Saluran yang acaranya tidak ditemukan panduan, dan saluran panduan yang mirip dengan masing-masing. Centang yang benar; masing-masing disimpan sebagai saluran panduan pilihan manual.",
+  "gm_hint": "Saluran yang acaranya tidak ditemukan panduan, dan saluran panduan yang mirip dengan masing-masing. Centang yang benar; setiap yang disimpan memberi salurannya acara tersebut, Nerd aktif atau tidak.",
   "gm_none": "Tidak ada saran: setiap saluran yang bisa dicocokkan panduan sudah punya acaranya.",
   "gm_col_guide": "Saluran panduan",
   "gm_col_match": "Kecocokan",
