@@ -49,7 +49,7 @@ from ..core.log import log
 from ..i18n import tr
 from .media_cards import item_marks, mirror_filter, size_options
 from .mw_fav_folders import fav_cat_group
-from .mw_sort import ORDER_WORDS, order_words
+from .mw_sort import ORDER_WORDS, _SortMixin, order_words
 from .series_place import SeriesCard, SeriesPlace
 
 #: The grid or the list, remembered ("poster" / "list").
@@ -439,7 +439,8 @@ class _PlaceSeriesMixin:
             h.set_count(count)          # the sort's button names the order
         else:
             h.set_count("" if busy else count)
-        h.set_sort(sorts, raw if raw in dict(sorts) else "global", order_words(order, True))
+        h.set_sort(sorts, raw if raw in dict(sorts) else "global",
+                   order_words(order, True, _SortMixin._fav_sort_group(self) is not None))
         h.set_views([("poster", tr("card_grid")), ("list", tr("card_list"))],
                     place.grid.layout_kind)
         h.set_sizes(size_options(), self._poster_size_now())
@@ -453,8 +454,11 @@ class _PlaceSeriesMixin:
     def _place_series_sorts(self) -> list[tuple[str, str]]:
         """The sort menu: what every category follows, named with the order
         that is here, then the orders a category can have of its own."""
-        return ([("global", tr("sort_as_all", order=order_words(self._place_series_global(), True)))]
-                + [(k, order_words(k, True)) for k in ("recent", "alpha_asc", "alpha_desc", "default")])
+        own = _SortMixin._fav_sort_group(self) is not None        # a ★ folder: the person's own order
+        return ([("global", tr("sort_as_all",
+                               order=order_words(self._place_series_global(), True, own)))]
+                + [(k, order_words(k, True, own))
+                   for k in ("recent", "alpha_asc", "alpha_desc", "default")])
 
     def _place_series_global(self) -> str:
         """The order a category without one of its own is in: recently

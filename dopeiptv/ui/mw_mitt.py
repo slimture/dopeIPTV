@@ -76,6 +76,7 @@ from ..media.players import launch_player
 from .media_cards import Card, ChannelRow, NowNext
 from .mitt_page import FolderItemsView, FolderTileView, Heading, MittPage
 from .mw_pane_follow import from_pane
+from .mw_sort import CHOICES, folder_sort_key, kept_choice, order_words
 from .qt_i18n import app_locale, format_month, format_when
 
 #: The favorites' sections: (section, the window's store, its id key, the
@@ -545,7 +546,6 @@ class _MittMixin:
             page.set_folder_layout(self._mitt_folder_layout())
             page.set_folder_size(view_size.poster_size(self.settings))
             page.folder_sort_changed.connect(self._mitt_folder_sort_picked)
-            page.set_folder_sort(self._mitt_folder_sort())
             page.tiles.guide = self._mitt_guide
             page.tiles.line_for = self._mitt_tile_line
             page.timeline.words_for = self._mitt_row_words
@@ -2183,16 +2183,39 @@ class _MittMixin:
         if getattr(self, "_demo_kept", None) is None:   # the demo keeps nothing
             self.settings.setValue(FOLDERS_VIEW_KEY, "list" if kind == "list" else "grid")
 
-    def _mitt_folder_sort(self) -> str:
-        """A folder's titles in the person's own order or by name - the
-        household's, as the Grid / List (core/mitt.SORT_KEY, read as from
-        outside)."""
-        return mitt.sort_of(self.settings.value(mitt.SORT_KEY, ""))
+    def _mitt_folder_sort_key(self) -> str:
+        """The folder shown's order: the one TV's, Movies' and Series' ★
+        folder of that name keep too (mw_sort.folder_sort_key) - one order
+        for a folder wherever it is listed."""
+        return folder_sort_key("" if self._mitt_folder == LOOSE else self._mitt_folder)
 
-    def _mitt_folder_sort_picked(self, order: str) -> None:
-        if getattr(self, "_demo_kept", None) is None:   # the demo keeps nothing
-            self.settings.setValue(mitt.SORT_KEY, mitt.sort_of(order))
+    def _mitt_folder_sort(self) -> tuple[str, str]:
+        """(its own choice, the order that is): the lists' rule (mw_sort)."""
+        raw = kept_choice(self.settings, self._mitt_folder_sort_key())
+        return raw, (self._global_sort_order() if raw == "global" else raw)
+
+    def _mitt_folder_sort_picked(self, key: str) -> None:
+        if key in CHOICES:
+            self.settings.setValue(self._mitt_folder_sort_key(), key)
         self._mitt_folders_fill()
+
+    def _mitt_sorted(self, cards: list[Card], order: str) -> list[Card]:
+        """A folder's cards in *order* as the lists sort (mw_sort._sorted, by
+        the name each card shows), within each kind's band - the bands stay
+        where they were."""
+        if order == "default":
+            return cards
+        bands: dict[str, list[dict]] = {}
+        for c in cards:
+            row = dict(c.data.row) if isinstance(c.data, mitt.Entry) else {}
+            row["_mitt_card"] = c
+            bands.setdefault(mitt.section_of(c.data) if isinstance(c.data, mitt.Entry) else "",
+                             []).append(row)
+        out: list[Card] = []
+        for rows in bands.values():
+            out += [r["_mitt_card"] for r in
+                    self._sorted(rows, order, lambda r: r["_mitt_card"].title)]
+        return out
 
     def _mitt_folder_names(self) -> list[str]:
         """The folders' names across every source - for a kids profile none
@@ -2248,11 +2271,12 @@ class _MittMixin:
                                   else tr("mitt_folder_empty"))
         # By name, each kind's band kept and nothing dragged into a new
         # order (it would be the sorted one); the person's own as it is.
-        order = mitt.sort_of(page.folder_sort)
-        cards = mitt.in_name_order(cards, order, lambda c: c.title,
-                                   lambda c: mitt.section_of(c.data))
+        raw, order = self._mitt_folder_sort()
+        cards = self._mitt_sorted(cards, order)
+        page.set_folder_sort(self._sort_options(own=True), raw, order_words(order, own=True),
+                             order == "default")
         page.set_folder_items(title, self._mitt_counts(folder), cards, empty,
-                              order == mitt.SORT_OWN, [mitt.section_of(c.data) for c in cards])
+                              order == "default", [mitt.section_of(c.data) for c in cards])
         page.set_folder_edit(not loose and self._mitt_folder in names)
         self._mitt_mark()
         self._mitt_sync_left()
@@ -2558,7 +2582,7 @@ class _MittMixin:
         sorted by name (the page offers none either)."""
         page = self._mitt_page
         folders = self._mitt_folders()
-        if page is None or folders is None or mitt.sort_of(page.folder_sort) != mitt.SORT_OWN:
+        if page is None or folders is None or self._mitt_folder_sort()[1] != "default":
             return
         folder = folders.loose if self._mitt_folder == LOOSE \
             else folders.named.get(self._mitt_folder)

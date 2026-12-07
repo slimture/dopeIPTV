@@ -385,8 +385,8 @@ SETTINGS_ALLOW = frozenset({
     "tv_size", "poster_size",
     "start_place", "popular_movies", "popular_series", "follow_notify",
     # The Movies place's grid or list (ui/mw_place_films.py), and Home's
-    # favourite folders' - and their titles' order (ui/mw_mitt.py).
-    "films_view", "mitt_folders_view", "mitt_folders_sort",
+    # favourite folders' (ui/mw_mitt.py).
+    "films_view", "mitt_folders_view",
     # What the places show (core/places.py), each profile its own.
     "places_hidden", "places_folded", "just_the_list",
     "place_row_tv_recent", "place_row_films_continue", "place_row_series_continue",

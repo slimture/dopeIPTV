@@ -302,10 +302,10 @@ one way in before pairing - the maintainer's decision 6)
   Large and never written again) and `poster_size` (the one size Movies,
   Series and Home's favourite folders share); Grid / List as before
   (`films_view`, `place_series_view`; Home's favourite folders'
-  `mitt_folders_view`, the household's and synced); a folder's titles on
-  Home in your own order or A to Z, Z to A within each kind
-  (`mitt_folders_sort`, the household's and synced; sorted, they are not
-  dragged into a new order)
+  `mitt_folders_view`, the household's and synced); a favourites folder's
+  order, the lists' own choices, one for TV's, Movies' and Series' ★ folder
+  and Home's Favorite folders alike (`sort::folder::'<name>'`, the
+  household's, not synced - as every list's own order)
 - The favourite folders' own order, chosen by dragging a folder (Home's
   Favorite folders tab) or a folder's Move up / Move down, wherever folders
   are listed (`fav_folder_order`, this profile's, synced); each folder's

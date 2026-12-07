@@ -57,7 +57,6 @@ from PyQt6.QtWidgets import (
     QPushButton, QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
-from ..core.mitt import SORT_AZ, SORT_OWN, SORT_ZA, sort_of
 from ..i18n import tr
 from . import a11y
 from . import media_cards as mc
@@ -1819,7 +1818,8 @@ class MittPage(QWidget):
     dragged to its place), ``folder_step(card, step)`` (Alt with an arrow),
     ``folder_layout_changed`` (Grid / List: tiles and posters, or rows),
     ``folder_size_changed`` (the posters' size) and ``folder_sort_changed``
-    (a folder's titles in the person's own order or by name); ``back``."""
+    (the order picked for the folder shown: the lists' own, mw_sort);
+    ``back``."""
 
     activated = pyqtSignal(str, object)
     menu_requested = pyqtSignal(str, object, QPoint)
@@ -1876,9 +1876,13 @@ class MittPage(QWidget):
         self._set_layout_options()
         self.layout_switch.hide()
         h.size_changed.connect(self._size_picked)
-        # A folder's titles in the person's own order or by name: the
-        # header's sort while the folders show.
-        self.folder_sort = SORT_OWN
+        # The folder shown's order - the lists' own orders and words, the
+        # window's (``set_folder_sort``): the header's sort while the
+        # folders show.
+        self.folder_sort = ""
+        self._sorts: list[tuple[str, str]] = []
+        self._sort_shown = ""
+        self._sort_drag = True
         h.sort_changed.connect(self._sort_picked)
 
         # -- the search field and the chips --------------------------------------------
@@ -2154,33 +2158,31 @@ class MittPage(QWidget):
             self.set_folder_size(size)
             self.folder_size_changed.emit(size)
 
-    def set_folder_sort(self, order: str) -> None:
-        """A folder's titles in the person's own order (dragged) or by name,
-        A-Z or Z-A (core/mitt.SORTS, anything else the own); sorted, no
-        title is dragged to a new place among them - dropped on a folder's
-        tile it still moves."""
-        self.folder_sort = sort_of(order)
+    def set_folder_sort(self, options: Sequence[tuple[str, str]], current: str,
+                        shown: str = "", drag: bool = True) -> None:
+        """The folder shown's order: the lists' own choices as (key, words)
+        - the first what every list follows -, the one it has, what the
+        button says, and whether its titles are dragged into a new order
+        (only in the person's own order: the tooltip says so otherwise)."""
+        self._sorts = list(options)
+        self.folder_sort = current
+        self._sort_shown = shown
+        self._sort_drag = drag
         self._show_folder_controls()
 
-    def _sort_picked(self, order: str) -> None:
+    def _sort_picked(self, key: str) -> None:
         if self.tab() == "folders":
-            self.folder_sort = sort_of(order)
-            self._sort_tip()
-            self.folder_sort_changed.emit(self.folder_sort)
-
-    @staticmethod
-    def _sort_options() -> list[tuple[str, str]]:
-        return [(SORT_OWN, tr("mitt_sort_own")), (SORT_AZ, tr("sort_az")),
-                (SORT_ZA, tr("sort_za"))]
+            # Said once the menu that picked it is done with: the window
+            # makes its entries again.
+            QTimer.singleShot(0, lambda k=key: self.folder_sort_changed.emit(k))
 
     def _sort_tip(self) -> None:
-        """The sort's tooltip says that, sorted, a title is not dragged."""
+        """Outside the person's own order, the sort's tooltip (and a screen
+        reader) says the titles are not dragged into a new order."""
         btn = self.place.header.sort_btn
-        sorted_ = self.folder_sort != SORT_OWN
-        if sorted_:
-            said = dict(self._sort_options())[self.folder_sort]
-            btn.setToolTip(tr("card_sort_a11y", order=said) + "\n" + tr("mitt_sort_no_drag"))
-        btn.setAccessibleDescription(tr("mitt_sort_no_drag") if sorted_ else "")
+        if not self._sort_drag:
+            btn.setToolTip(btn.toolTip() + "\n" + tr("mitt_sort_no_drag"))
+        btn.setAccessibleDescription("" if self._sort_drag else tr("mitt_sort_no_drag"))
 
     def _show_folder_controls(self) -> None:
         """Grid / List and the sort while the folders show; the size only
@@ -2193,8 +2195,8 @@ class MittPage(QWidget):
             h.set_size_key(self.folder_size)
         else:
             h.set_sizes([])
-        if folders:
-            h.set_sort(self._sort_options(), self.folder_sort)
+        if folders and self._sorts:
+            h.set_sort(self._sorts, self.folder_sort, self._sort_shown)
             self._sort_tip()
         else:
             h.set_sort([])

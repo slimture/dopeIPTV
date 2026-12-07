@@ -1,11 +1,12 @@
-"""Home's Favorite folders sorted by name (#75): the person's own order, or
-A-Z and Z-A by the name each title is shown with, within each kind's band
-(core/mitt.in_name_order); the header's sort while the folders show, its
-tooltip saying that, sorted, no title is dragged into a new order
-(ui/mitt_page.py); the choice the household's, read as from outside, and
-in the real window the titles sorted, a renamed channel by its new name, a
-reorder refused while sorted and a drop on a folder still taken
-(ui/mw_mitt.py)."""
+"""A favourites folder's order, one and the same everywhere (#75): Home's
+Favorite folders sort as the lists do - mw_sort's choices and words, "As
+in all categories (…)" first, the person's own order where a list's is the
+provider's -, one order per folder for TV's, Movies' and Series' ★ folder
+and Home (mw_sort.folder_sort_key, read as from outside); sorted, Home's
+titles keep each kind's band and are not dragged into a new order (the
+sort's tooltip says so, the window refuses such a reorder), a drop on a
+folder still taken; a renamed channel sorted by its new name in TV and on
+Home alike (ui/mitt_page.py, ui/mw_mitt.py, ui/mw_sort.py)."""
 
 from __future__ import annotations
 
@@ -15,60 +16,70 @@ import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QMimeData, QPoint, QPointF, Qt
+from PyQt6.QtCore import QMimeData, QPoint, QPointF, QSettings, Qt
 from PyQt6.QtGui import QDragMoveEvent, QDropEvent
 from PyQt6.QtWidgets import QApplication
 
-from dopeiptv.core import mitt, profiles, sync
+from dopeiptv.core import sync
 from dopeiptv.i18n import tr
 from dopeiptv.ui.media_cards import Card
 from dopeiptv.ui.mitt_page import MIME, MittPage
+from dopeiptv.ui.mw_sort import CHOICES, _SortMixin, folder_sort_key, order_words
 
 app = QApplication.instance() or QApplication([])
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-# -- the order ----------------------------------------------------------------------------
+# -- the order's key and words --------------------------------------------------------------
 
-def _band(t: tuple[str, str]) -> str:
-    return t[0]
-
-
-def _name(t: tuple[str, str]) -> str:
-    return t[1]
-
-
-ITEMS = [("chan", "svt1"), ("chan", "Ärlig TV"), ("chan", "Barn"), ("chan", "arte"),
-         ("chan", "SVT1"), ("movie", "Zorro"), ("movie", "alien"), ("radio", "P2"),
-         ("radio", "p1")]
+class _Lists(_SortMixin):
+    def __init__(self, settings, mode: str, cat) -> None:
+        self.settings = settings
+        self.mode = mode
+        self._current_cat = cat
+        self.series_ctx = None
 
 
-def test_by_name_within_each_kind_case_and_accents_aside():
-    az = mitt.in_name_order(ITEMS, mitt.SORT_AZ, _name, _band)
-    assert az == [("chan", "Ärlig TV"), ("chan", "arte"), ("chan", "Barn"),
-                  ("chan", "svt1"), ("chan", "SVT1"),          # equal: their own order
-                  ("movie", "alien"), ("movie", "Zorro"), ("radio", "p1"), ("radio", "P2")]
-    za = mitt.in_name_order(ITEMS, mitt.SORT_ZA, _name, _band)
-    assert za == [("chan", "svt1"), ("chan", "SVT1"), ("chan", "Barn"), ("chan", "arte"),
-                  ("chan", "Ärlig TV"), ("movie", "Zorro"), ("movie", "alien"),
-                  ("radio", "P2"), ("radio", "p1")]
-    # The bands stay where they were, whichever way.
-    assert [b for b, _ in az] == [b for b, _ in ITEMS] == [b for b, _ in za]
+def test_a_folder_has_one_order_for_every_list_that_shows_it(tmp_path):
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    tv = _Lists(s, "live", "__fav__:Sport")
+    films = _Lists(s, "vod", "__fav__:Sport")
+    assert tv._sort_setting_key() == films._sort_setting_key() == folder_sort_key("Sport")
+    assert _Lists(s, "series", "__fav__")._sort_setting_key() == folder_sort_key("")
+    # Any other category keeps its own, as before.
+    assert _Lists(s, "live", "12")._sort_setting_key() == "sort::live::'12'"
+    # Not synced, as every list's own order.
+    assert folder_sort_key("Sport").startswith(sync.SETTINGS_DENY_PREFIX[-1])
+    s.setValue(folder_sort_key("Sport"), "alpha_desc")
+    assert tv._current_sort_raw() == "alpha_desc" == films._current_sort_raw()
+    # Read as from outside: anything else follows every list.
+    for junk in ("sideways", "", "ALPHA_ASC", "3"):
+        s.setValue(folder_sort_key("Sport"), junk)
+        assert tv._current_sort_raw() == "global", junk
+    assert set(CHOICES) == {"global", "default", "alpha_asc", "alpha_desc", "recent"}
 
 
-def test_the_own_order_and_anything_unknown_leave_them_as_they_came():
-    for order in (mitt.SORT_OWN, "", "default", "alpha", None, 3, ["alpha_asc"], "ALPHA_ASC"):
-        assert mitt.sort_of(order) == mitt.SORT_OWN, order
-        assert mitt.in_name_order(ITEMS, order, _name, _band) == ITEMS   # type: ignore[arg-type]
-    assert mitt.sort_of("alpha_asc") == mitt.SORT_AZ
-    assert mitt.sort_of("alpha_desc") == mitt.SORT_ZA
+def test_a_favourites_list_names_its_order_the_persons_own(tmp_path):
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    fav = dict(_Lists(s, "live", "__fav__:Sport")._sort_options())
+    plain = dict(_Lists(s, "live", "12")._sort_options())
+    assert fav["default"] == tr("sort_own") and plain["default"] == tr("sort_provider")
+    assert fav["global"] == tr("sort_as_all", order=tr("sort_own"))
+    assert plain["global"] == tr("sort_as_all", order=tr("sort_provider"))
+    assert fav["alpha_asc"] == plain["alpha_asc"] == tr("sort_az")
+    assert order_words("default", own=True) == tr("sort_own")
+    assert order_words("default") == tr("sort_provider")
 
 
-def test_the_sort_is_the_households_and_synced():
-    assert mitt.SORT_KEY in sync.SETTINGS_ALLOW
-    assert mitt.SORT_KEY not in profiles.OWN_KEYS
-    with open(os.path.join(_REPO_ROOT, "docs", "SETTINGS_MAP.md"), encoding="utf-8") as f:
-        assert mitt.SORT_KEY in f.read()
+def test_the_lists_sort_by_the_name_shown(tmp_path):
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    lists = _Lists(s, "live", "12")
+    renamed = {"2": "Alfa"}
+    lists._display_name_fn = lambda: (lambda it: renamed.get(it["id"], it["name"]))
+    rows = [{"id": "1", "name": "Beta"}, {"id": "2", "name": "Zulu"}, {"id": "3", "name": "Gamma"}]
+    assert [r["id"] for r in lists._sorted(rows, "alpha_asc")] == ["2", "1", "3"]
+    assert [r["id"] for r in lists._sorted(rows, "alpha_desc")] == ["3", "1", "2"]
+    assert lists._sorted(rows, "default") is rows
 
 
 # -- the page -----------------------------------------------------------------------------
@@ -77,39 +88,45 @@ def _cards():
     return [Card(key=f"k{i}", title=t) for i, t in enumerate(["b", "a", "c"])]
 
 
-def test_the_header_offers_the_sort_while_the_folders_show_and_says_no_drag():
+def test_the_header_offers_the_folders_sort_and_says_when_titles_are_not_dragged():
     page = MittPage()
     page.resize(900, 700)
     page.show()
     h = page.place.header
     picked = []
     page.folder_sort_changed.connect(picked.append)
+    opts = [("global", "As all (Your own order)"), ("default", "Your own order"),
+            ("alpha_asc", "A→Z")]
+    page.set_folder_sort(opts, "global", "Your own order", True)
     page.set_tab("overview")
     assert not h.sort_btn.isVisibleTo(page)               # the overview: no sort
     page.set_tab("folders")
     assert h.sort_btn.isVisibleTo(page)
-    words = [a.text() for a in h._sort_menu.actions() if a.text()]
-    assert words == [tr("mitt_sort_own"), tr("sort_az"), tr("sort_za")], words
-    assert h.sort_key() == mitt.SORT_OWN
+    assert [a.text() for a in h._sort_menu.actions() if a.text()] == [w for _k, w in opts]
+    assert h.sort_key() == "global"
     assert tr("mitt_sort_no_drag") not in h.sort_btn.toolTip()
-    assert h.sort_btn.accessibleName()
-    # Picked in the header: said, and the tooltip (and a screen reader) told
-    # that the titles are not dragged while sorted.
-    h._sort_picked(mitt.SORT_AZ)
-    assert picked == [mitt.SORT_AZ] and page.folder_sort == mitt.SORT_AZ
+    assert h.sort_btn.accessibleName() and h.sort_btn.accessibleDescription() == ""
+    # Picked: said once the menu is done with.
+    h._sort_picked("alpha_asc")
+    assert picked == []
+    app.processEvents()
+    assert picked == ["alpha_asc"]
+    # Sorted by the window: the tooltip and a screen reader say the titles
+    # are not dragged into a new order.
+    page.set_folder_sort(opts, "alpha_asc", "A→Z", False)
+    assert h.sort_key() == "alpha_asc"
     assert tr("mitt_sort_no_drag") in h.sort_btn.toolTip()
     assert h.sort_btn.accessibleDescription() == tr("mitt_sort_no_drag")
-    h._sort_picked(mitt.SORT_OWN)
-    assert picked[-1] == mitt.SORT_OWN
+    page.set_folder_sort(opts, "default", "Your own order", True)
     assert tr("mitt_sort_no_drag") not in h.sort_btn.toolTip()
-    assert h.sort_btn.accessibleDescription() == ""
-    # Set from the window (as kept), anything unknown the own order.
-    page.set_folder_sort("alpha_desc")
-    assert h.sort_key() == mitt.SORT_ZA and tr("mitt_sort_no_drag") in h.sort_btn.toolTip()
-    page.set_folder_sort("sideways")
-    assert page.folder_sort == mitt.SORT_OWN and h.sort_key() == mitt.SORT_OWN
     page.set_tab("overview")
     assert not h.sort_btn.isVisibleTo(page)
+    h._sort_picked("alpha_asc")                           # not while the overview shows
+    app.processEvents()
+    assert picked == ["alpha_asc"]
+    page.close()
+    page.deleteLater()
+    app.processEvents()
 
 
 class _Move(QDragMoveEvent):
@@ -173,6 +190,9 @@ def test_sorted_neither_view_offers_a_place_in_the_folder():
         view.dropEvent(drop)
         assert len(moved) == 1, layout
         view._dragging, view._span = [], None
+    page.close()
+    page.deleteLater()
+    app.processEvents()
 
 
 # -- in the real window -------------------------------------------------------------------
@@ -181,7 +201,7 @@ _CHILD = r"""
 import faulthandler, json, os, tempfile, time
 faulthandler.dump_traceback_later(240, exit=True)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PyQt6.QtCore import QSettings
+from PyQt6.QtCore import QSettings, Qt
 from PyQt6.QtWidgets import QApplication, QMenu
 
 _tmp = tempfile.mkdtemp()
@@ -190,10 +210,12 @@ QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, _tmp)
 from dopeiptv import i18n
 from dopeiptv.core import mitt
 from dopeiptv.core.stores import PlaylistStore
+from dopeiptv.i18n import tr
 from dopeiptv.providers import epg as epgmod
 from dopeiptv.providers.client import DemoClient
 from dopeiptv.ui import main_window as mw_mod
 from dopeiptv.ui.mw_mitt import LOOSE
+from dopeiptv.ui.mw_sort import folder_sort_key
 
 i18n.set_language("en")
 QMenu.exec = lambda self, *a, **k: None
@@ -209,7 +231,7 @@ store.add({"id": "pa", "name": "Pirat", "kind": "xtream", "server": "http://pa.i
 store.add({"id": "pb", "name": "Nordic", "kind": "xtream", "server": "http://pb.invalid",
            "username": "u", "password": "p", "epg_url": "", "refresh": "never"})
 store.set_active("pa")
-settings.setValue(mitt.SORT_KEY, "upside-down")            # not one of ours: the own order
+settings.setValue(folder_sort_key("Sport"), "upside-down")   # not one of ours: as every list
 w = mw_mod.MainWindow(DemoClient(), settings, store)
 w.cover.resolver = None
 w._choice_dialog = lambda *a, **k: 0
@@ -231,13 +253,39 @@ w.favs.add("Sport", {"stream_id": 3, "name": "Zeta Sport", "category_id": "1"})
 w.favs.add("Sport", {"stream_id": 4, "name": "beta sport", "category_id": "1"})
 w.favs.add("Sport", {"stream_id": 5, "name": "Mitt Sport", "category_id": "1"})
 w.channel_ov.update("live", "5", name="Alfa Sport")         # renamed: by its new name
-w.movie_favs.add("Sport", {"stream_id": 40, "name": "Örnen", "category_id": "m1"})
+w.movie_favs.add("Sport", {"stream_id": 40, "name": "Ugglan", "category_id": "m1"})
 w.movie_favs.add("Sport", {"stream_id": 41, "name": "Anden", "category_id": "m1"})
 own.setValue("favorites_pb", json.dumps({
     "Sport": [{"stream_id": 77, "name": "Nordic Sport", "category_id": "n"},
-              {"stream_id": 78, "name": "Ändå Sport", "category_id": "n"}]}))
+              {"stream_id": 78, "name": "Delta Sport", "category_id": "n"}]}))
 
+# -- TV's ★ Sport: the person's own order is named so; picked A-Z there ---------------------
 w._show_place("tv")
+w._fav_folders_changed()
+def cat_data():
+    return [w.cat_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(w.cat_list.count())]
+settle(lambda: "__fav__:Sport" in cat_data(), what="the folder in TV's categories")
+w.cat_list.setCurrentRow(cat_data().index("__fav__:Sport"))
+settle(lambda: w.list_model.rowCount() == 3, what="TV's ★ Sport")
+box = w.sort_box
+words = {box.itemData(i): box.itemText(i) for i in range(box.count())}
+assert words["default"] == tr("sort_own"), words
+assert words["global"] == tr("sort_as_all", order=tr("sort_own")), words
+assert w._current_sort_raw() == "global"                    # the junk: as every list
+tv_names = lambda: [w.channel_display_name(w.list_model.item_at(r)) for r in range(w.list_model.rowCount())]
+assert tv_names() == ["Zeta Sport", "beta sport", "Alfa Sport"], tv_names()
+w._place_tv_sort("alpha_asc")
+settle(lambda: tv_names()[0] == "Alfa Sport", what="TV sorted")
+assert tv_names() == ["Alfa Sport", "beta sport", "Zeta Sport"], tv_names()
+assert settings.value(folder_sort_key("Sport")) == "alpha_asc"
+# Another category keeps its own order as before.
+w.cat_list.setCurrentRow(0)
+settle(lambda: w._current_cat != "__fav__:Sport", what="All")
+assert w._current_sort_raw() == "global"
+assert dict((box.itemData(i), box.itemText(i)) for i in range(box.count()))["default"] \
+    == tr("sort_provider")
+
+# -- Home's Sport: the same order, each kind's band kept --------------------------------------
 assert w._mitt_show() is True
 page = w._mitt_page
 settle(lambda: w._mitt_data is not None and w._mitt_data.folders is not None, what="Home read")
@@ -245,59 +293,52 @@ page.set_tab("folders")
 w._mitt_render()
 tile = next(c for c in page.folder_tiles.items() if c.data == "Sport")
 w._mitt_folder_picked(tile)
-
 def titles():
     return [c.title for c in page.folder_items.items()]
-
 def kinds():
     return [mitt.section_of(c.data) for c in page.folder_items.items()]
-
-own_order = titles()
-assert page.folder_sort == mitt.SORT_OWN, page.folder_sort
-assert page.place.header.sort_key() == mitt.SORT_OWN
-assert own_order == ["Zeta Sport", "beta sport", "Alfa Sport", "Nordic Sport", "Ändå Sport",
-                     "Örnen", "Anden"], own_order
-assert page.folder_items.can_reorder and page.folder_posters.can_reorder
-
-# -- A-Z: within each kind, the renamed channel by its new name -------------------------------
-page.place.header._sort_picked(mitt.SORT_AZ)
-settle(lambda: titles() != own_order, what="sorted")
-assert titles() == ["Alfa Sport", "Ändå Sport", "beta sport", "Nordic Sport", "Zeta Sport",
-                    "Anden", "Örnen"], titles()
+h = page.place.header
+assert h.sort_key() == "alpha_asc"
+assert [a.text() for a in h._sort_menu.actions() if a.text()][:2] == [
+    tr("sort_as_all", order=tr("sort_own")), tr("sort_own")]
+assert titles() == ["Alfa Sport", "beta sport", "Delta Sport", "Nordic Sport", "Zeta Sport",
+                    "Anden", "Ugglan"], titles()
 assert kinds() == ["chan"] * 5 + ["movie"] * 2
-assert settings.value(mitt.SORT_KEY) == mitt.SORT_AZ
 assert not page.folder_items.can_reorder and not page.folder_posters.can_reorder
-page.place.header._sort_picked(mitt.SORT_ZA)
-settle(lambda: titles()[0] == "Zeta Sport", what="Z-A")
-assert titles() == ["Zeta Sport", "Nordic Sport", "beta sport", "Ändå Sport", "Alfa Sport",
-                    "Örnen", "Anden"], titles()
+assert tr("mitt_sort_no_drag") in h.sort_btn.toolTip()
 
-# -- a reorder while sorted changes nothing in any store -------------------------------------
+# -- a reorder while sorted changes nothing; a drop on a folder still moves ------------------
 before = (json.dumps(w.favs.groups, sort_keys=True), own.value("favorites_pb"),
           own.value(mitt.FOLDER_ORDER_KEY))
-first = page.folder_items.items()[0]
-w._mitt_folder_reorder([first], 3)
+w._mitt_folder_reorder([page.folder_items.items()[0]], 3)
 app.processEvents()
 assert (json.dumps(w.favs.groups, sort_keys=True), own.value("favorites_pb"),
         own.value(mitt.FOLDER_ORDER_KEY)) == before
-# A drop on a folder's tile still moves the title there.
-w._mitt_folder_drop([first], LOOSE)
+
+# -- Z-A on Home is Z-A in TV too -------------------------------------------------------------
+h._sort_picked("alpha_desc")
+settle(lambda: titles()[0] == "Zeta Sport", what="Z-A")
+assert titles() == ["Zeta Sport", "Nordic Sport", "Delta Sport", "beta sport", "Alfa Sport",
+                    "Ugglan", "Anden"], titles()
+assert settings.value(folder_sort_key("Sport")) == "alpha_desc"
+zeta = page.folder_items.items()[0]
+w._mitt_folder_drop([zeta], LOOSE)
 settle(lambda: "Zeta Sport" not in titles(), what="dropped on the loose favourites")
 assert 3 in [r["stream_id"] for r in w.favs.groups.get("all", [])]
 
-# -- the own order again: as it was dragged, and dragged again ----------------------------------
-page.place.header._sort_picked(mitt.SORT_OWN)
+# -- the person's own order: as it was dragged, and dragged again -----------------------------
+h._sort_picked("default")
 settle(lambda: titles()[0] == "beta sport", what="own order")
-assert titles() == ["beta sport", "Alfa Sport", "Nordic Sport", "Ändå Sport", "Örnen", "Anden"]
-assert page.folder_items.can_reorder
+assert titles() == ["beta sport", "Alfa Sport", "Nordic Sport", "Delta Sport", "Ugglan", "Anden"]
+assert page.folder_items.can_reorder and tr("mitt_sort_no_drag") not in h.sort_btn.toolTip()
 w._mitt_folder_reorder([page.folder_items.items()[1]], 0)
 settle(lambda: titles()[0] == "Alfa Sport", what="reordered")
-assert settings.value(mitt.SORT_KEY) == mitt.SORT_OWN
-
-# -- kept: a window made again opens sorted as it was left ----------------------------------------
-page.place.header._sort_picked(mitt.SORT_ZA)
-assert mitt.sort_of(settings.value(mitt.SORT_KEY)) == mitt.SORT_ZA
-assert w._mitt_folder_sort() == mitt.SORT_ZA
+# What every list follows (Settings' order) where the folder has none of its own.
+h._sort_picked("global")
+settings.setValue("sort_order", "alpha_desc")
+w._mitt_folders_fill()
+settle(lambda: titles()[0] == "Nordic Sport", what="as every list")
+assert h.sort_key() == "global"
 print("HOME_SORT_OK", flush=True)
 os._exit(0)
 """
