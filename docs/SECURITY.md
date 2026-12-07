@@ -838,6 +838,21 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   answered to the address that asked, a few hundred bytes (a legacy
   answer 512 at most) for a question of a few dozen - a spoofed asker at
   home gets at most the pace's worth. `--no-discovery` turns it off.
+- **What changed on a Mac for everyone, not only the demo.** Every
+  `dopeiptv --server` on a Mac reads the Mac's real interfaces through
+  QtNetwork, each network with its real prefix - before, it took the /24
+  or /64 each route leaves from, which could be narrower or wider than the
+  network itself. A Mac's own networks - server mode's in the window too -
+  leave out its virtual interfaces (bridge100 and on, vmenet, feth, anpi,
+  ap) and Apple's peer to peer Wi-Fi and tunnels (awdl, llw, gif, stf), so
+  a device behind Internet Sharing or in a VM no longer counts as on this
+  computer's own networks - for the tuner's discovery, or a tuner opened
+  to this computer's networks without its token. A network left out that
+  the person wants in -
+  a VM's, a network shared from the Mac - they list in Nerd's other
+  networks, which this never narrows. A Mac window run from source finds
+  Homebrew's or MacPorts' ffmpeg where its PATH has none, by the rule of
+  the row above (`core/player_exec.mac_program`).
 - **Sharing UDP 5353 on Linux.** Beside avahi running under another
   account, a datagram sent to this computer's port 5353 by unicast reaches
   one of the two sockets - the one bound last, the server's when it
