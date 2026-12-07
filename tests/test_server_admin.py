@@ -100,9 +100,32 @@ def test_a_source_is_sent_by_its_id_and_served_alone_so_its_categories_stay():
     ({"adult": True}, ["adult"]),
     ({"open": "home", "adult": True}, ["open", "adult"]),
     ({"tuners": 4}, []),
+    ({"metrics": True}, ["metrics"]),
+    ({"xtream": True}, []),
+    ({"open": "home", "adult": True, "metrics": True}, ["open", "adult", "metrics"]),
 ])
 def test_what_opens_the_server_to_more_is_asked_about_first(sent, wider):
     assert sa.widens(_now(), sent) == wider
+
+
+def test_the_xtream_output_and_metrics_turned_on_are_doors_asked_about_and_warned_back():
+    off = {**SETTINGS, "settings": [{**r, "value": False} if r["key"] in ("xtream", "metrics")
+                                    else r for r in SETTINGS["settings"]],
+           "warnings": [{"code": "xtream", "message": "x"}, {"code": "metrics", "message": "m"},
+                        {"code": "made_up", "message": "?"}]}
+    now = sa.read_settings(off)
+    assert sa.widens(now, {"xtream": True, "metrics": True}) == ["xtream", "metrics"]
+    assert sa.widens(now, {"xtream": False, "metrics": False}) == []
+    assert [w.code for w in now.warnings] == ["xtream", "metrics"], "an unknown code left out"
+    assert sa.warning_words(now.warnings[0]) == ("hs_adm_xtream_on", {})
+    assert sa.warning_words(now.warnings[1]) == ("hs_adm_metrics_on", {})
+    from dopeiptv import i18n
+    from dopeiptv.core import backup
+    for door in sa.WIDER:
+        for key in (f"hs_adm_{door}_q", f"hs_adm_{door}_q_title"):
+            assert key in i18n._STRINGS, f"the window asks about {door} in words of its own"
+    for key in (hs.K_XTREAM, hs.K_METRICS):
+        assert key in backup._SERVER_DOORS, "the same doors a backup keeps apart"
 
 
 def test_a_warning_is_said_in_server_mode_s_own_words():
@@ -142,13 +165,15 @@ def test_this_computer_s_own_device_is_never_revoked(monkeypatch):
 def test_the_sync_code_goes_in_the_body_alone_and_the_wait_outlasts_the_server(monkeypatch):
     asked = []
 
-    def request(paired, method, path, body=None, expected=(200,), timeout=sl.TIMEOUT, **_k):
-        asked.append((method, path, body, timeout))
+    def request(paired, method, path, body=None, expected=(200,), timeout=sl.TIMEOUT,
+                connect_timeout=None):
+        asked.append((method, path, body, timeout, connect_timeout))
         return {"joined": True, "sources": 3}
     monkeypatch.setattr(sl, "request", request)
     raw = bytes(range(32))
     assert sa.join(PAIRED, raw) == 3
-    method, path, body, timeout = asked[0]
+    method, path, body, timeout, connect = asked[0]
+    assert connect == sl.CONNECT_TIMEOUT, "a server away is said in seconds, not in minutes"
     code = sync.format_code(raw)
     assert (method, path) == ("POST", "/api/v1/sync/join") and code not in path
     assert body == {"code": code}
