@@ -967,6 +967,14 @@ tests in about a third of the time on four processors.
   `tests/test_packaging_icons.py` now fails on any repo path a workflow
   names that does not exist, so this cannot reach CI again - but the habit
   is cheaper than the test.
+- **Replacing a view never drops what the old one did.** Before a view, a
+  place or a dialog is replaced, list everything the old one let a person
+  do - its controls, what it drives elsewhere (the detail column, the
+  player, the phone remote), its keys and menus - and give the new one a
+  test for each before the old one goes. Anything left out on purpose is
+  asked about first. Issue #75 is why: Home's new Favorite folders in 1.7.3
+  lost the A–Z sort, the detail column following what is picked, and the
+  channels' wide logos.
 - **Branches: app work goes on `testing`, releases go `testing` → `main`,
   the website lives on `website`. No other branches, not even for a CI
   experiment.** A scratch branch pushed to GitHub runs workflows, leaves
