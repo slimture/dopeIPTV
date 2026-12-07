@@ -24,6 +24,16 @@ networks only those of the home count (``trusted``): never a tunnel's (a
 VPN's subnet holds its other customers, ``is_tunnel``), nor a public, carrier
 NAT or implausibly wide one. A network the person wants in all the same -
 their Tailscale's, a VPN's - they list in Nerd's other networks.
+
+The interfaces are read through Qt's QNetworkInterface where QtNetwork is
+loaded: the window's, and on macOS ``dopeiptv --server``'s, which loads it
+at its start on the main thread (``network_module``) - never imported on
+Linux, where Linux's own lists stand in (issue #36), nor on Windows. On
+macOS alone more names are a tunnel (``MAC_TUNNEL_NAMES``: awdl and llw,
+Apple's peer to peer Wi-Fi; gif, stf) and virtual (``MAC_VIRTUAL_NAMES``:
+its bridges, a VM's end of one, the link to its own processors, the Mac as
+an access point, fake Ethernet pairs), and its own networks leave the
+virtual ones out; on Linux such names are the person's own, as they were.
 """
 
 from __future__ import annotations

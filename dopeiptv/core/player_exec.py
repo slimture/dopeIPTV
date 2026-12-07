@@ -291,9 +291,9 @@ def _kept_safe(st: os.stat_result) -> bool:
     return st.st_uid in (0, os.getuid()) and not st.st_mode & 0o022
 
 
-def mac_program(name: str, folders: tuple[str, ...] = MAC_FOLDERS,
+def mac_program(name: str, folders: tuple[str, ...] | None = None,
                 platform: str | None = None) -> str | None:
-    """On macOS, *name* in one of *folders* (Homebrew's, MacPorts') after the
+    """On macOS, *name* in one of *folders* (MAC_FOLDERS: Homebrew's, MacPorts') after the
     PATH found none - only where the folder and the file (Homebrew's bin
     holds a link into its Cellar: the file it leads to) are owned by this
     user or root and neither may be written by the group or other accounts:
@@ -301,7 +301,7 @@ def mac_program(name: str, folders: tuple[str, ...] = MAC_FOLDERS,
     started. None elsewhere, and when there is none such."""
     if (sys.platform if platform is None else platform) != "darwin":
         return None
-    for folder in folders:
+    for folder in MAC_FOLDERS if folders is None else folders:
         path = os.path.join(folder, name)
         try:
             where = os.stat(folder)
