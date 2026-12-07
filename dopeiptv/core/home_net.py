@@ -31,8 +31,9 @@ at its start on the main thread (``network_module``) - never imported on
 Linux, where Linux's own lists stand in (issue #36), nor on Windows. On
 macOS alone more names are a tunnel (``MAC_TUNNEL_NAMES``: awdl and llw,
 Apple's peer to peer Wi-Fi; gif, stf) and virtual (``MAC_VIRTUAL_NAMES``:
-its bridges, a VM's end of one, the link to its own processors, the Mac as
-an access point, fake Ethernet pairs), and its own networks leave the
+its bridges from bridge100 on - never bridge0, the Thunderbolt Bridge -, a
+VM's end of one, the link to its own processors, the Mac as an access
+point, fake Ethernet pairs), and its own networks leave the
 virtual ones out; on Linux such names are the person's own, as they were.
 """
 
@@ -406,13 +407,17 @@ MAC_TUNNEL_NAMES = ("gif", "stf", "awdl", "llw")
 #: holding the LAN is not one).
 VIRTUAL_NAMES = ("docker", "br-", "virbr", "veth", "lxcbr", "lxdbr", "podman", "cni",
                  "vboxnet", "vmnet")
-#: On macOS alone, more of them by name: its own bridges (bridge100 and on:
-#: Internet Sharing's, the Virtualization framework's VMs', Docker
-#: Desktop's, UTM's), vmenet (a VM's end of one), anpi (the Mac's internal
-#: link to its own processors' networks), ap (the Mac as a Wi-Fi access
-#: point: Internet Sharing's) and feth (fake Ethernet pairs: a VM's or a
-#: container's) - on Linux such names are the person's own, as they were.
-MAC_VIRTUAL_NAMES = ("bridge", "vmenet", "anpi", "ap", "feth")
+#: On macOS alone, more of them by name: vmenet (a VM's end of a bridge),
+#: anpi (the Mac's internal link to its own processors' networks), ap (the
+#: Mac as a Wi-Fi access point: Internet Sharing's) and feth (fake Ethernet
+#: pairs: a VM's or a container's) - and its own bridges from bridge100 on
+#: (``MAC_BRIDGE_FIRST``: Internet Sharing's, the Virtualization
+#: framework's VMs', Docker Desktop's, UTM's). Not bridge0 to bridge99:
+#: bridge0 is the Thunderbolt Bridge, which may carry the home's network.
+#: On Linux such names are the person's own, as they were.
+MAC_VIRTUAL_NAMES = ("vmenet", "anpi", "ap", "feth")
+MAC_BRIDGE_FIRST = 100
+_MAC_BRIDGE = re.compile(r"bridge(\d{1,9})")
 
 
 def _mac(platform: str | None = None) -> bool:
@@ -423,11 +428,16 @@ def is_virtual(name: str, platform: str | None = None) -> bool:
     """Whether the interface *name* is a container's or a virtual machine's
     bridge, or a tunnel (``is_tunnel``): what this computer tells a device
     of the home about itself never names its address there. On macOS its
-    own names too (MAC_VIRTUAL_NAMES)."""
+    own names too (MAC_VIRTUAL_NAMES, bridge100 and on)."""
     low = (name or "").lower()
     if low.startswith(VIRTUAL_NAMES) or is_tunnel(low, platform=platform):
         return True
-    return _mac(platform) and low.startswith(MAC_VIRTUAL_NAMES)
+    if not _mac(platform):
+        return False
+    bridge = _MAC_BRIDGE.fullmatch(low)
+    if bridge is not None:
+        return int(bridge.group(1)) >= MAC_BRIDGE_FIRST
+    return low.startswith(MAC_VIRTUAL_NAMES)
 
 
 def is_tunnel(name: str, point_to_point: bool = False, platform: str | None = None) -> bool:

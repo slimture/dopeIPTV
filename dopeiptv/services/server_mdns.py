@@ -73,7 +73,8 @@ else. What it says, for server id ``3f9c0b5e…`` and the API on 3676::
   IP_MULTICAST_ALL options are not asked there. Its interfaces are Qt's
   (QtNetwork, which ``dopeiptv --server`` loads at its start on macOS
   alone: core/home_net.network_module), never a VM's or container's bridge
-  (bridge100, vmenet, anpi, ap, feth) nor Apple's peer to peer Wi-Fi or a
+  (bridge100 and on - bridge0, the Thunderbolt Bridge, may be the home's -,
+  vmenet, anpi, ap, feth) nor Apple's peer to peer Wi-Fi or a
   tunnel (awdl, llw, utun, gif, stf): core/home_net.is_virtual, nor lo0
   (its fe80::1 a link-local address of loopback's). macOS asks
   the person first - the Local Network permission (for Terminal, or the

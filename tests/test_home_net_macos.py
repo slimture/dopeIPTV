@@ -2,9 +2,10 @@
 interfaces read through Qt's QtNetwork - loaded by ``dopeiptv --server``'s
 start on macOS alone, on the main thread (``network_module``), never on
 Linux (issue #36) -, Apple Wireless Direct Link's peer to peer Wi-Fi (awdl,
-llw) and its generic and 6to4 tunnels (gif, stf) tunnels, its own bridges,
-a VM's end of one, its internal link to its own processors and its access
-point (bridge, vmenet, anpi, ap, feth) virtual - on macOS alone: on Linux
+llw) and its generic and 6to4 tunnels (gif, stf) tunnels, its own bridges
+from bridge100 on, a VM's end of one, its internal link to its own
+processors and its access point (bridge100..., vmenet, anpi, ap, feth)
+virtual - never bridge0, the Thunderbolt Bridge - on macOS alone: on Linux
 such names are the person's own interfaces, as they were."""
 from __future__ import annotations
 
@@ -118,8 +119,11 @@ def test_mac_names_are_tunnels_and_virtual_on_macos_alone():
         assert home_net.is_virtual(name, platform="darwin"), name
         assert not home_net.is_tunnel(name, platform="darwin"), name
         assert not home_net.is_virtual(name, platform="linux"), name
-    for name in ("en0", "en1", "lo0"):
-        assert not home_net.is_virtual(name, platform="darwin"), name
+    for name in ("en0", "en1", "lo0", "bridge0", "bridge1", "bridge99", "bridge", "bridges"):
+        assert not home_net.is_virtual(name, platform="darwin"), \
+            f"{name}: bridge0 is the Thunderbolt Bridge, which may carry the home's network"
+    for name in ("bridge100", "bridge101", "bridge255"):
+        assert home_net.is_virtual(name, platform="darwin"), name
     # What was a tunnel or virtual on every system still is.
     for name in ("utun3", "tun0", "wg0", "ipsec0", "tailscale0"):
         assert home_net.is_tunnel(name, platform="linux"), name
@@ -223,3 +227,22 @@ def test_the_server_without_a_window_imports_no_qt_network_on_linux():
     r = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), capture_output=True,
                        text=True, timeout=60)
     assert r.stdout.split() == ["False"], r.stdout + r.stderr
+
+
+def test_a_mac_s_thunderbolt_bridge_is_its_own_network(monkeypatch):
+    """bridge0 - the Thunderbolt Bridge - may carry the home's network and
+    counts; Internet Sharing's and the VMs' bridges (bridge100 and on) do
+    not."""
+    from dopeiptv.services import server_mdns
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    qt = fake_qt_network([("en0", "Wifi", UP, ["192.168.1.40/24"]),
+                          ("bridge0", "Ethernet", UP, ["192.168.3.2/24"]),
+                          ("bridge100", "Ethernet", UP, ["192.168.64.1/24"]),
+                          ("bridge101", "Ethernet", UP, ["192.168.65.1/24"])])
+    monkeypatch.setitem(sys.modules, "PyQt6.QtNetwork", qt)
+    assert home_net.own_networks() == [ip_network("192.168.1.0/24"),
+                                       ip_network("192.168.3.0/24")]
+    local = home_net.LocalNetworks(others=lambda: [])
+    assert local.allows("192.168.3.9") and not local.allows("192.168.64.2")
+    assert [a.name for a in server_mdns.own_home(home_net.own_addresses())] == ["en0", "bridge0"]

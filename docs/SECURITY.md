@@ -825,8 +825,10 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   at its start on the main thread - on macOS alone: never on Linux, where
   a Qt whose network library cannot load stopped the app (issue #36) -
   and leaves out Apple's peer to peer Wi-Fi (awdl, llw), a VPN's utun,
-  the generic and 6to4 tunnels (gif, stf), its bridges and a VM's end of
-  one (bridge, vmenet, feth), the link to its own processors (anpi), its
+  the generic and 6to4 tunnels (gif, stf), its bridges from bridge100 on
+  and a VM's end of one (bridge100..., vmenet, feth - never bridge0, the
+  Thunderbolt Bridge, which may carry the home's network), the link to its
+  own processors (anpi), its
   access point (ap) and loopback's lo0, which holds fe80::1; the tuner's
   own networks leave out the same tunnels and virtual interfaces
   (`core/home_net.MAC_TUNNEL_NAMES`, `MAC_VIRTUAL_NAMES`). It
