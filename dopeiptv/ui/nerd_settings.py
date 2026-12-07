@@ -1299,10 +1299,9 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     # Who may use the tuner without its token (hs.K_OPEN): nobody unless the
     # person lets a device in - its address then needs no token.
     from ..core.nerd_check import OK, WARN, Check
-    # As the server will read it: one that ran before (its device id) and
-    # stored no door is one from before 1.6.9 (headless.py's open_mode).
-    open_was = hs.open_mode_of(
-        settings, ran_before=bool(str(settings.value(hs.K_DEVICE, "") or "").strip()))
+    # Never ran_before here: a device id with no door is also what a restore
+    # of a backup without server mode leaves - the window stays closed.
+    open_was = hs.open_mode_of(settings)
     open_box = combo([(hs.OPEN_OFF, tr("srv_open_off")), (hs.OPEN_DEVICES, tr("srv_open_devices")),
                       (hs.OPEN_HOME, tr("srv_open_home"))], open_was)
 

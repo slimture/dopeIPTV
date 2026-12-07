@@ -109,6 +109,9 @@ _ONLY = {"resume": "resume_positions", "follow": "followed_series"}
 _CACHE_KEYS = frozenset({"trakt_watched_cache", "trakt_watchlist_cache"})
 
 #: Never in a backup, and never taken from one.
+#: The tuner's door (services/home_server.K_OPEN, K_OPEN_HOSTS): kept here by
+#: a restore of a backup that brings no server mode.
+_SERVER_DOOR = frozenset({"nerd_server_open", "nerd_server_open_hosts"})
 #: Whether this computer was told the tuner is open to every device
 #: (services/home_server.K_OPEN_RETOLD): left out, and let go when server mode
 #: is put back (restore).
@@ -1822,6 +1825,16 @@ def restore(b: Backup, stores: Mapping[str, Settings | None],
                 else:
                     del incoming[key]
                     keep_here.add(key)
+        if name == "main" and not _on(incoming.get("nerd_server")):
+            # A backup that brings no server mode, or brings it off, neither
+            # takes the tuner's door away nor brings its own: without one
+            # stored, a server that ran here before (its device id, never in
+            # a backup) is read as one from before 1.6.9 and opens the tuner
+            # to every device - and a door brought by itself is one for a
+            # server mode turned on later (as _SERVER_DOORS in without()).
+            incoming = {k: v for k, v in incoming.items() if _base(k) not in _SERVER_DOOR}
+            with _no_fallbacks(s):
+                keep_here |= {k for k in s.allKeys() if _base(k) in _SERVER_DOOR}
         with _no_fallbacks(s):
             gone = [k for k in s.allKeys() if covered(name, k) and k not in keep_here]
             if name == "main" and "nerd_server" not in (b.keep or ()):

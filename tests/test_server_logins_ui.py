@@ -124,13 +124,11 @@ def test_a_switch_from_before_1_6_9_is_still_the_server_s_to_settle(app, tmp_pat
         nerd.install(None)
 
 
-def test_a_server_that_ran_before_1_6_9_without_a_window_keeps_its_tuner_as_it_will_start(app, tmp_path):
-    """`dopeiptv --server` that ran before 1.6.9 (its device id there, no
-    door, the window's switch never on): the card shows what that server
-    will start with - every device - and the switch turned on stores that,
-    told once by the window as a server from before 1.6.9 is; never
-    "nobody" stored behind the person's back, which took the tuner from the
-    media server that used it."""
+def test_a_device_id_without_a_door_keeps_the_window_s_card_closed(app, tmp_path):
+    """A device id with no door stored - a server that ran here, or a
+    restore of a backup without server mode, which leaves the id and takes
+    no door: the card shows nobody, and the switch turned on stores that.
+    Never every device by inference: the window fails closed."""
     from PyQt6.QtGui import QPixmap
     from PyQt6.QtWidgets import QDialog
 
@@ -150,7 +148,7 @@ def test_a_server_that_ran_before_1_6_9_without_a_window_keeps_its_tuner_as_it_w
         switches = {s.accessibleName(): s for s in page.findChildren(ToggleSwitch)}
         switches[i18n.tr("nerd_server")].setChecked(True)
         commit(settings.setValue)
-        assert settings.value(hs.K_OPEN) == hs.OPEN_HOME
-        assert settings.value(hs.K_OPEN_RETOLD) is None and hs.open_untold(settings)
+        assert settings.value(hs.K_OPEN) == hs.OPEN_OFF
+        assert hs.read_config(settings).open == hs.OPEN_OFF
     finally:
         nerd.install(None)

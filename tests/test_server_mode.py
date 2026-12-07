@@ -1814,25 +1814,52 @@ def test_a_tuner_told_as_one_from_before_1_6_9_is_told_once_more_honestly():
     from dopeiptv.core import backup
     assert hs.K_OPEN_RETOLD in backup._LEFT_OUT
 
-    class St(_S):
-        def allKeys(self):  # noqa: N802
-            return list(self)
-
-        def remove(self, k):
-            self.pop(k, None)
-
-        def contains(self, k):
-            return k in self
-
-        def sync(self):
-            pass
-
     doc = {backup.MAGIC: 1, "app_version": "1.7.4", "created": "",
            "stores": {"main": {hs.K_ON: "true", hs.K_OPEN: hs.OPEN_HOME, "theme": "dark"}}}
     for taken, told in ((["nerd_server"], None), ([], "true")):
-        here = St({hs.K_ON: "true", hs.K_OPEN: hs.OPEN_OFF, hs.K_OPEN_RETOLD: "true"})
+        here = _Store({hs.K_ON: "true", hs.K_OPEN: hs.OPEN_OFF, hs.K_OPEN_RETOLD: "true"})
         backup.restore(backup.without(backup.parse(doc), taken), {"main": here})
         assert here.get(hs.K_OPEN_RETOLD) == told, taken
+
+
+class _Store(_S):
+    def allKeys(self):  # noqa: N802
+        return list(self)
+
+    def remove(self, k):
+        self.pop(k, None)
+
+    def contains(self, k):
+        return k in self
+
+    def sync(self):
+        pass
+
+
+@pytest.mark.parametrize("theirs", [
+    {},                                              # no server mode in it
+    {hs.K_ON: "false", hs.K_OPEN: hs.OPEN_HOME},     # off, with a door of its own
+])
+def test_a_backup_that_brings_no_server_mode_never_opens_the_tuner_here(theirs):
+    """A server ran here (its device id, never in a backup) with the door
+    shut; a backup put back over everything that brings no server mode, or
+    brings it off: the door stays as here - without one stored the server
+    read the tuner as one from before 1.6.9, open to every device - and a
+    door of the backup's own never comes by itself."""
+    from dopeiptv.core import backup
+    doc = {backup.MAGIC: 1, "app_version": "1.7.4", "created": "",
+           "stores": {"main": {"theme": "dark", **theirs}}}
+    here = _Store({hs.K_DEVICE: "1234ABCD", hs.K_ON: "true", hs.K_OPEN: hs.OPEN_OFF})
+    b = backup.parse(doc)
+    for brought in (b, backup.without(b, backup.risky_choices(b))):
+        backup.restore(brought, {"main": here})
+        assert here.get(hs.K_OPEN) == hs.OPEN_OFF
+        assert hs.open_mode_of(here, ran_before=True) == hs.OPEN_OFF
+    # Server mode brought on, ticked: its door comes with it.
+    doc["stores"]["main"].update({hs.K_ON: "true", hs.K_OPEN: hs.OPEN_DEVICES})
+    b = backup.parse(doc)
+    backup.restore(backup.without(b, ["nerd_server"]), {"main": here})
+    assert here.get(hs.K_OPEN) == hs.OPEN_DEVICES
 
 
 def test_the_open_tuner_s_card_goes_with_a_door_chosen_since_and_never_widens_it():

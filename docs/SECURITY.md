@@ -963,10 +963,12 @@ chose it (`nerd_server_open_retold`, this computer's alone: never in a
 backup, and let go when a restore puts server mode back, so an open tuner
 put back is said again; set only by an answer or by picking it in Settings,
 never by a card that went because another door was chosen);
-`dopeiptv --server`'s line at every start says the same. A server that ran
-before 1.6.9 without a window and stored no door is shown on the card as it
-will start - every device -, so turning the window's switch on stores that
-rather than nobody behind the person's back.
+`dopeiptv --server`'s line at every start says the same. A restore over
+everything that brings no server mode, or brings it off, leaves the door as
+it is here and brings none of its own (`core/backup.restore`): the server's
+device id is never in a backup, and a device id with no door stored is read
+by `dopeiptv --server` as a server from before 1.6.9 - open to every device.
+The window's card never reads it so: it shows nobody, and stores that.
 
 *Why:* a device let in by its address is trusted by its address; on the
 home network another device could take that address. Never a web page
