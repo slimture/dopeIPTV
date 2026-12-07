@@ -228,7 +228,15 @@ def test_no_qt_at_import():
 #: Where Qt's own folders and the main settings may still be asked for, and why.
 ALLOWED = {
     "dopeiptv/core/app_folders.py": "the one place",
-    "dopeiptv/app.py": "the window's start, before any demo could be (no demo has a window)",
+}
+#: A main settings call outside core/app_folders.py: (file, the call as
+#: written) - and why. Only these calls: another in the same file is caught.
+ALLOWED_SETTINGS = {
+    ("dopeiptv/app.py", "profiles.ProfileSettings(ORG, ORG)"):
+        "the window's start (_settings_at_start): no demo has a window",
+    ("dopeiptv/app.py", "QSettings(ORG, ORG)"):
+        "the window's choices read before QApplication (X11, EGL, the size of text): no demo "
+        "has a window",
 }
 #: A writableLocation call outside core/app_folders.py that is not a folder
 #: of the app's: (file, the location it names) - and why.
@@ -261,7 +269,8 @@ def offences(source: str, rel: str) -> list[str]:
     """Each call in *source* that asks for the main settings (a QSettings or
     *Settings call whose organization and application are ORG or
     "dopeiptv", positional or keyword) or for Qt's standard folders
-    (writableLocation, standardLocations) - outside ALLOWED."""
+    (writableLocation, standardLocations) - outside ALLOWED, ALLOWED_SETTINGS
+    and ALLOWED_LOCATIONS."""
     if rel in ALLOWED:
         return []
     out: list[str] = []
@@ -273,7 +282,7 @@ def offences(source: str, rel: str) -> list[str]:
             orgs = sum(_is_org(a) for a in node.args)
             orgs += sum(_is_org(k.value) for k in node.keywords
                         if k.arg in ("organization", "application"))
-            if orgs >= 2:
+            if orgs >= 2 and (rel, ast.unparse(node)) not in ALLOWED_SETTINGS:
                 out.append(f"{rel}:{node.lineno}: {name}(ORG, ORG) - ask "
                            "core/app_folders.main_settings()")
         elif name in _LOCATION_CALLS:
@@ -302,11 +311,29 @@ f = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, ORG, "resum
     assert offences(pictures, "dopeiptv/ui/other.py")
 
 
+def test_app_py_may_ask_its_own_calls_alone():
+    """The window's start reads the main settings before any demo could be
+    - only those calls: a cache asked of Qt there, or the main settings
+    asked another way, is caught."""
+    start = ("settings = profiles.ProfileSettings(ORG, ORG)\n"
+             "x = QSettings(ORG, ORG).value('force_x11', 'false')\n")
+    assert offences(start, "dopeiptv/app.py") == []
+    assert offences(start, "dopeiptv/ui/other.py"), "in app.py alone"
+    later = ("c = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)\n"
+             "s = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, ORG, ORG)\n"
+             "p = ProfileSettings(ORG, ORG)\n")
+    assert [line.split(":")[1] for line in offences(later, "dopeiptv/app.py")] == \
+        ["1", "2", "3"]
+
+
 def test_the_main_settings_and_qt_s_folders_are_asked_of_app_folders_alone():
     found: list[str] = []
     for py in sorted(PKG.rglob("*.py")):
         rel = py.relative_to(ROOT).as_posix()
         found += offences(py.read_text(encoding="utf-8"), rel)
     assert not found, "\n".join(found)
-    for (rel, _loc), _why in ALLOWED_LOCATIONS.items():
+    for (rel, _what), _why in list(ALLOWED_LOCATIONS.items()) + list(ALLOWED_SETTINGS.items()):
         assert (ROOT / rel).exists(), f"{rel}: an exception for a file no longer there"
+    for (rel, call), _why in ALLOWED_SETTINGS.items():
+        assert call in (ROOT / rel).read_text(encoding="utf-8"), \
+            f"{rel}: {call} is no longer there - its exception goes"
