@@ -10,6 +10,7 @@ core/app_folders (core/demo_folder.available forced on) the Mac's runs
 fail: the main settings, the log file land in ~/Library."""
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -31,7 +32,8 @@ SYSTEMS = ["darwin", "linux"]
 pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"),
                                 reason="the fake macOS is made on Linux")
 
-#: Runs dopeiptv.py as on *system*: for "darwin" what reads sys.platform as
+#: Runs dopeiptv.py as on *system* (AS_SYSTEM_NO_QTNETWORK in its environment:
+#: as where Qt's network library cannot load, issue #36): for "darwin" what reads sys.platform as
 #: it is imported loaded first as it is here, Qt's native settings and
 #: standard folders put in a fake ~/Library as on a Mac (a native setPath
 #: then left unheeded, as macOS's NSUserDefaults heed none), then
@@ -40,6 +42,8 @@ AS_SYSTEM = r'''
 import json, os, runpy, sys
 system, home, root, marker = sys.argv[1:5]
 args = sys.argv[5:]
+if os.environ.pop("AS_SYSTEM_NO_QTNETWORK", ""):
+    sys.modules["PyQt6.QtNetwork"] = None   # as where Qt's network library cannot load
 if system == "darwin":
     import asyncio, concurrent.futures, ctypes, ctypes.util, email.utils, getpass  # noqa
     import hashlib, hmac, http.client, http.server, importlib.metadata, locale  # noqa
@@ -98,7 +102,7 @@ if system == "darwin":
 def left():
     with open(marker, "w", encoding="utf-8") as f:
         json.dump({"platform": sys.platform,
-                   "qtnetwork": "PyQt6.QtNetwork" in sys.modules}, f)
+                   "qtnetwork": sys.modules.get("PyQt6.QtNetwork") is not None}, f)
 
 
 import atexit  # noqa: E402
@@ -106,6 +110,17 @@ atexit.register(left)
 sys.argv = [os.path.join(root, "dopeiptv.py")] + args
 runpy.run_path(sys.argv[0], run_name="__main__")
 '''
+
+
+@functools.cache
+def _qt_network_loads() -> bool:
+    """Whether Qt's network library loads here (issue #36: not without
+    Kerberos' GSSAPI library)."""
+    try:
+        import PyQt6.QtNetwork  # noqa: F401
+    except Exception:  # noqa: BLE001 - any failure to load is the same answer
+        return False
+    return True
 
 
 def _free_port() -> int:
@@ -118,7 +133,7 @@ class Run:
     """One system's fake home, temporary folder and the command that runs
     dopeiptv.py there."""
 
-    def __init__(self, tmp_path: Path, system: str) -> None:
+    def __init__(self, tmp_path: Path, system: str, qt_network: bool = True) -> None:
         self.system = system
         self.home = tmp_path / "home"
         self.tmp = tmp_path / "tmp"
@@ -140,6 +155,9 @@ class Run:
                        XDG_CACHE_HOME=str(self.home / ".cache"),
                        XDG_DATA_HOME=str(self.home / ".local" / "share"),
                        XDG_STATE_HOME=str(self.home / ".local" / "state"))
+        if not qt_network:
+            env["AS_SYSTEM_NO_QTNETWORK"] = "1"
+        self.qt_network = qt_network
         self.env = env
 
     def start(self, *args: str) -> subprocess.Popen:
@@ -159,6 +177,13 @@ class Run:
 
     def left(self) -> dict:
         return json.loads(self.marker.read_text(encoding="utf-8"))
+
+    def loaded_qt_network(self) -> bool:
+        """What the marker should say of QtNetwork: loaded by a Mac's server
+        alone (core/home_net.network_module) - and only where it can load at
+        all: a Qt whose network library cannot load without Kerberos' GSSAPI
+        library (issue #36) loads none, here as in the test process."""
+        return self.system == "darwin" and self.qt_network and _qt_network_loads()
 
 
 def _stop(proc: subprocess.Popen) -> tuple[int, str]:
@@ -245,7 +270,7 @@ def test_a_fresh_demo_keeps_away_from_this_computer_s_own_folders(tmp_path, syst
     logged = _first_lines(out, made[0], system)
     assert "removed when it stops" in logged[0]
     run.untouched()
-    assert run.left() == {"platform": system, "qtnetwork": system == "darwin"}, \
+    assert run.left() == {"platform": system, "qtnetwork": run.loaded_qt_network()}, \
         "QtNetwork loaded by a Mac's server alone (issue #36)"
 
 
@@ -288,4 +313,27 @@ def test_a_kept_demo_with_its_api_keeps_away_from_this_computer_s_own_folders(tm
     assert "server: listening on port" in log_file.read_text(encoding="utf-8")
     run.untouched()
     assert d.is_dir() and (conf / "dopeiptv.ini").is_file(), "a folder pointed at is kept"
-    assert run.left() == {"platform": system, "qtnetwork": system == "darwin"}
+    assert run.left() == {"platform": system, "qtnetwork": run.loaded_qt_network()}
+
+
+def test_a_mac_server_without_qt_s_network_library_still_serves(tmp_path):
+    """Where Qt's network library cannot load (issue #36), a Mac's server
+    says so once and reads its networks from its routes: it serves all the
+    same, and keeps away from this computer's own folders."""
+    run = Run(tmp_path, "darwin", qt_network=False)
+    port = _free_port()
+    proc = run.start("--port", str(port), "--no-discovery", "--no-api")
+    made: list[Path] = []
+    try:
+        made = _until(lambda: [p for p in run.tmp.glob(demo_folder.PREFIX + "*")
+                               if (p / "config" / "dopeiptv" / "dopeiptv.ini").exists()], proc)
+        assert made, "its folder under the temporary folder"
+        _serves(port, made[0] / "config" / "dopeiptv" / "dopeiptv.ini", proc)
+    finally:
+        code, out = _stop(proc)
+    assert code == 0, out
+    _first_lines(out, made[0], "darwin")
+    assert out.count("network library did not load") == 1, out
+    run.untouched()
+    assert run.left() == {"platform": "darwin", "qtnetwork": False}
+    assert not run.loaded_qt_network()
