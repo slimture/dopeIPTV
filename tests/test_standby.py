@@ -78,7 +78,10 @@ def test_an_appimage_not_taken_as_its_own_says_why_once(monkeypatch):
     keep = Keep(logging.DEBUG)
     logger = logging.getLogger("dopeiptv")
     logger.addHandler(keep)
-    monkeypatch.setattr(logger, "level", logging.DEBUG)
+    # setLevel, never the attribute: a logger remembers what an earlier
+    # test's lines found enabled, and only setLevel makes it forget.
+    level = logger.level
+    logger.setLevel(logging.DEBUG)
     monkeypatch.setattr(standby, "_told_not_own", False)
     try:
         monkeypatch.setattr(standby, "_this_process", lambda: (True, "/opt/launcher/dopeiptv"))
@@ -102,6 +105,7 @@ def test_an_appimage_not_taken_as_its_own_says_why_once(monkeypatch):
         assert lines == []
     finally:
         logger.removeHandler(keep)
+        logger.setLevel(level)
 
 
 def test_not_offered_in_the_flatpak():
