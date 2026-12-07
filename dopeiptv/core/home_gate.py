@@ -136,12 +136,18 @@ class RateLimiter:
                  window: float = 60.0, lockout: float = 600.0, clients: int = 1024,
                  clock: Callable[[], float] = time.monotonic,
                  total_rate: float = 0.0, total_burst: float = 0.0,
-                 spare: Callable[[str], bool] | None = None) -> None:
+                 spare: Callable[[str], bool] | None = None,
+                 full_note: str = "a server of the app was asked more often than its whole "
+                                  "budget - too many requests, from too many addresses; "
+                                  "answered 429") -> None:
         self.rate, self.burst = rate, burst
         self.fails, self.window, self.lockout = fails, window, lockout
         self.clients, self.clock = clients, clock
         self.total_rate, self.total_burst = total_rate, max(total_burst, 1.0)
         self.spare = spare
+        #: What the log says, once a minute, while every address together
+        #: asks more than the whole budget (a UDP answer's own words).
+        self.full_note = full_note
         self._lock = threading.Lock()
         self._buckets: OrderedDict[str, list[float]] = OrderedDict()
         self._total = [self.total_burst, clock()]
@@ -181,8 +187,7 @@ class RateLimiter:
                     t[0] -= 1.0
                 elif now - self._said_full >= 60.0:
                     self._said_full = now
-                    log.warning("a server of the app was asked more often than its whole budget - "
-                                "too many requests, from too many addresses; answered 429")
+                    log.warning("%s", self.full_note)
             b[0], b[1] = (tokens - 1.0 if ok else tokens), now
             self._buckets[who] = b
             while len(self._buckets) > self.clients:

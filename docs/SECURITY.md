@@ -800,12 +800,25 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   hear the HDHomeRun discovery, and anyone on the link can answer for the
   same names: nothing in it is trusted - pairing proves the server (the
   code, or the QR's pin). It answers only questions for its own names,
-  only from a private, link-local or unique local address, paced per
-  asker and in all, and reads a packet no further than its questions
+  only from a sender inside one of this computer's own home networks (the
+  network of one of its own RFC 1918, link-local or unique local
+  addresses - never a container's or virtual machine's bridge nor a
+  tunnel; a link-local IPv6 sender only on an own interface) or among
+  Nerd's other networks - never any other private address, so a VPN's
+  peer or a network behind a router learns nothing of it; on Linux its
+  sockets hear only the groups they joined (`IP_MULTICAST_ALL` off). It
+  tells an asker the addresses of the interface it asked on alone, paces
+  per asker and in all, and reads a packet no further than its questions
   (bounded names, pointers only backwards). A QU or a legacy question is
-  answered to the address that asked, a few hundred bytes for a question
-  of a few dozen - a spoofed asker at home gets at most the pace's worth.
-  `--no-discovery` turns it off.
+  answered to the address that asked, a few hundred bytes (a legacy
+  answer 512 at most) for a question of a few dozen - a spoofed asker at
+  home gets at most the pace's worth. `--no-discovery` turns it off.
+- **Sharing UDP 5353 on Linux.** Beside avahi running under another
+  account, a datagram sent to this computer's port 5353 by unicast reaches
+  one of the two sockets - the one bound last, the server's when it
+  started after avahi. While dopeIPTV runs, avahi may then miss the
+  unicast replies to its own unicast questions; multicast reaches both,
+  and the server never answers for any name but its own.
 - **The Xtream login and the metrics token cross the home network in the
   clear.** The Xtream output and `/metrics` on port 3675 are plain http,
   as the tuner: players such as TiviMate take no self-made certificate, and

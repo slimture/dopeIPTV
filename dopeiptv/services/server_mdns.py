@@ -12,8 +12,8 @@ else. What it says, for server id ``3f9c0b5e…`` and the API on 3676::
     _dopeiptv._tcp.local.                   PTR   dopeIPTV 3f9c0b5e._dopeiptv._tcp.local.
     dopeIPTV 3f9c0b5e._dopeiptv._tcp.local. SRV   0 0 3676 dopeiptv-3f9c0b5e.local.
     dopeIPTV 3f9c0b5e._dopeiptv._tcp.local. TXT   "id=3f9c0b5e…" "api=3676"
-    dopeiptv-3f9c0b5e.local.                A     its home IPv4 addresses
-    dopeiptv-3f9c0b5e.local.                AAAA  its unique local and link-local IPv6 ones
+    dopeiptv-3f9c0b5e.local.                A     its home IPv4 addresses on the asker's interface
+    dopeiptv-3f9c0b5e.local.                AAAA  its unique local and link-local IPv6 ones there
 
 - **Names of its own**, made from the server id's first eight digits
   (``instance``, ``host``): never the computer's name - a device without a
@@ -26,28 +26,49 @@ else. What it says, for server id ``3f9c0b5e…`` and the API on 3676::
   every other question, the service enumeration
   (``_services._dns-sd._udp``) among them, is left to the computer's own
   responder (avahi, Bonjour).
-- **Only from the home network** (*allowed*: providers/mdns.at_home - a
-  private, link-local or unique local sender, never a public one or
-  loopback), and paced: RATE answers a second per sender, TOTAL_RATE for
-  every sender together (core/home_gate.RateLimiter); a record set is
-  multicast on an interface at most once a second (RFC 6762, 6), a
-  question that asks for a unicast answer (the QU bit) answered to its
+- **Only from this computer's own home networks** (``admits``): a sender
+  inside the network of one of its own home addresses (``own_home``: RFC
+  1918, link-local, unique local; never a container's or virtual machine's
+  bridge or a tunnel, core/home_net.is_virtual; a network no wider than
+  core/home_net.trusted allows), a link-local IPv6 one only on an own
+  interface (by its index), or one of Nerd's other networks
+  (core/home_net.configured, while Nerd is on) - never any other private
+  address, a VPN's peer or a network behind a router; on Linux the
+  sockets hear only the groups they joined themselves (IP_MULTICAST_ALL
+  and IPV6_MULTICAST_ALL off), not those avahi joined. Paced: RATE answers
+  a second per sender, TOTAL_RATE for every sender together
+  (core/home_gate.RateLimiter); a record kind multicast on an interface at
+  most once a second (RFC 6762, 6), and never on an interface not known;
+  a question that asks for a unicast answer (the QU bit) answered to its
   sender's port 5353, one from another port (a "legacy" resolver, 6.7)
-  answered to that port with its id and question, TTLs of ten seconds and
-  no cache-flush bit.
+  answered to that port with its id and its question as it was sent, TTLs
+  of ten seconds, no cache-flush bit and never more than LEGACY_MAX bytes
+  (the address records trimmed, else TC set).
+- **Addresses of the asker's interface alone** (``interface_of``,
+  ``addresses_for``): an IPv4 asker gets the IPv4 address on its network
+  and the IPv6 ones of that interface, an IPv6 asker those of the
+  interface it asked on (by its index); each interface's announcement its
+  own; one of Nerd's other networks, asking by unicast from beyond a
+  router, every home address there is.
 - **Outside data**: a packet is read no further than its header and its
   questions (``read_query``: at most PACKET_MAX bytes, QUESTIONS_MAX
   questions, a name of at most NAME_MAX octets, a compression pointer only
   backwards and at most JUMPS_MAX of them) - never its answers: no
-  known-answer suppression, an answer at most once a second instead; at
-  most ADDRESSES_MAX addresses of each family in an answer.
+  known-answer suppression, a record kind at most once a second instead;
+  at most ADDRESSES_MAX addresses of each family in an answer.
 - **Bound beside avahi and Bonjour** on UDP 5353 (SO_REUSEADDR, and
   SO_REUSEPORT where the system has it - what macOS's mDNSResponder asks
   of a second socket), the groups 224.0.0.251 and ff02::fb joined on this
-  computer's own home interfaces (core/home_net.own_addresses: a tunnel's
-  never), read again every ADDRESSES_S. A port that cannot be shared is
-  said in the log and the server goes on: the UDP search and a typed
-  address still find it.
+  computer's own home interfaces (core/home_net.own_addresses), read again
+  every ADDRESSES_S - a join that failed tried again then. A port that
+  cannot be shared is said in the log and the server goes on: the UDP
+  search and a typed address still find it. The honest limit on Linux:
+  with avahi bound under another account, a datagram sent to this
+  computer's port 5353 by unicast reaches one of the two sockets - the one
+  bound last, this one when the server started after avahi - so while
+  dopeIPTV runs avahi may miss the unicast replies to its own unicast
+  questions; multicast reaches both, and this responder never answers for
+  any name but its own.
 - **Announced** as it starts (twice, a second apart: RFC 6762, 8.3) and
   **said goodbye to** as it stops (every record with a TTL of 0, 10.1).
   No probing for its names first: a name made from 32 random bits of the
@@ -63,6 +84,7 @@ import ipaddress
 import select
 import socket
 import struct
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterable
@@ -148,12 +170,19 @@ def _key(name: Iterable[str]) -> tuple[bytes, ...]:
 
 @dataclass(frozen=True)
 class Question:
-    #: Its labels, ASCII letters in lower case.
+    #: Its labels as they were sent - echoed so to a legacy resolver, which
+    #: compares the question it gets back with the one it asked.
     name: tuple[bytes, ...]
     qtype: int
     qclass: int
     #: Whether it asks for a unicast answer (the QU bit).
     unicast: bool
+
+    @property
+    def key(self) -> tuple[bytes, ...]:
+        """Its labels with ASCII letters in lower case: DNS compares names
+        so."""
+        return tuple(p.lower() for p in self.name)
 
 
 @dataclass(frozen=True)
@@ -163,9 +192,10 @@ class Query:
 
 
 def _read_name(data: bytes, at: int) -> tuple[tuple[bytes, ...], int]:
-    """The name at *at* and where the packet goes on after it. A compression
-    pointer only to before where this name (or the last one jumped to)
-    began, at most JUMPS_MAX of them, the whole at most NAME_MAX octets."""
+    """The name at *at*, its labels as they are, and where the packet goes
+    on after it. A compression pointer only to before where this name (or
+    the last one jumped to) began, at most JUMPS_MAX of them, the whole at
+    most NAME_MAX octets."""
     labels: list[bytes] = []
     size = 1                            # the root's own octet
     jumps = 0
@@ -200,7 +230,7 @@ def _read_name(data: bytes, at: int) -> tuple[tuple[bytes, ...], int]:
         size += 1 + n
         if size > NAME_MAX:
             raise _Bad("a name longer than a name is")
-        labels.append(label.lower())
+        labels.append(label)
         pos += 1 + n
     return tuple(labels), (end if end >= 0 else pos)
 
@@ -253,11 +283,12 @@ def plan(query: Query, names: Names) -> Plan | None:
         if q.qclass not in (CLASS_IN, CLASS_ANY):
             continue
         got: tuple[str, ...] = ()
-        if q.name == service and q.qtype in (T_PTR, T_ANY):
+        key = q.key
+        if key == service and q.qtype in (T_PTR, T_ANY):
             got = ("ptr",)
-        elif q.name == instance:
+        elif key == instance:
             got = {T_SRV: ("srv",), T_TXT: ("txt",), T_ANY: ("srv", "txt")}.get(q.qtype, ())
-        elif q.name == host:
+        elif key == host:
             got = {T_A: ("a",), T_AAAA: ("aaaa",), T_ANY: ("a", "aaaa")}.get(q.qtype, ())
         if got:
             asked.append(q)
@@ -330,28 +361,44 @@ def _question(q: Question) -> bytes:
     return name + struct.pack("!HH", q.qtype, q.qclass)
 
 
+#: A response's TC bit: what a legacy resolver was told is not all there is.
+TC = 0x0200
+
+
 def response(records: Records, answers: Iterable[str], extra: Iterable[str] = (),
              ttl: int | None = None, query: Query | None = None,
              asked: Iterable[Question] = ()) -> bytes | None:
     """A response packet: *answers* and *extra* as their records. With
     *query*, a legacy resolver's - its id and the questions *asked*
-    repeated, at most LEGACY_MAX bytes (the additional records left out
-    first). None when it would answer nothing."""
+    repeated as they were sent, never more than LEGACY_MAX bytes: the
+    additional records left out first, then the answer's address records
+    from the last, then - TC set - whatever the questions leave no room
+    for. None when it would answer nothing."""
     legacy = query is not None
-    ans = [r for k in answers for r in _records_of(k, records, ttl, legacy)]
+    ans = [(k, r) for k in answers for r in _records_of(k, records, ttl, legacy)]
     if not ans:
         return None
     more = [r for k in extra for r in _records_of(k, records, ttl, legacy)]
     qs = [_question(q) for q in asked] if legacy else []
     ident = query.ident if query is not None else 0
 
-    def packet(add: list[bytes]) -> bytes:
-        head = struct.pack("!HHHHHH", ident, 0x8400, len(qs), len(ans), 0, len(add))
-        return head + b"".join(qs) + b"".join(ans) + b"".join(add)
-    out = packet(more)
-    if legacy and len(out) > LEGACY_MAX:
-        out = packet([])
-    return out
+    def packet(answer: list[bytes], add: list[bytes], flags: int = 0x8400) -> bytes:
+        head = struct.pack("!HHHHHH", ident, flags, len(qs), len(answer), 0, len(add))
+        return head + b"".join(qs) + b"".join(answer) + b"".join(add)
+    out = packet([r for _k, r in ans], more)
+    if not legacy or len(out) <= LEGACY_MAX:
+        return out
+    out = packet([r for _k, r in ans], [])
+    while len(out) > LEGACY_MAX:
+        last = max((i for i, (k, _r) in enumerate(ans) if k in ("a", "aaaa")), default=-1)
+        if last < 0:
+            ans = ans[:-1]              # nothing but the questions fits: TC alone says so
+        else:
+            del ans[last]
+        out = packet([r for _k, r in ans], [], 0x8400 | TC)
+        if not ans:
+            break
+    return out if len(out) <= LEGACY_MAX else None
 
 
 # -- this computer's addresses ----------------------------------------------------------------
@@ -364,15 +411,17 @@ def home_address(ip: Address) -> bool:
 
 
 def own_home(found: Iterable[home_net.OwnAddress], bind: str = "") -> list[home_net.OwnAddress]:
-    """This computer's own home addresses (``home_address``), only *bind*
-    when the API listens on one address alone."""
+    """This computer's own home addresses (``home_address``) - never one of
+    a container's or virtual machine's bridge or a tunnel
+    (core/home_net.is_virtual) -, only *bind* when the API listens on one
+    address alone."""
     want: Address | None = None
     if bind and bind not in ("0.0.0.0", "::"):
         try:
             want = ipaddress.ip_address(bind.split("%", 1)[0])
         except ValueError:
             return []
-    return [a for a in found if home_address(a.address.ip)
+    return [a for a in found if home_address(a.address.ip) and not home_net.is_virtual(a.name)
             and (want is None or a.address.ip == want)]
 
 
@@ -392,49 +441,83 @@ def _index(name: str) -> int:
         return 0
 
 
-def addresses_for(own: list[home_net.OwnAddress], sender: str = "",
-                  scope: int = 0) -> tuple[tuple[str, ...], tuple[str, ...]]:
+def interface_of(own: list[home_net.OwnAddress], sender: str,
+                 scope: int = 0) -> home_net.OwnAddress | None:
+    """The own address of the interface *sender* asked on: for IPv6 the
+    interface of index *scope* where it is known, else - and for IPv4 - the
+    one whose network holds the sender; None for none (not on any of this
+    computer's own home networks)."""
+    ip = _ip(sender)
+    if ip is None:
+        return None
+    if ip.version == 6 and scope:
+        on = [a for a in own if _index(a.name) == scope]
+        return next((a for a in on if a.address.version == 6), on[0] if on else None)
+    return next((a for a in own if a.address.version == ip.version
+                 and home_net.trusted(a.address.network) and ip in a.address.network), None)
+
+
+def addresses_for(own: list[home_net.OwnAddress], sender: str = "", scope: int = 0,
+                  on: home_net.OwnAddress | None = None) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """(IPv4, IPv6) addresses to tell *sender* (asking from interface index
-    *scope*, IPv6's): those on its network where there are any, else all of
-    that family; a link-local IPv6 address only of the interface it asked
-    on."""
-    ip = _ip(sender) if sender else None
-    v4 = [a for a in own if a.address.version == 4]
-    near = [a for a in v4 if ip is not None and ip.version == 4 and ip in a.address.network]
-    v6_all = [a for a in own if a.address.version == 6]
-    ula = [a for a in v6_all if not a.address.ip.is_link_local]
-    near6 = [a for a in ula if ip is not None and ip.version == 6 and ip in a.address.network]
-    local = [a for a in v6_all if a.address.ip.is_link_local and scope and _index(a.name) == scope]
-    four = tuple(dict.fromkeys(str(a.address.ip) for a in (near or v4)))
-    six = tuple(dict.fromkeys(str(a.address.ip) for a in (near6 or ula) + local))
-    return four[:ADDRESSES_MAX], six[:ADDRESSES_MAX]
+    *scope*, IPv6's) - or the interface of the own address *on*: those of
+    the interface it asked on alone (by its name; an IPv4 asker's network
+    too), a link-local IPv6 one among them only where that interface's
+    index is known. An asker on no own network (one of Nerd's other
+    networks, by unicast) gets every home IPv4 and unique local address."""
+    where = on if on is not None else (interface_of(own, sender, scope) if sender else None)
+    if where is None:
+        four = [a for a in own if a.address.version == 4]
+        six = [a for a in own if a.address.version == 6 and not a.address.ip.is_link_local]
+    else:
+        same = [a for a in own if (a.name and a.name == where.name) or a == where]
+        four = [a for a in same if a.address.version == 4]
+        if where.address.version == 4:
+            four = [a for a in four if a.address.network == where.address.network] or four
+        index = _index(where.name)
+        six = [a for a in same if a.address.version == 6
+               and (not a.address.ip.is_link_local or (index and index == _index(a.name)))]
+    return (tuple(dict.fromkeys(str(a.address.ip) for a in four))[:ADDRESSES_MAX],
+            tuple(dict.fromkeys(str(a.address.ip) for a in six))[:ADDRESSES_MAX])
 
 
 # -- the responder ----------------------------------------------------------------------------
+
+#: Linux's IP_MULTICAST_ALL and IPV6_MULTICAST_ALL (linux/in.h, in6.h): off,
+#: a socket hears only the groups it joined itself - not avahi's.
+_IP_MULTICAST_ALL, _IPV6_MULTICAST_ALL = 49, 29
+
 
 class Responder:
     """Answers mDNS questions for the server's own service while it runs.
     *who()* gives (server id, API port), or None to stay quiet; *bind* is
     where the API listens (its addresses alone are told when it is one);
-    *addresses* this computer's own (core/home_net.own_addresses); only a
-    sender *allowed* says (providers/mdns.at_home) is answered."""
+    *addresses* this computer's own (core/home_net.own_addresses), *others*
+    Nerd's other networks (core/home_net.configured); only a sender on one
+    of this computer's own home networks or among those is answered -
+    *allowed*, a test's, says instead."""
 
     ERRORS_MOST = 20
 
     def __init__(self, who: Callable[[], tuple[str, int] | None], bind: str = "",
                  port: int = PORT,
                  addresses: Callable[[], list[home_net.OwnAddress]] | None = None,
+                 others: Callable[[], Iterable[str]] | None = None,
                  allowed: Callable[[str], bool] | None = None,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self._who = who
         self.bind, self.port = bind, port
         self._addresses = addresses or home_net.own_addresses
-        self._allowed = allowed or mdns.at_home
+        self._others_of = others or home_net.configured
+        self._allowed = allowed
         self._clock = clock
-        self._rate = home_gate.RateLimiter(rate=RATE, burst=BURST, total_rate=TOTAL_RATE,
-                                           total_burst=TOTAL_BURST, clock=clock)
+        self._rate = home_gate.RateLimiter(
+            rate=RATE, burst=BURST, total_rate=TOTAL_RATE, total_burst=TOTAL_BURST, clock=clock,
+            full_note="the home server's mDNS answer was asked more often than its whole "
+                      "budget, from too many addresses - the rest went unanswered")
         self._sent: dict[tuple[Any, ...], float] = {}
         self._own: list[home_net.OwnAddress] = []
+        self._others: frozenset[str] = frozenset()
         self._own_at = -1e18
         self._joined: set[tuple[int, Any]] = set()
         self._s4: socket.socket | None = None
@@ -476,14 +559,19 @@ class Responder:
                     s.setsockopt(socket.SOL_SOCKET, reuse_port, 1)
                 except OSError:
                     pass
+            linux = sys.platform.startswith("linux")
             if family == socket.AF_INET6:
                 s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
                 s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_HOPS, 255)
                 s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_LOOP, 1)
+                if linux:
+                    _hear_own_groups(s, socket.IPPROTO_IPV6, _IPV6_MULTICAST_ALL)
                 s.bind(("::", self.port))
             else:
                 s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
                 s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
+                if linux:
+                    _hear_own_groups(s, socket.IPPROTO_IP, _IP_MULTICAST_ALL)
                 s.bind(("", self.port))
             s.setblocking(False)
         except OSError as e:
@@ -497,7 +585,9 @@ class Responder:
         return s
 
     def _join(self) -> None:
-        """The groups joined on every own home interface not joined yet."""
+        """The groups joined on every own home interface not joined yet - a
+        join that failed is tried again at the next read, and only while no
+        IPv4 interface could be joined the system's own choice of one."""
         own = self._own
         s4, s6 = self._s4, self._s6
         if s4 is not None:
@@ -510,9 +600,9 @@ class Responder:
                 mreq = socket.inet_aton(GROUP4) + socket.inet_aton(str(a.address.ip))
                 try:
                     s4.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+                    self._joined.add(key)
                 except OSError as e:
                     log.debug("server: mDNS group not joined on %s (%s)", a.address.ip, e)
-                self._joined.add(key)
             if not any(k[0] == 4 for k in self._joined):
                 try:
                     s4.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
@@ -528,9 +618,9 @@ class Responder:
                 mreq6 = socket.inet_pton(socket.AF_INET6, GROUP6) + struct.pack("@I", index)
                 try:
                     s6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_JOIN_GROUP, mreq6)
+                    self._joined.add(key6)
                 except OSError as e:
                     log.debug("server: mDNS group not joined on interface %d (%s)", index, e)
-                self._joined.add(key6)
 
     def _read_own(self, force: bool = False) -> list[home_net.OwnAddress]:
         now = self._clock()
@@ -540,9 +630,36 @@ class Responder:
                 self._own = own_home(self._addresses(), self.bind)
             except Exception as e:  # noqa: BLE001 - the system's lists: never the responder
                 log.debug("server: own addresses not read for mDNS (%s)", e)
+            try:
+                self._others = frozenset(str(a) for a in self._others_of())
+            except Exception as e:  # noqa: BLE001 - Nerd's settings: never the responder
+                log.debug("server: Nerd's other networks not read for mDNS (%s)", e)
+                self._others = frozenset()
             if self.running:
                 self._join()
         return self._own
+
+    def admits(self, ip: str, scope: int = 0) -> bool:
+        """Whether a question from *ip* (asked on IPv6 interface *scope*) is
+        answered: a home address (providers/mdns.at_home: never loopback or
+        a public one) on one of this computer's own home networks - an IPv6
+        link-local one only on an own interface - or among Nerd's other
+        networks; never any other private address (a VPN's peer, a
+        neighbour's network behind a router)."""
+        if self._allowed is not None:
+            return self._allowed(ip)
+        if not mdns.at_home(ip):
+            return False
+        own = self._read_own()
+        if ip in self._others:
+            return True
+        found = interface_of(own, ip, scope)
+        if found is None:
+            return False
+        sender = _ip(ip)
+        if sender is not None and sender.version == 6 and sender.is_link_local:
+            return bool(scope) and _index(found.name) == scope
+        return True
 
     # -- on and off --------------------------------------------------------------------------
     def start(self) -> bool:
@@ -630,14 +747,12 @@ class Responder:
     # -- answering ---------------------------------------------------------------------------
     def one(self, sock: Any, data: bytes, addr: tuple[Any, ...]) -> bool:
         """One packet from *addr*: answered when it is a query for this
-        server's own names from a home address, within the budgets. Whether
-        it was."""
+        server's own names from a sender it admits (``admits``), within the
+        budgets. Whether it was."""
         ip = str(addr[0]).split("%", 1)[0]
         port = int(addr[1])
         scope = int(addr[3]) if len(addr) >= 4 else 0
-        if not self._allowed(ip):
-            return False
-        if len(data) > PACKET_MAX:
+        if len(data) > PACKET_MAX or not self.admits(ip, scope):
             return False
         query = read_query(data)
         if query is None:
@@ -659,21 +774,30 @@ class Responder:
                 return False
             self._send(sock, packet, addr[:2] if not six else (ip, port, 0, scope))
             return True
-        packet = response(records, asked.answers, asked.extra)
-        if packet is None:
-            return False
         if asked.unicast:
+            packet = response(records, asked.answers, asked.extra)
+            if packet is None:
+                return False
             self._send(sock, packet, (ip, PORT) if not six else (ip, PORT, 0, scope))
             return True
         where = self._interface_of(ip, scope)
-        key = (six, where, asked.answers)
+        if not where:
+            return False                # never multicast on an interface not known
         now = self._clock()
         with self._lock:
-            if now - self._sent.get(key, -1e18) < MULTICAST_GAP_S:
+            fresh = [k for k in asked.answers
+                     if now - self._sent.get((six, where, k), -1e18) >= MULTICAST_GAP_S]
+            if not fresh:
                 return False
-            self._sent[key] = now
-            if len(self._sent) > 256:
-                self._sent.clear()
+            more = [k for k in asked.extra
+                    if now - self._sent.get((six, where, k), -1e18) >= MULTICAST_GAP_S]
+            for k in fresh + more:
+                self._sent[(six, where, k)] = now
+            if len(self._sent) > 1024:
+                self._sent = {k: t for k, t in self._sent.items() if now - t < MULTICAST_GAP_S}
+        packet = response(records, fresh, more)
+        if packet is None:
+            return False
         self._multicast(sock, packet, six, where)
         return True
 
@@ -682,32 +806,28 @@ class Responder:
         address on its network ("" for none known)."""
         if ":" in ip:
             return scope
-        sender = _ip(ip)
-        for a in self._own:
-            if a.address.version == 4 and sender is not None and sender in a.address.network:
-                return str(a.address.ip)
-        return ""
+        found = interface_of(self._own, ip)
+        return str(found.address.ip) if found is not None else ""
 
     def _send(self, sock: Any, packet: bytes, dest: tuple[Any, ...]) -> None:
         sock.sendto(packet, dest)
 
     def _multicast(self, sock: Any, packet: bytes, six: bool, where: Any) -> None:
         """*packet* to the group on interface *where* (an own IPv4 address,
-        an IPv6 index; the system's choice for none)."""
+        an IPv6 index)."""
         if six:
-            if where:
-                sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_IF,
-                                struct.pack("@I", int(where)))
-            self._send(sock, packet, (GROUP6, PORT, 0, int(where or 0)))
+            sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_IF,
+                            struct.pack("@I", int(where)))
+            self._send(sock, packet, (GROUP6, PORT, 0, int(where)))
         else:
-            if where:
-                sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF,
-                                socket.inet_aton(str(where)))
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF,
+                            socket.inet_aton(str(where)))
             self._send(sock, packet, (GROUP4, PORT))
 
     def announcements(self, ttl: int | None = None) -> list[tuple[bool, Any, bytes]]:
         """What an announcement (*ttl* None) or a goodbye (0) sends: (IPv6,
-        the interface, the packet) for each own home interface."""
+        the interface, the packet) for each own home interface, each with
+        that interface's addresses alone."""
         got = self._identity(goodbye=ttl == 0)
         if got is None:
             return []
@@ -717,12 +837,17 @@ class Responder:
         for a in own:
             if a.address.version != 4:
                 continue
-            v4, v6 = addresses_for(own, str(a.address.ip))
+            v4, v6 = addresses_for(own, on=a)
             pkt = response(Records(names, got[1], v4, v6), KINDS, ttl=ttl)
             if pkt is not None:
                 out.append((False, str(a.address.ip), pkt))
-        for index in sorted({_index(a.name) for a in own if a.address.version == 6} - {0}):
-            v4, v6 = addresses_for(own, "", index)
+        seen: set[int] = set()
+        for a in own:
+            index = _index(a.name) if a.address.version == 6 else 0
+            if not index or index in seen:
+                continue
+            seen.add(index)
+            v4, v6 = addresses_for(own, on=a)
             pkt = response(Records(names, got[1], v4, v6), KINDS, ttl=ttl)
             if pkt is not None:
                 out.append((True, index, pkt))
@@ -744,3 +869,14 @@ class Responder:
         if ttl == 0 and sent:
             log.info("server: its mDNS announcement withdrawn")
         return sent
+
+
+def _hear_own_groups(s: socket.socket, level: int, option: int) -> None:
+    """Linux: the socket hears only the groups it joined itself (an
+    unspecified address bound hears every group any socket joined, by
+    default). Older kernels without the option: said, and the admission
+    rule alone holds."""
+    try:
+        s.setsockopt(level, option, 0)
+    except OSError as e:
+        log.debug("server: mDNS socket hears every group (%s)", e)

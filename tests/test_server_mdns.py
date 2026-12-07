@@ -1,13 +1,17 @@
 """The home server found by name on the home network (services/server_mdns.py,
 docs/design/server-api.md 7.6 and decision 12): DNS-SD over mDNS for
 ``_dopeiptv._tcp.local`` alone - its own names, never the computer's; only
-its own questions; only from the home network, paced; the questions read
-as from outside; announced and said goodbye to; off with the API and with
-``--no-discovery``."""
+its own questions; only from this computer's own home networks (and Nerd's
+other networks), paced per record kind and interface; the addresses of the
+asker's interface alone; a legacy resolver's question echoed as sent, its
+answer within 512 bytes; the questions read as from outside; announced and
+said goodbye to; off with the API and with ``--no-discovery``."""
 from __future__ import annotations
 
 import socket
 import struct
+import sys
+import time
 from ipaddress import ip_interface
 
 import pytest
@@ -18,31 +22,45 @@ from dopeiptv.services import server_mdns as sm
 
 SID = "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6"
 SERVICE = "_dopeiptv._tcp.local"
-OWN = [OwnAddress("eth0", ip_interface("192.168.1.20/24")),
-       OwnAddress("eth0", ip_interface("fd00::20/64")),
-       OwnAddress("eth0", ip_interface("fe80::20/64")),
-       OwnAddress("wlan0", ip_interface("10.0.5.7/24")),
+#: Interface indexes as the system would give them (sm._index).
+INDEX = {"lo": 1, "lan0": 2, "wifi0": 3, "docker0": 4, "veth9": 5, "tun0": 6, "wan0": 7}
+OWN = [OwnAddress("lan0", ip_interface("192.168.1.20/24")),
+       OwnAddress("lan0", ip_interface("fd00::20/64")),
+       OwnAddress("lan0", ip_interface("fe80::20/64")),
+       OwnAddress("wifi0", ip_interface("10.0.5.7/24")),
+       OwnAddress("wifi0", ip_interface("fe80::57/64")),
        OwnAddress("lo", ip_interface("127.0.0.1/8")),
-       OwnAddress("eth1", ip_interface("203.0.113.5/24")),
-       OwnAddress("eth2", ip_interface("100.64.3.3/24"))]
+       OwnAddress("wan0", ip_interface("203.0.113.5/24")),
+       OwnAddress("docker0", ip_interface("172.17.0.1/16")),
+       OwnAddress("veth9", ip_interface("169.254.9.9/16")),
+       OwnAddress("tun0", ip_interface("10.8.0.6/24")),
+       OwnAddress("wan0", ip_interface("100.64.3.3/24"))]
+
+
+@pytest.fixture(autouse=True)
+def _indexes(monkeypatch):
+    monkeypatch.setattr(sm, "_index", lambda name: INDEX.get(name, 0))
 
 
 class FakeSock:
-    def __init__(self):
+    def __init__(self, refuse=()):
         self.sent: list[tuple[bytes, tuple]] = []
         self.opts: list[tuple] = []
+        self.refuse = refuse
 
     def sendto(self, data, dest):
         self.sent.append((bytes(data), dest))
 
     def setsockopt(self, *a):
+        if a[1] == socket.IP_ADD_MEMBERSHIP and a[2][4:] in self.refuse:
+            raise OSError("No such device")
         self.opts.append(a)
 
 
-def responder(clock=None, who=(SID, 3676), allowed=None, bind=""):
+def responder(who=(SID, 3676), allowed=None, bind="", others=()):
     t = [1000.0]
     r = sm.Responder(lambda: who, bind=bind, addresses=lambda: list(OWN),
-                     allowed=allowed, clock=clock or (lambda: t[0]))
+                     others=lambda: list(others), allowed=allowed, clock=lambda: t[0])
     r._read_own(force=True)
     return r, t
 
@@ -56,6 +74,10 @@ def ask(name=SERVICE, qtype=mdns.T_PTR, ident=0, qu=False):
 
 def records(pkt):
     return mdns.parse(pkt)
+
+
+def kinds(pkt):
+    return {t for _n, t, _v in records(pkt)}
 
 
 def test_the_records_name_the_server_by_its_id_alone():
@@ -78,22 +100,54 @@ def test_the_records_name_the_server_by_its_id_alone():
     assert (socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton("192.168.1.20")) in s.opts
 
 
-def test_its_addresses_are_its_home_ones_on_the_asker_s_network():
+def test_its_addresses_are_those_of_the_asker_s_interface():
     own = sm.own_home(OWN)
     assert [str(a.address.ip) for a in own] == ["192.168.1.20", "fd00::20", "fe80::20",
-                                                "10.0.5.7"], \
-        "never loopback, a public address or carrier NAT's"
-    assert sm.addresses_for(own, "192.168.1.31") == (("192.168.1.20",), ("fd00::20",))
-    assert sm.addresses_for(own, "10.0.5.99") == (("10.0.5.7",), ("fd00::20",))
-    assert sm.addresses_for(own, "172.16.0.9") == (("192.168.1.20", "10.0.5.7"), ("fd00::20",))
-    # A link-local IPv6 address only of the interface asked on.
-    idx = socket.if_nametoindex("lo") if hasattr(socket, "if_nametoindex") else 0
-    lo = [OwnAddress("lo", ip_interface("fe80::99/64"))]
-    if idx:
-        assert sm.addresses_for(lo, "fe80::5", idx) == ((), ("fe80::99",))
-    assert sm.addresses_for(lo, "fe80::5", 0) == ((), ())
+                                                "10.0.5.7", "fe80::57"], \
+        "never loopback, a public address, carrier NAT's, a container's bridge or a tunnel"
+    assert sm.addresses_for(own, "192.168.1.31") == (("192.168.1.20",), ("fd00::20", "fe80::20"))
+    assert sm.addresses_for(own, "10.0.5.99") == (("10.0.5.7",), ("fe80::57",))
+    # An IPv6 asker: the IPv4 addresses of the interface it asked on alone.
+    assert sm.addresses_for(own, "fe80::5", INDEX["wifi0"]) == (("10.0.5.7",), ("fe80::57",))
+    assert sm.addresses_for(own, "fe80::5", INDEX["lan0"]) == (("192.168.1.20",),
+                                                               ("fd00::20", "fe80::20"))
+    assert sm.addresses_for(own, "fd00::99") == (("192.168.1.20",), ("fd00::20", "fe80::20"))
+    # One of Nerd's other networks (by unicast, from beyond a router): every
+    # home address but a link-local one.
+    assert sm.addresses_for(own, "192.168.20.7") == (("192.168.1.20", "10.0.5.7"), ("fd00::20",))
     assert [str(a.address.ip) for a in sm.own_home(OWN, "10.0.5.7")] == ["10.0.5.7"], \
         "an API on one address tells that one alone"
+
+
+def test_only_this_computer_s_own_home_networks_are_answered():
+    """Not every private address: a VPN's peer, a network behind a router,
+    a container's bridge are no home network of this computer's."""
+    r, _t = responder(others=["192.168.20.7"])
+    s = FakeSock()
+    for who in ("10.8.0.5", "172.17.0.2", "192.168.2.5", "10.0.6.1", "172.16.0.9",
+                "203.0.113.9", "8.8.8.8", "127.0.0.1", "::1", "2001:db8::1", "0.0.0.0",
+                "100.64.3.9"):
+        assert not r.admits(who), who
+        assert not r.one(s, ask(qu=True), (who, 5353)), who
+    assert not s.sent
+    # A link-local IPv6 asker only on an own home interface.
+    assert r.admits("fe80::5", INDEX["lan0"]) and r.admits("fe80::5", INDEX["wifi0"])
+    for scope in (0, INDEX["tun0"], INDEX["docker0"], 99):
+        assert not r.admits("fe80::5", scope), scope
+    for who in ("192.168.1.31", "10.0.5.200", "fd00::77", "192.168.20.7"):
+        assert r.admits(who), who
+        assert r.one(s, ask(qu=True), (who, 5353) if ":" not in who else (who, 5353, 0, 0)), who
+
+
+def test_a_multicast_answer_needs_its_interface():
+    """One of Nerd's other networks is answered by unicast; a multicast
+    answer to it would go out on an interface not known - none goes."""
+    r, _t = responder(others=["192.168.20.7"])
+    s = FakeSock()
+    assert not r.one(s, ask(), ("192.168.20.7", 5353)) and not s.sent
+    assert r.one(s, ask(qu=True), ("192.168.20.7", 5353))
+    assert s.sent[-1][1] == ("192.168.20.7", 5353)
+    assert not r.one(s, ask(), ("fd00::77", 5353, 0, 0)), "IPv6 with no interface index"
 
 
 def test_only_its_own_questions_are_answered():
@@ -110,19 +164,8 @@ def test_only_its_own_questions_are_answered():
     # Its instance's SRV, its host's A - any case, as DNS compares names.
     assert r.one(s, ask("DOPEIPTV 3F9C0B5E._dopeiptv._TCP.local", mdns.T_SRV),
                  ("192.168.1.31", 5353))
-    assert r.one(s, ask("dopeiptv-3f9c0b5e.local", mdns.T_A), ("192.168.1.32", 5353))
-    kinds = [{t for _n, t, _v in records(p)} for p, _d in s.sent]
-    assert kinds == [{mdns.T_SRV, mdns.T_A}, {mdns.T_A}]
-
-
-def test_only_the_home_network_is_answered():
-    r, _t = responder()
-    s = FakeSock()
-    for who in ("203.0.113.9", "8.8.8.8", "127.0.0.1", "::1", "2001:db8::1", "0.0.0.0"):
-        assert not r.one(s, ask(), (who, 5353)), who
-    assert not s.sent
-    for who in ("192.168.1.31", "10.1.2.3", "169.254.7.7", "fd12::5"):
-        assert r.one(s, ask(qu=True), (who, 5353) if ":" not in who else (who, 5353, 0, 0)), who
+    assert r.one(s, ask("dopeiptv-3f9c0b5e.local", mdns.T_A), ("10.0.5.8", 5353))
+    assert [kinds(p) for p, _d in s.sent] == [{mdns.T_SRV, mdns.T_A}, {mdns.T_A}]
 
 
 def test_a_unicast_question_and_a_legacy_resolver_get_their_own_answers():
@@ -131,39 +174,70 @@ def test_a_unicast_question_and_a_legacy_resolver_get_their_own_answers():
     assert r.one(s, ask(qu=True), ("192.168.1.31", 5353))
     assert s.sent[-1][1] == ("192.168.1.31", 5353), "the QU bit: answered to its sender"
     # A resolver asking from a port of its own (RFC 6762, 6.7): its id and
-    # question back, TTLs of ten seconds at most, no cache-flush bit.
-    assert r.one(s, ask(ident=0x4242), ("192.168.1.31", 40000))
+    # question back as it was sent, TTLs of ten seconds at most, no
+    # cache-flush bit.
+    question = ask("DOPEIPTV 3F9C0B5E._dopeiptv._TCP.local", mdns.T_SRV, ident=0x4242)
+    assert r.one(s, question, ("192.168.1.31", 40000))
     pkt, dest = s.sent[-1]
     assert dest == ("192.168.1.31", 40000)
     ident, flags, qd, an, _ns, ar = struct.unpack("!HHHHHH", pkt[:12])
     assert ident == 0x4242 and flags & 0x8000 and qd == 1 and an == 1
+    assert pkt[12:12 + len(question) - 12] == question[12:], "its question, byte for byte"
+    assert b"DOPEIPTV 3F9C0B5E" in pkt[:len(question)]
     assert len(pkt) <= sm.LEGACY_MAX
-    at = 12
-    _q, at = sm._read_name(pkt, at)
-    at += 4
+    at = len(question)
     for _ in range(an + ar):
         _n, at = sm._read_name(pkt, at)
         _t2, cls, ttl, size = struct.unpack("!HHIH", pkt[at:at + 10])
         assert ttl <= sm.TTL_LEGACY and not cls & sm.TOP_BIT
         at += 10 + size
     # The app's own reader finds it that way (providers/mdns.browse asks so).
-    found = mdns.instances([(pkt, "192.168.1.20")], SERVICE)
+    assert r.one(s, ask(ident=7), ("192.168.1.31", 40001))
+    found = mdns.instances([(s.sent[-1][0], "192.168.1.20")], SERVICE)
     assert [i.port for i in found] == [3676]
 
 
-def test_answers_are_paced():
+def test_a_legacy_answer_never_exceeds_512_bytes():
+    v4 = tuple(f"192.168.1.{i}" for i in range(1, 9))
+    v6 = tuple(f"fd00::{i}" for i in range(1, 9))
+    recs = sm.Records(sm.Names(SID), 3676, v4, v6)
+    q = sm.read_query(ask("dopeiptv-3f9c0b5e.local", sm.T_ANY, ident=9))
+    asked = sm.plan(q, sm.Names(SID))
+    whole = sm.response(recs, asked.answers, asked.extra)
+    assert len(whole) > sm.LEGACY_MAX, "the test's answer is one that needs trimming"
+    pkt = sm.response(recs, asked.answers, asked.extra, query=q, asked=asked.questions)
+    assert pkt is not None and len(pkt) <= sm.LEGACY_MAX
+    _i, flags, qd, an, _ns, ar = struct.unpack("!HHHHHH", pkt[:12])
+    assert flags & sm.TC and qd == 1 and ar == 0 and 0 < an < 16
+    got = records(pkt)
+    assert {t for _n, t, _v in got} == {mdns.T_A}, "trimmed from the last address record"
+    # A PTR's legacy answer keeps its PTR and drops the additional records.
+    q = sm.read_query(ask(ident=10))
+    asked = sm.plan(q, sm.Names(SID))
+    pkt = sm.response(recs, asked.answers, asked.extra, query=q, asked=asked.questions)
+    assert len(pkt) <= sm.LEGACY_MAX and kinds(pkt) == {mdns.T_PTR}
+
+
+def test_answers_are_paced_per_record_kind_and_interface():
     r, t = responder()
     s = FakeSock()
-    assert r.one(s, ask(), ("192.168.1.31", 5353))
-    assert not r.one(s, ask(), ("192.168.1.32", 5353)), "a record set multicast once a second"
+    assert r.one(s, ask("dopeiptv-3f9c0b5e.local", mdns.T_A), ("192.168.1.31", 5353))
+    assert kinds(s.sent[-1][0]) == {mdns.T_A}
+    # Within the second: the PTR goes, with its SRV and TXT - not the A
+    # multicast on that interface a moment ago.
+    assert r.one(s, ask(), ("192.168.1.32", 5353))
+    assert kinds(s.sent[-1][0]) == {mdns.T_PTR, mdns.T_SRV, mdns.T_TXT}
+    assert not r.one(s, ask(), ("192.168.1.33", 5353)), "the PTR again: once a second"
+    assert r.one(s, ask(), ("10.0.5.8", 5353)), "another interface: its own second"
     t[0] += sm.MULTICAST_GAP_S
     assert r.one(s, ask(), ("192.168.1.32", 5353))
+    assert mdns.T_A in kinds(s.sent[-1][0])
     # One sender's budget, and every sender's together.
     many = sum(r.one(s, ask(qu=True), ("192.168.1.40", 5353)) for _ in range(100))
     assert many == sm.BURST
-    total = sum(r.one(s, ask(qu=True), (f"10.9.{i // 200}.{i % 200 + 1}", 5353))
-                for i in range(400))
+    total = sum(r.one(s, ask(qu=True), (f"192.168.1.{i % 250 + 1}", 5353)) for i in range(400))
     assert total <= sm.TOTAL_BURST
+    assert "429" not in r._rate.full_note, "a UDP answer has no HTTP status"
 
 
 def test_the_questions_are_read_as_from_outside():
@@ -194,7 +268,9 @@ def test_the_questions_are_read_as_from_outside():
     second = b"\x11dopeIPTV 3f9c0b5e\xc0\x0c" + b"\x00\x21\x80\x01"
     q = sm.read_query(head + first + second)
     assert q is not None and len(q.questions) == 2
-    assert q.questions[1].name == (b"dopeiptv 3f9c0b5e", b"_dopeiptv", b"_tcp", b"local")
+    assert q.questions[1].name == (b"dopeIPTV 3f9c0b5e", b"_dopeiptv", b"_tcp", b"local"), \
+        "as it was sent"
+    assert q.questions[1].key == (b"dopeiptv 3f9c0b5e", b"_dopeiptv", b"_tcp", b"local")
     assert q.questions[1].unicast and q.questions[1].qtype == sm.T_SRV
     # No more questions read than QUESTIONS_MAX, whatever the count says.
     many = struct.pack("!HHHHHH", 0, 0, 0xFFFF, 0, 0, 0) + first * 40
@@ -202,12 +278,48 @@ def test_the_questions_are_read_as_from_outside():
 
 
 def test_an_answer_holds_a_bounded_number_of_addresses():
-    own = [OwnAddress("eth0", ip_interface(f"10.0.{i}.1/24")) for i in range(40)]
+    own = [OwnAddress("lan0", ip_interface(f"10.0.{i}.1/24")) for i in range(40)]
     v4, v6 = sm.addresses_for(own, "172.16.0.1")
     assert len(v4) == sm.ADDRESSES_MAX
     pkt = sm.response(sm.Records(sm.Names(SID), 3676, v4 * 5, v6), sm.KINDS)
     assert sum(1 for _n, t, _v in records(pkt) if t == mdns.T_A) == sm.ADDRESSES_MAX
     assert len(pkt) < 1024
+
+
+def test_a_group_join_that_failed_is_tried_again():
+    r, t = responder()
+    s4 = FakeSock(refuse={socket.inet_aton("192.168.1.20"), socket.inet_aton("10.0.5.7")})
+    r._s4 = s4
+    r._read_own(force=True)
+    assert (4, "192.168.1.20") not in r._joined, "a failed join is not counted"
+    assert (4, "") in r._joined, "so the system's own choice was asked"
+    s4.refuse = set()
+    t[0] += sm.ADDRESSES_S
+    r._read_own()
+    assert (4, "192.168.1.20") in r._joined and (4, "10.0.5.7") in r._joined
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux's own option")
+def test_its_sockets_hear_only_the_groups_they_joined():
+    r = sm.Responder(lambda: (SID, 3676), port=0, addresses=lambda: [])
+    s = r._socket(socket.AF_INET)
+    if s is None:
+        pytest.skip("no UDP socket here")
+    try:
+        assert s.getsockopt(socket.IPPROTO_IP, sm._IP_MULTICAST_ALL) == 0
+    finally:
+        s.close()
+
+
+def test_announcements_tell_each_interface_its_own_addresses():
+    r, _t = responder()
+    got = {(six, where): pkt for six, where, pkt in r.announcements()}
+    assert set(got) == {(False, "192.168.1.20"), (False, "10.0.5.7"),
+                        (True, INDEX["lan0"]), (True, INDEX["wifi0"])}
+    a_of = {k: sorted(v for _n, t, v in records(p) if t == mdns.T_A) for k, p in got.items()}
+    assert a_of[(False, "10.0.5.7")] == ["10.0.5.7"]
+    assert a_of[(True, INDEX["wifi0"])] == ["10.0.5.7"], "an IPv6 interface's own IPv4 alone"
+    assert a_of[(True, INDEX["lan0"])] == ["192.168.1.20"]
 
 
 def test_it_is_announced_as_it_starts_and_says_goodbye_as_it_stops(monkeypatch):
@@ -219,8 +331,7 @@ def test_it_is_announced_as_it_starts_and_says_goodbye_as_it_stops(monkeypatch):
     if not r.start():
         pytest.skip("no UDP socket here")
     try:
-        import time
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while sum(1 for six, _w, _p in sent if not six) < 4 and time.monotonic() < deadline:
             time.sleep(0.05)
         v4 = [(w, p) for six, w, p in sent if not six]
@@ -229,7 +340,7 @@ def test_it_is_announced_as_it_starts_and_says_goodbye_as_it_stops(monkeypatch):
         first = records(v4[0][1])
         assert {t for _n, t, _v in first} >= {mdns.T_PTR, mdns.T_SRV, mdns.T_TXT, mdns.T_A}
         # Asked by a resolver over loopback (allowed here for the test).
-        found = mdns.browse(SERVICE, timeout=1.0, addr=("127.0.0.1", r._s4.getsockname()[1]))
+        found = mdns.browse(SERVICE, timeout=2.0, addr=("127.0.0.1", r._s4.getsockname()[1]))
         assert [(i.name, i.port, i.txt) for i in found] == [
             ("dopeIPTV 3f9c0b5e", 3676, {"id": SID, "api": "3676"})]
     finally:
@@ -250,7 +361,8 @@ def test_it_is_announced_as_it_starts_and_says_goodbye_as_it_stops(monkeypatch):
 
 def test_the_goodbye_is_said_once_the_api_has_stopped():
     alive = [True]
-    r = sm.Responder(lambda: (SID, 3676) if alive[0] else None, addresses=lambda: list(OWN))
+    r = sm.Responder(lambda: (SID, 3676) if alive[0] else None, addresses=lambda: list(OWN),
+                     others=lambda: [])
     r._read_own(force=True)
     assert r.announcements()
     alive[0] = False

@@ -384,6 +384,23 @@ WIDEST = {4: 16, 6: 48}
 TUNNEL_NAMES = ("tun", "tap", "wg", "ppp", "utun", "ipsec", "tailscale", "zt")
 
 
+#: Interfaces of this computer's own containers and virtual machines, by
+#: name: Docker's bridge and its user networks' (br-<id>), the veth pairs,
+#: libvirt's, LXC's and LXD's, Podman's and CNI's, VirtualBox's and VMware's
+#: host-only ones - no device of the home is behind them (a plain br0
+#: holding the LAN is not one).
+VIRTUAL_NAMES = ("docker", "br-", "virbr", "veth", "lxcbr", "lxdbr", "podman", "cni",
+                 "vboxnet", "vmnet")
+
+
+def is_virtual(name: str) -> bool:
+    """Whether the interface *name* is a container's or a virtual machine's
+    bridge, or a tunnel (``is_tunnel``): what this computer tells a device
+    of the home about itself never names its address there."""
+    low = (name or "").lower()
+    return low.startswith(VIRTUAL_NAMES) or is_tunnel(low)
+
+
 def is_tunnel(name: str, point_to_point: bool = False) -> bool:
     """Whether the interface *name* is a tunnel (a VPN, PPP), not a network
     in the home."""

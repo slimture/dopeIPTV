@@ -522,17 +522,33 @@ comes after the code.
   "dopeIPTV" and the id, as from the UDP answer and `info` - and the TXT
   record holds `id` and `api` alone. Only these questions are answered
   (PTR or ANY for the service, SRV and TXT for the instance, A and AAAA
-  for the host; no service enumeration), only from a private, link-local
-  or unique local address, paced per asker and in all, a record set
-  multicast on an interface at most once a second; a QU question is
-  answered to its asker, a resolver asking from a port other than 5353
-  ("legacy", RFC 6762 6.7) with its id, its question and TTLs of ten
-  seconds. A packet is read no further than its questions. UDP 5353 is
-  shared with the computer's own responder (avahi, Bonjour); the server
-  announces itself twice as it starts and says goodbye (TTL 0) as it
-  stops; off with `--no-discovery` and with the API, and with the API on
+  for the host; no service enumeration), and only from a sender inside
+  one of this computer's own home networks - the network of one of its
+  own RFC 1918, link-local or unique local addresses, never a container's
+  or virtual machine's bridge nor a tunnel, a link-local IPv6 sender only
+  on an own interface - or among Nerd's other networks; never any other
+  private address (a VPN's peer, a network behind a router). On Linux its
+  sockets hear only the groups they joined themselves (`IP_MULTICAST_ALL`
+  and `IPV6_MULTICAST_ALL` off). An answer holds the addresses of the
+  interface the question came in on alone (an IPv6 asker's by its
+  interface index); paced per asker and in all, a record kind multicast
+  on an interface at most once a second and never on an interface not
+  known; a QU question is answered to its asker, a resolver asking from a
+  port other than 5353 ("legacy", RFC 6762 6.7) with its id, its question
+  as it was sent and TTLs of ten seconds, in 512 bytes at most (address
+  records trimmed, else TC). A packet is read no further than its
+  questions. UDP 5353 is shared with the computer's own responder (avahi,
+  Bonjour); the server announces itself twice as it starts, each
+  interface with its own addresses, and says goodbye (TTL 0) as it stops;
+  off with `--no-discovery` and with the API, and with the API on
   loopback alone. No probing for its names: a name made from 32 random
-  bits of the server id is taken to be its own.
+  bits of the server id is taken to be its own. The honest limit of
+  sharing the port on Linux: with avahi bound under another account, a
+  datagram sent to this computer's port 5353 by unicast reaches one of the
+  two sockets - the one bound last, the server's when it started after
+  avahi - so while dopeIPTV runs avahi may miss the unicast replies to its
+  own unicast questions; multicast reaches both, and the server never
+  answers for any name but its own.
 - **A typed address** always works - over a VPN, where neither of the above
   goes.
 - **Asked, never by itself:** a client searches when the person presses
@@ -1288,7 +1304,7 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    way, each the safer choice, for the maintainer to confirm: no probing
    for its names before it announces them, and no answer to a conflict;
    no known-answer suppression (the questions' answers are never read) -
-   a record set is multicast on an interface at most once a second
+   a record kind is multicast on an interface at most once a second
    instead; no service enumeration (`_services._dns-sd._udp`); a link-local
    IPv6 address told only to an asker on that interface, and no address
    but a home one (RFC 1918, link-local, unique local) - never a public

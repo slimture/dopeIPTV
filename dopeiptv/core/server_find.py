@@ -143,8 +143,10 @@ class Responder:
         self._who = who
         self.port, self.host = port, host
         self._allowed = allowed or (lambda ip: home_gate.at_home(ip))
-        self._rate = home_gate.RateLimiter(rate=RATE, burst=BURST, total_rate=TOTAL_RATE,
-                                           total_burst=TOTAL_BURST, clock=clock)
+        self._rate = home_gate.RateLimiter(
+            rate=RATE, burst=BURST, total_rate=TOTAL_RATE, total_burst=TOTAL_BURST, clock=clock,
+            full_note="the home server's answer to a search was asked more often than its whole "
+                      "budget, from too many addresses - the rest went unanswered")
         self._sock: socket.socket | None = None
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
