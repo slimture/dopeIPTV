@@ -5,11 +5,16 @@ top as Settings say, dragged and resized by its cells - a small cell
 dragged onto the big one takes its place instead (``cell_drag_move``,
 ``cell_drop``) -, a cell's menu - its saved sets among it (the owner's,
 ui/mw_multiview.py) -, the focused cell's keys; closing it hands control
-back to the main window so every cell's mpv is let go cleanly.
+back to the main window so every cell's mpv is let go cleanly. Whether it
+is the window in front (``in_front``: the active one, kept on top, or the
+one the person came from with the click that opened the main window's
+menu - ``left_at``, ``JUST_LEFT_S``) decides what the Multiview entry does.
 """
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, QTimer
+import time
+
+from PyQt6.QtCore import QEvent, Qt, QTimer
 from PyQt6.QtWidgets import QApplication, QGridLayout, QMenu, QWidget
 
 from ..core import mv_layout
@@ -19,6 +24,11 @@ from .widgets import (
     drag_frameless_resize, frameless_resize_edges, popup_menu_over_video,
     resize_edge_cursor, start_frameless_resize)
 from .multiview_cell import _CloseButton, _MultiviewCell
+
+
+#: The grid still counts as the window in front this long after it lost the
+#: activation (s): the click on the main window's menu bar takes it.
+JUST_LEFT_S = 1.5
 
 
 class _MultiviewWindow(WindowChanges, QWidget):
@@ -61,6 +71,9 @@ class _MultiviewWindow(WindowChanges, QWidget):
             self.cells.append(c)
         self._cell_drag: _MultiviewCell | None = None
         self._focused: _MultiviewCell | None = None
+        # When the grid last stopped being the active window (None: it is,
+        # or never was).
+        self.left_at: float | None = None
         self._cursor_hidden = False
         # Frameless windows have no grips: the cells' edges are the handles
         # (see resize_edges_at). `resizing` is only set where the window
@@ -409,6 +422,23 @@ class _MultiviewWindow(WindowChanges, QWidget):
             event.accept()
             return
         super().keyPressEvent(event)
+
+    def changeEvent(self, event) -> None:
+        if event.type() == QEvent.Type.ActivationChange:
+            self.left_at = None if self.isActiveWindow() else time.monotonic()
+        super().changeEvent(event)
+
+    def in_front(self) -> bool:
+        """Whether the grid is the window in front: shown and not
+        minimised, and the active window, kept on top, or the one the
+        activation just left (``JUST_LEFT_S``) - a click on the main
+        window's menu bar takes it from the grid as the menu opens."""
+        if not self.isVisible() or self.isMinimized():
+            return False
+        if self.isActiveWindow() or self.windowFlags() & Qt.WindowType.WindowStaysOnTopHint:
+            return True
+        left = self.left_at
+        return left is not None and time.monotonic() - left <= JUST_LEFT_S
 
     def closeEvent(self, event) -> None:
         event.ignore()

@@ -34,6 +34,7 @@ Kept out of main_window.py to keep that file lean.
 """
 from __future__ import annotations
 
+import time
 from functools import partial
 
 from PyQt6.QtCore import QTimer
@@ -50,6 +51,12 @@ from . import message_box
 from .multiview_cell import _MultiviewCell, _as_int  # noqa: F401
 from .multiview_window import _MultiviewWindow
 from .widgets import popup_menu_over_video
+
+
+#: How soon after its menu closed a Multiview entry chosen there is read as
+#: chosen from it (s): Qt's own menus trigger it at once, a desktop's global
+#: menu a moment later.
+MENU_GRACE_S = 1.0
 
 
 class _MultiviewMixin:
@@ -155,12 +162,13 @@ class _MultiviewMixin:
         return w
 
     def _show_multiview(self) -> None:
-        """The menu's Multiview entry: opens multiview, and chosen again closes it.
-        It only raised a grid with streams running, and where the window
-        manager refuses to raise a window on request (GNOME on Wayland) the
-        grid stayed behind the app - the button seemed to do nothing. A grid
+        """The Multiview entry (the View menu's, the command palette's):
+        opens multiview; open but behind the app - another window in front,
+        or minimised - it is brought forward (raised and activated, nothing
+        closed: a grid left behind the main window had no way back); only
+        when it already is the window in front does it close it. A grid
         that is playing asks first, so one stray click cannot drop every
-        connection; a minimised one is brought back."""
+        connection - kept, it is brought forward."""
         if not self._multiview_available():
             return
         w = self._multiview_win
@@ -171,10 +179,35 @@ class _MultiviewMixin:
             w.showNormal()
             self._ensure_multiview_window()
             return
+        if not self._mv_in_front(w):
+            self._ensure_multiview_window()
+            return
         if any(c.url for c in w.cells) and not self._confirm_close_multiview():
             self._ensure_multiview_window()
             return
         self._close_multiview(hand_back=True)
+
+    def _mv_menu_shown(self) -> None:
+        """The View menu opens: whether the grid was the window in front as
+        it did - the click on the main window's menu bar takes the
+        activation from it before the entry is chosen."""
+        w = getattr(self, "_multiview_win", None)
+        self._mv_front_at_menu = bool(w is not None and w.in_front())
+        self._mv_menu_closed_at = None
+
+    def _mv_menu_hidden(self) -> None:
+        self._mv_menu_closed_at = time.monotonic()
+
+    def _mv_in_front(self, w) -> bool:
+        """Whether the grid is the window in front now, or was as the menu
+        the entry was chosen from opened (that menu just closed, within
+        ``MENU_GRACE_S``) - read once."""
+        seen = bool(getattr(self, "_mv_front_at_menu", False))
+        closed = getattr(self, "_mv_menu_closed_at", None)
+        self._mv_front_at_menu = False
+        if w.in_front():
+            return True
+        return seen and (closed is None or time.monotonic() - closed <= MENU_GRACE_S)
 
     def _confirm_close_multiview(self) -> bool:
         # Close the default (Enter), Keep for Escape and the window's close.

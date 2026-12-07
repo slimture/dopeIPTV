@@ -113,6 +113,10 @@ class _BuildMixin(_BuildDetailMixin):
             lambda: cast_action.setEnabled(self.can_cast_playing()))
         # Teletext is a live channel's.
         menus["view"].aboutToShow.connect(self._ttx_menu_state)
+        # Whether multiview was the window in front as the menu opened: its
+        # entry closes it then, else brings it forward (mw_multiview).
+        menus["view"].aboutToShow.connect(self._mv_menu_shown)
+        menus["view"].aboutToHide.connect(self._mv_menu_hidden)
         # Power off when done: not a kids profile's (mw_standby).
         menus["file"].aboutToShow.connect(self._standby_menu_state)
         # Kept for live language switching (see retranslate_ui).

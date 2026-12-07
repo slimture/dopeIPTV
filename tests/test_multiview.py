@@ -242,11 +242,54 @@ assert w.width() >= w.MIN_W and w.height() >= w.MIN_H
 cell._on_release(_Ev(QPoint(0, 0)))
 assert w.resizing is None
 
+# The grid behind the main window (the person went back to the app and
+# round its menus): the entry brings it forward - raised and activated,
+# nothing asked or closed; there was no other way back to it.
+asked = []
+h._confirm_close_multiview = lambda: asked.append(1) or False
+h.show()
+h.activateWindow()
+app.processEvents()
+assert QApplication.activeWindow() is h and w.left_at is not None
+w.left_at -= 60                          # left a while ago: behind the app
+assert not w.in_front()
+h._show_multiview()
+app.processEvents()
+assert not asked and h._multiview_win is w and w.isVisible()
+assert QApplication.activeWindow() is w and w.in_front()
+# Minimised: brought back, not closed.
+w.showMinimized()
+app.processEvents()
+h._show_multiview()
+app.processEvents()
+assert not asked and h._multiview_win is w and not w.isMinimized()
+# The View menu opened with the click that took the activation from the
+# grid: it was the window in front, so the entry chosen there closes it
+# (asking first) - however long the menu stayed open.
+h.activateWindow()
+app.processEvents()
+h._mv_menu_shown()
+w.left_at -= 60
+h._mv_menu_hidden()
+h._show_multiview()
+app.processEvents()
+assert asked == [1] and h._multiview_win is w
+# A menu that closed a while before (the palette's entry later): read as
+# it is now - behind, so brought forward.
+asked.clear()
+h.activateWindow()
+app.processEvents()
+h._mv_menu_shown()
+h._mv_menu_hidden()
+w.left_at -= 60
+h._mv_menu_closed_at -= 60
+h._show_multiview()
+app.processEvents()
+assert not asked and QApplication.activeWindow() is w
+
 # With streams running the button asks first: "keep" brings the grid to
 # the front, "close" closes it - it no longer only re-raised a grid the
 # window manager could leave behind the app.
-asked = []
-h._confirm_close_multiview = lambda: asked.append(1) or False
 h._show_multiview()
 app.processEvents()
 assert asked and h._multiview_win is w and w.isVisible()
