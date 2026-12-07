@@ -304,11 +304,13 @@ class _ServerMixin:
             pass
         self._open_card_up = False
         from ..services import home_server as hs
-        if not (hs.open_told(self.settings) and hs.open_retold(self.settings)):
+        # Only while it is still open to every device: a card that went
+        # because a door was chosen meanwhile was never answered.
+        if hs.open_mode_of(self.settings) == hs.OPEN_HOME \
+                and not (hs.open_told(self.settings) and hs.open_retold(self.settings)):
             self.settings.setValue(hs.K_OPEN_TOLD, "true")
             self.settings.setValue(hs.K_OPEN_RETOLD, "true")
-            if hs.open_mode_of(self.settings) == hs.OPEN_HOME:
-                log.info("server: the open tuner is kept as it is (the card dismissed)")
+            log.info("server: the open tuner is kept as it is (the card dismissed)")
 
     def _server_open_card_settle(self) -> None:
         """The open tuner's card goes, unanswered, once the tuner is no

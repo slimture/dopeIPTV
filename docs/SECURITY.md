@@ -959,9 +959,14 @@ that had used the tuner. Since the first of these went unseen, the card is
 said once more to anyone it told before 1.7.4 whose tuner is still open to
 every device - its words now that dopeIPTV may have opened it itself,
 before 1.6.9 and by mistake in 1.6.9 to 1.7.3, and to keep it only if they
-chose it (`nerd_server_open_retold`, this computer's alone, never in a
-backup: an open tuner put back is said again; picked in Settings since, it
-is not said); `dopeiptv --server`'s line at every start says the same.
+chose it (`nerd_server_open_retold`, this computer's alone: never in a
+backup, and let go when a restore puts server mode back, so an open tuner
+put back is said again; set only by an answer or by picking it in Settings,
+never by a card that went because another door was chosen);
+`dopeiptv --server`'s line at every start says the same. A server that ran
+before 1.6.9 without a window and stored no door is shown on the card as it
+will start - every device -, so turning the window's switch on stores that
+rather than nobody behind the person's back.
 
 *Why:* a device let in by its address is trusted by its address; on the
 home network another device could take that address. Never a web page

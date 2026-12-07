@@ -920,6 +920,8 @@ from before 1.6.9.
 | The tuner's door | Server mode turned on for the first time opened the tuner to every device on the home network unasked (since 1.6.9) | medium | The door is stored with the switch, as the card shows it; tested on the real card, and that a switch from before 1.6.9 is still the server's to settle |
 | The window's card | The open tuner's card stayed up after "nobody" was chosen in Settings; its "Close it", answered late, let in by address the devices that had used the tuner (since 1.6.11) | medium | The card goes once the door is no longer open to every device; "Close it" acts only on a door still open |
 | Those it opened for | The card those versions showed called the open tuner a setting from before 1.6.9, so a person who dismissed it may never have chosen it | medium | Said once more, with honest words, to anyone told before whose tuner is still open to every device (the maintainer's choice); the server's log line says the same |
+| A restore | Found by the review of this fix: a restore that put back an open tuner on a computer already told kept the mark, so nothing was said | medium | The mark lets go when server mode is put back; a card gone unanswered sets no mark |
+| The card's start | A server that ran before 1.6.9 without a window showed "nobody" on the card, and the switch turned on stored it, taking the tuner from the media server that used it | low | The card shows the door that server will start with |
 
 ## December 2026 - the server starts with the computer
 

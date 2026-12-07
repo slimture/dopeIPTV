@@ -93,7 +93,8 @@ K_OPEN_HOSTS = "nerd_server_open_hosts"
 #: The person knows the tuner is open to every device of this computer's
 #: networks and keeps it so: the window's card that says so (``open_told``)
 #: was dismissed, or the mode was picked in Settings. Unset for a server set
-#: up before 1.6.9 that kept it unasked.
+#: up before 1.6.9 that kept it unasked. Since 1.7.4 K_OPEN_RETOLD decides;
+#: this is still written, for an older app the file is opened with again.
 K_OPEN_TOLD = "nerd_server_open_told"
 #: The window said so once more after 1.7.3, with words that say it may
 #: have been opened unasked - for a server set up before 1.6.9, and, by a

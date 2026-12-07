@@ -109,6 +109,10 @@ _ONLY = {"resume": "resume_positions", "follow": "followed_series"}
 _CACHE_KEYS = frozenset({"trakt_watched_cache", "trakt_watchlist_cache"})
 
 #: Never in a backup, and never taken from one.
+#: Whether this computer was told the tuner is open to every device
+#: (services/home_server.K_OPEN_RETOLD): left out, and let go when server mode
+#: is put back (restore).
+_OPEN_RETOLD = "nerd_server_open_retold"
 _LEFT_OUT = frozenset({
     # Where the windows sit on this computer's screen.
     "window_geometry", "window_state", "splitter_state", "sidebar_collapsed",
@@ -1820,6 +1824,11 @@ def restore(b: Backup, stores: Mapping[str, Settings | None],
                     keep_here.add(key)
         with _no_fallbacks(s):
             gone = [k for k in s.allKeys() if covered(name, k) and k not in keep_here]
+            if name == "main" and "nerd_server" not in (b.keep or ()):
+                # Server mode put back with its door (_WITH): whether this
+                # computer was told of a tuner open to every device goes
+                # too, so an open one put back is said again.
+                gone += [k for k in s.allKeys() if _base(k) == _OPEN_RETOLD]
         plan.append((s, gone, incoming))
     for s, gone, incoming in plan:
         for key in gone:

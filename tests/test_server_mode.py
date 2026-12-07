@@ -1809,9 +1809,30 @@ def test_a_tuner_told_as_one_from_before_1_6_9_is_told_once_more_honestly():
     assert hs.open_retold(w.settings) and w.settings[hs.K_OPEN] == hs.OPEN_HOME
     w._server_tell_open()
     assert not [m for m in hub.messages() if m.key == w._OPEN_CARD]
-    # Never in a backup: an open tuner put back is told again.
+    # Never in a backup, and let go when server mode is put back: an open
+    # tuner put back is told again - unless server mode is kept as it is.
     from dopeiptv.core import backup
     assert hs.K_OPEN_RETOLD in backup._LEFT_OUT
+
+    class St(_S):
+        def allKeys(self):  # noqa: N802
+            return list(self)
+
+        def remove(self, k):
+            self.pop(k, None)
+
+        def contains(self, k):
+            return k in self
+
+        def sync(self):
+            pass
+
+    doc = {backup.MAGIC: 1, "app_version": "1.7.4", "created": "",
+           "stores": {"main": {hs.K_ON: "true", hs.K_OPEN: hs.OPEN_HOME, "theme": "dark"}}}
+    for taken, told in ((["nerd_server"], None), ([], "true")):
+        here = St({hs.K_ON: "true", hs.K_OPEN: hs.OPEN_OFF, hs.K_OPEN_RETOLD: "true"})
+        backup.restore(backup.without(backup.parse(doc), taken), {"main": here})
+        assert here.get(hs.K_OPEN_RETOLD) == told, taken
 
 
 def test_the_open_tuner_s_card_goes_with_a_door_chosen_since_and_never_widens_it():
@@ -1835,6 +1856,14 @@ def test_the_open_tuner_s_card_goes_with_a_door_chosen_since_and_never_widens_it
     w.settings[hs.K_OPEN] = hs.OPEN_DEVICES
     w._server_open_card_settle()
     assert not [m for m in hub_of(w).messages() if m.key == w._OPEN_CARD]
+    # Gone unanswered: nobody was told, so an open tuner put back is said.
+    assert not hs.open_retold(w.settings) and not hs.open_told(w.settings)
+    # The server taking a change settles it first.
+    import inspect
+
+    from dopeiptv.ui.mw_server import _ServerMixin
+    apply = inspect.getsource(_ServerMixin._server_apply)
+    assert apply.index("self._server_open_card_settle()") < apply.index("read_config")
     # Still open to every device: the card stays.
     w = _window_with_server([])
     w._server_tell_open()
