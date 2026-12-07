@@ -121,6 +121,9 @@ class _DetailMediaMixin:
         else:
             title = str(self._detail_name or "")
         md.set_head(title, self._md_line({}), "")
+        plot = it.get("_plot") if kind == "local" else None
+        if isinstance(plot, str) and plot:
+            md.set_plot(plot)         # its NFO's (ui/mw_local_nfo.py), over TMDB's
         self._md_rating_from(it, {})
         self._md_toggles()
         md.set_extra(cast=self._md_castable(it, kind),

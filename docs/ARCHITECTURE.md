@@ -306,6 +306,9 @@ dopeiptv/
                        starts, an index for big lists
     local_listing.py   One folder of Local files read in slices, and the order
                        picked for every folder
+    nfo.py             Kodi's NFO files beside a person's own videos read as
+                       from outside: title, year, plot, an episode's numbers,
+                       the TMDB / IMDb ids; what they said kept between runs
     local_search.py    Local files' search through a folder and its subfolders,
                        bounded and cancelable
     local_watch.py     What Local files watches on disk, when it reads again,
@@ -632,6 +635,8 @@ dopeiptv/
     list_mirror.py     Such a place kept to the list, its source of truth
     mw_local.py        Local files: the folders, the folder view, the search
     mw_local_library.py The library view: its walk, its cache, its pictures
+    mw_local_nfo.py    Local files' NFO files: found, read on the pool, put on
+                       the rows and the series page, kept
     mw_queue.py        What is dropped on the window; the music queue, the
                        visualiser and the equaliser
     mw_place_local.py  The Local files place where the list was: Back, header,

@@ -4242,6 +4242,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         getattr(self, "_lw_shutdown", lambda: None)()
         # What Local files found beside the videos, kept for the next start.
         getattr(self, "_art_cache_save", lambda now=False: None)(now=True)
+        getattr(self, "_nfo_cache_save", lambda now=False: None)(now=True)
         # A guide parser is the app's own program: one still parsing held
         # dopeiptv.exe after the window had gone, and the Windows installer
         # could not replace it. Ended here; the worker waiting on it returns.

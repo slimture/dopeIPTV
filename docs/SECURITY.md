@@ -107,6 +107,7 @@ change a playlist file on its web server.
 | ffmpeg reading `concat:`, `subfile:`, `unix:` or a local file behind an address | `core/player_exec.ffmpeg_protocols`: `-protocol_whitelist` with a stream's protocols wherever ffmpeg or ffprobe is started for a stream |
 | A picture that names a file: `/dev/zero`, or `\\host\share\x.png` (on Windows a login at that host) | `core/picture_files.py`: a file is read as a picture only inside the app's own picture folders, only a plain file, at most 64 MB |
 | An SVG logo that makes Qt open a file or read a stylesheet | `core/svg_safe.screened`: the picture written out again without what it names |
+| An NFO file beside a video (a share a media manager writes to, a folder copied from anywhere) that is huge, a link, a pipe, nested deep, declares entities, names pictures or addresses, or carries markup, control characters or odd numbers | `core/nfo.py`: at most 256 KiB, a plain file alone and never through a link (`picture_files.read_file` without following); XML only after `safe_xml.refuse_dtd`, at most 16 levels and 5000 elements, only its root's own fields read, each element's text cut while it is read; numbers through `core/num.py` in range, ids by strict patterns (TMDB's digits, IMDb's `tt` and 7 to 10 digits), Kodi's URL NFO by a whole-line pattern of TMDB's and IMDb's addresses; titles one plain line, plots plain (`core/tagless.py`), both cut, shown as plain text; nothing it names ever fetched; one that is none of that is nothing and the file name's guess stands; what it said kept in the app's cache read back through the same checks (`nfo.parse_cache`, `from_dict`), the library's cache keeping only where each NFO lies - beside its video, a show's under its library - and never what it said (`ui/mw_local_nfo.from_cache_row`, `nfo_map`); fuzzed (`tests/test_fuzz_nfo.py`) |
 | An answer that never ends, or JSON nested past what Python reads | `core/_lazy_requests.py`: `RESPONSE_MAX` (32 MiB), a source's lists `LIST_MAX` (512 MiB), then `ResponseTooLarge`; too deep is no JSON |
 | A guide with a DTD or entities, an endless download, a gzip bomb | `providers/epg.py`: `refuse_entities`, `read_capped`, `gunzip_gently` (`GUIDE_DOWNLOAD_MAX`, `GUIDE_UNPACKED_MAX`: 2 GiB); the index is built in a process of its own (`providers/epg_index.py`) |
 | A name shown as markup | `Qt.TextFormat.PlainText` and `ui/widgets.plain_text`, the text over the picture too; a message or a question in `ui/message_box.py`, plain text by itself |
@@ -1180,6 +1181,15 @@ the cast, or the Search page's People: there only once its chip is picked
 (the row that offers it says TMDB is asked) are the words typed sent, the
 newest winning, no adult entries asked for, nothing kept
 (`TmdbClient.search_people`, `PosterResolver.find_people`).
+A person's own film or show whose NFO file names its TMDB or IMDb id
+(Local files, `core/nfo.py`) is asked for its poster by that id instead of
+its words: the key and the id alone - `/movie/<id>`, `/tv/<id>`, or
+`/find/<imdb id>` with `external_source=imdb_id` - and its words after only
+when TMDB knows no poster by the id (`TmdbClient.poster_by_id`,
+`poster_by_imdb`); nothing offline, nothing about a title that plays
+privately by any name it goes by - its NFO's or its file's
+(`ui/mw_local_library._poster_names`). Nothing else an NFO names - its
+pictures, a person - is ever fetched.
 **Provider artwork, TMDB off**
 (Settings → Posters & info: `services/coverart.OFF`) asks TMDB nothing at
 all: no title search, no ids for Trakt or Simkl, no chart of the week, no
