@@ -77,6 +77,7 @@ from __future__ import annotations
 import itertools
 import threading
 import time
+import traceback
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -212,6 +213,27 @@ def _named(stream: str, name: str) -> str:
     person's own viewing of it is private, or anything plays privately
     (privacy.for_log)."""
     return "<private>" if _private(stream) else str(privacy.for_log(name or "a channel"))
+
+
+def _not_opened(what: str, e: BaseException, private: bool) -> None:
+    """A channel's session not had for *e*, said in the log. A disk's or a
+    folder's (OSError) by its kind; anything else is a fault to be found -
+    its traceback too, and for a private channel its frames alone, never
+    the exception's words, which may name its address (rule 4)."""
+    if isinstance(e, OSError):
+        log.warning("restream: %s (%s)", what, type(e).__name__)
+    elif private:
+        frames = "".join(traceback.format_tb(e.__traceback__)).rstrip()
+        log.warning("restream: %s (%s)\n%s", what, type(e).__name__, frames)
+    else:
+        log.warning("restream: %s (%s)", what, type(e).__name__, exc_info=e)
+
+
+def _ended(ch: "Channel") -> bool:
+    """*ch*'s connection is gone or given up: closed, frozen, stopped, or
+    its provider's connection failed - registered still until let go, but
+    nothing for a viewer to join."""
+    return ch.closed or not ch.session.streaming or ch.session.state in ("failed", "stopped")
 
 
 def _label(ch: "Channel") -> str:
@@ -498,7 +520,7 @@ class Restreamer:
               kept: bool = False, device: str = "", device_id: str = "",
               replacing: Viewer | None = None) -> Viewer | None:
         ch = self._channels.get(key)
-        if ch is not None and (ch.closed or not ch.session.streaming):
+        if ch is not None and _ended(ch):
             self._drop(ch, "its connection ended")
             ch = None
         if ch is None and app is not None and app.streaming:
@@ -532,7 +554,7 @@ class Restreamer:
                     self._reopen(spare, replacing)
                 raise Busy(NO_DATA, f"the provider sent {e}, not a stream") from None
             except Exception as e:  # noqa: BLE001 - a disk, a folder: no channel
-                log.warning("restream: a channel not opened (%s)", type(e).__name__)
+                _not_opened("a channel not opened", e, private)
                 if spare is not None and replacing is not None:
                     self._reopen(spare, replacing)
                 raise Busy(NO_DATA, "the channel could not be opened on the server") from None
@@ -565,6 +587,7 @@ class Restreamer:
                      app: DvrSession, private: bool) -> Channel:
         """(under the lock) A channel on the app's own session *app* - its
         player's, a recording's: no connection of the server's."""
+        self._make_way(key)
         app.hold(SERVER)
         # Never marked private: the app reads it too (its player, a
         # recording) - Channel.private alone keeps it unnamed.
@@ -584,11 +607,12 @@ class Restreamer:
         ch.viewers.append(v)
         ch.idle_since = None
         old.moved = ch
-        log.info("restream: %s back on its channel - the one asked for instead was refused",
-                 _label(ch))
         if v.private and not ch.private:
+            # Private to its end - set before anything more is said of it.
             ch.private = True
             self._mark_private(ch)
+        log.info("restream: %s back on its channel - the one asked for instead was refused",
+                 _label(ch))
         self._tell("viewer.joined", ch)
         if v.private:
             self._settle_private(ch)
@@ -618,13 +642,16 @@ class Restreamer:
         opened, opened again with viewer *v* on it - the other could not
         be. Its connection is the one just freed; a provider that will not
         send now ends *v*."""
+        # One of its key whose connection failed meanwhile goes first - its
+        # session is the one the pool would hand back.
+        self._make_way(old.key)
         try:
             session = old.pool.acquire(old.url, "srv:" + old.key, SERVER,
                                        self._ingest_for(old.source), source=old.source,
                                        private=old.private)
         except Exception as e:  # noqa: BLE001 - NotAStream, NoPrivateBuffer, a disk's error
             if not isinstance(e, (NotAStream, NoPrivateBuffer)):
-                log.warning("restream: a channel not opened again (%s)", type(e).__name__)
+                _not_opened("a channel not opened again", e, old.private)
             v.gone = True
             v.why = v.why or "its channel could not be opened again"
             return
@@ -700,16 +727,22 @@ class Restreamer:
                 urls = [c.url for c in self._own(ch.source)]
             app = None
             others = 0
+            # Counted for a connection of its own: what else holds one on its
+            # source and the box's tuners. Not while it is to join a channel
+            # live again or the app's own session - none more is opened then.
+            counted = False
             if live is None:
                 try:
                     app = self._app_session(ch.source, ch.stream)
                     if app is not None and not app.streaming:
                         app = None
-                    others = self._others(ch.source)
-                    if app is None and self._check is not None \
-                            and self._check(ch.source, ch.stream, ch.url, urls) is not None:
-                        why = "the box has no tuner free for it"
-                        break
+                    if app is None:
+                        others = self._others(ch.source)
+                        if self._check is not None \
+                                and self._check(ch.source, ch.stream, ch.url, urls) is not None:
+                            why = "the box has no tuner free for it"
+                            break
+                        counted = True
                 except Exception as e:  # noqa: BLE001 - not counted: no room
                     log.info("restream: the channel to go back to not counted (%s)",
                              type(e).__name__)
@@ -731,6 +764,10 @@ class Restreamer:
                                                app, ch.private)
                     self._put_back_on(ch, joined, v)
                     return not v.gone
+                if not counted:
+                    # What it was to join is gone between the locks: counted
+                    # afresh (the box asked too) before a connection is opened.
+                    continue
                 if not self._room_for(ch.source, others):
                     break
                 ch.viewers.clear()
@@ -746,9 +783,18 @@ class Restreamer:
         """(under the lock) The channel of *ch*'s key that streams now, when
         it is not *ch* itself."""
         live = self._channels.get(ch.key)
-        if live is None or live is ch or live.closed or not live.session.streaming:
+        if live is None or live is ch or _ended(live):
             return None
         return live
+
+    def _make_way(self, key: str) -> None:
+        """(under the lock) A channel of *key* still registered - its
+        connection failed, not let go yet - dropped before another of the
+        key takes its place: never overwritten while it holds a connection
+        and viewers."""
+        stale = self._channels.get(key)
+        if stale is not None and not stale.closed:
+            self._drop(stale, "its connection ended")
 
     def _settle_private(self, ch: Channel) -> None:
         """(under the lock) A channel a private viewer joined while it
@@ -767,12 +813,18 @@ class Restreamer:
                                       self._ingest_for(ch.source), source=ch.source,
                                       private=True)
         except Exception as e:  # noqa: BLE001 - NoPrivateBuffer, NotAStream, a disk's error
-            if not isinstance(e, (NoPrivateBuffer, NotAStream)):
-                log.warning("restream: <private> not moved (%s)", type(e).__name__)
+            if isinstance(e, NoPrivateBuffer):
+                why = "no memory for a private stream"
+                log.info("restream: <private> ended - no memory out of a disk's reach for it")
+            elif isinstance(e, NotAStream):
+                why = f"the provider sent {e}, not a stream"
+                log.info("restream: <private> ended - its provider sent no stream")
+            else:
+                why = "it could not be moved into memory"
+                _not_opened("<private> not moved into memory - ended", e, True)
             for v in viewers:
                 v.gone = True
-                v.why = v.why or "no memory for a private stream"
-            log.info("restream: <private> ended - no memory out of a disk's reach for it")
+                v.why = v.why or why
             return
         new = Channel(ch.key, ch.source, ch.stream, ch.name, ch.url, session, ch.pool,
                       self._clock(), private=True)
@@ -1015,6 +1067,10 @@ class Restreamer:
         closes unless the app reads it too."""
         if ch.closed:
             return
+        # A device watched it privately: never kept once let go - marked
+        # again now should the app have read it meanwhile (adopt took the
+        # mark away) and let go of it since, with no tick in between.
+        self._mark_private(ch)
         ch.closed = True
         for v in ch.viewers:
             v.gone = True

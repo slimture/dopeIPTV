@@ -671,3 +671,174 @@ def test_a_stopping_server_and_the_server_s_tuners_full_are_told_apart(tmp_path)
         assert e.value.reason == rs.STOPPING and not e.value.account
     finally:
         _close(r, pool)
+
+
+# -- the third review's round: take_back counts before it opens, and private to its end --------
+
+def test_take_back_counts_afresh_once_the_channel_it_was_to_join_is_gone(tmp_path):
+    """Live again under take_back's first lock - nothing counted, none to
+    open - and gone by its second (its device changed channel meanwhile):
+    counted afresh before a connection is opened, never one over the
+    account's limit."""
+    r, pool, _told = _restream(tmp_path, None, limit=2, total=4)
+    r._others = lambda _s: 1            # the app holds one connection throughout
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True, device="A", device_id="a")
+        a2 = r.watch("p1", "2", URL.format(2), "a", "Two", kept=True, device="A",
+                     device_id="a", replacing=a)
+        r.leave(a2, at_once=True)       # Two sent nothing
+        b = r.watch("p1", "1", URL.format(1), "b", "One", kept=True, device="B", device_id="b")
+        real, n = r._live_channel, [0]
+
+        def live(ch):
+            out = real(ch)
+            n[0] += 1
+            if n[0] == 1:               # between take_back's two locks: B changes channel
+                b3 = r.watch("p1", "3", URL.format(3), "b", "Three", kept=True, device="B",
+                             device_id="b", replacing=b)
+                r.leave(b, at_once=True)
+                assert not b3.gone
+            return out
+        r._live_channel = live
+        assert r.take_back(a) is False and a.gone and a.why
+        assert r.in_use("p1") + 1 <= 2 and _open() == 1, "never three on a limit of two"
+    finally:
+        _close(r, pool)
+
+
+def test_take_back_onto_the_app_s_session_needs_no_count(tmp_path):
+    """The app's own session found: taken back onto it whether or not the
+    rest of the account could be counted - no connection more is opened."""
+    FakeIngest.instances.clear()
+    pool = DvrPool(tmp_path / "disk", 60.0, 10 ** 9, ingest_factory=FakeIngest, min_free=0)
+    app: list = [None]
+
+    def others(_s):
+        if app[0] is not None:
+            raise TimeoutError("the window did not answer")
+        return 0
+    r = rs.Restreamer(lambda: pool, lambda _s: 1, lambda: 4,
+                      app_session=lambda s, i: app[0] if i == "1" else None, others=others)
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True, device_id="dA")
+        a2 = r.watch("p1", "2", URL.format(2), "a", "Two", kept=True, device_id="dA",
+                     replacing=a)
+        app[0] = pool.open(URL.format(1), "player:1", source="p1")
+        r.leave(a2, at_once=True)
+        assert r.take_back(a) is True and a.channel.session is app[0]
+        assert a.channel.joined_app and _open() == 1
+    finally:
+        r.close()
+        pool.close_all(wait=2.0)
+
+
+def test_a_channel_whose_connection_failed_is_neither_joined_nor_overwritten(tmp_path):
+    """One of the key registered still with its provider's connection given
+    up: take_back opens the channel again in its place - the failed one let
+    go first, never left holding its connection behind a new one."""
+    r, pool, _told = _restream(tmp_path, None, limit=2, total=4)
+    others = [1]
+    r._others = lambda _s: others[0]
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True, device="A", device_id="a")
+        a2 = r.watch("p1", "2", URL.format(2), "a", "Two", kept=True, device="A",
+                     device_id="a", replacing=a)
+        others[0] = 0
+        b = r.watch("p1", "1", URL.format(1), "b", "One", kept=True, device="B", device_id="b")
+        failed = b.channel
+        failed.session.ingest.state = "failed"      # its provider gave up on it
+        r.leave(a2, at_once=True)
+        assert r.take_back(a) is True
+        assert a.channel is not failed and not a.channel.closed
+        assert a.channel.session.state != "failed", "never put back on a dead connection"
+        assert failed.closed and b.gone, "the failed one let go, its viewer told"
+        assert r._channels[rs.channel_key("p1", "1")] is a.channel
+        assert r.in_use("p1") == 1
+    finally:
+        _close(r, pool)
+
+
+def test_a_private_viewer_put_back_on_its_channel_is_never_named(tmp_path, memory, caplog):
+    r, pool, _told = _restream(tmp_path, memory, limit=2, total=4)
+    others = [1]
+    r._others = lambda _s: others[0]
+    caplog.set_level(logging.INFO)
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "Secret One", kept=True, device="A",
+                    device_id="a", private=True)
+        a2 = r.watch("p1", "2", URL.format(2), "a", "Two", kept=True, device="A",
+                     device_id="a", replacing=a, private=True)
+        others[0] = 0
+        b = r.watch("p1", "1", URL.format(1), "b", "Secret One", kept=True, device="B",
+                    device_id="b")
+        r.leave(a2, at_once=True)
+        caplog.clear()
+        assert r.take_back(a) is True and a.channel is b.channel and a.channel.private
+        assert "Secret One" not in caplog.text and "<private>" in caplog.text
+    finally:
+        _close(r, pool)
+
+
+def test_a_device_s_private_mark_comes_back_as_its_channel_goes_after_the_host_left(
+        tmp_path, memory):
+    """A device watches privately, the host's player adopts the session (its
+    mark goes: the app's own history), then lets go; the device changes
+    channel before any tick: the session is never kept once let go."""
+    r, pool, _told = _restream(tmp_path, memory)
+    try:
+        tv = r.watch("p1", "1", URL.format(1), "tv", "One", kept=True)
+        ph = r.watch("p1", "1", URL.format(1), "ph", "One", private=True, kept=True)
+        s = tv.channel.session
+        pool.adopt(s)
+        assert not s.device_private
+        r.leave(tv)
+        pool.release(s)                 # the host's person tunes away
+        assert not s.closed, "the server still reads it"
+        r.leave(ph, at_once=True)       # its device changed channel: let go at once
+        assert s.device_private and s.closed, "dropped, never kept on the disk"
+    finally:
+        _close(r, pool)
+
+
+def test_a_fault_opening_a_channel_is_logged_with_where_it_happened(tmp_path, memory,
+                                                                     monkeypatch, caplog):
+    """A disk's error said by its kind; anything else a fault with its
+    traceback - a private channel's frames alone, never the exception's
+    words (they may name its address). A disk's error moving a private
+    channel into memory is not said to be a want of memory."""
+    r, pool, _told = _restream(tmp_path, memory, limit=4)
+    caplog.set_level(logging.INFO)
+    try:
+        def fault(*_a, **_k):
+            raise TypeError("bad argument for " + URL.format(9))
+        monkeypatch.setattr(pool, "acquire", fault)
+        with pytest.raises(rs.Busy):
+            r.watch("p1", "9", URL.format(9), "a", "Nine", kept=True)
+        rec = [x for x in caplog.records if "not opened" in x.getMessage()][-1]
+        assert rec.exc_info and rec.exc_info[0] is TypeError, "its traceback, to be fixed"
+        caplog.clear()
+        with pytest.raises(rs.Busy):
+            r.watch("p1", "8", URL.format(8), "a", "Eight", kept=True, private=True)
+        rec = [x for x in caplog.records if "not opened" in x.getMessage()][-1]
+        assert not rec.exc_info and "TypeError" in rec.getMessage()
+        assert "fault" in rec.getMessage(), "where it happened"
+        assert "provider.example" not in caplog.text, "never the exception's words"
+        caplog.clear()
+        monkeypatch.setattr(pool, "acquire", lambda *a_, **k: (_ for _ in ()).throw(
+            OSError("no space left")))
+        with pytest.raises(rs.Busy):
+            r.watch("p1", "7", URL.format(7), "a", "Seven", kept=True)
+        rec = [x for x in caplog.records if "not opened" in x.getMessage()][-1]
+        assert not rec.exc_info and "OSError" in rec.getMessage()
+        monkeypatch.undo()
+        monkeypatch.setattr(dp, "memory_budget", lambda base, cap: 300 << 20)
+        monkeypatch.setattr(dvr_store, "memory_folder",
+                            lambda p, mounts=None, swaps=None: str(p).startswith(str(memory)))
+        tv = r.watch("p1", "1", URL.format(1), "tv", "One", kept=True)
+        ph = r.watch("p1", "1", URL.format(1), "ph", "One", private=True, kept=True)
+        monkeypatch.setattr(pool, "acquire", lambda *a_, **k: (_ for _ in ()).throw(
+            OSError("no space left")))
+        r.leave(tv)
+        assert ph.gone and "memory for a private" not in ph.why
+    finally:
+        _close(r, pool)

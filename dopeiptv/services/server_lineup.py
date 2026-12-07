@@ -76,6 +76,10 @@ PART_AGE_S = 300.0
 #: A cached logo of no channel in the lineup is let go only once it is this
 #: old: a channel that dropped out for a moment keeps its logo.
 PRUNE_AGE_S = 86400.0
+#: ... and, while a lineup leaves a served source out (its list not read),
+#: only once this old - a week: a source's channels never read again do not
+#: keep their logos for good.
+PRUNE_PARTIAL_S = 7 * 86400.0
 _CACHED = re.compile(r"[0-9a-f]{20}\.png")
 #: The guide: channels and seconds a request, programmes a channel.
 GUIDE_CHANNELS = 100
@@ -310,7 +314,7 @@ class Logos:
         self._missed: dict[str, float] = {}
         self._fetching = threading.BoundedSemaphore(FETCHING_MAX)
         self._one: dict[str, threading.Lock] = {}
-        self._prune_keep: set[str] | None = None
+        self._prune_keep: tuple[set[str], float] | None = None
         self._pruning = False
 
     def id_of(self, ch: Any) -> str:
@@ -320,9 +324,9 @@ class Logos:
 
     def _map(self) -> tuple[dict[str, Any], dict[tuple[str, str], str]]:
         """The ids of the lineup as the server holds it now - made once for
-        each lineup it builds. The cache is pruned to it only when every
-        source served is in it (one left out of that build - its list not
-        read - keeps its logos)."""
+        each lineup it builds. The cache is pruned to it: of a day when
+        every source served is in it, else of a week (one left out of that
+        build - its list not read - keeps its logos that long)."""
         lineup = self.api.home.lineup()
         with self._lock:
             new = self._built_for is not lineup
@@ -340,9 +344,7 @@ class Logos:
                 self._by_id, self._by_channel, self._built_for = by_id, by_ch, lineup
                 # The cache kept to this lineup, on one thread of its own:
                 # a build while it runs hands it the newer lineup's ids.
-                if not whole:
-                    return self._by_id, self._by_channel
-                self._prune_keep = set(by_id)
+                self._prune_keep = (set(by_id), PRUNE_AGE_S if whole else PRUNE_PARTIAL_S)
                 if not self._pruning:
                     self._pruning = True
                     threading.Thread(target=self._prune_loop, name="server-logos-prune",
@@ -358,27 +360,28 @@ class Logos:
         try:
             want = {str(p.get("id")) for p in served() or [] if isinstance(p, dict)}
             have = {str(ch.source) for ch in lineup}
-        except Exception as e:  # noqa: BLE001 - not known: not pruned
-            log.debug("server: the logos' cache not pruned (%s)", type(e).__name__)
+        except Exception as e:  # noqa: BLE001 - not known: not whole
+            log.debug("server: the served sources not read for the logos (%s)",
+                      type(e).__name__)
             return False
         missing = want - have
         if missing:
-            log.debug("server: %d served source(s) not in the lineup - logos kept",
-                      len(missing))
+            log.debug("server: %d served source(s) not in the lineup - logos of no channel "
+                      "kept a week", len(missing))
         return not missing
 
     def _prune_loop(self) -> None:
         while True:
             with self._lock:
-                keep, self._prune_keep = self._prune_keep, None
-                if keep is None:
+                asked, self._prune_keep = self._prune_keep, None
+                if asked is None:
                     self._pruning = False
                     return
-            self.prune(keep)
+            self.prune(*asked)
 
-    def prune(self, keep: set[str]) -> int:
+    def prune(self, keep: set[str], age_s: float = PRUNE_AGE_S) -> int:
         """The cache's logos of no channel in *keep* (the lineup now) older
-        than PRUNE_AGE_S - and what a write cut short left behind - removed:
+        than *age_s* - and what a write cut short left behind - removed:
         at most PRUNE_MAX entries looked at. How many went. Never raises."""
         gone = 0
         try:
@@ -398,7 +401,7 @@ class Logos:
                         continue
                     try:
                         age = now - entry.stat(follow_symlinks=False).st_mtime
-                        if age < (PART_AGE_S if name.endswith(".part") else PRUNE_AGE_S):
+                        if age < (PART_AGE_S if name.endswith(".part") else age_s):
                             continue
                         os.unlink(entry.path)
                         gone += 1

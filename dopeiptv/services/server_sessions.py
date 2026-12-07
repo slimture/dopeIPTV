@@ -353,18 +353,14 @@ class Sessions:
                         kept=True, device=dev.name, device_id=dev.id,
                         replacing=old.viewer if old is not None else None)
         except PrivateUnavailable as e:
-            raise _api_error(409, "private_unavailable",
+            err = _api_error(409, "private_unavailable",
                              "the server has no memory out of a disk's reach for a private "
-                             "stream") from e
+                             "stream")
+            self._old_ended(r, old, err)
+            raise err from e
         except Busy as b:
             err = self._refusal(dev, ch.source, b)
-            if old is not None and old.viewer is not None and r.viewer_gone(old.viewer):
-                # Its connection went first and the old channel could not be
-                # opened again: ended, and said.
-                self.end(old, "its channel could not be opened again", at_once=True)
-                extra = getattr(err, "more", None)
-                if isinstance(extra, dict):
-                    extra["ended"] = old.id
+            self._old_ended(r, old, err)
             raise err from b
         if not r.first_data(v):
             # Refused (a page, a message) or silent: the device is told so
@@ -401,6 +397,16 @@ class Sessions:
         if old is not None:
             out["replaced"] = old.id
         return 201, out
+
+    def _old_ended(self, r: Any, old: Session | None, err: Exception) -> None:
+        """A refused change whose old channel's connection went first and
+        could not be opened again: *old* ended, and *err* says so."""
+        if old is None or old.viewer is None or not r.viewer_gone(old.viewer):
+            return
+        self.end(old, "its channel could not be opened again", at_once=True)
+        extra = getattr(err, "more", None)
+        if isinstance(extra, dict):
+            extra["ended"] = old.id
 
     def _direct(self, dev: sd.Device, asked: Asked, who: str) -> tuple[int, dict[str, Any]]:
         r = self._restream()

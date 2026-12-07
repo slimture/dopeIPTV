@@ -921,6 +921,28 @@ def test_a_change_refused_after_its_old_channel_went_first_says_it_ended(watchin
     assert Client(api, mac).call("GET", f"/api/v1/sessions/{s['session']}")[0] == 404
 
 
+def test_a_private_change_refused_after_its_old_channel_went_first_says_it_ended(
+        watching, monkeypatch):
+    """No memory for the private channel asked for, and the old one's
+    connection gone first and not had back: the old session ended and the
+    refusal names it, as every other refusal does."""
+    home, api, _host, _prov = watching
+    mac, _ = _pair(api, "watch", name="MacBook", kind="desktop")
+    s = _open(api, mac, {"source": "p1", "stream": "1"})[2]
+    from dopeiptv.core import restream as rs
+
+    def refused(*_a, replacing=None, **_k):
+        if replacing is not None:
+            replacing.gone = True       # its channel let go and not opened again
+        raise rs.PrivateUnavailable()
+    monkeypatch.setattr(home.restream, "watch", refused)
+    status, _h, err = _open(api, mac, {"source": "p1", "stream": "9", "private": True,
+                                       "replaces": s["session"]})
+    assert status == 409 and err["error"]["code"] == "private_unavailable"
+    assert err["error"]["ended"] == s["session"]
+    assert Client(api, mac).call("GET", f"/api/v1/sessions/{s['session']}")[0] == 404
+
+
 def test_logos_of_a_source_left_out_of_a_lineup_or_of_late_are_kept(tmp_path):
     """A served source whose list was not read for this build keeps its
     logos; one of no channel a moment ago (younger than PRUNE_AGE_S) too."""
@@ -946,6 +968,29 @@ def test_logos_of_a_source_left_out_of_a_lineup_or_of_late_are_kept(tmp_path):
     while time.monotonic() < deadline and gone.exists():
         time.sleep(0.05)
     assert not gone.exists() and young.exists(), "only one of no channel for a day goes"
+
+
+def test_logos_of_a_source_never_in_the_lineup_go_after_a_week(tmp_path):
+    """A served source with no channel in the lineup (its list never read
+    again) keeps the logos of no channel a week - not for good."""
+    import os
+    folder = tmp_path / "logos"
+    folder.mkdir()
+    api = _Lineup(["http://logos.example/a.png"])
+    api.served = lambda: [{"id": "p1"}, {"id": "p2"}]       # p2 never in it
+    logos = sl.Logos(api, b"k" * 32, str(folder))
+    week = time.time() - sl.PRUNE_PARTIAL_S - 60
+    day = time.time() - sl.PRUNE_AGE_S - 60
+    old, recent = folder / ("b" * 20 + ".png"), folder / ("e" * 20 + ".png")
+    for f, t in ((old, week), (recent, day)):
+        f.write_bytes(PNG)
+        os.utime(f, (t, t))
+    assert logos.address(api.chans[0])
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and (old.exists() or logos._pruning):
+        time.sleep(0.05)
+    assert not old.exists(), "a week old: gone though the lineup is not whole"
+    assert recent.exists(), "a day old: kept while a source is left out"
 
 
 def test_one_logo_asked_for_at_once_is_fetched_once(tmp_path, monkeypatch):
@@ -1033,7 +1078,39 @@ def test_tuners_changed_counts_the_server_s_own_connections_as_status_does(watch
                                                if k == "tuners.changed"]) < 2:
         time.sleep(0.05)
     changed = [w for k, w in told if k == "tuners.changed"]
-    assert changed[0]["in_use"] == 2, "told at once with the connections as last asked"
-    assert changed[-1]["in_use"] == 1, "told again once asked anew: as status counts it"
+    assert changed and all(w["in_use"] == 1 for w in changed), \
+        "told once asked anew - never with the connections as last asked (2)"
     monkeypatch.setattr(sa, "OWN_FRESH_S", 60.0)
     assert Client(api, token).call("GET", "/api/v1/status")[2]["tuners"]["in_use"] == 1
+
+
+def test_the_server_s_own_connections_are_asked_once_at_a_time_and_a_failure_is_not_kept(
+        watching, monkeypatch):
+    import threading
+    home, api, host, _prov = watching
+    asked: list = []
+    gate = threading.Event()
+    fail = [False]
+
+    def app_use(pid):
+        asked.append(pid)
+        gate.wait(2.0)
+        if fail[0]:
+            raise TimeoutError("the window did not answer")
+        return (host.app, [])
+    monkeypatch.setattr(host, "app_use", app_use)
+    host.app = 1
+    monkeypatch.setattr(sa, "OWN_FRESH_S", 0.5)
+    got: list = []
+    threads = [threading.Thread(target=lambda: got.append(api._own())) for _ in range(4)]
+    for th in threads:
+        th.start()
+    time.sleep(0.3)
+    gate.set()
+    for th in threads:
+        th.join(5)
+    assert asked == ["p1"] and got == [{"p1": 1}] * 4, "one ask, its answer for all"
+    time.sleep(0.6)                     # stale now
+    fail[0] = True
+    assert api._own() == {"p1": 1}, "a failed count keeps the one before - never 0"
+    assert api._own() == {"p1": 1} and asked == ["p1"] * 3, "and is asked again next time"
