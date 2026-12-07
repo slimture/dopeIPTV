@@ -282,7 +282,7 @@ def redact_url(url: object) -> str:
 #: alone, the newest WEB_KEPT.
 WEB_KEPT = 256
 _web_hosts: OrderedDict[str, None] = OrderedDict()
-_web_lock = threading.Lock()
+_web_lock = threading.RLock()
 
 
 def _host_of(address: object) -> str:
@@ -295,9 +295,11 @@ def _host_of(address: object) -> str:
 def note_web(*addresses: object) -> None:
     """Addresses of a web page played (kind "web") or that yt-dlp resolved
     one to: from now on a log line names any address on their hosts by its
-    scheme and host alone (web_site)."""
+    scheme and host alone (web_site). mpv's ytdl:// word for a page is the
+    page's."""
     for address in addresses:
-        host = _host_of(address)
+        text = str(address or "").strip()
+        host = _host_of(text[7:] if text[:7].lower() == "ytdl://" else text)
         if not host:
             continue
         with _web_lock:

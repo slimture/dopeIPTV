@@ -581,6 +581,34 @@ def test_a_resolved_address_is_its_scheme_and_host_alone_in_the_log():
     assert privacy.url_for_log(TOKENED) == "<private>"
 
 
+def test_the_web_hosts_kept_are_the_newest_few():
+    """At most WEB_KEPT hosts are kept, the newest - one noted again is new
+    again; mpv's ytdl:// word for a page notes the page's host, never
+    "https"."""
+    hosts = [f"h{i}.example" for i in range(log_mod.WEB_KEPT + 1)]
+    for h in hosts[:-1]:
+        log_mod.note_web(f"https://{h}/x")
+    log_mod.note_web("https://h0.example/again")        # h1 is the oldest now
+    log_mod.note_web(f"https://{hosts[-1]}/x")
+    assert log_mod.web_site("https://h0.example/a?sig=1") == "https://h0.example"
+    assert log_mod.web_site("https://h1.example/a?sig=1") is None
+    assert log_mod.web_site(f"https://{hosts[-1]}/a") == f"https://{hosts[-1]}"
+    assert len(log_mod._web_hosts) == log_mod.WEB_KEPT
+    log_mod.forget_web()
+    log_mod.note_web("ytdl://" + PAGE)
+    assert list(log_mod._web_hosts) == ["www.youtube.com"]
+    assert privacy.url_for_log(PAGE + "&t=1") == "https://www.youtube.com"
+
+
+def test_the_web_hosts_lock_is_taken_again_by_its_own_thread():
+    """A log line said while the hosts are being noted - by the same thread
+    (a finalizer, a handler of its own) - never waits for itself."""
+    with log_mod._web_lock:
+        again = log_mod._web_lock.acquire(timeout=2)
+        if again:
+            log_mod._web_lock.release()
+    assert again
+
 def test_the_window_lines_name_a_web_play_by_its_host(monkeypatch, caplog):
     """main_window._play_open's lines - TV mode refusing what the player
     would not open, the external mpv in its place -, media/players'
