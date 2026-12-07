@@ -142,6 +142,24 @@ def _no_short_login_left():
 
 
 @pytest.fixture(autouse=True)
+def _requests_stand_in_as_it_was():
+    """A test that stood in for one of the app's requests calls on its
+    stand-in (core/_lazy_requests.requests: monkeypatch.setattr(rq, "get",
+    ..., raising=False)) left that call behind as the stand-in's own when
+    monkeypatch put "back" what __getattr__ had answered - and every later
+    test in the process got it, never requests' own again: a stand-in a
+    later test put on requests itself was never asked. The stand-in holds
+    nothing of its own: what an earlier test left there goes before the
+    next begins (before, not after: monkeypatch, set up by a fixture of an
+    earlier name, is undone after this one's end)."""
+    import sys
+    lazy = sys.modules.get("dopeiptv.core._lazy_requests")
+    if lazy is not None:
+        vars(lazy.requests).clear()
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _no_cast_source_left():
     """A cast's source (core/nerd.set_cast_source) is set as a cast starts:
     one a test started must not stand for the next test's Kodi or AirPlay."""
