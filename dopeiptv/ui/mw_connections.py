@@ -255,13 +255,16 @@ class _ConnectionsMixin:
             pool = getattr(p, "_dvr_pool", None) if p is not None else None
             for s in (pool.sessions if pool is not None else []):
                 # Kept by a recording or a cast - not one server mode alone
-                # reads for other devices: that one gives way (mw_server).
+                # reads for other devices: that one gives way (mw_server) -,
+                # never one whose connection gave up (the channel on screen
+                # set apart for a device's own holds none).
                 # Its source's (the player puts it on the session), "" -
                 # every source - when not known.
                 only = getattr(s, "held_only_by", None)
                 if relay is not None and relay.owns(getattr(s, "url", None)):
                     continue            # the home server's: counted below
-                if s is not dvr and s.streaming and not (callable(only) and only(SERVER_HOLD)):
+                if (s is not dvr and s.streaming and not (callable(only) and only(SERVER_HOLD))
+                        and getattr(s, "state", "") not in ("failed", "stopped")):
                     uses.append(Use("buffer", str(getattr(s, "source", "") or ""),
                                     str(getattr(s, "url", "") or "")))
         except Exception as e:      # the player half torn down

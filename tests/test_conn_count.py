@@ -112,6 +112,24 @@ def test_a_recording_that_comes_due_waits_for_nothing(no_requests):
     assert not no_requests
 
 
+def test_a_buffer_whose_connection_gave_up_holds_none(no_requests):
+    # N1: the pool's sessions counted as the server's recorder counts them -
+    # one whose connection gave up, or stopped, holds none: the channel on
+    # screen set apart for a device's session of its own is no second use.
+    w = _window(limit=1)
+
+    def held(state, n):
+        return SimpleNamespace(streaming=True, state=state, source="a",
+                               url=f"http://p.example.com/live/u/p/{n}.ts",
+                               held_only_by=lambda _who: False)
+    sessions = [held("streaming", 1), held("failed", 2), held("stopped", 3),
+                held("reconnecting", 4)]
+    w.player._dvr_pool = SimpleNamespace(sessions=sessions)
+    uses = w._conn_uses()
+    assert [u.url[-4:] for u in uses] == ["1.ts", "4.ts"], uses
+    assert not no_requests
+
+
 def test_diagnostics_says_the_apps_own_and_asks_nothing(no_requests):
     w = _window(limit=1)
     w._tuner_boxes = lambda: []

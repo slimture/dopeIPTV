@@ -38,7 +38,9 @@ opened again under it - the player would play on by itself. A device that
 asks for it then gets a session of its own under the channel's key; the
 player's dead one is set apart (``_apart``), untouched under the player and
 holding no connection, until the player and whatever reads it let go - its
-history then goes, the device's session being the channel's from then on.
+history then goes, the device's session being the channel's from then on;
+a device's session that goes first (no stream came) gives the channel back
+to the dead one.
 """
 from __future__ import annotations
 
@@ -419,13 +421,6 @@ class DvrPool:
     def total_bytes(self) -> int:
         return sum(s.store.total_bytes() for s in self.sessions)
 
-    def connections(self) -> int:
-        """Provider connections the buffers hold (or are opening) now - one
-        whose connection gave up holds none (the channel on screen set
-        apart beside a device's own)."""
-        return sum(1 for s in self.sessions
-                   if s.streaming and s.state not in ("failed", "stopped"))
-
     # -- the budget ----------------------------------------------------------
 
     def enforce(self) -> None:
@@ -437,8 +432,15 @@ class DvrPool:
         whatever reads it let go: the device's session of the channel is
         its history from then on."""
         for s in list(self._apart):
+            cur = self._sessions.get(s.key)
             if s.closed:
                 self._apart.discard(s)
+            elif cur is None or cur.closed:
+                # The device's session went (no stream came, L2): the
+                # channel's history is the one set apart again.
+                self._apart.discard(s)
+                self._sessions[s.key] = s
+                log.info("DVR pool: the channel on screen is the channel's again")
             elif s is not self.active and not s.recording and not s.held:
                 self._apart.discard(s)
                 s.close()

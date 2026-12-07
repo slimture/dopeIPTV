@@ -1029,6 +1029,33 @@ def test_x1_a_device_never_opens_again_the_channel_the_player_gave_up_on(tmp_pat
         _close(r, pool)
 
 
+def test_a_device_s_session_that_got_no_stream_leaves_the_channel_s_history_alone(tmp_path):
+    # L2: the dead channel on screen set apart for a device whose own
+    # session never got a byte - the device leaves: the player's history is
+    # the channel's again and kept when the player leaves; one connection.
+    r, pool, _told = _restream(tmp_path, None, limit=1)
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One")
+        s = a.channel.session
+        s.store.append(PKT * 50)
+        pool.adopt(s)
+        r.leave(a, at_once=True)
+        s.ingest.stop()
+        s.ingest.state = "failed"
+        r.housekeep()
+        b = r.watch("p1", "1", URL.format(1), "b", "One", kept=True)
+        d = b.channel.session
+        assert d is not s and s in pool._apart and _open() == 1
+        assert not r.first_data(b, timeout=0.3)         # a silent provider
+        r.leave(b, at_once=True)
+        key = "srv:" + rs.channel_key("p1", "1")
+        assert pool._sessions.get(key) is s and not pool._apart and _open() == 0
+        pool.release(s)                                 # the player zaps away
+        assert not s.closed and s.frozen and s.span() is not None, "its history kept"
+    finally:
+        _close(r, pool)
+
+
 def test_a_channel_its_provider_refused_lets_nothing_go_for_it(tmp_path):
     # Limit 1, a device on channel 2 asks for channel 1, whose provider sent
     # a page a moment ago: refused at once - its own channel never let go
@@ -1141,5 +1168,90 @@ def test_a_device_letting_go_at_once_never_drops_what_the_app_reads(tmp_path):
         d = r.watch("p1", "2", URL.format(2), "d", "Two", kept=True)
         assert d.channel is c.channel
         rec.stop()
+    finally:
+        _close(r, pool)
+
+
+def test_a_channel_that_fails_as_it_is_joined_is_checked_before_it_is_opened_anew(tmp_path):
+    # L3: whether a connection of its own is opened is decided once, under
+    # the lock where it is opened: a channel whose connection gives up on
+    # the ingest's thread just as the second lock is taken is asked of the
+    # box and the guards first - never dropped and opened unchecked.
+    r, pool, asked, hook = _checked_restream(tmp_path)
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True)
+        hook["vpn_down"] = True
+        n = len(FakeIngest.instances)
+        real = r._join
+
+        def join(*args, **kw):
+            a.channel.session.ingest.state = "failed"   # the ingest thread, now
+            return real(*args, **kw)
+        r._join = join
+        with pytest.raises(rs.Busy) as e:
+            r.watch("p1", "1", URL.format(1), "b", "One", kept=True)
+        assert e.value.reason == rs.VPN and asked == ["1", "1"]
+        assert len(FakeIngest.instances) == n, "no connection opened unchecked"
+        r._join = real
+        hook["vpn_down"] = False
+        b = r.watch("p1", "1", URL.format(1), "b", "One", kept=True)
+        assert not b.gone and asked == ["1", "1", "1"] and len(FakeIngest.instances) == n + 1
+    finally:
+        _close(r, pool)
+
+
+def test_the_app_s_session_is_joined_unasked_and_checked_once_it_ended(tmp_path):
+    # T1: the app's own session to join (its player, a recording) needs no
+    # box nor guard - nothing more is opened; one that gives up just as it
+    # is joined is no session to join: the box and the guards asked first.
+    r, pool, asked, hook = _checked_restream(tmp_path)
+    try:
+        app = pool.open(URL.format(1), "srv:" + rs.channel_key("p1", "1"), source="p1")
+        r._app_session = lambda s, i: app if i == "1" else None
+        hook["vpn_down"] = True
+        n = len(FakeIngest.instances)
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True)
+        assert a.channel.session is app and asked == [] and len(FakeIngest.instances) == n
+        r.leave(a, at_once=True)
+        real = r._join
+
+        def join(*args, **kw):
+            app.ingest.state = "failed"     # its connection gave up, now
+            return real(*args, **kw)
+        r._join = join
+        with pytest.raises(rs.Busy) as e:
+            r.watch("p1", "1", URL.format(1), "b", "One", kept=True)
+        assert e.value.reason == rs.VPN and asked == ["1"]
+        assert len(FakeIngest.instances) == n, "no connection opened unchecked"
+    finally:
+        _close(r, pool)
+
+
+def test_three_tries_that_could_not_be_counted_are_never_a_full_account(tmp_path):
+    # N2: a watch whose every try met a change between its two looks counted
+    # nothing - said as such, never as every connection of the account in
+    # use; a full account is still said as one.
+    FakeIngest.instances.clear()
+    pool = DvrPool(tmp_path / "disk", 60.0, 10 ** 9, ingest_factory=FakeIngest, min_free=0)
+    bump = [True]
+
+    def others(_s: str) -> int:
+        if bump[0]:
+            with r._lock:
+                r._epoch += 1           # the app took or let go a connection meanwhile
+        return 0
+    r = rs.Restreamer(lambda: pool, lambda _s: 1, lambda: 4, others=others)
+    try:
+        with pytest.raises(rs.Busy) as e:
+            r.watch("p1", "1", URL.format(1), "a", "One", kept=True)
+        assert e.value.reason == rs.TUNERS and not e.value.account
+        assert e.value.detail == "its connections could not be counted"
+        assert len(FakeIngest.instances) == 0
+        bump[0] = False
+        a = r.watch("p1", "1", URL.format(1), "a", "One", kept=True)
+        with pytest.raises(rs.Busy) as e:
+            r.watch("p1", "2", URL.format(2), "b", "Two", kept=True)
+        assert e.value.account and e.value.detail == "all tuners in use"
+        r.leave(a)
     finally:
         _close(r, pool)

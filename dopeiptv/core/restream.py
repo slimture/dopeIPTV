@@ -121,6 +121,14 @@ PRIVATE = "private"
 NO_PRIVATE_MEMORY = "no memory for a private stream"
 
 
+class _WouldOpen:
+    """``Restreamer._join``'s answer where a connection of its own would be
+    opened that the box and the guards were not asked about."""
+
+
+WOULD_OPEN = _WouldOpen()
+
+
 class PrivateUnavailable(Busy):
     """A private session's buffer would not be in memory (no memory out of a
     disk's reach on the server): no connection was opened."""
@@ -524,32 +532,32 @@ class Restreamer:
             with self._lock:
                 if self._epoch != epoch:
                     continue            # the app took a connection meanwhile: counted again
-                if not checked and self._check is not None and self._opens(key, app):
+                v = self._join(key, source, stream, url, client, name, others, app,
+                               private, kept, device, device_id, replacing,
+                               checked=checked or self._check is None)
+                if isinstance(v, _WouldOpen):
                     # What it was to join went between the locks (its device
                     # let go at once, its grace ran out, a change took its
                     # connection, it failed; the app's session ended): a new
                     # connection is asked of the box and the guards first.
                     continue
-                v = self._join(key, source, stream, url, client, name, others, app,
-                               private, kept, device, device_id, replacing)
                 if v is None:
                     whole = self._count() + 1 > max(0, self._total())
                     break
                 return v
         else:
-            whole = False
+            # Three tries, none counted: never said as a full account.
+            raise Busy(TUNERS, "its connections could not be counted")
         raise Busy(TUNERS, "all tuners in use", account=True, whole=whole)
-
-    def _opens(self, key: str, app: DvrSession | None) -> bool:
-        """(under the lock) Whether ``_join`` would open a connection of its
-        own for *key*: no channel of it to join, nor the app's session."""
-        ch = self._channels.get(key)
-        return (ch is None or _ended(ch)) and not _alive(app)
 
     def _join(self, key: str, source: str, stream: str, url: str, client: str,
               name: str, others: int, app: DvrSession | None, private: bool = False,
               kept: bool = False, device: str = "", device_id: str = "",
-              replacing: Viewer | None = None) -> Viewer | None:
+              replacing: Viewer | None = None, checked: bool = True
+              ) -> Viewer | _WouldOpen | None:
+        """(under the lock) A viewer of *key*. *checked*: the box and the
+        guards were asked - else a connection of its own is not opened here
+        (``WOULD_OPEN``: the caller asks them, then comes back)."""
         ch = self._channels.get(key)
         if ch is not None and _ended(ch):
             self._drop(ch, "its connection ended")
@@ -557,6 +565,8 @@ class Restreamer:
         if ch is None and _alive(app):
             ch = self._app_channel(key, source, stream, name, url, app, private)
         if ch is None:
+            if not checked:
+                return WOULD_OPEN
             pool = self._pool()
             said = pool.refusing("srv:" + key)
             if said is not None:

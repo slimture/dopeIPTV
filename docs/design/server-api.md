@@ -825,8 +825,9 @@ POST /api/v1/sessions {"source": "a1b2c3d4", "stream": "12345", "private": false
   grace, never while another device or the hosting window watches it.
 - Several sessions per device (picture in picture, multiview): at most the
   server's tuners - a slot taken before the channel is asked for, so two
-  requests at once never pass it - and a direct hold of each kind per
-  served source beside them; `SESSIONS_MAX` (256) for the whole server.
+  requests at once never pass it - with its direct holds (9.3) at most the
+  server's tuners and `HOLD_KINDS` (2) in all; `SESSIONS_MAX` (256) for the
+  whole server.
 
 ### 9.2 When the account is full
 
@@ -892,10 +893,15 @@ A paired desktop, for a source the server serves:
    so other devices are told who holds the connection - one hold for its
    own player and, with `"external": true`, one for an external player
    beside it, each the connection it is, per source: a hold for one source
-   never replaces the device's hold for another. The external hold is the desktop
+   never replaces the desktop's hold for another. The external hold is the desktop
    app's alone: a TV or a phone plays everything in its own player, so a
    second hold of theirs could only count one connection twice - and would
-   give a flood of holds a way round the per-device cap.
+   give a flood of holds a way round the per-device cap. **A device that is
+   not the desktop app holds one hold in all, whatever its source (a new one
+   replaces it); the desktop's are held only on a source it is served (a
+   kids device's: one its lineup has a channel of), never more on one source
+   than that source's limit - the next is refused, `409 too_many_sessions` -,
+   and a renewal of a hold whose source is no longer served ends it.**
 4. **When the server does not answer**, says so, and plays directly only
    after asking when the limit is full or unknown.
 5. **With Watch through the server off**, its live channels play here
@@ -1708,6 +1714,30 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    players of two sources at once then sees one hold replace the other at
    each tell - counted on the desktop, not there - until the server is
    updated (the API is not released yet).
+   *The ninth review's round, for the maintainer to confirm:* the eighth's
+   holds per source are the desktop app's alone: any other device holds one
+   hold in all, whatever its source - a new one replaces it -, so a TV can
+   no longer pin every served account by asking for each in turn; the
+   desktop's are held only on a source served to it (a kids device's: one
+   its lineup has a channel of) and never more on one source than that
+   source's limit - the next is `409 too_many_sessions`, which the desktop
+   takes as any refused hold: it plays on, the hold untold and counted as
+   its own -, and a device's cap is its tuners and `HOLD_KINDS` again, not
+   per source; a renewal of a hold whose source is no longer served ends
+   it (the honest limit: such a hold counts until that renewal, one minute
+   at most). One ask of a device's hold of a kind and source is on its way
+   at a time: those asked meanwhile wait for it - the same ask takes its
+   answer, another replaces it once it is in -, so a burst counts one new
+   hold beside the one it replaces, never one per ask. `watch` decides
+   under one lock whether it would open a connection of its own that the
+   box and the VPN rule were not asked about (`_join`'s `WOULD_OPEN`) and
+   asks them then - no look between two locks -, and three tries that each
+   met the app taking or letting go a connection counted nothing, so they
+   say so - `503 unavailable`, never a full account. A device's session that
+   gets no stream and goes gives the channel back to the window's dead one
+   set apart, its history kept when the window leaves it; the window counts
+   no buffer whose connection gave up or stopped, as the server's recorder
+   counts (the pool's own count, used nowhere, is gone).
 5. **Running the server from the app.** Its settings and devices with
    `admin`; handing it the household's sync code (13.1).
    *Built (part):* the server started with the computer, from the computer

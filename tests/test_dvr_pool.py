@@ -260,6 +260,38 @@ def test_the_channel_on_screen_that_gave_up_stays_and_a_device_gets_its_own(tmp_
         pool.close_all(wait=2.0)
 
 
+def test_the_channel_on_screen_is_the_channel_s_again_once_the_device_s_session_goes(tmp_path):
+    # L2: the device's session got no stream and went: the dead one on
+    # screen is back under its key at once - its history kept when the
+    # player leaves -, a reader that keeps it (a cast) holding it so too, and
+    # a device asking again sets it apart again: one connection always.
+    pool = _pool(tmp_path)
+    try:
+        s = pool.acquire("http://x/1.ts", "srv:p1:1", "server")
+        _feed(s, 3)
+        pool.adopt(s)
+        pool.let_go(s, "server")
+        s.ingest.stop()
+        s.ingest.state = "failed"
+        mine = pool.acquire("http://x/1.ts", "srv:p1:1", "server")
+        assert s in pool._apart and pool._sessions["srv:p1:1"] is mine
+        pool.let_go(mine, "server")         # no first bytes: the device leaves
+        assert mine.closed and not pool._apart and pool._sessions["srv:p1:1"] is s
+        assert pool.sessions == [s] and _open_connections() == 0
+        again = pool.acquire("http://x/1.ts", "srv:p1:1", "server")
+        assert again is not s and s in pool._apart and _open_connections() == 1
+        s.hold("cast")
+        pool.let_go(again, "server")
+        assert pool._sessions["srv:p1:1"] is s and not pool._apart
+        pool.release(s)                     # the player zaps away
+        assert not s.closed, "the cast holds it"
+        pool.let_go(s, "cast")
+        assert not s.closed and s.frozen and s.span() is not None, "its history kept"
+        assert pool.open("http://x/1.ts", "srv:p1:1") is s
+    finally:
+        pool.close_all(wait=2.0)
+
+
 def test_the_channel_set_apart_waits_for_its_readers_and_goes_with_the_pool(tmp_path):
     pool = _pool(tmp_path)
     try:
@@ -321,25 +353,6 @@ def test_the_channel_on_screen_stays_the_channel_s_when_nothing_takes_its_place(
         pool.release(s)                     # the player zaps away
         assert not s.closed and s.frozen and s.span() is not None, "its history kept"
         assert pool.open("http://x/1.ts", "srv:p1:1") is s
-    finally:
-        pool.close_all(wait=2.0)
-
-
-def test_a_session_set_apart_holds_no_connection_in_the_count(tmp_path):
-    # The channel on screen gave up, a device has a session of its own: one
-    # connection to the provider, counted once.
-    pool = _pool(tmp_path)
-    try:
-        s = pool.acquire("http://x/1.ts", "srv:p1:1", "server")
-        pool.adopt(s)
-        pool.let_go(s, "server")
-        s.ingest.stop()
-        s.ingest.state = "failed"
-        mine = pool.acquire("http://x/1.ts", "srv:p1:1", "server")
-        assert set(pool.sessions) == {s, mine} and _open_connections() == 1
-        assert pool.connections() == 1
-        mine.ingest.state = "reconnecting"
-        assert pool.connections() == 1, "a reconnect still holds its place"
     finally:
         pool.close_all(wait=2.0)
 

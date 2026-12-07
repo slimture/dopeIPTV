@@ -134,8 +134,9 @@ def test_a_direct_hold_renewed_and_ended(watching):  # noqa: F811
 
 
 def test_renew_says_whether_another_device_watches_and_the_own_sessions_are_listed(
-        watching):  # noqa: F811
+        watching, monkeypatch):  # noqa: F811
     home, api, _host, _prov = watching
+    monkeypatch.setattr(home, "limit", lambda _pid: 2)  # the desktop's two holds on one source
     desk, tv = _paired(api, name="Desk"), _paired(api, name="TV")
     mine = sw.open_session(desk, "p1", "1")
     assert sw.renew(desk, mine.session).shared is False
