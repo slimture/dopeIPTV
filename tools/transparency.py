@@ -192,6 +192,47 @@ CODE: dict[str, list[dict]] = {
                   {"repo": "app", "path": "dopeiptv/services/home_server.py",
                    "from": r"^        def _vod\(self", "to": r"^            serve\(self, server, path, method, export\)"},
                   {"repo": "app", "path": "dopeiptv/services/vod_serve.py", "names": ["paged"]}]},
+        # The desktop paired with a server at home (after 1.7.3): an address
+        # at home alone, the key the code was proved over pinned, every
+        # request to that key alone, and its token a login kept nowhere else.
+        {"id": "link", "repo": "app", "path": "dopeiptv/core/server_link.py",
+         "names": ["K_PAIRED", "K_TOKEN", "K_RECORD", "K_SOURCES", "K_ONE_CONN", "KEYS",
+                   "parse_address", "_connect", "_context", "_tls", "pair"],
+         "with": [{"repo": "app", "path": "dopeiptv/core/backup.py", "names": ["LOGIN_SETTINGS"]}]},
+        # Find on my network: one UDP question, answered to home addresses
+        # alone, paced, never larger than the question; none with
+        # --no-discovery or on loopback alone.
+        {"id": "find", "repo": "app", "path": "dopeiptv/core/server_find.py",
+         "names": ["PORT", "DATAGRAM_MAX", "_question", "QUESTION", "RATE", "TOTAL_RATE",
+                   "is_question", "answer", "read_answer", "Responder.start", "Responder.one"],
+         "with": [{"repo": "app", "path": "dopeiptv/services/server_api.py",
+                   "names": ["start_api", "start_finder"]}]},
+        # The relay on loopback that plays the server's recordings: a key of
+        # its own in every path, the device's token never in the address.
+        {"id": "relay", "repo": "app", "path": "dopeiptv/core/server_relay.py",
+         "names": ["IDLE_S", "_Handler._one", "_Server.verify_request", "Relay.__init__"]},
+        # What a device without admin is shown of the household's recording,
+        # and a recording's id that says nothing of its path.
+        {"id": "seen", "repo": "app", "path": "dopeiptv/services/server_rec.py",
+         "names": ["JOBS_MAX", "RULES_MAX", "RecIds", "Seen"]},
+        # The event stream: who is told what, and how many streams.
+        {"id": "events", "repo": "app", "path": "dopeiptv/services/server_events.py",
+         "names": ["EVENTS", "ADMIN_ONLY", "_CONNECTION", "RING", "STREAMS_MAX", "PER_DEVICE",
+                   "QUEUE_MAX", "view"],
+         "with": [{"repo": "app", "path": "dopeiptv/services/server_api.py",
+                   "names": ["_Handler._events"]}]},
+        # /metrics: off by default, its own token, counts and ids alone.
+        {"id": "metrics", "repo": "app", "path": "dopeiptv/services/server_metrics.py",
+         "names": ["label", "rate_of", "text", "serve"],
+         "with": [{"repo": "app", "path": "dopeiptv/services/server_api.py",
+                   "names": ["_Handler._metrics"]}]},
+        # The Xtream-compatible output: a login per player kept as a hash,
+        # looked up as one, and its gate.
+        {"id": "xtream", "repo": "app", "path": "dopeiptv/core/server_devices.py",
+         "names": ["LOGIN_ALPHABET", "XTREAM_USER_LEN", "XTREAM_PASS_LEN", "new_login",
+                   "login_form", "login_hash", "DeviceStore.by_login"],
+         "with": [{"repo": "app", "path": "dopeiptv/services/server_xtream.py",
+                   "names": ["_login", "_serve"]}]},
     ],
     "together": [
         {"id": "key", "repo": "app", "path": "dopeiptv/core/together.py",
@@ -337,7 +378,36 @@ TESTS: dict[str, list[tuple[str, str]]] = {
         "test_a_portals_title_is_none_before_anything_is_asked_of_it",
         "test_no_backup_carries_the_files_keys")]
     + [("tests/test_strm_review.py", n) for n in (
-        "test_a_manifest_adds_no_title_to_what_the_server_opens",)],
+        "test_a_manifest_adds_no_title_to_what_the_server_opens",)]
+    # The desktop as the server's remote, its search, the event stream,
+    # /metrics and the Xtream output (after 1.7.3).
+    + [("tests/test_server_link.py", n) for n in (
+        "test_pairing_pins_the_server_s_key_and_its_token_opens_the_api",
+        "test_a_server_that_shows_another_key_is_never_asked",
+        "test_an_answer_that_does_not_prove_the_code_is_never_kept",
+        "test_an_address_that_is_not_one_at_home",
+        "test_nothing_secret_leaves_by_the_settings_a_backup_or_sync",
+        "test_the_relay_hands_on_no_header_of_the_client_s")]
+    + [("tests/test_server_api_rec.py", n) for n in (
+        "test_the_finder_answers_the_question_alone_and_home_addresses_alone",
+        "test_an_unpadded_question_gets_no_larger_answer_and_the_port_is_its_own",
+        "test_no_discovery_keeps_the_search_s_port_closed",
+        "test_finished_recordings_are_listed_by_ids_that_say_nothing_of_their_path",
+        "test_a_device_sees_only_what_is_on_its_own_lineup_and_admin_sees_all")]
+    + [("tests/test_server_events.py", n) for n in (
+        "test_only_admin_hears_what_others_watch_and_a_private_one_is_named_to_nobody",
+        "test_the_stream_needs_record_and_says_what_each_may_see",
+        "test_revoking_or_a_new_token_ends_the_stream_at_once")]
+    + [("tests/test_server_metrics.py", n) for n in (
+        "test_metrics_are_off_until_turned_on",
+        "test_a_metrics_token_alone_opens_them_on_both_ports",
+        "test_they_name_no_title_channel_device_or_address")]
+    + [("tests/test_server_xtream.py", n) for n in (
+        "test_the_output_is_off_until_turned_on",
+        "test_a_login_is_about_139_bits_kept_as_its_hash_alone",
+        "test_player_api_says_the_account_and_wrong_logins_answer_alike",
+        "test_the_lineup_is_server_mode_s_and_names_no_provider",
+        "test_a_kids_login_gets_the_kids_rules")],
     "together": [("tests/test_together.py", n) for n in (
         "test_an_unsigned_message_never_speaks_for_anyone",
         "test_an_old_frame_handed_again_after_a_rejoin_is_ignored",
