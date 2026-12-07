@@ -1839,9 +1839,12 @@ class MittPage(QWidget):
     ``folder_layout_changed`` (Grid / List: tiles and posters, or rows),
     ``folder_size_changed`` (the posters' size) and ``folder_sort_changed``
     (the order picked for the folder shown: the lists' own, mw_sort);
+    ``picked(section, item)`` (a title picked or rested on - a click, the
+    arrows - which the column under the video follows; ``current_pick``);
     ``back``."""
 
     activated = pyqtSignal(str, object)
+    picked = pyqtSignal(str, object)
     menu_requested = pyqtSignal(str, object, QPoint)
     #: History's rows picked and Delete pressed (TimelineView.remove_rows).
     history_remove = pyqtSignal(list)
@@ -2049,6 +2052,16 @@ class MittPage(QWidget):
             view.drag_started.connect(self._drag_started)
             view.reordered.connect(self.folder_reorder)
         self.folder_posters.hide()
+        # The title picked or rested on, wherever it is: the column under the
+        # video follows it (mw_mitt) - nothing plays for it.
+        self._pick: tuple | None = None
+        picks: list[tuple[str, mc._PaintedView]] = [
+            (name, self.rows[name].strip) for name in ("continue", "favorites", "new")]
+        picks += [("live", self.tiles), ("queue", self.queue), ("history", self.timeline),
+                  ("folder", self.folder_items), ("folder", self.folder_posters)]
+        for name, view in picks:
+            view.current_item_changed.connect(
+                lambda it, n=name, v=view: self._picked(n, v, it))
         self._chain()
         self.restyle()
         self.retranslate()
@@ -2351,6 +2364,24 @@ class MittPage(QWidget):
     def _activate(self, name: str, item) -> None:
         if not isinstance(item, Heading):
             self.activated.emit(name, item)
+
+    def _picked(self, name: str, view: mc._PaintedView, item) -> None:
+        if item is None or isinstance(item, Heading) or mc.is_heading(item):
+            return
+        self._pick = (name, view, item)
+        self.picked.emit(name, item)
+
+    def current_pick(self) -> tuple[str, Any] | None:
+        """(section, item) picked last - a click, the arrows - while its
+        list still has it as its current one and shows; None else (the
+        list laid out anew since, or hidden)."""
+        got = self._pick
+        if got is None:
+            return None
+        name, view, item = got
+        if sip.isdeleted(view) or not view.isVisible() or view.current_item() is not item:
+            return None
+        return name, item
 
     def set_click_plays(self, fn: Callable[[], bool]) -> None:
         """One click plays only when *fn* says so (Settings > Playback's

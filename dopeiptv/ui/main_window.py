@@ -934,7 +934,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return
         state = self._overlay_state()
         if state == "play":
-            if not self._detail_play():
+            # What the column shows from a series' page or from Home plays
+            # as that page plays it; else the list's row.
+            if not (self._detail_play() or self._mitt_detail_play()):
                 self.play("mpv")
         elif state == "stop":
             if self.player:
