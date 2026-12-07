@@ -281,6 +281,8 @@ def end(paired: sl.Paired, sid: str) -> bool:
 
 
 def counts(paired: sl.Paired, clock: Any = time.monotonic) -> Counts:
-    """The server's counts now."""
+    """The server's counts now - stamped as they are asked for, never as
+    they come: they know nothing that happened while they were on their way."""
+    at = clock()
     return read_counts(sl.request(paired, "GET", "/api/v1/status", timeout=QUICK_TIMEOUT,
-                                  connect_timeout=sl.CONNECT_TIMEOUT), clock())
+                                  connect_timeout=sl.CONNECT_TIMEOUT), at)

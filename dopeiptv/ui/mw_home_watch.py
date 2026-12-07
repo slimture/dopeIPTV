@@ -29,7 +29,9 @@ once the server answers with room and nothing else was picked meanwhile
 (``_hsw_held_look``), else said on the video. A server that does not answer is remembered about a minute: what
 plays then plays at once where the account has room (counts older than a
 minute said so), else the person is asked - their Play here kept until the
-server answers again.
+server answers again; the reconnect of a channel played here, its own told
+hold's, plays again at once. One that answers with an error is one that
+does not answer: what is at hand decides.
 
 The player takes the session through its live hook (``_live_hook_any``,
 one play's): the rewind buffer reads the relay's address for it, else mpv
@@ -52,7 +54,11 @@ server's counts, may ask and tells its direct plays: intended. A film in
 place of a channel read through the server counts that channel out only
 once it is ended there and the counts asked again say so - a channel
 another device watches too frees nothing, and is taken back before the
-question. A channel the server let go of is asked for again once, quietly
+question. No arithmetic is done on the counts held: what this computer
+ends itself marks them not known for that source until counts asked after
+it come, and every ask is stamped as it is made. The server's channels
+nobody watches count as in use for this computer's own untold connections
+(a recording, a cell, a cast): they give way only to what is told. A channel the server let go of is asked for again once, quietly
 (not while a play is being asked for); a full account then stops it as Stop
 does and says why. A player whose core cannot start hands the channel to
 the external player as any other play, told as a direct hold.
@@ -97,6 +103,11 @@ COUNTS_NOW_S = 0.4
 #: How long an ask waits, off the window's thread, for this computer's own
 #: ends on their way to the server: counts asked after them never count them.
 ENDS_WAIT_S = 2.0
+#: Counts that name channels nobody watches there (``idle``, let go after
+#: the restream's GRACE) are asked again this soon before a question: those
+#: give way only to what is told to the server, never to a connection of
+#: this computer's own, so they count as in use until they are gone.
+IDLE_AGAIN_S = 10.0
 
 
 def _sw() -> Any:
@@ -217,6 +228,7 @@ class _HomeWatchMixin:
     _hsw_tick_wait: list | None = None  # gate asks waiting for the tick in flight
     _hsw_ending: list | None = None     # this computer's ends on their way (Events)
     _hsw_counts_held_rec = False        # a due recording held for the counts asked
+    _hsw_stale: dict | None = None      # source -> when this computer last ended its own there
 
     # -- the generation ----------------------------------------------------------------------
     def _hsw_stamp(self) -> tuple:
@@ -481,7 +493,9 @@ class _HomeWatchMixin:
         cur = self._hsw_cur
         replaces = cur.sid if cur is not None and not self._hsw_read_by_recording(cur) else ""
         d = self._hsw_direct
-        own_direct = d.sid if d is not None else ""
+        # An external player's hold is never what a channel here replaces:
+        # that player plays on beside it, told to its own end.
+        own_direct = d.sid if d is not None and d.until is None else ""
         # Its own direct hold for this very channel (played here after the
         # server answered 404 for it): kept until the server opens it - a
         # 404 again plays it here, still told (``_hsw_refused``) - and what
@@ -498,7 +512,7 @@ class _HomeWatchMixin:
             # Stop's path ended its hold (``_hsw_moot``): this ask waits for
             # that end (``_hsw_after_ends``) and ends nothing more.
             d = self._hsw_direct
-            own_direct = d.sid if d is not None else ""
+            own_direct = d.sid if d is not None and d.until is None else ""
         # Nothing plays here: its own hold may give its room to the channel.
         idle = reconnect or not getattr(getattr(self, "player", None), "current_url", None)
         ended = {"hold": False}
@@ -544,14 +558,14 @@ class _HomeWatchMixin:
             if own_direct and self._hsw_direct is not None and self._hsw_direct.sid == own_direct:
                 self._hsw_direct = None
             if ended["hold"] and d is not None:
-                self._hsw_gone(d.source, d.since)   # its own hold, counted there, is gone
+                self._hsw_mark_stale(d.source)  # its own hold ended there
             self._hsw_ready = (stamp, plan.ident, opened)
             go()
 
         def failed(err: Any) -> None:
             kept: _Direct | None = None
             if ended["hold"] and d is not None:
-                self._hsw_gone(d.source, d.since)
+                self._hsw_mark_stale(d.source)
             if ended["hold"] and d is not None and self._hsw_direct is d:
                 self._hsw_direct = None         # ended there: no longer told
                 if self._hsw_plays_key(d.key):
@@ -631,7 +645,16 @@ class _HomeWatchMixin:
         """The server does not answer: played here at once where the account
         has room - or the person said Play here since it last answered -,
         else asked; a reconnect holds and is tried again, the auto-preview
-        only says it."""
+        only says it. The reconnect of this computer's own told play - a
+        channel played here (a 404, Play here) whose hold is kept - is its
+        own connection again: played here again at once, still told."""
+        d = self._hsw_direct
+        if reconnect and d is not None and d.until is None and d.key == str(plan.key):
+            log.info("home server: does not answer - its own play here reconnects, still told")
+            plan.live = False
+            self._hsw_bypass = (plan.ident, True)
+            go()
+            return True
         room = self._hsw_room(plan)
         if room is True or self._hsw_said_here:
             self._hsw_play_here(plan, go)
@@ -687,7 +710,7 @@ class _HomeWatchMixin:
     def _hsw_cur_gone(self, cur: _Live, text: str) -> None:
         """The server ended the channel the player reads: forgotten here,
         stopped as Stop does, and said."""
-        self._hsw_gone(cur.source, cur.opened)
+        self._hsw_mark_stale(cur.source)
         self._hsw_forget(cur)
         if self._hsw_cur is cur:
             self._hsw_cur = None
@@ -732,7 +755,7 @@ class _HomeWatchMixin:
                 str(getattr(self, "_playing_key", None)) != str(plan.key):
             self._hsw_held = None               # something else came meanwhile
             return
-        sw, sl = _sw(), _sl()
+        sl = _sl()
 
         def later() -> None:
             if self._hsw_held is not held:
@@ -748,7 +771,7 @@ class _HomeWatchMixin:
             if self._hsw_held is not held:
                 return
             self._hsw_answered()
-            self._hsw_counts = c
+            self._hsw_counts_in(c)
             if not self._hsw_same(stamp) or \
                     str(getattr(self, "_playing_key", None)) != str(plan.key):
                 self._hsw_held = None           # another play came meanwhile: not replaced
@@ -766,7 +789,7 @@ class _HomeWatchMixin:
             if getattr(err, "code", "") == sl.UNREACHABLE:
                 self._hsw_reach_now().note(False)
             later()
-        self._hsw_job(self._hsw_after_ends(lambda: sw.counts(paired)), done, failed)
+        self._hsw_job(self._hsw_after_ends(self._hsw_counts_call(paired)), done, failed)
 
     def _hsw_private(self, plan: _Plan, go: Callable[[], None], reconnect: bool) -> None:
         """No memory on the server for a private channel: played here
@@ -911,7 +934,7 @@ class _HomeWatchMixin:
         log.info("home server: a device's channel stopped there to watch here")
 
         def done(_r: Any) -> None:
-            self._hsw_gone(holder.source or plan.source, None)  # their channel is gone there
+            self._hsw_mark_stale(holder.source or plan.source)  # their channel ended there
             if self._hsw_same(stamp):
                 go()
         self._hsw_job(lambda: _end_all(paired, sids), done, lambda _e: done(None))
@@ -931,12 +954,12 @@ class _HomeWatchMixin:
         self._hsw_wait_hide()
         cur = self._hsw_cur
         cur = cur if cur is not None and not self._hsw_read_by_recording(cur) else None
-        if self._hsw_counts is not None and self._hsw_counts.fresh():
+        if self._hsw_counts_known(plan.source):
             self._hsw_direct_decide(plan, go, reconnect, cur)
             return True
         if self._hsw_reach_now().down():
             return self._hsw_unanswered(plan, go, reconnect)
-        paired, sw = self._hs_paired(), _sw()
+        paired = self._hs_paired()
         self._hsw_gen += 1
         stamp = self._hsw_stamp()
 
@@ -944,7 +967,7 @@ class _HomeWatchMixin:
             if not self._hsw_same(stamp):
                 return
             self._hsw_answered()
-            self._hsw_counts = got
+            self._hsw_counts_in(got)
             self._hsw_direct_decide(plan, go, reconnect, cur if cur is self._hsw_cur else None)
 
         def failed(err: Any) -> None:
@@ -953,7 +976,7 @@ class _HomeWatchMixin:
             if getattr(err, "code", "") == _sl().UNREACHABLE:
                 self._hsw_reach_now().note(False)
             self._hsw_unanswered(plan, go, reconnect)
-        self._hsw_gate_job(lambda: sw.counts(paired), done, failed)
+        self._hsw_gate_job(self._hsw_counts_call(paired), done, failed)
         return True
 
     def _hsw_direct_decide(self, plan: _Plan, go: Callable[[], None], reconnect: bool,
@@ -1011,13 +1034,14 @@ class _HomeWatchMixin:
             here, cap = None, None
         self._hsw_gen += 1
         stamp = self._hsw_stamp()
+        counts = self._hsw_counts_call(paired)
 
         def work() -> dict:
             out: dict = {}
             sw.end(paired, leaving.sid)
             c = None
             try:
-                c = out["counts"] = sw.counts(paired)
+                c = out["counts"] = counts()
             except sl.LinkError as e:
                 out["down"] = e.code == sl.UNREACHABLE
             room = None
@@ -1041,9 +1065,11 @@ class _HomeWatchMixin:
         def done(out: dict) -> None:
             if "counts" in out:
                 self._hsw_answered()
-                self._hsw_counts = out["counts"]
-            elif out.get("down"):
-                self._hsw_reach_now().note(False)
+                self._hsw_counts_in(out["counts"])
+            else:
+                self._hsw_mark_stale(leaving.source)    # ended there, no counts after it
+                if out.get("down"):
+                    self._hsw_reach_now().note(False)
             if not self._hsw_same(stamp):
                 again = out.get("again")
                 self._hsw_end_soon([str(out.get("sid") or ""),
@@ -1073,6 +1099,7 @@ class _HomeWatchMixin:
                 self._hsw_hold_then(plan, go, leaving)
 
         def failed(err: Any) -> None:
+            self._hsw_mark_stale(leaving.source)
             if self._hsw_same(stamp):
                 log.info("home server: a film in place of its channel not looked at (%s)",
                          type(err).__name__)
@@ -1103,7 +1130,7 @@ class _HomeWatchMixin:
                 self._hsw_forget(leaving)
                 if self._hsw_cur is leaving:
                     self._hsw_cur = None
-                self._hsw_gone(leaving.source, leaving.opened)  # ended there before the hold
+                self._hsw_mark_stale(leaving.source)    # ended there before the hold
             self._hsw_drop_same(plan)
 
         def done(sid: Any) -> None:
@@ -1195,7 +1222,9 @@ class _HomeWatchMixin:
         def done(sid: Any) -> None:
             held.telling = False
             if self._hsw_direct is held:
-                held.sid = str(sid)
+                # Counted there from its answer on: counts asked before it
+                # came may not count it.
+                held.sid, held.since = str(sid), time.monotonic()
                 self._hsw_timer_on()
             else:
                 self._hsw_end_soon([str(sid)])  # Stop or another play came first
@@ -1230,6 +1259,7 @@ class _HomeWatchMixin:
         if plan is None:
             return True
         plan.live = False
+        self._hsw_counts_now(plan.source)   # asked again when not fresh, a moment at most
         # Beside the player here, which goes on (its own told play counted
         # as its connection): never one more opened unasked.
         if self._hsw_room(plan, keep_player=True) is not True and not self._hsw_ask_direct(plan):
@@ -1423,9 +1453,10 @@ class _HomeWatchMixin:
             self._hsw_kept = kept
             return
         self._hsw_forget(live)
-        # Ended there - by this computer now, or by its replacement - so
-        # the counts held no longer count it.
-        self._hsw_gone(live.source, live.opened)
+        # Ended there - by this computer now, or by its replacement: the
+        # counts held are asked again before they decide anything (another
+        # device may watch the same channel - nothing is taken out of them).
+        self._hsw_mark_stale(live.source)
         if not replaced:
             self._hsw_end_soon([live.sid])
 
@@ -1473,10 +1504,14 @@ class _HomeWatchMixin:
     def _hsw_home_uses(self, free_player: bool = False) -> list:
         """The connections the paired server holds to its sources' accounts:
         this computer's channels through it and, from its fresh counts, the
-        other devices' - its idle channels, which give way, and this
-        computer's own direct hold (counted as the player) left out; with
-        *free_player* (the player counted as gone) that hold counted here,
-        as the server still counts it."""
+        other devices' - its idle channels too (they give way only to what
+        is told to the server, never to the connection of this computer's
+        own a question here is about: a recording, a multiview cell, a cast,
+        a download), and this computer's own direct hold (counted as the
+        player) left out; with *free_player* (the player counted as gone)
+        that hold counted here, as the server still counts it. Counts held
+        since this computer ended one of its own count it still - more,
+        never fewer, until they are asked again."""
         out: list = []
         lives = [x for x in [self._hsw_cur, *(self._hsw_kept or [])] if x is not None]
         c = self._hsw_counts
@@ -1488,7 +1523,7 @@ class _HomeWatchMixin:
             # external player's is counted here.
             mine = 1 if (not free_player and d is not None and d.sid and d.until is None
                          and d.source == count.source and d.since <= c.at) else 0
-            n = max(0, count.in_use - count.idle - own - mine)
+            n = max(0, count.in_use - own - mine)
             out.extend([Use("home", count.source)] * min(n, 64))
         out.extend(Use("home", x.source) for x in lives)
         return out
@@ -1539,10 +1574,12 @@ class _HomeWatchMixin:
         # that ask's (never asked for again beside it).
         live = cur if not self._hsw_asking else None
 
+        counts = self._hsw_counts_call(paired)
+
         def work() -> dict:
             out: dict = {}
             try:
-                out["counts"] = sw.counts(paired)
+                out["counts"] = counts()
             except sl.LinkError as e:
                 out["down"] = e.code == sl.UNREACHABLE
                 return out
@@ -1575,7 +1612,7 @@ class _HomeWatchMixin:
                 return
             if "counts" in out:
                 self._hsw_reach_now().note(True)
-                self._hsw_counts = out["counts"]
+                self._hsw_counts_in(out["counts"])
             elif out.get("down"):
                 self._hsw_reach_now().note(False)
             new = out.get("direct")
@@ -1749,12 +1786,16 @@ class _HomeWatchMixin:
     def _hsw_counts_now(self, source: str | None = None, wait: bool = True) -> None:
         """(before a question about one more connection of this computer's
         own: a multiview cell, a cast, a recording over its own connection,
-        a download) The server's counts asked again when *source* is one it
-        serves and those held are older than COUNTS_AGAIN_S - on a thread
-        of its own, one at a time, waited for COUNTS_NOW_S at most (*wait*
-        False, the recorder's tick: not at all - what is at hand is used); an
-        answer later than that is kept as it comes (``_hsw_counts_came``),
-        for the next question. Telling the server of those connections is
+        a download, an external player) The server's counts asked again when
+        *source* is one it serves and those held are older than
+        COUNTS_AGAIN_S, asked before this computer last ended one of its own
+        there (``_hsw_mark_stale``), or name channels nobody watches there
+        and are IDLE_AGAIN_S old - on a thread of its own, one at a time,
+        waited for COUNTS_NOW_S at most (*wait* False, the recorder's tick:
+        not at all - what is at hand is used); an answer later than that is
+        kept as it comes (``_hsw_counts_came``), for the next question. One
+        that failed - no answer, or a bad one: the same rule - is not asked
+        again for COUNTS_AGAIN_S. Telling the server of those connections is
         not done (only the player's plays are). Never raises."""
         try:
             paired = self._hs_paired()
@@ -1765,7 +1806,8 @@ class _HomeWatchMixin:
                 return
             now = time.monotonic()
             c = self._hsw_counts
-            if c is not None and 0.0 <= now - c.at <= COUNTS_AGAIN_S:
+            if c is not None and 0.0 <= now - c.at <= COUNTS_AGAIN_S \
+                    and self._hsw_counts_known(src) and not self._hsw_idle_due(c, src, now):
                 return
             asked = self._hsw_counts_asked
             if asked is None:
@@ -1773,7 +1815,11 @@ class _HomeWatchMixin:
                     return              # one that did not answer in time: not asked again yet
                 self._hsw_counts_tried = now
                 asked = self._hsw_counts_asked = threading.Event()
-                self._hsw_counts_ask(paired, asked)
+                try:
+                    self._hsw_counts_ask(paired, asked)
+                except Exception:
+                    self._hsw_counts_asked = None   # never left on its way for good
+                    raise
         except Exception as e:  # noqa: BLE001 - asked without them
             log.debug("home server: its counts not asked: %s", e)
             return
@@ -1818,9 +1864,9 @@ class _HomeWatchMixin:
     def _hsw_counts_ask(self, paired: Any, asked: threading.Event) -> None:
         """The counts asked on a thread of its own; the answer handed to the
         window's thread (``_hsw_counts_came``) whenever it comes."""
-        sw, sl = _sw(), _sl()
+        sl = _sl()
         from ..core.workers import on_gui_thread
-        counts = self._hsw_after_ends(lambda: sw.counts(paired))
+        counts = self._hsw_after_ends(self._hsw_counts_call(paired))
 
         def ask() -> None:
             got: dict = {}
@@ -1848,9 +1894,7 @@ class _HomeWatchMixin:
         if c is not None:
             self._hsw_counts_tried = -1e9
             self._hsw_answered()
-            held = self._hsw_counts
-            if held is None or getattr(held, "at", 0.0) <= c.at:
-                self._hsw_counts = c
+            self._hsw_counts_in(c)
         elif got.get("down"):
             self._hsw_reach_now().note(False)
         if self._hsw_counts_held_rec:
@@ -1902,22 +1946,59 @@ class _HomeWatchMixin:
     def _hsw_end_direct(self, d: _Direct) -> None:
         """This computer's direct hold *d* ended there (once told)."""
         if d.sid:
-            self._hsw_gone(d.source, d.since)
+            self._hsw_mark_stale(d.source)
             self._hsw_end_soon([d.sid])
 
-    def _hsw_gone(self, source: str, since: float | None) -> None:
-        """One connection of *source* that the counts held counted ended
-        there - this computer's session or hold, opened or told at *since*
-        (one after the counts were asked is not in them), or another
-        device's channel stopped for this one (*since* None): taken out of
-        them, so the next play is not asked about a connection that is no
-        longer there."""
+    # -- the counts held: never arithmetic on them ----------------------------------------
+    def _hsw_mark_stale(self, source: str) -> None:
+        """This computer ended a session or a hold of its own on *source*
+        (or a device's channel stopped for it): the counts held are not
+        taken as they are for *source* until counts asked after this come -
+        the next gate ask or recorder look asks them, waiting for that end
+        on its way (``_hsw_after_ends``). Nothing is taken out of them here:
+        another device may watch the same channel, and the server keeps its
+        one connection to it. Meanwhile they count the ended one still -
+        more, never fewer."""
+        if source:
+            self._hsw_stale = {**(self._hsw_stale or {}), str(source): time.monotonic()}
+
+    def _hsw_counts_known(self, source: str) -> bool:
+        """The counts held may decide for *source*: fresh (COUNTS_FRESH_S)
+        and asked after this computer last ended one of its own there."""
         c = self._hsw_counts
-        if c is None or (since is not None and since > c.at):
+        if c is None or not c.fresh():
+            return False
+        mark = (self._hsw_stale or {}).get(str(source))
+        return mark is None or c.at >= mark
+
+    def _hsw_counts_in(self, c: Any) -> None:
+        """Counts the server gave kept - unless newer ones are held - and
+        the marks of the ends they were asked after forgotten."""
+        held = self._hsw_counts
+        if held is not None and getattr(held, "at", 0.0) > c.at:
             return
-        self._hsw_counts = dataclasses.replace(c, sources=tuple(
-            dataclasses.replace(x, in_use=max(0, x.in_use - 1)) if x.source == source else x
-            for x in c.sources))
+        self._hsw_counts = c
+        if self._hsw_stale:
+            self._hsw_stale = {k: v for k, v in self._hsw_stale.items() if v > c.at} or None
+
+    def _hsw_counts_call(self, paired: Any) -> Callable[[], Any]:
+        """The server's counts, to be asked off the window's thread, stamped
+        no later than now - the moment the ask is made here - so they are
+        never taken to know of an end this computer made after it, nor of a
+        session or hold told after it."""
+        sw, asked = _sw(), time.monotonic()
+
+        def call() -> Any:
+            c = sw.counts(paired)
+            return dataclasses.replace(c, at=asked) if c.at > asked else c
+        return call
+
+    @staticmethod
+    def _hsw_idle_due(c: Any, source: str, now: float) -> bool:
+        """Counts *c* name channels of *source* nobody watches there and are
+        IDLE_AGAIN_S old: asked again - those channels are let go by then."""
+        count = c.of(source)
+        return bool(count is not None and count.idle > 0 and now - c.at >= IDLE_AGAIN_S)
 
     def _hsw_after_ends(self, work: Callable[[], Any]) -> Callable[[], Any]:
         """*work* that waits first, off the window's thread, for this

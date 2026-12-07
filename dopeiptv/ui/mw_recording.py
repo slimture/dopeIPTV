@@ -870,9 +870,13 @@ class _RecordingMixin(_TimeshiftMixin):
                 # just now): it waits for them quietly - their answer ticks
                 # the recorder again (mw_home_watch) - never opening on what
                 # was at hand while another device may hold the connection.
+                # A wait not said yet is said once it ends in a real hold.
+                if not j.get("_held"):
+                    j["_hsw_wait"] = True
                 return RecordingManager.HOLD
             if getattr(self, "_hsw_counts", None) is not before:
                 why = self._rec_held_why(j)     # they came meanwhile: judged by them
+        quiet = bool(j.pop("_hsw_wait", False))
         if why is None:
             self._rec_dl_room(j)
             return RecordingManager.OPEN
@@ -883,7 +887,7 @@ class _RecordingMixin(_TimeshiftMixin):
         win = self._rec_win(j, why)
         if win is not None:
             return win
-        if not j.get("_held") or j.pop("_win_tell", False):
+        if not j.get("_held") or quiet or j.pop("_win_tell", False):
             self._rec_note_held(j)
         return RecordingManager.HOLD
 

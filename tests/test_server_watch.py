@@ -265,3 +265,24 @@ def test_only_watching_connects_within_two_seconds_a_recording_s_file_as_before(
         sl.open_file(p, "r_" + "a" * 20)
     assert made[0] == (sl.STREAM_TIMEOUT, sl.CONNECT_TIMEOUT)
     assert made[1] == (sl.STREAM_TIMEOUT, None), "a recording's file keeps its old timeout"
+
+
+def test_the_counts_are_stamped_with_the_ask_s_start_not_its_answer(monkeypatch):
+    # The window compares that stamp with this computer's own ends, sessions
+    # and holds: an answer stamped late would be taken to know of an end made
+    # while it was on its way.
+    order: list = []
+    clock = iter([10.0, 20.0, 30.0])
+
+    def tick():
+        t = next(clock)
+        order.append(("clock", t))
+        return t
+
+    def request(paired, method, path, **kw):
+        order.append(("asked", path))
+        return {"tuners": {"sources": [{"source": "p1", "in_use": 1, "limit": 2}]}}
+    monkeypatch.setattr(sl, "request", request)
+    c = sw.counts(object(), clock=tick)
+    assert order == [("clock", 10.0), ("asked", "/api/v1/status")]
+    assert c.at == 10.0 and c.of("p1").in_use == 1
