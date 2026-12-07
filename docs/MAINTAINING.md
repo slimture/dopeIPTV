@@ -712,7 +712,6 @@ tests check that placeholders line up and that every `tr("…")` key exists.
   going back (`_cast_can_go_back` in `ui/mw_cast.py`): each step back was
   a new stream the Apple TV started over, slow and out of step with its
   sound.
-- Windows code signing (see above).
 - **A home network split in VLANs** (approved, November 2026): searches
   sent to everyone at once - mDNS, SSDP, the HDHomeRun, Jellyfin and Plex
   broadcasts - stay on their own part unless the router passes them on, so
