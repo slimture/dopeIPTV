@@ -1587,7 +1587,10 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
      sent again with `stale_ok`; another miss `502 sync_failed` with sync's
      kind.
    - *Asked once, not polled*: the desktop reads the settings as the page
-     shows and after a save, never while the person edits them.
+     shows and after a save, never while the person edits them - an answer
+     that comes once the card was changed is dropped, and a save's answer
+     keeps what was changed after it was sent. Two admins editing at once:
+     the last Save wins for the keys it sends, nothing else is touched.
    - *Not built:* `PATCH /api/v1/devices/<id>` (renaming a device, changing
      its scopes) and `dopeiptvctl settings` (13.2) - the devices are listed
      and revoked, the settings changed from the desktop and the server's

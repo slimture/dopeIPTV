@@ -415,3 +415,40 @@ def test_a_revoked_device_s_stream_and_events_end_within_seconds(watching):  # n
     assert time.monotonic() - t0 < 8 and api.sessions.all() == []
     conn.close()
     ev.close()
+
+
+def test_a_replaced_token_s_stream_and_events_end_within_seconds(watching):  # noqa: F811
+    """The device asked for a new token (POST devices/self/token): what the
+    old token opened ends within seconds, as a revoked device's does."""
+    from tests.test_server_api import _Conn
+    _home, api, _host, _provider = watching
+    tv, _did = _pair(api, "record", name="TV")
+    s = _open(api, tv, {"source": "p1", "stream": "1"})[2]
+    c = Client(api)
+    conn = _Conn(api.port, c.ctx, c.name)
+    conn.request("GET", f"/api/v1/sessions/{s['session']}/stream.ts",
+                 headers={"Authorization": f"Bearer {tv}"})
+    r = conn.getresponse()
+    assert r.status == 200 and r.read(188)
+    ev = _Conn(api.port, c.ctx, c.name)
+    ev.request("GET", "/api/v1/events", headers={"Authorization": f"Bearer {tv}"})
+    er = ev.getresponse()
+    assert er.status == 200
+    status, _h, got = Client(api, tv).call("POST", "/api/v1/devices/self/token")
+    assert status == 200 and got["token"] != tv
+    t0 = time.monotonic()
+    try:
+        while r.read(188 * 50):
+            assert time.monotonic() - t0 < 8, "the stream goes on"
+    except OSError:
+        pass
+    try:
+        while er.read1(4096):
+            assert time.monotonic() - t0 < 8, "the events go on"
+    except OSError:
+        pass
+    assert time.monotonic() - t0 < 8 and api.sessions.all() == []
+    assert Client(api, tv).call("GET", "/api/v1/devices/self")[0] == 401, "the old token opens nothing"
+    assert Client(api, got["token"]).call("GET", "/api/v1/devices/self")[0] == 200
+    conn.close()
+    ev.close()
