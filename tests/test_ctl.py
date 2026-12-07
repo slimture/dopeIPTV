@@ -25,8 +25,13 @@ from tests.test_server_api import _pair, served  # noqa: F401 - the fixture
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def _run(api, *argv):
-    out, err = io.StringIO(), io.StringIO()
+class _Terminal(io.StringIO):
+    def isatty(self):
+        return True
+
+
+def _run(api, *argv, tty=False):
+    out, err = (_Terminal() if tty else io.StringIO()), io.StringIO()
     code = ctl.main(list(argv), folder=api.folder, out=out, err=err)
     return code, out.getvalue(), err.getvalue()
 
@@ -91,13 +96,13 @@ def _shown_qr(out):
     return lines[i + 1:]
 
 
-@pytest.mark.parametrize("no_color", ["", "1"])
+@pytest.mark.parametrize(("no_color", "tty"), [("", True), ("1", True), ("", False)])
 def test_pair_new_draws_the_qr_that_reads_back_to_its_parts(served, monkeypatch,  # noqa: F811
-                                                            no_color):
+                                                            no_color, tty):
     """7.3: the QR in the terminal holds exactly the server id, its key's
     pin, the code shown above it and the home addresses the API answers on
-    - drawn black on white where the terminal is told so, else as its own
-    light text."""
+    - drawn black on white where the terminal is told so (a tty, no
+    NO_COLOR), else as its own light text (a file or a pipe too)."""
     from ipaddress import ip_interface
 
     from dopeiptv.core import home_net, qr
@@ -111,7 +116,7 @@ def test_pair_new_draws_the_qr_that_reads_back_to_its_parts(served, monkeypatch,
         home_net.OwnAddress("wan", ip_interface("203.0.113.5/24"))])
     monkeypatch.setenv("NO_COLOR", no_color)
     monkeypatch.setenv("TERM", "xterm")
-    code, out, err = _run(api, "pair", "new")
+    code, out, err = _run(api, "pair", "new", tty=tty)
     assert code == 0, err
     shown = out.splitlines()[0].split(": ", 1)[1]
     want = sp.qr_text(api.sid, api.identity.pin, shown,
@@ -125,7 +130,8 @@ def test_pair_new_draws_the_qr_that_reads_back_to_its_parts(served, monkeypatch,
     assert got is not None and got.sid == api.sid and got.pin == api.identity.pin
     assert got.code == shown and got.addresses == (("192.168.1.20", api.port),
                                                    ("fd00::20", api.port))
-    assert ("\x1b[" in out) is (not no_color and os.name != "nt"), "Windows' console: none"
+    assert ("\x1b[" in out) is (tty and not no_color and os.name != "nt"), \
+        "colours only on a terminal, never with NO_COLOR or in Windows' console"
     # The API's own answer has it too (8.4); --json prints it, nothing drawn.
     code, out, _e = _run(api, "--json", "pair", "new")
     made_json = json.loads(out)

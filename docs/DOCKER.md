@@ -187,8 +187,8 @@ docker exec dopeiptv dopeiptvctl --demo-folder "/tmp/dopeiptv-demo-…" pair new
 ```
 
 `--demo-folder DIR` (after `--demo`) keeps it in *DIR* instead, kept when it
-stops - an empty folder, or one an earlier demo made; the pairings then
-outlast a restart. It plays from the test streams' own hosts (listed in
+stops - an empty folder, or one an earlier demo made (with no link in it);
+the pairings then outlast a restart. It plays from the test streams' own hosts (listed in
 docs/FEATURES.md), and syncs nothing. Outside Docker it is
 `dopeiptv --server --demo`, on Linux.
 

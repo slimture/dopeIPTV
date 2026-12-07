@@ -86,6 +86,8 @@ def demo_folder(given: str) -> str:
     (core/demo_folder.find - an existing demo's alone), its settings found
     as it finds them."""
     from .core import demo_folder as demo
+    if not demo.available():
+        raise CtlError("No demo server here: it runs on Linux and in Docker alone.")
     try:
         demo.point(demo.find(given))
     except (demo.DemoError, OSError) as e:
@@ -313,13 +315,18 @@ def show_pairing(made: Any, cred: Credential, out: IO[str], profile: str = "") -
     show_qr(made, cred, out)
 
 
-def colours() -> bool:
-    """Whether the terminal is told to draw the QR dark on light: not with
-    NO_COLOR, a dumb terminal or Windows' console (which may show the
-    codes as text) - the QR's light modules drawn as the terminal's own
-    light text instead."""
-    return not (os.environ.get("NO_COLOR") or os.environ.get("TERM") == "dumb"
-                or os.name == "nt")
+def colours(out: IO[str]) -> bool:
+    """Whether the terminal is told to draw the QR dark on light: only on a
+    terminal (*out* a tty: never into a file or a pipe), and not with
+    NO_COLOR, a dumb terminal or Windows' console (which may show the codes
+    as text) - the QR's light modules drawn as the terminal's own light
+    text instead."""
+    try:
+        tty = bool(out.isatty())
+    except (AttributeError, ValueError, OSError):
+        tty = False
+    return tty and not (os.environ.get("NO_COLOR") or os.environ.get("TERM") == "dumb"
+                        or os.name == "nt")
 
 
 def qr_lines(text: str, colour: bool) -> list[str]:
@@ -348,7 +355,7 @@ def show_qr(made: dict[str, Any], cred: Credential, out: IO[str]) -> None:
     assert isinstance(text, str)
     out.write("Or scan this with the dopeIPTV app on the device - the code, the server's key "
               "and its addresses are in it:\n")
-    for line in qr_lines(text, colours()):
+    for line in qr_lines(text, colours(out)):
         out.write(line + "\n")
 
 

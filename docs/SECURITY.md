@@ -785,8 +785,11 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   other at home - the same gate, key and pairing - serving the demo's test
   streams; its settings, key and paired devices are in a folder of its own
   (`core/demo_folder.py`: 0700, this user's, never a link or a folder with
-  anything else in it), removed when it stops unless the person pointed it
-  at one to keep. It reads none of this computer's own settings, so none
+  anything else in it - a kept one marked as a demo's by a file of this
+  user's, with no link and nothing of another account's anywhere in it,
+  and every part checked again as it is used, so a planted `config` link
+  never leads it to this computer's own settings), removed when it stops
+  unless the person pointed it at one to keep. It reads none of this computer's own settings, so none
   of its logins either; it refuses to run where the settings are the
   system's own (macOS, Windows).
 - **The server's name** a device without a token learns is the one the

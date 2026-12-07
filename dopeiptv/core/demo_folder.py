@@ -6,12 +6,15 @@ person's own settings. No Qt at import.
 ``make``: a folder of its own - a fresh one under the system's temporary
 folder (``PREFIX``, 0700: tempfile.mkdtemp), removed when the server stops
 (``remove``), or the one ``--demo-folder DIR`` points at, kept: one that is
-empty, or one an earlier demo made (it holds ``MARK``) - never a folder of
-the person's with anything else in it, never a link, never another
-account's. Its parts (``DemoFolder``): ``config`` (the settings, the
-server's key and its paired devices, the claims of its recordings),
-``cache`` (the guide's copy, the rewind buffers), ``data``, ``state`` and
-``recordings``.
+empty, or one an earlier demo made (it holds ``MARK``, a file of this
+user's) - never a folder of the person's with anything else in it, never a
+link, never another account's, nor one with a link or another account's
+file anywhere in it (``_no_links``: a planted ``config`` link could lead to
+this computer's own settings). Its parts (``DemoFolder``, ``FOLDERS``):
+``config`` (the settings, the server's key and its paired devices, the
+claims of its recordings), ``cache`` (the guide's copy, the rewind
+buffers), ``data``, ``state``, ``runtime`` and ``recordings`` - each
+checked as it is used (``_part``: this user's, no link, 0700).
 
 ``point`` sends everything there before anything reads a setting: Qt's
 settings as INI files under ``config`` (the main settings, resume, follow
@@ -38,8 +41,14 @@ MARK = ".dopeiptv-demo"
 PREFIX = "dopeiptv-demo-"
 #: The parts of it, by the environment variable each stands for.
 PARTS = {"XDG_CONFIG_HOME": "config", "XDG_CACHE_HOME": "cache", "XDG_DATA_HOME": "data",
-         "XDG_STATE_HOME": "state"}
+         "XDG_STATE_HOME": "state", "XDG_RUNTIME_DIR": "runtime"}
 RECORDINGS_ENV = "DOPEIPTV_RECORDINGS"
+#: Every part made or checked before use: those above, the recordings',
+#: Qt's system-wide settings'.
+FOLDERS = (*PARTS.values(), "recordings", "system")
+#: An earlier demo's folder is looked through before it is taken, no deeper
+#: and no further than this.
+WALK_MAX = 20_000
 
 
 def available(platform: str | None = None) -> bool:
@@ -87,9 +96,9 @@ def _mark(path: str) -> None:
         fh.write("dopeIPTV demo server - this folder is the demo's own\n")
 
 
-def _checked(path: str, made_here: bool) -> None:
-    """*path* as a demo's folder: a folder of this user's, no link - and,
-    unless just made, empty or marked as a demo's. Narrowed to 0700."""
+def _own_folder(path: str) -> None:
+    """*path* a folder of this user's, no link - DemoError else - narrowed
+    to 0700."""
     try:
         st = os.lstat(path)
     except OSError as e:
@@ -98,16 +107,73 @@ def _checked(path: str, made_here: bool) -> None:
         raise DemoError(f"{path} is not a folder (a link is not taken)")
     if not _mine(st):
         raise DemoError(f"{path} belongs to another account")
-    if not made_here:
-        try:
-            names = os.listdir(path)
-        except OSError as e:
-            raise DemoError(f"{path} cannot be read ({e.strerror or e})") from None
-        if names and MARK not in names:
-            raise DemoError(f"{path} holds other files - the demo takes an empty folder, or "
-                            "one an earlier demo made")
-    if os.name == "posix":
+    if os.name == "posix" and stat.S_IMODE(st.st_mode) != 0o700:
         os.chmod(path, 0o700)
+
+
+def _marked(path: str) -> bool:
+    """Whether *path* holds a demo's mark: a file of this user's, no link."""
+    try:
+        st = os.lstat(os.path.join(path, MARK))
+    except OSError:
+        return False
+    return stat.S_ISREG(st.st_mode) and _mine(st)
+
+
+def _no_links(path: str) -> None:
+    """Nothing in *path* - at any depth, up to WALK_MAX entries - is a link
+    or another account's: a planted ``config`` link could otherwise lead
+    the demo to this computer's own settings. DemoError for one."""
+    seen = 0
+    todo = [path]
+    while todo:
+        here = todo.pop()
+        try:
+            entries = list(os.scandir(here))
+        except OSError as e:
+            raise DemoError(f"{here} cannot be read ({e.strerror or e})") from None
+        for entry in entries:
+            seen += 1
+            if seen > WALK_MAX:
+                raise DemoError(f"{path} holds too many files to look through - start the demo "
+                                "with an empty folder")
+            st = entry.stat(follow_symlinks=False)
+            if stat.S_ISLNK(st.st_mode):
+                raise DemoError(f"{entry.path} is a link - the demo's folder holds none")
+            if not _mine(st):
+                raise DemoError(f"{entry.path} belongs to another account")
+            if stat.S_ISDIR(st.st_mode):
+                todo.append(entry.path)
+
+
+def _checked(path: str, made_here: bool) -> None:
+    """*path* as a demo's folder: a folder of this user's, no link, 0700 -
+    and, unless just made, empty or marked as a demo's (``_marked``) with
+    no link and nothing of another account's anywhere in it."""
+    _own_folder(path)
+    if made_here:
+        return
+    try:
+        names = os.listdir(path)
+    except OSError as e:
+        raise DemoError(f"{path} cannot be read ({e.strerror or e})") from None
+    if names and not _marked(path):
+        raise DemoError(f"{path} holds other files - the demo takes an empty folder, or "
+                        "one an earlier demo made")
+    _no_links(path)
+
+
+def _part(folder: "DemoFolder", name: str) -> str:
+    """A part of *folder*, made if it is not there - and, either way, a
+    folder of this user's, no link, 0700 (``_own_folder``)."""
+    path = folder.part(name)
+    if not os.path.lexists(path):
+        try:
+            os.mkdir(path, 0o700)
+        except OSError as e:
+            raise DemoError(f"{path} cannot be made ({e.strerror or e})") from None
+    _own_folder(path)
+    return path
 
 
 def make(given: str | None = None) -> DemoFolder:
@@ -137,11 +203,7 @@ def find(given: str) -> DemoFolder:
     """An existing demo's folder for dopeiptvctl: DemoError for one that is
     not (or not this user's)."""
     path = os.path.abspath(os.path.expanduser(given))
-    try:
-        st = os.lstat(os.path.join(path, MARK))
-    except OSError:
-        raise DemoError(f"{path} is not a demo server's folder") from None
-    if not stat.S_ISREG(st.st_mode) or not _mine(st):
+    if not _marked(path):
         raise DemoError(f"{path} is not a demo server's folder")
     _checked(path, made_here=False)
     return DemoFolder(path, own=False)
@@ -149,15 +211,20 @@ def find(given: str) -> DemoFolder:
 
 def point(folder: DemoFolder, environ: dict[str, str] | None = None) -> None:
     """Everything the app keeps sent into *folder* for this process: the
-    XDG folders and the recordings' in the environment, Qt's settings as
-    INI files under its ``config`` (before any QSettings is made)."""
+    XDG folders - the runtime one too: a stream's address handed to a
+    program goes there (core/player_exec.private_file; a demo's streams
+    carry no login), and a buffer private viewing would keep in memory
+    finds no tmpfs there and is not kept (core/memory_safe) - and the
+    recordings' in the environment, Qt's settings as INI files under its
+    ``config`` (before any QSettings is made). Each part made, or checked
+    for a folder of this user's, no link, 0700 (``_part``), before it is
+    named: DemoError for one that is not."""
     global ACTIVE
     env = os.environ if environ is None else environ
+    made = {name: _part(folder, name) for name in FOLDERS}
     for var, name in PARTS.items():
-        os.makedirs(folder.part(name), mode=0o700, exist_ok=True)
-        env[var] = folder.part(name)
-    os.makedirs(folder.recordings, mode=0o700, exist_ok=True)
-    env[RECORDINGS_ENV] = folder.recordings
+        env[var] = made[name]
+    env[RECORDINGS_ENV] = made["recordings"]
     if environ is not None:
         return
     ACTIVE = folder
@@ -166,10 +233,9 @@ def point(folder: DemoFolder, environ: dict[str, str] | None = None) -> None:
     user, system = QSettings.Scope.UserScope, QSettings.Scope.SystemScope
     # The settings QSettings() makes with no format named INI files too.
     QSettings.setDefaultFormat(ini)
-    os.makedirs(folder.part("system"), mode=0o700, exist_ok=True)
     for fmt in (ini, native):
-        QSettings.setPath(fmt, user, folder.config)
-        QSettings.setPath(fmt, system, folder.part("system"))
+        QSettings.setPath(fmt, user, made["config"])
+        QSettings.setPath(fmt, system, made["system"])
 
 
 def remove(folder: DemoFolder) -> bool:

@@ -68,11 +68,57 @@ def test_a_folder_the_person_points_at_is_kept_and_must_be_the_demo_s(tmp_path):
     assert given.exists()
 
 
-def test_dopeiptvctl_finds_only_a_demo_s_folder(tmp_path):
+def test_dopeiptvctl_finds_only_a_demo_s_folder(tmp_path, monkeypatch):
     with pytest.raises(demo_folder.DemoError):
         demo_folder.find(str(tmp_path))
     f = demo_folder.make(str(tmp_path / "d"))
     assert demo_folder.find(f.path).path == f.path
+    # Not on macOS or Windows, as the server is not.
+    import io
+
+    from dopeiptv import ctl
+    monkeypatch.setattr(sys, "platform", "darwin")
+    err = io.StringIO()
+    assert ctl.main(["--demo-folder", f.path, "status"], out=io.StringIO(), err=err) == 2
+    assert "Linux and in Docker" in err.getvalue()
+
+
+@pytest.mark.skipif(not hasattr(os, "symlink"), reason="links")
+def test_a_planted_link_never_leads_the_demo_to_this_computer_s_settings(tmp_path):
+    """--demo-folder: a folder's mark is a file of this user's, no link, and
+    nothing in the folder is a link - a planted config link would have led
+    the demo's settings to the real ones."""
+    real = tmp_path / "home" / ".config" / "dopeiptv"
+    real.mkdir(parents=True)
+    (real / "dopeiptv.conf").write_text("[General]\nplaylists=mine\n")
+    d = demo_folder.make(str(tmp_path / "d"))
+    (Path(d.path) / "config").symlink_to(real.parent)
+    for check in (demo_folder.make, demo_folder.find):
+        with pytest.raises(demo_folder.DemoError, match="is a link"):
+            check(d.path)
+    deep = demo_folder.make(str(tmp_path / "deep"))
+    (Path(deep.path) / "config" / "x").mkdir(parents=True)
+    (Path(deep.path) / "config" / "x" / "dopeiptv").symlink_to(real)
+    with pytest.raises(demo_folder.DemoError, match="is a link"):
+        demo_folder.make(deep.path)
+    # A mark that is a link, or no file, is no mark.
+    for bad_mark in ("link", "folder"):
+        p = tmp_path / f"m-{bad_mark}"
+        p.mkdir()
+        if bad_mark == "link":
+            (p / demo_folder.MARK).symlink_to(real / "dopeiptv.conf")
+        else:
+            (p / demo_folder.MARK).mkdir()
+        with pytest.raises(demo_folder.DemoError):
+            demo_folder.make(str(p))
+        with pytest.raises(demo_folder.DemoError):
+            demo_folder.find(str(p))
+    # A part turned into a link after the folder was taken: never used.
+    late = demo_folder.make(str(tmp_path / "late"))
+    (Path(late.path) / "state").symlink_to(real)
+    with pytest.raises(demo_folder.DemoError, match="not a folder"):
+        demo_folder.point(late, {})
+    assert (real / "dopeiptv.conf").read_text() == "[General]\nplaylists=mine\n"
 
 
 def test_everything_is_pointed_into_the_folder(tmp_path):
@@ -81,6 +127,10 @@ def test_everything_is_pointed_into_the_folder(tmp_path):
     demo_folder.point(f, env)
     for var, name in demo_folder.PARTS.items():
         assert env[var] == os.path.join(f.path, name) and os.path.isdir(env[var])
+        if os.name == "posix":
+            assert stat.S_IMODE(os.lstat(env[var]).st_mode) == 0o700
+    assert env["XDG_RUNTIME_DIR"] == os.path.join(f.path, "runtime"), \
+        "a program's private files in the demo's folder too"
     assert env[demo_folder.RECORDINGS_ENV] == f.recordings
     assert not demo_folder.available("darwin") and not demo_folder.available("win32")
     assert demo_folder.available("linux")
@@ -158,6 +208,16 @@ def _env(tmp_path: Path) -> dict[str, str]:
     return env
 
 
+def _demo_line(out: str) -> str:
+    """The demo's line - the first the app logged (its lines start
+    "[dopeIPTV]"; anything else a library printed is not one)."""
+    logged = [ln for ln in out.splitlines() if ln.startswith("[dopeIPTV]")]
+    found = [ln for ln in logged if "demo: a throwaway demo server" in ln]
+    assert found, out
+    assert logged[0] == found[0], f"the first line it logged: {logged[:3]}"
+    return found[0]
+
+
 def _stop(proc: subprocess.Popen) -> tuple[int, str]:
     proc.send_signal(signal.SIGTERM)
     try:
@@ -210,9 +270,8 @@ def test_a_demo_server_pairs_and_keeps_away_from_this_computer_s_settings(tmp_pa
         assert own.returncode == 2
     finally:
         code, out = _stop(proc)
-    lines = [ln for ln in out.splitlines() if ln.strip()]
-    assert lines and "demo: a throwaway demo server" in lines[0] and str(d) in lines[0], out
-    assert "kept when it stops" in lines[0]
+    line = _demo_line(out)
+    assert str(d) in line and "kept when it stops" in line
     assert code == 0, out
     assert d.exists() and (conf / "dopeiptv.conf").exists(), "a folder pointed at is kept"
     assert "demo" in (conf / "dopeiptv.conf").read_text()
@@ -242,6 +301,6 @@ def test_a_fresh_demo_folder_is_removed_when_it_stops(tmp_path):
     finally:
         code, out = _stop(proc)
     assert code == 0, out
-    assert "removed when it stops" in out.splitlines()[0]
+    assert "removed when it stops" in _demo_line(out)
     assert not list(tmp.glob(demo_folder.PREFIX + "*")), "gone with it"
     assert not any(Path(env["HOME"]).rglob("*"))
