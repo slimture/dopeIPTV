@@ -422,8 +422,10 @@ class Logos:
     def _dir(self) -> str:
         if self._folder:
             return self._folder
-        from PyQt6.QtCore import QStandardPaths
-        base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
+        # The app's cache as core/app_folders says - in a demo server its
+        # folder's, never this computer's own.
+        from ..core import app_folders
+        base = app_folders.cache()
         if not base:
             raise OSError("no cache folder")
         return os.path.join(base, "server-logos")

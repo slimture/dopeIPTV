@@ -27,6 +27,16 @@ from dopeiptv.services import server_sessions as ss
 from tests.test_server_api import ADMIN, PROFILES, SID, TOKEN, Client, FakeSettings, _Conn, _pair
 from tests.test_server_mode import provider  # noqa: F401 - the fixture
 
+@pytest.fixture(autouse=True)
+def _names_forgotten():
+    """The logos fetched here note an internet source's names (core/
+    dest_guard.note_outside): none of them outlives its test."""
+    from dopeiptv.core import dest_guard
+    dest_guard.forget_names()
+    yield
+    dest_guard.forget_names()
+
+
 PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00"
        b"\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xff\xff?\x03\x00\x08\xfc\x02\xfe"
        b"\xa7\x9a\xa0\xa0\x00\x00\x00\x00IEND\xaeB`\x82")
@@ -965,6 +975,31 @@ def test_one_logo_asked_for_at_once_is_fetched_once(tmp_path, monkeypatch):
         th.join(5)
     assert fetched == ["http://logos.example/a.png"], "fetched once, read by the rest"
     assert got == [PNG] * 5
+
+
+def test_a_demo_server_s_logos_stay_in_the_demo_s_folder(tmp_path, monkeypatch):
+    """dopeiptv --server --demo: the logos' cache is the demo's (core/
+    app_folders.cache), never Qt's CacheLocation of this computer's own."""
+    from PyQt6.QtCore import QStandardPaths
+
+    from dopeiptv.core import demo_folder
+    f = demo_folder.make(str(tmp_path / "d"))
+    demo_folder.point(f, {})            # its parts made, nothing else changed
+    monkeypatch.setattr(demo_folder, "ACTIVE", f)
+    own = tmp_path / "own-cache"
+    monkeypatch.setattr(QStandardPaths, "writableLocation", staticmethod(lambda loc: str(own)))
+    api = _Lineup(["http://logos.example/a.png"])
+    api.source = lambda pid: {"id": pid}
+    monkeypatch.setattr(sl, "fetch", lambda pl, url, clock=None: PNG)
+    monkeypatch.setattr(sl, "to_png", lambda raw: raw)
+    logos = sl.Logos(api, b"k" * 32)          # no folder of its own: the app's cache
+    ch = api.chans[0]
+    lid = logos.id_of(ch)
+    assert logos.png(ch, lid) == PNG
+    kept = list(tmp_path.rglob("*.png"))
+    assert [p.name for p in kept] == [lid + ".png"]
+    assert str(kept[0]).startswith(f.part("cache") + "/"), kept
+    assert not own.exists(), "this computer's own cache untouched"
 
 
 def test_the_server_s_own_connections_are_asked_of_its_host_once_a_moment(watching,
