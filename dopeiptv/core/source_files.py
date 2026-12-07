@@ -77,8 +77,8 @@ def private_cache(folder: str | None = None) -> bool:
         return False
     try:
         if folder is None:
-            from PyQt6.QtCore import QStandardPaths
-            folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
+            from .app_folders import cache
+            folder = cache()
         if not folder:
             return False
         from .reset import owned

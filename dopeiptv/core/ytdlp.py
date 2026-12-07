@@ -157,13 +157,10 @@ def mpv_address(url: str) -> str:
 
 def data_dir() -> Path:
     """The app's own data folder: ~/.local/share/dopeiptv (XDG_DATA_HOME),
-    ~/Library/Application Support/dopeIPTV, %LOCALAPPDATA%\\dopeiptv."""
-    if sys.platform == "win32":
-        return Path(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")) / "dopeiptv"
-    if sys.platform == "darwin":
-        return Path(os.path.expanduser("~/Library/Application Support/dopeIPTV"))
-    return Path(os.environ.get("XDG_DATA_HOME")
-                or os.path.expanduser("~/.local/share")) / "dopeiptv"
+    ~/Library/Application Support/dopeIPTV, %LOCALAPPDATA%\\dopeiptv - a
+    demo server's own folder's while one runs (core/app_folders.data)."""
+    from .app_folders import data
+    return data()
 
 
 def managed_dir(base: str | Path | None = None) -> Path:

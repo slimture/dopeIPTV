@@ -27,7 +27,7 @@ import struct
 import tempfile
 
 from PyQt6.QtCore import (
-    QDate, QDateTime, QLibraryInfo, QLocale, QStandardPaths, QTranslator,
+    QDate, QDateTime, QLibraryInfo, QLocale, QTranslator,
 )
 
 from ..core.log import log
@@ -129,9 +129,8 @@ def _button_translator(app) -> QTranslator | None:
     """The standard buttons in the app's own words, as a .qm file in the
     cache (PyQt6 loads catalogues from files only), rewritten only when the
     words change."""
-    base = (QStandardPaths.writableLocation(
-        QStandardPaths.StandardLocation.CacheLocation)
-        or tempfile.gettempdir())
+    from ..core.app_folders import cache
+    base = cache() or tempfile.gettempdir()
     path = os.path.join(base, f"qt_buttons_{current_language()}.qm")
     data = build_qm(button_messages())
     try:

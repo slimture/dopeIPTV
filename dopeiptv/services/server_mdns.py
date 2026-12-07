@@ -35,7 +35,9 @@ else. What it says, for server id ``3f9c0b5e…`` and the API on 3676::
   (core/home_net.configured, while Nerd is on) - never any other private
   address, a VPN's peer or a network behind a router; on Linux the
   sockets hear only the groups they joined themselves (IP_MULTICAST_ALL
-  and IPV6_MULTICAST_ALL off), not those avahi joined. Paced: RATE answers
+  and IPV6_MULTICAST_ALL off), not those avahi joined - as macOS's do
+  without asking (a socket there hears a group only on an interface it
+  joined it on itself). Paced: RATE answers
   a second per sender, TOTAL_RATE for every sender together
   (core/home_gate.RateLimiter); a record kind multicast on an interface at
   most once a second (RFC 6762, 6), and never on an interface not known;
@@ -62,7 +64,20 @@ else. What it says, for server id ``3f9c0b5e…`` and the API on 3676::
   computer's own home interfaces (core/home_net.own_addresses), read again
   every ADDRESSES_S - a join that failed tried again then. A port that
   cannot be shared is said in the log and the server goes on: the UDP
-  search and a typed address still find it. The honest limit on Linux:
+  search and a typed address still find it. The same on macOS, as it is
+  written: IP_ADD_MEMBERSHIP per interface address (ip_mreq),
+  IPV6_JOIN_GROUP by the interface's index (ipv6_mreq), IP_MULTICAST_IF
+  (an interface address) and IPV6_MULTICAST_IF (an index) to send on one,
+  the TTL and loop options as ints (XNU takes an int or a byte); Linux's
+  IP_MULTICAST_ALL options are not asked there. Its interfaces are Qt's
+  (QtNetwork, which ``dopeiptv --server`` loads at its start on macOS
+  alone: core/home_net.network_module), never a VM's or container's bridge
+  (bridge100, vmenet, anpi, ap, feth) nor Apple's peer to peer Wi-Fi or a
+  tunnel (awdl, llw, utun, gif, stf): core/home_net.is_virtual. macOS asks
+  the person first - the Local Network permission (for Terminal, or the
+  app) - and without it the home network neither reaches the responder
+  nor hears it, whatever the log says of its announcement. The honest
+  limit on Linux:
   with avahi bound under another account, a datagram sent to this
   computer's port 5353 by unicast reaches one of the two sockets - the one
   bound last, this one when the server started after avahi - so while

@@ -21,7 +21,6 @@ import hashlib
 import os
 import time
 
-from PyQt6.QtCore import QStandardPaths
 
 from ..core import channel_prefs
 from ..core.log import log
@@ -95,8 +94,8 @@ def _subtitle_to_load(path: str) -> str:
             fixed = fixed_bytes(fh.read())
     except OSError:
         return path
-    base = QStandardPaths.writableLocation(
-        QStandardPaths.StandardLocation.CacheLocation)
+    from ..core.app_folders import cache
+    base = cache()
     if fixed is None or not base:
         return path
     from ..core.privacy import playing_private

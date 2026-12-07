@@ -659,12 +659,12 @@ class ApiServer:
 
     def _disk(self) -> dict[str, int] | None:
         try:
-            from ..core.recording import DISK_FLOOR, env_folder
+            from ..core.app_folders import recordings
+            from ..core.recording import DISK_FLOOR
             with self.store.lock:
                 folder = str(self.store.settings.value("recordings_dir", "") or "")
             if not folder:
-                folder = env_folder() or os.path.join(os.path.expanduser("~"), "Videos",
-                                                      "dopeIPTV")
+                folder = recordings()
             usage = shutil.disk_usage(folder)
         except (OSError, ImportError, ValueError):
             return None

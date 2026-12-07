@@ -538,14 +538,10 @@ def log_dir() -> str:
     """Where the app keeps its own log files (Nerd: Save a log file):
     ~/.local/state/dopeiptv/logs on Linux (XDG_STATE_HOME; a Flatpak's own),
     ~/Library/Logs/dopeIPTV on a Mac, %LOCALAPPDATA%\\dopeiptv\\logs on
-    Windows."""
-    if sys.platform == "win32":
-        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        return os.path.join(base, "dopeiptv", "logs")
-    if sys.platform == "darwin":
-        return os.path.expanduser("~/Library/Logs/dopeIPTV")
-    state = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
-    return os.path.join(state, "dopeiptv", "logs")
+    Windows - a demo server's own folder's while one runs
+    (core/app_folders.logs)."""
+    from .app_folders import logs
+    return logs()
 
 
 def log_file() -> str:

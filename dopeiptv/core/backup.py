@@ -1823,12 +1823,14 @@ def restore(b: Backup, stores: Mapping[str, Settings | None],
 
 
 def open_stores() -> dict[str, Any]:
-    """The app's four settings files, opened as the app opens them."""
+    """The app's four settings files, opened as the app opens them (the
+    main settings core/app_folders': a demo's own while one runs)."""
     from PyQt6.QtCore import QSettings
 
     from .. import ORG
+    from .app_folders import main_settings
     ini, user = QSettings.Format.IniFormat, QSettings.Scope.UserScope
-    return {"main": QSettings(ORG, ORG),
+    return {"main": main_settings(),
             "resume": QSettings(ini, user, ORG, "resume"),
             "follow": QSettings(ini, user, ORG, "follow"),
             "cache": QSettings(ini, user, ORG, "cache")}

@@ -214,9 +214,10 @@ class HeadlessHost:
 
 
 def dvr_base() -> Path:
-    """Where the buffers keep their segments: the app's own folder for them."""
-    from PyQt6.QtCore import QStandardPaths
-    loc = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
+    """Where the buffers keep their segments: the app's own folder for them
+    (a demo's in its own folder: core/app_folders.cache)."""
+    from .core import app_folders
+    loc = app_folders.cache()
     return Path(loc or Path.home() / ".cache" / "dopeiptv") / "dvr"
 
 
@@ -481,7 +482,7 @@ def main(argv: list[str] | None = None) -> int:
         build_check.start()
     except Exception as e:
         log.warning("build: check not started (%s)", e)
-    from PyQt6.QtCore import QCoreApplication, QSettings, QTimer
+    from PyQt6.QtCore import QCoreApplication, QTimer
     # The names the app's folders are made from (its cache: the guides, the
     # buffers), as the window has them.
     QCoreApplication.setOrganizationName(ORG)
@@ -489,11 +490,17 @@ def main(argv: list[str] | None = None) -> int:
     # QtCore's event loop, for the recorder's timers (core/recording.py) -
     # no window, nothing drawn.
     app = QCoreApplication.instance() or QCoreApplication([APP_NAME])
+    # This computer's interfaces as the window reads them: on macOS Qt's
+    # network library, loaded here on the main thread - there is no list of
+    # Linux's own there (core/home_net.network_module); never on Linux.
+    from .core import home_net
+    home_net.network_module(load=True)
     from .core import settings_files
     settings_files.protect()            # the logins and tokens: this user's alone
     from .core.source_files import private_cache
     private_cache()                     # the providers' lists in the cache too
-    settings = QSettings(ORG, ORG)
+    from .core import app_folders
+    settings = app_folders.main_settings()      # a demo's in its own folder
     if settings_files.not_private() and "--settings-not-private" in argv:
         value = settings.value(settings_files.ACCEPTED_KEY, "")
         for path in settings_files.not_private():
@@ -679,9 +686,11 @@ def demo_start(argv: list[str]) -> Any:
     (providers/demo.py) - its folder made (core/demo_folder.make: a fresh
     one, removed when it stops, or ``--demo-folder DIR``, kept) and every
     setting, key, guide copy and recording sent there (``point``), said in
-    the first log line. None without ``--demo``; False - said - when it
-    cannot be (a folder that is not the demo's, a terminal command or
-    ``--standby`` beside it, macOS or Windows: core/demo_folder.available)."""
+    the first log line, and on macOS what the Mac may ask and what is
+    missing in the lines after it (``demo_notes``). None without
+    ``--demo``; False - said - when it cannot be (a folder that is not the
+    demo's, a terminal command or ``--standby`` beside it, Windows:
+    core/demo_folder.available)."""
     if DEMO not in argv:
         if DEMO_FOLDER in argv:
             log.error("server: --demo-folder goes with --demo")
@@ -690,9 +699,7 @@ def demo_start(argv: list[str]) -> Any:
     from .core import demo_folder
     from .core import standby as standby_mod
     if not demo_folder.available():
-        log.error("server: --demo runs on Linux and in Docker - on macOS and Windows the app's "
-                  "settings are the system's own (a plist, the registry), which a demo could "
-                  "not keep apart from this computer's")
+        log.error("server: no demo - %s", demo_folder.NOT_HERE)
         return False
     if any(a in TERMINAL for a in argv) or standby_mod.FLAG in argv:
         log.error("server: --demo is a server of its own - no --pair, --restore, --sync-review "
@@ -715,7 +722,49 @@ def demo_start(argv: list[str]) -> Any:
              "paired devices and recordings in %s, %s; this computer's own settings are neither "
              "read nor changed", folder.path,
              "removed when it stops" if folder.own else "kept when it stops")
+    for level, line in demo_notes(argv):
+        log.log(level, "%s", line)
     return folder
+
+
+def demo_notes(argv: list[str], platform: str | None = None,
+               ffmpeg: Any = None, has_module: Any = None) -> list[tuple[int, str]]:
+    """What the demo's first lines say after the one naming its folder, in
+    plain words: on macOS what the Mac may ask of the person, and on every
+    system what is missing - ffmpeg (the demo's HLS channels do not play
+    without it) or the cryptography package (the API for paired devices is
+    off without it: an Intel Mac has no wheel of it). (log level, line)."""
+    import importlib.util
+    import logging
+    mac = (sys.platform if platform is None else platform) == "darwin"
+    out: list[tuple[int, str]] = []
+    if mac:
+        out.append((logging.INFO,
+                    "demo: macOS may ask two things - allow Terminal (or dopeIPTV, started from "
+                    "its app) to find devices on your local network (System Settings > Privacy "
+                    "& Security > Local Network), and allow Python (or dopeIPTV) to accept "
+                    "incoming network connections when the firewall asks. The iPhone or Apple "
+                    "TV must be on the same Wi-Fi as this Mac"))
+    if ffmpeg is None:
+        from .core.recording import RecordingManager
+        ffmpeg = RecordingManager.ffmpeg
+    if not ffmpeg():
+        out.append((logging.WARNING,
+                    "demo: no ffmpeg found - the demo's HLS channels will not play; the API, "
+                    "pairing, the channel list and the guide still work"
+                    + (" (install it with: brew install ffmpeg)" if mac else "")))
+    if "--no-api" not in argv:
+        def found(name: str) -> bool:
+            try:
+                return importlib.util.find_spec(name) is not None
+            except (ImportError, ValueError):
+                return False
+        if not (has_module or found)("cryptography"):
+            out.append((logging.WARNING,
+                        "demo: no cryptography package - the API for paired devices is off: no "
+                        "pairing and no mDNS announcement; the tuner and its page still work"
+                        + (" (an Intel Mac has no wheel of it)" if mac else "")))
+    return out
 
 
 def demo_seed(settings: Any) -> None:
@@ -762,11 +811,10 @@ def start_recorder(server: Any, host: HeadlessHost, standby: bool = False) -> An
     on a settings object of its own (it runs on this thread, the server's
     requests on theirs). None when it cannot keep its claims. *standby*: a
     ``--standby`` run, said in its presence."""
-    from PyQt6.QtCore import QSettings
-
+    from .core import app_folders
     from .services import server_recorder
     try:
-        recorder = server_recorder.start(QSettings(ORG, ORG), server, host.pool,
+        recorder = server_recorder.start(app_folders.main_settings(), server, host.pool,
                                          standby=standby)
     except Exception as e:              # never in the way of the tuner
         log.warning("server: records nothing - %s", e)

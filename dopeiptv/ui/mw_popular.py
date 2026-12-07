@@ -18,7 +18,6 @@ import os
 import time
 from typing import Callable
 
-from PyQt6.QtCore import QStandardPaths
 
 from ..core import offline, places
 from ..core.log import log
@@ -183,5 +182,6 @@ class _PopularMixin:
 
     @staticmethod
     def _popular_chart_path() -> str:
-        base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
+        from ..core.app_folders import cache
+        base = cache()
         return os.path.join(base, "tmdb_trending.json") if base else ""

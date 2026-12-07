@@ -26,7 +26,8 @@ from . import rec_mp4
 from .log import log
 from .player_exec import (FFMPEG_PROTOCOLS, NO_WINDOW, address_scheme,
                           carries_login, concat_list, drop_file, fetchable, ffmpeg_protocols,
-                          find_player_executable, find_program, handed_privately, private_file)
+                          find_player_executable, find_program, handed_privately, mac_program,
+                          private_file)
 from .privacy import for_log
 from .rec_extras import not_a_device
 
@@ -704,7 +705,8 @@ class RecordingManager(QObject):
         DOPEIPTV_RECORDINGS names (a container's volume), else ~/Videos/dopeIPTV."""
         d = self.settings.value("recordings_dir", "")
         if not d:
-            d = env_folder() or os.path.join(os.path.expanduser("~"), "Videos", "dopeIPTV")
+            from .app_folders import recordings
+            d = recordings()
         return d
 
     def set_directory(self, d: str) -> None:
@@ -924,9 +926,11 @@ class RecordingManager(QObject):
 
     @staticmethod
     def ffmpeg() -> str | None:
-        """The app's ffmpeg: the one a packaged build bundles, else the
-        system's."""
-        return _bundled_ffmpeg() or find_program("ffmpeg")
+        """The app's ffmpeg: the one a packaged build bundles (the Mac app's
+        in Contents/Frameworks), else the system's on the PATH - and on a
+        Mac Homebrew's or MacPorts' where the PATH has none, only one no
+        other account may have put there (player_exec.mac_program)."""
+        return _bundled_ffmpeg() or find_program("ffmpeg") or mac_program("ffmpeg")
 
     @staticmethod
     def recorder() -> tuple[str | None, str | None]:
@@ -2062,10 +2066,8 @@ class RecordingManager(QObject):
     @staticmethod
     def comskip_folder() -> str:
         """Where the adverts found are kept: the app's cache's own folder."""
-        from PyQt6.QtCore import QStandardPaths
-
-        from . import comskip
-        cache = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
+        from . import app_folders, comskip
+        cache = app_folders.cache()
         return os.path.join(cache or os.path.join(os.path.expanduser("~"), ".cache", "dopeiptv"),
                             comskip.FOLDER)
 

@@ -114,7 +114,7 @@ def choose_cover_url(title_tmdb, raw_provider, kind, is_dead, rewrite: bool = Tr
 
 from ._lazy_requests import requests
 from PyQt6.QtCore import (
-    QBuffer, QIODevice, QObject, QRunnable, QStandardPaths, QThreadPool, QTimer,
+    QBuffer, QIODevice, QObject, QRunnable, QThreadPool, QTimer,
     Qt, pyqtSignal, pyqtSlot,
 )
 from PyQt6.QtGui import QImage, QImageReader, QPixmap
@@ -312,8 +312,8 @@ def _read_only(data: bytes) -> QBuffer | None:
 def default_image_cache_dir(sub: str = "images") -> Path:
     """Location for on-disk image bytes: reuse Qt's per-app cache dir so
     a user-triggered 'clear cache' picks it up automatically."""
-    base = QStandardPaths.writableLocation(
-        QStandardPaths.StandardLocation.CacheLocation)
+    from .app_folders import cache
+    base = cache()
     if not base:
         base = str(Path.home() / ".cache" / "dopeiptv")
     return Path(base) / sub

@@ -382,6 +382,11 @@ WIDEST = {4: 16, 6: 48}
 #: WireGuard, PPP, macOS's utun and IPsec, Tailscale, ZeroTier (Qt on
 #: Windows names a tunnel "tunnel_<n>").
 TUNNEL_NAMES = ("tun", "tap", "wg", "ppp", "utun", "ipsec", "tailscale", "zt")
+#: On macOS alone, more of them by name: its generic and 6to4 tunnels (gif,
+#: stf) and Apple Wireless Direct Link's (awdl, and llw, its low latency
+#: one: AirDrop's and Sidecar's peer to peer Wi-Fi, never the home's) - on
+#: Linux such names are the person's own, as they were.
+MAC_TUNNEL_NAMES = ("gif", "stf", "awdl", "llw")
 
 
 #: Interfaces of this computer's own containers and virtual machines, by
@@ -391,20 +396,36 @@ TUNNEL_NAMES = ("tun", "tap", "wg", "ppp", "utun", "ipsec", "tailscale", "zt")
 #: holding the LAN is not one).
 VIRTUAL_NAMES = ("docker", "br-", "virbr", "veth", "lxcbr", "lxdbr", "podman", "cni",
                  "vboxnet", "vmnet")
+#: On macOS alone, more of them by name: its own bridges (bridge100 and on:
+#: Internet Sharing's, the Virtualization framework's VMs', Docker
+#: Desktop's, UTM's), vmenet (a VM's end of one), anpi (the Mac's internal
+#: link to its own processors' networks), ap (the Mac as a Wi-Fi access
+#: point: Internet Sharing's) and feth (fake Ethernet pairs: a VM's or a
+#: container's) - on Linux such names are the person's own, as they were.
+MAC_VIRTUAL_NAMES = ("bridge", "vmenet", "anpi", "ap", "feth")
 
 
-def is_virtual(name: str) -> bool:
+def _mac(platform: str | None = None) -> bool:
+    return (sys.platform if platform is None else platform) == "darwin"
+
+
+def is_virtual(name: str, platform: str | None = None) -> bool:
     """Whether the interface *name* is a container's or a virtual machine's
     bridge, or a tunnel (``is_tunnel``): what this computer tells a device
-    of the home about itself never names its address there."""
+    of the home about itself never names its address there. On macOS its
+    own names too (MAC_VIRTUAL_NAMES)."""
     low = (name or "").lower()
-    return low.startswith(VIRTUAL_NAMES) or is_tunnel(low)
+    if low.startswith(VIRTUAL_NAMES) or is_tunnel(low, platform=platform):
+        return True
+    return _mac(platform) and low.startswith(MAC_VIRTUAL_NAMES)
 
 
-def is_tunnel(name: str, point_to_point: bool = False) -> bool:
+def is_tunnel(name: str, point_to_point: bool = False, platform: str | None = None) -> bool:
     """Whether the interface *name* is a tunnel (a VPN, PPP), not a network
-    in the home."""
-    return point_to_point or (name or "").lower().startswith(TUNNEL_NAMES)
+    in the home. On macOS its own names too (MAC_TUNNEL_NAMES)."""
+    low = (name or "").lower()
+    return (point_to_point or low.startswith(TUNNEL_NAMES)
+            or (_mac(platform) and low.startswith(MAC_TUNNEL_NAMES)))
 
 
 def trusted(net: Network) -> bool:
@@ -536,14 +557,45 @@ def _routed_networks() -> list[Network]:
     return out
 
 
+#: The interfaces' reader asked for and not to be had (network_module): said once.
+_no_qt_network: list[str] = []
+
+
+def network_module(load: bool = False) -> Any:
+    """Qt's QtNetwork to read this computer's interfaces with (QNetwork-
+    Interface), or None. Only what is loaded already (the window's) - never
+    imported, in any process or thread - unless *load*: ``dopeiptv
+    --server``'s start asks it on macOS (headless.py), on the main thread,
+    where no list of Linux's own is to be had and the window reads them
+    this way too. On Linux and Windows never imported, *load* or not
+    (issue #36: a Qt whose network library cannot load where Kerberos'
+    GSSAPI library is missing, on Linux). An import that fails is said once,
+    and the address each route leaves from stands in (``own_addresses``)."""
+    qt = sys.modules.get("PyQt6.QtNetwork")
+    if qt is not None or not load or not _mac():
+        return qt
+    if threading.current_thread() is not threading.main_thread():
+        return None
+    try:
+        import PyQt6.QtNetwork as loaded
+    except Exception as e:  # noqa: BLE001 - any failure: the routes' addresses instead
+        if not _no_qt_network:
+            _no_qt_network.append(type(e).__name__)
+            log.warning("own networks: Qt's network library did not load (%s) - this "
+                        "computer's networks are read from its routes alone", e)
+        return None
+    return loaded
+
+
 def own_addresses() -> list[OwnAddress]:
     """This computer's own addresses, IPv4 and IPv6, link-local and loopback
     too, each with its interface's name and network; a tunnel's left out.
-    Qt's QNetworkInterface where the window has loaded QtNetwork already -
-    never imported here: the server without a window has no Qt but QtCore -
-    else Linux's own lists, else the address each route leaves from. Local
-    calls only; never raises."""
-    qt = sys.modules.get("PyQt6.QtNetwork")
+    Qt's QNetworkInterface where QtNetwork is loaded (``network_module``:
+    the window's, and on macOS the server's, which loads it at its start) -
+    never imported here: the server without a window has no Qt but QtCore
+    on Linux - else Linux's own lists, else the address each route leaves
+    from. Local calls only; never raises."""
+    qt = network_module()
     if qt is not None:
         try:
             return _qt_addresses(qt)
@@ -561,9 +613,14 @@ def own_addresses() -> list[OwnAddress]:
 
 def own_networks() -> list[Network]:
     """The networks of this computer's own addresses (``own_addresses``),
-    IPv4 and IPv6, link-local too; a tunnel's left out. Never raises."""
+    IPv4 and IPv6, link-local too; a tunnel's left out - and on macOS a
+    virtual machine's or a container's bridge's too (``is_virtual``: what
+    needs no token never lets in what runs behind one). Never raises."""
     out: list[Network] = []
+    mac = _mac()
     for a in own_addresses():
+        if mac and is_virtual(a.name):
+            continue
         if a.address.network not in out:
             out.append(a.address.network)
     return out

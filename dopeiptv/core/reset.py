@@ -60,8 +60,8 @@ def app_folders() -> list[Path]:
     from .log import log_dir
     out: list[Path] = []
     try:
-        from PyQt6.QtCore import QStandardPaths
-        cache = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
+        from .app_folders import cache as cache_folder
+        cache = cache_folder()
         if cache:
             out.append(Path(cache))
     except Exception as e:                       # no Qt: the rest still goes

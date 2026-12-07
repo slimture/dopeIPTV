@@ -19,10 +19,14 @@ checked as it is used (``_part``: this user's, no link, 0700).
 ``point`` sends everything there before anything reads a setting: Qt's
 settings as INI files under ``config`` (the main settings, resume, follow
 and cache), and the XDG folders and the recordings' (core/recording.
-FOLDER_ENV) in the environment - what Linux, the container and the app's
-own folders read. Only on Linux (``available``): on macOS and Windows the
-main settings are the system's own - a plist, the registry - that no
-folder can be given, so the demo does not start there.
+FOLDER_ENV) in the environment - what Linux and the container read - and
+it marks the folder as this process's (``ACTIVE``), which core/app_folders
+asks for every folder the app keeps something in: the main settings an INI
+file there on every system (QSettings(ORG, ORG) is the system's own on
+macOS and Windows - a plist, the registry - that no folder can be given),
+the cache, the logs, the data, the runtime folder and the recordings'.
+On Linux, in the container and on macOS (``available``); not on Windows,
+where it has never been tried.
 
 ``find`` is dopeiptvctl's (``--demo-folder DIR``): an existing demo's
 folder alone, pointed at the same way, so ``pair new`` reaches the demo.
@@ -52,13 +56,18 @@ WALK_MAX = 20_000
 
 
 def available(platform: str | None = None) -> bool:
-    """Whether a demo can keep everything in its folder here: Linux (and
-    the container) - every settings file an INI file Qt can be told where
-    to keep. Not macOS nor Windows, where the main settings are the
-    system's own (a plist, the registry: QSettings(ORG, ORG) is
-    NativeFormat whatever setDefaultFormat says) and would be this
-    computer's own."""
-    return (sys.platform if platform is None else platform) not in ("darwin", "win32")
+    """Whether a demo runs here: Linux (and the container) and macOS - every
+    folder the app keeps something in asked of core/app_folders, which
+    answers with the demo's own parts while one runs (the main settings an
+    INI file there: QSettings(ORG, ORG) is NativeFormat whatever
+    setDefaultFormat says, a plist on macOS). Not Windows, where it has
+    never been tried."""
+    return (sys.platform if platform is None else platform) != "win32"
+
+
+#: What a demo that does not start on Windows says (``available``).
+NOT_HERE = "the demo server runs on Linux, macOS and in Docker - not on Windows, where it " \
+           "has never been tried"
 
 
 class DemoError(Exception):
@@ -216,9 +225,11 @@ def point(folder: DemoFolder, environ: dict[str, str] | None = None) -> None:
     carry no login), and a buffer private viewing would keep in memory
     finds no tmpfs there and is not kept (core/memory_safe) - and the
     recordings' in the environment, Qt's settings as INI files under its
-    ``config`` (before any QSettings is made). Each part made, or checked
-    for a folder of this user's, no link, 0700 (``_part``), before it is
-    named: DemoError for one that is not."""
+    ``config`` (before any QSettings is made), and the folder marked as
+    this process's (``ACTIVE``: core/app_folders answers with its parts on
+    every system). Each part made, or checked for a folder of this user's,
+    no link, 0700 (``_part``), before it is named: DemoError for one that
+    is not. With *environ* (a test's) only that is changed."""
     global ACTIVE
     env = os.environ if environ is None else environ
     made = {name: _part(folder, name) for name in FOLDERS}
@@ -240,7 +251,8 @@ def point(folder: DemoFolder, environ: dict[str, str] | None = None) -> None:
 
 def remove(folder: DemoFolder) -> bool:
     """The folder gone, when it is the demo's own (made here, under the
-    temporary folder, still marked) - never one the person pointed at.
+    temporary folder - real paths on both sides: macOS's /var is a link to
+    /private/var -, still marked) - never one the person pointed at.
     Whether it went."""
     path = folder.path
     if not folder.own or not os.path.basename(path).startswith(PREFIX):
@@ -266,6 +278,8 @@ def shown(folder: DemoFolder) -> str:
     return f'"{folder.path}"'
 
 
-#: The demo's folder this process serves from (``point``), for the commands
-#: it shows (services/home_server.ctl_command); None in any other run.
+#: The demo's folder this process serves from (``point``, and nothing else
+#: sets it): where core/app_folders sends every folder, and what the
+#: commands it shows name (services/home_server.ctl_command); None in any
+#: other run.
 ACTIVE: DemoFolder | None = None

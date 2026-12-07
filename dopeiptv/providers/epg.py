@@ -22,9 +22,7 @@ from itertools import chain
 from pathlib import Path
 from typing import Any, Callable
 
-from PyQt6.QtCore import QStandardPaths
-
-from ..core import safe_xml, tagless
+from ..core import app_folders, safe_xml, tagless
 from ..core.log import log
 from ..core.source_files import file_part
 from . import epg_meta
@@ -352,8 +350,7 @@ def _moment_slowly(s: str | None) -> float | None:
 
 
 def _epg_cache_dir() -> "Path":
-    base = QStandardPaths.writableLocation(
-        QStandardPaths.StandardLocation.CacheLocation)
+    base = app_folders.cache()
     if not base:
         base = str(Path.home() / ".cache" / "dopeiptv")
     return Path(base)

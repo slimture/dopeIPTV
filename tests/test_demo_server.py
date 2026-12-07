@@ -73,14 +73,14 @@ def test_dopeiptvctl_finds_only_a_demo_s_folder(tmp_path, monkeypatch):
         demo_folder.find(str(tmp_path))
     f = demo_folder.make(str(tmp_path / "d"))
     assert demo_folder.find(f.path).path == f.path
-    # Not on macOS or Windows, as the server is not.
+    # Not on Windows, as the server is not.
     import io
 
     from dopeiptv import ctl
-    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "platform", "win32")
     err = io.StringIO()
     assert ctl.main(["--demo-folder", f.path, "status"], out=io.StringIO(), err=err) == 2
-    assert "Linux and in Docker" in err.getvalue()
+    assert "not on Windows" in err.getvalue()
 
 
 @pytest.mark.skipif(not hasattr(os, "symlink"), reason="links")
@@ -132,8 +132,8 @@ def test_everything_is_pointed_into_the_folder(tmp_path):
     assert env["XDG_RUNTIME_DIR"] == os.path.join(f.path, "runtime"), \
         "a program's private files in the demo's folder too"
     assert env[demo_folder.RECORDINGS_ENV] == f.recordings
-    assert not demo_folder.available("darwin") and not demo_folder.available("win32")
-    assert demo_folder.available("linux")
+    assert not demo_folder.available("win32"), "never tried on Windows"
+    assert demo_folder.available("linux") and demo_folder.available("darwin")
 
 
 # -- the source -------------------------------------------------------------------------------
@@ -158,7 +158,7 @@ def test_the_demo_refuses_what_does_not_go_with_it(monkeypatch, caplog):
     assert headless.demo_start(["--demo", "--pair"]) is False
     assert headless.demo_start(["--demo", "--standby"]) is False
     assert headless.demo_start(["--demo", "--demo-folder"]) is False
-    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "platform", "win32")
     assert headless.demo_start(["--demo"]) is False
 
 
@@ -246,7 +246,7 @@ def test_a_demo_server_pairs_and_keeps_away_from_this_computer_s_settings(tmp_pa
     conf.mkdir(parents=True)
     (d / demo_folder.MARK).write_text("demo")
     api = _free_port()
-    (conf / "dopeiptv.conf").write_text(f"[General]\nnerd_server_api_port={api}\n")
+    (conf / "dopeiptv.ini").write_text(f"[General]\nnerd_server_api_port={api}\n")
     proc = subprocess.Popen([sys.executable, str(ROOT / "dopeiptv.py"), "--server", "--demo",
                              "--demo-folder", str(d), "--port", "0", "--no-discovery"],
                             cwd=str(tmp_path), env=env, stdout=subprocess.PIPE,
@@ -273,8 +273,8 @@ def test_a_demo_server_pairs_and_keeps_away_from_this_computer_s_settings(tmp_pa
     line = _demo_line(out)
     assert str(d) in line and "kept when it stops" in line
     assert code == 0, out
-    assert d.exists() and (conf / "dopeiptv.conf").exists(), "a folder pointed at is kept"
-    assert "demo" in (conf / "dopeiptv.conf").read_text()
+    assert d.exists() and (conf / "dopeiptv.ini").exists(), "a folder pointed at is kept"
+    assert "demo" in (conf / "dopeiptv.ini").read_text()
     home = Path(env["HOME"])
     assert not any(home.rglob("*")), f"this computer's own folders untouched: {list(home.rglob('*'))}"
 
@@ -292,7 +292,7 @@ def test_a_fresh_demo_folder_is_removed_when_it_stops(tmp_path):
         made: list[Path] = []
         while time.monotonic() < end and proc.poll() is None:
             made = [p for p in tmp.glob(demo_folder.PREFIX + "*")
-                    if (p / "config" / "dopeiptv" / "dopeiptv.conf").exists()]
+                    if (p / "config" / "dopeiptv" / "dopeiptv.ini").exists()]
             if made:
                 break
             time.sleep(0.2)

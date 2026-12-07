@@ -74,11 +74,10 @@ class Credential:
 
 def settings_folder() -> str:
     """The server's identity folder for this user's settings (as the server
-    finds it: core/server_identity.folder_for)."""
-    from PyQt6.QtCore import QSettings
-
-    from . import ORG
-    return server_identity.folder_for(QSettings(ORG, ORG))
+    finds it: core/server_identity.folder_for, on core/app_folders' main
+    settings - a demo's own, once ``--demo-folder`` pointed there)."""
+    from .core import app_folders
+    return server_identity.folder_for(app_folders.main_settings())
 
 
 def demo_folder(given: str) -> str:
@@ -87,7 +86,7 @@ def demo_folder(given: str) -> str:
     as it finds them."""
     from .core import demo_folder as demo
     if not demo.available():
-        raise CtlError("No demo server here: it runs on Linux and in Docker alone.")
+        raise CtlError(f"No demo server here: {demo.NOT_HERE}.")
     try:
         demo.point(demo.find(given))
     except (demo.DemoError, OSError) as e:
@@ -730,3 +729,9 @@ def main(argv: list[str] | None = None, folder: str | None = None,
     except server_identity.IdentityError as e:
         err.write(f"dopeiptvctl: the server's folder cannot be found ({e})\n")
         return 2
+
+
+if __name__ == "__main__":
+    # ``python3 -m dopeiptv.ctl ...`` from a checkout, as the installed
+    # dopeiptvctl and ``dopeiptv --ctl`` run it.
+    sys.exit(main())

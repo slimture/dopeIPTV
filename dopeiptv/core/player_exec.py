@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import sys
 
 #: Popen creationflags for a console program (ffmpeg, ffprobe) started from
@@ -186,16 +187,11 @@ HANDOFF_S = 60.0
 def private_folder() -> str | None:
     """Where a private file is made: on Linux the user's own runtime folder
     (in memory, 0700, theirs); None for the system's temporary folder, where
-    the file is made 0600 under a name nobody can guess."""
-    run = os.environ.get("XDG_RUNTIME_DIR") or ""
-    if sys.platform.startswith("linux") and os.path.isabs(run):
-        try:
-            st = os.stat(run)
-            if st.st_uid == os.getuid() and not st.st_mode & 0o077:
-                return run
-        except OSError:
-            pass
-    return None
+    the file is made 0600 under a name nobody can guess. In a demo server
+    its own folder's (core/app_folders.runtime) - app_folders.Refused when
+    that is not this user's alone: never the temporary folder instead."""
+    from .app_folders import runtime
+    return runtime()
 
 
 def private_file(text: str, prefix: str, suffix: str, folder: str | None = None,
@@ -209,7 +205,14 @@ def private_file(text: str, prefix: str, suffix: str, folder: str | None = None,
     import tempfile
     import threading
     import time
-    where = folder if folder is not None else private_folder()
+
+    from .app_folders import Refused
+    try:
+        where = folder if folder is not None else private_folder()
+    except Refused:
+        # A demo's runtime folder not this user's alone: no file anywhere
+        # else, so the program is not started (said once, app_folders).
+        return ""
     base = where or tempfile.gettempdir()
     try:
         for old in os.listdir(base):
@@ -274,6 +277,41 @@ def find_program(name: str) -> str | None:
             path = os.path.join(folder, name + ext)
             if os.path.isfile(path):
                 return path
+    return None
+
+
+#: Where Homebrew (Apple silicon's, Intel's) and MacPorts put their programs
+#: on a Mac: not on the PATH of a program started from the Dock, launchd or
+#: a shell that never read Homebrew's profile lines.
+MAC_FOLDERS = ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin")
+
+
+def _kept_safe(st: os.stat_result) -> bool:
+    """Owned by this user or root, and neither group nor others may write it."""
+    return st.st_uid in (0, os.getuid()) and not st.st_mode & 0o022
+
+
+def mac_program(name: str, folders: tuple[str, ...] = MAC_FOLDERS,
+                platform: str | None = None) -> str | None:
+    """On macOS, *name* in one of *folders* (Homebrew's, MacPorts') after the
+    PATH found none - only where the folder and the file (Homebrew's bin
+    holds a link into its Cellar: the file it leads to) are owned by this
+    user or root and neither may be written by the group or other accounts:
+    a program another account could have put or changed there is never
+    started. None elsewhere, and when there is none such."""
+    if (sys.platform if platform is None else platform) != "darwin":
+        return None
+    for folder in folders:
+        path = os.path.join(folder, name)
+        try:
+            where = os.stat(folder)
+            st = os.stat(path)
+        except OSError:
+            continue
+        if not (stat.S_ISDIR(where.st_mode) and _kept_safe(where)):
+            continue
+        if stat.S_ISREG(st.st_mode) and _kept_safe(st) and os.access(path, os.X_OK):
+            return path
     return None
 
 

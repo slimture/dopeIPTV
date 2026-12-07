@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
-from PyQt6.QtCore import QStandardPaths, QTimer
+from PyQt6.QtCore import QTimer
 
 from typing import TYPE_CHECKING
 
@@ -48,8 +48,8 @@ _swept = False
 def dvr_base() -> Path:
     """Where sessions keep their segments; abandoned ones swept once."""
     global _swept
-    loc = QStandardPaths.writableLocation(
-        QStandardPaths.StandardLocation.CacheLocation)
+    from ..core.app_folders import cache
+    loc = cache()
     base = Path(loc or Path.home() / ".cache" / "dopeiptv") / "dvr"
     if not _swept:
         _swept = True

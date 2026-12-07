@@ -614,11 +614,11 @@ def _arrow_png(direction: str, color: str, size: int = 10) -> str:
     direction/colour/size and regenerated only when missing."""
     import os
 
-    from PyQt6.QtCore import QPointF, QStandardPaths, Qt
+    from PyQt6.QtCore import QPointF, Qt
     from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QPixmap, \
         QPolygonF
-    base = QStandardPaths.writableLocation(
-        QStandardPaths.StandardLocation.CacheLocation)
+    from ..core.app_folders import cache
+    base = cache()
     os.makedirs(base, exist_ok=True)
     path = os.path.join(
         base, f"qss_arrow_{direction}_{size}_{color.lstrip('#')}.png")
@@ -654,11 +654,11 @@ def _check_png(color: str, size: int = 12) -> str:
     (same rationale as _arrow_png: drawn QSS marks don't render reliably)."""
     import os
 
-    from PyQt6.QtCore import QPointF, QStandardPaths, Qt
+    from PyQt6.QtCore import QPointF, Qt
     from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QPen, \
         QPixmap, QPolygonF
-    base = QStandardPaths.writableLocation(
-        QStandardPaths.StandardLocation.CacheLocation)
+    from ..core.app_folders import cache
+    base = cache()
     os.makedirs(base, exist_ok=True)
     path = os.path.join(base, f"qss_check_{size}_{color.lstrip('#')}.png")
     if not os.path.exists(path) and QGuiApplication.instance() is None:

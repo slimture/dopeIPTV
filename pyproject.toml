@@ -298,6 +298,7 @@ files = [
     "dopeiptv/core/server_pair.py",
     "dopeiptv/core/server_find.py",
     "dopeiptv/core/demo_folder.py",
+    "dopeiptv/core/app_folders.py",
     "dopeiptv/core/server_link.py",
     "dopeiptv/core/server_relay.py",
     "dopeiptv/core/net_route.py",
