@@ -15,15 +15,20 @@ older portal hands back when that is another (``_handle_of``). It is
 received on the application's thread and handed to the waiting worker; the
 wait ends with it, after ``WAIT_S``, or as the application quits
 (``QCoreApplication.aboutToQuit``) - a request never holds the app's exit.
-A subscription the bus refuses ends the request at once (FAILED): an
-answer that could not be heard is never waited for. The listener is kept
-(``_KEPT``) until its deleteLater has run on the application's thread.
+A subscription the bus refuses before the call ends the request at once
+(FAILED, nothing asked): an answer that could not be heard is never waited
+for. One refused at the path an older portal hands back comes after the
+call was made: the desktop was asked and may do it, so that is UNKNOWN -
+the answer not heard -, as is no answer within the wait. The listener is
+kept (``_KEPT``) until its deleteLater has run on the application's thread.
 
 What it says (``read_response``, read as from outside): ``ALLOWED`` (with
 whether it starts at login now), ``REFUSED`` (the desktop or the person
 said no, or allowed the background but not the start), ``CANCELLED`` (the
 person closed the question), ``NO_PORTAL`` (no portal, or one without the
-Background interface), ``FAILED`` (no answer, another error) or ``QUIT``.
+Background interface), ``FAILED`` (nothing changed: an error, nothing
+asked), ``UNKNOWN`` (asked, its answer not heard: what was known before
+still stands as far as the app can tell) or ``QUIT``.
 What it last said is kept by the caller in core/server_autostart.KEY -
 this computer's alone, never synced or in a backup. The request carries
 nothing secret: the command, a reason in words, our token.
@@ -45,8 +50,8 @@ INTERFACE = "org.freedesktop.portal.Background"
 REQUEST = "org.freedesktop.portal.Request"
 REQUEST_BASE = PATH + "/request/"
 
-ALLOWED, REFUSED, CANCELLED, NO_PORTAL, FAILED, QUIT = (
-    "allowed", "refused", "cancelled", "no-portal", "failed", "quit")
+ALLOWED, REFUSED, CANCELLED, NO_PORTAL, FAILED, QUIT, UNKNOWN = (
+    "allowed", "refused", "cancelled", "no-portal", "failed", "quit", "unknown")
 #: How long the person may take to answer the desktop's question.
 WAIT_S = 300.0
 #: How long the call itself may take (the portal answers it at once).
@@ -180,9 +185,11 @@ def _listener_class() -> Any:
 
 def request(autostart: bool, reason: str = "", wait_s: float = WAIT_S, _bus: Any = None) -> Answer:
     """(on a worker thread) Ask the desktop to start ``dopeiptv --server``
-    at login (*autostart*) or no longer; its answer. FAILED at once when the
-    answer could not be listened for (a subscription the bus refused).
-    *_bus* stands in for the session bus in the tests."""
+    at login (*autostart*) or no longer; its answer. FAILED at once, nothing
+    asked, when the answer could not be listened for (a subscription the bus
+    refused); UNKNOWN when it was asked and its answer not heard (an older
+    portal's path the bus would not let it listen at, no answer within
+    *wait_s*). *_bus* stands in for the session bus in the tests."""
     try:
         from PyQt6.QtCore import QCoreApplication
         from PyQt6.QtDBus import QDBus, QDBusConnection, QDBusMessage
@@ -224,10 +231,12 @@ def request(autostart: bool, reason: str = "", wait_s: float = WAIT_S, _bus: Any
             # An older portal's own path: its answer comes there.
             paths.append(handle)
             if not bus.connect(SERVICE, handle, REQUEST, "Response", listener.response):
+                # Asked already: the desktop may do it, its answer unheard.
                 log.info("autostart: an older background portal's answer could not be listened for")
-                return Answer(FAILED, detail="no subscription")
+                return Answer(UNKNOWN, detail="no subscription")
         if not listener.answered.wait(wait_s):
-            return Answer(FAILED, detail="no answer")
+            log.info("autostart: the background portal's answer did not come")
+            return Answer(UNKNOWN, detail="no answer")
         if listener.quit and listener.args is None:
             return Answer(QUIT)
         answer = read_response(listener.args, autostart)

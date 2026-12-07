@@ -115,12 +115,28 @@ def test_a_subscription_the_bus_refuses_asks_nothing():
     got = _on_a_worker(lambda: bp.request(True, wait_s=30, _bus=bus))
     assert got == bp.Answer(bp.FAILED, detail="no subscription")
     assert not bus.called and app is not None
-    # An older portal's own path the bus will not listen at: the same.
+
+
+
+def test_an_answer_not_heard_after_the_call_is_unknown_never_nothing_asked():
+    """An older portal's own path the bus will not listen at is known only
+    from the call's reply - the desktop was asked and may do it: UNKNOWN,
+    at once, never FAILED's nothing asked. No answer within the wait: the
+    same."""
+    pytest.importorskip("PyQt6.QtDBus")
+    from PyQt6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
     bus = _Bus(refuse=2)
     bus.call = lambda msg, mode, timeout: msg.createReply(
         ["/org/freedesktop/portal/desktop/request/older/1"])
     assert _on_a_worker(lambda: bp.request(True, wait_s=30, _bus=bus)) == \
-        bp.Answer(bp.FAILED, detail="no subscription")
+        bp.Answer(bp.UNKNOWN, detail="no subscription")
+    bus = _Bus()
+    bus.call = lambda msg, mode, timeout: msg.createReply(
+        ["/org/freedesktop/portal/desktop/request/older/1"])
+    assert _on_a_worker(lambda: bp.request(True, wait_s=0.2, _bus=bus)) == \
+        bp.Answer(bp.UNKNOWN, detail="no answer")
+    assert app is not None
 
 
 def test_the_listener_is_kept_until_its_delete_later_runs_on_the_application_s_thread():
