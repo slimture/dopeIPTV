@@ -229,6 +229,20 @@ def test_a_lone_picture_or_a_lone_sound_is_the_stream():
     ("two pictures", dict(SPLIT, requested_formats=[SPLIT["requested_formats"][0]] * 2)),
     ("two sounds", dict(SPLIT, requested_formats=[SPLIT["requested_formats"][1]] * 2)),
     ("parts that are no formats", dict(SPLIT, requested_formats=[PICTURE, SOUND])),
+    ("a sound on this computer", dict(SPLIT, requested_formats=[
+        SPLIT["requested_formats"][0], dict(SPLIT["requested_formats"][1],
+                                            url="http://127.0.0.1:8080/a")])),
+    ("a sound at a cloud's metadata service", dict(SPLIT, requested_formats=[
+        SPLIT["requested_formats"][0], dict(SPLIT["requested_formats"][1],
+                                            url="http://169.254.169.254/latest/meta-data")])),
+    ("a picture on the home network", dict(SPLIT, requested_formats=[
+        dict(SPLIT["requested_formats"][0], url="http://192.168.1.1/cgi?reboot=1"),
+        SPLIT["requested_formats"][1]])),
+    ("a sound on this computer behind a login", dict(SPLIT, requested_formats=[
+        SPLIT["requested_formats"][0], dict(SPLIT["requested_formats"][1],
+                                            url="https://h@127.0.0.1/a")])),
+    ("a stream on this computer", {"url": "http://[::1]:80/a"}),
+    ("a stream at home by its name", {"url": "http://nas.local/v.mp4"}),
     ("DASH's fragments, their address the manifest's", dict(SPLIT, requested_formats=[
         SPLIT["requested_formats"][0],
         dict(SPLIT["requested_formats"][1], protocol="http_dash_segments",

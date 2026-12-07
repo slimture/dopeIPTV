@@ -51,7 +51,7 @@ from urllib.parse import urlsplit
 
 from .. import VERSION
 from ._lazy_requests import requests
-from . import safe_json, ytdlp_pin
+from . import safe_json, stream_address, ytdlp_pin
 from .log import for_people, log, note_web, redact_url
 from .xdg import BUNDLE_VARS, system_env
 
@@ -524,11 +524,16 @@ def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
 
 def _address(value: Any) -> str:
     """An http(s) address from yt-dlp's answer, or "": text of printable
-    ASCII with no space, a host, at most ``ADDRESS_MAX`` - nothing else is
-    handed to the player."""
+    ASCII with no space, a host, at most ``ADDRESS_MAX``, and never one a
+    source on the internet may not hand the player - this computer, a
+    link-local host, the home network (core/stream_address.refusal): the
+    pages yt-dlp is asked for are the internet's (``is_web_stream``).
+    Nothing else is handed to the player."""
     if not isinstance(value, str) or not 0 < len(value) <= ADDRESS_MAX:
         return ""
     if not value.isascii() or not value.isprintable() or " " in value:
+        return ""
+    if stream_address.refusal(value, internet=True):
         return ""
     return value if _host(value) else ""
 
