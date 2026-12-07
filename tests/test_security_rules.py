@@ -565,6 +565,7 @@ OWN_PROGRAMS = {
     "core/standby.py": (None, "the app itself again as a standby server - never started while "
                                 "offline mode is on (ui/mw_standby.py)"),
     "core/selfupdate.py": (None, "the update already downloaded, checked"),
+    "core/server_autostart.py": (None, "systemctl for the user's own unit - no address"),
     "core/winupdate.py": (None, "the installer already downloaded, checked"),
     "core/xdg.py": (None, "a link the person clicked, in their own browser or file manager"),
     "core/ytdlp.py": ("refusal", "yt-dlp on a web page; its version and the hasher ask "

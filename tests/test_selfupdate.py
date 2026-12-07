@@ -76,6 +76,7 @@ def env(tmp_path, monkeypatch):
     current.chmod(0o755)
     monkeypatch.setenv("APPIMAGE", str(current))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setattr(selfupdate.platform, "machine", lambda: "x86_64")
     monkeypatch.setattr(selfupdate, "UPDATE_KEYS", (TEST_KEY,))
     served: dict = {}
@@ -125,6 +126,29 @@ def test_installs_beside_the_old_one_and_moves_the_menu_entry(env):
     # The new version, started, removes the old one.
     assert selfupdate.take_pending_cleanup(str(current), new)
     assert not current.exists()
+
+
+def test_an_update_moves_the_server_s_start_with_the_computer_along(env, tmp_path, monkeypatch):
+    """A systemd unit of ours that starts the old file starts the new one
+    (core/server_autostart.keep_up) - reloaded, not enabled again nor
+    started."""
+    from dopeiptv.core import server_autostart as sa
+    current, served = env
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    calls = tmp_path / "systemctl.log"
+    (bin_ / "systemctl").write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$FAKE_SYSTEMCTL_LOG"\n')
+    (bin_ / "systemctl").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("FAKE_SYSTEMCTL_LOG", str(calls))
+    monkeypatch.setattr(sa, "has_systemd", lambda: True)
+    monkeypatch.delenv("FLATPAK_ID", raising=False)
+    assert sa.enable("linux", argv=[str(current), "--server"]) == sa.Done(True)
+    new = selfupdate.install(_release(served, GOOD), "1.2.14")
+    unit = sa.unit_path()
+    assert sa.read_unit(unit.read_bytes()).argv == [str(new), "--server"]
+    assert calls.read_text().splitlines() == [
+        "--user daemon-reload", f"--user enable {sa.UNIT}", "--user daemon-reload"]
 
 
 def test_a_corrupt_download_changes_nothing(env):

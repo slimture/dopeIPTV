@@ -143,6 +143,10 @@ _LEFT_OUT = frozenset({
     # beside the settings no backup reads - and every device pairs again
     # after a move (the maintainer's decision 9).
     "nerd_server_id", "nerd_server_devices",
+    # Whether the server starts with this computer (core/server_autostart.py):
+    # what this computer's desktop said - the entry itself is the system's,
+    # and a backup put back elsewhere never turns it on.
+    "nerd_server_autostart",
     # The home server this computer paired with (core/server_link.py): its
     # token is this computer's device's alone, the pin its pairing's - every
     # device pairs again after a move (decision 9) - and what it serves is

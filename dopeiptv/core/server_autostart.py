@@ -22,9 +22,9 @@ settings as it always does.
   when the user logs in, or when the computer starts where the user
   lingers (``loginctl enable-linger``: ``lingers``). systemd reads the
   program's path with ``%`` doubled and nothing else changed - it keeps
-  ``$$`` there and refuses ``"`` and ``\\`` in it -, so a path with
-  either, or a control character, is refused (``BadPath``) rather than
-  mangled. Not offered without systemd: no XDG autostart file instead - it
+  ``$$`` there and refuses a quote mark (``"``, ``'``) and ``\\`` in it,
+  however they are escaped -, so a path with one, or a control character,
+  is refused (``BadPath``) rather than mangled. Not offered without systemd: no XDG autostart file instead - it
   would start only with a desktop session, and nothing would restart it.
 * macOS (``LAUNCHD``): a LaunchAgent,
   ``~/Library/LaunchAgents/io.github.slimture.dopeIPTV.server.plist``
@@ -372,12 +372,13 @@ def _clean(path: str) -> bool:
 
 def systemd_program(path: str) -> str:
     """The program's path as ExecStart takes it: ``%`` doubled, quoted when
-    it has a space - BadPath for ``"``, ``\\``, a control character, or a
-    path that is not absolute."""
-    if not path.startswith("/") or '"' in path or "\\" in path or not _clean(path):
+    it has a space or a semicolon - BadPath for ``"``, ``'``, ``\\``, a
+    control character (systemd refuses an executable's name with any of
+    them, escaped or not), or a path that is not absolute."""
+    if not path.startswith("/") or any(c in path for c in "\"'\\") or not _clean(path):
         raise BadPath(path)
     out = path.replace("%", "%%")
-    return f'"{out}"' if any(c in out for c in " \t;'") else out
+    return f'"{out}"' if any(c in out for c in " \t;") else out
 
 
 def systemd_arg(arg: str) -> str:

@@ -456,6 +456,7 @@ def install(release: dict, current_version: str,
         part.unlink(missing_ok=True)
         raise
     repoint_desktop_entry(target, current)
+    move_autostart(target, current)
     log.info("update: installed %s as %s", tag, target)
     return target
 
@@ -468,6 +469,15 @@ def repoint_desktop_entry(new: Path, old: Path | None = None) -> bool:
     An entry naming another file that still exists is the user's choice and
     stays, and an entry anyone else wrote is never touched."""
     return desktop_entry.keep_up(new, old)
+
+
+def move_autostart(new: Path, old: Path | None = None) -> bool:
+    """*new* put where *old* was: the server's start with the computer, a
+    systemd unit of ours that starts *old*, follows it - only ours, and
+    only onto a file no other account may change; never fails the update
+    (core/server_autostart.keep_up)."""
+    from . import server_autostart
+    return server_autostart.keep_up(new, old)
 
 
 def restart_into(new: Path, pid: int | None = None) -> None:

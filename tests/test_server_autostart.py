@@ -1,0 +1,543 @@
+"""Start ``dopeiptv --server`` with the computer (core/server_autostart.py):
+this very copy as a plain server, an argument list; a systemd user unit
+that systemd itself reads as written (``systemd-analyze verify`` where it
+is here), enabled and disabled through a stand-in ``systemctl`` that writes
+down what it was asked; a LaunchAgent and the Run key against files in a
+home of their own and a stand-in registry; only our own entry ever touched;
+a program another account could change refused; an AppImage update moving
+the unit along; what the Flatpak's portal said kept out of sync and
+backups."""
+from __future__ import annotations
+
+import os
+import plistlib
+import shutil
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from dopeiptv.core import backup, standby, sync
+from dopeiptv.core import server_autostart as sa
+
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="the systems' entries are tried on POSIX")
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """A home of its own: the unit's folder and the LaunchAgent's in it."""
+    h = tmp_path / "home"
+    h.mkdir(mode=0o700)
+    monkeypatch.setenv("HOME", str(h))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("FLATPAK_ID", raising=False)
+    return h
+
+
+@pytest.fixture
+def program(tmp_path):
+    """An AppImage of this user's in a folder of this user's."""
+    apps = tmp_path / "apps"
+    apps.mkdir(mode=0o755)
+    apps.chmod(0o755)
+    prog = apps / "dopeIPTV-1.7.0-x86_64.AppImage"
+    prog.write_bytes(b"#!/bin/sh\n")
+    prog.chmod(0o755)
+    return prog
+
+
+@pytest.fixture
+def systemctl(tmp_path, monkeypatch):
+    """A stand-in systemctl on PATH: each call's arguments written down,
+    a failure where FAKE_SYSTEMCTL_FAIL names the verb."""
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    log = tmp_path / "systemctl.log"
+    script = bin_ / "systemctl"
+    script.write_text('#!/bin/sh\n'
+                      'printf "%s\\n" "$*" >> "$FAKE_SYSTEMCTL_LOG"\n'
+                      'if [ "$2" = "${FAKE_SYSTEMCTL_FAIL:-}" ]; then\n'
+                      '  echo "Failed to $2 unit: Access denied" >&2; exit 1\n'
+                      'fi\n')
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("FAKE_SYSTEMCTL_LOG", str(log))
+    monkeypatch.delenv("FAKE_SYSTEMCTL_FAIL", raising=False)
+    return lambda: log.read_text().splitlines() if log.exists() else []
+
+
+class FakeRun:
+    """The Run key as a dict, each call written down."""
+
+    def __init__(self, values: dict | None = None, fail: bool = False) -> None:
+        self.values = dict(values or {})
+        self.calls: list[tuple[str, str]] = []
+        self.fail = fail
+
+    def get(self, name: str) -> object | None:
+        self.calls.append(("get", name))
+        if self.fail:
+            raise PermissionError("access denied")
+        return self.values.get(name)
+
+    def set(self, name: str, value: str) -> None:
+        self.calls.append(("set", name))
+        self.values[name] = value
+
+    def delete(self, name: str) -> None:
+        self.calls.append(("delete", name))
+        self.values.pop(name, None)
+
+    def changed(self) -> bool:
+        return any(c[0] in ("set", "delete") for c in self.calls)
+
+
+# -- what starts -------------------------------------------------------------------------------
+
+def test_what_starts_is_this_copy_as_a_plain_server(tmp_path, monkeypatch):
+    app = "/home/me/Apps/dopeIPTV-1.7.0-x86_64.AppImage"
+    assert sa.command({"APPIMAGE": app}, frozen=False) == [app, "--server"]
+    assert sa.command({}, frozen=True, executable="/opt/dopeiptv/dopeiptv") == \
+        ["/opt/dopeiptv/dopeiptv", "--server"]
+    co = tmp_path / "checkout"
+    co.mkdir()
+    (co / "dopeiptv.py").write_text("")
+    assert sa.command({}, frozen=False, executable="/usr/bin/python3", root=str(co)) == \
+        ["/usr/bin/python3", str(co / "dopeiptv.py"), "--server"]
+    # An installed package run as python -m: its own command, or nothing.
+    pkg = tmp_path / "site-packages"
+    pkg.mkdir()
+    kw = {"frozen": False, "executable": "/usr/bin/python3", "root": str(pkg)}
+    assert sa.command({}, which=lambda n: "/usr/local/bin/dopeiptv", **kw) == \
+        ["/usr/local/bin/dopeiptv", "--server"]
+    assert sa.command({}, which=lambda n: None, **kw) is None
+    assert sa.command({}, which=lambda n: "dopeiptv", **kw) is None
+    # Never standby's command: that one ends itself once a window runs.
+    assert standby.FLAG not in sa.command({"APPIMAGE": app}, frozen=False)
+    assert standby.server_argv({"APPIMAGE": app}) == [app, "--server", standby.FLAG]
+    # A checkout on Windows: pythonw.exe, no console window at every sign-in.
+    monkeypatch.setattr(os.path, "isfile", lambda p: True)
+    got = sa.command({}, frozen=False, executable="C:\\Python312\\python.exe", root="C:\\co",
+                     platform="win32")
+    assert got is not None and got[0] == "C:\\Python312\\pythonw.exe" and got[-1] == "--server"
+
+
+def test_the_way_on_each_system():
+    assert sa.way("linux", {}, systemd=True) == sa.SYSTEMD
+    assert sa.way("linux", {}, systemd=False) == ""
+    assert sa.way("darwin", {}) == sa.LAUNCHD
+    assert sa.way("win32", {}) == sa.RUN_KEY
+    assert sa.way("linux", {"FLATPAK_ID": "io.github.slimture.dopeIPTV"}, systemd=True) == sa.PORTAL
+    assert sa.way("freebsd13", {}) == ""
+    # No XDG autostart file in systemd's place: not offered.
+    assert sa.look("linux", {}, systemd=False) == sa.Look("", why=sa.NO_SYSTEMD)
+    assert sa.enable("linux", {}, systemd=False, argv=["/x", "--server"]).why == sa.NO_SYSTEMD
+    assert sa.look("freebsd13", {}).why == sa.NO_WAY
+    assert sa.look("linux", {"FLATPAK_ID": "x"}) == sa.Look(sa.PORTAL)
+
+
+# -- the unit ----------------------------------------------------------------------------------
+
+ODD = ["/opt/dopeIPTV/dopeiptv", "/home/me/My Apps/dopeIPTV.AppImage", "/home/me/50%off/d",
+       "/home/me/$HOME/d", "/home/me/x;y", "/home/me/Видео/dopeIPTV", "/a/%%n/$$/d"]
+
+
+def test_the_unit_says_what_starts_and_nothing_more():
+    text = sa.unit_text(["/opt/dopeIPTV/dopeiptv", "--server"])
+    lines = text.splitlines()
+    assert "ExecStart=/opt/dopeIPTV/dopeiptv --server" in lines
+    assert lines[lines.index("[Unit]") + 2] == sa.UNIT_MARK
+    for want in ("Restart=on-failure", "RestartSec=30", "RestartPreventExitStatus=2",
+                 "WantedBy=default.target"):
+        assert want in lines, want
+    # No environment, no shell, nothing secret: the server reads its settings.
+    for never in ("Environment", "PassEnvironment", "/bin/sh", "token", "password", "--now"):
+        assert never not in text, never
+    for path in ODD:
+        assert sa.read_unit(sa.unit_text([path, "--server"]).encode()) == \
+            sa.Entry(sa.OURS, [path, "--server"]), path
+
+
+def test_a_path_systemd_cannot_hold_is_refused_never_mangled(home, systemctl):
+    for bad in ('/home/me/a"b/d', "/home/me/it's/d", "/home/me/a\\b/d", "/home/me/a\nb", "/home/me/a\x7fb", "relative/d",
+                "/home/me/a\tb"):
+        with pytest.raises(sa.BadPath):
+            sa.unit_text([bad, "--server"])
+        done = sa.enable("linux", {}, systemd=True, argv=[bad, "--server"])
+        assert done == sa.Done(False, sa.BAD_PATH, bad), bad
+    assert not sa.unit_path({}).exists() and systemctl() == []
+
+
+def _verify(unit_dir: Path, runtime: Path) -> subprocess.CompletedProcess:
+    env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), SYSTEMD_LOG_COLOR="0")
+    return subprocess.run(["systemd-analyze", "--user", "verify", str(unit_dir / sa.UNIT)],
+                          env=env, capture_output=True, text=True, timeout=60)
+
+
+@pytest.mark.skipif(shutil.which("systemd-analyze") is None, reason="no systemd-analyze here")
+def test_systemd_reads_the_program_s_path_as_it_is_written(tmp_path):
+    """systemd itself reads the unit: no complaint for paths with a space,
+    ``%``, ``$`` or a semicolon - and the one path it names
+    when the program is not there is exactly ours."""
+    runtime = tmp_path / "run"
+    runtime.mkdir(mode=0o700)
+    names = ["plain/dopeiptv", "My Apps/dopeIPTV.AppImage", "50%off/d", "$HOME/d", "x;y",
+             "Видео/dopeIPTV"]
+    for i, name in enumerate(names):
+        prog = tmp_path / "apps" / name
+        prog.parent.mkdir(parents=True, exist_ok=True)
+        prog.write_text("#!/bin/sh\n")
+        prog.chmod(0o755)
+        here = tmp_path / f"unit{i}"
+        here.mkdir()
+        (here / sa.UNIT).write_text(sa.unit_text([str(prog), "--server"]))
+        out = _verify(here, runtime)
+        said = [ln for ln in (out.stdout + out.stderr).splitlines() if sa.UNIT in ln]
+        assert out.returncode == 0 and not said, (name, out.stdout, out.stderr)
+        gone = str(prog) + "-gone"
+        (here / sa.UNIT).write_text(sa.unit_text([gone, "--server"]))
+        out = _verify(here, runtime)
+        assert out.returncode != 0
+        assert f"Command {gone} is not executable" in out.stdout + out.stderr, (name, out.stderr)
+
+
+# -- on and off --------------------------------------------------------------------------------
+
+def test_on_enables_the_unit_without_starting_it_and_off_leaves_the_server_running(
+        home, program, systemctl):
+    argv = [str(program), "--server"]
+    before = sa.look("linux", {}, systemd=True, argv=argv)
+    assert (before.way, before.on, before.why) == (sa.SYSTEMD, False, "")
+    assert sa.enable("linux", {}, systemd=True, argv=argv) == sa.Done(True)
+    unit = home / ".config" / "systemd" / "user" / sa.UNIT
+    assert unit.read_text() == sa.unit_text(argv)
+    assert stat.S_IMODE(unit.stat().st_mode) == 0o644
+    assert systemctl() == ["--user daemon-reload", f"--user enable {sa.UNIT}"]
+    looked = sa.look("linux", {}, systemd=True, argv=argv)
+    assert looked.on and looked.way == sa.SYSTEMD and not looked.why
+    assert looked.when == (sa.AT_BOOT if sa.lingers() else sa.AT_LOGIN)
+    # Again: the same unit, nothing else.
+    assert sa.enable("linux", {}, systemd=True, argv=argv) == sa.Done(True)
+    assert unit.read_text() == sa.unit_text(argv)
+
+    assert sa.disable("linux", {}, systemd=True) == sa.Done(True)
+    assert not unit.exists()
+    assert systemctl()[4:] == [f"--user disable {sa.UNIT}", "--user daemon-reload"]
+    # Never started, never stopped: a server it started runs on.
+    for call in systemctl():
+        assert "--now" not in call and " start " not in f" {call} " and "stop" not in call, call
+    assert sa.disable("linux", {}, systemd=True) == sa.Done(True)
+    assert len(systemctl()) == 6, "nothing there: nothing asked"
+
+
+def test_xdg_config_home_is_where_the_unit_goes(tmp_path, home, program, systemctl):
+    cfg = tmp_path / "cfg"
+    cfg.mkdir(mode=0o700)
+    env = {"XDG_CONFIG_HOME": str(cfg)}
+    assert sa.enable("linux", env, systemd=True, argv=[str(program), "--server"]).ok
+    assert (cfg / "systemd" / "user" / sa.UNIT).is_file()
+    assert not (home / ".config").exists()
+
+
+def test_a_failed_enable_leaves_nothing_behind(home, program, systemctl, monkeypatch):
+    monkeypatch.setenv("FAKE_SYSTEMCTL_FAIL", "enable")
+    done = sa.enable("linux", {}, systemd=True, argv=[str(program), "--server"])
+    assert not done.ok and done.why == sa.FAILED and "Access denied" in done.detail
+    assert not sa.unit_path({}).exists()
+    assert systemctl() == ["--user daemon-reload", f"--user enable {sa.UNIT}", "--user daemon-reload"]
+    assert not sa.look("linux", {}, systemd=True, argv=[str(program), "--server"]).on
+
+
+def test_a_failed_disable_keeps_the_unit_and_says_so(home, program, systemctl, monkeypatch):
+    assert sa.enable("linux", {}, systemd=True, argv=[str(program), "--server"]).ok
+    monkeypatch.setenv("FAKE_SYSTEMCTL_FAIL", "disable")
+    done = sa.disable("linux", {}, systemd=True)
+    assert not done.ok and done.why == sa.FAILED and "Access denied" in done.detail
+    assert sa.unit_path({}).is_file()
+
+
+# -- only our own ------------------------------------------------------------------------------
+
+def _not_ours_cases() -> list[tuple[str, object]]:
+    theirs = "[Unit]\nDescription=mine\n\n[Service]\nExecStart=/usr/bin/mine\n"
+    return [("another's unit", theirs),
+            ("our mark outside [Unit]", "[Service]\n" + sa.UNIT_MARK + "\nExecStart=/x\n"),
+            ("not UTF-8", b"\xff\xfe[Unit]\n" + sa.UNIT_MARK.encode()),
+            ("too large", "[Unit]\n" + sa.UNIT_MARK + "\n#" + "x" * sa.ENTRY_MAX),
+            ("a link to ours", "link"), ("a folder", "dir"), ("a pipe", "fifo")]
+
+
+@pytest.mark.parametrize("case", range(7))
+def test_a_unit_of_our_name_not_ours_is_refused_and_left_as_it_is(home, program, systemctl, case):
+    unit = sa.unit_path({})
+    unit.parent.mkdir(parents=True)
+    what, body = _not_ours_cases()[case]
+    if body == "link":
+        real = home / "elsewhere.service"
+        real.write_text(sa.unit_text([str(program), "--server"]))
+        unit.symlink_to(real)
+    elif body == "dir":
+        unit.mkdir()
+    elif body == "fifo":
+        os.mkfifo(unit)
+    else:
+        unit.write_bytes(body if isinstance(body, bytes) else body.encode())
+    before = os.lstat(unit)
+    content = unit.read_bytes() if body not in ("dir", "fifo") else None
+    argv = [str(program), "--server"]
+    assert sa.look("linux", {}, systemd=True, argv=argv).why == sa.NOT_OURS, what
+    assert sa.enable("linux", {}, systemd=True, argv=argv) == sa.Done(False, sa.NOT_OURS, str(unit)), what
+    assert sa.disable("linux", {}, systemd=True) == sa.Done(False, sa.NOT_OURS, str(unit)), what
+    after = os.lstat(unit)
+    assert (before.st_ino, before.st_mode) == (after.st_ino, after.st_mode), what
+    if content is not None:
+        assert unit.read_bytes() == content, what
+    assert systemctl() == [], what
+
+
+# -- what it trusts ----------------------------------------------------------------------------
+
+def test_a_program_another_account_could_change_is_refused(home, program, systemctl, monkeypatch):
+    argv = [str(program), "--server"]
+    assert sa.trusted(argv, "linux")
+    program.chmod(0o757)
+    assert sa.untrusted(argv, "linux") == str(program)
+    assert sa.enable("linux", {}, systemd=True, argv=argv) == sa.Done(False, sa.NOT_TRUSTED, str(program))
+    assert sa.look("linux", {}, systemd=True, argv=argv).why == sa.NOT_TRUSTED
+    # Its group may write to it: refused while anyone else is in the group.
+    program.chmod(0o775)
+    monkeypatch.setattr(sa, "_group_others", lambda gid: True)
+    assert sa.untrusted(argv, "linux") == str(program)
+    monkeypatch.setattr(sa, "_group_others", lambda gid: False)
+    assert sa.trusted(argv, "linux")
+    program.chmod(0o755)
+    # Its folder open to everyone, without the sticky bit.
+    program.parent.chmod(0o777)
+    assert sa.untrusted(argv, "linux") == str(program.parent)
+    program.parent.chmod(0o1777)
+    assert sa.trusted(argv, "linux"), "the sticky bit keeps what is ours ours"
+    program.parent.chmod(0o755)
+    assert sa.unit_path({}).exists() is False and systemctl() == []
+
+
+def test_a_link_is_judged_where_it_leads(tmp_path, program):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    real = shared / "dopeIPTV.AppImage"
+    real.write_text("#!/bin/sh\n")
+    real.chmod(0o755)
+    shared.chmod(0o777)
+    link = program.parent / "dopeIPTV.AppImage"
+    link.symlink_to(real)
+    assert sa.untrusted([str(link), "--server"], "linux") == str(shared)
+    shared.chmod(0o755)
+    assert sa.trusted([str(link), "--server"], "linux")
+    assert sa.untrusted([str(program.parent / "gone"), "--server"], "linux") == \
+        str(program.parent / "gone")
+
+
+def test_a_checkout_s_package_is_judged_beside_its_dopeiptv_py(tmp_path):
+    co = tmp_path / "checkout"
+    (co / "dopeiptv").mkdir(parents=True)
+    co.chmod(0o755)
+    (co / "dopeiptv.py").write_text("")
+    (co / "dopeiptv.py").chmod(0o644)
+    python = shutil.which("python3") or "/usr/bin/python3"
+    argv = [os.path.realpath(python), str(co / "dopeiptv.py"), "--server"]
+    if not sa.trusted([argv[0]], "linux"):
+        pytest.skip("this computer's Python is in a folder another account may change")
+    assert sa.trusted(argv, "linux")
+    (co / "dopeiptv").chmod(0o777)
+    assert sa.untrusted(argv, "linux") == str(co / "dopeiptv")
+    (co / "dopeiptv").chmod(0o755)
+    (co / "dopeiptv.py").chmod(0o666)
+    assert sa.untrusted(argv, "linux") == str(co / "dopeiptv.py")
+
+
+def test_the_unit_s_folder_another_account_could_change_is_refused(tmp_path, home, program, systemctl):
+    cfg = tmp_path / "cfg"
+    cfg.mkdir()
+    cfg.chmod(0o777)
+    done = sa.enable("linux", {"XDG_CONFIG_HOME": str(cfg)}, systemd=True,
+                     argv=[str(program), "--server"])
+    assert not done.ok and done.why == sa.NOT_TRUSTED and done.path == str(cfg)
+    assert not (cfg / "systemd" / "user" / sa.UNIT).exists() and systemctl() == []
+
+
+def test_windows_is_not_judged_by_posix_modes():
+    assert sa.untrusted(["C:\\Program Files\\dopeIPTV\\dopeiptv.exe", "--server"], "win32") == ""
+
+
+# -- the LaunchAgent ---------------------------------------------------------------------------
+
+def test_the_launch_agent(home, program):
+    argv = [str(program), "--server"]
+    assert sa.enable("darwin", {}, argv=argv) == sa.Done(True)
+    path = home / "Library" / "LaunchAgents" / f"{sa.LABEL}.plist"
+    doc = plistlib.loads(path.read_bytes())
+    assert doc == {"Label": sa.LABEL, "ProgramArguments": argv, "RunAtLoad": True,
+                   "KeepAlive": {"Crashed": True}, "ThrottleInterval": 30, sa.PLIST_MARK: True}
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644
+    assert sa.look("darwin", {}, argv=argv) == sa.Look(sa.LAUNCHD, True)
+    assert sa.disable("darwin", {}) == sa.Done(True) and not path.exists()
+    assert sa.disable("darwin", {}) == sa.Done(True)
+
+
+def test_a_launch_agent_of_our_name_not_ours_is_left_as_it_is(home, program):
+    path = home / "Library" / "LaunchAgents" / f"{sa.LABEL}.plist"
+    path.parent.mkdir(parents=True)
+    ours = {"Label": sa.LABEL, "ProgramArguments": [str(program), "--server"], sa.PLIST_MARK: True}
+    entity = (b'<?xml version="1.0"?>\n<!DOCTYPE plist [<!ENTITY x "' + b"y" * 50 + b'">]>\n'
+              b'<plist version="1.0"><dict><key>Label</key><string>' + sa.LABEL.encode() +
+              b"</string><key>" + sa.PLIST_MARK.encode() + b"</key><true/></dict></plist>")
+    for what, body in (("another's", plistlib.dumps({"Label": sa.LABEL, "ProgramArguments": ["/x"]})),
+                       ("binary", plistlib.dumps(ours, fmt=plistlib.FMT_BINARY)),
+                       ("another label", plistlib.dumps({**ours, "Label": "com.example.x"})),
+                       ("a DTD of its own", entity),
+                       ("not a plist", b"<html>")):
+        path.write_bytes(body)
+        argv = [str(program), "--server"]
+        assert sa.look("darwin", {}, argv=argv).why == sa.NOT_OURS, what
+        assert sa.enable("darwin", {}, argv=argv).why == sa.NOT_OURS, what
+        assert sa.disable("darwin", {}).why == sa.NOT_OURS, what
+        assert path.read_bytes() == body, what
+
+
+def test_a_copy_macos_moved_aside_is_not_offered(home):
+    moved = ["/private/var/folders/x/T/AppTranslocation/0A1B/d/dopeIPTV.app/Contents/MacOS/dopeIPTV",
+             "--server"]
+    assert sa.enable("darwin", {}, argv=moved) == sa.Done(False, sa.TRANSLOCATED, moved[0])
+    assert not (home / "Library").exists()
+
+
+# -- the Run key -------------------------------------------------------------------------------
+
+def test_the_run_key_holds_our_command_quoted_as_windows_reads_it():
+    reg = FakeRun()
+    argv = ["C:\\Program Files\\dopeIPTV\\dopeiptv.exe", "--server"]
+    assert sa.enable("win32", {}, registry=reg, argv=argv) == sa.Done(True)
+    value = reg.values[sa.RUN_NAME]
+    assert value == '"C:\\Program Files\\dopeIPTV\\dopeiptv.exe" --server'
+    assert sa.split_command_line(value) == argv
+    assert sa.look("win32", {}, registry=reg, argv=argv) == sa.Look(sa.RUN_KEY, True)
+    reg.calls.clear()
+    assert sa.disable("win32", {}, registry=reg) == sa.Done(True)
+    # Read, read again just before, then deleted.
+    assert reg.calls == [("get", sa.RUN_NAME), ("get", sa.RUN_NAME), ("delete", sa.RUN_NAME)]
+    assert sa.RUN_NAME not in reg.values
+    # A checkout: its pythonw.exe and dopeiptv.py.
+    co = ["C:\\Python312\\pythonw.exe", "C:\\src\\dope IPTV\\dopeiptv.py", "--server"]
+    assert sa.enable("win32", {}, registry=reg, argv=co).ok
+    assert sa.read_run_value(reg.values[sa.RUN_NAME]) == sa.Entry(sa.OURS, co)
+    for bad in ("C:\\50%\\dopeiptv.exe", 'C:\\a"b\\dopeiptv.exe', "dopeiptv.exe", "C:\\a\nb.exe"):
+        assert sa.enable("win32", {}, registry=FakeRun(), argv=[bad, "--server"]).why == sa.BAD_PATH
+
+
+@pytest.mark.parametrize("theirs", [
+    '"C:\\Tools\\other.exe" --server', "C:\\Program Files\\dopeIPTV\\dopeiptv.exe",
+    '"C:\\dopeIPTV\\dopeiptv.exe" --server --port 1', '"C:\\dopeIPTV\\dopeiptv.exe"',
+    '"C:\\Py\\python.exe" C:\\x\\evil.py --server', "", 5, b"bytes", ["list"]])
+def test_a_run_value_of_our_name_not_ours_is_never_changed(theirs):
+    reg = FakeRun({sa.RUN_NAME: theirs})
+    argv = ["C:\\dopeIPTV\\dopeiptv.exe", "--server"]
+    assert sa.look("win32", {}, registry=reg, argv=argv).why == sa.NOT_OURS
+    assert sa.enable("win32", {}, registry=reg, argv=argv).why == sa.NOT_OURS
+    assert sa.disable("win32", {}, registry=reg).why == sa.NOT_OURS
+    assert reg.values[sa.RUN_NAME] is theirs and not reg.changed()
+
+
+def test_a_run_value_changed_between_its_reads_is_left_as_it_is():
+    class Swapped(FakeRun):
+        def get(self, name):
+            got = super().get(name)
+            self.values[name] = '"C:\\Tools\\other.exe" --server'
+            return got
+    reg = Swapped({sa.RUN_NAME: '"C:\\dopeIPTV\\dopeiptv.exe" --server'})
+    assert sa.disable("win32", {}, registry=reg) == sa.Done(False, sa.NOT_OURS, sa.RUN_NAME)
+    assert not reg.changed()
+
+
+def test_a_run_key_that_cannot_be_read_is_not_ours():
+    reg = FakeRun(fail=True)
+    argv = ["C:\\dopeIPTV\\dopeiptv.exe", "--server"]
+    assert sa.enable("win32", {}, registry=reg, argv=argv).why == sa.NOT_OURS
+    assert not reg.changed()
+
+
+def test_windows_command_lines_read_as_windows_reads_them():
+    assert sa.split_command_line('"C:\\a b\\x.exe" --server') == ["C:\\a b\\x.exe", "--server"]
+    assert sa.split_command_line("C:\\x.exe a\\\\\\\"b c") == ["C:\\x.exe", 'a\\"b', "c"]
+    assert sa.split_command_line('C:\\x.exe "a b" c\\\\"d e"') == ["C:\\x.exe", "a b", "c\\d e"]
+    assert sa.split_command_line('C:\\x.exe ""') == ["C:\\x.exe", ""]
+    for nothing in ("", "   ", '"unclosed', '"C:\\x.exe"tail', "x" * (sa.RUN_MAX + 1), None, 5):
+        assert sa.split_command_line(nothing) is None, nothing
+    argv = ["C:\\Program Files\\d\\x.exe", "a b", 'q"', "t\\", "\\\\srv\\share"]
+    # list2cmdline's quoting read back to the same words (no quote in the
+    # program, which run_value refuses).
+    value = '"' + argv[0] + '" ' + subprocess.list2cmdline(argv[1:])
+    assert sa.split_command_line(value) == argv
+
+
+# -- an update moves the unit along ------------------------------------------------------------
+
+def test_an_appimage_update_moves_our_unit_onto_the_new_file(home, program, systemctl):
+    old, new = program, program.with_name("dopeIPTV-1.7.1-x86_64.AppImage")
+    new.write_bytes(b"#!/bin/sh\n")
+    new.chmod(0o755)
+    assert sa.enable("linux", {}, systemd=True, argv=[str(old), "--server"]).ok
+    assert sa.keep_up(new, old, {}, systemd=True)
+    unit = sa.unit_path({})
+    assert sa.read_unit(unit.read_bytes()).argv == [str(new), "--server"]
+    assert systemctl()[-1] == "--user daemon-reload"
+    assert f"--user enable {sa.UNIT}" not in systemctl()[2:], "moved, not enabled again"
+    # The same file again: nothing.
+    assert not sa.keep_up(new, old, {}, systemd=True)
+    # A unit that starts a file that is gone follows too.
+    gone = program.with_name("dopeIPTV-1.6.0-x86_64.AppImage")
+    unit.write_text(sa.unit_text([str(gone), "--server"]))
+    assert sa.keep_up(new, old, {}, systemd=True)
+
+
+def test_an_update_leaves_any_other_unit_where_it_is(tmp_path, home, program, systemctl):
+    new = program.with_name("dopeIPTV-1.7.1-x86_64.AppImage")
+    new.write_bytes(b"#!/bin/sh\n")
+    new.chmod(0o755)
+    chosen = program.with_name("mine.AppImage")
+    chosen.write_bytes(b"#!/bin/sh\n")
+    chosen.chmod(0o755)
+    unit = sa.unit_path({})
+    # A file the person chose that is still there stays.
+    assert sa.enable("linux", {}, systemd=True, argv=[str(chosen), "--server"]).ok
+    body = unit.read_bytes()
+    assert not sa.keep_up(new, program, {}, systemd=True) and unit.read_bytes() == body
+    # Not ours: never touched.
+    unit.write_text("[Unit]\nDescription=mine\n[Service]\nExecStart=" + str(program) + "\n")
+    body = unit.read_bytes()
+    assert not sa.keep_up(new, program, {}, systemd=True) and unit.read_bytes() == body
+    # A new file another account could change: not moved onto.
+    unit.write_text(sa.unit_text([str(program), "--server"]))
+    new.chmod(0o777)
+    assert not sa.keep_up(new, program, {}, systemd=True)
+    assert sa.read_unit(unit.read_bytes()).argv == [str(program), "--server"]
+    # Elsewhere than systemd, and in the Flatpak: nothing.
+    new.chmod(0o755)
+    assert not sa.keep_up(new, program, {}, systemd=False)
+    assert not sa.keep_up(new, program, {"FLATPAK_ID": "x"}, systemd=True)
+    # Never raises: a unit folder that cannot be read is no reason to fail.
+    unit.unlink()
+    unit.parent.chmod(0o000)
+    try:
+        assert sa.keep_up(new, program, {}, systemd=True) is False
+    finally:
+        unit.parent.chmod(0o755)
+
+
+# -- what the portal said: this computer's alone -----------------------------------------------
+
+def test_what_the_portal_said_is_never_synced_nor_in_a_backup():
+    assert sa.KEY == "nerd_server_autostart"
+    assert sa.KEY in sync.SETTINGS_DENY, "by its name, not the nerd_ prefix alone"
+    assert not sync.syncable(sa.KEY)
+    assert backup.left_out(sa.KEY)
+    assert not backup.covered("main", sa.KEY)
