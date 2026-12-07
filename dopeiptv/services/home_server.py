@@ -746,6 +746,9 @@ class HomeServer:
         #: A port change's new listener, bound before its answer went out
         #: and taken over by ``move`` a moment later (``prepare_move``).
         self._next: _Server | None = None
+        #: Why prepare_move could not bind its port (said only where a
+        #: change was stored all the same: ``save``).
+        self._bind_error: OSError | None = None
         self._move_lock = threading.RLock()
         self.error = ""
         #: The last move found its port in use (port_taken).
@@ -832,8 +835,9 @@ class HomeServer:
     def prepare_move(self, port: int) -> bool:
         """Bind *port* now, so the answer to the change can say where the
         server listens and nothing else takes the port meanwhile; ``move``
-        serves on it. False (``error``, ``taken``) when it cannot be bound -
-        the server stays where it is. The port it listens on already needs
+        serves on it. False when it cannot be bound - the server stays
+        where it is, and as it was (its ``error`` and ``taken`` are of the
+        port it listens on: a change refused leaves them). The port it listens on already needs
         nothing, and lets go of a change on its way; a server that does
         not run binds nothing (its next start takes the port stored)."""
         with self._move_lock:
@@ -849,8 +853,7 @@ class HomeServer:
             try:
                 httpd = _Server((self.bind, port), _make_handler(self))
             except OSError as e:
-                self.error = f"{type(e).__name__}: {e}"
-                self.taken = port_taken(e)
+                self._bind_error = e
                 log.warning("server: cannot move to port %d (%s) - it stays on %d", port, e,
                             self.port)
                 return False
@@ -1391,6 +1394,12 @@ class HomeServer:
                 self.cancel_move()
             elif self.prepare_move(cfg.port):
                 self.move_soon()
+            else:
+                # Stored and not bound (a caller that did not bind it
+                # first): said where the server stands, as a failed start is.
+                e = self._bind_error
+                self.error = f"{type(e).__name__}: {e}" if e is not None else "cannot bind"
+                self.taken = port_taken(e) if e is not None else False
         api = self.api
         if api is not None and changes:
             api.events.publish("settings.changed", {})
@@ -1764,7 +1773,19 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 known = [str(p.get("id")) for p in server.host.sources() or []]
                 changes = changes_from_page(body, known, refused_ports(server),
                                             server.config.port)
-                server.save(changes)
+                new = int(changes[K_PORT]) if K_PORT in changes else None
+                if new is not None and new != server.port and not server.prepare_move(new):
+                    # In use on this computer: nothing stored, the page says
+                    # so in its words (as the API's PATCH answers it).
+                    self._json(409, {"error": "that port is in use on the server's computer",
+                                     "code": "port_taken"})
+                    return
+                try:
+                    server.save(changes)
+                except BaseException:
+                    if new is not None:
+                        server.cancel_move()
+                    raise
                 # Where it listens from now on: the new port once it is
                 # bound, else the one it stays on.
                 self._json(200, {"ok": True, "port": server.moving_to or server.port})

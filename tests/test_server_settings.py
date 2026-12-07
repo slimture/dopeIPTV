@@ -181,6 +181,7 @@ def test_a_port_in_use_on_the_server_s_computer_is_refused_and_nothing_stored(ad
         assert status == 409 and got["error"]["code"] == "port_taken", got
         assert got["error"]["field"] == "port"
         assert saving.calls == [] and settings.values == before, "never half taken"
+        assert home.error == "" and not home.taken, "a change refused leaves the server as it was"
     finally:
         held.close()
     time.sleep(0.6)
@@ -345,6 +346,25 @@ def test_a_change_back_before_the_move_cancels_it(admin):
     assert home.moving_to is None and not _answers(new), "the new listener let go"
     time.sleep(0.8)
     assert home.port == here and _answers(here)
+
+
+def test_a_port_stored_without_being_bound_first_is_said_where_the_server_stands(admin):
+    """A caller that stores a port without binding it first (neither the
+    page nor the API does): the server stays where it is and says why, as a
+    failed start does."""
+    import socket
+    home, _api, settings, _saving, _c, _did = admin
+    del home.move
+    held = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        held.bind(("127.0.0.1", 0))
+        held.listen(1)
+        port, before = held.getsockname()[1], home.port
+        home.save({hs.K_PORT: str(port)})
+        assert settings.values[hs.K_PORT] == str(port) and home.port == before
+        assert home.error and home.taken
+    finally:
+        held.close()
 
 
 def test_a_server_stopped_before_its_move_never_listens_again(admin):

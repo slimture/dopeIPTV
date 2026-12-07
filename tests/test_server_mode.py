@@ -539,8 +539,51 @@ def test_the_page_refuses_the_api_s_port_and_the_app_s_other_servers_in_its_own_
                                     {k: tr(k) for k in server_page.WORDS})
     text = html.decode("utf-8")
     assert "hs_adm_port_refused" in server_page.WORDS
-    assert 'e.code === "port_refused" ? W.hs_adm_port_refused' in text
+    assert "port_refused: W.hs_adm_port_refused" in text and "said[e.code] || W.srv_offline" in text
     assert 'typeof j.code === "string") e.code = j.code' in text
+
+
+def test_the_page_never_stores_a_port_in_use_and_says_so(server):
+    """A port another program holds on the server's computer: the page's
+    save stores nothing (409 port_taken) and says it in its words; the
+    server's own state is as it was. A free port is bound before the answer,
+    which names it, and served on a moment later."""
+    import socket
+
+    from dopeiptv.i18n import tr
+    srv, host, _p, _pool = server
+    host.saved.clear()
+    before = srv.port
+    held = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        held.bind(("127.0.0.1", 0))
+        held.listen(1)
+        taken = held.getsockname()[1]
+        body = json.dumps({"port": taken, "tuners": 2}).encode()
+        req = urllib.request.Request(_url(srv, "/api/settings"), data=body, method="POST",
+                                     headers={"X-Dopeiptv-Token": TOKEN,
+                                              "Content-Type": "application/json"})
+        with pytest.raises(urllib.error.HTTPError) as got:
+            OPENER.open(req, timeout=5)
+        assert got.value.code == 409 and json.loads(got.value.read())["code"] == "port_taken"
+        assert host.saved == {}, "nothing stored"
+        assert srv.port == before and srv.moving_to is None
+        assert srv.error == "" and not srv.taken, "the server's own state untouched"
+    finally:
+        held.close()
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.bind(("127.0.0.1", 0))
+    free = s.getsockname()[1]
+    s.close()
+    body = json.dumps({"port": free}).encode()
+    req = urllib.request.Request(_url(srv, "/api/settings"), data=body, method="POST",
+                                 headers={"X-Dopeiptv-Token": TOKEN, "Content-Type": "application/json"})
+    assert json.loads(OPENER.open(req, timeout=5).read())["port"] == free
+    assert wait_until(lambda: srv.port == free and srv.moving_to is None, 3.0)
+    html, _csp = server_page.render({"bg": "#101010"}, {"bg": "#ffffff"},
+                                    {k: tr(k) for k in server_page.WORDS})
+    assert "hs_adm_port_taken" in server_page.WORDS
+    assert "port_taken: W.hs_adm_port_taken" in html.decode("utf-8")
 
 
 # -- the HDHomeRun discovery on UDP ---------------------------------------------------------------

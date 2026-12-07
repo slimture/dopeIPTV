@@ -68,7 +68,8 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "srv_logins_hint", "srv_login_kind", "srv_login_xtream", "srv_login_metrics",
          "srv_login_new", "srv_login_once", "srv_login_none", "srv_login_revoke",
          "srv_login_revoke_ask", "playlist_name", "login_server", "login_username",
-         "login_password", "nerd_remote_token", "hs_adm_port_refused")
+         "login_password", "nerd_remote_token", "hs_adm_port_refused",
+         "hs_adm_port_taken")
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
@@ -511,9 +512,11 @@ async function save() {
       setTimeout(() => { location.port = String(r.port); }, 800);
     }
   } catch (e) {
-    // A port the API or another of the app's servers holds: said so, the
-    // field left as typed - nothing was stored.
-    banner(e.code === "port_refused" ? W.hs_adm_port_refused : W.srv_offline);
+    // A port the API or another of the app's servers holds, or one in use
+    // on the server's computer: said so, the field left as typed - nothing
+    // was stored.
+    const said = {port_refused: W.hs_adm_port_refused, port_taken: W.hs_adm_port_taken};
+    banner(said[e.code] || W.srv_offline);
   }
 }
 
