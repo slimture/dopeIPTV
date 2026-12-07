@@ -308,12 +308,16 @@ class _MultiviewMixin:
                 start = p.playback_position()
         except Exception:
             start = 0.0
+        # A web page's sound apart and headers go with its picture.
+        web_file = getattr(p, "_web_file", None)
+        web_file = web_file if web_file and (web_file[0] or web_file[1]) else None
         self._mv_note_docked(url, title)
         self.add_to_multiview(url, title, item=it,
                               client=getattr(self, "client", None),
                               guide=getattr(self, "xmltv", None),
                               playlist=self._active_playlist_name(),
-                              start=start, source=self._mv_source(docked=True))
+                              start=start, source=self._mv_source(docked=True),
+                              web_file=web_file)
 
     #: How many of the window's titles sent to cells are remembered at most.
     MV_DOCKED_MAX = 16
@@ -338,14 +342,16 @@ class _MultiviewMixin:
                      "title": lp.get("title") or title, "icon": lp.get("icon_url"),
                      "item": lp.get("item"), "series_ctx": lp.get("series_ctx"),
                      "ep_queue": list(lp.get("ep_queue") or []),
-                     "ep_index": lp.get("ep_index", -1)}
+                     "ep_index": lp.get("ep_index", -1),
+                     "web_file": getattr(getattr(self, "player", None), "_web_file", None)}
         while len(sent) > self.MV_DOCKED_MAX:
             sent.pop(next(iter(sent)))
 
     def add_to_multiview(self, url: str, title: str,
                          cell: int | None = None, item: dict | None = None,
                          client=None, guide=None, playlist: str = "",
-                         start: float = 0.0, source: str = "") -> None:
+                         start: float = 0.0, source: str = "",
+                         web_file: tuple[str, dict[str, str]] | None = None) -> None:
         if not url or not self._multiview_available():
             return
         # What the playlist said of the channel (mw_stream_extras): a DRM
@@ -354,7 +360,8 @@ class _MultiviewMixin:
         gate = getattr(self, "_extras_gate", None)
         if gate is not None and gate(url, title, partial(
                 self.add_to_multiview, url, title, cell, item=item, client=client,
-                guide=guide, playlist=playlist, start=start, source=source), look=False):
+                guide=guide, playlist=playlist, start=start, source=source,
+                web_file=web_file), look=False):
             return
         # Nerd's VPN guard, said as the docked player says it - before the
         # docked player lets its stream go for a cell that would stay black.
@@ -375,7 +382,7 @@ class _MultiviewMixin:
             self._stop_docked_for_multiview()
         self._ensure_multiview_window().add_stream(
             url, title, cell, item=item, client=client, guide=guide,
-            playlist=playlist, start=start, source=source)
+            playlist=playlist, start=start, source=source, web_file=web_file)
         # Watching only multiview is watching video too: without this the
         # screensaver came on mid-match (the docked player had let go).
         self.wake.acquire(f"Multiview: {title}")
@@ -554,6 +561,11 @@ class _MultiviewMixin:
             self._ep_index_override = sent.get("ep_index", -1)
         start = (getattr(self, "_dl_start", None) if kind in ("movie", "episode") else None) \
             or self._start_playback
+        web = sent.get("web_file")
+        if kind == "web" and web:
+            # The page's sound and headers kept with the title - the window's
+            # last pick may be another stream's since (mw_webstreams._web_arm).
+            self._web_pick = {"url": back["url"], "audio": web[0], "headers": dict(web[1])}
         try:
             start(back["url"], sent.get("title") or back.get("title") or "", sent.get("icon"),
                   key, kind, item=it)

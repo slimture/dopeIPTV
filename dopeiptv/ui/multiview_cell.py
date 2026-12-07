@@ -120,6 +120,9 @@ class _MultiviewCell(QWidget):
 
     focus_requested = pyqtSignal(object)
     context_requested = pyqtSignal(object, object)   # (cell, global pos)
+    #: A web page's sound apart and headers (the docked player's, handed
+    #: over with its picture: media/embedded.web_file_options), or None.
+    _web_file: tuple[str, dict[str, str]] | None = None
     hovered = pyqtSignal(object)
     maximize_requested = pyqtSignal()
 
@@ -308,7 +311,8 @@ class _MultiviewCell(QWidget):
     def _replay(self, url: str) -> None:
         if self.url == url:
             self.play(url, self.title, item=self._item, client=self._client,
-                      guide=self._guide, playlist=self.playlist_name)
+                      guide=self._guide, playlist=self.playlist_name,
+                      web_file=self._web_file)
 
     def _apply_live_style(self, live: bool) -> None:
         """Red solid '● LIVE' pill at the live edge; a bordered '⏭ LIVE'
@@ -407,7 +411,7 @@ class _MultiviewCell(QWidget):
 
     def play(self, url: str, title: str, item: dict | None = None,
              client=None, guide=None, playlist: str = "",
-             start: float = 0.0) -> bool:
+             start: float = 0.0, web_file: tuple[str, dict[str, str]] | None = None) -> bool:
         # The last look, as the docked player's (core/stream_address.py):
         # what is no stream, whoever asks, is never handed to mpv.
         why = stream_address.refusal(url or "", remote=False)
@@ -417,6 +421,7 @@ class _MultiviewCell(QWidget):
         self.url = url
         self.title = title
         self._live_url = url
+        self._web_file = web_file
         self._item = item
         self._client = client
         self._guide = guide
@@ -519,14 +524,25 @@ class _MultiviewCell(QWidget):
                 log.debug("multiview: Nerd's stream options not set: %s", e)
             # A SAT>IP source's RTSP transport, for this stream alone.
             from ..media import open_guard
-            from ..media.embedded import _opened_for, load_with_options, rtsp_file_options
+            from ..media.embedded import (_opened_for, load_with_options, rtsp_file_options,
+                                          web_file_options)
             opts = rtsp_file_options(url)
+            # A web page's picture handed over with its sound apart and its
+            # headers: both, for that file alone - never the picture alone,
+            # on a libmpv that takes no options for a file neither.
+            web = self._web_file if self._web_file and url == self._live_url else None
             # The bridge's alias for a host whose certificate the source
             # pins (core/nerd.opened_for), else the address itself - said to
             # the hook that judges what a playlist it answers with names.
             target = url if opts else _opened_for(m, url)
             open_guard.expect(m, target, nerd.source())
-            if opts:
+            if web:
+                if not load_with_options(m, url, web_file_options(web), plain=not web[0]) \
+                        and web[0]:
+                    m.command("stop")
+                    raise RuntimeError("this libmpv takes no options for a file: a web "
+                                       "page's picture is not played without its sound")
+            elif opts:
                 load_with_options(m, url, opts)
             else:
                 m.play(target)
@@ -971,6 +987,7 @@ class _MultiviewCell(QWidget):
         self._live_edge = 0.0
         self._win_span = 0.0
         self._live_url = None
+        self._web_file = None
         self._item = None
         self._client = None
         self._ts_capable = False

@@ -193,6 +193,53 @@ app.processEvents()
 assert seen[-1]["start"] == 0.0, seen
 w.add_stream = _orig_add
 
+# A web page's picture sent from the window goes with its sound apart and
+# its headers (the player's own: media/embedded.web_file_options), kept with
+# the title for the hand back, through a swap and the cell's own replay,
+# and dropped as the cell is cleared; a page with neither hands none.
+WEB = "https://v.example/pic"
+WEB_FILE = ("https://v.example/sound", {"Referer": "https://www.youtube.com/"})
+
+class _Web:
+    current_url = WEB
+    _web_file = WEB_FILE
+    def playback_duration(self): return 0.0
+    def playback_position(self): return 0.0
+
+h.player = _Web()
+h._playing_item = None
+h._last_playback = {"url": WEB, "key": "https://www.youtube.com/watch?v=x", "kind": "web",
+                    "title": "T"}
+h._send_docked_to_multiview()
+app.processEvents()
+web_cell = next(c for c in w.cells if c.url == WEB)
+assert web_cell._web_file == WEB_FILE, web_cell._web_file
+assert h._mv_docked[WEB]["web_file"] == WEB_FILE
+other = next(c for c in w.cells if c.url and c is not web_cell)
+other_url = other.url
+w._swap_cells(web_cell, other)
+app.processEvents()
+assert other.url == WEB and other._web_file == WEB_FILE
+assert web_cell.url == other_url and web_cell._web_file is None
+other._replay(WEB)
+assert other.url == WEB and other._web_file == WEB_FILE
+other.clear()
+assert other._web_file is None
+_Web._web_file = ("", {})
+h._send_docked_to_multiview()
+app.processEvents()
+assert next(c for c in w.cells if c.url == WEB)._web_file is None
+# Held by what the playlist said (mw_stream_extras' gate) and let through
+# later: still with its sound and headers.
+held = []
+h._extras_gate = lambda url, title, again, look=True: held.append(again) or True
+h.add_to_multiview(WEB, "T", cell=0, web_file=WEB_FILE)
+del h._extras_gate
+assert held and w.cells[0]._web_file is None
+held[0]()
+app.processEvents()
+assert w.cells[0].url == WEB and w.cells[0]._web_file == WEB_FILE
+
 # A live cell never reports a resume position (its mpv has no duration).
 assert w.cells[0].resume_pos() == 0.0
 
