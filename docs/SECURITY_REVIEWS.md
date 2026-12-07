@@ -870,3 +870,19 @@ store code from the app's own list, and only with a search the person typed.
 | Guide matches | A kept match could not be undone with Nerd off | medium | "Guide channel: back to automatic" on the channel's own menu |
 | Phone podcasts | A failed read was kept as an empty list for ten minutes; a feed's version by its object id | low | Failures not kept; the version a hash of the episodes |
 | Small | A declined play answered ok to the phone; the stored matches parsed on every call | small | Each fixed |
+
+## December 2026 - the home server found by Bonjour, the pairing QR, a demo server
+
+Reviewed before it went in. The mDNS answer reads only its own questions, with
+bounded names and pointers, says nothing but the server id and its port, and
+answers only this computer's own home networks; the QR is design 7.3's text;
+the demo server lives in a folder of its own and never reaches the person's
+settings.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| mDNS | Any private address was answered - a VPN peer got the home addresses; a multicast answer could leave on an unknown interface | medium | Only this computer's own home networks; no multicast answer without its interface |
+| mDNS | The question echoed lower-cased; a legacy answer could pass its size; the pacing was per answer combination; a v6 asker got every interface's IPv4 | low | Each fixed |
+| mDNS | Sharing 5353 with avahi under another account on Linux | low | The limit written down |
+| QR | Its addresses could all be container bridges | low | The default route's first, bridges and tunnels left out |
+| Demo | A marked folder's contents were trusted - a planted link could lead to the real settings | low | The mark and every part checked: no link, this user's |
