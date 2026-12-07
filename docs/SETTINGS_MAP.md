@@ -265,7 +265,26 @@ one way in before pairing - the maintainer's decision 6)
 - Status: channels at once, what records and comes next, its disk - asked
   only while the page is on screen
 - Paired devices: the server's devices (only for a pairing that may run the
-  server)
+  server), each with Revoke… (an action: asked first, No the default; never
+  this computer's own device - Forget is the way to leave; ui/mw_home_admin.py,
+  step 5)
+- The server's settings (only for a pairing that may run the server; step 5,
+  ui/mw_home_admin.py over core/server_admin.py): each row the server's own
+  setting, kept on the server, not on this computer: tuners (server mode's `nerd_server_tuners`, 0 what the accounts
+  allow), the sources served (`nerd_server_sources`; a source's categories
+  stay as the server serves them), channels for adults (`nerd_server_adult`),
+  the recordings' padding (`rec_pad_before_min`, `rec_pad_after_min`), the
+  tuner's door and its devices (`nerd_server_open`, `nerd_server_open_hosts`),
+  the Xtream output and `/metrics` (`nerd_server_xtream`,
+  `nerd_server_metrics`), its port (`nerd_server_port`); its name, the API's
+  port and its other networks said as facts, changed where it runs; Save (an
+  action: only what changed is sent; a wider door or channels for adults on
+  asked first). Who opened the door through the API is the server's
+  `nerd_server_open_by` (no row: the window's card names the device; never
+  synced or in a backup)
+- Sources from sync: Send the sync code… (an action, only where the server can
+  join and this computer syncs: asked first; the code is read from this
+  computer's settings, never typed or shown)
 
 ## SYSTEM
 

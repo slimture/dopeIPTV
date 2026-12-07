@@ -200,3 +200,22 @@ def test_a_join_refused_comes_back_with_its_own_code(linked, monkeypatch):
     with pytest.raises(sl.LinkError) as e:
         sa.join(paired, bytes(range(32)))
     assert e.value.status == 409 and sa.error_code(e.value) == "window_runs"
+
+
+def test_one_pairing_code_at_a_time_a_new_one_voids_the_one_before(linked):
+    """Section 7.1: whoever makes it - the page, a paired admin, dopeiptvctl
+    pair new - all go through the API's one pairing."""
+    from dopeiptv.core import server_pair as sp
+    from tests.test_server_api import Client
+    _home, api, _settings, _saving, _paired = linked
+    first = api.new_pairing(("watch",), False, by="the page")
+    second = api.new_pairing(("watch",), False, by="dopeiptvctl")
+    c = Client(api)
+    c.call("GET", "/api/v1/info")
+    body, _k, _n = sp.device_request(first.code, bytes.fromhex(api.sid), c.last_pin,
+                                     {"name": "TV", "kind": "apple-tv"}, rounds=1000)
+    status, _h, _a = c.call("POST", "/api/v1/pair", body)
+    assert status != 201, "the first code is gone"
+    body, _k, _n = sp.device_request(second.code, bytes.fromhex(api.sid), c.last_pin,
+                                     {"name": "TV", "kind": "apple-tv"}, rounds=1000)
+    assert c.call("POST", "/api/v1/pair", body)[0] == 201

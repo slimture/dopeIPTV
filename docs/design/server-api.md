@@ -357,7 +357,10 @@ K7PQM-2XDH9        valid for 10:00         [QR]
   and digits only).
 - **One code at a time**: a new one replaces the one before. It lives 10
   minutes, opens one pairing, and is gone after **3 wrong proofs** (7.2).
-  Kept in memory only.
+  Kept in memory only. One pairing code at a time whoever makes it: a new
+  code, from the page or `dopeiptvctl pair new` (or a paired `admin`),
+  voids the previous one - they all go through the API's one pairing
+  (`ApiServer.new_pairing`; tests/test_server_admin.py).
 
 **On the device:** *Connect to a server*, pick it from the ones found (or
 type its address), type the code.
@@ -504,6 +507,13 @@ comes after the code.
   few times a second, `{"dopeiptv": "server", "v": 1, "id": sid, "name":
   "…", "api": 3676}`. Nothing secret - and nothing in it is trusted:
   pairing proves the server.
+- **A network split in VLANs:** a broadcast does not cross to another part
+  of the network, so Find reaches Nerd's other networks (Nerd > Network >
+  Other networks) by asking each of their addresses the same question by
+  unicast - only while Nerd is on, home addresses alone, at most 2048, a
+  few dozen at a time, cancelable (`core/server_find.search`'s *unicast*);
+  Bonjour (DNS-SD below) needs the router's mDNS reflector or repeater to
+  cross. A typed address always works.
 - **DNS-SD:** `_dopeiptv._tcp.local` with `id` and `api` in its TXT record.
   The Apple apps need it: iOS lets an app browse Bonjour with the local
   network permission, while sending a broadcast needs an entitlement Apple
@@ -1503,6 +1513,85 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
      switch shows on, so off removes the unit; turning it on writes the
      unit again, the folder is the person's. The administrator's and the runtime's
      drop-in folders are not looked at.
+
+   *Built:* the server's side in `services/server_settings.py` - `GET` and
+   `PATCH /api/v1/settings` and `POST /api/v1/sync/join`, an `admin`
+   device's alone (`info` names `settings` and `sync_join` in its caps for
+   one) - and the desktop's in `core/server_admin.py` (no Qt) with
+   `ui/mw_home_admin.py` on Settings > Home server, for a computer paired as
+   `admin`: the server's devices with Revoke… (asked first, No the default,
+   never this computer's own - Forget leaves), "The server's settings" with
+   Save, and Send the sync code…, every request off the window's thread
+   over the pinned link. A `PATCH` is checked as `changes_from_page` checks
+   the page (a port 1024-65535, tuners 0-64, the recordings' padding as
+   recordings bound it, sources the server has - each once, one served at
+   least -, `open` off/devices/home, at most 32 open hosts - home addresses
+   and this computer's alone -, at most 32 keys; a 422 naming the key,
+   nothing half taken) and stored through the host's own save only where
+   it changed (the window's on its thread over the bridge, `--server`'s
+   under its lock); the port moved after the answer, the API's own never.
+   `open` other than `off` and `adult` on are said back in `warnings`
+   (codes `open_home` with the networks, `open_devices` with the hosts,
+   `adult`) and asked about on the desktop before Save sends them. A
+   revoked device's sessions and event stream end at once and its streams
+   within 5 s (`ApiServer.revoke`, already so - tested mid-stream here).
+   Find reaches Nerd's other networks (7.6). Its choices, for the
+   maintainer to confirm:
+   - *Rows, not 8.5's flat object.* `GET` answers
+     `{"settings": [{"key", "group", "type", "value", "min", "max", "auto",
+     "choices", "max_items", "unit", "read_only"}…], "warnings": […],
+     "sync": {"can_join", "on", "why"}}` - each setting with its group
+     (watching, recording, outputs, system), its bounds and whether it is
+     read-only, so a client draws it without knowing the server's rules;
+     `PATCH` takes 8.5's flat fields (`{"tuners": 2, "open": "devices"}`)
+     and answers the rows again. 8.5's `auto_tuners` is the tuners row's
+     `auto`.
+   - *Read-only:* `name` (discover.json's, never the computer's), `api_port`
+     (moving the API under its own request would cut the device off) and
+     `vpn_networks` - Nerd's other networks while Nerd is on, what the
+     server takes as home besides its own networks; changed where it runs.
+   - *The recordings' padding* (`padding_before` 0-30, `padding_after`
+     0-120 minutes: `rec_pad_before_min`, `rec_pad_after_min`, the group
+     "recording") - what the server pads its own recordings with; 8.5 did
+     not list it.
+   - *A source's categories stay the server's*: a source named without
+     `categories` keeps its own, `null` serves every category, a list
+     replaces them; the desktop sends a source's `served` alone, so it never
+     touches what the server's page chose.
+   - *A device that opens the tuner is named on the server's window*: a
+     widening (a mode up, or a host added) clears `nerd_server_open_told`,
+     so the window's card says it again - "Anna's iPad, a device paired with
+     this server as its admin, let every device…" - and a host added to
+     the list is said as a message; who did it is `nerd_server_open_by`,
+     neither synced nor in a backup, let go once the card is answered, the
+     door closed or changed on the window; a narrowing closes a card already
+     up without marking it told. A device never marks it told. The
+     server's log names the device and what it opened (`--server` also says
+     the open tuner as at its start).
+   - *The join's refusals*, each a 409 with its own code: the window as
+     host (`window_host`: it syncs as the window's own Settings say), a
+     standby run (`standby`: it records alone), the demo (`demo`), offline
+     mode (`offline`), sync already on (`sync_on`: a new code means leaving
+     the old sync, which stays the server's own to decide), and a window
+     running on the server's computer (`window_runs`: two processes would
+     sync one settings file). Only the long sync code (a pair code is a 422
+     `pair_code` - 13.1: no pair code through dopeiptv.org); the code kept
+     secret at once and never logged.
+   - *One round at a time*: the join and the server's own round share one
+     lock (`server_sync.ROUND`); a second join is `409 busy` with
+     Retry-After, the server's own round waits a little. The join is
+     waited for 120 s (`504 sync_timeout` past it - the round goes on and
+     may still join, the desktop saying to look again in a minute); the
+     desktop waits 135 s. A copy saved long ago is `409 sync_stale` with
+     its age in days, asked about on the desktop as its own join asks, then
+     sent again with `stale_ok`; another miss `502 sync_failed` with sync's
+     kind.
+   - *Asked once, not polled*: the desktop reads the settings as the page
+     shows and after a save, never while the person edits them.
+   - *Not built:* `PATCH /api/v1/devices/<id>` (renaming a device, changing
+     its scopes) and `dopeiptvctl settings` (13.2) - the devices are listed
+     and revoked, the settings changed from the desktop and the server's
+     page.
 6. **Automation.** The event stream, `/metrics`.
    *Built:* `services/server_events.py` (`EventHub`: the ring of 256, the
    streams, `view`, `serve`; `JobWatch`, `DiskWatch`), core/restream.py's
