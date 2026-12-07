@@ -1029,7 +1029,12 @@ naming that device (`nerd_server_open_by`, kept out of sync and backups -
 says the door answered while the device that opened it is forgotten),
 whatever was dismissed before; closing the door from there closes a card
 already up, the same devices in another order name nobody, and the door
-changed on Nerd's card - its mode or its devices - lets the name go.
+changed on Nerd's card - its mode or its devices - lets the name go. A
+backup put back that brings the door lets this computer's told mark and
+the device named go with it, and one that opens the tuner to every device
+is said on the card as the backup's ("A backup put back lets every device
+...", `nerd_server_open_restored`, this computer's alone) - never "what it
+did before 1.6.9", never a device that did not open it.
 
 *Why:* a device let in by its address is trusted by its address; on the
 home network another device could take that address. Never a web page

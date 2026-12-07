@@ -1524,17 +1524,24 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    Save, and Send the sync code…, every request off the window's thread
    over the pinned link. A `PATCH` is checked as `changes_from_page` checks
    the page (a port 1024-65535 - never the API's own, as it runs or as
-   it is set, nor another of the app's servers', `avoided_ports` -, tuners
+   it is set, nor another of the app's servers', `avoided_ports` - refused
+   only when it changes: neither the port stored nor where it listens -, tuners
    0-64, the recordings' padding as recordings bound it, sources the server
    has - each once, one served at least -, `open` off/devices/home, at most
    32 open hosts - home addresses and this computer's alone, one address an
    element -, at most 32 keys; a 422 naming the key, nothing half taken), a
    port in use on the server's computer a `409 port_taken` before anything
-   is stored (`home_server.bindable`, bound as the server binds), and
-   stored through the host's own save only where it changed (the window's
-   on its thread over the bridge, `--server`'s under its lock); the port
-   moved after the answer, the API's own never, and the `port` row says
-   where the server really listens - a move that failed shows. `open` other
+   is stored (the new listener bound before the answer,
+   `HomeServer.prepare_move`; let go if the save fails), and stored through
+   the host's own save only where it changed (the window's on its thread
+   over the bridge, `--server`'s under its lock); the server moves a moment
+   after the answer (its own reply goes out first), the API's own never,
+   and `settings.changed` is told again once it moved or could not. The
+   `port` row says where the server really listens - the port it moves to
+   once that is bound (`moving_to`), a move that failed shows -, and the
+   port stored is tried again while it still listens on the old one. The
+   browser page and Nerd's card refuse the same ports, each in its own
+   words. `open` other
    than `off`, `adult`, the Xtream output and `/metrics` on are said back in
    `warnings` (codes `open_home` with the networks, `open_devices` with the
    hosts, `adult`, `xtream`, `metrics`) and each asked about on the desktop
@@ -1576,7 +1583,10 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
      told, and the same devices in another order name nobody. A device
      never marks it told; `nerd_server_open_told` stays out of a backup with
      the name, so a backup put back never says the door answered while the
-     device that opened it is forgotten. The
+     device that opened it is forgotten; a backup put back that brings the
+     door lets told and the name go here, and a door it opens to every
+     device is said on the card as the backup's
+     (`nerd_server_open_restored`). The
      server's log names the device and what it opened (`--server` also says
      the open tuner as at its start).
    - *The join's refusals*, each a 409 with its own code: the window as

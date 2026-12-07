@@ -280,10 +280,13 @@ one way in before pairing - the maintainer's decision 6)
   port and its other networks said as facts, changed where it runs; Save (an
   action: only what changed is sent; a wider door, channels for adults, the
   Xtream output or `/metrics` turned on each asked first; a port of the
-  app's other servers or one in use there refused). Who opened the door
-  through the API is the server's `nerd_server_open_by` (no row: the
-  window's card names the device; never synced or in a backup, nor
-  `nerd_server_open_told` in a backup)
+  app's other servers or one in use there refused - the port it has never,
+  and the port stored tried again where the server still listens on the
+  old one). Who opened the door through the API is the server's
+  `nerd_server_open_by` (no row: the window's card names the device; never
+  synced or in a backup, nor `nerd_server_open_told` in a backup); a door a
+  backup put back opened to every device is `nerd_server_open_restored`
+  (no row: the card says it was a backup's; never synced or in a backup)
 - Sources from sync: Send the sync code… (an action, only where the server can
   join and this computer syncs: asked first; the code is read from this
   computer's settings, never typed or shown)
