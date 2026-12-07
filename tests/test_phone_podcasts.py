@@ -47,6 +47,8 @@ def _with_podcasts(kids=False):
                      "stream_icon": "https://cdn.example/show.jpg"})
     w._podcasts = lambda: store
     w._podcast_feeds = None
+    w.settings = _Settings()
+    w._podcast_country = _PodcastsMixin._podcast_country.__get__(w)
     w._kids_may_play = lambda kind, it: not w.kids
     w._podcast_play = _PodcastsMixin._podcast_play.__get__(w)
     w.bridge = Bridge(w._phone_do_now)
@@ -141,12 +143,22 @@ def test_the_search_sends_the_words_alone_and_keeps_them_only_when_not_private(f
     w, _store = _with_podcasts()
     asked = []
 
-    def search(words):
+    def search(words, country=""):
         asked.append(words)
         return [pc.Podcast("https://feeds.example/other.rss", "Other", "Bo")]
     monkeypatch.setattr(pc, "search", search)
+    from dopeiptv.core.podcasts import COUNTRY_KEY
+    w.settings.setValue(COUNTRY_KEY, "SE")
+    countries = []
+    real = search
+
+    def search(words, country=""):          # noqa: F811 - the country it is asked in
+        countries.append(country)
+        return real(words, country)
+    monkeypatch.setattr(pc, "search", search)
     rows = _browse(w, "radio/pod", "other show")["items"]
     assert asked == ["other show"] and [r["name"] for r in rows] == ["Other"]
+    assert countries == ["SE"]                           # the household's, as the app's box
     _browse(w, "radio/pod", "other show")
     assert asked == ["other show"]                       # kept a while
     privacy.set_private(True)
@@ -160,7 +172,7 @@ def test_the_search_sends_the_words_alone_and_keeps_them_only_when_not_private(f
 def test_offline_nothing_is_asked(feeds, monkeypatch):
     from dopeiptv.core import offline
     monkeypatch.setattr(offline, "on", lambda: True)
-    monkeypatch.setattr(pc, "search", lambda words: pytest.fail("asked offline"))
+    monkeypatch.setattr(pc, "search", lambda words, country="": pytest.fail("asked offline"))
     w, _store = _with_podcasts()
     assert _browse(w, "radio/pod", "words")["items"] == []
     show = _browse(w, "radio/pod")["items"][0]

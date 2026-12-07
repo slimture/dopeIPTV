@@ -1083,10 +1083,14 @@ films; turning them off is one choice away, said where it is chosen.
 
 ### Podcasts: Apple learns what is searched, a feed's server what is opened
 
-The box over Podcasts sends the words typed - nothing else, no country or
-id - to Apple's podcast search (`itunes.apple.com`), and with them this
-computer's address, as to any service; only when the person searches
-(`providers/podcasts.search`). The pictures of what it found come from
+The box over Podcasts sends the words typed and the code of the country
+whose store it searches - nothing else, no id - to Apple's podcast search
+(`itunes.apple.com`), and with them this computer's address, as to any
+service; only when the person searches (`providers/podcasts.search`). The
+country is the one picked beside the box, else the system's as its locale
+says it, and only a code of a store Apple has (`core/podcasts.STORES`,
+`country_for`); where neither is one, none is sent and Apple answers from
+its default store. The phone remote's search of it sends the same. The pictures of what it found come from
 Apple's picture servers as the list shows them. A podcast opened is read
 from its own feed's address and an episode played from the address the
 feed names: those servers learn that this computer asked, and when - as a

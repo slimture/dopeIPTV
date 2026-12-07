@@ -406,8 +406,8 @@ class _PhoneBrowseMixin:
 
     def _pb_podcasts(self, snap: dict, rest: str, query: str) -> tuple[str, list[dict]]:
         """(server's thread) Podcasts: the profile's podcasts - with words
-        typed, Apple's directory searched for those words alone, as the
-        app's box does -, a podcast's episodes from its feed (the window's
+        typed, Apple's directory searched for those words alone in the
+        country beside the app's box (the household's), as that box does -, a podcast's episodes from its feed (the window's
         copy when it read it a moment ago, else read here and kept a while),
         the newest first; each episode's place marked per page
         (``_pb_marks``). Offline, nothing is asked."""
@@ -428,13 +428,13 @@ class _PhoneBrowseMixin:
 
             def search() -> list[dict]:
                 try:
-                    return [dir_row(p.row()) for p in pc.search(query)]
+                    return [dir_row(p.row()) for p in pc.search(query, snap["country"])]
                 except pc.PodcastError as e:
                     log.info("phone remote: the podcast search failed: %s", str(e)[:200])
                     return []
             if snap["private"]:
                 return snap["section"], search()        # the words kept nowhere
-            rows, _b = lists.get(("podsearch", query), _bucket(RADIO_SECS), search)
+            rows, _b = lists.get(("podsearch", snap["country"], query), _bucket(RADIO_SECS), search)
             return snap["section"], rows
         got = refs.get(pb.ref_of(ref))
         if got is None or got[0] != "podcast":
@@ -678,7 +678,7 @@ class _PhoneBrowseMixin:
             snap.update(subs=[sub_row(d) for d in self._podcasts().subscriptions()],
                         feeds=dict(getattr(self, "_podcast_feeds", None) or {}),
                         offline=offline.on(), private=privacy.private(),
-                        section=tr("radio_cat_podcasts"))
+                        country=self._podcast_country(), section=tr("radio_cat_podcasts"))
         elif mode == "rec":
             snap.update(dir=self.rec.directory(), rec_exts=tuple(self.rec.VIDEO_EXTS),
                         read_info=self.rec.read_info, section=tr("nav_recordings"),

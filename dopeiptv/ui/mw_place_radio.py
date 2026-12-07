@@ -130,6 +130,9 @@ class _PlaceRadioMixin:
         more = QMenu(place.more)
         more.aboutToShow.connect(lambda m=more: (m.clear(), self._podcast_more_menu(m)))
         place.more.setMenu(more)
+        country = QMenu(place.country)
+        country.aboutToShow.connect(lambda m=country: (m.clear(), self._podcast_country_menu(m)))
+        place.country.setMenu(country)
         self._rap_icons()
         self._rap_mirror = ListMirror(self, place, self._rap_card_of, self._place_radio_active,
                                       self._rap_context, self._rap_after)
@@ -238,6 +241,11 @@ class _PlaceRadioMixin:
         h.set_count(self._rap_count())
         place.set_back(tr("fp_back_to", name=self._rap_list_name()) if grp or opened else None)
         place.show_tool(place.more, self._rap_cat() == PODCASTS)
+        # The country of Apple's directory, beside the search it asks.
+        searching = self._rap_cat() == PODCASTS and self._podcast_open is None
+        if searching:
+            place.set_country(*self._podcast_country_words())
+        place.show_tool(place.country, searching)
         stations = not self._rap_groups() and not self._rap_episodes()
         place.show_layout_switch(stations, self._rap_layout()[0] if stations else "")
         mirror = self._rap_mirror

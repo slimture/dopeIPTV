@@ -4071,6 +4071,9 @@ _STRINGS: dict[str, dict[str, str]] = {
     "podcast_refresh": {"en": "Read the podcast again"},
     "podcast_n": {"en": "{n} podcasts"},
     "podcast_no_episodes": {"en": "No episode to play in this podcast."},
+    "podcast_country_auto": {"en": "Automatic ({name})"},
+    "podcast_country_any": {"en": "Automatic"},
+    "podcast_country_tip": {"en": "Country for the podcast search: {name}"},
     # The home server's remote (ui/mw_home_server.py).
     "hs_title": {"en": "Home server"},
     "hs_page_sub": {"en": "A dopeIPTV server at home: its recordings here, and recording on it."},

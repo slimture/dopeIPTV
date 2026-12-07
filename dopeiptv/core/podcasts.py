@@ -3,7 +3,10 @@ subscribed to and each episode's place - how far it got, or played to its
 end (providers/podcasts.py reads the feeds; ui/mw_podcasts.py shows them).
 
 Both are a profile's own (core/profiles.OWN_KEYS: ``SUBS_KEY``,
-``STATE_KEY``), in the settings files; never synced. Nothing is kept of an
+``STATE_KEY``), in the settings files; never synced. The country of Apple's
+directory the search asks (``COUNTRY_KEY``: a store's code, "" to follow
+the system's country - ``country_for``) is the household's, never synced
+either; only a code of ``STORES`` is ever sent (``store_code``). Nothing is kept of an
 episode played privately - the window asks privacy.playback_private for
 that very playback before it calls ``record`` or ``mark``. Read back as
 from outside (a backup, another app's settings): each entry's types checked,
@@ -20,6 +23,18 @@ from . import num, safe_json
 
 SUBS_KEY = "podcast_subscriptions"
 STATE_KEY = "podcast_state"
+#: The country picked beside Podcasts' search ("" or none: the system's).
+COUNTRY_KEY = "podcast_country"
+#: The countries Apple's podcast directory has a store for (ISO 3166-1
+#: alpha-2, as its search takes them).
+STORES = frozenset("""
+AE AF AG AI AL AM AO AR AT AU AZ BA BB BE BF BG BH BJ BM BN BO BR BS BT BW BY BZ CA CD CG CH
+CI CL CM CN CO CR CV CY CZ DE DK DM DO DZ EC EE EG ES FI FJ FM FR GA GB GD GE GH GM GR GT
+GW GY HK HN HR HU ID IE IL IN IQ IS IT JM JO JP KE KG KH KN KR KW KY KZ LA LB LC LK LR LT
+LU LV LY MA MD ME MG MK ML MM MN MO MR MS MT MU MV MW MX MY MZ NA NE NG NI NL NO NP NR NZ
+OM PA PE PG PH PK PL PT PW PY QA RO RS RU RW SA SB SC SE SG SI SK SL SN SR ST SV SZ TC TD
+TH TJ TM TN TO TR TT TW TZ UA UG US UY UZ VC VE VG VN VU XK YE ZA ZM ZW
+""".split())
 SUBS_MAX = 300
 STATE_MAX = 5000
 #: Where a place is kept from, and from how near the end it counts as played.
@@ -36,6 +51,26 @@ def _text(v: Any, most: int = TEXT_MAX) -> str:
 def _url(v: Any) -> str:
     s = _text(v, URL_MAX)
     return s if s.lower().startswith(("http://", "https://")) else ""
+
+
+def store_code(v: Any) -> str:
+    """*v* as a country Apple's directory has a store for ("SE"), or ""."""
+    code = v.strip().upper() if isinstance(v, str) else ""
+    return code if code in STORES else ""
+
+
+def chosen_country(settings: Any) -> str:
+    """The country picked beside the search, or "" (none: the system's)."""
+    try:
+        return store_code(settings.value(COUNTRY_KEY, ""))
+    except Exception:
+        return ""
+
+
+def country_for(chosen: Any, system: Any) -> str:
+    """The country the search asks for: the one picked, else the system's
+    when Apple has a store there, else "" (nothing sent: Apple's default)."""
+    return store_code(chosen) or store_code(system)
 
 
 def _load(settings: Any, key: str, kind: type) -> Any:

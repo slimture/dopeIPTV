@@ -3,8 +3,10 @@ from outside. No Qt: every call is made on a worker thread.
 
 What leaves, and when (AGENTS.md rule 1):
 - the search asks ``itunes.apple.com`` (``SEARCH_URL``, keyless) only when
-  the person searches, with the words typed alone - no country, no id, no
-  language (Apple answers from its default store);
+  the person searches, with the words typed and the country of the store
+  to search alone - the one picked beside the search, else the system's
+  (core/podcasts.country_for; none at all where neither is a store of
+  Apple's, and Apple answers from its default) -, no id, no language;
 - a feed is read from the podcast's own address, over https - http only
   where the feed's address itself says http, and a redirect never from
   https down to http (``fetch_feed``, each hop by hand);
@@ -37,6 +39,7 @@ from urllib.parse import urljoin, urlsplit
 
 from .. import VERSION
 from ..core import num, safe_xml, tagless
+from ..core.podcasts import store_code
 from ..core._lazy_requests import requests
 from ..core.log import log
 
@@ -181,14 +184,19 @@ def read_search(obj: Any) -> list[Podcast]:
     return out[:RESULTS]
 
 
-def search(words: str) -> list[Podcast]:
-    """Podcasts for the words typed - only those words go to Apple."""
+def search(words: str, country: str = "") -> list[Podcast]:
+    """Podcasts for the words typed in the store of *country* - only those
+    words and that country's code go to Apple (a code Apple has no store
+    for, none)."""
     term = " ".join(str(words or "").split())[:QUERY_MAX]
     if len(term) < 2:
         return []
+    params = {"media": "podcast", "entity": "podcast", "term": term, "limit": str(RESULTS)}
+    code = store_code(country)
+    if code:
+        params["country"] = code
     try:
-        r = requests.get(SEARCH_URL, params={"media": "podcast", "entity": "podcast",
-                                             "term": term, "limit": str(RESULTS)},
+        r = requests.get(SEARCH_URL, params=params,
                          headers={"User-Agent": f"dopeIPTV/{VERSION}",
                                   "Accept": "application/json"},
                          timeout=TIMEOUT, allow_redirects=False)

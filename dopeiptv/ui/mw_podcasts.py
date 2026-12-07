@@ -3,7 +3,10 @@ Podcasts - drawn by ui/mw_place_radio.py as the place's other lists).
 
 The podcasts subscribed to as the list; the box over it searches Apple's
 podcast directory for the words typed (only then, only those words, a
-moment after typing rests: providers/podcasts.search); "Add by address…"
+moment after typing rests: providers/podcasts.search) in the store of the
+country beside it - picked there (``_podcast_country_menu``: Automatic
+follows the system's country), the household's, never in Settings -;
+"Add by address…"
 in the place's ⋯ takes a feed's own address. A podcast opened reads its
 feed on the pool (kept for the session a while, ``FEED_KEEP_S``) and lists
 its episodes, the newest first, each with its date, length and how far it
@@ -21,7 +24,7 @@ its end (``_podcast_ended``) - nothing of a private playback
 from __future__ import annotations
 
 import time
-from functools import partial
+from functools import lru_cache, partial
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QMenu
@@ -68,6 +71,30 @@ def _minutes(seconds: float) -> int:
     return max(1, round(seconds / 60))
 
 
+@lru_cache(maxsize=1)
+def country_names() -> dict[str, str]:
+    """The countries Apple's directory has a store for, by their code, as
+    Qt names them (core/podcasts.STORES)."""
+    from PyQt6.QtCore import QLocale
+
+    from ..core.podcasts import STORES
+    names: dict[str, str] = {}
+    for territory in QLocale.Country:
+        code = (QLocale.territoryToCode(territory) or "").upper()
+        if code in STORES and code not in names:
+            names[code] = QLocale.territoryToString(territory)
+    return names
+
+
+def system_country() -> str:
+    """The system's country, as its locale says it ("SE"), or ""."""
+    from PyQt6.QtCore import QLocale
+    try:
+        return (QLocale.territoryToCode(QLocale.system().territory()) or "").upper()
+    except Exception:
+        return ""
+
+
 def ep_row(feed, ep, home_ok: bool) -> dict:
     """An episode of *feed* as the lists keep it - how far it got left to
     its line (``_podcast_ep_line``, read where the store is: the window's
@@ -107,6 +134,63 @@ class _PodcastsMixin:
         self._podcast_open = None
         self._podcast_results = None
         self._podcast_query = ""
+
+    # -- the country of the directory searched -------------------------------------------------
+
+    def _podcast_country(self) -> str:
+        """The store the search asks: the country picked, else the
+        system's, else none (core/podcasts.country_for)."""
+        from ..core.podcasts import chosen_country, country_for
+        return country_for(chosen_country(self.settings), system_country())
+
+    def _podcast_country_words(self) -> tuple[str, str]:
+        """(the code on the button, what it says in full)."""
+        from ..core.podcasts import chosen_country
+        code = self._podcast_country()
+        name = country_names().get(code, code)
+        if not chosen_country(self.settings):
+            name = tr("podcast_country_auto", name=name) if code else tr("podcast_country_any")
+        return code or "–", tr("podcast_country_tip", name=name)
+
+    def _podcast_country_menu(self, m: QMenu) -> None:
+        """The countries beside the search: Automatic (the system's), then
+        each store's, by name, its flag beside it."""
+        from PyQt6.QtGui import QIcon
+
+        from ..core.podcasts import chosen_country
+        from .radio_place import flag_path
+        chosen = chosen_country(self.settings)
+        names = country_names()
+        system = system_country()
+        auto = m.addAction(tr("podcast_country_auto", name=names[system]) if system in names
+                           else tr("podcast_country_any"))
+        auto.setCheckable(True)
+        auto.setChecked(not chosen)
+        auto.triggered.connect(partial(self._podcast_set_country, ""))
+        m.addSeparator()
+        for code, name in sorted(names.items(), key=lambda kv: kv[1].casefold()):
+            act = m.addAction(name)
+            flag = flag_path(code)
+            if flag:
+                act.setIcon(QIcon(flag))
+            act.setCheckable(True)
+            act.setChecked(code == chosen)
+            act.triggered.connect(partial(self._podcast_set_country, code))
+
+    def _podcast_set_country(self, code: str, _checked: bool = False) -> None:
+        """A country picked (or Automatic): kept for the household, and
+        what is typed searched again in its store."""
+        from ..core.podcasts import COUNTRY_KEY, store_code
+        self.settings.setValue(COUNTRY_KEY, store_code(code))
+        self._podcast_results = None
+        if self._podcast_in_list() and self._podcast_open is None and self._podcast_query:
+            self._podcast_query = ""
+            self._apply_filter()                # _podcast_search_hook asks again
+            if self._podcast_timer is not None and self._podcast_timer.isActive():
+                self._podcast_timer.stop()
+                self._podcast_search_now()
+        if getattr(self, "_place_radio_active", lambda: False)():
+            self._rap_head()                    # the code on its button
 
     def _podcast_in_list(self) -> bool:
         return self.mode == "radio" and getattr(self, "_current_cat", None) == PODCASTS
@@ -173,8 +257,8 @@ class _PodcastsMixin:
         gen = self._podcast_gen
         self._radio_loading = True
         self._show_busy(tr("podcast_searching"))
-        run_async(self.pool, partial(pc.search, text), partial(self._podcast_found, gen, text),
-                  partial(self._podcast_failed, gen))
+        run_async(self.pool, partial(pc.search, text, self._podcast_country()),
+                  partial(self._podcast_found, gen, text), partial(self._podcast_failed, gen))
 
     def _podcast_found(self, gen: int, text: str, found) -> None:
         if gen != self._podcast_gen or not self._podcast_in_list() or text != self._podcast_query:

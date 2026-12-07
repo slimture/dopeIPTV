@@ -9,6 +9,8 @@ on the one playing -, a calm word where there is nothing, then the list:
 stations as rows or tiles with their logos fitted (the country, what it
 plays and how as a muted line; a favourite's star), or the countries,
 languages and genres with how many stations each (a country's flag).
+Under Podcasts, beside the filter, the country of Apple's directory its
+search asks (``country``, its code; its menu the window's) and ⋯.
 
 The cards are dressed only as they paint (``PlaceCardView``), their logos
 asked for only for those; nothing here plays or asks radio-browser.info.
@@ -18,11 +20,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QToolButton
 
 from ..i18n import tr
 from .list_place import ListPlace, PlaceCardView
-from .media_cards import CardRow
+from .media_cards import CardRow, PageHeader
+from .theme import P, corner_radius
 
 __all__ = ["RadioCardView", "RadioPlace", "flag_path", "station_line"]
 
@@ -70,11 +74,39 @@ class RadioPlace(ListPlace):
         self.restyle()
 
     def _make_tools(self):
+        # Podcasts' country beside the search: its code, as wide as it is;
+        # its menu the window's (mw_podcasts), shown under Podcasts alone.
+        self.country = self.tool_button("RadioCountry")
+        self.country.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.country.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         # Podcasts' ⋯: add one by its address; subscribe, read it again
         # (its menu the window's, mw_podcasts); shown under Podcasts alone.
         self.more = self.tool_button("RadioMore")
         self.more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        return (self.more,)
+        return (self.country, self.more)
+
+    def set_country(self, code: str, words: str) -> None:
+        """The country's code on its button, *words* what it says in full."""
+        b = self.country
+        if b.text() != code:
+            b.setText(code)
+            b.setFixedWidth(max(PageHeader.CONTROL_H, b.fontMetrics().horizontalAdvance(code) + 18))
+            self._fit_controls(force=True)
+        b.setToolTip(words)
+        b.setAccessibleName(words)
+
+    def restyle(self) -> None:
+        super().restyle()
+        if not hasattr(self, "country"):
+            return
+        r = round(corner_radius(10))
+        self.country.setStyleSheet(
+            f"QToolButton#RadioCountry {{ background:{P['input']}; color:{P['text2']};"
+            f" border:none; border-radius:{r}px; padding:0 6px; font-size:12px;"
+            " font-weight:600; }"
+            f"QToolButton#RadioCountry:hover {{ background:{P['btn']}; color:{P['text']}; }}"
+            f"QToolButton#RadioCountry:focus {{ border:2px solid {P['accent_hi']}; }}"
+            "QToolButton#RadioCountry::menu-indicator { image:none; width:0; }")
 
     def _make_rows(self, loader) -> None:
         self.favs = CardRow(tr("radio_cat_favorites"), loader, picture="poster")
@@ -86,3 +118,7 @@ class RadioPlace(ListPlace):
         self.favs.set_title(tr("radio_cat_favorites"))
         self.more.setToolTip(tr("sp_more"))
         self.more.setAccessibleName(tr("sp_more"))
+        # Its words in full the window's (set_country); till then what it is.
+        words = tr("podcast_country_tip", name=self.country.text() or tr("podcast_country_any"))
+        self.country.setToolTip(words)
+        self.country.setAccessibleName(words)

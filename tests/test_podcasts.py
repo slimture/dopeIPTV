@@ -91,6 +91,41 @@ def test_the_search_sends_the_words_typed_alone():
     assert len(seen) == 1
 
 
+def test_the_search_sends_a_stores_country_and_nothing_else():
+    seen = []
+
+    def net(asked):
+        seen.append(asked)
+        return json.dumps({"results": []})
+    with fz.FakeNet(net):
+        pc.search("the daily", "se")
+        pc.search("the daily", "ZZ")                 # no store of Apple's: none sent
+        pc.search("the daily", "x" * 40)
+        pc.search("the daily")
+    assert seen[0].query == {"media": "podcast", "entity": "podcast", "term": "the daily",
+                             "limit": str(pc.RESULTS), "country": "SE"}
+    assert all("country" not in a.query for a in seen[1:]) and len(seen) == 4
+
+
+def test_the_country_picked_or_the_systems_kept_for_the_household():
+    from dopeiptv.core import profiles, sync
+
+    class S(dict):
+        def value(self, k, d=None):
+            return self.get(k, d)
+    assert store_mod.store_code(" se ") == "SE" and store_mod.store_code("ZZ") == ""
+    assert store_mod.store_code(None) == "" and store_mod.store_code(["SE"]) == ""
+    assert store_mod.chosen_country(S()) == ""
+    assert store_mod.chosen_country(S({store_mod.COUNTRY_KEY: "de"})) == "DE"
+    assert store_mod.chosen_country(S({store_mod.COUNTRY_KEY: "<script>"})) == ""
+    assert store_mod.country_for("", "SE") == "SE"                 # nothing picked: the system's
+    assert store_mod.country_for("DE", "SE") == "DE"
+    assert store_mod.country_for("", "ZZ") == "" and store_mod.country_for("", "") == ""
+    # The household's, never a profile's own; never synced, as the podcasts.
+    assert store_mod.COUNTRY_KEY not in profiles.OWN_KEYS
+    assert not sync.syncable(store_mod.COUNTRY_KEY)
+
+
 def test_a_feed_is_read_over_https_and_never_redirected_down(monkeypatch):
     calls = []
 
@@ -235,7 +270,7 @@ from tests.test_podcasts import FEED
 
 mw.launch_player = lambda *a, **k: None
 asked = []
-pc.search = lambda words: asked.append(words) or [
+pc.search = lambda words, country="": asked.append((words, country)) or [
     pc.Podcast("https://feeds.example/show.xml", "Good Show", "Ann", "https://cdn.example/a.jpg")]
 pc.fetch_feed = lambda url, home_ok=False: pc.parse_feed(FEED, url, home_ok)
 w = mw.MainWindow(DemoClient(), s, PlaylistStore(s))
@@ -271,7 +306,31 @@ assert w.list_model.rowCount() == 0
 assert w.search.placeholderText() == tr("podcast_search_placeholder")
 w.search.setText("good show")
 assert until(lambda: w.list_model.rowCount() == 1), w.all_items
-assert asked == ["good show"]
+# Nothing picked: the system's country (none where Apple has no store).
+from dopeiptv.core import podcasts as store_mod
+from dopeiptv.ui import mw_podcasts
+auto = store_mod.country_for("", mw_podcasts.system_country())
+assert asked == [("good show", auto)], asked
+# The country beside the search: shown under Podcasts, its menu Automatic
+# then the stores by name; one picked is the household's and searched in.
+place = w._rap_page
+assert place is not None and until(lambda: not place.country.isHidden())
+m = place.country.menu()
+m.aboutToShow.emit()
+acts = [a for a in m.actions() if not a.isSeparator()]
+assert acts[0].isChecked() and len(acts) > 100
+names = mw_podcasts.country_names()
+sweden = next(a for a in acts if a.text() == names["SE"])
+sweden.trigger()
+assert s.value(store_mod.COUNTRY_KEY) == "SE"
+assert until(lambda: asked[-1] == ("good show", "SE")), asked
+assert until(lambda: place.country.text() == "SE")
+assert names["SE"] in place.country.accessibleName()
+m.aboutToShow.emit()
+assert next(a for a in m.actions() if a.text() == names["SE"]).isChecked()
+w._podcast_set_country("")
+assert store_mod.chosen_country(s) == "" and w._podcast_country() == auto
+assert until(lambda: w.list_model.rowCount() == 1), w.all_items
 pod = w.list_model.item_at(0)
 assert pod["_kind"] == "podcast" and pod["name"] == "Good Show"
 w._podcast_toggle_sub(pod)
@@ -314,6 +373,10 @@ assert w._podcasts().played(ep["_key"])
 assert w._podcast_up()
 w.search.setText("")
 assert until(lambda: w.list_model.rowCount() == 1 and w.list_model.item_at(0)["_kind"] == "podcast")
+assert until(lambda: not place.country.isHidden())
+w._podcast_activate(w.list_model.item_at(0))
+assert until(lambda: w.list_model.rowCount() == 2)
+assert until(lambda: place.country.isHidden())     # a podcast opened: nothing to search
 print("POD_OK", flush=True)
 os._exit(0)
 """
