@@ -310,3 +310,16 @@ def test_the_counts_are_stamped_with_the_ask_s_start_not_its_answer(monkeypatch)
     c = sw.counts(object(), clock=tick)
     assert order == [("clock", 10.0), ("asked", "/api/v1/status")]
     assert c.at == 10.0 and c.of("p1").in_use == 1
+
+
+def test_an_end_at_once_lets_the_channel_go_there_now(watching):  # noqa: F811
+    """D2: this computer hands the stream to a connection of its own (a cast,
+    a multiview cell, a recording): its session ended with ``at_once`` lets
+    the channel's connection go now - a plain end keeps the server's grace."""
+    home, api, _host, _prov = watching
+    home.restream.grace = 30.0
+    p = _paired(api)
+    s = sw.open_session(p, "p1", "1")
+    assert sw.end(p, s.session) and home.restream.in_use() == 1, "its grace"
+    s = sw.open_session(p, "p1", "1")
+    assert sw.end(p, s.session, at_once=True) and home.restream.in_use() == 0

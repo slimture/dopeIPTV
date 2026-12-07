@@ -432,7 +432,13 @@ class _MultiviewMixin:
         except Exception:
             pass
         try:
-            p.stop()
+            # A channel read through the paired home server: let go there at
+            # once, not after its grace - the cell opens its own (mw_home_watch).
+            hand = getattr(self, "_hsw_hand_over", None)
+            if callable(hand):
+                hand(p.stop)
+            else:
+                p.stop()
         except Exception:
             pass
         # No wake release here: multiview takes the screen over right away

@@ -2535,6 +2535,7 @@ LIMIT = [1]
 NOT_FOUND = {3}
 IDLE = [0]                              # the server's channels nobody watches (a Stop's grace)
 OPENS_LATE = [False]                    # an open that answers too late: opened there all the same
+GRACE = [False]                         # a channel ended unwatched kept its grace there (IDLE)
 mine = set()                            # the sessions on channels this computer opened there
 live = {}                               # sid -> what it holds: "chN" (shared) or "hold:sid"
 seq = [0]
@@ -2571,9 +2572,14 @@ def m_open(p, source, stream, private=False, replaces=""):
     return sw.Opened(sid, replaced=replaces, shared=shared)
 
 
-def m_end(p, sid):
-    calls.append(["end", sid])
-    return live.pop(sid, None) is not None
+def m_end(p, sid, at_once=False):
+    calls.append(["end", sid] + (["at_once"] if at_once else []))
+    v = live.pop(sid, None)
+    if v is not None and GRACE[0] and not at_once and v.startswith("ch") \
+            and v not in live.values():
+        live["g_" + sid] = v            # nobody watches it: in its grace there, still held
+        IDLE[0] += 1
+    return v is not None
 
 
 def m_hold(p, source, private=False, title="", external=False):
@@ -2636,7 +2642,7 @@ def clean():
     reset()
     player._eof_seen = False
     w._hsw_idle_out = False
-    w._hsw_cur = w._hsw_direct = w._hsw_ext_wait = w._hsw_ext = None
+    w._hsw_cur = w._hsw_direct = w._hsw_ext_wait = w._hsw_ext = w._hsw_ext_others = None
     w._hsw_sweep = False
     w._hsw_bypass = w._hsw_ready = w._hsw_pending = w._hsw_retried = None
     w._hsw_reach = None
@@ -2649,6 +2655,7 @@ def clean():
     mine.clear()
     IDLE[0] = 0
     OPENS_LATE[0] = False
+    GRACE[0] = False
     LIMIT[0] = 1
     NOT_FOUND.clear()
     NOT_FOUND.add(3)
@@ -3515,3 +3522,445 @@ def test_every_end_of_this_computer_s_own_marks_the_counts(seen_f):
     assert hold["plays"] and hold["plays"][-1]["url"].endswith("9001.mp4") and not hold["known"]
     freed = seen_f["m_freed"]
     assert ["counts", "bad"] in freed["calls"] and not freed["known"], "freed, no counts after"
+
+
+# -- the review's seventh round (D1-D9): each scenario fails without its fix ----------------
+_WINDOW_G = _PRE + _SERVER + r"""
+import types
+from dopeiptv.core import downloads as dl
+w._dl_born = time.monotonic() - 1e4         # past the app's own start
+TV = "s_" + "7" * 20
+asked = []
+real_ask = w._conn_ask
+w._conn_ask = lambda v, what, *a, **k: (asked.append(what), False)[1]
+
+
+def drain():
+    for _ in range(5):
+        app.processEvents()
+
+
+def homes(free_player=False):
+    return [u.kind for u in w._hsw_home_uses(free_player=free_player)]
+
+
+def players():
+    return [u.kind for u in w._conn_uses() if u.kind == "player"]
+
+
+def reason(state):
+    return w._dl_hold_reason(types.SimpleNamespace(source="p1", go_ahead=False, state=state))
+
+
+class Proc:
+    def __init__(self):
+        self.done = False
+
+    def poll(self):
+        return 0 if self.done else None
+
+
+def external(n):
+    ok = w._hsw_external(f"http://192.0.2.1/movie/u/p/{n}.mp4", f"Ext {n}", "movie", n,
+                         {"name": f"Ext {n}", "stream_id": n, "container_extension": "mp4"})
+    rj()
+    proc = Proc()
+    w._external_launched(proc)
+    return ok, proc
+
+
+# D2: a cast hands the player's channel over to a connection of this
+# computer's own - ended there at once (the server keeps it while another
+# device watches it); a plain Stop keeps the server's grace.
+for label, tv in (("g_cast", False), ("g_cast_shared", True)):
+    clean()
+    LIMIT[0] = 2
+    GRACE[0] = True
+    if tv:
+        live[TV] = "ch1"
+    start(1)
+    rj()
+    tick_now()
+    sid = w._hsw_cur.sid if w._hsw_cur else None
+    reset()
+    stopped_any = w.stop_local_playback_for_cast()
+    rj()
+    r[label] = dict(now(), sid=sid, stopped_any=stopped_any, idle=IDLE[0],
+                    flag=w._hsw_at_once)
+clean()
+LIMIT[0] = 2
+GRACE[0] = True
+start(1)
+rj()
+tick_now()
+sid = w._hsw_cur.sid if w._hsw_cur else None
+reset()
+player.stop_btn.click()
+rj()
+r["g_stop"] = dict(now(), sid=sid, idle=IDLE[0])
+
+# ...and a multiview cell the same, the docked player going for it.
+clean()
+LIMIT[0] = 2
+GRACE[0] = True
+start(1)
+rj()
+tick_now()
+sid = w._hsw_cur.sid if w._hsw_cur else None
+reset()
+cells = []
+
+
+class Grid:
+    cells = []
+
+    def add_stream(self, url, title, cell, **k):
+        cells.append({"url": url, "conns": conns(), "calls": list(calls)})
+
+
+w._multiview_available = lambda: True
+w._ensure_multiview_window = lambda *a, **k: Grid()
+w.settings.setValue("mv_stop_docked", "true")
+w.add_to_multiview(URL[2], "C2", source="p1")
+rj()
+del w._multiview_available, w._ensure_multiview_window
+r["g_mv"] = dict(now(), sid=sid, cells=cells, idle=IDLE[0], asked=list(asked))
+
+# ...and one whose Stop's own hook did not come: let go there at once all the same.
+clean()
+LIMIT[0] = 2
+GRACE[0] = True
+start(1)
+rj()
+sid = w._hsw_cur.sid if w._hsw_cur else None
+reset()
+w._hsw_hand_over(lambda: setattr(player, "current_url", None))
+rj()
+r["g_hand_quiet"] = dict(now(), sid=sid, idle=IDLE[0])
+
+# D1: a recording due on the account the player reads through the server
+# (limit 1): Record now stops the player, its channel ended there at once,
+# and the recording opens - end to end, the recorder ticked to _spawn.
+clean()
+GRACE[0] = True
+noted, spawned = [], []
+real_note, real_spawn = w._rec_note_held, w.rec._spawn
+w._rec_note_held = lambda j: noted.append(j.get("title"))
+w._show_action_toast = lambda *a, **k: None
+w.rec._spawn = lambda j: spawned.append({"title": j.get("title"), "conns": conns(),
+                                         "live": sorted(live.values())})
+start(1)
+rj()
+tick_now()
+sid = w._hsw_cur.sid if w._hsw_cur else None
+reset()
+answer[0] = 0                               # Record now
+job = w.rec.add_job(URL[5], "News", time.time() - 1, time.time() + 600, extra={"source": "p1"})
+until = time.monotonic() + 6.0
+while not spawned and time.monotonic() < until:
+    w.rec.tick()
+    drain()
+    rj()
+    time.sleep(0.05)
+r["g_rec"] = dict(now(), sid=sid, spawned=list(spawned), noted=list(noted),
+                  asked=[c["title"] for c in said["choice"]])
+w._rec_note_held, w.rec._spawn = real_note, real_spawn
+for j in list(w.rec.jobs):
+    w.rec.jobs.remove(j)
+
+# D7: the TV joins the player's channel after the tick asked: a cast asks
+# about it with the counts - shared, so the cast is asked about (limit 1).
+clean()
+start(1)
+rj()
+tick_now()
+was = bool(w._hsw_cur and w._hsw_cur.shared)
+sid = w._hsw_cur.sid if w._hsw_cur else None
+live[TV] = "ch1"
+reset()
+asked.clear()
+ok = w._conn_ok_cast(URL[1], "p1")
+r["g_shared"] = dict(now(), sid=sid, was=was, ok=ok, asked=list(asked),
+                     shared=bool(w._hsw_cur and w._hsw_cur.shared))
+
+# D3: a film's hold replaced there by the next film's (limit 2) while a
+# download runs: the counts that counted the old one asked again - it runs on.
+clean()
+LIMIT[0] = 2
+film()
+rj()
+tick_now()
+h1 = w._hsw_direct.sid if w._hsw_direct else None
+reset()
+film(9002)
+rj()
+mid = {"marked": "p1" in (w._hsw_stale or {}), "running": reason(dl.RUNNING),
+       "waiting": reason(dl.WAITING)}
+wait_for(lambda: w._hsw_counts_known("p1"), 5.0)
+drain()
+r["g_hold_then"] = dict(now(), h1=h1, mid=mid, running=reason(dl.RUNNING),
+                        h2=(w._hsw_direct.sid if w._hsw_direct else None))
+
+# D3 + D4: a second external player's hold replaces the first's there (limit
+# 2), the first still playing: both counted, the counts asked again (a
+# download runs on); the second ends - the hold kept for the first; the first
+# ends - the hold ended.
+clean()
+LIMIT[0] = 2
+ok1, p1 = external(9005)
+tick_now()
+e1 = w._hsw_ext.sid if w._hsw_ext else None
+reset()
+ok2, p2 = external(9006)
+e2 = w._hsw_ext.sid if w._hsw_ext else None
+mid = {"marked": "p1" in (w._hsw_stale or {}), "running": reason(dl.RUNNING),
+       "players": players()}
+wait_for(lambda: w._hsw_counts_known("p1"), 5.0)
+drain()
+after = {"players": players(), "running": reason(dl.RUNNING), "conns": conns()}
+reset()
+p2.done = True
+second_gone = {"players": players()}
+rj()
+second_gone.update(calls=list(calls), ext=(w._hsw_ext.sid if w._hsw_ext else None))
+reset()
+p1.done = True
+first_gone = {"players": players()}
+rj()
+first_gone.update(calls=list(calls), ext=(w._hsw_ext.sid if w._hsw_ext else None),
+                  marked="p1" in (w._hsw_stale or {}))
+r["g_ext"] = dict(ok=[ok1, ok2], e1=e1, e2=e2, mid=mid, after=after, second=second_gone,
+                  first=first_gone)
+
+# D5: the external player's process ended: its hold ended there as soon as
+# the account's connections are counted - or a play is asked about - never
+# only at the next minute's tick.
+clean()
+LIMIT[0] = 2
+_ok, p1 = external(9005)
+e1 = w._hsw_ext.sid if w._hsw_ext else None
+reset()
+p1.done = True
+counted_now = players()
+rj()
+r["g_ext_dead_uses"] = dict(now(), e1=e1, counted=counted_now,
+                            marked="p1" in (w._hsw_stale or {}))
+clean()
+_ok, p1 = external(9005)
+e1 = w._hsw_ext.sid if w._hsw_ext else None
+reset()
+p1.done = True
+start(2)                                    # limit 1: room once the dead hold is gone
+rj()
+rj()
+r["g_ext_dead_gate"] = dict(now(), e1=e1)
+# ...and a film whose counts are not known: the dead hold ended before they
+# are asked, so they never count it (limit 1).
+clean()
+_ok, p1 = external(9005)
+e1 = w._hsw_ext.sid if w._hsw_ext else None
+reset()
+p1.done = True
+w._hsw_counts = None
+film()
+rj()
+rj()
+r["g_ext_dead_direct"] = dict(now(), e1=e1)
+
+# D6: an open whose answer never came opened its channel there all the same:
+# the next answer of any kind - a film's hold - looks for it, not only counts.
+clean()
+LIMIT[0] = 2
+OPENS_LATE[0] = True
+start(1)
+rj()
+OPENS_LATE[0] = False
+late = sorted(mine)
+sweep_before = w._hsw_sweep
+reset()
+w._hsw_reach = None
+w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 2, 0),))
+w._hsw_stale = None
+film()
+rj()
+drain()
+rj()
+r["g_sweep_answer"] = dict(now(), late=late, before=sweep_before, sweep=w._hsw_sweep)
+
+# D8: a sweep ends only what this computer does not know of.
+clean()
+LIMIT[0] = 3
+start(1)
+rj()
+known = w._hsw_cur.sid if w._hsw_cur else None
+live["s_" + "c" * 20] = "ch9"
+mine.add("s_" + "c" * 20)
+reset()
+w._hsw_sweep = True
+w._hsw_sweep_soon()
+rj()
+r["g_sweep_known"] = dict(now(), known=known)
+
+# D8: the player's channel a recording reads too is kept by the server when
+# the player goes - counted still.
+clean()
+LIMIT[0] = 2
+start(1)
+rj()
+tick_now()
+cur = w._hsw_cur
+real_dvr = getattr(player, "_dvr", None)
+cur.dvr = types.SimpleNamespace(closed=False, recording=True, held=False)
+player._dvr = cur.dvr
+r["g_rec_reads"] = {"free": homes(free_player=True), "kept": homes()}
+cur.dvr.recording = False
+r["g_rec_reads"]["free_unread"] = homes(free_player=True)
+player._dvr = real_dvr
+cur.dvr = None
+
+# D8: a recording waits quietly for the server's idle channels IDLE_WAIT_S at
+# most - then it is held and said as any.
+clean()
+w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 1, 1),))
+w._hsw_counts_tried = time.monotonic()
+j = {"id": "g8", "status": "scheduled", "url": URL[5], "title": "Idle", "source": "p1",
+     "start": time.time() - 1, "stop": time.time() + 600}
+fresh = w._hsw_idle_wait(j)
+j["_hsw_idle_since"] = time.monotonic() - hw.IDLE_WAIT_S - 1
+past = w._hsw_idle_wait(j)
+j["_hsw_idle_since"] = time.monotonic() + 60
+ahead = w._hsw_idle_wait(j)
+r["g_idle"] = {"fresh": fresh, "past": past, "ahead": ahead}
+
+# D9: a reader that asks nothing while an end of this computer's own is on its
+# way: it waits for that end, which asks as it lands.
+clean()
+import threading
+w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 1, 0),))
+time.sleep(0.01)
+w._hsw_stale = {"p1": time.monotonic()}
+w._hsw_ending = [threading.Event()]
+quiet = w._hsw_quiet("p1")
+r["g_quiet"] = {"quiet": quiet, "asked": w._hsw_counts_asked is not None,
+                "calls": list(calls)}
+w._hsw_ending = None
+
+w._conn_ask = real_ask
+print("RESULT" + json.dumps(r), flush=True)
+os._exit(0)
+"""
+
+
+@pytest.fixture(scope="module")
+def seen_g(tmp_path_factory):
+    return _child(_WINDOW_G, tmp_path_factory)
+
+
+URL2 = "http://192.0.2.1/live/u/p/2.ts"
+
+
+def test_d2_a_cast_ends_the_player_s_channel_there_at_once(seen_g):
+    got = seen_g["g_cast"]
+    assert got["stopped_any"] is True and got["sid"]
+    assert ["end", got["sid"], "at_once"] in got["calls"], "handed over: at once"
+    assert got["live"] == [] and got["idle"] == 0, "no grace beside the cast's own connection"
+    assert got["flag"] is False
+    shared = seen_g["g_cast_shared"]
+    assert ["end", shared["sid"], "at_once"] in shared["calls"]
+    assert shared["live"] == ["ch1"], "the TV watches it still: the server keeps it"
+    stop = seen_g["g_stop"]
+    assert ["end", stop["sid"]] in stop["calls"], "a plain Stop keeps the grace"
+    assert stop["idle"] == 1 and stop["live"] == ["ch1"]
+
+
+def test_d2_a_multiview_cell_ends_the_player_s_channel_there_at_once(seen_g):
+    got = seen_g["g_mv"]
+    assert got["asked"] == [] and len(got["cells"]) == 1
+    assert ["end", got["sid"], "at_once"] in got["calls"]
+    assert got["live"] == [] and got["idle"] == 0
+    assert got["cells"][0]["url"] == URL2
+    assert ["renew", got["sid"]] in got["calls"], "asked whether another device watches it"
+    quiet = seen_g["g_hand_quiet"]
+    assert ["end", quiet["sid"], "at_once"] in quiet["calls"] and quiet["cur"] is None
+    assert quiet["live"] == [] and quiet["idle"] == 0
+
+
+def test_d1_a_due_recording_stops_the_player_s_channel_through_the_server(seen_g):
+    got = seen_g["g_rec"]
+    assert got["asked"] == [_tr("rec_wins_title")], "the 30 s question, Record now"
+    assert ["end", got["sid"], "at_once"] in got["calls"], "the player stopped, handed over"
+    assert got["spawned"] and got["spawned"][0]["title"] == "News", "the recording opens"
+    assert got["spawned"][0]["conns"] == 0, "its channel gone there before it opens"
+    assert got["noted"] == []
+
+
+def test_d7_a_cast_asks_whether_another_device_joined_the_player_s_channel(seen_g):
+    got = seen_g["g_shared"]
+    assert got["was"] is False and got["shared"] is True
+    assert ["renew", got["sid"]] in got["calls"], "asked with the counts"
+    assert got["ok"] is False and got["asked"] == ["conn_what_cast"], \
+        "the TV keeps the connection: the cast is asked about"
+
+
+def test_d3_a_hold_replaced_by_the_next_one_marks_the_counts(seen_g):
+    got = seen_g["g_hold_then"]
+    assert got["h1"] and got["h2"] and got["h1"] != got["h2"]
+    assert got["mid"]["marked"], "the counts that counted the old hold asked again"
+    assert got["mid"]["running"] == "" and got["mid"]["waiting"] == "connection", \
+        "a running download runs on, a waiting one waits for them"
+    assert got["running"] == "" and ["counts", 1] in got["calls"]
+    ext = seen_g["g_ext"]
+    assert ext["ok"] == [True, True] and ext["e1"] != ext["e2"]
+    assert ext["mid"]["marked"] and ext["mid"]["running"] == ""
+
+
+def test_d4_every_external_player_that_plays_is_counted(seen_g):
+    got = seen_g["g_ext"]
+    assert got["mid"]["players"] == ["player", "player"], "both external players counted"
+    assert got["after"]["players"] == ["player", "player"] and got["after"]["conns"] == 1
+    second = got["second"]
+    assert second["players"] == ["player"] and second["ext"] == got["e2"]
+    assert not any(c[0] == "end" for c in second["calls"]), "kept for the first, still playing"
+    first = got["first"]
+    assert first["players"] == [] and ["end", got["e2"]] in first["calls"]
+    assert first["ext"] is None and first["marked"]
+
+
+def test_d5_a_dead_external_player_s_hold_ends_before_anything_counts_it(seen_g):
+    got = seen_g["g_ext_dead_uses"]
+    assert got["counted"] == [] and ["end", got["e1"]] in got["calls"] and got["marked"]
+    gate = seen_g["g_ext_dead_gate"]
+    ends = [i for i, c in enumerate(gate["calls"]) if c == ["end", gate["e1"]]]
+    opens = [i for i, c in enumerate(gate["calls"]) if c[0] == "open"]
+    assert ends and opens and ends[0] < opens[0], "ended before the channel is asked for"
+    assert gate["plays"] and gate["plays"][-1]["url"] == URL2 and gate["choices"] == 0
+    direct = seen_g["g_ext_dead_direct"]
+    ends = [i for i, c in enumerate(direct["calls"]) if c == ["end", direct["e1"]]]
+    counts = [i for i, c in enumerate(direct["calls"]) if c[0] == "counts"]
+    assert ends and counts and ends[0] < counts[0], "ended before the counts are asked"
+    assert direct["choices"] == 0 and direct["plays"][-1]["url"].endswith("9001.mp4")
+
+
+def test_d6_any_answer_looks_for_an_open_that_did_not_answer(seen_g):
+    got = seen_g["g_sweep_answer"]
+    [late] = got["late"]
+    assert got["before"] is True
+    assert ["own"] in got["calls"] and ["end", late] in got["calls"]
+    assert not any(c[0] == "counts" for c in got["calls"]), "no counts were needed for it"
+    assert got["sweep"] is False
+
+
+def test_d8_the_surviving_mutants(seen_g):
+    sweep = seen_g["g_sweep_known"]
+    assert ["end", "s_" + "c" * 20] in sweep["calls"]
+    assert ["end", sweep["known"]] not in sweep["calls"], "a session it knows of is kept"
+    reads = seen_g["g_rec_reads"]
+    assert reads["free"] == ["home"], "a recording reads it: the server keeps it"
+    assert reads["free_unread"] == [] and reads["kept"] == ["home"]
+    assert seen_g["g_idle"] == {"fresh": True, "past": False, "ahead": False}, \
+        "a quiet wait IDLE_WAIT_S at most"
+
+
+def test_d9_the_quiet_reader_asks_nothing_while_an_end_is_on_its_way(seen_g):
+    got = seen_g["g_quiet"]
+    assert got["quiet"] is True and got["asked"] is False and got["calls"] == []

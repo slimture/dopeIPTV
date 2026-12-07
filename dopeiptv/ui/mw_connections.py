@@ -482,10 +482,13 @@ class _ConnectionsMixin:
         started before a switch or from the Search page)."""
         if not connections.is_network(url):
             return True
+        free_player = self.settings.value("mv_stop_docked", "true") == "true"
         counts_now = getattr(self, "_hsw_counts_now", None)
         if callable(counts_now):
-            counts_now(source or None)      # the paired server's counts fresh first (mw_home_watch)
-        free_player = self.settings.value("mv_stop_docked", "true") == "true"
+            # The paired server's counts fresh first - with the player's
+            # channel's own word on another device watching it too, when the
+            # player goes for the cell (mw_home_watch).
+            counts_now(source or None, shared=free_player)
         win = getattr(self, "_multiview_win", None)
         target = None
         cells = list(getattr(win, "cells", None) or [])
@@ -540,7 +543,9 @@ class _ConnectionsMixin:
         src = str(source_id or self._conn_source())
         counts_now = getattr(self, "_hsw_counts_now", None)
         if callable(counts_now):
-            counts_now(src)      # the paired server's counts fresh first (mw_home_watch)
+            # The paired server's counts fresh first, with the player's
+            # channel's own word on another device watching it too (mw_home_watch).
+            counts_now(src, shared=True)
         uses = [u for u in self._conn_uses(free_player=True) if u.kind != "cast"]
         v = self._conn_verdict(uses, source=src)
         t = self._tuner_verdict(url, uses)

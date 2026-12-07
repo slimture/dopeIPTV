@@ -2028,7 +2028,13 @@ class _CastMixin(_CastMomentMixin):
         p = getattr(self, "player", None)
         if p is not None and getattr(p, "current_url", None):
             try:
-                p.stop()
+                # A channel read through the paired home server: let go
+                # there at once, not after its grace (mw_home_watch).
+                hand = getattr(self, "_hsw_hand_over", None)
+                if callable(hand):
+                    hand(p.stop)
+                else:
+                    p.stop()
                 return True
             except Exception:
                 pass

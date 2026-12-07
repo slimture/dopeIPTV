@@ -1045,9 +1045,19 @@ class _RecordingMixin(_TimeshiftMixin):
             return
         kinds = {u.kind for u in listed if not u.source or u.source == key}
         p = getattr(self, "player", None)
-        if kinds & {"player", "buffer"} and p is not None and getattr(p, "current_url", None):
+        # A channel the player reads through the paired home server is on
+        # the account too (counted as the server's, "home").
+        through = getattr(self, "_hsw_player_on", None)
+        home = callable(through) and through(key)
+        if (kinds & {"player", "buffer"} or home) and p is not None \
+                and getattr(p, "current_url", None):
             log.info("record: %s - the player stopped for it", for_log(j.get("title")))
-            p.stop_btn.click()
+            # Handed over: the server's channel let go at once (mw_home_watch).
+            hand = getattr(self, "_hsw_hand_over", None)
+            if callable(hand):
+                hand(p.stop_btn.click)
+            else:
+                p.stop_btn.click()
         if "multiview" in kinds and getattr(self, "_multiview_win", None) is not None:
             log.info("record: %s - multiview closed for it", for_log(j.get("title")))
             self._close_multiview()
