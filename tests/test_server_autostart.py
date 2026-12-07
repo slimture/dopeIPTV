@@ -770,3 +770,82 @@ def test_an_update_s_reload_is_short(home, program, systemctl):
         return subprocess.CompletedProcess(argv, 0, b"", b"")
     assert sa.keep_up(new, old, {}, systemd=True, runner=runner)
     assert seen == [(["--user", "daemon-reload"], sa.RELOAD_S)] and sa.RELOAD_S <= 5
+
+
+@pytest.mark.parametrize("added", [
+    "ExecStart=/home/me/.local/bin/other\n",
+    "ExecStartPre=/home/me/.local/bin/other\n",
+    "ExecStartPost=/home/me/.local/bin/other\n",
+    "ExecStart = /home/me/.local/bin/other\n",
+    "Environment=LD_PRELOAD=/home/me/x.so\n",
+    "ExecCondition=/home/me/.local/bin/other\n",
+])
+def test_a_unit_of_ours_that_runs_more_is_not_on(home, program, systemctl, added):
+    """A marked unit with another ExecStart*, an ExecStartPre= or -Post= -
+    any line dopeIPTV does not write - read as starting this copy, while
+    systemd would run more: it is not on, it is said, and it is still
+    ours to take away."""
+    argv = [str(program), "--server"]
+    assert sa.enable("linux", {}, systemd=True, argv=argv).ok
+    unit = sa.unit_path({})
+    unit.write_text(sa.unit_text(argv).replace("Restart=on-failure\n", added + "Restart=on-failure\n"))
+    assert sa.read_unit(unit.read_bytes()) == sa.Entry(sa.OURS, [], more=sa.UNIT)
+    looked = sa.look("linux", {}, systemd=True, argv=argv)
+    assert (looked.on, looked.more, looked.idle) == (False, str(unit), True)
+    assert sa.disable("linux", {}, systemd=True).ok and not unit.exists()
+
+
+@pytest.mark.parametrize("beside", sa.BESIDE)
+def test_a_folder_beside_our_unit_that_adds_to_it_is_said(home, program, systemctl, beside):
+    """A drop-in folder beside the unit - its own, dopeiptv-.service.d's,
+    service.d's - or one of units it pulls in: systemd runs more with it."""
+    argv = [str(program), "--server"]
+    assert sa.enable("linux", {}, systemd=True, argv=argv).ok
+    unit = sa.unit_path({})
+    folder = unit.parent / beside
+    folder.mkdir()
+    (folder / "x.conf").write_text("[Service]\nExecStartPre=/home/me/other\n")
+    looked = sa.look("linux", {}, systemd=True, argv=argv)
+    assert (looked.on, looked.more) == (False, str(folder))
+    # Written again by the switch: the unit is, the folder - not ours - stays.
+    assert sa.enable("linux", {}, systemd=True, argv=argv).ok
+    assert sa.look("linux", {}, systemd=True, argv=argv).more == str(folder)
+    assert folder.is_dir()
+    assert sa.disable("linux", {}, systemd=True).ok and not unit.exists()
+    assert (folder / "x.conf").exists()
+    # Nothing beside it, the unit as written: on.
+    shutil.rmtree(folder)
+    assert sa.enable("linux", {}, systemd=True, argv=argv).ok
+    looked = sa.look("linux", {}, systemd=True, argv=argv)
+    assert looked.on and not looked.more
+
+
+
+def test_every_entry_of_a_checkout_s_package_is_counted_and_any_link_refused(tmp_path, monkeypatch):
+    """WALK_MAX counts every entry, not only folders and code files, and a
+    link inside the package is refused whatever it points at - a language's
+    file, a picture -, as is a file of any kind another account could
+    change."""
+    monkeypatch.setattr(sa, "_group_others", lambda gid: True)
+    argv = _checkout(tmp_path)
+    pkg = Path(argv[1]).parent / "dopeiptv"
+    assert sa.untrusted(argv, "linux") == ""
+    words = pkg / "locale"
+    words.mkdir(mode=0o755)
+    words.chmod(0o755)
+    (words / "sv.json").symlink_to("/tmp/elsewhere.json")
+    assert sa.untrusted(argv, "linux") == str(words / "sv.json")
+    (words / "sv.json").unlink()
+    (words / "sv.json").write_text("{}")
+    (words / "sv.json").chmod(0o666)
+    assert sa.untrusted(argv, "linux") == str(words / "sv.json")
+    (words / "sv.json").chmod(0o644)
+    assert sa.untrusted(argv, "linux") == ""
+    for i in range(3):
+        (words / f"x{i}.json").write_text("{}")
+        (words / f"x{i}.json").chmod(0o644)
+    # core, __init__.py, locale, core/x.py, locale/*.json: eight entries.
+    monkeypatch.setattr(sa, "WALK_MAX", 7)
+    assert sa.untrusted(argv, "linux") == str(pkg), "every entry counted"
+    monkeypatch.setattr(sa, "WALK_MAX", 8)
+    assert sa.untrusted(argv, "linux") == ""

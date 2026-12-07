@@ -54,7 +54,14 @@ another's, one that cannot be read, a link - is refused and said
 (``NOT_OURS``), never replaced nor removed; on Windows the value is read
 first and changed or deleted only when it is ours. A unit is read line by
 line as systemd reads it: one with a carriage return, a NUL, another
-separator or a line joined to the next is not ours.
+separator or a line joined to the next is not ours. One of ours starts
+this copy - is on - only when it is word for word what ``unit_text``
+writes and nothing beside it adds to it (``BESIDE``: its drop-in folders,
+``dopeiptv-.service.d`` and ``service.d`` too, its ``.wants`` and
+``.requires``): else systemd would run more than one program with it - a
+second ExecStart, an ExecStartPre=, an Environment= - and it is said so
+(``Entry.more``), still ours to remove. Drop-ins in the administrator's
+folders or a runtime one are not looked at.
 
 **What it trusts** (``untrusted``): every file the entry names neither
 group- nor other-writable, nor in a folder another account may change, as
@@ -62,7 +69,8 @@ the path is written and as it resolves (core/selfupdate.shared_folder on
 every folder up to the root, the check core/desktop_entry._private_folder
 makes; root, who may change anything, not counted among a group's others);
 a checkout's whole package beside its dopeiptv.py walked - every folder and
-code file, a link inside it refused (``_tree_shared``). Not judged: the
+file in it judged, any link inside it refused, at most ``WALK_MAX`` entries
+counted (``_tree_shared``). Not judged: the
 Python a checkout or a console script runs under beyond its own file, and
 the site-packages it imports from - a virtual environment's too. The
 folder the entry goes in likewise - a link to it (stow, chezmoi) judged
@@ -119,6 +127,11 @@ UNIT = "dopeiptv-server.service"
 #: Written by us, for us: only a unit with this line in [Unit] is ever
 #: changed (systemd passes over keys that begin with X-).
 UNIT_MARK = "X-dopeIPTV-Generated=true"
+#: What, beside our unit in its folder, systemd would read with it and run
+#: more by: its drop-ins - also those for every unit whose name begins
+#: "dopeiptv-" and for every service - and the units it would pull in.
+BESIDE = (f"{UNIT}.d", "dopeiptv-.service.d", "service.d",
+          f"{UNIT}.wants", f"{UNIT}.requires", f"{UNIT}.upholds")
 LABEL = "io.github.slimture.dopeIPTV.server"
 #: The LaunchAgent's mark (launchd passes over keys it does not know).
 PLIST_MARK = "X-dopeIPTV-Generated"
@@ -131,10 +144,9 @@ RUN_MAX = 4096
 RUN_S = 30.0
 #: How long a reload may take while an update puts the new file in place.
 RELOAD_S = 5.0
-#: What a checkout's package may hold before it is judged too large to walk.
+#: What a checkout's package may hold - every folder, file and link in it
+#: counted - before it is judged too large to walk.
 WALK_MAX = 20_000
-#: The files of a checkout's package that run as code.
-_CODE = (".py", ".pyc", ".pyd", ".so")
 #: systemd's own: the server's refusals end with this, and are not restarted.
 REFUSED_EXIT = 2
 RESTART_S = 30
@@ -148,7 +160,9 @@ class Look:
     and the path that is about (``path``), when it starts (``when``).
     ``other``: the program our entry starts, when it is not this copy -
     another copy, or one gone; ``idle``: our entry is there and starts
-    nothing (turned off in the system, or its program gone)."""
+    nothing (turned off in the system, or its program gone); ``more``: what
+    would have systemd run more than one program with it (Entry.more) -
+    then it is not on either."""
     way: str
     on: bool = False
     why: str = ""
@@ -156,6 +170,7 @@ class Look:
     when: str = AT_LOGIN
     other: str = ""
     idle: bool = False
+    more: str = ""
 
 
 @dataclass(frozen=True)
@@ -171,10 +186,15 @@ class Done:
 @dataclass(frozen=True)
 class Entry:
     """An entry of our name as found: ``state`` ABSENT, OURS or NOT_OURS,
-    the command ours starts (``argv``), where it is (``path``)."""
+    the command ours starts (``argv``), where it is (``path``). ``more``: a
+    unit of ours that would have systemd run more than that one program -
+    the unit itself, holding anything dopeIPTV does not write, or a folder
+    beside it that adds to it (BESIDE); its ``argv`` is then [], for it
+    does not start this copy alone."""
     state: str
     argv: list[str] = field(default_factory=list)
     path: str = ""
+    more: str = ""
 
 
 ABSENT, OURS = "absent", "ours"
@@ -361,8 +381,8 @@ def untrusted(argv: list[str], platform: str | None = None) -> str:
     """The first file the entry would name, or folder above one, that
     another account on this computer could change - "" when there is none.
     Every file named (the program; a checkout's dopeiptv.py), as written and
-    as it resolves, and a checkout's whole package beside it - its folders
-    and code files (``_tree_shared``). Not judged: the Python a checkout or
+    as it resolves, and a checkout's whole package beside it - every folder
+    and file in it, no link (``_tree_shared``). Not judged: the Python a checkout or
     a console script runs under, beyond its own file, and the
     site-packages it imports from (a virtual environment's too). Not looked
     at on Windows (access lists)."""
@@ -393,11 +413,11 @@ def untrusted(argv: list[str], platform: str | None = None) -> str:
 
 
 def _tree_shared(top: Path) -> str:
-    """The first folder or code file in a checkout's package (*top*)
-    another account could change - its own, or writable by others, or by a
-    group another account is in -, a link inside it, a folder that cannot
-    be read, or *top* itself when it holds more than WALK_MAX entries; ""
-    when there is none."""
+    """The first folder or file in a checkout's package (*top*) another
+    account could change - its own, or writable by others, or by a group
+    another account is in -, any link inside it (to a file or a folder), a
+    folder that cannot be read, or *top* itself when it holds more than
+    WALK_MAX entries, every one counted; "" when there is none."""
     me = _uid()
     groups: dict[int, bool] = {}
 
@@ -421,7 +441,7 @@ def _tree_shared(top: Path) -> str:
                 return folder
         except OSError:
             return folder
-        for name in dirs + [f for f in files if f.endswith(_CODE)]:
+        for name in dirs + files:
             seen += 1
             if seen > WALK_MAX:
                 return str(top)
@@ -430,7 +450,8 @@ def _tree_shared(top: Path) -> str:
                 st = os.lstat(path)
             except OSError:
                 return path
-            if stat.S_ISLNK(st.st_mode) or (name in files and shared(st)):
+            # A folder is judged as it is walked.
+            if stat.S_ISLNK(st.st_mode) or (not stat.S_ISDIR(st.st_mode) and shared(st)):
                 return path
     return unread[0] if unread else ""
 
@@ -528,7 +549,15 @@ def _unquote_systemd(line: str) -> list[str] | None:
 
 def read_unit(data: bytes) -> Entry:
     """A unit of our name read back: OURS with what it starts (its argv,
-    [] when its ExecStart cannot be read), else NOT_OURS. Never raises."""
+    [] when its ExecStart cannot be read), else NOT_OURS. Never raises.
+
+    Ours - marked - may be taken away; it starts this copy alone only when
+    it is word for word what unit_text writes for that command. Anything
+    else - a second ExecStart, an ExecStartPre= or ExecStartPost=, an
+    Environment=, any line dopeIPTV does not write - would have systemd run
+    more: OURS with no argv and ``more`` the unit's name. (A change to
+    unit_text makes the units older releases wrote read so, until the
+    switch writes them again.)"""
     if not isinstance(data, (bytes, bytearray)) or len(data) > ENTRY_MAX:
         return Entry(NOT_OURS)
     try:
@@ -556,7 +585,13 @@ def read_unit(data: bytes) -> Entry:
     if not ours:
         return Entry(NOT_OURS)
     argv = _unquote_systemd(start) if start is not None else None
-    return Entry(OURS, argv or [])
+    if not argv:
+        return Entry(OURS, [])
+    try:
+        exact = unit_text(argv) == text
+    except BadPath:
+        exact = False
+    return Entry(OURS, argv) if exact else Entry(OURS, [], more=UNIT)
 
 
 def plist_bytes(argv: list[str]) -> bytes:
@@ -735,7 +770,7 @@ def _read_file(path: Path, reader: Callable[[bytes], Entry]) -> Entry:
     if state != OURS:
         return Entry(state, path=str(path))
     found = reader(data)
-    return Entry(found.state, found.argv, str(path))
+    return Entry(found.state, found.argv, str(path), found.more)
 
 
 def _folder_ok(folder: Path) -> Path | None:
@@ -856,11 +891,21 @@ class WinRun:
                 pass
 
 
+def _systemd_entry(path: Path) -> Entry:
+    found = _read_file(path, read_unit)
+    if found.state != OURS:
+        return found
+    more = found.more or next((n for n in BESIDE if os.path.lexists(path.parent / n)), "")
+    if not more:
+        return found
+    return Entry(OURS, [], found.path, str(path.parent / more))
+
+
 def entry(w: str, env: Mapping[str, str] | None = None,
           registry: Registry | None = None) -> Entry:
     """Our entry as it is here, the way *w*."""
     if w == SYSTEMD:
-        return _read_file(unit_path(env), read_unit)
+        return _systemd_entry(unit_path(env))
     if w == LAUNCHD:
         return _read_file(agent_path(), read_plist)
     if w == RUN_KEY:
@@ -923,7 +968,7 @@ def look(platform: str | None = None, env: Mapping[str, str] | None = None,
         return Look(w, False, why, path, when)
     starts = bool(found.argv) and _is_file(found.argv[0]) and (w != SYSTEMD or _enabled(runner))
     other = "" if starts and found.argv == mine else (found.argv[0] if found.argv else found.path)
-    return Look(w, starts, why, path, when, other=other, idle=not starts)
+    return Look(w, starts, why, path, when, other=other, idle=not starts, more=found.more)
 
 
 def enable(platform: str | None = None, env: Mapping[str, str] | None = None,
