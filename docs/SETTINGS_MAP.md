@@ -460,7 +460,8 @@ while Nerd is on, and so are the link rows that lead to them.
   alone, and the card writes back only what was changed on it; the door
   (`nerd_server_open`, `nerd_server_open_hosts`) is written whole once
   either part is changed here, and with server mode turned on when no
-  door was stored yet
+  door was stored yet - devices typed while hidden choose no mode: a mode
+  changed behind the card stays, the devices alone written
 - Forget the .strm files' key (`nerd_server_strm_keys` emptied: every file
   exported for Jellyfin, Emby and Kodi stops playing until the next export;
   also on the server's page)

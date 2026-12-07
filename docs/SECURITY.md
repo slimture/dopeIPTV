@@ -1047,13 +1047,20 @@ one on the card: a change to who may use the tuner or to the devices
 listed writes both as the card shows them, so a change behind one part
 while the other was being chosen never leaves the tuner open to devices
 the card does not show; a change behind it that was left for the
-person's edit is followed once the edit is written or taken back. Server
-mode turned on there with no door stored stores the door with the switch,
-as the card shows it. The window's card about a tuner open to every
-device goes once the door is narrowed - over the API or in Settings -,
-and its Close it acts only while the door is still open to every device:
-answered late, it once let in the devices that had used the tuner,
-widening a door chosen closed since (also in 1.7.3). A `dopeiptv --server --port N`
+person's edit is followed once the edit is written or taken back.
+Devices typed while the devices' field was hidden - picked, typed and
+the card's choice picked again - choose nothing: a door an admin
+narrowed meanwhile stays narrowed, only the devices are written; and
+while a device an admin added waits for the field's focus to leave it,
+the line under the choice already names it, never fewer devices than
+the tuner lets in. Server mode turned on there with no door stored
+stores the door with the switch, as the card shows it. The window's card
+about a tuner open to every device goes once the door is narrowed - over
+the API or in Settings -, names whoever opened it last (narrowed and
+opened again before it was answered, it is put up again in those
+words), and its Close it acts only while the door is still open to every
+device: answered late, it once let in the devices that had used the
+tuner, widening a door chosen closed since (also in 1.7.3). A `dopeiptv --server --port N`
 keeps N through a change of anything else, so the whole settings sent
 back never store a port that was this run's alone.
 
