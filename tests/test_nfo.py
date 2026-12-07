@@ -409,6 +409,8 @@ def test_a_season_and_an_episode_within_their_range():
     assert ep(b"<episode>10000</episode>").episode is None
     assert ep(b"<season>-1</season>").season is None
     assert nfo.from_dict({"k": "episode", "t": "T", "se": 1000, "ep": 10000}).season is None
+    assert nfo.from_dict({"k": "episode", "t": "T", "se": 1, "ep": 10000}).episode is None
+    assert nfo.from_dict({"k": "episode", "t": "T", "se": 999, "ep": 9999}).episode == 9999
 
 
 def test_an_aired_date_that_is_no_date_gives_no_year():
@@ -429,9 +431,24 @@ def test_the_cache_file_by_its_size_its_count_and_its_form_alone():
         assert nfo.parse_cache(json.dumps({"v": v, "nfo": [row]})) == {}, v
     big = good[:-2] + "]" + " " * nfo.CACHE_FILE_MAX + "}"
     assert nfo.parse_cache(big) == {} and nfo.parse_cache(big.encode()) == {}
+    # Fewer characters than the most, more bytes: the file's bytes decide.
+    wide = good[:-1] + ',"pad":"' + "\u00e9" * (nfo.CACHE_FILE_MAX // 2 + 8) + '"}'
+    assert len(wide) <= nfo.CACHE_FILE_MAX < len(wide.encode("utf-8"))
+    assert list(nfo.parse_cache(wide)) == ["/m/a.nfo"]
+    assert nfo.parse_cache(wide.encode("utf-8")) == {}
     many = [[f"/m/{i}.nfo", {"k": "movie", "t": f"T{i}"}] for i in range(nfo.CACHE_MAX + 5)]
     got = nfo.parse_cache(json.dumps({"v": nfo.CACHE_VERSION, "nfo": many}))
     assert len(got) == nfo.CACHE_MAX and "/m/4.nfo" not in got and "/m/5.nfo" in got
+
+
+def test_a_whole_cache_of_films_with_long_plots_fits_its_file():
+    """The plot kept short enough that the file holds every entry it may: a
+    longer one had the newest alone written, and 16 MB read at each start."""
+    info = nfo.Nfo(kind=nfo.MOVIE, title="A film of an ordinary title length",
+                   year=2001, plot="p" * nfo.PLOT_MAX)
+    entries = [(f"/home/someone/Videos/Films/A film {i:05d}/film.nfo", info)
+               for i in range(nfo.CACHE_MAX)]
+    assert len(nfo.parse_cache(nfo.dumps(entries))) == nfo.CACHE_MAX
 
 
 def test_a_path_that_is_not_utf8_is_written_so_it_reads_back():

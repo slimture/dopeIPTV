@@ -893,12 +893,10 @@ class _LocalLibraryMixin(_LocalNfoMixin):
             # artist or an album that lives inside "Musik", not the shelf
             # itself. Matching folders anywhere in the tree come back as
             # openable rows, matching files as playable ones.
-            found = self._local_deep_search(q, collections)
-            self._nfo_apply_known(found)
             rows = ([r for r in rows if not r.get("_header")
                      and (q in str(r.get("name") or "").lower()
                           or q in str((r.get("_guess") or {}).get("name") or "").lower())]
-                    + found)
+                    + self._local_deep_search(q, collections))
             seen = set()
             rows = [r for r in rows
                     if not (r.get("_key") in seen or seen.add(r.get("_key")))]

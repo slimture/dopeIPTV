@@ -303,7 +303,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
 
     def _local_clear_poster_cache(self) -> None:
         # A batch still asking writes nothing over the cleared cache
-        # (_poster_batch).
+        # (_local_resolve_posters).
         self._local_poster_cleared = getattr(self, "_local_poster_cleared", 0) + 1
         self.settings.remove(self.POSTER_KEY)
         self.settings.remove("local_tmdb_posters_v2")

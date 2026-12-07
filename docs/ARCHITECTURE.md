@@ -309,6 +309,8 @@ dopeiptv/
     nfo.py             Kodi's NFO files beside a person's own videos read as
                        from outside: title, year, plot, an episode's numbers,
                        the TMDB / IMDb ids; what they said kept between runs
+    cache_file.py      A cache file of the app's own read and written without
+                       following a link or waiting on a pipe, whole
     local_search.py    Local files' search through a folder and its subfolders,
                        bounded and cancelable
     local_watch.py     What Local files watches on disk, when it reads again,

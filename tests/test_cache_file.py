@@ -77,10 +77,10 @@ def test_a_pipe_in_its_place_never_holds_the_reader_or_the_writer(tmp_path):
     t.join(5)
     assert not t.is_alive() and got == [None]
     path = str(tmp_path / "other.json")
-    os.mkfifo(f"{path}.{os.getpid()}.{threading.get_ident()}.part")
     errors: list = []
 
     def write():
+        os.mkfifo(f"{path}.{os.getpid()}.{threading.get_ident()}.part")   # this thread's
         try:
             cache_file.write(path, "ours")
         except OSError as e:
@@ -120,3 +120,37 @@ def test_the_window_closes_its_caches_through_the_guard():
              if isinstance(n, ast.Constant) and isinstance(n.value, str)}
     assert "_local_close_caches" in names
     assert "_nfo_cache_save" not in names and "_art_cache_save" not in names
+
+
+@posix
+def test_the_windows_two_caches_go_through_it(tmp_path, monkeypatch):
+    """Local files' pictures and its NFO files' cache: a link in either's
+    place neither read through nor written through."""
+    import dopeiptv.ui.mw_local_library as mll
+    from dopeiptv.core import local_art_cache, nfo
+    from tests.test_local_nfo import _ById, _window
+    monkeypatch.setattr(mll, "run_async", lambda _p, fn, done, err=None: done(fn()))
+    theirs = tmp_path / "theirs.json"
+    theirs.write_text(local_art_cache.dumps(
+        [(local_art_cache.key("localdir", "/theirs"), local_art_cache.Found(""))]))
+    before = theirs.read_text()
+    assert len(local_art_cache.parse(before)) == 1
+    w, _ = _window(tmp_path, _ById())
+    art = tmp_path / "cache" / "art.json"
+    art.parent.mkdir()
+    art.symlink_to(theirs)
+    w._art_cache_path = lambda: str(art)
+    w.pool = None                                   # read and written here and now
+    cache = w._art_cache()
+    assert len(cache) == 0                          # not read through the link
+    cache.put(local_art_cache.key("localdir", "/m"), local_art_cache.Found(""), 1.0)
+    w._art_cache_save(now=True)
+    assert theirs.read_text() == before
+    assert not art.is_symlink()
+    kept = tmp_path / "cache" / "local_nfo.json"
+    theirs.write_text(nfo.dumps([("/m/a.nfo", nfo.Nfo(kind=nfo.MOVIE, title="Theirs"))]))
+    kept.symlink_to(theirs)
+    assert w._nfo_ready() and not w._nfo_cache().knows("/m/a.nfo")
+    w._nfo_cache().put("/m/b.nfo", nfo.Nfo(kind=nfo.MOVIE, title="Ours"), 1.0)
+    w._nfo_cache_save(now=True)
+    assert "Theirs" in theirs.read_text() and not kept.is_symlink()
