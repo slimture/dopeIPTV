@@ -686,8 +686,8 @@ def demo_start(argv: list[str]) -> Any:
     (providers/demo.py) - its folder made (core/demo_folder.make: a fresh
     one, removed when it stops, or ``--demo-folder DIR``, kept) and every
     setting, key, guide copy and recording sent there (``point``), said in
-    the first log line, and on macOS what the Mac may ask and what is
-    missing in the lines after it (``demo_notes``). None without
+    the first log line, and in the lines after it what a Mac may ask and
+    what is missing (``demo_notes``). None without
     ``--demo``; False - said - when it cannot be (a folder that is not the
     demo's, a terminal command or ``--standby`` beside it, Windows:
     core/demo_folder.available)."""

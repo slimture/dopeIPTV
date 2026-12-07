@@ -1080,6 +1080,66 @@ a warning the person must accept, which proves nothing to them; plain http
 with the phone remote's signed requests protects the controls but not the
 picture.
 
+### 13.4 Running the demo server on a Mac
+
+The demo server runs on macOS as on Linux, from a checkout or from the app,
+to build and try the Apple apps against a server with no account. Every
+folder it keeps is its own (`core/app_folders.py`): its settings an INI
+file in its folder, never the Mac's own preferences, nor its caches, logs,
+recordings or keys - this Mac's own dopeIPTV is neither read nor changed.
+
+From a checkout (Python 3.11 or later, `pip install -r requirements.txt`):
+
+```sh
+python3 dopeiptv.py --server --demo
+python3 dopeiptv.py --ctl --demo-folder "<its folder>" pair new
+python3 -m dopeiptv.ctl --demo-folder "<its folder>" status
+```
+
+From the app:
+
+```sh
+/Applications/dopeIPTV.app/Contents/MacOS/dopeiptv --server --demo
+/Applications/dopeIPTV.app/Contents/MacOS/dopeiptv --ctl --demo-folder "<its folder>" pair new
+```
+
+- **Its folder** is in the first log line: `[dopeIPTV] demo: a throwaway
+  demo server of the app's demo channels - its settings, key, paired
+  devices and recordings in /var/folders/…/T/dopeiptv-demo-w4ru6enz, removed
+  when it stops; …`. The line `server: settings in a browser at … - a
+  browser there is allowed with: …` (and, on a terminal, `pair a device
+  with: …`) gives the exact dopeiptvctl command with `--demo-folder` filled
+  in. A fresh folder goes when the server stops (Ctrl+C), and with it every
+  pairing; `--demo-folder DIR` (after `--demo`) keeps one in *DIR* - an
+  empty folder, or one an earlier demo made - so the pairings outlast a
+  restart.
+- **The ports**: the tuner, its page and the playlist on 3675 (plain http;
+  `--port` another), the API for paired devices on 3676 over https with
+  the server's own certificate - pairing proves it to the device.
+- **ffmpeg**: the demo's HLS channels need it. The app carries its own;
+  from a checkout `brew install ffmpeg`. Terminal's PATH may lack
+  Homebrew's bin: the server then looks in `/opt/homebrew/bin`,
+  `/usr/local/bin` and `/opt/local/bin`, but only at a folder and a file of
+  this user's or root's that neither the group nor others may write - a
+  Homebrew bin the `admin` group may write to is passed over, so put it on
+  the PATH (`eval "$(/opt/homebrew/bin/brew shellenv)"`). Without ffmpeg
+  the API, pairing, the channel list and the guide still work, and the
+  lines after the first say so. Without the `cryptography` package - an
+  Intel Mac has no wheel of it - the API is off, said there too.
+- **What the Mac asks**, said in plain words in the lines after the first:
+  allow Terminal (or dopeIPTV, when started from its app) to find devices
+  on the local network - System Settings > Privacy & Security > Local
+  Network; without it the iPhone neither finds the server by Bonjour nor
+  reaches it, whatever the log says. Allow Python (or dopeIPTV) to accept
+  incoming network connections when the firewall asks. The iPhone or the
+  Apple TV must be on the same Wi-Fi as the Mac (a guest network keeps
+  devices apart).
+- **Found by name**: `_dopeiptv._tcp` beside mDNSResponder, only on the
+  Mac's home interfaces - never AWDL's (awdl, llw), a VPN's utun, a VM's
+  or Internet Sharing's bridge (`services/server_mdns.py`).
+  `--no-discovery` turns it off; a device then types the Mac's address.
+- **Not on Windows**, where the demo has never been tried.
+
 ## 14. Privacy
 
 *Proposed.*

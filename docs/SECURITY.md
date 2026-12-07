@@ -246,6 +246,7 @@ the person can: their files, their session bus, the ports on 127.0.0.1.
 | A provider's manifest made to wear out or mislead the bridge's pick of one picture quality (`core/manifest_pick.py`) | Read as from outside: a 200 of at most 2 MiB (`net_bridge.PICK_MAX`) asked for whole and uncompressed that begins as a manifest does, anything else handed on as it came - a stream's own bytes at once (`_not_a_manifest`); no DTD, at most 32 levels and 100 000 elements, linear patterns, numbers in range; only the server's own bytes cut out, nothing written anew; a pick that fails hands the manifest on as it came; fuzzed (`tests/test_fuzz_manifest.py`) |
 | Reading the pair code or the sync code a computer without a window is given (`dopeiptv --pair`), or a backup's password (`dopeiptv --restore`) | `terminal.py`: asked on the terminal, never taken as an argument - a program's arguments every account reads -, the password without its echo (getpass), never logged (`sync_pair.derive`, `sync.keep_secret` hand the code to the log's mask; the password is never in a line), never typed into the server's page, which is plain http on the home network; the sync code then kept where the window keeps it, in the settings file (0600) |
 | Slipping a risky setting into a server without a window with a backup (`dopeiptv --restore`) | The window's checks (`backup.read_any`, `locked`, `Locked.unlock`), each risky thing - a command after a recording, server mode's adult channels, other networks, a sync code, a source's proxy... - shown with its value, control characters escaped (`terminal.printable`), and brought only with a typed yes, none by default (`backup.without`); a restore under a running server or window waits for their next start, so nothing they hold in memory writes over it - a second `dopeiptv --server` started beside a running one leaves it waiting too (`headless.restore_at_start`); the scheduled recordings a backup holds are read as from outside, a start or stop that is no clock's time - JSON's Infinity - no job (`core/recording._a_time`), and an exception nothing caught is logged, never the end of the server (`headless.keep_running`) |
+| Planting an ffmpeg where the app looks for one (AGENTS.md rule 8) | The app's own first - a package's, the Mac app's in `Contents/Frameworks` -, then the PATH as the person set it (`core/recording.RecordingManager.ffmpeg`); on a Mac, where that PATH has none (Terminal's often lacks Homebrew's bin), Homebrew's and MacPorts' bin only where the folder and the file - a link's target, Homebrew's Cellar - are this user's or root's and neither the group nor other accounts may write them (`core/player_exec.mac_program`): a bin the `admin` group may write to, as Homebrew's often is, is passed over and the PATH must name it. Started with an argument list, never a shell |
 | Reading the rewind buffer's stream | A 144-bit token, loopback only (`core/dvr_server.py`) |
 | Catching the Trakt sign-in's redirect | Its port never shared (`core/exclusive_bind.ExclusiveBindMixin`, `SO_EXCLUSIVEADDRUSE` on Windows), and the code it carries useless without the PKCE verifier that stays in the app (`providers/trakt.py`) |
 | A socket of its own where Discord or lircd would be | `core/discord_rpc.py`: a socket this user owns only; `core/tv_input.lirc_socket_ok`: lircd's when root or this user owns it, or in a folder nobody else can write to |
@@ -790,8 +791,17 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   and every part checked again as it is used, so a planted `config` link
   never leads it to this computer's own settings), removed when it stops
   unless the person pointed it at one to keep. It reads none of this computer's own settings, so none
-  of its logins either; it refuses to run where the settings are the
-  system's own (macOS, Windows).
+  of its logins either. On macOS too: every folder the app keeps - its
+  main settings (an INI file in the demo's folder, never the Mac's
+  preferences, which no folder can be given), the cache, the logs, its own
+  yt-dlp, the recordings and the folder a program is handed its address
+  in - is asked of one place (`core/app_folders.py`), which answers with
+  the demo folder's parts while it runs; a runtime part that is not this
+  user's alone, or is a link, gives no such file at all - said once -,
+  never one in the system's temporary folder (`Refused`).
+  `tests/test_demo_macos.py` runs the real server under a fake macOS and
+  finds this computer's home and the temporary folder empty after it. It
+  refuses Windows, where it has never been tried.
 - **The server's name** a device without a token learns is the one the
   HDHomeRun discover.json gives every device already, "dopeIPTV"
   (`server_api.server_name`) - never the computer's own name.
@@ -809,7 +819,17 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   tunnel; a link-local IPv6 sender only on an own interface) or among
   Nerd's other networks - never any other private address, so a VPN's
   peer or a network behind a router learns nothing of it; on Linux its
-  sockets hear only the groups they joined (`IP_MULTICAST_ALL` off). It
+  sockets hear only the groups they joined (`IP_MULTICAST_ALL` off), as a
+  Mac's do by themselves. On a Mac `dopeiptv --server` reads its
+  interfaces through Qt's QtNetwork (QNetworkInterface), which it loads
+  at its start on the main thread - on macOS alone: never on Linux, where
+  a Qt whose network library cannot load stopped the app (issue #36) -
+  and leaves out Apple's peer to peer Wi-Fi (awdl, llw), a VPN's utun,
+  the generic and 6to4 tunnels (gif, stf), its bridges and a VM's end of
+  one (bridge, vmenet, feth), the link to its own processors (anpi), its
+  access point (ap) and loopback's lo0, which holds fe80::1; the tuner's
+  own networks leave out the same tunnels and virtual interfaces
+  (`core/home_net.MAC_TUNNEL_NAMES`, `MAC_VIRTUAL_NAMES`). It
   tells an asker the addresses of the interface it asked on alone, paces
   per asker and in all, and reads a packet no further than its questions
   (bounded names, pointers only backwards). A QU or a legacy question is
@@ -2056,7 +2076,8 @@ recorded there yet.
   `test_commands_outside.py`, `test_local_servers.py`,
   `test_net_bridge_key.py`, `test_stream_guard.py`, `test_player_guard.py`,
   `test_exclusive_bind.py`,
-  `test_phone_remote.py`, `test_server_mode.py`, `test_dvr_server.py`,
+  `test_phone_remote.py`, `test_server_mode.py`, `test_app_folders.py`,
+  `test_demo_macos.py`, `test_server_mdns_macos.py`, `test_dvr_server.py`,
   `test_settings_files.py`, `test_pins.py`, `test_rec_extras.py`,
   `test_recording_safety.py`, `test_downloads.py`, `test_downloads_hls.py`,
   `test_downloads_window.py`, `test_privacy.py`,
