@@ -6,8 +6,10 @@ warm star for a favourite in no folder of its own, of a folder locked (in
 any store) while the lock is shut or of another source - its title cut to
 leave room for it, mirrored right to left, said to a screen reader, its ink
 made to read at 3:1 on what each painter paints under it in every theme
-(the cards, the TV rows, the channel list's rows and badges: one painter);
-and in the real window the Movies and Series places' cards carry it."""
+(the cards, the TV rows, the channel list's rows and badges: one painter),
+a poster's badge's warm star at 7:1; in the real window the Movies and
+Series places' cards carry it, and every list of favourites follows the
+lock as it is shut or opened, whatever does it."""
 
 from __future__ import annotations
 
@@ -224,6 +226,24 @@ def _grounds(th, tv_place) -> set[str]:
             *(entry[1] for entry in th.ACCENTS.values())}
 
 
+def _over(top, under: str) -> str:
+    """*top* (a colour with alpha) laid over *under*, worked out here - not
+    with media_cards.flat, which is what is tested."""
+    from PyQt6.QtGui import QColor
+    a, u = top.alpha() / 255, QColor(under)
+    rgb = ((top.red(), u.red()), (top.green(), u.green()), (top.blue(), u.blue()))
+    return "#" + "".join(f"{round(t * a + b * (1 - a)):02x}" for t, b in rgb)
+
+
+def test_flat_lays_a_veil_over_a_colour(app):
+    """A hover's veil over a row's colour as the one colour it makes."""
+    from PyQt6.QtGui import QColor
+    assert mc.flat(QColor(0, 0, 0, 40), "#ffffff") == "#d7d7d7"      # 255 * 215/255
+    assert mc.flat(QColor(255, 255, 255, 40), "#000000") == "#282828"
+    assert mc.flat(QColor(255, 255, 255, 40), "#4c8dff") == "#689fff"
+    assert mc.flat(QColor(10, 20, 30), "#ffffff") == "#0a141e"       # opaque: itself
+
+
 def _hue_apart(a, b) -> int:
     d = abs(a.hslHue() - b.hslHue()) % 360
     return min(d, 360 - d)
@@ -263,10 +283,6 @@ def test_the_mark_reads_on_every_theme_and_accent(app):
                 own = QColor(entry[1])
                 ink = mc.fav_mark_ink(Look("sport", name), disc, white)
                 assert _hue_apart(ink, own) <= 4, (theme_name, name, disc, ink.name())
-                if th.contrast(own.name(), disc) >= need:
-                    assert ink.name() == own.name(), (theme_name, name, disc, ink.name())
-                else:
-                    assert th.contrast(ink.name(), disc) < need + 1, (theme_name, name, ink.name())
                 # As the palette is, every folder colour as it is on the badge.
                 assert ink.name() == own.name(), (theme_name, name, disc, ink.name())
     finally:
@@ -297,16 +313,23 @@ def test_the_mark_is_judged_on_the_surface_under_it(app, monkeypatch):
             ({}, {"selected": True}, mc.surface(tv_place.SELECTED_LEVEL).name()),
             ({"playing": True}, {}, mc.playing_fill().name()),
             ({"tint_bg": tint}, {}, QColor(tint).name()),
-            ({"tint_bg": tint}, {"hover": True}, mc.flat(tv_place._veil(tint), tint))]
-    for fields, state, want in rows:
-        seen.clear()
-        img = QImage(900, 56, QImage.Format.Format_ARGB32)
-        p = QPainter(img)
-        row = tv_place.TvRow(name="Kanal Ett", number="1", favourite=True, fav_look=look,
-                             **fields)
-        tv_place.paint_tv_row(p, QRect(0, 0, 900, 56), 1, 3, row, "compact", False, **state)
-        p.end()
-        assert seen == [want], (fields, state, seen, want)
+            ({"tint_bg": tint}, {"hover": True}, _over(tv_place._veil(tint), tint))]
+    # A wide pane (the name in its column) and a narrow one (the name over
+    # what is on, beside=True), compact and airy (two lines) alike.
+    assert 400 < tv_place.NARROW_FROM < 900
+    for width in (900, 400):
+        for density in ("compact", "airy"):
+            height = tv_place.tv_row_height(density, False)
+            for fields, state, want in rows:
+                seen.clear()
+                img = QImage(width, height, QImage.Format.Format_ARGB32)
+                p = QPainter(img)
+                row = tv_place.TvRow(name="Kanal Ett", number="1", favourite=True,
+                                     fav_look=look, **fields)
+                tv_place.paint_tv_row(p, QRect(0, 0, width, height), 1, 3, row, density,
+                                      False, **state)
+                p.end()
+                assert seen == [want], (width, density, fields, state, seen, want)
     # The cards: the page under a poster's title, the tile once it is chosen;
     # a list's row its surface.
     for layout, plain, chosen in (("poster", th.P["bg"], mc.surface(2.0).name()),
@@ -353,29 +376,35 @@ def test_the_mark_is_judged_on_the_surface_under_it(app, monkeypatch):
     host.favorite_look = lambda *a: look
     host._timeshift_days = lambda *a: 0
     host.xmltv = SimpleNamespace(now_for=lambda *a: None)
+    host._chno_shown = lambda it: "7"
     delegate = ChannelDelegate(host, "medium")
-    model = ChannelListModel()
-    model.set_items([{"name": "Dune", "stream_id": 1}], "vod")
-    for state, want in ((QStyle.StateFlag.State_None, tint),
-                        (QStyle.StateFlag.State_Selected, th.P["sel"])):
-        option = QStyleOptionViewItem()
-        option.rect = QRect(0, 0, 600, delegate.row_h)
-        option.state = state
-        img = QImage(option.rect.size(), QImage.Format.Format_ARGB32)
-        p = QPainter(img)
-        seen.clear()
-        delegate.paint(p, option, model.index(0, 0))
-        p.end()
-        assert [QColor(g).name() for g in seen] == [QColor(want).name()], (state, seen, want)
-    host.close()
     sel, hover = QStyle.StateFlag.State_Selected, QStyle.StateFlag.State_MouseOver
     none = QStyle.StateFlag.State_None
-    assert ChannelDelegate._row_ground(ChannelDelegate, "", none) == th.P["bg"]
-    assert ChannelDelegate._row_ground(ChannelDelegate, tint, none) == tint
-    assert ChannelDelegate._row_ground(ChannelDelegate, tint, sel) == th.P["sel"]
-    assert ChannelDelegate._row_ground(ChannelDelegate, "", hover) == th.P["hover"]
-    assert ChannelDelegate._row_ground(ChannelDelegate, tint, hover) == mc.flat(
-        ChannelDelegate._hover_overlay(tint), tint)
+    # (the row's colour, what it is painted as, that with a hover's veil):
+    # "#fff" and "red" as Qt reads them, one it does not read painted black.
+    tints = ((tint, QColor(tint).name(), _over(ChannelDelegate._hover_overlay(tint), tint)),
+             ("#fff", "#ffffff", "#d7d7d7"), ("red", "#ff0000", "#ff2828"),
+             ("zzz", "#000000", "#282828"), ("", th.P["bg"], th.P["hover"]))
+    for kind, row in (("vod", {"name": "Dune", "stream_id": 1}),
+                      ("fav", {"name": "Kanal Ett", "stream_id": 2})):
+        model = ChannelListModel()
+        model.set_items([row], kind)
+        for colour_of, painted, veiled in tints:
+            host.item_tint = lambda *a, t=colour_of: (None, t)
+            for state, want in ((none, painted), (hover, veiled), (sel, th.P["sel"])):
+                option = QStyleOptionViewItem()
+                option.rect = QRect(0, 0, 600, delegate.row_h)
+                option.state = state
+                img = QImage(option.rect.size(), QImage.Format.Format_ARGB32)
+                p = QPainter(img)
+                seen.clear()
+                delegate.paint(p, option, model.index(0, 0))
+                p.end()
+                assert [QColor(g).name() for g in seen] == [QColor(want).name()], (
+                    kind, colour_of, state, seen, want)
+                assert ChannelDelegate._row_ground(delegate, colour_of, state) == want, (
+                    colour_of, state)
+    host.close()
 
 
 def test_every_painter_paints_the_readable_ink(app):
@@ -430,6 +459,74 @@ def test_every_painter_paints_the_readable_ink(app):
             # The disc at x = y = 47 - 28 - 3: above the mark, inside it.
             assert img.pixelColor(30, 18).name() == mc.badge_disc(), (poster, "a solid disc")
             assert _count(img, raw) > 4, (poster, "the folder's own colour")
+    finally:
+        th.apply_theme(theme="graphite")
+
+
+def test_a_posters_badge(app, monkeypatch):
+    """A poster's badge (the channel list's tiles and posters): its disc the
+    theme's darkest colour - the page on a dark theme, the text on a light
+    one -, deep enough against white; the warm star - a favourite whose
+    folder has no colour - moved toward white until it stands out at
+    BADGE_STAR:1 there, its warm hue kept (3:1 left it a dull brown on a
+    light theme); a folder's colour as it is; a folder's icon on whole
+    pixels in the disc's middle."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QColor
+    from dopeiptv.ui import theme as th
+    from dopeiptv.ui.channel_list import ChannelDelegate
+    white = QColor(Qt.GlobalColor.white).name()
+    inks: list = []
+    real_ink = mc.fav_mark_ink
+
+    def ink_of(*a, **k):
+        inks.append(real_ink(*a, **k))
+        return inks[-1]
+    monkeypatch.setattr(mc, "fav_mark_ink", ink_of)
+    boxes: list = []
+    monkeypatch.setattr(fav_icons, "paint_icon", lambda p, r, look, ink: boxes.append(r) or True)
+
+    def badge(look, size=28):
+        inks.clear()
+        boxes.clear()
+        img = QImage(48, 48, QImage.Format.Format_ARGB32)
+        img.fill(QColor(Qt.GlobalColor.white))
+        p = QPainter(img)
+        ChannelDelegate._paint_fav_star(ChannelDelegate, p, QRect(0, 0, 48, 48), size, look)
+        p.end()
+        assert len(inks) == 1, inks
+        return inks[0]
+
+    as_deep = 0
+    try:
+        for theme_name, pal in th.THEMES.items():
+            th.apply_theme(theme=theme_name)
+            disc = mc.badge_disc()
+            darkest = pal["text"] if pal.get("light") else pal["bg"]
+            if th.contrast(darkest, white) >= mc.BADGE_DEPTH:
+                assert disc == QColor(darkest).name(), (theme_name, disc, darkest)
+                as_deep += bool(pal.get("light"))
+            assert th.contrast(disc, white) >= mc.BADGE_DEPTH, (theme_name, disc)
+            warm = mc.colour("warn")
+            for look in (None, Look(), Look("sport", "")):
+                ink = badge(look)
+                assert th.contrast(ink.name(), disc) >= mc.BADGE_STAR, (theme_name, look, ink.name())
+                assert ink.name() == QColor(fav_icons.readable(
+                    warm.name(), disc, white, mc.BADGE_STAR)).name(), (theme_name, look)
+                assert _hue_apart(ink, warm) <= 6 and ink.hslSaturationF() > 0.2, (
+                    theme_name, "its warm hue kept", ink.name())
+            if pal.get("light"):
+                assert th.contrast(warm.name(), disc) < mc.BADGE_STAR, (theme_name, "a case")
+                assert ink.lightness() > warm.lightness(), (theme_name, "toward white")
+            for name, entry in th.ACCENTS.items():
+                assert badge(Look("", name)).name() == QColor(entry[1]).name(), (theme_name, name)
+        assert as_deep, "a light theme whose text is the disc as it is"
+        for size in (18, 23, 28, 31):
+            badge(Look("sport", "blue"), size)
+            r = boxes[0]
+            assert r.width() == int(r.width()) and r.x() == int(r.x()), (size, r)
+            centre = 47 - size - 3 + size / 2
+            assert (r.center().x(), r.center().y()) == (centre, centre), (size, r)
     finally:
         th.apply_theme(theme="graphite")
 
@@ -701,3 +798,251 @@ def test_the_places_cards_carry_the_folders_look_in_the_window():
     r = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT, env=env,
                        capture_output=True, text=True, timeout=180)
     assert "FAV_CARD_MARKS_OK" in r.stdout, (r.stdout[-3000:], r.stderr[-6000:])
+
+
+# -- the lock shut or opened, whatever does it ------------------------------------------
+
+_LOCK_CHILD = r"""
+import json, os, tempfile, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PyQt6.QtCore import QSettings, Qt
+from PyQt6.QtWidgets import QApplication
+
+_tmp = tempfile.mkdtemp()
+QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, _tmp)
+
+from dopeiptv.core.stores import FavoriteStore, PlaylistStore
+from dopeiptv.i18n import tr
+from dopeiptv.providers.client import DemoClient
+from dopeiptv.ui import main_window as mw_mod
+from dopeiptv.ui import message_box
+from dopeiptv.ui.main_window import MainWindow
+from dopeiptv.ui.mw_mitt import LOOSE
+
+app = QApplication.instance() or QApplication([])
+settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
+mw_mod.launch_player = lambda *a, **k: None
+w = MainWindow(DemoClient(), settings)
+w.cover.resolver = None
+if w.player is not None:
+    w.player.play = lambda *a, **k: True
+
+
+def settle(cond, secs=10, what=""):
+    end = time.time() + secs
+    while not cond() and time.time() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    app.processEvents()
+    assert cond(), "timed out: " + what
+
+
+def spin(secs=0.3):
+    end = time.time() + secs
+    while time.time() < end:
+        app.processEvents()
+        time.sleep(0.01)
+
+
+asked = []
+answer = [("", False)]
+message_box.get_text = lambda *a, **k: (asked.append(1), answer[0])[1]
+c = w.client
+c.vod_categories = lambda: [{"category_id": "10", "category_name": "Drama"}]
+films = [{"stream_id": 300 + i, "name": f"Film {i}", "category_id": "10",
+          "container_extension": "mkv"} for i in range(4)]
+c.vod_streams = lambda cat=None: [f for f in films if cat in (None, "10")]
+w.parental.set_pin("123456")
+# "Hemligt" locked in the films' store alone: a film, a channel and a
+# station in it all locked (a folder locked in any store is locked everywhere).
+w.movie_favs.add("Hemligt", dict(films[0]))
+w.movie_favs.set_group_locked("Hemligt", True)
+w.movie_favs.add("Öppen", dict(films[1]))
+live = c.live_streams()
+ch, ch2 = dict(live[0]), dict(live[1])
+w.favs.add("Hemligt", ch)
+w.favs.add("Öppen", ch2)
+w.radio_favs.add("Hemligt", {"stationuuid": "st-1", "name": "Hemlig radio",
+                             "url": "https://radio.example/1"})
+w.radio_favs.add("Öppen", {"stationuuid": "st-2", "name": "Öppen radio",
+                           "url": "https://radio.example/2"})
+w.resize(1440, 900)
+w.show()
+settle(lambda: w.list_model.rowCount() > 0, what="first list")
+cl = w.cat_list
+
+
+def row_of(data):
+    for i in range(cl.count()):
+        if cl.item(i).data(Qt.ItemDataRole.UserRole) == data:
+            return i
+    return -1
+
+
+def lock_now():          # Settings > Parental lock > Lock now (set_system)
+    w.parental.lock_session()
+    w._load_categories()
+
+
+def ha():
+    return set(w._events_favs or {})
+
+
+# Home Assistant's list follows the lock - shut by itself, with nothing
+# else read again, and opened with the PIN.
+w.parental.session_unlocked = True
+spin()
+w._events_favorites()
+assert ha() == {ch["name"], ch2["name"]}, ha()
+w.parental.lock_session()
+settle(lambda: ha() == {ch2["name"]}, what="Home Assistant's list, shut")
+answer[0] = ("123456", True)
+assert w._request_unlock()
+settle(lambda: ha() == {ch["name"], ch2["name"]}, what="Home Assistant's list, opened")
+answer[0] = ("", False)
+
+# Home's Overview follows it too.
+assert w._show_place("mitt") is True
+page = w._mitt_page
+drawn = {}
+real_section = page.set_section
+
+
+def record(name, items, *a, **k):
+    drawn[name] = {getattr(getattr(i, "data", None), "ident", None) for i in items}
+    return real_section(name, items, *a, **k)
+
+
+page.set_section = record
+w._mitt_refresh()
+settle(lambda: str(ch["stream_id"]) in drawn.get("live", set())
+       and "300" in drawn.get("favorites", set()), what="Home open")
+drawn.clear()
+w.parental.lock_session()
+settle(lambda: "live" in drawn and "favorites" in drawn, what="Home drawn again")
+assert str(ch["stream_id"]) not in drawn["live"] and "radio:st-1" not in drawn["live"], drawn
+assert str(ch2["stream_id"]) in drawn["live"], drawn
+assert "300" not in drawn["favorites"] and "301" in drawn["favorites"], drawn
+
+# Home's Favorite folders tab with the folder open: Lock now leaves it for
+# Favorites, the folder's titles gone from the page and the sidebar's list.
+w.parental.session_unlocked = True
+spin()
+row = row_of(("movie", "Hemligt"))
+assert row > 0 and not cl.item(row).text().endswith(tr("cat_locked_suffix"))
+cl.setCurrentRow(row)
+w._mitt_category_clicked(cl.item(row))      # the row clicked
+settle(lambda: w._mitt_folder == "Hemligt" and page.tab() == "folders", what="the folder open")
+settle(lambda: [c.title for c in page.folder_items.items()] == ["Film 0"], what="its titles")
+asked.clear()
+lock_now()
+settle(lambda: w._mitt_folder == LOOSE, what="the folder left")
+spin(0.5)
+for view in (page.folder_items, page.folder_posters):
+    assert "Film 0" not in [c.title for c in view.items()], view
+assert "300" not in {str(r.get("stream_id")) for r in w.all_items}, w.all_items
+# The folder still offered, marked locked, and its PIN asked of every kind's.
+row = row_of(("movie", "Hemligt"))
+assert row > 0 and cl.item(row).text().endswith(tr("cat_locked_suffix")), cl.item(row).text()
+asked.clear()
+cl.setCurrentRow(row)
+spin()
+assert asked, "the PIN asked for a locked folder of films"
+assert "300" not in {str(r.get("stream_id")) for r in w.all_items}, w.all_items
+
+# The guide's favourite channels: none of a folder picked that the lock shut
+# since (the sidebar left on it).
+w.parental.session_unlocked = True
+spin()
+cl.setCurrentRow(row_of(("chan", "Hemligt")))
+spin()
+assert {str(r.get("stream_id")) for r in w._favorite_channels_for_guide()} == {str(ch["stream_id"])}
+w.parental.lock_session()
+assert w._favorite_channels_for_guide() == []
+
+# Stations and web streams listed only while there are some to show: those
+# in a locked folder alone, no section while the lock is shut - and Radio
+# opens on its next list, not on My stations.
+w.radio_favs.remove("st-2")
+w.web_favs.add("Hemligt", {"url": "https://www.youtube.com/watch?v=abc", "name": "Hemlig"})
+w._load_categories()
+spin()
+assert row_of(("radio", None)) == -1, "no Stations while all of them are locked"
+assert row_of(("web", None)) == -1, "no web streams while all of them are locked"
+
+
+class _Radio:
+    def __getattr__(self, name):
+        return lambda *a, **k: []
+
+
+from dopeiptv.ui.mw_radio import FAVS
+w._radio = lambda: _Radio()
+mode_was = w.mode
+w._last_cat.pop("radio", None)
+w.switch_mode("radio")
+spin()
+opened_on = cl.currentItem().data(Qt.ItemDataRole.UserRole)
+w.switch_mode(mode_was)
+spin()
+assert opened_on != FAVS, "Radio does not open on My stations it cannot show"
+w.parental.session_unlocked = True
+spin()
+w._load_categories()
+spin()
+assert row_of(("radio", None)) > 0, "Stations once they can be shown"
+assert row_of(("web", None)) > 0, "web streams once they can be shown"
+w.radio_favs.add("Öppen", {"stationuuid": "st-2", "name": "Öppen radio",
+                           "url": "https://radio.example/2"})
+
+# The folders' locks read once, again only after a change - of a store's
+# (this source's or another's, its value written as Home puts one back),
+# of the lock, or of the sources.
+reads = []
+real_union = w._mitt_lock_union
+w._mitt_lock_union = lambda: reads.append(1) or real_union()
+w.parental.lock_session()
+first = w._fav_locks()
+assert "Hemligt" in first and reads == [1], (first, reads)
+assert w._fav_locks() == first and w._fav_shut() == tuple(first) and reads == [1], reads
+w.movie_favs.set_group_locked("Ny", True)
+assert "Ny" in w._fav_locks() and len(reads) == 2, reads
+if w.playlist_store is None:
+    w.playlist_store = PlaylistStore(settings)
+w.playlist_store.add({"id": "pa", "name": "Pirat", "kind": "xtream",
+                      "server": "http://pa.invalid", "username": "u", "password": "p",
+                      "epg_url": "", "refresh": "never"})
+w.playlist_store.set_active("pa")
+w.playlist_store.add({"id": "pb", "name": "Nordic", "kind": "xtream",
+                      "server": "http://pb.invalid", "username": "u", "password": "p",
+                      "epg_url": "", "refresh": "never"})
+pb_series = FavoriteStore(w._own(w.settings), "series_favorites_pb", id_key="series_id")
+pb_series.add("Fjärran", {"series_id": 9, "name": "Annan serie"})
+n = len(reads)
+assert "Fjärran" not in w._fav_locks() and len(reads) == n + 1, reads
+pb_series.set_group_locked("Fjärran", True)
+assert "Fjärran" in w._fav_locks(), "another source's store, seen at once"
+pb_films = FavoriteStore(w._own(w.settings), "movie_favorites_pb", id_key="stream_id")
+w._own(w.settings).setValue("movie_favorites_pb_locked", json.dumps(["Direkt"]))
+pb_films.version += 1                  # as Home puts a store back (mw_mitt._put_back)
+assert "Direkt" in w._fav_locks(), "a value put back, seen at once"
+n = len(reads)
+w.parental.session_unlocked = True
+assert w._fav_shut() == () and "Direkt" in w._fav_locks() and len(reads) == n + 1, reads
+print("FAV_LOCK_FOLLOWS_OK", flush=True)
+os._exit(0)
+"""
+
+
+def test_the_lock_shut_or_opened_is_followed_everywhere_in_the_window():
+    """ParentalControl's lock shut or opened, whatever did it (Lock now, a
+    PIN given): Home Assistant's list of favourite channels, Home's Overview
+    and its Favorite folders tab - a folder open there that is locked now
+    left for Favorites - follow; a locked folder of films marked and asked
+    for in Home's sidebar as a channel folder is; the guide's channels none
+    of a folder picked that is locked now; Stations only while some can be
+    shown; and the folders' locks read once, again after any change."""
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
+    r = subprocess.run([sys.executable, "-c", _LOCK_CHILD], cwd=_REPO_ROOT, env=env,
+                       capture_output=True, text=True, timeout=180)
+    assert "FAV_LOCK_FOLLOWS_OK" in r.stdout, (r.stdout[-3000:], r.stderr[-6000:])

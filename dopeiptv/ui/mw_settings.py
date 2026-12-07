@@ -520,8 +520,11 @@ class _SettingsMixin:
         section, group = data if isinstance(data, tuple) else ("all", None)
         if section not in ("chan", "all"):
             return []          # Movies / Series / Trakt: no live EPG
+        shut = self._fav_shut()
+        if group in shut:
+            return []          # the folder picked is locked while the lock is shut
         return self.favs.items(group if section == "chan" else None,
-                               exclude_groups=self._fav_shut())
+                               exclude_groups=shut)
 
     # -- view settings -------------------------------------------------------------
 

@@ -320,6 +320,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.channel_ov = ChannelOverrides(
             settings, f"channel_overrides_{pid}" if pid else "channel_overrides")
         self.parental = ParentalControl(settings)
+        self.parental.on_change = self._lock_changed
         # Chromecasts, DLNA TVs and Kodis alike, behind one object
         # (casting.py); a Kodi added by hand is remembered in the settings.
         self.cast = CastHub(kodi=KodiManager(settings), settings=settings)

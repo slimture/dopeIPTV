@@ -25,7 +25,7 @@ from typing import Any, Sequence
 from ..core import fav_look, mitt
 from ..core.fav_look import Look
 from ..core.log import log
-from ..core.stores import FAV_DEFAULT_GROUP
+from ..core.stores import FAV_DEFAULT_GROUP, FavoriteStore
 from ..i18n import tr
 
 
@@ -418,9 +418,16 @@ class _FavFoldersMixin:
     def _fav_locks(self) -> set[str]:
         """Every folder locked, whether the lock is shut or not: a folder of
         a name is locked when any store that holds it keeps it so, as Home's
-        folders read it (``_mitt_lock_union``)."""
+        folders read it (``_mitt_lock_union``) - read again once any store
+        changed or the lock, the profile or the sources did."""
+        key = (FavoriteStore.edits, self._mitt_made_for())
+        kept = getattr(self, "_fav_locks_kept", None)
+        if kept is not None and kept[0] == key:
+            return set(kept[1])
         try:
-            return set(self._mitt_lock_union())
+            got = set(self._mitt_lock_union())
+            self._fav_locks_kept = (key, frozenset(got))
+            return got
         except Exception:
             log.exception("favourites: the folders' locks could not be read")
             favs = getattr(self, "favs", None)
@@ -433,6 +440,33 @@ class _FavFoldersMixin:
         if getattr(self.parental, "session_unlocked", False):
             return ()
         return tuple(self._fav_locks())
+
+    def _lock_changed(self) -> None:
+        """ParentalControl.on_change: the lock shut or opened, whatever did
+        it (Lock now, a PIN given, a profile switched, the PIN set or
+        cleared) - followed once that is done (``_lock_followed``)."""
+        from PyQt6.QtCore import QTimer
+        t = getattr(self, "_lock_timer", None)
+        if t is None:
+            t = self._lock_timer = QTimer(self)
+            t.setSingleShot(True)
+            t.setInterval(0)
+            t.timeout.connect(self._lock_followed)
+        t.start()
+
+    def _lock_followed(self) -> None:
+        """What holds favourites outside the category column, which its own
+        path reads again, follows the lock: Home read again - a folder its
+        page shows that is locked now left for Favorites - and Home
+        Assistant's list sent again."""
+        try:
+            from .mw_mitt import LOOSE
+            if self._mitt_folder != LOOSE and self._mitt_locked(self._mitt_folder):
+                self._mitt_folder = LOOSE
+            self._mitt_refresh()
+            self._events_favorites()
+        except Exception:
+            log.exception("favourites: the lock not followed")
 
     def _fav_cat_locked(self, data: Any) -> bool:
         """Whether the ★ folder *data* is locked (in any store, as Home's

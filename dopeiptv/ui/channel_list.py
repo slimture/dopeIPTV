@@ -26,7 +26,8 @@ from .theme import P, corner_radius, on_accent
 from .widgets import plain_text
 from .category_flags import category_flag, flag_icon
 from .media_cards import (
-    Pictures, badge_disc, fav_mark_width, flat, paint_fav_mark, shared_pictures, then_text,
+    BADGE_STAR, Pictures, badge_disc, fav_mark_width, flat, paint_fav_mark, shared_pictures,
+    then_text,
 )
 from .tv_place import (
     DENSITIES as TV_DENSITIES, TvRow, guide_now, guide_now_next, heading_of, name_need, paint_tv_row,
@@ -1342,12 +1343,14 @@ class ChannelDelegate(QStyledItemDelegate):
     def _row_ground(self, tint_bg: str, state) -> str:
         """The colour a row's marks are painted on (#rrggbb): the selection's,
         a hover's veil over the row's own colour or the theme's hover, the
-        row's own colour, else the page."""
+        row's own colour as it is painted (any spelling Qt reads, "#fff",
+        "red"; one it does not read paints black), else the page."""
+        tint = QColor(tint_bg).name() if tint_bg else ""
         if state & QStyle.StateFlag.State_Selected:
             return P["sel"]
         if state & QStyle.StateFlag.State_MouseOver:
-            return flat(self._hover_overlay(tint_bg), tint_bg) if tint_bg else P["hover"]
-        return tint_bg or P["bg"]
+            return flat(self._hover_overlay(tint_bg), tint) if tint else P["hover"]
+        return tint or P["bg"]
 
     def _paint_fav_mark(self, painter, box: QRect, look, pt: int, ground: str = "") -> None:
         """A favourite's mark at the right end of *box*, as the cards and the
@@ -1385,7 +1388,9 @@ class ChannelDelegate(QStyledItemDelegate):
         f.setPointSize(max(9, int(size * 0.62)))
         painter.setFont(f)
         paint_fav_mark(painter, QRect(x, y, size, size), look, QFontMetrics(f), disc,
-                       side=size * 0.6, toward=QColor(Qt.GlobalColor.white).name())
+                       side=size - 2 * round(size * 0.2),   # whole pixels, centred
+                       toward=QColor(Qt.GlobalColor.white).name(),
+                       plain_need=BADGE_STAR)
         painter.restore()
 
     def _is_current(self, it, kind: str, key, in_group) -> bool:

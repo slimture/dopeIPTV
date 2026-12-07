@@ -62,7 +62,7 @@ from . import fav_icons
 from .a11y import keyboard_ring
 from .qt_i18n import format_when
 from .series_cards import ImageSource
-from .theme import P, _mix, contrast, corner_radius, ink_on, tinted
+from .theme import P, contrast, corner_radius, ink_on, tinted
 from .widgets import plain_text
 
 __all__ = [
@@ -371,6 +371,11 @@ def flat(top: QColor, under: str) -> str:
 #: its contrast with white -, so every folder's colour reads on it as it is.
 BADGE_DEPTH = 15.0
 
+#: The warm star - a favourite whose folder has no colour - on that disc:
+#: moved toward white until it stands out this far, not the 3:1 a mark
+#: needs elsewhere (3:1 left it a dull brown there on a light theme).
+BADGE_STAR = 7.0
+
 _discs: dict[tuple[str, str], str] = {}
 
 
@@ -386,34 +391,36 @@ def badge_disc() -> str:
         white = QColor(Qt.GlobalColor.white).name()
         black = QColor(Qt.GlobalColor.black).name()
         base = max(key, key=lambda c: contrast(c, white))
-        got, step = base, 0
-        while contrast(got, white) < BADGE_DEPTH and step < 10:
-            step += 1
-            got = _mix(black, base, step / 10)
+        got = fav_icons.readable(base, white, black, BADGE_DEPTH)
         if len(_discs) > 64:
             _discs.clear()
         got = _discs[key] = QColor(got).name()
     return got
 
 
-def fav_mark_ink(look: Any, ground: str = "", toward: str = "") -> QColor:
+def fav_mark_ink(look: Any, ground: str = "", toward: str = "",
+                 plain_need: float = 0.0) -> QColor:
     """A favourite's mark's ink on *ground* (#rrggbb, what it is painted on;
     the page unless given): its folder's colour, else the warm one - moved
     toward *toward* (the theme's text colour unless given) until it reads at
     fav_icons.STAR_CONTRAST:1, as ★ Favorites' star does
-    (fav_icons.readable): gold or mint on a light theme still reads."""
-    hexv = (fav_icons.accent_hex(look) if look is not None else "") or colour("warn").name()
-    return QColor(fav_icons.readable(hexv, ground or P["bg"], toward))
+    (fav_icons.readable): gold or mint on a light theme still reads. The
+    warm one at *plain_need*:1 where that is given (a poster's badge,
+    ``BADGE_STAR``)."""
+    accent = fav_icons.accent_hex(look) if look is not None else ""
+    need = plain_need if plain_need and not accent else fav_icons.STAR_CONTRAST
+    return QColor(fav_icons.readable(accent or colour("warn").name(), ground or P["bg"],
+                                     toward, need))
 
 
 def paint_fav_mark(p: QPainter, box: QRect, look: Any, fm: QFontMetrics, ground: str = "",
-                   side: float = 0.0, toward: str = "") -> None:
+                   side: float = 0.0, toward: str = "", plain_need: float = 0.0) -> None:
     """A favourite's mark in the middle of *box*, in the painter's font
     (*fm* its metrics): its folder's icon where *look* has one - *side*
     across, else ``fav_icon_side`` -, else the star; in the folder's colour,
     else the warm one, made to read on *ground* (``fav_mark_ink``). The
     cards', the TV rows' and the channel list's alike."""
-    ink = fav_mark_ink(look, ground, toward)
+    ink = fav_mark_ink(look, ground, toward, plain_need)
     if look is not None and getattr(look, "icon", ""):
         side = side or fav_icon_side(fm)
         # Whole pixels: a box centred on x + 0.5 drew its strokes soft.

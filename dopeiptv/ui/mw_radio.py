@@ -105,7 +105,8 @@ class _RadioMixin:
         self.cat_list.blockSignals(False)
         # Coming back to Radio lands where it was left - a country open too.
         self._radio_restoring = True
-        self._select_remembered_cat(0 if self.radio_favs.items() else 1)
+        self._select_remembered_cat(
+            0 if self.radio_favs.items(None, exclude_groups=self._fav_shut()) else 1)
         self._radio_restoring = False
 
     def _radio_rows(self, stations: list[dict]) -> list[dict]:

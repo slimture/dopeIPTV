@@ -674,14 +674,11 @@ class _PhoneBrowseMixin:
                         section=tr("nav_local"))
         elif mode == "radio":
             # My stations as the window's: none of a folder locked in any
-            # store while the lock is shut (``_fav_shut``) - and listed again
-            # once they change.
+            # store while the lock is shut (``_fav_shut``).
             favs = [dict(s) for s in self.radio_favs.items(None,
                                                            exclude_groups=self._fav_shut())]
             snap.update(favs=favs, radio=self._radio(),
                         section=tr("nav_radio"), pod_title=tr("radio_cat_podcasts"))
-            snap["version"] = (snap["version"],
-                               tuple(str(s.get("stationuuid")) for s in favs))
         elif mode == "podcasts" and not snap["kids"]:
             from ..core import offline, privacy
             from .mw_podcasts import sub_row
