@@ -347,6 +347,18 @@ def test_a_change_back_before_the_move_cancels_it(admin):
     assert home.port == here and _answers(here)
 
 
+def test_a_server_stopped_before_its_move_never_listens_again(admin):
+    home, _api, _settings, _saving, c, _did = admin
+    del home.move
+    new = _free_port()
+    status, _h, _g = c.call("PATCH", "/api/v1/settings", {"port": new})
+    assert status == 200 and home.moving_to == new
+    home.stop()                                      # server mode off within the moment
+    assert home.moving_to is None and not _answers(new)
+    time.sleep(0.8)
+    assert not home.running and not _answers(new), "the move came to nothing"
+
+
 def test_a_source_named_without_categories_keeps_its_own(admin):
     home, _api, settings, saving, c, _did = admin
     settings.values[hs.K_SOURCES] = json.dumps({"p1": ["1", "4"]})

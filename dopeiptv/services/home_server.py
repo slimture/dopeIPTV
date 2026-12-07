@@ -834,8 +834,12 @@ class HomeServer:
         server listens and nothing else takes the port meanwhile; ``move``
         serves on it. False (``error``, ``taken``) when it cannot be bound -
         the server stays where it is. The port it listens on already needs
-        nothing, and lets go of a change on its way."""
+        nothing, and lets go of a change on its way; a server that does
+        not run binds nothing (its next start takes the port stored)."""
         with self._move_lock:
+            if self._httpd is None:
+                self._drop_next()
+                return True
             nxt = self._next
             if nxt is not None and nxt.server_address[1] == port:
                 return True
@@ -867,7 +871,9 @@ class HomeServer:
     def move_soon(self) -> None:
         """The move to the stored port a moment after this answer is out -
         the browser page's own answer goes out on the listener it leaves."""
-        threading.Timer(0.5, lambda: self.move(self.config.port)).start()
+        timer = threading.Timer(0.5, lambda: self.move(self.config.port))
+        timer.daemon = True
+        timer.start()
 
     def move(self, port: int) -> bool:
         """Listen on *port* from now on (the page or a device changed it):
@@ -884,10 +890,16 @@ class HomeServer:
         """True moved, False it stays (cannot bind), None nothing to do."""
         with self._move_lock:
             nxt, self._next = self._next, None
+            if self._httpd is None:
+                # Stopped meanwhile (server mode off, the app closing): it
+                # never starts listening again by itself.
+                if nxt is not None:
+                    nxt.server_close()
+                return None
             if nxt is not None and nxt.server_address[1] != port:
                 nxt.server_close()          # bound for a change since replaced
                 nxt = None
-            if port == self.port and self._httpd is not None:
+            if port == self.port:
                 if nxt is not None:
                     nxt.server_close()
                 return None
@@ -921,8 +933,9 @@ class HomeServer:
         udp, self._udp = self._udp, None
         if udp is not None:
             udp.stop()
-        self.cancel_move()
-        httpd, self._httpd = self._httpd, None
+        with self._move_lock:       # a move on its way never swaps a listener in after this
+            self._drop_next()
+            httpd, self._httpd = self._httpd, None
         if httpd is not None:
             httpd.shutdown()
             httpd.server_close()
