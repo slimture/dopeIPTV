@@ -39,8 +39,10 @@ from urllib.parse import parse_qs, urlsplit
 from .num import digits, whole
 
 #: The app's kinds of connection, in the order a sentence names them ("server":
-#: one server mode holds for a device watching through it).
-KINDS = ("player", "buffer", "recording", "multiview", "cast", "download", "server")
+#: one server mode holds for a device watching through it; "home": one the
+#: paired home server holds - this computer's channels through it and its
+#: other devices', as its counts say: core/server_watch.py).
+KINDS = ("player", "buffer", "recording", "multiview", "cast", "download", "server", "home")
 
 #: A source's own limit, in its options: left out for Automatic (what the
 #: provider says), a whole number, or OWN_NONE for no limit. The person's

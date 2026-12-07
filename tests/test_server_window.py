@@ -57,7 +57,9 @@ if has_crypto:
     local = os.path.join(api.folder, "local.json")
     assert os.path.dirname(api.folder) == tmp and os.path.exists(local)
 if hooked:
-    assert p.live_hook == w._server_live_hook
+    # The window's one hook (ui/mw_home_watch.py): server mode's, while it is
+    # on, and the home server's for a play made ready through it.
+    assert p.live_hook == w._live_hook_any
     assert p._dvr_pool is not None and p._dvr_pool is w._home_host.kept_pool
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 

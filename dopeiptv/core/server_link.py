@@ -68,7 +68,10 @@ K_TOKEN = "home_server_token"
 K_RECORD = "home_server_record"
 K_SOURCES = "home_server_sources"
 K_ONE_CONN = "home_server_one_conn"
-KEYS = (K_PAIRED, K_TOKEN, K_RECORD, K_SOURCES, K_ONE_CONN)
+#: Watch through the server: a served source's live channels through it
+#: (core/server_watch.py) - on unless turned off.
+K_WATCH = "home_server_watch"
+KEYS = (K_PAIRED, K_TOKEN, K_RECORD, K_SOURCES, K_ONE_CONN, K_WATCH)
 DEFAULT_PORT = 3676
 #: An answer is read no further than this; the stored record neither.
 ANSWER_MAX = 4 * 1024 * 1024
@@ -554,6 +557,12 @@ def record_here(settings: Any) -> bool:
     """Whether a served source's recordings go to the server (on unless
     turned off)."""
     return str(settings.value(K_RECORD, "true")).lower() not in ("false", "0")
+
+
+def watch_here(settings: Any) -> bool:
+    """Whether a served source's live channels play through the server (on
+    unless turned off)."""
+    return str(settings.value(K_WATCH, "true")).lower() not in ("false", "0")
 
 
 # -- what the server answers, read as from outside --------------------------------------------

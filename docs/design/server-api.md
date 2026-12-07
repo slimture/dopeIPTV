@@ -1325,6 +1325,36 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    from the server's answer; `dopeiptv --server`'s rewind buffers keep a
    private session in memory where this user has a tmpfs out of swap's
    reach (core/dvr_store.memory_base), else it is refused.
+   *Built, the desktop's side:* core/server_watch.py (sessions, direct
+   holds, their renewal and end, a full account's holders and the
+   server's counts read as from outside, a server that did not answer
+   remembered), core/server_relay.py's watch aliases (the rewind buffer
+   reads a session's stream on loopback over TLS to the pin; an alias
+   pointed at the session asked for again) and ui/mw_home_watch.py (the
+   playback path's first step, `_hs_gate`; Settings > Home server's Watch
+   through the server, `home_server_watch`, on once paired, never synced
+   or in a backup). Where it went its own way, for the maintainer to
+   confirm: every question it asks has Cancel as its default (Play here,
+   Play anyway; Join is the default of a full account's question, where a
+   channel to join is offered); a film, catch-up or a channel the server
+   will not take waits for the server's counts before it plays (asked
+   within two seconds at most, every minute while a served source plays,
+   used for five minutes) and plays at once with room known; a film that
+   plays here is stopped before a channel opens on the server where the
+   account has no room for both - one connection, so a refusal then leaves
+   nothing playing, unlike a channel change through the server; the
+   channel read through the server has a rewind buffer of its own,
+   `srv:<key>`, never mixed with the same channel read from the provider,
+   and where none can be had (the buffer off, a private channel without
+   memory here) mpv reads the relay itself; an external player's direct
+   hold is renewed for four hours at most, or to the next play; a server
+   that does not answer and a full account on the app's reconnect hold -
+   the status line says why, nothing is opened past it; a zap from a
+   channel let play here past the question a moment before is not asked
+   again (the player's own connection, not one more); the server's own
+   entry in a full account's holders is said as "the server" unless it
+   names what it records - never that it records to a device the server
+   does not tell so.
 5. **Running the server from the app.** Its settings and devices with
    `admin`; handing it the household's sync code (13.1).
    *Built (part):* the server started with the computer, from the computer

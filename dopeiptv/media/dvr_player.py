@@ -75,6 +75,13 @@ def dvr_memory() -> Path | None:
         return None
 
 
+class LiveHookRefused(RuntimeError):
+    """The live hook's one way to the channel could not be played here (the
+    home server's session, ui/mw_home_watch.py): nothing else is opened in
+    its place - never the provider's address, which would be a connection
+    of its own beside the server's. Its words are said on the video."""
+
+
 class DvrPlayerMixin:
     _dvr: "DvrSession | None" = None
     _dvr_pool: "DvrPool | None" = None
@@ -91,7 +98,11 @@ class DvrPlayerMixin:
     #: opens, with (url, a live channel's buffer key or None) - the session
     #: the server streams that channel from, to play without a connection of
     #: its own, or None (the server let go of what the player needs first).
-    #: None while server mode is off: playback is as it always was.
+    #: Watching through the home server (ui/mw_home_watch.py), for the one
+    #: play it made ready: an address of the app's own that is the one way
+    #: to the channel (a str: its buffer, adopted already, or the relay), or
+    #: LiveHookRefused - never the provider's address instead.
+    #: None while neither is on: playback is as it always was.
     live_hook: "Callable[[str, str | None], DvrSession | None] | None" = None
     #: The window's answer to which source (id) the stream about to open is
     #: from (ui/mw_connections): put on its session, so a buffer a recording

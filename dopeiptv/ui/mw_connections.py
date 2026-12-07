@@ -48,7 +48,7 @@ from .mw_source_label import NO_SOURCE_KINDS
 KIND_WORDS = {"player": "conn_k_player", "buffer": "conn_k_buffer",
               "recording": "conn_k_recording", "multiview": "conn_k_multiview",
               "cast": "conn_k_cast", "download": "conn_k_download",
-              "server": "conn_k_server"}
+              "server": "conn_k_server", "home": "conn_k_home"}
 #: How often a box that is the source is asked what its tuners do.
 TUNER_TICK_MS = 20000
 #: The hold server mode puts on a buffer it reads (core/restream.SERVER).
@@ -233,11 +233,18 @@ class _ConnectionsMixin:
         p = getattr(self, "player", None)
         src = self._conn_player_source()
         dvr = getattr(p, "_dvr", None) if p is not None else None
+        # A channel read through the paired home server is the server's
+        # connection, counted with its others below (mw_home_watch) - never
+        # this computer's own beside it.
+        relay = getattr(self, "_hs_relay", None)
+        through = getattr(self, "_hsw_owns_player", None)
         try:
             # Given up on: none held - from the buffer, once its own
             # connection gave up too (one still streaming is read still).
             dead = p is not None and self._conn_player_dead(p)
-            if (dvr is not None and dvr.streaming
+            if callable(through) and through():
+                pass
+            elif (dvr is not None and dvr.streaming
                     and not (dead and getattr(dvr, "state", "") == "failed")):
                 if not free_player or dvr.recording:
                     uses.append(Use("buffer", src, str(getattr(dvr, "url", "") or "")))
@@ -252,6 +259,8 @@ class _ConnectionsMixin:
                 # Its source's (the player puts it on the session), "" -
                 # every source - when not known.
                 only = getattr(s, "held_only_by", None)
+                if relay is not None and relay.owns(getattr(s, "url", None)):
+                    continue            # the home server's: counted below
                 if s is not dvr and s.streaming and not (callable(only) and only(SERVER_HOLD)):
                     uses.append(Use("buffer", str(getattr(s, "source", "") or ""),
                                     str(getattr(s, "url", "") or "")))
@@ -285,6 +294,14 @@ class _ConnectionsMixin:
         dl_uses = getattr(self, "_dl_uses", None)
         if callable(dl_uses):
             uses.extend(dl_uses())
+        # The paired home server's: this computer's channels through it, its
+        # other devices' as its fresh counts say (mw_home_watch).
+        home = getattr(self, "_hsw_home_uses", None)
+        if callable(home):
+            try:
+                uses.extend(home())
+            except Exception as e:      # counting must never stand in the way
+                log.debug("connections: the home server's not counted: %s", e)
         return uses
 
     def _conn_cast_source(self) -> str:

@@ -1879,6 +1879,8 @@ class _MittMixin:
             return
         if kind not in ("local",) and self._vpn_guard_blocks(url):
             return
+        if not self._hsw_external(url, e.title or "dopeIPTV", kind, self._item_key(e.row), e.row):
+            return
         launch_player(player, url, e.title or "dopeIPTV", self)
         saved = self.series_ctx
         self.series_ctx = e.row.get("_series_ctx") if kind == "episode" else saved

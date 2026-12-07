@@ -69,6 +69,7 @@ from .mw_remote import _RemoteMixin
 from .mw_phone import _PhoneMixin
 from .mw_server import _ServerMixin
 from .mw_home_server import _HomeServerMixin
+from .mw_home_watch import _HomeWatchMixin
 from .mw_strm import _StrmMixin
 from .mw_calendar import _CalendarMixin
 from .mw_events import _EventsMixin
@@ -191,7 +192,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _MprisMixin,
                  _FollowMixin, _PaneFollowMixin, _PlaceTvMixin, _SubtitlesMixin, _CastMixin, _CastWatchMixin, _AirPlayMixin, _DonateMixin,
                  _BoxMixin, _CommandsMixin, _PrivacyMixin, _FailoverMixin,
-                 _HealthMixin, _TsAnalysisMixin, _StreamInfoMixin, _ChannelPrefsMixin, _RemoteMixin, _PhoneMixin, _ServerMixin, _HomeServerMixin, _StrmMixin, _CalendarMixin,
+                 _HealthMixin, _TsAnalysisMixin, _StreamInfoMixin, _ChannelPrefsMixin, _RemoteMixin, _PhoneMixin, _ServerMixin, _HomeServerMixin, _HomeWatchMixin, _StrmMixin, _CalendarMixin,
                  _EventsMixin, _ReportMixin,
                  _PortalArchiveMixin, _StreamExtrasMixin, _SeriesMixin, _SyncMixin,
                  _ConnectionsMixin, _MirrorsMixin, _TogetherMixin, _StatsMixin,
@@ -1972,6 +1973,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 return
             if kind not in ("local", "recording") and self._vpn_guard_blocks(url):
                 return
+            # A served source's: told to the home server, asked first where
+            # the account may be full (mw_home_watch).
+            if not self._hsw_external(url, title, kind, key, it):
+                return
             launch_player(player or "mpv", url, title, self)
             if self.mode != "history":
                 self.history.add(url, title, icon, key, kind)
@@ -2546,6 +2551,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if gens is not None and "play" in gens:
             gens["play"] += 1
         privacy.playback_stopped()
+        # What waited on the home server is moot, and what it held for this
+        # computer is let go there (mw_home_watch).
+        self._hsw_moot()
         self._playing_key = None
         self._playing_group = None
         self._playing_item = None
@@ -2821,6 +2829,15 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         restart = reconnect or catchup or (
             key is not None and str(key) == str(getattr(self, "_playing_key", None))
             and getattr(self, "_playing_group", None) is not None)
+        # A source the paired home server serves (mw_home_watch): a live
+        # channel through its session, anything else told as a direct hold -
+        # what it needs of the server asked first, then the path again from
+        # here, its guards with it.
+        if self._hs_gate(url, title, key, kind, item, catchup, own_buffer, to_cast, reconnect,
+                         partial(self._start_playback, url, title, icon_url=icon_url, key=key,
+                                 kind=kind, record=record, item=item, catchup=catchup,
+                                 start_at=start_at, to_cast=to_cast, own_buffer=own_buffer)):
+            return
         if not self._play_may_start(url, title, icon_url, key, kind, item, catchup, to_cast):
             return
         self._play_leave(url, key, catchup)
@@ -4181,6 +4198,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._remote_stop()
         self.phone_remote_stop(keep=True)
         self._server_stop(wait=True)
+        # This computer's sessions on the home server ended, never waited for.
+        self._hsw_close()
         self.cover.flush()
         if self._trakt_active:
             active = self._trakt_active

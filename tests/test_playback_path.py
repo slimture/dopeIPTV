@@ -24,6 +24,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # -- the path's steps, each as it is called -------------------------------------------------
 
+#: The home server's gate (ui/mw_home_watch.py), before the guards: a play of
+#: a source the paired server serves is its - none here, nothing paired.
+GATE = ["_hs_gate"]
 GUARDS = ["_kids_may_play", "_guard_stream_switch", "_vpn_guard_blocks", "_cast_zap"]
 GUARDS_OWN_FILE = ["_kids_may_play", "_guard_stream_switch", "_cast_zap"]   # no VPN guard
 LEAVE = ["_failover_leave", "_stop_cast_for_local_playback", "_maybe_close_multiview_for_playback",
@@ -71,29 +74,29 @@ def opened(catchup=False):
 END = ["_apply_play_icon", "_apply_seek_mode"]
 
 EXPECTED = {
-    "live": GUARDS + LEAVE + note() + tell() + hand_over() + opened() + END,
-    "live_next": GUARDS + LEAVE + note(leaving_live=True) + tell() + hand_over() + opened() + END,
-    "movie": GUARDS + LEAVE + RESUME + note() + tell() + hand_over(resumable=True) + opened() + END,
-    "episode": (GUARDS + LEAVE + RESUME + note(episode=True) + tell(episode=True)
+    "live": GATE + GUARDS + LEAVE + note() + tell() + hand_over() + opened() + END,
+    "live_next": GATE + GUARDS + LEAVE + note(leaving_live=True) + tell() + hand_over() + opened() + END,
+    "movie": GATE + GUARDS + LEAVE + RESUME + note() + tell() + hand_over(resumable=True) + opened() + END,
+    "episode": (GATE + GUARDS + LEAVE + RESUME + note(episode=True) + tell(episode=True)
                 + hand_over(resumable=True) + opened() + END),
-    "local": (GUARDS_OWN_FILE + LEAVE + RESUME + note() + tell()
+    "local": (GATE + GUARDS_OWN_FILE + LEAVE + RESUME + note() + tell()
               + hand_over(local=True, resumable=True) + opened() + END),
-    "radio": GUARDS + LEAVE + note() + tell() + hand_over() + opened() + END,
-    "web": GUARDS + LEAVE + note() + tell() + hand_over() + opened() + END,
-    "recording": (GUARDS_OWN_FILE + LEAVE + RESUME + note() + tell() + hand_over(resumable=True)
+    "radio": GATE + GUARDS + LEAVE + note() + tell() + hand_over() + opened() + END,
+    "web": GATE + GUARDS + LEAVE + note() + tell() + hand_over() + opened() + END,
+    "recording": (GATE + GUARDS_OWN_FILE + LEAVE + RESUME + note() + tell() + hand_over(resumable=True)
                   + opened() + END),
-    "catchup": GUARDS + LEAVE + note(record=False) + tell() + hand_over() + opened(catchup=True) + END,
-    "by_hand": (GUARDS + LEAVE + note(leaving_live=True) + tell() + hand_over(by_hand=True)
+    "catchup": GATE + GUARDS + LEAVE + note(record=False) + tell() + hand_over() + opened(catchup=True) + END,
+    "by_hand": (GATE + GUARDS + LEAVE + note(leaving_live=True) + tell() + hand_over(by_hand=True)
                 + opened() + END),
     # Not opened on purpose (a certificate it cannot check): said on the video.
-    "refused": GUARDS + LEAVE + note() + tell() + hand_over() + ["_show_stream_error"] + END,
+    "refused": GATE + GUARDS + LEAVE + note() + tell() + hand_over() + ["_show_stream_error"] + END,
     # Not opened at all: an external mpv, the docked player hidden.
-    "external": (GUARDS + LEAVE + note(leaving_live=True) + tell() + hand_over()
+    "external": (GATE + GUARDS + LEAVE + note(leaving_live=True) + tell() + hand_over()
                  + ["player.hide", "launch_player"] + END),
     # A kids profile's lists do not show it: nothing at all.
-    "kids_no": ["_kids_may_play"],
+    "kids_no": GATE + ["_kids_may_play"],
     # A cast runs: the channel goes to the TV, nothing here changes.
-    "cast_zap": GUARDS,
+    "cast_zap": GATE + GUARDS,
 }
 
 #: What the player is handed: where to start, the app's own rewind buffer,
@@ -135,7 +138,7 @@ from dopeiptv.core.stores import PlaylistStore
 from dopeiptv.providers.client import DemoClient
 from dopeiptv.ui import main_window as mw
 
-HOOKS = ['_kids_may_play', '_guard_stream_switch', '_vpn_guard_blocks', '_cast_zap',
+HOOKS = ['_hs_gate', '_kids_may_play', '_guard_stream_switch', '_vpn_guard_blocks', '_cast_zap',
          '_failover_leave', '_stop_cast_for_local_playback', '_maybe_close_multiview_for_playback',
          '_save_resume_position', '_maybe_auto_mark_watched', '_ms_leave', '_together_take_start',
          '_sp_take_start', '_resume_offset', '_trakt_stop_current', '_simkl_stop_current',

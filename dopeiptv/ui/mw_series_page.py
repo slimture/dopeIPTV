@@ -1012,6 +1012,8 @@ class _SeriesPageMixin:
                 or self._vpn_guard_blocks(url):
             return
         title = ep.get("name") or ep.get("title") or "dopeIPTV"
+        if not self._hsw_external(url, title, "episode", ep.get("id"), ep):
+            return
         launch_player(player, url, title, self)
         saved = self.series_ctx
         self.series_ctx = self._sp_ctx

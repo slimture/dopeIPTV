@@ -31,7 +31,7 @@ from .audio_only import AudioOnlyMixin
 from .chapters import ChaptersMixin
 from .clip import ClipMixin
 from .control_icons import _control_icon
-from .dvr_player import DvrPlayerMixin
+from .dvr_player import DvrPlayerMixin, LiveHookRefused
 from .key_watch import KeyWatchMixin
 from .loading_overlay import LoadingMixin
 from .player_overlays import PlayerOverlaysMixin
@@ -523,8 +523,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     # it had already played when the poll saw it (stream health, Nerd).
     first_frame = pyqtSignal(float)
     #: Why the last play() left its stream unopened on purpose, in the
-    #: person's words ("" for none): its certificate cannot be checked.
+    #: person's words ("" for none): its certificate cannot be checked, or
+    #: the home server's channel could not be played here.
     refusal = ""
+    #: The last play() was handed its one way to the channel by the live
+    #: hook (the home server's session, ui/mw_home_watch.py).
+    _hook_one_way = False
     # The stream stats (I) came up or went: what the window polls for them
     # (a box's signal) runs only while they show.
     stats_shown = pyqtSignal(bool)
@@ -2060,7 +2064,22 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         live = local_buffer
         self._play_outside = outside
         chan, loading_art, local_buffer = self._play_arm(url, buffer_key, local_buffer)
-        source = self._play_source(url, buffer_key, live, local_buffer, web, own_buffer)
+        try:
+            source = self._play_source(url, buffer_key, live, local_buffer, web, own_buffer)
+        except LiveHookRefused as e:
+            # The home server's channel was the one way to it and could not
+            # be played: said on the video, the stream before stopped - and
+            # never the provider's address in its place (a second
+            # connection beside the server's).
+            log.warning("play: the home server's channel not played here (%s)", e)
+            self.refusal = tr("hsw_not_played")
+            try:
+                if self.video.mpv is not None:
+                    self.video.mpv.command("stop")
+            except Exception as stop_err:
+                log.debug("play: the stream before not stopped: %s", stop_err)
+            self._play_failed()
+            return False
         try:
             self._play_fresh(title)
             m = self._play_core()
@@ -2095,6 +2114,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             return False
         except Exception as e:
             log.error("Embedded playback failed: %s: %s", type(e).__name__, e)
+            if self._hook_one_way:
+                # The home server's channel was its one way: said on the
+                # video, never handed to another player with the provider's
+                # address (a connection beside the server's).
+                self.refusal = tr("hsw_not_played")
             self._play_failed()
             return False
 
@@ -2142,11 +2166,20 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # connection is shared, not opened twice (and for anything else
         # the server lets go of what the player needs first).
         source = None
+        self._hook_one_way = False
         hook = self.live_hook if not web else None
         if hook is not None:
             try:
                 shared = hook(url, buffer_key if live else None)
-                source = self._dvr_adopt(shared) if live and shared is not None else None
+                if isinstance(shared, str):
+                    # The home server's channel (ui/mw_home_watch.py): its
+                    # buffer adopted already, or its relay - the one way.
+                    source = shared
+                    self._hook_one_way = True
+                elif live and shared is not None:
+                    source = self._dvr_adopt(shared)
+            except LiveHookRefused:
+                raise
             except Exception as e:
                 log.debug("server mode's hook: %s", e)
         # buffer_key: the channel, whatever its address - a portal hands

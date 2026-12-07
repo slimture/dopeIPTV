@@ -342,7 +342,7 @@ class _HomeServerMixin:
         if relay is None:
             return
         relay.hold(False)
-        if not self._hs_relay_external and relay.idle():
+        if not self._hs_relay_external and relay.idle() and not relay.watching():
             relay.close(wait=False)
             self._hs_relay = None
 
@@ -598,6 +598,8 @@ class _HomeServerMixin:
                            search="paired server")
         record = c.toggle(tr("hs_record"), sl.record_here(self.settings), tr("hs_record_hint"))
         record_row = record.parentWidget()
+        watch = c.toggle(tr("hs_watch"), sl.watch_here(self.settings), tr("hs_watch_hint"))
+        watch_row = watch.parentWidget()
 
         # -- its status, and its devices (admin)
         s = page.card(tr("hs_card_status"))
@@ -622,6 +624,8 @@ class _HomeServerMixin:
         c.shown_if(intro.parentWidget(), lambda: paired_now() is None)
         c.shown_if(server_row, lambda: paired_now() is not None and not state["form"])
         c.shown_if(record_row, lambda: (p := paired_now()) is not None and p.may("record")
+                   and not state["form"])
+        c.shown_if(watch_row, lambda: (p := paired_now()) is not None and p.may("watch")
                    and not state["form"])
         s.shown_if(status_row, lambda: paired_now() is not None)
         dc.shown_if(devices_row, lambda: (p := paired_now()) is not None and p.may("admin"))
@@ -836,4 +840,7 @@ class _HomeServerMixin:
             want = "true" if record.isChecked() else "false"
             if want != ("true" if sl.record_here(self.settings) else "false"):
                 put(sl.K_RECORD, want)
+            want = "true" if watch.isChecked() else "false"
+            if want != ("true" if sl.watch_here(self.settings) else "false"):
+                put(sl.K_WATCH, want)
         ctx.page_commits["home_server"] = commit

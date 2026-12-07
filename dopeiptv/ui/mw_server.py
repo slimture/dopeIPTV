@@ -225,7 +225,7 @@ class _ServerMixin:
         srv.page_keys.on_ask = self._server_page_heard
         self._server_api_start(srv)
         if p is not None and callable(shared):
-            p.live_hook = self._server_live_hook
+            self._server_hook_sync(p, True)
         rec = getattr(self, "rec", None)
         if rec is not None:
             rec.before_spawn = self._server_rec_room
@@ -330,6 +330,17 @@ class _ServerMixin:
                      action=lambda: self.open_settings(at_page="nerd_serve"),
                      action_label=tr("settings_title"))
 
+    def _server_hook_sync(self, p: Any, on: bool) -> None:
+        """The player's live hook as server mode goes on or off: the window's
+        one hook for server mode and watching through the home server
+        (mw_home_watch's ``_live_hook_sync``) where it has it, else server
+        mode's own."""
+        sync = getattr(self, "_live_hook_sync", None)
+        if callable(sync):
+            sync()
+        elif p is not None:
+            p.live_hook = self._server_live_hook if on else None
+
     def _server_stop(self, wait: bool = False) -> None:
         """Every device's stream ends, every connection of the server's
         closes (*wait*: before this returns - the app is closing)."""
@@ -346,9 +357,7 @@ class _ServerMixin:
                 pass
             self._open_card_up = False
             hub.dismiss_key(self._OPEN_CARD)
-        p = getattr(self, "player", None)
-        if p is not None and getattr(p, "live_hook", None) is not None:
-            p.live_hook = None
+        self._server_hook_sync(getattr(self, "player", None), False)
         rec = getattr(self, "rec", None)
         if rec is not None and getattr(rec, "before_spawn", None) == self._server_rec_room:
             rec.before_spawn = None
