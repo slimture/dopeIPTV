@@ -993,3 +993,22 @@ def test_w6_take_back_that_never_counted_says_so(tmp_path):
         assert flaky.n == 6, "three tries"
     finally:
         _close(r, pool)
+
+
+def test_x1_a_device_never_opens_again_the_channel_the_player_gave_up_on(tmp_path):
+    # The player adopted the server's channel; its provider's connection
+    # gave up and the player gave up too: a device asking again is told
+    # no data - nothing opened under the player.
+    r, pool, _told = _restream(tmp_path, None, limit=2, total=4)
+    try:
+        a = r.watch("p1", "1", URL.format(1), "a", "One")
+        session = a.channel.session
+        pool.adopt(session)
+        session.ingest.state = "failed"
+        r.leave(a)
+        with pytest.raises(rs.Busy) as e:
+            r.watch("p1", "1", URL.format(1), "b", "One")
+        assert e.value.reason == rs.NO_DATA and "gave up" in e.value.detail
+        assert len(FakeIngest.instances) == 1 and pool.active is session
+    finally:
+        _close(r, pool)

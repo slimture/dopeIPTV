@@ -210,6 +210,32 @@ def test_when_its_own_connection_gave_up_the_app_takes_over():
     assert p._dvr_on_stall() is False
 
 
+def test_once_it_gave_up_a_connection_opened_under_it_is_not_played_by_itself():
+    # Auto-reconnect off: the picture stays. A connection opened under the
+    # player later (a device asking the server for the channel) brings a
+    # new run - never played on by itself, until the next play().
+    m = Mpv(playback_time=9.0)
+    s = Session(state="failed")
+    for seg in s.segs[38:]:
+        seg.run = 1
+    p = Player(m, s)
+    p._dvr_open_wall = s.segs[37].t0
+    p._dvr_open_seq = 37
+    assert p._dvr_on_eof() is False
+    s.state = "streaming"                         # opened again under it
+    for _ in range(3):
+        assert p._dvr_on_eof() is False
+    assert m.played == []
+    s.closed, s.origin = False, 1000.0
+    s.live_url = lambda: "local:live"
+    p._dvr_pool = SimpleNamespace(adopt=lambda session: None)
+    p._dvr_private = lambda session: None
+    assert p._dvr_adopt(s) == "local:live"        # the next play()
+    p._dvr_open_wall = s.segs[37].t0
+    p._dvr_open_seq = 37
+    assert p._dvr_on_eof() is True and m.played == ["local:38"]
+
+
 def test_a_recording_in_the_player_keeps_its_stream():
     m = Mpv(playback_time=9.0, held=[{"start": 5.0, "end": 30.0}])
     m["stream-record"] = "/tmp/rec.ts"

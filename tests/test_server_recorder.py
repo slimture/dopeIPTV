@@ -1126,3 +1126,30 @@ def test_the_window_bridge_gives_up_a_late_job_only_when_asked(app, monkeypatch)
     for _ in range(20):
         QCoreApplication.processEvents()
     assert done == ["late"], done
+
+
+def test_x3_a_recording_whose_connection_gave_up_holds_no_connection(tmp_path):
+    """A buffer session a recording keeps whose provider's connection gave
+    up is no connection: never counted for the restream, so a device is
+    not told every tuner is in use until the job ends (and the reopen a
+    device's ask makes, W2, runs)."""
+    class Ingest:
+        def __init__(self, url, store):
+            self.state, self.connections = "streaming", 1
+
+        def start(self):
+            pass
+
+        def stop(self, wait=0.0):
+            self.state = "stopped"
+
+    pool = DvrPool(tmp_path, 60.0, 10 ** 9, ingest_factory=Ingest, min_free=0)
+    try:
+        s = pool.acquire("http://p.invalid/live/u/p/1.ts", "srv:p1:1", "rec:7", source="p1")
+        me = SimpleNamespace(rec=SimpleNamespace(jobs=[]), _pool=lambda: pool,
+                             _ends_with=lambda v, s: False)
+        assert ServerRecorder.connections(me, "p1") == (1, [s.url])
+        s.ingest.state = "failed"
+        assert ServerRecorder.connections(me, "p1") == (0, [])
+    finally:
+        pool.close_all(wait=2.0)

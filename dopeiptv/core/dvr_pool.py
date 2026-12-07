@@ -52,6 +52,14 @@ class NoPrivateBuffer(RuntimeError):
     out of a disk's reach (core/memory_safe), and never one on a disk."""
 
 
+class GaveUpOnScreen(RuntimeError):
+    """(acquire) The channel on screen, whose provider's connection gave
+    up under the player: never opened again for a device - the player
+    keeps its last picture until the person plays again (auto-reconnect
+    off, or the player hidden), and a connection opened under it would be
+    played on by itself."""
+
+
 class DvrPool:
     MAX_FROZEN = 8
     TICK = 5.0              # seconds between checks of time and space
@@ -240,11 +248,18 @@ class DvrPool:
         it writes is written for them anyway - and marked a device's
         private (``device_private``), so it is never kept once let go;
         never the one on screen or one a recording reads, which are the
-        app's own history."""
+        app's own history. One whose connection gave up opened again for
+        the holders it has - never the one on screen (GaveUpOnScreen: the
+        player's to open again, on its next play)."""
         with self._lock:
             s = self._sessions.get(key)
             if s is not None and s.closed:
                 s = None
+            if s is not None:
+                # What its provider sent in place of a stream, noted first -
+                # a session refused so is never opened again for the next
+                # device that asks (it would only be refused again).
+                self._note_refused(s)
             said = self._refused.get(key)
             if said is not None:
                 if time.monotonic() - said[1] <= self.REFUSED_FOR:
@@ -266,6 +281,10 @@ class DvrPool:
             elif s.frozen:
                 s.resume(url)
             elif s.state in ("failed", "stopped"):
+                if s is self.active:
+                    # The player's: it gave up on it (or its own reconnect
+                    # opens it again) - never opened again under it.
+                    raise GaveUpOnScreen("the channel on screen gave up")
                 # Its provider's connection gave up while something else (a
                 # recording of the server's) still holds it: never handed to
                 # a new holder so - its connection opened again, its history

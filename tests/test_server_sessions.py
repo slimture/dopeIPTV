@@ -1120,6 +1120,32 @@ def test_the_server_s_own_connections_are_asked_once_at_a_time_and_a_failure_is_
     assert api._own() == {"p1": 1} and asked == ["p1"] * 3, "asked again after its back-off"
 
 
+def test_x4_a_failed_count_of_the_server_s_own_waits_its_back_off(watching, monkeypatch):
+    # A failure is asked again once OWN_RETRY_S went by - not before, by
+    # any request meanwhile (they take the count before), and not never.
+    _home, api, host, _prov = watching
+    asked: list = []
+    fail = [True]
+
+    def app_use(pid):
+        asked.append(pid)
+        if fail[0]:
+            raise TimeoutError("the window did not answer")
+        return (2, [])
+    monkeypatch.setattr(host, "app_use", app_use)
+    monkeypatch.setattr(sa, "OWN_FRESH_S", 0.0)
+    monkeypatch.setattr(sa, "OWN_RETRY_S", 0.4)
+    with api._own_lock:
+        api._own_held, api._own_failed = (float("-inf"), {"p1": 1}), float("-inf")
+    assert api._own() == {"p1": 1} and asked == ["p1"]
+    for _ in range(5):
+        assert api._own() == {"p1": 1}, "within its back-off: the count before"
+    assert asked == ["p1"], "not asked again within OWN_RETRY_S"
+    fail[0] = False
+    time.sleep(0.5)
+    assert api._own() == {"p1": 2} and asked == ["p1", "p1"], "asked again after it"
+
+
 def _until(test, secs=5.0):
     deadline = time.monotonic() + secs
     while not test() and time.monotonic() < deadline:

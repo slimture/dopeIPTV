@@ -84,7 +84,7 @@ from typing import Any, TypeGuard
 
 from . import privacy
 from .dvr_ingest import NotAStream
-from .dvr_pool import DvrPool, NoPrivateBuffer
+from .dvr_pool import DvrPool, GaveUpOnScreen, NoPrivateBuffer
 from .dvr_session import DvrSession, IngestFactory
 from .dvr_store import Segment
 from .log import log
@@ -564,6 +564,11 @@ class Restreamer:
                 if spare is not None and replacing is not None:
                     self._reopen(spare, replacing)
                 raise Busy(NO_DATA, f"the provider sent {e}, not a stream") from None
+            except GaveUpOnScreen:
+                if spare is not None and replacing is not None:
+                    self._reopen(spare, replacing)
+                raise Busy(NO_DATA, "its connection gave up on the channel the app shows"
+                           ) from None
             except Exception as e:  # noqa: BLE001 - a disk, a folder: no channel
                 _not_opened("a channel not opened", e, private)
                 if spare is not None and replacing is not None:
@@ -664,7 +669,7 @@ class Restreamer:
                                        self._ingest_for(old.source), source=old.source,
                                        private=old.private)
         except Exception as e:  # noqa: BLE001 - NotAStream, NoPrivateBuffer, a disk's error
-            if not isinstance(e, (NotAStream, NoPrivateBuffer)):
+            if not isinstance(e, (NotAStream, NoPrivateBuffer, GaveUpOnScreen)):
                 _not_opened("a channel not opened again", e, old.private)
             v.gone = True
             v.why = v.why or "its channel could not be opened again"

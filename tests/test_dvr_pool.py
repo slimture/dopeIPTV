@@ -231,3 +231,47 @@ def test_a_session_whose_connection_gave_up_is_never_handed_on_so(tmp_path):
         assert len(FakeIngest.instances) == 2
     finally:
         pool.close_all(wait=2.0)
+
+
+def test_the_channel_on_screen_that_gave_up_is_never_opened_again_for_a_device(tmp_path):
+    # The player adopted the server's channel; its connection gave up and
+    # the player gave up too (auto-reconnect off): a device's retry is
+    # refused, never a connection opened under the player.
+    import pytest
+
+    from dopeiptv.core.dvr_pool import GaveUpOnScreen
+    pool = _pool(tmp_path)
+    try:
+        s = pool.acquire("http://x/1.ts", "srv:p1:1", "server")
+        _feed(s, 3)
+        pool.adopt(s)
+        s.ingest.state = "failed"
+        pool.let_go(s, "server")
+        with pytest.raises(GaveUpOnScreen):
+            pool.acquire("http://x/1.ts", "srv:p1:1", "server")
+        assert pool.active is s and s.state == "failed"
+        assert len(FakeIngest.instances) == 1, "no second connection opened"
+        assert not s.held_by("server")
+    finally:
+        pool.close_all(wait=2.0)
+
+
+def test_a_held_session_its_provider_refused_is_not_asked_again(tmp_path):
+    # A recording still holds a session whose provider sent a page: the
+    # next device is refused as one asked a moment ago is - nothing opened.
+    import pytest
+
+    from dopeiptv.core.dvr_ingest import NotAStream
+    pool = _pool(tmp_path)
+    try:
+        s = pool.acquire("http://x/1.ts", "srv:p1:1", "rec:1")
+        s.ingest.state = "failed"
+        s.ingest.refused = "a web page"
+        with pytest.raises(NotAStream, match="a web page"):
+            pool.acquire("http://x/1.ts", "srv:p1:1", "server")
+        assert len(FakeIngest.instances) == 1 and not s.held_by("server")
+        with pytest.raises(NotAStream):
+            pool.acquire("http://x/1.ts", "srv:p1:1", "server")
+        assert len(FakeIngest.instances) == 1
+    finally:
+        pool.close_all(wait=2.0)
