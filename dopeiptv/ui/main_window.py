@@ -2127,7 +2127,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if self._hs_gate(url, title, self._item_key(it), "live", it, False, True, True, False,
                          self._play_preview, quiet=True):
             return
-        if self._hsw_guarded != url and not self._guard_stream_switch(url, title):
+        if not self._hsw_guards_done(url) and not self._guard_stream_switch(url, title):
             return
         if self._vpn_guard_blocks(url):
             return
@@ -2886,8 +2886,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not self._offline_may_play(url, kind):
             return False
         # The home server's gate asked the stream switch's guards already,
-        # before anything was asked of the server (mw_home_watch).
-        if self._hsw_guarded != url and not self._guard_stream_switch(url, title):
+        # before anything was asked of the server - what their answers ask
+        # done now (mw_home_watch).
+        if not self._hsw_guards_done(url) and not self._guard_stream_switch(url, title):
             return False
         # The guard is about streams: the user's own files always play.
         if kind not in ("local", "recording") and self._vpn_guard_blocks(url):
@@ -3179,7 +3180,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._tv_started(kind)
         elif getattr(self.player, "refusal", ""):
             # Not opened on purpose (its certificate cannot be checked
-            # here): said on the video - never another player instead.
+            # here): said on the video - never another player instead. A
+            # session of the home server's taken for it let go there.
+            self._hsw_core_failed(kind, key)
             self._show_stream_error(self.player.refusal)
             if getattr(self, "_tv_on", False):
                 self._tv_refused()
@@ -3188,6 +3191,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # behind it, out of reach of the remote.
             log.warning("embedded play() refused %s in TV mode",
                         url_for_log(url))
+            self._hsw_core_failed(kind, key)
             self._show_stream_error(tr("tv_play_refused"))
             self._tv_refused()      # said on its page, back on it
         else:

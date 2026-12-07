@@ -9,6 +9,7 @@ import os
 import shutil
 import time
 from functools import partial
+from collections.abc import Callable
 from ..i18n import tr
 from ..core import connections, rec_priority
 from ..core.connections import Use
@@ -337,21 +338,51 @@ class _RecordingMixin(_TimeshiftMixin):
     def _guard_stream_switch(self, url: str, title: str) -> bool:
         """The docked player about to play *url*, from any way in (a zap,
         the phone remote, Home Assistant...): the recordings' question
-        first, then the box's tuners (mw_connections). True to go on."""
-        if not self._guard_rec_switch(url, title):
+        first, then the box's tuners (mw_connections) - what the answers
+        ask done at once. True to go on."""
+        act = self._guard_stream_ask(url, title)
+        if act is None:
             return False
+        act()
+        return True
+
+    def _guard_stream_ask(self, url: str, title: str) -> Callable[[], None] | None:
+        """The stream switch's guards asked, nothing done yet: None when the
+        play is not to go on, else what their answers ask - a recording
+        stopped or carried on over a connection of its own, a download
+        giving way - to be done once the play really goes ahead (the home
+        server's gate asks before the server, mw_home_watch)."""
+        rec = self._guard_rec_ask(url, title)
+        if rec is None:
+            return None
         tuner_ok = getattr(self, "_tuner_ok", None)
         if not (tuner_ok is None or tuner_ok(url)):
-            return False
-        # A download on the account gives way before the player's connection
-        # opens (mw_downloads) - it never stops the playback.
-        dl = getattr(self, "_dl_before_play", None)
-        return dl is None or dl(url)
+            return None
+
+        def apply() -> None:
+            rec()
+            # A download on the account gives way before the player's
+            # connection opens (mw_downloads) - it never stops the playback.
+            dl = getattr(self, "_dl_before_play", None)
+            if dl is not None:
+                dl(url)
+        return apply
 
     def _guard_rec_switch(self, url: str, title: str) -> bool:
+        act = self._guard_rec_ask(url, title)
+        if act is None:
+            return False
+        act()
+        return True
+
+    def _guard_rec_ask(self, url: str, title: str) -> Callable[[], None] | None:
+        """The recordings' question for *url*: None not to go on, else what
+        the answer asks, to be done once the play goes ahead."""
+        def nothing() -> None:
+            pass
         # A stream from the network (a SAT>IP server's RTSP too), not a file.
         if not url or not str(url).startswith(("http", "rtsp")):
-            return True
+            return nothing
         active = [j for j in self.rec.jobs if j["status"] == "recording"]
         # Back to a channel recorded in the background from its rewind
         # buffer: that buffer is still streaming, so watching it again
@@ -359,16 +390,16 @@ class _RecordingMixin(_TimeshiftMixin):
         active = [j for j in active
                   if not (j.get("background") and j.get("url") == url)]
         if not active:
-            return True
+            return nothing
         inplayer = [j for j in active if j.get("inplayer")]
         if not inplayer and getattr(self, "_multi_stream_ok", False):
-            return True
+            return nothing
         if inplayer:
             if self.player and url == self.player.current_url:
-                return True
+                return nothing
             j = inplayer[0]
             if self.rec.buffer_recording(j):
-                return self._guard_buffer_switch(j, title)
+                return self._guard_buffer_ask(j, title)
             can_cont = bool(j.get("url"))
             options = [(tr("rec_guard_stop_switch"), "danger")]
             if can_cont:
@@ -383,22 +414,22 @@ class _RecordingMixin(_TimeshiftMixin):
                     tr("rec_guard_inplayer_body", recording=j["title"], target=title), over),
                 options)
             if idx == 0:
-                self.rec.finish_all_inplayer("stopped")
-                return True
+                return lambda: self.rec.finish_all_inplayer("stopped")
             if can_cont and idx == 1:
-                self.rec.finish_all_inplayer(
-                    "continued over a new connection")
-                # Its source as the one in the player kept it: its count,
-                # the VPN guard's rule and its route.
-                self.rec.add_job(j["url"],
-                                 tr("rec_continued_title", title=j["title"]),
-                                 time.time(), j.get("stop"),
-                                 icon=j.get("stream_icon"),
-                                 channel=j.get("channel") or "",
-                                 extra=self._rec_source_of(j))
-                self._multi_stream_ok = True
-                return True
-            return False
+                def go_on() -> None:
+                    self.rec.finish_all_inplayer(
+                        "continued over a new connection")
+                    # Its source as the one in the player kept it: its count,
+                    # the VPN guard's rule and its route.
+                    self.rec.add_job(j["url"],
+                                     tr("rec_continued_title", title=j["title"]),
+                                     time.time(), j.get("stop"),
+                                     icon=j.get("stream_icon"),
+                                     channel=j.get("channel") or "",
+                                     extra=self._rec_source_of(j))
+                    self._multi_stream_ok = True
+                return go_on
+            return None
         j = active[0]
         idx = self._choice_dialog(
             tr("rec_guard_title"),
@@ -411,15 +442,17 @@ class _RecordingMixin(_TimeshiftMixin):
              (tr("common_cancel"), "normal")])
         if idx == 0:
             self._watch_recording_file(j)
-            return False
+            return None
         if idx == 1:
-            for k in active:
-                self.rec.cancel(k["id"])
-            return True
+            def stop_all() -> None:
+                for k in active:
+                    self.rec.cancel(k["id"])
+            return stop_all
         if idx == 2:
-            self._multi_stream_ok = True
-            return True
-        return False
+            def anyway() -> None:
+                self._multi_stream_ok = True
+            return anyway
+        return None
 
     def _watch_recording_file(self, j: dict, _tries: int = 0) -> None:
         # A just-started recording's file is created a beat after the job flips
@@ -556,10 +589,18 @@ class _RecordingMixin(_TimeshiftMixin):
         return add(body, verdict) if add is not None and verdict is not None else body
 
     def _guard_buffer_switch(self, j: dict, title: str) -> bool:
+        act = self._guard_buffer_ask(j, title)
+        if act is None:
+            return False
+        act()
+        return True
+
+    def _guard_buffer_ask(self, j: dict, title: str) -> Callable[[], None] | None:
         """Another channel, while the one on screen is recorded from its
         rewind buffer: stop, or let the recording go on in the background -
         its buffer keeps its connection, the new channel takes another. With
-        an account that allows one connection, only stopping is offered."""
+        an account that allows one connection, only stopping is offered.
+        None not to go on, else what the answer asks."""
         # The person's own limit first (mw_connections), else the client's.
         limit = getattr(self, "_conn_limit", None)
         one = (limit() if callable(limit)
@@ -578,13 +619,13 @@ class _RecordingMixin(_TimeshiftMixin):
                 None if one else self._one_more_over()),
             options)
         if idx == 0:
-            self.rec.finish_all_inplayer("stopped")
-            return True
+            return lambda: self.rec.finish_all_inplayer("stopped")
         if not one and idx == 1:
-            self.rec.keep_in_background(j["id"])
-            self._multi_stream_ok = True
-            return True
-        return False
+            def keep() -> None:
+                self.rec.keep_in_background(j["id"])
+                self._multi_stream_ok = True
+            return keep
+        return None
 
     def _build_record_menu(self, rec_menu, it) -> None:
         active = [j for j in self.rec.jobs if j["status"] == "recording"]
@@ -1007,14 +1048,17 @@ class _RecordingMixin(_TimeshiftMixin):
         self._warn_pause_while_recording()
         return True
 
-    def _rec_held_why(self, j: dict, give_way: bool = False) -> tuple | None:
+    def _rec_held_why(self, j: dict, give_way: bool = False,
+                      wait: bool = False) -> tuple | None:
         """Why recording *j* over a connection of its own would be one too
         many now - (the account's Verdict or None, the box's tuners' Verdict
         or None, whether the account's limit is unknown while the app holds
         a connection to it already, whether its source keeps its recordings
         off another connection - core/connections.rec_held_alone) - or None
         when there is room. *give_way*: as it would be once what plays here
-        - the player and multiview - let go (_rec_win)."""
+        - the player and multiview - let go (_rec_win). *wait*: the paired
+        home server's counts waited for a moment when old (Record anyway, a
+        click) - never from the recorder's tick, which takes what is at hand."""
         uses_of = getattr(self, "_conn_uses", None)
         by_account = getattr(self, "_conn_by_account", None)
         if not callable(uses_of) or not callable(by_account):
@@ -1025,7 +1069,7 @@ class _RecordingMixin(_TimeshiftMixin):
         src = str(j.get("source") or "") or self._conn_source()
         counts_now = getattr(self, "_hsw_counts_now", None)
         if callable(counts_now):
-            counts_now(src)      # the paired server's counts fresh first (mw_home_watch)
+            counts_now(src, wait=wait)  # the paired server's counts (mw_home_watch)
         try:
             self._conn_seen()
             uses = (list(uses_of()) if not give_way else
@@ -1108,7 +1152,7 @@ class _RecordingMixin(_TimeshiftMixin):
             return                      # started, cancelled or over meanwhile
         if self._rec_win_now(job_id):
             return                      # about to stop what plays: now, not one more connection
-        why = self._rec_held_why(j)
+        why = self._rec_held_why(j, wait=True)
         if why is None:
             self.rec.tick()             # room now: it starts as it is
             return

@@ -406,7 +406,7 @@ def test_while_a_lower_one_gives_way_the_window_asks_and_stops_nothing():
         def _rec_plays(self, j):
             return False
 
-        def _rec_held_why(self, j, give_way=False):
+        def _rec_held_why(self, j, give_way=False, wait=False):
             return (object(), None, False, False)
 
         def _rec_win(self, j, why):
