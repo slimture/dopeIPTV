@@ -31,12 +31,15 @@ The same layout a demo had on Linux before through the XDG variables
 named ``dopeiptv.ini`` now: the demo is in no release, there is no file of
 an earlier one to carry over.
 
-Otherwise exactly what each place asked before, byte for byte: the main
-settings QSettings(ORG, ORG); the cache Qt's CacheLocation as it is now
-(each place keeps its own fallback for none); the logs and the data each
-system's own folder (``logs``, ``data``); the runtime folder Linux's
-$XDG_RUNTIME_DIR when it is an absolute path to a folder of this user's
-that no other account may enter, else None - the system's temporary folder,
+Otherwise what each place asked before, byte for byte - but for one
+check added to the runtime folder: the main settings QSettings(ORG, ORG);
+the cache Qt's CacheLocation as it is now (each place keeps its own
+fallback for none); the logs and the data each system's own folder
+(``logs``, ``data``); the runtime folder Linux's $XDG_RUNTIME_DIR when it
+is an absolute path to a folder of this user's that no other account may
+enter - that it is a folder (S_ISDIR) is new: core/player_exec's
+private_folder took a file of this user's at 0600 there too, where no
+private file can be made -, else None - the system's temporary folder,
 where a private file is made under a name nobody can guess
 (core/player_exec.private_file); the recordings DOPEIPTV_RECORDINGS's
 folder (a container's volume, core/recording.FOLDER_ENV), else
@@ -142,8 +145,9 @@ def _not_private(path: str) -> str:
 
 def runtime() -> str | None:
     """Where a private file that hands a program its address is made: on
-    Linux the user's own runtime folder (in memory, 0700, theirs); None for
-    the system's temporary folder. In a demo its ``runtime``, used only
+    Linux the user's own runtime folder (in memory, 0700, theirs - and a
+    folder: an S_ISDIR check core/player_exec's private_folder did not
+    have); None for the system's temporary folder. In a demo its ``runtime``, used only
     while it is this user's alone and no link - Refused (said once) when it
     is not: nothing lands outside the demo's folder."""
     d = demo()
