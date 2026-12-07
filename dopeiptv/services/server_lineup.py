@@ -1,0 +1,458 @@
+"""What the home server's lineup gives a paired device beyond its channels:
+each channel's logo and its guide (docs/design/server-api.md section 8.4;
+step 4 of its build order). No Qt but QtGui's QImage, imported only where a
+logo is made - and its absence is no logo, never an error.
+
+**Logos.** A channel's ``logo`` is ``/api/v1/logos/<id>``: the id an HMAC
+under a key drawn from the server's TLS key of the channel's source, stream
+and logo address - never the provider's address, which may name its
+account. The map from id to channel is built once per lineup the server
+builds (``Logos._map``). ``GET /api/v1/logos/<id>`` (``watch``, the same
+token; a kids device only its own lineup's) answers the server's own copy
+as PNG: no client ever contacts a logo's host. The server fetches it
+(``fetch``) through the source's own route, proxy and headers (core/
+net_route, Nerd) - the headers only while the host is the source's own -
+on the app's guarded request path (core/_lazy_requests: core/dest_guard
+judges every connection), never with a login in its address, never to this
+computer or - for a source on the internet - the home network
+(core/stream_address.picture_refusal, dest_guard.note_outside), with no
+redirect followed by requests: each hop by hand, judged again
+(dest_guard.redirect_refusal) and within the same size and deadline - at
+most ``LOGO_MAX`` bytes, image types alone, ``LOGO_DEADLINE_S`` in all.
+Only a raster picture is decoded, told by its first bytes (PNG, JPEG, GIF,
+WebP, BMP: ``raster_kind``) and its size from its header (core/
+picture_files.picture_size) - an SVG is never decoded here: with ``<text>``
+in it Qt's font database aborts a process without a QGuiApplication, which
+``dopeiptv --server`` is. Made at most ``LOGO_SIDE`` pixels a side and
+written to the server's cache (``server-logos``) as PNG; a logo that could
+not be had is not asked again for ``MISS_S``.
+
+**The guide.** ``GET /api/v1/guide?source=&streams=&from=&to=`` - at most
+``GUIDE_CHANNELS`` channels and ``GUIDE_SPAN_S`` a request - answers each
+channel's programmes from the source's guide texts beside its copy on disk
+(providers/epg_texts.py, written once per copy on a thread of their own
+from the copy alone, never a download: services/server_xtream.Programmes);
+``"pending": true`` until they are written. A kids device gets only its
+own lineup's channels.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import re
+import threading
+import time
+from typing import Any
+from urllib.parse import urljoin, urlsplit
+
+from ..core.log import log
+
+#: A logo's download at most, its whole time at most, its hops at most.
+LOGO_MAX = 2 * 1024 * 1024
+LOGO_DEADLINE_S = 10.0
+LOGO_HOPS = 4
+#: A logo made at most this many pixels a side; a picture of more pixels
+#: than PIXELS_MAX (by its header) is never decoded.
+LOGO_SIDE = 512
+PIXELS_MAX = 4096 * 4096
+#: A logo that could not be had is not asked again for this long; one kept
+#: is fetched again after FRESH_S.
+MISS_S = 3600.0
+FRESH_S = 7 * 86400.0
+#: Logos fetched at once at most (the API's threads).
+FETCHING_MAX = 4
+#: The guide: channels and seconds a request, programmes a channel.
+GUIDE_CHANNELS = 100
+GUIDE_SPAN_S = 24 * 3600
+GUIDE_PROGRAMMES = 200
+_LOGO_ID = re.compile(r"[0-9a-f]{20}")
+_STREAMS = re.compile(r"[0-9A-Za-z._:-]{1,64}(?:,[0-9A-Za-z._:-]{1,64}){0,99}")
+_REDIRECTS = (301, 302, 303, 307, 308)
+USER_AGENT = "dopeIPTV"
+
+
+def _api_error(status: int, code: str, message: str, **more: Any) -> Exception:
+    from .server_api import ApiError
+    return ApiError(status, code, message, **more)
+
+
+def raster_kind(data: bytes) -> str:
+    """The raster format *data* begins as - "png", "jpeg", "gif", "webp",
+    "bmp" - or "" for anything else (an SVG among them)."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpeg"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    if data[:2] == b"BM" and len(data) >= 26:
+        return "bmp"
+    return ""
+
+
+def to_png(data: bytes) -> bytes | None:
+    """*data* - a logo from outside - as the PNG the server serves, at most
+    LOGO_SIDE a side; None when it is no raster picture this process may
+    decode (an SVG, a picture larger than PIXELS_MAX by its header, one
+    that does not decode, or no QtGui)."""
+    kind = raster_kind(data)
+    if not kind:
+        return None
+    from ..core import picture_files
+    size = picture_files.picture_size(data)
+    if size is None or size[0] <= 0 or size[1] <= 0 or size[0] * size[1] > PIXELS_MAX:
+        return None
+    try:
+        from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+        from PyQt6.QtGui import QImage
+    except ImportError:
+        return None
+    img = QImage.fromData(QByteArray(data), kind.upper())
+    if img.isNull():
+        return None
+    if max(img.width(), img.height()) > LOGO_SIDE:
+        img = img.scaled(LOGO_SIDE, LOGO_SIDE, Qt.AspectRatioMode.KeepAspectRatio,
+                         Qt.TransformationMode.SmoothTransformation)
+    buf = QBuffer()
+    if not buf.open(QIODevice.OpenModeFlag.WriteOnly) or not img.save(buf, "PNG"):
+        return None
+    out = bytes(buf.data().data())
+    buf.close()
+    return out if out.startswith(b"\x89PNG") else None
+
+
+def _cut(r: Any) -> None:
+    """(the deadline's thread) Whatever *r*'s connection waits for ends now."""
+    import socket
+    for path in (("raw", "_connection", "sock"), ("raw", "_fp", "fp", "raw", "_sock")):
+        obj: Any = r
+        try:
+            for name in path:
+                obj = getattr(obj, name)
+            socket.socket.shutdown(obj, socket.SHUT_RDWR)
+            return
+        except (AttributeError, OSError, TypeError):
+            continue
+    try:
+        r.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def refusal(url: str, internet: bool) -> str:
+    """Why *url* is not fetched for a logo: not a web address, a login in
+    it, a link-local host - and for a source on the internet this computer
+    or a device of the home network (a box at home names its own, this
+    computer's Tvheadend too). "" when it may be."""
+    from ..core import stream_address
+    from ..core.log import redact_url
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "an address that does not read"
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        return "not a web address"
+    if redact_url(url) != url or parts.username or parts.password:
+        return "a login in it"
+    why = stream_address.picture_refusal(url, home=internet)
+    return "" if why == stream_address.THIS_COMPUTER and not internet else why
+
+
+def fetch(pl: dict, url: str, clock: Any = time.monotonic) -> bytes | None:
+    """Source *pl*'s logo at *url*, as section 8.4 and this module's word
+    say: its bytes, or None when it may not or could not be had."""
+    from ..core import dest_guard, nerd, net_route, stream_address
+    from ..core.net_adapter import getter
+    server = str(pl.get("server") or "")
+    internet = stream_address.on_internet(server) if server else True
+    src = dict(pl.get("options") or {}, _kind=pl.get("kind") or "xtream", _server=server)
+    n = nerd.current()
+    get = getter(net_route.route_for(src, n))
+    try:
+        own = (urlsplit(server).hostname or "").lower() if "://" in server else ""
+    except ValueError:
+        own = ""
+    deadline = clock() + LOGO_DEADLINE_S
+    for _hop in range(LOGO_HOPS + 1):
+        why = refusal(url, internet)
+        if why:
+            log.debug("server: a logo not fetched (%s)", why)
+            return None
+        if internet:
+            dest_guard.note_outside(url)
+        left = deadline - clock()
+        if left <= 0:
+            return None
+        host = (urlsplit(url).hostname or "").lower()
+        headers = {"User-Agent": USER_AGENT, "Accept": "image/*"}
+        proxies = None
+        if n.on and own and host == own:
+            # The source's own headers on its own server alone - never to a
+            # host a list names.
+            headers.update(n.headers(src))
+            headers["User-Agent"] = n.user_agent(src)
+        if n.on:
+            px = n.proxy(src, url)
+            proxies = {"http": px, "https": px} if px else None
+        try:
+            r = get(url, headers=headers, stream=True, allow_redirects=False,
+                    timeout=(min(3.05, left), left), proxies=proxies)
+        except Exception as e:  # noqa: BLE001 - a logo, never more
+            log.debug("server: a logo not fetched (%s)", type(e).__name__)
+            return None
+        timer = threading.Timer(max(0.1, deadline - clock()), _cut, args=(r,))
+        timer.daemon = True
+        timer.start()
+        try:
+            if r.status_code in _REDIRECTS:
+                target = urljoin(url, str(r.headers.get("Location") or ""))
+                why = dest_guard.redirect_refusal(url, target)
+                if why:
+                    log.debug("server: a logo's redirect not followed (%s)", why)
+                    return None
+                url = target
+                continue
+            if r.status_code != 200:
+                return None
+            ctype = str(r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if not ctype.startswith("image/"):
+                return None
+            parts: list[bytes] = []
+            size = 0
+            for chunk in r.iter_content(16 * 1024):
+                size += len(chunk)
+                if size > LOGO_MAX or clock() > deadline:
+                    return None
+                parts.append(chunk)
+            return b"".join(parts) if clock() <= deadline else None
+        except Exception as e:  # noqa: BLE001 - a logo, never more
+            log.debug("server: a logo not read (%s)", type(e).__name__)
+            return None
+        finally:
+            timer.cancel()
+            try:
+                r.close()
+            except Exception:  # noqa: BLE001
+                pass
+    return None
+
+
+class Logos:
+    """The lineup's logos as the API names (``address``) and serves them
+    (``png``)."""
+
+    def __init__(self, api: Any, secret: bytes, folder: str | None = None) -> None:
+        self.api = api
+        self._key = hashlib.sha256(b"dopeIPTV server logo ids v1" + secret).digest()
+        self._folder = folder
+        self._lock = threading.Lock()
+        self._built_for: Any = None
+        self._by_id: dict[str, Any] = {}
+        self._by_channel: dict[tuple[str, str], str] = {}
+        self._missed: dict[str, float] = {}
+        self._fetching = threading.BoundedSemaphore(FETCHING_MAX)
+        self._one: dict[str, threading.Lock] = {}
+
+    def id_of(self, ch: Any) -> str:
+        text = f"{ch.source}\x1f{ch.stream}\x1f{ch.logo}"
+        return hmac.new(self._key, text.encode("utf-8", "surrogateescape"),
+                        hashlib.sha256).hexdigest()[:20]
+
+    def _map(self) -> tuple[dict[str, Any], dict[tuple[str, str], str]]:
+        """The ids of the lineup as the server holds it now - made once for
+        each lineup it builds."""
+        lineup = self.api.home.lineup()
+        with self._lock:
+            if self._built_for is not lineup:
+                by_id: dict[str, Any] = {}
+                by_ch: dict[tuple[str, str], str] = {}
+                for ch in lineup:
+                    if ch.logo:
+                        lid = self.id_of(ch)
+                        by_id[lid] = ch
+                        by_ch[(ch.source, ch.stream)] = lid
+                self._by_id, self._by_channel, self._built_for = by_id, by_ch, lineup
+            return self._by_id, self._by_channel
+
+    def address(self, ch: Any) -> str | None:
+        """*ch*'s ``logo``: its address on this API, or None."""
+        lid = self._map()[1].get((ch.source, ch.stream))
+        return f"/api/v1/logos/{lid}" if lid else None
+
+    def channel(self, lid: str) -> Any:
+        return self._map()[0].get(lid) if _LOGO_ID.fullmatch(lid or "") else None
+
+    def _dir(self) -> str:
+        if self._folder:
+            return self._folder
+        from PyQt6.QtCore import QStandardPaths
+        base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
+        if not base:
+            raise OSError("no cache folder")
+        return os.path.join(base, "server-logos")
+
+    def png(self, ch: Any, lid: str) -> bytes | None:
+        """*ch*'s logo as PNG from the server's cache - fetched first when it
+        is not there or is old -, or None. Never raises."""
+        try:
+            folder = self._dir()
+            path = os.path.join(folder, lid + ".png")
+            try:
+                st = os.stat(path, follow_symlinks=False)
+                if time.time() - st.st_mtime < FRESH_S and 0 < st.st_size <= LOGO_MAX:
+                    with open(path, "rb") as f:
+                        data = f.read(LOGO_MAX + 1)
+                    if data.startswith(b"\x89PNG") and len(data) <= LOGO_MAX:
+                        return data
+            except OSError:
+                pass
+            with self._lock:
+                missed = self._missed.get(lid)
+                if missed is not None and time.monotonic() - missed < MISS_S:
+                    return None
+                one = self._one.setdefault(lid, threading.Lock())
+            if not self._fetching.acquire(timeout=LOGO_DEADLINE_S):
+                return None
+            try:
+                with one:
+                    return self._made(ch, lid, folder, path)
+            finally:
+                self._fetching.release()
+                with self._lock:
+                    self._one.pop(lid, None)
+        except Exception as e:  # noqa: BLE001 - a logo, never a 500
+            log.debug("server: a logo not served (%s)", type(e).__name__)
+            return None
+
+    def _made(self, ch: Any, lid: str, folder: str, path: str) -> bytes | None:
+        pl = self.api.home.source(ch.source)
+        raw = fetch(pl, ch.logo) if pl is not None else None
+        out = to_png(raw) if raw else None
+        if out is None:
+            with self._lock:
+                self._missed[lid] = time.monotonic()
+                if len(self._missed) > 4096:
+                    self._missed.clear()
+            return None
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        tmp = f"{path}.{threading.get_ident()}.part"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0),
+                     0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(out)
+        os.replace(tmp, path)
+        return out
+
+
+def logos_of(api: Any) -> Logos:
+    """The API's logos, their key drawn from its TLS key once."""
+    have = getattr(api, "_logos", None)
+    if isinstance(have, Logos):
+        return have
+    from ..core import server_identity
+    ident = api.identity
+    secret = server_identity.read_private(ident.key_path) if ident is not None else None
+    if not secret:
+        raise _api_error(503, "starting", "the server is starting")
+    made = Logos(api, secret, getattr(api, "logo_folder", None))
+    api._logos = made
+    return made
+
+
+def _whole(raw: str | None, field: str, lo: int, hi: int) -> int | None:
+    from ..core import num
+    if raw is None:
+        return None
+    n = num.digits(raw, 12)
+    if n is None or not lo <= n <= hi:
+        what = f"from {lo} to {hi}" if field == "limit" else "a time in seconds"
+        raise _api_error(422, "invalid", f"{field} is {what}", field=field)
+    return n
+
+
+def guide(api: Any, dev: Any, q: dict[str, str], now: float | None = None) -> dict[str, Any]:
+    """``GET /api/v1/guide``'s answer for *dev*."""
+    from .server_api import device_lineup, paged
+    from .server_xtream import PENDING, Programmes
+    source = q.get("source")
+    if not source:
+        raise _api_error(422, "invalid", "source is needed", field="source")
+    if api.home.source(source) is None:
+        raise _api_error(404, "not_found", "no such source")
+    now = time.time() if now is None else now
+    frm = _whole(q.get("from"), "from", 0, 10 ** 11)
+    to = _whole(q.get("to"), "to", 0, 10 ** 11)
+    frm = int(now) if frm is None else frm
+    to = frm + 6 * 3600 if to is None else to
+    if to <= frm or to - frm > GUIDE_SPAN_S:
+        raise _api_error(422, "invalid", f"to is after from, at most {GUIDE_SPAN_S // 3600} "
+                         "hours", field="to")
+    limit = _whole(q.get("limit"), "limit", 1, GUIDE_CHANNELS)
+    chans = [c for c in device_lineup(api.home, api.store, dev) if c.source == source]
+    wanted = q.get("streams")
+    if wanted is not None:
+        if not _STREAMS.fullmatch(wanted):
+            raise _api_error(422, "invalid", f"streams is at most {GUIDE_CHANNELS} channels' "
+                             "ids, with commas", field="streams")
+        keep = set(wanted.split(","))
+        chans = [c for c in chans if c.stream in keep]
+    progs = getattr(api, "_programmes", None)
+    if not isinstance(progs, Programmes):
+        progs = Programmes(getattr(api.home, "_guide_path", None))
+        api._programmes = progs
+    page = paged(chans, [f"{c.source}\t{c.stream}" for c in chans],
+                 {**q, "limit": str(limit or GUIDE_CHANNELS)})
+    items = []
+    pending = False
+    for c in page["items"]:
+        state, rows = progs.read(source, c, frm, GUIDE_PROGRAMMES, until=to)
+        pending = pending or state == PENDING
+        items.append({"source": c.source, "stream": c.stream, "pending": state == PENDING,
+                      "programmes": [{"start": a, "stop": b, "title": t, "desc": d}
+                                     for a, b, t, d in rows]})
+    return {"items": items, "next": page["next"], "total": page["total"], "pending": pending}
+
+
+def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool:
+    """The routes of logos and the guide for handler *h*."""
+    if route == "guide":
+        h._only(method, "GET")
+        h._need(dev, "watch")
+        h._send(200, guide(h.api, dev, q))
+        return True
+    if not route.startswith("logos/"):
+        return False
+    h._only(method, "GET", "HEAD")
+    h._need(dev, "watch")
+    lid = route[len("logos/"):]
+    logos = logos_of(h.api)
+    ch = logos.channel(lid)
+    if ch is not None and dev.kids:
+        from .server_api import device_lineup
+        if not any(c.source == ch.source and c.stream == ch.stream
+                   for c in device_lineup(h.api.home, h.api.store, dev)):
+            ch = None
+    data = logos.png(ch, lid) if ch is not None else None
+    if data is None:
+        raise _api_error(404, "not_found", "no logo")
+    serve_png(h, data, method)
+    return True
+
+
+def serve_png(h: Any, data: bytes, method: str) -> None:
+    from .server_api import SAFE_HEADERS
+    h._idle_limit(30.0)
+    h.send_response(200)
+    h.send_header("Content-Type", "image/png")
+    h.send_header("Content-Length", str(len(data)))
+    for k, v in {**SAFE_HEADERS, "Cache-Control": "private, max-age=86400",
+                 "X-dopeIPTV-Server": h.api.home.mark}.items():
+        h.send_header(k, v)
+    if h.close_connection:
+        h.send_header("Connection", "close")
+    h.end_headers()
+    if method != "HEAD":
+        h.wfile.write(data)

@@ -89,7 +89,7 @@ from ..core import server_devices as sd
 from ..core import server_pair as sp
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
 from ..core.log import log, register_secrets
-from . import server_events
+from . import server_events, server_sessions
 
 DEFAULT_PORT = 3676
 K_API_PORT = "nerd_server_api_port"
@@ -123,7 +123,7 @@ LOCAL_ID = "local"
 #: Headers that say a request was forwarded (decision 13): the gate's.
 FORWARDED = home_gate.FORWARDED
 #: What the server can do, for ``info`` with a token (grows with the steps).
-CAPABILITIES = ("watch",)
+CAPABILITIES = ("watch", "sessions", "logos", "guide")
 SAFE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
                 "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"}
@@ -344,6 +344,9 @@ class ApiServer:
         #: Its name on the home network by mDNS (services/server_mdns.py);
         #: None while there is none.
         self.announcer: Any = None
+        #: The devices' sessions (step 4: services/server_sessions.py), made
+        #: as the first is asked for.
+        self.sessions: Any = None
 
     # -- on and off ------------------------------------------------------------------------
     @property
@@ -376,6 +379,9 @@ class ApiServer:
             announcer.stop()            # its goodbye: every record with a TTL of 0
         self.pairing.end()
         self.events.close()
+        sessions = self.sessions
+        if sessions is not None:
+            sessions.close()
         restream = getattr(self.home, "restream", None)
         if restream is not None and restream.on_event == self.events.from_restream:
             restream.on_event = None
@@ -578,7 +584,12 @@ class ApiServer:
             from .. import __version__
             out["server"].update(version=__version__, kind=self.home.mark)
             from .server_rec import CAPABILITIES as REC_CAPABILITIES
-            out["capabilities"] = [*self.capabilities(), *REC_CAPABILITIES]
+            caps = [*self.capabilities(), *REC_CAPABILITIES]
+            if not dev.may("record"):
+                # A watch-only device hears no word of recording (the
+                # events carry the recordings' too).
+                caps = [c for c in caps if c not in ("events", *REC_CAPABILITIES)]
+            out["capabilities"] = caps
             out["device"] = _device_view(dev)
         return out
 
@@ -589,6 +600,17 @@ class ApiServer:
             pid = str(ch.get("source") or "")
             per[pid] = per.get(pid, 0) + 1
         return st, per
+
+    @staticmethod
+    def _idle(st: dict[str, Any]) -> dict[str, int]:
+        """Per source, the server's channels nobody watches: each gives way
+        at once to whatever asks (a device's count leaves them out)."""
+        per: dict[str, int] = {}
+        for ch in st.get("channels") or []:
+            if ch.get("idle"):
+                pid = str(ch.get("source") or "")
+                per[pid] = per.get(pid, 0) + 1
+        return per
 
     def sources(self) -> list[dict[str, Any]]:
         _st, per = self._in_use()
@@ -616,16 +638,20 @@ class ApiServer:
         chans = [c for c in self.lineup_for(dev)
                  if (source is None or c.source == source)
                  and (category is None or c.category == category)]
+        from . import server_lineup
+        logos = server_lineup.logos_of(self)
         items = [{"source": c.source, "stream": c.stream, "number": c.number, "name": c.name,
-                  "category": c.category, "guide_id": c.epg_id or None, "logo": None,
-                  "archive": c.archive} for c in chans]
+                  "category": c.category, "guide_id": c.epg_id or None,
+                  "logo": logos.address(c), "archive": c.archive} for c in chans]
         keys = [f"{c.source}\t{c.stream}\t{c.number}\t{c.name}\t{c.category}" for c in chans]
         return paged(items, keys, q)
 
     def status(self, dev: sd.Device) -> dict[str, Any]:
         st, per = self._in_use()
+        idle = self._idle(st)
         sources = [{"source": str(p["id"]), "limit": self.home.limit(str(p["id"])),
-                    "in_use": per.get(str(p["id"]), 0)} for p in self.home.served()]
+                    "in_use": per.get(str(p["id"]), 0), "idle": idle.get(str(p["id"]), 0)}
+                   for p in self.home.served()]
         out: dict[str, Any] = {
             "server": {"id": self.sid, "name": self.name,
                        "uptime": int(time.monotonic() - self.started) if self.started else 0},
@@ -637,11 +663,18 @@ class ApiServer:
                 if ch.get("private"):
                     chans.append({"private": True})
                     continue
+                devices = sorted({str(v.get("device")) for v in ch.get("viewers") or []
+                                  if isinstance(v, dict) and v.get("device")})
                 chans.append({"source": ch.get("source"), "stream": ch.get("stream"),
                               "name": ch.get("name"), "viewers": len(ch.get("viewers") or []),
                               "since": ch.get("since"), "private": False,
-                              "shared": bool(ch.get("shared"))})
+                              "shared": bool(ch.get("shared")),
+                              **({"devices": devices} if devices else {})})
             out["channels"] = chans
+        if not dev.may("record"):
+            # A watch-only device hears no word of recording: neither what
+            # records nor the recordings' disk.
+            return out
         if not dev.kids:
             rec = getattr(self.home.host, "recordings", None)
             if callable(rec):
@@ -682,6 +715,7 @@ class ApiServer:
         log.info("server: a device revoked - %s (%s)", gone.name,
                  "by itself" if by.id == did else f"by {by.name}")
         self.events.end_device(did, "revoked")
+        server_sessions.sessions_of(self).end_device(did, "its device was revoked")
         self.events.publish("device.revoked", {"device": _device_brief(gone)})
 
     # -- logins made, not paired (sections 11.3 and 12.1) ------------------------------------
@@ -1001,6 +1035,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             raise ApiError(400, "bad_request", "the address does not read") from e
         path = parts.path
         token = bearer(self.headers)
+        self._token_now = token
         if path == "/metrics":
             # Prometheus with a metrics token (section 11.3), on this port
             # as on 3675's plain http (services/server_metrics.py).
@@ -1023,6 +1058,8 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             status, answer = api.pair(body, who, self.headers)
             self._send(status, answer)
             return
+        if dev is None and server_sessions.by_key(self, route, method, q):
+            return                      # a session's stream by its own key (section 9.1)
         if dev is None:
             raise ApiError(401, "unauthorized", "a paired device's token is needed",
                            {"WWW-Authenticate": 'Bearer realm="dopeIPTV"'})
@@ -1210,6 +1247,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
                 raise ApiError(404, "not_found", "no such device")
             register_secrets(token)
             api.events.end_device(dev.id, "its token was replaced")
+            server_sessions.sessions_of(api).end_device(dev.id, "its token was replaced")
             self._send(200, {"token": token})
         elif route.startswith("devices/"):
             did = route[len("devices/"):]
@@ -1219,9 +1257,12 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             api.revoke(did, dev)
             self._send(204, None)
         else:
-            # Recordings, jobs and series rules (steps 2 and 3).
-            from . import server_rec
-            if not server_rec.answer(self, route, method, dev, q):
+            # Sessions (step 4), the logos and the guide, recordings, jobs
+            # and series rules (steps 2 and 3).
+            from . import server_lineup, server_rec
+            if not (server_sessions.answer(self, route, method, dev, q)
+                    or server_lineup.answer(self, route, method, dev, q)
+                    or server_rec.answer(self, route, method, dev, q)):
                 raise ApiError(404, "not_found", "no such thing")
 
 

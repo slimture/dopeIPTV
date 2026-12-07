@@ -1,0 +1,608 @@
+"""Watching through the home server over its API (services/server_sessions.py,
+services/server_lineup.py; docs/design/server-api.md sections 8.4 and 9,
+step 4 of its build order): a session on the restream's channel read as
+plain MPEG-TS with the device's token or the session's own key, devices on
+one channel sharing its one connection, the full account said by scope -
+the server's own connections never named as recordings to a watch-only
+device, a private one named to nobody -, a private session in memory or
+not at all, a change of channel that never stops the old one, direct
+holds counted and never let go, the sessions' ends, a watch-only device
+told no word of recording, and the lineup's logos and guide."""
+from __future__ import annotations
+
+import json
+import socket
+import time
+
+import pytest
+
+from dopeiptv.core import dvr_pool as dp
+from dopeiptv.core import dvr_store, hdhr, server_identity
+from dopeiptv.core import server_devices as sd
+from dopeiptv.core.dvr_pool import DvrPool
+from dopeiptv.services import home_server as hs
+from dopeiptv.services import server_api as sa
+from dopeiptv.services import server_lineup as sl
+from dopeiptv.services import server_sessions as ss
+from tests.test_server_api import ADMIN, PROFILES, SID, TOKEN, Client, FakeSettings, _Conn, _pair
+from tests.test_server_mode import provider  # noqa: F401 - the fixture
+
+PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00"
+       b"\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xff\xff?\x03\x00\x08\xfc\x02\xfe"
+       b"\xa7\x9a\xa0\xa0\x00\x00\x00\x00IEND\xaeB`\x82")
+
+
+class FakeClient:
+    max_connections = 1
+
+    def __init__(self, base):
+        self.base = base
+
+    def live_categories(self):
+        return [{"category_id": "1", "category_name": "News"},
+                {"category_id": "3", "category_name": "XXX Adult"}]
+
+    def live_streams(self, _cat=None):
+        return [{"stream_id": 1, "name": "One", "category_id": "1", "num": 5,
+                 "stream_icon": "http://logos.example/one.png?u=me&password=secret1234"},
+                {"stream_id": 2, "name": "Two", "category_id": "1", "num": 6,
+                 "stream_icon": "http://logos.example/two.png"},
+                {"stream_id": 3, "name": "Three", "category_id": "1", "num": 7},
+                {"stream_id": 5, "name": "Unlabelled", "category_id": None, "num": 10,
+                 "stream_icon": "http://logos.example/night.png"},
+                {"stream_id": 9, "name": "Refused", "category_id": "1", "num": 11}]
+
+    def live_url(self, sid, fmt="ts"):
+        if str(sid) == "9":
+            return f"{self.base}/page/9.ts"
+        return f"{self.base}/live/{sid}.ts"
+
+
+class Host:
+    kind = "headless"
+
+    def __init__(self, pool):
+        self._pool = pool
+        self.app = 0
+        self.recs = None
+
+    def sources(self):
+        return [{"id": "p1", "name": "Home", "kind": "xtream", "server": "http://x.invalid"}]
+
+    def filters(self, pid):
+        return set(), set(), {}
+
+    def category_names(self, pid):
+        return {}
+
+    def app_use(self, pid):
+        return self.app, []
+
+    def app_session(self, pid, sid):
+        return None
+
+    def pool(self):
+        return self._pool
+
+    def save(self, changes):
+        return hs.Config(port=0, token=TOKEN, admin=ADMIN, device_id="1234567F")
+
+    def page(self):
+        from dopeiptv.core import server_page
+        return server_page.render({"bg": "#101010"}, {"bg": "#ffffff"}, {})
+
+    def recordings(self):
+        return self.recs
+
+
+@pytest.fixture
+def memory(tmp_path, monkeypatch):
+    mem = tmp_path / "memory"
+    monkeypatch.setattr(dp, "memory_budget", lambda base, cap: 300 << 20)
+    monkeypatch.setattr(dvr_store, "memory_folder",
+                        lambda p, mounts=None, swaps=None: str(p).startswith(str(mem)))
+    return mem
+
+
+def _start(tmp_path, provider, memory_dir=None):  # noqa: F811 - the fixture's value
+    pool = DvrPool(tmp_path / "dvr", 60.0, 10 ** 9, min_free=0, memory=memory_dir)
+    host = Host(pool)
+    client = FakeClient(f"http://127.0.0.1:{provider.server_address[1]}")
+    cfg = hs.Config(port=0, token=TOKEN, admin=ADMIN, device_id=hdhr.new_device_id())
+    home = hs.HomeServer(host, cfg, bind="127.0.0.1", discovery_port=0,
+                         make_client=lambda _pl: client,
+                         guide_path=lambda pid: str(tmp_path / f"epg_{pid}.xml"))
+    home.start()
+    home.restream.grace = 0.3
+    settings = FakeSettings()
+    settings.values["profiles_list"] = json.dumps(PROFILES)
+    store = sd.DeviceStore(settings)
+    api = sa.ApiServer(home, store, SID, str(tmp_path / "server-tls"), port=0, bind="127.0.0.1",
+                       rounds=1000)
+    api.logo_folder = str(tmp_path / "logos")
+    api.start()
+    home.api = api
+    return home, api, host, pool
+
+
+@pytest.fixture
+def watching(tmp_path, provider):  # noqa: F811
+    home, api, host, pool = _start(tmp_path, provider)
+    yield home, api, host, provider
+    api.stop()
+    home.stop()
+    pool.close_all(wait=2.0)
+
+
+@pytest.fixture
+def watching_private(tmp_path, provider, memory):  # noqa: F811
+    home, api, host, pool = _start(tmp_path, provider, memory)
+    yield home, api, host, provider, memory
+    api.stop()
+    home.stop()
+    pool.close_all(wait=2.0)
+
+
+def _read(api, path, token=None, n=188 * 20):
+    """The first *n* bytes of a stream (status, headers, bytes)."""
+    c = Client(api)
+    conn = _Conn(api.port, c.ctx, c.name)
+    try:
+        h = {"Authorization": f"Bearer {token}"} if token else {}
+        conn.request("GET", path, headers=h)
+        r = conn.getresponse()
+        data = r.read(n) if r.status == 200 else r.read()
+        return r.status, dict(r.getheaders()), data
+    finally:
+        conn.close()
+
+
+def _open(api, token, body):
+    return Client(api, token).call("POST", "/api/v1/sessions", body)
+
+
+def test_a_session_is_plain_mpegts_with_the_device_s_token_or_its_own_key(watching):
+    home, api, _host, prov = watching
+    token, _d = _pair(api, "watch")
+    status, _h, s = _open(api, token, {"source": "p1", "stream": "1"})
+    assert status == 201, s
+    assert s["session"].startswith("s_") and len(s["stream_key"]) == 22
+    assert s["expires_idle"] == 30 and s["stream_url"].endswith(f"/{s['session']}/stream.ts")
+    path = f"/api/v1/sessions/{s['session']}/stream.ts"
+    status, h, data = _read(api, path, token)
+    assert status == 200 and h["Content-Type"] == "video/mp2t" and data[:1] == b"\x47"
+    status, h, data = _read(api, f"{path}?key={s['stream_key']}")
+    assert status == 200 and data[:1] == b"\x47", "a player that cannot send a header"
+    status, _h, _d = _read(api, f"{path}?key={'A' * 22}")
+    assert status == 401
+    other, _o = _pair(api, "watch", name="Kitchen")
+    assert _read(api, path, other)[0] == 404, "another device's session is none to it"
+    assert prov.connections == {"/live/1.ts": 1}
+    assert s["stream_key"] not in json.dumps(api.sessions.listing(api.store.by_token(token)))
+
+
+def test_devices_on_one_channel_share_its_one_connection(watching):
+    home, api, _host, prov = watching
+    a, _ = _pair(api, "watch", name="TV")
+    b, _ = _pair(api, "watch", name="MacBook", kind="desktop")
+    sa_ = _open(api, a, {"source": "p1", "stream": "1"})[2]
+    sb = _open(api, b, {"source": "p1", "stream": "1"})[2]
+    assert sb["shared"] is True and sb["viewers"] == 2
+    _read(api, f"/api/v1/sessions/{sa_['session']}/stream.ts", a)
+    _read(api, f"/api/v1/sessions/{sb['session']}/stream.ts", b)
+    assert prov.connections == {"/live/1.ts": 1} and home.restream.in_use() == 1
+
+
+def test_the_full_account_is_said_by_scope(watching):
+    home, api, host, _provider = watching
+    tv, _ = _pair(api, "watch", name="Living room TV")
+    rec, _ = _pair(api, "record", name="Tablet")
+    admin, _ = _pair(api, "admin", name="MacBook", kind="desktop")
+    held = _open(api, tv, {"source": "p1", "stream": "1"})[2]
+    status, _h, err = _open(api, rec, {"source": "p1", "stream": "2"})
+    assert status == 409 and err["error"]["code"] == "connection_limit"
+    assert err["error"]["holders"] == [{"taken": True}], "only that a connection is taken"
+    status, _h, err = _open(api, admin, {"source": "p1", "stream": "2"})
+    assert status == 409
+    assert err["error"]["holders"] == [{"device": "Living room TV", "channel": "One",
+                                        "source": "p1", "stream": "1",
+                                        "sessions": [held["session"]]}]
+    # The server's own: a watch device never hears of a recording.
+    assert Client(api, tv).call("DELETE", f"/api/v1/sessions/{held['session']}")[0] == 204
+    home.restream.grace = 0.0
+    home.restream.housekeep()
+    host.app = 1
+    host.recs = {"now": [{"title": "News at Nine", "channel": "One", "state": "recording",
+                          "private": False, "source_name": "Home"}], "next": [], "more": 0}
+    status, _h, err = _open(api, tv, {"source": "p1", "stream": "2"})
+    assert status == 409 and err["error"]["holders"] == [{"device": "the server"}]
+    assert "recording" not in json.dumps(err).lower() and "News" not in json.dumps(err)
+    err = _open(api, rec, {"source": "p1", "stream": "2"})[2]
+    assert err["error"]["holders"] == [{"device": "the server", "recording": "News at Nine"}]
+
+
+def test_a_private_session_is_named_to_nobody(watching_private):
+    home, api, _host, prov, memory = watching_private
+    mac, _ = _pair(api, "watch", name="MacBook", kind="desktop")
+    admin, _ = _pair(api, "admin", name="Admin")
+    tv, _ = _pair(api, "watch", name="TV")
+    s = _open(api, mac, {"source": "p1", "stream": "1", "private": True})[2]
+    assert s["private"] is True
+    assert home.restream.session_of("p1", "1").store.root.parent == memory
+    st = Client(api, admin).call("GET", "/api/v1/status")[2]
+    assert st["channels"] == [{"private": True}]
+    err = _open(api, admin, {"source": "p1", "stream": "2"})[2]
+    assert err["error"]["holders"] == [{"device": "MacBook", "private": True}]
+    err = _open(api, tv, {"source": "p1", "stream": "2"})[2]
+    assert err["error"]["holders"] == [{"taken": True}]
+    listed = Client(api, admin).call("GET", "/api/v1/sessions")[2]["items"]
+    assert listed == [{"session": s["session"], "direct": False, "private": True,
+                       "expires_idle": 30, "device": "MacBook"}]
+    # Its session ends: during the grace the channel is named nowhere still.
+    assert Client(api, mac).call("DELETE", f"/api/v1/sessions/{s['session']}")[0] == 204
+    st = Client(api, admin).call("GET", "/api/v1/status")[2]
+    assert st["channels"] == [{"private": True}]
+
+
+def test_a_private_session_without_memory_opens_nothing(watching):
+    home, api, _host, prov = watching
+    mac, _ = _pair(api, "watch", name="MacBook", kind="desktop")
+    status, _h, err = _open(api, mac, {"source": "p1", "stream": "1", "private": True})
+    assert status == 409 and err["error"]["code"] == "private_unavailable"
+    assert prov.connections == {} and home.restream.in_use() == 0
+
+
+def test_a_refused_change_of_channel_leaves_the_old_one_playing(watching):
+    home, api, _host, prov = watching
+    mac, _ = _pair(api, "watch", name="MacBook", kind="desktop")
+    s = _open(api, mac, {"source": "p1", "stream": "1"})[2]
+    _read(api, f"/api/v1/sessions/{s['session']}/stream.ts", mac)
+    status, _h, err = _open(api, mac, {"source": "p1", "stream": "9", "replaces": s["session"]})
+    assert status == 503 and err["error"]["code"] == "no_data"
+    st = Client(api, mac).call("GET", f"/api/v1/sessions/{s['session']}")
+    assert st[0] == 200 and st[2]["stream"] == "1"
+    status, _h, data = _read(api, f"/api/v1/sessions/{s['session']}/stream.ts", mac)
+    assert status == 200 and data[:1] == b"\x47", "the old channel plays on"
+    assert home.restream.in_use() == 1
+    status, _h, new = _open(api, mac, {"source": "p1", "stream": "2", "replaces": s["session"]})
+    assert status == 201 and new["replaced"] == s["session"]
+    assert Client(api, mac).call("GET", f"/api/v1/sessions/{s['session']}")[0] == 404
+    assert home.restream.in_use() == 1, "one connection on an account of one"
+
+
+def test_a_direct_hold_is_counted_renewed_replaced_and_never_refused(watching, monkeypatch):
+    home, api, host, _provider = watching
+    mac, _ = _pair(api, "watch", name="MacBook", kind="desktop")
+    kid, _ = _pair(api, "watch", kids=True, name="Kid's tablet")
+    admin, _ = _pair(api, "admin", name="Admin")
+    tv, _ = _pair(api, "watch", name="TV")
+    status, _h, d = _open(api, mac, {"source": "p1", "direct": True,
+                                     "title": "A film\u202e\x1b[31m " + "x" * 300})
+    assert status == 201 and d["direct"] and d["expires_idle"] == 120
+    assert home.restream.in_use() == 1
+    err = _open(api, tv, {"source": "p1", "stream": "1"})[2]
+    assert err["error"]["holders"] == [{"taken": True}]
+    err = _open(api, admin, {"source": "p1", "stream": "1"})[2]
+    [h] = err["error"]["holders"]
+    assert h["device"] == "MacBook" and h["direct"] and h["session"] == d["session"]
+    assert h["title"].startswith("A film") and len(h["title"]) <= 120 and "\x1b" not in h["title"]
+    status, _h, d2 = _open(api, mac, {"source": "p1", "direct": True})
+    assert status == 201 and d2["replaced"] == d["session"] and home.restream.in_use() == 1
+    assert home.restream.make_room("p1", 1) == 0, "never let go by the server"
+    status, _h, k = _open(api, kid, {"source": "p1", "direct": True, "title": "Cartoons"})
+    assert status == 201
+    assert api.sessions.find(api.store.by_token(kid), k["session"]).title == ""
+    # Renewed, it lasts; not renewed, it ends.
+    monkeypatch.setattr(ss, "DIRECT_IDLE_S", 0.2)
+    time.sleep(0.3)
+    assert Client(api, mac).call("GET", f"/api/v1/sessions/{d2['session']}")[0] == 200
+    api.sessions.look()
+    assert Client(api, mac).call("GET", f"/api/v1/sessions/{d2['session']}")[0] == 200
+    time.sleep(0.3)
+    api.sessions.look()
+    assert Client(api, mac).call("GET", f"/api/v1/sessions/{d2['session']}")[0] == 404
+
+
+def test_a_session_ends_unread_revoked_or_with_its_token_replaced(watching, monkeypatch):
+    home, api, _host, _provider = watching
+    a, da = _pair(api, "watch", name="TV")
+    s = _open(api, a, {"source": "p1", "stream": "1"})[2]
+    monkeypatch.setattr(ss, "SESSION_IDLE_S", 0.1)
+    time.sleep(0.2)
+    api.sessions.look()
+    assert Client(api, a).call("GET", f"/api/v1/sessions/{s['session']}")[0] == 404
+    monkeypatch.setattr(ss, "SESSION_IDLE_S", 30.0)
+    s = _open(api, a, {"source": "p1", "stream": "1"})[2]
+    got = Client(api, a).call("POST", "/api/v1/devices/self/token")[2]
+    assert api.sessions.all() == [], "its token replaced: its sessions end"
+    new = got["token"]
+    s = _open(api, new, {"source": "p1", "stream": "1"})[2]
+    assert Client(api, new).call("DELETE", f"/api/v1/devices/{da}")[0] == 204
+    assert api.sessions.all() == [] and s
+
+
+def test_a_watch_only_device_hears_no_word_of_recording(watching):
+    home, api, host, _provider = watching
+    host.recs = {"now": [], "next": [], "more": 0}
+    watch, _ = _pair(api, "watch")
+    rec, _ = _pair(api, "record")
+    info = Client(api, watch).call("GET", "/api/v1/info")[2]
+    assert not {"events", "recordings", "rules"} & set(info["capabilities"])
+    assert {"watch", "sessions", "logos", "guide"} <= set(info["capabilities"])
+    st = Client(api, watch).call("GET", "/api/v1/status")[2]
+    assert "recordings" not in st and "disk" not in st
+    info = Client(api, rec).call("GET", "/api/v1/info")[2]
+    assert {"events", "recordings", "rules"} <= set(info["capabilities"])
+    assert "recordings" in Client(api, rec).call("GET", "/api/v1/status")[2]
+
+
+def test_logos_are_the_server_s_own_addresses_and_png(watching, monkeypatch):
+    home, api, _host, _provider = watching
+    fetched = []
+
+    def fetch(pl, url, clock=None):
+        fetched.append(url)
+        return PNG
+    monkeypatch.setattr(sl, "fetch", fetch)
+    token, _ = _pair(api, "watch")
+    items = Client(api, token).call("GET", "/api/v1/channels")[2]["items"]
+    by = {c["stream"]: c for c in items}
+    assert by["3"]["logo"] is None
+    assert by["1"]["logo"] is None, "a logo with a login is none"
+    logo = by["2"]["logo"]
+    assert logo.startswith("/api/v1/logos/") and len(logo) == len("/api/v1/logos/") + 20
+    assert "logos.example" not in json.dumps(items) and "secret1234" not in json.dumps(items)
+    status, h, data = _read(api, logo, token, n=10 ** 6)
+    assert status == 200 and h["Content-Type"] == "image/png" and data.startswith(b"\x89PNG")
+    assert fetched == ["http://logos.example/two.png"]
+    status, _h, _d = _read(api, logo, token, n=10 ** 6)
+    assert status == 200 and len(fetched) == 1, "served from the server's cache"
+    assert _read(api, "/api/v1/logos/" + "0" * 20, token)[0] == 404
+
+
+def test_a_kids_device_gets_only_its_own_lineup_s_logos(watching, monkeypatch):
+    home, api, _host, _provider = watching
+    monkeypatch.setattr(sl, "fetch", lambda pl, url, clock=None: PNG)
+    grown, _ = _pair(api, "watch")
+    kid, _ = _pair(api, "watch", kids=True, name="Tablet")
+    items = Client(api, grown).call("GET", "/api/v1/channels")[2]["items"]
+    night = next(c["logo"] for c in items if c["stream"] == "5")
+    assert _read(api, night, grown, n=10 ** 6)[0] == 200
+    assert _read(api, night, kid, n=10 ** 6)[0] == 404, "a channel not in a kids lineup"
+    kids_items = Client(api, kid).call("GET", "/api/v1/channels")[2]["items"]
+    assert "5" not in {c["stream"] for c in kids_items}
+
+
+def test_an_svg_logo_is_never_decoded_and_answers_404(watching, monkeypatch):
+    home, api, _host, _provider = watching
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg"><text>One</text></svg>'
+    monkeypatch.setattr(sl, "fetch", lambda pl, url, clock=None: svg)
+    token, _ = _pair(api, "watch")
+    items = Client(api, token).call("GET", "/api/v1/channels")[2]["items"]
+    logo = next(c["logo"] for c in items if c["stream"] == "2")
+    assert _read(api, logo, token)[0] == 404
+
+
+def test_the_guide_says_pending_until_its_texts_are_on_disk(watching, tmp_path):
+    home, api, _host, _provider = watching
+    token, _ = _pair(api, "watch")
+    got = Client(api, token).call("GET", "/api/v1/guide?source=p1&streams=1,2")[2]
+    assert got["pending"] is False and all(i["programmes"] == [] for i in got["items"])
+    now = int(time.time())
+
+    def stamp(t):
+        return time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(t))
+    (tmp_path / "epg_p1.xml").write_text(
+        '<?xml version="1.0"?><tv><channel id="one.tv"><display-name>One</display-name>'
+        f'</channel><programme channel="one.tv" start="{stamp(now - 600)}" '
+        f'stop="{stamp(now + 1800)}"><title>News at Nine</title><desc>Today.</desc>'
+        '</programme></tv>', encoding="utf-8")
+    got = Client(api, token).call("GET", "/api/v1/guide?source=p1&streams=1")[2]
+    assert got["pending"] is True and got["items"][0]["programmes"] == []
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline and got["pending"]:
+        time.sleep(0.2)
+        got = Client(api, token).call("GET", "/api/v1/guide?source=p1&streams=1")[2]
+    assert got["pending"] is False
+    for bad in ("from=x", "from=100&to=99", f"from=0&to={25 * 3600}",
+                "streams=" + ",".join(str(i) for i in range(101))):
+        status, _h, err = Client(api, token).call("GET", f"/api/v1/guide?source=p1&{bad}")
+        assert status in (414, 422), bad
+
+
+def test_logos_under_dopeiptv_server_never_abort_on_an_svg_and_survive_no_qtgui(tmp_path):
+    import subprocess
+    import sys
+    code = (
+        "import sys\n"
+        "from PyQt6.QtCore import QCoreApplication\n"
+        "app = QCoreApplication(sys.argv)\n"
+        "from dopeiptv.services import server_lineup as sl\n"
+        "svg = b'<svg xmlns=\"http://www.w3.org/2000/svg\"><text>Hi</text></svg>'\n"
+        "assert sl.to_png(svg) is None\n"
+        f"png = {PNG!r}\n"
+        "out = sl.to_png(png)\n"
+        "assert out and out.startswith(b'\\x89PNG')\n"
+        "import builtins\n"
+        "real = builtins.__import__\n"
+        "def no_gui(name, *a, **k):\n"
+        "    if name.startswith('PyQt6.QtGui'):\n"
+        "        raise ImportError(name)\n"
+        "    return real(name, *a, **k)\n"
+        "builtins.__import__ = no_gui\n"
+        "sys.modules.pop('PyQt6.QtGui', None)\n"
+        "assert sl.to_png(png) is None\n"
+        "class Api:\n"
+        "    home = None\n"
+        "lg = sl.Logos(Api(), b'k')\n"
+        "def boom():\n"
+        "    raise OSError('no cache')\n"
+        "lg._dir = boom\n"
+        "assert lg.png(object(), '0' * 20) is None\n"
+        "print('ok')\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
+                       env={**__import__("os").environ, "QT_QPA_PLATFORM": "offscreen"})
+    assert r.returncode == 0 and "ok" in r.stdout, r.stderr
+
+
+def test_a_logo_s_raster_kind_is_told_by_its_first_bytes():
+    assert sl.raster_kind(PNG) == "png"
+    assert sl.raster_kind(b"\xff\xd8\xff\xe0") == "jpeg"
+    assert sl.raster_kind(b"GIF89a....") == "gif"
+    assert sl.raster_kind(b"RIFF\x00\x00\x00\x00WEBPVP8 ") == "webp"
+    assert sl.raster_kind(b"BM" + b"\x00" * 30) == "bmp"
+    assert sl.raster_kind(b"<svg") == "" and sl.raster_kind(b"\x1f\x8b") == ""
+
+
+def test_a_logo_is_never_fetched_with_a_login_or_from_home_for_an_internet_source():
+    assert sl.refusal("http://user:pw@logos.example/a.png", True)
+    assert sl.refusal("http://logos.example/a.png?password=hunter22x", True)
+    assert sl.refusal("http://127.0.0.1/a.png", True)
+    assert sl.refusal("http://192.168.1.5/a.png", True)
+    assert sl.refusal("http://169.254.169.254/a.png", False)
+    assert sl.refusal("file:///etc/passwd", False)
+    assert not sl.refusal("http://192.168.1.5/a.png", False), "a box at home's own logo"
+    assert not sl.refusal("https://logos.example/a.png", True)
+
+
+class _LogoServer:
+    """A server at home with a logo behind a redirect, noting what it was
+    sent."""
+
+    def __init__(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        seen = self.seen = []
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):  # noqa: N802
+                seen.append((self.path, dict(self.headers)))
+                if self.path in ("/hop", "/meta"):
+                    self.send_response(302)
+                    self.send_header("Location", "/logo.png" if self.path == "/hop"
+                                     else "http://169.254.169.254/latest.png")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if self.path == "/big.png":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/png")
+                    self.end_headers()
+                    self.wfile.write(PNG + b"\x00" * (sl.LOGO_MAX + 10))
+                    return
+                if self.path == "/page":
+                    body = b"<html></html>"
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(PNG)))
+                self.end_headers()
+                self.wfile.write(PNG)
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def test_a_logo_s_redirect_is_followed_by_hand_with_the_source_s_headers_only_on_its_host(
+        monkeypatch):
+    from dopeiptv.core import nerd
+    settings = FakeSettings()
+    settings.values.update({"nerd_enabled": "true", "nerd_headers": "X-Token: abc123secret"})
+    monkeypatch.setattr(nerd, "current", lambda: nerd.Nerd(settings))
+    srv = _LogoServer()
+    try:
+        base = f"http://127.0.0.1:{srv.port}"
+        pl = {"id": "p1", "kind": "tvheadend", "server": base}
+        assert sl.fetch(pl, f"{base}/hop") == PNG
+        assert [p for p, _h in srv.seen] == ["/hop", "/logo.png"]
+        assert all(h.get("X-Token") == "abc123secret" for _p, h in srv.seen), "its own host"
+        srv.seen.clear()
+        other = {"id": "p2", "kind": "tvheadend", "server": "http://box.lan:9981"}
+        assert sl.fetch(other, f"{base}/logo.png") == PNG
+        assert "X-Token" not in srv.seen[0][1], "never to a host the list names"
+        assert sl.fetch(pl, f"{base}/big.png") is None, "at most LOGO_MAX"
+        assert sl.fetch(pl, f"{base}/page") is None, "image types alone"
+        srv.seen.clear()
+        assert sl.fetch(pl, f"{base}/meta") is None, "a hop to a metadata service"
+        assert [p for p, _h in srv.seen] == ["/meta"]
+        # An internet source's logo that leads home: refused before a byte.
+        srv.seen.clear()
+        web = {"id": "p3", "kind": "xtream", "server": "http://provider.example"}
+        assert sl.fetch(web, f"{base}/logo.png") is None and srv.seen == []
+    finally:
+        srv.close()
+
+
+def test_a_logo_that_trickles_is_cut_off_at_its_deadline(monkeypatch):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Slow(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):  # noqa: N802
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.end_headers()
+            try:
+                for b in PNG:
+                    self.wfile.write(bytes([b]))
+                    self.wfile.flush()
+                    time.sleep(0.2)
+            except OSError:
+                pass
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    monkeypatch.setattr(sl, "LOGO_DEADLINE_S", 1.0)
+    try:
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        t0 = time.monotonic()
+        assert sl.fetch({"id": "p1", "kind": "tvheadend", "server": base}, f"{base}/x.png") is None
+        assert time.monotonic() - t0 < 3.0
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_the_session_routes_never_take_a_token_in_the_address(watching):
+    _home, api, _host, _provider = watching
+    token, _ = _pair(api, "watch")
+    s = _open(api, token, {"source": "p1", "stream": "1"})[2]
+    status, _h, _d = _read(api, f"/api/v1/sessions/{s['session']}/stream.ts?token={token}")
+    assert status == 401
+    for bad in ({"source": "p1"}, {"source": "p1", "stream": "1", "private": "yes"},
+                {"source": "p1", "stream": "1", "title": "x"},
+                {"source": "p1", "direct": True, "replaces": s["session"]},
+                {"source": "zz", "stream": "1"}, {"source": "p1", "stream": "404"}):
+        status, _h, err = _open(api, token, bad)
+        assert status in (404, 422), (bad, status, err)
+
+
+def test_server_identity_pins_the_session_s_stream_too(watching):
+    _home, api, _host, _provider = watching
+    token, _ = _pair(api, "watch")
+    s = _open(api, token, {"source": "p1", "stream": "1"})[2]
+    with socket.create_connection(("127.0.0.1", api.port), timeout=5) as raw:
+        raw.sendall(f"GET /api/v1/sessions/{s['session']}/stream.ts HTTP/1.1\r\n"
+                    f"Host: 127.0.0.1\r\nAuthorization: Bearer {token}\r\n\r\n".encode())
+        raw.settimeout(5)
+        try:
+            got = raw.recv(100)
+        except (ConnectionResetError, TimeoutError):
+            got = b""
+        assert not got.startswith(b"HTTP/"), "TLS alone"
+    assert server_identity.server_name(api.sid)

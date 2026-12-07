@@ -207,7 +207,8 @@ def test_a_kids_device_gets_no_recordings_jobs_or_rules(rec, tmp_path):
         status, _h, err = c.call("GET", path)
         assert status == 403 and err["error"]["code"] == "kids", path
     status, _h, info = c.call("GET", "/api/v1/info")
-    assert "recordings" in info["capabilities"]
+    assert not {"recordings", "rules", "events"} & set(info["capabilities"]), \
+        "a device without record is told no word of them"
 
 
 # -- jobs --------------------------------------------------------------------------------------

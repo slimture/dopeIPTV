@@ -154,6 +154,8 @@ requests they send it.
 | Guessing a paired device's token or the pairing code of server mode's API | A token is 32 bytes from `secrets`, kept on the server only as its SHA-256 and compared in constant time with every device's (`core/server_devices.py`: `token_hash`, `DeviceStore.by_token`) - a stolen device list opens nothing; taken only from `Authorization: Bearer`, never a query or a cookie (`services/server_api.bearer`). The code: one at a time, ten characters (about 49.5 bits), ten minutes, gone after three wrong proofs, and every wrong proof and token counts towards the address's lock-out, with a budget per address, per device and for every address together (`core/server_pair.Pairing`, `server_api._route`) |
 | Putting a key of their own in at pairing, in between the device and the server | `core/server_pair.py`: the device's proof and the server's are bound to the key on that TLS connection (F, the pin of its SubjectPublicKeyInfo) and the device as sent; the code is never sent, and someone in between can neither pair nor answer. The server's page - plain http - shows a code only to a request from loopback, never by the computer's own network address (`home_server._pair`, `_here`) - and never to a request a proxy says it forwarded (`home_gate.forwarded`: behind a reverse proxy on that computer every device asks from loopback) -, never over the network, where a code read on its way would let them pair in the device's place |
 | Driving server mode's API from behind a reverse proxy, so the internet looks like the home network | `core/home_gate.forwarded` (`services/server_api.forwarded`): a request with `Forwarded`, `Via`, `X-Forwarded-*`, `X-Real-IP` is refused (`403 proxied`) whatever it carries (the maintainer's decision 13) |
+| Learning through a full account who watches what | `services/server_sessions.Sessions.holders`: a device without `record` hears only `{"device": "the server"}` for the server's own connections - never a recording's title nor the word; without `admin` only `{"taken": true}` per connection; `admin` also the channel, its source and stream, to join it; a private playback `{"device": "…", "private": true}` for every scope. `info` names no events, recordings or rules to a device without `record`, and `status` no recordings or disk |
+| Another device's session, or a stream with a guessed key | A session is its device's (`find`: another's is a 404, `admin` may end it); its stream opens with that device's token or the session's own key alone (`by_key`: 128 bits, its hash compared in constant time, a wrong key counted towards the address's lock-out); never a token in the address; a device holds at most the server's tuners in sessions |
 | A paired `watch` or kids device seeing or changing more | A scope on every endpoint (`core/server_devices.allows`: watch within record within admin); only an `admin` device sees what others watch, a private playback named to nobody (`server_api.ApiServer.status`); a kids device is never more than `watch`, never gets a channel for adults - whatever `nerd_server_adult` says - nor one of no category or of a category its source does not list (a source whose categories cannot be read gives it nothing), and no recordings (`server_api.kids_lineup`, `home_server.LineupChannel.listed`); it belongs to a kids profile, whose "Only what a grown-up allows" it takes too, and gets nothing once that profile is gone (`lineup_for`, `kids_profile`); a category is for adults by the provider's name or the one given in the app ("News" renamed "XXX"), the hosts handing the server both (`category_names`; `LineupChannel.adult`) |
 | Following what the household watches through server mode's event stream | `GET /api/v1/events` needs the `record` scope (`services/server_api._events`); what is told is cut per device (`services/server_events.view`): only an `admin` device hears which channel opened and who joined it, any other only that a connection was taken or freed on a source, a device paired or revoked to `admin` alone; a private playback is named to nobody, a recording of one has no title or channel; no error text (it may name an address) is told |
 | Tying up the server with event streams | At most 32 streams and 4 per device (`STREAMS_MAX`, `PER_DEVICE`: 429); a queue of 128 events per stream - one that cannot keep up is ended, never buffered on (`QUEUE_MAX`) - a write held over 30 s ends it (`WRITE_S`); the recorder and the disk are looked at only while a stream is open and two minutes after (`EventHub._watching`) |
@@ -778,8 +780,35 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   ([below](#home-means-any-private-address)); a request that says it came
   through a reverse proxy is refused, but a proxy that hides it would
   make the internet look like home.
-- **Logos** are not handed out yet (`logo` is `null`): a client is never
-  sent to a logo's host.
+- **Logos are fetched by the server** (`services/server_lineup.py`): a
+  client gets the server's own address for one (`/api/v1/logos/<id>`, an
+  HMAC of the channel under a key drawn from the TLS key) and never
+  contacts a logo's host. The server fetches it over the source's own
+  route and proxy through the guarded request path (core/dest_guard.py),
+  never with a login in its address, never from this computer or the
+  home network for a source on the internet, never from a link-local
+  host; image types alone, at most 2 MiB, within about ten seconds in all
+  (a trickle cut at its deadline); redirects followed by hand, each hop
+  judged again, the source's own headers sent to its own host alone. Only
+  a raster picture is decoded - told by its first bytes, never an SVG,
+  whose renderer would want a GUI - and only within 4096 x 4096 pixels by
+  its header; it is served re-encoded as PNG, kept 0600 in the server's
+  cache. A kids device gets only its own lineup's. What is left: Qt's
+  image decoders read a picture from outside in the server's process.
+- **A session's key can be in an address.** A player that cannot send the
+  device's token gets a session's stream with `?key=` - 128 bits from
+  `secrets`, kept only as its hash, compared in constant time, good for
+  that one session and dead when it ends (with `DELETE`, after 30 s with
+  no reader, or when its device is revoked or its token replaced). A
+  player may write that address in its own log; it opens that stream
+  alone, and only while the session lasts.
+- **A private session stays in memory** (`services/server_sessions.py`,
+  core/restream.py): its channel is private to its end - named to nobody
+  in the status, the conflict answer, the events and the log - and its
+  buffer is in memory out of a disk's reach, else it is refused
+  (`409 private_unavailable`) and the desktop plays it directly, asked
+  first. A channel others already watch is shared, as one connection, and
+  moves into memory once only private viewers are left.
 - **Not on an Intel Mac.** `cryptography` has shipped no macOS x86_64
   wheel since 49.0.0, so the Intel Mac build carries none and the API stays
   off there (`core/server_identity.Unavailable`, said in the log); the

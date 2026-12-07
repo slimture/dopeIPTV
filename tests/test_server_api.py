@@ -11,6 +11,7 @@ import dataclasses
 import http.client
 import json
 import os
+import re
 import socket
 import stat
 import time
@@ -455,8 +456,10 @@ def test_channels_are_the_tuner_s_lineup_paged(served):
     assert names == [ch.name for ch in home.lineup()]
     assert set(names) == {"One", "Two", "Three", "Loose"}, "hidden, locked, adult, by hand: out"
     one = next(ch for ch in page["items"] if ch["name"] == "One")
+    logo = one.pop("logo")
     assert one == {"source": "p1", "stream": "1", "number": "5", "name": "One", "category": "1",
-                   "guide_id": "one.tv", "logo": None, "archive": True}
+                   "guide_id": "one.tv", "archive": True}
+    assert re.fullmatch(r"/api/v1/logos/[0-9a-f]{20}", logo), "the server's own, never the provider's"
     assert next(ch for ch in page["items"] if ch["name"] == "Three")["number"] == "1"
     assert page["total"] == 4 and page["next"] is None
     status, _h, _p = c.call("GET", "/api/v1/channels", headers={"If-None-Match": h["ETag"]})
@@ -492,7 +495,7 @@ def test_a_kids_device_gets_less_than_the_tuner(served):
     assert cats == [{"id": "1", "name": "News"}]
     host.recs = {"now": [{"title": "News", "state": "recording"}], "next": [], "more": 0}
     assert "recordings" not in c.call("GET", "/api/v1/status")[2]
-    grown, _g = _pair(api, "watch")
+    grown, _g = _pair(api, "record")
     assert Client(api, grown).call("GET", "/api/v1/status")[2]["recordings"]["now"][0]["title"] == "News"
 
 
@@ -556,12 +559,15 @@ def test_only_an_admin_device_sees_what_others_watch_and_a_private_one_by_nobody
                           "start": 1, "stop": 2, "by": "server", "source_name": "Home",
                           "path": "/rec/x.ts"}], "next": [], "more": "x"}
     watch, _w = _pair(api, "watch")
+    record, _r = _pair(api, "record")
     admin, _a = _pair(api, "admin")
     st = Client(api, watch).call("GET", "/api/v1/status")[2]
     assert "channels" not in st, "a watch device is told only that a connection is taken"
     assert st["tuners"] == {"total": 3, "in_use": 2,
-                            "sources": [{"source": "p1", "limit": 2, "in_use": 2}]}
+                            "sources": [{"source": "p1", "limit": 2, "in_use": 2, "idle": 0}]}
     assert st["server"]["id"] == SID and st["server"]["uptime"] >= 0
+    assert "recordings" not in st and "disk" not in st, "a watch device hears no word of them"
+    st = Client(api, record).call("GET", "/api/v1/status")[2]
     rec = st["recordings"]["now"][0]
     assert rec["title"] == "" and rec["channel"] == "" and "path" not in rec
     assert st["recordings"]["more"] == 0

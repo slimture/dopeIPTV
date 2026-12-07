@@ -221,7 +221,7 @@ def test_what_a_device_plays_without_the_server_is_counted_and_never_let_go(tmp_
         assert e.value.account
         held = r.holders("p1")
         assert held == [{"kind": "direct", "private": False, "stream": "", "name": "",
-                         "viewers": [("MacBook", "d_1", False)]}]
+                         "id": h.id, "viewers": [("MacBook", "d_1", False)]}]
         r.let_go_of(h)
         assert r.in_use() == 0
     finally:

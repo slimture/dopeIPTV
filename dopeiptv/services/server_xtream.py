@@ -189,6 +189,10 @@ class Numbers:
 
 # -- a channel's programmes, from the guide's texts on disk ----------------------------------
 
+#: What a channel's guide is (Programmes.read).
+NONE, PENDING, READY = "none", "pending", "ready"
+
+
 class Programmes:
     """``get_short_epg``'s programmes: from a source's guide texts beside its
     copy on disk (providers/epg_texts.py: a seek and a few KB for one
@@ -209,16 +213,25 @@ class Programmes:
             self._guide_path = epg_cache_path
         return str(self._guide_path(pid))
 
-    def listings(self, pid: str, ch: Any, now: float, limit: int) -> list[tuple[int, int, str, str]]:
+    def listings(self, pid: str, ch: Any, now: float, limit: int,
+                 until: float | None = None) -> list[tuple[int, int, str, str]]:
         """(start, stop, title, description) of channel *ch*'s programmes
-        from *now* on, at most *limit*; [] while its guide's texts are not
-        on disk yet (a writer started)."""
+        from *now* on (beginning before *until*, when given), at most
+        *limit*; [] while its guide's texts are not on disk yet (a writer
+        started)."""
+        return self.read(pid, ch, now, limit, until)[1]
+
+    def read(self, pid: str, ch: Any, now: float, limit: int,
+             until: float | None = None) -> tuple[str, list[tuple[int, int, str, str]]]:
+        """``listings`` with what they are: NONE (no copy of the guide on
+        disk), PENDING (its texts are being written down - nothing yet) or
+        READY."""
         from ..providers import epg_texts
         path = self._path(pid)
         try:
             st = os.stat(path)
         except OSError:
-            return []
+            return NONE, []
         stamp = (st.st_size, st.st_mtime_ns)
         with self._lock:
             got = self._held.get(pid)
@@ -226,7 +239,7 @@ class Programmes:
             texts = epg_texts.read(epg_texts.path_for(path), stamp)
             if texts is None or not texts.covers(now):
                 self._write_soon(pid, path, stamp, now)
-                return []
+                return PENDING, []
             with self._lock:
                 self._held[pid] = (stamp, texts)
                 self._held.move_to_end(pid)
@@ -238,18 +251,18 @@ class Programmes:
         except (ValueError, OSError):
             with self._lock:
                 self._held.pop(pid, None)
-            return []
+            return PENDING, []
         if not sched:
-            return []
+            return READY, []
         starts, stops, titles, descs = sched
         out = []
         for i in range(len(starts)):
-            if stops[i] > now:
+            if stops[i] > now and (until is None or starts[i] < until):
                 out.append((int(starts[i]), int(stops[i]), str(titles[i]),
                             str(descs[i]) if i < len(descs) else ""))
                 if len(out) >= limit:
                     break
-        return out
+        return READY, out
 
     def _write_soon(self, pid: str, path: str, stamp: tuple[int, int], now: float) -> None:
         key = (pid, stamp[0], stamp[1])

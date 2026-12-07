@@ -580,6 +580,51 @@ class Restreamer:
         with self._lock:
             return v.gone
 
+    def first_data(self, v: Viewer, timeout: float | None = None) -> bool:
+        """Whether *v*'s channel sends its first bytes within *timeout*
+        (FIRST_DATA): False as soon as its provider sent something else (a
+        page, a message), its connection ended or *v* left - *v.why* then
+        says why. Asked before a session's device is told the channel
+        plays, so a refused change of channel leaves it on the old one."""
+        deadline = time.monotonic() + (self.FIRST_DATA if timeout is None else timeout)
+        while True:
+            with self._lock:
+                ch = v.channel
+                ended = v.gone or ch.closed
+            if ended:
+                v.why = v.why or "its channel ended"
+                return False
+            session = ch.session
+            left = deadline - time.monotonic()
+            if session.store.wait_for_data(max(0.0, min(0.25, left))):
+                return True
+            refused = session.refused
+            if refused:
+                v.why = f"the provider sent {refused}, not a stream"
+                return False
+            if not session.streaming:
+                v.why = v.why or "its connection ended"
+                return False
+            if left <= 0:
+                v.why = v.why or "no picture from the provider"
+                return False
+
+    def take_back(self, v: Viewer) -> bool:
+        """*v*, the viewer a refused change of channel was to replace, back
+        on its own channel: where its connection went first to make room it
+        is opened again on the connection the refused one freed. Whether
+        *v* plays on."""
+        with self._lock:
+            if v.gone:
+                return False
+            ch = v.channel
+            if not ch.closed and v in ch.viewers:
+                return True
+            if ch.closed and ch.moved is None:
+                ch.viewers.clear()
+                self._reopen(ch, v)
+            return not v.gone
+
     def _settle_private(self, ch: Channel) -> None:
         """(under the lock) A channel a private viewer joined while it
         streamed on the disk for others, now watched by private viewers
@@ -927,6 +972,6 @@ class Restreamer:
                                         for v in ch.viewers]})
             for h in self._helds(source):
                 out.append({"kind": "direct" if h.direct else "file", "private": h.private,
-                            "stream": "", "name": "",
+                            "stream": "", "name": "", "id": h.id,
                             "viewers": [(h.device, h.device_id, h.private)]})
             return out

@@ -1,0 +1,601 @@
+"""Watching through the home server: the API's sessions (docs/design/
+server-api.md section 9; step 4 of its build order). No Qt.
+
+``POST /api/v1/sessions`` ``{"source", "stream", "private"}`` puts a paired
+device on a channel of the lineup it may see (a kids device its own):
+a *kept* viewer of the restream's channel (core/restream.py), so devices
+on one channel share its one connection - the desktop as well as the TVs.
+``replaces`` names the device's own session it changes channel from: room
+is worked out before anything changes - the new channel opened first where
+there is room, else the old one's connection goes first and the old
+channel is opened again should the new one be refused (the session it
+names is then kept, unchanged).
+
+``GET sessions/<id>/stream.ts`` is plain ``video/mp2t`` over the API's TLS,
+read with the device's ``Authorization`` header or with the session's own
+``?key=`` - 128 bits from ``secrets``, kept only as its SHA-256, compared
+in constant time, good for that session alone. A new read of a session
+ends the one before it (a player that reconnects). A session ends with
+``DELETE``, when its stream has had no reader for ``SESSION_IDLE_S``, when
+its channel ends, and when its device is revoked or its token replaced.
+A device holds at most the server's tuners in sessions.
+
+``{"direct": true}`` (with an optional ``title``, plain text of at most
+``TITLE_MAX``, kept for an ``admin`` device to read and never for a kids
+device) is a hold without a stream: the device plays something of a served
+source without the server (a film, catch-up, an external player) and says
+so, so the count is right and other devices are told the connection is
+taken. Never refused - it plays anyway, its person asked first -, one per
+device (a new one replaces the older), ended unless renewed (``GET
+sessions/<id>``) within ``DIRECT_IDLE_S``; never let go by the server
+(core/restream.py's ``make_room``).
+
+A private session (``"private": true``, the client's private viewing) is
+private to its end: in memory on the server or not at all (``409
+private_unavailable`` - no connection opened), and named nowhere - in the
+conflict answer, the status, the events and the log it is "private": who,
+never what.
+
+The full account (``409 connection_limit``, section 9.2) says who holds the
+connections, by scope (decision 4): a device without ``record`` hears of the
+server's own connections only ``{"device": "the server"}`` - never a
+recording's title, nor the word; a device without ``admin`` hears of each
+connection a device holds ``{"taken": true}``; ``admin`` also hears which
+channel (its source and stream, so it can offer to join), the sessions on
+it (so it can stop one, asked first), and a direct hold's title. A private
+one is ``{"device": "…", "private": true}`` to ``admin`` and ``{"taken":
+true}`` to the rest. A channel nobody watches gives way at once and is no
+holder. An unknown limit is one connection (home_server.limit).
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import re
+import secrets
+import threading
+import time
+import unicodedata
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..core import home_gate
+from ..core import server_devices as sd
+from ..core.log import log, register_secrets
+from ..core.restream import BOX, NO_DATA, VPN, Busy, PrivateUnavailable
+
+#: Seconds a session's stream may go unread before the session ends.
+SESSION_IDLE_S = 30.0
+#: Seconds a direct hold lasts unless its device renews it.
+DIRECT_IDLE_S = 120.0
+#: A direct hold's title, at most.
+TITLE_MAX = 120
+#: How often the sessions are looked at.
+TICK_S = 1.0
+#: A read's stream looks again this often whether its token still opens it.
+ALIVE_S = 5.0
+#: Seconds a write to a reader may wait.
+WRITE_S = 30.0
+#: Sessions on the server at most, whatever the tuners.
+SESSIONS_MAX = 256
+_ID = re.compile(r"s_[0-9a-f]{20}")
+_STREAM = re.compile(r"[0-9A-Za-z._:-]{1,64}")
+_KEY = re.compile(r"[A-Za-z0-9_-]{22}")
+#: What the server's own connections are called to a device.
+THE_SERVER = "the server"
+
+
+def _api_error(status: int, code: str, message: str, **more: Any) -> Exception:
+    from .server_api import ApiError
+    return ApiError(status, code, message, **more)
+
+
+def plain(value: Any, most: int = TITLE_MAX) -> str:
+    """Words from a device as kept: no control, format or separator
+    characters, runs of space one, at most *most*; "" for no text."""
+    if not isinstance(value, str):
+        return ""
+    kept = []
+    for ch in value[:most * 4]:
+        cat = unicodedata.category(ch)
+        if cat in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"):
+            continue
+        kept.append(" " if cat == "Zs" else ch)
+    return " ".join("".join(kept).split())[:most].strip()
+
+
+def key_digest(key: str) -> bytes:
+    return hashlib.sha256(key.encode("ascii", "replace")).digest()
+
+
+@dataclass(eq=False)
+class Session:
+    id: str
+    device_id: str
+    device_name: str
+    source: str
+    stream: str = ""
+    private: bool = False
+    direct: bool = False
+    title: str = ""
+    key: bytes = field(default=b"", repr=False)
+    viewer: Any = None
+    held: Any = None
+    created: float = 0.0
+    seen: float = 0.0
+    reading: int = 0
+    gen: int = 0
+    ended: str = ""
+
+
+@dataclass(frozen=True)
+class Asked:
+    """``POST /api/v1/sessions``' body, read as from outside."""
+    source: str
+    stream: str = ""
+    private: bool = False
+    direct: bool = False
+    title: str = ""
+    replaces: str = ""
+
+
+def read_ask(body: Any) -> Asked:
+    """*body* as a session asked for; an ApiError 422 naming the field
+    that does not read."""
+    if not isinstance(body, dict):
+        raise _api_error(400, "bad_request", "the body is a JSON object")
+    source = body.get("source")
+    if not isinstance(source, str) or not _STREAM.fullmatch(source):
+        raise _api_error(422, "invalid", "source is a served source's id", field="source")
+    private, direct = body.get("private", False), body.get("direct", False)
+    if not isinstance(private, bool):
+        raise _api_error(422, "invalid", "private is true or false", field="private")
+    if not isinstance(direct, bool):
+        raise _api_error(422, "invalid", "direct is true or false", field="direct")
+    replaces = body.get("replaces")
+    if replaces is not None and (not isinstance(replaces, str) or not _ID.fullmatch(replaces)):
+        raise _api_error(422, "invalid", "replaces is one of this device's sessions",
+                         field="replaces")
+    title = body.get("title")
+    if title is not None and not isinstance(title, str):
+        raise _api_error(422, "invalid", "title is text", field="title")
+    if direct:
+        if replaces is not None:
+            raise _api_error(422, "invalid", "a direct hold replaces the device's own by itself",
+                             field="replaces")
+        return Asked(source, private=private, direct=True, title=plain(title))
+    stream = body.get("stream")
+    if isinstance(stream, int) and not isinstance(stream, bool) and 0 <= stream < 10 ** 12:
+        stream = str(stream)
+    if not isinstance(stream, str) or not _STREAM.fullmatch(stream):
+        raise _api_error(422, "invalid", "stream is a channel's id", field="stream")
+    if title is not None:
+        raise _api_error(422, "invalid", "a title goes with a direct hold alone", field="title")
+    return Asked(source, stream, private, False, "", replaces or "")
+
+
+class Sessions:
+    """The sessions of an ApiServer *api* (its ``home`` the HomeServer)."""
+
+    def __init__(self, api: Any, clock: Any = time.monotonic) -> None:
+        self.api = api
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._by_id: dict[str, Session] = {}
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    # -- on and off --------------------------------------------------------------------------
+    def _started(self) -> None:
+        if self._thread is None or not self._thread.is_alive():
+            self._stop.clear()
+            self._thread = threading.Thread(target=self._tick, name="server-sessions",
+                                            daemon=True)
+            self._thread.start()
+
+    def close(self) -> None:
+        self._stop.set()
+        for s in self.all():
+            self.end(s, "the server stopped")
+
+    def _tick(self) -> None:
+        while not self._stop.wait(TICK_S):
+            try:
+                self.look()
+            except Exception as e:  # noqa: BLE001 - never the thread
+                log.debug("server sessions: %s", e)
+
+    # -- what there is -----------------------------------------------------------------------
+    def all(self) -> list[Session]:
+        with self._lock:
+            return list(self._by_id.values())
+
+    def of_device(self, did: str) -> list[Session]:
+        return [s for s in self.all() if s.device_id == did]
+
+    def _restream(self) -> Any:
+        return self.api.home.restream
+
+    def look(self) -> None:
+        """Each session looked at: a stream unread for SESSION_IDLE_S, a
+        direct hold not renewed within DIRECT_IDLE_S, a channel that ended
+        - the session ends. Whether a viewer is gone is read under the
+        restream's lock (a channel change moves it)."""
+        now = self._clock()
+        r = self._restream()
+        for s in self.all():
+            if s.ended:
+                continue
+            if s.direct:
+                if now - s.seen > DIRECT_IDLE_S:
+                    self.end(s, "not renewed")
+            elif s.viewer is not None and r.viewer_gone(s.viewer):
+                self.end(s, s.viewer.why or "its channel ended")
+            elif s.reading <= 0 and now - s.seen > SESSION_IDLE_S:
+                self.end(s, "nobody read its stream")
+
+    def end(self, s: Session, why: str, at_once: bool = False) -> None:
+        with self._lock:
+            if s.ended:
+                return
+            s.ended = why
+            self._by_id.pop(s.id, None)
+        r = self._restream()
+        if s.held is not None:
+            r.let_go_of(s.held)
+        if s.viewer is not None:
+            if not s.viewer.why:
+                s.viewer.why = why
+            r.leave(s.viewer, at_once=at_once)
+        log.info("server: a session of %s ended (%s)", s.device_name, why)
+
+    def end_device(self, did: str, why: str) -> None:
+        """Every session of device *did* ends: revoked, its token replaced."""
+        for s in self.of_device(did):
+            self.end(s, why)
+
+    def find(self, dev: sd.Device, sid: str) -> Session:
+        """Session *sid* as *dev* may reach it: its own, or any for
+        ``admin``; 404 for none - another device's is none to it."""
+        with self._lock:
+            s = self._by_id.get(sid) if _ID.fullmatch(sid or "") else None
+        if s is None or (s.device_id != dev.id and not dev.may("admin")):
+            raise _api_error(404, "not_found", "no such session")
+        return s
+
+    # -- a session ---------------------------------------------------------------------------
+    def open(self, dev: sd.Device, body: Any, who: str, host: str) -> tuple[int, dict[str, Any]]:
+        asked = read_ask(body)
+        home = self.api.home
+        if home.source(asked.source) is None or not any(
+                str(p.get("id")) == asked.source for p in home.served()):
+            raise _api_error(404, "not_found", "no such source")
+        if asked.direct:
+            return self._direct(dev, asked, who)
+        from .server_api import device_lineup
+        ch = next((c for c in device_lineup(home, self.api.store, dev)
+                   if c.source == asked.source and c.stream == asked.stream), None)
+        if ch is None:
+            raise _api_error(404, "not_found", "no such channel")
+        old: Session | None = None
+        if asked.replaces:
+            old = self.find(dev, asked.replaces)
+            if old.device_id != dev.id or old.direct:
+                raise _api_error(404, "not_found", "no such session", field="replaces")
+        mine = [s for s in self.of_device(dev.id) if not s.direct and s is not old]
+        if len(mine) >= max(1, int(home.total())) or len(self.all()) >= SESSIONS_MAX:
+            raise _api_error(409, "too_many_sessions",
+                             "this device holds as many sessions as the server has tuners")
+        if old is not None and old.stream == asked.stream and old.source == asked.source \
+                and old.private == asked.private:
+            return 200, self._view(old, dev, key=None)
+        url = home.stream_url(ch)
+        if not url:
+            raise _api_error(502, "no_address", "the source gave no address for this channel")
+        r = self._restream()
+        try:
+            v = r.watch(ch.source, ch.stream, url, who, ch.name, private=asked.private,
+                        kept=True, device=dev.name, device_id=dev.id,
+                        replacing=old.viewer if old is not None else None)
+        except PrivateUnavailable as e:
+            raise _api_error(409, "private_unavailable",
+                             "the server has no memory out of a disk's reach for a private "
+                             "stream") from e
+        except Busy as b:
+            raise self._refusal(dev, ch.source, b) from b
+        if not r.first_data(v):
+            # Refused (a page, a message) or silent: the device is told so
+            # and the session it would leave plays on - opened again where
+            # its connection had to go first.
+            why = v.why or "no picture from the provider"
+            r.leave(v, at_once=True)
+            if old is not None and old.viewer is not None and not r.take_back(old.viewer):
+                self.end(old, "its channel could not be opened again", at_once=True)
+            raise _api_error(503, "no_data", why, headers={"Retry-After": "10"})
+        key = secrets.token_urlsafe(16)
+        register_secrets(key)
+        now = self._clock()
+        s = Session("s_" + secrets.token_hex(10), dev.id, dev.name, ch.source, ch.stream,
+                    asked.private, key=key_digest(key), viewer=v, created=now, seen=now)
+        with self._lock:
+            self._by_id[s.id] = s
+        if old is not None:
+            self.end(old, "its device changed channel", at_once=True)
+        self._started()
+        log.info("server: %s watches %s through a session", dev.name,
+                 "<private>" if asked.private or v.channel.private else "a channel")
+        out = self._view(s, dev, key=key)
+        out["stream_url"] = f"https://{host}/api/v1/sessions/{s.id}/stream.ts" if host else \
+            f"/api/v1/sessions/{s.id}/stream.ts"
+        if old is not None:
+            out["replaced"] = old.id
+        return 201, out
+
+    def _direct(self, dev: sd.Device, asked: Asked, who: str) -> tuple[int, dict[str, Any]]:
+        r = self._restream()
+        before = [s for s in self.of_device(dev.id) if s.direct]
+        try:
+            h = r.hold_direct(asked.source, who, dev.name, dev.id, asked.private)
+        except Busy as b:
+            raise _api_error(503, "unavailable", b.detail) from b
+        now = self._clock()
+        s = Session("s_" + secrets.token_hex(10), dev.id, dev.name, asked.source,
+                    private=asked.private, direct=True,
+                    title="" if (dev.kids or asked.private) else asked.title,
+                    held=h, created=now, seen=now)
+        with self._lock:
+            self._by_id[s.id] = s
+        for old in before:
+            self.end(old, "replaced by its device")
+        self._started()
+        out = self._view(s, dev, key=None)
+        if before:
+            out["replaced"] = before[-1].id
+        return 201, out
+
+    def renew(self, dev: sd.Device, sid: str) -> dict[str, Any]:
+        s = self.find(dev, sid)
+        if s.direct and s.device_id == dev.id:
+            s.seen = self._clock()
+        return self._view(s, dev, key=None)
+
+    def delete(self, dev: sd.Device, sid: str) -> None:
+        s = self.find(dev, sid)
+        if s.device_id != dev.id:
+            log.info("server: %s stopped a session of %s", dev.name, s.device_name)
+        self.end(s, "stopped" if s.device_id != dev.id else "ended by its device")
+
+    def listing(self, dev: sd.Device) -> list[dict[str, Any]]:
+        admin = dev.may("admin")
+        return [self._view(s, dev, key=None) for s in self.all()
+                if s.device_id == dev.id or admin]
+
+    def _view(self, s: Session, dev: sd.Device, key: str | None) -> dict[str, Any]:
+        own = s.device_id == dev.id
+        out: dict[str, Any] = {"session": s.id, "direct": s.direct, "private": s.private,
+                               "expires_idle": int(DIRECT_IDLE_S if s.direct else SESSION_IDLE_S)}
+        if not own:
+            out["device"] = s.device_name
+        if s.private and not own:
+            return out
+        out["source"] = s.source
+        if s.direct:
+            if s.title and dev.may("admin"):
+                out["title"] = s.title
+            return out
+        v = s.viewer
+        viewers = len(v.channel.viewers) if v is not None else 0
+        out.update(stream=s.stream, viewers=viewers, shared=viewers > 1,
+                   reading=s.reading > 0)
+        if key is not None:
+            out["stream_key"] = key
+        return out
+
+    # -- the full account --------------------------------------------------------------------
+    def _refusal(self, dev: sd.Device, source: str, b: Busy) -> Exception:
+        if b.reason == NO_DATA:
+            return _api_error(503, "no_data", b.detail)
+        if b.reason == VPN:
+            return _api_error(503, "unavailable", "no VPN up (the server's VPN guard)")
+        if b.reason == BOX:
+            return _api_error(409, "busy_tuner",
+                              "it would cut off a recording or what the box's TV shows")
+        return _api_error(409, "connection_limit", "Every connection of this account is in use.",
+                          holders=self.holders(dev, source))
+
+    def holders(self, dev: sd.Device, source: str) -> list[dict[str, Any]]:
+        """Who holds the connections to *source*, as *dev* may know it."""
+        r = self._restream()
+        admin, record = dev.may("admin"), dev.may("record")
+        live = [s for s in self.all() if not s.ended]
+        by_held = {s.held.id: s for s in live if s.held is not None}
+        out: list[dict[str, Any]] = []
+        for _ in range(max(0, int(self.api.home._others(source)))):
+            out.append({"device": THE_SERVER})
+        if record:
+            self._recordings_named(source, out)
+        for h in r.holders(source):
+            if not admin:
+                out.append({"taken": True})
+                continue
+            names = sorted({n for n, _d, _p in h["viewers"] if n}) or ["a device"]
+            who = ", ".join(names)[:200]
+            if h["private"]:
+                out.append({"device": who, "private": True})
+                continue
+            if h["kind"] == "channel":
+                sessions = [s.id for s in live if s.viewer is not None
+                            and s.source == source and s.stream == h["stream"]]
+                out.append({"device": who, "channel": h["name"], "source": source,
+                            "stream": h["stream"], "sessions": sorted(sessions)})
+            elif h["kind"] == "direct":
+                entry: dict[str, Any] = {"device": who, "direct": True}
+                held = by_held.get(h.get("id"))
+                if held is not None:
+                    entry["session"] = held.id
+                    if held.title:
+                        entry["title"] = held.title
+                out.append(entry)
+            else:
+                out.append({"device": who})
+        return out
+
+    def _recordings_named(self, source: str, out: list[dict[str, Any]]) -> None:
+        """(a device with ``record``) The server's own entries named by the
+        recordings it makes of *source* now, where they can be told."""
+        rec = getattr(self.api.home.host, "recordings", None)
+        pl = self.api.home.source(source) or {}
+        if not callable(rec):
+            return
+        try:
+            got = rec()
+        except Exception:  # noqa: BLE001 - never in the way of the answer
+            return
+        name = sd.clean_name(pl.get("name"), str(pl.get("kind") or "xtream"))
+        rows = [r for r in (got.get("now") or []) if isinstance(r, dict)
+                and r.get("state") == "recording" and r.get("source_name") == name] \
+            if isinstance(got, dict) else []
+        servers = [e for e in out if e == {"device": THE_SERVER}]
+        for entry, row in zip(servers, rows, strict=False):
+            if row.get("private"):
+                entry.update(recording="", private=True)
+            else:
+                entry["recording"] = plain(row.get("title"), 200)
+
+    # -- the stream --------------------------------------------------------------------------
+    def by_key(self, sid: str, key: str) -> Session | None:
+        """The session *sid* opened by its own *key*, or None."""
+        if not _ID.fullmatch(sid or "") or not _KEY.fullmatch(key or ""):
+            return None
+        with self._lock:
+            s = self._by_id.get(sid)
+        if s is None or s.direct or not hmac.compare_digest(s.key, key_digest(key)):
+            return None
+        return s
+
+    def serve(self, h: Any, s: Session, method: str, alive: Any) -> None:
+        """Session *s*'s stream to handler *h* - plain MPEG-TS - until the
+        session ends, a newer read takes its place, *alive* says no (its
+        token no longer opens it), or the reader goes."""
+        from .server_api import SAFE_HEADERS
+        if s.direct or s.viewer is None or s.ended:
+            raise _api_error(404, "not_found", "no such session")
+        h._body_done = True
+        headers = {"Content-Type": "video/mp2t", "Cache-Control": "no-store",
+                   "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+                   "X-dopeIPTV-Server": self.api.home.mark}
+        if method == "HEAD":
+            h._idle_limit(WRITE_S)
+            h.send_response(200)
+            for k, v in headers.items():
+                h.send_header(k, v)
+            h.send_header("Content-Length", "0")
+            h.end_headers()
+            return
+        with self._lock:
+            s.gen += 1
+            gen = s.gen
+            s.reading += 1
+        r = self._restream()
+        looked = [time.monotonic()]
+
+        def stop() -> bool:
+            if s.ended or s.gen != gen or not self.api.running:
+                return True
+            if time.monotonic() - looked[0] >= ALIVE_S:
+                looked[0] = time.monotonic()
+                return not alive()
+            return False
+        chunks = r.stream(s.viewer, stop=stop)
+        try:
+            h._idle_limit(WRITE_S)
+            h.close_connection = True
+            h.send_response(200)
+            for k, v in {**{k: v for k, v in SAFE_HEADERS.items()
+                            if k != "Content-Security-Policy"}, **headers}.items():
+                h.send_header(k, v)
+            h.send_header("Connection", "close")
+            h.end_headers()
+            for chunk in chunks:
+                if chunk:
+                    h.wfile.write(chunk)
+        except (OSError, TimeoutError):
+            pass                        # the reader went away
+        finally:
+            chunks.close()
+            with self._lock:
+                s.reading -= 1
+                s.seen = self._clock()
+
+
+def sessions_of(api: Any) -> Sessions:
+    have = getattr(api, "sessions", None)
+    if isinstance(have, Sessions):
+        return have
+    made = Sessions(api)
+    api.sessions = made
+    return made
+
+
+def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -> bool:
+    """The routes of sessions for handler *h*: whether *route* was one of
+    them (answered, or an ApiError raised)."""
+    first, _, rest = route.partition("/")
+    if first != "sessions":
+        return False
+    api = h.api
+    sessions = sessions_of(api)
+    h._need(dev, "watch")
+    if not rest:
+        h._only(method, "GET", "POST")
+        if method == "GET":
+            h._send(200, {"items": sessions.listing(dev)})
+            return True
+        if dev.local:
+            raise _api_error(403, "scope", "dopeiptvctl watches nothing")
+        body = h._read_body()
+        status, out = sessions.open(dev, body, str(h.client_address[0]),
+                                    str(h.headers.get("Host") or ""))
+        h._send(status, out)
+        return True
+    sid, _, what = rest.partition("/")
+    if what == "stream.ts":
+        h._only(method, "GET", "HEAD")
+        s = sessions.find(dev, sid)
+        if s.device_id != dev.id:
+            raise _api_error(404, "not_found", "no such session")
+        token = h._token_now
+        who = str(h.client_address[0])
+        sessions.serve(h, s, method, lambda: api.holds(dev, token, who))
+        return True
+    if what:
+        raise _api_error(404, "not_found", "no such thing")
+    h._only(method, "GET", "DELETE")
+    if method == "GET":
+        h._send(200, sessions.renew(dev, sid))
+        return True
+    sessions.delete(dev, sid)
+    h._send(204, None)
+    return True
+
+
+def by_key(h: Any, route: str, method: str, q: dict[str, str]) -> bool:
+    """``GET sessions/<id>/stream.ts?key=``: a session's stream opened by its
+    own key alone (a player that cannot send a header). Whether it was
+    answered; a wrong key is a 401 counted as a wrong token."""
+    if not route.startswith("sessions/") or not route.endswith("/stream.ts") \
+            or "key" not in q:
+        return False
+    h._only(method, "GET", "HEAD")
+    api = h.api
+    sid = route[len("sessions/"):-len("/stream.ts")]
+    s = sessions_of(api).by_key(sid, q.get("key") or "")
+    if s is None:
+        who = str(h.client_address[0])
+        home_gate.wrong_token(api.limiter, who, h.headers, here=home_gate.this_computer(who),
+                              said="server API: an address on the network kept guessing a "
+                                   "session's key")
+        time.sleep(0.25)
+        raise _api_error(401, "unauthorized", "this key opens nothing")
+    sessions_of(api).serve(h, s, method, lambda: not s.ended)
+    return True

@@ -591,3 +591,21 @@ def test_an_xrandr_mode_of_no_size_is_no_mode():
     from dopeiptv.core import refresh_rate
     outs = refresh_rate.parse_xrandr("HDMI-1 connected\n   1920x00    29.97\n   1920x1080   60.00*\n")
     assert [(m.width, m.height) for m in outs["HDMI-1"].modes] == [(1920, 1080)]
+
+
+def test_the_guide_s_limit_of_too_many_digits_is_a_422():
+    """Found by server-guide-query: ``limit`` of 4301 digits (and "²",
+    which isdigit() takes) raised ValueError out of the API's guide - a
+    500 - where a 422 naming the field is its answer."""
+    from types import SimpleNamespace
+
+    from dopeiptv.services import server_api as sa
+    from dopeiptv.services import server_lineup as sl
+    api = SimpleNamespace(home=SimpleNamespace(source=lambda pid: {"id": pid}), store=None)
+    for bad in ("1" * 4301, "²", "0", "101"):
+        try:
+            sl.guide(api, SimpleNamespace(kids=False), {"source": "p1", "limit": bad}, now=0.0)
+        except sa.ApiError as e:
+            assert e.status == 422 and e.more["field"] == "limit", bad
+        else:
+            raise AssertionError(bad)

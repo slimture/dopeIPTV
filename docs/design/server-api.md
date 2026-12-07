@@ -694,9 +694,9 @@ Each with the least scope it needs.
 
 The lineup is the one the tuner serves (2.2): the same rules for hidden,
 locked and adult categories, the person's own channel numbers first. A
-**logo** is fetched by the server, through its guarded request path and
-picture checks (`core/workers.fetch_file`, `checked_picture`), and served
-from its cache: a client never contacts a logo's host, and a logo with a
+**logo** is fetched by the server, through its guarded request path over
+the source's own route (`services/server_lineup.fetch`), and served from
+its cache as PNG: a client never contacts a logo's host, and a logo with a
 login in its address is never fetched for a client. (`logo` is `null`
 when there is none.)
 
@@ -704,9 +704,11 @@ when there is none.)
 
 | Request | Scope | Answer |
 |---|---|---|
-| `POST /api/v1/sessions` `{"source", "stream", "private": false}` | `watch` | `201` a session, or `409 connection_limit`, `503 no_data` |
+| `POST /api/v1/sessions` `{"source", "stream", "private": false, "replaces"?}` | `watch` | `201` a session, or `409 connection_limit`, `409 private_unavailable`, `409 too_many_sessions`, `503 no_data` |
+| `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one |
 | `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | the sessions |
-| `GET /api/v1/sessions/<id>/stream.ts` | the session's device | `video/mp2t` |
+| `GET /api/v1/sessions/<id>` | the session's device / `admin` | the session; renews a direct hold |
+| `GET /api/v1/sessions/<id>/stream.ts` | the session's device, or `?key=` | `video/mp2t` |
 | `DELETE /api/v1/sessions/<id>` | the session's device / `admin` | `204` |
 
 **Recordings** (section 10)
@@ -1290,6 +1292,33 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    them - `409 conflict`.
 4. **Watching through the server.** Sessions, the desktop's live channels
    through it, its connections counted together, the conflict answer.
+   *Built:* the server's side in `services/server_sessions.py` (sessions,
+   their streams and keys, direct holds, the conflict answer by scope),
+   `services/server_lineup.py` (`logos/<id>`, `guide`) and core/restream.py
+   (a session's viewer kept between its reads, a private channel private
+   to its end and in memory, a change of channel that never stops the old
+   one, direct holds counted and never let go). Where it went its own way,
+   for the maintainer to confirm: `POST sessions` waits for the channel's
+   first bytes, so a refused channel is said there (`503 no_data`) and a
+   `replaces` session plays on - opened again where its connection had to
+   go first; a direct hold lasts `DIRECT_IDLE_S` 120 s unless renewed with
+   `GET sessions/<id>`; one direct hold per device - a new one replaces
+   the older and is never refused; direct holds only for a served source;
+   a kids device may hold one, its title never kept; the title plain text
+   of at most 120 characters, told to `admin` alone; a private session
+   with no memory out of a disk's reach is `409 private_unavailable`,
+   never on the disk; the holders in three tiers - the server's own
+   `{"device": "the server"}` with no recording's title or word to a
+   device without `record`, `{"taken": true}` per connection without
+   `admin`, and to `admin` the channel's source and stream to join and the
+   sessions to stop; `info` names no events, recordings or rules, and
+   `status` no recordings or disk, to a device without `record` (a
+   change from step 3 for `watch` devices); `status` gives each source's
+   `idle` (channels nobody watches, which give way); a logo is decoded
+   only as a raster picture told by its first bytes and served as PNG, an
+   SVG a 404; a logo of a home source may be on this computer (a
+   Tvheadend beside the server); `GET guide` answers `pending` per channel
+   and in all until the guide's texts are on disk.
 5. **Running the server from the app.** Its settings and devices with
    `admin`; handing it the household's sync code (13.1).
    *Built (part):* the server started with the computer, from the computer
