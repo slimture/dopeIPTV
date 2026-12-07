@@ -150,7 +150,8 @@ class _RadioMixin:
         # Nothing asked of the directory for these (the Radio place's word).
         self._radio_loading = self._radio_error = False
         if cat == FAVS:
-            self.all_items = self._radio_fav_rows()
+            # None of a folder locked in any store while the lock is shut.
+            self.all_items = self._radio_fav_rows(exclude_groups=self._fav_shut())
             self._apply_filter()
             if not self.all_items:
                 self._set_status(tr("radio_favs_empty"))
@@ -428,7 +429,7 @@ class _RadioMixin:
         else:
             self.radio_favs.add(FAV_DEFAULT_GROUP, fav_snapshot(it))
         if self.mode == "radio" and self._current_cat == FAVS:
-            self.all_items = self._radio_fav_rows()
+            self.all_items = self._radio_fav_rows(exclude_groups=self._fav_shut())
             self._apply_filter()
         elif self.mode == "fav":
             self._load_categories()

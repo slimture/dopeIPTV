@@ -592,7 +592,55 @@ for section, field, want in (("movie", "stream_id", {"301", "302"}),
                              ("web", "url", set())):
     w._load_items((section, None))
     assert ids(w.all_items, field) == want, (section, w.all_items)
+
+# Every other list of favourites leaves the same folders out: the Radio
+# place's My stations row and its list, the phone remote's My stations, the
+# guide's favourite channels and Home's sections.
+from dopeiptv.ui.mw_mitt import _build
+from dopeiptv.ui.mw_radio import FAVS
+
+
+def other_lists():
+    out = {}
+    cat_was = w._current_cat
+    w._current_cat, w._radio_group = "__a_list_of_stations__", None
+    out["my_stations_row"] = {c.key for c in w._rap_fav_cards()}
+    w.mode = "radio"
+    w._load_radio_items(FAVS)
+    out["my_stations"] = ids(w.all_items, "stationuuid")
+    w._current_cat = FAVS
+    w._radio_toggle_fav({"stationuuid": "st-3", "name": "Ny radio",
+                         "url": "https://radio.example/3"})
+    out["my_stations_after_add"] = ids(w.all_items, "stationuuid")
+    w.radio_favs.remove("st-3")
+    w._current_cat = cat_was
+    w.mode = "fav"
+    out["phone"] = ids(w._pb_snapshot("radio")["favs"], "stationuuid")
+    out["guide"] = ids(w._guide_scope(True)[2], "stream_id")
+    out["guide_fav"] = ids(w._favorite_channels_for_guide(), "stream_id")
+    data = _build(w._mitt_snapshot())
+    out["home_live"] = {e.ident for e in data.live}
+    out["home_favs"] = {e.ident for e in data.favs}
+    return out
+
+
+shut = other_lists()
+assert shut["my_stations_row"] == {"radio:st-2"}, shut
+assert shut["my_stations"] == {"st-2"}, shut
+assert shut["my_stations_after_add"] == {"st-2", "st-3"}, shut
+assert shut["phone"] == {"st-2"}, shut
+assert shut["guide"] == {"9002"}, shut
+assert shut["guide_fav"] == {"9002"}, shut
+assert shut["home_live"] == {"9002", "radio:st-2"}, shut
+assert shut["home_favs"] == {"301", "302"}, shut
 w.parental.session_unlocked = True
+both = other_lists()
+assert both["my_stations_row"] == {"radio:st-1", "radio:st-2"}, both
+assert both["my_stations"] == both["phone"] == {"st-1", "st-2"}, both
+assert both["guide"] == both["guide_fav"] == {"9001", "9002", "9003"}, both
+assert both["home_live"] == {"9001", "9002", "9003", "radio:st-1", "radio:st-2"}, both
+assert both["home_favs"] >= {"300", "301", "302", "303", "77", "78",
+                             "https://www.youtube.com/watch?v=abc"}, both
 w._load_favorites_all()
 assert ids(grouped["fav_movies"], "stream_id") == {"300", "301", "302", "303"}
 assert ids(grouped["fav_series"], "series_id") == {"77", "78"}
@@ -621,6 +669,28 @@ for name, vp in ports.items():
 w._fav_after_change()
 assert drawn["list"], "the channel list drawn again"
 assert drawn["series"], "the Series place's cards drawn again"
+
+# Home's sections leave a locked folder's titles out of every source's -
+# another source's films in a folder of a name locked here too.
+from dopeiptv.core.stores import FavoriteStore, PlaylistStore
+if w.playlist_store is None:                  # the demo alone: a list of sources
+    w.playlist_store = PlaylistStore(settings)
+w.playlist_store.add({"id": "pa", "name": "Pirat", "kind": "xtream",
+                      "server": "http://pa.invalid", "username": "u", "password": "p",
+                      "epg_url": "", "refresh": "never"})
+w.playlist_store.set_active("pa")
+w.playlist_store.add({"id": "pb", "name": "Nordic", "kind": "xtream",
+                      "server": "http://pb.invalid", "username": "u", "password": "p",
+                      "epg_url": "", "refresh": "never"})
+pb_films = FavoriteStore(w._own(w.settings), "movie_favorites_pb", id_key="stream_id")
+pb_films.add("Hemligt", {"stream_id": 5001, "name": "Annan film"})
+pb_films.add("Öppen", {"stream_id": 5002, "name": "Öppen film"})
+w.parental.session_unlocked = False
+home = {(e.source, e.ident) for e in _build(w._mitt_snapshot()).favs}
+assert ("pb", "5002") in home and ("pb", "5001") not in home, home
+w.parental.session_unlocked = True
+home = {(e.source, e.ident) for e in _build(w._mitt_snapshot()).favs}
+assert {("pb", "5001"), ("pb", "5002")} <= home, home
 print("FAV_CARD_MARKS_OK", flush=True)
 os._exit(0)
 """

@@ -404,7 +404,7 @@ def _build(snap: _Snap) -> _Data:
                 parsed.get((pid, section))
             if groups is None and not src.active:
                 groups = FavoriteStore(raw, f"{section}_favorites_{pid}", id_key).groups
-            for row in mitt.fav_rows(groups or {}, id_key):
+            for row in mitt.fav_rows(groups or {}, id_key, locked):
                 if not lock_ok(pid, mitt.SECTION_MODE[section], row):
                     continue
                 favs.append(mitt.Entry(kind, str(row.get(id_key)),
@@ -873,7 +873,9 @@ class _MittMixin:
         own = self._own(self.settings)
         resume_s = self._own(getattr(self, "_resume_settings", None) or self.settings)
         follow_s = self._own(getattr(self, "_follow_settings", None) or self.settings)
-        locked = set() if unlocked else set(self.favs.locked_groups())
+        # A folder locked in any store is locked everywhere, as the folders
+        # tab reads it (``_fav_locks``): none of its titles in any section.
+        locked = set() if unlocked else set(self._fav_locks())
         try:
             cont = list(self._continue_rows())
         except Exception:
@@ -909,11 +911,10 @@ class _MittMixin:
                 sources.append(_Source(pid, names.get(pid, ""), False,
                                        resume_raw=str(resume_s.value(
                                            f"resume_positions_{pid}", "") or ""),
+                                       locked=set(locked),
                                        raw=raw, shut=self._mitt_shut(pid, unlocked)))
-        radio_locked = set() if unlocked else set(self.radio_favs.locked_groups())
-        web_locked = set() if unlocked else set(self.web_favs.locked_groups())
-        radio = mitt.fav_rows(self.radio_favs.groups, "stationuuid", radio_locked)
-        web = mitt.fav_rows(self.web_favs.groups, "url", web_locked)
+        radio = mitt.fav_rows(self.radio_favs.groups, "stationuuid", locked)
+        web = mitt.fav_rows(self.web_favs.groups, "url", locked)
         wl = self.watchlist
         try:
             log_titles = list(self._stats_store().titles.items())
