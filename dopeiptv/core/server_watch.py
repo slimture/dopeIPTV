@@ -308,13 +308,17 @@ def own_sessions(paired: sl.Paired) -> list[tuple[str, str]]:
     return out
 
 
-def end(paired: sl.Paired, sid: str) -> bool:
+def end(paired: sl.Paired, sid: str, at_once: bool = False) -> bool:
     """A session ended, best effort: whether the server said so (a gone
-    one counts)."""
+    one counts). *at_once*: its channel's connection let go there now, not
+    after the server's grace, when no other device watches it - this
+    computer hands the stream to a connection of its own (a server from
+    before ignores it and keeps its grace)."""
     if not _SESSION.fullmatch(sid or ""):
         return False
     try:
-        sl.request(paired, "DELETE", f"/api/v1/sessions/{sid}", expected=(204, 404),
+        path = f"/api/v1/sessions/{sid}" + ("?at_once=1" if at_once else "")
+        sl.request(paired, "DELETE", path, expected=(204, 404),
                    timeout=QUICK_TIMEOUT, connect_timeout=sl.CONNECT_TIMEOUT)
         return True
     except sl.LinkError:

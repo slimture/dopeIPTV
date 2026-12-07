@@ -959,7 +959,8 @@ class Restreamer:
 
     def leave(self, v: Viewer, at_once: bool = False) -> None:
         """*v* is done. *at_once*: its channel, nobody else watching it, let
-        go now rather than after the grace (its device changed channel)."""
+        go now rather than after the grace (its device changed channel, or
+        hands the stream to a connection of its own)."""
         with self._lock:
             v.gone = True
             ch = v.channel
@@ -970,7 +971,7 @@ class Restreamer:
                          f" ({v.why})" if v.why else "")
                 self._tell("viewer.left", ch)
             if not ch.viewers and not ch.closed and at_once and not self._app_uses(ch):
-                self._drop(ch, "its device changed channel")
+                self._drop(ch, "its device let go of it")
                 return
             if not ch.viewers and ch.idle_since is None:
                 ch.idle_since = self._clock()

@@ -231,6 +231,32 @@ def test_the_full_account_is_said_by_scope(watching):
     assert err["error"]["holders"] == [{"device": "the server", "recording": "News at Nine"}]
 
 
+def test_a_session_ended_at_once_lets_its_unshared_channel_go_now(watching):
+    """D2: ``DELETE ...?at_once=1`` - the device hands its stream to a
+    connection of its own - lets the channel's connection go at once, never
+    while another device watches it, and never for a session of another
+    device's; a plain end keeps the grace."""
+    home, api, _host, prov = watching
+    home.restream.grace = 30.0
+    mac, _ = _pair(api, "admin", name="MacBook", kind="desktop")
+    tv, _ = _pair(api, "watch", name="TV")
+    s = _open(api, mac, {"source": "p1", "stream": "1"})[2]
+    assert Client(api, mac).call("DELETE", f"/api/v1/sessions/{s['session']}")[0] == 204
+    assert home.restream.in_use() == 1, "a plain end keeps the grace"
+    s = _open(api, mac, {"source": "p1", "stream": "1"})[2]
+    path = f"/api/v1/sessions/{s['session']}?at_once=1"
+    assert Client(api, mac).call("DELETE", path)[0] == 204
+    assert home.restream.in_use() == 0, "handed to its own connection: gone at once"
+    a = _open(api, mac, {"source": "p1", "stream": "1"})[2]
+    b = _open(api, tv, {"source": "p1", "stream": "1"})[2]
+    assert b["shared"] is True
+    assert Client(api, mac).call("DELETE", f"/api/v1/sessions/{a['session']}?at_once=1")[0] == 204
+    assert home.restream.in_use() == 1, "another device watches it still"
+    # Another device's session stopped by an admin keeps its grace.
+    assert Client(api, mac).call("DELETE", f"/api/v1/sessions/{b['session']}?at_once=1")[0] == 204
+    assert home.restream.in_use() == 1, "at_once is a device's own word alone"
+
+
 def test_a_private_session_is_named_to_nobody(watching_private):
     home, api, _host, prov, memory = watching_private
     mac, _ = _pair(api, "watch", name="MacBook", kind="desktop")

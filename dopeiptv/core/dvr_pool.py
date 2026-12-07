@@ -214,9 +214,6 @@ class DvrPool:
             self._note_refused(s)
             if s.closed:
                 return
-            if s in self._apart:
-                self._settle_apart()
-                return
             if s.recording or s.held:
                 log.info("DVR pool: %s keeps the channel left streaming",
                          "a recording" if s.recording else "a cast")

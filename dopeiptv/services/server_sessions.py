@@ -487,11 +487,16 @@ class Sessions:
             s.seen = self._clock()
         return self._view(s, dev, key=None)
 
-    def delete(self, dev: sd.Device, sid: str) -> None:
+    def delete(self, dev: sd.Device, sid: str, at_once: bool = False) -> None:
+        """*sid* ended. *at_once* (``?at_once=1``, a device's own session):
+        its channel's connection let go now rather than after the grace when
+        nobody else watches it - the device hands its stream to a connection
+        of its own (a cast, another player)."""
         s = self.find(dev, sid)
         if s.device_id != dev.id:
             log.info("server: %s stopped a session of %s", dev.name, s.device_name)
-        self.end(s, "stopped" if s.device_id != dev.id else "ended by its device")
+        self.end(s, "stopped" if s.device_id != dev.id else "ended by its device",
+                 at_once=at_once and s.device_id == dev.id)
 
     def listing(self, dev: sd.Device) -> list[dict[str, Any]]:
         admin = dev.may("admin")
@@ -723,7 +728,7 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
     if method == "GET":
         h._send(200, sessions.renew(dev, sid))
         return True
-    sessions.delete(dev, sid)
+    sessions.delete(dev, sid, at_once=q.get("at_once") == "1")
     h._send(204, None)
     return True
 
