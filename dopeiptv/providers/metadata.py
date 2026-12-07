@@ -22,7 +22,7 @@ from ..core._lazy_requests import requests
 from PyQt6.QtCore import QObject, QSettings, QThreadPool, QTimer
 
 
-from ..core import offline, privacy
+from ..core import nfo, offline, privacy
 from ..core.log import log
 from ..core.workers import run_async
 
@@ -199,6 +199,61 @@ class TmdbClient:
         if not isinstance(path, str) or not path.startswith("/") or "?" in path:
             return ""
         return f"{self.IMG_BASE}{path}"
+
+    def poster_by_id(self, tmdb_id: object, kind: str) -> str:
+        """The poster of TMDB's title *tmdb_id* - a film for *kind* "vod",
+        else a show - from its own record: one request with the key and the
+        id alone, nothing of the file, its name or the person (a Local files
+        card whose NFO names the id, core/nfo.py). "" for none, a 404 too."""
+        tid = nfo.tmdb_id(tmdb_id)
+        if tid is None:
+            return ""
+        endpoint = "movie" if kind == "vod" else "tv"
+        r = requests.get(f"{self.BASE}/{endpoint}/{tid}",
+                         params={"api_key": self.api_key}, timeout=10)
+        if r.status_code == 404:
+            return ""
+        r.raise_for_status()
+        data = r.json()
+        return self._poster_url(data.get("poster_path") if isinstance(data, dict) else None)
+
+    def poster_by_imdb(self, imdb_id: object, kind: str) -> str:
+        """The poster of the title IMDb's *imdb_id* names, through TMDB's
+        /find by that id: the key, the id and which kind of id alone. The
+        kind asked (*kind* "vod" a film, else a show) first, the other after
+        - one id names one title. "" for none, a 404 too."""
+        tt = nfo.imdb_id(imdb_id)
+        if not tt:
+            return ""
+        r = requests.get(f"{self.BASE}/find/{tt}",
+                         params={"api_key": self.api_key, "external_source": "imdb_id"},
+                         timeout=10)
+        if r.status_code == 404:
+            return ""
+        r.raise_for_status()
+        data = r.json()
+        if not isinstance(data, dict):
+            return ""
+        order = ("movie_results", "tv_results") if kind == "vod" \
+            else ("tv_results", "movie_results")
+        for key in order:
+            results = data.get(key)
+            for hit in results if isinstance(results, list) else ():
+                if isinstance(hit, dict):
+                    url = self._poster_url(hit.get("poster_path"))
+                    if url:
+                        return url
+        return ""
+
+    @classmethod
+    def _poster_url(cls, path: object) -> str:
+        """TMDB's picture address for a poster path of its own form ("/abc.jpg");
+        "" for anything else."""
+        if not isinstance(path, str) or not path.startswith("/") or "?" in path \
+                or "#" in path or "\\" in path or len(path) > 200 \
+                or any(c.isspace() or ord(c) < 0x20 for c in path):
+            return ""
+        return f"{cls.IMG_BASE}{path}"
 
     @staticmethod
     def _result_year(r: dict) -> int | None:

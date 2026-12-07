@@ -122,6 +122,14 @@ class FolderListing:
                 if not e.name.startswith(".") and e.name not in self._dirs
                 and e.name.lower().endswith(self.exts)]
 
+    def names(self) -> list[str] | None:
+        """Every name in the folder as it was read (folders, files and the
+        rest - its pictures, its NFO files), None before: what a media
+        manager left beside a video is found in it, nothing more read."""
+        if self._entries is None:
+            return None
+        return [e.name for e in self._entries]
+
     # -- the reading ---------------------------------------------------------
 
     def _read(self) -> list[os.DirEntry]:

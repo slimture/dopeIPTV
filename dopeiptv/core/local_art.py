@@ -24,6 +24,9 @@ the pool; on a share each listing is a round trip) and hands the names in
   a 2009 film's poster).
 - A show's folder for an episode (``show_folder``): the episode's folder,
   or the one above it when that is a season's.
+- A video's NFO (``Names.nfo_for``): ``<file>.nfo``, and a film's alone in
+  its folder ``movie.nfo``; a show's folder's ``tvshow.nfo``
+  (``Names.show_nfo``) - read by core/nfo.py, never here.
 
 Linear in the names; a folder of tens of thousands of files is read once
 per listing, its videos counted once (``Names._mains``).
@@ -42,6 +45,8 @@ PICTURE_EXTS = (".jpg", ".jpeg", ".png")
 FOLDER_PICTURES = ("cover", "folder", "poster", "front", "album")
 #: What a show's folder holds and a film's does not.
 SHOW_NFO = "tvshow.nfo"
+#: A film's own NFO when it is alone in its folder (core/nfo.py reads it).
+MOVIE_NFO = "movie.nfo"
 
 #: "Season 1", "Season 01", "Series 2", "Staffel 3", "Saison 4",
 #: "Säsong 5", "Temporada 6"... and Plex's "S01"; anchored, no nesting.
@@ -178,3 +183,22 @@ class Names:
         if mains == [stem] or (len(mains) == 1 and _EXTRA.search(stem)):
             return self.folder()
         return None
+
+    def nfo_for(self, filename: str, episode: bool,
+                video_exts: tuple[str, ...] = ()) -> str | None:
+        """*filename*'s NFO beside it (``<its name>.nfo``); a film's alone in
+        its folder ``movie.nfo`` too - never an extra's, never an episode's
+        (core/nfo.py reads it)."""
+        if not isinstance(filename, str) or not filename:
+            return None
+        stem = os.path.splitext(os.path.basename(filename))[0].lower()
+        hit = self._by.get(stem + ".nfo")
+        if hit is not None or episode or not video_exts or _EXTRA.search(stem):
+            return hit
+        if self._mains(tuple(e.lower() for e in video_exts)) == [stem]:
+            return self._by.get(MOVIE_NFO)
+        return None
+
+    def show_nfo(self) -> str | None:
+        """The show's NFO in a show's folder, as written."""
+        return self._by.get(SHOW_NFO)
