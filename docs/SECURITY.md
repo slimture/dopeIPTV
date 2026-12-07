@@ -257,6 +257,7 @@ the person can: their files, their session bus, the ports on 127.0.0.1.
 | Stopping a scheduled recording, or keeping the server from one, with a planted claim | `core/rec_claims.py`: the recordings' claims live in a folder of the app's own beside the settings (`recording-claims`), 0700 and this user's - one another account owns, or that cannot be narrowed, is refused, and then the server records nothing; every file in it 0600, opened without following a link (`O_NOFOLLOW`), at most 16 KiB, read as from outside (`parse`: a damaged one is nobody's); a claim is named by a hash of its job's id, so no id names a path, and it carries no stream address - a login never goes into one -, the job's folder only as a name inside the recordings folder, read back so (`_a_subfolder`; `RecordingManager.subfolder` judges it again as it is used); the power off a closing window asks of the server is a file there too (`power-off.ask`), this user's own, taken once, a window's of this computer written within two minutes or nobody's - and the server's answer beside it (`power-off.answer`), read the same way and naming the very ask: the window closes only on "taken" |
 | A crafted comskip output, or a marks file planted in the cache, hanging the app or reaching beyond a recording | `core/comskip.py`: comskip only where the person installed it, never downloaded; started with an argument list, the recording by its absolute path (no option), at the lowest priority with a time limit (killed with its group past it), in a 0700 folder of the app's own made for the run; its EDL or frames' list read no further than 256 KiB and 2000 lines, every number through `core/num.py` in range, as advert breaks only (`core/skip_marks.clean`: at most 64, each 5 s to 20 min); the marks kept 0600 by a hash of the recording's path with its size and time, read back with no link followed, at most 64 KiB, `safe_json` - a file of another recording's, or changed, gives none; the player only offers to skip, and the recording is never changed |
 | A series rule deleting what it should not | `core/recording.py`'s retention: only a recording whose sidecar names that rule's id (written as it starts; a backup's or a hand edit's read as from outside), a recording's own file inside the recordings folder by its real path, no link, no download; never one marked Keep, the one just done or an earlier part of it, one recording or being saved as MP4, one written to in the last five minutes; only when the person set a limit on that rule; one recorder at a time (`rec_claims.tidy_lock` - no lock, nothing deleted) |
+| Having what starts with the computer start a program of theirs, or taking over the entry dopeIPTV writes for it | `core/server_autostart.py`: the entry names this very copy and `--server` alone - an argument list, never a shell; no environment and nothing secret in it (the server reads its settings as it always does) -, written only where every file it names (a checkout's package beside its dopeiptv.py too) is neither group- nor other-writable nor in a folder another account may change, as written and as it resolves (`untrusted`: `selfupdate.shared_folder` up to the root, as `desktop_entry._private_folder` judges), and the folder the entry goes in the same (`_folder_ok`); written through a file made for it alone and moved over it (`_write_file`); only dopeIPTV's own entry is ever written or removed - a systemd unit with its mark in [Unit], a LaunchAgent with its mark key, a Run value that starts dopeIPTV with `--server` alone -, one of that name that is another's, a link, a FIFO, unreadable or past 64 KiB is refused and said (`NOT_OURS`, read with `O_NOFOLLOW`; `read_unit`, `read_plist` - XML alone, no DTD - and `read_run_value` fuzzed), the Run value read again just before it is deleted; a path systemd would read otherwise than it is written - a quote mark, `\`, a control character - refused, never mangled (`systemd_program`; `systemd-analyze verify` in the tests); an AppImage update moves only our unit, only from the file it replaced or one that is gone, only onto a file it trusts (`keep_up`) |
 | Waking the computer, or keeping a wake, through what the app runs for it | `core/wake_timer.py`: the system's own tools by an argument list with nothing in it but a time the app computed - PowerShell and powercfg by their full paths under System32, a task of the user's own at limited rights that runs nothing but a harmless program; on Linux only what this user may already do (`rtcwake -m no`, the user's own systemd) - never sudo or pkexec, never a system file written; "Allow wake timers" only read; the RTC's alarm taken away only while it is still the one set here; what the tools say read bounded (`core/rec_wake.py`'s parsers) |
 
 **What is left.**
@@ -269,6 +270,7 @@ the person can: their files, their session bus, the ports on 127.0.0.1.
   server mode opens a recording's connection by itself: [below](#server-mode-records-unattended).
 - Any program running as the person can read server mode's API key and
   dopeiptvctl's credential: [below](#the-servers-api-what-pairing-and-its-key-leave).
+- What starts the server with the computer is the person's own entry, which any program running as the person can change: [below](#the-server-can-start-with-the-computer).
 - An administrator of the computer can read and change everything.
 
 ### Someone on the network path
@@ -1450,6 +1452,49 @@ computer, offline or in standby, and never from a modified build.
 *Why:* a server in a cupboard or a container has nobody at it; the
 connection settings are the ones worth most to whoever holds the code, and
 they are the ones it leaves to a person.
+
+### The server can start with the computer
+
+Settings > Nerd > Remote and automation > Start with the computer
+(`core/server_autostart.py`, `ui/nerd_autostart.py`; off by default) writes
+the system's own entry that starts `dopeiptv --server` - a systemd user
+unit, a LaunchAgent, the user's Run key -, so the server runs, opens
+connections to the provider and records with no window and nobody at the
+computer, as `dopeiptv --server` does when started by hand. The entry is in
+the person's own folders and registry: any program running as the person can
+change it to start something else, as it can change the person's shell
+profile or desktop autostart, and the app does not watch it afterwards - it
+reads it again only when Settings shows the switch, and then touches it
+only while it is still dopeIPTV's own. Where the user's systemd lingers the
+server starts before anyone logs in, and the line under the switch says so;
+it starts again 30 seconds after a crash, never after its own refusal (exit
+2: a settings file not private, its port in use) nor after a clean end.
+Turning it off removes the entry and leaves a server it started running -
+said on the line - until it stops or the computer restarts. Windows' access
+lists on the program's folder are not looked at, only the POSIX modes
+elsewhere; an installed copy in Program Files is the administrators' to
+change.
+
+In the Flatpak nothing of the host's is written: the desktop's Background
+portal (`services/background_portal.py`, `org.freedesktop.portal.Background`
+on the session bus) is asked with `autostart`, the command
+`["dopeiptv", "--server"]`, `dbus-activatable` false, a reason in words and
+a random handle token - nothing secret, nothing over the network. The
+desktop may ask the person; what it answers is read as from outside
+(`read_response`, fuzzed), a no or a closed question said and the switch put
+back. The request runs on a thread of its own and never holds the app's
+exit. What the portal last said is kept in `nerd_server_autostart`, this
+computer's alone: never synced (`core/sync.py`'s `SETTINGS_DENY` by name) nor
+in a backup (`core/backup.py`'s `_LEFT_OUT`), each with a test; nor is the
+entry itself among the settings, so neither another computer nor a backup
+can start a server here.
+
+*Why:* a server in a cupboard has to come back after a power cut; the
+system's own way to start a program at login or boot is the one the person
+can see and undo outside the app (`systemctl --user status
+dopeiptv-server`, `launchctl list`, Task Manager's Startup apps). Without
+systemd it is not offered: a desktop autostart file would start only with a
+desktop session and restart nothing.
 
 ### Downloaded films and episodes are files on the disk
 

@@ -1292,6 +1292,40 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    through it, its connections counted together, the conflict answer.
 5. **Running the server from the app.** Its settings and devices with
    `admin`; handing it the household's sync code (13.1).
+   *Built (part):* the server started with the computer, from the computer
+   that runs it - Settings > Nerd > Remote and automation > Start with the
+   computer (`core/server_autostart.py`, `ui/nerd_autostart.py`; in the
+   Flatpak `services/background_portal.py`): `dopeiptv --server` from this
+   very copy (`core/standby.server_argv`, *standby* False), an argument
+   list with no environment and nothing secret; a systemd user unit on
+   Linux (`dopeiptv-server.service`, at boot where the user lingers, else
+   at login), a LaunchAgent on macOS, the user's Run key on Windows, the
+   desktop's Background portal in the Flatpak (at login, never at boot);
+   only an entry of dopeIPTV's own, marked so, is ever written or removed,
+   and only for a program no other account can change; an AppImage update
+   moves the unit onto the new file (`selfupdate.move_autostart`). Not over
+   the API: nothing of it is a setting, synced or in a backup (what the
+   portal said, `nerd_server_autostart`, is this computer's alone). Its
+   choices, for the maintainer to confirm:
+   - *Not started at once.* Turning it on enables the entry for the next
+     login or boot; it does not start a server now (the window's own server
+     mode may hold the port, and a second process could not count its
+     connections - section 4's rule).
+   - *Restarted only after a crash*, 30 s later - never after a clean end,
+     and never for exit 2, the server's own refusal (a settings file not
+     private, its port in use: `Restart=on-failure`,
+     `RestartPreventExitStatus=2`; KeepAlive's Crashed on macOS); the Run
+     key restarts nothing.
+   - *Off leaves a running server going* (`systemctl --user disable`,
+     never `--now`; the line under the switch says so) until it stops or
+     the computer restarts.
+   - *No XDG autostart without systemd*: a desktop autostart file would
+     start only with a desktop session - none on a NAS - and restart
+     nothing, so on Linux without systemd the switch is not offered.
+   - *The Run key, not Task Scheduler*: per user, no rights asked, visible
+     and switchable in Task Manager's Startup apps; it starts at sign-in
+     alone - a Windows server that must run before anyone signs in, or come
+     back after a crash, is not covered.
 6. **Automation.** The event stream, `/metrics`.
    *Built:* `services/server_events.py` (`EventHub`: the ring of 256, the
    streams, `view`, `serve`; `JobWatch`, `DiskWatch`), core/restream.py's
