@@ -1320,7 +1320,8 @@ class _TvMixin:
             # Teletext and DVB subtitles by language, as the player's menu.
             from ..media.teletext_subs import choice_label
             return choice_label(teletext_subs.choices(t)[0])
-        label = " ".join(x for x in (t.get("lang") or "", t.get("title") or "") if x).strip()
+        from ..media.tracks import shown_title
+        label = " ".join(x for x in (t.get("lang") or "", shown_title(t)) if x).strip()
         return label or tr("player_track_n", n=t.get("id"))
 
     def _tv_subs_shown(self) -> bool:

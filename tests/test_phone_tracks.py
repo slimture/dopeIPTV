@@ -32,7 +32,15 @@ TRACKS = [{"type": "video", "id": 1},
           {"type": "audio", "id": 2, "lang": "eng"},
           {"type": "sub", "id": 1, "lang": "fin", "forced": True},
           {"type": "sub", "id": 2, "lang": "eng", "selected": True},
-          {"type": "sub", "id": 3, "title": "Commentary", "external": True}]
+          {"type": "sub", "id": 3, "title": "Commentary", "external": True,
+           "external-filename": "/home/someone/Film.Commentary.srt"}]
+#: A web page's sound yt-dlp picked apart (core/ytdlp.resolve), as mpv lists
+#: it: titled by its address's last part - tokens and the person's own IP.
+WEB_SOUND = ("https://rr3---sn-a.googlevideo.example/videoplayback?expire=1&ip=203.0.113.9"
+             "&itag=251&sig=AOq0QJ8wRQIh")
+WEB_TRACKS = [{"type": "video", "id": 1, "selected": True},
+              {"type": "audio", "id": 1, "external": True, "selected": True,
+               "title": WEB_SOUND.rsplit("/", 1)[1], "external-filename": WEB_SOUND}]
 
 
 def _player(picks):
@@ -199,3 +207,32 @@ def test_the_page_offers_the_sheets_on_now_playing_and_in_tv_modes_remote():
     # Back closes a sheet before anything else.
     back = script[script.index("function goneBack()"):]
     assert back.index("if (sheet)") < back.index("if (eps.open)")
+
+
+def test_a_web_pages_sound_is_never_named_by_its_address():
+    """An external track that is no file of this computer's - a web page's
+    sound, which mpv titles by its address's last part - is named by its
+    language and marks alone, its number where it has none: in the options
+    menu, the phone remote's sheet, TV mode's sound tile and badge, and a
+    multiview cell's menu. A subtitle file the person added keeps its name
+    (the sheet above)."""
+    from PyQt6.QtWidgets import QMenu
+
+    from dopeiptv.media.tracks import TracksMixin
+    from dopeiptv.ui.multiview_cell import _MultiviewCell
+    w = _window([])
+    w.player.video.mpv.track_list = [dict(t) for t in WEB_TRACKS]
+    menu = QMenu()
+    w.player.fill_audio_tracks(menu)
+    shown = [a.text() for a in menu.actions()]
+    sheet = w._phone_do("tracks", {})
+    tile = w._tv_track_label("audio")
+    cell = _MultiviewCell.track_label(WEB_TRACKS[1])
+    assert shown == ["Track 1 (external)"]
+    assert [e["label"] for e in sheet["audio"]] == ["Track 1 (external)"]
+    assert tile == "Track 1" and cell == "#1"
+    untold = {"type": "audio", "id": 2, "external": True, "title": "videoplayback?ip=203.0.113.9"}
+    assert TracksMixin.track_label(untold) == "Track 2 (external)"       # no file told
+    assert TracksMixin.track_label(dict(untold, lang="eng")) == "eng (external)"
+    for words in (shown, sheet, tile, cell, TracksMixin.track_label(untold)):
+        assert "videoplayback" not in str(words) and "203.0.113.9" not in str(words)

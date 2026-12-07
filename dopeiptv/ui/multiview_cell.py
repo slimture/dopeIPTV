@@ -725,8 +725,9 @@ class _MultiviewCell(QWidget):
 
     @staticmethod
     def track_label(t: dict) -> str:
+        from ..media.tracks import shown_title
         lang = t.get("lang") or ""
-        title = t.get("title") or ""
+        title = shown_title(t)
         if lang and title:
             return f"{lang} — {title}"
         return lang or title or f"#{t.get('id')}"
