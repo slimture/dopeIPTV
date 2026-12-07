@@ -430,6 +430,20 @@ def test_the_window_says_why_a_page_did_not_open():
     assert w.refused == ["a web page"] and len(w.errors) == 3 and w.played == []
 
 
+def test_the_line_of_a_page_that_did_not_open_says_nothing_while_private(caplog):
+    """What yt-dlp said of a page that failed - a video's id at most - is
+    logged, but not while private viewing is on (core/privacy.for_log)."""
+    caplog.set_level(logging.DEBUG, logger="dopeiptv")
+    w = _window()
+    said = YtdlpError("failed", "ERROR: [youtube] LW6dpj1uCK8: Private video")
+    w._web_resolve_failed(w._web_gen, said)
+    assert any("LW6dpj1uCK8" in r.getMessage() for r in caplog.records)
+    caplog.clear()
+    privacy.set_private(True)
+    w._web_resolve_failed(w._web_gen, said)
+    lines = [r.getMessage() for r in caplog.records if "could not open it" in r.getMessage()]
+    assert lines == ["web stream: yt-dlp could not open it: <private>"]
+
 def test_the_worker_hands_back_the_error_whole(monkeypatch):
     pytest.importorskip("PyQt6.QtWidgets")
     from dopeiptv.ui import mw_webstreams

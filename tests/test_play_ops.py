@@ -16,7 +16,10 @@ and a web page yt-dlp resolved in the app (core/ytdlp.resolve): its sound
 apart as a track of that file alone with the headers its server wants, a
 web page and a channel after it with none of it, one whose sound is no
 stream not opened, and what was armed taken by a channel that is no web
-page, never by the web page after it.
+page, never by the web page after it; a pair on a libmpv that takes no
+options for a file (not opened) and one stream on it (played plainly), a
+channel after a sound that is no stream was armed (played), and a web
+page's stream started again on the window's surface (its sound again).
 
 tests/playback/play_ops.json holds what mpv was told. When a change to it
 is meant - a new option, another order - write it again with
@@ -276,6 +279,24 @@ p._eof_seen = False
 object.__setattr__(p.video.mpv, "eof_reached", True)
 p._poll_position()
 object.__delattr__(p.video.mpv, "eof_reached")
+# What was armed is a web page's alone: a sound that is no stream armed
+# before a channel never keeps the channel from playing.
+run("channel_after_bad_arm", "http://192.0.2.1/live/u/p/1.ts", "One", local_buffer=True,
+    buffer_key="live:1", before=lambda: p.set_web_file("-o/etc/x", {}))
+# The picture's own thread could not draw (media/video_thread.py): the
+# window's surface plays the stream that was starting again - a web page's
+# with its sound and headers again (one-shot).
+run("fallback_before", "https://rr1.example.invalid/videoplayback?itag=137&sig=e,f", "Split",
+    web=True, buffer_key="web:https://www.youtube.com/watch?v=y",
+    before=lambda: p.set_web_file(SOUND, HEADERS))
+embedded.swap_for_fallback = lambda old, wire: old
+p.video.threaded = True
+ops.clear()
+p._video_fallback("the picture's thread could not draw")
+app.processEvents()
+out["fallback"] = {"ok": True, "ops": list(ops), "refusal": p.refusal,
+                   "current": p.current_url, "buffer": bool(p._local_buffer_enabled),
+                   "args": [p._play_args[0], p._play_args[2], p._play_args[3]]}
 print("RESULT" + json.dumps(out), flush=True)
 print("LOGGED" + json.dumps({
     "leaks": [w for w in ("videoplayback", "itag=", "sig=", "ip=", "203.0.113.9")
@@ -427,6 +448,14 @@ def test_what_the_record_says_holds():
     # apart is not opened alone - both loads refused, the stream before
     # stopped, no plain play; play() says so and the window hands the page
     # to an external mpv. One stream alone plays without them, as before.
+    # The stream starting again on the window's surface: the web page's
+    # sound and headers with it, as they were.
+    again = [o for o in k["fallback"]["ops"] if o[:2] == ["command", "loadfile"]]
+    first = [o for o in k["fallback_before"]["ops"] if o[:2] == ["command", "loadfile"]]
+    assert len(again) == 1 and again == first and "audio-files-append=" in again[0][-1]
+    # A sound that is no stream armed before a channel: the channel plays.
+    bad = k["channel_after_bad_arm"]
+    assert bad["ok"] and ["play", "http://192.0.2.1/live/u/p/1.ts"] in bad["ops"]
     nop = k["split_no_options"]
     tries = [o for o in nop["ops"] if o[:2] == ["command", "loadfile"]]
     assert not nop["ok"] and nop["current"] is None and nop["refusal"] == ""
@@ -437,7 +466,7 @@ def test_what_the_record_says_holds():
     assert one["ok"] and one["ops"][-2:] == [
         ["play", "https://rr1.example.invalid/videoplayback?itag=22"], ["pause", False]]
     for way, rec in k.items():
-        if way not in ("web_split", "split_no_options"):
+        if way not in ("web_split", "split_no_options", "fallback_before", "fallback"):
             assert not any("audio-files" in str(o) or "rr1.example.invalid/videoplayback?itag=140"
                            in str(o) for o in rec["ops"]), way
             assert not any("user-agent=" in str(o) or "referrer=" in str(o)
