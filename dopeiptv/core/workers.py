@@ -203,7 +203,9 @@ def decode_image(data: bytes, fit: int = 0, own: bool = False,
     PyQt holds it through QImage.loadFromData (and QPixmap's), so a worker
     decoding a large JPEG that way stopped the window's Python for as long.
     *fit*: then scaled to fit a fit x fit square, as the image cache keeps it
-    - the aspect kept, smooth, a smaller picture made larger. The same steps
+    - the aspect kept, smooth; a smaller picture kept at its own size, since
+    whoever draws it scales it once to the box it is drawn in (made larger
+    here, a 64 px logo was scaled twice and came out soft - #75). The same steps
     the GUI thread took through QPixmap - into the pixmap's own format
     first (a JPEG is in it already), then that very ``scaled(fit, fit,
     KeepAspectRatio, SmoothTransformation)`` - so the pixels are the same;
@@ -224,7 +226,7 @@ def decode_image(data: bytes, fit: int = 0, own: bool = False,
     if img.format() not in _PIXMAP_FORMATS:
         img = img.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied
                                   if img.hasAlphaChannel() else QImage.Format.Format_RGB32)
-    if fit > 0 and img.size().scaled(fit, fit, Qt.AspectRatioMode.KeepAspectRatio) != img.size():
+    if fit > 0 and (img.width() > fit or img.height() > fit):
         img = img.scaled(fit, fit, Qt.AspectRatioMode.KeepAspectRatio,
                          Qt.TransformationMode.SmoothTransformation)
     return img

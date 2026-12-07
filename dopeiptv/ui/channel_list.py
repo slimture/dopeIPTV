@@ -1154,21 +1154,40 @@ class ChannelDelegate(QStyledItemDelegate):
             cut.pop(index.row(), None)
 
     @staticmethod
-    def _scaled_logo(pm: QPixmap, url: str, size: int) -> QPixmap:
+    def _scaled_logo(pm: QPixmap, url: str, size: int, dpr: float = 1.0) -> QPixmap:
         """A smooth-scaled copy of *pm* at *size*, memoised in the global
         QPixmapCache. The raw logo/poster and target size are stable across
         repaints, so scaling it fresh on every paint (the old behaviour) was
         pure per-frame cost during scrolling — the dominant source of list lag.
-        Keyed by url+size so the same logo shared by many rows scales once."""
-        key = f"chlogo:{size}:{url}"
+        Keyed by url+size so the same logo shared by many rows scales once.
+        At the screen's pixel ratio *dpr*, so it is drawn pixel for pixel: a
+        copy at *size* alone was blown up again by the painter on a screen of
+        twice the pixels, without smoothing (#75)."""
+        dpr = dpr if dpr > 0 else 1.0
+        key = f"chlogo:{size}:{round(dpr * 100)}:{url}"
         cached = QPixmapCache.find(key)
         if cached is not None and not cached.isNull():
             return cached
+        px = max(1, round(size * dpr))
         scaled = pm.scaled(
-            size, size, Qt.AspectRatioMode.KeepAspectRatio,
+            px, px, Qt.AspectRatioMode.KeepAspectRatio,
             Qt.TransformationMode.SmoothTransformation)
+        scaled.setDevicePixelRatio(dpr)
         QPixmapCache.insert(key, scaled)
         return scaled
+
+    @staticmethod
+    def _draw_logo(painter: QPainter, logo_rect: QRect, pm: QPixmap, url: str) -> None:
+        """*pm* fitted in the middle of *logo_rect*, at the painter's pixel
+        ratio."""
+        dev = painter.device()
+        dpr = dev.devicePixelRatioF() if dev is not None else 1.0
+        scaled = ChannelDelegate._scaled_logo(pm, url, logo_rect.width(), dpr)
+        dpr = scaled.devicePixelRatio()
+        # On a whole device pixel: drawn pixel for pixel, never resampled.
+        x = round((logo_rect.x() + (logo_rect.width() - scaled.width() / dpr) / 2) * dpr) / dpr
+        y = round((logo_rect.y() + (logo_rect.height() - scaled.height() / dpr) / 2) * dpr) / dpr
+        painter.drawPixmap(QPointF(x, y), scaled)
 
     def grid_size(self) -> QSize:
         return QSize(self.cell_w, self.cell_h)
@@ -1490,10 +1509,7 @@ class ChannelDelegate(QStyledItemDelegate):
             path = QPainterPath()
             path.addRoundedRect(QRectF(logo_rect), radius, radius)
             painter.setClipPath(path)
-            scaled = self._scaled_logo(pm, url, logo_sz)
-            painter.drawPixmap(
-                logo_x + (logo_sz - scaled.width()) // 2,
-                logo_y + (logo_sz - scaled.height()) // 2, scaled)
+            self._draw_logo(painter, logo_rect, pm, url)
             painter.setClipping(False)
         else:
             painter.setPen(Qt.PenStyle.NoPen)
@@ -1588,10 +1604,7 @@ class ChannelDelegate(QStyledItemDelegate):
             path = QPainterPath()
             path.addRoundedRect(QRectF(logo_rect), radius, radius)
             painter.setClipPath(path)
-            scaled = self._scaled_logo(pm, url, logo_sz)
-            x = logo_rect.x() + (logo_sz - scaled.width()) // 2
-            y = logo_rect.y() + (logo_sz - scaled.height()) // 2
-            painter.drawPixmap(x, y, scaled)
+            self._draw_logo(painter, logo_rect, pm, url)
             painter.setClipping(False)
         elif self._country_row(it):
             # Radio's countries: the country's flag on the tile.
