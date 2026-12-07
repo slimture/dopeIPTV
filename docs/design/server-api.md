@@ -1523,16 +1523,23 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    never this computer's own - Forget leaves), "The server's settings" with
    Save, and Send the sync code…, every request off the window's thread
    over the pinned link. A `PATCH` is checked as `changes_from_page` checks
-   the page (a port 1024-65535, tuners 0-64, the recordings' padding as
-   recordings bound it, sources the server has - each once, one served at
-   least -, `open` off/devices/home, at most 32 open hosts - home addresses
-   and this computer's alone -, at most 32 keys; a 422 naming the key,
-   nothing half taken) and stored through the host's own save only where
-   it changed (the window's on its thread over the bridge, `--server`'s
-   under its lock); the port moved after the answer, the API's own never.
-   `open` other than `off` and `adult` on are said back in `warnings`
-   (codes `open_home` with the networks, `open_devices` with the hosts,
-   `adult`) and asked about on the desktop before Save sends them. A
+   the page (a port 1024-65535 - never the API's own, as it runs or as
+   it is set, nor another of the app's servers', `avoided_ports` -, tuners
+   0-64, the recordings' padding as recordings bound it, sources the server
+   has - each once, one served at least -, `open` off/devices/home, at most
+   32 open hosts - home addresses and this computer's alone, one address an
+   element -, at most 32 keys; a 422 naming the key, nothing half taken), a
+   port in use on the server's computer a `409 port_taken` before anything
+   is stored (`home_server.bindable`, bound as the server binds), and
+   stored through the host's own save only where it changed (the window's
+   on its thread over the bridge, `--server`'s under its lock); the port
+   moved after the answer, the API's own never, and the `port` row says
+   where the server really listens - a move that failed shows. `open` other
+   than `off`, `adult`, the Xtream output and `/metrics` on are said back in
+   `warnings` (codes `open_home` with the networks, `open_devices` with the
+   hosts, `adult`, `xtream`, `metrics`) and each asked about on the desktop
+   before Save sends it (a danger, No the default) - the same doors
+   core/backup.py keeps apart. A
    revoked device's sessions and event stream end at once and its streams
    within 5 s (`ApiServer.revoke`, already so - tested mid-stream here).
    Find reaches Nerd's other networks (7.6). Its choices, for the
@@ -1564,8 +1571,12 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
      this server as its admin, let every device…" - and a host added to
      the list is said as a message; who did it is `nerd_server_open_by`,
      neither synced nor in a backup, let go once the card is answered, the
-     door closed or changed on the window; a narrowing closes a card already
-     up without marking it told. A device never marks it told. The
+     door closed or changed on the window - its mode or its devices, on
+     Nerd's card -; a narrowing closes a card already up without marking it
+     told, and the same devices in another order name nobody. A device
+     never marks it told; `nerd_server_open_told` stays out of a backup with
+     the name, so a backup put back never says the door answered while the
+     device that opened it is forgotten. The
      server's log names the device and what it opened (`--server` also says
      the open tuner as at its start).
    - *The join's refusals*, each a 409 with its own code: the window as
@@ -1579,10 +1590,13 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
      secret at once and never logged.
    - *One round at a time*: the join and the server's own round share one
      lock (`server_sync.ROUND`); a second join is `409 busy` with
-     Retry-After, the server's own round waits a little. The join is
-     waited for 120 s (`504 sync_timeout` past it - the round goes on and
-     may still join, the desktop saying to look again in a minute); the
-     desktop waits 135 s. A copy saved long ago is `409 sync_stale` with
+     Retry-After, the server's own round waits a little. Under the lock
+     sync is looked at again (`sync_on` if the server's own round joined
+     meanwhile), and a join that fails before its round starts lets the
+     lock go. The join is waited for 120 s (`504 sync_timeout` past it - the
+     round goes on and may still join, the desktop saying to look again in
+     a minute); the desktop waits 135 s for the answer and 2 s to connect.
+     A copy saved long ago is `409 sync_stale` with
      its age in days, asked about on the desktop as its own join asks, then
      sent again with `stale_ok`; another miss `502 sync_failed` with sync's
      kind.

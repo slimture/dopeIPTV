@@ -278,10 +278,12 @@ one way in before pairing - the maintainer's decision 6)
   the Xtream output and `/metrics` (`nerd_server_xtream`,
   `nerd_server_metrics`), its port (`nerd_server_port`); its name, the API's
   port and its other networks said as facts, changed where it runs; Save (an
-  action: only what changed is sent; a wider door or channels for adults on
-  asked first). Who opened the door through the API is the server's
-  `nerd_server_open_by` (no row: the window's card names the device; never
-  synced or in a backup)
+  action: only what changed is sent; a wider door, channels for adults, the
+  Xtream output or `/metrics` turned on each asked first; a port of the
+  app's other servers or one in use there refused). Who opened the door
+  through the API is the server's `nerd_server_open_by` (no row: the
+  window's card names the device; never synced or in a backup, nor
+  `nerd_server_open_told` in a backup)
 - Sources from sync: Send the sync code… (an action, only where the server can
   join and this computer syncs: asked first; the code is read from this
   computer's settings, never typed or shown)
