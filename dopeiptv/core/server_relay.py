@@ -1,7 +1,11 @@
 """The app's own relay on loopback for a recording of the home server: mpv
 plays ``http://127.0.0.1:<port>/<key>/<recording id>.<format>`` and the
 relay asks the paired server for it over TLS to its pin alone
-(core/server_link.open_file) - mpv itself cannot pin a key. No Qt.
+(core/server_link.open_file) - mpv itself cannot pin a key. A live channel
+watched through the server (core/server_watch.py) is read the same way by
+the rewind buffer: ``<key>/w_<alias>.ts``, an alias of the relay's own for
+the server's session (``watch``, ``point``, ``forget``), its stream opened
+with the device's token (core/server_link.open_session_stream). No Qt.
 
 Loopback only, on a port the system picks; every path starts with a key of
 this relay's (24 bytes from ``secrets``, compared in constant time), so
@@ -49,6 +53,12 @@ TYPES = {"mp4": "video/mp4", "ts": "video/mp2t", "m2ts": "video/mp2t",
          "mkv": "video/x-matroska", "webm": "video/webm", "avi": "video/x-msvideo",
          "mov": "video/quicktime"}
 _PATH = re.compile(r"/([A-Za-z0-9_-]{32})/(r_[0-9a-f]{20})\.(" + "|".join(TYPES) + r")")
+#: A live channel watched through the server (core/server_watch.py): an
+#: alias of the relay's own for the server's session, so the rewind buffer's
+#: address stays the same when the session is asked for again.
+_WATCH = re.compile(r"/([A-Za-z0-9_-]{32})/(w_[0-9a-f]{20})\.ts")
+#: The most aliases at once (one per channel watched, multiview's cells).
+WATCH_MAX = 16
 _RANGE = re.compile(r"bytes=\d{0,18}-\d{0,18}")
 _CONTENT_RANGE = re.compile(r"bytes (?:\d{1,18}-\d{1,18}|\*)/\d{1,18}")
 _LENGTH = re.compile(r"\d{1,18}")
@@ -93,7 +103,15 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
                 or home_gate.cross_site(self.headers, host):
             self._plain(403)
             return
-        m = _PATH.fullmatch(self.path.split("?", 1)[0])
+        path = self.path.split("?", 1)[0]
+        w = _WATCH.fullmatch(path)
+        if w is not None:
+            if not hmac.compare_digest(w.group(1).encode(), relay.key.encode()):
+                self._plain(404)
+                return
+            self._watch(method, relay, w.group(2))
+            return
+        m = _PATH.fullmatch(path)
         if m is None or not hmac.compare_digest(m.group(1).encode(), relay.key.encode()):
             self._plain(404)
             return
@@ -146,6 +164,47 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             except Exception:  # noqa: BLE001
                 pass
 
+    def _watch(self, method: str, relay: "Relay", alias: str) -> None:
+        """A session's stream for the rewind buffer: the server's own, read
+        as it comes, its status alone handed on - nothing of the request's."""
+        paired, sid = relay.paired, relay.session_of(alias)
+        if paired is None or not sid:
+            self._plain(404)
+            return
+        from .server_link import LinkError, open_session_stream
+        try:
+            status, _head, resp, conn = open_session_stream(paired, sid, method)
+        except LinkError as e:
+            relay.say(e.code)
+            self._plain(502)
+            return
+        try:
+            if status != 200:
+                self._plain(404 if status in (401, 404) else 503 if status == 503 else 502)
+                return
+            self.close_connection = True
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp2t")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if method == "HEAD":
+                return
+            while relay.session_of(alias) == sid:
+                chunk = resp.read1(CHUNK) if hasattr(resp, "read1") else resp.read(CHUNK)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+        except (*_GONE, OSError):
+            pass
+        except Exception as e:  # noqa: BLE001 - one request, never the relay
+            relay.say(type(e).__name__)
+        finally:
+            try:
+                conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+
 
 class _Server(ExclusiveBindMixin, ThreadingHTTPServer):
     daemon_threads = True
@@ -180,6 +239,8 @@ class Relay:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._said: set[str] = set()
+        #: Watch aliases (``watch``): alias -> the server's session id.
+        self._watching: dict[str, str] = {}
         self._srv = _Server(self)
         self.port = int(self._srv.server_address[1])
         self._srv.timeout = 0.5
@@ -200,6 +261,44 @@ class Relay:
     def owns(self, url: object) -> bool:
         """Whether *url* is one of this relay's addresses."""
         return isinstance(url, str) and url.startswith(self.prefix)
+
+    def watch(self, sid: str) -> str:
+        """An alias of the relay's for the server's session *sid* - its
+        address for the rewind buffer (``watch_url``). The oldest goes past
+        WATCH_MAX."""
+        alias = "w_" + secrets.token_hex(10)
+        with self._lock:
+            while len(self._watching) >= WATCH_MAX:
+                self._watching.pop(next(iter(self._watching)))
+            self._watching[alias] = sid
+            self._last = time.monotonic()
+        return alias
+
+    def point(self, alias: str, sid: str) -> bool:
+        """*alias* now reads session *sid* (the session asked for again):
+        what reads it goes on from the new one at its next connection.
+        False for an alias that is gone."""
+        with self._lock:
+            if alias not in self._watching:
+                return False
+            self._watching[alias] = sid
+            return True
+
+    def forget(self, alias: str) -> None:
+        with self._lock:
+            self._watching.pop(alias, None)
+
+    def session_of(self, alias: str) -> str:
+        with self._lock:
+            return self._watching.get(alias, "")
+
+    def watching(self) -> bool:
+        """Whether any watch alias is live (the relay is not let go)."""
+        with self._lock:
+            return bool(self._watching)
+
+    def watch_url(self, alias: str) -> str:
+        return f"{self.prefix}{alias}.ts"
 
     def touch(self, delta: int) -> None:
         with self._lock:
@@ -227,14 +326,14 @@ class Relay:
     def say(self, why: str) -> None:
         if why not in self._said and len(self._said) < 16:
             self._said.add(why)
-            log.info("home server relay: a recording not read from the server (%s)", why)
+            log.info("home server relay: not read from the server (%s)", why)
 
     def _serve(self) -> None:
         try:
             while not self._stop.is_set():
                 self._srv.handle_request()
                 with self._lock:
-                    idle = (not self._held and self._active <= 0
+                    idle = (not self._held and self._active <= 0 and not self._watching
                             and time.monotonic() - self._last > self.idle_s)
                 if idle:
                     break
@@ -250,6 +349,8 @@ class Relay:
         *wait* False for the window's thread: the relay's own thread closes
         its socket within half a second."""
         self._stop.set()
+        with self._lock:
+            self._watching.clear()      # a channel read through it ends with it
         t = self._thread
         if wait and t is not threading.current_thread():
             t.join(2.0)

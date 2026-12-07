@@ -2,7 +2,9 @@
 (tests/fuzz_util.py): a session asked for (services/server_sessions.read_ask
 - any paired device sends it) and the title a direct hold names
 (``plain``), the guide's query (services/server_lineup.guide), and a logo's
-bytes as a provider or a box serves them (``raster_kind``, ``to_png``).
+bytes as a provider or a box serves them (``raster_kind``, ``to_png``); and
+on the desktop's side what the server answers it when it watches through
+it (core/server_watch.read_holders, read_opened, read_counts).
 Each says "not one" with the error it documents, or gives values of their
 type and in range - never another exception, a hang or a RecursionError."""
 from __future__ import annotations
@@ -132,3 +134,51 @@ def test_fuzz_a_logo_s_bytes():
     def make(rng: random.Random) -> bytes:
         return fz.mutate_bytes(rng, rng.choice((PNG, GIF, SVG)))
     fz.fuzz("server-logo-bytes", target, make, seeds=[PNG, GIF, SVG])
+
+
+HOLDERS = {"holders": [{"device": "the server", "recording": "News"}, {"taken": True},
+                       {"device": "TV", "channel": "One", "source": "p1", "stream": "1",
+                        "sessions": ["s_" + "a" * 20]},
+                       {"device": "Mac", "direct": True, "session": "s_" + "b" * 20,
+                        "title": "A film"}, {"device": "Tab", "private": True}]}
+OPENED = {"session": "s_" + "c" * 20, "stream_key": "A" * 22, "shared": True, "viewers": 2,
+          "replaced": "s_" + "d" * 20}
+STATUS = {"tuners": {"total": 2, "in_use": 1, "sources": [
+    {"source": "p1", "in_use": 1, "limit": 2, "idle": 1}, {"source": "p2", "in_use": 0}]}}
+
+
+def test_fuzz_what_the_server_answers_the_desktop_when_it_watches():
+    from dopeiptv.core import server_link as link
+    from dopeiptv.core import server_watch as sw
+
+    def target(data: bytes) -> object:
+        try:
+            body = json.loads(data)
+        except (ValueError, RecursionError):
+            return None
+        for h in sw.read_holders(body):
+            assert len(h.device) <= 120 and _kept(h.device) and _kept(h.title)
+            assert len(h.title) <= 120 and len(h.recording) <= 120 and len(h.sessions) <= 8
+            assert not (h.private and (h.channel or h.title))
+        assert len(sw.read_holders(body)) <= sw.HOLDERS_MAX
+        try:
+            o = sw.read_opened(body)
+            assert o.session.startswith("s_") and (o.direct or len(o.key) == 22)
+            assert 0 < o.viewers <= 10 ** 4
+        except link.LinkError as e:
+            assert e.code == link.BAD_ANSWER
+        try:
+            c = sw.read_counts(body, at=1.0)
+            for s in c.sources:
+                assert 0 <= s.idle <= s.in_use and (s.limit is None or s.limit >= 1)
+        except link.LinkError as e:
+            assert e.code == link.BAD_ANSWER
+        return None
+
+    def make(rng: random.Random) -> bytes:
+        base = rng.choice((HOLDERS, OPENED, STATUS))
+        if rng.random() < 0.85:
+            return fz.json_body(rng, base)
+        return fz.mutate_bytes(rng, json.dumps(base).encode())
+    fz.fuzz("server-watch-answers", target, make,
+            seeds=[json.dumps(x).encode() for x in (HOLDERS, OPENED, STATUS)])

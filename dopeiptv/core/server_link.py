@@ -81,12 +81,16 @@ PAIR_TIMEOUT = 60.0
 #: trickles in - is its timeout this many times over (``call``).
 DEADLINE_TIMES = 3
 STREAM_TIMEOUT = 30.0
+#: How long connecting to the server may take where a person waits on it
+#: (watching through it: core/server_watch.py) - at home it answers at once.
+CONNECT_TIMEOUT = 2.0
 TEXT_MAX = 200
 #: Pages of a list read at most (each at most 500).
 PAGES_MAX = 20
 _SID = re.compile(r"[0-9a-f]{32}")
 _DEV = re.compile(r"d_[0-9a-f]{16}")
 _RID = re.compile(r"r_[0-9a-f]{20}")
+_SESSION = re.compile(r"s_[0-9a-f]{20}")
 _ID = re.compile(r"[0-9A-Za-z_-]{1,64}")
 _PIN = re.compile(r"sha256/[A-Za-z0-9+/]{43}=")
 _CURSOR = re.compile(r"[A-Za-z0-9_-]{1,96}")
@@ -111,15 +115,22 @@ NOT_FOUND = "not_found"
 CONFLICT = "conflict"
 INVALID = "invalid"
 BAD_ANSWER = "bad_answer"    # an answer that does not read
+FULL = "full"                # every connection of the account is in use (its holders)
+PRIVATE = "private"          # no memory on the server for a private stream
+NO_DATA = "no_data"          # the provider sent no stream for the channel
 
 
 class LinkError(Exception):
     """What a call says instead of an answer: its ``code`` (above) and the
-    HTTP status, when there was one."""
+    HTTP status, when there was one; *error*, the API's own error object
+    (read as from outside by whoever uses more of it than its code -
+    core/server_watch.read_holders)."""
 
-    def __init__(self, code: str, status: int = 0, detail: str = "") -> None:
+    def __init__(self, code: str, status: int = 0, detail: str = "",
+                 error: Any = None) -> None:
         super().__init__(f"{code} ({status})" if status else code)
         self.code, self.status, self.detail = code, status, detail
+        self.error: dict = error if isinstance(error, dict) else {}
 
 
 def text(value: Any, most: int = TEXT_MAX) -> str:
@@ -230,10 +241,13 @@ def _port(p: str) -> int:
 
 # -- the connection -------------------------------------------------------------------------------
 
-def _connect(host: str, port: int, timeout: float) -> socket.socket:
+def _connect(host: str, port: int, timeout: float,
+             connect_timeout: float | None = None) -> socket.socket:
     """A connection to *host* that landed on a home address, within
     dest_guard's and offline mode's rules for where it landed - checked
-    before a byte is sent. LinkError(UNREACHABLE) when none does."""
+    before a byte is sent. LinkError(UNREACHABLE) when none does.
+    *connect_timeout*: how long the connection itself may take (a server
+    at home answers within it or not at all), else *timeout*."""
     from . import dest_guard, offline
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
@@ -246,8 +260,9 @@ def _connect(host: str, port: int, timeout: float) -> socket.socket:
         except OSError:
             continue
         try:
-            sock.settimeout(timeout)
+            sock.settimeout(min(timeout, connect_timeout or timeout))
             sock.connect(addr)
+            sock.settimeout(timeout)
             peer = str(sock.getpeername()[0])
             why = ("" if home_gate.at_home(peer) else "not at home") \
                 or dest_guard.peer_refusal(host, peer) or offline.peer_refusal(peer)
@@ -313,8 +328,10 @@ def _tls(sock: socket.socket, host: str, pin: bytes | None,
 class _Conn(http.client.HTTPSConnection):
     """One connection to the home server: landed at home, then its key."""
 
-    def __init__(self, host: str, port: int, pin: bytes | None, timeout: float) -> None:
+    def __init__(self, host: str, port: int, pin: bytes | None, timeout: float,
+                 connect_timeout: float | None = None) -> None:
         super().__init__(host, port, timeout=timeout, context=_context())
+        self._connect_timeout = connect_timeout
         self._pin = pin
         self.seen = b""
         self._live: socket.socket | None = None
@@ -323,7 +340,8 @@ class _Conn(http.client.HTTPSConnection):
     def connect(self) -> None:
         if self._cut:
             raise LinkError(UNREACHABLE)
-        sock = _connect(self.host, self.port, float(self.timeout or TIMEOUT))
+        sock = _connect(self.host, self.port, float(self.timeout or TIMEOUT),
+                        self._connect_timeout)
         self._live = sock
         if self._cut:
             sock.close()
@@ -353,10 +371,10 @@ class _Conn(http.client.HTTPSConnection):
 
 
 _CODES = {"scope": SCOPE, "kids": KIDS, "cursor_expired": CONFLICT, "conflict": CONFLICT,
-          "connection_limit": CONFLICT, "busy_tuner": CONFLICT, "not_found": NOT_FOUND,
+          "connection_limit": FULL, "busy_tuner": CONFLICT, "not_found": NOT_FOUND,
           "invalid": INVALID, "disk_full": DISK_FULL, "pairing_expired": EXPIRED,
           "pair_refused": REFUSED, "too_many": BUSY, "starting": BUSY, "unavailable": BUSY,
-          "no_data": BUSY}
+          "no_data": NO_DATA, "private_unavailable": PRIVATE, "too_many_sessions": CONFLICT}
 
 
 def error_of(status: int, answer: Any, token: bool = True) -> LinkError:
@@ -367,19 +385,22 @@ def error_of(status: int, answer: Any, token: bool = True) -> LinkError:
     if status == 401 and code != "pair_refused":
         return LinkError(GONE if token else NOT_SERVER, status)
     if isinstance(code, str) and code in _CODES:
-        return LinkError(_CODES[code], status)
+        return LinkError(_CODES[code], status, error=err)
     return LinkError({403: SCOPE, 404: NOT_FOUND, 409: CONFLICT, 410: EXPIRED, 422: INVALID,
-                      429: BUSY, 503: BUSY, 507: DISK_FULL}.get(status, BAD_ANSWER), status)
+                      429: BUSY, 503: BUSY, 507: DISK_FULL}.get(status, BAD_ANSWER), status,
+                     error=err)
 
 
 def call(host: str, port: int, pin: bytes | None, method: str, path: str, token: str = "",
-         body: Any = None, timeout: float = TIMEOUT) -> tuple[int, Any, bytes]:
+         body: Any = None, timeout: float = TIMEOUT,
+         connect_timeout: float | None = None) -> tuple[int, Any, bytes]:
     """One request: (its status, its answer read as JSON or None, the pin of
     the key the server showed). LinkError when it cannot be asked or the
-    answer does not read; a refusal is the caller's to judge by its status."""
+    answer does not read; a refusal is the caller's to judge by its status.
+    *connect_timeout*: how long connecting may take (``_connect``)."""
     if not path.startswith("/api/v1/") or len(path) > 2048:
         raise LinkError(BAD_ANSWER)
-    conn = _Conn(host, port, pin, timeout)
+    conn = _Conn(host, port, pin, timeout, connect_timeout)
     headers = {"Accept": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -420,11 +441,12 @@ def call(host: str, port: int, pin: bytes | None, method: str, path: str, token:
 
 
 def request(paired: Paired, method: str, path: str, body: Any = None,
-            expected: tuple[int, ...] = (200,), timeout: float = TIMEOUT) -> Any:
+            expected: tuple[int, ...] = (200,), timeout: float = TIMEOUT,
+            connect_timeout: float | None = None) -> Any:
     """A request to the paired server with its token, over TLS to its pin
     alone: the answer, or LinkError for one refused."""
     status, answer, _seen = call(paired.host, paired.port, paired.pin, method, path,
-                                 paired.token, body, timeout)
+                                 paired.token, body, timeout, connect_timeout)
     if status not in expected:
         raise error_of(status, answer)
     return answer
@@ -773,12 +795,26 @@ def open_file(paired: Paired, rid: str, range_header: str = "",
     its headers, the response to read from, the connection to close)."""
     if not _RID.fullmatch(rid or "") or method not in ("GET", "HEAD"):
         raise LinkError(NOT_FOUND)
-    conn = _Conn(paired.host, paired.port, paired.pin, STREAM_TIMEOUT)
+    return _open(paired, f"/api/v1/recordings/{rid}/file", range_header, method)
+
+
+def open_session_stream(paired: Paired, sid: str,
+                        method: str = "GET") -> tuple[int, dict[str, str], Any, Any]:
+    """A session's stream from the pinned server (the relay's way, as
+    ``open_file``): plain MPEG-TS, opened with the device's token."""
+    if not _SESSION.fullmatch(sid or "") or method not in ("GET", "HEAD"):
+        raise LinkError(NOT_FOUND)
+    return _open(paired, f"/api/v1/sessions/{sid}/stream.ts", "", method)
+
+
+def _open(paired: Paired, path: str, range_header: str,
+          method: str) -> tuple[int, dict[str, str], Any, Any]:
+    conn = _Conn(paired.host, paired.port, paired.pin, STREAM_TIMEOUT, CONNECT_TIMEOUT)
     headers = {"Authorization": f"Bearer {paired.token}"}
     if range_header:
         headers["Range"] = range_header
     try:
-        conn.request(method, f"/api/v1/recordings/{rid}/file", headers=headers)
+        conn.request(method, path, headers=headers)
         r = conn.getresponse()
     except LinkError:
         conn.close()
