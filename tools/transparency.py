@@ -95,9 +95,12 @@ CODE: dict[str, list[dict]] = {
                   {"repo": "app", "path": "dopeiptv/providers/metadata.py",
                    "names": ["TRAILER_PAGE", "trailer_of", "trailer_url", "TmdbClient.trailer",
                              "PosterResolver.trailer_for"]}]},
-        # Podcasts (after 1.7.3): Apple's search, the words typed alone.
+        # Podcasts (after 1.7.3): Apple's search, the words typed and the
+        # store's country alone.
         {"id": "podcasts", "repo": "app", "path": "dopeiptv/providers/podcasts.py",
-         "names": ["SEARCH_HOST", "SEARCH_URL", "QUERY_MAX", "search"]},
+         "names": ["SEARCH_HOST", "SEARCH_URL", "QUERY_MAX", "search"],
+         "with": [{"repo": "app", "path": "dopeiptv/core/podcasts.py",
+                   "names": ["store_code", "chosen_country", "country_for"]}]},
     ],
     "reports": [
         {"id": "scrub", "repo": "app", "path": "dopeiptv/core/report.py",
@@ -233,6 +236,19 @@ CODE: dict[str, list[dict]] = {
                    "login_form", "login_hash", "DeviceStore.by_login"],
          "with": [{"repo": "app", "path": "dopeiptv/services/server_xtream.py",
                    "names": ["_login", "_serve"]}]},
+        # Found by name on the home network (after 1.7.3): mDNS answered for
+        # its own names alone, only to this computer's own home networks,
+        # the id and the port and nothing of the computer's.
+        {"id": "mdns", "repo": "app", "path": "dopeiptv/services/server_mdns.py",
+         "names": ["SERVICE", "Names", "Records", "_txt", "plan", "Responder.admits"],
+         "with": [{"repo": "app", "path": "dopeiptv/services/server_api.py",
+                   "names": ["start_announcer"]}]},
+        # The pairing QR beside the code: what it holds.
+        {"id": "qr", "repo": "app", "path": "dopeiptv/core/server_pair.py", "names": ["qr_text"]},
+        # Start with the computer (after 1.7.3): what starts, and what is
+        # trusted before anything is written.
+        {"id": "autostart", "repo": "app", "path": "dopeiptv/core/server_autostart.py",
+         "names": ["PORTAL_COMMAND", "command", "unit_text", "untrusted"]},
     ],
     "together": [
         {"id": "key", "repo": "app", "path": "dopeiptv/core/together.py",
@@ -407,7 +423,29 @@ TESTS: dict[str, list[tuple[str, str]]] = {
         "test_a_login_is_about_139_bits_kept_as_its_hash_alone",
         "test_player_api_says_the_account_and_wrong_logins_answer_alike",
         "test_the_lineup_is_server_mode_s_and_names_no_provider",
-        "test_a_kids_login_gets_the_kids_rules")],
+        "test_a_kids_login_gets_the_kids_rules")]
+    # Found by name, the pairing QR, the demo server and the start with the
+    # computer (after 1.7.3).
+    + [("tests/test_server_mdns.py", n) for n in (
+        "test_the_records_name_the_server_by_its_id_alone",
+        "test_only_this_computer_s_own_home_networks_are_answered",
+        "test_only_its_own_questions_are_answered",
+        "test_the_questions_are_read_as_from_outside",
+        "test_it_stays_quiet_while_the_api_does_not_run")]
+    + [("tests/test_server_pair.py", n) for n in (
+        "test_the_qr_holds_exactly_what_the_design_says",
+        "test_a_qr_is_read_as_from_outside")]
+    + [("tests/test_server_api.py", n) for n in (
+        "test_the_page_shows_the_qr_beside_the_code_only_on_this_computer",)]
+    + [("tests/test_demo_server.py", n) for n in (
+        "test_a_demo_server_pairs_and_keeps_away_from_this_computer_s_settings",
+        "test_a_planted_link_never_leads_the_demo_to_this_computer_s_settings")]
+    + [("tests/test_server_autostart.py", n) for n in (
+        "test_what_starts_is_this_copy_as_a_plain_server",
+        "test_the_unit_says_what_starts_and_nothing_more",
+        "test_a_unit_of_our_name_not_ours_is_refused_and_left_as_it_is",
+        "test_a_program_another_account_could_change_is_refused",
+        "test_what_the_portal_said_is_never_synced_nor_in_a_backup")],
     "together": [("tests/test_together.py", n) for n in (
         "test_an_unsigned_message_never_speaks_for_anyone",
         "test_an_old_frame_handed_again_after_a_rejoin_is_ignored",
@@ -478,6 +516,7 @@ HOSTS: dict[str, tuple[str, str]] = {
     "www.itunes.com": ("name", "xml"),
     "schemas.xmlsoap.org": ("name", "xml"),
     "purl.org": ("name", "xml"),
+    "www.w3.org": ("name", "xml"),
     "homeassistant.local": ("name", "example"),
     "ts.net": ("name", "suffix"),
     "bouquets.tv": ("name", "file"),
