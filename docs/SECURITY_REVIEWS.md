@@ -904,3 +904,22 @@ which Linux never loads.
 | Interfaces | Apple's tunnel names could have changed Linux | low | macOS only, tested on Linux |
 | Docs | What changed for every Mac user, not only the demo, was not said | low | SECURITY.md and FEATURES.md say it |
 | Tests | The fake Mac's run needed QtNetwork to load on Linux; app.py was exempt from the folders rule as a whole file | low | Each fixed |
+
+## December 2026 - the server starts with the computer
+
+Reviewed before it went in, three times over. It starts this very copy as
+`dopeiptv --server` - an argument list, never a shell, nothing secret and no
+environment in the entry - through a systemd user unit, a LaunchAgent, the
+Run key or, in the Flatpak, the desktop's Background portal; only an entry
+of its own is ever touched, and a program another account could change is
+never written into one.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| What starts | An $APPIMAGE inherited from another AppImage (a terminal, an IDE) became what starts at every login - also standby's, self-update's and the desktop entry's | medium | Taken only when this process is that AppImage (frozen, its program inside $APPDIR); said once when it is not |
+| Reset all | The entry stayed after Reset all, and in the Flatpak the switch then read off | medium | Reset all turns it off first, off the window's thread; what could not be undone is said |
+| Our entry | A unit with a drop-in beside it read as off while it still started, and could not be removed from the switch | medium | Shown on, with what is beside it; turning it off removes it |
+| Reading back | systemd's line rules (only "\n", a trailing "\"), an invisible character, a second ExecStart, a drop-in folder, a Run value it would not know again | low | Each read as systemd and Windows read it; anything more is not "on" |
+| Trust | A checkout's package judged by its top folder alone; a symlinked unit folder; a file gone mid-walk | low | The whole package walked, links refused; the link's target judged; a vanished file skipped |
+| Changes | A failed re-enable deleted a working unit; the update hook could raise after the swap; a program merely missing moved the unit | low | The previous unit put back; the hook never raises; moved only from the old file |
+| Portal | A failed subscription, a listener freed on the wrong thread, an unheard answer, the exit held | low | Each checked; an unheard answer is "unknown" and Reset all still asks |
