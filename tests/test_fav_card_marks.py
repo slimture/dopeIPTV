@@ -224,22 +224,24 @@ def _grounds(th, tv_place) -> set[str]:
             *(entry[1] for entry in th.ACCENTS.values())}
 
 
+def _hue_apart(a, b) -> int:
+    d = abs(a.hslHue() - b.hslHue()) % 360
+    return min(d, 360 - d)
+
+
 def test_the_mark_reads_on_every_theme_and_accent(app):
     """The mark's ink - its folder's colour, else the warm one - reads at
     STAR_CONTRAST:1 on whatever it is painted on, in every theme with every
     accent: gold or mint on a light theme moved toward the text until it
-    does, as ★ Favorites' star is. On a poster's dark disc it is made to
-    read on the disc over a white poster and lighter than that, so on any
-    poster."""
+    does, as ★ Favorites' star is. A poster's badge has a solid dark disc
+    of its own, the same whatever the poster: every folder colour reads on
+    it as it is - its own colour, its hue kept, moved no more than needed
+    should one ever fall short."""
     from PyQt6.QtCore import Qt
     from PyQt6.QtGui import QColor
     from dopeiptv.ui import theme as th
     from dopeiptv.ui import tv_place
-    from dopeiptv.ui.channel_list import ChannelDelegate
     white = QColor(Qt.GlobalColor.white).name()
-    black = QColor(Qt.GlobalColor.black).name()
-    disc_light = mc.flat(ChannelDelegate.BADGE_DISC, white)
-    disc_dark = mc.flat(ChannelDelegate.BADGE_DISC, black)
     looks = [None, Look(), *(Look("", name) for name in th.ACCENTS),
              *(Look("sport", name) for name in th.ACCENTS)]
     need = fav_icons.STAR_CONTRAST
@@ -252,11 +254,21 @@ def test_the_mark_reads_on_every_theme_and_accent(app):
                         ink = mc.fav_mark_ink(look, ground).name()
                         assert th.contrast(ink, ground) >= need, (
                             theme_name, accent, look, ground, ink)
+            disc = mc.badge_disc()
+            assert QColor(disc).alpha() == 255 and th.contrast(disc, white) >= mc.BADGE_DEPTH
             for look in looks:
-                ink = mc.fav_mark_ink(look, disc_light, white).name()
-                assert th.contrast(ink, disc_light) >= need, (theme_name, look, ink)
-                assert th.contrast(ink, disc_dark) >= need, (theme_name, look, ink)
-                assert th._luminance(ink) > th._luminance(disc_light), (theme_name, look, ink)
+                ink = mc.fav_mark_ink(look, disc, white).name()
+                assert th.contrast(ink, disc) >= need, (theme_name, look, disc, ink)
+            for name, entry in th.ACCENTS.items():
+                own = QColor(entry[1])
+                ink = mc.fav_mark_ink(Look("sport", name), disc, white)
+                assert _hue_apart(ink, own) <= 4, (theme_name, name, disc, ink.name())
+                if th.contrast(own.name(), disc) >= need:
+                    assert ink.name() == own.name(), (theme_name, name, disc, ink.name())
+                else:
+                    assert th.contrast(ink.name(), disc) < need + 1, (theme_name, name, ink.name())
+                # As the palette is, every folder colour as it is on the badge.
+                assert ink.name() == own.name(), (theme_name, name, disc, ink.name())
     finally:
         th.apply_theme(theme="graphite")
 
@@ -367,9 +379,10 @@ def test_the_mark_is_judged_on_the_surface_under_it(app, monkeypatch):
 
 
 def test_every_painter_paints_the_readable_ink(app):
-    """The cards, the TV rows and the channel list's rows and poster badges
-    all paint the mark in that ink - gold on a light theme moved, never the
-    raw gold that all but vanished on it."""
+    """The cards, the TV rows and the channel list's rows all paint the mark
+    in that ink - gold on a light theme moved, never the raw gold that all
+    but vanished on it - and a poster's badge the folder's own gold on its
+    solid disc."""
     from PyQt6.QtCore import Qt
     from PyQt6.QtGui import QColor
     from dopeiptv.ui import theme as th
@@ -405,16 +418,18 @@ def test_every_painter_paints_the_readable_ink(app):
         ChannelDelegate._paint_fav_mark(None, p, QRect(0, 0, 30, 30), gold_look, 14, th.P["sel"])
         p.end()
         check(img, th.P["sel"], "list row")
-        # A poster's badge, on a white poster.
-        img = QImage(48, 48, QImage.Format.Format_ARGB32)
-        img.fill(QColor(Qt.GlobalColor.white))
-        p = QPainter(img)
-        ChannelDelegate._paint_fav_star(ChannelDelegate, p, QRect(0, 0, 48, 48), 28, gold_look)
-        p.end()
-        white = QColor(Qt.GlobalColor.white).name()
-        ink = mc.fav_mark_ink(gold_look, mc.flat(ChannelDelegate.BADGE_DISC, white), white).name()
-        assert _count(img, ink) > 4, ("badge", ink)
-        assert _count(img, raw) == 0, ("badge", "the raw gold")
+        # A poster's badge: the folder's own gold on a solid disc, the same
+        # over a white poster and a black one.
+        for poster in (Qt.GlobalColor.white, Qt.GlobalColor.black):
+            img = QImage(48, 48, QImage.Format.Format_ARGB32)
+            img.fill(QColor(poster))
+            p = QPainter(img)
+            ChannelDelegate._paint_fav_star(ChannelDelegate, p, QRect(0, 0, 48, 48), 28,
+                                            gold_look)
+            p.end()
+            # The disc at x = y = 47 - 28 - 3: above the mark, inside it.
+            assert img.pixelColor(30, 18).name() == mc.badge_disc(), (poster, "a solid disc")
+            assert _count(img, raw) > 4, (poster, "the folder's own colour")
     finally:
         th.apply_theme(theme="graphite")
 
@@ -541,7 +556,53 @@ shut_series = {k.split(":")[-1] for k in (c.key for c in w._place_series_fav_car
 assert "303" not in shut_films and "300" not in shut_films, shut_films
 assert "301" in shut_films, shut_films                 # an open folder's still there
 assert "78" not in shut_series and "77" not in shut_series, shut_series
+
+# Every favourite at once (Favourites' All) and a kind's every favourite
+# leave the same folders out while the lock is shut - films, series,
+# channels, stations and web streams alike.
+w.favs.add("Hemligt", {"stream_id": 9001, "name": "Hemlig kanal"})
+w.favs.add("Öppen", {"stream_id": 9002, "name": "Öppen kanal"})
+w.favs.add("Kino", {"stream_id": 9003, "name": "Kinokanal"})   # locked in the films' store
+w.radio_favs.add("Hemligt", {"stationuuid": "st-1", "name": "Hemlig radio",
+                             "url": "https://radio.example/1"})
+w.radio_favs.add("Öppen", {"stationuuid": "st-2", "name": "Öppen radio",
+                           "url": "https://radio.example/2"})
+w.web_favs.add("Hemligt", {"url": "https://www.youtube.com/watch?v=abc", "name": "Hemlig"})
+grouped = {}
+w._show_grouped = lambda sections, kind, empty=None: grouped.update(
+    {key: rows for key, _e, _k, rows in sections})
+
+
+def ids(rows, field):
+    return {str(r.get(field)) for r in rows}
+
+
+w._load_favorites_all()
+assert ids(grouped["fav_movies"], "stream_id") == {"301", "302"}, grouped["fav_movies"]
+assert ids(grouped["fav_series"], "series_id") == set(), grouped["fav_series"]
+assert ids(grouped["fav_channels"], "stream_id") == {"9002"}, grouped["fav_channels"]
+assert ids(grouped["fav_radio"], "stationuuid") == {"st-2"}, grouped["fav_radio"]
+assert grouped["fav_web"] == [], grouped["fav_web"]
+mode_was = w.mode
+w.mode = "fav"
+for section, field, want in (("movie", "stream_id", {"301", "302"}),
+                             ("series", "series_id", set()),
+                             ("chan", "stream_id", {"9002"}),
+                             ("radio", "stationuuid", {"st-2"}),
+                             ("web", "url", set())):
+    w._load_items((section, None))
+    assert ids(w.all_items, field) == want, (section, w.all_items)
 w.parental.session_unlocked = True
+w._load_favorites_all()
+assert ids(grouped["fav_movies"], "stream_id") == {"300", "301", "302", "303"}
+assert ids(grouped["fav_series"], "series_id") == {"77", "78"}
+assert ids(grouped["fav_channels"], "stream_id") == {"9001", "9002", "9003"}
+assert ids(grouped["fav_radio"], "stationuuid") == {"st-1", "st-2"}
+assert len(grouped["fav_web"]) == 1
+w._load_items(("movie", None))
+assert ids(w.all_items, "stream_id") == {"300", "301", "302", "303"}
+del w._show_grouped
+w.mode = mode_was
 
 # A folder's look changed: the cards drawn again, not only where a window lay -
 # the Movies place's, the Series place's and the channel list's.

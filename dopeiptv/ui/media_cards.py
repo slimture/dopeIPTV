@@ -62,7 +62,7 @@ from . import fav_icons
 from .a11y import keyboard_ring
 from .qt_i18n import format_when
 from .series_cards import ImageSource
-from .theme import P, corner_radius, ink_on, tinted
+from .theme import P, _mix, contrast, corner_radius, ink_on, tinted
 from .widgets import plain_text
 
 __all__ = [
@@ -359,12 +359,41 @@ def fav_mark_width(fm: QFontMetrics, look: Any = None) -> int:
 
 def flat(top: QColor, under: str) -> str:
     """*top* laid over *under* (#rrggbb) as the one solid colour it makes - a
-    hover's veil over a row's own colour, the badge's dark disc."""
+    hover's veil over a row's own colour."""
     a = top.alphaF()
     u = QColor(under)
     return QColor(round(top.red() * a + u.red() * (1 - a)),
                   round(top.green() * a + u.green() * (1 - a)),
                   round(top.blue() * a + u.blue() * (1 - a))).name()
+
+
+#: A favourite's badge on a poster's corner: its disc at least this dark -
+#: its contrast with white -, so every folder's colour reads on it as it is.
+BADGE_DEPTH = 15.0
+
+_discs: dict[tuple[str, str], str] = {}
+
+
+def badge_disc() -> str:
+    """The solid disc behind a favourite's mark on a poster's corner
+    (#rrggbb), the same whatever poster is under it: the theme's darkest
+    colour - its page on a dark theme, its text on a light one - darkened
+    until it is BADGE_DEPTH:1 against white, so a folder's colour reads on
+    it at fav_icons.STAR_CONTRAST:1 without being moved."""
+    key = (P["bg"], P["text"])
+    got = _discs.get(key)
+    if got is None:
+        white = QColor(Qt.GlobalColor.white).name()
+        black = QColor(Qt.GlobalColor.black).name()
+        base = max(key, key=lambda c: contrast(c, white))
+        got, step = base, 0
+        while contrast(got, white) < BADGE_DEPTH and step < 10:
+            step += 1
+            got = _mix(black, base, step / 10)
+        if len(_discs) > 64:
+            _discs.clear()
+        got = _discs[key] = QColor(got).name()
+    return got
 
 
 def fav_mark_ink(look: Any, ground: str = "", toward: str = "") -> QColor:

@@ -111,10 +111,13 @@ class _RadioMixin:
     def _radio_rows(self, stations: list[dict]) -> list[dict]:
         return [{**st, "_sub": station_sub(st)} for st in stations]
 
-    def _radio_fav_rows(self, group: str | None = None) -> list[dict]:
+    def _radio_fav_rows(self, group: str | None = None,
+                        exclude_groups: tuple[str, ...] = ()) -> list[dict]:
+        """The favourite stations - *group*'s, else every folder's but
+        *exclude_groups*' - as the lists' rows."""
         return self._radio_rows(
             [{**st, "_kind": "radio", "_key": "radio:" + str(st.get("stationuuid"))}
-             for st in self.radio_favs.items(group)])
+             for st in self.radio_favs.items(group, exclude_groups=exclude_groups)])
 
     def _load_radio_items(self, cat) -> None:
         self._radio_gen += 1

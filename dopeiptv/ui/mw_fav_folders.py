@@ -426,6 +426,14 @@ class _FavFoldersMixin:
             favs = getattr(self, "favs", None)
             return favs.locked_groups() if favs is not None else set()
 
+    def _fav_shut(self) -> tuple[str, ...]:
+        """The folders whose favourites the lists leave out now: every one
+        locked in any store (``_fav_locks``) while the lock is shut, none
+        once it is open."""
+        if getattr(self.parental, "session_unlocked", False):
+            return ()
+        return tuple(self._fav_locks())
+
     def _fav_cat_locked(self, data: Any) -> bool:
         """Whether the ★ folder *data* is locked (in any store, as Home's
         folders keep it)."""

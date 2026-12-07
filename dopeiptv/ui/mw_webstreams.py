@@ -122,10 +122,14 @@ class _WebStreamsMixin:
 
     # -- playing -------------------------------------------------------------------------
 
-    def _web_fav_rows(self, group: str | None = None) -> list[dict]:
+    def _web_fav_rows(self, group: str | None = None,
+                      exclude_groups: tuple[str, ...] = ()) -> list[dict]:
+        """The saved web addresses - *group*'s, else every folder's but
+        *exclude_groups*' - as the lists' rows."""
         return [{**x, "_kind": "web", "_key": x["url"],
                  "_sub": ytdlp.display_name(x["url"])}
-                for x in self.web_favs.items(group) if x.get("url")]
+                for x in self.web_favs.items(group, exclude_groups=exclude_groups)
+                if x.get("url")]
 
     def _web_activate(self, it: dict, player=None, external: bool = False) -> None:
         """A saved address chosen (Favourites): a page through yt-dlp, any

@@ -25,7 +25,9 @@ from .a11y import keyboard_ring
 from .theme import P, corner_radius, on_accent
 from .widgets import plain_text
 from .category_flags import category_flag, flag_icon
-from .media_cards import Pictures, fav_mark_width, flat, paint_fav_mark, shared_pictures, then_text
+from .media_cards import (
+    Pictures, badge_disc, fav_mark_width, flat, paint_fav_mark, shared_pictures, then_text,
+)
 from .tv_place import (
     DENSITIES as TV_DENSITIES, TvRow, guide_now, guide_now_next, heading_of, name_need, paint_tv_row,
     tv_row_height,
@@ -1326,9 +1328,6 @@ class ChannelDelegate(QStyledItemDelegate):
         painter.restore()
         return w + 8
 
-    #: The dark disc behind a favourite's mark on a poster's corner.
-    BADGE_DISC = QColor(0, 0, 0, 130)
-
     def _fav_look(self, it, kind: str):
         """The favourite's mark for *it* (mw_fav_folders' ``favorite_look``:
         its folder's icon and colour), None for no favourite."""
@@ -1370,24 +1369,23 @@ class ChannelDelegate(QStyledItemDelegate):
         folder's icon in the folder's colour, else the star (the warm one
         where the folder has no colour; media_cards.paint_fav_mark) - on
         channel tiles and movie/series posters. Bottom-right so it clears
-        the watched (top-right) and Watch Later (top-left) badges. A dark
-        disc behind it keeps it readable on light posters: the mark made to
-        read on the disc over a white poster, the lightest it gets, and
-        lighter still - so on any darker one too."""
+        the watched (top-right) and Watch Later (top-left) badges. On a
+        solid dark disc (media_cards.badge_disc), the same whatever the
+        poster, so the folder's own colour reads on it as it is."""
         pad = 3
         x = anchor.right() - size - pad
         y = anchor.bottom() - size - pad
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(self.BADGE_DISC)
+        disc = badge_disc()
+        painter.setBrush(QColor(disc))
         painter.drawEllipse(x, y, size, size)
         f = QFont()
         f.setPointSize(max(9, int(size * 0.62)))
         painter.setFont(f)
-        white = QColor(Qt.GlobalColor.white).name()
-        paint_fav_mark(painter, QRect(x, y, size, size), look, QFontMetrics(f),
-                       flat(self.BADGE_DISC, white), side=size * 0.6, toward=white)
+        paint_fav_mark(painter, QRect(x, y, size, size), look, QFontMetrics(f), disc,
+                       side=size * 0.6, toward=QColor(Qt.GlobalColor.white).name())
         painter.restore()
 
     def _is_current(self, it, kind: str, key, in_group) -> bool:
