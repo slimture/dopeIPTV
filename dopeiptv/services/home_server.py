@@ -346,6 +346,9 @@ class Config:
     #: /metrics (K_METRICS) and the Xtream output (K_XTREAM): off.
     metrics: bool = False
     xtream: bool = False
+    #: The ports the tuner may not move to (``avoided_ports``), as the
+    #: settings were read - what the page refuses.
+    avoid: frozenset[int] = frozenset()
 
 
 def parse_sources(raw: Any) -> dict[str, list[str]]:
@@ -511,17 +514,29 @@ def read_config(settings: Any) -> Config:
                   open=open_mode(settings),
                   open_hosts=tuple(parse_open_hosts(settings.value(K_OPEN_HOSTS, ""))[0]),
                   metrics=read_flag(settings.value(K_METRICS, False)),
-                  xtream=read_flag(settings.value(K_XTREAM, False)))
+                  xtream=read_flag(settings.value(K_XTREAM, False)),
+                  avoid=frozenset(avoided_ports(settings)))
 
 
-def changes_from_page(body: dict, known: list[str]) -> dict[str, str]:
+class PortRefused(ValueError):
+    """A port the server may not move to: its API's own, or another of the
+    app's servers' (``refused_ports``). ``code`` for the page's words."""
+    code = "port_refused"
+
+
+def changes_from_page(body: dict, known: list[str], refused: Iterable[int] = (),
+                      now: int = 0) -> dict[str, str]:
     """What the browser page asks to change, as settings - only what is
-    valid (a port, a number of tuners, sources this app has)."""
+    valid (a port - never one of *refused* unless it is the port it has
+    now, *now* -, a number of tuners, sources this app has)."""
     out: dict[str, str] = {}
     if "port" in body:
         port = _int(body.get("port"), -1, 1024, 65535)
         if port < 0:
             raise ValueError("the port is a number from 1024 to 65535")
+        if port != now and port in set(refused):
+            raise PortRefused("that port is the server's API's own or another of the app's "
+                              "servers' - pick another")
         out[K_PORT] = str(port)
     if "tuners" in body:
         n = _int(body.get("tuners"), -1, 0, MAX_TUNERS)
@@ -722,6 +737,10 @@ class HomeServer:
         self._httpd: _Server | None = None
         self._thread: threading.Thread | None = None
         self._udp: hdhr.Responder | None = None
+        #: A port change's new listener, bound before its answer went out
+        #: and taken over by ``move`` a moment later (``prepare_move``).
+        self._next: _Server | None = None
+        self._move_lock = threading.RLock()
         self.error = ""
         #: The last move found its port in use (port_taken).
         self.taken = False
@@ -797,24 +816,90 @@ class HomeServer:
         self.guides.start()
         log.info("server: listening on port %d (%d tuner(s))", self.port, self.total())
 
-    def move(self, port: int) -> bool:
-        """Listen on *port* from now on (the page changed it); the streams
-        that play go on."""
-        if port == self.port and self._httpd is not None:
+    @property
+    def moving_to(self) -> int | None:
+        """The port a change moves the server to - bound already, taken
+        over a moment after its answer -, None while none is on its way."""
+        nxt = self._next
+        return int(nxt.server_address[1]) if nxt is not None else None
+
+    def prepare_move(self, port: int) -> bool:
+        """Bind *port* now, so the answer to the change can say where the
+        server listens and nothing else takes the port meanwhile; ``move``
+        serves on it. False (``error``, ``taken``) when it cannot be bound -
+        the server stays where it is. The port it listens on already needs
+        nothing, and lets go of a change on its way."""
+        with self._move_lock:
+            nxt = self._next
+            if nxt is not None and nxt.server_address[1] == port:
+                return True
+            if port == self.port and self._httpd is not None:
+                self._drop_next()
+                return True
+            try:
+                httpd = _Server((self.bind, port), _make_handler(self))
+            except OSError as e:
+                self.error = f"{type(e).__name__}: {e}"
+                self.taken = port_taken(e)
+                log.warning("server: cannot move to port %d (%s) - it stays on %d", port, e,
+                            self.port)
+                return False
+            self._drop_next()
+            self._next = httpd
             return True
-        try:
-            httpd = _Server((self.bind, port), _make_handler(self))
-        except OSError as e:
-            self.error = f"{type(e).__name__}: {e}"
-            self.taken = port_taken(e)
-            log.warning("server: cannot move to port %d (%s) - it stays on %d", port, e, self.port)
-            return False
-        self.error, self.taken = "", False
-        old, self._httpd = self._httpd, httpd
-        self.port = httpd.server_address[1]
-        self._thread = threading.Thread(target=httpd.serve_forever, name="home-server",
-                                        daemon=True)
-        self._thread.start()
+
+    def cancel_move(self) -> None:
+        """A change that was not stored after all: its new listener closed."""
+        with self._move_lock:
+            self._drop_next()
+
+    def _drop_next(self) -> None:
+        nxt, self._next = self._next, None
+        if nxt is not None:
+            nxt.server_close()
+
+    def move_soon(self) -> None:
+        """The move to the stored port a moment after this answer is out -
+        the browser page's own answer goes out on the listener it leaves."""
+        threading.Timer(0.5, lambda: self.move(self.config.port)).start()
+
+    def move(self, port: int) -> bool:
+        """Listen on *port* from now on (the page or a device changed it):
+        the listener ``prepare_move`` bound, else one bound now; the streams
+        that play go on. A device is told (``settings.changed``) whether it
+        moved or stayed - the port it listens on is in the settings."""
+        moved = self._move(port)
+        api = self.api
+        if moved is not None and api is not None:
+            api.events.publish("settings.changed", {})
+        return bool(moved) if moved is not None else True
+
+    def _move(self, port: int) -> bool | None:
+        """True moved, False it stays (cannot bind), None nothing to do."""
+        with self._move_lock:
+            nxt, self._next = self._next, None
+            if nxt is not None and nxt.server_address[1] != port:
+                nxt.server_close()          # bound for a change since replaced
+                nxt = None
+            if port == self.port and self._httpd is not None:
+                if nxt is not None:
+                    nxt.server_close()
+                return None
+            if nxt is None:
+                try:
+                    nxt = _Server((self.bind, port), _make_handler(self))
+                except OSError as e:
+                    self.error = f"{type(e).__name__}: {e}"
+                    self.taken = port_taken(e)
+                    log.warning("server: cannot move to port %d (%s) - it stays on %d", port, e,
+                                self.port)
+                    return False
+            self.error, self.taken = "", False
+            old, self._httpd = self._httpd, nxt
+            self.port = nxt.server_address[1]
+            self._thread = threading.Thread(target=nxt.serve_forever, name="home-server",
+                                            daemon=True)
+            self._thread.start()
         if old is not None:
             old.shutdown()
             old.server_close()
@@ -830,6 +915,7 @@ class HomeServer:
         udp, self._udp = self._udp, None
         if udp is not None:
             udp.stop()
+        self.cancel_move()
         httpd, self._httpd = self._httpd, None
         if httpd is not None:
             httpd.shutdown()
@@ -1275,12 +1361,17 @@ class HomeServer:
         return str(self.share._client(pl).live_url(ch.stream, "ts") or "")
 
     def save(self, changes: dict[str, str]) -> None:
-        """What the browser page changed: stored by the app, in force here -
-        a new port once this answer is out."""
+        """What the browser page or a device changed: stored by the app, in
+        force here - a new port bound now (``prepare_move``, unless the
+        caller did) and served on once this answer is out; back to the port
+        it listens on, a move on its way let go."""
         cfg = self.host.save(changes)
         self.refresh(cfg)
-        if K_PORT in changes and cfg.port != self.port:
-            threading.Timer(0.5, self.move, args=(cfg.port,)).start()
+        if K_PORT in changes:
+            if cfg.port == self.port:
+                self.cancel_move()
+            elif self.prepare_move(cfg.port):
+                self.move_soon()
         api = self.api
         if api is not None and changes:
             api.events.publish("settings.changed", {})
@@ -1566,7 +1657,8 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
             except ValueError as e:
-                self._json(400, {"error": str(e)})
+                code = getattr(e, "code", "")
+                self._json(400, {"error": str(e), **({"code": code} if code else {})})
             except TimeoutError:
                 self._json(503, {"error": "the app is busy - try again"})
             except Exception as e:
@@ -1651,9 +1743,12 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 if not isinstance(body, dict):
                     raise ValueError("the body is a JSON object")
                 known = [str(p.get("id")) for p in server.host.sources() or []]
-                changes = changes_from_page(body, known)
+                changes = changes_from_page(body, known, refused_ports(server),
+                                            server.config.port)
                 server.save(changes)
-                self._json(200, {"ok": True, "port": int(changes.get(K_PORT) or server.port)})
+                # Where it listens from now on: the new port once it is
+                # bound, else the one it stays on.
+                self._json(200, {"ok": True, "port": server.moving_to or server.port})
             elif action == "pair" and method in ("GET", "HEAD", "POST"):
                 self._pair(method)
             elif action == "forget_strm" and method == "POST":
@@ -1891,13 +1986,27 @@ def port_taken(e: BaseException) -> bool:
 
 def avoided_ports(settings: Any) -> set[int]:
     """The app's other servers' ports - the remote API's and the phone
-    remote's, their defaults and as set: never offered for this one."""
+    remote's, their defaults and as set - and this server's own API's
+    (services/server_api.api_port): never offered for the tuner, never
+    taken for it from the page, Nerd's card or a device."""
     from ..core import phone_remote, remote_api
-    out = {remote_api.DEFAULT_PORT, phone_remote.DEFAULT_PORT}
+    from .server_api import api_port
+    out = {remote_api.DEFAULT_PORT, phone_remote.DEFAULT_PORT, api_port(settings)}
     for key in (remote_api.PORT_KEY, phone_remote.PORT_KEY):
         n = _int(settings.value(key, 0), 0, 1, 65535)
         if n:
             out.add(n)
+    return out
+
+
+def refused_ports(server: HomeServer) -> set[int]:
+    """What the page may not move a running *server* to: avoided_ports as
+    its settings were last read (``Config.avoid``) and its API's port as it
+    runs."""
+    out = set(server.config.avoid)
+    api = server.api
+    if api is not None and isinstance(getattr(api, "port", None), int) and api.port:
+        out.add(int(api.port))
     return out
 
 

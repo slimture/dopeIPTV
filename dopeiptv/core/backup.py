@@ -151,8 +151,10 @@ _LEFT_OUT = frozenset({
     # server_settings.py): the devices are left out above, so is this. And
     # whether the person was told the tuner is open to every device: an
     # answer on this computer - put back elsewhere, the open tuner it came
-    # with would never be said there (ui/mw_server._server_tell_open).
-    "nerd_server_open_by", "nerd_server_open_told",
+    # with would never be said there (ui/mw_server._server_tell_open). A
+    # restore that puts the door back lets this computer's go (restore:
+    # _DOOR_HERE) and marks the door as the backup's (_DOOR_RESTORED).
+    "nerd_server_open_by", "nerd_server_open_told", "nerd_server_open_restored",
     # The home server this computer paired with (core/server_link.py): its
     # token is this computer's device's alone, the pin its pairing's - every
     # device pairs again after a move (decision 9) - and what it serves is
@@ -237,6 +239,15 @@ _SOURCE_WITH = {"cert_pin": ("cert_pin_for",), "catchup_template": ("catchup_mod
 #: opens beside the tuner's. Brought only with server mode ticked and on -
 #: never by themselves for a server mode turned on later.
 _SERVER_DOORS = ("nerd_server_xtream", "nerd_server_metrics")
+#: The tuner's door, and what this computer keeps beside it: whether the
+#: person was told it is open to every device and which paired device
+#: opened it - both of the door as it was here. A restore that puts the door
+#: back (server mode ticked, or nothing to tick) lets them go, so the window
+#: says the door the backup brought, in words of their own
+#: (_DOOR_RESTORED: "A backup put back...").
+_DOOR = "nerd_server_open"
+_DOOR_HERE = ("nerd_server_open_told", "nerd_server_open_by")
+_DOOR_RESTORED = "nerd_server_open_restored"
 _WITH = {"nerd_server": (_SERVER_ADULT, "nerd_server_open", "nerd_server_open_hosts",
                          *_SERVER_DOORS),
          SYNC_CODE: ("sync_cats", "sync_source_ids"),
@@ -1821,6 +1832,13 @@ def restore(b: Backup, stores: Mapping[str, Settings | None],
                     keep_here.add(key)
         with _no_fallbacks(s):
             gone = [k for k in s.allKeys() if covered(name, k) and k not in keep_here]
+            if name == "main" and _DOOR not in set(b.keep):
+                # The door put back: what was told and who opened it here
+                # are of the door it replaces.
+                gone += [k for k in s.allKeys() if _base(k) in (*_DOOR_HERE, _DOOR_RESTORED)]
+        if name == "main" and _DOOR not in set(b.keep):
+            if str(incoming.get(_DOOR, "") or "").strip().lower() == "home":
+                incoming[_DOOR_RESTORED] = "true"
         plan.append((s, gone, incoming))
     for s, gone, incoming in plan:
         for key in gone:

@@ -57,7 +57,7 @@ from __future__ import annotations
 
 import re
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..core import num
@@ -108,6 +108,9 @@ class Now:
     #: Ports the tuner may not move to: the API's own and the app's other
     #: servers' (home_server.avoided_ports).
     avoid: frozenset[int] = frozenset()
+    #: Where the tuner listens (``listening``: the port a move goes to once
+    #: it is bound); 0 for the setting's.
+    listening: int = 0
 
     def served(self) -> dict[str, list[str]]:
         """The sources served and their categories, as the server serves
@@ -123,6 +126,9 @@ class Plan:
     changes: dict[str, str] = field(default_factory=dict)
     widened: bool = False
     narrowed: bool = False
+    #: The port the tuner is to listen on, where it does not yet - a new
+    #: one, or the stored one a move could not reach before.
+    move_to: int | None = None
 
 
 def _api_error(*a: Any, **kw: Any) -> Exception:
@@ -237,8 +243,14 @@ def read_changes(body: Any, now: Now, by: str = "") -> Plan:
     out = plan.changes
     if "port" in body:
         port = _int(body, "port", 1024, 65535)
+        here = now.listening or now.port
         if port in now.avoid:
-            raise Invalid("port is the API's own or another of the app's servers'", "port")
+            # Only a port that changes: the whole object sent back as it
+            # was read is never refused for the port it already has.
+            if port not in (now.port, here):
+                raise Invalid("port is the API's own or another of the app's servers'", "port")
+        elif port != here:
+            plan.move_to = port
         if port != now.port:
             out[hs.K_PORT] = str(port)
     if "tuners" in body:
@@ -317,11 +329,12 @@ def now_of(api: Any) -> Now:
         told = hs.open_told(settings)
         by = str(settings.value(hs.K_OPEN_BY, "") or "")
         avoid = {int(api.port), api_port_of(settings)} | hs.avoided_ports(settings)
-    return Now(port=int(cfg.port), tuners=int(cfg.tuners), adult=bool(cfg.adult),
-               open=str(cfg.open), open_hosts=tuple(cfg.open_hosts), metrics=bool(cfg.metrics),
-               xtream=bool(cfg.xtream), sources={k: list(v) for k, v in cfg.sources.items()},
-               known=tuple(everything), pad_before=before, pad_after=after, told=told,
-               open_by=by, avoid=frozenset(avoid))
+    now = Now(port=int(cfg.port), tuners=int(cfg.tuners), adult=bool(cfg.adult),
+              open=str(cfg.open), open_hosts=tuple(cfg.open_hosts), metrics=bool(cfg.metrics),
+              xtream=bool(cfg.xtream), sources={k: list(v) for k, v in cfg.sources.items()},
+              known=tuple(everything), pad_before=before, pad_after=after, told=told,
+              open_by=by, avoid=frozenset(avoid))
+    return replace(now, listening=listening(api, now))
 
 
 def api_port_of(settings: Any) -> int:
@@ -331,9 +344,14 @@ def api_port_of(settings: Any) -> int:
 
 
 def listening(api: Any, now: Now) -> int:
-    """Where the tuner really listens: its server's port while it runs - a
-    move that could not bind leaves it where it was -, else the setting."""
+    """Where the tuner really listens: the port a change moves it to once
+    that is bound (``HomeServer.moving_to``), else its server's port while
+    it runs - a move that could not bind leaves it where it was -, else the
+    setting."""
     home = api.home
+    moving = getattr(home, "moving_to", None)
+    if isinstance(moving, int) and moving > 0:
+        return moving
     port = getattr(home, "port", None) if home.running else None
     return int(port) if isinstance(port, int) and port > 0 else now.port
 
@@ -607,22 +625,32 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
             plan = read_changes(body, now, dev.name)
         except Invalid as e:
             raise _api_error(422, "invalid", str(e), field=e.key or "settings") from None
-        moved = plan.changes.get(hs.K_PORT)
-        if moved and int(moved) != listening(api, now) \
-                and not hs.bindable(int(moved), api.home.bind or "0.0.0.0"):
-            # Stored, it would leave the tuner where it is now and - at the
-            # next start - on a port another program holds.
+        home = api.home
+        move_to = plan.move_to
+        if move_to is not None and not home.prepare_move(move_to):
+            # Bound before anything is stored, so the answer says where it
+            # listens and nothing takes the port before the move: one in use
+            # would leave the tuner where it is now and - at the next start -
+            # on a port another program holds.
             raise _api_error(409, "port_taken", "that port is in use on the server's computer",
                              field="port")
-        if plan.changes:
-            api.home.save(plan.changes)
-            log.info("server: settings changed by %s - %s", dev.name,
-                     ", ".join(sorted(k for k in plan.changes)))
-            if plan.widened:
-                cfg = api.home.config
-                log.warning("server: %s let %s use the tuner without its token", dev.name,
-                            "every device of this computer's networks" if cfg.open == hs.OPEN_HOME
-                            else ", ".join(cfg.open_hosts) or "no device")
+        try:
+            if plan.changes:
+                home.save(plan.changes)
+                log.info("server: settings changed by %s - %s", dev.name,
+                         ", ".join(sorted(k for k in plan.changes)))
+                if plan.widened:
+                    cfg = home.config
+                    log.warning("server: %s let %s use the tuner without its token", dev.name,
+                                "every device of this computer's networks"
+                                if cfg.open == hs.OPEN_HOME
+                                else ", ".join(cfg.open_hosts) or "no device")
+            if move_to is not None and hs.K_PORT not in plan.changes:
+                home.move_soon()        # the stored port, which a move could not reach before
+        except BaseException:
+            if move_to is not None:
+                home.cancel_move()
+            raise
         h._send(200, view(api))
         return True
     if route == "sync/join":
