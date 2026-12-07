@@ -3242,7 +3242,7 @@
   "srv_open_now_devices": "Şu an: tuner'ı token'sız yalnızca {hosts} kullanabilir; diğer her cihazın buna ihtiyacı var.",
   "srv_open_now_home": "Şu an: {nets} üzerindeki her cihaz tuner'ı kullanıp sunulan kanalları token'sız izleyebilir - bir misafirin telefonu ya da akıllı TV de.",
   "srv_open_carried_title": "Tuner her cihaza açık",
-  "srv_open_carried": "Sunucu modu, bu bilgisayarın ağlarındaki her cihazın tuner'ı token'sız kullanıp izlemesine izin veriyor - 1.6.9'dan önce olduğu gibi. Yalnızca onu böyle kullanan cihazları içeri almak için kapatın ya da olduğu gibi bırakmak için bunu kapatın.",
+  "srv_open_unasked": "Bu bilgisayarın ağlarındaki her cihaz tuner'ı token'sız kullanıp izleyebiliyor. Bunu dopeIPTV kendisi ayarlamış olabilir: 1.6.9'dan önce kurulan bir sunucu için ve 1.6.9 ile 1.7.3 arasındaki sürümlerde sunucu modu ilk kez açıldığında yanlışlıkla. Yalnızca bunu siz seçtiyseniz böyle bırakın. Yalnızca onu böyle kullanan cihazları içeri almak için kapatın ya da olduğu gibi bırakmak için bunu kapatın.",
   "srv_open_close": "Kapat",
   "srv_open_closed_devices": "Artık tuner'ı token'sız yalnızca {hosts} kullanabilir - onu böyle kullanan cihazlar. Diğer her cihaz tuner'ın adresini token'ıyla alır (Ayarlar › Nerd › Kumanda ve otomasyon).",
   "srv_open_closed_off": "Tuner artık token'ını istiyor. Onu token'sız kullanan bir cihaz - örneğin Plex - artık bulamaz: ona Ayarlar › Nerd › Kumanda ve otomasyon'dan tuner'ın adresini verin ya da orada adresiyle içeri alın.",

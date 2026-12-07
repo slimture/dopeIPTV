@@ -278,16 +278,18 @@ def taken_note(taken: Any) -> str:
 def open_note(cfg: Any) -> str:
     """What the tuner is open to without its token, logged at every start
     while it is every device of this computer's networks (what a server set
-    up before 1.6.9 keeps) - nothing is changed here. Returns the line ("")
-    when there is nothing to say."""
+    up before 1.6.9 keeps, and what 1.6.9 to 1.7.3 set unasked when server
+    mode was first turned on) - nothing is changed here. Returns the line
+    ("") when there is nothing to say."""
     from .services import home_server as hs
     if cfg.open != hs.OPEN_HOME:
         return ""
     nets = ", ".join(str(n) for n in hs.home_networks()) or "this computer's own networks"
-    line = (f"server: every device on {nets} can use the tuner and watch without its token - "
-            "what server mode did before 1.6.9. To let in only the devices that need it, in the "
-            "app: Settings > Nerd > Remote and automation > Server mode > Devices without the "
-            "token")
+    line = (f"server: every device on {nets} can use the tuner and watch without its token. "
+            "dopeIPTV may have set this itself - for a server set up before 1.6.9, and by mistake "
+            "when server mode was first turned on in 1.6.9 to 1.7.3: keep it only if you chose "
+            "it. To let in only the devices that need it, in the app: Settings > Nerd > Remote "
+            "and automation > Server mode > Devices without the token")
     log.warning("%s", line)
     return line
 

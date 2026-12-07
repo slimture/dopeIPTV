@@ -3242,7 +3242,7 @@
   "srv_open_now_devices": "Teraz: tylko {hosts} może korzystać z tunera bez tokenu; każde inne urządzenie go potrzebuje.",
   "srv_open_now_home": "Teraz: każde urządzenie w {nets} może korzystać z tunera i oglądać udostępniane kanały bez tokenu - także telefon gościa czy smart TV.",
   "srv_open_carried_title": "Tuner jest otwarty dla każdego urządzenia",
-  "srv_open_carried": "Tryb serwera pozwala każdemu urządzeniu w sieciach tego komputera korzystać z tunera i oglądać bez tokenu - jak przed 1.6.9. Zamknij go, aby wpuszczać tylko urządzenia, które tak z niego korzystały, albo odrzuć to, aby zostawić bez zmian.",
+  "srv_open_unasked": "Każde urządzenie w sieciach tego komputera może korzystać z tunera i oglądać bez tokenu. dopeIPTV mógł ustawić to sam: dla serwera skonfigurowanego przed 1.6.9 oraz przez pomyłkę, gdy tryb serwera był włączany po raz pierwszy w wersjach od 1.6.9 do 1.7.3. Zostaw tak tylko wtedy, gdy to był Twój wybór. Zamknij go, aby wpuszczać tylko urządzenia, które tak z niego korzystały, albo odrzuć to, aby zostawić bez zmian.",
   "srv_open_close": "Zamknij",
   "srv_open_closed_devices": "Teraz tylko {hosts} może korzystać z tunera bez tokenu - urządzenia, które tak z niego korzystały. Każde inne urządzenie bierze adres tunera z tokenem (Ustawienia › Nerd › Pilot i automatyzacja).",
   "srv_open_closed_off": "Tuner wymaga teraz tokenu. Urządzenie, które korzystało z niego bez tokenu - na przykład Plex - już go nie znajdzie: podaj mu adres tunera z Ustawienia › Nerd › Pilot i automatyzacja albo wpuść je tam po jego adresie.",

@@ -3242,7 +3242,7 @@
   "srv_open_now_devices": "Nu: alleen {hosts} kan de tuner zonder token gebruiken; elk ander apparaat heeft het nodig.",
   "srv_open_now_home": "Nu: elk apparaat op {nets} kan de tuner gebruiken en de gedeelde zenders zonder token bekijken - ook de telefoon van een gast of een smart-tv.",
   "srv_open_carried_title": "De tuner staat open voor elk apparaat",
-  "srv_open_carried": "De servermodus laat elk apparaat op de netwerken van deze computer de tuner gebruiken en kijken zonder token - zoals vóór 1.6.9. Sluit hem om alleen de apparaten binnen te laten die hem zo gebruikten, of negeer dit om het zo te laten.",
+  "srv_open_unasked": "Elk apparaat op de netwerken van deze computer kan de tuner gebruiken en kijken zonder token. dopeIPTV heeft dit misschien zelf ingesteld: voor een server die vóór 1.6.9 is ingesteld, en per vergissing toen de servermodus in 1.6.9 tot en met 1.7.3 voor het eerst werd aangezet. Houd het alleen als je het zelf hebt gekozen. Sluit hem om alleen de apparaten binnen te laten die hem zo gebruikten, of negeer dit om het zo te laten.",
   "srv_open_close": "Sluiten",
   "srv_open_closed_devices": "Nu kan alleen {hosts} de tuner zonder token gebruiken - de apparaten die hem zo gebruikten. Elk ander apparaat neemt het tuneradres met het token (Instellingen › Nerd › Bediening en automatie).",
   "srv_open_closed_off": "De tuner vraagt nu zijn token. Een apparaat dat hem zonder gebruikte - Plex bijvoorbeeld - vindt hem niet meer: geef het het tuneradres uit Instellingen › Nerd › Bediening en automatie, of laat het daar op zijn adres binnen.",

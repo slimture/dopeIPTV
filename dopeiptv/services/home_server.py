@@ -94,8 +94,16 @@ K_OPEN_HOSTS = "nerd_server_open_hosts"
 #: The person knows the tuner is open to every device of this computer's
 #: networks and keeps it so: the window's card that says so (``open_told``)
 #: was dismissed, or the mode was picked in Settings. Unset for a server set
-#: up before 1.6.9 that kept it unasked.
+#: up before 1.6.9 that kept it unasked. Since 1.7.4 K_OPEN_RETOLD decides;
+#: this is still written, for an older app the file is opened with again.
 K_OPEN_TOLD = "nerd_server_open_told"
+#: The window said so once more after 1.7.3, with words that say it may
+#: have been opened unasked - for a server set up before 1.6.9, and, by a
+#: mistake of 1.6.9 to 1.7.3, for server mode turned on for the first time
+#: (the server's first start took the switch alone for one from before
+#: 1.6.9) -, or the mode was picked in Settings since. This computer's
+#: alone: never in a backup, so a restored open tuner is said again.
+K_OPEN_RETOLD = "nerd_server_open_retold"
 OPEN_OFF = "off"
 OPEN_DEVICES = "devices"
 OPEN_HOME = "home"
@@ -441,11 +449,20 @@ def open_told(settings: Any) -> bool:
     return read_flag(settings.value(K_OPEN_TOLD, False))
 
 
+def open_retold(settings: Any) -> bool:
+    """Whether the person was told with the words after 1.7.3, or picked
+    the mode in Settings since (K_OPEN_RETOLD)."""
+    return read_flag(settings.value(K_OPEN_RETOLD, False))
+
+
 def open_untold(settings: Any) -> bool:
     """Whether the tuner is open to every device of this computer's
-    networks without the person having been told - what a server set up
-    before 1.6.9 kept (``open_mode``): the window says so once."""
-    return open_mode_of(settings) == OPEN_HOME and not open_told(settings)
+    networks and the person has not been told so with the words after
+    1.7.3 - what a server set up before 1.6.9 kept (``open_mode``), and
+    what 1.6.9 to 1.7.3 set unasked when server mode was first turned on,
+    told then as one from before 1.6.9: the window says so once, honestly,
+    even to one told before (K_OPEN_RETOLD)."""
+    return open_mode_of(settings) == OPEN_HOME and not open_retold(settings)
 
 
 def closed_mode(seen: Iterable[str], kept: Any = "") -> tuple[str, str]:

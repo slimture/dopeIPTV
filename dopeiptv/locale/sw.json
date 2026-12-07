@@ -3242,7 +3242,7 @@
   "srv_open_now_devices": "Sasa: ni {hosts} tu kinachoweza kutumia tuner bila tokeni; kila kifaa kingine kinaihitaji.",
   "srv_open_now_home": "Sasa: kila kifaa kwenye {nets} kinaweza kutumia tuner na kutazama chaneli zinazotolewa bila tokeni - simu ya mgeni au TV janja pia.",
   "srv_open_carried_title": "Tuner iko wazi kwa kila kifaa",
-  "srv_open_carried": "Hali ya seva inaruhusu kila kifaa kwenye mitandao ya kompyuta hii kutumia tuner na kutazama bila tokeni - kama ilivyokuwa kabla ya 1.6.9. Ifunge ili viruhusiwe tu vifaa vilivyoitumia hivyo, au puuza hili ili ibaki ilivyo.",
+  "srv_open_unasked": "Kila kifaa kwenye mitandao ya kompyuta hii kinaweza kutumia tuner na kutazama bila tokeni. Huenda dopeIPTV iliweka hivi yenyewe: kwa seva iliyowekwa kabla ya 1.6.9, na kwa makosa hali ya seva ilipowashwa kwa mara ya kwanza katika matoleo 1.6.9 hadi 1.7.3. Iache hivyo tu ikiwa ulichagua wewe. Ifunge ili viruhusiwe tu vifaa vilivyoitumia hivyo, au puuza hili ili ibaki ilivyo.",
   "srv_open_close": "Ifunge",
   "srv_open_closed_devices": "Sasa ni {hosts} tu kinachoweza kutumia tuner bila tokeni - vifaa vilivyoitumia hivyo. Kifaa kingine chochote kinachukua anwani ya tuner pamoja na tokeni yake (Mipangilio › Nerd › Udhibiti na otomatiki).",
   "srv_open_closed_off": "Tuner sasa inahitaji tokeni yake. Kifaa kilichoitumia bila tokeni - kwa mfano Plex - hakitaiona tena: kipe anwani ya tuner kutoka Mipangilio › Nerd › Udhibiti na otomatiki, au kiruhusu hapo kwa anwani yake.",

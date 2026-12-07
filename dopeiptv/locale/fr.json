@@ -3242,7 +3242,7 @@
   "srv_open_now_devices": "Maintenant : seul {hosts} peut utiliser le tuner sans son jeton ; tout autre appareil en a besoin.",
   "srv_open_now_home": "Maintenant : tout appareil de {nets} peut utiliser le tuner et regarder les chaînes diffusées sans jeton – le téléphone d'un invité ou une télé connectée aussi.",
   "srv_open_carried_title": "Le tuner est ouvert à tous les appareils",
-  "srv_open_carried": "Le mode serveur laisse tout appareil des réseaux de cet ordinateur utiliser le tuner et regarder sans son jeton – comme avant la 1.6.9. Fermez-le pour ne laisser entrer que les appareils qui l'ont utilisé ainsi, ou ignorez ceci pour le garder tel quel.",
+  "srv_open_unasked": "Tout appareil des réseaux de cet ordinateur peut utiliser le tuner et regarder sans son jeton. dopeIPTV l'a peut-être réglé lui-même : pour un serveur configuré avant la 1.6.9, et par erreur quand le mode serveur a été activé pour la première fois dans les versions 1.6.9 à 1.7.3. Ne le gardez que si vous l'avez choisi. Fermez-le pour ne laisser entrer que les appareils qui l'ont utilisé ainsi, ou ignorez ceci pour le garder tel quel.",
   "srv_open_close": "Le fermer",
   "srv_open_closed_devices": "Désormais seul {hosts} peut utiliser le tuner sans son jeton – les appareils qui l'ont utilisé ainsi. Tout autre appareil prend l'adresse du tuner avec son jeton (Paramètres › Nerd › Pilotage & automatismes).",
   "srv_open_closed_off": "Le tuner demande maintenant son jeton. Un appareil qui l'utilisait sans – Plex, par exemple – ne le trouve plus : donnez-lui l'adresse du tuner depuis Paramètres › Nerd › Pilotage & automatismes, ou laissez-le entrer là par son adresse.",

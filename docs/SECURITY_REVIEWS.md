@@ -905,6 +905,24 @@ which Linux never loads.
 | Docs | What changed for every Mac user, not only the demo, was not said | low | SECURITY.md and FEATURES.md say it |
 | Tests | The fake Mac's run needed QtNetwork to load on Linux; app.py was exempt from the folders rule as a whole file | low | Each fixed |
 
+## December 2026 - the tuner's door when server mode is first turned on
+
+Found by reviews of the server's settings over its API, in the code that
+was already out. Nerd's server card stored the switch alone when server
+mode was turned on for the first time, so the server's first start read
+the switch as one from before 1.6.9 and stored the open door - every
+device on this computer's networks could use the tuner without its token,
+while the card said nobody and the window's card then said it was kept
+from before 1.6.9.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| The tuner's door | Server mode turned on for the first time opened the tuner to every device on the home network unasked (since 1.6.9) | medium | The door is stored with the switch, as the card shows it; tested on the real card, and that a switch from before 1.6.9 is still the server's to settle |
+| The window's card | The open tuner's card stayed up after "nobody" was chosen in Settings; its "Close it", answered late, let in by address the devices that had used the tuner (since 1.6.11) | medium | The card goes once the door is no longer open to every device; "Close it" acts only on a door still open |
+| Those it opened for | The card those versions showed called the open tuner a setting from before 1.6.9, so a person who dismissed it may never have chosen it | medium | Said once more, with honest words, to anyone told before whose tuner is still open to every device (the maintainer's choice); the server's log line says the same |
+| A restore | Found by the review of this fix: a restore that put back an open tuner on a computer already told kept the mark, so nothing was said | medium | The mark lets go when server mode is put back; a card gone unanswered sets no mark |
+| A restore without server mode | A backup that brought no server mode took the door away and left the server's device id, which `dopeiptv --server` reads as a server from before 1.6.9 - every device | medium | The door stays as here and none comes by itself; the window's card never infers an open door from a device id |
+
 ## December 2026 - the server starts with the computer
 
 Reviewed before it went in, three times over. It starts this very copy as

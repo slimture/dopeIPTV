@@ -1026,7 +1026,29 @@ alone, only the devices that used the tuner without its token this run -
 or, when none did, nobody, with a message that says where a device is let
 in (`closed_mode`, `note_open_use`); dismissed, it is kept and not said
 again (`nerd_server_open_told`). `dopeiptv --server` says it in the log at
-every start (`headless.open_note`).
+every start (`headless.open_note`). Server mode turned on for the first
+time stores the door with the switch, as the card shows it - nobody unless
+another choice was made there: up to 1.7.3 only the switch was stored, and
+the server's first start took it for one from before 1.6.9 and opened the
+tuner to every device while the card said nobody (`ui/nerd_settings.py`).
+The open tuner's card goes, unanswered, once a door is chosen in Settings,
+and its "Close it" does nothing unless the tuner is still open to every
+device (`_server_open_card_settle`): up to 1.7.3 a card left up after
+"nobody" was chosen could, answered late, let in by address the devices
+that had used the tuner. Since the first of these went unseen, the card is
+said once more to anyone it told before 1.7.4 whose tuner is still open to
+every device - its words now that dopeIPTV may have opened it itself,
+before 1.6.9 and by mistake in 1.6.9 to 1.7.3, and to keep it only if they
+chose it (`nerd_server_open_retold`, this computer's alone: never in a
+backup, and let go when a restore puts server mode back, so an open tuner
+put back is said again; set only by an answer or by picking it in Settings,
+never by a card that went because another door was chosen);
+`dopeiptv --server`'s line at every start says the same. A restore over
+everything that brings no server mode, or brings it off, leaves the door as
+it is here and brings none of its own (`core/backup.restore`): the server's
+device id is never in a backup, and a device id with no door stored is read
+by `dopeiptv --server` as a server from before 1.6.9 - open to every device.
+The window's card never reads it so: it shows nobody, and stores that.
 
 *Why:* a device let in by its address is trusted by its address; on the
 home network another device could take that address. Never a web page

@@ -1752,7 +1752,9 @@ def test_an_open_tuner_kept_unasked_is_told_once_and_one_chosen_is_not():
     hs.open_mode(kept)
     assert hs.open_untold(kept), "a server set up before 1.6.9: said once"
     kept[hs.K_OPEN_TOLD] = "true"
-    assert not hs.open_untold(kept) and hs.open_told(kept)
+    assert hs.open_untold(kept), "told up to 1.7.3 as one from before 1.6.9: said once more"
+    kept[hs.K_OPEN_RETOLD] = "true"
+    assert not hs.open_untold(kept) and hs.open_told(kept) and hs.open_retold(kept)
     assert not hs.open_untold(_S({hs.K_OPEN: hs.OPEN_OFF}))
     assert not hs.open_untold(_S({hs.K_OPEN: hs.OPEN_DEVICES}))
 
@@ -1805,6 +1807,7 @@ def test_headless_logs_the_open_tuner_at_every_start(caplog):
     with caplog.at_level("WARNING"):
         line = headless.open_note(hs.Config(open=hs.OPEN_HOME))
     assert "without its token" in line and "before 1.6.9" in line
+    assert "by mistake" in line and "1.7.3" in line and "only if you chose it" in line
     assert "Devices without the token" in line and line in caplog.text
     assert headless.open_note(hs.Config(open=hs.OPEN_OFF)) == ""
     assert headless.open_note(hs.Config(open=hs.OPEN_DEVICES)) == ""
@@ -1845,8 +1848,11 @@ def test_the_card_says_it_once_and_dismissed_keeps_it():
     assert len(cards) == 1 and cards[0].decide
     w._server_tell_open()                       # not twice
     assert len([m for m in hub.messages() if m.key == w._OPEN_CARD]) == 1
+    from dopeiptv.i18n import tr
+    assert cards[0].body == tr("srv_open_unasked") and "1.7.3" in cards[0].body
     hub.dismiss(cards[0].id)                    # dismissed: kept, not said again
     assert w.settings[hs.K_OPEN] == hs.OPEN_HOME and hs.open_told(w.settings)
+    assert hs.open_retold(w.settings)
     w._server_tell_open()
     assert not [m for m in hub.messages() if m.key == w._OPEN_CARD]
 
@@ -1861,9 +1867,116 @@ def test_close_it_lets_in_only_the_devices_that_used_it():
     w = _window_with_server([])
     w._server_close_open()
     assert w.settings[hs.K_OPEN] == hs.OPEN_OFF and hs.open_told(w.settings)
+    assert hs.open_retold(w.settings)
     msg = next(m for m in hub_of(w).messages() if m.action is not None)
     msg.action()
     assert w.opened == ["nerd_serve"]
+
+
+def test_a_tuner_told_as_one_from_before_1_6_9_is_told_once_more_honestly():
+    """1.6.9 to 1.7.3 opened the tuner to every device when server mode was
+    first turned on, and the card called it a setting from before 1.6.9:
+    one told so, and kept, is told once more - with words that say it may
+    have been opened unasked -, and then never again."""
+    from dopeiptv.ui.notices import hub_of
+    w = _window_with_server([])
+    w.settings[hs.K_OPEN_TOLD] = "true"          # dismissed up to 1.7.3
+    w._server_tell_open()
+    hub = hub_of(w)
+    card = next(m for m in hub.messages() if m.key == w._OPEN_CARD)
+    assert "1.7.3" in card.body and "by mistake" in card.body
+    hub.dismiss(card.id)
+    assert hs.open_retold(w.settings) and w.settings[hs.K_OPEN] == hs.OPEN_HOME
+    w._server_tell_open()
+    assert not [m for m in hub.messages() if m.key == w._OPEN_CARD]
+    # Never in a backup, and let go when server mode is put back: an open
+    # tuner put back is told again - unless server mode is kept as it is.
+    from dopeiptv.core import backup
+    assert hs.K_OPEN_RETOLD in backup._LEFT_OUT
+
+    doc = {backup.MAGIC: 1, "app_version": "1.7.4", "created": "",
+           "stores": {"main": {hs.K_ON: "true", hs.K_OPEN: hs.OPEN_HOME, "theme": "dark"}}}
+    for taken, told in ((["nerd_server"], None), ([], "true")):
+        here = _Store({hs.K_ON: "true", hs.K_OPEN: hs.OPEN_OFF, hs.K_OPEN_RETOLD: "true"})
+        backup.restore(backup.without(backup.parse(doc), taken), {"main": here})
+        assert here.get(hs.K_OPEN_RETOLD) == told, taken
+
+
+class _Store(_S):
+    def allKeys(self):  # noqa: N802
+        return list(self)
+
+    def remove(self, k):
+        self.pop(k, None)
+
+    def contains(self, k):
+        return k in self
+
+    def sync(self):
+        pass
+
+
+@pytest.mark.parametrize("theirs", [
+    {},                                              # no server mode in it
+    {hs.K_ON: "false", hs.K_OPEN: hs.OPEN_HOME},     # off, with a door of its own
+])
+def test_a_backup_that_brings_no_server_mode_never_opens_the_tuner_here(theirs):
+    """A server ran here (its device id, never in a backup) with the door
+    shut; a backup put back over everything that brings no server mode, or
+    brings it off: the door stays as here - without one stored the server
+    read the tuner as one from before 1.6.9, open to every device - and a
+    door of the backup's own never comes by itself."""
+    from dopeiptv.core import backup
+    doc = {backup.MAGIC: 1, "app_version": "1.7.4", "created": "",
+           "stores": {"main": {"theme": "dark", **theirs}}}
+    here = _Store({hs.K_DEVICE: "1234ABCD", hs.K_ON: "true", hs.K_OPEN: hs.OPEN_OFF})
+    b = backup.parse(doc)
+    for brought in (b, backup.without(b, backup.risky_choices(b))):
+        backup.restore(brought, {"main": here})
+        assert here.get(hs.K_OPEN) == hs.OPEN_OFF
+        assert hs.open_mode_of(here, ran_before=True) == hs.OPEN_OFF
+    # Server mode brought on, ticked: its door comes with it.
+    doc["stores"]["main"].update({hs.K_ON: "true", hs.K_OPEN: hs.OPEN_DEVICES})
+    b = backup.parse(doc)
+    backup.restore(backup.without(b, ["nerd_server"]), {"main": here})
+    assert here.get(hs.K_OPEN) == hs.OPEN_DEVICES
+
+
+def test_the_open_tuner_s_card_goes_with_a_door_chosen_since_and_never_widens_it():
+    """The card up, the person chooses nobody in Settings: the card goes
+    unanswered as the server takes the change, and a "Close it" answered
+    late does nothing - before, it let in by address the devices that had
+    used the tuner, a door wider than the one chosen."""
+    from dopeiptv.ui.notices import hub_of
+    w = _window_with_server(["192.168.1.50"])
+    w._server_tell_open()
+    hub = hub_of(w)
+    card = next(m for m in hub.messages() if m.key == w._OPEN_CARD)
+    w.settings[hs.K_OPEN] = hs.OPEN_OFF         # chosen in Settings
+    w._server_close_open()                      # a late "Close it"
+    assert w.settings[hs.K_OPEN] == hs.OPEN_OFF
+    assert hs.K_OPEN_HOSTS not in w.settings and w.applied == 0
+    assert not [m for m in hub.messages() if m.key == w._OPEN_CARD]
+    # And settled as the server takes the change, before any answer.
+    w = _window_with_server(["192.168.1.50"])
+    w._server_tell_open()
+    w.settings[hs.K_OPEN] = hs.OPEN_DEVICES
+    w._server_open_card_settle()
+    assert not [m for m in hub_of(w).messages() if m.key == w._OPEN_CARD]
+    # Gone unanswered: nobody was told, so an open tuner put back is said.
+    assert not hs.open_retold(w.settings) and not hs.open_told(w.settings)
+    # The server taking a change settles it first.
+    import inspect
+
+    from dopeiptv.ui.mw_server import _ServerMixin
+    apply = inspect.getsource(_ServerMixin._server_apply)
+    assert apply.index("self._server_open_card_settle()") < apply.index("read_config")
+    # Still open to every device: the card stays.
+    w = _window_with_server([])
+    w._server_tell_open()
+    w._server_open_card_settle()
+    assert [m for m in hub_of(w).messages() if m.key == w._OPEN_CARD]
+    assert card.decide
 
 
 _SLOT_RAISES = """

@@ -3242,7 +3242,7 @@
   "srv_open_now_devices": "Sada: samo {hosts} može da koristi tjuner bez tokena; svakom drugom uređaju je potreban.",
   "srv_open_now_home": "Sada: svaki uređaj na {nets} može da koristi tjuner i gleda ponuđene kanale bez tokena – i telefon gosta ili pametni televizor.",
   "srv_open_carried_title": "Tjuner je otvoren svakom uređaju",
-  "srv_open_carried": "Režim servera dozvoljava svakom uređaju na mrežama ovog računara da koristi tjuner i gleda bez tokena – kao pre verzije 1.6.9. Zatvorite ga da pustite samo uređaje koji su ga tako koristili ili odbacite ovo da ostane kako jeste.",
+  "srv_open_unasked": "Svaki uređaj na mrežama ovog računara može da koristi tjuner i gleda bez tokena. dopeIPTV je to možda podesio sam: za server podešen pre verzije 1.6.9 i greškom kada je režim servera prvi put uključen u verzijama od 1.6.9 do 1.7.3. Zadržite to samo ako je to vaš izbor. Zatvorite ga da pustite samo uređaje koji su ga tako koristili ili odbacite ovo da ostane kako jeste.",
   "srv_open_close": "Zatvori",
   "srv_open_closed_devices": "Sada samo {hosts} može da koristi tjuner bez tokena – uređaji koji su ga tako koristili. Svaki drugi uređaj uzima adresu tjunera sa tokenom (Podešavanja › Nerd › Upravljanje i automatika).",
   "srv_open_closed_off": "Tjuner sada traži svoj token. Uređaj koji ga je koristio bez njega – recimo Plex – više ga ne nalazi: dajte mu adresu tjunera iz Podešavanja › Nerd › Upravljanje i automatika ili ga tamo pustite po njegovoj adresi.",
