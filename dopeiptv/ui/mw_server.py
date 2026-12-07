@@ -277,29 +277,35 @@ class _ServerMixin:
         this computer's networks, kept so unasked (home_server.open_untold):
         a decision card says so, plainly - "Close it" lets in only the
         devices that used it so (``_server_close_open``); dismissed, it is
-        kept as it is and not said again (K_OPEN_TOLD)."""
+        kept as it is and not said again (K_OPEN_TOLD). A card up already
+        that names another opener - a device that narrowed it and opened it
+        again before the card was told, another device, a backup - is put
+        up again in the words of now, unanswered, never marked told."""
         from ..services import home_server as hs
-        if self._home is None or not hs.open_untold(self.settings) \
-                or self.__dict__.get("_open_card_up"):
+        if self._home is None or not hs.open_untold(self.settings):
             return
         from .notices import NoticeHub, hub_of
         hub = hub_of(self)
         if not isinstance(hub, NoticeHub):
             return
-        self._open_card_up = True
         by = str(self.settings.value(hs.K_OPEN_BY, "") or "").strip()
         if by:
-            log.info("server: the tuner is open to every device of this computer's networks "
-                     "without its token - a paired admin device opened it; said once")
+            why = "a paired admin device opened it"
             words = tr("srv_open_by", device=by)
         elif hs.read_flag(self.settings.value(hs.K_OPEN_RESTORED, False)):
-            log.info("server: the tuner is open to every device of this computer's networks "
-                     "without its token - a backup put back opened it; said once")
+            why = "a backup put back opened it"
             words = tr("srv_open_restored")
         else:
-            log.info("server: the tuner is open to every device of this computer's networks "
-                     "without its token, as before 1.6.9 - said once")
+            why = "as before 1.6.9"
             words = tr("srv_open_carried")
+        if self.__dict__.get("_open_card_up"):
+            if self.__dict__.get("_open_card_words") == words:
+                return
+            self._server_open_card_drop()       # its opener changed: said again as now
+        log.info("server: the tuner is open to every device of this computer's networks "
+                 "without its token - %s; said once", why)
+        self._open_card_up = True
+        self._open_card_words = words
         hub.post(words, title=tr("srv_open_carried_title"), level="warning",
                  action=self._server_close_open, action_label=tr("srv_open_close"),
                  decide=True, key=self._OPEN_CARD)
@@ -339,16 +345,22 @@ class _ServerMixin:
         decide any more, and its "Close it" never acts on a door chosen
         since. Not marked told: opened again, it is said again."""
         from ..services import home_server as hs
-        from .notices import hub_of
         if not self.__dict__.get("_open_card_up") \
                 or hs.open_mode_of(self.settings) == hs.OPEN_HOME:
             return
+        self._server_open_card_drop()
+
+    def _server_open_card_drop(self) -> None:
+        """The open tuner's card taken down unanswered: not marked told,
+        no mark let go (``_server_open_card_changed`` is not asked)."""
+        from .notices import hub_of
         hub = hub_of(self)
         try:
             hub.changed.disconnect(self._server_open_card_changed)
         except (TypeError, RuntimeError):
             pass
         self._open_card_up = False
+        self._open_card_words = ""
         hub.dismiss_key(self._OPEN_CARD)
 
     def _server_open_card_changed(self) -> None:
@@ -436,14 +448,7 @@ class _ServerMixin:
         if self.__dict__.get("_open_card_up"):
             # Server mode off: the card goes too, unanswered - said again
             # when it next runs so.
-            from .notices import hub_of
-            hub = hub_of(self)
-            try:
-                hub.changed.disconnect(self._server_open_card_changed)
-            except (TypeError, RuntimeError):
-                pass
-            self._open_card_up = False
-            hub.dismiss_key(self._OPEN_CARD)
+            self._server_open_card_drop()
         self._server_hook_sync(getattr(self, "player", None), False)
         rec = getattr(self, "rec", None)
         if rec is not None and getattr(rec, "before_spawn", None) == self._server_rec_room:

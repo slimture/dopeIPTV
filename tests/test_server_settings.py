@@ -558,6 +558,35 @@ def test_the_window_names_the_device_and_a_narrowing_closes_its_card():
     assert "Anna's iPad" in msg.text and "192.168.1.7" in msg.text
 
 
+def test_a_door_narrowed_and_opened_again_before_the_card_hears_names_the_new_opener():
+    """Two saves with no event loop between: the card up names what opened
+    it before (1.6.9) until it hears; it is said again naming the device
+    that opened it now - unanswered, never marked told on the way."""
+    from PyQt6.QtWidgets import QApplication
+
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui.notices import hub_of
+    w = _window_with_server([])
+    w.settings.remove = lambda k: w.settings.pop(k, None)
+    w._server_sources_now = lambda: None
+    w._server_tell_open()                       # the tuner kept open from before 1.6.9
+    hub = hub_of(w)
+
+    def cards():
+        return [m.text for m in hub.messages() if m.key == w._OPEN_CARD]
+    assert len(cards()) == 1 and tr("srv_open_carried") in cards()[0]
+    w._server_do("save", {"changes": {hs.K_OPEN: hs.OPEN_OFF}})
+    w._server_do("save", {"changes": {hs.K_OPEN: hs.OPEN_HOME, hs.K_OPEN_BY: "Tablet"}})
+    QApplication.processEvents()
+    texts = cards()
+    assert len(texts) == 1 and "Tablet" in texts[0] and "1.6.9" not in texts[0]
+    assert not hs.open_told(w.settings) and w.settings[hs.K_OPEN_BY] == "Tablet"
+    # Its answer is the new card's: dismissed, the device's name goes.
+    card = next(m for m in hub.messages() if m.key == w._OPEN_CARD)
+    hub.dismiss(card.id)
+    assert hs.K_OPEN_BY not in w.settings and hs.open_told(w.settings)
+
+
 def test_the_card_s_answer_lets_the_device_s_name_go():
     from dopeiptv.ui.notices import hub_of
     w = _window_with_server([])
