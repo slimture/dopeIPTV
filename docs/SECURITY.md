@@ -234,7 +234,7 @@ answers an address on the internet (docs/design/remote-access.md, way A).
 | The other servers - the tuner and its playlist on 3675, the phone remote, the remote API, the page | Unchanged: home addresses only (`core/home_gate.at_home`), plain http that never crosses the internet. `tests/test_security_rules.py` holds that nothing but the API's door answers a public address |
 | A server reached at a public IPv6 address of the computer | The API's IPv6 door (`_Listener6`, IPv6 only) is open only while the switch is on and never for an API on loopback alone (a standby run); the stable address is shown, never a temporary one |
 | A router that lies, or something on the home network posing as the router | The router is asked only after the person's yes (*Open the port on my router*, `nerd_server_remote_router`, off by default, this computer's alone) and only while Reach from away is on. It is the gateway in the system's own routing table, a home address alone; a UPnP description is fetched from that host first and its control addresses taken only on the host that answered, over http, without redirects. Every answer is read as from outside (`providers/port_map.py`: sizes capped, the PCP nonce matched, ports range-checked, the XML through the DLNA reader's safe parse - no DTD or entity; fuzzed, `tests/test_fuzz_port_map.py`). The worst a lying router does is say it opened a port it did not, or name an outside address that is not one: the address is handed to a device only when it is on the internet, and the device still needs the hidden name, the pinned key and its token. Nothing is sent past the home network; what was opened is taken away when the switch goes off, Reach from away goes off or the server stops |
-| A scan of WireGuard's UDP port | Off until the person turns on *WireGuard* under Reach from away (asked first, this computer's alone) and running only while server mode and Reach from away are; then one UDP port, random at first start. WireGuard answers nothing to a packet not made with a device's key, so a scan sees a closed port |
+| A scan of WireGuard's UDP port | Off until the person turns on *WireGuard* (Settings > Home server, asked first, or the guide for a phone away - this computer's alone; never from the server's page) and running only while server mode is; then one UDP port, random at first start, that dopeIPTV asks the router to let in. WireGuard answers nothing to a packet not made with a device's key, so a scan sees a closed port |
 | Reaching more than the server through the tunnel | `dopeiptv-wg` (wireguard-go and its user-space stack, no tunnel device, no root) listens inside the tunnel on the API's port alone and routes nothing: no other address, no way to the home network or the internet; a device's configuration sends only the server's /32 through it. A connection there is handed to the app's door and counts as a device at home, never as this computer (section 8.3 of docs/design/remote-access.md); its token decides as anywhere |
 | A device's WireGuard key | Made on this computer for that device, shown once as a QR (or saved as a file of this user's alone, 0600) and never kept - its screen reader's words are the device's name, never the key; the server keeps its public key, name and address. Remove shuts that one out at once. The server's private key is in the settings files (rule 6), never synced or in a backup, and goes to `dopeiptv-wg` on its input, never in its arguments (rule 8) |
 
@@ -1241,6 +1241,14 @@ While *WireGuard* is on (docs/design/remote-access.md, section 8):
   WireGuard and the Xtream output and nothing more - one question naming
   each and what it costs (services/away_guide.py). The phone it adds gets
   its WireGuard code and an Xtream login, each shown once and never kept.
+- **The server's page lets a phone in too, never WireGuard on.** While
+  WireGuard runs, the page - opened with its admin token, or in a browser
+  the person allowed on this computer - makes a phone away as the guide
+  does (`api/logins` with *away*): its tunnel and its login in one answer,
+  the tunnel's configuration only as its QR picture, nothing of it kept or
+  logged, and a login that cannot be made takes the tunnel back. While
+  WireGuard does not run the page only says where to turn it on in the
+  app: switching on a port the internet reaches stays this computer's.
 - **3675 inside the tunnel.** A device in the tunnel reaches the playlist,
   the tuner and the Xtream output as a device at home does - through a
   door of the home server's, each connection counted as its address in

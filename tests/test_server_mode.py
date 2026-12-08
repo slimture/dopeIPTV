@@ -2356,7 +2356,7 @@ def test_the_page_leads_with_the_app_and_shows_each_player_its_own_way():
                                     {k: tr(k) for k in server_page.WORDS})
     text = html.decode("utf-8")
     panels = re.findall(r'data-panel="(\w+)"', text)
-    assert panels == ["pApp", "pPlex", "pJelly", "pTv", "pXt"], "the app first"
+    assert panels == ["pApp", "pIptv", "pMedia"], "the app first, then other IPTV apps, then Plex"
     for p in panels:
         assert re.search(rf'id="{p}"[^>]*hidden', text), f"{p} folded until its tile is picked"
     assert re.search(r'id="pApp"[^>]*>.*?id="sPair"', text, re.S), "pairing inside the app's panel"
@@ -2368,6 +2368,7 @@ def test_the_page_leads_with_the_app_and_shows_each_player_its_own_way():
     # The advanced settings folded away; the logins only when they are in use.
     assert '<details class="fold" id="fAdv">' in text
     for key in ("srv_app", "srv_recommended", "srv_plex_steps", "srv_tuner_asks", "srv_let_in",
-                "srv_pair_away", "srv_advanced", "option_no"):
+                "srv_pair_away", "srv_advanced", "option_no", "srv_iptv", "srv_iptv_away",
+                "srv_away_off", "guide_away_step_scan"):
         assert key in server_page.WORDS
     assert "srv_addresses" not in server_page.WORDS

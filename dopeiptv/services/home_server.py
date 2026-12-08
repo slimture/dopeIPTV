@@ -2150,7 +2150,9 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
         def _logins(self, method: str) -> None:
             """The page's logins for players and Prometheus (an Xtream login,
             a metrics token: services/server_api.new_credential): listed, one
-            made - its secret in this answer alone -, one revoked."""
+            made - its secret in this answer alone -, one revoked; a phone
+            away made with its WireGuard tunnel (``away``), and whether one
+            can be now and which have come in (``away_state``)."""
             api = server.api
             if api is None:
                 self._json(503, {"error": "the API is not running"})
@@ -2178,6 +2180,24 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                         self._json(404, {"error": "no such login"})
                         return
                     api.revoke(gone.id, page)
+                elif body.get("away") is True:
+                    # A phone away from home: its WireGuard tunnel and its
+                    # login in one (server_api.away_phone) - the tunnel's
+                    # configuration only as its QR, in this answer alone.
+                    from ..core import wireguard
+                    from ..core.server_page import qr_image
+                    try:
+                        phone = api.away_phone(body.get("name"), by="the server's page")
+                    except wireguard.WgError as e:
+                        self._json(409, {"error": str(e), "code": "wg_off"})
+                        return
+                    except sd.Full as e:
+                        self._json(409, {"error": str(e)})
+                        return
+                    made = {"username": phone["username"], "password": phone["password"],
+                            "server": phone["server"], "public": phone["public"],
+                            "qr_image": qr_image(phone["config"]),
+                            "device": {"id": phone["device"]}}
                 else:
                     try:
                         made = api.new_credential(body.get("kind"), body.get("name"),
@@ -2192,7 +2212,8 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                                                   for p in api.kids_profiles()],
                                      "xtream": server.config.xtream,
                                      "metrics": server.config.metrics,
-                                     "base": server.for_others(self._base())}
+                                     "base": server.for_others(self._base()),
+                                     "away": api.away_state()}
             if made is not None:
                 state["made"] = made
             self._json(200, state)

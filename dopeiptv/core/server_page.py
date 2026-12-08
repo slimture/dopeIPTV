@@ -50,8 +50,7 @@ from .phone_page import _js_literal, _sha, css_vars
 WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shared",
          "srv_state_streaming", "srv_state_connecting", "srv_state_reconnecting", "srv_state_file",
          "strm_forget", "strm_forget_hint", "strm_forget_ask", "strm_forget_yes", "strm_forgotten",
-         "srv_addr_tuner", "srv_addr_tuner_hint", "srv_addr_guide",
-         "srv_addr_playlist", "problem_copy", "problem_copied", "settings_title",
+         "problem_copy", "problem_copied", "settings_title",
          "nerd_remote_port", "srv_port_hint", "srv_tuners", "srv_tuners_hint", "srv_sources",
          "srv_sources_hint", "srv_all_categories", "common_save", "srv_saved", "srv_start",
          "srv_start_hint", "srv_offline", "srv_no_sources", "common_loading", "srv_minutes",
@@ -65,10 +64,13 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "srv_pair_gives", "srv_pair_gives_kids", "srv_pair_away", "srv_pair_away_hint",
          "srv_pair_control", "srv_pair_control_hint", "srv_pair_control_gives",
          "srv_pair_away_on", "srv_pair_away_gives", "srv_pair_done", "srv_connect", "srv_app",
-         "srv_app_sub", "srv_recommended", "srv_app_hint", "srv_plex_sub", "srv_plex_steps",
-         "srv_plex_then", "srv_jellyfin_sub", "srv_jellyfin_hint", "srv_tvapp", "srv_tvapp_sub",
-         "srv_tvapp_hint", "srv_addr_guide_if", "srv_xtream_for", "srv_xtream_sub",
-         "srv_xtream_for_hint", "srv_xtream_turn_on", "srv_xtream_make", "srv_tuner_asks",
+         "srv_app_sub", "srv_recommended", "srv_app_hint", "srv_plex_steps", "srv_plex_then",
+         "srv_jellyfin_hint", "srv_addr_guide_if", "srv_xtream_make", "srv_iptv", "srv_iptv_sub",
+         "srv_media_sub", "srv_iptv_hint", "srv_iptv_link", "srv_at_home", "srv_iptv_away",
+         "srv_iptv_away_hint", "srv_away_off", "srv_away_qr", "srv_password_once", "hs_title",
+         "guide_away_title", "guide_away_add", "guide_away_name_example", "guide_away_step_install", "guide_away_step_scan",
+         "guide_away_step_on", "guide_away_step_app", "guide_away_once", "guide_away_waiting",
+         "guide_away_connected", "sp_more", "srv_tuner_asks",
          "srv_a_device", "srv_let_in", "srv_let_in_ask", "option_no", "srv_advanced",
          "srv_ask_title",
          "srv_ask_code", "srv_ask_how", "srv_ask_gone", "srv_ask_busy", "srv_ask_again",
@@ -153,10 +155,8 @@ _HTML = """<!doctype html>
   <section id="sConnect"><h2 id="hAddr"></h2>
     <div class="tiles">
       <button class="tile" type="button" data-panel="pApp" aria-expanded="false" aria-controls="pApp"><span class="ic" data-icon="app"></span><span class="tt"><span class="head"><b id="lApp"></b><span class="badge" id="lRecommended"></span></span><small id="lAppSub"></small></span></button>
-      <button class="tile" type="button" data-panel="pPlex" aria-expanded="false" aria-controls="pPlex"><span class="ic" data-icon="plex"></span><span class="tt"><b dir="ltr">Plex</b><small id="lPlexSub"></small></span></button>
-      <button class="tile" type="button" data-panel="pJelly" aria-expanded="false" aria-controls="pJelly"><span class="ic" data-icon="server"></span><span class="tt"><b dir="ltr">Jellyfin · Emby</b><small id="lJellySub"></small></span></button>
-      <button class="tile" type="button" data-panel="pTv" aria-expanded="false" aria-controls="pTv"><span class="ic" data-icon="tv"></span><span class="tt"><b id="lTvApp"></b><small id="lTvSub"></small></span></button>
-      <button class="tile" type="button" data-panel="pXt" aria-expanded="false" aria-controls="pXt"><span class="ic" data-icon="key"></span><span class="tt"><b id="lXtFor"></b><small id="lXtSub"></small></span></button>
+      <button class="tile" type="button" data-panel="pIptv" aria-expanded="false" aria-controls="pIptv"><span class="ic" data-icon="tv"></span><span class="tt"><b id="lIptv"></b><small id="lIptvSub" dir="ltr"></small></span></button>
+      <button class="tile" type="button" data-panel="pMedia" aria-expanded="false" aria-controls="pMedia"><span class="ic" data-icon="server"></span><span class="tt"><b dir="ltr">Plex · Jellyfin · Emby</b><small id="lMediaSub"></small></span></button>
     </div>
     <div class="card panel" id="pApp" hidden>
       <div class="row col"><small id="lAppHint"></small></div>
@@ -183,44 +183,57 @@ _HTML = """<!doctype html>
         <div class="row col" id="pairElsewhere" hidden><small id="lPairElsewhere"></small><code class="block" id="cPairCmd" dir="ltr"></code></div>
       </div>
     </div>
-    <div class="card panel" id="pPlex" hidden>
-      <div class="row col"><small id="lPlexSteps"></small></div>
-      <div class="row"><code id="aPlex" dir="ltr"></code><button class="btn" data-copy="aPlex"></button></div>
-      <div class="row col"><small id="lPlexThen"></small></div>
+    <div class="card panel" id="pIptv" hidden>
+      <div class="row"><div class="seg" id="iptvSeg" role="radiogroup"></div>
+        <select id="iptvWhere" autocomplete="off" hidden><option value="home" id="oHome" selected></option><option value="away" id="oAway"></option></select></div>
+      <div class="row col"><small id="lIptvHint"></small></div>
+      <div class="row" id="iptvForm"><div class="what"><b id="lIptvName"></b></div>
+        <input type="text" id="iptvName" maxlength="40" autocomplete="off"><button class="btn primary" id="iptvGo"></button></div>
+      <div class="made" id="iptvMade" hidden>
+        <div class="steps" id="awaySteps" hidden>
+          <p id="lStep1"></p><p id="lStep2"></p>
+          <img class="qr" id="awayQr" alt="">
+          <p id="lStep3"></p>
+        </div>
+        <div class="login">
+          <p id="lStep4" hidden></p>
+          <div class="kv"><span id="lMadeServer"></span><code id="mServer" dir="ltr"></code><button class="btn" data-copy="mServer"></button></div>
+          <div class="kv"><span id="lMadeUser"></span><code id="mUser" dir="ltr"></code><button class="btn" data-copy="mUser"></button></div>
+          <div class="kv"><span id="lMadePass"></span><code id="mPass" dir="ltr"></code><button class="btn" data-copy="mPass"></button></div>
+          <small id="lMadeOnce"></small>
+          <div class="waiting" id="awayLine" role="status" hidden></div>
+        </div>
+      </div>
+      <div class="row col" id="iptvLink"><small id="lIptvLink"></small>
+        <div class="cp"><code id="aPlaylist" dir="ltr"></code><button class="btn" data-copy="aPlaylist"></button></div>
+        <small id="lGuideIf"></small>
+        <div class="cp"><code id="aGuide2" dir="ltr"></code><button class="btn" data-copy="aGuide2"></button></div></div>
     </div>
-    <div class="card panel" id="pJelly" hidden>
-      <div class="row col"><small id="lJellyHint"></small></div>
-      <div class="row"><div class="what"><b id="lTuner"></b><small id="lTunerHint"></small></div>
-        <code id="aTuner" dir="ltr"></code><button class="btn" data-copy="aTuner"></button></div>
-      <div class="row"><div class="what"><b id="lGuide"></b></div>
-        <code id="aGuide" dir="ltr"></code><button class="btn" data-copy="aGuide"></button></div>
-    </div>
-    <div class="card panel" id="pTv" hidden>
-      <div class="row col"><small id="lTvHint"></small></div>
-      <div class="row"><div class="what"><b id="lPlaylist"></b></div>
-        <code id="aPlaylist" dir="ltr"></code><button class="btn" data-copy="aPlaylist"></button></div>
-      <div class="row"><div class="what"><small id="lGuideIf"></small></div>
-        <code id="aGuide2" dir="ltr"></code><button class="btn" data-copy="aGuide2"></button></div>
-    </div>
-    <div class="card panel" id="pXt" hidden>
-      <div class="row col"><small id="lXtHint"></small></div>
-      <div class="row end"><button class="btn primary" id="xtGo"></button></div>
+    <div class="card panel" id="pMedia" hidden>
+      <div class="row col"><b dir="ltr">Plex</b><small id="lPlexSteps"></small>
+        <div class="cp"><code id="aPlex" dir="ltr"></code><button class="btn" data-copy="aPlex"></button></div>
+        <small id="lPlexThen"></small></div>
+      <div class="row col"><b dir="ltr">Jellyfin · Emby</b><small id="lJellyHint"></small>
+        <div class="cp"><code id="aTuner" dir="ltr"></code><button class="btn" data-copy="aTuner"></button></div>
+        <div class="cp"><code id="aGuide" dir="ltr"></code><button class="btn" data-copy="aGuide"></button></div></div>
     </div>
   </section>
   <section id="sLogins" hidden><h2 id="hLogins"></h2>
     <div class="card">
       <div class="row col"><small id="lLoginsHint"></small></div>
       <div id="logins"></div>
-      <div class="row"><div class="what"><b id="lLoginName"></b></div>
-        <input type="text" id="loginName" maxlength="64" autocomplete="off"></div>
-      <div class="row"><div class="what"><b id="lLoginKind"></b></div>
-        <select id="loginKind"><option value="xtream" id="oXtream"></option><option value="metrics" id="oMetrics"></option></select></div>
-      <div class="row" id="loginKidsRow"><div class="what"><b id="lLoginKids"></b><small id="lLoginNoKids" hidden></small></div>
-        <label class="check"><input type="checkbox" id="loginKids"></label></div>
-      <div class="row" id="loginProfileRow" hidden><div class="what"><b id="lLoginProfile"></b></div>
-        <select id="loginProfile"></select></div>
-      <div class="row end"><button class="btn primary" id="loginNew"></button></div>
-      <div class="row col" id="loginMade" hidden><small id="lLoginOnce"></small><code class="block" id="cLoginMade" dir="ltr"></code></div>
+      <details class="more" id="fLoginMore"><summary id="hLoginMore"></summary>
+        <div class="row"><div class="what"><b id="lLoginName"></b></div>
+          <input type="text" id="loginName" maxlength="64" autocomplete="off"></div>
+        <div class="row"><div class="what"><b id="lLoginKind"></b></div>
+          <select id="loginKind"><option value="xtream" id="oXtream"></option><option value="metrics" id="oMetrics"></option></select></div>
+        <div class="row" id="loginKidsRow"><div class="what"><b id="lLoginKids"></b><small id="lLoginNoKids" hidden></small></div>
+          <label class="check"><input type="checkbox" id="loginKids"></label></div>
+        <div class="row" id="loginProfileRow" hidden><div class="what"><b id="lLoginProfile"></b></div>
+          <select id="loginProfile"></select></div>
+        <div class="row end"><button class="btn primary" id="loginNew"></button></div>
+        <div class="row col" id="loginMade" hidden><small id="lLoginOnce"></small><code class="block" id="cLoginMade" dir="ltr"></code></div>
+      </details>
     </div>
   </section>
   <details class="fold" id="fAdv"><summary id="hAdv"></summary>
@@ -338,6 +351,35 @@ input[type=number],input[type=text],select{box-shadow:inset 0 0 0 1px var(--bord
 .logo.small{font-size:12px}
 .badge:empty{display:none}
 .panel{margin-top:10px}
+/* A login made for an IPTV app, and a phone away's tunnel beside it */
+.made{display:flex;flex-wrap:wrap;gap:12px 28px;padding:14px;box-shadow:inset 0 1px 0 var(--border)}
+.made .steps{flex:0 1 260px}
+.made .login{flex:1 1 300px;min-width:0}
+.made p{margin:0 0 10px;color:var(--text)}
+.made .steps img.qr{margin:2px 0 12px}
+.cp{display:flex;align-items:center;gap:12px}
+#iptvLink{box-shadow:inset 0 1px 0 var(--border)}
+.kv{display:flex;align-items:center;gap:10px;padding:4px 0}
+.kv > span{flex:none;width:88px;color:var(--muted);font-size:13px}
+.kv code{font-size:15px;color:var(--text);flex:1 1 auto;word-break:normal;overflow-wrap:anywhere}
+/* The logins' own form - a child's device, Prometheus - folded in their card */
+details.more{box-shadow:inset 0 1px 0 var(--border)}
+details.more > summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;padding:12px 14px;
+  font-weight:600;color:var(--text2)}
+details.more > summary::-webkit-details-marker{display:none}
+details.more > summary::before{content:"";width:7px;height:7px;border-inline-end:2px solid currentColor;
+  border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s;margin-inline-end:4px}
+[dir=rtl] details.more > summary::before{transform:rotate(45deg)}
+details.more[open] > summary::before{transform:rotate(45deg)}
+details.more > .row:first-of-type{box-shadow:inset 0 1px 0 var(--border)}
+details.more > summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.login small{display:block;margin-top:8px}
+.waiting{display:flex;align-items:center;gap:10px;margin-top:14px;color:var(--text)}
+.waiting::before{content:"";flex:none;width:16px;height:16px;border-radius:50%;
+  border:2px solid var(--btn);border-top-color:var(--accent);animation:spin 1s linear infinite}
+.waiting.ok::before{animation:none;border:0;width:18px;height:18px;background:var(--ok)}
+.waiting.ok{color:var(--ok);font-weight:600}
+@keyframes spin{to{transform:rotate(360deg)}}
 /* A choice of a few, side by side */
 .seg{display:inline-flex;background:var(--input);border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}
 .seg button{font:inherit;font-size:14px;border:0;background:transparent;color:var(--text2);border-radius:8px;
@@ -371,7 +413,8 @@ details.fold > summary::before{content:"";width:8px;height:8px;border-inline-end
 details.fold[open] > summary::before{transform:rotate(45deg)}
 details.fold > summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (prefers-reduced-motion: reduce){*{transition:none!important}}
-@media (max-width:520px){.tiles{grid-template-columns:1fr}main{padding:16px 12px 40px}}
+@media (max-width:520px){.tiles{grid-template-columns:1fr}main{padding:16px 12px 40px}
+  .kv{flex-wrap:wrap;gap:4px 10px}.kv > span{width:100%}}
 """
 
 _JS = r"""
@@ -589,6 +632,7 @@ function openPanel(id) {
     t.setAttribute("aria-expanded", mine ? "true" : "false");
     $(t.dataset.panel).hidden = !mine;
   }
+  if ($("pIptv").hidden) iptvForget();
 }
 
 // A choice of a few as a row of buttons, for a select kept as it was.
@@ -611,24 +655,88 @@ function segSync(select, holder) {
   }
 }
 
-// TiviMate and the like: Xtream turned on, as the page's settings stand,
-// then the login form - nothing else of what is typed below saved.
-async function xtGo() {
-  if (settings && !settings.xtream) {
-    const sources = {};
-    for (const src of settings.sources) if (src.served) sources[src.id] = src.categories || [];
-    try {
-      await api("api/settings", {port: settings.port, tuners: settings.tuners, sources: sources,
-                                 adult: !!settings.adult, xtream: true, metrics: !!settings.metrics});
-      settings.xtream = true; $("xtream").checked = true; xtWords(); loginsShown();
-    } catch (e) { banner(W.srv_offline); return; }
-  }
-  $("loginKind").value = "xtream"; loginKindChanged();
-  $("sLogins").scrollIntoView({behavior: "smooth", block: "start"});
-  $("loginName").focus({preventScroll: true});
+// Other IPTV apps: a login of their own (Xtream Codes, server_api's
+// new_credential), at home, or with a WireGuard tunnel for a phone away
+// (away_phone) while WireGuard runs - its QR and password in that answer
+// alone, shown once and forgotten as the choice changes. Xtream turned on
+// first where it is off, as the page's settings stand; nothing else saved.
+let awayOn = false, awayWait = "", awayTimer = null, awayUntil = 0;
+function iptvSync() {
+  const away = $("iptvWhere").value === "away", off = away && !awayOn;
+  $("lIptvHint").textContent = !away ? W.srv_iptv_hint
+    : off ? fill(W.srv_away_off, {where: [W.settings_title, W.hs_title, W.guide_away_title].join(" › ")})
+    : W.srv_iptv_away_hint;
+  $("iptvForm").hidden = off;
+  $("iptvGo").textContent = away ? W.guide_away_add : W.srv_xtream_make;
+  $("iptvLink").hidden = away;
+  $("iptvName").placeholder = away ? W.guide_away_name_example : "";
 }
-function xtWords() {
-  $("xtGo").textContent = settings && settings.xtream ? W.srv_xtream_make : W.srv_xtream_turn_on;
+function iptvForget() {
+  // What was shown once, gone: the password, the tunnel's QR, the wait.
+  $("iptvMade").hidden = true;
+  for (const id of ["mServer", "mUser", "mPass"]) $(id).textContent = "";
+  $("awayQr").removeAttribute("src");
+  awayWait = "";
+  if (awayTimer) { clearTimeout(awayTimer); awayTimer = null; }
+}
+async function xtreamOn() {
+  if (!settings || settings.xtream) return true;
+  const sources = {};
+  for (const src of settings.sources) if (src.served) sources[src.id] = src.categories || [];
+  try {
+    await api("api/settings", {port: settings.port, tuners: settings.tuners, sources: sources,
+                               adult: !!settings.adult, xtream: true, metrics: !!settings.metrics});
+    settings.xtream = true; $("xtream").checked = true; loginsShown();
+    return true;
+  } catch (e) { banner(W.srv_offline); return false; }
+}
+async function iptvGo() {
+  const away = $("iptvWhere").value === "away", name = $("iptvName").value.trim();
+  if (!name) { $("iptvName").focus(); return; }
+  if (!(await xtreamOn())) return;
+  iptvForget();
+  let st;
+  try {
+    banner("");
+    st = await api("api/logins", away ? {away: true, name: name} : {kind: "xtream", name: name});
+  } catch (e) {
+    if (e.code === "wg_off") { awayOn = false; iptvSync(); return; }
+    banner(e.words || W.srv_offline); return;
+  }
+  const m = st.made;
+  showLogins(Object.assign({}, st, {made: null}));
+  $("iptvName").value = "";
+  if (!m) return;
+  $("mServer").textContent = away ? m.server : st.base;
+  $("mUser").textContent = m.username; $("mPass").textContent = m.password;
+  $("awaySteps").hidden = !away; $("lStep4").hidden = !away;
+  $("lMadeOnce").textContent = away ? W.guide_away_once : W.srv_password_once;
+  $("awayLine").hidden = !away;
+  if (away) {
+    $("awayQr").src = m.qr_image;
+    awayWait = m.public; awayUntil = Date.now() + 15 * 60 * 1000;
+    awayShow(false); awayTimer = setTimeout(awayLook, 3000);
+  }
+  $("iptvMade").hidden = false;
+}
+function awayShow(come) {
+  $("awayLine").textContent = come ? W.guide_away_connected : W.guide_away_waiting;
+  $("awayLine").classList.toggle("ok", come);
+}
+async function awayLook() {
+  // The phone away come in: its handshake, asked every few seconds while
+  // the page waits for it - for a quarter of an hour at most.
+  awayTimer = null;
+  if (!awayWait) return;
+  let come = false;
+  try {
+    const st = await api("api/logins");
+    awayOn = !!(st.away && st.away.running);
+    come = !!(st.away && (st.away.connected || []).includes(awayWait));
+  } catch (e) {}
+  if (!awayWait) return;
+  awayShow(come);
+  if (!come && Date.now() < awayUntil) awayTimer = setTimeout(awayLook, 3000);
 }
 
 function showHeld(h) {
@@ -713,7 +821,7 @@ function showSettings(s) {
   settings = s;
   $("port").value = s.port; $("tuners").value = s.tuners; $("adult").checked = !!s.adult;
   $("xtream").checked = !!s.xtream; $("metrics").checked = !!s.metrics;
-  xtWords(); loginsShown();
+  loginsShown();
   $("lTunersHint").textContent = W.srv_tuners_hint;
   $("cmd").textContent = s.command;
   // No source yet: how one comes in, from a terminal on this computer.
@@ -862,6 +970,7 @@ async function pairEnd() {
 // answer alone, shown once -, one revoked after asking.
 function showLogins(st) {
   loginCount = st.logins.length; loginsShown();
+  if (st.away) { const was = awayOn; awayOn = !!st.away.running; if (was !== awayOn) iptvSync(); }
   const box = $("logins");
   box.textContent = "";
   if (!st.logins.length) box.appendChild(el("div", "empty", W.srv_login_none));
@@ -940,8 +1049,6 @@ function init() {
   $("hSet").textContent = W.settings_title; $("hStart").textContent = W.srv_start;
   $("hAdd").textContent = W.srv_add_title; $("lAddHint").textContent = W.srv_add_hint;
   $("lAddPair").textContent = W.srv_add_pair; $("lAddRestore").textContent = W.srv_add_restore;
-  $("lTuner").textContent = W.srv_addr_tuner; $("lTunerHint").textContent = W.srv_addr_tuner_hint;
-  $("lPlaylist").textContent = W.srv_addr_playlist; $("lGuide").textContent = W.srv_addr_guide;
   $("lPort").textContent = W.nerd_remote_port; $("lPortHint").textContent = W.srv_port_hint;
   $("lTuners").textContent = W.srv_tuners; $("lSources").textContent = W.srv_sources;
   $("lSourcesHint").textContent = W.srv_sources_hint;
@@ -953,7 +1060,7 @@ function init() {
   $("oXtream").textContent = W.srv_login_xtream; $("oMetrics").textContent = W.srv_login_metrics;
   $("lLoginKids").textContent = W.srv_pair_kids; $("lLoginNoKids").textContent = W.srv_pair_no_kids;
   $("lLoginProfile").textContent = W.srv_pair_profile; $("loginNew").textContent = W.srv_login_new;
-  $("lLoginOnce").textContent = W.srv_login_once;
+  $("lLoginOnce").textContent = W.srv_login_once; $("hLoginMore").textContent = W.sp_more;
   $("loginName").setAttribute("aria-label", W.playlist_name);
   $("loginKind").addEventListener("change", loginKindChanged);
   $("loginKids").addEventListener("change", loginKindChanged);
@@ -984,17 +1091,29 @@ function init() {
   $("hAddr").textContent = W.srv_connect;
   $("lApp").textContent = W.srv_app; $("lAppSub").textContent = W.srv_app_sub;
   $("lRecommended").textContent = W.srv_recommended; $("lAppHint").textContent = W.srv_app_hint;
-  $("lPlexSub").textContent = W.srv_plex_sub; $("lPlexSteps").textContent = W.srv_plex_steps;
-  $("lPlexThen").textContent = W.srv_plex_then;
-  $("lJellySub").textContent = W.srv_jellyfin_sub; $("lJellyHint").textContent = W.srv_jellyfin_hint;
-  $("lTvApp").textContent = W.srv_tvapp; $("lTvSub").textContent = W.srv_tvapp_sub;
-  $("lTvHint").textContent = W.srv_tvapp_hint; $("lGuideIf").textContent = W.srv_addr_guide_if;
-  $("lXtFor").textContent = W.srv_xtream_for; $("lXtSub").textContent = W.srv_xtream_sub;
-  $("lXtHint").textContent = W.srv_xtream_for_hint;
+  $("lIptv").textContent = W.srv_iptv; $("lIptvSub").textContent = W.srv_iptv_sub;
+  $("lMediaSub").textContent = W.srv_media_sub;
+  $("lPlexSteps").textContent = W.srv_plex_steps; $("lPlexThen").textContent = W.srv_plex_then;
+  $("lJellyHint").textContent = W.srv_jellyfin_hint; $("lGuideIf").textContent = W.srv_addr_guide_if;
+  $("lIptvLink").textContent = W.srv_iptv_link;
+  $("oHome").textContent = W.srv_at_home; $("oAway").textContent = W.srv_iptv_away;
+  segmented($("iptvWhere"), $("iptvSeg"));
+  $("iptvSeg").setAttribute("aria-label", W.srv_iptv);
+  $("iptvWhere").addEventListener("change", () => { iptvForget(); iptvSync(); });
+  $("lIptvName").textContent = W.playlist_name; $("iptvName").setAttribute("aria-label", W.playlist_name);
+  $("iptvName").addEventListener("keydown", (e) => { if (e.key === "Enter") iptvGo(); });
+  $("iptvGo").addEventListener("click", iptvGo);
+  $("lStep1").textContent = "1.  " + W.guide_away_step_install;
+  $("lStep2").textContent = "2.  " + W.guide_away_step_scan;
+  $("lStep3").textContent = "3.  " + W.guide_away_step_on;
+  $("lStep4").textContent = "4.  " + W.guide_away_step_app;
+  $("awayQr").alt = W.srv_away_qr;
+  $("lMadeServer").textContent = W.login_server; $("lMadeUser").textContent = W.login_username;
+  $("lMadePass").textContent = W.login_password;
+  iptvSync();
   $("hAdv").textContent = W.srv_advanced;
   for (const i of document.querySelectorAll("[data-icon]")) i.appendChild(icon(i.dataset.icon));
   for (const t of document.querySelectorAll(".tile")) t.addEventListener("click", () => openPanel(t.dataset.panel));
-  $("xtGo").addEventListener("click", xtGo);
   setInterval(tick, 1000);
   $("pairKids").addEventListener("change", kidsChanged);
   $("pairScope").addEventListener("change", kidsChanged);

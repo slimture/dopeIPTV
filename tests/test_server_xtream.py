@@ -578,6 +578,88 @@ def test_the_server_s_page_lists_makes_and_revokes_logins(xt, monkeypatch):
     assert e.value.code == 401, "the playlist's token never opens the page's api"
 
 
+
+class _Tunnel:
+    """WireGuard running, as server_api's away_phone and away_state see it."""
+    server_ip, home_port = "10.77.5.1", 3675
+
+    def __init__(self):
+        self.stats: dict = {}
+        self.added: list = []
+        self.removed: list = []
+
+    def running(self):
+        return True
+
+    def stop(self, wait=0):
+        pass
+
+    def router_state(self):
+        return None
+
+    def add_device(self, name, host):
+        from dopeiptv.core import wireguard as wg
+        self.added.append((name, host))
+        return (wg.Peer(wg.clean_name(name), "P9", "10.77.5.2", 0),
+                "[Interface]\nPrivateKey = " + _AWAY_KEY + "\nAddress = 10.77.5.2/32\n")
+
+    def remove_device(self, public):
+        self.removed.append(public)
+        return True
+
+
+_AWAY_KEY = "YJpWJ6hNCSZ7sPrJSXQHkKtx1EIRpsvu+3Ifdq6EyGI="
+
+
+def test_the_server_s_page_lets_a_phone_away_in_with_its_tunnel_and_login(xt, monkeypatch):
+    home, api, _s, _p, _t = xt
+    head = {"X-Dopeiptv-Token": ADMIN, "Content-Type": "application/json"}
+
+    def page(body=None):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(f"http://127.0.0.1:{home.port}/api/logins", data=data,
+                                     headers=head, method="POST" if data else "GET")
+        try:
+            r = OPENER.open(req, timeout=10)
+            return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+    # WireGuard not running: said so, nothing made - the page points to the app.
+    status, raw = page()
+    assert status == 200 and json.loads(raw)["away"] == {"running": False, "connected": []}
+    status, raw = page({"away": True, "name": "Anna's phone"})
+    assert status == 409 and json.loads(raw)["code"] == "wg_off"
+    assert json.loads(page()[1])["logins"] == []
+    # Running: the tunnel and the login in one answer, the tunnel only as its QR.
+    tunnel = _Tunnel()
+    api.wg = tunnel
+    monkeypatch.setattr(api, "_wg_endpoint", lambda _name: ("198.51.100.7", "ipv4"))
+    status, raw = page({"away": True, "name": "Anna's phone"})
+    assert status == 200
+    got = json.loads(raw)
+    made = got["made"]
+    assert sd.login_form(made["username"], made["password"]) and made["public"] == "P9"
+    assert made["server"] == "http://10.77.5.1:3675", "the server inside the tunnel"
+    assert made["qr_image"].startswith("data:image/svg+xml;base64,")
+    assert _AWAY_KEY not in raw.decode() and "PrivateKey" not in raw.decode(), \
+        "the tunnel's key only inside the QR's picture"
+    assert _AWAY_KEY not in base64.b64decode(made["qr_image"].split(",", 1)[1]).decode()
+    assert tunnel.added == [("Anna's phone", "198.51.100.7")]
+    assert [d["name"] for d in got["logins"]] == ["Anna's phone"]
+    assert api.store.by_login(made["username"], made["password"]) is not None
+    assert json.loads(page()[1])["away"] == {"running": True, "connected": []}
+    tunnel.stats = {"P9": {"handshake": int(time.time())}, "P8": {"handshake": 0}}
+    assert json.loads(page()[1])["away"]["connected"] == ["P9"], "come in, from its handshake"
+    assert "made" not in json.loads(page()[1]), "the QR and password in the answer that made them"
+    status, _raw = page({"away": True, "name": 5})
+    assert status == 400 and len(tunnel.added) == 1, "a name is text, nothing made"
+    # A login that cannot be made takes its tunnel back: nothing half made.
+    monkeypatch.setattr(api, "new_credential", lambda *a, **k: (_ for _ in ()).throw(sd.Full("full")))
+    status, _raw = page({"away": True, "name": "Bo's phone"})
+    assert status == 409 and tunnel.removed == ["P9"]
+    api.wg = None
+
+
 def _ctl(api, *argv):
     out, err = io.StringIO(), io.StringIO()
     code = ctl.main(list(argv), folder=api.folder, out=out, err=err)

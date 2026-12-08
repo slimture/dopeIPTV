@@ -686,15 +686,18 @@ class ApiServer:
         _peer, text = keeper.add_device(name, host)
         return text, how
 
-    def away_phone(self, name: str) -> dict[str, Any]:
+    def away_phone(self, name: str, by: str = "the guide for a phone away") -> dict[str, Any]:
         """A phone let in for "Watch on your phone away from home"
-        (ui/away_guide.py): a WireGuard device and an Xtream login of the
-        same name - the configuration its QR holds and the password handed
-        out once, never kept -, with the address its IPTV app types, the
-        server inside the tunnel. WgError while WireGuard does not run or no
-        address is known, ValueError or server_devices.Full for the login:
-        the WireGuard device then taken out again, nothing half made."""
+        (ui/away_guide.py, and the server's page - *by* says which): a
+        WireGuard device and an Xtream login of the same name - the
+        configuration its QR holds and the password handed out once, never
+        kept -, with the address its IPTV app types, the server inside the
+        tunnel. WgError while WireGuard does not run or no address is known,
+        ValueError or server_devices.Full for the login: the WireGuard device
+        then taken out again, nothing half made."""
         from ..core import wireguard
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("a name is text")
         keeper = self.wg
         if keeper is None or not keeper.server_ip or not keeper.home_port:
             raise wireguard.WgError("WireGuard is not running")
@@ -705,7 +708,7 @@ class ApiServer:
             raise wireguard.WgError("no address for the server on the internet")
         peer, text = keeper.add_device(name, host)
         try:
-            made = self.new_credential("xtream", peer.name, by="the guide for a phone away")
+            made = self.new_credential("xtream", peer.name, by=by)
         except Exception:
             keeper.remove_device(peer.public)
             raise
@@ -713,6 +716,23 @@ class ApiServer:
                 "server": f"http://{keeper.server_ip}:{keeper.home_port}",
                 "username": made["username"], "password": made["password"],
                 "device": made["device"]["id"]}
+
+    def away_state(self) -> dict[str, Any]:
+        """For the server's page: whether a phone away can be let in now -
+        WireGuard running with its address inside the tunnel - and which
+        devices have come in lately (their public keys, from the last
+        handshake: nothing secret)."""
+        from ..core import wireguard
+        keeper = self.wg
+        running = bool(keeper is not None and keeper.running() and keeper.server_ip
+                       and keeper.home_port)
+        connected: list[str] = []
+        if running and keeper is not None:
+            now = time.time()
+            for public, st in dict(keeper.stats or {}).items():
+                if isinstance(st, dict) and wireguard.connected(st.get("handshake", 0), now):
+                    connected.append(str(public))
+        return {"running": running, "connected": connected}
 
     def wg_remove(self, public: str) -> bool:
         keeper = self.wg
