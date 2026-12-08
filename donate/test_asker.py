@@ -116,7 +116,7 @@ def test_no_limit_reads_the_address_but_through_asker():
     with open(os.path.join(HERE, "donate.py"), encoding="utf-8") as fh:
         src = fh.read()
     reads = [m.start() for m in re.finditer(r'"X-Real-IP"', src)]
-    method = src.index("    def _asker(self)")
+    method = src.index("    def _asker(self")
     assert len(reads) == 1 and method < reads[0] < src.index("\n    def ", method + 10), reads
     with open(os.path.join(HERE, "admin_auth.py"), encoding="utf-8") as fh:
         auth = fh.read()

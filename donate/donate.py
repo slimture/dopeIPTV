@@ -38,6 +38,12 @@ device on the admin page (needs Python's cryptography package).
                           between the people in a room, in memory only; a
                           room bound to its credential (X-Together-Auth)
                           refuses requests without it
+    GET /meet/whoami, GET/PUT/DELETE /meet/<slot>, POST /meet/check
+                          the meeting point for a home server reached from
+                          away (meet.py): the address a request came from,
+                          a server's sealed addresses for one of its devices
+                          per slot, and whether the server answers from the
+                          internet - the asker's own address alone
     POST /apple/waitlist  the waiting list for the Apple app's test
                           (waitlist.py): the form on /apple/, posted
                           without JavaScript, answered with the page - the
@@ -46,7 +52,7 @@ device on the admin page (needs Python's cryptography package).
                           whether the address was there or not
     GET/POST /apple/leave the removal link: GET asks, POST removes
 
-/together/, /sync/ and /feedback/report answer an app that says it is a
+/together/, /sync/, /meet/ and /feedback/report answer an app that says it is a
 modified build (X-dopeIPTV-Build: modified) with 403 and the words it shows
 (official.py); no header, as from older official apps, is fine. Only how
 many were refused is kept, per day - the admin page shows it.
@@ -126,6 +132,12 @@ named by DONATE_CONFIG (default /usr/local/etc/iptv-donate.conf):
                             where the statistics' month keys wait through a
                             restart; empty (the default), or a folder on a
                             disk: in this service's memory alone
+    MEET_CHECK              1: /meet/check connects back to the asker to
+                            see whether its home server answers (meet.py) -
+                            only once the jail's firewall lets the service
+                            out to ports 1024-65535 (DEPLOY.md); anything
+                            else (the default): 503, the app says the check
+                            is not there now
     STATS_DIR, DOWNLOADS_JSON  where stats_collect.py and sync-releases.sh keep
                             their counts (<site>/stats, <site>/downloads.json)
     ADMIN_SESSION_KEY_FILE  the key that signs the admin's session cookie
@@ -315,6 +327,14 @@ WAITLIST_PER_WINDOW = 10
 # daily limits above are.
 FEEDBACK_NET_KEEP = 64            # how many of a network's reports today are told apart (feedback.py)
 SYNC_BYTES_PER_DAY = 128 << 20    # bytes one network writes to sync in a day (a household's KBs)
+# The meeting point (meet.py): a home server writes a slot per device (64 at
+# most) every six hours and when its addresses change; a device away reads
+# its own now and then; a server asks whoami as often as it writes.
+MEET_PER_WINDOW = 600             # meeting point requests from one address in WINDOW
+MEET_WRITES_PER_WINDOW = 300      # PUTs and DELETEs from one address in WINDOW
+MEET_NEW_PER_DAY = 256            # new slots from one address in a day (a few servers)
+MEET_BYTES_PER_DAY = 16 << 20     # bytes one network writes to the meeting point in a day
+MEET_CHECKS_PER_WINDOW = 6        # checks one address asks for in WINDOW (each connects back)
 WAITLIST_NET_PER_DAY = 20         # addresses one network puts on the waiting list in a day
 
 
@@ -1224,6 +1244,10 @@ SYNC_WARN_EVERY = DAY
 _SYNC_WARNED = [0.0]
 # Watch together (together.py): POST, GET (a long poll) and DELETE of a room.
 TOGETHER = "/together/"
+# The meeting point (meet.py): whoami, a slot's GET, PUT and DELETE, the check.
+MEET = "/meet/"
+MEET_WHOAMI = "/meet/whoami"
+MEET_CHECK = "/meet/check"
 # The waiting list for the Apple app's test (waitlist.py): the form on
 # /apple/ posts here, without JavaScript, and is answered with the page.
 WAITLIST_JOIN = "/apple/waitlist"
@@ -1338,13 +1362,17 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return data if isinstance(data, dict) else {}
 
-    def _asker(self) -> str:
+    def _asker(self, whole: bool = False) -> str:
         """Who asks, as every limit here counts them: the visitor's address
         (X-Real-IP, which the front proxy sets) by asker.one - an IPv6
         address by its /64. "local" without one (a Unix socket has no peer
-        address)."""
+        address). With *whole* the address itself, as the front proxy saw
+        it - only for the meeting point's whoami, which says it back, and
+        its check, which connects to that one address and no other; never a
+        limit's key."""
         import asker
-        return asker.one(self.headers.get("X-Real-IP") or "local")
+        seen = self.headers.get("X-Real-IP") or "local"
+        return seen if whole else asker.one(seen)
 
     def _network(self) -> str:
         """The asker's network, as the budgets everyone shares count it: an
@@ -1971,6 +1999,76 @@ class Handler(BaseHTTPRequestHandler):
                 print(f"[donate] sync space: {type(e).__name__}", file=sys.stderr, flush=True)
         return self._send(status, body)
 
+    def _meet(self) -> None:
+        """The meeting point (meet.py), for anyone: no account. The address
+        is never kept, logged or tied to a slot: whoami says it back, the
+        check connects to it alone, the limits hold it in memory only."""
+        if self._refused("meet"):
+            return
+        import meet
+        path = self.path.split("?", 1)[0]
+        addr = self._asker()
+        if not _allowed("meet:" + addr, MEET_PER_WINDOW):
+            return self._send(429, {"error": "slow down"})
+        if path == MEET_WHOAMI:
+            if self.command != "GET":
+                return self._send(405, {"error": "method"})
+            seen = meet.whoami(self._asker(whole=True))
+            return self._send(200, {"address": seen}) if seen else \
+                self._send(503, {"error": "unknown"})
+        if path == MEET_CHECK:
+            if self.command != "POST":
+                return self._send(405, {"error": "method"})
+            if CONF.get("MEET_CHECK", "") != "1":
+                return self._send(503, {"error": "not here"})
+            if not _allowed("meet-c:" + addr, MEET_CHECKS_PER_WINDOW):
+                return self._send(429, {"error": "slow down"})
+            data = self._body(meet.MAX_BODY)
+            if data is None:
+                self.close_connection = True
+                return self._send(400, {"error": "body"})
+            # The whole address the request came from, not the limits' /64:
+            # the check connects to that one alone.
+            return self._send(*meet.check(self._asker(whole=True),
+                                          data.get("port"), data.get("name")))
+        slot = path[len(MEET):]
+        if not meet.SLOT.match(slot) or self.command not in ("GET", "PUT", "DELETE"):
+            return self._send(404, {"error": "not found"})
+        if self.command != "GET" and not _allowed("meet-w:" + addr, MEET_WRITES_PER_WINDOW):
+            return self._send(429, {"error": "slow down"})
+        where = _stats_dir()
+        auth = self.headers.get(meet.AUTH_HEADER) or ""
+        if auth and not meet.AUTH.match(auth):
+            return self._send(400, {"error": "auth"})
+        if self.command == "GET":
+            got = meet.get(where, slot)
+            return self._send(200, got) if got else self._send(404, {"error": "none"})
+        if self.command == "DELETE":
+            try:
+                return self._send(200, {"deleted": meet.delete(where, slot, auth)})
+            except meet.Refused:
+                return self._send(403, {"error": "refused"})
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length > meet.MAX_BODY:
+            self.close_connection = True
+            return self._send(413, {"error": "too big", "most": meet.MAX_BLOB})
+        data = self._body(meet.MAX_BODY)
+        if not data:
+            return self._send(400, {"error": "body"})
+        if not meet.exists(where, slot) and not _allowed("meet-new:" + addr, MEET_NEW_PER_DAY, DAY):
+            return self._send(429, {"error": "slow down"})
+        if not _spend("meet-bytes:" + self._network(), max(0, meet.blob_size(data.get("blob"))),
+                      MEET_BYTES_PER_DAY):
+            return self._send(429, {"error": "slow down"})
+        try:
+            return self._send(*meet.put(where, slot, data.get("blob"), auth))
+        except OSError as e:
+            print(f"[donate] meet: not stored ({type(e).__name__})", file=sys.stderr, flush=True)
+            return self._send(503, {"error": "not stored"})
+
     def _sync_pair(self) -> None:
         """A one-time pair code's package (sync_pair.py): the sealed sync
         code one computer hands another, in memory alone, given once.
@@ -2228,6 +2326,8 @@ class Handler(BaseHTTPRequestHandler):
         self._answer(self._on_delete)
 
     def _on_put(self) -> None:
+        if self.path.split("?", 1)[0].startswith(MEET):
+            return self._meet()
         if self.path.split("?", 1)[0].startswith(SYNC_PAIR):
             return self._sync_pair()
         if self.path.split("?", 1)[0].startswith(SYNC):
@@ -2236,6 +2336,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _on_delete(self) -> None:
         path = self.path.split("?", 1)[0]
+        if path.startswith(MEET):
+            return self._meet()
         if path.startswith(SYNC_PAIR):
             return self._sync_pair()
         if path.startswith(SYNC):
@@ -2246,6 +2348,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _on_get(self) -> None:
         path = self.path.split("?", 1)[0]
+        if path.startswith(MEET):
+            return self._meet()
         if path.startswith(SYNC_PAIR):
             return self._sync_pair()
         if path.startswith(SYNC):
@@ -2293,6 +2397,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _on_post(self) -> None:
         path = self.path.split("?", 1)[0]
+        if path.startswith(MEET):
+            return self._meet()
         if path.startswith(TOGETHER):
             return self._together()
         if path.startswith(SIGN_IN):
@@ -2396,7 +2502,8 @@ def sync_watch(stats_dir: str) -> dict:
 def _sync_cleanup() -> None:
     """Once a day: the sync slots nobody has used for sync.KEEP_DAYS go (the
     privacy policy's 180 days), the space the rest take is looked at
-    (sync_watch), the day's refusals of modified builds are summed in the
+    (sync_watch), the meeting point's slots not written for meet.KEEP_DAYS
+    go (its 14 days), the day's refusals of modified builds are summed in the
     log, and the reports older than feedback.KEEP_DAYS go (the privacy
     policy's 12 months)."""
     import sync
@@ -2409,6 +2516,14 @@ def _sync_cleanup() -> None:
             sync_watch(_stats_dir())
         except Exception as e:  # noqa: BLE001 - the cleanup keeps its schedule
             print(f"[donate] sync cleanup: {type(e).__name__}", file=sys.stderr, flush=True)
+        try:
+            import meet
+            gone = meet.cleanup(_stats_dir())
+            if gone:
+                print(f"[donate] meet: {gone} slot(s) not written for {meet.KEEP_DAYS} days removed",
+                      file=sys.stderr, flush=True)
+        except Exception as e:  # noqa: BLE001 - the cleanup keeps its schedule
+            print(f"[donate] meet cleanup: {type(e).__name__}", file=sys.stderr, flush=True)
         try:
             import together
             seen = together.RELAY.counts()

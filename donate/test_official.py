@@ -66,8 +66,8 @@ def test_the_counts_per_day_and_service_and_kept_across_a_restart():
     counts.add(d, "together")
     clock.t += 86400 * 3
     assert counts.add(d, "feedback") is True             # a new day
-    assert counts.totals(d, 1) == {"total": 1, "by": {"together": 0, "sync": 0, "feedback": 1}, "all": 4}
-    assert counts.totals(d, 7) == {"total": 4, "by": {"together": 1, "sync": 2, "feedback": 1}, "all": 4}
+    assert counts.totals(d, 1) == {"total": 1, "by": {"together": 0, "sync": 0, "feedback": 1, "meet": 0}, "all": 4}
+    assert counts.totals(d, 7) == {"total": 4, "by": {"together": 1, "sync": 2, "feedback": 1, "meet": 0}, "all": 4}
     assert counts.totals(d, 0)["total"] == 4
     assert counts.take() == {"sync": 2, "together": 1, "feedback": 1}
     assert counts.take() == {}
@@ -174,6 +174,11 @@ ROUTES = (
      lambda: {"version_seen": 0, "blob": base64.b64encode(secrets.token_bytes(64)).decode()}),
     ("sync", "DELETE", "/sync/" + SLOT, lambda: None),
     ("feedback", "POST", "/feedback/report", lambda: _report(secrets.token_hex(4))),
+    ("meet", "GET", "/meet/whoami", lambda: None),
+    ("meet", "GET", "/meet/" + SLOT, lambda: None),
+    ("meet", "PUT", "/meet/" + SLOT,
+     lambda: {"blob": base64.b64encode(secrets.token_bytes(64)).decode()}),
+    ("meet", "POST", "/meet/check", lambda: {"port": 3676, "name": "0" * 16 + ".dopeiptv.invalid"}),
 )
 
 
@@ -187,10 +192,11 @@ def test_a_modified_build_is_refused_on_every_route_and_counted_without_anything
                     status, got = _call(srv, method, path, word, body(), headers={"X-Dopeiptv-Report": "1"})
                     assert (status, got) == (403, REFUSAL), (service, method, path, word, status, got)
         refused = official.REFUSED.totals(stats, 1)
-        assert refused == {"total": 14, "by": {"together": 6, "sync": 6, "feedback": 2}, "all": 14}
+        assert refused == {"total": 22, "by": {"together": 6, "sync": 6, "feedback": 2, "meet": 8}, "all": 22}
         # Refused before anything was done: no room, no copy, no report.
         assert together.RELAY.counts()["rooms"] == 0
         assert not os.path.exists(os.path.join(stats, "sync"))
+        assert not os.path.exists(os.path.join(stats, "meet"))
         assert not os.path.exists(os.path.join(stats, "feedback.jsonl"))
         # The log says it once today, and nothing that points anywhere.
         assert err.getvalue().count("a modified build refused") == 1
@@ -248,7 +254,7 @@ def test_the_admin_page_shows_the_refusals():
             _call(srv, "POST", "/feedback/report", "modified", _report("x"))
             status, data = _admin_get(srv, "/admin/data?days=30")
         assert status == 200
-        assert data["refused"] == {"total": 2, "by": {"together": 0, "sync": 1, "feedback": 1}, "all": 2}
+        assert data["refused"] == {"total": 2, "by": {"together": 0, "sync": 1, "feedback": 1, "meet": 0}, "all": 2}
         with open(os.path.join(HERE, "admin", "index.html"), encoding="utf-8") as fh:
             page = fh.read()
         assert "Refused (modified builds)" in page and 'id="refused-by"' in page

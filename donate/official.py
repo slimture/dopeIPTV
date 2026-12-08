@@ -30,7 +30,7 @@ from typing import Callable
 HEADER = "X-dopeIPTV-Build"
 KINDS = ("official", "modified", "source")
 #: The services that refuse a modified build, as the counts name them.
-SERVICES = ("together", "sync", "feedback")
+SERVICES = ("together", "sync", "feedback", "meet")
 REFUSAL = {"error": "unofficial_build",
            "message": "This is not an official version of dopeIPTV. This service is only in the official app, "
                       "from dopeiptv.org."}

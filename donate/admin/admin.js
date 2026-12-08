@@ -1021,7 +1021,7 @@
   }
   // Modified builds refused (donate/official.py): how many requests in the
   // period, per service, and since counting began.
-  const REFUSED_BY = [["together", "Watch together"], ["sync", "Settings sync"], ["feedback", "Feedback"]];
+  const REFUSED_BY = [["together", "Watch together"], ["sync", "Settings sync"], ["feedback", "Feedback"], ["meet", "Meeting point"]];
   function refusedBuilds() {
     const R = data.refused, card = $("refused");
     card.hidden = !R;

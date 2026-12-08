@@ -21,7 +21,7 @@
 <ul>
 <li>Uppdateringskontrollen – går att stänga av</li>
 <li>En felrapport eller feedback som du själv skickar</li>
-<li>Synk och Titta tillsammans, låsta – om du slår på dem</li>
+<li>Synk, Titta tillsammans och att nå din hemserver utifrån, låsta – om du slår på dem</li>
 <li>Ett besök här: din IP-adress blir ett land och glöms</li>
 <li>En betalning via Stripe, eller ett mejl du skickar</li>
 <li>Din e-postadress, om du skriver upp dig för testet av appen för Apples enheter</li>
@@ -34,7 +34,7 @@
 <ul>
 <li><strong>Vi vet inte vem du är, och vi försöker inte ta reda på det.</strong> Du har inget konto hos oss, och det vi sparar innehåller inga namn och inga IP-adresser – och en e-postadress bara om du själv skriver upp dig för testet av appen för Apples enheter. Det enda som kan knytas till en person är den adressen, ett mejl du själv skickar till oss och en betalning, som Stripe hanterar.</li>
 <li><strong>Appen sparar allt på din dator.</strong> Dina källor, inloggningar, favoriter, din historik och dina inställningar lämnar aldrig datorn. Ingen analys, ingen telemetri, ingen reklam.</li>
-<li><strong>Appen hör bara av sig när det finns ett skäl:</strong> för att leta efter uppdateringar (det går att stänga av), när du själv skickar en felrapport eller feedback – som du ser i sin helhet och som redan är rensad från namn, adresser, inloggningar och det du har tittat på – och, om du slår på det, för synkronisering och för att titta tillsammans, båda krypterade så att vi inte kan läsa dem.</li>
+<li><strong>Appen hör bara av sig när det finns ett skäl:</strong> för att leta efter uppdateringar (det går att stänga av), när du själv skickar en felrapport eller feedback – som du ser i sin helhet och som redan är rensad från namn, adresser, inloggningar och det du har tittat på – och, om du slår på det, för synkronisering och för att titta tillsammans, båda krypterade så att vi inte kan läsa dem, och för att hjälpa dina enheter att hitta din egen hemserver utifrån.</li>
 <li><strong>Webbplatsens statistik skriver aldrig ned din IP-adress.</strong> Inga kakor och inga externa analystjänster. Webbservern lämnar varje sidvisning direkt till vår egen tjänst, som gör om din IP-adress till ett land i sitt minne och glömmer den – ingen logg, ingen fil och ingen säkerhetskopia innehåller den någonsin. Ett besök sparas i 30 dagar – inom en kalendermånad kan vi se att besök var samma besökares, aldrig från en månad till nästa – och raderas sedan; bara antal finns kvar, och nyckeln som kopplar ihop en månads besök finns bara i serverns minne. Det gör det mycket svårare, men aldrig helt omöjligt, att veta vem som besökte sidan (se avsnitt 3).</li>
 <li><strong>Dricks</strong> betalas via Stripe. Kortuppgifter går direkt till Stripe och aldrig till oss, och vår server sparar inget om betalningen.</li>
 <li><strong>Det här samlar vi aldrig in:</strong> vad du tittar på, dina källor, kanaler och inloggningar, och var du är noggrannare än land. Vi använder inga kakor som följer dig, säljer inga uppgifter, visar ingen reklam och har inga spårare från andra – inte ens typsnitten hämtas från någon annan.</li>
@@ -60,7 +60,7 @@
 
 <h2 id="ansvarig">1. Vem som ansvarar</h2>
 <p>Solecraft AB (org.nr 559601-3176), Mogatan 21, 702 13 Örebro, Sverige, är personuppgiftsansvarig för den behandling av personuppgifter som beskrivs här. Kontakta oss på <a href="mailto:info@solecraft.se">info@solecraft.se</a> – även när du vill använda dina rättigheter (avsnitt 10).</p>
-<p>Policyn gäller webbplatsen dopeiptv.org (den gamla adressen iptv.dope.rs skickar bara vidare dit), tjänsterna på den – dricks, feedback och felrapporter, väntelistan för testet av appen för Apples enheter, synkronisering av inställningar, titta tillsammans och uppdateringar – och appen dopeIPTV så som vi ger ut den. dopeIPTV på iPhone, iPad och Apple TV har en egen integritetspolicy: <a href="/apple/privacy/">dopeiptv.org/apple/privacy</a>.</p>
+<p>Policyn gäller webbplatsen dopeiptv.org (den gamla adressen iptv.dope.rs skickar bara vidare dit), tjänsterna på den – dricks, feedback och felrapporter, väntelistan för testet av appen för Apples enheter, synkronisering av inställningar, titta tillsammans, mötespunkten för att nå en hemserver utifrån och uppdateringar – och appen dopeIPTV så som vi ger ut den. dopeIPTV på iPhone, iPad och Apple TV har en egen integritetspolicy: <a href="/apple/privacy/">dopeiptv.org/apple/privacy</a>.</p>
 
 <h2 id="appen">2. Appen dopeIPTV</h2>
 <h3>Det som stannar på din dator</h3>
@@ -121,11 +121,20 @@
 </ul>
 <p>Det går inte att använda medan privat läge är på.</p>
 
+<h4>Nå din hemserver utifrån</h4>
+<p>Bara om du slår på <em>Nå utifrån</em> för en hemserver med dopeIPTV. Dina enheter ansluter då direkt till den över internet; ingen bild och inget ljud går någonsin genom oss. Vår server hjälper dem att hitta varandra, på tre små sätt:</p>
+<ul>
+<li><strong>Dess adress:</strong> hemservern frågar vilken adress dess anrop kommer från, så att den kan berätta det för dina enheter. Vår server säger den tillbaka och sparar ingenting.</li>
+<li><strong>Adresserna till dina enheter:</strong> för varje enhet som är parkopplad med den lämnar hemservern en kort lista över de adresser den kan nås på, krypterad med en nyckel som bara den servern och den enheten har, under ett slumpmässigt nummer som tas fram ur samma nyckel. En enhet som är borta hemifrån och inte når servern läser sin lista här. Vi kan inte läsa den och kan inte se vems den är. Bara hemservern kan ersätta eller radera den: den har med sig en behörighet som vi bara sparar en envägshash av. En lista är högst 2 kB och raderas 14 dagar efter att servern senast skrev den – servern skriver den på nytt var sjätte timme medan inställningen är på, och raderar den när du stänger av inställningen eller tar bort enheten.</li>
+<li><strong>Kontrollen:</strong> när du trycker på <em>Kontrollera nu</em> ansluter vår server tillbaka till adressen som anropet kom från – bara den adressen, aldrig någon annan – på den port din server anger, och börjar en krypterad handskakning med ett namn som din server gjort för just den kontrollen. Den säger bara om din server svarade, skickar ingenting efter handskakningen och sparar ingenting.</li>
+</ul>
+<p>De här anropen har inget med sig om dig eller dina enheter och loggas inte.</p>
+
 <h4>Bara officiella versioner</h4>
-<p>När appen letar efter uppdateringar, skickar en felrapport eller feedback, synkroniserar eller tittar tillsammans anger den också om den är en officiell version från oss, körs från källkoden eller är ändrad.</p>
+<p>När appen letar efter uppdateringar, skickar en felrapport eller feedback, synkroniserar, tittar tillsammans eller använder mötespunkten anger den också om den är en officiell version från oss, körs från källkoden eller är ändrad.</p>
 <p>En ändrad version använder inte de tjänsterna – den letar inte efter uppdateringar här, och ett fel i den rapporteras till den som har gjort den. Vi räknar bara hur många anrop som nekas per dag och tjänst, utan IP-adress och utan något annat som visar vem det gäller.</p>
 
-<p>Rättslig grund: vårt berättigade intresse av att leverera uppdateringar och veta hur många som installeras, och av att rätta de fel du rapporterar (artikel 6.1 f i dataskyddsförordningen); för synkronisering och titta tillsammans att tillhandahålla den tjänst du har bett om (artikel 6.1 b).</p>
+<p>Rättslig grund: vårt berättigade intresse av att leverera uppdateringar och veta hur många som installeras, och av att rätta de fel du rapporterar (artikel 6.1 f i dataskyddsförordningen); för synkronisering, titta tillsammans och mötespunkten att tillhandahålla den tjänst du har bett om (artikel 6.1 b).</p>
 
 <h3>Tjänster som appen använder direkt</h3>
 <p>När du använder funktionerna nedan ansluter appen från din dator direkt till de här tjänsterna. Vi får inget av det, och varje tjänsts egna villkor och integritetspolicy gäller.</p>
@@ -153,9 +162,9 @@
 <h3>Serverloggar</h3>
 <p>För att kunna skicka en sida till dig behöver vår webbserver din IP-adress, och din webbläsare skickar dessutom sidans adress, tidpunkten, webbläsarens och systemets namn och version (user agent), sidan du kom från (referrer) och vilka språk du föredrar.</p>
 <ul>
-<li>Frontservern, som hanterar den krypterade anslutningen, för ingen logg över anropen till dopeiptv.org, och skriver bara ned ett fel när något hindrar den från att fungera (nedan). Anrop för synkronisering och för att titta tillsammans loggas aldrig någonstans.</li>
+<li>Frontservern, som hanterar den krypterade anslutningen, för ingen logg över anropen till dopeiptv.org, och skriver bara ned ett fel när något hindrar den från att fungera (nedan). Anrop för synkronisering, för att titta tillsammans och till mötespunkten loggas aldrig någonstans.</li>
 <li>Inget annat loggas: servern bakom skriver ingen logg över andra anrop, och ingen som innehåller din IP-adress. För statistiken nedan lämnar den varje sidvisning, sidornas visningssignal och varje klick på en nedladdning direkt till vår egen tjänst genom en socket på samma maskin – med IP-adress, tidpunkt, sidan som efterfrågades (bara sidan – aldrig det en länk lade till i dess adress), status, webbläsare och språk –, som räknar den i minnet inom en minut och inte skriver ned någon IP-adress någonstans (nedan). För den öppna nedladdningsräknaren för den en liten logg över klick på nedladdningar: filens namn, svaret och om en webbläsare, appen eller en robot frågade – ingen IP-adress, ingen tidpunkt, ingen webbläsare. En fil räknas en gång per dygn och adress: för det håller vår tjänst en nyckelhash av adressen och filen i minnet bara det dygnet, aldrig på disk. Loggen byts varje natt och bara föregående dygn sparas – högst två dygn –, sedan tas den bort automatiskt.</li>
-<li>Tjänsterna bakom webbplatsen – dricks, feedback, synkronisering och titta tillsammans – håller IP-adresser bara i minnet, en kort stund – högst ett dygn – för att begränsa hur många anrop en adress kan göra, och hur mycket av det som alla delar på ett nätverk kan ta på ett dygn (då räknas en IPv4-adress efter sina tre första tal, en IPv6-adress efter sin första halva). För att begränsa hur många rum för att titta tillsammans en adress och dess nätverk skapar håller ett rum en nyckelhash av vardera – aldrig adressen – i minnet, så länge rummet finns kvar.</li>
+<li>Tjänsterna bakom webbplatsen – dricks, feedback, synkronisering, titta tillsammans och mötespunkten – håller IP-adresser bara i minnet, en kort stund – högst ett dygn – för att begränsa hur många anrop en adress kan göra, och hur mycket av det som alla delar på ett nätverk kan ta på ett dygn (då räknas en IPv4-adress efter sina tre första tal, en IPv6-adress efter sin första halva). För att begränsa hur många rum för att titta tillsammans en adress och dess nätverk skapar håller ett rum en nyckelhash av vardera – aldrig adressen – i minnet, så länge rummet finns kvar.</li>
 </ul>
 <p>Varje logg på vår server, vad den innehåller och hur länge den sparas:</p>
 <ul>
@@ -288,6 +297,7 @@
 <li><strong>Synkade data</strong> – krypterade på din dator, så att vi varken kan läsa dem eller se vems de är: tills du raderar dem, eller 180 dagar efter att de senast användes – 7 dagar om de skrevs en gång och aldrig lästes.</li>
 <li><strong>En kort kods paket</strong> – din synkkod krypterad med en nyckel som tas fram ur den korta koden, bara i minnet, aldrig på disk: tills den andra datorn hämtar det, och högst tio minuter – borta ur minnet senast en minut efter dem.</li>
 <li><strong>Titta tillsammans</strong> – krypterat, bara i minnet, aldrig på disk: tills en timme efter rummets senaste anrop, högst ett dygn.</li>
+<li><strong>En hemservers adresser till en av dess enheter</strong> – krypterade på hemservern, så att vi varken kan läsa dem eller se vems de är: tills servern raderar dem, och senast 14 dagar efter att den senast skrev dem.</li>
 <li><strong>Begränsning av anrop</strong> – tjänsterna bakom webbplatsen håller IP-adresser bara i minnet, högst ett dygn, för att stoppa missbruk. De skrivs aldrig ned.</li>
 <li><strong>Betalningar</strong> – det namn eller den e-postadress du anger för kvittot: hos Stripe enligt dess villkor, och i våra räkenskaper i sju år, som bokföringslagen kräver. Vår server sparar inget av det själv.</li>
 <li><strong>Mejl du skickar till oss</strong>: så länge ärendet kräver.</li>
@@ -310,7 +320,7 @@
 <li>Vi har inga konton, inga namn och inga e-postadresser – utom i ett mejl du skickar till oss, den adress du själv skriver upp på väntelistan för testet, och det namn eller den e-postadress du anger hos Stripe när du betalar.</li>
 <li>Statistiken sparar inga IP-adresser, bara ett pseudonymt id som inte visar adressen och som vi inte använder för att ta reda på vem du är.</li>
 <li>Rapporter och feedback sparas utan IP-adress, webbläsaruppgifter och e-postadress.</li>
-<li>Synkroniserade uppgifter och Titta tillsammans är krypterade, så att vi varken kan läsa dem eller se vems de är.</li>
+<li>Synkroniserade uppgifter, Titta tillsammans och en hemservers adresser är krypterade, så att vi varken kan läsa dem eller se vems de är.</li>
 <li>Din IP-adress skrivs hos oss aldrig ned av statistiken eller nedladdningsräknaren – bara, sällan, i en webbservers felrad, som raderas automatiskt efter högst en vecka (avsnitt 9).</li>
 </ul>
 <p>Skriv till <a href="mailto:info@solecraft.se">info@solecraft.se</a>. Vi svarar inom en månad, utan kostnad.</p>
@@ -326,7 +336,7 @@
 <p>Du kan lämna klagomål till Integritetsskyddsmyndigheten (IMY), <a href="https://www.imy.se" rel="noopener">imy.se</a>, eller till dataskyddsmyndigheten där du bor. Vi blir glada om du hör av dig till oss först.</p>
 
 <h2 id="sakerhet">11. Säkerhet</h2>
-<p>Webbplatsen nås bara över krypterade anslutningar (HTTPS). Statistik, rapporter och andra uppgifter förvaras på vår server utanför den publika webbplatsen, och bara webbplatsens administratörer kan se dem. De loggar in med lösennyckel (passkey) eller lösenord och, om de väljer det, en engångskod. Kortuppgifter når aldrig oss, och synkade data krypteras på din dator innan de lämnar den. Webbplatsens tjänster körs i en egen del av vår server som inte rymmer något annat: en brandvägg släpper bara in vår frontserver, och ut får de bara slå upp namn och öppna krypterade anslutningar.</p>
+<p>Webbplatsen nås bara över krypterade anslutningar (HTTPS). Statistik, rapporter och andra uppgifter förvaras på vår server utanför den publika webbplatsen, och bara webbplatsens administratörer kan se dem. De loggar in med lösennyckel (passkey) eller lösenord och, om de väljer det, en engångskod. Kortuppgifter når aldrig oss, och synkade data krypteras på din dator innan de lämnar den. Webbplatsens tjänster körs i en egen del av vår server som inte rymmer något annat: en brandvägg släpper bara in vår frontserver, och ut får de bara slå upp namn och öppna krypterade anslutningar – till en annan port än den vanliga bara för en hemservers kontroll, som tjänsten bara gör till adressen som bad om den.</p>
 
 <h2 id="andringar">12. Ändringar</h2>
 <p>När vi ändrar hur vi behandlar personuppgifter uppdaterar vi den här policyn och datumet överst. Större ändringar meddelar vi också på webbplatsen.</p>

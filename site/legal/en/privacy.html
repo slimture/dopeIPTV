@@ -21,7 +21,7 @@
 <ul>
 <li>The update check – you can turn it off</li>
 <li>An error report or feedback you send yourself</li>
-<li>Sync and Watch together, locked – if you turn them on</li>
+<li>Sync, Watch together and reaching your home server from away, locked – if you turn them on</li>
 <li>A visit here: your IP address becomes a country and is forgotten</li>
 <li>A payment through Stripe, or an e-mail you send</li>
 <li>Your e-mail address, if you join the test of the app for Apple's devices</li>
@@ -34,7 +34,7 @@
 <ul>
 <li><strong>We do not know who you are, and we do not try to find out.</strong> You have no account with us, and what we keep holds no names and no IP addresses – and an e-mail address only if you join the test of the app for Apple's devices yourself. The only things that can be tied to a person are that address, an e-mail you send us yourself and a payment, which Stripe handles.</li>
 <li><strong>The app keeps everything on your computer.</strong> Your sources, logins, favourites, history and settings never leave it. No analytics, no telemetry, no advertising.</li>
-<li><strong>The app only contacts us when it has a reason:</strong> to look for updates (you can turn this off), when you send an error report or feedback yourself – which you see in full and which is already cleaned of names, addresses, logins and what you have watched – and, if you turn them on, for settings sync and for watching together, both encrypted so that we cannot read them.</li>
+<li><strong>The app only contacts us when it has a reason:</strong> to look for updates (you can turn this off), when you send an error report or feedback yourself – which you see in full and which is already cleaned of names, addresses, logins and what you have watched – and, if you turn them on, for settings sync and for watching together, both encrypted so that we cannot read them, and to help your devices find your own home server from away.</li>
 <li><strong>The website's statistics never write your IP address down.</strong> No cookies and no outside analytics services. The web server hands each page view straight to our own service, which turns your IP address into a country in its memory and forgets it – no log, no file and no backup ever holds it. A visit is kept for 30 days – within a calendar month we can tell that visits were one visitor's, never from one month to the next – then deleted; only counts remain, and the key that links a month's visits exists only in the server's memory. That makes it much harder, though never strictly impossible, to tell who visited (see section 3).</li>
 <li><strong>Tips</strong> are paid through Stripe. Card details go straight to Stripe and never to us, and our server keeps nothing about the payment.</li>
 <li><strong>What we never collect:</strong> what you watch, your sources, channels and logins, and where you are more precisely than the country. We use no cookies that follow you, sell no data, show no ads and have no trackers from others – not even the fonts come from anyone else.</li>
@@ -60,7 +60,7 @@
 
 <h2 id="controller">1. Who is responsible</h2>
 <p>Solecraft AB (company registration number 559601-3176), Mogatan 21, SE-702 13 Örebro, Sweden, is the controller for the processing of personal data described here. Contact us at <a href="mailto:info@solecraft.se">info@solecraft.se</a> – also when you want to use your rights (section 10).</p>
-<p>This policy covers the website dopeiptv.org (the old address iptv.dope.rs only forwards there), the services on it – tips, feedback and error reports, the waiting list for testing the app for Apple's devices, settings sync, watch together and updates – and the dopeIPTV app as we publish it. dopeIPTV on iPhone, iPad and Apple TV has a privacy policy of its own: <a href="/apple/privacy/">dopeiptv.org/apple/privacy</a>.</p>
+<p>This policy covers the website dopeiptv.org (the old address iptv.dope.rs only forwards there), the services on it – tips, feedback and error reports, the waiting list for testing the app for Apple's devices, settings sync, watch together, the meeting point for reaching a home server from away and updates – and the dopeIPTV app as we publish it. dopeIPTV on iPhone, iPad and Apple TV has a privacy policy of its own: <a href="/apple/privacy/">dopeiptv.org/apple/privacy</a>.</p>
 
 <h2 id="app">2. The dopeIPTV app</h2>
 <h3>What stays on your computer</h3>
@@ -121,11 +121,20 @@
 </ul>
 <p>It cannot be used while private viewing is on.</p>
 
+<h4>Reaching your home server from away</h4>
+<p>Only if you turn on <em>Reach from away</em> for a dopeIPTV home server. Your devices then connect to it directly over the internet; no picture or sound ever passes through us. Our server helps them find each other, in three small ways:</p>
+<ul>
+<li><strong>Its address:</strong> the home server asks which address its requests come from, so that it can tell your devices. Our server says it back and keeps nothing.</li>
+<li><strong>The addresses for your devices:</strong> for each device paired with it, the home server leaves a short list of the addresses it can be reached at, encrypted with a key that only that server and that device have, under a random-looking number made from the same key. A device away from home that cannot reach the server reads its list here. We cannot read it or tell whose it is. Only the home server can replace or delete it: it carries a credential of which we keep only a one-way hash. A list is at most 2 KB and is deleted 14 days after the server last wrote it – the server writes it again every six hours while the setting is on, and deletes it when you turn the setting off or remove the device.</li>
+<li><strong>The check:</strong> when you press <em>Check now</em>, our server connects back to the address the request came from – that address alone, never another – on the port your server names, and begins an encrypted handshake with a name your server made for that one check. It says only whether your server answered, sends nothing after the handshake and keeps nothing.</li>
+</ul>
+<p>These requests carry nothing about you or your devices and are not logged.</p>
+
 <h4>Official builds only</h4>
-<p>When the app looks for updates, sends an error report or feedback, syncs or watches together, it also says whether it is an official build from us, runs from the source code or has been modified.</p>
+<p>When the app looks for updates, sends an error report or feedback, syncs, watches together or uses the meeting point, it also says whether it is an official build from us, runs from the source code or has been modified.</p>
 <p>A modified build does not use those services – it looks for no updates here, and a problem in it is reported to whoever made it. We only count how many requests are refused per day and service, without an IP address or anything else that shows who it was.</p>
 
-<p>Legal basis: our legitimate interest in delivering updates and knowing how many are installed, and in fixing the problems you report (Article 6(1)(f) GDPR); for settings sync and watch together, providing the service you have asked for (Article 6(1)(b)).</p>
+<p>Legal basis: our legitimate interest in delivering updates and knowing how many are installed, and in fixing the problems you report (Article 6(1)(f) GDPR); for settings sync, watch together and the meeting point, providing the service you have asked for (Article 6(1)(b)).</p>
 
 <h3>Services the app uses directly</h3>
 <p>When you use the features below, the app connects from your computer straight to these services. We receive nothing from it, and each service's own terms and privacy policy apply.</p>
@@ -153,9 +162,9 @@
 <h3>Server logs</h3>
 <p>To send you a page, our web server needs your IP address, and your browser also sends the address of the page, the time, the name and version of your browser and system (the user agent), the page you came from (the referrer) and the languages you prefer.</p>
 <ul>
-<li>The front server, which handles the encrypted connection, keeps no log of the requests to dopeiptv.org, and writes an error down only when something stops it working (below). Settings sync and watch together requests are never logged anywhere.</li>
+<li>The front server, which handles the encrypted connection, keeps no log of the requests to dopeiptv.org, and writes an error down only when something stops it working (below). Settings sync, watch together and meeting point requests are never logged anywhere.</li>
 <li>Nothing else is logged: the server behind it writes no log of other requests, and none that holds your IP address. For the statistics below it hands each page view, the pages' view signal and each download click straight to our own service over a socket on the same machine – with IP address, time, the page asked for (only the page – never what a link added to its address), status, browser and language –, which counts it in memory within a minute and writes no IP address anywhere (below). For the public download counter it keeps one small log of download clicks: the file's name, the answer and whether a browser, the app or a robot asked – no IP address, no time, no browser. A file counts once a day per address: for that, our service keeps a keyed hash of the address and the file in memory for that day alone, never on disk. The log is turned over every night and only the day before is kept – two days at the most –, then removed automatically.</li>
-<li>The services behind the website – tips, feedback, sync and watch together – keep IP addresses only in memory, briefly – at most a day – to limit how many requests one address can make, and how much of what everyone shares one network can take in a day (for that an IPv4 address counts by its first three numbers, an IPv6 address by its first half). To limit how many watch together rooms one address and its network make, a room keeps a keyed hash of each – never the address – in memory, for as long as the room is kept.</li>
+<li>The services behind the website – tips, feedback, sync, watch together and the meeting point – keep IP addresses only in memory, briefly – at most a day – to limit how many requests one address can make, and how much of what everyone shares one network can take in a day (for that an IPv4 address counts by its first three numbers, an IPv6 address by its first half). To limit how many watch together rooms one address and its network make, a room keeps a keyed hash of each – never the address – in memory, for as long as the room is kept.</li>
 </ul>
 <p>Every log on our server, what it holds and how long it is kept:</p>
 <ul>
@@ -288,6 +297,7 @@
 <li><strong>Synced data</strong> – encrypted on your computer, so we cannot read it or tell whose it is: until you delete it, or 180 days after it was last used – 7 days if it was written once and never read back.</li>
 <li><strong>A short code's package</strong> – your sync code encrypted with a key made from the short code, in memory only, never on disk: until the other computer takes it, and ten minutes at the most – gone from memory within a minute of them.</li>
 <li><strong>Watch together</strong> – encrypted, in memory only, never on disk: until an hour after the room's last request, a day at the most.</li>
+<li><strong>A home server's addresses for one of its devices</strong> – encrypted on the home server, so that we can neither read them nor tell whose they are: until the server deletes them, and 14 days after it last wrote them at the latest.</li>
 <li><strong>Request limits</strong> – the services behind the website keep IP addresses only in memory, for at most a day, to stop abuse. They are never written down.</li>
 <li><strong>Payments</strong> – the name or e-mail address you give for the receipt: at Stripe under its terms, and in our accounts for seven years, as the Swedish Bookkeeping Act requires. Our server itself saves none of it.</li>
 <li><strong>E-mail you send us</strong>: as long as the matter needs.</li>
@@ -310,7 +320,7 @@
 <li>We have no accounts, no names and no e-mail addresses – except in an e-mail you send us, the address you put on the waiting list for the test yourself, and the name or e-mail address you give Stripe when you pay.</li>
 <li>The statistics keep no IP addresses, only a pseudonymous ID that does not show the address and that we do not use to find out who you are.</li>
 <li>Reports and feedback are stored without an IP address, browser details or e-mail address.</li>
-<li>Synced data and watch together are encrypted, so that we can neither read them nor tell whose they are.</li>
+<li>Synced data, watch together and a home server's addresses are encrypted, so that we can neither read them nor tell whose they are.</li>
 <li>On our side your IP address is never written down by the statistics or the download counter – only, rarely, in a web server's error line, which is deleted automatically after a week at the most (section 9).</li>
 </ul>
 <p>Write to <a href="mailto:info@solecraft.se">info@solecraft.se</a>. We answer within a month, free of charge.</p>
@@ -326,7 +336,7 @@
 <p>You can complain to the Swedish Authority for Privacy Protection (Integritetsskyddsmyndigheten, IMY), <a href="https://www.imy.se" rel="noopener">imy.se</a>, or to the data protection authority where you live. We would be glad if you contacted us first.</p>
 
 <h2 id="security">11. Security</h2>
-<p>The website can only be reached over encrypted connections (HTTPS). Statistics, reports and other data are kept on our server outside the public website, and only the website's administrators can see them. They sign in with a passkey or a password and, if they choose, a one-time code. Card details never reach us, and synced data is encrypted on your computer before it leaves it. The website's services run in a part of our server of their own that holds nothing else: a firewall lets in only our front server, and out they may only look up names and make encrypted connections.</p>
+<p>The website can only be reached over encrypted connections (HTTPS). Statistics, reports and other data are kept on our server outside the public website, and only the website's administrators can see them. They sign in with a passkey or a password and, if they choose, a one-time code. Card details never reach us, and synced data is encrypted on your computer before it leaves it. The website's services run in a part of our server of their own that holds nothing else: a firewall lets in only our front server, and out they may only look up names and make encrypted connections – to another port than the usual one only for a home server's check, which the service makes only to the address that asked for it.</p>
 
 <h2 id="changes">12. Changes</h2>
 <p>When we change how we process personal data, we update this policy and the date at the top. We also announce larger changes on the website.</p>
