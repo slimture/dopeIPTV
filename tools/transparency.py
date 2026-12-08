@@ -225,8 +225,8 @@ CODE: dict[str, list[dict]] = {
          "names": ["JOBS_MAX", "RULES_MAX", "RecIds", "Seen"]},
         # The event stream: who is told what, and how many streams.
         {"id": "events", "repo": "app", "path": "dopeiptv/services/server_events.py",
-         "names": ["EVENTS", "ADMIN_ONLY", "_CONNECTION", "RING", "STREAMS_MAX", "PER_DEVICE",
-                   "QUEUE_MAX", "view"],
+         "names": ["EVENTS", "WATCH_EVENTS", "ADMIN_ONLY", "_CONNECTION", "RING", "STREAMS_MAX",
+                   "PER_DEVICE", "QUEUE_MAX", "view"],
          "with": [{"repo": "app", "path": "dopeiptv/services/server_api.py",
                    "names": ["_Handler._events"]}]},
         # /metrics: off by default, its own token, counts and ids alone.
@@ -254,6 +254,15 @@ CODE: dict[str, list[dict]] = {
         # trusted before anything is written.
         {"id": "autostart", "repo": "app", "path": "dopeiptv/core/server_autostart.py",
          "names": ["PORTAL_COMMAND", "command", "unit_text", "untrusted"]},
+        # The meeting point (after 1.7.3): the slot, the lock and what never
+        # reaches us; our side - a slot bound to its credential, the check.
+        {"id": "meet", "repo": "app", "path": "dopeiptv/core/meet.py",
+         "names": ["_SALT", "_AAD", "slot_of", "seal_key", "write_auth", "_plain", "seal", "unseal",
+                   "put", "check", "never_sent"],
+         "with": [{"repo": "app", "path": "dopeiptv/services/meet_keeper.py",
+                   "names": ["MeetKeeper._may", "MeetKeeper._tick"]},
+                  {"repo": "site", "path": "donate/meet.py",
+                   "names": ["_seal", "_check_auth", "put", "on_the_internet", "reach"]}]},
     ],
     "together": [
         {"id": "key", "repo": "app", "path": "dopeiptv/core/together.py",
@@ -417,7 +426,7 @@ TESTS: dict[str, list[tuple[str, str]]] = {
         "test_a_device_sees_only_what_is_on_its_own_lineup_and_admin_sees_all")]
     + [("tests/test_server_events.py", n) for n in (
         "test_only_admin_hears_what_others_watch_and_a_private_one_is_named_to_nobody",
-        "test_the_stream_needs_record_and_says_what_each_may_see",
+        "test_the_stream_says_what_each_may_see_and_watch_hears_the_window_alone",
         "test_revoking_or_a_new_token_ends_the_stream_at_once")]
     + [("tests/test_server_metrics.py", n) for n in (
         "test_metrics_are_off_until_turned_on",
@@ -450,7 +459,16 @@ TESTS: dict[str, list[tuple[str, str]]] = {
         "test_the_unit_says_what_starts_and_nothing_more",
         "test_a_unit_of_our_name_not_ours_is_refused_and_left_as_it_is",
         "test_a_program_another_account_could_change_is_refused",
-        "test_what_the_portal_said_is_never_synced_nor_in_a_backup")],
+        "test_what_the_portal_said_is_never_synced_nor_in_a_backup")]
+    + [("tests/test_meet.py", n) for n in (
+        "test_a_find_secret_gives_the_same_slot_and_key_in_every_version",
+        "test_a_blob_opens_with_its_own_key_under_its_own_slot_and_nothing_else",
+        "test_what_the_site_gets_is_the_slot_the_credential_and_sealed_bytes",
+        "test_the_find_secret_is_never_sent_to_the_site",
+        "test_a_revoked_devices_slot_goes_and_turning_it_off_takes_every_slot_away",
+        "test_nothing_is_kept_there_offline_or_from_a_modified_build",
+        "test_an_older_blob_than_the_server_said_is_not_taken",
+        "test_the_check_reaches_the_server_with_a_name_of_its_own_and_nothing_more")],
     "together": [("tests/test_together.py", n) for n in (
         "test_an_unsigned_message_never_speaks_for_anyone",
         "test_an_old_frame_handed_again_after_a_rejoin_is_ignored",
