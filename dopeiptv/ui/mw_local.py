@@ -23,7 +23,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QListWidgetItem
 
 from ..core.audiotags import display_name, read_tags
-from ..core import local_art
+from ..core import library, local_art
 from ..core import local_listing as local_order
 from ..core.log import log
 from ..core.workers import run_async
@@ -32,6 +32,7 @@ from ..i18n import tr
 # importable from here.
 from .mw_local_library import (  # noqa: F401
     _TAG, _LocalLibraryMixin, clean_title, episode_info, episode_words)
+from .mw_home_library import ROOT as SERVER_ROOT
 from .mw_local_nfo import nfo_beside
 
 
@@ -53,19 +54,8 @@ def _file_row(p: str, audio_exts: tuple, size: int = 0,
     return row
 
 
-def _video_names(stem: str, p: str) -> dict:
-    """What a video file's row is called and looked up by: a film its
-    cleaned title and year; an episode "30 Rock · S1 E1 · Pilot" with its
-    show kept apart (`_episode_of`) - never looked up on TMDB or scrobbled
-    as a film under the show's name (the library's episodes are not either)."""
-    ep = episode_words(stem, p)
-    if ep is not None:
-        words, show = ep
-        return {"name": words, "_clean_title": "", "_year": "",
-                "_episode_of": show, "_no_scrobble": True}
-    title, year = clean_title(stem)
-    return {"name": f"{title} ({year})" if year else title,
-            "_clean_title": title, "_year": year}
+#: What a video file's row is called (core/library.video_names).
+_video_names = library.video_names
 
 
 def _dir_row(p: str) -> dict:
@@ -164,6 +154,11 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             it.setData(Qt.ItemDataRole.UserRole, path)
             it.setToolTip(path)
             self.cat_list.addItem(it)
+        server = self._hs_lib_row()     # the paired server's library (mw_home_library)
+        if server is not None:
+            it = QListWidgetItem(server[0])
+            it.setData(Qt.ItemDataRole.UserRole, server[1])
+            self.cat_list.addItem(it)
         add = QListWidgetItem(tr("local_add_folder"))
         add.setData(Qt.ItemDataRole.UserRole, "__add__")
         self.cat_list.addItem(add)
@@ -231,6 +226,8 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         are looked at on the disk again (core/local_art_cache.py), what was
         found shown meanwhile."""
         if self.mode != "local":
+            return
+        if self._hs_lib_rescan():          # the paired server's: asked again
             return
         root = self._current_cat
         if not isinstance(root, str) or root == "__add__":
@@ -324,6 +321,9 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         # Whatever was searched or listed before is not what is wanted now.
         self._local_cancel_walk()
         self._local_cancel_listing()
+        if root == SERVER_ROOT:
+            self._hs_lib_show()         # the paired server's (mw_home_library)
+            return
         if self._local_view() == "series" and isinstance(root, str) \
                 and not getattr(self, "_local_ctx", None):
             self._sync_search_hint()
@@ -618,7 +618,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             return True
         cat = getattr(self, "_current_cat", None)
         return (self._local_view() == "folders" and isinstance(cat, str)
-                and cat != "__add__")
+                and cat not in ("__add__", SERVER_ROOT))
 
     def _local_search_hook(self) -> bool:
         """The search box in a folder (main_window._apply_filter): a new
@@ -943,6 +943,8 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         """One level up; at the category root the back button retires. The
         row that was drilled into is re-selected, so backing out lands where
         the user was instead of at the top of the list."""
+        if self._hs_lib_up():
+            return                      # the paired server's library (mw_home_library)
         came_from = None
         stack = getattr(self, "_local_nav_stack", None)
         if stack:
@@ -1037,15 +1039,10 @@ class _LocalFilesMixin(_LocalLibraryMixin):
                     or tags.get("albumartist", ""),
                     "_album": tags.get("album", ""),
                     "_filename": stem}
-        return {"_kind": "local", **_video_names(stem, p),
-                "_cast_url": p, "_path": p, "_key": p, "_size": size,
-                "added": str(mtime),
-                "stream_icon": "", "_filename": stem}
+        return library.video_row(p, stem, size, mtime)
 
-    # NAS housekeeping dirs that hold thumbnails/recycled files by the
-    # thousand - walking them over SMB is pure cost.
-    _SCAN_JUNK = {"@eadir", "#recycle", "$recycle.bin", "lost+found",
-                  "system volume information", "@__thumb", ".appledouble"}
+    # NAS housekeeping dirs (core/library.SCAN_JUNK).
+    _SCAN_JUNK = set(library.SCAN_JUNK)
 
     # -- multiview -----------------------------------------------------------
 
@@ -1121,6 +1118,14 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         at the global point *at*."""
         from PyQt6.QtWidgets import QMenu
         m = QMenu(self)
+        if str(it.get("_kind") or "").startswith("srvlib"):
+            # The paired server's library: opened or played from it.
+            if it.get("_kind") == "srvlib":
+                m.addAction(tr("btn_play"), lambda: self._hs_lib_play(it))
+            else:
+                m.addAction(tr("ctx_open"), lambda: self._hs_lib_activate(it))
+            m.exec(at if at is not None else self.listw.viewport().mapToGlobal(pos))
+            return
         if it.get("_kind") == "localdir":
             m.addAction(tr("ctx_open"),
                         lambda: self._local_descend(it.get("_path")))

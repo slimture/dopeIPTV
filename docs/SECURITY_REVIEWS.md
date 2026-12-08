@@ -1541,3 +1541,39 @@ releases); what was checked:
   Like ffmpeg it is outside the build manifest, which lists the package's
   own files; the release's signed checksums cover it. Not in the Flatpak
   yet (its build has no Go).
+
+## December 2026 - your files on the server (the library)
+
+The home server shares folders the person chooses with its paired devices,
+and makes HLS of a file a device cannot play (docs/design/server-api.md 19).
+No independent assistant this round (rule 13 is optional between
+releases); what was checked:
+
+- **Off until asked, this computer's alone** (rules 1 and 6): the switch is
+  asked first, No the default; it and the folders are never synced nor in a
+  backup (core/sync.py, core/backup.py - tested). A disk's or the system's
+  root is refused, at most 32 folders.
+- **Nothing outside the folders** (rule 5): ids are HMACs, never paths; a
+  client sends no path; a file is found only among those listed and opened
+  inside its folder by every spelling, never through a link (O_NOFOLLOW);
+  links are not followed by the walk. A kids device sees only the folders
+  for kids - anything else is a 404 (tested).
+- **What is read from files is hostile** (rule 5): names and NFOs bounded
+  and plain text; a picture read to 16 MB and made a JPEG of at most 600
+  pixels a side here; the walk capped in folders and files.
+- **ffmpeg** (rule 8): an argument list, never a shell; `-protocol_whitelist
+  file` and `file:` before the path, so no name is read as an option or an
+  address; its probe and its conversions bounded in time and output;
+  listed in tests/test_security_rules.py's programs. Its folder 0700 in the
+  app's cache, a log file opened O_EXCL | O_NOFOLLOW at 0600, swept of what
+  a crash left.
+- **A play's key** (rules 6 and 7): 128 bits from `secrets`, kept only as
+  its SHA-256, compared with `hmac.compare_digest`; a wrong one counted by
+  the gate's lock-out; a play ends with its device, its file no longer
+  shared with it, or two minutes idle. Its view never carries the key or a
+  path (tested).
+- **The desktop's side**: the server's words plain text, its files through
+  the app's own relay on loopback with the pinned TLS, posters checked as
+  JPEG and kept 0600 in the app's cache; never in a kids profile.
+- **Not yet, and written down:** subtitles are not carried into HLS; a play
+  is not limited per device beyond one at a time.

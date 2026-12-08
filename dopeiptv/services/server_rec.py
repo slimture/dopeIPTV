@@ -69,7 +69,7 @@ import threading
 import time
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, Protocol
 
 from ..core import num
 from ..core.log import log
@@ -333,8 +333,20 @@ def read_range(header: Any, size: int) -> tuple[int, int] | None | bool:
     return first, min(last, size - 1)
 
 
-def serve_file(h: Any, item: Recording, head: bool) -> None:
-    """The recording *item* to handler *h*: whole or the range asked."""
+class Servable(Protocol):
+    """A file the API hands out whole or in a range: a recording, a file of
+    the library (services/server_library.py), a piece of its HLS."""
+
+    @property
+    def path(self) -> str: ...
+
+    @property
+    def ext(self) -> str: ...
+
+
+def serve_file(h: Any, item: Servable, head: bool, ctype: str = "") -> None:
+    """The recording *item* to handler *h*: whole or the range asked; *ctype*
+    its type where its extension does not say it (the library's HLS)."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
         fd = os.open(item.path, flags)
@@ -350,7 +362,8 @@ def serve_file(h: Any, item: Recording, head: bool) -> None:
         base = {**SAFE_HEADERS, "X-dopeIPTV-Server": str(h.api.home.mark)}
         if h.close_connection:
             base["Connection"] = "close"
-        ctype = TYPES.get(item.ext) or mimetypes.types_map.get(item.ext) or "video/mp2t"
+        ctype = (ctype or TYPES.get(item.ext) or mimetypes.types_map.get(item.ext)
+                 or "video/mp2t")
         if want is False:
             h.send_response(416)
             for k, v in {**base, "Content-Range": f"bytes */{size}",

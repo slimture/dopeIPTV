@@ -25,93 +25,22 @@ import threading
 import time
 
 from ..core.audiotags import cover_bytes, read_tags
-from ..core import cache_file, local_art, local_art_cache, offline, privacy
+from ..core import cache_file, library, local_art, local_art_cache, offline, privacy
 from ..core import local_listing as local_order
-from ..core.local_watch import CAP as WATCH_CAP
 from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import tr
 from .mw_local_nfo import _LocalNfoMixin, from_cache_row, nfo_map
 
-# Everything after (and including) a year/quality/codec tag is release
-# annotation, not title: "Movie.Name.2019.1080p.BluRay.x265-GRP" -> the
-# title is what comes before the first tag.
-_TAG = re.compile(
-    r"(?ix)\b(19\d{2}|20\d{2}|2160p|1080p|720p|480p|4k|uhd|bluray|blu-ray"
-    r"|bdrip|brrip|webrip|web-dl|webdl|hdtv|dvdrip|hdr(10)?|dv|x26[45]"
-    r"|h\.?26[45]|hevc|avc|aac|ac3|eac3|dts|remux|proper|repack|extended"
-    r"|unrated|swesub|multi(sub)?|nordic)\b.*$")
-
-
-def clean_title(stem: str) -> tuple[str, str]:
-    """("Movie Name", "2019") out of a release-style file name. The year is
-    kept apart so a TMDB search can use it and the list can show it."""
-    year = ""
-    m = re.search(r"\b(19\d{2}|20\d{2})\b", stem)
-    if m:
-        year = m.group(1)
-    t = _tidied(stem)
-    return (t or stem, year)
-
-
-def _tidied(text: str) -> str:
-    """*text* without its release annotation, dots and underscores, or ""
-    when nothing is left of it."""
-    t = _TAG.sub("", text)
-    t = re.sub(r"[._]+", " ", t)
-    t = re.sub(r"\s{2,}", " ", t).strip(" -–")
-    # The tag often sits inside brackets - "12 Years a Slave (2013)" cuts
-    # to "12 Years a Slave (" - and TMDB does not match a dangling one.
-    # Only the tail is trimmed: "(500) Days of Summer" keeps its own.
-    return t.rstrip(" -–._([{")
-
-
-# S01E02 / 1x02 style episode tags.
-_EP = re.compile(r"(?i)\b[sS](\d{1,2})[eE](\d{1,3})\b|\b(\d{1,2})x(\d{2,3})\b")
-
-
-def episode_info(stem: str) -> tuple[int, int, int, int] | None:
-    """(season, episode, start, end) of the episode tag in *stem*, or None
-    for something that doesn't look like an episode."""
-    m = _EP.search(stem)
-    if not m:
-        return None
-    if m.group(1) is not None:
-        return int(m.group(1)), int(m.group(2)), m.start(), m.end()
-    return int(m.group(3)), int(m.group(4)), m.start(), m.end()
-
-
-#: A season's own folder - "Season 1", "S01", "Specials" - not the show's.
-_SEASON_DIR = re.compile(r"(?i)^(season\s*\d+|s\d{1,2}|specials?|extras)$")
-
-
-def episode_title(stem: str) -> str:
-    """An episode's own title in its file name - what follows its tag
-    ("30.Rock.S01E02.The.Aftermath" -> "The Aftermath"); "" for none."""
-    se = episode_info(stem)
-    return _tidied(stem[se[3]:]) if se else ""
-
-
-def episode_words(stem: str, path: str = "") -> tuple[str, str] | None:
-    """("30 Rock · S1 E1 · Pilot", "30 Rock") for an episode's file name -
-    the show before its tag, the tag, the title after it - or None for a
-    name with no episode tag. The show from its folders where the name
-    holds none ("S01E01.Pilot.mkv" in "30 Rock/Season 1"). A name with a
-    year before its tag - "30.Rock.(2006).S01E01.Pilot..." - is cut at the
-    year by clean_title, so every episode read "30 Rock (2006)" (#67)."""
-    se = episode_info(stem)
-    if se is None:
-        return None
-    season, number, start, end = se
-    show = _tidied(stem[:start])
-    if not show and path:
-        folder = os.path.dirname(path)
-        if _SEASON_DIR.match(os.path.basename(folder)):
-            folder = os.path.dirname(folder)
-        show = clean_title(os.path.basename(folder))[0] if folder else ""
-    title = _tidied(stem[end:])
-    words = " · ".join(p for p in (show, f"S{season} E{number}", title) if p)
-    return words, show
+# The file-name helpers are core/library.py's; importable from here too.
+_TAG = library.TAG
+_EP = library.EP
+_SEASON_DIR = library.SEASON_DIR
+clean_title = library.clean_title
+_tidied = library.tidied
+episode_info = library.episode_info
+episode_title = library.episode_title
+episode_words = library.episode_words
 
 
 #: What the media managers (Kodi, Sonarr, Radarr, Jellyfin) put in a show's
@@ -286,57 +215,16 @@ class _LocalLibraryMixin(_LocalNfoMixin):
             self._local_pulse_start()
         log.info("library scan starting%s: %s", " (a change on disk)" if quiet else "",
                  root)
-        state = {"walker": os.walk(root), "series": {}, "collections": {},
-                 "movies": [], "albums": {}, "dirs": 0, "files": 0,
-                 "root": os.path.normpath(root), "t0": time.monotonic(),
-                 "dirlist": []}
+        state = library.new_walk(root)
         self._local_scan_step(root, state, token, cached)
 
     def _local_scan_step(self, root: str, state: dict, token: int,
                          cached: dict | None) -> None:
         def job():
-            import time
-            t0 = time.monotonic()
-            walker = state["walker"]
-            while time.monotonic() - t0 < 4.0:
-                if state["dirs"] >= 50000 or state["files"] >= 20000:
-                    return True, True          # done, and cut short
-                try:
-                    dirpath, dirnames, names = next(walker)
-                except StopIteration:
-                    state["dircover_map"] = dict(state.get("dircover", {}))
-                    state["covers"] = {
-                        name: cov for name in state["collections"]
-                        for d, cov in state.get("dircover", {}).items()
-                        if d.startswith(
-                            os.path.join(state["root"], name))}
-                    return True, False
-                state["dirs"] += 1
-                state["at"] = dirpath
-                if len(state["dirlist"]) <= WATCH_CAP:
-                    state["dirlist"].append(dirpath)    # what is watched after
-                dirnames[:] = [d for d in dirnames
-                               if not d.startswith(".")
-                               and d.lower() not in self._SCAN_JUNK]
-                # The pictures already here (core/local_art.py), from the
-                # names the walk has read anyway: nothing more asked of the
-                # disk for them (#67).
-                here = local_art.Names(names)
-                pic = here.folder()
-                if pic:
-                    state.setdefault("dircover", {})[dirpath] = \
-                        os.path.join(dirpath, pic)
-                show_nfo = here.show_nfo()
-                if show_nfo:
-                    state.setdefault("dirnfo", {})[dirpath] = \
-                        os.path.join(dirpath, show_nfo)
-                for n in sorted(names, key=str.lower):
-                    if n.startswith(".") or not n.lower().endswith(
-                            self.MEDIA_EXTS):
-                        continue
-                    state["files"] += 1
-                    self._classify(state, os.path.join(dirpath, n), here)
-            return False, False                # slice over, more to walk
+            return library.walk_slice(state, junk=self._SCAN_JUNK,
+                                      media_exts=self.MEDIA_EXTS,
+                                      video_exts=self.VIDEO_EXTS,
+                                      audio_exts=self.AUDIO_EXTS)
 
         def done(result):
             if token != getattr(self, "_local_scan_token", 0):
@@ -497,71 +385,9 @@ class _LocalLibraryMixin(_LocalNfoMixin):
 
     def _classify(self, state: dict, p: str,
                   here: local_art.Names | None = None) -> None:
-        """*p* sorted into an album, a series, a film or a collection;
-        *here*, its folder's names, gives a video the picture beside it -
-        a film's row carries it, an episode's or a collection's is kept by
-        its path (``fileart``), a series takes its show folder's (#67)."""
-        if p.lower().endswith(self.AUDIO_EXTS):
-            # Music is shelved by ALBUM - the folder that directly holds
-            # the tracks - not as thousands of loose files.
-            d = os.path.dirname(p)
-            a = state.setdefault("albums", {}).setdefault(
-                d, {"n": 0, "root": False})
-            a["n"] += 1
-            a["root"] = (os.path.normpath(d) == state["root"])
-            return
-        stem = os.path.splitext(os.path.basename(p))[0]
-        se = episode_info(stem)
-        pic = nfo_at = ""
-        if here is not None:
-            name = here.for_video(os.path.basename(p), bool(se), self.VIDEO_EXTS)
-            pic = os.path.join(os.path.dirname(p), name) if name else ""
-            # Its NFO too, from the same names (ui/mw_local_nfo.py).
-            name = here.nfo_for(os.path.basename(p), bool(se), self.VIDEO_EXTS)
-            nfo_at = os.path.join(os.path.dirname(p), name) if name else ""
-        if se:
-            sname = clean_title(stem[:se[2]])[0].strip(" -–")
-            if not sname:
-                sname = os.path.basename(os.path.dirname(p))
-            state["series"].setdefault(sname, []).append(
-                [se[0], se[1], p, stem])
-            if pic:
-                state.setdefault("fileart", {})[p] = pic
-            if nfo_at:
-                state.setdefault("filenfo", {})[p] = nfo_at
-            shows = state.setdefault("showart", {})
-            if not shows.get(sname):
-                # The show's folder is walked before its seasons'.
-                cover = state.get("dircover", {}).get(local_art.show_folder(p))
-                if cover:
-                    shows[sname] = cover
-            show_nfos = state.setdefault("shownfo", {})
-            if sname not in show_nfos:
-                found = state.get("dirnfo", {}).get(local_art.show_folder(p))
-                if found:
-                    show_nfos[sname] = found
-            return
-        rel = os.path.relpath(os.path.normpath(p), state["root"])
-        parts = rel.split(os.sep)
-        row = self._local_file_row(p, stem, stat=False)
-        if row is None:
-            return
-        if pic:
-            row["stream_icon"] = pic
-        if nfo_at:
-            row["_nfo"] = nfo_at
-        anchored = bool(row.get("_year")) or bool(_TAG.search(stem))
-        if anchored:
-            state["movies"].append(row)
-        elif len(parts) > 1:
-            state["collections"].setdefault(parts[0], []).append(p)
-            if pic:
-                state.setdefault("fileart", {})[p] = pic
-            if nfo_at:
-                state.setdefault("filenfo", {})[p] = nfo_at
-        else:
-            row["_home"] = True       # rendered under its own header
-            state["movies"].append(row)
+        """*p* sorted into the library (core/library.classify)."""
+        library.classify(state, p, here, video_exts=self.VIDEO_EXTS,
+                         audio_exts=self.AUDIO_EXTS)
 
     def _album_rows(self) -> list[dict]:
         """Music as ONE shelf per top-level folder that holds it - a row

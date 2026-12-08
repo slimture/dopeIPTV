@@ -1,10 +1,11 @@
 """Settings > Home server's "This computer as the server": server mode's
 switch (services/home_server.K_ON, the household's), out of Nerd since
-1.7.4 - what it costs said beside it, its page in a browser, and the way to
-its details, which stay under Nerd > Remote and automation (ui/nerd_settings
-``_server_card``). Built with the page (ui/set_services.build_home_server),
-never for a kids profile: hidden, and Settings' commit refuses the key from
-one too (ui/mw_settings ``_SERVER_SWITCH``).
+1.7.4 - what it costs said beside it, its page in a browser, the way to its
+details, which stay under Nerd > Remote and automation (ui/nerd_settings
+``_server_card``), and Your files under it (ui/set_library.py). Built with
+the page (ui/set_services.build_home_server), never for a kids profile:
+hidden, and Settings' commit refuses the key from one too (ui/mw_settings
+``_SERVER_SWITCH``).
 
 An upgrade starts nothing: the switch is read as it ran (home_server.
 switch_on, never writing) and settled once - one left on while Nerd was off
@@ -197,9 +198,13 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     open_btn.clicked.connect(lambda _c=False: open_page())
     names = [tr(k) for k in DETAILS]
     ctx.nerd_link(c, "set_link_server", names, "serve")
+    # Your files, shared with the paired devices (ui/set_library.py).
+    from . import set_library
+    lib_commit = set_library.card(ctx, page, on)
 
     def commit(put: Callable[[str, str], Any], _changed: set, _final: bool) -> None:
         commit_away(put)
+        lib_commit(put)
         want = on.isChecked()
         if want == hs.switch_on(settings):
             return
@@ -271,6 +276,7 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     commit.where = where  # type: ignore[attr-defined]
     commit.meet_note = meet_note  # type: ignore[attr-defined]
     commit.wg = wg_commit  # type: ignore[attr-defined]
+    commit.library = lib_commit  # type: ignore[attr-defined]
     return commit
 
 

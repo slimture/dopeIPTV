@@ -585,6 +585,8 @@ OWN_PROGRAMS = {
     "providers/epg.py": (None, "the guide's parser on the file already downloaded"),
     "providers/port_map.py": (None, "the system's own route command, read for the gateway at "
                                     "home - no address"),
+    "services/server_transcode.py": (None, "ffmpeg on a shared folder's own file, kept to the "
+                                           "file protocol - no address"),
     "ui/mw_local_library.py": (None, "ffmpeg on a local file for its frame"),
 }
 

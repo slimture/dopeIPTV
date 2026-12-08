@@ -35,6 +35,11 @@ without leaving home (stricter only); ``--router`` asks the router, by PCP,
 NAT-PMP or UPnP, to let the API in while devices away are let in, this run
 alone - taken away as it stops (providers/port_map.py; a container's host
 router answers only with the container on the host's network).
+``--library DIR`` (once per folder) shares DIR's films, series and videos
+with the paired devices this run alone, beside the folders Settings > Home
+server shares (services/server_library.py: a container has no window to
+choose them in); a folder that is no folder here, or a disk's root, is
+said in the log and left out.
 Its API for paired devices (services/server_api.py: https on port 3676,
 ``nerd_server_api_port``) starts beside the tuner unless ``--no-api`` says
 not to, or it is a ``--standby`` on this computer alone; dopeiptvctl on this
@@ -511,6 +516,11 @@ def _arg(argv: list[str], name: str) -> str | None:
     return None
 
 
+def _args(argv: list[str], name: str) -> list[str]:
+    """Every value *name* is given (``--library A --library B``)."""
+    return [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == name]
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     # importlib whole on this thread before any other starts: a first import
@@ -692,7 +702,8 @@ def main(argv: list[str] | None = None) -> int:
         server.api = start_api(server, settings, host._lock, discovery=not no_udp, port=api_at,
                                remote=True if "--remote" in argv else None,
                                test_away="--test-away" in argv,
-                               router=True if "--router" in argv else None)
+                               router=True if "--router" in argv else None,
+                               library=_args(argv, "--library"))
         if server.api is not None and server.api.remote:
             log.info("server: paired devices may reach its API from away - on the internet it "
                      "answers only under a paired device's hidden name")

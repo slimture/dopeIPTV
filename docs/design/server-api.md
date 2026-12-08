@@ -820,6 +820,7 @@ Each with the least scope it needs.
 | `GET /api/v1/films…`, `GET /api/v1/series…`, `GET /api/v1/posters/…` | `watch` | films and series, their details and pictures (9.5) |
 | `GET /api/v1/viewers`, `PUT /api/v1/viewer`, `DELETE /api/v1/viewer` | `watch` | who the device watches as: the household's profiles, and the one it chose (9.6) |
 | `GET /api/v1/continue?source=`, `DELETE /api/v1/continue/<source>/film/<id>`, `…/episode/<id>` | `watch` | the films and episodes under way for the profile the device watches as (9.6) |
+| `GET /api/v1/library…` | `watch` | the films, series and other videos of the folders this computer shares, their pictures and files, and a file played as HLS where the device needs it (19) |
 
 ```json
 {"items": [{"source": "a1b2c3d4", "stream": "12345", "number": "101",
@@ -2533,3 +2534,130 @@ The questions as they were asked:
     only when the person turns it on?
 15. **This document's license:** CC0, as `docs/SYNC_PROTOCOL.md`, so that
     anyone may implement the API?
+
+
+## 19. Your files: the library
+
+*Built (step 1 before 2.0): `services/server_library.py`,
+`services/server_transcode.py`, `core/library.py`; the desktop's side
+`ui/mw_home_library.py`, its settings `ui/set_library.py`.*
+
+The server shares the person's own films, series and other videos with the
+devices paired with it - the folders they choose on Settings > Home server >
+*Your files*, outside Nerd. It is off until they turn it on (asked first,
+No the default), and the switch and the folders are this computer's alone:
+never synced, never in a backup. `dopeiptv --server --library DIR` (once per
+folder) shares DIR for that run alone - a container has no window to choose
+them in.
+
+### 19.1 What is shared
+
+- At most 32 folders, each an absolute path of a folder on this computer -
+  never a disk's or the system's root -, each with *Also for kids*, off. A
+  kids device sees only the folders marked so; anything else is a `404`, as
+  if it were not there.
+- Of them only video files, sorted as Local files sorts them
+  (`core/library.py`: a file with an episode tag in its show's series, one
+  with a year or a release tag a film, the rest a video in a collection
+  under its top folder), the pictures and NFO files beside them, nothing
+  else of the folder. Music is the music player's (step 3).
+- Each folder is walked on a thread of its own, a slice at a time, hidden
+  folders and a NAS's housekeeping left out, links never followed, at most
+  50 000 folders and 20 000 files a folder; again every half hour, when the
+  folders change, or on an admin's rescan. While it walks, what it has found
+  is listed and the answers say `"walking": true`.
+- A file, a series and a folder are named by ids that say nothing of a path:
+  `l_`, `s_`, `f_` and 20 hex of an HMAC-SHA256 under a key of the server's
+  (from its TLS key, so ids stay from run to run; a backup has neither). A
+  client never sends a path; a file is opened only inside its shared folder,
+  by every spelling, never through a link.
+- A device is told a title as its file name or the NFO beside it gives it,
+  its year, a series' seasons and episodes, a file's size, format and
+  whether it has a picture, and the shared folder's own last name - never a
+  path, nor anything else of this computer. Every word is plain text, a
+  title at most 300 characters, a plot 4000.
+
+`GET /api/v1/info` names `library` among `capabilities` while it is on.
+
+### 19.2 Routes
+
+| Request | Scope | Answer |
+|---|---|---|
+| `GET /api/v1/library` | `watch` | `{"on", "walking", "folders": [{"id", "name", "films", "series", "videos"}]}` - `on: false` and no folders while nothing is shared |
+| `GET /api/v1/library/films?folder=&q=&sort=&limit=&cursor=`, `…/series?…`, `…/videos?…` | `watch` | a page (below): in the walk's order, by name (`sort=name`) or the newest file first (`sort=added`); `q` the words of a search, any case or accent, the best matches first |
+| `GET /api/v1/library/series/<id>` | `watch` | the series with `year`, `plot` and `seasons_list`: `[{"season", "episodes": [item…]}]` |
+| `GET /api/v1/library/items/<id>` | `watch` | a film, an episode or a video with `plot` (the NFO's, else `null`) |
+| `GET /api/v1/library/items/<id>/file` (`HEAD` too) | `watch` | the file itself, whole or the one `Range` asked, with its type |
+| `GET /api/v1/library/items/<id>/poster`, `…/series/<id>/poster` (`HEAD` too) | `watch` | the picture beside it as `image/jpeg`, at most 600 pixels a side; `404` for none |
+| `POST /api/v1/library/items/<id>/play` `{"can"?, "start"?}` | `watch` | `201`: a play (19.3) |
+| `GET /api/v1/library/play/<play>`, `DELETE …` | `watch` | the device's own play: renewed while paused, or ended |
+| `GET /api/v1/library/play/<play>/<key>/<name>` (`HEAD` too) | the key in its path | the play's `file`, or its `index.m3u8`, `init.mp4` and `segNNNNN.m4s` |
+| `POST /api/v1/library/rescan` | `admin` | the folders walked again now |
+
+```json
+{"items": [{"id": "l_3f9c0a1b2d4e5f607182", "kind": "film", "name": "Heat",
+            "year": "1995", "folder": "f_0a1b2c3d4e5f60718293", "size": 4112345678,
+            "added": 1765190400, "format": "mkv",
+            "poster": "/api/v1/library/items/l_3f9c0a1b2d4e5f607182/poster"}],
+ "next": null, "total": 1, "walking": false}
+```
+
+`kind` is `film`, `episode` or `video`; an episode also has `series`,
+`season` and `episode`, a video `collection` where it is in one. A series
+in a page is `{"id", "kind": "series", "name", "folder", "seasons",
+"episodes", "added", "poster"}`. Any value but `id`, `kind` and `name` may
+be `null`.
+
+### 19.3 Playing a file
+
+A device that plays anything (mpv, the desktop app) reads `…/file` with its
+token, ranges as it needs. A device that plays only some formats - an Apple
+TV - asks for a play:
+
+- `POST /api/v1/library/items/<id>/play` `{"can": ["mp4", "h264", "hevc",
+  "aac", "ac3", "eac3"], "start": 0}`. `can` names the containers, picture
+  and sound formats the device plays, in these words: `mp4 mov mkv webm ts
+  avi`, `h264 hevc vp9 av1 mpeg2 mpeg4 vc1`, `aac ac3 eac3 mp3 opus flac
+  alac dts truehd vorbis pcm` - any other word ignored, at most 40.
+  Without `can` the file goes as it is. `start` (seconds, at most 48 hours)
+  is where HLS begins: a resume point, or a seek past what is made.
+- The server asks ffmpeg once what the file holds, then: the file as it is
+  when the device plays its container, picture and sound (`"how": "file"`);
+  else HLS (`"how": "hls"`) of fMP4 segments of 6 seconds in an EVENT
+  playlist - picture and sound copied in where HLS carries them and the
+  device plays them (`"work": "remux"`: H.264 or HEVC, tagged `hvc1`; AAC,
+  AC-3, E-AC-3), else converted (`"work": "convert"`: H.264, and AAC
+  stereo, or AC-3 / E-AC-3 for more than two channels, as the device
+  plays). `415 cannot_play` when nothing the device plays will do.
+- `201` `{"play": "p_…", "how", "duration", "expires_idle": 120, "url"}`,
+  and for HLS `work`, `start`, `making`, `done`, `failed`. `url` is the
+  file's or the playlist's address, with the play's key in its path: an
+  HLS player resolves the segments against the playlist's address and drops
+  a query, so the key cannot be one. The key is 128 bits from `secrets`, kept
+  only as its SHA-256 and compared in constant time, never logged; a wrong
+  one counts towards the address's lock-out (8.2).
+- One play per device - a new one ends the one before. It ends 120 s after
+  its last read (`GET …/play/<play>` renews it while paused), when the
+  device ends it, when the device is revoked or the file no longer shared
+  with it, or with the server. Its folder (0700, in the app's cache) goes
+  with it; what a crash left is swept at the next start.
+- A segment not made yet is waited for up to 20 s, then `404`; a play whose
+  conversion failed answers `502 convert_failed` (`disk_full` when the disk
+  filled meanwhile). At most one conversion and
+  two remuxes run at once (`503` with `Retry-After: 30` beyond); none starts,
+  and a running one stops, when the cache's disk has less than 2 GB free
+  (`507`).
+- ffmpeg is the app's own, started with an argument list, reading the file
+  alone (`-protocol_whitelist file`, `file:` before the path). Subtitles are
+  not carried yet.
+
+### 19.4 The desktop
+
+A desktop paired with the server, not as a child's device and not in a kids
+profile, has a row *On <server>* in Local files. Picked, it asks the server
+for what it shares and shows its films, series and other videos as three
+folders; a file plays from the server through the app's own relay on
+loopback (pinned TLS, `Range`), as the server's recordings do, its resume
+point this profile's, nothing in History. Nothing is asked before the row is
+picked.
+

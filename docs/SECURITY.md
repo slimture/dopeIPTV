@@ -1174,6 +1174,30 @@ While *Reach from away* is on, the API's port is open to the internet:
   (dopeiptv-server's `deploy/meet-check.sh`); the check's own rate limit
   keeps it from being anyone's scanner.
 
+### Your files on the server: what a paired device may read
+
+While *Your files* is on (docs/design/server-api.md, section 19):
+
+- **A paired device reads the folders you share.** Every device that may
+  watch sees every shared folder - films, series and other videos, their
+  pictures and the files themselves; a kids device only those marked for
+  kids. A device's token, or a stolen one, is enough: removing the device
+  shuts it out. Nothing outside the shared folders is reachable - no path
+  is ever sent or taken, a file is opened inside its folder by every
+  spelling and never through a link -, but what is in them is.
+- **Names from files are words.** A title comes from a file's name or the
+  NFO beside it, read bounded and shown as plain text; a crafted name says
+  what it says and nothing more.
+- **ffmpeg reads your files for a device.** A file a device cannot play is
+  converted by the app's own ffmpeg, which reads only that file (the file
+  protocol alone); a flaw in one of ffmpeg's readers is reachable through a
+  file you put in a shared folder. One conversion at a time, stopped when
+  the disk has less than 2 GB free.
+- **A play's address is its key.** The HLS of one play is opened by a key
+  of 128 bits in its address (an HLS player drops a query); whoever has the
+  address while the play lasts - two minutes after its last read - can
+  read that one play. It is never logged, and kept only as its hash.
+
 ### WireGuard in the server: one more open port, and a QR that is a key
 
 While *WireGuard* is on (docs/design/remote-access.md, section 8):

@@ -376,7 +376,8 @@ class _PlaceLocalMixin:
         icon = str(it.get("stream_icon") or "").strip()
         if icon.lower() in _JUNK_ICONS:
             icon = ""
-        if not icon and it.get("_kind") in ("localdir", "localalbum", "localcollection"):
+        if not icon and it.get("_kind") in ("localdir", "localalbum", "localcollection",
+                                            "srvlibdir"):
             icon = self._folder_tile()
         return icon
 
@@ -395,6 +396,11 @@ class _PlaceLocalMixin:
                 card.progress = pos / dur
             if fv.is_new(it):
                 pills.append("new")
+        elif it.get("_kind") == "srvlib":
+            # The paired server's: its resume point as its recordings keep it.
+            pos, dur = self._rp_resume(str(it.get("_key") or ""))
+            if pos > 60 and dur > pos:
+                card.progress = pos / dur
         card.pills = tuple(pills)
 
     def _lp_resume(self, key: str) -> tuple[float, float]:
@@ -407,6 +413,9 @@ class _PlaceLocalMixin:
     def _lp_line(self, it: dict) -> str:
         """The muted line under a card's name: where a search's match is,
         what a folder holds, a file's artist and album, length and size."""
+        server = self._hs_lib_line(it)  # the paired server's (mw_home_library)
+        if server is not None:
+            return server
         kind = it.get("_kind")
         parts: list[str] = [str(it.get("_sub") or "")]
         if kind == "localalbum":
@@ -456,6 +465,8 @@ class _PlaceLocalMixin:
 
     def _lp_where(self) -> tuple[str, str | None]:
         """(the title, the way back's words or None at the top)."""
+        if self._hs_lib_here():
+            return self._hs_lib_where()     # the paired server's (mw_home_library)
         top = tr("nav_local")
         series = getattr(self, "_local_series", None)
         if series:
@@ -481,6 +492,8 @@ class _PlaceLocalMixin:
             return getattr(self, "_local_search_said", "") or tr("local_searching")
         place = self._lp_page
         cards = place.view.items() if place is not None else []
+        if self._hs_lib_here():           # the paired server's (mw_home_library)
+            return self._hs_lib_count(len(cards))
         kinds: dict[str, int] = {}
         home = 0
         for c in cards:
@@ -528,11 +541,13 @@ class _PlaceLocalMixin:
         else:
             h.set_view_key(self._local_view())
         h.switch.setAccessibleName(tr("nav_local"))
+        server = self._hs_lib_here()   # the paired server's: in its own order
+        h.set_off(h.switch, server)
         place.set_back(back)
-        lib = self._lp_library_top()
+        lib = self._lp_library_top() and not server
         # The order every folder is in, its button naming it (in the library
         # the last changed first is the newest added); a search keeps its own.
-        opts = [] if self._local_search_text() else [
+        opts = [] if self._local_search_text() or server else [
             (k, tr(ORDER_WORDS[k] if not (lib and k == local_order.MODIFIED) else "option_sort_recent"))
             for k in local_order.ORDERS]
         order = self._local_order()
@@ -543,7 +558,8 @@ class _PlaceLocalMixin:
         place.show_layout_switch(lib, self._lp_layout()[0] if lib else "")
         if place.filter.text() != self.search.text():
             self._lp_put_filter(self.search.text())
-        hint = self.search.placeholderText() or tr("list_filter_placeholder")
+        hint = (tr("list_filter_placeholder") if server
+                else self.search.placeholderText() or tr("list_filter_placeholder"))
         if place.filter.placeholderText() != hint:
             place.filter.setPlaceholderText(hint)
         self._lp_note()

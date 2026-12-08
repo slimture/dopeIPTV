@@ -1,0 +1,124 @@
+"""Your files on Settings > Home server (ui/set_library.py): shown while
+server mode is on, asked about before it is turned on (No the default), each
+folder kept with "Also for kids" off, a disk's root never kept, a folder
+removed, and what the server found said in a line."""
+from __future__ import annotations
+
+import os
+
+import pytest
+from PyQt6.QtWidgets import QApplication
+
+from dopeiptv import i18n
+from dopeiptv.services import home_server as hs
+from dopeiptv.services import server_library as sl
+from tests.test_home_run import _card, _ini
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+def _put(settings, wrote):
+    def put(k, v):
+        wrote[k] = v
+        settings.setValue(k, v)
+    return put
+
+
+def test_the_card_only_while_the_server_runs_and_never_for_kids(app, tmp_path):
+    page, commit, _l, shell = _card(_ini(tmp_path))
+    shell.show()
+    app.processEvents()
+    lib = commit.library
+    assert not lib.switch.isVisibleTo(page), "the server is off: nothing to share through"
+    commit.switch.setChecked(True)
+    app.processEvents()
+    assert lib.switch.isVisibleTo(page)
+    assert not lib.add.isVisibleTo(page), "its folders once it is on"
+    shell.close()
+    _page, kids, _l, shell = _card(_ini(tmp_path, "k.ini", **{hs.K_ON: "true"}), kids=True)
+    assert kids is None, "a kids profile shares nothing"
+    shell.close()
+
+
+def test_turned_on_only_after_a_yes_and_folders_kept_with_kids_off(
+        app, tmp_path, monkeypatch):
+    from dopeiptv.ui import file_pick, message_box
+    settings = _ini(tmp_path, **{hs.K_ON: "true", hs.K_ON_MOVED: "true"})
+    page, commit, _l, shell = _card(settings)
+    shell.show()
+    lib = commit.library
+    asked: list = []
+    answer = [False]
+    monkeypatch.setattr(message_box, "confirm",
+                        lambda *a, **k: asked.append((a, k)) or answer[0])
+    wrote: dict = {}
+    put = _put(settings, wrote)
+    lib.switch.setChecked(True)
+    assert len(asked) == 1 and asked[0][1].get("default_yes") is False, "No the default"
+    assert not lib.switch.isChecked()
+    lib(put)
+    assert sl.K_ON not in wrote
+    answer[0] = True
+    lib.switch.setChecked(True)
+    lib(put)
+    assert wrote[sl.K_ON] == "true"
+    app.processEvents()
+    assert lib.add.isVisibleTo(page)
+    assert lib.state.text() == i18n.tr("srv_lib_none")
+
+    films = tmp_path / "Films"
+    kids = tmp_path / "Kids"
+    films.mkdir()
+    kids.mkdir()
+    picks = iter([str(films), str(kids), str(films)])
+    monkeypatch.setattr(file_pick, "folder", lambda *a, **k: next(picks))
+    lib.add.click()
+    lib.add.click()
+    lib.add.click()                   # the same folder again: once
+    assert [f.path for f in lib.rows.folders] == [str(films), str(kids)]
+    assert not any(f.kids for f in lib.rows.folders), "Also for kids is off until ticked"
+    lib.rows.lines()[1].kids.setChecked(True)
+    wrote.clear()
+    lib(put)
+    kept = sl.shared_of(settings)
+    assert [(f.path, f.kids) for f in kept] == [(str(films), False), (str(kids), True)]
+    wrote.clear()
+    lib(put)
+    assert not wrote, "nothing changed: nothing written"
+
+    lib.rows.lines()[0].remove.click()
+    app.processEvents()
+    app.processEvents()
+    lib(put)
+    assert [f.path for f in sl.shared_of(settings)] == [str(kids)]
+    shell.close()
+
+
+def test_a_disk_s_root_is_never_kept(app, tmp_path, monkeypatch):
+    from dopeiptv.ui import file_pick, message_box
+    settings = _ini(tmp_path, **{hs.K_ON: "true", hs.K_ON_MOVED: "true", sl.K_ON: "true"})
+    page, commit, _l, shell = _card(settings)
+    shell.show()
+    monkeypatch.setattr(message_box, "confirm", lambda *a, **k: True)
+    root = os.path.abspath(os.sep)
+    monkeypatch.setattr(file_pick, "folder", lambda *a, **k: root)
+    lib = commit.library
+    lib.add.click()
+    app.processEvents()
+    assert lib.rows.folders == []
+    assert lib.said.text() == i18n.tr("srv_lib_root") and lib.said.isVisibleTo(page)
+    shell.close()
+
+
+def test_what_the_server_found_in_plain_words():
+    from dopeiptv.ui.set_library import state_text
+    i18n.set_language("en")
+    found = {"on": True, "walking": False, "films": 4, "series": 2, "videos": 1}
+    assert state_text(found, 0) == i18n.tr("srv_lib_none")
+    assert state_text(None, 2) == i18n.tr("srv_lib_starting")
+    assert state_text(found, 2) == i18n.tr("srv_lib_found", films=4, series=2, videos=1)
+    assert state_text({**found, "walking": True}, 2) == \
+        i18n.tr("srv_lib_walking", films=4, series=2, videos=1)

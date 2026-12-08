@@ -118,6 +118,13 @@ _ID = re.compile(r"[0-9A-Za-z_-]{1,64}")
 _PIN = re.compile(r"sha256/[A-Za-z0-9+/]{43}=")
 _CURSOR = re.compile(r"[A-Za-z0-9_-]{1,96}")
 FORMATS = ("mp4", "ts", "m2ts", "mkv", "webm", "avi", "mov")
+#: A library's file and series (services/server_library.py), its formats.
+_LID = re.compile(r"l_[0-9a-f]{20}")
+_LSID = re.compile(r"s_[0-9a-f]{20}")
+LIB_FORMATS = ("mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "mts", "mpg", "mpeg",
+               "wmv", "flv", "ogv", "3gp", "vob")
+#: A library poster read no further (a JPEG of at most 600 a side).
+POSTER_MAX = 4 * 1024 * 1024
 JOB_STATES = ("scheduled", "held", "recording", "done", "failed", "cancelled")
 
 # What went wrong, as the window says it (LinkError.code).
@@ -1118,6 +1125,101 @@ def recordings(paired: Paired) -> list[Recording]:
     return _pages(paired, "/api/v1/recordings", read_recordings)
 
 
+@dataclass(frozen=True)
+class LibItem:
+    """A file of the server's library as it tells it: never a path."""
+    id: str
+    kind: str
+    name: str
+    year: str
+    size: int
+    format: str
+    poster: bool
+    added: int = 0
+    series: str = ""
+    season: int = 0
+    episode: int = 0
+    collection: str = ""
+
+
+@dataclass(frozen=True)
+class LibSeries:
+    id: str
+    name: str
+    seasons: int
+    episodes: int
+    poster: bool
+    added: int = 0
+
+
+def _lib_item(r: dict) -> LibItem | None:
+    lid, fmt = r.get("id"), r.get("format")
+    if not (isinstance(lid, str) and _LID.fullmatch(lid)) or fmt not in LIB_FORMATS:
+        return None
+    kind = r.get("kind") if r.get("kind") in ("film", "episode", "video") else "video"
+    year = r.get("year")
+    sid = r.get("series")
+    return LibItem(lid, str(kind), text(r.get("name")) or lid,
+                   year if isinstance(year, str) and re.fullmatch(r"\d{4}", year) else "",
+                   _whole(r.get("size")) or 0, str(fmt), bool(r.get("poster")),
+                   _whole(r.get("added"), 0, 10 ** 11) or 0,
+                   sid if isinstance(sid, str) and _LSID.fullmatch(sid) else "",
+                   _whole(r.get("season"), 0, 9999) or 0, _whole(r.get("episode"), 0, 99999) or 0,
+                   text(r.get("collection")))
+
+
+def read_lib_items(answer: Any) -> tuple[list[LibItem], str | None]:
+    """A page of ``GET /api/v1/library/films`` or ``videos``."""
+    if not isinstance(answer, dict):
+        raise LinkError(BAD_ANSWER)
+    return [x for x in (_lib_item(r) for r in _rows(answer.get("items"))) if x], _cursor(answer)
+
+
+def read_lib_series(answer: Any) -> tuple[list[LibSeries], str | None]:
+    """A page of ``GET /api/v1/library/series``."""
+    if not isinstance(answer, dict):
+        raise LinkError(BAD_ANSWER)
+    out = []
+    for r in _rows(answer.get("items")):
+        sid = r.get("id")
+        if not (isinstance(sid, str) and _LSID.fullmatch(sid)):
+            continue
+        out.append(LibSeries(sid, text(r.get("name")) or sid, _whole(r.get("seasons"), 0, 9999) or 0,
+                             _whole(r.get("episodes"), 0, 99999) or 0, bool(r.get("poster")),
+                             _whole(r.get("added"), 0, 10 ** 11) or 0))
+    return out, _cursor(answer)
+
+
+def read_lib_episodes(answer: Any) -> list[LibItem]:
+    """``GET /api/v1/library/series/<id>``'s episodes, in their seasons' order."""
+    seasons = _dict(answer).get("seasons_list")
+    out: list[LibItem] = []
+    for season in _rows(seasons, most=200):
+        for r in _rows(season.get("episodes"), most=2000):
+            it = _lib_item(r)
+            if it is not None:
+                out.append(it)
+    return out
+
+
+def library(paired: Paired) -> tuple[bool, list[LibItem], list[LibSeries], list[LibItem]]:
+    """The server's library as this device sees it: (whether anything is
+    shared, its films, series and other videos, each by name)."""
+    top = _dict(request(paired, "GET", "/api/v1/library"))
+    if top.get("on") is not True:
+        return False, [], [], []
+    films = _pages(paired, "/api/v1/library/films?sort=name", read_lib_items)
+    series = _pages(paired, "/api/v1/library/series?sort=name", read_lib_series)
+    videos = _pages(paired, "/api/v1/library/videos?sort=name", read_lib_items)
+    return True, films, series, videos
+
+
+def library_episodes(paired: Paired, sid: str) -> list[LibItem]:
+    if not _LSID.fullmatch(sid or ""):
+        raise LinkError(NOT_FOUND)
+    return read_lib_episodes(request(paired, "GET", f"/api/v1/library/series/{sid}"))
+
+
 def delete_recording(paired: Paired, rid: str) -> None:
     if not _RID.fullmatch(rid or ""):
         raise LinkError(NOT_FOUND)
@@ -1170,6 +1272,34 @@ def open_file(paired: Paired, rid: str, range_header: str = "",
     if not _RID.fullmatch(rid or "") or method not in ("GET", "HEAD"):
         raise LinkError(NOT_FOUND)
     return _open(paired, f"/api/v1/recordings/{rid}/file", range_header, method)
+
+
+def open_library_file(paired: Paired, lid: str, range_header: str = "",
+                      method: str = "GET") -> tuple[int, dict[str, str], Any, Any]:
+    """A library file from the pinned server (the relay's way, as
+    ``open_file``)."""
+    if not _LID.fullmatch(lid or "") or method not in ("GET", "HEAD"):
+        raise LinkError(NOT_FOUND)
+    return _open(paired, f"/api/v1/library/items/{lid}/file", range_header, method)
+
+
+def library_poster(paired: Paired, kind: str, ident: str) -> bytes | None:
+    """A library file's or series' poster from the pinned server: its JPEG,
+    at most POSTER_MAX, or None (none there)."""
+    pattern = _LID if kind == "items" else _LSID if kind == "series" else None
+    if pattern is None or not pattern.fullmatch(ident or ""):
+        return None
+    status, _head, resp, conn = _open(paired, f"/api/v1/library/{kind}/{ident}/poster", "", "GET")
+    try:
+        if status != 200:
+            return None
+        data = resp.read(POSTER_MAX + 1)
+        return data if 0 < len(data) <= POSTER_MAX else None
+    finally:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def open_session_stream(paired: Paired, sid: str,

@@ -1,0 +1,928 @@
+"""The home server's library (docs/design/server-api.md, section 19): the
+folders of this computer the person shares - Settings > Home server > Share
+my files -, sorted as Local files sorts them (core/library.py), for the
+devices paired with the server, over its API with their token and its
+pinned TLS. No Qt but QtGui's QImage where a poster is made
+(services/server_lineup.to_picture).
+
+**What is shared.** Nothing until the person turns it on (``K_ON``, this
+computer's alone - never synced, never in a backup: its own folders),
+and then only the folders they chose (``K_FOLDERS``: at most
+``FOLDERS_MAX``, each an absolute path of a folder here - never a disk's or
+the system's root -, each with "also for kids", off), or for one run the
+folders ``dopeiptv --server --library DIR`` names. Of them only video files
+(core/library.VIDEO_EXTS) - music is the music player's (step 3) -, the
+pictures and NFO files beside them, nothing else of the folder.
+
+**The walk.** Each folder walked on a thread of its own (``Shelf``) - never
+the host's or a request's -, a slice at a time (core/library.walk_slice):
+hidden folders and a NAS's housekeeping left out, links never followed, at
+most core/library.DIRS_MAX folders and FILES_MAX files a folder; walked
+again every ``REWALK_S``, when the folders chosen change, or on an admin's
+rescan. While it walks, what it has found is listed (``walking``).
+
+**Ids.** A file, a series and a folder each named by an id that says
+nothing of its path - ``l_``, ``s_``, ``f_`` and an HMAC-SHA256 of it under
+a key of the server's (from its TLS key, so ids stay the same from run to
+run; never in a backup). A client never sends a path; an id is found only
+among those listed, and a file is opened only inside its shared folder by
+every spelling, never through a link (core/recording._inside, O_NOFOLLOW).
+
+**Who sees what.** A device that may watch sees every shared folder; a kids
+device only those marked for kids - anything else is a 404, as if it were
+not there.
+
+**What a device is told.** A title as its file name (or the NFO beside it -
+core/nfo.py, bounded) gives it, its year, a series' seasons and episodes,
+a file's size and format and whether it has a picture, the shared folder's
+own last name - never a path, nor anything else of this computer. Every
+word read from a file name or an NFO is plain text, cut to its most.
+
+Routes, scope ``watch`` (a kids device as above):
+
+- ``GET library``: whether it is on, the folders (id, name, how many films,
+  series and videos), whether a walk is going on.
+- ``GET library/films``, ``GET library/series``, ``GET library/videos``
+  ``?folder=&q=&sort=&limit=&cursor=``: a page - in the walk's order, by
+  name (``sort=name``) or the newest file first (``sort=added``); ``q`` the
+  words of a search, folded as the command palette folds them.
+- ``GET library/series/<id>``: a series with its seasons and episodes.
+- ``GET library/items/<id>``: a film, an episode or a video with its
+  details (the NFO's plot where there is one).
+- ``GET library/items/<id>/file`` (``HEAD`` too): the file itself, whole
+  or the one ``Range`` asked (services/server_rec.serve_file's way).
+- ``GET library/items/<id>/poster``, ``GET library/series/<id>/poster``
+  (``HEAD`` too): the picture beside it as a JPEG, at most ``POSTER_SIDE``
+  a side, made from at most ``POSTER_READ_MAX`` bytes, kept in memory
+  (``POSTERS_KEPT``).
+- ``POST library/rescan`` (scope ``admin``): the folders walked again now.
+- ``POST library/items/<id>/play`` ``{"can", "start"}``: a play - the file
+  as it is, or HLS made of it, as the device plays (services/
+  server_transcode.py); ``GET`` / ``DELETE library/play/<play>`` renews or
+  ends the device's own; ``library/play/<play>/<key>/<name>`` its file or
+  its HLS, by the key in its path alone (``by_key``, before the token).
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import stat
+import threading
+import time
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..core import library
+from ..core.log import log
+
+K_ON = "nerd_server_library"
+K_FOLDERS = "nerd_server_library_folders"
+#: Every key of it: this computer's alone - never synced (core/sync.py),
+#: never in a backup (core/backup.py).
+KEYS = (K_ON, K_FOLDERS)
+CAPABILITY = "library"
+FOLDERS_MAX = 32
+PATH_MAX = 1024
+FOLDERS_TEXT_MAX = 64 * 1024
+#: A folder's walk this old is walked again; the folders chosen looked at.
+REWALK_S = 1800.0
+LOOK_S = 10.0
+#: Words told at most.
+TITLE_MAX = 300
+PLOT_MAX = 4000
+#: A series' episodes told at most.
+EPISODES_MAX = 5000
+#: Posters: read at most, made at most a side, kept at most in memory.
+POSTER_READ_MAX = 16 * 1024 * 1024
+POSTER_SIDE = 600
+POSTERS_KEPT = 200
+#: NFO files' words kept in memory at most.
+NFO_KEPT = 2000
+SORTS = ("", "name", "added")
+KINDS = ("films", "series", "videos")
+FILM, EPISODE, VIDEO = "film", "episode", "video"
+_PICTURE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tbn")
+
+
+def _api_error(status: int, code: str, message: str, **more: Any) -> Exception:
+    from .server_api import ApiError
+    return ApiError(status, code, message, **more)
+
+
+# -- what is shared -------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Shared:
+    """A folder the person shares: its path and whether a kids device sees it."""
+    path: str
+    kids: bool = False
+
+
+def is_on(settings: Any) -> bool:
+    try:
+        return str(settings.value(K_ON, "false") or "").lower() == "true"
+    except Exception:  # noqa: BLE001 - settings that fail share nothing
+        return False
+
+
+def is_root(path: str) -> bool:
+    """A disk's or the system's root: never shared whole."""
+    p = os.path.normpath(path)
+    drive, rest = os.path.splitdrive(p)
+    return rest in ("", os.sep, "/", "\\") or os.path.dirname(p) == p
+
+
+def clean_path(value: Any) -> str | None:
+    """*value* as a folder's path a person may share, read as from outside:
+    absolute, at most PATH_MAX, no control character, never a root - None
+    otherwise."""
+    if not isinstance(value, str) or not value or len(value) > PATH_MAX:
+        return None
+    if any(ord(c) < 32 or ord(c) == 127 for c in value):
+        return None
+    if not os.path.isabs(value):
+        return None
+    p = os.path.normpath(value)
+    return None if is_root(p) else p
+
+
+def shared_of(settings: Any) -> list[Shared]:
+    """The folders kept in *settings* (``K_FOLDERS``), read as from outside:
+    a JSON list of ``{"path", "kids"}``, at most FOLDERS_MAX, each once."""
+    from ..core import safe_json
+    try:
+        raw = settings.value(K_FOLDERS, "")
+    except Exception:  # noqa: BLE001
+        return []
+    if not isinstance(raw, str) or not raw or len(raw) > FOLDERS_TEXT_MAX:
+        return []
+    try:
+        data = safe_json.loads(raw)
+    except ValueError:
+        return []
+    if not isinstance(data, list):
+        return []
+    out: list[Shared] = []
+    seen: set[str] = set()
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        p = clean_path(entry.get("path"))
+        if p is None or os.path.normcase(p) in seen:
+            continue
+        seen.add(os.path.normcase(p))
+        out.append(Shared(p, entry.get("kids") is True))
+        if len(out) >= FOLDERS_MAX:
+            break
+    return out
+
+
+def run_folders(paths: list[str]) -> list[Shared]:
+    """The folders ``--library`` names for the run: each a folder here, never
+    a root - one that is not said in the log and left out."""
+    out: list[Shared] = []
+    for raw in paths[:FOLDERS_MAX]:
+        p = clean_path(os.path.abspath(os.path.expanduser(raw))) if isinstance(raw, str) else None
+        if p is None or not os.path.isdir(p):
+            log.warning("server: --library %s is no folder this server may share - left out",
+                        "a root" if p is None and isinstance(raw, str) and raw else "that")
+            continue
+        out.append(Shared(p, False))
+    return out
+
+
+def folders_text(folders: list[Shared]) -> str:
+    """What ``K_FOLDERS`` keeps for *folders*."""
+    import json
+    return json.dumps([{"path": f.path, "kids": bool(f.kids)} for f in folders[:FOLDERS_MAX]],
+                      ensure_ascii=False)
+
+
+# -- ids ------------------------------------------------------------------------------------
+
+class LibIds:
+    """An id from what it names: a prefix and 20 hex of an HMAC-SHA256
+    under a key of the server's."""
+
+    def __init__(self, secret: bytes) -> None:
+        self._key = hashlib.sha256(b"dopeIPTV server library ids v1" + secret).digest()
+
+    def of(self, prefix: str, text: str) -> str:
+        mac = hmac.new(self._key, text.encode("utf-8", "surrogateescape"), hashlib.sha256)
+        return prefix + mac.hexdigest()[:20]
+
+
+def ids_of(api: Any) -> LibIds:
+    """The API's library ids, made from its TLS key once."""
+    have = getattr(api, "_lib_ids", None)
+    if isinstance(have, LibIds):
+        return have
+    from ..core import server_identity
+    ident = getattr(api, "identity", None)
+    secret = server_identity.read_private(ident.key_path) if ident is not None else None
+    if not secret:
+        raise _api_error(503, "starting", "the server is starting")
+    ids = LibIds(secret)
+    api._lib_ids = ids
+    return ids
+
+
+# -- what was found -------------------------------------------------------------------------
+
+def _words(value: Any, most: int = TITLE_MAX) -> str:
+    """Words from a file name or an NFO as a device is told them: one line,
+    no control or invisible characters, cut to *most*."""
+    from ..core import nfo
+    return nfo.clean_line(value, most) if isinstance(value, str) else ""
+
+
+@dataclass
+class Item:
+    """A video file of a shared folder."""
+    iid: str
+    path: str
+    fid: str
+    kind: str
+    title: str
+    year: str = ""
+    sid: str = ""
+    season: int = 0
+    episode: int = 0
+    picture: str = ""
+    nfo: str = ""
+    collection: str = ""
+    size: int = 0
+    added: int = 0
+
+    @property
+    def ext(self) -> str:
+        return os.path.splitext(self.path)[1].lower()
+
+
+@dataclass
+class Series:
+    """A show of a shared folder: its episodes in season and number order."""
+    sid: str
+    fid: str
+    title: str
+    picture: str = ""
+    nfo: str = ""
+    episodes: list[Item] = field(default_factory=list)
+
+    @property
+    def added(self) -> int:
+        return max((e.added for e in self.episodes), default=0)
+
+
+@dataclass
+class Folder:
+    """A shared folder as listed."""
+    fid: str
+    path: str
+    name: str
+    kids: bool
+    films: int = 0
+    series: int = 0
+    videos: int = 0
+    walked: float = 0.0
+
+
+@dataclass
+class Snapshot:
+    """What the library holds at one moment: replaced whole, never changed
+    in place, so a request reads one without a lock."""
+    folders: list[Folder] = field(default_factory=list)
+    items: dict[str, Item] = field(default_factory=dict)
+    series: dict[str, Series] = field(default_factory=dict)
+    films: list[Item] = field(default_factory=list)
+    videos: list[Item] = field(default_factory=list)
+    walking: bool = False
+    version: str = ""
+    folded: dict[str, str] = field(default_factory=dict)
+
+    def folder(self, fid: str) -> Folder | None:
+        return next((f for f in self.folders if f.fid == fid), None)
+
+
+def _year(text: str) -> str:
+    return text if len(text) == 4 and text.isdigit() else ""
+
+
+def found_in(folder: Folder, state: dict[str, Any], ids: LibIds) -> tuple[
+        list[Item], list[Series], list[Item]]:
+    """A finished walk's films, series and videos of *folder* (core/library's
+    state: its music left out)."""
+    root = folder.path
+    fileart: dict[str, str] = state.get("fileart") or {}
+    filenfo: dict[str, str] = state.get("filenfo") or {}
+    showart: dict[str, str] = state.get("showart") or {}
+    shownfo: dict[str, str] = state.get("shownfo") or {}
+
+    def rel(p: str) -> str:
+        return os.path.relpath(p, root).replace(os.sep, "/")
+
+    films: list[Item] = []
+    videos: list[Item] = []
+    for row in state.get("movies") or []:
+        p = str(row.get("_path") or "")
+        if not p.lower().endswith(library.VIDEO_EXTS):
+            continue
+        title = _words(row.get("_clean_title") or row.get("name") or os.path.basename(p))
+        kind = VIDEO if row.get("_home") else FILM
+        it = Item(ids.of("l_", folder.fid + "\0" + rel(p)), p, folder.fid, kind, title,
+                  _year(str(row.get("_year") or "")), picture=str(row.get("stream_icon") or ""),
+                  nfo=str(row.get("_nfo") or ""))
+        (videos if kind == VIDEO else films).append(it)
+    for name, paths in (state.get("collections") or {}).items():
+        for p in paths:
+            stem = os.path.splitext(os.path.basename(p))[0]
+            videos.append(Item(ids.of("l_", folder.fid + "\0" + rel(p)), p, folder.fid, VIDEO,
+                               _words(library.clean_title(stem)[0]),
+                               picture=fileart.get(p, ""), nfo=filenfo.get(p, ""),
+                               collection=_words(name)))
+    shows: list[Series] = []
+    for name, eps in (state.get("series") or {}).items():
+        sid = ids.of("s_", folder.fid + "\0" + name)
+        s = Series(sid, folder.fid, _words(name), picture=showart.get(name, ""),
+                   nfo=shownfo.get(name, ""))
+        for season, number, p, stem in sorted(eps, key=lambda e: (e[0], e[1], e[3])):
+            title = _words(library.episode_title(stem)) or f"S{season} E{number}"
+            s.episodes.append(Item(ids.of("l_", folder.fid + "\0" + rel(p)), p, folder.fid,
+                                   EPISODE, title, sid=sid, season=int(season),
+                                   episode=int(number), picture=fileart.get(p, ""),
+                                   nfo=filenfo.get(p, "")))
+        if s.episodes:
+            shows.append(s)
+    return films, shows, videos
+
+
+def _plain(items: list[Item]) -> list[Item]:
+    """The plain files of *items* with their size and time - off every
+    request's thread; a link, a file gone or not a plain one left out (and
+    never served: _inside)."""
+    out: list[Item] = []
+    for it in items:
+        try:
+            st = os.lstat(it.path)
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode):
+            it.size, it.added = int(st.st_size), int(st.st_mtime)
+            out.append(it)
+    return out
+
+
+# -- the walk, on a thread of its own ------------------------------------------------------
+
+class Shelf:
+    """The library kept: its folders walked on a thread of its own and the
+    newest Snapshot handed to every request (the module's docstring)."""
+
+    def __init__(self, api: Any, ids: LibIds, extra: list[Shared] | None = None,
+                 clock: Any = time.monotonic) -> None:
+        self.api = api
+        self.ids = ids
+        self.extra = list(extra or [])
+        self._clock = clock
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._snap = Snapshot()
+        self._want: list[Shared] = []
+        self._rescan = False
+        self._walked: dict[str, tuple[float, list[Item], list[Series], list[Item]]] = {}
+        #: Whether any folder is shared now (looked at every LOOK_S).
+        self.on = False
+        self.posters: OrderedDict[str, bytes | None] = OrderedDict()
+        self.nfos: OrderedDict[str, tuple[str, str, str]] = OrderedDict()
+        self.lock = threading.Lock()
+
+    # -- the host's side -------------------------------------------------------------------
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, name="server library", daemon=True)
+        self._thread.start()
+
+    def stop(self, wait: float = 2.0) -> None:
+        self._stop.set()
+        self._wake.set()
+        t = self._thread
+        if t is not None and wait > 0:
+            t.join(wait)
+
+    def alive(self) -> bool:
+        t = self._thread
+        return t is not None and t.is_alive()
+
+    def snapshot(self) -> Snapshot:
+        return self._snap
+
+    def rescan(self) -> None:
+        self._rescan = True
+        self._wake.set()
+
+    def look(self) -> None:
+        """Look at the folders chosen now, not at the next LOOK_S: Settings
+        changed them."""
+        self._wake.set()
+
+    def summary(self) -> dict[str, Any]:
+        """What Settings says of it: whether anything is shared, whether a
+        walk goes on, how many folders, films, series and other videos."""
+        snap = self._snap
+        return {"on": self.on, "walking": snap.walking, "folders": len(snap.folders),
+                "films": len(snap.films), "series": len(snap.series),
+                "videos": len(snap.videos)}
+
+    # -- its thread ------------------------------------------------------------------------
+    def wanted(self) -> list[Shared]:
+        """The folders shared now: the settings' while the switch is on, and
+        the run's own (``--library``) whatever it says."""
+        store = getattr(self.api, "store", None)
+        out: list[Shared] = []
+        if store is not None:
+            with store.lock:
+                try:
+                    store.settings.sync()
+                except Exception:  # noqa: BLE001 - a test's store has none
+                    pass
+                if is_on(store.settings):
+                    out = shared_of(store.settings)
+        seen = {os.path.normcase(f.path) for f in out}
+        for f in self.extra:
+            if os.path.normcase(f.path) not in seen:
+                out.append(f)
+                seen.add(os.path.normcase(f.path))
+        return out[:FOLDERS_MAX]
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self._tick()
+            except Exception as e:  # noqa: BLE001 - never takes the server down
+                log.warning("server: the library's walk stopped (%s)", type(e).__name__)
+            self._wake.wait(LOOK_S)
+            self._wake.clear()
+
+    def _folder_of(self, sh: Shared) -> Folder:
+        fid = self.ids.of("f_", os.path.normcase(sh.path))
+        name = _words(os.path.basename(sh.path.rstrip("/\\")) or sh.path)
+        return Folder(fid, sh.path, name, sh.kids)
+
+    def _tick(self) -> None:
+        want = self.wanted()
+        self.on = bool(want)
+        rescan, self._rescan = self._rescan, False
+        folders = [self._folder_of(sh) for sh in want]
+        keep = {f.fid for f in folders}
+        for fid in [k for k in self._walked if k not in keep]:
+            del self._walked[fid]
+        changed = [f.fid for f in folders] != [f.fid for f in self._snap.folders] \
+            or [f.kids for f in folders] != [f.kids for f in self._snap.folders]
+        now = self._clock()
+        due = [f for f in folders
+               if rescan or f.fid not in self._walked
+               or now - self._walked[f.fid][0] > REWALK_S]
+        if changed or not due:
+            self._publish(folders, walking=bool(due))
+        for f in due:
+            if self._stop.is_set():
+                return
+            got = self._walk(f)
+            if got is not None:
+                self._walked[f.fid] = (self._clock(), *got)
+            self._publish(folders, walking=f is not due[-1])
+        if due:
+            log.info("server: the library walked - %d folder(s), %d film(s), %d series, "
+                     "%d video(s)", len(folders), len(self._snap.films),
+                     len(self._snap.series), len(self._snap.videos))
+
+    def _walk(self, folder: Folder) -> tuple[list[Item], list[Series], list[Item]] | None:
+        if not os.path.isdir(folder.path):
+            return [], [], []
+        state = library.new_walk(folder.path)
+        audio = library.AUDIO_EXTS
+        while not self._stop.is_set():
+            finished, _cut = library.walk_slice(state, seconds=1.0,
+                                                media_exts=library.VIDEO_EXTS + audio)
+            if finished:
+                break
+        if self._stop.is_set():
+            return None
+        films, shows, videos = found_in(folder, state, self.ids)
+        for show in shows:
+            show.episodes = _plain(show.episodes)
+        return _plain(films), [x for x in shows if x.episodes], _plain(videos)
+
+    def _publish(self, folders: list[Folder], walking: bool) -> None:
+        from .server_api import version_of
+        snap = Snapshot(walking=walking)
+        for f in folders:
+            got = self._walked.get(f.fid)
+            if got is not None:
+                _at, films, shows, videos = got
+                f.films, f.series, f.videos, f.walked = len(films), len(shows), len(videos), _at
+                snap.films.extend(films)
+                snap.videos.extend(videos)
+                for it in films + videos:
+                    snap.items[it.iid] = it
+                for s in shows:
+                    snap.series[s.sid] = s
+                    for e in s.episodes:
+                        snap.items[e.iid] = e
+            snap.folders.append(f)
+        snap.version = version_of([f"{f.fid}:{f.walked}:{int(f.kids)}" for f in folders])
+        self._snap = snap
+
+
+# -- what a device sees -------------------------------------------------------------------
+
+def shelf_of(api: Any) -> Shelf | None:
+    """The API's library, None while nothing is shared."""
+    shelf = getattr(api, "library", None)
+    return shelf if isinstance(shelf, Shelf) and shelf.on else None
+
+
+def _visible(snap: Snapshot, dev: Any) -> set[str]:
+    """The folders *dev* sees: every one, a kids device's those for kids."""
+    kids = bool(getattr(dev, "kids", False))
+    return {f.fid for f in snap.folders if f.kids or not kids}
+
+
+def _need(api: Any, dev: Any) -> tuple[Shelf, Snapshot, set[str]]:
+    shelf = shelf_of(api)
+    if shelf is None:
+        raise _api_error(404, "not_found", "nothing is shared")
+    snap = shelf.snapshot()
+    return shelf, snap, _visible(snap, dev)
+
+
+def poster_path(kind: str, ident: str) -> str:
+    return f"/api/v1/library/{kind}/{ident}/poster"
+
+
+def item_view(it: Item) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "id": it.iid, "kind": it.kind, "name": it.title, "year": it.year or None,
+        "folder": it.fid, "size": it.size or None, "added": it.added or None,
+        "format": it.ext.lstrip(".") or None,
+        "poster": poster_path("items", it.iid) if it.picture else None}
+    if it.kind == EPISODE:
+        out.update({"series": it.sid, "season": it.season, "episode": it.episode})
+    if it.collection:
+        out["collection"] = it.collection
+    return out
+
+
+def series_view(s: Series) -> dict[str, Any]:
+    seasons = sorted({e.season for e in s.episodes})
+    return {"id": s.sid, "kind": "series", "name": s.title, "folder": s.fid,
+            "seasons": len(seasons), "episodes": len(s.episodes), "added": s.added or None,
+            "poster": poster_path("series", s.sid) if s.picture else None}
+
+
+def overview(api: Any, dev: Any) -> dict[str, Any]:
+    """``GET library``."""
+    shelf = shelf_of(api)
+    if shelf is None:
+        return {"on": False, "walking": False, "folders": []}
+    snap = shelf.snapshot()
+    seen = _visible(snap, dev)
+    return {"on": True, "walking": snap.walking,
+            "folders": [{"id": f.fid, "name": f.name, "films": f.films, "series": f.series,
+                         "videos": f.videos} for f in snap.folders if f.fid in seen]}
+
+
+def _fold(snap: Snapshot, key: str, name: str) -> str:
+    from ..core import palette_match
+    got = snap.folded.get(key)
+    if got is None:
+        got = palette_match.fold(name)
+        snap.folded[key] = got
+    return got
+
+
+def listing(api: Any, dev: Any, kind: str, q: dict[str, str]) -> dict[str, Any]:
+    """``GET library/films|series|videos``: a page."""
+    from ..core import palette_match
+    from .server_api import make_cursor, page_limit, read_cursor, version_of
+    _shelf, snap, seen = _need(api, dev)
+    sort = q.get("sort", "")
+    if sort not in SORTS:
+        raise _api_error(422, "invalid", "sort is added or name", field="sort")
+    limit = page_limit(q)
+    folder = q.get("folder")
+    if folder is not None and folder not in seen:
+        raise _api_error(404, "not_found", "no such folder")
+    rows: list[Any]
+    if kind == "series":
+        rows = [s for s in snap.series.values() if s.fid in seen]
+    else:
+        rows = [it for it in (snap.films if kind == "films" else snap.videos) if it.fid in seen]
+    if folder is not None:
+        rows = [r for r in rows if r.fid == folder]
+    ident = (lambda r: r.sid) if kind == "series" else (lambda r: r.iid)
+    words = palette_match.words(q.get("q") or "")
+    if words:
+        scored = [(palette_match.score(words, _fold(snap, ident(r), r.title)), n, r)
+                  for n, r in enumerate(rows)]
+        rows = [r for s, _n, r in sorted((x for x in scored if x[0] > 0),
+                                         key=lambda x: (-x[0], x[1]))]
+    if sort == "name":
+        rows = sorted(rows, key=lambda r: _fold(snap, ident(r), r.title))
+    elif sort == "added":
+        rows = sorted(rows, key=lambda r: -r.added)
+    version = version_of([snap.version, kind, folder or "", sort, " ".join(words),
+                          "kids" if getattr(dev, "kids", False) else ""])
+    start = read_cursor(q.get("cursor"), version)
+    part = rows[start:start + limit]
+    end = start + len(part)
+    view = series_view if kind == "series" else item_view
+    return {"items": [view(r) for r in part],
+            "next": make_cursor(version, end) if end < len(rows) else None,
+            "total": len(rows), "walking": snap.walking}
+
+
+def _item(api: Any, dev: Any, iid: str) -> tuple[Shelf, Item]:
+    shelf, snap, seen = _need(api, dev)
+    it = snap.items.get(iid) if iid.startswith("l_") else None
+    if it is None or it.fid not in seen:
+        raise _api_error(404, "not_found", "no such file")
+    return shelf, it
+
+
+def _series(api: Any, dev: Any, sid: str) -> tuple[Shelf, Series]:
+    shelf, snap, seen = _need(api, dev)
+    s = snap.series.get(sid) if sid.startswith("s_") else None
+    if s is None or s.fid not in seen:
+        raise _api_error(404, "not_found", "no such series")
+    return shelf, s
+
+
+def _nfo_words(shelf: Shelf, path: str, role: str) -> tuple[str, str, str]:
+    """(title, year, plot) the NFO at *path* says, kept NFO_KEPT."""
+    if not path:
+        return "", "", ""
+    with shelf.lock:
+        got = shelf.nfos.get(path)
+        if got is not None:
+            shelf.nfos.move_to_end(path)
+            return got
+    from ..core import nfo
+    info = nfo.load(path, role)
+    out = ("", "", "")
+    if info is not None:
+        out = (_words(info.title), str(info.year or ""), nfo.clean_plot(info.plot)[:PLOT_MAX])
+    with shelf.lock:
+        shelf.nfos[path] = out
+        while len(shelf.nfos) > NFO_KEPT:
+            shelf.nfos.popitem(last=False)
+    return out
+
+
+def details(api: Any, dev: Any, iid: str) -> dict[str, Any]:
+    """``GET library/items/<id>``."""
+    from ..core import nfo
+    shelf, it = _item(api, dev, iid)
+    out = item_view(it)
+    role = nfo.EPISODE if it.kind == EPISODE else nfo.MOVIE
+    title, year, plot = _nfo_words(shelf, it.nfo, role)
+    if title and it.kind != EPISODE:
+        out["name"] = title
+    if year and not out.get("year"):
+        out["year"] = year
+    out["plot"] = plot or None
+    return out
+
+
+def series_answer(api: Any, dev: Any, sid: str) -> dict[str, Any]:
+    """``GET library/series/<id>``: the series and its seasons' episodes."""
+    from ..core import nfo
+    shelf, s = _series(api, dev, sid)
+    out = series_view(s)
+    title, year, plot = _nfo_words(shelf, s.nfo, nfo.SHOW)
+    if title:
+        out["name"] = title
+    out["year"] = year or None
+    out["plot"] = plot or None
+    seasons: dict[int, list[dict[str, Any]]] = {}
+    for e in s.episodes[:EPISODES_MAX]:
+        seasons.setdefault(e.season, []).append(item_view(e))
+    out["seasons_list"] = [{"season": n, "episodes": eps} for n, eps in sorted(seasons.items())]
+    return out
+
+
+# -- the file and its picture ----------------------------------------------------------------
+
+def serve(h: Any, it: Item, head: bool) -> None:
+    """The file *it* to handler *h*: only inside its shared folder by every
+    spelling, never through a link, whole or one range."""
+    from ..core.recording import _inside
+    from . import server_rec
+    snap = shelf_of(h.api)
+    folder = snap.snapshot().folder(it.fid) if snap is not None else None
+    if folder is None or not _inside(folder.path, it.path):
+        raise _api_error(404, "not_found", "no such file")
+    server_rec.serve_file(h, it, head)
+
+
+def _picture_ok(folder: Folder | None, path: str) -> bool:
+    """A picture's path inside its shared folder, by every spelling, a
+    plain file of a picture's kind."""
+    if folder is None or not path or not path.lower().endswith(_PICTURE_EXTS):
+        return False
+    from ..core.recording import _inside
+    return _inside(folder.path, path)
+
+
+def poster_bytes(shelf: Shelf, folder: Folder | None, path: str) -> bytes | None:
+    """The picture at *path* as a JPEG at most POSTER_SIDE, kept POSTERS_KEPT."""
+    with shelf.lock:
+        if path in shelf.posters:
+            shelf.posters.move_to_end(path)
+            return shelf.posters[path]
+    data: bytes | None = None
+    if _picture_ok(folder, path):
+        from ..core import picture_files
+        from . import server_lineup
+        raw = picture_files.read_file(path, POSTER_READ_MAX, follow=False)
+        data = server_lineup.to_picture(raw, POSTER_SIDE, "JPEG") if raw else None
+    with shelf.lock:
+        shelf.posters[path] = data
+        while len(shelf.posters) > POSTERS_KEPT:
+            shelf.posters.popitem(last=False)
+    return data
+
+
+def poster(h: Any, kind: str, ident: str, method: str, dev: Any) -> None:
+    from . import server_lineup
+    if kind == "items":
+        shelf, it = _item(h.api, dev, ident)
+        fid, path = it.fid, it.picture
+    else:
+        shelf, s = _series(h.api, dev, ident)
+        fid, path = s.fid, s.picture
+    data = poster_bytes(shelf, shelf.snapshot().folder(fid), path) if path else None
+    if data is None:
+        raise _api_error(404, "not_found", "no such picture")
+    server_lineup.serve_png(h, data, method, "image/jpeg")
+
+
+# -- a play (services/server_transcode.py) ----------------------------------------------------
+
+def begin_play(h: Any, dev: Any, iid: str) -> None:
+    """``POST library/items/<id>/play`` ``{"can": [...], "start": s}``: the
+    file as it is or HLS made of it, as the device plays (201)."""
+    from ..core.num import number
+    from . import server_transcode as st
+    _shelf, it = _item(h.api, dev, iid)
+    body = h._read_body()
+    if body is None:
+        body = {}
+    if not isinstance(body, dict):
+        raise _api_error(400, "bad_request", "the body is a JSON object")
+    raw_can = body.get("can")
+    if raw_can is not None and (not isinstance(raw_can, list) or len(raw_can) > st.CAN_MAX):
+        raise _api_error(422, "invalid", "can is a list of formats", field="can")
+    start = number(body.get("start"), 0.0, lo=0.0, hi=st.START_MAX)
+    if start is None:
+        start = 0.0
+    plays = st.plays_of(h.api)
+    play, key = plays.begin(dev, it.iid, it.path, st.can_of(raw_can or []), float(start))
+    from .server_api import PREFIX
+    out = st.view(play)
+    tail = "file" if play.how == st.FILE else "index.m3u8"
+    out["url"] = f"{PREFIX}library/play/{play.id}/{key}/{tail}"
+    h._send(201, out)
+
+
+def play_route(h: Any, dev: Any, method: str, pid: str) -> None:
+    """``GET library/play/<id>`` (renews it while paused) and ``DELETE``
+    (ends it): the device's own play alone."""
+    from . import server_transcode as st
+    plays = st.plays_of(h.api)
+    play = plays.get(pid)
+    if play is None or play.device_id != dev.id:
+        raise _api_error(404, "not_found", "no such play")
+    h._only(method, "GET", "DELETE")
+    if method == "DELETE":
+        plays.end(play)
+        h._send(200, {"ended": play.id})
+        return
+    plays.touch(play)
+    h._send(200, st.view(play))
+
+
+def by_key(h: Any, route: str, method: str) -> bool:
+    """``GET library/play/<id>/<key>/<name>`` (``HEAD`` too): a play's file
+    or HLS opened by its own key alone, as a session's stream is
+    (server_sessions.by_key): a wrong key for a play there is is a 401
+    counted as a wrong token; a play that is gone a 404, never counted."""
+    if not route.startswith("library/play/"):
+        return False
+    bits = route[len("library/play/"):].split("/")
+    if len(bits) != 3:
+        return False
+    from ..core import home_gate
+    from . import server_transcode as st
+    h._only(method, "GET", "HEAD")
+    api = h.api
+    pid, key, name = bits
+    plays = st.plays_of(api)
+    play = plays.by_key(pid, key)
+    if play is None and not plays.live(pid):
+        raise _api_error(404, "not_found", "no such play")
+    if play is None:
+        who = str(h.client_address[0])
+        outside = bool(getattr(h, "_outside", False))
+        limiter = h._limiter() if hasattr(h, "_limiter") else api.limiter
+        home_gate.wrong_token(limiter, who, h.headers,
+                              here=home_gate.this_computer(who) and not outside,
+                              said="server API: an address on the network kept guessing a "
+                                   "play's key")
+        time.sleep(0.25)
+        raise _api_error(401, "unauthorized", "this key opens nothing")
+    owner = api.store.get(play.device_id)
+    try:
+        _shelf, it = _item(api, owner, play.iid)
+    except Exception:
+        plays.end(play)                 # no longer shared with it
+        raise
+    plays.touch(play)
+    head = method == "HEAD"
+    if play.how == st.FILE:
+        if name != "file":
+            raise _api_error(404, "not_found", "no such thing")
+        serve(h, it, head)
+        return True
+    if not st.NAMES.fullmatch(name):
+        raise _api_error(404, "not_found", "no such thing")
+    path = st.wait_for(play, name)
+    if path is None:
+        if play.failed:
+            raise _api_error(502, play.failed, "the server could not convert the file")
+        raise _api_error(404, "not_found", "not made yet")
+    from . import server_rec
+    server_rec.serve_file(h, _HlsFile(path), head,
+                          ctype=st.TYPES.get(name, st.SEGMENT_TYPE))
+    return True
+
+
+@dataclass(frozen=True)
+class _HlsFile:
+    path: str
+
+    @property
+    def ext(self) -> str:
+        return os.path.splitext(self.path)[1].lower()
+
+
+# -- the routes ------------------------------------------------------------------------------
+
+def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool:
+    """The library's routes for handler *h*."""
+    first, _, rest = route.partition("/")
+    if first != "library":
+        return False
+    api = h.api
+    if by_key(h, route, method):
+        return True                     # a device that sent its token beside the key
+    if rest == "rescan":
+        h._only(method, "POST")
+        h._need(dev, "admin")
+        shelf = shelf_of(api)
+        if shelf is None:
+            raise _api_error(404, "not_found", "nothing is shared")
+        shelf.rescan()
+        h._send(202, {"walking": True})
+        return True
+    h._need(dev, "watch")
+    bits = rest.split("/") if rest else []
+    if not bits:
+        h._only(method, "GET")
+        h._send(200, overview(api, dev))
+    elif len(bits) == 1 and bits[0] in KINDS:
+        h._only(method, "GET")
+        h._send(200, listing(api, dev, bits[0], q), compress=True)
+    elif len(bits) == 2 and bits[0] == "series":
+        h._only(method, "GET")
+        h._send(200, series_answer(api, dev, bits[1]), compress=True)
+    elif len(bits) == 2 and bits[0] == "items":
+        h._only(method, "GET")
+        h._send(200, details(api, dev, bits[1]))
+    elif len(bits) == 3 and bits[0] == "items" and bits[2] == "file":
+        h._only(method, "GET", "HEAD")
+        _shelf, it = _item(api, dev, bits[1])
+        serve(h, it, method == "HEAD")
+    elif len(bits) == 3 and bits[0] in ("items", "series") and bits[2] == "poster":
+        h._only(method, "GET", "HEAD")
+        poster(h, bits[0], bits[1], method, dev)
+    elif len(bits) == 3 and bits[0] == "items" and bits[2] == "play":
+        h._only(method, "POST")
+        begin_play(h, dev, bits[1])
+    elif len(bits) == 2 and bits[0] == "play":
+        play_route(h, dev, method, bits[1])
+    else:
+        raise _api_error(404, "not_found", "no such thing")
+    return True

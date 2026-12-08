@@ -170,6 +170,10 @@ _LEFT_OUT = frozenset({
     "nerd_server_wg_peers",
     "nerd_server_wg_host",
     "nerd_server_wg_plain",
+    # The library: whether this computer shares its folders and which
+    # (services/server_library.KEYS) - its own paths, its own yes.
+    "nerd_server_library",
+    "nerd_server_library_folders",
     # Whether the server starts with this computer (core/server_autostart.py):
     # what this computer's desktop said - the entry itself is the system's,
     # and a backup put back elsewhere never turns it on.

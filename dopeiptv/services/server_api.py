@@ -173,6 +173,11 @@ SAFE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"
                 "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"}
 
 
+def _library() -> Any:
+    from . import server_library
+    return server_library
+
+
 class ApiError(Exception):
     """An answer other than 2xx: its status, ``code`` and English message."""
 
@@ -446,6 +451,13 @@ class ApiServer:
         #: The devices' sessions (step 4: services/server_sessions.py), made
         #: as the first is asked for.
         self.sessions: Any = None
+        #: The folders the person shares (services/server_library.py): a
+        #: Shelf while the API runs; ``library_extra`` the run's own
+        #: (``--library``).
+        self.library: Any = None
+        self.library_extra: list[Any] = []
+        #: Its files played on the devices (services/server_transcode.py).
+        self.library_plays: Any = None
 
     # -- on and off ------------------------------------------------------------------------
     @property
@@ -468,6 +480,7 @@ class ApiServer:
         self._write_local()
         log.info("server: its API on port %d (https, key %s)", self.port, ident.pin_text)
         self.wg_apply()
+        self.library_start()
 
     def stop(self) -> None:
         httpd, self._httpd = self._httpd, None
@@ -498,6 +511,12 @@ class ApiServer:
         tunnel, self.wg = self.wg, None
         if tunnel is not None:
             tunnel.stop(wait=3.0)       # its UDP port let go
+        shelf, self.library = self.library, None
+        if shelf is not None:
+            shelf.stop(wait=2.0)
+        plays, self.library_plays = self.library_plays, None
+        if plays is not None:
+            plays.stop()
         if httpd is not None:
             httpd.shutdown()
             httpd.server_close()
@@ -559,6 +578,22 @@ class ApiServer:
             cleaner = meet_keeper.MeetKeeper(self, clear=True)
             self._meet_leaving = cleaner
             cleaner.start()
+
+    # -- the library (services/server_library.py) ---------------------------------------------
+    def library_start(self) -> None:
+        """The library's Shelf, its thread looking at the folders shared
+        every server_library.LOOK_S: nothing walked or listed while none is."""
+        from . import server_library
+        if self.library is not None:
+            return
+        try:
+            ids = server_library.ids_of(self)
+        except Exception as e:  # noqa: BLE001 - no library, the rest goes on
+            log.warning("server: the library is off (%s)", type(e).__name__)
+            return
+        shelf = server_library.Shelf(self, ids, self.library_extra)
+        self.library = shelf
+        shelf.start()
 
     # -- WireGuard (services/wg_keeper.py) ------------------------------------------------------
     def wg_apply(self) -> None:
@@ -1425,6 +1460,9 @@ class ApiServer:
             out.append("metrics")
         if getattr(cfg, "xtream", False):
             out.append("xtream")
+        from . import server_library
+        if server_library.shelf_of(self) is not None:
+            out.append(server_library.CAPABILITY)
         return out
 
 
@@ -1867,6 +1905,8 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             return
         if dev is None and server_sessions.by_key(self, route, method, q):
             return                      # a session's stream by its own key (section 9.1)
+        if dev is None and _library().by_key(self, route, method):
+            return                      # a library play by its own key (section 19.3)
         if dev is None:
             raise ApiError(401, "unauthorized", "a paired device's token is needed",
                            {"WWW-Authenticate": 'Bearer realm="dopeIPTV"'})
@@ -2104,9 +2144,10 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             # Sessions (step 4), the logos and the guide, films and series,
             # recordings, jobs and series rules (steps 2 and 3), the
             # settings and joining sync (step 5).
-            from . import (server_continue, server_host, server_lineup, server_rec,
-                           server_settings, server_vod)
+            from . import (server_continue, server_host, server_library, server_lineup,
+                           server_rec, server_settings, server_vod)
             if not (server_sessions.answer(self, route, method, dev, q)
+                    or server_library.answer(self, route, method, dev, q)
                     or server_host.answer(self, route, method, dev, q)
                     or server_lineup.answer(self, route, method, dev, q)
                     or server_vod.answer(self, route, method, dev, q)
@@ -2127,7 +2168,8 @@ def api_port(settings: Any) -> int:
 def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = None,
               folder: str | None = None, discovery: bool | None = None,
               remote: bool | None = None, test_away: bool = False,
-              router: bool | None = None) -> ApiServer | None:
+              router: bool | None = None,
+              library: list[str] | None = None) -> ApiServer | None:
     """The API of *home* started on its host's *settings* (read and written
     under *lock*), bound where *home* binds. None - said in the log, the
     tuner and the rest going on - when it cannot: no cryptography package,
@@ -2143,7 +2185,9 @@ def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = Non
     for the run alone); None follows the person's yes in the settings.
     *test_away*
     (``--test-away``): devices away let in, and every device at home but
-    this computer taken for one - the hidden name needed, no pairing."""
+    this computer taken for one - the hidden name needed, no pairing.
+    *library*: folders shared for the run alone (``--library DIR``,
+    services/server_library.py), beside those the settings share."""
     lock = lock if lock is not None else threading.RLock()
     try:
         with lock:
@@ -2152,6 +2196,9 @@ def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = Non
             at = api_port(settings) if port is None else port
         api = ApiServer(home, sd.DeviceStore(settings, lock), sid, where, port=at,
                         bind=getattr(home, "bind", "0.0.0.0"))
+        if library:
+            from . import server_library
+            api.library_extra = server_library.run_folders(library)
         api.start()
         with lock:
             secret = remote_find.master(settings)

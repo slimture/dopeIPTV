@@ -1180,7 +1180,9 @@ class _ListsMixin:
 
     def _count_text(self, kind: str, n: int) -> str:
         """"123 channels" for the status row, for each kind of list."""
-        if kind == "rec" and getattr(self, "mode", "") == "local":
+        if kind in ("rec", "local") and getattr(self, "mode", "") == "local":
+            if self._hs_lib_here():     # the paired server's library (mw_home_library)
+                return self._hs_lib_count(n)
             kind = "local"          # Local files' rows ride the recordings' kind
         key = _COUNT_KEYS.get(kind)
         if not key:

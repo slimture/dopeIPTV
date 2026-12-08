@@ -35,7 +35,7 @@ from ..services.coverart import CoverArtService
 from ..core.series_rules import SeriesRuleStore
 from ..media.players import launch_player
 from ..core.contest import ContestWatch
-from ..core import privacy
+from ..core import library, privacy
 from ..core.names import collapse_repeats
 from ..core.privacy import for_log, url_for_log
 from ..core.health import StreamHealth
@@ -68,6 +68,7 @@ from .mw_stream_info import _StreamInfoMixin
 from .mw_remote import _RemoteMixin
 from .mw_phone import _PhoneMixin
 from .mw_server import _ServerMixin
+from .mw_home_library import _HomeLibraryMixin
 from .mw_home_server import _HomeServerMixin
 from .mw_home_watch import _HomeWatchMixin
 from .mw_strm import _StrmMixin
@@ -197,7 +198,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _MprisMixin,
                  _FollowMixin, _PaneFollowMixin, _PlaceTvMixin, _SubtitlesMixin, _CastMixin, _CastWatchMixin, _AirPlayMixin, _DonateMixin,
                  _BoxMixin, _CommandsMixin, _PrivacyMixin, _FailoverMixin,
-                 _HealthMixin, _TsAnalysisMixin, _StreamInfoMixin, _ChannelPrefsMixin, _RemoteMixin, _PhoneMixin, _ServerMixin, _HomeServerMixin, _HomeWatchMixin, _StrmMixin, _CalendarMixin,
+                 _HealthMixin, _TsAnalysisMixin, _StreamInfoMixin, _ChannelPrefsMixin, _RemoteMixin, _PhoneMixin, _ServerMixin, _HomeServerMixin, _HomeLibraryMixin, _HomeWatchMixin, _StrmMixin, _CalendarMixin,
                  _EventsMixin, _ReportMixin,
                  _PortalArchiveMixin, _StreamExtrasMixin, _SeriesMixin, _SyncMixin,
                  _ConnectionsMixin, _MirrorsMixin, _TogetherMixin, _StatsMixin,
@@ -1919,6 +1920,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                                  record=False)
             return
         if self.mode == "local":
+            if self._hs_lib_activate(it, external, player):
+                return                  # the paired server's library (mw_home_library)
             path = it.get("_path")
             if it.get("_kind") == "localdir":
                 self._local_descend(path, it.get("_key"))
@@ -1997,21 +2000,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
 
     # -- local files ---------------------------------------------------------------
 
-    VIDEO_EXTS = (".mkv", ".mp4", ".m4v", ".avi", ".mov", ".webm", ".ts",
-                  ".m2ts", ".mts", ".mpg", ".mpeg", ".wmv", ".flv", ".ogv",
-                  ".3gp", ".vob")
-    # Music plays through the very same mpv path - the picture just stays
-    # dark. Kept apart from VIDEO_EXTS: frame-grab thumbnails make no sense
-    # for audio.
-    # A file that is music but not on this list is treated as video all the
-    # way through: no visualiser, no tags in the panel, and - the reason
-    # this list grew - no place in the play queue, so it played once and
-    # went quiet. Everything here is something mpv decodes as audio.
-    AUDIO_EXTS = (".mp3", ".flac", ".m4a", ".aac", ".ogg", ".oga", ".opus",
-                  ".wav", ".wma", ".aiff", ".aif", ".alac", ".ape", ".wv",
-                  ".dsf", ".dff", ".mpc", ".mka", ".m4b", ".mp2", ".ac3",
-                  ".dts", ".amr", ".spx", ".tta")
-    MEDIA_EXTS = VIDEO_EXTS + AUDIO_EXTS
+    # What Local files plays (core/library.py: music kept apart, so it
+    # gets the visualiser, its tags and a place in the play queue).
+    VIDEO_EXTS = library.VIDEO_EXTS
+    AUDIO_EXTS = library.AUDIO_EXTS
+    MEDIA_EXTS = library.MEDIA_EXTS
 
     def open_local_video(self) -> None:
         """Pick a video off the disk and play it. A mounted SMB/NFS share (or

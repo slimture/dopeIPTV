@@ -1,4 +1,6 @@
-"""The app's own relay on loopback for a recording of the home server: mpv
+"""The app's own relay on loopback for a recording of the home server - or
+a file of its library (``<key>/<l_ id>.<format>``, core/server_link.
+open_library_file) -: mpv
 plays ``http://127.0.0.1:<port>/<key>/<recording id>.<format>`` and the
 relay asks the paired server for it over TLS to its pin alone
 (core/server_link.open_file) - mpv itself cannot pin a key. A live channel
@@ -53,6 +55,9 @@ TYPES = {"mp4": "video/mp4", "ts": "video/mp2t", "m2ts": "video/mp2t",
          "mkv": "video/x-matroska", "webm": "video/webm", "avi": "video/x-msvideo",
          "mov": "video/quicktime"}
 _PATH = re.compile(r"/([A-Za-z0-9_-]{32})/(r_[0-9a-f]{20})\.(" + "|".join(TYPES) + r")")
+#: A file of the server's library (services/server_library.py): its id and
+#: format (core/server_link.LIB_FORMATS).
+_LIB = re.compile(r"/([A-Za-z0-9_-]{32})/(l_[0-9a-f]{20})\.([a-z0-9]{2,4})")
 #: A live channel watched through the server (core/server_watch.py): an
 #: alias of the relay's own for the server's session, so the rewind buffer's
 #: address stays the same when the session is asked for again.
@@ -111,19 +116,24 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
                 return
             self._watch(method, relay, w.group(2))
             return
-        m = _PATH.fullmatch(path)
+        m = _PATH.fullmatch(path) or _LIB.fullmatch(path)
         if m is None or not hmac.compare_digest(m.group(1).encode(), relay.key.encode()):
             self._plain(404)
             return
+        lib = m.group(2).startswith("l_")
         paired = relay.paired
         if paired is None:
             self._plain(404)
             return
         given = str(self.headers.get("Range") or "").replace(" ", "")
         want = given if _RANGE.fullmatch(given) else ""
-        from .server_link import LinkError, open_file
+        from .server_link import LIB_FORMATS, LinkError, open_file, open_library_file
+        if lib and m.group(3) not in LIB_FORMATS:
+            self._plain(404)
+            return
         try:
-            status, head, resp, conn = open_file(paired, m.group(2), want, method)
+            opener = open_library_file if lib else open_file
+            status, head, resp, conn = opener(paired, m.group(2), want, method)
         except LinkError as e:
             relay.say(e.code)
             self._plain(502)
@@ -142,7 +152,8 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             if _CONTENT_RANGE.fullmatch(rng):
                 self.send_header("Content-Range", rng)
             if status != 416:
-                self.send_header("Content-Type", TYPES[m.group(3)])
+                self.send_header("Content-Type",
+                                 TYPES.get(m.group(3), "application/octet-stream"))
                 self.send_header("Accept-Ranges", "bytes")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
@@ -257,6 +268,11 @@ class Relay:
 
     def url(self, rid: str, fmt: str) -> str:
         return f"{self.prefix}{rid}.{fmt if fmt in TYPES else 'ts'}"
+
+    def library_url(self, lid: str, fmt: str) -> str:
+        """A file of the server's library (core/server_link.LibItem)."""
+        from .server_link import LIB_FORMATS
+        return f"{self.prefix}{lid}.{fmt if fmt in LIB_FORMATS else 'mkv'}"
 
     def owns(self, url: object) -> bool:
         """Whether *url* is one of this relay's addresses."""

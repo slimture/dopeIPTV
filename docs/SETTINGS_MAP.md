@@ -332,6 +332,15 @@ one way in before pairing - the maintainer's decision 6)
   no secret in its address), and a link to the server's details under
   Nerd > Remote and automation (shown while Nerd is on). Turned on with no
   door stored, the tuner's door is stored with it - nobody without the token
+- Your files (ui/set_library.py; shown while server mode's switch is on;
+  never for a kids profile): `nerd_server_library` (Share my files - the
+  devices paired with the server play the videos in the folders chosen,
+  sorted as Local files sorts them; asked before it is turned on), what the
+  server found (films, series, other videos - or that it is reading them),
+  the shared folders: `nerd_server_library_folders` (a JSON list, each a
+  folder here - never a disk's root - with Also for kids, off; a kids device
+  sees only those; Add folder… and Remove are actions). Both this
+  computer's alone: never synced, never in a backup
 
 ## SYSTEM
 

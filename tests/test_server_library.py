@@ -1,0 +1,238 @@
+"""The home server's library (services/server_library.py; core/library.py;
+docs/design/server-api.md section 19): the folders the person shares,
+sorted as Local files sorts them, for the paired devices - by ids that say
+nothing of a path, never a file outside its folder or through a link, a
+kids device only the folders for kids, nothing at all while none is
+shared."""
+from __future__ import annotations
+
+import json
+import os
+import time
+
+import pytest
+
+from dopeiptv.core import library
+from dopeiptv.services import server_library as sl
+from tests import test_server_api as base
+from tests.test_server_api import Client, _Conn, _pair
+
+served = base.served
+
+PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02"
+       b"\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0\x00\x00\x03\x01\x01"
+       b"\x00\xc9\xfe\x92\xef\x00\x00\x00\x00IEND\xaeB`\x82")
+
+
+def _tree(root):
+    """A small library: a film with its poster and NFO, a show's episodes,
+    a collection, a home video, an album and a link out of the folder."""
+    (root / "Films" / "Heat (1995)").mkdir(parents=True)
+    (root / "Films" / "Heat (1995)" / "Heat.1995.1080p.BluRay.mkv").write_bytes(b"H" * 4000)
+    (root / "Films" / "Heat (1995)" / "poster.png").write_bytes(PNG)
+    (root / "Films" / "Heat (1995)" / "Heat.1995.1080p.BluRay.nfo").write_text(
+        "<movie><title>Heat</title><year>1995</year><plot>A crew of thieves.</plot></movie>")
+    show = root / "Shows" / "30 Rock" / "Season 1"
+    show.mkdir(parents=True)
+    (show / "30.Rock.S01E01.Pilot.mkv").write_bytes(b"e" * 100)
+    (show / "30.Rock.S01E02.The.Aftermath.mkv").write_bytes(b"e" * 100)
+    (root / "Holiday").mkdir()
+    (root / "Holiday" / "beach.mp4").write_bytes(b"b" * 100)
+    (root / "birthday.mp4").write_bytes(b"d" * 100)
+    (root / "Music" / "Album").mkdir(parents=True)
+    (root / "Music" / "Album" / "01 Song.mp3").write_bytes(b"m" * 100)
+    (root / ".hidden").mkdir()
+    (root / ".hidden" / "Secret.2001.mkv").write_bytes(b"s" * 100)
+
+
+def _walk(root):
+    state = library.new_walk(str(root))
+    while not library.walk_slice(state)[0]:
+        pass
+    return state
+
+
+def test_the_walk_sorts_as_local_files_does(tmp_path):
+    _tree(tmp_path)
+    state = _walk(tmp_path)
+    assert [r["_clean_title"] for r in state["movies"] if not r.get("_home")] == ["Heat"]
+    assert [r["name"] for r in state["movies"] if r.get("_home")] == ["birthday"]
+    assert set(state["series"]) == {"30 Rock"} and len(state["series"]["30 Rock"]) == 2
+    assert list(state["collections"]) == ["Holiday"]
+    assert list(state["albums"]) == [str(tmp_path / "Music" / "Album")]
+    film = next(r for r in state["movies"] if not r.get("_home"))
+    assert film["stream_icon"].endswith("poster.png") and film["_nfo"].endswith(".nfo")
+    assert library.episode_words("30.Rock.S01E02.The.Aftermath") == \
+        ("30 Rock · S1 E2 · The Aftermath", "30 Rock")
+
+
+def _share(settings, *folders, on=True):
+    settings.values[sl.K_ON] = "true" if on else "false"
+    settings.values[sl.K_FOLDERS] = sl.folders_text([sl.Shared(str(p), kids)
+                                                     for p, kids in folders])
+
+
+def _walked(api, want=lambda snap: bool(snap.items)):
+    api.library.rescan()
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        snap = api.library.snapshot()
+        if api.library.on and not snap.walking and want(snap):
+            return snap
+        time.sleep(0.05)
+    raise AssertionError("the library was not walked")
+
+
+@pytest.fixture
+def shared(served, tmp_path):
+    home, api, _host, settings = served
+    media = tmp_path / "media"
+    kids = tmp_path / "kids"
+    media.mkdir()
+    kids.mkdir()
+    _tree(media)
+    (kids / "Bluey.S01E01.Magic.Xylophone.mkv").write_bytes(b"k" * 100)
+    outside = tmp_path / "Private.2020.mkv"
+    outside.write_bytes(b"p" * 100)
+    os.symlink(outside, media / "Films" / "Link.2020.mkv")
+    _share(settings, (media, False), (kids, True))
+    _walked(api, lambda snap: len(snap.folders) == 2 and len(snap.series) == 2)
+    return api, settings, media, kids
+
+
+def _get(api, token, path, headers=None):
+    conn = _Conn(api.port, Client(api).ctx, Client(api).name)
+    try:
+        conn.request("GET", path, headers={"Authorization": f"Bearer {token}", **(headers or {})})
+        r = conn.getresponse()
+        return r.status, dict(r.getheaders()), r.read()
+    finally:
+        conn.close()
+
+
+def test_a_device_lists_the_shared_folders_by_ids_that_say_nothing_of_a_path(shared, tmp_path):
+    api, _s, media, _k = shared
+    token, _d = _pair(api, "watch")
+    c = Client(api, token)
+    status, _h, info = c.call("GET", "/api/v1/info")
+    assert status == 200 and sl.CAPABILITY in info["capabilities"]
+    status, _h, top = c.call("GET", "/api/v1/library")
+    assert status == 200 and top["on"] is True
+    assert sorted(f["name"] for f in top["folders"]) == ["kids", "media"]
+    status, _h, films = c.call("GET", "/api/v1/library/films?sort=name")
+    assert [f["name"] for f in films["items"]] == ["Heat"], films
+    heat = films["items"][0]
+    assert heat["year"] == "1995" and heat["format"] == "mkv" and heat["size"] == 4000
+    assert heat["id"].startswith("l_") and heat["poster"]
+    _st, _h, videos = c.call("GET", "/api/v1/library/videos")
+    assert sorted(v["name"] for v in videos["items"]) == ["beach", "birthday"]
+    assert next(v for v in videos["items"] if v["name"] == "beach")["collection"] == "Holiday"
+    _st, _h, series = c.call("GET", "/api/v1/library/series?sort=name")
+    assert [s["name"] for s in series["items"]] == ["30 Rock", "Bluey"]
+    rock = series["items"][0]
+    _st, _h, whole = c.call("GET", f"/api/v1/library/series/{rock['id']}")
+    eps = whole["seasons_list"][0]["episodes"]
+    assert [(e["season"], e["episode"], e["name"]) for e in eps] == \
+        [(1, 1, "Pilot"), (1, 2, "The Aftermath")]
+    _st, _h, found = c.call("GET", "/api/v1/library/films?q=hea")
+    assert [f["name"] for f in found["items"]] == ["Heat"]
+    everything = json.dumps([top, films, videos, series, whole])
+    assert str(tmp_path) not in everything and "Films" not in everything, "no path told"
+    assert "Secret" not in everything and "Song" not in everything and "Link" not in everything
+    _st, _h, more = c.call("GET", f"/api/v1/library/items/{heat['id']}")
+    assert more["plot"] == "A crew of thieves."
+
+
+def test_the_file_is_served_with_a_range_and_its_picture_as_a_jpeg(shared):
+    api, _s, _m, _k = shared
+    token, _d = _pair(api, "watch")
+    _st, _h, films = Client(api, token).call("GET", "/api/v1/library/films")
+    heat = films["items"][0]
+    status, headers, body = _get(api, token, f"/api/v1/library/items/{heat['id']}/file",
+                                 {"Range": "bytes=10-19"})
+    assert status == 206 and body == b"H" * 10
+    assert headers["Content-Range"] == "bytes 10-19/4000"
+    status, headers, body = _get(api, token, heat["poster"])
+    assert status == 200 and headers["Content-Type"] == "image/jpeg" and body[:2] == b"\xff\xd8"
+
+
+def test_a_file_swapped_for_a_link_is_never_served(shared, tmp_path):
+    api, _s, media, _k = shared
+    token, _d = _pair(api, "watch")
+    _st, _h, films = Client(api, token).call("GET", "/api/v1/library/films")
+    heat = films["items"][0]
+    path = media / "Films" / "Heat (1995)" / "Heat.1995.1080p.BluRay.mkv"
+    path.unlink()
+    os.symlink(tmp_path / "Private.2020.mkv", path)
+    status, _h, _b = _get(api, token, f"/api/v1/library/items/{heat['id']}/file")
+    assert status == 404
+
+
+def test_a_kids_device_sees_only_the_folders_for_kids(shared):
+    api, _s, _m, _k = shared
+    token, _d = _pair(api, "watch", kids=True)
+    c = Client(api, token)
+    _st, _h, top = c.call("GET", "/api/v1/library")
+    assert [f["name"] for f in top["folders"]] == ["kids"]
+    _st, _h, films = c.call("GET", "/api/v1/library/films")
+    assert films["items"] == []
+    _st, _h, series = c.call("GET", "/api/v1/library/series")
+    assert [s["name"] for s in series["items"]] == ["Bluey"]
+    grown, _d = _pair(api, "watch", name="Laptop")
+    _st, _h, theirs = Client(api, grown).call("GET", "/api/v1/library/films")
+    heat = theirs["items"][0]
+    for path in (f"/api/v1/library/items/{heat['id']}", f"/api/v1/library/items/{heat['id']}/file",
+                 heat["poster"]):
+        status, _h, _b = _get(api, token, path)
+        assert status == 404, path
+
+
+def test_only_an_admin_rescans_and_nothing_is_listed_once_sharing_is_off(shared):
+    api, settings, _m, _k = shared
+    token, _d = _pair(api, "watch")
+    c = Client(api, token)
+    assert c.call("POST", "/api/v1/library/rescan")[0] == 403
+    admin, _d = _pair(api, "admin", name="Desk")
+    assert Client(api, admin).call("POST", "/api/v1/library/rescan")[0] == 202
+    _share(settings, on=False)
+    api.library.rescan()
+    deadline = time.monotonic() + 10
+    while api.library.on and time.monotonic() < deadline:
+        time.sleep(0.05)
+    _st, _h, top = c.call("GET", "/api/v1/library")
+    assert top == {"on": False, "walking": False, "folders": []}
+    assert c.call("GET", "/api/v1/library/films")[0] == 404
+    _st, _h, info = c.call("GET", "/api/v1/info")
+    assert sl.CAPABILITY not in info["capabilities"]
+
+
+@pytest.mark.parametrize("raw, ok", [
+    ("/media/films", True), ("relative/films", False), ("/", False), ("", False),
+    ("/media/\nfilms", False), ("/" + "x" * 2000, False), (None, False), (5, False),
+])
+def test_a_shared_folder_is_read_as_from_outside(raw, ok):
+    assert (sl.clean_path(raw) is not None) is ok
+
+
+def test_the_kept_folders_are_read_as_from_outside():
+    class S:
+        def __init__(self, v):
+            self.v = v
+
+        def value(self, _k, _d=None):
+            return self.v
+    good = sl.folders_text([sl.Shared("/a", True), sl.Shared("/b")])
+    assert sl.shared_of(S(good)) == [sl.Shared("/a", True), sl.Shared("/b", False)]
+    for bad in ("", "nope", "{}", json.dumps([{"path": "/"}, {"path": "x"}, 3]),
+                json.dumps([{"path": "/a", "kids": "yes"}] * 3), "[" * 5000):
+        got = sl.shared_of(S(bad))
+        assert all(isinstance(f, sl.Shared) and f.path == "/a" and f.kids is False for f in got)
+    many = json.dumps([{"path": f"/f{i}"} for i in range(100)])
+    assert len(sl.shared_of(S(many))) == sl.FOLDERS_MAX
+
+
+def test_what_is_shared_is_this_computer_s_alone():
+    from dopeiptv.core import backup, sync
+    for key in sl.KEYS:
+        assert not sync.syncable(key), key
+        assert backup.left_out(key), key
