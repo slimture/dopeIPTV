@@ -4016,5 +4016,10 @@
   "hs_adm_metrics_q": "Prometheus avec un jeton metrics créé sur le serveur peut alors lire ses compteurs - jamais un titre, une chaîne ou un appareil. Envoyer ceci au serveur ?",
   "hs_adm_xtream_on": "La sortie Xtream est activée : un lecteur avec un identifiant créé sur le serveur liste et regarde les chaînes qu'il diffuse.",
   "hs_adm_metrics_on": "/metrics est activé : Prometheus avec un jeton metrics créé sur le serveur lit ses compteurs.",
-  "srv_open_restored": "Une sauvegarde restaurée laisse tout appareil des réseaux de cet ordinateur utiliser le tuner et regarder sans son jeton. Fermez-le pour ne laisser entrer que les appareils qui l'ont utilisé ainsi, ou ignorez ceci pour le garder tel quel."
+  "srv_open_restored": "Une sauvegarde restaurée laisse tout appareil des réseaux de cet ordinateur utiliser le tuner et regarder sans son jeton. Fermez-le pour ne laisser entrer que les appareils qui l'ont utilisé ainsi, ou ignorez ceci pour le garder tel quel.",
+  "srv_run_card": "Cet ordinateur comme serveur",
+  "srv_run_cost": "Ce que cela coûte : chaque chaîne qu'un appareil regarde par lui est une connexion de plus à votre fournisseur, jamais plus que votre compte ne le permet (celle que cet ordinateur lit lui-même est partagée). Et cet ordinateur fait office de serveur tant qu'il est allumé et que dopeIPTV tourne : seuls les appareils de votre réseau domestique entrent, et seulement avec le jeton de ses adresses.",
+  "srv_run_open_hint": "Sa page indique les adresses pour Plex, VLC et Kodi, et qui regarde quoi.",
+  "set_link_server": "{n} réglages Nerd pour le serveur",
+  "nerd_server_where": "S'active et se désactive sous Serveur domestique, avec ce que cela coûte."
 }

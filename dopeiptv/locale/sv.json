@@ -4016,5 +4016,10 @@
   "hs_adm_metrics_q": "Prometheus med en metrics-token som skapats på servern kan då läsa dess siffror - aldrig en titel, en kanal eller en enhet. Skicka det här till servern?",
   "hs_adm_xtream_on": "Xtream-utgången är på: en spelare med en inloggning som skapats på servern listar och tittar på kanalerna den delar.",
   "hs_adm_metrics_on": "/metrics är på: Prometheus med en metrics-token som skapats på servern läser dess siffror.",
-  "srv_open_restored": "En återställd säkerhetskopia låter alla enheter på den här datorns nätverk använda tunern och titta utan dess token. Stäng den för att bara släppa in de enheter som använde den så, eller avfärda det här för att behålla det som det är."
+  "srv_open_restored": "En återställd säkerhetskopia låter alla enheter på den här datorns nätverk använda tunern och titta utan dess token. Stäng den för att bara släppa in de enheter som använde den så, eller avfärda det här för att behålla det som det är.",
+  "srv_run_card": "Den här datorn som server",
+  "srv_run_cost": "Vad det kostar: varje kanal som en enhet tittar på genom den är en anslutning till hos din leverantör, aldrig fler än ditt konto tillåter (en som den här datorn själv spelar delas). Och den här datorn arbetar som server medan den är på och dopeIPTV körs: bara enheter i ditt hemnätverk kommer in, och bara med token i dess adresser.",
+  "srv_run_open_hint": "Dess sida visar adresserna för Plex, VLC och Kodi, och vem som tittar på vad.",
+  "set_link_server": "{n} Nerd-inställningar för servern",
+  "nerd_server_where": "Slås på och av under Hemserver, med vad det kostar."
 }

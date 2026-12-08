@@ -260,8 +260,15 @@ _SERVER_DOORS = ("nerd_server_xtream", "nerd_server_metrics")
 _DOOR = "nerd_server_open"
 _DOOR_HERE = ("nerd_server_open_told", "nerd_server_open_by")
 _DOOR_RESTORED = "nerd_server_open_restored"
+#: Server mode's switch read as Settings > Home server's own since 1.7.4
+#: (services/home_server.K_ON_MOVED), brought and kept with the switch: a
+#: backup from before has none, so a restore that brings its switch lets this
+#: computer's go - the next start reads the switch as one from before, on
+#: only where the backup's Nerd was on too (home_server.settle_switch), and
+#: never starts a server that did not run where the backup was made.
+_SERVER_MOVED = "nerd_server_moved"
 _WITH = {"nerd_server": (_SERVER_ADULT, "nerd_server_open", "nerd_server_open_hosts",
-                         *_SERVER_DOORS),
+                         *_SERVER_DOORS, _SERVER_MOVED),
          SYNC_CODE: ("sync_cats", "sync_source_ids"),
          "trakt_access_token": ("trakt_refresh_token", "trakt_expires_at"),
          "simkl_access_token": ("simkl_refresh_token", "simkl_token_expires")}
@@ -1768,6 +1775,16 @@ def without(b: Backup, take: Iterable[str] = ()) -> Backup:
     if gone or left:
         log.info("restore: %d risky setting(s) not brought", len(left))
     return out
+
+
+def without_server(b: Backup) -> Backup:
+    """*b* with server mode left as it is here (``without``), every other
+    risky thing still to be chosen: what a kids profile puts back - it
+    never turns the server on, nor off."""
+    choices = risky_choices(b)
+    if "nerd_server" not in choices:
+        return b
+    return without(b, [c for c in choices if c != "nerd_server"])
 
 
 def new_token_here(b: Backup) -> bool:

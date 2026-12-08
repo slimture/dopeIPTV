@@ -82,8 +82,8 @@ class _StrmMixin:
 
     def _strm_served(self, pid: str) -> tuple[bool, bool]:
         """(server mode on, it serves source *pid*)."""
-        from ..services.home_server import K_ON, read_config, read_flag
-        on = read_flag(self.settings.value(K_ON, False))
+        from ..services.home_server import read_config, switched_on
+        on = switched_on(self.settings)
         srv = getattr(self, "_home", None)
         if srv is not None:
             return on, srv.source(pid) is not None

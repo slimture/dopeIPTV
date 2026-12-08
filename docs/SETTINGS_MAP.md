@@ -291,6 +291,20 @@ one way in before pairing - the maintainer's decision 6)
 - Sources from sync: Send the sync code… (an action, only where the server can
   join and this computer syncs: asked first; the code is read from this
   computer's settings, never typed or shown)
+- This computer as the server (ui/set_home_run.py; never for a kids profile:
+  not built, and Settings' commit refuses the key from one): `nerd_server`
+  (server mode - this computer serves its channels to the home network:
+  Plex, Jellyfin, Emby, VLC, Kodi, other dopeIPTVs; the household's; under
+  Nerd up to 1.7.3, where it ran only while Nerd was on too - the first
+  start since reads it once as it ran, `nerd_server_moved`, no row: one left
+  on while Nerd was off turned off, so an upgrade starts nothing; kept with
+  the switch in a backup, never synced), what it costs said beside it (one
+  more connection to the provider for each channel a device watches, one
+  this computer plays itself shared; this computer works as a server), Open
+  in the browser (an action, while it is on: the server's page on loopback,
+  no secret in its address), and a link to the server's details under
+  Nerd > Remote and automation (shown while Nerd is on). Turned on with no
+  door stored, the tuner's door is stored with it - nobody without the token
 
 ## SYSTEM
 
@@ -437,8 +451,9 @@ while Nerd is on, and so are the link rows that lead to them.
   (they carry the shared lists' own token, `nerd_share_token`, made when needed;
   New playlist address renews it alone, New token the remote control's alone)
 - Who can reach it: `nerd_remote_lan`, `nerd_remote_port`, `nerd_remote_token`
-- Server for the home (server mode, `services/home_server.py`): `nerd_server`,
-  Start with the computer (`ui/nerd_autostart.py`: the system's own entry -
+- Server for the home (server mode, `services/home_server.py`): server mode
+  itself (`nerd_server`) is Settings > Home server's - a link row to it here,
+  where its switch was -, Start with the computer (`ui/nerd_autostart.py`: the system's own entry -
   a systemd user unit, a LaunchAgent or the Run key, written by
   `core/server_autostart.py` - not a setting; in the Flatpak what the
   desktop's Background portal last said, `nerd_server_autostart`, this
@@ -463,7 +478,7 @@ while Nerd is on, and so are the link rows that lead to them.
   changes while Settings is open shows here where that control was left
   alone, and the card writes back only what was changed on it; the door
   (`nerd_server_open`, `nerd_server_open_hosts`) is written whole once
-  either part is changed here, and with server mode turned on when no
+  either part is changed here, and with server mode on (as stored) when no
   door was stored yet - devices typed while hidden choose no mode: a mode
   changed behind the card stays, the devices alone written
 - Forget the .strm files' key (`nerd_server_strm_keys` emptied: every file

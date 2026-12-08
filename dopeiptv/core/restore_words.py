@@ -32,7 +32,7 @@ RISKY_LABELS = {"nerd_rec_post": ("nerd_card_rec_after", "nerd_rec_post"),
                 "nerd_remote": ("nerd_remote",),
                 "nerd_share": ("nerd_share",),
                 "nerd_mqtt_commands": ("nerd_card_mqtt", "nerd_mqtt_commands"),
-                "nerd_server": ("nerd_card_server", "nerd_server"),
+                "nerd_server": ("srv_run_card", "nerd_server"),
                 "sync_code": ("sync_title", "sync_code"),
                 # A playlist's own options.
                 "proxy": ("nerd_proxy",),

@@ -4016,5 +4016,10 @@
   "hs_adm_metrics_q": "Prometheus dengan token metrics yang dibuat di server lalu dapat membaca hitungannya - tidak pernah judul, saluran, atau perangkat. Kirim ini ke server?",
   "hs_adm_xtream_on": "Output Xtream menyala: pemutar dengan login yang dibuat di server menampilkan dan menonton saluran yang disajikannya.",
   "hs_adm_metrics_on": "/metrics menyala: Prometheus dengan token metrics yang dibuat di server membaca hitungannya.",
-  "srv_open_restored": "Cadangan yang dipulihkan membiarkan setiap perangkat di jaringan komputer ini memakai tuner dan menonton tanpa token. Tutup agar hanya perangkat yang memakainya begitu yang boleh masuk, atau abaikan ini agar tetap seperti sekarang."
+  "srv_open_restored": "Cadangan yang dipulihkan membiarkan setiap perangkat di jaringan komputer ini memakai tuner dan menonton tanpa token. Tutup agar hanya perangkat yang memakainya begitu yang boleh masuk, atau abaikan ini agar tetap seperti sekarang.",
+  "srv_run_card": "Komputer ini sebagai server",
+  "srv_run_cost": "Biayanya: setiap saluran yang ditonton perangkat melaluinya adalah satu koneksi lagi ke penyedia Anda, tidak pernah lebih dari yang diizinkan akun Anda (saluran yang diputar komputer ini sendiri dibagi). Dan komputer ini bekerja sebagai server selama menyala dan dopeIPTV berjalan: hanya perangkat di jaringan rumah Anda yang bisa masuk, dan hanya dengan token di alamat-alamatnya.",
+  "srv_run_open_hint": "Halamannya menampilkan alamat untuk Plex, VLC, dan Kodi, serta siapa menonton apa.",
+  "set_link_server": "{n} pengaturan Nerd untuk server",
+  "nerd_server_where": "Dinyalakan dan dimatikan di Server rumah, beserta biayanya."
 }

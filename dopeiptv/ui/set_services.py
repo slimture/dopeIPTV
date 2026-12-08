@@ -132,8 +132,21 @@ def build_sync(ctx: SettingsContext) -> None:
 def build_home_server(ctx: SettingsContext) -> None:
     """Home server: a dopeIPTV server at home - paired with, its status and
     devices, and whether it records (mw_home_server; the maintainer's
-    decision 6: a page of its own under SERVICES)."""
+    decision 6: a page of its own under SERVICES) - and this computer as
+    the server, server mode's switch (ui/set_home_run.py; none for a kids
+    profile). One commit for the page: the pairing's, then the switch's."""
     ctx.win._build_home_server_page(ctx)
+    from . import set_home_run
+    run = set_home_run.build(ctx)
+    if run is None:
+        return
+    paired = ctx.page_commits.get("home_server")
+
+    def commit(put, changed: set, final: bool) -> None:
+        if paired is not None:
+            paired(put, changed, final)
+        run(put, changed, final)
+    ctx.page_commits["home_server"] = commit
 
 
 def build_integrations(ctx: SettingsContext) -> None:

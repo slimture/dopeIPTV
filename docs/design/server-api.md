@@ -81,7 +81,7 @@ mode is on, as it is today.
 
 | | |
 |---|---|
-| In the window | Nerd > Remote and automation > Server mode (`nerd_server`, off by default); `ui/mw_server.py` is its host |
+| In the window | Settings > Home server > This computer as the server (`nerd_server`, off by default; `ui/set_home_run.py` - under Nerd up to 1.7.3, its details still Nerd > Remote and automation > Server for the home); `ui/mw_server.py` is its host |
 | Without a window | `dopeiptv --server` (`headless.py`): QtCore only, no widget; `--port N`, `--no-discovery`; SIGINT/SIGTERM end every recording, then the server |
 | In Docker | the official .deb in an image (`packaging/docker/Dockerfile`), uid 1000, `/config`, `/cache`, `/recordings`, `--network host` recommended; the page's address is in `docker logs`, a browser there allowed by its code with `docker exec -it dopeiptv dopeiptvctl page` (`docs/DOCKER.md`). A source comes in by the sync pair code or a backup - described there, still to be built |
 

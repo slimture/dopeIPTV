@@ -606,7 +606,10 @@ def visit(dlg):
     box = box_of(dlg)
     seen["built"] = box.currentData()
     if MODE == "first":
-        # Server mode turned on for the first time, the door left as shown.
+        # Server mode turned on for the first time - on Home server's card,
+        # where its switch is - Nerd's door left as shown.
+        dlg.findChild(SettingsShell).show_page("home_server")
+        app.processEvents()
         sw = next(t for t in dlg.findChildren(ToggleSwitch)
                   if t.accessibleName() == tr("nerd_server"))
         sw.setChecked(True)
@@ -649,9 +652,10 @@ def _run_window(port: int, extra: str, tail: str) -> str:
 
 
 def test_server_mode_turned_on_in_the_window_keeps_the_tuner_closed():
-    """Server mode never on before, turned on on Nerd's card with the door
-    as it shows - nobody: the server starts with the door closed, the card
-    says so, and no card says the tuner is open as before 1.6.9."""
+    """Server mode never on before, turned on on Settings > Home server's
+    card with Nerd's door as it shows - nobody: the server starts with the
+    door closed, Nerd's card says so, and no card says the tuner is open as
+    before 1.6.9."""
     line = _run_window(40513, "()", 'MODE = "first"\n' + _FIRST_ON)
     built, after, stored, cfg, up = line.split()[1:]
     assert (built, after, stored, cfg, up) == ("off", "off", "off", "off", "False"), line

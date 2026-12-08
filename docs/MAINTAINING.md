@@ -843,9 +843,13 @@ encoder.
 
 dopeIPTV as the home's server as well as its player - what Threadfin,
 xTeVe and Dispatcharr are for, in the same program
-(`services/home_server.py`; Settings > Nerd > Remote and automation >
-Server for the home, off by default; `dopeiptv --server` without a window,
-`dopeiptv/headless.py`).
+(`services/home_server.py`; Settings > Home server > This computer as the
+server, off by default - under Nerd up to 1.7.3, where it ran only while
+Nerd was on too, and read once as it ran by the first start since
+(`home_server.settle_switch`), so an upgrade starts nothing; its details -
+port, tuners, sources, the door - stay under Nerd > Remote and automation >
+Server for the home; never for a kids profile; `dopeiptv --server` without a
+window, `dopeiptv/headless.py`).
 
 - **Without a window**: `dopeiptv --server` (`--port N`,
   `--no-discovery`) imports no widget, nothing that draws and no mpv - only

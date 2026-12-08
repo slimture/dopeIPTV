@@ -4016,5 +4016,10 @@
   "hs_adm_metrics_q": "Prometheus s metrics tokenom izrađenim na poslužitelju tada može čitati njegove brojke - nikad naslov, kanal ili uređaj. Poslati ovo poslužitelju?",
   "hs_adm_xtream_on": "Xtream izlaz je uključen: player s prijavom izrađenom na poslužitelju prikazuje i gleda kanale koje poslužuje.",
   "hs_adm_metrics_on": "/metrics je uključen: Prometheus s metrics tokenom izrađenim na poslužitelju čita njegove brojke.",
-  "srv_open_restored": "Vraćena sigurnosna kopija dopušta svakom uređaju na mrežama ovog računala da koristi tuner i gleda bez tokena. Zatvori ga da pustiš samo uređaje koji su ga tako koristili ili odbaci ovo da ostane kako jest."
+  "srv_open_restored": "Vraćena sigurnosna kopija dopušta svakom uređaju na mrežama ovog računala da koristi tuner i gleda bez tokena. Zatvori ga da pustiš samo uređaje koji su ga tako koristili ili odbaci ovo da ostane kako jest.",
+  "srv_run_card": "Ovo računalo kao poslužitelj",
+  "srv_run_cost": "Što to košta: svaki kanal koji neki uređaj gleda preko njega jedna je veza više prema tvom pružatelju, nikad više nego što tvoj račun dopušta (onaj koji ovo računalo samo reproducira dijeli se). A ovo računalo radi kao poslužitelj dok je uključeno i dok dopeIPTV radi: ulaze samo uređaji iz tvoje kućne mreže, i to samo s tokenom iz njegovih adresa.",
+  "srv_run_open_hint": "Njegova stranica prikazuje adrese za Plex, VLC i Kodi te tko što gleda.",
+  "set_link_server": "Nerd postavke za poslužitelj: {n}",
+  "nerd_server_where": "Uključuje se i isključuje pod Kućni poslužitelj, uz ono što košta."
 }

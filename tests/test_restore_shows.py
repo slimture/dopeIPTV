@@ -33,12 +33,12 @@ def test_server_mode_turned_on_by_a_backup_is_named():
     assert ("nerd_server", "") in backup.risky(_backup(nerd_server="true"))
     assert backup.risky(_backup(nerd_server="false")) == []
     lines = RestoreBackupDialog.risky_lines(backup.risky(_backup(nerd_server="true")), [])
-    assert lines == [tr("nerd_card_server") + " · " + tr("nerd_server")]
+    assert lines == [tr("srv_run_card") + " · " + tr("nerd_server")]
     # With its channels for adults on, said beside it.
     b = _backup(nerd_server="true", nerd_server_adult="true")
     assert ("nerd_server", "nerd_server_adult") in backup.risky(b)
     lines = RestoreBackupDialog.risky_lines(backup.risky(b), [])
-    assert lines == [tr("nerd_card_server") + " · " + tr("nerd_server") + " · " + tr("srv_adult")]
+    assert lines == [tr("srv_run_card") + " · " + tr("nerd_server") + " · " + tr("srv_adult")]
     # The switch for adults alone (server mode off) lets nobody in.
     assert backup.risky(_backup(nerd_server_adult="true")) == []
 

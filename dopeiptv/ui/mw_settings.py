@@ -213,6 +213,9 @@ GROUPS = (
 #: How wide the Settings window's sidebar was dragged (SettingsShell): this
 #: computer's layout, never synced or in a backup.
 SIDE_KEY = "settings_side_w"
+#: Server mode's switch (services/home_server.K_ON, not imported here: the
+#: server's module stays off the start), refused from a kids profile.
+_SERVER_SWITCH = "nerd_server"
 
 #: Each everyday page's title by its key: a menu's way to it reads
 #: "Settings › <title>…" (settings_link_text).
@@ -809,6 +812,9 @@ class _SettingsMixin:
             return
         store = getattr(self, "playlist_store", None)
         on = getattr(self, "_sync_on", None)
+        kids = getattr(self, "_profile_kids", None)
+        if callable(kids) and kids():
+            b = backup.without_server(b)    # server mode never from a kids profile
         dlg = RestoreBackupDialog(parent, b, backup.summary(b),
                                   len(backup.missing_paths(b)), backup.risky(b),
                                   can_add=store is not None,
@@ -1465,12 +1471,20 @@ class _SettingsMixin:
         if getattr(self, "_resetting", False):
             return            # "Reset all" cleared everything: leave it
         changed: set[str] = set()
+        kids = getattr(self, "_profile_kids", None)
+
+        def kids_now() -> bool:
+            return bool(callable(kids) and kids())
 
         def put(key: str, value) -> bool:
             # False: refused - a profile's own key, Settings built for
             # another profile (a page that keeps what it showed keeps
-            # this as still its own to write).
+            # this as still its own to write) - or server mode's switch
+            # from a kids profile, which never turns it on or off.
             if _profiles.is_own(key) and _profiles.active_id() != built_for:
+                return False
+            if key == _SERVER_SWITCH and kids_now():
+                log.info("settings: server mode's switch refused for a kids profile")
                 return False
             cur = self.settings.value(key)
             if cur is None or str(cur) != str(value):

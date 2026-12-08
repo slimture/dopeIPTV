@@ -320,11 +320,9 @@ def standby_bind(argv: list[str], settings: Any) -> bool:
     from .core import standby
     if standby.FLAG not in argv:
         return False
-    from .core import nerd
-    from .services.home_server import K_ON
+    from .services.home_server import switched_on
     try:
-        n = nerd.Nerd(settings)
-        return not (n.on and n.flag(K_ON))
+        return not switched_on(settings)
     except Exception:
         return True
 

@@ -103,7 +103,7 @@ PART_KEYS = {
     "serve": ("nerd_remote", "nerd_share", "nerd_remote_lan", "nerd_remote_port", "nerd_hooks",
               "nerd_hooks_urls", "nerd_mqtt", "nerd_mqtt_host", "nerd_mqtt_port", "nerd_mqtt_tls",
               "nerd_mqtt_client", "nerd_mqtt_prefix", "nerd_mqtt_ha", "nerd_mqtt_commands",
-              "nerd_rec_template", "nerd_rec_post", "nerd_server", "nerd_server_port",
+              "nerd_rec_template", "nerd_rec_post", "nerd_server_port",
               "nerd_server_tuners", "nerd_server_sources", "nerd_server_adult"),
     "diag": ("nerd_log_level", "nerd_log_file", "nerd_overlay_more", "nerd_health"),
 }
@@ -215,6 +215,8 @@ class _Ctx:
     #: Opens the running server's page, its browser then asked about
     #: (ui/mw_server.py); False while it does not run.
     server_open: Callable[[], bool] | None = None
+    #: Shows a Settings page by its key (server mode's switch: Home server).
+    open_page: Callable[[str], None] | None = None
     strm: Callable[[], None] | None = None
     #: Match channels to the guide… (ui/mw_box.py's _match_guide_channels).
     guide_match: Callable[[], None] | None = None
@@ -312,7 +314,8 @@ def build(page: SettingsPage, settings: Any, parent: QWidget,
                boxes=boxes, edit=edit, add=add, channels=channels, rec_dir=rec_dir,
                playlists=playlists, remote=remote, health_store=health_store,
                numbers=numbers, in_use=in_use, analysis=analysis, server=server,
-               server_open=server_open, strm=strm, guide_match=guide_match)
+               server_open=server_open, open_page=open_page, strm=strm,
+               guide_match=guide_match)
     lines = ctx.lines
 
     # -- Nerd's own page: the switch, then how it works -------------------------
@@ -1115,8 +1118,8 @@ def _build_serve(ctx: _Ctx) -> _Serve:
     c.note(tr("nerd_applies_remote"))
 
     # -- server mode: dopeIPTV as the home's server ----------------------------------------
-    server_values = _server_card(at("serve"), n, settings, lines, playlists, server, server_open)
-    server_on = server_values.switch  # type: ignore[attr-defined]
+    server_values = _server_card(at("serve"), n, settings, lines, playlists, server, server_open,
+                                 ctx.open_page)
 
     # -- events pushed out: webhooks and MQTT ------------------------------------------------
     hooks = _events_cards(at("serve"), n, lines)
@@ -1141,7 +1144,8 @@ def _build_serve(ctx: _Ctx) -> _Serve:
         mode is on, else None (the summary in Nerd's list of parts)."""
         if remote_on.isChecked() or share_on.isChecked():
             return port.value()
-        if server_on.isChecked():
+        from ..services.home_server import switch_on
+        if switch_on(settings):
             return server_values.port()  # type: ignore[attr-defined]
         return None
     return _Serve(values, on_port, getattr(server_values, "follow", None),
@@ -1320,22 +1324,24 @@ def _build_diag(ctx: _Ctx) -> Callable[[], dict[str, str]]:
 def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[CheckLine],
                  playlists: Callable[[], tuple[list[dict], str | None]] | None,
                  state: Callable[[], dict] | None,
-                 opener: Callable[[], bool] | None = None) -> Callable[[], dict[str, str]]:
-    """Server mode (services/home_server.py): the switch, whether it starts
-    with the computer (ui/nerd_autostart.py), channels at once, the port,
-    the sources served, the addresses and how it stands. Returns
-    what the card holds, as the settings it is stored as. Its page opens
-    by *opener* with no secret in its address - the browser then asked
-    about in the window (never the admin token on a command line)."""
+                 opener: Callable[[], bool] | None = None,
+                 show_page: Callable[[str], None] | None = None) -> Callable[[], dict[str, str]]:
+    """Server mode (services/home_server.py): the way to its switch - on
+    Settings > Home server since 1.7.4 (ui/set_home_run.py; *show_page*
+    shows a Settings page by its key) -, whether it starts with the computer
+    (ui/nerd_autostart.py), channels at once, the port, the sources served,
+    the addresses and how it stands. Returns what the card holds, as the
+    settings it is stored as. Its page opens by *opener* with no secret in
+    its address - the browser then asked about in the window (never the
+    admin token on a command line)."""
     import json
 
     from ..services import home_server as hs
     c = page.card(tr("nerd_card_server"))
-    on = ToggleSwitch(n.flag(hs.K_ON))
-    on.setAccessibleName(tr("nerd_server"))
-    c.row(tr("nerd_server"), on, tr("nerd_server_hint"),
-          search="server HDHomeRun Plex Jellyfin Emby Channels DVR tuner restream VLC Kodi "
-                 "headless --server NAS Threadfin xTeVe")
+    # The switch is Home server's (one setting, one place): a way to it here.
+    c.link(tr("nerd_server"), tr("nerd_server_where"), tr("hs_title"),
+           lambda: show_page("home_server") if show_page is not None else None,
+           search="server HDHomeRun Plex Jellyfin Emby tuner restream switch on off")
     # Start with the computer (ui/nerd_autostart.py): the system's own entry,
     # not among the card's values - never synced, never from a backup.
     from . import nerd_autostart
@@ -1515,8 +1521,8 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
     line = CheckLine(job, tr("nerd_card_server"), test=True, action=offer)
     line.auto = True            # it only reads how the server stands
     lines.append(line)
-    # The switch or the port changed: how it stands once Settings has applied it.
-    on.toggled.connect(line.look_again)
+    # The port changed (the switch: Home server's commit follows it here):
+    # how it stands once Settings has applied it.
     port.valueChanged.connect(line.look_again)
     # The three buttons on a line of their own: in a row's control column
     # their words were cut off.
@@ -1543,8 +1549,7 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
 
     def values() -> dict[str, str]:
         picked = {pid: chosen.get(pid, []) for pid, chip in chips if chip.isChecked()}
-        out = {hs.K_ON: "true" if on.isChecked() else "false",
-               hs.K_TUNERS: str(tuners.value()),
+        out = {hs.K_TUNERS: str(tuners.value()),
                hs.K_PORT: str(port_kept()),
                hs.K_ADULT: "true" if adult.isChecked() else "false",
                hs.K_XTREAM: "true" if xtream.isChecked() else "false",
@@ -1567,8 +1572,10 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
         to name any more; home with its warning in sight - chosen here, or
         over a narrower door stored - nothing to tell again. The marks read
         from what is stored now, every time the card writes the door (never
-        compared with what the page showed). Server mode on with no door
-        stored: the door as the card shows it goes with the commit - else
+        compared with what the page showed). Server mode on (as stored:
+        Home server's commit, which runs first, stores a door with the
+        switch) with no door stored: the door as the card shows it goes
+        with the commit - else
         the server's first start took the switch for one from before 1.6.9
         and opened the tuner to every device while the card said nobody.
         Devices typed while they were hidden - Devices picked, an address
@@ -1596,7 +1603,7 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
                 got[hs.K_OPEN_BY] = ""
             if hs.read_flag(settings.value(hs.K_OPEN_RESTORED, False)):
                 got[hs.K_OPEN_RESTORED] = ""
-        elif out and on.isChecked() and settings.value(hs.K_OPEN) is None:
+        elif out and hs.switch_on(settings) and settings.value(hs.K_OPEN) is None:
             got[hs.K_OPEN] = mode
         return got
 
@@ -1632,10 +1639,11 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
             tuners.setValue(n.num(hs.K_TUNERS, 0))
         if hs.K_PORT in keys:
             port.setValue(n.num(hs.K_PORT, hs.DEFAULT_PORT))
-        for key, box in ((hs.K_ADULT, adult), (hs.K_XTREAM, xtream), (hs.K_METRICS, metrics),
-                         (hs.K_ON, on)):
+        for key, box in ((hs.K_ADULT, adult), (hs.K_XTREAM, xtream), (hs.K_METRICS, metrics)):
             if key in keys:
                 box.setChecked(n.flag(key))
+        if hs.K_ON in keys:
+            line.look_again()           # the switch, on Home server: how it stands now
         if hs.K_SOURCES in keys:
             chosen = hs.parse_sources(n.get(hs.K_SOURCES))
             for pid, chip in chips:
@@ -1660,7 +1668,6 @@ def _server_card(page: SettingsPage, n: nerd.Nerd, settings: Any, lines: list[Ch
                 open_hosts.setText(", ".join(hosts))
                 door_base["hosts"] = hosts
         return set()
-    values.switch = on  # type: ignore[attr-defined]
     values.port = port_kept  # type: ignore[attr-defined]
     values.follow = follow  # type: ignore[attr-defined]
     values.door = door  # type: ignore[attr-defined]

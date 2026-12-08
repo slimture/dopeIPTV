@@ -141,11 +141,16 @@ ck = check_server(st["on"], st["running"], st["port"], st["error"], st["status"]
 assert ck.state == "ok", ck
 assert s.value("nerd_server_token") and len(str(s.value("nerd_server_device_id"))) == 8
 
-# Nerd off: the server goes, and the player's hook with it.
+# Nerd off: the server stays - its switch is Settings > Home server's
+# since 1.7.4, Nerd's no longer.
 s.setValue("nerd_enabled", "false")
 w._server_apply()
+assert w._home is not None
+# Its switch off: the server goes, and the player's hook with it.
+s.setValue("nerd_server", "false")
+w._server_apply()
 assert w._home is None and getattr(p, "live_hook", None) is None
-s.setValue("nerd_enabled", "true")
+s.setValue("nerd_server", "true")
 w._server_apply()
 assert w._home is not None
 api = w._home.api

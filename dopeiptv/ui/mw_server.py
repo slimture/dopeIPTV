@@ -142,9 +142,10 @@ class _WindowHost:
 
 
 def server_wanted(settings: Any) -> bool:
-    from ..core import nerd
-    n = nerd.Nerd(settings)
-    return n.on and n.flag("nerd_server")
+    """Whether server mode is to run: Settings > Home server's switch
+    (home_server.switched_on - Nerd's no longer, settled once as it moved)."""
+    from ..services.home_server import switched_on
+    return switched_on(settings)
 
 
 class _ServerMixin:
@@ -594,7 +595,10 @@ class _ServerMixin:
                 port = int(self.settings.value("nerd_server_port", DEFAULT_PORT))
             except (TypeError, ValueError):
                 port = DEFAULT_PORT
-            on = server_wanted(self.settings)
+            # Read without writing (a Settings page only looking at it):
+            # _server_apply settled the switch as the window started.
+            from ..services.home_server import switch_on
+            on = switch_on(self.settings)
             return {"on": on, "running": False, "port": port,
                     "error": self._home_error, "status": None, "addresses": None,
                     "taken": port if on and self._home_taken == port else 0, "avoid": avoid}

@@ -4016,5 +4016,10 @@
   "hs_adm_metrics_q": "Prometheus con un token metrics creato sul server potrà leggerne i conteggi - mai un titolo, un canale o un dispositivo. Inviare questo al server?",
   "hs_adm_xtream_on": "L'uscita Xtream è attiva: un lettore con un accesso creato sul server elenca e guarda i canali che serve.",
   "hs_adm_metrics_on": "/metrics è attivo: Prometheus con un token metrics creato sul server ne legge i conteggi.",
-  "srv_open_restored": "Un backup ripristinato lascia che ogni dispositivo delle reti di questo computer usi il sintonizzatore e guardi senza token. Chiudilo per far entrare solo i dispositivi che lo usavano così, oppure ignora questo messaggio per lasciarlo com'è."
+  "srv_open_restored": "Un backup ripristinato lascia che ogni dispositivo delle reti di questo computer usi il sintonizzatore e guardi senza token. Chiudilo per far entrare solo i dispositivi che lo usavano così, oppure ignora questo messaggio per lasciarlo com'è.",
+  "srv_run_card": "Questo computer come server",
+  "srv_run_cost": "Quanto costa: ogni canale che un dispositivo guarda attraverso di esso è una connessione in più verso il tuo fornitore, mai più di quante ne consenta il tuo account (uno che questo computer riproduce da sé viene condiviso). E questo computer funziona da server finché è acceso e dopeIPTV è in esecuzione: entrano solo i dispositivi della tua rete domestica, e solo con il token dei suoi indirizzi.",
+  "srv_run_open_hint": "La sua pagina mostra gli indirizzi per Plex, VLC e Kodi, e chi guarda cosa.",
+  "set_link_server": "{n} impostazioni Nerd per il server",
+  "nerd_server_where": "Si attiva e disattiva in Server di casa, con quanto costa."
 }

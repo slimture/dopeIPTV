@@ -1,0 +1,342 @@
+"""Server mode's switch on Settings > Home server (ui/set_home_run.py, out
+of Nerd since 1.7.4): what it costs said beside it; an upgrade starts
+nothing (services/home_server.settle_switch); never for a kids profile -
+hidden, and refused through Settings' commit and a backup put back; Nerd's
+card a way to it; the door stored with a first switch-on."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication, QLabel, QPushButton
+
+from dopeiptv import i18n
+from dopeiptv.services import home_server as hs
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+class _S(dict):
+    def value(self, k, d=None):
+        return self.get(k, d)
+
+    def setValue(self, k, v):  # noqa: N802 - Qt's name
+        self[k] = v
+
+    def allKeys(self):  # noqa: N802
+        return list(self)
+
+    def remove(self, k):
+        self.pop(k, None)
+
+    def contains(self, k):
+        return k in self
+
+    def sync(self):
+        pass
+
+
+# -- the upgrade: nothing starts that did not run ------------------------------------------
+
+@pytest.mark.parametrize("before, after", [
+    ({hs.K_ON: "true", hs.K_NERD: "true"}, True),       # on, and ran: stays on
+    ({hs.K_ON: "true", hs.K_NERD: "false"}, False),     # on behind Nerd off: never ran
+    ({hs.K_ON: "true"}, False),                         # Nerd never turned on
+    ({hs.K_ON: "false", hs.K_NERD: "true"}, False),     # off stays off
+    ({}, False),                                        # a fresh copy
+])
+def test_the_switch_settles_once_as_it_ran_before(before, after):
+    s = _S(before)
+    hs.settle_switch(s)
+    assert hs.switched_on(s) is after and s[hs.K_ON_MOVED] == "true"
+    assert s.get(hs.K_ON) in (None, "true" if after else "false", "false")
+    # From here on the switch alone decides, Nerd on or off, and once only.
+    s[hs.K_NERD] = "false"
+    assert hs.switched_on(s) is after
+    s[hs.K_ON] = "true"
+    assert not hs.settle_switch(s) and hs.switched_on(s)
+
+
+def test_server_wanted_and_a_standby_read_the_settled_switch():
+    from dopeiptv import headless
+    from dopeiptv.ui.mw_server import server_wanted
+    old = _S({hs.K_ON: "true"})                         # behind Nerd off
+    assert not server_wanted(old) and old[hs.K_ON] == "false"
+    assert headless.standby_bind(["--standby"], _S({hs.K_ON: "true"}))
+    moved = _S({hs.K_ON: "true", hs.K_ON_MOVED: "true"})  # Nerd off: no matter now
+    assert server_wanted(moved)
+    assert not headless.standby_bind(["--standby"], moved)
+    assert hs.switch_on(moved) and not hs.switch_on(_S({hs.K_ON: "true"}))
+
+
+def test_a_backup_from_before_never_starts_a_server_that_did_not_run():
+    """A backup from before the move brings its switch without the mark:
+    this computer's mark goes with it, and the next start reads the switch
+    as the backup's Nerd had it. One made since keeps its switch."""
+    from dopeiptv.core import backup
+    assert backup._SERVER_MOVED == hs.K_ON_MOVED
+    for nerd_on, runs in (("false", False), ("true", True)):
+        doc = {backup.MAGIC: 1, "app_version": "1.7.3", "created": "",
+               "stores": {"main": {hs.K_ON: "true", hs.K_NERD: nerd_on, "theme": "dark"}}}
+        here = _S({hs.K_ON: "false", hs.K_ON_MOVED: "true", hs.K_NERD: "true"})
+        b = backup.parse(doc)
+        backup.restore(backup.without(b, ["nerd_server"]), {"main": here})
+        assert hs.K_ON_MOVED not in here
+        assert hs.switched_on(here) is runs, nerd_on
+    doc["stores"]["main"].update({hs.K_NERD: "false", hs.K_ON_MOVED: "true"})
+    here = _S({hs.K_ON: "false", hs.K_ON_MOVED: "true"})
+    backup.restore(backup.without(backup.parse(doc), ["nerd_server"]), {"main": here})
+    assert hs.switched_on(here)
+    # Server mode not ticked: the switch and its mark stay as here - a
+    # server running here since the move, Nerd off in the old backup, runs on.
+    old = {backup.MAGIC: 1, "app_version": "1.7.3", "created": "",
+           "stores": {"main": {hs.K_ON: "true", hs.K_NERD: "false", "theme": "dark"}}}
+    here = _S({hs.K_ON: "true", hs.K_ON_MOVED: "true", hs.K_NERD: "false"})
+    backup.restore(backup.without(backup.parse(old), []), {"main": here})
+    assert here[hs.K_ON] == "true" and here[hs.K_ON_MOVED] == "true"
+    assert hs.switched_on(here)
+
+
+def test_a_kids_profile_puts_back_no_server_mode():
+    from dopeiptv.core import backup
+    doc = {backup.MAGIC: 1, "app_version": "1.7.4", "created": "",
+           "stores": {"main": {hs.K_ON: "true", hs.K_ON_MOVED: "true",
+                               "nerd_proxy": "http://10.0.0.1:3128", "theme": "dark"}}}
+    b = backup.parse(doc)
+    assert "nerd_server" in backup.risky_choices(b)
+    kept = backup.without_server(b)
+    assert "nerd_server" not in backup.risky_choices(kept)
+    assert "nerd_proxy" in backup.risky_choices(kept), "the rest still the person's to tick"
+    here = _S({hs.K_ON: "false", hs.K_ON_MOVED: "true"})
+    backup.restore(backup.without(kept, backup.risky_choices(kept)), {"main": here})
+    assert here[hs.K_ON] == "false"
+    assert backup.without_server(backup.parse({**doc, "stores": {"main": {"theme": "x"}}})) \
+        .stores["main"] == {"theme": "x"}
+
+
+# -- the card ------------------------------------------------------------------------------
+
+def _card(settings, kids=False, follows=None, opener=None):
+    from PyQt6.QtGui import QPixmap
+
+    from dopeiptv.ui import set_home_run
+    from dopeiptv.ui.settings_ui import SettingsPage, SettingsShell, page_icon
+    i18n.set_language("en")
+    shell = SettingsShell("Search", "none")
+    page = shell.add_page(SettingsPage("home_server", "Home server", ""),
+                          page_icon("box", lambda k, sz, c: QPixmap(sz, sz)))
+    links: list = []
+    win = SimpleNamespace(settings=settings, _profile_kids=lambda: kids,
+                          _server_open_page=opener or (lambda: False))
+    ctx = SimpleNamespace(win=win, pages={"home_server": page}, page_follows=follows or {},
+                          nerd_link=lambda card, key, names, part: links.append((key, names, part)))
+    return page, set_home_run.build(ctx), links, shell
+
+
+def _ini(tmp_path, name="s.ini", **values):
+    s = QSettings(str(tmp_path / name), QSettings.Format.IniFormat)
+    for k, v in values.items():
+        s.setValue(k, v)
+    return s
+
+
+def test_the_card_says_what_it_costs_and_leads_to_nerd_s_details(app, tmp_path):
+    settings = _ini(tmp_path)
+    page, commit, links, shell = _card(settings)
+    shell.show()
+    app.processEvents()
+    words = " ".join(lbl.text() for lbl in page.findChildren(QLabel))
+    assert i18n.tr("srv_run_card") in words and i18n.tr("srv_run_cost") in words
+    cost = i18n.tr("srv_run_cost")
+    for said in ("one more connection", "never more than your account allows", "a server",
+                 "home network", "token"):
+        assert said in cost, said
+    assert links == [("set_link_server", [i18n.tr(k) for k in
+                                          ("srv_tuners", "nerd_remote_port", "nerd_server_sources",
+                                           "srv_adult", "srv_xtream", "srv_metrics", "srv_open")],
+                      "serve")]
+    open_btn = next(b for b in page.findChildren(QPushButton)
+                    if b.text() == i18n.tr("nerd_server_open"))
+    assert not open_btn.isVisibleTo(page), "its page only while the switch is on"
+    commit.switch.setChecked(True)
+    app.processEvents()
+    assert open_btn.isVisibleTo(page)
+    open_btn.click()
+    assert open_btn.text() == i18n.tr("nerd_ck_server_off")
+    shell.close()
+
+
+def test_server_mode_turned_on_for_the_first_time_keeps_the_tuner_closed(app, tmp_path):
+    """Server mode never on before, turned on on Home server's card with
+    Nerd off: the door - nobody - is stored with the switch, so the server's
+    first start never takes the switch for one from before 1.6.9 and opens
+    the tuner to every device unasked (security rule 7); Nerd's card, while
+    built, is told what was stored."""
+    settings = _ini(tmp_path)
+    followed: list = []
+    _page, commit, _links, _shell = _card(settings, follows={"nerd": followed.append})
+    on = commit.switch
+    assert not on.isChecked() and settings.value(hs.K_OPEN) is None
+    commit(lambda k, v: settings.setValue(k, v) or True, set(), False)
+    assert settings.value(hs.K_ON) is not True and settings.value(hs.K_OPEN) is None, \
+        "only looked at: nothing written"
+    on.setChecked(True)
+    commit(lambda k, v: settings.setValue(k, v) or True, set(), False)
+    assert hs.read_flag(settings.value(hs.K_ON))
+    assert settings.value(hs.K_OPEN) == hs.OPEN_OFF
+    assert hs.read_config(settings).open == hs.OPEN_OFF and not hs.open_untold(settings)
+    assert followed == [{hs.K_ON, hs.K_OPEN}]
+    on.setChecked(False)
+    commit(lambda k, v: settings.setValue(k, v) or True, set(), False)
+    assert not hs.switched_on(settings) and followed[-1] == {hs.K_ON}
+
+
+def test_a_device_id_without_a_door_keeps_the_tuner_closed(app, tmp_path):
+    """A device id with no door stored - a server that ran here, or a
+    restore of a backup without server mode, which leaves the id and takes
+    no door: the switch turned on stores nobody. Never every device by
+    inference: the window fails closed."""
+    settings = _ini(tmp_path, **{hs.K_DEVICE: "1234ABCD"})
+    _page, commit, _links, _shell = _card(settings)
+    commit.switch.setChecked(True)
+    commit(lambda k, v: settings.setValue(k, v) or True, set(), False)
+    assert settings.value(hs.K_OPEN) == hs.OPEN_OFF
+    assert hs.read_config(settings).open == hs.OPEN_OFF
+
+
+def test_a_door_chosen_before_is_kept_as_the_switch_comes_on(app, tmp_path):
+    settings = _ini(tmp_path, **{hs.K_OPEN: hs.OPEN_DEVICES})
+    _page, commit, _links, _shell = _card(settings)
+    commit.switch.setChecked(True)
+    commit(lambda k, v: settings.setValue(k, v) or True, set(), False)
+    assert settings.value(hs.K_OPEN) == hs.OPEN_DEVICES
+
+
+def test_an_upgrade_shows_the_switch_as_it_ran(app, tmp_path):
+    """On behind Nerd off - a server that never ran: the card shows it off,
+    and nothing is written by a card only looked at."""
+    settings = _ini(tmp_path, **{hs.K_ON: "true", hs.K_NERD: "false"})
+    _page, commit, _links, _shell = _card(settings)
+    assert not commit.switch.isChecked()
+    wrote: list = []
+    commit(lambda k, v: wrote.append(k) or True, set(), False)
+    assert wrote == [] and settings.value(hs.K_ON_MOVED) is None, "a look writes nothing"
+
+    # Turned on there, as Settings' own put stores it - only what changed:
+    # the switch from before, already "true", settled first, so it runs.
+    def put(k, v):
+        if settings.value(k) != v:
+            settings.setValue(k, v)
+        return True
+    commit.switch.setChecked(True)
+    commit(put, set(), False)
+    assert hs.switch_on(settings) and hs.switched_on(settings)
+    settings = _ini(tmp_path, "b.ini", **{hs.K_ON: "true", hs.K_NERD: "true"})
+    assert _card(settings)[1].switch.isChecked()
+
+
+# -- never for a kids profile ----------------------------------------------------------------
+
+def test_a_kids_profile_has_no_card(app, tmp_path):
+    settings = _ini(tmp_path)
+    page, commit, links, _shell = _card(settings, kids=True)
+    assert commit is None and links == [] and page.cards == []
+
+
+def test_settings_commit_refuses_the_switch_from_a_kids_profile(app, tmp_path):
+    from dopeiptv.ui.mw_settings import _SERVER_SWITCH, _SettingsMixin
+    assert _SERVER_SWITCH == hs.K_ON
+    settings = _ini(tmp_path)
+    answers: list = []
+
+    def page_commit(put, changed, final):
+        answers.append(put(hs.K_ON, "true"))
+        answers.append(put("theme", "nord"))
+    win = SimpleNamespace(settings=settings, _resetting=False, kids=True)
+    win._profile_kids = lambda: win.kids
+    shell = SimpleNamespace(pages=[SimpleNamespace(key="home_server")])
+    from dopeiptv.core import profiles
+    _SettingsMixin._settings_commit(win, shell, {"home_server": page_commit},
+                                    profiles.active_id(), set())
+    assert answers == [False, True]
+    assert settings.value(hs.K_ON) is None and settings.value("theme") == "nord"
+    win.kids = False
+    answers.clear()
+    win._server_apply = lambda: None
+    for name in ("_nerd_to_player", "_dfps_sync", "_nerd_route_to_client"):
+        setattr(win, name, lambda: None)
+    from dopeiptv.core import nerd
+    try:
+        _SettingsMixin._settings_commit(win, shell, {"home_server": page_commit},
+                                        profiles.active_id(), set())
+    finally:
+        nerd.install(None)
+    assert answers[0] is True and hs.read_flag(settings.value(hs.K_ON))
+
+
+# -- Nerd's card: a way to the switch, its details its own ----------------------------------
+
+def test_nerd_s_server_card_leads_to_home_server_and_keeps_its_details(app, tmp_path):
+    from PyQt6.QtGui import QPixmap
+    from PyQt6.QtWidgets import QDialog
+
+    from dopeiptv.core import nerd
+    from dopeiptv.ui import nerd_settings
+    from dopeiptv.ui.settings_ui import SettingsPage, SettingsShell, ToggleSwitch, page_icon
+    i18n.set_language("en")
+    settings = _ini(tmp_path, nerd_enabled="true", **{hs.K_ON: "true", hs.K_ON_MOVED: "true"})
+    shell = SettingsShell("Search", "none")
+    page = shell.add_page(SettingsPage("nerd", "Nerd", ""),
+                          page_icon("nerd", lambda k, sz, c: QPixmap(sz, sz)))
+    shown: list = []
+    d = QDialog()
+    try:
+        commit = nerd_settings.build(page, settings, d, open_page=shown.append)
+        names = {s.accessibleName() for s in page.findChildren(ToggleSwitch)}
+        assert i18n.tr("nerd_server") not in names, "the switch is Home server's alone"
+        assert {i18n.tr("srv_adult"), i18n.tr("srv_xtream"), i18n.tr("srv_metrics")} <= names
+        link = next(b for b in page.findChildren(QPushButton)
+                    if b.accessibleName() == i18n.tr("hs_title"))
+        link.click()
+        assert shown == ["home_server"]
+        stored: dict = {}
+        commit(lambda k, v: stored.__setitem__(k, v))
+        assert hs.K_ON not in stored, "Nerd's card never writes the switch"
+        assert "nerd_server" not in nerd_settings.PART_KEYS["serve"]
+    finally:
+        nerd.install(None)
+
+
+@pytest.mark.parametrize("where", ["settings", "welcome"])
+def test_a_backup_put_back_from_a_kids_profile_never_offers_server_mode(app, monkeypatch, where):
+    """Settings' restore and the welcome's Bring step, from a kids profile
+    (each behind a grown-up's PIN): the restore window never shows server
+    mode to tick; from a grown-up's profile it does."""
+    from dopeiptv.core import backup
+    from dopeiptv.ui import dialogs
+    from dopeiptv.ui.mw_onboarding import _OnboardingMixin
+    from dopeiptv.ui.mw_settings import _SettingsMixin
+    doc = {backup.MAGIC: 1, "app_version": "1.7.4", "created": "",
+           "stores": {"main": {hs.K_ON: "true", hs.K_ON_MOVED: "true", "theme": "dark"}}}
+    offered: list = []
+
+    class Dialog:
+        def __init__(self, _parent, b, *_a, **_k):
+            offered.append(backup.risky_choices(b))
+
+        def exec(self):
+            return False
+    monkeypatch.setattr(dialogs, "pick_backup", lambda _p: (backup.parse(doc), ""))
+    monkeypatch.setattr(dialogs, "RestoreBackupDialog", Dialog)
+    for kids in (True, False):
+        win = SimpleNamespace(playlist_store=None, _profile_kids=lambda k=kids: k,
+                              _wizard_view=lambda: None)
+        if where == "settings":
+            _SettingsMixin._backup_restore(win, None, lambda: None)
+        else:
+            _OnboardingMixin._wizard_restore(win)
+    assert offered == [[], ["nerd_server"]]

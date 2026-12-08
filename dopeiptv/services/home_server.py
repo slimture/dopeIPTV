@@ -71,7 +71,16 @@ from .share import Share, kept_out, lineup_guide, public_logo
 
 DEFAULT_PORT = 3675             # the remote API's 3673, the phone remote's 3674, and one
 MAX_TUNERS = 64
+#: Server mode's switch - Settings > Home server's "This computer as the
+#: server" since 1.7.4 (ui/set_home_run.py), the household's. Before, it was
+#: under Nerd and the server ran only while Nerd was on too.
 K_ON = "nerd_server"
+#: The switch read as Settings > Home server's own (``settle_switch``): set
+#: once, as the first start after it left Nerd looks at it. Kept with the
+#: switch in a backup (core/backup's _WITH); never synced (sync's ``nerd_``).
+K_ON_MOVED = "nerd_server_moved"
+#: Nerd's own switch, which server mode needed before it moved.
+K_NERD = "nerd_enabled"
 K_PORT = "nerd_server_port"
 K_TUNERS = "nerd_server_tuners"
 K_SOURCES = "nerd_server_sources"
@@ -389,6 +398,41 @@ def _int(value: Any, default: int, lo: int, hi: int) -> int:
 def read_flag(value: Any) -> bool:
     """A switch as QSettings hands it back (a bool, or "true"/"false")."""
     return value is True or str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def switch_on(settings: Any) -> bool:
+    """Whether server mode's switch is on (K_ON), read without writing:
+    once it is Home server's own (K_ON_MOVED), the switch alone; in a
+    settings file from before, the switch while Nerd was on too - what ran
+    then."""
+    on = read_flag(settings.value(K_ON, False))
+    if not on or read_flag(settings.value(K_ON_MOVED, False)):
+        return on
+    return read_flag(settings.value(K_NERD, False))
+
+
+def settle_switch(settings: Any) -> bool:
+    """Once, the first time the switch is read after it left Nerd: one left
+    on while Nerd was off - a server that did not run - is turned off, so
+    nothing starts that did not run before; one on with Nerd on stays on,
+    and one off stays off. Then marked (K_ON_MOVED): from here on the
+    switch alone decides, Nerd on or off. True when it turned one off."""
+    if read_flag(settings.value(K_ON_MOVED, False)):
+        return False
+    gone = read_flag(settings.value(K_ON, False)) and not switch_on(settings)
+    if gone:
+        settings.setValue(K_ON, "false")
+        log.info("home server: its switch, left on while Nerd was off, turned off "
+                 "as it moved to Settings > Home server")
+    settings.setValue(K_ON_MOVED, "true")
+    return gone
+
+
+def switched_on(settings: Any) -> bool:
+    """Whether server mode is to run (the window's server_wanted, a standby
+    server's network): the switch, settled first (``settle_switch``)."""
+    settle_switch(settings)
+    return read_flag(settings.value(K_ON, False))
 
 
 def _plain_address(text: str) -> str | None:

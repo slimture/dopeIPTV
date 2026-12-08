@@ -4016,5 +4016,10 @@
   "hs_adm_metrics_q": "Prometheus có mã metrics tạo trên máy chủ khi đó có thể đọc các số đếm của nó - không bao giờ là tên chương trình, kênh hay thiết bị. Gửi điều này đến máy chủ?",
   "hs_adm_xtream_on": "Đầu ra Xtream đang bật: một trình phát có đăng nhập tạo trên máy chủ liệt kê và xem các kênh máy chủ phục vụ.",
   "hs_adm_metrics_on": "/metrics đang bật: Prometheus có mã metrics tạo trên máy chủ đọc các số đếm của nó.",
-  "srv_open_restored": "Một bản sao lưu được khôi phục cho mọi thiết bị trong các mạng của máy tính này dùng bộ thu và xem mà không cần mã thông báo. Đóng lại để chỉ cho phép các thiết bị đã dùng theo cách đó, hoặc bỏ qua thông báo này để giữ nguyên."
+  "srv_open_restored": "Một bản sao lưu được khôi phục cho mọi thiết bị trong các mạng của máy tính này dùng bộ thu và xem mà không cần mã thông báo. Đóng lại để chỉ cho phép các thiết bị đã dùng theo cách đó, hoặc bỏ qua thông báo này để giữ nguyên.",
+  "srv_run_card": "Máy tính này làm máy chủ",
+  "srv_run_cost": "Cái giá: mỗi kênh mà một thiết bị xem qua máy này là thêm một kết nối tới nhà cung cấp của bạn, không bao giờ vượt quá số tài khoản của bạn cho phép (kênh mà chính máy tính này phát thì được dùng chung). Và máy tính này hoạt động như một máy chủ khi đang bật và dopeIPTV đang chạy: chỉ thiết bị trong mạng gia đình của bạn mới vào được, và chỉ với mã thông báo có trong các địa chỉ của nó.",
+  "srv_run_open_hint": "Trang của nó hiện địa chỉ cho Plex, VLC và Kodi, và ai đang xem gì.",
+  "set_link_server": "{n} cài đặt Nerd cho máy chủ",
+  "nerd_server_where": "Bật và tắt trong Máy chủ tại nhà, kèm cái giá của nó."
 }
