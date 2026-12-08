@@ -32,15 +32,26 @@ never more than ``watch`` - or, an Xtream login's, ``xtream`` alone
 Two kinds are made by the admin rather than paired (section 11.3 and 12.1):
 a **metrics token** (kind ``metrics``, scope ``metrics``: a token as above,
 for Prometheus - ``DeviceStore.add_metrics``) and an **Xtream login** (kind
-``xtream``, scope ``xtream``: a user name of XTREAM_USER_LEN and a password
-of XTREAM_PASS_LEN characters of LOGIN_ALPHABET from ``secrets``, together
-about 139 bits - ``new_login``, ``DeviceStore.add_login``). The login is
-kept as ``SHA-256("USER:PASSWORD")`` in ``token_sha256`` (``login_hash``)
-and looked up as one (``DeviceStore.by_login``, core/home_gate.hashed_token:
-constant time against every login), so a wrong user name and a wrong
-password answer alike and no user name can be found first; it is read
-without regard to case (``login_form``: the alphabet has no small letters,
-and a TV's keyboard often starts with them).
+``xtream``, scope ``xtream``: the player's own name as its user name -
+``user_of``: small letters, digits and "-", one of its own on the server -
+and a password of SHORT_PASS_LEN characters of LOGIN_ALPHABET from
+``secrets``, shown as two groups of four - ``new_password``, ``shown``,
+``DeviceStore.add_login``). About 40 bits: short enough to type with a
+TV's remote, the maintainer's decision of 8 December 2026 and an exception
+to the security rules' 128 bits for a server's token - written down in
+docs/SECURITY.md: the Xtream output answers on the home network and inside
+WireGuard's tunnel alone, never the internet; every wrong try counts
+towards the address's lock-out and waits a quarter of a second, and tries
+at a user name are counted from every address together and lock it but
+for its players' own addresses (services/server_xtream.Guesses), so a
+guess takes far longer than anyone has. A login made before (a user name of
+XTREAM_USER_LEN and a password of XTREAM_PASS_LEN, about 139 bits) is
+still taken. The login is kept as ``SHA-256("USER:PASSWORD")`` in
+``token_sha256`` (``login_hash``) and looked up as one
+(``DeviceStore.by_login``, core/home_gate.hashed_token: constant time
+against every login), so a wrong user name and a wrong password answer
+alike; it is read without regard to case, a "-" or a space in the password
+left out (``login_form``: a TV's keyboard often starts with small letters).
 
 The stored list is read as from outside (``parse_devices``: a settings file
 restored, edited by hand or planted): at most RAW_MAX characters, JSON held
@@ -89,13 +100,21 @@ RAW_MAX = 256 * 1024
 #: The earliest and latest ``created`` taken (seconds since 1970).
 _TIME_MAX = 10 ** 11
 #: An Xtream login (section 12.1): the pairing code's alphabet - no 0/O,
-#: 1/I/L - a user name of 8 and a password of 20: log2(31) * 28, about 139
-#: bits looked up together.
+#: 1/I/L. One made before 8 December 2026: a user name of 8 and a password
+#: of 20, log2(31) * 28, about 139 bits looked up together - still taken.
 LOGIN_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 XTREAM_USER_LEN = 8
 XTREAM_PASS_LEN = 20
 _LOGIN_USER = re.compile(f"[{LOGIN_ALPHABET}]{{{XTREAM_USER_LEN}}}")
 _LOGIN_PASS = re.compile(f"[{LOGIN_ALPHABET}]{{{XTREAM_PASS_LEN}}}")
+#: One made since: the player's name as its user name and a password of 8,
+#: log2(31) * 8, about 40 bits (the module's docstring says why that is
+#: enough). The user name sits in a stream's address (/live/USER/PASS/...),
+#: so it is small letters, digits and "-" alone.
+SHORT_PASS_LEN = 8
+USER_MAX = 24
+_SHORT_PASS = re.compile(f"[{LOGIN_ALPHABET}]{{{SHORT_PASS_LEN}}}")
+_SHORT_USER = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?")
 
 
 class Full(ValueError):
@@ -125,22 +144,60 @@ def new_login() -> tuple[str, str]:
     return pick(XTREAM_USER_LEN), pick(XTREAM_PASS_LEN)
 
 
+def new_password() -> str:
+    """A login's password: SHORT_PASS_LEN of LOGIN_ALPHABET from ``secrets``."""
+    return "".join(secrets.choice(LOGIN_ALPHABET) for _ in range(SHORT_PASS_LEN))
+
+
+def shown(password: str) -> str:
+    """A short password as the person is shown it: two groups of four."""
+    if len(password) == SHORT_PASS_LEN:
+        return f"{password[:4]}-{password[4:]}"
+    return password
+
+
+def user_of(name: Any, taken: set[str] | frozenset[str] = frozenset()) -> str:
+    """A player's user name from its *name*: its letters without their
+    accents, small, digits, the rest one "-", at most USER_MAX - "player"
+    for none -, a number after it where *taken* has it already."""
+    text = name if isinstance(name, str) else ""
+    plain = unicodedata.normalize("NFKD", text[:NAME_MAX * 4]).encode("ascii", "ignore").decode()
+    word = re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")[:USER_MAX].strip("-")
+    word = word or "player"
+    if word not in taken:
+        return word
+    for n in range(2, MAX_DEVICES + 2):
+        tail = f"-{n}"
+        cand = word[:USER_MAX - len(tail)].strip("-") + tail
+        if cand not in taken:
+            return cand
+    return "player-" + secrets.token_hex(4)
+
+
 def login_form(user: Any, password: Any) -> tuple[str, str] | None:
-    """(user name, password) as a login is kept - spaces round them taken
-    off, any case read as the alphabet's - or None when either is not
-    written as one is (wrong all the same: never looked up)."""
+    """(user name, password) as a login is kept, or None when they are not
+    written as one is (wrong all the same: never looked up). A short one:
+    the user name small, the password's "-" and spaces left out, its
+    letters capital; one made before: both in capitals, as then."""
     if not isinstance(user, str) or not isinstance(password, str):
         return None
-    u, p = user.strip()[:64].upper(), password.strip()[:64].upper()
-    if _LOGIN_USER.fullmatch(u) is None or _LOGIN_PASS.fullmatch(p) is None:
-        return None
-    return u, p
+    u = user.strip()[:64]
+    p = re.sub(r"[\s-]+", "", password.strip()[:64]).upper()
+    if _SHORT_PASS.fullmatch(p) is not None:
+        low = u.lower()
+        return (low, p) if _SHORT_USER.fullmatch(low) is not None else None
+    if _LOGIN_USER.fullmatch(u.upper()) is not None and _LOGIN_PASS.fullmatch(p) is not None:
+        return u.upper(), p
+    return None
 
 
 def login_hash(user: str, password: str) -> str:
-    """What the server keeps of a login: SHA-256 of "USER:PASSWORD", 64 hex
-    (``login_form``'s, so any case gives the same)."""
-    return token_hash(f"{user.strip().upper()}:{password.strip().upper()}")
+    """What the server keeps of a login: SHA-256 of "USER:PASSWORD", 64 hex,
+    as ``login_form`` writes them - so any case gives the same."""
+    form = login_form(user, password)
+    if form is None:
+        return token_hash(f"{user.strip().upper()}:{password.strip().upper()}")
+    return token_hash(f"{form[0]}:{form[1]}")
 
 
 def clean_name(text: Any, default: str = "") -> str:
@@ -390,13 +447,18 @@ class DeviceStore:
     def add_login(self, name: Any, kids: bool = False,
                   profile: str = "") -> tuple[Device, str, str]:
         """An Xtream login for a player (kind and scope ``xtream``): (its
-        record, its user name, its password - handed out once, only their
+        record, its user name - the player's name, one of its own here -,
+        its password as shown, in two groups - handed out once, only their
         hash kept). A kids login names its kids *profile*. ValueError and
         Full as ``add``."""
-        user, password = new_login()
-        dev = self._put(name or "Player", "xtream", ("xtream",), kids, profile,
-                        login_hash(user, password))
-        return dev, user, password
+        name = clean_name(name, "Player")
+        with self.lock:
+            # Two players of one name told apart (only the hash is kept: two
+            # alike would still work, each with its own password).
+            taken = {user_of(d.name) for d in self.devices() if d.kind == "xtream"}
+        user, password = user_of(name, taken), new_password()
+        dev = self._put(name, "xtream", ("xtream",), kids, profile, login_hash(user, password))
+        return dev, user, shown(password)
 
     def _put(self, name: Any, kind: Any, scopes: Any, kids: bool, profile: str,
              digest: str) -> Device:

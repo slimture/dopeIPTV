@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 import random
+import re
 
 from dopeiptv import ctl
 from dopeiptv.core import server_devices as sd
@@ -41,8 +42,8 @@ def test_fuzz_an_xtream_stream_path():
         got = sx.read_live(text)
         if got is not None:
             user, password, n = got
-            assert user.isalnum() and password.isalnum() and len(user) <= 64
-            assert len(password) <= 64 and 1 <= n <= sx.NUMBER_MAX
+            assert all(re.fullmatch(r"[A-Za-z0-9-]{1,64}", part) for part in (user, password))
+            assert 1 <= n <= sx.NUMBER_MAX
         assert sx.is_xtream(text) is (text in sx.PATHS or text.startswith(sx.LIVE_PREFIX))
         return got
     fz.fuzz("xtream-live-path", target,
@@ -58,10 +59,14 @@ def test_fuzz_a_login_as_a_player_sends_it():
         form = sd.login_form(*pair)
         if form is not None:
             u, p = form
-            assert len(u) == sd.XTREAM_USER_LEN and len(p) == sd.XTREAM_PASS_LEN
-            assert set(u + p) <= set(sd.LOGIN_ALPHABET)
+            assert set(p) <= set(sd.LOGIN_ALPHABET)
+            if len(p) == sd.SHORT_PASS_LEN:
+                assert sd._SHORT_USER.fullmatch(u) and len(u) <= sd.USER_MAX
+            else:
+                assert len(u) == sd.XTREAM_USER_LEN and len(p) == sd.XTREAM_PASS_LEN
+                assert set(u) <= set(sd.LOGIN_ALPHABET)
         found = store.by_login(*pair)
-        assert found is None or (found.id == dev.id and form == (user, password))
+        assert found is None or (found.id == dev.id and form == sd.login_form(user, password))
         return found
 
     def make(rng: random.Random) -> tuple[str, str]:

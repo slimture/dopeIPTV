@@ -1508,13 +1508,16 @@ http: these players do not take a self-made certificate).
 ### 12.1 Credentials, per device
 
 The admin makes an **Xtream login** for each player (`kind: "xtream"`,
-scope `xtream`): a user name of 8 characters and a password of 20, both
-random, from the pairing code's alphabet - together about 139 bits. The pair
-is looked up as one (`SHA-256("user:password")` in the device list), so a
-wrong user name and a wrong password answer alike and no user name can be
-found first. Wrong tries count towards the address's lock-out. Each login is
-revoked alone. (Twenty-eight characters typed on a TV remote is the price;
-open question 7.)
+scope `xtream`). Changed 8 December 2026: the player's name as its user
+name (`sovrum`) and a password of 8 random characters from the pairing
+code's alphabet, shown as `K7MP-4RXT` - about 40 bits, typed with a TV's
+remote. The pair is looked up as one (`SHA-256("user:password")` in the
+device list). Wrong tries count towards the address's lock-out, and tries
+at a user name from every address together lock it for an hour after ten,
+but for the addresses its players already use (`server_xtream.Guesses`).
+Each login is revoked alone. (Before: a random user name of 8 and a
+password of 20, about 139 bits - twenty-eight characters on a TV remote
+was too much; such a login is still taken.)
 
 ### 12.2 What it answers
 
@@ -2467,7 +2470,8 @@ The maintainer's answers to the questions this proposal left open:
 6. **Its place in Settings:** a page of its own, *Home server*, under
    SERVICES.
 7. **The Xtream password:** 20 characters with the user name's 8, looked up
-   together (about 139 bits), as proposed.
+   together (about 139 bits), as proposed. Changed 8 December 2026: the
+   player's name and 8 characters, guesses counted per user name (12.1).
 8. **The web player** comes first over plain http on the home network with
    the phone remote's signed requests and short sessions, written down as a
    limit (a browser cannot pin a key); HLS for the browsers.

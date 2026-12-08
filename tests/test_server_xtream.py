@@ -1,6 +1,6 @@
 """The home server's Xtream-compatible output, live channels (services/
 server_xtream.py, step 7 of docs/design/server-api.md, section 12): off
-until turned on; a login per player, about 139 bits, kept as its hash and
+until turned on; a login per player - its name and 8 characters, kept as its hash and
 looked up as one; wrong ones counted towards the lock-out; server mode's
 lineup and nothing else (hidden, locked and adult categories left out, a
 kids login the kids rules); every stream through the restream, the account
@@ -85,7 +85,8 @@ def _api(home, login, **params):
 
 def _login(api, kids=False, name="Living room TiviMate"):
     made = api.new_credential("xtream", name, kids, KIDS_ID if kids else "", by="a test")
-    return made["username"], made["password"], made["device"]["id"]
+    # As the server writes it in its own addresses: without the "-" it is shown with.
+    return made["username"], made["password"].replace("-", ""), made["device"]["id"]
 
 
 # -- the login -------------------------------------------------------------------------------
@@ -99,20 +100,120 @@ def test_the_output_is_off_until_turned_on(xt):
         assert _get(home, path)[0] == 404, path
 
 
-def test_a_login_is_about_139_bits_kept_as_its_hash_alone(xt):
-    _home, api, settings, _p, _t = xt
-    user, password, did = _login(api)
-    assert len(user) == sd.XTREAM_USER_LEN and len(password) == sd.XTREAM_PASS_LEN
-    assert set(user + password) <= set(sd.LOGIN_ALPHABET)
+def test_a_login_is_the_player_s_name_and_a_short_password_kept_as_its_hash(xt):
+    """Typed with a TV's remote: the player's name as its user name and 8
+    characters with no look-alikes, shown as two groups (about 40 bits -
+    the home network and the tunnel alone, wrong tries locked out)."""
+    home, api, settings, _p, _t = xt
+    made = api.new_credential("xtream", "Living room TiviMate", False, "", by="a test")
+    user, password, did = made["username"], made["password"], made["device"]["id"]
+    plain = password.replace("-", "")
+    assert len(password) == 9 and password[4] == "-" and len(plain) == sd.SHORT_PASS_LEN
+    assert set(plain) <= set(sd.LOGIN_ALPHABET)
     stored = json.dumps(settings.values)
-    assert user not in stored and password not in stored
+    assert password not in stored and plain not in stored
     assert sd.login_hash(user, password) in stored
     dev = api.store.get(did)
     assert dev.kind == "xtream" and dev.scopes == ("xtream",) and not dev.kids
-    assert api.store.by_login(user.lower(), f" {password.lower()} ").id == did
-    other = "3" if password.endswith("2") else "2"
-    assert api.store.by_login(user, password[:-1] + other) is None
+    assert user == sd.user_of(dev.name)
+    for typed in (password, plain, plain.lower(), f" {plain[:4]} {plain[4:]} "):
+        assert api.store.by_login(user.upper(), typed).id == did, typed
+    other = "3" if plain.endswith("2") else "2"
+    assert api.store.by_login(user, plain[:-1] + other) is None
+    assert api.store.by_login(user + "x", plain) is None
     assert api.store.by_token(password) is None, "a login is no token of the API"
+    # As a player sends what was typed, the "-" with it, in a stream's address too.
+    assert _api(home, (user, password))["user_info"]["auth"] == 1
+    assert sx._LIVE.fullmatch(f"/live/{user}/{password}/12.ts") is not None
+    # Two players of one name are told apart; each its own password.
+    _d2, user2, _p2 = api.store.add_login(dev.name)
+    assert user2 == f"{user}-2"
+    # A login made before (8 and 20, about 139 bits) is still taken.
+    old_user, old_pass = sd.new_login()
+    old = api.store._put("Old TV", "xtream", ("xtream",), False, "",
+                         sd.login_hash(old_user, old_pass))
+    assert api.store.by_login(old_user.lower(), old_pass.lower()).id == old.id
+
+
+def test_a_player_s_user_name_from_its_name():
+    assert sd.user_of("Bedroom TV") == "bedroom-tv"
+    assert sd.user_of("Åsa's iPad") == "asa-s-ipad"
+    assert sd.user_of("") == sd.user_of(None) == sd.user_of("!!!") == "player"
+    assert sd.user_of("Vardagsrum", {"vardagsrum"}) == "vardagsrum-2"
+    assert sd.user_of("x" * 60) == "x" * sd.USER_MAX
+    assert sd.user_of("x" * 60, {"x" * sd.USER_MAX}) == "x" * (sd.USER_MAX - 2) + "-2"
+    assert sd.user_of("电视") == "player"
+    assert sd.shown("ABCD2345") == "ABCD-2345"
+
+
+class _Answer:
+    """What _login answers on, without a connection."""
+    headers: dict = {}
+
+    def __init__(self):
+        self.said = None
+
+    def _json(self, status, body):
+        self.said = (status, body)
+
+    def _text(self, status, words, extra=None):
+        self.said = (status, words)
+
+
+def test_guesses_at_a_user_name_lock_it_for_every_address_but_its_players(xt, monkeypatch):
+    """A user name is easy to guess and its password short: guesses at it
+    are counted whatever address they come from - loopback, which is never
+    shut out, too - and lock it; the player that uses it goes on."""
+    home, api, _s, _p, _t = xt
+    user, password, _d = _login(api)
+    monkeypatch.setattr(sx.time, "sleep", lambda _s: None)
+    assert sx._login(_Answer(), home, user, password, "192.168.1.30", True) is not None
+    wrong = "22223333" if password != "22223333" else "44445555"
+    for n in range(sx.GUESS_FAILS):
+        assert sx._login(_Answer(), home, user, wrong, f"192.168.1.{100 + n}", True) is None
+    for who in ("192.168.1.200", "127.0.0.1", "fd00::1234"):
+        answer = _Answer()
+        assert sx._login(answer, home, user, password, who, True) is None, who
+        assert answer.said == (200, {"user_info": {"auth": 0}})
+    assert sx._login(_Answer(), home, user, password, "192.168.1.30", True) is not None
+    other, other_password, _d2 = _login(api, name="Bedroom")
+    assert sx._login(_Answer(), home, other, other_password, "192.168.1.200", True) is not None
+
+
+def test_guesses_count_by_user_name_and_are_forgotten_in_time():
+    now = [1000.0]
+    g = sx.Guesses(clock=lambda: now[0])
+    for n in range(sx.GUESS_FAILS * 2):
+        t = g.begin("tv", f"10.0.0.{n}")
+        assert t is not None and t != sx.KNOWN
+        g.done("tv", f"10.0.0.{n}", t, True)
+    assert g.begin("tv", "10.0.0.0") == sx.KNOWN, "a try that opens it is no guess"
+    for n in range(sx.GUESS_FAILS):
+        t = g.begin("tv", f"10.1.0.{n}")
+        assert t is not None
+        g.done("tv", f"10.1.0.{n}", t, False)
+    assert g.begin("tv", "10.2.0.1") is None
+    assert g.begin("radio", "10.2.0.1") is not None, "another name is not locked"
+    t = g.begin("tv", "10.0.0.3")
+    assert t == sx.KNOWN, "a player in use goes on"
+    g.done("tv", "10.0.0.3", t, False)
+    assert g.begin("tv", "10.0.0.3") is None, "a wrong try makes it a stranger"
+    now[0] += sx.GUESS_LOCK_S + 1
+    assert g.begin("tv", "10.2.0.1") not in (None, sx.KNOWN)
+    now[0] += sx.GUESS_KNOWN_S
+    assert g.begin("tv", "10.0.0.0") not in (None, sx.KNOWN), "an address unused is forgotten"
+    fresh = sx.Guesses(clock=lambda: now[0])
+    for _n in range(sx.GUESS_FAILS - 1):
+        fresh.done("tv", "w", fresh.begin("tv", "w"), False)
+    now[0] += sx.GUESS_WINDOW_S
+    assert fresh.begin("tv", "w") not in (None, sx.KNOWN)
+    assert fresh.begin("tv", "w") not in (None, sx.KNOWN), "older tries no longer count"
+    full = sx.Guesses(clock=lambda: now[0])
+    for n in range(sx.GUESS_NAMES):
+        assert full.begin(f"n{n}", "w") is not None
+    assert full.begin("tv", "w") is None, "names never push a count out"
+    now[0] += sx.GUESS_WINDOW_S
+    assert full.begin("tv", "w") is not None
 
 
 def test_player_api_says_the_account_and_wrong_logins_answer_alike(xt):

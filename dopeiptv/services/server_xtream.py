@@ -7,14 +7,17 @@ port, plain http, as the tuner (these players take no self-made
 certificate).
 
 **The login** is a device's of its own (core/server_devices ``add_login``:
-kind and scope ``xtream``, a user name of 8 and a password of 20 from the
-pairing code's alphabet, about 139 bits), made and revoked by the admin -
-the server's page, dopeiptvctl ``xtream``, an ``admin`` device - and kept
-as the hash of the two together: looked up as one, in constant time
-(``DeviceStore.by_login``, core/home_gate.hashed_token), so a wrong user
-name and a wrong password answer alike. A wrong one counts towards the
-address's lock-out (server mode's, ``RateLimiter``) and waits a quarter
-of a second; a login revoked opens nothing from the next request on, and
+kind and scope ``xtream``, the player's name as its user name and a
+password of 8 from the pairing code's alphabet, about 40 bits - typed with
+a TV's remote; one made before, 8 and 20, still taken), made and revoked
+by the admin - the server's page, dopeiptvctl ``xtream``, an ``admin``
+device - and kept as the hash of the two together: looked up as one, in
+constant time (``DeviceStore.by_login``, core/home_gate.hashed_token), so
+a wrong user name and a wrong password answer alike. A wrong one counts
+towards the address's lock-out (server mode's, ``RateLimiter``) and waits
+a quarter of a second; and since a user name is easy to guess, tries at
+one are counted whatever address they come from - this computer's too -
+and lock it for every address but the ones it opened before (``Guesses``); a login revoked opens nothing from the next request on, and
 a stream it holds ends within ALIVE_S - as it does once the output is
 turned off, or its channel left what the login may see (a kids login's
 profile gone among the reasons: ``_live``'s *alive*).
@@ -75,7 +78,9 @@ XMLTV = "/xmltv.php"
 PATHS = (PLAYER_API, GET_M3U, XMLTV)
 LIVE_PREFIX = "/live/"
 #: ``/live/<user>/<password>/<stream id>.ts`` (or without ``.ts``).
-_LIVE = re.compile(r"/live/([A-Za-z0-9]{1,64})/([A-Za-z0-9]{1,64})/([0-9]{1,10})(?:\.ts)?")
+#: A user name of small letters, digits and "-" (one made since 8 December
+#: 2026: the player's name) and a password as typed - its "-" with it.
+_LIVE = re.compile(r"/live/([A-Za-z0-9-]{1,64})/([A-Za-z0-9-]{1,64})/([0-9]{1,10})(?:\.ts)?")
 #: What a query may be.
 QUERY_MAX = 2048
 QUERY_FIELDS = 16
@@ -87,6 +92,17 @@ XTREAM_TOTAL_RATE = 60.0
 XTREAM_TOTAL_BURST = 360.0
 #: A stream looks whether its login still opens it this often.
 ALIVE_S = 5.0
+#: Guesses at one user name, from every address together (``Guesses``):
+#: GUESS_FAILS tries within GUESS_WINDOW_S lock it for GUESS_LOCK_S, for
+#: every address but those it opened before. At most GUESS_NAMES user names
+#: and GUESS_KNOWN (user name, address) pairs, a pair forgotten after
+#: GUESS_KNOWN_S unused.
+GUESS_FAILS = 10
+GUESS_WINDOW_S = 600.0
+GUESS_LOCK_S = 3600.0
+GUESS_NAMES = 1024
+GUESS_KNOWN = 512
+GUESS_KNOWN_S = 30 * 86400.0
 #: A number of the server's own: 1 to 2**31 - 1 (players read it as a 32-bit int).
 NUMBER_MAX = 2 ** 31 - 1
 #: The short guide: programmes at most, from now on.
@@ -378,6 +394,96 @@ _SHARED_LOCK = threading.Lock()
 
 # -- the output -------------------------------------------------------------------------------
 
+#: ``Guesses.begin``'s answer for a pair that opened its login before.
+KNOWN = -1.0
+
+
+class Guesses:
+    """Tries at a login counted by its user name, whatever address they
+    come from - this computer's too. A user name is a player's own and
+    easy to guess, its password short (core/server_devices), so the
+    address's lock-out alone would not do: one device on the network can
+    ask from address after address, another account on this computer by
+    loopback, which the server never shuts out. GUESS_FAILS tries at a user
+    name within GUESS_WINDOW_S lock it for GUESS_LOCK_S: a try at it is
+    then not looked at, answered as a wrong one - unless it comes from an
+    address that name opened before (``_known``), so a player in use goes
+    on while someone guesses at its name; a wrong try from such an address
+    makes it a stranger again. A try that opens the login is no guess and
+    is taken back. At most GUESS_NAMES user names: past that a new one is
+    not looked at until one is forgotten, so names never push a count
+    out. *clock* is time.monotonic, or a test's."""
+
+    def __init__(self, clock: Any = time.monotonic) -> None:
+        self.clock = clock
+        self._lock = threading.Lock()
+        self._tries: dict[str, list[float]] = {}
+        self._locked: dict[str, float] = {}
+        self._known: OrderedDict[tuple[str, str], float] = OrderedDict()
+        self._said: set[str] = set()
+
+    def _forget(self, now: float) -> None:
+        for name in [n for n, until in self._locked.items() if until <= now]:
+            del self._locked[name]
+            self._said.discard(name)
+        for name in [n for n, ts in self._tries.items()
+                     if not ts or now - ts[-1] >= GUESS_WINDOW_S]:
+            if name not in self._locked:
+                del self._tries[name]
+        while self._known:
+            pair, seen = next(iter(self._known.items()))
+            if now - seen < GUESS_KNOWN_S and len(self._known) <= GUESS_KNOWN:
+                break
+            del self._known[pair]
+
+    def begin(self, user: str, who: str) -> float | None:
+        """A try at *user* from *who*: KNOWN for an address that opened it
+        before, a ticket for one counted, None when it is not to be looked
+        at."""
+        now = self.clock()
+        with self._lock:
+            self._forget(now)
+            if (user, who) in self._known:
+                return KNOWN
+            if user in self._locked:
+                return None
+            tries = self._tries.get(user)
+            if tries is None:
+                if len(self._tries) >= GUESS_NAMES:
+                    return None
+                tries = self._tries[user] = []
+            tries[:] = [t for t in tries if now - t < GUESS_WINDOW_S]
+            tries.append(now)
+            if len(tries) >= GUESS_FAILS:
+                self._locked[user] = now + GUESS_LOCK_S
+                if user not in self._said:
+                    self._said.add(user)
+                    log.warning("server: an Xtream login's user name was guessed at too often; "
+                                "it opens from its players' own addresses alone for %d minutes",
+                                int(GUESS_LOCK_S // 60))
+            return now
+
+    def done(self, user: str, who: str, ticket: float, right: bool) -> None:
+        """How the try *begin* let through went."""
+        now = self.clock()
+        with self._lock:
+            pair = (user, who)
+            if right:
+                tries = self._tries.get(user)
+                if ticket != KNOWN and tries and ticket in tries:
+                    tries.remove(ticket)
+                self._known.pop(pair, None)
+                self._known[pair] = now
+                while len(self._known) > GUESS_KNOWN:
+                    self._known.popitem(last=False)
+                return
+            if self._known.pop(pair, None) is not None:
+                tries = self._tries.setdefault(user, [])
+                tries.append(now)
+                if len(tries) >= GUESS_FAILS:
+                    self._locked.setdefault(user, now + GUESS_LOCK_S)
+
+
 class Output:
     """The Xtream output of one HomeServer: its budget and its numbers."""
 
@@ -387,6 +493,7 @@ class Output:
                                           total_rate=XTREAM_TOTAL_RATE,
                                           total_burst=XTREAM_TOTAL_BURST,
                                           spare=home_gate.this_computer)
+        self.guesses = Guesses()
         self.programmes = Programmes.shared(server, getattr(server, "_guide_path", None))
         self._lock = threading.Lock()
         self._numbers: Numbers | None = None
@@ -458,11 +565,17 @@ def _login(handler: Any, server: Any, user: Any, password: Any, who: str,
     api = server.api
     if api is None:
         raise Refused(503, "the server's API is off - its logins with it", {"Retry-After": "60"})
-    dev = api.store.by_login(user, password)
-    if dev is not None:
+    form = sd.login_form(user, password)
+    dev = None
+    if form is not None:
+        guesses = output_of(server).guesses
+        name = form[0].lower()
+        ticket = guesses.begin(name, who)
+        if ticket is not None:
+            dev = api.store.by_login(user, password)
+            guesses.done(name, who, ticket, dev is not None)
+    if dev is not None and form is not None:
         api.store.saw(dev.id)
-        form = sd.login_form(user, password)
-        assert form is not None
         return _Login(dev, form[0], form[1])
     if user or password:
         home_gate.wrong_token(server.limiter, who, handler.headers,
