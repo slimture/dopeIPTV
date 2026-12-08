@@ -154,7 +154,8 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             it.setData(Qt.ItemDataRole.UserRole, path)
             it.setToolTip(path)
             self.cat_list.addItem(it)
-        server = self._hs_lib_row()     # the paired server's library (mw_home_library)
+        lib = getattr(self, "_hs_lib_row", None)    # the paired server's (mw_home_library)
+        server = lib() if lib is not None else None
         if server is not None:
             it = QListWidgetItem(server[0])
             it.setData(Qt.ItemDataRole.UserRole, server[1])
@@ -227,7 +228,8 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         found shown meanwhile."""
         if self.mode != "local":
             return
-        if self._hs_lib_rescan():          # the paired server's: asked again
+        rescan = getattr(self, "_hs_lib_rescan", None)
+        if rescan is not None and rescan():     # the paired server's: asked again
             return
         root = self._current_cat
         if not isinstance(root, str) or root == "__add__":
@@ -943,7 +945,8 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         """One level up; at the category root the back button retires. The
         row that was drilled into is re-selected, so backing out lands where
         the user was instead of at the top of the list."""
-        if self._hs_lib_up():
+        up = getattr(self, "_hs_lib_up", None)
+        if up is not None and up():
             return                      # the paired server's library (mw_home_library)
         came_from = None
         stack = getattr(self, "_local_nav_stack", None)

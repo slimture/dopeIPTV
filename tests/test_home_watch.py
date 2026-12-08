@@ -930,6 +930,7 @@ PAST_THE_GATE = {
 #: ...and those that start one on what is no source's.
 NO_SOURCE_S = {
     "_hs_rec_play": "the home server's own recording, through its relay",
+    "_hs_lib_play": "a file of the home server's library, through its relay",
     "_podcast_play": "a podcast's episode",
     "_radio_play": "a station",
     "_web_activate": "a web page of the person's own",

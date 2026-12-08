@@ -1920,7 +1920,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                                  record=False)
             return
         if self.mode == "local":
-            if self._hs_lib_activate(it, external, player):
+            lib = getattr(self, "_hs_lib_activate", None)
+            if lib is not None and lib(it, external, player):
                 return                  # the paired server's library (mw_home_library)
             path = it.get("_path")
             if it.get("_kind") == "localdir":
