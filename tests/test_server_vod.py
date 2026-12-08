@@ -1,0 +1,496 @@
+"""Films and series through the home server's API (services/server_vod.py,
+services/server_sessions.py's file sessions; docs/design/server-api.md
+section 9.5): what a device may list - as the source's lists show it, a
+kids device by its own rules -, a title's details and pictures from the
+server's own copy, and a film or an episode played through a session on
+one counted connection: its byte ranges passed on, one read from the
+provider at a time, a full account said as for a channel, the next episode
+taking the one before's connection."""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from dopeiptv.core import hdhr
+from dopeiptv.core import server_devices as sd
+from dopeiptv.core.dvr_pool import DvrPool
+from dopeiptv.core.restream import Busy
+from dopeiptv.services import home_server as hs
+from dopeiptv.services import server_api as sa
+from dopeiptv.services import server_lineup as sl
+from dopeiptv.services import server_sessions as ss
+from dopeiptv.services import server_vod as sv
+from tests.test_server_api import ADMIN, PROFILES, SID, TOKEN, Client, FakeSettings, _Conn, _pair
+from tests.test_server_sessions import PNG
+
+BODY = bytes(range(256)) * 4096          # a film of 1 MiB
+
+
+class Files(ThreadingHTTPServer):
+    """A provider's films: Range taken, how many reads are open at once
+    kept, a read held while *hold* is clear for the paths that ask it."""
+
+    daemon_threads = True
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.opened: list[str] = []
+        self.ranges: list[str | None] = []
+        self.now = 0
+        self.most = 0
+        self.hold = threading.Event()
+        self.hold.set()
+        super().__init__(("127.0.0.1", 0), _Handler)
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server: Files
+
+    def log_message(self, *a) -> None:
+        pass
+
+    def do_GET(self) -> None:
+        srv = self.server
+        with srv.lock:
+            srv.opened.append(self.path)
+            srv.ranges.append(self.headers.get("Range"))
+            srv.now += 1
+            srv.most = max(srv.most, srv.now)
+        try:
+            body, code = BODY, 200
+            rng = self.headers.get("Range")
+            if rng:
+                start = int(rng.split("=")[1].split("-")[0])
+                body, code = BODY[start:], 206
+            self.send_response(code)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(len(body)))
+            if code == 206:
+                self.send_header("Content-Range",
+                                 f"bytes {len(BODY) - len(body)}-{len(BODY) - 1}/{len(BODY)}")
+            self.end_headers()
+            for i in range(0, len(body), 65536):
+                if "/held/" in self.path:
+                    srv.hold.wait(10)
+                self.wfile.write(body[i:i + 65536])
+                self.wfile.flush()
+                if "/held/" in self.path:
+                    time.sleep(0.05)
+        except OSError:
+            pass
+        finally:
+            with srv.lock:
+                srv.now -= 1
+
+
+class FakeClient:
+    max_connections = 1
+
+    def __init__(self, base: str) -> None:
+        self.base = base
+        self.info_asked = 0
+
+    def live_categories(self):
+        return [{"category_id": "1", "category_name": "News"}]
+
+    def live_streams(self, _cat=None):
+        return [{"stream_id": 1, "name": "One", "category_id": "1", "num": 1}]
+
+    def live_url(self, sid, fmt="ts"):
+        return f"{self.base}/live/{sid}.ts"
+
+    def vod_categories(self):
+        return [{"category_id": "7", "category_name": "Drama"},
+                {"category_id": "8", "category_name": "XXX Adult"},
+                {"category_id": "9", "category_name": "Hidden"}]
+
+    def vod_streams(self, _cat=None):
+        return [{"stream_id": 1, "name": "Dune (2021)", "category_id": "7", "added": "1767225600",
+                 "rating": "7.9", "container_extension": "mkv",
+                 "stream_icon": "http://img.example/dune.jpg"},
+                {"stream_id": 2, "name": "Amélie", "category_id": "7", "added": "1767300000",
+                 "stream_icon": "http://img.example/a.jpg?username=me&password=secret1234"},
+                {"stream_id": 3, "name": "Night", "category_id": "8"},
+                {"stream_id": 4, "name": "Secret", "category_id": "9"},
+                {"stream_id": 5, "name": "By hand", "category_id": "7"},
+                {"stream_id": 6, "name": "Loose", "category_id": None},
+                {"stream_id": "a/b", "name": "No id", "category_id": "7"},
+                {"stream_id": 12, "name": "Held", "category_id": "7"}]
+
+    def series_categories(self):
+        return [{"category_id": "20", "category_name": "Shows"}]
+
+    def series_list(self, _cat=None):
+        return [{"series_id": 10, "name": "Show", "category_id": "20",
+                 "cover": "http://img.example/show.jpg", "last_modified": "1767000000"}]
+
+    def vod_info(self, vid):
+        self.info_asked += 1
+        return {"info": {"plot": "<b>Sand</b> &amp; spice", "genre": "Sci-fi",
+                         "director": "D. V.", "cast": "T. C.\x00, Z. Z.", "duration_secs": 9300,
+                         "backdrop_path": ["http://img.example/back.jpg"]},
+                "movie_data": {"container_extension": "mkv"}}
+
+    def series_info(self, sid):
+        self.info_asked += 1
+        return {"info": {"plot": "A show", "backdrop_path": ["http://img.example/sback.jpg"]},
+                "episodes": {"1": [{"id": "100", "episode_num": 1, "title": "Show - S01E01 - Pilot",
+                                    "container_extension": "mp4",
+                                    "info": {"duration_secs": 2700,
+                                             "movie_image": "http://img.example/e1.jpg"}},
+                                   {"id": "101", "episode_num": 2, "title": "Second",
+                                    "container_extension": "mp4", "info": {}}],
+                             "0": [{"id": "190", "episode_num": 1, "title": "Special"}]}}
+
+    def vod_url(self, sid, ext=None):
+        return f"{self.base}/{'held/' if str(sid) == '12' else ''}movie/{sid}.{ext}"
+
+    def episode_url(self, eid, ext=None):
+        return f"{self.base}/series/{eid}.{ext}"
+
+
+class Host:
+    kind = "headless"
+
+    def __init__(self, pool):
+        self._pool = pool
+        self.app = 0
+
+    def sources(self):
+        return [{"id": "p1", "name": "Home", "kind": "xtream", "server": "http://x.invalid"},
+                {"id": "p2", "name": "Portal", "kind": "stalker", "server": "http://y.invalid"}]
+
+    def filters(self, pid):
+        return set(), set(), {}
+
+    def category_names(self, pid):
+        return {}
+
+    def catalogue_filters(self, pid, mode):
+        return ({"9"}, {"5"})
+
+    def app_use(self, pid):
+        return self.app, []
+
+    def app_session(self, pid, sid):
+        return None
+
+    def app_playing(self, pid):
+        return []
+
+    def pool(self):
+        return self._pool
+
+    def save(self, changes):
+        return hs.Config(port=0, token=TOKEN, admin=ADMIN, device_id="1234567F")
+
+    def recordings(self):
+        return None
+
+
+@pytest.fixture
+def served(tmp_path, monkeypatch):
+    files = Files()
+    threading.Thread(target=files.serve_forever, daemon=True).start()
+    pool = DvrPool(tmp_path / "dvr", 60.0, 10 ** 9, min_free=0)
+    host = Host(pool)
+    client = FakeClient(f"http://127.0.0.1:{files.server_address[1]}")
+    cfg = hs.Config(port=0, token=TOKEN, admin=ADMIN, device_id=hdhr.new_device_id(),
+                    sources={"p1": [], "p2": []})
+    home = hs.HomeServer(host, cfg, bind="127.0.0.1", discovery_port=0,
+                         make_client=lambda _pl: client,
+                         guide_path=lambda pid: str(tmp_path / f"epg_{pid}.xml"))
+    home.start()
+    settings = FakeSettings()
+    settings.values["profiles_list"] = json.dumps(PROFILES)
+    store = sd.DeviceStore(settings)
+    api = sa.ApiServer(home, store, SID, str(tmp_path / "server-tls"), port=0, bind="127.0.0.1",
+                       rounds=1000)
+    api.logo_folder = str(tmp_path / "logos")
+    api.poster_folder = str(tmp_path / "posters")
+    api.start()
+    home.api = api
+    fetched: list[str] = []
+
+    def fetch(pl, url, clock=None, most=sl.LOGO_MAX):
+        fetched.append(url)
+        return PNG
+    monkeypatch.setattr(sl, "fetch", fetch)
+    yield home, api, host, client, files, fetched
+    files.hold.set()
+    api.stop()
+    home.stop()
+    pool.close_all(wait=2.0)
+    files.shutdown()
+    files.server_close()
+
+
+def _get(api, token, path):
+    return Client(api, token).call("GET", path)
+
+
+def _read(api, path, token=None, headers=None, n=None, method="GET"):
+    c = Client(api)
+    conn = _Conn(api.port, c.ctx, c.name)
+    try:
+        h = dict(headers or {})
+        if token:
+            h["Authorization"] = f"Bearer {token}"
+        conn.request(method, path, headers=h)
+        r = conn.getresponse()
+        data = r.read(n) if n is not None else r.read()
+        return r.status, dict(r.getheaders()), data
+    finally:
+        conn.close()
+
+
+# -- what may be listed ------------------------------------------------------------------
+
+def test_films_are_listed_as_the_source_s_lists_show_them(served):
+    _home, api, _host, _client, _files, _f = served
+    token, _ = _pair(api, "watch")
+    status, _h, got = _get(api, token, "/api/v1/films?source=p1")
+    assert status == 200, got
+    ids = [f["film"] for f in got["items"]]
+    assert ids == ["1", "2", "6", "12"], "no hidden or adult category, none hidden by hand"
+    dune = got["items"][0]
+    assert dune == {"source": "p1", "film": "1", "name": "Dune (2021)", "year": "2021",
+                    "category": "7", "poster": "/api/v1/posters/p1/film/1", "rating": 7.9,
+                    "added": 1767225600}
+    assert got["items"][1]["poster"] is None, "a picture with a login in it is never fetched"
+    assert "secret1234" not in json.dumps(got)
+    cats = _get(api, token, "/api/v1/films/categories?source=p1")[2]
+    assert cats == {"items": [{"id": "7", "name": "Drama"}]}
+    newest = _get(api, token, "/api/v1/films?source=p1&sort=added")[2]["items"]
+    assert [f["film"] for f in newest][:2] == ["2", "1"]
+    found = _get(api, token, "/api/v1/films?source=p1&q=amelie")[2]["items"]
+    assert [f["film"] for f in found] == ["2"], "folded as the palette folds"
+    page = _get(api, token, "/api/v1/films?source=p1&limit=3")[2]
+    assert len(page["items"]) == 3 and page["total"] == 4 and page["next"]
+    rest = _get(api, token, f"/api/v1/films?source=p1&limit=3&cursor={page['next']}")[2]
+    assert [f["film"] for f in rest["items"]] == ["12"] and rest["next"] is None
+    assert _get(api, token, "/api/v1/films?source=p1&sort=rating")[0] == 422
+    assert _get(api, token, "/api/v1/films")[0] == 422
+    assert _get(api, token, "/api/v1/films?source=nope")[0] == 404
+    portal = _get(api, token, "/api/v1/films?source=p2")[2]
+    assert portal["items"] == [], "a portal's catalogue is never paged through"
+    sources = {s["id"]: s for s in _get(api, token, "/api/v1/sources")[2]["items"]}
+    assert sources["p1"]["films"] is True and sources["p2"]["films"] is False
+
+
+def test_a_kids_device_sees_no_adult_title_nor_one_of_no_category(served):
+    _home, api, _host, _client, _files, _f = served
+    token, _ = _pair(api, "watch", kids=True)
+    ids = [f["film"] for f in _get(api, token, "/api/v1/films?source=p1")[2]["items"]]
+    assert ids == ["1", "2", "12"]
+    api.home.vod.adult = lambda: True        # server mode lets adult titles out
+    ids = [f["film"] for f in _get(api, token, "/api/v1/films?source=p1")[2]["items"]]
+    assert "3" not in ids, "never to a kids device"
+    assert _get(api, token, "/api/v1/films/p1/6")[0] == 404
+    assert _get(api, token, "/api/v1/posters/p1/film/3")[0] == 404
+
+
+def test_a_film_s_and_a_series_details_are_plain_and_name_the_server_s_pictures(served):
+    _home, api, _host, client, _files, fetched = served
+    token, _ = _pair(api, "watch")
+    status, _h, film = _get(api, token, "/api/v1/films/p1/1")
+    assert status == 200, film
+    assert film["plot"] == "Sand & spice" and film["genre"] == "Sci-fi"
+    assert film["cast"] == "T. C., Z. Z." and film["minutes"] == 155
+    assert film["backdrop"] == "/api/v1/posters/p1/film/1/backdrop"
+    _get(api, token, "/api/v1/films/p1/1")
+    assert client.info_asked == 1, "details kept a while"
+    assert _get(api, token, "/api/v1/films/p1/4")[0] == 404, "a hidden category's"
+    assert _get(api, token, "/api/v1/films/p1/5")[0] == 404, "hidden by hand"
+    status, _h, show = _get(api, token, "/api/v1/series/p1/10")
+    assert status == 200, show
+    assert [s["number"] for s in show["seasons"]] == [1, 0] and show["seasons"][1]["specials"]
+    first = show["seasons"][0]["episodes"][0]
+    assert first == {"episode": "100", "number": 1, "title": "Pilot", "plot": None,
+                     "minutes": 45, "still": "/api/v1/posters/p1/series/10/100"}
+    assert show["seasons"][0]["episodes"][1]["still"] is None
+    assert show["backdrop"] == "/api/v1/posters/p1/series/10/backdrop"
+    status, h, data = _read(api, "/api/v1/posters/p1/film/1", token)
+    assert status == 200 and h["Content-Type"] == "image/jpeg" and data[:3] == b"\xff\xd8\xff"
+    assert fetched == ["http://img.example/dune.jpg"]
+    assert _read(api, "/api/v1/posters/p1/film/1", token)[0] == 200
+    assert fetched == ["http://img.example/dune.jpg"], "from the server's own copy"
+    assert _read(api, "/api/v1/posters/p1/series/10/100", token)[0] == 200
+    assert _read(api, "/api/v1/posters/p1/film/1/backdrop", token)[0] == 200
+    assert fetched[-2:] == ["http://img.example/e1.jpg", "http://img.example/back.jpg"]
+    for bad in ("/api/v1/posters/p1/film/2", "/api/v1/posters/p1/film/4",
+                "/api/v1/posters/p1/film/1/100", "/api/v1/posters/p1/series/10/101",
+                "/api/v1/posters/p1/film/1/image", "/api/v1/posters/p1/show/10"):
+        assert _read(api, bad, token)[0] == 404, bad
+
+
+# -- playing ---------------------------------------------------------------------------------
+
+def _play(api, token, body):
+    return Client(api, token).call("POST", "/api/v1/sessions", body)
+
+
+def test_a_film_plays_through_a_session_with_its_ranges(served):
+    home, api, _host, _client, files, _f = served
+    token, _ = _pair(api, "watch")
+    status, _h, s = _play(api, token, {"source": "p1", "film": "1"})
+    assert status == 201, s
+    assert s["kind"] == "film" and s["film"] == "1" and s["name"] == "Dune (2021)"
+    assert s["file_url"].endswith(f"/sessions/{s['session']}/file") and len(s["stream_key"]) == 22
+    assert s["expires_idle"] == ss.FILE_IDLE_S
+    assert files.opened == [], "nothing asked of the provider before a read"
+    assert home.restream.in_use("p1") == 1, "its connection counted as it opens"
+    path = f"/api/v1/sessions/{s['session']}/file"
+    status, h, data = _read(api, path, token, {"Range": "bytes=1000-"})
+    assert status == 206 and data == BODY[1000:]
+    assert h["Content-Range"] == f"bytes 1000-{len(BODY) - 1}/{len(BODY)}"
+    assert h["Content-Type"] == "video/mp4" and h["Accept-Ranges"] == "bytes"
+    assert files.opened[-1].endswith("/movie/1.mkv") and files.ranges[-1] == "bytes=1000-"
+    status, _h, data = _read(api, f"{path}?key={s['stream_key']}")
+    assert status == 200 and data == BODY, "a player that cannot send a header"
+    status, h, data = _read(api, path, token, method="HEAD")
+    assert status == 200 and data == b"" and h["Accept-Ranges"] == "bytes"
+    assert _read(api, f"{path}?key={'A' * 22}")[0] == 401
+    assert _read(api, f"/api/v1/sessions/{s['session']}/stream.ts", token)[0] == 404
+    other, _ = _pair(api, "watch", name="Kitchen")
+    assert _read(api, path, other)[0] == 404, "another device's session is none to it"
+    assert Client(api, token).call("DELETE", f"/api/v1/sessions/{s['session']}")[0] == 204
+    assert home.restream.in_use("p1") == 0
+
+
+def test_a_newer_read_closes_the_one_before_first(served, monkeypatch):
+    from dopeiptv.core import dvr_ingest
+    _home, api, _host, _client, files, _f = served
+    token, _ = _pair(api, "watch")
+    # The provider's answers open in this process and not yet closed: never
+    # more than one (the provider itself notices a close only as it writes).
+    live: set[int] = set()
+    most = [0]
+    real_open, real_close = dvr_ingest.open_for, dvr_ingest._hard_close
+
+    def open_for(*a, **k):
+        r = real_open(*a, **k)
+        live.add(id(r))
+        most[0] = max(most[0], len(live))
+        return r
+
+    def hard_close(r):
+        live.discard(id(r))
+        real_close(r)
+    monkeypatch.setattr(dvr_ingest, "open_for", open_for)
+    monkeypatch.setattr(dvr_ingest, "_hard_close", hard_close)
+    s = _play(api, token, {"source": "p1", "film": "12"})[2]
+    path = f"/api/v1/sessions/{s['session']}/file"
+    files.hold.clear()
+    got: dict[str, object] = {}
+
+    def first() -> None:
+        try:
+            got["first"] = _read(api, path, token)
+        except Exception as e:  # noqa: BLE001 - cut short, as it should be
+            got["first"] = (0, {}, repr(e).encode())
+    t = threading.Thread(target=first, daemon=True)
+    t.start()
+    end = time.monotonic() + 10
+    while files.now < 1 and time.monotonic() < end:
+        time.sleep(0.02)
+    files.hold.set()
+    status, _h, data = _read(api, path, token, {"Range": "bytes=500000-"})
+    assert status == 206 and data == BODY[500000:]
+    t.join(10)
+    assert most[0] == 1, "one read from the provider at a time"
+    assert not live, "every answer closed"
+    assert got["first"][0] != 200 or len(got["first"][2]) < len(BODY), "the read before ended"
+
+
+def test_a_full_account_is_said_as_for_a_channel_and_the_next_episode_takes_its_place(served):
+    home, api, _host, _client, _files, _f = served
+    admin, _ = _pair(api, "admin", name="MacBook", kind="desktop")
+    tv, _ = _pair(api, "watch", name="TV")
+    status, _h, ep = _play(api, tv, {"source": "p1", "series": "10", "episode": "100"})
+    assert status == 201, ep
+    assert (ep["kind"], ep["series"], ep["episode"], ep["season"], ep["number"]) == \
+        ("episode", "10", "100", 1, 1)
+    assert ep["episode_title"] == "Pilot" and ep["name"] == "Show"
+    status, _h, err = _play(api, admin, {"source": "p1", "film": "1"})
+    assert status == 409 and err["error"]["code"] == "connection_limit"
+    assert err["error"]["holders"] == [{"device": "TV", "session": ep["session"],
+                                        "title": "Show"}]
+    phone, _ = _pair(api, "watch", name="Phone")
+    err = _play(api, phone, {"source": "p1", "stream": "1"})[2]
+    assert err["error"]["holders"] == [{"taken": True}]
+    status, _h, nxt = _play(api, tv, {"source": "p1", "series": "10", "episode": "101",
+                                      "replaces": ep["session"]})
+    assert status == 201, nxt
+    assert nxt["replaced"] == ep["session"] and home.restream.in_use("p1") == 1
+    assert _play(api, tv, {"source": "p1", "series": "10", "episode": "101",
+                           "replaces": nxt["session"]})[0] == 200, "the same title again"
+    status, _h, err = _play(api, tv, {"source": "p1", "stream": "1",
+                                      "replaces": nxt["session"]})
+    assert status == 404 and err["error"]["field"] == "replaces", "a session of its own kind"
+
+
+def test_what_a_file_session_may_play(served):
+    _home, api, _host, _client, _files, _f = served
+    token, _ = _pair(api, "watch")
+    for body, code in (({"source": "p1", "film": "4"}, 404),
+                       ({"source": "p1", "film": "5"}, 404),
+                       ({"source": "p1", "series": "10", "episode": "999"}, 404),
+                       ({"source": "p2", "film": "1"}, 404),
+                       ({"source": "p1", "film": "1", "stream": "1"}, 422),
+                       ({"source": "p1", "series": "10"}, 422),
+                       ({"source": "p1", "film": "1", "episode": "100"}, 422),
+                       ({"source": "p1", "film": "a/b"}, 422)):
+        status, _h, err = _play(api, token, body)
+        assert status == code, (body, err)
+
+
+def test_a_file_session_ends_when_neither_read_nor_renewed(served, monkeypatch):
+    home, api, _host, _client, _files, _f = served
+    token, _ = _pair(api, "watch")
+    s = _play(api, token, {"source": "p1", "film": "1"})[2]
+    sess = api.sessions._by_id[s["session"]]
+    assert _get(api, token, f"/api/v1/sessions/{s['session']}")[0] == 200
+    sess.seen -= ss.FILE_IDLE_S + 1
+    api.sessions.look()
+    assert sess.ended == "neither read nor renewed" and home.restream.in_use("p1") == 0
+
+
+def test_the_server_s_own_viewing_takes_a_file_session_s_connection(served):
+    home, api, _host, _client, _files, _f = served
+    token, _ = _pair(api, "watch")
+    s = _play(api, token, {"source": "p1", "film": "1"})[2]
+    assert home.restream.make_room("p1", 1) == 1
+    api.sessions.look()
+    sess_gone = s["session"] not in api.sessions._by_id
+    assert sess_gone and home.restream.in_use("p1") == 0
+
+
+def test_a_hold_says_a_full_account_as_one_and_counts_a_replaced_one_as_its_own(served):
+    home, _api, _host, _client, _files, _f = served
+    r = home.restream
+    first = r.hold("p1", "Dune", "1.2.3.4", lambda: None, device="TV", device_id="d1")
+    with pytest.raises(Busy) as e:
+        r.hold("p1", "Other", "1.2.3.5", lambda: None)
+    assert e.value.account is True
+    second = r.hold("p1", "Next", "1.2.3.4", lambda: None, replacing=first)
+    r.let_go_of(first)
+    assert r.in_use("p1") == 1
+    files = [h for h in r.holders("p1") if h["kind"] == "file"]
+    assert [h["viewers"] for h in files] == [[("", "", False)]], "the hold that took its place"
+    r.let_go_of(second)
+    private = r.hold("p1", "Secret film", "1.2.3.4", lambda: None, private=True)
+    assert private.name == "" and r.holders("p1")[0]["private"] is True
+    r.let_go_of(private)
+
+
+def test_a_title_s_words_are_plain(served):
+    assert sv.text("<i>Hi</i>\x1b[31m there‮  you") == "Hi[31m there you"
+    assert sv.text(None) == "" and sv.text(7) == "7" and sv.text(["x"]) == ""
+    assert len(sv.text("a" * 10000, 50)) == 50
+    assert not sv.picture_ok("file:///etc/passwd") and not sv.picture_ok("http://u:p@h/x.jpg")
+    assert sv.picture_ok("https://image.example/x.jpg")

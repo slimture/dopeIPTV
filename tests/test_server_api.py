@@ -535,7 +535,7 @@ def test_sources_say_no_address_or_login(served):
     status, _h, got = Client(api, token).call("GET", "/api/v1/sources")
     assert status == 200
     assert got == {"items": [{"id": "p1", "name": "Home[31m", "kind": "xtream", "limit": 2,
-                              "in_use": 0}]}
+                              "in_use": 0, "films": True, "series": True}]}
     text = json.dumps(got)
     assert "x.invalid" not in text and "pass" not in text and "user" not in text
     cats = Client(api, token).call("GET", "/api/v1/categories?source=p1")[2]

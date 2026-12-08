@@ -935,13 +935,16 @@ class ApiServer:
         return per
 
     def sources(self) -> list[dict[str, Any]]:
+        from . import server_vod
         _st, per = self._in_use()
         out = []
         for p in self.home.served():
             pid = str(p["id"])
             kind = str(p.get("kind") or "xtream")
             out.append({"id": pid, "name": sd.clean_name(p.get("name"), kind), "kind": kind,
-                        "limit": self.home.limit(pid), "in_use": per.get(pid, 0)})
+                        "limit": self.home.limit(pid), "in_use": per.get(pid, 0),
+                        "films": server_vod.offers(p, server_vod.FILM),
+                        "series": server_vod.offers(p, server_vod.SERIES)})
         return out
 
     def categories(self, dev: sd.Device, source: str) -> list[dict[str, str]]:
@@ -1436,7 +1439,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         outside = bool(getattr(self.connection, "dpt_outside", False))
         self._outside = outside
         try:
-            logo = urlsplit(self.path).path.startswith(PREFIX + "logos/")
+            logo = urlsplit(self.path).path.startswith((PREFIX + "logos/", PREFIX + "posters/"))
         except ValueError:
             logo = False
         bucket = (api.outside_logo_limiter if outside else api.logo_limiter) if logo else None
@@ -1492,7 +1495,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         if dev is None:
             raise ApiError(401, "unauthorized", "a paired device's token is needed",
                            {"WWW-Authenticate": 'Bearer realm="dopeIPTV"'})
-        if not route.startswith("logos/") and not api.devices_rate.allow(dev.id):
+        if not route.startswith(("logos/", "posters/")) and not api.devices_rate.allow(dev.id):
             raise ApiError(429, "too_many", "this device asks too often", {"Retry-After": "2"})
         if not dev.local:
             api.store.saw(dev.id)
@@ -1723,13 +1726,14 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             api.revoke(did, dev)
             self._send(204, None)
         else:
-            # Sessions (step 4), the logos and the guide, recordings, jobs
-            # and series rules (steps 2 and 3), the settings and joining
-            # sync (step 5).
-            from . import server_host, server_lineup, server_rec, server_settings
+            # Sessions (step 4), the logos and the guide, films and series,
+            # recordings, jobs and series rules (steps 2 and 3), the
+            # settings and joining sync (step 5).
+            from . import server_host, server_lineup, server_rec, server_settings, server_vod
             if not (server_sessions.answer(self, route, method, dev, q)
                     or server_host.answer(self, route, method, dev, q)
                     or server_lineup.answer(self, route, method, dev, q)
+                    or server_vod.answer(self, route, method, dev, q)
                     or server_rec.answer(self, route, method, dev, q)
                     or server_settings.answer(self, route, method, dev, q)):
                 raise ApiError(404, "not_found", "no such thing")

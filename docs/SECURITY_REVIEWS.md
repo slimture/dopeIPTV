@@ -1205,3 +1205,43 @@ Reviewed by the round's author, against the rules it touches (5, 12).
   `MARKS_MAX` per session and go with it; a buffer segment held for a
   resumed read is let go as the read moves past it, ends, or never begins
   (tested: the segment's file is gone once let go).
+
+## December 2026 - films and series through the server
+
+Reviewed by the round's author, against the rules it touches (1, 3, 5, 6,
+12).
+
+- **Only what the lists show.** Every route - a list, a title's details, a
+  picture, a file session - asks the same view of the source's films or
+  series (`server_vod.Catalogues.shown`): the host's filters as the .strm
+  files' (hidden and locked categories, rows hidden by hand, adults unless
+  server mode lets them out) and Uncategorized when it is hidden; a kids
+  device never one for adults, of no category or of a category the source
+  does not list, its profile's "Only what a grown-up allows" on top,
+  nothing once that profile is gone; a source not served, a portal or a
+  kind turned off nothing. A title whose id is not a provider's form is
+  never listed. Tested: hidden, locked, by hand, adult with the setting on
+  and off, a kids device, the routes of a hidden title 404.
+- **From outside, read as such.** Rows, vod_info and series_info: every
+  word plain text and cut (tags, control and format characters gone), a
+  rating, year and time in range, a season's episodes within `SEASONS_MAX`
+  / `EPISODES_MAX`, a picture only a web address with no login; fuzzed
+  (`tests/test_fuzz_server_vod.py`), the ask's new fields too
+  (`tests/test_fuzz_server_sessions.py`). A provider's rating of a
+  vanishing number came out as 0.0 - none now.
+- **Pictures as logos are.** The same fetch (the source's route, no login,
+  never this computer or the home network for an internet source, each
+  redirect judged, a deadline), at most 8 MB, decoded only as a raster
+  picture within its pixel limit, kept as JPEG in a cache of its own swept
+  to 5000; on the logos' rate budget, never the requests'.
+- **One connection, counted.** A file session holds its connection from
+  its POST - a full account is a `409 connection_limit` with the holders by
+  scope, now also for a hold, which said it as a busy server before (the
+  .strm path still answers 503) -, the next episode's counted as its own;
+  its reads one at a time, a newer closing the provider's answer to the
+  one before first and waiting for one still opening. Tested: a seek while
+  a read is open never has two answers open in the process; the server's
+  own viewing ends it.
+- **Written down.** A title hidden after its session opened plays on
+  until the session ends; a paused film keeps its connection counted until
+  its session ends.

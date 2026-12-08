@@ -173,6 +173,20 @@ class Catalogue:
             self._lists[key] = (self._clock(), by_id, names)
         return by_id, names
 
+    def rows(self, pid: str, mode: str) -> tuple[dict[str, dict], dict[str, str]]:
+        """Source *pid*'s films ("vod") or series - by id, in its order -
+        and its categories' names, as read (kept LIST_TTL; the same objects
+        while kept). Not yet checked as its lists show them."""
+        return self._rows(pid, mode)
+
+    def filters_of(self, pid: str, mode: str) -> tuple[set[str], set[str]] | None:
+        """What *pid*'s *mode* lists leave out (the host's), or None."""
+        return self._filters(pid, mode)
+
+    def adult(self) -> bool:
+        """Server mode's "channels for adults"."""
+        return bool(self._adult())
+
     def _allowed(self, pid: str, mode: str, row: dict, names: dict[str, str], ident: str) -> bool:
         from .share import kept_out
         got = self._filters(pid, mode)

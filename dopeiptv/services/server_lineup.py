@@ -142,6 +142,10 @@ def source_internet(pl: dict) -> tuple[bool, bool]:
     return remote and net_bridge._source_on_internet(kind, server, src), home_ok
 
 
+#: How a picture the server made begins, by its format.
+MAGIC = {"PNG": b"\x89PNG", "JPEG": b"\xff\xd8\xff"}
+
+
 def raster_kind(data: bytes) -> str:
     """The raster format *data* begins as - "png", "jpeg", "gif", "webp",
     "bmp" - or "" for anything else (an SVG among them)."""
@@ -163,6 +167,13 @@ def to_png(data: bytes) -> bytes | None:
     LOGO_SIDE a side; None when it is no raster picture this process may
     decode (an SVG, a picture larger than PIXELS_MAX by its header, one
     that does not decode, or no QtGui)."""
+    return to_picture(data, LOGO_SIDE, "PNG")
+
+
+def to_picture(data: bytes, side: int, fmt: str) -> bytes | None:
+    """*data* - a picture from outside - as *fmt* ("PNG", or "JPEG" for a
+    poster: a photograph) at most *side* pixels a side; None as to_png
+    says."""
     kind = raster_kind(data)
     if not kind:
         return None
@@ -178,15 +189,18 @@ def to_png(data: bytes) -> bytes | None:
     img = QImage.fromData(QByteArray(data), kind.upper())
     if img.isNull():
         return None
-    if max(img.width(), img.height()) > LOGO_SIDE:
-        img = img.scaled(LOGO_SIDE, LOGO_SIDE, Qt.AspectRatioMode.KeepAspectRatio,
+    if max(img.width(), img.height()) > side:
+        img = img.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio,
                          Qt.TransformationMode.SmoothTransformation)
+    if fmt == "JPEG" and img.hasAlphaChannel():
+        img = img.convertToFormat(QImage.Format.Format_RGB32)
     buf = QBuffer()
-    if not buf.open(QIODevice.OpenModeFlag.WriteOnly) or not img.save(buf, "PNG"):
+    if not buf.open(QIODevice.OpenModeFlag.WriteOnly) \
+            or not img.save(buf, fmt, 85 if fmt == "JPEG" else -1):
         return None
     out = bytes(buf.data().data())
     buf.close()
-    return out if out.startswith(b"\x89PNG") else None
+    return out if out.startswith(MAGIC[fmt]) else None
 
 
 def _cut(r: Any) -> None:
@@ -226,9 +240,11 @@ def refusal(url: str, internet: bool, home_ok: bool = False) -> str:
     return "" if why == stream_address.THIS_COMPUTER and not internet else why
 
 
-def fetch(pl: dict, url: str, clock: Any = time.monotonic) -> bytes | None:
+def fetch(pl: dict, url: str, clock: Any = time.monotonic,
+          most: int = LOGO_MAX) -> bytes | None:
     """Source *pl*'s logo at *url*, as section 8.4 and this module's word
-    say: its bytes, or None when it may not or could not be had."""
+    say: its bytes, or None when it may not or could not be had. *most*:
+    the bytes it may be (a poster's are more)."""
     from ..core import dest_guard, nerd, net_route
     from ..core.net_adapter import getter
     server = str(pl.get("server") or "")
@@ -285,7 +301,7 @@ def fetch(pl: dict, url: str, clock: Any = time.monotonic) -> bytes | None:
             size = 0
             for chunk in r.iter_content(16 * 1024):
                 size += len(chunk)
-                if size > LOGO_MAX or clock() > deadline:
+                if size > most or clock() > deadline:
                     return None
                 parts.append(chunk)
             return b"".join(parts) if clock() <= deadline else None
@@ -305,9 +321,28 @@ class Logos:
     """The lineup's logos as the API names (``address``) and serves them
     (``png``)."""
 
+    #: The cache's folder in the app's cache, a picture's name's end, how a
+    #: picture kept begins, its bytes at most (services/server_vod.Posters
+    #: keeps posters the same way, as JPEG).
+    SUBFOLDER = "server-logos"
+    SUFFIX = ".png"
+    FORMAT = "PNG"
+    MOST = LOGO_MAX
+    LABEL = b"dopeIPTV server logo ids v1"
+
+    @staticmethod
+    def fetch(pl: dict, url: str) -> bytes | None:
+        """Source *pl*'s picture at *url* (``fetch``)."""
+        return fetch(pl, url)
+
+    @staticmethod
+    def convert(raw: bytes) -> bytes | None:
+        """A picture fetched as the cache keeps it."""
+        return to_png(raw)
+
     def __init__(self, api: Any, secret: bytes, folder: str | None = None) -> None:
         self.api = api
-        self._key = hashlib.sha256(b"dopeIPTV server logo ids v1" + secret).digest()
+        self._key = hashlib.sha256(self.LABEL + secret).digest()
         self._folder = folder
         self._lock = threading.Lock()
         self._built_for: Any = None
@@ -433,7 +468,7 @@ class Logos:
         base = app_folders.cache()
         if not base:
             raise OSError("no cache folder")
-        return os.path.join(base, "server-logos")
+        return os.path.join(base, self.SUBFOLDER)
 
     def png(self, ch: Any, lid: str) -> bytes | None:
         """*ch*'s logo as PNG from the server's cache - fetched first when it
@@ -441,7 +476,7 @@ class Logos:
         taken for LOGO_DEADLINE_S; nothing else raises."""
         try:
             folder = self._dir()
-            path = os.path.join(folder, lid + ".png")
+            path = os.path.join(folder, lid + self.SUFFIX)
             data = self._cached(path)
             if data is not None:
                 return data
@@ -478,15 +513,14 @@ class Logos:
             log.debug("server: a logo not served (%s)", type(e).__name__)
             return None
 
-    @staticmethod
-    def _cached(path: str) -> bytes | None:
+    def _cached(self, path: str) -> bytes | None:
         """The cached copy at *path* while it is fresh, else None."""
         try:
             st = os.stat(path, follow_symlinks=False)
-            if time.time() - st.st_mtime < FRESH_S and 0 < st.st_size <= LOGO_MAX:
+            if time.time() - st.st_mtime < FRESH_S and 0 < st.st_size <= self.MOST:
                 with open(path, "rb") as f:
-                    data = f.read(LOGO_MAX + 1)
-                if data.startswith(b"\x89PNG") and len(data) <= LOGO_MAX:
+                    data = f.read(self.MOST + 1)
+                if data.startswith(MAGIC[self.FORMAT]) and len(data) <= self.MOST:
                     return data
         except OSError:
             pass
@@ -499,8 +533,8 @@ class Logos:
 
     def _made(self, ch: Any, lid: str, folder: str, path: str) -> bytes | None:
         pl = self.api.home.source(ch.source)
-        raw = fetch(pl, ch.logo) if pl is not None else None
-        out = to_png(raw) if raw else None
+        raw = self.fetch(pl, ch.logo) if pl is not None else None
+        out = self.convert(raw) if raw else None
         if out is None:
             with self._lock:
                 self._missed[lid] = time.monotonic()
@@ -616,17 +650,17 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
     return True
 
 
-def serve_png(h: Any, data: bytes, method: str) -> None:
+def serve_png(h: Any, data: bytes, method: str, ctype: str = "image/png") -> None:
     """A logo kept a day, with its picture's strong ETag (the JSON answers'
     rule, of the PNG's bytes): asked again with that tag, ``304`` and no
-    body."""
+    body. *ctype*: its type (a poster is a JPEG)."""
     from .server_api import SAFE_HEADERS, etag_of, tag_asked
     h._idle_limit(30.0)
     tag = etag_of(data)
     same = tag_asked(h.headers, tag)
     h.send_response(304 if same else 200)
     if not same:
-        h.send_header("Content-Type", "image/png")
+        h.send_header("Content-Type", ctype)
         h.send_header("Content-Length", str(len(data)))
     for k, v in {**SAFE_HEADERS, "Cache-Control": "private, max-age=86400", "ETag": tag,
                  "X-dopeIPTV-Server": h.api.home.mark}.items():

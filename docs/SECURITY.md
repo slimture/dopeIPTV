@@ -159,6 +159,7 @@ requests they send it.
 | Driving server mode's API from behind a reverse proxy, so the internet looks like the home network | `core/home_gate.forwarded` (`services/server_api.forwarded`): a request with `Forwarded`, `Via`, `X-Forwarded-*`, `X-Real-IP` is refused (`403 proxied`) whatever it carries (the maintainer's decision 13) |
 | Learning through a full account who watches what | `services/server_sessions.Sessions.holders`: a device without `record` hears only `{"device": "the server"}` for the server's own connections - never a recording's title nor the word; without `admin` only `{"taken": true}` per connection; `admin` also the channel, its source and stream, to join it; a private playback `{"device": "…", "private": true}` for every scope. `info` names no events, recordings or rules to a device without `record`, and `status` no recordings or disk |
 | Another device's session, or a stream with a guessed key | A session is its device's (`find`: another's is a 404, `admin` may end it); its stream opens with that device's token or the session's own key alone (`by_key`: 128 bits, its hash compared in constant time, a wrong key counted towards the address's lock-out); never a token in the address; a device holds at most the server's tuners in sessions |
+| A device listing or playing a film or series its lists hide, or opening two connections with seeks | `services/server_vod.Catalogues.shown`: the source's lists as shown (share.kept_out with the host's filters, Uncategorized when hidden), a kids device's rules and its profile's `allowed_for` on top, a portal's nothing - the list, a title's details, its pictures and a file session alike (`playable`); a file session holds one counted connection from its POST (`Restreamer.hold`, a full account `409 connection_limit` by scope), its reads one at a time (`serve_file`: `file_opening`, the answer read now closed before a newer opens); tests/test_server_vod.py |
 | A paired `watch` or kids device seeing or changing more | A scope on every endpoint (`core/server_devices.allows`: watch within record within admin); only an `admin` device sees what others watch, a private playback named to nobody (`server_api.ApiServer.status`); a kids device is never more than `watch`, never gets a channel for adults - whatever `nerd_server_adult` says - nor one of no category or of a category its source does not list (a source whose categories cannot be read gives it nothing), and no recordings (`server_api.kids_lineup`, `home_server.LineupChannel.listed`); it belongs to a kids profile, whose "Only what a grown-up allows" it takes too, and gets nothing once that profile is gone (`lineup_for`, `kids_profile`); a category is for adults by the provider's name or the one given in the app ("News" renamed "XXX"), the hosts handing the server both (`category_names`; `LineupChannel.adult`) |
 | Following what the household watches through server mode's event stream | `GET /api/v1/events` needs the `record` scope (`services/server_api._events`); what is told is cut per device (`services/server_events.view`): only an `admin` device hears which channel opened and who joined it, any other only that a connection was taken or freed on a source, a device paired or revoked to `admin` alone; a private playback is named to nobody, a recording of one has no title or channel; no error text (it may name an address) is told |
 | Tying up the server with event streams | At most 32 streams and 4 per device (`STREAMS_MAX`, `PER_DEVICE`: 429); a queue of 128 events per stream - one that cannot keep up is ended, never buffered on (`QUEUE_MAX`) - a write held over 30 s ends it (`WRITE_S`); the recorder and the disk are looked at only while a stream is open and two minutes after (`EventHub._watching`) |
@@ -1032,6 +1033,28 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   has sent for 5 s), one viewer and one connection: a second read opens no
   second connection to the provider. What the session keeps of where its
   bytes came from is bounded (`MARKS_MAX`) and goes with the session.
+- **Films and series through the server** (services/server_vod.py, the
+  file sessions of services/server_sessions.py). A device that may `watch`
+  lists what the source's own lists show of its films and series - never a
+  hidden or locked category's, one hidden by hand, or one for adults unless
+  server mode lets them out; a kids device by its kids profile's rules,
+  nothing once that profile is gone - and only of a source the server
+  serves, never a portal's. A title's words come to it as plain text, cut to
+  their most; its pictures by the server's own address, fetched by the
+  server as a logo is (the source's route, no login in an address, never
+  this computer or - for a source on the internet - the home network, each
+  redirect judged, at most 8 MB, decoded only as a raster picture) and kept
+  as JPEG. A film or an episode plays through a session: one connection to
+  the account counted as it opens - a full account says who holds it, by
+  scope, as for a channel -, the provider's address and login never handed
+  out, a byte range passed on only as one range of plain numbers, one read
+  from the provider at a time (a newer read closes the one before first),
+  an answer that is no video refused. Its key is the channel sessions'
+  (128 bits, its hash alone kept). What a session plays was checked as it
+  opened: a title hidden since plays on until the session ends - written
+  down, since asking the lists again on each seek would wait for the
+  provider's whole list. A paused film keeps its connection counted until
+  its session ends (120 s after its last read unless renewed).
 - **What the server's own window plays, and changing it** ("take over the
   server", services/server_host.py). Every device that may `watch` can ask
   what the window plays (`GET /api/v1/host`) and follow it on the event

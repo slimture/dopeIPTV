@@ -106,6 +106,14 @@ from ..core.restream import BOX, NO_DATA, STOPPING, VPN, Busy, PrivateUnavailabl
 SESSION_IDLE_S = 30.0
 #: Seconds a direct hold lasts unless its device renews it.
 DIRECT_IDLE_S = 120.0
+#: Seconds a file session (a film, an episode) lasts after its last read
+#: unless its device renews it - a paused player renews it.
+FILE_IDLE_S = 120.0
+#: Seconds a write of a file to its reader may wait (a paused player stops
+#: reading for a while; its read then ends, and the session waits).
+FILE_WRITE_S = 60.0
+#: A file's bytes handed on at a time.
+FILE_CHUNK = 256 * 1024
 #: A direct hold's title, at most.
 TITLE_MAX = 120
 #: How often the sessions are looked at.
@@ -133,6 +141,8 @@ EXTERNAL_KIND = "desktop"
 _ID = re.compile(r"s_[0-9a-f]{20}")
 _STREAM = re.compile(r"[0-9A-Za-z._:-]{1,64}")
 _KEY = re.compile(r"[A-Za-z0-9_-]{22}")
+#: A film's, a series' or an episode's id (services/vod_serve._ID).
+_TITLE = re.compile(r"[0-9A-Za-z_-]{1,40}")
 #: What the server's own connections are called to a device.
 THE_SERVER = "the server"
 
@@ -187,6 +197,15 @@ class Session:
     end: int = 0
     flow_gen: int = 0
     flowing: float = 0.0
+    #: A file session's title (services/server_vod.Title): a film or an
+    #: episode read from the provider, one read at a time (``file_gen``,
+    #: the provider's answer it reads now ``file_resp``).
+    file: Any = None
+    file_gen: int = 0
+    file_resp: Any = field(default=None, repr=False)
+    #: Held while a read opens the provider's answer: the next waits for
+    #: it - and closes it - before it opens its own.
+    file_opening: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
 
 @dataclass(eq=False)
@@ -212,6 +231,9 @@ class Asked:
     replaces: str = ""
     external: bool = False
     if_room: bool = False
+    film: str = ""
+    series: str = ""
+    episode: str = ""
 
 
 def read_ask(body: Any) -> Asked:
@@ -253,13 +275,35 @@ def read_ask(body: Any) -> Asked:
         # A session on a channel is held only with room already (409).
         raise _api_error(422, "invalid", "if_room goes with a direct hold alone",
                          field="if_room")
+    if title is not None:
+        raise _api_error(422, "invalid", "a title goes with a direct hold alone", field="title")
+    titles = [k for k in ("film", "series", "episode") if k in body]
+    if titles:
+        if "stream" in body:
+            raise _api_error(422, "invalid", "a session plays a channel or a title, not both",
+                             field="stream")
+        got = {}
+        for k in titles:
+            v = body.get(k)
+            if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 10 ** 12:
+                v = str(v)
+            if not isinstance(v, str) or not _TITLE.fullmatch(v):
+                raise _api_error(422, "invalid", f"{k} is a {k}'s id", field=k)
+            got[k] = v
+        if "film" in got and len(got) != 1:
+            raise _api_error(422, "invalid", "a film alone, or a series with its episode",
+                             field="series" if "series" in got else "episode")
+        if "film" not in got and set(got) != {"series", "episode"}:
+            missing = "episode" if "series" in got else "series"
+            raise _api_error(422, "invalid", "an episode is named with its series",
+                             field=missing)
+        return Asked(source, "", private, False, "", replaces or "", film=got.get("film", ""),
+                     series=got.get("series", ""), episode=got.get("episode", ""))
     stream = body.get("stream")
     if isinstance(stream, int) and not isinstance(stream, bool) and 0 <= stream < 10 ** 12:
         stream = str(stream)
     if not isinstance(stream, str) or not _STREAM.fullmatch(stream):
         raise _api_error(422, "invalid", "stream is a channel's id", field="stream")
-    if title is not None:
-        raise _api_error(422, "invalid", "a title goes with a direct hold alone", field="title")
     return Asked(source, stream, private, False, "", replaces or "")
 
 
@@ -324,6 +368,11 @@ class Sessions:
             if s.direct:
                 if now - s.seen > DIRECT_IDLE_S:
                     self.end(s, "not renewed")
+            elif s.file is not None:
+                if s.held is not None and s.held.gone:
+                    self.end(s, s.held.why or "its connection was let go")
+                elif s.reading <= 0 and now - s.seen > FILE_IDLE_S:
+                    self.end(s, "neither read nor renewed")
             elif s.viewer is not None and r.viewer_gone(s.viewer):
                 self.end(s, s.viewer.why or "its channel ended")
             elif s.reading <= 0 and now - s.seen > SESSION_IDLE_S:
@@ -336,6 +385,8 @@ class Sessions:
             s.ended = why
             self._by_id.pop(s.id, None)
         r = self._restream()
+        if s.file is not None:
+            self._close_read(s)
         if s.held is not None:
             r.let_go_of(s.held)
         if s.viewer is not None:
@@ -371,18 +422,28 @@ class Sessions:
             raise _api_error(404, "not_found", "no such source")
         if asked.direct:
             return self._kept_alive(self._direct(dev, asked, who), alive)
-        from .server_api import device_lineup
-        ch = next((c for c in device_lineup(home, self.api.store, dev)
-                   if c.source == asked.source and c.stream == asked.stream), None)
-        if ch is None:
-            raise _api_error(404, "not_found", "no such channel")
+        playing_file = bool(asked.film or asked.series)
+        ch: Any = None
+        title: Any = None
+        if playing_file:
+            from . import server_vod
+            title = server_vod.playable(self.api, dev, asked.source, asked.film, asked.series,
+                                        asked.episode)
+        else:
+            from .server_api import device_lineup
+            ch = next((c for c in device_lineup(home, self.api.store, dev)
+                       if c.source == asked.source and c.stream == asked.stream), None)
+            if ch is None:
+                raise _api_error(404, "not_found", "no such channel")
         old: Session | None = None
         if asked.replaces:
             old = self.find(dev, asked.replaces)
-            if old.device_id != dev.id or old.direct:
+            # A session of the same kind alone: a channel's, or a file's.
+            if old.device_id != dev.id or old.direct or (old.file is not None) != playing_file:
                 raise _api_error(404, "not_found", "no such session", field="replaces")
-        if old is not None and old.stream == asked.stream and old.source == asked.source \
-                and old.private == asked.private:
+        if old is not None and old.private == asked.private and (
+                old.file == title if playing_file
+                else old.stream == asked.stream and old.source == asked.source):
             return 200, self._view(old, dev, key=None)
         most = max(1, int(home.total()))
         with self._lock:
@@ -395,6 +456,8 @@ class Sessions:
                                  "this device holds as many sessions as the server has tuners")
             self._asking[dev.id] = asking + 1
         try:
+            if playing_file:
+                return self._kept_alive(self._open_file(dev, title, asked, old, who, host), alive)
             return self._kept_alive(self._open_channel(dev, ch, asked, old, who, host), alive)
         finally:
             with self._lock:
@@ -488,6 +551,51 @@ class Sessions:
         extra = getattr(err, "more", None)
         if isinstance(extra, dict):
             extra["ended"] = old.id
+
+    def _open_file(self, dev: sd.Device, title: Any, asked: Asked, old: Session | None,
+                   who: str, host: str) -> tuple[int, dict[str, Any]]:
+        """A file session: one connection to the account held for *title*
+        (core/restream.Restreamer.hold - counted as a channel one device
+        watches, let go should the server's own viewing need it), read
+        from the provider only as the device asks for its bytes. *old*:
+        the device's own file session it takes the place of (the next
+        episode) - its connection is the new one's, not one more."""
+        r = self._restream()
+        s = Session("s_" + secrets.token_hex(10), dev.id, dev.name, title.source,
+                    private=asked.private, file=title)
+        try:
+            held = r.hold(title.source, title.name, who, lambda: self._close_read(s),
+                          device=dev.name, device_id=dev.id, private=asked.private,
+                          replacing=old.held if old is not None else None)
+        except Busy as b:
+            raise self._refusal(dev, title.source, b) from b
+        key = secrets.token_urlsafe(16)
+        now = self._clock()
+        s.key, s.held, s.created, s.seen = key_digest(key), held, now, now
+        with self._lock:
+            self._by_id[s.id] = s
+        if old is not None:
+            self.end(old, "its device played the next title", at_once=True)
+        self._started()
+        log.info("server: %s plays %s through a session", dev.name,
+                 "<private>" if asked.private else
+                 "a film" if title.kind == "film" else "an episode")
+        out = self._view(s, dev, key=key)
+        out["file_url"] = f"https://{host}/api/v1/sessions/{s.id}/file" if host else \
+            f"/api/v1/sessions/{s.id}/file"
+        if old is not None:
+            out["replaced"] = old.id
+        return 201, out
+
+    def _close_read(self, s: Session) -> None:
+        """*s*'s read from the provider, if one is open, closed now - from
+        any thread (the session ends, its connection is let go, a newer
+        read takes its place)."""
+        from ..core.dvr_ingest import _hard_close
+        with self._lock:
+            resp, s.file_resp = s.file_resp, None
+        if resp is not None:
+            _hard_close(resp)
 
     def _direct(self, dev: sd.Device, asked: Asked, who: str) -> tuple[int, dict[str, Any]]:
         if asked.external and dev.kind != EXTERNAL_KIND:
@@ -603,12 +711,21 @@ class Sessions:
 
     def renew(self, dev: sd.Device, sid: str) -> dict[str, Any]:
         s = self.find(dev, sid)
-        if s.direct and s.device_id == dev.id:
-            if not self._serves(dev, s.source):
+        if (s.direct or s.file is not None) and s.device_id == dev.id:
+            served = self._serves(dev, s.source) if s.direct else self._still_served(s)
+            if not served:
                 self.end(s, "its source is no longer served")
                 raise _api_error(404, "not_found", "no such session")
             s.seen = self._clock()
         return self._view(s, dev, key=None)
+
+    def _still_served(self, s: Session) -> bool:
+        """Whether a file session's source is served still. What it plays
+        was checked as it opened (asked of the lists again, a seek would
+        wait for the provider's whole list)."""
+        home = self.api.home
+        return home.source(s.source) is not None and any(
+            str(p.get("id")) == s.source for p in home.served())
 
     def delete(self, dev: sd.Device, sid: str, at_once: bool = False) -> None:
         """*sid* ended. *at_once* (``?at_once=1``, a device's own session):
@@ -640,6 +757,19 @@ class Sessions:
         if s.direct:
             if s.title and dev.may("admin"):
                 out["title"] = s.title
+            return out
+        if s.file is not None:
+            t = s.file
+            out["expires_idle"] = int(FILE_IDLE_S)
+            out["kind"] = t.kind
+            if t.kind == "film":
+                out["film"] = t.ident
+            else:
+                out.update(series=t.series, episode=t.ident, season=t.season,
+                           number=t.number, episode_title=t.episode_title or None)
+            out.update(name=t.name, reading=s.reading > 0)
+            if key is not None:
+                out["stream_key"] = key
             return out
         v = s.viewer
         # A device without admin hears no private viewer by inference: its
@@ -749,7 +879,13 @@ class Sessions:
                         hold["title"] = held.title
                 out.append(hold)
             else:
-                out.append({"device": who})
+                # A file: a session's film or episode (its name and the
+                # session, to stop it), or a media server's .strm read.
+                entry = {"device": who}
+                held = by_held.get(h.get("id"))
+                if held is not None and held.file is not None:
+                    entry.update(session=held.id, title=held.file.name)
+                out.append(entry)
         return out
 
     def _lineup_names(self, dev: sd.Device) -> Any:
@@ -924,6 +1060,160 @@ class Sessions:
                 s.seen = self._clock()
 
 
+def serve_file(sessions: Sessions, h: Any, s: Session, method: str, alive: Any) -> None:
+    """File session *s*'s film or episode to handler *h*, read from the
+    provider as asked - a byte range passed on as one range of plain
+    numbers, its answer's size, range and type handed on - one read at a
+    time: a newer read of the session closes the provider's answer to the
+    one before it first, so the account sees one connection. Until the
+    file's end, the session ends, a newer read, *alive* says no, or the
+    reader goes. ``HEAD`` asks the provider nothing."""
+    from ..core import nerd, offline
+    from ..core.dvr_ingest import _hard_close, open_for
+    from ..core.num import digits
+    from . import vod_serve
+    from .server_api import SAFE_HEADERS
+    t = s.file
+    if t is None or s.ended:
+        raise _api_error(404, "not_found", "no such session")
+    own = {**{k: v for k, v in SAFE_HEADERS.items() if k != "Content-Security-Policy"},
+           "Cache-Control": "no-store", "X-dopeIPTV-Server": sessions.api.home.mark}
+    if method == "HEAD":
+        h._idle_limit(WRITE_S)
+        h.close_connection = True
+        h.send_response(200)
+        for k, v in {**own, "Content-Type": vod_serve._BY_EXT.get(
+                t.ext, "application/octet-stream"), "Accept-Ranges": "bytes"}.items():
+            h.send_header(k, v)
+        h.send_header("Connection", "close")
+        h.end_headers()
+        with sessions._lock:
+            s.seen = sessions._clock()
+        return
+    if not sessions._still_served(s):
+        sessions.end(s, "its source is no longer served")
+        raise _api_error(404, "not_found", "no such session")
+    held = s.held
+    if held is None or held.gone:
+        sessions.end(s, (held.why if held is not None else "") or "its connection was let go")
+        raise _api_error(409, "taken", "the server's own computer took the connection")
+    pl = sessions.api.home.source(t.source) or {}
+    client = sessions.api.home._client_of(t.source)
+    url = vod_serve.address_of(client, "m" if t.kind == "film" else "e", t.ident, t.ext) \
+        if client is not None else ""
+    if not url.lower().startswith(("http://", "https://")):
+        raise _api_error(502, "no_address", "the source gave no address for this title")
+    if offline.stream_refusal(url):
+        raise _api_error(503, "unavailable", "offline mode is on")
+    if nerd.blocks_stream(url, pl.get("kind")):
+        raise _api_error(503, "unavailable", "no VPN up (the server's VPN guard)")
+    with sessions._lock:
+        if s.ended:
+            raise _api_error(404, "not_found", "no such session")
+        s.file_gen += 1
+        gen = s.file_gen
+        s.reading += 1
+    resp: Any = None
+    try:
+        src = dict(pl.get("options") or {}, _kind=pl.get("kind") or "xtream",
+                   _server=str(pl.get("server") or ""))
+        headers = {"Accept-Encoding": "identity"}
+        rng = vod_serve.asked_range(h.headers.get("Range"))
+        if rng:
+            headers["Range"] = rng
+        # One connection to the provider at a time: a read still opening is
+        # waited for (it sees it is no longer the newest and closes what it
+        # opened), the one that reads now closed, then this one opened.
+        if not s.file_opening.acquire(timeout=40.0):
+            raise _api_error(503, "unavailable", "the provider is slow to answer",
+                             headers={"Retry-After": "5"})
+        try:
+            with sessions._lock:
+                newest = s.file_gen == gen and not s.ended
+                before, s.file_resp = (s.file_resp, None) if newest else (None, s.file_resp)
+            if before is not None:
+                _hard_close(before)
+            if not newest:
+                raise _api_error(409, "superseded",
+                                 "a newer read of this session took its place")
+            try:
+                resp = open_for(src, url, stream=True, timeout=(10, 30), headers=headers)
+            except Exception as e:  # noqa: BLE001 - the provider's to answer
+                log.info("server: a title not opened (%s)", type(e).__name__)
+                raise _api_error(502, "source", "the provider did not answer") from e
+            with sessions._lock:
+                newest = s.file_gen == gen and not s.ended and not held.gone
+                if newest:
+                    s.file_resp = resp
+        finally:
+            s.file_opening.release()
+        if not newest:
+            raise _api_error(409, "superseded", "a newer read of this session took its place")
+        status = resp.status_code
+        span = str(resp.headers.get("Content-Range") or "").strip()
+        if status == 416:
+            h._idle_limit(WRITE_S)
+            h.send_response(416)
+            for k, v in own.items():
+                h.send_header(k, v)
+            if vod_serve._CONTENT_RANGE.fullmatch(span) or re.fullmatch(
+                    r"bytes \*/[0-9]{1,15}", span):
+                h.send_header("Content-Range", span)
+            h.send_header("Content-Length", "0")
+            h.end_headers()
+            return
+        ctype = vod_serve.content_type(resp.headers.get("Content-Type"), t.ext)
+        packed = str(resp.headers.get("Content-Encoding") or "").strip().lower() \
+            not in ("", "identity")
+        if status not in (200, 206) or ctype is None or (packed and status == 206):
+            log.info("server: the provider answered a title with %s %s", status,
+                     (resp.headers.get("Content-Type") or "")[:40])
+            raise _api_error(502, "no_video", "the provider sent no video")
+        h._idle_limit(FILE_WRITE_S)
+        h.close_connection = True
+        h.send_response(status)
+        h.send_header("Content-Type", ctype)
+        if not packed:
+            # Unpacked as it is read, a packed answer's size is not the
+            # size sent, nor are its ranges the title's.
+            h.send_header("Accept-Ranges", "bytes")
+            size = digits(str(resp.headers.get("Content-Length") or "").strip())
+            if size is not None:
+                h.send_header("Content-Length", str(size))
+        if status == 206 and vod_serve._CONTENT_RANGE.fullmatch(span):
+            h.send_header("Content-Range", span)
+        for k, v in own.items():
+            h.send_header(k, v)
+        h.send_header("Connection", "close")
+        h.end_headers()
+        looked = time.monotonic()
+        try:
+            for chunk in resp.iter_content(FILE_CHUNK):
+                if s.ended or held.gone or s.file_gen != gen or not sessions.api.running:
+                    break
+                if time.monotonic() - looked >= ALIVE_S:
+                    looked = time.monotonic()
+                    if not alive():
+                        break
+                if chunk:
+                    h.wfile.write(chunk)
+                    held.sent += len(chunk)
+        except (OSError, TimeoutError):
+            pass                        # the reader, or the provider, went away
+        except Exception as e:  # noqa: BLE001 - a newer read closed it
+            log.debug("server: a title's read ended (%s)", type(e).__name__)
+    except (OSError, TimeoutError):
+        pass                            # the reader went away
+    finally:
+        if resp is not None:
+            _hard_close(resp)
+        with sessions._lock:
+            if s.file_resp is resp:
+                s.file_resp = None
+            s.reading -= 1
+            s.seen = sessions._clock()
+
+
 def sessions_of(api: Any) -> Sessions:
     have = getattr(api, "sessions", None)
     if isinstance(have, Sessions):
@@ -984,6 +1274,15 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
         h._send(status, out)
         return True
     sid, _, what = rest.partition("/")
+    if what == "file":
+        h._only(method, "GET", "HEAD")
+        s = sessions.find(dev, sid)
+        if s.device_id != dev.id or s.file is None:
+            raise _api_error(404, "not_found", "no such session")
+        token = h._token_now
+        who = str(h.client_address[0])
+        serve_file(sessions, h, s, method, lambda: api.holds(dev, token, who))
+        return True
     if what == "stream.ts":
         h._only(method, "GET", "HEAD")
         start_at = from_of(q)
@@ -1017,20 +1316,21 @@ def from_of(q: dict[str, str]) -> int | None:
 
 
 def by_key(h: Any, route: str, method: str, q: dict[str, str]) -> bool:
-    """``GET sessions/<id>/stream.ts?key=``: a session's stream opened by its
-    own key alone (a player that cannot send a header). Whether it was
+    """``GET sessions/<id>/stream.ts?key=`` (``…/file?key=`` for a film's or
+    an episode's): a session's stream opened by its own key alone (a player
+    that cannot send a header). Whether it was
     answered; a wrong key for a session there is is a 401 counted as a wrong
     token; a session that is gone - ended, idle, its channel ended, its
     device revoked - a 404, never counted: guessing a key needs a session
     there (its id 80 bits from ``secrets``), and a device that reconnects
     to one that ended must not read it as its token refused."""
-    if not route.startswith("sessions/") or not route.endswith("/stream.ts") \
-            or "key" not in q:
+    tail = "/file" if route.endswith("/file") else "/stream.ts"
+    if not route.startswith("sessions/") or not route.endswith(tail) or "key" not in q:
         return False
     h._only(method, "GET", "HEAD")
-    start_at = from_of(q)
+    start_at = from_of(q) if tail == "/stream.ts" else None
     api = h.api
-    sid = route[len("sessions/"):-len("/stream.ts")]
+    sid = route[len("sessions/"):-len(tail)]
     s = sessions_of(api).by_key(sid, q.get("key") or "")
     if s is None and not sessions_of(api).live(sid):
         raise _api_error(404, "not_found", "no such session")
@@ -1044,7 +1344,13 @@ def by_key(h: Any, route: str, method: str, q: dict[str, str]) -> bool:
                                    "session's key")
         time.sleep(0.25)
         raise _api_error(401, "unauthorized", "this key opens nothing")
-    sessions_of(api).serve(h, s, method,
-                           lambda: not s.ended and api.store.get(s.device_id) is not None,
-                           start_at)
+
+    def alive() -> bool:
+        return not s.ended and api.store.get(s.device_id) is not None
+    if tail == "/file":
+        if s.file is None:
+            raise _api_error(404, "not_found", "no such session")
+        serve_file(sessions_of(api), h, s, method, alive)
+    else:
+        sessions_of(api).serve(h, s, method, alive, start_at)
     return True

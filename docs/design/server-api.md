@@ -802,11 +802,12 @@ Each with the least scope it needs.
 
 | Request | Scope | Answer |
 |---|---|---|
-| `GET /api/v1/sources` | `watch` | the served sources: `id`, `name`, `kind`, `limit`, `in_use` - never an address, a login or an option |
+| `GET /api/v1/sources` | `watch` | the served sources: `id`, `name`, `kind`, `limit`, `in_use`, whether their `films` and `series` are listed (9.5) - never an address, a login or an option |
 | `GET /api/v1/categories?source=` | `watch` | `{"items": [{"id", "name"}]}` |
 | `GET /api/v1/channels?source=&category=` | `watch` | a page of channels (below) |
 | `GET /api/v1/guide?source=&streams=&from=&to=&limit=&cursor=` | `watch` | programmes, at most 100 channels and 24 hours a request (`streams=` below) |
 | `GET /api/v1/logos/<id>` (`HEAD` too) | `watch` | a channel's logo from the server's picture cache, `image/png` kept a day (8.1); `503` with `Retry-After` while the server's fetches are all busy |
+| `GET /api/v1/films…`, `GET /api/v1/series…`, `GET /api/v1/posters/…` | `watch` | films and series, their details and pictures (9.5) |
 
 ```json
 {"items": [{"source": "a1b2c3d4", "stream": "12345", "number": "101",
@@ -871,6 +872,7 @@ looked at. (`logo` is `null` when there is none.)
 | `POST /api/v1/host/stop` | `control` | `200` as `GET host`; `409 no_window` |
 | `GET /api/v1/sessions/<id>/stream.ts?from=` | the session's device, or `?key=` while that device is paired | `video/mp2t` - plain, no `Content-Length`, `Connection: close`, read until the server closes; `Range` not taken (live) - `X-Stream-Offset` says where in the session's stream it begins, `?from=` goes on from a byte the client had (`X-Stream-Resumed: exact`, else `live`; 9.1); a wrong key for a session there 401 (a wrong try), a session gone 404 (never counted) |
 | `DELETE /api/v1/sessions/<id>` `?at_once=1`? | the session's device / `admin` | `204`; with `at_once` from the session's own device its channel is let go now, not after the grace, when nobody else watches it |
+| `POST /api/v1/sessions` `{"source", "film"}` or `{"source", "series", "episode"}`, `GET /api/v1/sessions/<id>/file` | `watch` | a film or an episode through the server (9.5) |
 
 **What a client takes in its stride** - none of it an error to give up on:
 
@@ -1166,6 +1168,87 @@ Nothing is logged of which channel. The app shows it as "The computer is
 playing SVT1 HD · Rapport", with Watch here too (a session on that
 channel) and, with `control`, Change channel.
 
+### 9.5 Films and series
+
+A paired device browses a served source's films and series and plays them
+through the server - the provider's address and login never reach it, and
+each film played is one counted connection
+(`services/server_vod.py`, `services/server_sessions.py`).
+
+**What may be listed** is what the source's lists show: never a title of a
+hidden or locked category (Uncategorized too, when it is hidden), one
+hidden by hand, or one for adults unless the server lets them out. A kids
+device: never one for adults whatever the server says, none of no category
+or of a category the source does not list, and its kids profile's "Only
+what a grown-up allows" on top - nothing once that profile is gone. A
+Stalker / Ministra portal lists nothing (its catalogue is read a page at a
+time), nor does a kind the source's page turns off; `GET /api/v1/sources`
+says it for each source (`"films"`, `"series"`: true or false).
+
+| Request | Scope | Answer |
+|---|---|---|
+| `GET /api/v1/films/categories?source=` | `watch` | `{"items": [{"id", "name"}]}`: the categories with a film in them, in the source's order |
+| `GET /api/v1/films?source=&category=&q=&sort=&limit=&cursor=` | `watch` | a page of films (below): in the source's order, the newest added first (`sort=added`) or by name (`sort=name`); `q` the words of a search, any case or accent - the best matches first |
+| `GET /api/v1/films/<source>/<id>` | `watch` | the film with its details - the list's fields and `plot`, `genre`, `director`, `cast`, `minutes`, `backdrop`; the list's fields alone when the source does not answer |
+| `GET /api/v1/series/categories?source=`, `GET /api/v1/series?…` | `watch` | the same for series (`series` in place of `film`; `sort=added` by the series' last change) |
+| `GET /api/v1/series/<source>/<id>` | `watch` | the series with its details and `seasons`: each with `number` (`0` for specials, `null` for none), `specials`, and its `episodes` (`episode`, `number`, `title`, `plot`, `minutes`, `still`); `502 source` when the source does not answer |
+| `GET /api/v1/posters/<source>/film/<id>`, `…/film/<id>/backdrop`, `…/series/<id>`, `…/series/<id>/backdrop`, `…/series/<id>/<episode>` (`HEAD` too) | `watch` | the picture as `image/jpeg` from the server's own copy, kept a day by the client (8.1's ETag); `404` for a title the device may not see or a picture there is none of; `503` with `Retry-After` while the server's fetches are all busy |
+
+```json
+{"items": [{"source": "a1b2c3d4", "film": "4711", "name": "Dune (2021)",
+            "year": "2021", "category": "7",
+            "poster": "/api/v1/posters/a1b2c3d4/film/4711",
+            "rating": 7.9, "added": 1767225600}],
+ "next": "eyJ2IjoiYjNmYTEiLCJvIjoxMDB9", "total": 1240}
+```
+
+Every value may be `null` but `source`, the id and `name`; every word is
+plain text - no tags, no control characters, a name at most 300
+characters, a plot 4000. A picture is fetched by the server as a logo is
+(8.4: the source's own route, never a login in its address, never this
+computer or - for a source on the internet - the home network, each
+redirect judged), at most 8 MB, made at most 1280 pixels a side, and kept
+in its cache a week, at most 5000 pictures. The provider's lists are read
+once for ten minutes, a title's details kept ten minutes.
+
+**Playing** is a session of its own kind:
+
+- `POST /api/v1/sessions` `{"source", "film", "private"?, "replaces"?}` or
+  `{"source", "series", "episode", "private"?, "replaces"?}` (`watch`):
+  `201` with `kind` (`film` or `episode`), the ids, `name` (the film's or
+  the series'), for an episode `season`, `number` and `episode_title`,
+  `file_url` and `stream_key`. Nothing is asked of the provider yet, but
+  the connection is counted from here: `409 connection_limit` with the
+  holders when the account is full, as for a channel (9.2) - a film
+  another device plays is `{"device", "session", "title"}` to `admin`,
+  `{"taken": true}` to the rest, a private one who and never what.
+  `replaces` names one of the device's own file sessions - the next
+  episode takes its connection, never one more; `200` and the very session
+  for the title it plays already. A change between a channel and a film
+  is two steps: `DELETE` the session (`?at_once=1`), then `POST` the other
+  - a session of the other kind named in `replaces` is `404`.
+- `GET /api/v1/sessions/<id>/file` (`HEAD` too) with the device's token or
+  `?key=`: the file, read from the provider as asked - `Range` passed on
+  as one range of plain numbers, the provider's `206`, `Content-Range`,
+  `Content-Length` and type handed on (`416` too) -, never `?from=` (a
+  file has ranges). One read from the provider at a time: a newer read of
+  the session closes the provider's answer to the one before it - waiting
+  first for one still opening - before it opens its own, so a player that
+  seeks never holds two connections. `HEAD` asks the provider nothing.
+  `502 no_video` for an answer that is no video (a page, a message), `502
+  source` when it does not answer, `409 taken` once the server's own
+  computer took the connection, `409 superseded` for a read a newer one
+  took the place of while it opened.
+- The session lasts while it is read and `expires_idle` (120 s) after its
+  last read: a paused player renews it (`GET /api/v1/sessions/<id>`),
+  `DELETE` ends it. Like a channel a device watches, the server's own
+  window may take its connection (2.3); the session then ends.
+
+What a session plays was checked as it opened; a title hidden since plays
+on until the session ends (asked of the lists again, a seek would wait for
+the provider's whole list). Its connection is counted while nothing is
+read - a paused film keeps its place on the account.
+
 ## 10. Recordings and series rules
 
 *Proposed.*
@@ -1366,8 +1449,8 @@ open question 7.)
   adult category, the server's settings, other devices, anything that
   changes something.
 - **Films, series and the server's recordings** as Xtream's VOD are a later
-  step (each film played is a provider connection the server would have to
-  proxy and count).
+  step. Through the API itself films and series are 9.5: each one played a
+  provider connection the server proxies and counts.
 - **What is left:** on plain http the login is readable on the home network,
   and a player keeps it in its own history and sometimes its cloud backup.
   It watches and nothing more, only from home, and is revoked alone.

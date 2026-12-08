@@ -932,10 +932,19 @@ class Restreamer:
     # -- a connection a device holds of its own (a film, an episode) ---------------------
 
     def hold(self, source: str, name: str, client: str,
-             close: Callable[[], None]) -> Held:
+             close: Callable[[], None], device: str = "", device_id: str = "",
+             private: bool = False, replacing: Held | None = None) -> Held:
         """One more connection to *source* for a device (a film or an
-        episode it reads through server mode) - counted as a channel is:
-        Busy when it would be one too many. *close* ends its read."""
+        episode it reads through server mode: a .strm file's read, an API
+        session's file - services/server_sessions.py) - counted as a channel
+        is: Busy when it would be one too many (as a full account, *whole*
+        when the server's tuners in all are; never counted, not one).
+        *close* ends its read; the app's own viewing may let it go
+        (``make_room``). *device*, *device_id*: whose; *private*: named to
+        nobody (no name kept). *replacing*: the device's own hold this one
+        takes the place of - its connection is the new one's, not one
+        more."""
+        whole = False
         for _attempt in range(3):
             with self._lock:
                 if self._closed:
@@ -943,17 +952,27 @@ class Restreamer:
                 epoch = self._epoch
             others = self._others(source)
             with self._lock:
+                if self._closed:
+                    raise Busy(STOPPING, "the server is stopping")
                 if self._epoch != epoch:
                     continue            # the app took a connection meanwhile
-                if not self._room_for(source, others):
+                if not self._room_for(source, others, replacing):
+                    whole = self._count() + 1 > max(0, self._total())
                     break
-                h = Held(next(self._ids), source, name, client, self._clock(), close)
+                self._epoch += 1
+                h = Held(next(self._ids), source, "" if private else name, client,
+                         self._clock(), close, device=device, device_id=device_id,
+                         private=private)
                 self._held[h.id] = h
                 log.info("restream: a device reads %s - %d of %d tuner(s) in use",
-                         privacy.for_log(name or "a title"), self._count(), self._total())
+                         "<private>" if private else privacy.for_log(name or "a title"),
+                         self._count(), self._total())
                 self._tell("tuners.changed")
                 return h
-        raise Busy(TUNERS, "all tuners in use")
+        else:
+            # Three tries, none counted: never said as a full account.
+            raise Busy(TUNERS, "its connections could not be counted")
+        raise Busy(TUNERS, "all tuners in use", account=True, whole=whole)
 
     def hold_direct(self, source: str, client: str, device: str, device_id: str,
                     private: bool = False, if_room: bool = False,

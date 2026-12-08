@@ -23,6 +23,8 @@ from tests import fuzz_util as fz
 
 ASK = {"source": "p1", "stream": "17", "private": False, "replaces": "s_" + "ab" * 10}
 DIRECT = {"source": "p1", "direct": True, "private": True, "title": "A film (2021)"}
+FILM = {"source": "p1", "film": "1234", "private": False}
+EPISODE = {"source": "p1", "series": "10", "episode": "100", "replaces": "s_" + "cd" * 10}
 PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00"
        b"\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xff\xff?\x03\x00\x08\xfc\x02\xfe"
        b"\xa7\x9a\xa0\xa0\x00\x00\x00\x00IEND\xaeB`\x82")
@@ -51,18 +53,23 @@ def test_fuzz_a_session_asked_for():
         if got.direct:
             assert got.stream == "" and got.replaces == ""
             assert len(got.title) <= ss.TITLE_MAX and _kept(got.title)
+        elif got.film or got.series:
+            assert got.stream == "" and got.title == ""
+            assert bool(got.film) != bool(got.series) and bool(got.series) == bool(got.episode)
+            assert all(ss._TITLE.fullmatch(v) for v in (got.film, got.series, got.episode) if v)
         else:
             assert 0 < len(got.stream) <= 64 and got.title == ""
             assert got.replaces == "" or ss._ID.fullmatch(got.replaces)
         return got
 
     def make(rng: random.Random) -> bytes:
-        base = ASK if rng.random() < 0.5 else DIRECT
+        base = rng.choice((ASK, DIRECT, FILM, EPISODE))
         if rng.random() < 0.85:
             return fz.json_body(rng, base)
         return fz.mutate_bytes(rng, json.dumps(base).encode())
     fz.fuzz("server-session-ask", target, make,
-            seeds=[json.dumps(ASK).encode(), json.dumps(DIRECT).encode(), fz.deep_json(
+            seeds=[json.dumps(ASK).encode(), json.dumps(DIRECT).encode(),
+                   json.dumps(FILM).encode(), json.dumps(EPISODE).encode(), fz.deep_json(
                 random.Random(1)).encode()])
 
 
