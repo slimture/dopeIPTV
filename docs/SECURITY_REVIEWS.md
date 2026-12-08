@@ -1455,3 +1455,54 @@ Reviewed by the round's author (rules 5 and 12; the server's answers).
 - **Bounded.** `guide/now` pages at most 500 channels, reading two
   programmes each from the texts; `desc` takes 0 or 1 alone; the tags kept
   are at most 512, forgotten together when full.
+
+
+## December 2026 - WireGuard in the server (way B)
+
+Reviewed by the round's author (rules 1, 5, 6, 7, 8, 10 and 12; section 8
+of docs/design/remote-access.md).
+
+- **Nothing new leaves.** `dopeiptv-wg` opens one UDP port and answers
+  only the devices let in; no host is contacted, so the transparency
+  page's hosts are unchanged (rule 1). The endpoint in a device's
+  configuration comes from what the server already knows - the person's
+  own name, this computer's IPv6, the outside IPv4 the router or
+  `whoami` gave.
+- **Secrets on the program's input, never its arguments** (rule 8). It is
+  started with its path alone; the server's private key, the peers and the
+  door's secret go in as JSON lines, and it ends when that input closes,
+  so it never outlives the server. Its answers are read as from outside:
+  each line bounded, a key only of WireGuard's form (`is_key`), a
+  handshake's time a whole number in range.
+- **Who a tunnel's connection is.** It comes over loopback, which the app
+  counts as this computer, so it goes to a door of its own that takes it
+  only after a first line with the run's 128-bit secret (`secrets`,
+  compared with `hmac.compare_digest`) and an address inside the tunnel's
+  network; read byte by byte so nothing of the TLS after it is taken off
+  the socket; within 5 seconds, 128 bytes at most. It then counts as that
+  device at home - never this computer - and its token decides (rule 7).
+  Tested: a wrong secret, an address outside the network, no line.
+- **Kept, this computer's alone** (rule 6): the server's private key, the
+  port, the network and the devices in the settings files, never synced
+  (`core/sync.py`) nor in a backup (`core/backup.py`) - tested. A device's
+  private key exists only in the configuration's text until its window
+  closes: never in what a screen reader is told (the device's name is),
+  saved only on the person's word into a file of this user's alone (0600,
+  no link followed).
+- **Off until asked.** The switch is asked first, No the default, and
+  WireGuard runs only while server mode and Reach from away are on and the
+  API listens beyond loopback (never `--test-away`'s). A first start's
+  random port that another program holds is replaced, five tries at most;
+  a stored one is kept and said, never moved behind the person's back.
+- **The components** (rule 10): wireguard-go and gVisor's network stack,
+  pinned in `go.sum` at the newest the build's Go (1.26 here) builds -
+  wireguard-go 2026-10-24, x/crypto 0.60, x/net 0.63, x/sys 0.50, gVisor
+  2026-10-08. gVisor's commits after that need Go 1.27, which could not be
+  fetched for this round; the vulnerability databases (vuln.go.dev, OSV)
+  could not be reached either, so `govulncheck` is still to be run on
+  these pins - before they reach a package.
+- **Not yet, and written down:** the program is not bundled or signed in
+  the build manifest yet (only a checkout with `DOPEIPTV_WG` runs it); the
+  router is not asked to forward its UDP port; 3675 inside the tunnel is
+  not offered. SECURITY.md's honest limits name the open port and the QR
+  that is a key.

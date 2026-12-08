@@ -570,6 +570,8 @@ OWN_PROGRAMS = {
     "core/selfupdate.py": (None, "the update already downloaded, checked"),
     "core/server_autostart.py": (None, "systemctl for the user's own unit - no address"),
     "core/winupdate.py": (None, "the installer already downloaded, checked"),
+    "core/wireguard.py": (None, "dopeiptv-wg opens no connection of its own: it answers, on one "
+                                "UDP port, only the devices let in - as the API's port does"),
     "core/xdg.py": (None, "a link the person clicked, in their own browser or file manager"),
     "core/ytdlp.py": ("refusal", "yt-dlp on a web page; its version and the hasher ask "
                                  "nothing of the network"),

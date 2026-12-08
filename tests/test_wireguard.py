@@ -1,0 +1,270 @@
+"""WireGuard in the home server (core/wireguard.py, services/wg_keeper.py,
+docs/design/remote-access.md section 8): what is kept read as from outside,
+a device's configuration as the official app reads it, the door that counts
+a connection from the tunnel as that device - never this computer - and,
+with ``dopeiptv-wg`` built (packaging/wireguard; ``DOPEIPTV_WG`` names it,
+or ``DOPEIPTV_WG_BUILD=1`` builds it with Go), the server running it: its
+keys made once, devices added and taken out, its numbers read. The tunnel
+itself - a WireGuard client through it to the door - is the Go program's
+own test (packaging/wireguard/main_test.go)."""
+from __future__ import annotations
+
+import ipaddress
+import json
+import os
+import shutil
+import socket
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from dopeiptv.core import remote_find, server_identity
+from dopeiptv.core import wireguard as wg
+from dopeiptv.services import wg_keeper
+from dopeiptv.services.server_api import _Handler, _Listener
+from tests import test_server_api as base
+
+served = base.served
+KEY = "YJpWJ6hNCSZ7sPrJSXQHkKtx1EIRpsvu+3Ifdq6EyGI="
+KEY2 = "8A6Ggp5Ubc5HrYCbJeZNlXr8rcEXK5YJtKO6aRHT5lY="
+NET = ipaddress.IPv4Network("10.77.5.0/24")
+SOURCE = Path(__file__).resolve().parent.parent / "packaging" / "wireguard"
+
+
+class _S(dict):
+    def value(self, k, d=None):
+        return self.get(k, d)
+
+    def setValue(self, k, v):  # noqa: N802 - Qt's name
+        self[k] = v
+
+
+def test_keys_and_what_is_kept_read_as_from_outside():
+    assert wg.is_key(KEY) and wg.is_key(KEY2)
+    for bad in ("", "x", KEY[:-2] + "B=", KEY + "=", KEY.replace("=", ""), None, 5, " " + KEY):
+        assert not wg.is_key(bad), bad
+    s = _S({wg.K_NET: str(NET)})
+    assert wg.network_of(s) == NET
+    for net in ("10.77.5.1/24", "192.168.1.0/24", "10.0.0.0/8", "10.77.5.0/25", "x", "::/64"):
+        assert wg.network_of(_S({wg.K_NET: net})) is None, net
+    rows = [{"name": "Phone\nX", "public": KEY, "address": "10.77.5.2", "added": 5},
+            {"name": "Twice", "public": KEY, "address": "10.77.5.3"},
+            {"name": "Server's", "public": KEY2, "address": "10.77.5.1"},
+            {"name": "Elsewhere", "public": KEY2, "address": "10.77.6.2"},
+            {"name": "Laptop", "public": KEY2, "address": "10.77.5.3", "added": True},
+            "nonsense", {"public": 1}]
+    s[wg.K_PEERS] = json.dumps(rows)
+    got = wg.peers_of(s)
+    assert [(p.name, p.address, p.added) for p in got] == [("PhoneX", "10.77.5.2", 5),
+                                                            ("Laptop", "10.77.5.3", 0)]
+    assert wg.next_address(NET, got) == "10.77.5.4"
+    assert wg.peers_of(_S({wg.K_NET: str(NET), wg.K_PEERS: "[" * 10_000})) == []
+    assert wg.peers_of(_S({wg.K_NET: str(NET), wg.K_PEERS: "x" * (wg.PEERS_TEXT_MAX + 1)})) == []
+    assert wg.port_of(_S({wg.K_PORT: "51820"})) == 51820
+    assert wg.port_of(_S({wg.K_PORT: "80"})) is None
+    assert wg.host_of(_S({wg.K_HOST: "Home.DuckDNS.org."})) == "home.duckdns.org"
+    for bad in ("nas.local", "router.lan", "192.168.1.1", "a b.org", "-x.org", "x"):
+        assert not wg.host_ok(bad), bad
+
+
+def test_a_network_of_its_own_and_a_port_of_the_dynamic_range():
+    own = [ipaddress.IPv4Network("10.0.0.0/9")]
+    for _ in range(50):
+        net = wg.pick_network(own)
+        assert net.prefixlen == 24 and net.subnet_of(ipaddress.IPv4Network("10.0.0.0/8"))
+        assert not net.overlaps(own[0]), "never one of this computer's own"
+        assert wg.PORT_LO <= wg.pick_port() <= wg.PORT_HI
+    with pytest.raises(wg.WgError):
+        wg.pick_network([ipaddress.IPv4Network("10.0.0.0/8")])
+
+
+def test_a_devices_configuration_routes_the_server_alone():
+    text = wg.config_text(KEY, "10.77.5.2", KEY2, "10.77.5.1", "2001:db8::5", 51820)
+    assert text == ("[Interface]\nPrivateKey = " + KEY + "\nAddress = 10.77.5.2/32\n\n[Peer]\n"
+                    "PublicKey = " + KEY2 + "\nAllowedIPs = 10.77.5.1/32\n"
+                    "Endpoint = [2001:db8::5]:51820\nPersistentKeepalive = 25\n")
+    assert "Endpoint = home.duckdns.org:51820" in wg.config_text(
+        KEY, "10.77.5.2", KEY2, "10.77.5.1", "home.duckdns.org", 51820)
+    with pytest.raises(wg.WgError):
+        wg.config_text("x", "10.77.5.2", KEY2, "10.77.5.1", "h.org", 1)
+    assert wg.pick_endpoint("h.org", ["2001:db8::5"], "81.2.69.160") == ("h.org", "name")
+    assert wg.pick_endpoint("", ["2001:db8::5"], "81.2.69.160") == ("2001:db8::5", "ipv6")
+    assert wg.pick_endpoint("", [], "81.2.69.160") == ("81.2.69.160", "ipv4")
+    assert wg.pick_endpoint("", [], None) == ("", "none")
+
+
+def test_the_doors_line_names_a_device_of_the_tunnel_with_the_runs_secret():
+    secret = wg.new_secret()
+    assert len(secret) == 32
+    line = wg.door_line(secret, "10.77.5.2")
+    assert wg.read_door_line(line, secret, NET) == "10.77.5.2"
+    assert wg.read_door_line(wg.door_line(wg.new_secret(), "10.77.5.2"), secret, NET) is None
+    for ip in ("10.77.5.1", "10.77.5.0", "10.77.5.255", "10.77.6.2", "127.0.0.1", "x"):
+        assert wg.read_door_line(wg.door_line(secret, ip), secret, NET) is None, ip
+    for bad in (b"", b"DPTWG1\n", b"DPTWG2 " + secret.encode() + b" 10.77.5.2\n",
+                line + b"x", b"\xff\xfe\n", line.replace(b" ", b"  ")):
+        assert wg.read_door_line(bad, secret, NET) is None, bad
+    assert wg.read_door_line(line, secret, None) is None
+
+
+def _tls(api, sock):
+    ctx = server_identity.client_context(api.identity.cert_pem)
+    return ctx.wrap_socket(sock, server_hostname=server_identity.server_name(api.sid))
+
+
+def _door(api, net):
+    door = wg_keeper.door_class(_Listener)(("127.0.0.1", 0), _Handler, api)
+    door.secret = wg.new_secret()
+    door.network = net
+    threading.Thread(target=door.serve_forever, daemon=True).start()
+    return door
+
+
+def test_a_connection_through_the_door_is_the_device_never_this_computer(served, monkeypatch):
+    _home, api, _host, _settings = served
+    seen = []
+    real = type(api).where
+    monkeypatch.setattr(type(api), "where",
+                        lambda self, who, own: seen.append(who) or real(self, who, own))
+    door = _door(api, NET)
+    try:
+        token, _ = base._pair(api, "watch")
+        s = socket.create_connection(door.server_address, timeout=5)
+        s.sendall(wg.door_line(door.secret, "10.77.5.2"))
+        t = _tls(api, s)
+        t.sendall(f"GET /api/v1/info HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {token}\r\n"
+                  "Connection: close\r\n\r\n".encode())
+        answer = b""
+        while chunk := t.recv(65536):
+            answer += chunk
+        t.close()
+        assert answer.startswith(b"HTTP/1.1 200"), answer[:80]
+        assert "10.77.5.2" in seen and "127.0.0.1" not in seen[-1:], \
+            "the device's own address, never this computer's"
+        for line in (wg.door_line(wg.new_secret(), "10.77.5.2"), b"GET / HTTP/1.1\r\n",
+                     wg.door_line(door.secret, "10.77.5.1")):
+            s = socket.create_connection(door.server_address, timeout=5)
+            s.sendall(line)
+            s.settimeout(5)
+            assert s.recv(10) == b"", "a wrong line: closed, nothing sent"
+            s.close()
+    finally:
+        door.shutdown()
+        door.server_close()
+
+
+# -- with the program itself ------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def program(tmp_path_factory):
+    named = os.environ.get(wg.ENV)
+    if named and os.path.isfile(named):
+        return named
+    if os.environ.get("DOPEIPTV_WG_BUILD") != "1" or not shutil.which("go"):
+        pytest.skip("dopeiptv-wg is not built (DOPEIPTV_WG, or DOPEIPTV_WG_BUILD=1 with Go)")
+    out = tmp_path_factory.mktemp("wg") / "dopeiptv-wg"
+    subprocess.run(["go", "build", "-trimpath", "-o", str(out), "."], cwd=SOURCE, check=True,
+                   timeout=600, env={**os.environ, "CGO_ENABLED": "0"})
+    return str(out)
+
+
+def test_the_program_takes_no_arguments_and_ends_with_its_input(program):
+    r = subprocess.run([program, "--help"], capture_output=True, timeout=10)
+    assert r.returncode == 2
+    p = wg.Wg(program)
+    private, public = wg.new_key(p)
+    assert wg.public_of(p, private) == public
+    with pytest.raises(wg.WgError):
+        p.ask({"op": "up", "private": private, "port": 80})
+    p.close()
+    assert not p.alive()
+
+
+def test_the_server_runs_it_and_lets_devices_in_and_out(served, program, monkeypatch):
+    _home, api, _host, settings = served
+    monkeypatch.setenv(wg.ENV, program)
+    settings.values[wg.K_ON] = "true"
+    monkeypatch.setattr(wg, "pick_network", lambda own=None: NET)
+    api.wg_apply()
+    assert api.wg is None, "never on loopback alone, nor while devices away are not let in"
+    api.set_remote(True, remote_find.master(settings))
+    assert api.wg is None, "an API on loopback alone runs none"
+    keeper = wg_keeper.WgKeeper(api)
+    api.wg = keeper
+    keeper.start()
+    try:
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and not keeper.running():
+            time.sleep(0.1)
+        assert keeper.running() and keeper.server_ip == "10.77.5.1"
+        key = settings.values[wg.K_KEY]
+        assert wg.is_key(key) and keeper.public and keeper.public != key
+        assert wg.PORT_LO <= int(settings.values[wg.K_PORT]) <= wg.PORT_HI
+        api.outside_v4 = "81.2.69.160"
+        monkeypatch.setattr("dopeiptv.core.remote_find.global_ipv6", lambda: [])
+        text, how = api.wg_add("Åsa's phone\n")
+        assert how == "ipv4" and "Endpoint = 81.2.69.160:" in text
+        assert "AllowedIPs = 10.77.5.1/32" in text and "Address = 10.77.5.2/32" in text
+        private = text.split("PrivateKey = ", 1)[1].split("\n", 1)[0]
+        assert private not in json.dumps(settings.values), "a device's private key never kept"
+        state = api.wg_state()
+        assert state["running"] and state["devices"][0]["name"] == "Åsa's phone"
+        assert state["devices"][0]["address"] == "10.77.5.2"
+        _token, dev_id = base._pair(api, "watch")
+        dev = next(d for d in api.store.devices() if d.id == dev_id)
+        assert {"kind": "tunnel", "host": "10.77.5.1", "port": api.port} in \
+            api.remote_view(dev)["addresses"], "a device is told the server's address inside"
+        assert api.wg_remove(state["devices"][0]["public"])
+        assert api.wg_state()["devices"] == []
+        old_key = settings.values[wg.K_KEY]
+        keeper.proc.proc.kill()                     # the program ends: started again
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and not keeper.running():
+            time.sleep(0.2)
+        assert settings.values[wg.K_KEY] == old_key, "its key kept, never made again"
+    finally:
+        keeper.stop()
+        api.wg = None
+    assert keeper.proc is None and keeper.door is None
+
+
+def test_a_port_picked_just_now_that_is_taken_gives_way_and_a_kept_one_stays(served, program,
+                                                                             monkeypatch):
+    _home, api, _host, settings = served
+    monkeypatch.setenv(wg.ENV, program)
+    monkeypatch.setattr(wg, "pick_network", lambda own=None: NET)
+    def free_port(after):
+        for port in range(after, wg.PORT_HI + 1):
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                s.bind(("0.0.0.0", port))
+            except OSError:
+                s.close()
+                continue
+            return s, port
+        raise AssertionError("no free port")
+    held, taken = free_port(wg.PORT_LO + 1000)
+    probe, other = free_port(taken + 1)
+    probe.close()
+    picks = iter([taken, other])
+
+    def pick():
+        return next(picks)
+    monkeypatch.setattr(wg, "pick_port", pick)
+    keeper = wg_keeper.WgKeeper(api)
+    try:
+        assert keeper._up(), "another port, at once"
+        assert settings.values[wg.K_PORT] == str(other) and keeper.port == other
+    finally:
+        keeper.stop()
+    settings.values[wg.K_PORT] = str(taken)            # one the devices know: never changed
+    keeper = wg_keeper.WgKeeper(api)
+    try:
+        assert not keeper._up()
+        assert settings.values[wg.K_PORT] == str(taken)
+    finally:
+        keeper.stop()
+        held.close()

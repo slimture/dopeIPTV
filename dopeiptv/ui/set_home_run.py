@@ -103,6 +103,9 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     c.shown_if(router_row, lambda: on.isChecked() and away.isChecked())
     c.shown_if(state.parentWidget(),
                lambda: on.isChecked() and away.isChecked() and router.isChecked())
+    # WireGuard, one of the ways from away (ui/set_wireguard.py).
+    from . import set_wireguard
+    wg_commit = set_wireguard.rows(ctx, c, on, away)
 
     def router_words() -> None:
         if sip.isdeleted(state):
@@ -244,6 +247,8 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
         if number != _forwarded(settings, port_here):
             put(remote_find.K_REMOTE_PORT, str(number))
             wrote = True
+        if wg_commit(put):
+            wrote = True
         apply = getattr(win, "_server_remote_apply", None)
         if wrote and callable(apply):
             apply()
@@ -265,6 +270,7 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     commit.check_said = check_said  # type: ignore[attr-defined]
     commit.where = where  # type: ignore[attr-defined]
     commit.meet_note = meet_note  # type: ignore[attr-defined]
+    commit.wg = wg_commit  # type: ignore[attr-defined]
     return commit
 
 

@@ -47,9 +47,11 @@ class QrView(QWidget):
     def sizeHint(self) -> QSize:      # noqa: N802 - Qt hook
         return QSize(self._side, self._side)
 
-    def set_text(self, text: str) -> None:
+    def set_text(self, text: str, name: str | None = None) -> None:
+        """The code for *text*; *name* what a screen reader says of it - the
+        text itself when none (an address), never for one that holds a key."""
         self._code = qr.encode(text, "M") if text else None
-        self.setAccessibleName(text)
+        self.setAccessibleName(text if name is None else name)
         self.update()
 
     @property

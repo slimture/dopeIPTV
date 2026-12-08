@@ -191,27 +191,92 @@ What the Apple session asked, which the server keeps to:
 The desktop app paired with a server uses the same order (home, tunnel,
 meeting point) and the same words.
 
-## 8. WireGuard in the server (way B, built in) - a decision first
+## 8. WireGuard in the server (way B, built in) - decided 8 December
 
-The maintainer decided on 7 December that the server also offers WireGuard
-of its own (no root, one silent UDP port, a QR for the official WireGuard
-app). What it costs, honestly: without root there is no tunnel device, so
-the server would need a user-space network stack behind WireGuard, and
-plain Python is too slow for video through ChaCha20 (`core/chacha20poly1305.py`
-serves sync, not streams). The ways:
+The maintainer decided on 7 December that the server offers WireGuard of
+its own, and on 8 December how (the five points below). Without root there
+is no tunnel device, and plain Python is too slow for video through
+ChaCha20, so the tunnel is a small program of the app's own.
 
-1. a pinned **wireguard-go** with its user-space stack, built from source in
-   release.yml for every platform as the media libraries are - a new
-   native component (rule 10);
-2. **leave it to what exists** - the router's WireGuard, Tailscale,
-   Headscale, NetBird - with the guide and Nerd's other networks (works
-   today);
-3. later, when A and C are done.
+### 8.1 `dopeiptv-wg`
 
-The recommendation: **2 now, 1 decided again after A**. Whichever: inside a
-tunnel the device counts as at home, and 3675's plain-http parts are
-reachable there as at home (the tunnel encrypts them) - the person's
-choice in the check, off by default.
+- **What it is:** a Go program in `packaging/wireguard/` on
+  **wireguard-go** and its user-space network stack (`tun/netstack`, gVisor's)
+  - no tunnel device, no root, no system setting changed. Its modules pinned
+  by `go.sum` (Go's checksum database), the Go toolchain by
+  `packaging/build-inputs.json`; built from source in release.yml for each
+  platform as the media libraries are, bundled beside ffmpeg and signed in
+  the build manifest (rule 10). Linux first, then macOS and Windows.
+- **How the app drives it:** started as an argument list, never a shell;
+  everything secret - its private key, the peers - goes in on its standard
+  input as JSON lines, never in its arguments (rule 8); its status comes
+  back on its standard output (a handshake's time, bytes in and out per
+  peer - no address logged). It ends when its input closes, so it never
+  outlives the server.
+- **What it does:** one UDP port. Inside the tunnel the server has one
+  address and listens there on the API's port - and on 3675 only when the
+  person turned that on -, nothing else: no routing, no other address, no
+  way from the tunnel to the home network or the internet. Each connection
+  made there is handed to the app over loopback, to a door of its own
+  (8.3).
+
+### 8.2 The five decisions
+
+1. **The program:** `dopeiptv-wg`, as 8.1.
+2. **One UDP port**, random at first start (49152-65535), this computer's
+   alone. WireGuard answers nothing to a packet that is not a peer's - a
+   scan sees a closed port. The router may be asked to forward it with the
+   same yes as the API's port (providers/port_map.py, over UDP).
+3. **One QR per device** for the official WireGuard app: the device's key
+   pair is made on this computer, the QR shown once and never kept - the
+   server keeps the device's public key, its name and its address in the
+   tunnel, and each device is removed alone (its key stops working at
+   once).
+4. **The endpoint in the QR:** the server's global IPv6 address when it
+   has one, else its outside IPv4 (the router's, or dopeiptv.org's
+   `whoami`), or the person's own name for it (DuckDNS, a domain of their
+   own) when they typed one. Without a name, an IPv4 address that changes
+   means scanning a new QR - said plainly where the QR is shown.
+5. **Inside the tunnel** a device counts as at home - never as this
+   computer: the API always; 3675 (the playlist, the tuner, the Xtream
+   output) only when the person turned it on, off by default.
+
+### 8.3 The doors, and who a connection is
+
+A connection `dopeiptv-wg` hands on comes from loopback, which the app
+counts as this computer - more than a device in the tunnel may be. So it
+goes to a door of its own: a listener on loopback at a port chosen for the
+run, where every connection must begin with one line - a secret of 128 bits
+made for the run (given to `dopeiptv-wg` on its input, compared with
+`hmac.compare_digest`) and the peer's address in the tunnel. The app then
+counts the connection as that address: at home, never this computer, and
+its token decides as anywhere. A line that is wrong closes the connection
+with nothing sent. A program of this computer that learnt the secret could
+only claim to be a device at home - less than it is.
+
+### 8.4 Addresses and keys
+
+- The tunnel: a /24 in 10.0.0.0/8 picked at random at first start (a home
+  address, so `home_gate.at_home` counts it; random, so it is unlikely to
+  be a network the device is on), the server `.1`, each device the next
+  free one. A device's WireGuard is told to send only the server's `/32`
+  through the tunnel - it never routes anything else there.
+- The server's private key: made at first start by `dopeiptv-wg`, kept in
+  the settings files (0600, rule 6), this computer's alone - never synced,
+  never in a backup. The devices' public keys, names and addresses the
+  same. A device's private key exists only in the QR's text, in memory,
+  until the window that shows it closes.
+- `/info` names the tunnel's address to a device (`{"kind": "tunnel"}`),
+  so an app paired at home finds the server inside the tunnel too.
+
+### 8.5 What is left, honestly
+
+The UDP port is one more open port while it is on (silent, but WireGuard's
+code reads every packet sent to it). Whoever holds a device's QR - a
+screenshot, a phone left unlocked - can reach the server as that device
+until it is removed; its token still decides what it gets. A new native
+component means trusting wireguard-go and gVisor's netstack, pinned and
+built from source.
 
 ## 9. Hole punching (way C) - later, its own decision
 
@@ -386,4 +451,44 @@ later; 3675 inside a tunnel.
   found in plain words: reached, not reached (the router or a firewall),
   seen from inside, or not now.
 
-Next: WireGuard in the server.
+**WireGuard in the server** (testing, December 2026):
+
+- `packaging/wireguard/` - `dopeiptv-wg`, as 8.1: wireguard-go and its
+  user-space network stack; the app speaks to it in JSON lines (`genkey`,
+  `public`, `up`, `peers`, `stats`), nothing secret in its arguments; it
+  listens inside the tunnel on the ports the app names and hands each
+  connection to the door after its line (`DPTWG1 <secret> <address>`); a
+  port another program holds is said so (`port in use`). Its Go modules
+  pinned in `go.sum` at the newest the build's Go (1.26) builds -
+  wireguard-go 2026-10-24, x/crypto 0.60, x/net 0.63, x/sys 0.50, gVisor
+  2026-10-08 (gVisor after that needs Go 1.27). Its own tests
+  (`main_test.go`: `go test`). Built here for Linux, macOS and Windows on
+  x86-64 and arm64; tried for real on Linux alone so far.
+- `core/wireguard.py`: the program found (beside a packaged build, else
+  `DOPEIPTV_WG`), spoken to, the keys, port, network and devices kept -
+  this computer's alone, never synced, never in a backup (core/sync.py,
+  core/backup.py) -, a device's configuration for the official app, the
+  endpoint (the person's own name, else a global IPv6, else the outside
+  IPv4), the door's line.
+- `services/wg_keeper.py`: runs while the switch is on, Reach from away is
+  on and the API listens beyond loopback (never `--test-away`'s); the
+  first start's random port replaced when another program holds it (five
+  tries), a stored one kept and said; the program started again 30 seconds
+  after it ended; the door on loopback. `/info` names the tunnel's address
+  (`{"kind": "tunnel"}`) and the desktop's link takes it as a way
+  (`core/server_link.py`).
+- Settings > Home server > Reach from away (`ui/set_wireguard.py`,
+  `ui/wg_devices.py`): WireGuard's switch - asked first, No the default -,
+  what it runs as (its port and what a device is told, no address on the
+  internet known, the port taken, could not start), the person's own name
+  for this network (one on the internet alone), and Devices…: when each
+  last reached the server, Add a device… (its name asked; none without an
+  address on the internet) and Remove (asked first). A new device's
+  configuration is shown once as a QR for the WireGuard app, or saved as a
+  file for a computer (this user's alone), and forgotten as the window
+  closes.
+- Not yet: `dopeiptv-wg` built in release.yml and bundled (with the Go
+  toolchain's pin in `packaging/build-inputs.json` and the build manifest),
+  so only a checkout with `DOPEIPTV_WG` offers it today; the router asked
+  to forward the UDP port (providers/port_map.py is TCP alone); 3675 inside
+  the tunnel (`nerd_server_wg_plain`); the transparency page.

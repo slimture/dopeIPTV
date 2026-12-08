@@ -304,7 +304,20 @@ one way in before pairing - the maintainer's decision 6)
   answered said under it; this computer's alone: never synced, never in a
   backup, never from a kids profile). What the router opened is kept in
   `nerd_server_remote_router_kept`, no row. The find master
-  `nerd_server_find` beside them, no row
+  `nerd_server_find` beside them, no row. WireGuard (ui/set_wireguard.py;
+  shown while Reach from away is on and only where `dopeiptv-wg` is part of
+  the build - docs/design/remote-access.md, section 8): `nerd_server_wg`
+  (asked before it is turned on), what it runs as (its UDP port and the
+  address a device is told), Name of your own: `nerd_server_wg_host` (a
+  name on the internet that points at this computer; a home name or an
+  address is not kept), and WireGuard devices (Devices…: an action, the
+  window of ui/wg_devices.py - add a device, its configuration shown once
+  as a QR code or saved as a file, never kept; take one out, asked first).
+  The server's key, port and tunnel network and the devices' public keys
+  are `nerd_server_wg_key`, `nerd_server_wg_port`, `nerd_server_wg_net`,
+  `nerd_server_wg_peers`, no row; `nerd_server_wg_plain` (3675 inside the
+  tunnel) has no row yet. Every one this computer's alone: never synced,
+  never in a backup
 - This computer as the server (ui/set_home_run.py; never for a kids profile:
   not built, and Settings' commit refuses the key from one): `nerd_server`
   (server mode - this computer serves its channels to the home network:

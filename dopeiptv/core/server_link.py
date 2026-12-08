@@ -215,8 +215,10 @@ class Paired:
 #: The kinds of address ``/info``'s ``remote`` names
 #: (services/server_api.remote_view): the home's, and while the server's
 #: Reach from away is on its stable global IPv6 and the router's outside IPv4.
-HOME, IPV6, IPV4 = "home", "ipv6", "ipv4"
-AWAY_KINDS = (HOME, IPV6, IPV4)
+HOME, IPV6, IPV4, TUNNEL = "home", "ipv6", "ipv4", "tunnel"
+#: A tunnel's address: the server inside its own WireGuard (a home address,
+#: reached once the device's WireGuard is up).
+AWAY_KINDS = (HOME, IPV6, IPV4, TUNNEL)
 #: At most so many of the server's addresses kept and tried.
 AWAY_MAX = 8
 #: How long a connection over the internet may take to be made; one at home
@@ -569,7 +571,7 @@ def _routes(paired: Paired) -> list[_Route]:
     away = paired.away
     if away is not None:
         for kind, host, port in _met_of(paired) + away.addresses:
-            r = _Route(host, port) if kind == HOME else _Route(host, port, away.name, True)
+            r = _Route(host, port) if kind in (HOME, TUNNEL) else _Route(host, port, away.name, True)
             if r not in out:
                 out.append(r)
     with _LAST_LOCK:
@@ -790,7 +792,7 @@ def _addresses_of(rows: Any) -> tuple[tuple[str, str, int], ...]:
             ip = ipaddress.ip_address(host)
         except ValueError:
             continue
-        if kind == HOME:
+        if kind in (HOME, TUNNEL):
             ok = home_gate.at_home(host)
         else:
             ok = ip.version == (6 if kind == IPV6 else 4) and remote_find.outside_address(host)

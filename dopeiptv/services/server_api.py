@@ -404,6 +404,9 @@ class ApiServer:
         #: slot away (``_meet_apply``).
         self.meet: Any = None
         self._meet_leaving: Any = None
+        #: WireGuard (services/wg_keeper.py) while its switch is on, None
+        #: while not.
+        self.wg: Any = None
         #: This network's outside IPv4 as dopeiptv.org's whoami last saw it
         #: (``note_outside_v4``) - an address on the internet, or None.
         self.outside_v4: str | None = None
@@ -464,6 +467,7 @@ class ApiServer:
         self.home.restream.on_event = self._from_restream
         self._write_local()
         log.info("server: its API on port %d (https, key %s)", self.port, ident.pin_text)
+        self.wg_apply()
 
     def stop(self) -> None:
         httpd, self._httpd = self._httpd, None
@@ -491,6 +495,9 @@ class ApiServer:
         slots, self.meet = self.meet, None
         if slots is not None:
             slots.stop()                # the slots stay: the server comes back
+        tunnel, self.wg = self.wg, None
+        if tunnel is not None:
+            tunnel.stop(wait=3.0)       # its UDP port let go
         if httpd is not None:
             httpd.shutdown()
             httpd.server_close()
@@ -518,6 +525,7 @@ class ApiServer:
             log.info("server: devices away %s", "let in" if self.remote else "not let in")
         self._router_apply(router)
         self._meet_apply()
+        self.wg_apply()
 
     # -- the meeting point (services/meet_keeper.py) ------------------------------------------
     def _meet_apply(self) -> None:
@@ -551,6 +559,99 @@ class ApiServer:
             cleaner = meet_keeper.MeetKeeper(self, clear=True)
             self._meet_leaving = cleaner
             cleaner.start()
+
+    # -- WireGuard (services/wg_keeper.py) ------------------------------------------------------
+    def wg_apply(self) -> None:
+        """WireGuard running while its switch is on, devices away are let in
+        (it is one of their ways: /info names the tunnel's address with the
+        rest) and ``dopeiptv-wg`` is here - for an API that listens beyond
+        loopback, never ``--test-away``'s -, stopped otherwise."""
+        from ..core import wireguard
+        from . import wg_keeper
+        try:
+            with self.store.lock:
+                try:
+                    self.store.settings.sync()
+                except Exception:  # noqa: BLE001 - a test's store has none
+                    pass
+                on = wireguard.is_on(self.store.settings)
+        except Exception:  # noqa: BLE001 - settings that fail start nothing
+            on = False
+        want = on and self.remote and self.running and not self.test_away \
+            and not home_gate.this_computer(self.bind) and wireguard.program() is not None
+        keeper = self.wg
+        if want and (keeper is None or not keeper.alive()):
+            self.wg = wg_keeper.WgKeeper(self)
+            self.wg.start()
+        elif not want and keeper is not None:
+            self.wg = None
+            keeper.stop(wait=0)
+
+    def wg_state(self) -> dict[str, Any]:
+        """WireGuard as Settings shows it: whether it runs, its UDP port, the
+        endpoint a new device would be told and how it was chosen, and the
+        devices - name, address, when added, its last handshake - never a
+        key's private half."""
+        from ..core import wireguard
+        keeper = self.wg
+        with self.store.lock:
+            settings = self.store.settings
+            try:
+                settings.sync()             # what the window's Settings wrote
+            except Exception:  # noqa: BLE001 - a test's store has none
+                pass
+            net = wireguard.network_of(settings)
+            peers = wireguard.peers_of(settings, net)
+            name = wireguard.host_of(settings)
+            kept_port = wireguard.port_of(settings) or 0
+        host, how = self._wg_endpoint(name)
+        stats = keeper.stats if keeper is not None else {}
+        return {"available": wireguard.program() is not None,
+                "running": bool(keeper is not None and keeper.running()),
+                "port": keeper.port if keeper is not None and keeper.port else kept_port,
+                "why": keeper.why if keeper is not None else "",
+                "endpoint": host, "endpoint_kind": how,
+                "devices": [{"name": p.name, "address": p.address, "added": p.added,
+                             "public": p.public,
+                             "handshake": (stats.get(p.public) or {}).get("handshake", 0)}
+                            for p in peers]}
+
+    def _wg_endpoint(self, name: str) -> tuple[str, str]:
+        from ..core import wireguard
+        st = self.router_state()
+        v4 = st.get("v4") if st else None
+        outside = v4["outside"] if v4 and st and st.get("kind") == "public" else self.outside_v4
+        return wireguard.pick_endpoint(name, remote_find.global_ipv6(), outside)
+
+    def wg_add(self, name: str) -> tuple[str, str]:
+        """A device let into WireGuard: (the configuration its QR holds -
+        shown once, never kept -, how its endpoint was chosen). WgError when
+        WireGuard is not running or no endpoint is known."""
+        from ..core import wireguard
+        keeper = self.wg
+        if keeper is None:
+            raise wireguard.WgError("WireGuard is not running")
+        with self.store.lock:
+            own = wireguard.host_of(self.store.settings)
+        host, how = self._wg_endpoint(own)
+        if not host:
+            raise wireguard.WgError("no address for the server on the internet")
+        _peer, text = keeper.add_device(name, host)
+        return text, how
+
+    def wg_remove(self, public: str) -> bool:
+        keeper = self.wg
+        if keeper is not None:
+            return bool(keeper.remove_device(public))
+        from ..core import wireguard
+        with self.store.lock:
+            settings = self.store.settings
+            peers = wireguard.peers_of(settings)
+            kept = [p for p in peers if p.public != public]
+            if len(kept) == len(peers):
+                return False
+            settings.setValue(wireguard.K_PEERS, wireguard.stored_peers(kept))
+        return True
 
     def meet_master(self) -> bytes:
         """The find master the slots' write credentials come from."""
@@ -744,6 +845,10 @@ class ApiServer:
         if not self._finds(dev):
             return None
         addresses = [{"kind": "home", "host": h, "port": p} for h, p in self.pair_addresses()]
+        keeper = self.wg
+        if keeper is not None and keeper.running() and keeper.server_ip:
+            # Inside WireGuard (docs/design/remote-access.md, section 8).
+            addresses.append({"kind": "tunnel", "host": keeper.server_ip, "port": self.port})
         if self.remote:
             addresses += [{"kind": "ipv6", "host": h, "port": self.port}
                           for h in remote_find.global_ipv6()]

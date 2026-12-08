@@ -161,6 +161,15 @@ _LEFT_OUT = frozenset({
     # The device slots it wrote at the meeting point (services/meet_keeper.py):
     # this server's, taken away by it alone.
     "nerd_server_meet_slots",
+    # WireGuard in the server: its keys, port, network and devices
+    # (core/wireguard.KEYS) - this computer's alone.
+    "nerd_server_wg",
+    "nerd_server_wg_key",
+    "nerd_server_wg_port",
+    "nerd_server_wg_net",
+    "nerd_server_wg_peers",
+    "nerd_server_wg_host",
+    "nerd_server_wg_plain",
     # Whether the server starts with this computer (core/server_autostart.py):
     # what this computer's desktop said - the entry itself is the system's,
     # and a backup put back elsewhere never turns it on.

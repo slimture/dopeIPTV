@@ -449,6 +449,15 @@ SETTINGS_DENY = frozenset({
     "nerd_server_remote_router", "nerd_server_remote_router_kept",
     # The device slots it wrote at the meeting point (services/meet_keeper.py).
     "nerd_server_meet_slots",
+    # WireGuard in the server: its keys, port, network and devices
+    # (core/wireguard.KEYS) - this computer's alone.
+    "nerd_server_wg",
+    "nerd_server_wg_key",
+    "nerd_server_wg_port",
+    "nerd_server_wg_net",
+    "nerd_server_wg_peers",
+    "nerd_server_wg_host",
+    "nerd_server_wg_plain",
     # Whether the server starts with this computer: what the desktop's
     # Background portal said here (core/server_autostart.py) - another
     # computer's desktop never said it.
