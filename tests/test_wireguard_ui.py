@@ -1,6 +1,6 @@
 """WireGuard on Settings > Home server (ui/set_wireguard.py, ui/wg_devices.py):
-only where dopeiptv-wg is part of the build and while server mode and Reach
-from away are on; asked before it is turned on; a name of one's own kept only
+only where dopeiptv-wg is part of the build and while server mode is on -
+Reach from away or not; asked before it is turned on; a name of one's own kept only
 when it is one on the internet; a device's configuration shown once as a QR
 code - never its key in what a screen reader is told - saved only on the
 person's word, this user's alone, and forgotten as the window closes."""
@@ -44,7 +44,7 @@ def _wait(app, cond, s=5.0):
     return cond()
 
 
-def test_the_rows_only_where_it_is_built_and_while_the_server_lets_devices_away_in(
+def test_the_rows_only_where_it_is_built_and_while_server_mode_is_on(
         app, tmp_path, monkeypatch):
     monkeypatch.setattr(wg, "program", lambda: None)
     page, commit, _l, shell = _card(_settings(tmp_path))
@@ -60,7 +60,10 @@ def test_the_rows_only_where_it_is_built_and_while_the_server_lets_devices_away_
     assert not commit.wg.devices.isVisibleTo(page), "its devices once it is on"
     commit.away.setChecked(False)
     app.processEvents()
-    assert not commit.wg.switch.isVisibleTo(page), "one of the ways from away"
+    assert commit.wg.switch.isVisibleTo(page), "it needs nothing of Reach from away"
+    commit.switch.setChecked(False)
+    app.processEvents()
+    assert not commit.wg.switch.isVisibleTo(page), "only while server mode is on"
     shell.close()
 
 
@@ -206,8 +209,7 @@ def test_no_address_on_the_internet_adds_nothing(app, monkeypatch):
     assert said == [i18n.tr("srv_wg_need_address")] and api.added == []
     gone = wg_devices.WgDevicesDialog(None, lambda: None, QThreadPool.globalInstance())
     assert not gone.add_btn.isEnabled()
-    assert gone.state.text() == i18n.tr("srv_wg_not_running", server=i18n.tr("nerd_server"),
-                                        away=i18n.tr("srv_away"))
+    assert gone.state.text() == i18n.tr("srv_wg_not_running", server=i18n.tr("nerd_server"))
     dlg.close()
     gone.close()
 

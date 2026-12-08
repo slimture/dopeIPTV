@@ -597,10 +597,13 @@ class ApiServer:
 
     # -- WireGuard (services/wg_keeper.py) ------------------------------------------------------
     def wg_apply(self) -> None:
-        """WireGuard running while its switch is on, devices away are let in
-        (it is one of their ways: /info names the tunnel's address with the
-        rest) and ``dopeiptv-wg`` is here - for an API that listens beyond
-        loopback, never ``--test-away``'s -, stopped otherwise."""
+        """WireGuard running while its switch is on and ``dopeiptv-wg`` is
+        here - for an API that listens beyond loopback, never
+        ``--test-away``'s -, stopped otherwise. It needs nothing of Reach
+        from away (8 December 2026): a phone with WireGuard reaches 3675
+        inside the tunnel, so the API need not answer the internet nor the
+        meeting point hold anything for it; with Reach from away on as well,
+        /info names the tunnel's address with the rest."""
         from ..core import wireguard
         from . import wg_keeper
         try:
@@ -612,7 +615,7 @@ class ApiServer:
                 on = wireguard.is_on(self.store.settings)
         except Exception:  # noqa: BLE001 - settings that fail start nothing
             on = False
-        want = on and self.remote and self.running and not self.test_away \
+        want = on and self.running and not self.test_away \
             and not home_gate.this_computer(self.bind) and wireguard.program() is not None
         keeper = self.wg
         if want and (keeper is None or not keeper.alive()):
@@ -682,6 +685,34 @@ class ApiServer:
             raise wireguard.WgError("no address for the server on the internet")
         _peer, text = keeper.add_device(name, host)
         return text, how
+
+    def away_phone(self, name: str) -> dict[str, Any]:
+        """A phone let in for "Watch on your phone away from home"
+        (ui/away_guide.py): a WireGuard device and an Xtream login of the
+        same name - the configuration its QR holds and the password handed
+        out once, never kept -, with the address its IPTV app types, the
+        server inside the tunnel. WgError while WireGuard does not run or no
+        address is known, ValueError or server_devices.Full for the login:
+        the WireGuard device then taken out again, nothing half made."""
+        from ..core import wireguard
+        keeper = self.wg
+        if keeper is None or not keeper.server_ip or not keeper.home_port:
+            raise wireguard.WgError("WireGuard is not running")
+        with self.store.lock:
+            own = wireguard.host_of(self.store.settings)
+        host, how = self._wg_endpoint(own)
+        if not host:
+            raise wireguard.WgError("no address for the server on the internet")
+        peer, text = keeper.add_device(name, host)
+        try:
+            made = self.new_credential("xtream", peer.name, by="the guide for a phone away")
+        except Exception:
+            keeper.remove_device(peer.public)
+            raise
+        return {"config": text, "public": peer.public, "how": how,
+                "server": f"http://{keeper.server_ip}:{keeper.home_port}",
+                "username": made["username"], "password": made["password"],
+                "device": made["device"]["id"]}
 
     def wg_remove(self, public: str) -> bool:
         keeper = self.wg
@@ -1435,7 +1466,7 @@ class ApiServer:
             if kids and (not isinstance(profile, str) or self.kids_profile(profile) is None):
                 raise ValueError("a kids login names one of the household's kids profiles")
             dev, user, password = self.store.add_login(name, kids, profile if kids else "")
-            register_secrets(password)
+            register_secrets(password, password.replace("-", ""))
             out = {"username": user, "password": password}
         log.info("server: %s made by %s - %s%s", "a metrics token" if kind == "metrics"
                  else "an Xtream login", by or "the admin", dev.name, ", kids" if dev.kids else "")

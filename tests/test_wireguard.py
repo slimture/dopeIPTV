@@ -189,9 +189,9 @@ def test_the_server_runs_it_and_lets_devices_in_and_out(served, program, monkeyp
     settings.values[wg.K_ON] = "true"
     monkeypatch.setattr(wg, "pick_network", lambda own=None: NET)
     api.wg_apply()
-    assert api.wg is None, "never on loopback alone, nor while devices away are not let in"
+    assert api.wg is None, "never on loopback alone"
     api.set_remote(True, remote_find.master(settings))
-    assert api.wg is None, "an API on loopback alone runs none"
+    assert api.wg is None, "an API on loopback alone runs none, devices away let in or not"
     keeper = wg_keeper.WgKeeper(api)
     api.wg = keeper
     keeper.start()
@@ -428,3 +428,43 @@ def test_the_endpoint_follows_what_the_router_opened():
     assert wg.router_kept(s) == {"v4": {"way": "pcp"}}
     for raw in ("[" * 5000, "x", "[1]", "x" * (wg.ROUTER_KEPT_MAX + 1), 5):
         assert wg.router_kept(_S({wg.K_ROUTER_KEPT: raw})) == {}, raw
+
+
+def test_a_phone_away_gets_its_tunnel_and_its_login_in_one(served, monkeypatch):
+    """The guide's phone (server_api.away_phone): a WireGuard device and an
+    Xtream login of one name, the address its IPTV app types the server
+    inside the tunnel - and nothing half made when the login fails."""
+    from dopeiptv.core import server_devices as sd
+    from dopeiptv.providers import port_map
+    home, api, _host, settings = served
+    made: list[_FakeWg] = []
+    monkeypatch.setattr(wg, "program", lambda: "/usr/bin/dopeiptv-wg")
+    monkeypatch.setattr(wg, "Wg", lambda *a: made.append(_FakeWg()) or made[-1])
+    monkeypatch.setattr(wg, "pick_network", lambda own=None: NET)
+    monkeypatch.setattr(port_map, "RouterPort", _FakeRouter)
+    monkeypatch.setattr("dopeiptv.core.remote_find.global_ipv6", lambda: [])
+    with pytest.raises(wg.WgError):
+        api.away_phone("Phone")
+    keeper = wg_keeper.WgKeeper(api)
+    api.wg = keeper
+    try:
+        assert keeper._tick()
+        got = api.away_phone("Åsa's phone")
+        assert got["server"] == f"http://10.77.5.1:{home.port}"
+        assert "Endpoint = 81.2.69.160:" in got["config"] and got["public"] == KEY2
+        assert got["username"] == "asa-s-phone" and len(got["password"]) == 9
+        assert api.store.by_login(got["username"], got["password"]).id == got["device"]
+        assert [p.name for p in wg.peers_of(settings, NET)] == ["Åsa's phone"]
+        assert got["password"] not in json.dumps(settings.values), "handed out once"
+
+        def full(*_a, **_k):
+            raise sd.Full("the server keeps all it may")
+        monkeypatch.setattr(api.store, "add_login", full)
+        monkeypatch.setattr(wg, "new_key", lambda _proc: (KEY2, KEY))   # a key of its own
+        with pytest.raises(sd.Full):
+            api.away_phone("Bo's phone")
+        assert [p.name for p in wg.peers_of(settings, NET)] == ["Åsa's phone"], \
+            "the tunnel taken out again: nothing half made"
+    finally:
+        keeper.stop()
+        api.wg = None

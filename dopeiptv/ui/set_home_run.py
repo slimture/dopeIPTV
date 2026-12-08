@@ -56,6 +56,15 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     open_row = c.row(tr("srv_addresses"), open_btn, tr("srv_run_open_hint"),
                      search="address browser page Plex VLC Kodi tuner playlist")
     c.shown_if(open_row, on.isChecked)
+    # The guide for a phone away (ui/away_guide.py): wherever WireGuard is
+    # part of the build, whether server mode is on or not - it turns it on.
+    from ..core import wireguard as wg_core
+    guide_btn = QPushButton(tr("guide_away_start"))
+    guide_btn.setAccessibleName(tr("guide_away_title"))
+    guide_row = c.row(tr("guide_away_title"), guide_btn, tr("guide_away_hint"),
+                      search="phone mobile away travel outside holiday WireGuard TiviMate IPTV "
+                             "Smarters app guide QR step by step")
+    c.shown_if(guide_row, lambda: wg_core.program() is not None)
 
     def server_toggled(want: bool) -> None:
         # Asked first, what it costs in the question (one connection per
@@ -69,6 +78,42 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
                 on.blockSignals(False)
         c.refresh()
     on.toggled.connect(server_toggled)
+
+    def open_guide() -> None:
+        from ..services import away_guide
+        from .away_guide import AwayGuide
+
+        def put(key: str, value: str) -> bool:
+            settings.setValue(key, value)
+            return True
+
+        def turn_on() -> set[str]:
+            wrote = away_guide.turn_on(settings, put)
+            try:
+                settings.sync()             # the server's own settings read it
+            except Exception:  # noqa: BLE001
+                pass
+            for name in ("_server_apply", "_server_remote_apply"):
+                apply = getattr(win, name, None)
+                if callable(apply):
+                    apply()
+            return wrote
+        dialog = AwayGuide(ctx.dialog, settings, turn_on, lambda: guide_state(win),
+                           lambda: getattr(getattr(win, "_home", None), "api", None), win.pool)
+        dialog.exec()
+        wrote = dialog.wrote
+        dialog.deleteLater()
+        # The page shows what is stored now: its commit never writes back
+        # what the guide turned on.
+        on.blockSignals(True)
+        on.setChecked(hs.switch_on(settings))
+        on.blockSignals(False)
+        wg_commit.follow()
+        follow = ctx.page_follows.get("nerd")
+        if wrote and callable(follow):
+            follow(wrote)
+        c.refresh()
+    guide_btn.clicked.connect(lambda _c=False: open_guide())
 
     # -- devices away (docs/design/remote-access.md, way A): asked before it
     # is turned on, this computer's alone (never synced, never in a backup).
@@ -89,15 +134,19 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
                       search="check test reach reached internet outside port forward router "
                              "firewall dopeiptv.org " + tr("srv_check"))
     check_said = check_row.hint_label
-    # WireGuard, one of the ways from away (ui/set_wireguard.py): its switch
-    # and devices here, its name of one's own under Advanced.
+    # WireGuard, the other way from away (ui/set_wireguard.py): its switch
+    # and devices here, its name of one's own under Advanced. It needs
+    # nothing of Reach from away.
     from . import set_wireguard
 
     def away_on() -> bool:
         return on.isChecked() and away.isChecked()
 
     fold = FoldButton(tr("srv_advanced"))
-    wg_commit = set_wireguard.rows(ctx, c, on, away, advanced=lambda: advanced())
+    wg_commit = set_wireguard.rows(ctx, c, on, advanced=lambda: advanced())
+
+    def wg_on() -> bool:
+        return on.isChecked() and wg_commit.switch.isChecked() and wg_core.program() is not None
     holder = QWidget()
     h = QHBoxLayout(holder)
     h.setContentsMargins(0, 0, 0, 0)
@@ -106,7 +155,10 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     fold_row = c.widget(holder, search=tr("srv_advanced") + " " + ADVANCED)
 
     def advanced() -> bool:
-        return away_on() and (fold.isChecked() or c.searching())
+        return (away_on() or wg_on()) and (fold.isChecked() or c.searching())
+
+    def away_advanced() -> bool:
+        return away_on() and advanced()
 
     # -- under Advanced: where devices away find it, the router's port, the
     # router asked to let it in, a WireGuard name of one's own.
@@ -126,11 +178,11 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     wg_commit.advanced_rows()
     c.shown_if(away_row, on.isChecked)
     c.shown_if(check_row, away_on)
-    c.shown_if(fold_row, away_on)
-    c.shown_if(where.parentWidget(), advanced)
-    c.shown_if(port_row, advanced)
-    c.shown_if(router_row, advanced)
-    c.shown_if(state.parentWidget(), lambda: advanced() and router.isChecked())
+    c.shown_if(fold_row, lambda: away_on() or wg_on())
+    c.shown_if(where.parentWidget(), away_advanced)
+    c.shown_if(port_row, away_advanced)
+    c.shown_if(router_row, away_advanced)
+    c.shown_if(state.parentWidget(), lambda: away_advanced() and router.isChecked())
     fold.toggled.connect(lambda _v: c.refresh())
 
     def router_words() -> None:
@@ -306,7 +358,21 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     commit.port = forward  # type: ignore[attr-defined]
     commit.wg = wg_commit  # type: ignore[attr-defined]
     commit.library = lib_commit  # type: ignore[attr-defined]
+    commit.guide = guide_btn  # type: ignore[attr-defined]
+    commit.guide_row = guide_row  # type: ignore[attr-defined]
     return commit
+
+
+def guide_state(win: Any) -> tuple[bool, bool, dict[str, Any] | None, bool]:
+    """How the window's server stands for the guide (ui/away_guide.py):
+    running, could not start (an error, its port taken), WireGuard's state
+    (None without its API), its API there."""
+    srv = getattr(win, "_home", None)
+    running = bool(srv is not None and srv.running)
+    api = getattr(srv, "api", None) if srv is not None else None
+    error = not running and bool(getattr(win, "_home_error", "") or getattr(win, "_home_taken", 0))
+    st = api.wg_state() if api is not None else None
+    return running, error, st, api is not None
 
 
 #: What Advanced holds, for the search: a word for one of them shows it.

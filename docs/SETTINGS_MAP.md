@@ -309,8 +309,9 @@ one way in before pairing - the maintainer's decision 6)
   backup, never from a kids profile). What the router opened is kept in
   `nerd_server_remote_router_kept`, no row. The find master
   `nerd_server_find` beside them, no row. WireGuard (ui/set_wireguard.py;
-  shown while Reach from away is on and only where `dopeiptv-wg` is part of
-  the build - docs/design/remote-access.md, section 8): `nerd_server_wg`
+  shown while server mode is on - Reach from away or not, since 8 December
+  2026 - and only where `dopeiptv-wg` is part of the build -
+  docs/design/remote-access.md, section 8): `nerd_server_wg`
   (asked before it is turned on), what it runs as (its UDP port and the
   address a device is told; what it is said in its question), Name of your
   own under Advanced: `nerd_server_wg_host` (a
@@ -336,7 +337,13 @@ one way in before pairing - the maintainer's decision 6)
   provider for each channel a device watches, one this computer plays itself
   shared; this computer works as a server -, No the default), Open
   in the browser (an action, while it is on: the server's page on loopback,
-  no secret in its address), and a link to the server's details under
+  no secret in its address), Watch on your phone away from home (Set up…:
+  an action, wherever `dopeiptv-wg` is part of the build, server mode on or
+  off - the guide of ui/away_guide.py: one question turns on `nerd_server`,
+  `nerd_server_wg` and `nerd_server_xtream`, never `nerd_server_remote`;
+  then how each stands, the phone's name, its WireGuard code and Xtream
+  login shown once; the switches on this page then show what it turned on),
+  and a link to the server's details under
   Nerd > Remote and automation (shown while Nerd is on). Turned on with no
   door stored, the tuner's door is stored with it - nobody without the token
 - Your files (ui/set_library.py; shown while server mode's switch is on;

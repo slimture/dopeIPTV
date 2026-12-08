@@ -231,7 +231,7 @@ class WgDevicesDialog(QDialog):
                     item.setSelected(True)
                     self.list.setCurrentItem(item)
             self.list.blockSignals(False)
-        words = (tr("srv_wg_not_running", server=tr("nerd_server"), away=tr("srv_away"))
+        words = (tr("srv_wg_not_running", server=tr("nerd_server"))
                  if not running else ("" if rows else tr("srv_wg_none")))
         if self.state.text() != words:
             self.state.setText(words)

@@ -1,10 +1,12 @@
-"""WireGuard's rows on Settings > Home server, under Reach from away
-(ui/set_home_run.py; docs/design/remote-access.md, section 8): the switch -
-asked first, this computer's alone, never synced or in a backup -, what it
-runs as, the server's own name a device is told, and the way to its devices
+"""WireGuard's rows on Settings > Home server (ui/set_home_run.py;
+docs/design/remote-access.md, section 8): the switch - asked first, this
+computer's alone, never synced or in a backup -, what it runs as, the
+server's own name a device is told, and the way to its devices
 (ui/wg_devices.py). Shown only where ``dopeiptv-wg`` is part of the build,
-while server mode and Reach from away are on; the name under the page's
-Advanced where it has one (``rows``' *advanced*)."""
+while server mode is on - Reach from away is another way, not needed for
+this one (8 December 2026); the name under the page's Advanced where it
+has one (``rows``' *advanced*). The guide for a phone away
+(ui/away_guide.py) turns it on too: ``follow`` shows what is stored."""
 
 from __future__ import annotations
 
@@ -50,11 +52,11 @@ def clean_host(text: str) -> str:
     return text.strip().rstrip(".").lower()
 
 
-def rows(ctx: SettingsContext, c: Any, on: ToggleSwitch, away: ToggleSwitch,
+def rows(ctx: SettingsContext, c: Any, on: ToggleSwitch,
          advanced: Callable[[], bool] | None = None
          ) -> Callable[[Callable[[str, str], Any]], bool]:
-    """The rows on *c*, shown while *on* (server mode) and *away* (Reach
-    from away) are; their commit (put) -> whether anything was written.
+    """The rows on *c*, shown while *on* (server mode) is; their commit
+    (put) -> whether anything was written.
     With *advanced*, the name of one's own is put on the card only by the
     commit's ``advanced_rows()`` - where the page's Advanced begins - and
     shown only while *advanced()* holds."""
@@ -80,7 +82,7 @@ def rows(ctx: SettingsContext, c: Any, on: ToggleSwitch, away: ToggleSwitch,
     devices.setAccessibleName(tr("srv_wg_devices"))
 
     def base() -> bool:
-        return available and on.isChecked() and away.isChecked()
+        return available and on.isChecked()
 
     def typed_bad() -> bool:
         text = clean_host(host.text())
@@ -170,6 +172,17 @@ def rows(ctx: SettingsContext, c: Any, on: ToggleSwitch, away: ToggleSwitch,
                 pass
         return wrote
 
+    def follow() -> None:
+        """The switch as stored now (the guide turned it on)."""
+        stored = wg.is_on(settings)
+        switch.blockSignals(True)
+        switch.setChecked(stored)
+        switch.blockSignals(False)
+        shown[0] = stored
+        state_words()
+        c.refresh()
+
+    commit.follow = follow  # type: ignore[attr-defined]
     commit.switch = switch  # type: ignore[attr-defined]
     commit.host = host  # type: ignore[attr-defined]
     commit.state = state  # type: ignore[attr-defined]

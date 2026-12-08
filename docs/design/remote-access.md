@@ -252,6 +252,20 @@ ChaCha20, so the tunnel is a small program of the app's own.
    WireGuard encrypts what crosses it, and 3675 still asks each its token
    or its login.
 
+6. **On its own, without Reach from away** (changed 8 December 2026, the
+   maintainer's decision for a guide anyone can follow): WireGuard runs
+   while server mode and its own switch are on. A phone with WireGuard
+   needs neither the API answering the internet nor the meeting point, so
+   neither is turned on for it - less open, nothing at dopeiptv.org. The
+   guide "Watch on your phone away from home" (services/away_guide.py,
+   ui/away_guide.py) turns on server mode, WireGuard and the Xtream output
+   with one question that names each and what it costs, says in plain words
+   whether a phone outside reaches the computer (the router's answer for
+   the UDP port, the address a phone is told), and adds a phone in one go:
+   its WireGuard code and an Xtream login of the same name, the server's
+   address inside the tunnel, each shown once (server_api ``away_phone``:
+   the tunnel taken out again if the login cannot be made).
+
 ### 8.3 The doors, and who a connection is
 
 A connection `dopeiptv-wg` hands on comes from loopback, which the app

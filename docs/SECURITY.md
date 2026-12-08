@@ -1234,6 +1234,13 @@ While *WireGuard* is on (docs/design/remote-access.md, section 8):
   computer over IPv6 (providers/port_map.py); its question says so, and it
   is taken away again as WireGuard stops. A router that takes such
   requests from any program at home is the router's own exposure.
+- **It needs nothing of Reach from away.** Since 8 December 2026 WireGuard
+  runs with server mode and its own switch alone: a phone through it needs
+  neither the API answering the internet nor the meeting point, so the
+  guide "Watch on your phone away from home" turns on server mode,
+  WireGuard and the Xtream output and nothing more - one question naming
+  each and what it costs (services/away_guide.py). The phone it adds gets
+  its WireGuard code and an Xtream login, each shown once and never kept.
 - **3675 inside the tunnel.** A device in the tunnel reaches the playlist,
   the tuner and the Xtream output as a device at home does - through a
   door of the home server's, each connection counted as its address in
