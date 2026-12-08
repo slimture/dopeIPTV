@@ -898,12 +898,17 @@ A paired desktop, for a source the server serves:
    second hold of theirs could only count one connection twice - and would
    give a flood of holds a way round the per-device cap. **A device that is
    not the desktop app holds one hold in all, whatever its source (a new one
-   replaces it); the desktop's are held only on a source it is served (a
-   kids device's: one its lineup has a channel of), never more on one source
+   replaces it); the desktop's are held on any source the server serves, as
+   `/api/v1/sources` lists them - a kids desktop's too: its hold only tells
+   what it plays from its own login, so one refused would leave that
+   connection uncounted -, never more on one source
    than that source's limit - the next is refused, `409 too_many_sessions` -,
    and a renewal of a hold whose source is no longer served ends it.**
 4. **When the server does not answer**, says so, and plays directly only
-   after asking when the limit is full or unknown.
+   after asking when the limit is full or unknown. A server that answers
+   it is busy (`503 unavailable`: its connections could not be counted,
+   starting, too many asks) is up and its account being taken: counts held
+   are no room then - asked, never played on them.
 5. **With Watch through the server off**, its live channels play here
    directly too - and 2 to 4 hold all the same for a paired desktop,
    whatever the switch: it still asks the server's counts, may ask before
@@ -1718,8 +1723,9 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    holds per source are the desktop app's alone: any other device holds one
    hold in all, whatever its source - a new one replaces it -, so a TV can
    no longer pin every served account by asking for each in turn; the
-   desktop's are held only on a source served to it (a kids device's: one
-   its lineup has a channel of) and never more on one source than that
+   desktop's are held on any source the server serves (a kids desktop's
+   too; a kids device's that is no desktop only on one its lineup has a
+   channel of) and never more on one source than that
    source's limit - the next is `409 too_many_sessions`, which the desktop
    takes as any refused hold: it plays on, the hold untold and counted as
    its own -, and a device's cap is its tuners and `HOLD_KINDS` again, not

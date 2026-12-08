@@ -708,7 +708,10 @@ class _HomeWatchMixin:
             self._hsw_bypass = (plan.ident, True)
             go()
             return True
-        room = self._hsw_room(plan)
+        # A server that answered it is busy (its connections could not be
+        # counted, starting, too many asks) is up and its account being
+        # taken right now: counts held are no room then - asked.
+        room = None if code == _sl().BUSY else self._hsw_room(plan)
         if room is True or self._hsw_said_here:
             self._hsw_play_here(plan, go)
             if room is True:

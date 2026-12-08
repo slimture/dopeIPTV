@@ -1675,3 +1675,74 @@ def test_tuners_changed_whose_thread_cannot_start_is_asked_by_the_next(watching,
     api._from_restream("tuners.changed", {"in_use": 0, "total": 4})
     _until(lambda: told)
     assert [k for k, _w in told] == ["tuners.changed"]
+
+
+# -- the narrow check after the ninth round ----------------------------------------------------
+def test_a_device_s_hold_of_another_source_never_takes_the_answer_on_its_way(watching,
+                                                                              monkeypatch):
+    """Any device but the desktop has one kind for every source: an ask of
+    p2 made while one of p1 is on its way waits for it, then holds p2 -
+    never handed p1's session (privacy and titles alike: a kids device's
+    and a private one's are always "")."""
+    import threading
+    home, api, host, _p = watching
+    _sources_two(home, host, monkeypatch)
+    tv, _ = _pair(api, "watch", name="TV")
+    gate = threading.Event()
+    real = home.restream.hold_direct
+    calls = [0]
+
+    def hold_direct(*a, **k):
+        calls[0] += 1
+        if calls[0] == 1:
+            gate.wait(10)
+        return real(*a, **k)
+    monkeypatch.setattr(home.restream, "hold_direct", hold_direct)
+    first: list = []
+    second: list = []
+    t1 = threading.Thread(target=lambda: first.append(
+        _open(api, tv, {"source": "p1", "direct": True, "private": True})))
+    t1.start()
+    deadline = time.monotonic() + 10
+    while calls[0] < 1 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    t2 = threading.Thread(target=lambda: second.append(
+        _open(api, tv, {"source": "p2", "direct": True, "private": True})))
+    t2.start()
+    time.sleep(0.2)
+    gate.set()
+    t1.join(10)
+    t2.join(10)
+    assert second[0][0] == 201 and second[0][2]["source"] == "p2"
+    assert second[0][2]["session"] != first[0][2]["session"], "never p1's hold"
+    assert calls[0] == 2
+    assert home.restream.in_use("p2") == 1 and home.restream.in_use("p1") == 0, \
+        "one hold in all: p2's replaced p1's"
+
+
+def test_a_kids_desktop_s_hold_counts_on_any_source_the_server_serves(watching, monkeypatch):
+    """A desktop paired as a kids device is told every served source
+    (`/api/v1/sources`); its hold of one its lineup has no channel of is
+    taken, so the film it plays there from its own login is counted and a
+    TV is not opened past the account's one connection."""
+    home, api, host, _p = watching
+    _sources_two(home, host, monkeypatch)
+    monkeypatch.setattr(home, "limit", lambda _pid: 1)
+    profiles = [{"id": "me", "name": "Me"},
+                {"id": "k1d5a0b1", "name": "Lisa", "kids": True, "only_allowed": True,
+                 "allowed": {"p1": {"live": ["1"]}, "p2": {"vod": ["7"]}}}]
+    api.store.settings.values["profiles_list"] = json.dumps(profiles)
+    mac, _ = _pair(api, "watch", kids=True, name="Kid's Mac", kind="desktop")
+    answer = Client(api, mac).call("GET", "/api/v1/sources")[2]
+    told = {x["id"] for x in answer["items"]}
+    assert "p2" in told
+    st, _h, held = _open(api, mac, {"source": "p2", "direct": True})
+    assert st == 201 and held["source"] == "p2"
+    assert home.restream.in_use("p2") == 1
+    tv, _ = _pair(api, "watch", name="TV")
+    st2, _h, _s = _open(api, tv, {"source": "p2", "stream": "1"})
+    assert st2 != 201, "p2's one connection is the kids desktop's film"
+    # A kids device that is no desktop still holds only where its lineup has a channel.
+    kid_tv, _ = _pair(api, "watch", kids=True, name="Kid's TV")
+    st3, _h, _e = _open(api, kid_tv, {"source": "p2", "direct": True})
+    assert st3 == 404

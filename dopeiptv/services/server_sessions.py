@@ -41,7 +41,8 @@ true`` - a device paired as the desktop app alone, the one that starts
 other players - an external player's beside it (each counted as the
 connection it is; two players on two accounts two holds); the desktop's
 never more on one source than its account allows; held only on a source
-served to the device (a kids device: one its lineup has a channel of), and
+served to the device (a kids device: one its lineup has a channel of; the
+desktop app any of the server's, as `/api/v1/sources` lists them), and
 a renewal once it is not ends it; a device's holds and sessions together
 at most its tuners and ``HOLD_KINDS`` more, the server's all SESSIONS_MAX;
 ended unless renewed (``GET sessions/<id>``) within ``DIRECT_IDLE_S``;
@@ -160,10 +161,12 @@ class Session:
 @dataclass(eq=False)
 class _HoldAsked:
     """A direct hold of one device, kind and source on its way: one at a
-    time - those asked meanwhile wait for it, and the same ask (privacy and
-    title alike) takes its answer."""
+    time - those asked meanwhile wait for it, and the same ask (source,
+    privacy and title alike) takes its answer. Any device but the desktop
+    has one kind for every source, so its source is compared too."""
     private: bool
     title: str
+    source: str = ""
     answer: tuple[int, dict[str, Any]] | None = None
 
 
@@ -471,8 +474,8 @@ class Sessions:
                 if not self._hold_done.wait_for(through, WRITE_S):
                     raise _api_error(503, "unavailable", "the server is busy",
                                      headers={"Retry-After": "10"})
-                if busy.answer is not None and (busy.private, busy.title) == (asked.private,
-                                                                               title):
+                if busy.answer is not None and (busy.private, busy.title, busy.source) == (
+                        asked.private, title, asked.source):
                     return busy.answer[0], dict(busy.answer[1])
             # Its own older hold of the kind is replaced: no new hold, so
             # not counted.
@@ -492,7 +495,7 @@ class Sessions:
                                  "this device holds as many connections to this source as "
                                  "its account allows")
             self._asking[dev.id] = asking + 1
-            ask = self._asking_hold[kind] = _HoldAsked(asked.private, title)
+            ask = self._asking_hold[kind] = _HoldAsked(asked.private, title, asked.source)
         try:
             try:
                 h = r.hold_direct(asked.source, who, dev.name, dev.id, asked.private)
@@ -538,11 +541,15 @@ class Sessions:
 
     def _serves(self, dev: sd.Device, source: str) -> bool:
         """Whether *source* is served to *dev*: one of the server's, and for
-        a kids device one its lineup has a channel of."""
+        a kids device one its lineup has a channel of - but for the desktop
+        app any of the server's, as `/api/v1/sources` lists them: its hold
+        only tells what it plays from its own login, and one refused there
+        would leave that connection uncounted while the server opens the
+        source for another device."""
         home = self.api.home
         if home.source(source) is None:
             return False
-        if not dev.kids:
+        if not dev.kids or dev.kind == EXTERNAL_KIND:
             return True
         from .server_api import device_lineup
         return any(c.source == source for c in device_lineup(home, self.api.store, dev))

@@ -343,6 +343,15 @@ w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 4, 0),))
 start(2)
 run_jobs()
 r["unanswered_room"] = state()
+# A server that answers it is busy is up and its account taken right now:
+# counts held that say there is room are not taken - asked.
+reset()
+w._hsw_reach = None
+w._hsw_counts = sw.Counts(time.monotonic(), (sw.SourceCount("p1", 1, 4, 0),))
+answers["open"] = [sl.LinkError(sl.BUSY, 503)]
+start(2)
+run_jobs()
+r["busy_room"] = state()
 
 # Stop while the server is asked: nothing plays when its answer comes.
 reset()
@@ -785,6 +794,10 @@ def test_a_server_that_does_not_answer(seen):
     assert p["url"] == "http://192.0.2.1/live/u/p/2.ts" and p["source"] is None
     assert ["hold", "p1", False, "C2"] in room["calls"], "told as a direct hold"
     assert ["end", S[1]] in room["calls"], "the channel read through the server ended"
+    busy = seen["busy_room"]
+    [q] = busy["choice"]
+    assert q["body"] == _tr("hsw_unanswered_body") and busy["plays"] == [], \
+        "a busy server: counts held are no room"
 
 
 def test_stop_while_the_server_is_asked_plays_nothing(seen):
