@@ -94,7 +94,12 @@ CODE: dict[str, list[dict]] = {
                   # same answer, or asked by the TMDB id when chosen.
                   {"repo": "app", "path": "dopeiptv/providers/metadata.py",
                    "names": ["TRAILER_PAGE", "trailer_of", "trailer_url", "TmdbClient.trailer",
-                             "PosterResolver.trailer_for"]}]},
+                             "PosterResolver.trailer_for"]},
+                  # One of a person's own files whose NFO names its id
+                  # (after 1.7.3): the poster asked by that id alone.
+                  {"repo": "app", "path": "dopeiptv/providers/metadata.py",
+                   "names": ["TmdbClient.poster_by_id", "TmdbClient.poster_by_imdb",
+                             "TmdbClient._poster_url"]}]},
         # Podcasts (after 1.7.3): Apple's search, the words typed and the
         # store's country alone.
         {"id": "podcasts", "repo": "app", "path": "dopeiptv/providers/podcasts.py",
