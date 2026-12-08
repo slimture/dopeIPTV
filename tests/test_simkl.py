@@ -127,10 +127,15 @@ def test_the_client_id_comes_with_the_build(monkeypatch):
     monkeypatch.setenv("DOPEIPTV_SIMKL_CLIENT_ID", " abc ")
     assert simkl.bundled_client_id() == "abc" and c.available()
     assert not c.is_connected()
-    c = simkl.SimklClient(FakeSettings(**{simkl.TOKEN_KEY: "t"}))
+    fake = FakeSimkl()
+    c = simkl.SimklClient(FakeSettings(**{simkl.TOKEN_KEY: "t"}), session=fake)
     assert c.is_connected()
-    c.disconnect()
+    c.disconnect()        # its revoke on a thread of its own: Simkl's fake, never the real one
     assert not c.is_connected() and simkl.TOKEN_KEY not in c.settings.d
+    end = time.time() + 5
+    while not fake.calls and time.time() < end:
+        time.sleep(0.01)
+    assert [(m, u) for m, u, *_ in fake.calls] == [("POST", "https://api.simkl.com/oauth2/revoke")]
 
 
 TOKENS = {"access_token": "NEWTOKEN", "refresh_token": "simkl_rt_R", "token_type":
