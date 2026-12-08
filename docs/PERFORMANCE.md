@@ -109,6 +109,10 @@ every page built, 24 / 200 cast windows, 18 / 150 series pages.
 A generated XMLTV of 2 000 channels with a programme an hour and a
 description each: a day in CI (48 000 programmes, 8.4 MB), the week in the
 long run (336 000, 58 MB). 50 000 channels, 50 000 films and 10 000 series.
+The steps that are Python on one thread are timed by the process's own
+processor time - CI runs four parts of the suite at once, and the wall
+clock beside a busy part read twice the work; the guide loaded from disk
+and the window's list keep the wall clock.
 
 | | A day | The week | Budget (a day; the week's seven times) |
 |--|------|----------|--------|

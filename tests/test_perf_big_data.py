@@ -85,14 +85,19 @@ def _xmltv(channels: int, days: int) -> bytes:
     return "".join(out).encode()
 
 
-def _best(fn, tries: int = 2):
-    """(the quicker of *tries* runs in seconds, what the last gave)."""
+def _best(fn, tries: int = 2, clock=time.process_time):
+    """(the quicker of *tries* runs in seconds, what the last gave). The
+    process's own processor time by default: these steps are Python on one
+    thread, and CI runs four parts of the suite at once on four processors -
+    a part beside a busy one read twice its time on the wall clock (4.2 s
+    for what took 2.05 s), never more work done. A step that may wait on a
+    file or another process takes the wall clock (*clock*)."""
     best, got = float("inf"), None
     for _ in range(tries):
         gc.collect()
-        t0 = time.perf_counter()
+        t0 = clock()
         got = fn()
-        best = min(best, time.perf_counter() - t0)
+        best = min(best, clock() - t0)
     return best, got
 
 
@@ -117,7 +122,7 @@ def guide(tmp_path_factory):
         g = epg.XmltvGuide(Client(), cache_path=str(cache))
         assert g.load_cached()
         return g
-    took["load"], g = _best(load)
+    took["load"], g = _best(load, clock=time.perf_counter)
     tracemalloc.start()
     loaded = epg.read_index_blob(blob)
     took["guide_mb"] = tracemalloc.get_traced_memory()[0] / 2 ** 20
