@@ -46,7 +46,12 @@ name in the ClientHello, the same pin compared before a byte is sent, and
 within dest_guard's and offline mode's rules - offline mode keeps it home.
 A way that does not connect, or shows another key, is passed over before
 anything is sent; the token goes only to the pinned key. ``where`` says
-which way answered last: at home or from away.
+which way answered last: at home or from away. When none answers, the
+meeting point on dopeiptv.org is asked for this device's slot - at most
+every ``MEET_EVERY_S``, never from a modified build or offline - and the
+addresses in its sealed blob are tried when they are newer than ``/info``'s
+(``_meet``, core/meet.py): its find secret, kept with the pairing like the
+hidden name, opens it, and never goes to the site.
 
 **What the server answers is outside data** (``read_*``): read no further
 than ``ANSWER_MAX``, JSON through core/safe_json, numbers through core/num
@@ -218,6 +223,7 @@ AWAY_MAX = 8
 #: answers within CONNECT_TIMEOUT or not at all.
 AWAY_CONNECT_TIMEOUT = 5.0
 _NAME = re.compile(r"[0-9a-f]{16}" + re.escape(remote_find.NAME_SUFFIX))
+_FIND = re.compile(r"[0-9a-f]{64}")
 #: A LinkError's ``detail`` when no connection was made - nothing was sent:
 #: the next way may be tried.
 UNMADE = "unmade"
@@ -230,10 +236,23 @@ class Away:
     addresses - (kind, host, port), literal addresses alone."""
     name: str = field(repr=False)
     addresses: tuple[tuple[str, str, int], ...] = ()
+    #: The device's find secret (core/remote_find.find_secret): what its slot
+    #: at the meeting point and that slot's seal key come from (core/meet.py);
+    #: b"" for a pairing kept before it was.
+    find: bytes = field(default=b"", repr=False)
+    #: The server's time when it said so (seconds): a meeting point's blob
+    #: older than this is not taken. Not compared - a newer ``/info`` with
+    #: the same addresses is the same way.
+    t: int = field(default=0, compare=False)
 
     def stored(self) -> dict[str, Any]:
-        return {"name": self.name,
-                "addresses": [{"kind": k, "host": h, "port": p} for k, h, p in self.addresses]}
+        out: dict[str, Any] = {
+            "name": self.name,
+            "addresses": [{"kind": k, "host": h, "port": p} for k, h, p in self.addresses]}
+        if self.find:
+            out["find"] = self.find.hex()
+            out["t"] = self.t
+        return out
 
     @property
     def outside(self) -> bool:
@@ -542,13 +561,14 @@ _HOME_TRIED: dict[str, float] = {}
 
 def _routes(paired: Paired) -> list[_Route]:
     """The ways to try, in order: the one that answered last, the pairing's
-    own address, then what ``/info`` named - the home's, then the server's
+    own address, then what the meeting point gave when it is newer than
+    ``/info``, then what ``/info`` named - the home's, then the server's
     IPv6 and IPv4 on the internet with the hidden name."""
     home = _Route(paired.host, paired.port)
     out = [home]
     away = paired.away
     if away is not None:
-        for kind, host, port in away.addresses:
+        for kind, host, port in _met_of(paired) + away.addresses:
             r = _Route(host, port) if kind == HOME else _Route(host, port, away.name, True)
             if r not in out:
                 out.append(r)
@@ -589,6 +609,71 @@ def _forget_ways() -> None:
     with _LAST_LOCK:
         _LAST.clear()
         _HOME_TRIED.clear()
+    with _MET_LOCK:
+        _MET.clear()
+        _MET_ASKED.clear()
+
+
+# -- the meeting point (core/meet.py) ---------------------------------------------------------
+
+#: At most once in so long the meeting point is asked for a server none of
+#: whose ways answered - a device at home with the server off asks no more
+#: often than that.
+MEET_EVERY_S = 600.0
+#: What the meeting point gave per server id: the server's time, its addresses.
+_MET: dict[str, tuple[int, tuple[tuple[str, str, int], ...]]] = {}
+_MET_ASKED: dict[str, float] = {}
+_MET_LOCK = threading.Lock()
+
+
+def _met_of(paired: Paired) -> tuple[tuple[str, str, int], ...]:
+    """The addresses the meeting point gave for *paired*, while they are
+    newer than what ``/info`` said."""
+    away = paired.away
+    with _MET_LOCK:
+        got = _MET.get(paired.sid)
+    if got is None or away is None or got[0] <= away.t:
+        return ()
+    return got[1]
+
+
+def _meet(paired: Paired) -> bool:
+    """The meeting point asked for this device's slot, when none of the ways
+    answered: True when it gave addresses newer than any known and not tried
+    yet. Never more often than MEET_EVERY_S per server, never from a
+    modified build or in offline mode, never for a pairing without its find
+    secret; the blob is sealed for this device alone, and its addresses read
+    as ``/info``'s."""
+    away = paired.away
+    if away is None or not away.find:
+        return False
+    from . import build_check, meet, offline, sync
+    if not build_check.allowed() or offline.on():
+        return False
+    now = time.monotonic()
+    with _MET_LOCK:
+        asked = _MET_ASKED.get(paired.sid)
+        if asked is not None and now - asked < MEET_EVERY_S:
+            return False
+        _MET_ASKED[paired.sid] = now
+    meet.never_sent(away.find, away.name)
+    try:
+        blob = meet.get(away.find)
+        if blob is None:
+            log.info("home server: the meeting point holds nothing for it")
+            return False
+        t, rows = meet.unseal(away.find, blob)
+    except (sync.SyncError, ValueError) as e:
+        log.info("home server: the meeting point not read (%s)", getattr(e, "kind", type(e).__name__))
+        return False
+    addresses = _addresses_of(rows)
+    with _MET_LOCK:
+        kept = _MET.get(paired.sid)
+        if not addresses or t <= max(away.t, kept[0] if kept else 0):
+            return False
+        _MET[paired.sid] = (t, addresses)
+    log.info("home server: the meeting point gave %d of its addresses", len(addresses))
+    return addresses != away.addresses and (kept is None or addresses != kept[1])
 
 
 def _connect_within(route: _Route, many: bool, timeout: float,
@@ -607,25 +692,32 @@ def _each_way(paired: Paired, attempt: Any, timeout: float,
               connect_timeout: float | None) -> Any:
     """*attempt(route, connect_timeout)* on each way in turn until one
     connects: its result. A way that made no connection - nothing sent - is
-    passed over; the last's error raised, or one that says more than that
-    nothing answered (another key, not a dopeIPTV server)."""
-    routes = _routes(paired)
-    many = len(routes) > 1
+    passed over; when none connected, the meeting point is asked (``_meet``)
+    and the new ways it gave are tried too. Then the last's error raised, or
+    one that says more than that nothing answered (another key, not a
+    dopeIPTV server)."""
+    tried: set[_Route] = set()
     said: LinkError | None = None
-    for i, route in enumerate(routes):
-        try:
-            got = attempt(route, _connect_within(route, many, timeout, connect_timeout))
-        except LinkError as e:
-            if e.detail != UNMADE:
-                raise
-            if e.code != UNREACHABLE and said is None:
-                said = e
-            if i == len(routes) - 1:
-                raise (said or e) from None
-            continue
-        _went(paired, route)
-        return got
-    raise LinkError(UNREACHABLE)
+    last = LinkError(UNREACHABLE)
+    for again in (False, True):
+        routes = [r for r in _routes(paired) if r not in tried]
+        many = len(routes) + len(tried) > 1
+        for route in routes:
+            tried.add(route)
+            try:
+                got = attempt(route, _connect_within(route, many, timeout, connect_timeout))
+            except LinkError as e:
+                if e.detail != UNMADE:
+                    raise
+                if e.code != UNREACHABLE and said is None:
+                    said = e
+                last = e
+                continue
+            _went(paired, route)
+            return got
+        if again or not _meet(paired):
+            break
+    raise (said or last) from None
 
 
 def request(paired: Paired, method: str, path: str, body: Any = None,
@@ -658,6 +750,15 @@ def read_away(remote: Any) -> Away | None:
     return _away_of(d)
 
 
+def _secret_away(away: Away) -> None:
+    """The hidden name and the find secret kept from the log, and from
+    dopeiptv.org readable (core/meet.never_sent)."""
+    register_secrets(away.name, *([away.find.hex()] if away.find else []))
+    if away.find:
+        from . import meet
+        meet.never_sent(away.find, away.name)
+
+
 def _away_of(d: Any) -> Away | None:
     """An ``Away`` from a dict of ``name`` and ``addresses`` (``/info``'s
     or what was kept), every field checked; None for one without its name."""
@@ -665,7 +766,15 @@ def _away_of(d: Any) -> Away | None:
     name = d.get("name")
     if not (isinstance(name, str) and _NAME.fullmatch(name)):
         return None
-    rows = d.get("addresses")
+    find_hex, t = d.get("find"), _whole(d.get("t"), 1, 1 << 40)
+    find = bytes.fromhex(find_hex) if isinstance(find_hex, str) and _FIND.fullmatch(find_hex) \
+        else b""
+    return Away(name, _addresses_of(d.get("addresses")), find, t or 0)
+
+
+def _addresses_of(rows: Any) -> tuple[tuple[str, str, int], ...]:
+    """The server's addresses of *rows* (``/info``'s, what was kept, a
+    meeting point's blob), each read as from outside."""
     out: list[tuple[str, str, int]] = []
     for row in rows[:32] if isinstance(rows, list) else ():
         if len(out) >= AWAY_MAX:
@@ -687,7 +796,7 @@ def _away_of(d: Any) -> Away | None:
             ok = ip.version == (6 if kind == IPV6 else 4) and remote_find.outside_address(host)
         if ok and (kind, str(ip), port) not in out:
             out.append((kind, str(ip), port))
-    return Away(name, tuple(out))
+    return tuple(out)
 
 
 def learn(paired: Paired, timeout: float = TIMEOUT) -> Paired:
@@ -701,7 +810,7 @@ def learn(paired: Paired, timeout: float = TIMEOUT) -> Paired:
         raise LinkError(WRONG_SERVER)
     away = read_away(_dict(answer).get("remote"))
     if away is not None:
-        register_secrets(away.name)
+        _secret_away(away)
     if away == paired.away:
         return paired
     return replace(paired, away=away)
@@ -791,7 +900,7 @@ def load(settings: Any) -> Paired | None:
     register_secrets(token)
     away = _away_of(doc.get("away")) if doc.get("away") is not None else None
     if away is not None:
-        register_secrets(away.name)
+        _secret_away(away)
     return Paired(sid, text(doc.get("name"), sd.NAME_MAX) or "dopeIPTV", h, port,
                   base64.b64decode(pin[7:]), did, scopes, kids, str(token), away)
 

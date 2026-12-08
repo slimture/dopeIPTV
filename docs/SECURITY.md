@@ -1138,9 +1138,37 @@ While *Reach from away* is on, the API's port is open to the internet:
   else's (a dynamic IPv4) shows another key and is passed over: it never
   gets the token. It lands only on the very address it asked, within
   dest_guard's and offline mode's rules; offline mode keeps it home.
-- **Not yet**: the meeting point that finds a server whose address changed
-  and the reachability check from outside are later steps of way A; until
-  then a device away tries the addresses `/info` gave it.
+- **The meeting point on dopeiptv.org** (core/meet.py, services/
+  meet_keeper.py). While the switch is on the server leaves, for each
+  paired device, the addresses `/info` would give it at a slot there,
+  sealed with ChaCha20-Poly1305 under a key made from that device's find
+  secret, the slot the associated data: the site cannot read them, cannot
+  make one, nor move one to another slot, and a device keeps only a blob
+  newer than the last it had. A slot looks random and is written only with
+  a credential made from the server's find master, which no device has;
+  the site keeps its hash. Neither the find secrets, the seal keys nor the
+  hidden names ever go to the site (`site_out.never`), and nothing is sent
+  from a modified build, offline, or over anything but https to dopeiptv.org
+  without redirects. *What is left:* the site sees the server's address
+  when it writes and a device's when it reads - a connection has one - and
+  could see one address write several slots; it keeps neither, and a
+  hostile site can only withhold or hand back an old blob, never steer a
+  device to another server: the pinned key still decides. Turning the
+  switch off takes every slot away (after a restart too, from the slots
+  kept on this computer alone).
+- **`whoami` and the check.** The server asks the site every 15 minutes
+  which address it sees the server come from, so `/info` can name the
+  outside IPv4 a router without UPnP does not; that answer is read as
+  from outside, and an address not on the internet is none. *Check now* -
+  only on the person's press - asks the site to connect back once to the
+  address the request came from, that one alone, at the port devices away
+  use, with a name of the check's own registered for 60 seconds (never a
+  device's hidden name): the API finishes the handshake for it and reads
+  not one byte more, and the site says reached or not reached. On the
+  site's host its jail may then connect out to a port above 1023 on the
+  internet, never to an address of a home or the host's own
+  (dopeiptv-server's `deploy/meet-check.sh`); the check's own rate limit
+  keeps it from being anyone's scanner.
 
 ### The tuner without its token, when the person lets a device in
 

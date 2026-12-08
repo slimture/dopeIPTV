@@ -4027,7 +4027,7 @@
   "srv_away_hint": "Vifaa vyako vilivyooanishwa vinaweza kutazama kupitia seva hii popote vilipo. Ni API yake iliyosimbwa pekee inayojibu kwenye intaneti, na kwao tu; kuoanisha, kipokezi na ukurasa wake hubaki nyumbani.",
   "srv_away_ask": "Ruhusu vifaa vyako vilivyooanishwa kufikia seva hii kutoka intaneti? API yake iliyosimbwa itajibu huko – kwa vifaa vilivyooanishwa nyumbani pekee, chini ya jina wanalolijua wao tu. Kifaa kilicho mbali hushiriki muunganisho wa seva kwa mtoa huduma wako, kama nyumbani.",
   "srv_away_v6": "Vifaa vilivyo mbali vinaifikia kupitia IPv6 kwenye {address}, ikiwa kipanga njia chako kinaruhusu IPv6.",
-  "srv_away_no_v6": "Hakuna anwani ya IPv6 hapa: kifaa kilicho mbali kinahitaji anwani yako ya IPv4 ya umma na mlango huu kupelekwa kwenye kipanga njia. Kupata seva yenyewe kutakuja katika toleo la baadaye.",
+  "srv_away_no_v6": "Hakuna anwani ya IPv6 hapa: kifaa kilicho mbali kinahitaji anwani yako ya IPv4 ya umma na mlango huu kupelekwa kwenye kipanga njia.",
   "srv_away_port": "Mlango kwenye kipanga njia",
   "srv_away_port_hint": "Mlango ambao kipanga njia chako hupeleka kwenye mlango {port} wa kompyuta hii. 0: mlango uleule.",
   "srv_router": "Fungua mlango kwenye ruta yangu",
@@ -4083,5 +4083,17 @@
   "srv_advanced": "Kina",
   "srv_pair_control": "Kinaweza kubadilisha chaneli ya kompyuta hii",
   "srv_pair_control_hint": "Programu inaweza kubadilisha chaneli ambayo kompyuta hii inacheza. Swali ambalo kompyuta hii ingeuliza huulizwa kwenye programu badala yake. Kamwe si kifaa cha mtoto.",
-  "srv_pair_control_gives": "Kinaweza kubadilisha chaneli ya kompyuta hii."
+  "srv_pair_control_gives": "Kinaweza kubadilisha chaneli ya kompyuta hii.",
+  "srv_check": "Kagua kutoka intaneti",
+  "srv_check_now": "Kagua sasa",
+  "srv_check_hint": "dopeiptv.org huunganisha mara moja kurudi kwenye anwani ya mtandao huu kwenye intaneti, kwenye mlango ambao vifaa vilivyo mbali hutumia, na kusema kama imefika. Hakuna kingine kinachotumwa, na hakuna kinachohifadhiwa.",
+  "srv_check_wait": "Ukaguzi unaweza kufanywa seva ikiwa inaendeshwa.",
+  "srv_check_busy": "Inauliza dopeiptv.org…",
+  "srv_check_reached": "Imefikiwa: dopeiptv.org ilifika {address}, mlango {port}.",
+  "srv_check_not_reached": "Haikufikiwa kwenye {address}, mlango {port}: kipanga njia hakipeleki mlango huo kwa kompyuta hii, au ngome inauzuia.",
+  "srv_check_inside": "dopeiptv.org inauona mtandao huu kutoka ndani, kwa hivyo haiwezi kuukagua.",
+  "srv_check_failed": "dopeiptv.org haikuweza kukagua sasa. Jaribu tena baada ya muda.",
+  "srv_check_modified": "Toleo lililobadilishwa halitumii huduma za dopeiptv.org.",
+  "srv_away_v4": "Kupitia IPv4 intaneti huuona mtandao huu kama {address}.",
+  "srv_away_meet": "Wakati hii imewashwa, seva pia huacha anwani zake kwa dopeiptv.org, zimefungwa ili vifaa vyako tu viweze kuzisoma: kifaa kilicho mbali huipata tena zinapobadilika."
 }

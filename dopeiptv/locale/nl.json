@@ -4027,7 +4027,7 @@
   "srv_away_hint": "Je gekoppelde apparaten kunnen overal via deze server kijken. Alleen zijn versleutelde API antwoordt op internet, en alleen aan hen; koppelen, de tuner en zijn pagina blijven thuis.",
   "srv_away_ask": "Je gekoppelde apparaten deze server vanaf internet laten bereiken? Zijn versleutelde API antwoordt daar dan – alleen aan apparaten die thuis zijn gekoppeld, onder een naam die alleen zij kennen. Een apparaat onderweg deelt de verbinding van de server met je aanbieder, net als thuis.",
   "srv_away_v6": "Apparaten onderweg bereiken hem via IPv6 op {address}, als je router IPv6 doorlaat.",
-  "srv_away_no_v6": "Geen IPv6-adres hier: een apparaat onderweg heeft je openbare IPv4-adres nodig en deze poort doorgestuurd in je router. De server vanzelf vinden komt in een latere versie.",
+  "srv_away_no_v6": "Geen IPv6-adres hier: een apparaat onderweg heeft je openbare IPv4-adres nodig en deze poort doorgestuurd in je router.",
   "srv_away_port": "Poort op je router",
   "srv_away_port_hint": "De poort die je router doorstuurt naar poort {port} van deze computer. 0: dezelfde poort.",
   "srv_router": "Poort openen op mijn router",
@@ -4083,5 +4083,17 @@
   "srv_advanced": "Geavanceerd",
   "srv_pair_control": "Mag de zender van deze computer wisselen",
   "srv_pair_control_hint": "De app kan de zender wisselen die deze computer speelt. Een vraag die deze computer zou stellen, wordt in de app gesteld. Nooit het apparaat van een kind.",
-  "srv_pair_control_gives": "Het mag de zender van deze computer wisselen."
+  "srv_pair_control_gives": "Het mag de zender van deze computer wisselen.",
+  "srv_check": "Controleren vanaf internet",
+  "srv_check_now": "Nu controleren",
+  "srv_check_hint": "dopeiptv.org maakt één keer verbinding terug met het adres van dit netwerk op internet, op de poort die apparaten onderweg gebruiken, en zegt of het lukte. Verder wordt niets verstuurd en niets bewaard.",
+  "srv_check_wait": "Controleren kan zodra de server draait.",
+  "srv_check_busy": "dopeiptv.org vragen…",
+  "srv_check_reached": "Bereikt: dopeiptv.org kwam door tot {address}, poort {port}.",
+  "srv_check_not_reached": "Niet bereikt op {address}, poort {port}: de router stuurt die poort niet door naar deze computer, of een firewall houdt hem tegen.",
+  "srv_check_inside": "dopeiptv.org ziet dit netwerk van binnenuit en kan het daarom niet controleren.",
+  "srv_check_failed": "dopeiptv.org kon het nu niet controleren. Probeer het over een tijdje opnieuw.",
+  "srv_check_modified": "Een aangepaste build gebruikt de diensten van dopeiptv.org niet.",
+  "srv_away_v4": "Via IPv4 ziet internet dit netwerk als {address}.",
+  "srv_away_meet": "Zolang dit aan staat, laat de server zijn adressen ook bij dopeiptv.org achter, verzegeld zodat alleen jouw apparaten ze kunnen lezen: een apparaat onderweg vindt hem terug als ze veranderen."
 }

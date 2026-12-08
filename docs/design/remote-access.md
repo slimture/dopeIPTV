@@ -350,9 +350,40 @@ later; 3675 inside a tunnel.
 - Settings > Home server's status says how: "Connected at home",
   "Connected at home - reachable from away too", "Connected from away, over
   the internet".
-- Not yet: the meeting point when every address the server named is stale,
-  and a tunnel's address (Nerd's other networks) in the order.
+- Not yet: a tunnel's address (Nerd's other networks) in the order.
 
-Next: the meeting point (its service on dopeiptv.org and the two host
-names), `whoami` and the outside IPv4 as the internet sees it, the check
-(section 6); then WireGuard in the server.
+**The meeting point** (testing, December 2026):
+
+- On dopeiptv.org (dopeiptv-server's `donate/meet.py`, deployed): `whoami`,
+  a slot's `GET`, `PUT` and `DELETE`, and the check, as 5.1 and section 6
+  say. `whoami` answers over IPv4 alone today - the site has no IPv6 of its
+  own yet, so the second host name waits for it. The check is on only where
+  the site's host lets its jail connect out to a port on the internet
+  (dopeiptv-server's `deploy/meet-check.sh`, turned on and off from the
+  host's console), never to an address of a home or this host's own.
+- `core/meet.py`: the slot, the seal key and the write credential by
+  HKDF-SHA256 from the find secret and the find master; the blob
+  ChaCha20-Poly1305 with the slot as associated data, its plain text
+  `{"v":1,"t":...,"addresses":[...]}`; the site asked sync's way
+  (`sync.SiteCall`: https to dopeiptv.org, no redirect, never from a
+  modified build), every answer read as from outside
+  (`tests/test_fuzz_meet.py`). Test vectors in `tests/test_meet.py`.
+- `services/meet_keeper.py`: while devices away are let in, a slot per
+  paired device that finds the server - written when `/info`'s addresses
+  for it change and every six hours, a gone device's taken away, every slot
+  taken away when Reach from away is turned off (after a restart too, from
+  the slots kept: this computer's alone, never synced nor in a backup);
+  `whoami` every 15 minutes, its answer the outside IPv4 `/info` names
+  beside the router's - none behind carrier NAT, none when the site sees
+  the network from inside (the network that hosts it).
+- The desktop as a device away: its find secret kept with the pairing
+  (never sent to the site readable - `site_out.never`); when none of the
+  addresses it had answers, it reads its slot - at most every ten minutes
+  - and tries the newer addresses in it.
+- Settings > Home server > Reach from away: the IPv4 address the internet
+  sees beside the IPv6 one, the meeting point said where it is used, and
+  *Check now* - only on the person's press, on a worker - with what it
+  found in plain words: reached, not reached (the router or a firewall),
+  seen from inside, or not now.
+
+Next: WireGuard in the server.

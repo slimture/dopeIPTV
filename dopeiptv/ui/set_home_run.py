@@ -19,6 +19,7 @@ from PyQt6 import sip
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QPushButton
 
+from ..core.workers import run_async
 from ..i18n import tr
 from .settings_ui import Stepper, ToggleSwitch
 
@@ -67,6 +68,10 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     away_row = c.row(tr("srv_away"), away, tr("srv_away_hint"),
                      search="remote away internet outside travel phone mobile IPv6 port forward")
     where = c.note("")
+    # The meeting point on dopeiptv.org (services/meet_keeper.py): said only
+    # where it is used - never from a modified build.
+    from ..core import build_check
+    meet_note = c.note(tr("srv_away_meet"))
     forward = Stepper(lo=0, hi=65535, value=_forwarded(settings, port_here), width=140)
     forward.spin.setAccessibleName(tr("srv_away_port"))
     port_row = c.row(tr("srv_away_port"), forward, tr("srv_away_port_hint", port=port_here),
@@ -79,8 +84,21 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     router_row = c.row(tr("srv_router"), router, tr("srv_router_hint"),
                        search="UPnP PCP NAT-PMP router port forward firewall IPv6 pinhole open")
     state = c.note("")
+    # dopeiptv.org asked to connect back once (core/meet.check): only on the
+    # person's press, on a worker - never by itself.
+    check_btn = QPushButton(tr("srv_check_now"))
+    check_btn.setAccessibleName(tr("srv_check_now"))
+    check_row = c.row(tr("srv_check"), check_btn, tr("srv_check_hint"),
+                      search="check test reach internet outside port forward router firewall "
+                             "dopeiptv.org")
+    check_said = c.note("")
     c.shown_if(away_row, on.isChecked)
     c.shown_if(where.parentWidget(), lambda: on.isChecked() and away.isChecked())
+    c.shown_if(meet_note.parentWidget(),
+               lambda: on.isChecked() and away.isChecked() and build_check.allowed())
+    c.shown_if(check_row, lambda: on.isChecked() and away.isChecked())
+    c.shown_if(check_said.parentWidget(),
+               lambda: on.isChecked() and away.isChecked() and bool(check_said.text()))
     c.shown_if(port_row, lambda: on.isChecked() and away.isChecked())
     c.shown_if(router_row, lambda: on.isChecked() and away.isChecked())
     c.shown_if(state.parentWidget(),
@@ -111,14 +129,42 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     look = QTimer(state)
     look.setInterval(1000)
     look.timeout.connect(router_words)
+    look.timeout.connect(lambda: where_words(fresh=False))
     look.start()
     router_words()
+    v6_seen: list[list[str]] = [[]]
 
-    def where_words() -> None:
+    def where_words(fresh: bool = True) -> None:
         if sip.isdeleted(where):
             return
-        v6 = remote_find.global_ipv6()
-        where.setText(tr("srv_away_v6", address=v6[0]) if v6 else tr("srv_away_no_v6"))
+        if fresh:
+            v6_seen[0] = remote_find.global_ipv6()
+        api = getattr(getattr(win, "_home", None), "api", None)
+        text = where_text(v6_seen[0], getattr(api, "outside_v4", None))
+        if where.text() != text:
+            where.setText(text)
+
+    def say_check(words: str) -> None:
+        if sip.isdeleted(check_said):
+            return
+        check_said.setText(words)
+        c.refresh()
+
+    def checked(got: Any) -> None:
+        if sip.isdeleted(check_btn):
+            return
+        check_btn.setEnabled(True)
+        say_check(check_text(got))
+
+    def check_now() -> None:
+        api = getattr(getattr(win, "_home", None), "api", None)
+        if api is None or not getattr(api, "running", False) or not getattr(api, "remote", False):
+            say_check(tr("srv_check_wait"))
+            return
+        check_btn.setEnabled(False)
+        say_check(tr("srv_check_busy"))
+        run_async(win.pool, reach, checked, lambda _m: checked(("error", "", "", 0)), api)
+    check_btn.clicked.connect(lambda _c=False: check_now())
 
     def away_toggled(want: bool) -> None:
         if want and not remote_find.remote_on(settings):
@@ -215,7 +261,45 @@ def build(ctx: SettingsContext) -> Callable[[Callable[[str, str], Any], set, boo
     commit.switch = on  # type: ignore[attr-defined]
     commit.away = away  # type: ignore[attr-defined]
     commit.router = router  # type: ignore[attr-defined]
+    commit.check = check_btn  # type: ignore[attr-defined]
+    commit.check_said = check_said  # type: ignore[attr-defined]
+    commit.where = where  # type: ignore[attr-defined]
+    commit.meet_note = meet_note  # type: ignore[attr-defined]
     return commit
+
+
+def where_text(v6: list[str], v4: str | None) -> str:
+    """Where devices away reach the server: its IPv6 address (or that there
+    is none), and the IPv4 address dopeiptv.org sees this network as."""
+    parts = [tr("srv_away_v6", address=v6[0]) if v6 else tr("srv_away_no_v6")]
+    if v4:
+        parts.append(tr("srv_away_v4", address=v4))
+    return " ".join(parts)
+
+
+def reach(api: Any) -> tuple[str, str, str, int]:
+    """The check from the internet, on a worker (ServerApi.reach_check):
+    ("reached" or "not", "", the address, the port), or ("error", the
+    SyncError's kind, "", 0) - it never raises."""
+    from ..core import sync
+    try:
+        address, reached, port = api.reach_check()
+    except sync.SyncError as e:
+        return ("error", str(getattr(e, "kind", "")), "", 0)
+    except Exception:  # noqa: BLE001 - said as a check that could not be made
+        return ("error", "", "", 0)
+    return ("reached" if reached else "not", "", str(address), int(port))
+
+
+def check_text(got: tuple[str, str, str, int]) -> str:
+    """What the check said, in the person's words."""
+    what, kind, address, port = got
+    if what == "reached":
+        return tr("srv_check_reached", address=address, port=port)
+    if what == "not":
+        return tr("srv_check_not_reached", address=address, port=port)
+    return tr({"inside": "srv_check_inside",
+               "modified": "srv_check_modified"}.get(kind, "srv_check_failed"))
 
 
 #: The ways a router opened it, as named to the person (names, never words).

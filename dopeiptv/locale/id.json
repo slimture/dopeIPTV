@@ -4027,7 +4027,7 @@
   "srv_away_hint": "Perangkat yang dipasangkan dapat menonton melalui server ini dari mana saja. Hanya API terenkripsinya yang menjawab di internet, dan hanya kepada mereka; pemasangan, tuner, dan halamannya tetap di rumah.",
   "srv_away_ask": "Izinkan perangkat yang dipasangkan menjangkau server ini dari internet? API terenkripsinya lalu menjawab di sana – hanya kepada perangkat yang dipasangkan di rumah, dengan nama yang hanya mereka ketahui. Perangkat di luar berbagi koneksi server ke penyedia Anda, seperti di rumah.",
   "srv_away_v6": "Perangkat di luar menjangkaunya lewat IPv6 di {address}, jika router Anda mengizinkan IPv6 masuk.",
-  "srv_away_no_v6": "Tidak ada alamat IPv6 di sini: perangkat di luar memerlukan alamat IPv4 publik Anda dan port ini diteruskan di router. Menemukan server dengan sendirinya hadir di versi berikutnya.",
+  "srv_away_no_v6": "Tidak ada alamat IPv6 di sini: perangkat di luar memerlukan alamat IPv4 publik Anda dan port ini diteruskan di router.",
   "srv_away_port": "Port di router",
   "srv_away_port_hint": "Port yang diteruskan router ke port {port} komputer ini. 0: port yang sama.",
   "srv_router": "Buka port di router saya",
@@ -4083,5 +4083,17 @@
   "srv_advanced": "Lanjutan",
   "srv_pair_control": "Boleh mengganti saluran komputer ini",
   "srv_pair_control_hint": "Aplikasi bisa mengganti saluran yang diputar komputer ini. Pertanyaan yang akan diajukan komputer ini diajukan di aplikasi. Tidak pernah perangkat anak.",
-  "srv_pair_control_gives": "Ia boleh mengganti saluran komputer ini."
+  "srv_pair_control_gives": "Ia boleh mengganti saluran komputer ini.",
+  "srv_check": "Periksa dari internet",
+  "srv_check_now": "Periksa sekarang",
+  "srv_check_hint": "dopeiptv.org menghubungkan kembali sekali ke alamat jaringan ini di internet, di port yang dipakai perangkat di luar, dan mengatakan apakah berhasil masuk. Tidak ada lagi yang dikirim, dan tidak ada yang disimpan.",
+  "srv_check_wait": "Pemeriksaan bisa dilakukan setelah server berjalan.",
+  "srv_check_busy": "Menanyai dopeiptv.org…",
+  "srv_check_reached": "Terjangkau: dopeiptv.org berhasil sampai ke {address}, port {port}.",
+  "srv_check_not_reached": "Tidak terjangkau di {address}, port {port}: router tidak meneruskan port itu ke komputer ini, atau firewall menahannya.",
+  "srv_check_inside": "dopeiptv.org melihat jaringan ini dari dalam, jadi tidak bisa memeriksanya.",
+  "srv_check_failed": "dopeiptv.org tidak dapat memeriksanya sekarang. Coba lagi sebentar lagi.",
+  "srv_check_modified": "Build yang diubah tidak memakai layanan dopeiptv.org.",
+  "srv_away_v4": "Lewat IPv4 internet melihat jaringan ini sebagai {address}.",
+  "srv_away_meet": "Selama ini aktif, server juga menitipkan alamatnya di dopeiptv.org, tersegel sehingga hanya perangkat Anda yang bisa membacanya: perangkat di luar menemukannya lagi saat alamat berubah."
 }

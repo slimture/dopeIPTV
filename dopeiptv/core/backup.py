@@ -158,6 +158,9 @@ _LEFT_OUT = frozenset({
     # Whether the router may be asked to let it in, and what it opened
     # (providers/port_map.py): this computer's router, never another's.
     "nerd_server_remote_router", "nerd_server_remote_router_kept",
+    # The device slots it wrote at the meeting point (services/meet_keeper.py):
+    # this server's, taken away by it alone.
+    "nerd_server_meet_slots",
     # Whether the server starts with this computer (core/server_autostart.py):
     # what this computer's desktop said - the entry itself is the system's,
     # and a backup put back elsewhere never turns it on.

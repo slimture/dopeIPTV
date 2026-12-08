@@ -4027,7 +4027,7 @@
   "srv_away_hint": "Vos appareils jumelés peuvent regarder via ce serveur où qu'ils soient. Seule son API chiffrée répond sur Internet, et seulement à eux ; le jumelage, le tuner et sa page restent à la maison.",
   "srv_away_ask": "Permettre à vos appareils jumelés d'atteindre ce serveur depuis Internet ? Son API chiffrée y répond alors – seulement aux appareils jumelés à la maison, sous un nom qu'eux seuls connaissent. Un appareil à distance partage la connexion du serveur à votre fournisseur, comme à la maison.",
   "srv_away_v6": "Les appareils à distance l'atteignent en IPv6 à {address}, si votre routeur laisse entrer l'IPv6.",
-  "srv_away_no_v6": "Pas d'adresse IPv6 ici : un appareil à distance a besoin de votre adresse IPv4 publique et de ce port redirigé sur votre routeur. Trouver le serveur tout seul viendra dans une version ultérieure.",
+  "srv_away_no_v6": "Pas d'adresse IPv6 ici : un appareil à distance a besoin de votre adresse IPv4 publique et de ce port redirigé sur votre routeur.",
   "srv_away_port": "Port sur votre routeur",
   "srv_away_port_hint": "Le port que votre routeur redirige vers le port {port} de cet ordinateur. 0 : le même port.",
   "srv_router": "Ouvrir le port sur ma box",
@@ -4083,5 +4083,17 @@
   "srv_advanced": "Avancé",
   "srv_pair_control": "Peut changer la chaîne de cet ordinateur",
   "srv_pair_control_hint": "L'appli peut changer la chaîne que lit cet ordinateur. Une question que cet ordinateur poserait est posée dans l'appli à la place. Jamais l'appareil d'un enfant.",
-  "srv_pair_control_gives": "Il peut changer la chaîne de cet ordinateur."
+  "srv_pair_control_gives": "Il peut changer la chaîne de cet ordinateur.",
+  "srv_check": "Vérifier depuis Internet",
+  "srv_check_now": "Vérifier maintenant",
+  "srv_check_hint": "dopeiptv.org se connecte une fois à l'adresse de ce réseau sur Internet, au port qu'utilisent les appareils à distance, et dit s'il est passé. Rien d'autre n'est envoyé, et rien n'est gardé.",
+  "srv_check_wait": "La vérification est possible une fois le serveur lancé.",
+  "srv_check_busy": "Interrogation de dopeiptv.org…",
+  "srv_check_reached": "Atteint : dopeiptv.org est passé jusqu'à {address}, port {port}.",
+  "srv_check_not_reached": "Non atteint à {address}, port {port} : le routeur ne redirige pas ce port vers cet ordinateur, ou un pare-feu le bloque.",
+  "srv_check_inside": "dopeiptv.org voit ce réseau de l'intérieur, il ne peut donc pas le vérifier.",
+  "srv_check_failed": "dopeiptv.org n'a pas pu vérifier pour l'instant. Réessayez dans un moment.",
+  "srv_check_modified": "Une version modifiée n'utilise pas les services de dopeiptv.org.",
+  "srv_away_v4": "En IPv4, Internet voit ce réseau comme {address}.",
+  "srv_away_meet": "Tant que c'est activé, le serveur laisse aussi ses adresses chez dopeiptv.org, scellées pour que seuls vos appareils puissent les lire : un appareil à distance le retrouve quand elles changent."
 }

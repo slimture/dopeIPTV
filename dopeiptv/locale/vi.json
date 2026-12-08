@@ -4027,7 +4027,7 @@
   "srv_away_hint": "Các thiết bị đã ghép đôi có thể xem qua máy chủ này từ bất cứ đâu. Chỉ API được mã hóa của nó trả lời trên internet, và chỉ cho chúng; việc ghép đôi, bộ thu và trang của nó vẫn ở nhà.",
   "srv_away_ask": "Cho phép các thiết bị đã ghép đôi truy cập máy chủ này từ internet? Khi đó API được mã hóa của nó trả lời ở đó – chỉ cho thiết bị đã ghép đôi ở nhà, dưới một tên chỉ chúng biết. Một thiết bị ở xa dùng chung kết nối của máy chủ tới nhà cung cấp, như ở nhà.",
   "srv_away_v6": "Thiết bị ở xa truy cập nó qua IPv6 tại {address}, nếu bộ định tuyến cho IPv6 vào.",
-  "srv_away_no_v6": "Không có địa chỉ IPv6 ở đây: thiết bị ở xa cần địa chỉ IPv4 công khai của bạn và cổng này được chuyển tiếp trên bộ định tuyến. Tự tìm máy chủ sẽ có trong phiên bản sau.",
+  "srv_away_no_v6": "Không có địa chỉ IPv6 ở đây: thiết bị ở xa cần địa chỉ IPv4 công khai của bạn và cổng này được chuyển tiếp trên bộ định tuyến.",
   "srv_away_port": "Cổng trên bộ định tuyến",
   "srv_away_port_hint": "Cổng mà bộ định tuyến chuyển tiếp tới cổng {port} của máy này. 0: cùng cổng.",
   "srv_router": "Mở cổng trên router của tôi",
@@ -4083,5 +4083,17 @@
   "srv_advanced": "Nâng cao",
   "srv_pair_control": "Được đổi kênh của máy tính này",
   "srv_pair_control_hint": "Ứng dụng có thể đổi kênh mà máy tính này đang phát. Câu hỏi máy tính này sẽ hỏi được hỏi trong ứng dụng. Không bao giờ cho thiết bị của trẻ em.",
-  "srv_pair_control_gives": "Nó được đổi kênh của máy tính này."
+  "srv_pair_control_gives": "Nó được đổi kênh của máy tính này.",
+  "srv_check": "Kiểm tra từ Internet",
+  "srv_check_now": "Kiểm tra ngay",
+  "srv_check_hint": "dopeiptv.org kết nối ngược lại một lần tới địa chỉ của mạng này trên Internet, ở cổng mà thiết bị ở xa dùng, và cho biết có tới được không. Không gửi gì khác, và không lưu gì.",
+  "srv_check_wait": "Có thể kiểm tra khi máy chủ đang chạy.",
+  "srv_check_busy": "Đang hỏi dopeiptv.org…",
+  "srv_check_reached": "Tới được: dopeiptv.org đã tới {address}, cổng {port}.",
+  "srv_check_not_reached": "Không tới được {address}, cổng {port}: bộ định tuyến không chuyển tiếp cổng đó tới máy tính này, hoặc tường lửa chặn nó.",
+  "srv_check_inside": "dopeiptv.org thấy mạng này từ bên trong nên không thể kiểm tra.",
+  "srv_check_failed": "dopeiptv.org chưa kiểm tra được lúc này. Hãy thử lại sau một lúc.",
+  "srv_check_modified": "Bản dựng đã sửa đổi không dùng dịch vụ của dopeiptv.org.",
+  "srv_away_v4": "Qua IPv4, Internet thấy mạng này là {address}.",
+  "srv_away_meet": "Khi tính năng này bật, máy chủ cũng để lại địa chỉ của nó ở dopeiptv.org, được niêm phong để chỉ thiết bị của bạn đọc được: thiết bị ở xa tìm lại nó khi địa chỉ thay đổi."
 }

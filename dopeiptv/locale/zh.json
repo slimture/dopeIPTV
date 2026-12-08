@@ -4027,7 +4027,7 @@
   "srv_away_hint": "你配对的设备可以在任何地方通过这台服务器观看。互联网上只有它加密的 API 会回应，而且只回应这些设备；配对、调谐器和它的页面都留在家里。",
   "srv_away_ask": "允许你配对的设备从互联网访问这台服务器吗？那时它加密的 API 会在那里回应——只回应在家配对的设备，用一个只有它们知道的名称。外面的设备会像在家一样共用服务器与提供商的连接。",
   "srv_away_v6": "外面的设备通过 IPv6 在 {address} 访问它（如果路由器允许 IPv6 进入）。",
-  "srv_away_no_v6": "这里没有 IPv6 地址：外面的设备需要你的公网 IPv4 地址，并在路由器上转发此端口。自动找到服务器将在以后的版本中提供。",
+  "srv_away_no_v6": "这里没有 IPv6 地址：外面的设备需要你的公网 IPv4 地址，并在路由器上转发此端口。",
   "srv_away_port": "路由器上的端口",
   "srv_away_port_hint": "路由器转发到这台电脑端口 {port} 的端口。0：同一端口。",
   "srv_router": "在我的路由器上打开端口",
@@ -4083,5 +4083,17 @@
   "srv_advanced": "高级",
   "srv_pair_control": "可以切换这台电脑的频道",
   "srv_pair_control_hint": "应用可以切换这台电脑正在播放的频道。这台电脑本会提出的问题会改在应用中提出。儿童的设备永远不行。",
-  "srv_pair_control_gives": "它可以切换这台电脑的频道。"
+  "srv_pair_control_gives": "它可以切换这台电脑的频道。",
+  "srv_check": "从互联网检查",
+  "srv_check_now": "立即检查",
+  "srv_check_hint": "dopeiptv.org 会在外面的设备使用的端口上，向此网络在互联网上的地址回连一次，并告诉你是否连通。不会发送其他任何内容，也不会保留任何内容。",
+  "srv_check_wait": "服务器运行后即可检查。",
+  "srv_check_busy": "正在询问 dopeiptv.org…",
+  "srv_check_reached": "已连通：dopeiptv.org 连到了 {address}，端口 {port}。",
+  "srv_check_not_reached": "未能连到 {address}，端口 {port}：路由器没有把该端口转发到这台电脑，或者被防火墙拦住了。",
+  "srv_check_inside": "dopeiptv.org 从内部看到此网络，因此无法检查它。",
+  "srv_check_failed": "dopeiptv.org 现在无法检查。请稍后再试。",
+  "srv_check_modified": "修改过的版本不使用 dopeiptv.org 的服务。",
+  "srv_away_v4": "通过 IPv4，互联网看到此网络的地址是 {address}。",
+  "srv_away_meet": "开启期间，服务器还会把它的地址留在 dopeiptv.org，经过封装，只有你的设备能读取：地址变化后，外面的设备也能再次找到它。"
 }

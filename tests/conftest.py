@@ -114,6 +114,15 @@ def _online_again():
 
 
 @pytest.fixture(autouse=True)
+def _no_meeting_point(monkeypatch):
+    """The meeting point (core/meet.py) on a port of this computer that
+    refuses at once: a server a test lets devices away into keeps its slots
+    there (services/meet_keeper.py), and never asks dopeiptv.org."""
+    from dopeiptv.core import meet
+    monkeypatch.setattr(meet, "ENDPOINT", "http://127.0.0.1:9/meet/")
+
+
+@pytest.fixture(autouse=True)
 def _site_guard_as_a_tool():
     """The app's start makes the dopeiptv.org check fail closed with no
     settings to read (core/site_out.require_settings): a test that started

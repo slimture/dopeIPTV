@@ -4027,7 +4027,7 @@
   "srv_away_hint": "Deine gekoppelten Geräte können von überall über diesen Server schauen. Nur seine verschlüsselte API antwortet im Internet, nur ihnen; Kopplung, Tuner und seine Seite bleiben zu Hause.",
   "srv_away_ask": "Sollen deine gekoppelten Geräte diesen Server aus dem Internet erreichen? Seine verschlüsselte API antwortet dann dort – nur zu Hause gekoppelten Geräten, unter einem Namen, den nur sie kennen. Ein Gerät unterwegs teilt die Verbindung des Servers zu deinem Anbieter wie zu Hause.",
   "srv_away_v6": "Geräte unterwegs erreichen ihn über IPv6 unter {address}, wenn dein Router IPv6 hereinlässt.",
-  "srv_away_no_v6": "Hier keine IPv6-Adresse: Ein Gerät unterwegs braucht deine öffentliche IPv4-Adresse und diesen Port im Router weitergeleitet. Den Server von selbst zu finden kommt in einer späteren Version.",
+  "srv_away_no_v6": "Hier keine IPv6-Adresse: Ein Gerät unterwegs braucht deine öffentliche IPv4-Adresse und diesen Port im Router weitergeleitet.",
   "srv_away_port": "Port am Router",
   "srv_away_port_hint": "Der Port, den dein Router an Port {port} dieses Computers weiterleitet. 0: derselbe Port.",
   "srv_router": "Port am Router öffnen",
@@ -4083,5 +4083,17 @@
   "srv_advanced": "Erweitert",
   "srv_pair_control": "Darf den Sender dieses Computers wechseln",
   "srv_pair_control_hint": "Die App kann den Sender wechseln, den dieser Computer spielt. Eine Frage, die dieser Computer stellen würde, wird stattdessen in der App gestellt. Nie das Gerät eines Kindes.",
-  "srv_pair_control_gives": "Es darf den Sender dieses Computers wechseln."
+  "srv_pair_control_gives": "Es darf den Sender dieses Computers wechseln.",
+  "srv_check": "Aus dem Internet prüfen",
+  "srv_check_now": "Jetzt prüfen",
+  "srv_check_hint": "dopeiptv.org verbindet sich einmal zurück mit der Adresse dieses Netzes im Internet, am Port, den Geräte unterwegs nutzen, und sagt, ob es durchkam. Sonst wird nichts gesendet und nichts behalten.",
+  "srv_check_wait": "Geprüft werden kann, sobald der Server läuft.",
+  "srv_check_busy": "dopeiptv.org wird gefragt…",
+  "srv_check_reached": "Erreicht: dopeiptv.org kam zu {address} durch, Port {port}.",
+  "srv_check_not_reached": "Nicht erreicht unter {address}, Port {port}: Der Router leitet diesen Port nicht an diesen Computer weiter, oder eine Firewall hält ihn auf.",
+  "srv_check_inside": "dopeiptv.org sieht dieses Netz von innen und kann es deshalb nicht prüfen.",
+  "srv_check_failed": "dopeiptv.org konnte es gerade nicht prüfen. Versuch es in einer Weile noch einmal.",
+  "srv_check_modified": "Ein veränderter Build nutzt die Dienste von dopeiptv.org nicht.",
+  "srv_away_v4": "Über IPv4 sieht das Internet dieses Netz als {address}.",
+  "srv_away_meet": "Solange das an ist, hinterlegt der Server seine Adressen auch bei dopeiptv.org, versiegelt, sodass nur deine Geräte sie lesen können: Ein Gerät unterwegs findet ihn wieder, wenn sie sich ändern."
 }

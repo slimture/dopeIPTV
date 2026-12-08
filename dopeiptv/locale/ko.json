@@ -4027,7 +4027,7 @@
   "srv_away_hint": "페어링한 기기는 어디서든 이 서버를 통해 시청할 수 있습니다. 인터넷에는 암호화된 API만 응답하며, 그 기기에만 응답합니다. 페어링, 튜너, 페이지는 집에 남습니다.",
   "srv_away_ask": "페어링한 기기가 인터넷에서 이 서버에 접속하도록 허용할까요? 그러면 암호화된 API가 그곳에서 응답합니다 – 집에서 페어링한 기기에만, 그 기기만 아는 이름으로. 외부의 기기는 집에서처럼 서버의 제공업체 연결을 함께 씁니다.",
   "srv_away_v6": "외부의 기기는 IPv6로 {address}에 접속합니다(라우터가 IPv6를 허용하는 경우).",
-  "srv_away_no_v6": "여기에는 IPv6 주소가 없습니다. 외부의 기기에는 공인 IPv4 주소와 라우터에서 이 포트의 포워딩이 필요합니다. 서버를 자동으로 찾는 기능은 이후 버전에서 제공됩니다.",
+  "srv_away_no_v6": "여기에는 IPv6 주소가 없습니다. 외부의 기기에는 공인 IPv4 주소와 라우터에서 이 포트의 포워딩이 필요합니다.",
   "srv_away_port": "라우터의 포트",
   "srv_away_port_hint": "라우터가 이 컴퓨터의 포트 {port}로 전달하는 포트. 0: 같은 포트.",
   "srv_router": "공유기에서 포트 열기",
@@ -4083,5 +4083,17 @@
   "srv_advanced": "고급",
   "srv_pair_control": "이 컴퓨터의 채널을 바꿀 수 있음",
   "srv_pair_control_hint": "앱에서 이 컴퓨터가 재생하는 채널을 바꿀 수 있습니다. 이 컴퓨터가 물을 질문은 대신 앱에서 묻습니다. 어린이 기기는 절대 안 됩니다.",
-  "srv_pair_control_gives": "이 컴퓨터의 채널을 바꿀 수 있습니다."
+  "srv_pair_control_gives": "이 컴퓨터의 채널을 바꿀 수 있습니다.",
+  "srv_check": "인터넷에서 확인",
+  "srv_check_now": "지금 확인",
+  "srv_check_hint": "dopeiptv.org가 외부의 기기가 쓰는 포트로 이 네트워크의 인터넷 주소에 한 번 다시 연결해 보고, 닿았는지 알려 줍니다. 그 밖에는 아무것도 보내지 않고 아무것도 보관하지 않습니다.",
+  "srv_check_wait": "서버가 실행되면 확인할 수 있습니다.",
+  "srv_check_busy": "dopeiptv.org에 묻는 중…",
+  "srv_check_reached": "도달함: dopeiptv.org가 {address}, 포트 {port}에 닿았습니다.",
+  "srv_check_not_reached": "{address}, 포트 {port}에 닿지 않았습니다. 라우터가 이 포트를 이 컴퓨터로 포워딩하지 않거나 방화벽이 막고 있습니다.",
+  "srv_check_inside": "dopeiptv.org는 이 네트워크를 안쪽에서 보므로 확인할 수 없습니다.",
+  "srv_check_failed": "dopeiptv.org가 지금은 확인하지 못했습니다. 잠시 후 다시 시도하세요.",
+  "srv_check_modified": "수정된 빌드는 dopeiptv.org의 서비스를 사용하지 않습니다.",
+  "srv_away_v4": "IPv4에서 인터넷은 이 네트워크를 {address}(으)로 봅니다.",
+  "srv_away_meet": "이 기능이 켜져 있는 동안 서버는 자신의 주소를 dopeiptv.org에도 맡겨 둡니다. 내 기기만 읽을 수 있도록 봉인되어 있어, 주소가 바뀌어도 외부의 기기가 서버를 다시 찾습니다."
 }

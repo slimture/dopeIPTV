@@ -332,7 +332,8 @@ def test_only_the_sealing_modules_mark_anything_sealed():
                     and node.func.attr == "sealed"
                     and isinstance(node.func.value, ast.Name) and node.func.value.id == "site_out"):
                 callers.add(path.relative_to(PKG).as_posix())
-    assert callers == {"core/sync.py", "core/sync_pair.py", "core/together.py"}
+    # core/meet.py: a home server's addresses, sealed for one paired device.
+    assert callers == {"core/sync.py", "core/sync_pair.py", "core/together.py", "core/meet.py"}
 
 
 def test_what_talks_to_dopeiptv_org_uses_no_other_way_out():
@@ -340,7 +341,7 @@ def test_what_talks_to_dopeiptv_org_uses_no_other_way_out():
     core/_lazy_requests.py alone - never urllib, http.client or a socket of
     their own, which the adapter would not see."""
     names = ("core/updates.py", "core/report.py", "core/sync.py", "core/sync_pair.py",
-             "core/together.py",
+             "core/together.py", "core/meet.py", "services/meet_keeper.py",
              "core/selfupdate.py", "core/winupdate.py", "core/macupdate.py")
     banned = ("urllib.request", "http.client", "urlopen", "socket.create_connection",
               "import socket", "import urllib3", "from urllib3")

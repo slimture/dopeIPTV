@@ -4027,7 +4027,7 @@
   "srv_away_hint": "Dina parade enheter kan titta genom servern var de än är. Bara dess krypterade API svarar på internet, och bara dem; parkoppling, tunern och dess sida stannar hemma.",
   "srv_away_ask": "Låta dina parade enheter nå servern från internet? Dess krypterade API svarar då där – bara enheter som parats hemma, under ett namn bara de känner till. En enhet borta delar serverns anslutning till leverantören, som hemma.",
   "srv_away_v6": "Enheter borta når den över IPv6 på {address}, om routern släpper in IPv6.",
-  "srv_away_no_v6": "Ingen IPv6-adress här: en enhet borta behöver din publika IPv4-adress och den här porten vidarebefordrad i routern. Att hitta servern av sig själv kommer i en senare version.",
+  "srv_away_no_v6": "Ingen IPv6-adress här: en enhet borta behöver din publika IPv4-adress och den här porten vidarebefordrad i routern.",
   "srv_away_port": "Port i routern",
   "srv_away_port_hint": "Porten routern vidarebefordrar till den här datorns port {port}. 0: samma port.",
   "srv_router": "Öppna porten i min router",
@@ -4083,5 +4083,17 @@
   "srv_advanced": "Avancerat",
   "srv_pair_control": "Får byta datorns kanal",
   "srv_pair_control_hint": "Appen kan byta kanalen som den här datorn spelar. En fråga datorn skulle ställa ställs i appen i stället. Aldrig ett barns enhet.",
-  "srv_pair_control_gives": "Den får byta datorns kanal."
+  "srv_pair_control_gives": "Den får byta datorns kanal.",
+  "srv_check": "Kontroll från internet",
+  "srv_check_now": "Kolla nu",
+  "srv_check_hint": "dopeiptv.org ansluter en gång tillbaka till nätets adress på internet, på porten som enheter borta använder, och säger om det kom fram. Inget annat skickas, och inget sparas.",
+  "srv_check_wait": "Kontrollen kan göras när servern körs.",
+  "srv_check_busy": "Frågar dopeiptv.org…",
+  "srv_check_reached": "Nådd: dopeiptv.org kom fram till {address}, port {port}.",
+  "srv_check_not_reached": "Inte nådd på {address}, port {port}: routern vidarebefordrar inte den porten till den här datorn, eller så stoppar en brandvägg den.",
+  "srv_check_inside": "dopeiptv.org ser det här nätet inifrån och kan därför inte kontrollera det.",
+  "srv_check_failed": "dopeiptv.org kunde inte kontrollera det just nu. Försök igen om en stund.",
+  "srv_check_modified": "En ändrad version använder inte dopeiptv.org:s tjänster.",
+  "srv_away_v4": "Över IPv4 ser internet det här nätet som {address}.",
+  "srv_away_meet": "Medan detta är på lämnar servern också sina adresser hos dopeiptv.org, förseglade så att bara dina enheter kan läsa dem: en enhet borta hittar den igen när de ändras."
 }

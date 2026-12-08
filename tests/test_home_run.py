@@ -424,3 +424,84 @@ def test_the_router_is_asked_only_after_a_yes_and_its_state_is_said(app, tmp_pat
     commit(put, set(), False)
     assert (remote_find.K_ROUTER, "false") in wrote and applied == [1, 1]
     shell.close()
+
+
+def test_the_check_from_the_internet_is_asked_only_on_a_press_and_said_plainly(
+        app, tmp_path, monkeypatch):
+    """Reach from away's "Check now" (core/meet.check through ServerApi.
+    reach_check): with the switch and devices away on; nothing asked before
+    the press, nor while the server does not let devices away in; asked on
+    a worker, its outcome in the person's words; the IPv4 address the
+    internet sees named beside the IPv6 one; the meeting point said, never
+    from a modified build."""
+    from PyQt6.QtCore import QThreadPool
+
+    from dopeiptv.core import build_check, remote_find, sync
+    from dopeiptv.ui import set_home_run
+    settings = _ini(tmp_path, **{hs.K_ON: "true", hs.K_ON_MOVED: "true",
+                                 remote_find.K_REMOTE: "true"})
+    monkeypatch.setattr(remote_find, "global_ipv6", lambda: [])
+    asked: list = []
+    outcome: list = [(("81.2.69.160", True, 3676))]
+
+    def reach_check():
+        asked.append(1)
+        got = outcome[0]
+        if isinstance(got, Exception):
+            raise got
+        return got
+    api = SimpleNamespace(router_state=lambda: None, running=True, remote=False,
+                          outside_v4=None, reach_check=reach_check)
+    page, commit, _links, shell = _card(settings, win_extra={
+        "_home": SimpleNamespace(api=api), "pool": QThreadPool.globalInstance()})
+    shell.show()
+    app.processEvents()
+    assert not asked, "nothing asked by itself"
+    assert commit.check.isVisibleTo(page) and not commit.check_said.isVisibleTo(page)
+    assert commit.where.text() == i18n.tr("srv_away_no_v6")
+    assert "later version" not in commit.where.text()
+    assert commit.meet_note.isVisibleTo(page) == build_check.allowed()
+
+    commit.check.click()
+    app.processEvents()
+    assert not asked and commit.check_said.text() == i18n.tr("srv_check_wait"), \
+        "devices away not let in yet: the site cannot get in"
+    assert commit.check_said.isVisibleTo(page)
+
+    def press():
+        commit.check.click()
+        assert commit.check_said.text() == i18n.tr("srv_check_busy")
+        assert not commit.check.isEnabled(), "one check at a time"
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not commit.check.isEnabled():
+            app.processEvents()
+            time.sleep(0.02)
+        return commit.check_said.text()
+    api.remote = True
+    assert press() == i18n.tr("srv_check_reached", address="81.2.69.160", port=3676)
+    outcome[0] = ("81.2.69.160", False, 3676)
+    assert press() == i18n.tr("srv_check_not_reached", address="81.2.69.160", port=3676)
+    outcome[0] = sync.SyncError("inside")
+    assert press() == i18n.tr("srv_check_inside")
+    outcome[0] = sync.SyncError("off")
+    assert press() == i18n.tr("srv_check_failed")
+    outcome[0] = OSError("boom")
+    assert press() == i18n.tr("srv_check_failed"), "anything else said as not checked now"
+    assert len(asked) == 5
+
+    api.outside_v4 = "81.2.69.160"
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline and "81.2.69.160" not in commit.where.text():
+        app.processEvents()
+        time.sleep(0.05)
+    assert commit.where.text() == " ".join([i18n.tr("srv_away_no_v6"),
+                                            i18n.tr("srv_away_v4", address="81.2.69.160")])
+    assert set_home_run.where_text(["2001:db8::5"], None) == \
+        i18n.tr("srv_away_v6", address="2001:db8::5")
+    assert set_home_run.check_text(("error", "modified", "", 0)) == i18n.tr("srv_check_modified")
+    monkeypatch.setattr(build_check, "allowed", lambda: False)
+    commit.switch.setChecked(False)
+    commit.switch.setChecked(True)
+    app.processEvents()
+    assert not commit.meet_note.isVisibleTo(page), "a modified build uses no meeting point"
+    shell.close()

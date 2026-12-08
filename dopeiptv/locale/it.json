@@ -4027,7 +4027,7 @@
   "srv_away_hint": "I tuoi dispositivi abbinati possono guardare tramite questo server ovunque siano. Solo la sua API cifrata risponde su internet, e solo a loro; abbinamento, sintonizzatore e la sua pagina restano a casa.",
   "srv_away_ask": "Lasciare che i tuoi dispositivi abbinati raggiungano questo server da internet? La sua API cifrata risponde allora lì: solo ai dispositivi abbinati a casa, con un nome che conoscono solo loro. Un dispositivo fuori casa condivide la connessione del server al tuo fornitore, come a casa.",
   "srv_away_v6": "I dispositivi fuori casa lo raggiungono via IPv6 a {address}, se il router lascia entrare IPv6.",
-  "srv_away_no_v6": "Nessun indirizzo IPv6 qui: un dispositivo fuori casa ha bisogno del tuo indirizzo IPv4 pubblico e di questa porta inoltrata sul router. Trovare il server da solo arriverà in una versione successiva.",
+  "srv_away_no_v6": "Nessun indirizzo IPv6 qui: un dispositivo fuori casa ha bisogno del tuo indirizzo IPv4 pubblico e di questa porta inoltrata sul router.",
   "srv_away_port": "Porta sul router",
   "srv_away_port_hint": "La porta che il router inoltra alla porta {port} di questo computer. 0: la stessa porta.",
   "srv_router": "Apri la porta sul mio router",
@@ -4083,5 +4083,17 @@
   "srv_advanced": "Avanzate",
   "srv_pair_control": "Può cambiare il canale di questo computer",
   "srv_pair_control_hint": "L'app può cambiare il canale che questo computer riproduce. Una domanda che questo computer farebbe viene posta nell'app. Mai il dispositivo di un bambino.",
-  "srv_pair_control_gives": "Può cambiare il canale di questo computer."
+  "srv_pair_control_gives": "Può cambiare il canale di questo computer.",
+  "srv_check": "Verifica da Internet",
+  "srv_check_now": "Verifica ora",
+  "srv_check_hint": "dopeiptv.org si collega una volta all'indirizzo di questa rete su Internet, sulla porta che usano i dispositivi fuori casa, e dice se è passato. Non viene inviato altro, e non viene conservato nulla.",
+  "srv_check_wait": "La verifica è possibile quando il server è in funzione.",
+  "srv_check_busy": "Interrogo dopeiptv.org…",
+  "srv_check_reached": "Raggiunto: dopeiptv.org è arrivato a {address}, porta {port}.",
+  "srv_check_not_reached": "Non raggiunto su {address}, porta {port}: il router non inoltra quella porta a questo computer, oppure un firewall la blocca.",
+  "srv_check_inside": "dopeiptv.org vede questa rete dall'interno, quindi non può verificarla.",
+  "srv_check_failed": "dopeiptv.org non è riuscito a verificarlo ora. Riprova tra un po'.",
+  "srv_check_modified": "Una build modificata non usa i servizi di dopeiptv.org.",
+  "srv_away_v4": "Su IPv4 Internet vede questa rete come {address}.",
+  "srv_away_meet": "Finché è attivo, il server lascia anche i suoi indirizzi presso dopeiptv.org, sigillati in modo che solo i tuoi dispositivi possano leggerli: un dispositivo fuori casa lo ritrova quando cambiano."
 }

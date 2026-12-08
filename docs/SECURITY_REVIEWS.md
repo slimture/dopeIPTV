@@ -1380,3 +1380,50 @@ Reviewed by the round's author (rules 5 and the one connection).
   device may join (rewind on, a stream the buffer reads, the source's own
   address, a player that did not give up). A channel never buffered is
   answered at once, as before.
+
+## December 2026 - the meeting point on dopeiptv.org (way A)
+
+Reviewed by the round's author, against the rules it touches (1, 2, 5, 6,
+9, 11, 12).
+
+- **Rule 2: dopeiptv.org's service.** Every request goes sync's way
+  (`sync.SiteCall`): https to dopeiptv.org alone, no redirect followed,
+  never from a modified build, offline refused; it carries the app's name
+  and version, a write credential and sealed bytes - nothing about anyone.
+  The site keeps a slot 14 days after its last write and logs no address
+  (its docstring, the privacy policy).
+- **Rule 9: only what is here.** HKDF-SHA256 as sync uses it for the slot,
+  the seal key and the write credential; ChaCha20-Poly1305 from
+  `core/chacha20poly1305.py`, the slot in the associated data; nonces from
+  `secrets`. The design and test vectors are in docs/design/remote-access.md
+  and `tests/test_meet.py`; Audit us names the host and what it sees.
+- **Rule 6: secrets.** The find secrets, seal keys and hidden names are
+  registered with the log's mask and with `site_out.never`, so not even a
+  bug can send one to the site readable; tested. A device's find secret is
+  kept with its pairing (this computer's alone). The slots kept are this
+  computer's alone - never synced nor in a backup (core/sync.py,
+  core/backup.py).
+- **Rule 5: the site is hostile.** Its answers are read to 8 KiB, JSON
+  depth-limited, an address of its form, a blob of 29 to 2048 bytes that
+  must open under the device's key, its time newer than the last one taken
+  and its rows read as `/info`'s (literal addresses, a home one only at
+  home). Fuzzed (`tests/test_fuzz_meet.py`): a blob that does not open, one
+  that does but holds anything, the site's answers, the slots kept. A
+  hostile site can withhold or replay; it cannot steer a device to another
+  server - the pin decides.
+- **The check.** Only on the person's press, on a worker. The API finishes
+  the TLS handshake for a name of the check's own, registered for 60
+  seconds - never a device's hidden name - and reads nothing after it; it
+  is reached only while devices away are let in. On the site's host the
+  jail may connect out to ports above 1023 on the internet only, never to a
+  home's or the host's own addresses (dopeiptv-server's
+  `deploy/meet-check.sh`, tested under three awks).
+- **Rule 1: nothing leaves unseen.** The site is asked only while Reach
+  from away is on, which Settings asks about first; Settings says the
+  server leaves its addresses there, and the check is a button. The
+  transparency page's hosts, the privacy policy and docs/FEATURES.md name
+  it in this round.
+- **Written down.** The site sees the server's address as it writes and a
+  device's as it reads, and could see one address write several slots;
+  `whoami` answers over IPv4 alone until the site has IPv6 of its own.
+

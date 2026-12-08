@@ -4027,7 +4027,7 @@
   "srv_away_hint": "Eşlenmiş cihazların bu sunucu üzerinden her yerden izleyebilir. İnternette yalnızca şifreli API'si yanıt verir, yalnızca onlara; eşleme, alıcı ve sayfası evde kalır.",
   "srv_away_ask": "Eşlenmiş cihazlarının bu sunucuya internetten ulaşmasına izin verilsin mi? Şifreli API'si o zaman orada yanıt verir – yalnızca evde eşlenmiş cihazlara, yalnızca onların bildiği bir adla. Dışarıdaki bir cihaz, sunucunun sağlayıcına bağlantısını evdeki gibi paylaşır.",
   "srv_away_v6": "Dışarıdaki cihazlar ona IPv6 ile {address} adresinden ulaşır, yönlendiricin IPv6'ya izin veriyorsa.",
-  "srv_away_no_v6": "Burada IPv6 adresi yok: dışarıdaki bir cihazın genel IPv4 adresine ve bu bağlantı noktasının yönlendiricide yönlendirilmesine ihtiyacı var. Sunucuyu kendiliğinden bulmak sonraki bir sürümde gelecek.",
+  "srv_away_no_v6": "Burada IPv6 adresi yok: dışarıdaki bir cihazın genel IPv4 adresine ve bu bağlantı noktasının yönlendiricide yönlendirilmesine ihtiyacı var.",
   "srv_away_port": "Yönlendiricideki bağlantı noktası",
   "srv_away_port_hint": "Yönlendiricinin bu bilgisayarın {port} bağlantı noktasına yönlendirdiği bağlantı noktası. 0: aynı bağlantı noktası.",
   "srv_router": "Modemimde bağlantı noktasını aç",
@@ -4083,5 +4083,17 @@
   "srv_advanced": "Gelişmiş",
   "srv_pair_control": "Bu bilgisayarın kanalını değiştirebilir",
   "srv_pair_control_hint": "Uygulama bu bilgisayarın oynattığı kanalı değiştirebilir. Bu bilgisayarın soracağı bir soru bunun yerine uygulamada sorulur. Asla bir çocuğun cihazı değil.",
-  "srv_pair_control_gives": "Bu bilgisayarın kanalını değiştirebilir."
+  "srv_pair_control_gives": "Bu bilgisayarın kanalını değiştirebilir.",
+  "srv_check": "İnternetten denetle",
+  "srv_check_now": "Şimdi denetle",
+  "srv_check_hint": "dopeiptv.org, dışarıdaki cihazların kullandığı bağlantı noktasından bu ağın internetteki adresine bir kez geri bağlanır ve ulaşıp ulaşmadığını söyler. Başka hiçbir şey gönderilmez ve hiçbir şey saklanmaz.",
+  "srv_check_wait": "Denetim, sunucu çalıştığında yapılabilir.",
+  "srv_check_busy": "dopeiptv.org'a soruluyor…",
+  "srv_check_reached": "Ulaşıldı: dopeiptv.org {address} adresine, {port} bağlantı noktasına ulaştı.",
+  "srv_check_not_reached": "{address}, {port} bağlantı noktasına ulaşılamadı: yönlendirici bu bağlantı noktasını bu bilgisayara yönlendirmiyor ya da bir güvenlik duvarı engelliyor.",
+  "srv_check_inside": "dopeiptv.org bu ağı içeriden görüyor, bu yüzden denetleyemez.",
+  "srv_check_failed": "dopeiptv.org şu anda denetleyemedi. Bir süre sonra yeniden dene.",
+  "srv_check_modified": "Değiştirilmiş bir sürüm dopeiptv.org'un hizmetlerini kullanmaz.",
+  "srv_away_v4": "IPv4 üzerinden internet bu ağı {address} olarak görüyor.",
+  "srv_away_meet": "Bu açıkken sunucu adreslerini dopeiptv.org'a da bırakır; yalnızca senin cihazlarının okuyabileceği biçimde mühürlü: adresler değişince dışarıdaki bir cihaz onu yeniden bulur."
 }

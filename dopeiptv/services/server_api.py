@@ -71,6 +71,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import secrets
@@ -397,6 +398,17 @@ class ApiServer:
         #: being taken away (``_router_apply``).
         self.router: Any = None
         self._router_leaving: Any = None
+        #: The device slots at the meeting point kept (services/meet_keeper.py)
+        #: while devices away are let in, None while not; one taking every
+        #: slot away (``_meet_apply``).
+        self.meet: Any = None
+        self._meet_leaving: Any = None
+        #: This network's outside IPv4 as dopeiptv.org's whoami last saw it
+        #: (``note_outside_v4``) - an address on the internet, or None.
+        self.outside_v4: str | None = None
+        #: Names of the server's own for the reachability check, each taken
+        #: in a ClientHello from outside until its time (``check_name``).
+        self._check_names: dict[str, float] = {}
         self.identity: server_identity.Identity | None = None
         self._ctx: ssl.SSLContext | None = None
         self._ctx_lock = threading.Lock()
@@ -475,6 +487,9 @@ class ApiServer:
         keeper, self.router = self.router, None
         if keeper is not None:
             keeper.stop(wait=3.0)       # what the router opened taken away
+        slots, self.meet = self.meet, None
+        if slots is not None:
+            slots.stop()                # the slots stay: the server comes back
         if httpd is not None:
             httpd.shutdown()
             httpd.server_close()
@@ -501,6 +516,106 @@ class ApiServer:
         if was != self.remote:
             log.info("server: devices away %s", "let in" if self.remote else "not let in")
         self._router_apply(router)
+        self._meet_apply()
+
+    # -- the meeting point (services/meet_keeper.py) ------------------------------------------
+    def _meet_apply(self) -> None:
+        """The device slots at the meeting point kept while devices away are
+        let in - not for ``--test-away``'s run, nor for an API on loopback
+        alone -, every slot taken away otherwise (one kept from a run before
+        too)."""
+        from . import meet_keeper
+        want = self.remote and self.running and not self.test_away \
+            and not home_gate.this_computer(self.bind)
+        keeper = self.meet
+        if want:
+            if keeper is None or not keeper.alive():
+                self.meet = meet_keeper.MeetKeeper(self)
+                self.meet.start()
+            return
+        if keeper is not None:
+            self.meet = None
+            keeper.stop(clear=True)     # every slot taken away, on its own thread
+            self._meet_leaving = keeper
+            return
+        if not self.running:
+            return
+        try:
+            with self.store.lock:
+                kept = meet_keeper.kept_slots(self.store.settings)
+        except Exception:  # noqa: BLE001
+            kept = {}
+        leaving = self._meet_leaving
+        if kept and (leaving is None or not leaving.alive()):
+            cleaner = meet_keeper.MeetKeeper(self, clear=True)
+            self._meet_leaving = cleaner
+            cleaner.start()
+
+    def meet_master(self) -> bytes:
+        """The find master the slots' write credentials come from."""
+        return self._master
+
+    def finding_devices(self) -> list[tuple[sd.Device, bytes]]:
+        """Every paired device that finds the server, with its find secret."""
+        return [(d, self.find_of(d)) for d in self.store.devices() if self._finds(d)]
+
+    def note_outside_v4(self, seen: str | None) -> None:
+        """What dopeiptv.org's whoami said this network comes from: kept as
+        its outside IPv4 when it is an IPv4 address on the internet, else
+        none (asked from inside the network that hosts the site, or over
+        IPv6). Never logged."""
+        got = None
+        if seen and remote_find.outside_address(seen):
+            try:
+                if ipaddress.ip_address(seen).version == 4:
+                    got = str(ipaddress.ip_address(seen))
+            except ValueError:
+                got = None
+        if got != self.outside_v4:
+            self.outside_v4 = got
+            log.info("server: this network's outside IPv4 %s", "known" if got else "not known")
+
+    def check_name(self, ttl: float = 60.0) -> str:
+        """A name of the server's own for the reachability check (core/meet.
+        check_name): a ClientHello from outside with it finishes its
+        handshake until *ttl* seconds from now - and nothing more."""
+        from ..core import meet
+        name = meet.check_name()
+        now = time.monotonic()
+        with self._names_lock:
+            self._check_names = {n: t for n, t in self._check_names.items() if t > now}
+            if len(self._check_names) < 8:
+                self._check_names[name] = now + ttl
+        return name
+
+    def drop_check_name(self, name: str) -> None:
+        with self._names_lock:
+            self._check_names.pop(name, None)
+
+    def check_names(self) -> tuple[str, ...]:
+        """The check's names still in their time."""
+        now = time.monotonic()
+        with self._names_lock:
+            return tuple(n for n, t in self._check_names.items() if t > now)
+
+    def reach_check(self) -> tuple[str, bool, int]:
+        """dopeiptv.org asked to connect back to this network at the port
+        devices away ask at - the router's forward, else the person's, else
+        the API's - with a name of the check's own: (the address it
+        connected to, whether it got through, the port). Blocking; the
+        caller's worker. SyncError as core/meet.check's."""
+        from ..core import meet
+        st = self.router_state()
+        v4 = st.get("v4") if st else None
+        port = int(v4["port"]) if v4 else int(self.outside_port or self.port)
+        name = self.check_name()
+        try:
+            address, reached = meet.check(port, name)
+        finally:
+            self.drop_check_name(name)
+        log.info("server: dopeiptv.org's check %s this network", "reached" if reached
+                 else "did not reach")
+        return address, reached, port
 
     # -- the router (providers/port_map.py) ---------------------------------------------------
     def _router_apply(self, want: bool | None = None) -> None:
@@ -635,6 +750,14 @@ class ApiServer:
             v4 = st.get("v4") if st else None
             if v4 and st and st.get("kind") == "public":
                 addresses.append({"kind": "ipv4", "host": v4["outside"], "port": v4["port"]})
+            seen = self.outside_v4
+            # What the internet sees this network as (dopeiptv.org's whoami)
+            # where the router names none or another - never behind carrier
+            # NAT, which forwards nothing to it.
+            if seen and not (st and st.get("kind") == "cgnat") \
+                    and all(a["host"] != seen for a in addresses):
+                addresses.append({"kind": "ipv4", "host": seen,
+                                  "port": int(v4["port"]) if v4 else self.outside_port})
         return {"on": self.remote, "find": self.find_of(dev).hex(),
                 "name": remote_find.hidden_name(self.find_of(dev)),
                 "t": int(self.clock()), "addresses": addresses}
@@ -1277,8 +1400,13 @@ class _Listener(ConnectionLimitMixin, ExclusiveBindMixin, ThreadingHTTPServer):
         except (OSError, IndexError):
             own = ""
         outside = self.api.where(who, own) == "outside"
-        if outside and not remote_find.name_known(_hello_name(request), self.api.hidden_names()):
-            return                          # no paired device's name: closed, nothing sent
+        checked = False
+        if outside:
+            hello = _hello_name(request)
+            if not remote_find.name_known(hello, self.api.hidden_names()):
+                checked = remote_find.name_known(hello, self.api.check_names())
+                if not checked:
+                    return                  # no paired device's name: closed, nothing sent
         try:
             request.settimeout(HANDSHAKE_S)
             tls = self.api.tls_context().wrap_socket(request, server_side=True,
@@ -1289,6 +1417,14 @@ class _Listener(ConnectionLimitMixin, ExclusiveBindMixin, ThreadingHTTPServer):
         try:
             tls.do_handshake()
         except (OSError, ValueError, ssl.SSLError):
+            try:
+                tls.close()
+            except OSError:
+                pass
+            return
+        if checked:
+            # The reachability check's name: its handshake finished, and
+            # nothing more - no request is read on it.
             try:
                 tls.close()
             except OSError:

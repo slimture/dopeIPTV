@@ -4027,7 +4027,7 @@
   "srv_away_hint": "Sparowane urządzenia mogą oglądać przez ten serwer z dowolnego miejsca. Tylko jego szyfrowane API odpowiada w internecie i tylko im; parowanie, tuner i jego strona zostają w domu.",
   "srv_away_ask": "Pozwolić sparowanym urządzeniom łączyć się z tym serwerem z internetu? Jego szyfrowane API odpowiada wtedy tam – tylko urządzeniom sparowanym w domu, pod nazwą znaną tylko im. Urządzenie poza domem dzieli połączenie serwera z dostawcą, tak jak w domu.",
   "srv_away_v6": "Urządzenia poza domem łączą się przez IPv6 pod {address}, jeśli router wpuszcza IPv6.",
-  "srv_away_no_v6": "Brak adresu IPv6: urządzenie poza domem potrzebuje publicznego adresu IPv4 i tego portu przekierowanego w routerze. Samodzielne znajdowanie serwera pojawi się w późniejszej wersji.",
+  "srv_away_no_v6": "Brak adresu IPv6: urządzenie poza domem potrzebuje publicznego adresu IPv4 i tego portu przekierowanego w routerze.",
   "srv_away_port": "Port w routerze",
   "srv_away_port_hint": "Port, który router przekierowuje na port {port} tego komputera. 0: ten sam port.",
   "srv_router": "Otwórz port na moim routerze",
@@ -4083,5 +4083,17 @@
   "srv_advanced": "Zaawansowane",
   "srv_pair_control": "Może zmieniać kanał tego komputera",
   "srv_pair_control_hint": "Aplikacja może zmieniać kanał odtwarzany na tym komputerze. Pytanie, które zadałby ten komputer, pojawi się w aplikacji. Nigdy urządzenie dziecka.",
-  "srv_pair_control_gives": "Może zmieniać kanał tego komputera."
+  "srv_pair_control_gives": "Może zmieniać kanał tego komputera.",
+  "srv_check": "Sprawdź z internetu",
+  "srv_check_now": "Sprawdź teraz",
+  "srv_check_hint": "dopeiptv.org łączy się raz z powrotem z adresem tej sieci w internecie, na porcie, którego używają urządzenia poza domem, i mówi, czy się udało. Nic więcej nie jest wysyłane ani przechowywane.",
+  "srv_check_wait": "Sprawdzenie jest możliwe, gdy serwer działa.",
+  "srv_check_busy": "Pytam dopeiptv.org…",
+  "srv_check_reached": "Osiągnięto: dopeiptv.org dotarł do {address}, port {port}.",
+  "srv_check_not_reached": "Nie osiągnięto {address}, port {port}: router nie przekierowuje tego portu do tego komputera albo blokuje go zapora.",
+  "srv_check_inside": "dopeiptv.org widzi tę sieć od środka, więc nie może jej sprawdzić.",
+  "srv_check_failed": "dopeiptv.org nie mógł teraz sprawdzić. Spróbuj ponownie za jakiś czas.",
+  "srv_check_modified": "Zmodyfikowana wersja nie korzysta z usług dopeiptv.org.",
+  "srv_away_v4": "Przez IPv4 internet widzi tę sieć jako {address}.",
+  "srv_away_meet": "Dopóki to jest włączone, serwer zostawia też swoje adresy w dopeiptv.org, zapieczętowane tak, że tylko twoje urządzenia mogą je odczytać: urządzenie poza domem znajduje go znowu, gdy się zmienią."
 }

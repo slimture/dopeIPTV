@@ -641,7 +641,16 @@ def test_nothing_but_the_api_answers_an_address_on_the_internet():
     # once the hello named a paired device.
     src = (PKG / OUTSIDE_DOOR).read_text(encoding="utf-8")
     assert "if self.remote and remote_find.outside_address(who):" in src
-    assert "remote_find.name_known(_hello_name(request), self.api.hidden_names())" in src
+    assert "hello = _hello_name(request)" in src
+    assert "if not remote_find.name_known(hello, self.api.hidden_names()):" in src
+    # The reachability check's own name (core/meet.check): its handshake
+    # finished and the connection closed - no request read on it.
+    door = src.split("hello = _hello_name(request)", 1)[1].split("def ", 1)[0]
+    assert "checked = remote_find.name_known(hello, self.api.check_names())" in door
+    assert "if not checked:\n                    return" in door
+    after = door.split("if checked:", 1)[1]
+    assert after.index("tls.close()") < after.index("return") and "self.process_request" \
+        not in after.split("return", 1)[0] and "finish_request" not in after.split("return", 1)[0]
     from dopeiptv.core import home_gate
     from dopeiptv.core.phone_remote import PhoneServer
     from dopeiptv.core.remote_api import RemoteServer

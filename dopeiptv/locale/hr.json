@@ -4027,7 +4027,7 @@
   "srv_away_hint": "Tvoji upareni uređaji mogu gledati preko ovog poslužitelja s bilo kojeg mjesta. Samo njegov šifrirani API odgovara na internetu, i samo njima; uparivanje, tuner i njegova stranica ostaju kod kuće.",
   "srv_away_ask": "Dopustiti uparenim uređajima da dođu do ovog poslužitelja s interneta? Njegov šifrirani API tada odgovara ondje – samo uređajima uparenima kod kuće, pod imenom koje samo oni znaju. Uređaj izvan kuće dijeli vezu poslužitelja s tvojim pružateljem, kao kod kuće.",
   "srv_away_v6": "Uređaji izvan kuće dolaze do njega preko IPv6 na {address}, ako usmjerivač propušta IPv6.",
-  "srv_away_no_v6": "Ovdje nema IPv6 adrese: uređaju izvan kuće treba tvoja javna IPv4 adresa i ovaj port proslijeđen na usmjerivaču. Samostalno pronalaženje poslužitelja dolazi u kasnijoj verziji.",
+  "srv_away_no_v6": "Ovdje nema IPv6 adrese: uređaju izvan kuće treba tvoja javna IPv4 adresa i ovaj port proslijeđen na usmjerivaču.",
   "srv_away_port": "Port na usmjerivaču",
   "srv_away_port_hint": "Port koji usmjerivač prosljeđuje na port {port} ovog računala. 0: isti port.",
   "srv_router": "Otvori port na mom usmjerivaču",
@@ -4083,5 +4083,17 @@
   "srv_advanced": "Napredno",
   "srv_pair_control": "Smije mijenjati kanal ovog računala",
   "srv_pair_control_hint": "Aplikacija može mijenjati kanal koji ovo računalo reproducira. Pitanje koje bi ovo računalo postavilo postavlja se u aplikaciji. Nikad uređaj djeteta.",
-  "srv_pair_control_gives": "Smije mijenjati kanal ovog računala."
+  "srv_pair_control_gives": "Smije mijenjati kanal ovog računala.",
+  "srv_check": "Provjera s interneta",
+  "srv_check_now": "Provjeri sada",
+  "srv_check_hint": "dopeiptv.org se jednom spaja natrag na adresu ove mreže na internetu, na port koji koriste uređaji izvan kuće, i kaže je li prošao. Ništa drugo se ne šalje i ništa se ne čuva.",
+  "srv_check_wait": "Provjera je moguća kad poslužitelj radi.",
+  "srv_check_busy": "Pitam dopeiptv.org…",
+  "srv_check_reached": "Dosegnuto: dopeiptv.org je došao do {address}, port {port}.",
+  "srv_check_not_reached": "Nije dosegnuto na {address}, port {port}: usmjerivač ne prosljeđuje taj port na ovo računalo ili ga zaustavlja vatrozid.",
+  "srv_check_inside": "dopeiptv.org vidi ovu mrežu iznutra pa je ne može provjeriti.",
+  "srv_check_failed": "dopeiptv.org sada nije mogao provjeriti. Pokušaj ponovno za neko vrijeme.",
+  "srv_check_modified": "Izmijenjena verzija ne koristi usluge dopeiptv.org.",
+  "srv_away_v4": "Preko IPv4 internet vidi ovu mrežu kao {address}.",
+  "srv_away_meet": "Dok je ovo uključeno, poslužitelj ostavlja svoje adrese i na dopeiptv.org, zapečaćene tako da ih mogu čitati samo tvoji uređaji: uređaj izvan kuće ponovno ga pronalazi kad se promijene."
 }
