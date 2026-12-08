@@ -1334,3 +1334,33 @@ Reviewed by the round's author, against the rules it touches (1, 5, 6, 8,
   UPnP router lets any program at home ask the same, which is why it is
   off by default; a server in a container reaches its router only with the
   host's network.
+
+## December 2026 - the desktop as a device away (way A)
+
+Reviewed by the round's author, against the rules it touches (3, 5, 6, 12).
+
+- **The token goes to the pinned key alone.** Every way - the pairing's own
+  address, the home's, the server's IPv6 and IPv4 on the internet - is held
+  to the pin right after the TLS handshake and before a byte is sent, as at
+  home. A way that shows another key is passed over, not trusted; tested
+  with a wrong pin on the internet's way - nothing reached the server's
+  budget of wrong tokens.
+- **What `/info` says is hostile.** Its `remote` is read as from outside:
+  the hidden name of its own form, literal addresses alone - nothing looked
+  up -, a home one only at home, one on the internet only on the internet
+  and of its own family (carrier NAT, a private address or a name dropped),
+  ports in range, at most eight. Kept with the pairing, read back the same
+  way. Fuzzed (`test_fuzz_server_api.py`, `server-link-away`).
+- **Where it lands.** Over the internet a connection must land on the very
+  address it asked, an address on the internet, within dest_guard's rules;
+  offline mode refuses it. The hidden name is in clear text in the
+  ClientHello, as the Apple apps' is - it gates only the handshake; behind
+  it the pin and the token hold.
+- **Nothing more sent or kept.** No new host: the addresses are the
+  server's own. The hidden name is kept in the pairing's setting, which is
+  this computer's alone - never synced, never in a backup - and is
+  registered with the log's mask; which way answered is logged as "at home"
+  or "from away", never an address.
+- **Written down.** When every address the server named is stale the
+  desktop cannot find it until it is home again; the meeting point is the
+  later step for that.

@@ -507,3 +507,62 @@ def test_fuzz_a_client_hello_s_name():
     def make(rng: random.Random) -> bytes:
         return fz.mutate_bytes(rng, rng.choice(seeds))
     fz.fuzz("client-hello", target, make, seeds=seeds)
+
+
+def test_fuzz_what_the_server_says_of_reaching_it_from_away():
+    """``/info``'s ``remote`` as the desktop reads it, and as kept with the
+    pairing (core/server_link.read_away, load): None or a hidden name of its
+    form and literal addresses - a home one at home, one on the internet on
+    the internet and of its family - at most AWAY_MAX, never another
+    exception."""
+    import ipaddress
+
+    from dopeiptv.core import home_gate, remote_find
+    from dopeiptv.core import server_link as sl
+    good = {"on": True, "name": "0123456789abcdef.dopeiptv.invalid",
+            "addresses": [{"kind": "home", "host": "192.168.1.20", "port": 3676},
+                          {"kind": "ipv6", "host": "2001:4860:4860::8888", "port": 3676},
+                          {"kind": "ipv4", "host": "81.2.69.160", "port": 40000}]}
+    kept = {"v": 1, "id": "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", "name": "dopeIPTV",
+            "host": "192.168.1.20", "port": 3676, "pin": "sha256/" + "A" * 43 + "=",
+            "device": "d_7f3a9c2e1b4d5a60", "scopes": ["watch"], "kids": False}
+
+    class S:
+        def __init__(self, raw: str) -> None:
+            self.raw = raw
+
+        def value(self, key: str, default: object = None) -> object:
+            return self.raw if key == sl.K_PAIRED else "dpt1_" + "A" * 43
+
+    def check(away: object) -> None:
+        if away is None:
+            return
+        assert isinstance(away, sl.Away) and len(away.addresses) <= sl.AWAY_MAX
+        assert away.name.endswith(remote_find.NAME_SUFFIX) and len(away.name) == 33
+        for kind, host, port in away.addresses:
+            ip = ipaddress.ip_address(host)
+            assert 1 <= port <= 65535 and kind in sl.AWAY_KINDS
+            if kind == sl.HOME:
+                assert home_gate.at_home(host)
+            else:
+                assert remote_find.outside_address(host)
+                assert ip.version == (6 if kind == sl.IPV6 else 4)
+
+    def target(data: bytes) -> object:
+        try:
+            doc = json.loads(data)
+        except (ValueError, RecursionError):
+            return None
+        from dopeiptv.core.safe_json import deeper_than
+        if deeper_than(doc):
+            return None
+        got = sl.read_away(doc)
+        check(got)
+        paired = sl.load(S(json.dumps({**kept, "away": doc})))
+        if paired is not None:
+            check(paired.away)
+        return got
+
+    def make(rng: random.Random) -> bytes:
+        return fz.json_body(rng, good)
+    fz.fuzz("server-link-away", target, make, seeds=[json.dumps(good).encode(), b"{}"])

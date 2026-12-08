@@ -99,6 +99,30 @@ def error_words(code: str) -> str:
     return tr(_ERRORS.get(code, "hs_err_other"))
 
 
+def _learnt(paired: Any) -> Any:
+    """core/server_link.learn on a worker: the pairing with what the server
+    says now of reaching it from away, or None when it could not be asked."""
+    sl = _sl()
+    try:
+        return sl.learn(paired)
+    except sl.LinkError as e:
+        log.debug("home server: how it is reached from away not asked (%s)", e.code)
+        return None
+
+
+def where_words(paired: Any) -> str:
+    """How the paired server answered last, in words: from away over the
+    internet, or at home - and whether it is reachable from away too."""
+    sl = _sl()
+    got = sl.where(paired)
+    if got == "away":
+        return tr("hs_where_away")
+    if got == "home":
+        away = getattr(paired, "away", None)
+        return tr("hs_where_both" if away is not None and away.outside else "hs_where_home")
+    return ""
+
+
 def _try(fn: Callable[[], Any]) -> Callable[[], tuple[str, Any]]:
     """*fn* for a worker: ("ok", its answer) or ("err", a LinkError's code)."""
     def run() -> tuple[str, Any]:
@@ -181,6 +205,18 @@ class _HomeServerMixin:
             except Exception as e:  # noqa: BLE001 - the list as it was
                 log.debug("home server: Recordings not drawn again: %s", e)
 
+    def _hs_keep_away(self, learnt: sl_types.Paired | None) -> None:
+        """What the server said of reaching it from away kept with the
+        pairing (core/server_link.learn) - only for the pairing still in
+        place, and only when it changed; the relay told."""
+        paired = self._hs_paired()
+        if learnt is None or paired is None or learnt != paired or learnt.away == paired.away:
+            return
+        _sl().save(self.settings, learnt)
+        self._hs_cache = None
+        if self._hs_relay is not None:
+            self._hs_relay.paired = learnt
+
     def _hs_kids_here(self) -> bool:
         kids = getattr(self, "_profile_kids", None)
         return bool(callable(kids) and kids())
@@ -212,8 +248,11 @@ class _HomeServerMixin:
 
         def done(got: tuple[str, Any]) -> None:
             if got[0] == "ok" and self._hs_paired() == paired:
-                self._hs_keep_sources(got[1])
-        run_async(self.pool, _try(lambda: sl.sources(paired)), done, lambda _m: None)
+                srcs, learnt = got[1]
+                self._hs_keep_sources(srcs)
+                self._hs_keep_away(learnt)
+        run_async(self.pool, _try(lambda: (sl.sources(paired), _learnt(paired))), done,
+                  lambda _m: None)
 
     def _hs_takes(self, source: str) -> bool:
         """Whether a recording of *source* goes to the server: paired, may
@@ -720,7 +759,7 @@ class _HomeServerMixin:
                     except sl.LinkError as e:
                         log.info("home server: the old pairing not taken away there (%s)",
                                  e.code)
-                return new
+                return _learnt(new) or new
 
             def done(got: tuple[str, Any]) -> None:
                 state["busy"] = False
@@ -785,7 +824,8 @@ class _HomeServerMixin:
 
         def status_words(st: sl_types.Status, p: sl_types.Paired) -> str:
             from ..core.recording import format_size
-            lines = [tr("hs_status_tuners", used=st.in_use, total=st.total)]
+            lines = [w for w in (where_words(p),) if w]
+            lines.append(tr("hs_status_tuners", used=st.in_use, total=st.total))
             for head, rows in (("hs_status_now", st.now), ("hs_status_next", st.next[:3])):
                 for title, channel, _state, start, private in rows:
                     what = tr("hs_status_private") if private else (title or channel)
@@ -803,14 +843,14 @@ class _HomeServerMixin:
                 return
             state["asking"] = True
 
-            def work() -> tuple[Any, Any, Any]:
+            def work() -> tuple[Any, Any, Any, Any]:
                 st = sl.status(p)
                 devs = sl.devices(p) if p.may("admin") else None
                 try:
                     srcs = sl.sources(p)
                 except sl.LinkError:
                     srcs = None
-                return st, devs, srcs
+                return st, devs, srcs, _learnt(p)
 
             def done(got: tuple[str, Any]) -> None:
                 state["asking"] = False
@@ -819,8 +859,9 @@ class _HomeServerMixin:
                 if got[0] != "ok":
                     status.setText(error_words(got[1]))
                     return
-                st, devs, srcs = got[1]
-                status.setText(status_words(st, p))
+                st, devs, srcs, learnt = got[1]
+                self._hs_keep_away(learnt)
+                status.setText(status_words(st, paired_now() or p))
                 if srcs is not None:
                     self._hs_keep_sources(srcs)
                 if devs is not None:

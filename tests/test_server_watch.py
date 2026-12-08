@@ -272,8 +272,12 @@ def test_only_watching_connects_within_two_seconds_a_recording_s_file_as_before(
     made = []
 
     class Conn:
-        def __init__(self, host, port, pin, timeout, connect_timeout=None):
+        def __init__(self, host, port, pin, timeout, connect_timeout=None, sni=None,
+                     away=False):
             made.append((timeout, connect_timeout))
+
+        def connect(self):
+            raise sl.LinkError(sl.UNREACHABLE)
 
         def request(self, *a, **k):
             raise sl.LinkError(sl.UNREACHABLE)

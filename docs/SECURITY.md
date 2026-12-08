@@ -1131,6 +1131,13 @@ While *Reach from away* is on, the API's port is open to the internet:
   through the router, not another. A router that says yes may still keep it
   shut, and one that cannot say no (UPnP without authentication) also lets
   any program at home ask the same - which is why it is off until asked.
+- **The desktop as a device away** asks the server's addresses on the
+  internet that `/info` gave it, with the hidden name in its ClientHello -
+  seen on the path as the Apple apps' is. Each connection is held to the
+  pinned key before a byte is sent, so an address that has become someone
+  else's (a dynamic IPv4) shows another key and is passed over: it never
+  gets the token. It lands only on the very address it asked, within
+  dest_guard's and offline mode's rules; offline mode keeps it home.
 - **Not yet**: the meeting point that finds a server whose address changed
   and the reachability check from outside are later steps of way A; until
   then a device away tries the addresses `/info` gave it.

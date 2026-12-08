@@ -625,7 +625,9 @@ def test_nothing_but_the_api_answers_an_address_on_the_internet():
     under a paired device's hidden name; every other server keeps
     ``home_gate``'s own judge, and the API keeps it while the switch is off."""
     for rel, tree in _modules():
-        if rel in (OUTSIDE_DOOR, "core/remote_find.py"):
+        # core/server_link.py: the desktop's own connection to its paired
+        # server from away - where it landed judged, never a peer admitted.
+        if rel in (OUTSIDE_DOOR, "core/remote_find.py", "core/server_link.py"):
             continue
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):

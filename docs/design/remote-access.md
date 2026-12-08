@@ -328,7 +328,31 @@ later; 3675 inside a tunnel.
   router only with the host's network; the router is believed about its
   outside address until `whoami` can say otherwise.
 
+**The desktop app as a device away** (testing, December 2026):
+
+- `core/server_link.py`: a desktop paired with a server keeps what that
+  server's `/info` says of reaching it from away - its hidden name and its
+  addresses - with the pairing, asked again as it pairs, as Settings > Home
+  server asks and every ten minutes with the sources; forgotten when the
+  server's Reach from away is off. Read as from outside: the name of its
+  form, literal addresses alone (nothing looked up), a home one only at
+  home, one on the internet only on the internet and of its own family.
+- Every request and every stream goes on the way that answered last, then
+  the pairing's own address, then the others: the home's, then the server's
+  IPv6 and IPv4 on the internet with the hidden name in the ClientHello.
+  Each way is held to the pinned key right after the handshake, before a
+  byte is sent; a way that does not connect, or shows another key (a
+  dynamic IPv4 that is someone else's now), is passed over and the token
+  never goes there. A home address gets 2 seconds to answer, the internet 5,
+  once there is more than one way; while away the pairing's own address is
+  tried first again every five minutes, so back home the home's way is used.
+  Offline mode keeps it home.
+- Settings > Home server's status says how: "Connected at home",
+  "Connected at home - reachable from away too", "Connected from away, over
+  the internet".
+- Not yet: the meeting point when every address the server named is stale,
+  and a tunnel's address (Nerd's other networks) in the order.
+
 Next: the meeting point (its service on dopeiptv.org and the two host
 names), `whoami` and the outside IPv4 as the internet sees it, the check
-(section 6), the desktop app as a device away; then WireGuard in the
-server.
+(section 6); then WireGuard in the server.

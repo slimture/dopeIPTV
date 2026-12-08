@@ -34,6 +34,20 @@ maintainer's decision 9), never sent to dopeiptv.org (core/site_out's
 logins, core/backup.LOGIN_SETTINGS). Sent only as ``Authorization: Bearer``
 to the pinned server.
 
+**From away** (docs/design/remote-access.md, way A): the server's
+``/info`` tells a paired device how it is reached from away - while the
+server's Reach from away is on - and that is kept with the pairing
+(``Away``, ``read_away``, ``learn``): the hidden name it asks for in TLS
+from outside and the server's addresses, the home's and those on the
+internet (its stable IPv6, the router's outside IPv4). A request tries the
+way that answered last, then the pairing's own address, then the others
+(``_routes``): one on the internet only on the internet, with the hidden
+name in the ClientHello, the same pin compared before a byte is sent, and
+within dest_guard's and offline mode's rules - offline mode keeps it home.
+A way that does not connect, or shows another key, is passed over before
+anything is sent; the token goes only to the pinned key. ``where`` says
+which way answered last: at home or from away.
+
 **What the server answers is outside data** (``read_*``): read no further
 than ``ANSWER_MAX``, JSON through core/safe_json, numbers through core/num
 in range, text without control or format characters and bounded - shown by
@@ -49,11 +63,12 @@ import re
 import socket
 import ssl
 import threading
+import time
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
-from . import home_gate, home_net, num, safe_json
+from . import home_gate, home_net, num, remote_find, safe_json
 from . import server_devices as sd
 from . import server_pair as sp
 from .log import log, register_secrets
@@ -168,6 +183,7 @@ class Paired:
     scopes: tuple[str, ...]
     kids: bool
     token: str = field(repr=False, default="")
+    away: Away | None = field(default=None, compare=False, repr=False)
 
     def may(self, scope: str) -> bool:
         return sd.allows(self.scopes, scope)
@@ -183,9 +199,46 @@ class Paired:
         return pin_text(self.pin)
 
     def stored(self) -> dict[str, Any]:
-        return {"v": 1, "id": self.sid, "name": self.name, "host": self.host, "port": self.port,
-                "pin": self.pin_text, "device": self.device, "scopes": list(self.scopes),
-                "kids": self.kids}
+        doc = {"v": 1, "id": self.sid, "name": self.name, "host": self.host, "port": self.port,
+               "pin": self.pin_text, "device": self.device, "scopes": list(self.scopes),
+               "kids": self.kids}
+        if self.away is not None:
+            doc["away"] = self.away.stored()
+        return doc
+
+
+#: The kinds of address ``/info``'s ``remote`` names
+#: (services/server_api.remote_view): the home's, and while the server's
+#: Reach from away is on its stable global IPv6 and the router's outside IPv4.
+HOME, IPV6, IPV4 = "home", "ipv6", "ipv4"
+AWAY_KINDS = (HOME, IPV6, IPV4)
+#: At most so many of the server's addresses kept and tried.
+AWAY_MAX = 8
+#: How long a connection over the internet may take to be made; one at home
+#: answers within CONNECT_TIMEOUT or not at all.
+AWAY_CONNECT_TIMEOUT = 5.0
+_NAME = re.compile(r"[0-9a-f]{16}" + re.escape(remote_find.NAME_SUFFIX))
+#: A LinkError's ``detail`` when no connection was made - nothing was sent:
+#: the next way may be tried.
+UNMADE = "unmade"
+
+
+@dataclass(frozen=True)
+class Away:
+    """How this computer reaches the server from away, as its ``/info``
+    said: the hidden name it asks for in TLS from outside, and the server's
+    addresses - (kind, host, port), literal addresses alone."""
+    name: str = field(repr=False)
+    addresses: tuple[tuple[str, str, int], ...] = ()
+
+    def stored(self) -> dict[str, Any]:
+        return {"name": self.name,
+                "addresses": [{"kind": k, "host": h, "port": p} for k, h, p in self.addresses]}
+
+    @property
+    def outside(self) -> bool:
+        """Whether it names an address on the internet at all."""
+        return any(k != HOME for k, _h, _p in self.addresses)
 
 
 # -- the address --------------------------------------------------------------------------------
@@ -245,12 +298,13 @@ def _port(p: str) -> int:
 # -- the connection -------------------------------------------------------------------------------
 
 def _connect(host: str, port: int, timeout: float,
-             connect_timeout: float | None = None) -> socket.socket:
-    """A connection to *host* that landed on a home address, within
-    dest_guard's and offline mode's rules for where it landed - checked
-    before a byte is sent. LinkError(UNREACHABLE) when none does.
-    *connect_timeout*: how long the connection itself may take (a server
-    at home answers within it or not at all), else *timeout*."""
+             connect_timeout: float | None = None, away: bool = False) -> socket.socket:
+    """A connection to *host* that landed on a home address - with *away*,
+    the address on the internet it names -, within dest_guard's and offline
+    mode's rules for where it landed - checked before a byte is sent.
+    LinkError(UNREACHABLE) when none does. *connect_timeout*: how long the
+    connection itself may take (a server at home answers within it or not at
+    all), else *timeout*."""
     from . import dest_guard, offline
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
@@ -267,7 +321,11 @@ def _connect(host: str, port: int, timeout: float,
             sock.connect(addr)
             sock.settimeout(timeout)
             peer = str(sock.getpeername()[0])
-            why = ("" if home_gate.at_home(peer) else "not at home") \
+            if away:
+                landed = remote_find.outside_address(peer) and _same(peer, host)
+            else:
+                landed = home_gate.at_home(peer)
+            why = ("" if landed else ("not where it was asked" if away else "not at home")) \
                 or dest_guard.peer_refusal(host, peer) or offline.peer_refusal(peer)
             if not why:
                 return sock
@@ -284,6 +342,14 @@ def _connect(host: str, port: int, timeout: float,
     raise LinkError(UNREACHABLE)
 
 
+def _same(peer: str, host: str) -> bool:
+    """Whether the peer a connection landed on is the literal *host*."""
+    try:
+        return ipaddress.ip_address(peer.split("%", 1)[0]) == ipaddress.ip_address(host)
+    except ValueError:
+        return False
+
+
 def _context() -> ssl.SSLContext:
     """The TLS to the home server: no chain or name looked at - the key's
     pin, compared right after the handshake (``_tls``), is the trust; no
@@ -296,13 +362,16 @@ def _context() -> ssl.SSLContext:
 
 
 def _tls(sock: socket.socket, host: str, pin: bytes | None,
-         keep: Any = None) -> tuple[ssl.SSLSocket, bytes]:
+         keep: Any = None, sni: str | None = None) -> tuple[ssl.SSLSocket, bytes]:
     """TLS on *sock*: (the connection, the pin of the key it shows). With
     *pin*, a different key is refused before anything is sent. *keep* is
-    handed the TLS socket before its handshake (a deadline's way to it)."""
+    handed the TLS socket before its handshake (a deadline's way to it).
+    *sni*: the name asked for in the ClientHello - the hidden name from
+    away -, else the host's own when it is a name."""
     from .server_identity import pin_of
+    name = sni or (None if _literal(host) else host)
     try:
-        tls = _context().wrap_socket(sock, server_hostname=None if _literal(host) else host,
+        tls = _context().wrap_socket(sock, server_hostname=name,
                                      do_handshake_on_connect=False)
     except (ssl.SSLError, OSError):
         sock.close()
@@ -332,24 +401,31 @@ class _Conn(http.client.HTTPSConnection):
     """One connection to the home server: landed at home, then its key."""
 
     def __init__(self, host: str, port: int, pin: bytes | None, timeout: float,
-                 connect_timeout: float | None = None) -> None:
+                 connect_timeout: float | None = None, sni: str | None = None,
+                 away: bool = False) -> None:
         super().__init__(host, port, timeout=timeout, context=_context())
         self._connect_timeout = connect_timeout
+        self._sni, self._away = sni, away
         self._pin = pin
         self.seen = b""
         self._live: socket.socket | None = None
         self._cut = False
 
     def connect(self) -> None:
-        if self._cut:
-            raise LinkError(UNREACHABLE)
-        sock = _connect(self.host, self.port, float(self.timeout or TIMEOUT),
-                        self._connect_timeout)
-        self._live = sock
-        if self._cut:
-            sock.close()
-            raise LinkError(UNREACHABLE)
-        self.sock, self.seen = _tls(sock, self.host, self._pin, self._keep)
+        """Connected and the key compared - nothing sent yet: every
+        LinkError from here says so (``UNMADE``)."""
+        try:
+            if self._cut:
+                raise LinkError(UNREACHABLE)
+            sock = _connect(self.host, self.port, float(self.timeout or TIMEOUT),
+                            self._connect_timeout, self._away)
+            self._live = sock
+            if self._cut:
+                sock.close()
+                raise LinkError(UNREACHABLE)
+            self.sock, self.seen = _tls(sock, self.host, self._pin, self._keep, self._sni)
+        except LinkError as e:
+            raise LinkError(e.code, e.status, UNMADE, e.error) from None
 
     def _keep(self, tls: ssl.SSLSocket) -> None:
         self._live = tls
@@ -396,14 +472,16 @@ def error_of(status: int, answer: Any, token: bool = True) -> LinkError:
 
 def call(host: str, port: int, pin: bytes | None, method: str, path: str, token: str = "",
          body: Any = None, timeout: float = TIMEOUT,
-         connect_timeout: float | None = None) -> tuple[int, Any, bytes]:
+         connect_timeout: float | None = None, sni: str | None = None,
+         away: bool = False) -> tuple[int, Any, bytes]:
     """One request: (its status, its answer read as JSON or None, the pin of
     the key the server showed). LinkError when it cannot be asked or the
     answer does not read; a refusal is the caller's to judge by its status.
-    *connect_timeout*: how long connecting may take (``_connect``)."""
+    *connect_timeout*: how long connecting may take (``_connect``); *sni*
+    and *away*: a way over the internet (``_routes``)."""
     if not path.startswith("/api/v1/") or len(path) > 2048:
         raise LinkError(BAD_ANSWER)
-    conn = _Conn(host, port, pin, timeout, connect_timeout)
+    conn = _Conn(host, port, pin, timeout, connect_timeout, sni, away)
     headers = {"Accept": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -443,19 +521,191 @@ def call(host: str, port: int, pin: bytes | None, method: str, path: str, token:
         raise LinkError(BAD_ANSWER, status) from None
 
 
+@dataclass(frozen=True)
+class _Route:
+    """One way to the paired server: an address, its port, the name asked
+    for in TLS (the hidden name over the internet) and whether it is one."""
+    host: str
+    port: int
+    sni: str | None = None
+    away: bool = False
+
+
+#: The way that answered last, per server id, and whether it was from away.
+_LAST: dict[str, _Route] = {}
+_LAST_LOCK = threading.Lock()
+#: While requests go over the internet, how often the pairing's own address
+#: is tried first again: back home, the way at home is the one to use.
+HOME_AGAIN_S = 300.0
+_HOME_TRIED: dict[str, float] = {}
+
+
+def _routes(paired: Paired) -> list[_Route]:
+    """The ways to try, in order: the one that answered last, the pairing's
+    own address, then what ``/info`` named - the home's, then the server's
+    IPv6 and IPv4 on the internet with the hidden name."""
+    home = _Route(paired.host, paired.port)
+    out = [home]
+    away = paired.away
+    if away is not None:
+        for kind, host, port in away.addresses:
+            r = _Route(host, port) if kind == HOME else _Route(host, port, away.name, True)
+            if r not in out:
+                out.append(r)
+    with _LAST_LOCK:
+        last = _LAST.get(paired.sid)
+        if last is not None and last.away:
+            now = time.monotonic()
+            if now - _HOME_TRIED.get(paired.sid, 0.0) >= HOME_AGAIN_S:
+                _HOME_TRIED[paired.sid] = now
+                last = None             # this once the pairing's own address first
+    if last is not None and last in out and out[0] != last:
+        out.remove(last)
+        out.insert(0, last)
+    return out
+
+
+def _went(paired: Paired, route: _Route) -> None:
+    with _LAST_LOCK:
+        if _LAST.get(paired.sid) != route:
+            _LAST[paired.sid] = route
+            if route.away:
+                _HOME_TRIED[paired.sid] = time.monotonic()
+            log.info("home server: reached %s", "from away" if route.away else "at home")
+
+
+def where(paired: Paired | None) -> str:
+    """How the paired server answered last: ``"away"`` over the internet,
+    ``"home"`` at home, ``""`` not yet."""
+    if paired is None:
+        return ""
+    with _LAST_LOCK:
+        last = _LAST.get(paired.sid)
+    return "" if last is None else ("away" if last.away else "home")
+
+
+def _forget_ways() -> None:
+    """The ways learnt so far forgotten (the tests; a pairing forgotten)."""
+    with _LAST_LOCK:
+        _LAST.clear()
+        _HOME_TRIED.clear()
+
+
+def _connect_within(route: _Route, many: bool, timeout: float,
+                    connect_timeout: float | None) -> float | None:
+    """How long connecting on *route* may take: as asked when it is the only
+    way; else a home address CONNECT_TIMEOUT at most, the internet
+    AWAY_CONNECT_TIMEOUT, so a way that does not answer gives way soon."""
+    if not many:
+        return connect_timeout
+    if route.away:
+        return min(timeout, AWAY_CONNECT_TIMEOUT)
+    return min(connect_timeout or timeout, CONNECT_TIMEOUT)
+
+
+def _each_way(paired: Paired, attempt: Any, timeout: float,
+              connect_timeout: float | None) -> Any:
+    """*attempt(route, connect_timeout)* on each way in turn until one
+    connects: its result. A way that made no connection - nothing sent - is
+    passed over; the last's error raised, or one that says more than that
+    nothing answered (another key, not a dopeIPTV server)."""
+    routes = _routes(paired)
+    many = len(routes) > 1
+    said: LinkError | None = None
+    for i, route in enumerate(routes):
+        try:
+            got = attempt(route, _connect_within(route, many, timeout, connect_timeout))
+        except LinkError as e:
+            if e.detail != UNMADE:
+                raise
+            if e.code != UNREACHABLE and said is None:
+                said = e
+            if i == len(routes) - 1:
+                raise (said or e) from None
+            continue
+        _went(paired, route)
+        return got
+    raise LinkError(UNREACHABLE)
+
+
 def request(paired: Paired, method: str, path: str, body: Any = None,
             expected: tuple[int, ...] = (200,), timeout: float = TIMEOUT,
             connect_timeout: float | None = None) -> Any:
     """A request to the paired server with its token, over TLS to its pin
-    alone: the answer, or LinkError for one refused."""
-    status, answer, _seen = call(paired.host, paired.port, paired.pin, method, path,
-                                 paired.token, body, timeout, connect_timeout)
+    alone, on the first way that connects (``_routes``): the answer, or
+    LinkError for one refused."""
+    def attempt(route: _Route, within: float | None) -> tuple[int, Any, bytes]:
+        return call(route.host, route.port, paired.pin, method, path, paired.token, body,
+                    timeout, within, route.sni, route.away)
+    status, answer, _seen = _each_way(paired, attempt, timeout, connect_timeout)
     if status not in expected:
         raise error_of(status, answer)
     return answer
 
 
 # -- pairing --------------------------------------------------------------------------------------
+
+def read_away(remote: Any) -> Away | None:
+    """What ``/info``'s ``remote`` says of reaching the server from away,
+    read as from outside: None while it is off on the server or names no
+    hidden name; else its name and each address of a known kind - a literal
+    address alone (nothing looked up), a home one only at home, one on the
+    internet only on the internet and of its own family, its port in range -,
+    at most AWAY_MAX."""
+    d = _dict(remote)
+    if d.get("on") is not True:
+        return None
+    return _away_of(d)
+
+
+def _away_of(d: Any) -> Away | None:
+    """An ``Away`` from a dict of ``name`` and ``addresses`` (``/info``'s
+    or what was kept), every field checked; None for one without its name."""
+    d = _dict(d)
+    name = d.get("name")
+    if not (isinstance(name, str) and _NAME.fullmatch(name)):
+        return None
+    rows = d.get("addresses")
+    out: list[tuple[str, str, int]] = []
+    for row in rows[:32] if isinstance(rows, list) else ():
+        if len(out) >= AWAY_MAX:
+            break
+        if not isinstance(row, dict):
+            continue
+        kind, host, port = row.get("kind"), row.get("host"), _whole(row.get("port"), 1, 65535)
+        if kind not in AWAY_KINDS or not isinstance(host, str) or port is None \
+                or not 2 <= len(host) <= 45:
+            continue
+        host = host.strip().lower()
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            continue
+        if kind == HOME:
+            ok = home_gate.at_home(host)
+        else:
+            ok = ip.version == (6 if kind == IPV6 else 4) and remote_find.outside_address(host)
+        if ok and (kind, str(ip), port) not in out:
+            out.append((kind, str(ip), port))
+    return Away(name, tuple(out))
+
+
+def learn(paired: Paired, timeout: float = TIMEOUT) -> Paired:
+    """``GET /api/v1/info`` with the token: the pairing with what the server
+    says now of reaching it from away (``read_away``) - the very pairing when
+    nothing changed. LinkError as ``request``'s, WRONG_SERVER for an answer
+    of another server's id."""
+    answer = request(paired, "GET", "/api/v1/info", timeout=timeout)
+    sid, _name = read_info(answer)
+    if sid != paired.sid:
+        raise LinkError(WRONG_SERVER)
+    away = read_away(_dict(answer).get("remote"))
+    if away is not None:
+        register_secrets(away.name)
+    if away == paired.away:
+        return paired
+    return replace(paired, away=away)
+
 
 def read_info(answer: Any) -> tuple[str, str]:
     """(server id, name) of ``GET /api/v1/info``; LinkError(NOT_SERVER) for
@@ -539,8 +789,11 @@ def load(settings: Any) -> Paired | None:
     if not scopes:
         return None
     register_secrets(token)
+    away = _away_of(doc.get("away")) if doc.get("away") is not None else None
+    if away is not None:
+        register_secrets(away.name)
     return Paired(sid, text(doc.get("name"), sd.NAME_MAX) or "dopeIPTV", h, port,
-                  base64.b64decode(pin[7:]), did, scopes, kids, str(token))
+                  base64.b64decode(pin[7:]), did, scopes, kids, str(token), away)
 
 
 def save(settings: Any, paired: Paired) -> None:
@@ -551,6 +804,7 @@ def save(settings: Any, paired: Paired) -> None:
 def forget(settings: Any) -> None:
     for key in (K_PAIRED, K_TOKEN, K_SOURCES):
         settings.remove(key)
+    _forget_ways()
 
 
 def record_here(settings: Any) -> bool:
@@ -821,8 +1075,18 @@ def open_session_stream(paired: Paired, sid: str,
 def _open(paired: Paired, path: str, range_header: str, method: str,
           connect_timeout: float | None = None) -> tuple[int, dict[str, str], Any, Any]:
     """*connect_timeout*: watching's own (``open_session_stream``); a
-    recording's file connects within STREAM_TIMEOUT, as before."""
-    conn = _Conn(paired.host, paired.port, paired.pin, STREAM_TIMEOUT, connect_timeout)
+    recording's file connects within STREAM_TIMEOUT, as before. On the first
+    way that connects (``_routes``)."""
+    def attempt(route: _Route, within: float | None) -> _Conn:
+        conn = _Conn(route.host, route.port, paired.pin, STREAM_TIMEOUT, within,
+                     route.sni, route.away)
+        try:
+            conn.connect()
+        except LinkError:
+            conn.close()
+            raise
+        return conn
+    conn = _each_way(paired, attempt, STREAM_TIMEOUT, connect_timeout)
     headers = {"Authorization": f"Bearer {paired.token}"}
     if range_header:
         headers["Range"] = range_header
