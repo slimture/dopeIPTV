@@ -190,6 +190,15 @@ def test_the_window_arms_it_only_under_gamescope(monkeypatch):
     Player._paused, Player.current_url = True, None
     assert wake._paused_video() is None                          # stopped: nothing
     host.close()
+    # The keeper it armed with it filters the whole application: taken away
+    # now, not whenever the window happens to be collected - a later test's
+    # top-level view was moved and resized by it (test_home_channel_tiles).
+    from PyQt6.QtWidgets import QApplication
+    keeper = getattr(host, "_origin_keeper", None)
+    if keeper is not None:
+        QApplication.instance().removeEventFilter(keeper)
+        keeper.deleteLater()
+        host._origin_keeper = None
 
 
 def test_the_window_arms_it_as_it_starts():
