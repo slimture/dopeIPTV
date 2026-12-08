@@ -3549,8 +3549,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         silently."""
         if not url:
             return
-        from ..providers.diagnostics import (
-            DEFINITIVE_CODES, reason_for_code, stream_status)
+        from ..providers.diagnostics import definitive, reason_for_code, stream_status
         gen = getattr(self, "_diag_gen", 0)
         hkey = self.health.current
 
@@ -3560,7 +3559,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             if (gen != getattr(self, "_diag_gen", -1)
                     or getattr(self, "_diag_shown", False)
                     or (self.player and self.player.current_url)
-                    or code not in DEFINITIVE_CODES):
+                    or not definitive(code)):
                 return
             self._diag_shown = True
             self._stream_retries = self.MAX_STREAM_RETRIES   # stop retrying

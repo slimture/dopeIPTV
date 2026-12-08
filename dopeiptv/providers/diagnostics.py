@@ -104,6 +104,14 @@ def turned_away(code: object) -> bool:
     return code not in _NAMED and code not in _CDN
 
 
+def definitive(code: object) -> bool:
+    """Whether the stream's *code* ends the reconnect at once: one of
+    DEFINITIVE_CODES, or a provider's own no (``turned_away``: 455, 512...)
+    - asking again only hammers a provider that has said no, and can make
+    its block on the account last longer."""
+    return code in DEFINITIVE_CODES or turned_away(code)
+
+
 def reason_for_code(code: int) -> str:
     """Map an HTTP status from the stream probe to a human sentence."""
     if code == 200:

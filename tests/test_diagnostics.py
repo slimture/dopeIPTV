@@ -126,6 +126,15 @@ def test_a_provider_s_own_no_is_told_from_a_server_in_trouble():
     assert diag.reason_for_code(500) == tr("diag_http_error", code=500)
 
 
+def test_a_provider_s_own_no_ends_the_reconnect_at_once():
+    # 455 and its like: asked again, a provider that blocks the account only
+    # holds the block longer - the reconnect stops and says why.
+    for code in (455, 456, 458, 512, 401, 403, 404, 407):
+        assert diag.definitive(code), code
+    for code in (200, 429, 500, 502, 503, 504, 520, 522, None, "455"):
+        assert not diag.definitive(code), code
+
+
 def test_the_connect_step_says_a_provider_s_own_no_in_plain_words():
     from dopeiptv.providers.connect_check import reason
 
