@@ -746,6 +746,12 @@ tests check that placeholders line up and that every `tr("…")` key exists.
   today), Home Assistant's
   profile as a list in its discovery (a `profile` command and state field
   for now), and a cast going on through a switch (the TV keeps playing).
+- **XML that declares two encodings** (December 2026, the review of NFO
+  files): a guide or an NFO whose bytes are UTF-16 and whose declaration
+  names one of Python's escape codecs is not checked for that codec
+  (`core/safe_xml.declared_encoding_ok` finds a declaration written in
+  ASCII's bytes alone). No DTD gets through either way; for the next
+  security round.
 
 ### Enigma2 from the app: built, to be seen on a real box
 

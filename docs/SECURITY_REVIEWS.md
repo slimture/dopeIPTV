@@ -976,3 +976,22 @@ source it serves, and never for one it does not.
 | One connection | Found by the same check: a desktop paired as a kids device was told every served source but its hold refused on one its lineup had no channel of, so the film it played there was never counted and a TV could open that source past its limit | medium | The desktop's hold is taken on any source the server serves, kids or not, never over the source's limit |
 | One connection | Found by the same check: three tries that could not be counted, now a 503 rather than a full account, made the desktop play on counts held | medium | A server that answers it is busy is up and its account being taken: asked, never played on counts held |
 | One connection | An external player's hold refused for the source's limit after the core failed, or after going over and stopping the player, untold until the next tick; old counts with a slow server ask the "not known" question after a quiet spell | low | Written down for the later round (docs/MAINTAINING.md) |
+
+## December 2026 - favourite folders' marks, Home's favourites (#75), the trailer, NFO files
+
+Each reviewed before it went in, then the three together once more after
+their fixes. What came of it:
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| Private viewing | NFO files: a title playing privately could still be looked up on TMDB by another name its row goes by (the NFO's own title, its original title, the folder's) | high | Every name a row goes by is the private playback's (`privacy.more_titles`); the worker checks them all before any request |
+| Outside data | NFO files read without bounds on size, nesting and text; a guide or NFO declaring an escape codec (`unicode_escape`, `undefined`) went past the encoding check | medium | `NFO_MAX`, no DTD, depth and element caps, text capped as it is read, ids by strict patterns, numbers in range; `safe_xml` refuses the `*_escape` and `undefined` codecs |
+| Local files | A cache file written without `O_NOFOLLOW` or a part file; lone surrogates in a name broke the write | medium | `core/cache_file.py`: 0600, `O_NOFOLLOW`, a part file and an atomic replace; surrogates written as "?" |
+| Trailer | A web page's parts with fragments (DASH segments) and an answer naming a home or loopback address could be handed to the player | low | yt-dlp's format filter refuses fragments, checked again on the answer; its addresses judged as an internet source's (`stream_address.refusal(internet=True)`) |
+| Trailer | An external track's title was its address - a web page's sound holds tokens and the person's IP address - in the menus, TV mode, multiview and the phone sheet | medium | `media/tracks.shown_title`: no title for a track whose file is an address |
+| Trailer | Found by the joint review: a web page sent from the window to a multiview cell was opened with the active source's headers, user agent and proxy, through the bridge - the provider's token sent to the video host | high | The cell knows what the docked stream is (`_alone`: a web page or an address opened from outside the lists) and gives neither the source's options, a web page never the bridge; the cast window names tracks as the menus do |
+| Favourites | A folder locked in one source showed its titles elsewhere; the lock shut or opened was not followed outside the category column; the guide's favourite channels kept a locked folder's | medium | One lock for a folder across sources; `ParentalControl.on_change` followed everywhere; locked folders left out of the guide's favourites |
+| Favourites | A badge's star unreadable on light themes; a colour Qt cannot read drew black | low | `BADGE_STAR` at 7:1 on every theme; any spelling Qt reads |
+| Home (#75) | Found by the joint review: Series' ★ folder followed Series' recently-updated default while Home showed the same folder in the person's own order; an order chosen in 1.7.3 for a ★ row was lost | low | A ★ folder never takes that default; 1.7.3's choice carried over once to the folder's one order |
+| Home (#75) | Found by the joint review: with a page opened over Home, the poster's button played the list's row under Home rather than what the column showed | low | It plays what the column shows |
+| Honest limit | A guide or NFO declaring UTF-16 together with an escape codec is not checked for the codec; no DTD gets through either way | info | Left for the next security round (docs/MAINTAINING.md) |
