@@ -164,6 +164,9 @@ def test_a_name_that_is_not_utf8_in_a_folder_never_stops_the_windows_close(tmp_p
         fh.write(b"x")
     w, _ = _art_window(tmp_path, _Asks())
     w._art_cache_path = lambda: str(tmp_path / "cache" / "art.json")
+    # Left for the close, as the real save's timer would be still to come
+    # (the stub's own saves at once).
+    w._art_cache_save_soon = lambda: None
     _listed(w, root)
     assert w._art_cache().dirty
     w._local_close_caches()
