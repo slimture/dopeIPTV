@@ -173,7 +173,7 @@ def test_the_title_is_cut_to_leave_room_for_an_icon_mark(app):
 def test_a_card_in_a_view_paints_its_marks_look(app):
     blue = fav_icons.accent_hex(Look("", "blue"))
     for layout in ("poster", "list"):
-        counts = []
+        counts, images = [], []
         for marks in ((), (Look("film", "blue"),)):
             view = mc.CardView(None, layout)
             view.set_items([mc.Card(key="a", title="Dune", marks=marks)])
@@ -183,8 +183,12 @@ def test_a_card_in_a_view_paints_its_marks_look(app):
                 app.processEvents()
             img = view.viewport().grab().toImage()
             counts.append(_count(img, blue))
+            images.append(img)
             view.close()
-        assert counts[1] - counts[0] > 8, (layout, counts)
+        # The icon is a few pixels of the folder's colour at a poster's title
+        # size: 8 more with DejaVu Sans (CI's), more with Inter.
+        assert images[0] != images[1], layout
+        assert counts[1] - counts[0] > 4, (layout, counts)
 
 
 def test_a_screen_reader_hears_the_marks(app):
