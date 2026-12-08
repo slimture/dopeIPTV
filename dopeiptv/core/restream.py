@@ -393,6 +393,12 @@ class Restreamer:
     JOIN_LEAD = 3.0
     #: After a reconnect, how long a viewer waits for the next run.
     RUN_WAIT = 15.0
+    #: How long a device's join waits for the app's own session of the very
+    #: channel the app is opening (``app_coming``): a moment after its
+    #: player tunes to it, its buffer is not there yet - asked then, the
+    #: device was refused, or given a second connection, for want of it.
+    APP_WAIT = 5.0
+    APP_POLL = 0.1
     #: Bytes handed to the HTTP side at a time.
     CHUNK = 188 * 1024
     TICK = 1.0
@@ -402,18 +408,23 @@ class Restreamer:
                  total: Callable[[], int],
                  others: Callable[[str], int] | None = None,
                  app_session: Callable[[str, str], DvrSession | None] | None = None,
+                 app_coming: Callable[[str, str], bool] | None = None,
                  ingest_for: Callable[[str], IngestFactory | None] | None = None,
                  check: Callable[[str, str, str, list[str]], Busy | None] | None = None,
                  grace: float | None = None,
                  clock: Callable[[], float] = time.monotonic) -> None:
         # *limit* and *total* are asked under the lock: they must not block.
-        # *others*, *app_session* and *check* may (the window's thread, a
-        # box asked over the network) and are asked outside it.
+        # *others*, *app_session*, *app_coming* and *check* may (the
+        # window's thread, a box asked over the network) and are asked
+        # outside it. *app_coming*: whether the app is opening that channel
+        # on a session of its own a device may join (its player tuned to it
+        # a moment ago) - a join waits for it, APP_WAIT at the most.
         self._pool = pool
         self._limit = limit
         self._total = total
         self._others = others or (lambda _s: 0)
         self._app_session = app_session or (lambda _s, _i: None)
+        self._app_coming = app_coming or (lambda _s, _i: False)
         self._ingest_for = ingest_for or (lambda _s: None)
         self._check = check
         self.grace = self.GRACE if grace is None else grace
@@ -539,8 +550,11 @@ class Restreamer:
                 urls = [c.url for c in self._own(source)]
             others = self._others(source)
             app = self._app_session(source, stream) if need_new else None
+            alive = _alive(app)
+            if need_new and not alive:
+                app, alive = self._await_app(source, stream, app)
             checked = False
-            if need_new and not _alive(app) and self._check is not None:
+            if need_new and not alive and self._check is not None:
                 refused = self._check(source, stream, url, urls)
                 if refused is not None:
                     raise refused
@@ -565,6 +579,36 @@ class Restreamer:
             # Three tries, none counted: never said as a full account.
             raise Busy(TUNERS, "its connections could not be counted")
         raise Busy(TUNERS, "all tuners in use", account=True, whole=whole)
+
+    def _await_app(self, source: str, stream: str, app: DvrSession | None
+                   ) -> tuple[DvrSession | None, bool]:
+        """(outside the lock) The app's own session of *stream* of *source*
+        when the app is opening it (``app_coming``): waited for, APP_WAIT at
+        the most - so a device asking for the channel the window just tuned
+        to joins its connection, never refused or given one of its own for
+        the moment between. *app* as it was else. (the session, whether it
+        streams)."""
+        try:
+            if not self._app_coming(source, stream):
+                return app, False
+        except Exception as e:  # noqa: BLE001 - not known: asked as before
+            log.debug("restream: whether the app opens the channel not known: %s", e)
+            return app, False
+        until = time.monotonic() + self.APP_WAIT
+        while time.monotonic() < until and not self._closed:
+            time.sleep(self.APP_POLL)
+            try:
+                app = self._app_session(source, stream)
+                if _alive(app):
+                    log.info("restream: a device waited for the app's own connection of the "
+                             "channel it opens, and joins it")
+                    return app, True
+                if not self._app_coming(source, stream):
+                    break
+            except Exception as e:  # noqa: BLE001 - asked as before
+                log.debug("restream: the app's own session not known: %s", e)
+                break
+        return app, False
 
     def _join(self, key: str, source: str, stream: str, url: str, client: str,
               name: str, others: int, app: DvrSession | None, private: bool = False,

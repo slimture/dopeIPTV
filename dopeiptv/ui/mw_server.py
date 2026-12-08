@@ -163,6 +163,31 @@ class _WindowHost:
             return None
         return None
 
+    def app_coming(self, pid: str, sid: str) -> bool:
+        """(the restream's thread) Whether this window's player is tuning to
+        channel *sid* of *pid* on a rewind buffer a device may join that is
+        not there yet: a moment after a zap - or while the player opens the
+        channel again - the item is that channel's before the player has
+        its buffer (``own_session``). A device asking then waits for it
+        (core/restream's APP_WAIT) instead of being refused."""
+        w = self.win
+        p = getattr(w, "player", None)
+        item = getattr(w, "_playing_item", None) or {}
+        last = getattr(w, "_last_playback", None) or {}
+        try:
+            if (p is None or str(item.get("stream_id")) != sid
+                    or str((last.get("item") or {}).get("stream_id")) != sid
+                    or last.get("kind") != "live" or last.get("own_buffer") is False
+                    or w._conn_player_source() != pid):
+                return False
+            dead = getattr(w, "_conn_dead", None)
+            if dead is not None and dead[0] == getattr(p, "current_url", None):
+                return False            # the player gave up on it: nothing coming
+            url = str(last.get("url") or "")
+            return bool(url) and bool(p.buffer_expected(url))
+        except Exception:
+            return False
+
     def _unshared(self, pid: str, sid: str, dvr: Any) -> None:
         """(the restream's thread) A device asks for the very channel this
         window plays, which it cannot share: said once per channel - why -,
@@ -607,10 +632,16 @@ class _ServerMixin:
                                                 "paused": paused}}
         pid, sid = self._conn_player_source(), str(item.get("stream_id"))
         srv = getattr(self, "_home", None)
-        own = getattr(getattr(srv, "host", None), "own_session", None)
+        host = getattr(srv, "host", None)
+        own = getattr(host, "own_session", None)
+        coming = getattr(host, "app_coming", None)
+        # Shared, or about to be: a device joining now waits for the buffer
+        # the player is opening (core/restream's APP_WAIT).
+        shared = bool(callable(own) and own(pid, sid) is not None) or \
+            bool(callable(coming) and coming(pid, sid))
         return {"window": True, "playing": {
             "kind": "live", "source": pid, "stream": sid, "private": private,
-            "paused": paused, "shared": bool(callable(own) and own(pid, sid) is not None)}}
+            "paused": paused, "shared": shared}}
 
     def _server_host_poke(self, *_a: Any) -> None:
         """The player started, stopped, paused or played on: a paired app

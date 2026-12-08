@@ -1135,7 +1135,10 @@ window: `window` is false and nothing can be changed.
   for a channel not in the asking device's own lineup - a kids device
   hears only of its own lineup's. `shared`: a device that opens a session
   on that channel joins the window's own connection (its rewind buffer
-  streams it); false, it needs one of its own. `now` and `next` come from
+  streams it - or is about to: a moment after the window tunes to a
+  channel its buffer is not there yet, and a session opened then waits for
+  it, five seconds at the most, rather than being refused or given a
+  connection of its own); false, it needs one of its own. `now` and `next` come from
   the guide's copy on disk, absent while there is none. `version` grows
   with every change the server saw.
 - `host.changed` on the event stream (11.2), with the same body as

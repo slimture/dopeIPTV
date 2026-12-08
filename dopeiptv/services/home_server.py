@@ -736,7 +736,10 @@ class Host(Protocol):
     def page(self) -> tuple[bytes, str]:
         """The browser page and its Content-Security-Policy."""
     # And, where a host has them: ``kind`` (HOLDER_WINDOW, HOLDER_HEADLESS:
-    # what MARK says), ``guides_kept``.
+    # what MARK says), ``guides_kept``, ``app_coming(pid, sid)`` (the
+    # window's player is tuning to that channel on a buffer a device may
+    # join that is not there yet - a join waits for it: core/restream's
+    # APP_WAIT).
 
 
 #: A stream id the host may name (home_server.app_playing).
@@ -814,7 +817,9 @@ class HomeServer:
         #: Told (address, name) of each new one - the window's card.
         self.on_tuner_ask: Any = None
         self.restream = Restreamer(host.pool, self.limit, self.total, others=self._others,
-                                   app_session=host.app_session, ingest_for=self._ingest_for,
+                                   app_session=host.app_session,
+                                   app_coming=getattr(host, "app_coming", None),
+                                   ingest_for=self._ingest_for,
                                    check=self._check)
         #: The films and episodes a media server's .strm files ask for
         #: (services/vod_serve.py): what the served sources' lists show.

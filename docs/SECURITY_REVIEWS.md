@@ -1364,3 +1364,19 @@ Reviewed by the round's author, against the rules it touches (3, 5, 6, 12).
 - **Written down.** When every address the server named is stale the
   desktop cannot find it until it is home again; the meeting point is the
   later step for that.
+
+## December 2026 - a device joins the channel the window just tuned to
+
+Reviewed by the round's author (rules 5 and the one connection).
+
+- **One connection, kept.** A device asking for the very channel the window
+  has just tuned to waits for the window's rewind buffer - five seconds at
+  the most - and joins it, instead of being refused (a one-connection
+  account) or given a second connection. Nothing more is opened: the wait
+  only asks the window, as `app_session` did.
+- **Bounded.** The wait polls the window every 0.1 s, ends as soon as the
+  window turns away from the channel or the server stops, and is asked
+  only when the window's player is opening that channel on a buffer a
+  device may join (rewind on, a stream the buffer reads, the source's own
+  address, a player that did not give up). A channel never buffered is
+  answered at once, as before.

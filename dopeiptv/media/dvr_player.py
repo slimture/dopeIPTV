@@ -137,6 +137,20 @@ class DvrPlayerMixin:
             return decrypt_here.ready(url)
         return True
 
+    def buffer_expected(self, url: str) -> bool:
+        """Whether play() of live channel *url* reads it through a rewind
+        buffer of the app's own - one server mode's devices may join - as
+        play() decides it (``_play_arm``, ``_play_source``): rewind on, an
+        address the buffer reads, not a stream it skips (DASH, an encrypted
+        one it does not decrypt)."""
+        try:
+            from ..core import stream_extras
+            minutes = self._live_rewind_minutes()       # type: ignore[attr-defined]
+            return minutes > 0 and not stream_extras.skips_buffer(url) and self._dvr_wanted(url)
+        except Exception as e:
+            log.debug("DVR: whether a buffer is opened not known: %s", e)
+            return False
+
     def _dvr_space_bytes(self) -> int:
         try:
             gb = int(self._settings.value("live_rewind_space_gb", "2"))
