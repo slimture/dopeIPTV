@@ -326,20 +326,39 @@ class SegmentStore:
                 self._cond.wait(left)
             return self._live_data()
 
+    def hold(self, seq: int) -> Segment | None:
+        """Segment *seq* kept for a reader about to start in it: its file
+        stays, though the segment leave the store meanwhile, until
+        ``let_go``. None when the store no longer has it."""
+        with self._cond:
+            seg = self._by_seq.get(seq)
+            if seg is None or self._closed:
+                return None
+            self._pins[seq] = self._pins.get(seq, 0) + 1
+            return seg
+
+    def let_go(self, seg: Segment) -> None:
+        """What ``hold`` kept, let go."""
+        self._unpin(seg.seq)
+
     def read_from(self, seq: int, chunk: int = 256 * 1024,
                   wait: float = 1.0,
                   stop: Callable[[], bool] | None = None,
                   on_segment: Callable[[Segment], None] | None = None,
+                  offset: int = 0, start: Segment | None = None,
                   ) -> Generator[bytes, None, None]:
         """The bytes from segment *seq* on, following the store live, until
         the run ends, the next segment is gone or the store closes - or,
         once *stop* says so, until what there is has been read. *on_segment*
-        hears of each segment as reading moves onto it."""
+        hears of each segment as reading moves onto it. *offset*: the first
+        segment from that byte on; *start*: that segment as ``hold`` kept
+        it, read though it has left the store since."""
         with self._cond:
-            seg = self._by_seq.get(seq)
+            seg = start if start is not None else self._by_seq.get(seq)
             if seg is None:
                 return
             run = seg.run
+        skip = max(0, offset)
         while True:
             if on_segment is not None:
                 on_segment(seg)
@@ -347,6 +366,9 @@ class SegmentStore:
             try:
                 with open(seg.path, "rb") as fh:
                     pos = 0
+                    if skip:
+                        fh.seek(skip)
+                        pos, skip = skip, 0
                     while True:
                         data = fh.read(chunk)
                         if data:

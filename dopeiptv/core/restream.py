@@ -160,6 +160,22 @@ class Viewer:
 
 
 @dataclass(eq=False)
+class Resume:
+    """Where a session's read goes on (``Restreamer.resume_at``): a segment
+    its channel's store keeps for it (``SegmentStore.hold``) and the byte in
+    it. ``release`` lets the segment go - once, whoever asks first."""
+    store: Any
+    seg: Segment
+    offset: int
+    released: bool = False
+
+    def release(self) -> None:
+        if not self.released:
+            self.released = True
+            self.store.let_go(self.seg)
+
+
+@dataclass(eq=False)
 class Channel:
     key: str
     source: str
@@ -1022,22 +1038,50 @@ class Restreamer:
                 ch.idle_since = self._clock()
             self._settle_private(ch)
 
-    def stream(self, v: Viewer, stop: Callable[[], bool] | None = None) -> Iterator[bytes]:
-        """*v*'s bytes, from a few seconds behind live on, until it leaves,
-        falls too far behind, its channel ends or *stop* says so. A viewer
-        that is not *kept* leaves when the generator is done (or closed); a
-        kept one stays where it is. A channel that moved (into memory, or
-        opened again) is followed."""
+    def resume_at(self, v: Viewer, store: Any, seq: int, offset: int) -> Resume | None:
+        """Byte *offset* of segment *seq* in *store* kept for viewer *v* to
+        go on from (``stream``'s *at*): only while it is its channel's store
+        still, the segment held there, the byte in it and not too far behind
+        live to be read (``LAG_MAX``) - else None, and the read starts at
+        live."""
+        ch = v.channel
+        if v.gone or ch is None or ch.closed or ch.session.store is not store:
+            return None
+        seg = store.hold(seq)
+        if seg is None:
+            return None
+        newest = store.newest()
+        if not 0 <= offset <= seg.size \
+                or (newest is not None and newest.t1 - seg.t0 > self.LAG_MAX):
+            store.let_go(seg)
+            return None
+        return Resume(store, seg, offset)
+
+    def stream(self, v: Viewer, stop: Callable[[], bool] | None = None,
+               at: Resume | None = None,
+               on_segment: Callable[[Any, Segment, int], None] | None = None
+               ) -> Iterator[bytes]:
+        """*v*'s bytes, from a few seconds behind live on - or from *at*
+        (``resume_at``) -, until it leaves, falls too far behind, its
+        channel ends or *stop* says so. *on_segment* hears of each segment
+        as reading moves onto it - its store, the segment and the byte it
+        starts from. A viewer that is not *kept* leaves when the generator
+        is done (or closed); a kept one stays where it is. A channel that
+        moved (into memory, or opened again) is followed, from live."""
         try:
+            first = at
             while True:
                 ch = v.channel
-                yield from self._read(v, ch, stop)
+                yield from self._read(v, ch, stop, first, on_segment)
+                first = None
                 if v.kept:
                     self._await_back(v, ch, stop)
                 if v.gone or (stop is not None and stop()) or v.channel is ch \
                         or not ch.closed:
                     return
         finally:
+            if at is not None:
+                at.release()
             if not v.kept:
                 self.leave(v)
 
@@ -1055,24 +1099,37 @@ class Restreamer:
                     return
             self._stop.wait(0.2)
 
-    def _read(self, v: Viewer, ch: Channel, stop: Callable[[], bool] | None
-              ) -> Iterator[bytes]:
+    def _read(self, v: Viewer, ch: Channel, stop: Callable[[], bool] | None,
+              resume: Resume | None = None,
+              tell: Callable[[Any, Segment, int], None] | None = None) -> Iterator[bytes]:
         store = ch.session.store
 
         def ended() -> bool:
             return v.gone or ch.closed or (stop is not None and stop())
-        if not store.wait_for_data(self.FIRST_DATA):
-            v.why = "no picture from the provider"
-            return
-        seg = store.live_segment(self.JOIN_LEAD)
+        offset, start = 0, None
+        if resume is not None and resume.store is store and not resume.released:
+            seg: Segment | None = resume.seg
+            offset, start = resume.offset, resume.seg
+        else:
+            if not store.wait_for_data(self.FIRST_DATA):
+                v.why = "no picture from the provider"
+                return
+            seg = store.live_segment(self.JOIN_LEAD)
         while seg is not None and not ended():
             at = [seg]
+            skip = [offset]
 
-            def moved(s: Segment, at: list[Segment] = at) -> None:
+            def moved(s: Segment, at: list[Segment] = at, skip: list[int] = skip) -> None:
                 at[0] = s
+                if resume is not None and s is not resume.seg:
+                    resume.release()        # read_from holds what it reads now
+                if tell is not None:
+                    tell(store, s, skip[0])
+                skip[0] = 0
 
             for data in store.read_from(seg.seq, chunk=self.CHUNK, wait=0.5,
-                                        stop=ended, on_segment=moved):
+                                        stop=ended, on_segment=moved,
+                                        offset=offset, start=start):
                 newest = store.newest()
                 if newest is not None and newest.t1 - at[0].t0 > self.LAG_MAX:
                     v.why = "too far behind live"
@@ -1081,6 +1138,7 @@ class Restreamer:
                 yield data
                 if ended():
                     return
+            offset, start = 0, None
             seg = self._next_run(ch, v, at[0])
 
     def _next_run(self, ch: Channel, v: Viewer, last: Segment) -> Segment | None:

@@ -869,7 +869,7 @@ looked at. (`logo` is `null` when there is none.)
 | `GET /api/v1/host` | `watch` | what the server's own window plays, as the device's lineup names it (9.4) |
 | `POST /api/v1/host/play` `{"source", "stream", "answers"?}` | `control` | `200` as `GET host`; `409 question` (send again with the answer), `409 refused`, `409 other_source`, `409 no_window`; `404` for a channel not in the device's lineup |
 | `POST /api/v1/host/stop` | `control` | `200` as `GET host`; `409 no_window` |
-| `GET /api/v1/sessions/<id>/stream.ts` | the session's device, or `?key=` while that device is paired | `video/mp2t` - plain, no `Content-Length`, `Connection: close`, read until the server closes; `Range` not taken (live); a wrong key for a session there 401 (a wrong try), a session gone 404 (never counted) |
+| `GET /api/v1/sessions/<id>/stream.ts?from=` | the session's device, or `?key=` while that device is paired | `video/mp2t` - plain, no `Content-Length`, `Connection: close`, read until the server closes; `Range` not taken (live) - `X-Stream-Offset` says where in the session's stream it begins, `?from=` goes on from a byte the client had (`X-Stream-Resumed: exact`, else `live`; 9.1); a wrong key for a session there 401 (a wrong try), a session gone 404 (never counted) |
 | `DELETE /api/v1/sessions/<id>` `?at_once=1`? | the session's device / `admin` | `204`; with `at_once` from the session's own device its channel is let go now, not after the grace, when nobody else watches it |
 
 **What a client takes in its stride** - none of it an error to give up on:
@@ -977,7 +977,23 @@ POST /api/v1/sessions {"source": "a1b2c3d4", "stream": "12345", "private": false
   read, and from the end of each read until the next - however long a read
   lasts, the session lives while it is read. A newer read of the same
   session takes the older one's place (a client reconnecting after a drop
-  needs no `DELETE` first); the server looks at its sessions once a second.
+  needs no `DELETE` first) once it has sent for 5 s (`OVERLAP_S`) - the
+  older one ends then, or when its client closes it; one older than the
+  read before ends at once. Both are one viewer and one connection. The
+  server looks at its sessions once a second.
+- **Going on after a drop** (another network, say): every read answers
+  `X-Stream-Offset: <n>`, the byte of the session's own stream it begins
+  at - a client counts what it receives, its position `n` + those bytes.
+  `stream.ts?from=<position>` goes on from that very byte: the server keeps,
+  per session, which segment of the rewind buffer and which byte in it each
+  part of the stream came from, for as long as the buffer holds it, so what
+  the client had and what comes join with no gap and nothing twice, mid TS
+  packet too - `X-Stream-Resumed: exact`, `X-Stream-Offset` the `from`
+  asked. A position the buffer no longer has, one never reached, or one
+  more than 20 s behind live (`LAG_MAX`) goes on from live -
+  `X-Stream-Resumed: live`, `X-Stream-Offset` the new position (a TS
+  packet starts there). `from` is a whole number of at most 2^53, else
+  `422` (field `from`); `?key=` takes it too.
   A write the reader does not take for 30 s ends that read. A **direct
   hold** (9.3) has no stream: it lasts `DIRECT_IDLE_S` (120 s, its
   `expires_idle`) from its start or from the last `GET

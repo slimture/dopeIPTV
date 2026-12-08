@@ -19,8 +19,19 @@ read with the device's ``Authorization`` header or with the session's own
 ``?key=`` - 128 bits from ``secrets``, kept only as its SHA-256, compared
 in constant time, good for that session alone, its device still paired; it
 is never logged, so it is not handed to the log's mask either (which would
-grow with every session a device opens). A new read of a session
-ends the one before it (a player that reconnects). A session ends with
+grow with every session a device opens). Every read says where in the
+session's own stream it begins (``X-Stream-Offset``: a byte position); a
+device that lost its connection - another network, say - asks to go on
+from the byte it has (``?from=``) and the read continues from that very
+byte of the rewind buffer, mid packet too, so what it had and what comes
+join with no gap and nothing twice (``X-Stream-Resumed: exact``) - or,
+that byte no longer in the buffer, from live (``live``, the new position
+in ``X-Stream-Offset``): the session keeps which buffer segment and byte
+each part of its stream came from (``Session.marks``, ``_locate``;
+core/restream's ``resume_at``). A new read of a session ends the one
+before it once it has sent for ``OVERLAP_S`` (a player that reconnects
+while its old connection still trickles), or at once for a read older
+than the one before; both are one viewer and one connection. A session ends with
 ``DELETE``, when its stream has had no reader for ``SESSION_IDLE_S``, when
 its channel ends, and when its device is revoked or its token replaced -
 during its own ``POST`` too (looked at again once it is there). A device
@@ -75,6 +86,7 @@ busy tuner is said without a word of recording to a device without
 """
 from __future__ import annotations
 
+import bisect
 import hashlib
 import hmac
 import re
@@ -102,6 +114,14 @@ TICK_S = 1.0
 ALIVE_S = 5.0
 #: Seconds a write to a reader may wait.
 WRITE_S = 30.0
+#: Seconds a newer read of a session sends before the one before it ends.
+OVERLAP_S = 5.0
+#: Where a session's stream came from in the buffer, kept for this many
+#: segments at most (two seconds each: over two hours).
+MARKS_MAX = 4096
+#: The largest byte position a read may ask to go on from.
+FROM_MAX = 1 << 53
+_FROM = re.compile(r"[0-9]{1,16}")
 #: Sessions on the server at most, whatever the tuners.
 SESSIONS_MAX = 256
 #: Direct holds a device may have beside its sessions: its player's and an
@@ -159,6 +179,14 @@ class Session:
     reading: int = 0
     gen: int = 0
     ended: str = ""
+    #: Where its stream's bytes came from (``tell``): [(position, segment's
+    #: seq, byte in it)] in order, all in *mark_store*; *end* the position
+    #: reached; which read sends now and since when (``OVERLAP_S``).
+    marks: list[tuple[int, int, int]] = field(default_factory=list, repr=False)
+    mark_store: Any = field(default=None, repr=False)
+    end: int = 0
+    flow_gen: int = 0
+    flowing: float = 0.0
 
 
 @dataclass(eq=False)
@@ -787,10 +815,24 @@ class Sessions:
             return None                 # its device revoked meanwhile
         return s
 
-    def serve(self, h: Any, s: Session, method: str, alive: Any) -> None:
+    def _locate(self, s: Session, pos: int) -> tuple[Any, int, int] | None:
+        """(the lock held) Where byte *pos* of *s*'s stream came from in the
+        buffer - (its store, the segment's seq, the byte in it) - or None
+        for a position it never reached or no longer knows."""
+        if not s.marks or s.mark_store is None or not s.marks[0][0] <= pos <= s.end:
+            return None
+        i = bisect.bisect_right(s.marks, pos, key=lambda m: m[0]) - 1
+        at, seq, off = s.marks[i]
+        return s.mark_store, seq, off + (pos - at)
+
+    def serve(self, h: Any, s: Session, method: str, alive: Any,
+              start_at: int | None = None) -> None:
         """Session *s*'s stream to handler *h* - plain MPEG-TS - until the
-        session ends, a newer read takes its place, *alive* says no (its
-        token no longer opens it), or the reader goes."""
+        session ends, a newer read has sent for ``OVERLAP_S`` (at once for
+        one older than the read before), *alive* says no (its token no
+        longer opens it), or the reader goes. *start_at*: the byte of the
+        session's stream to go on from (``?from=``) - from live where the
+        buffer no longer has it."""
         from .server_api import SAFE_HEADERS
         if s.direct or s.viewer is None or s.ended:
             raise _api_error(404, "not_found", "no such session")
@@ -806,21 +848,50 @@ class Sessions:
             h.send_header("Content-Length", "0")
             h.end_headers()
             return
+        r = self._restream()
         with self._lock:
             s.gen += 1
             gen = s.gen
             s.reading += 1
-        r = self._restream()
+            loc = self._locate(s, start_at) if start_at is not None else None
+        resume = r.resume_at(s.viewer, *loc) if loc is not None else None
+        with self._lock:
+            if resume is not None and start_at is not None:
+                pos0 = start_at
+                if s.gen == gen:
+                    # Where its bytes come from from here on is this read's
+                    # to say (``tell``): it follows the same buffer.
+                    while s.marks and s.marks[-1][0] >= pos0:
+                        s.marks.pop()
+                    s.end = pos0
+            else:
+                pos0 = s.end
+        sent = [pos0]
         looked = [time.monotonic()]
 
+        def tell(store: Any, seg: Any, off: int) -> None:
+            with self._lock:
+                if s.gen != gen:
+                    return                  # a newer read says it now
+                if store is not s.mark_store:
+                    s.marks, s.mark_store = [], store
+                while s.marks and s.marks[-1][0] >= sent[0]:
+                    s.marks.pop()
+                s.marks.append((sent[0], int(seg.seq), int(off)))
+                if len(s.marks) > MARKS_MAX:
+                    del s.marks[:len(s.marks) - MARKS_MAX]
+
         def stop() -> bool:
-            if s.ended or s.gen != gen or not self.api.running:
+            if s.ended or not self.api.running:
+                return True
+            if s.gen != gen and (gen < s.gen - 1 or (
+                    s.flow_gen == s.gen and time.monotonic() - s.flowing >= OVERLAP_S)):
                 return True
             if time.monotonic() - looked[0] >= ALIVE_S:
                 looked[0] = time.monotonic()
                 return not alive()
             return False
-        chunks = r.stream(s.viewer, stop=stop)
+        chunks = r.stream(s.viewer, stop=stop, at=resume, on_segment=tell)
         try:
             h._idle_limit(WRITE_S)
             h.close_connection = True
@@ -828,15 +899,26 @@ class Sessions:
             for k, v in {**{k: v for k, v in SAFE_HEADERS.items()
                             if k != "Content-Security-Policy"}, **headers}.items():
                 h.send_header(k, v)
+            h.send_header("X-Stream-Offset", str(pos0))
+            if start_at is not None:
+                h.send_header("X-Stream-Resumed", "exact" if resume is not None else "live")
             h.send_header("Connection", "close")
             h.end_headers()
             for chunk in chunks:
                 if chunk:
+                    sent[0] += len(chunk)
+                    with self._lock:
+                        if s.gen == gen:
+                            s.end = sent[0]
+                            if s.flow_gen != gen:
+                                s.flow_gen, s.flowing = gen, time.monotonic()
                     h.wfile.write(chunk)
         except (OSError, TimeoutError):
             pass                        # the reader went away
         finally:
             chunks.close()
+            if resume is not None:
+                resume.release()        # a stream never begun keeps nothing
             with self._lock:
                 s.reading -= 1
                 s.seen = self._clock()
@@ -904,12 +986,13 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
     sid, _, what = rest.partition("/")
     if what == "stream.ts":
         h._only(method, "GET", "HEAD")
+        start_at = from_of(q)
         s = sessions.find(dev, sid)
         if s.device_id != dev.id:
             raise _api_error(404, "not_found", "no such session")
         token = h._token_now
         who = str(h.client_address[0])
-        sessions.serve(h, s, method, lambda: api.holds(dev, token, who))
+        sessions.serve(h, s, method, lambda: api.holds(dev, token, who), start_at)
         return True
     if what:
         raise _api_error(404, "not_found", "no such thing")
@@ -920,6 +1003,17 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
     sessions.delete(dev, sid, at_once=q.get("at_once") == "1")
     h._send(204, None)
     return True
+
+
+def from_of(q: dict[str, str]) -> int | None:
+    """``?from=``, the byte to go on from, read as from outside: a whole
+    number of at most FROM_MAX; None without one; 422 for anything else."""
+    if "from" not in q:
+        return None
+    raw = q.get("from") or ""
+    if not _FROM.fullmatch(raw) or int(raw) > FROM_MAX:
+        raise _api_error(422, "invalid", "from is a byte position", field="from")
+    return int(raw)
 
 
 def by_key(h: Any, route: str, method: str, q: dict[str, str]) -> bool:
@@ -934,6 +1028,7 @@ def by_key(h: Any, route: str, method: str, q: dict[str, str]) -> bool:
             or "key" not in q:
         return False
     h._only(method, "GET", "HEAD")
+    start_at = from_of(q)
     api = h.api
     sid = route[len("sessions/"):-len("/stream.ts")]
     s = sessions_of(api).by_key(sid, q.get("key") or "")
@@ -950,5 +1045,6 @@ def by_key(h: Any, route: str, method: str, q: dict[str, str]) -> bool:
         time.sleep(0.25)
         raise _api_error(401, "unauthorized", "this key opens nothing")
     sessions_of(api).serve(h, s, method,
-                           lambda: not s.ended and api.store.get(s.device_id) is not None)
+                           lambda: not s.ended and api.store.get(s.device_id) is not None,
+                           start_at)
     return True

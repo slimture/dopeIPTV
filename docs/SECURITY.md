@@ -1021,6 +1021,17 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   keeps, so one made on a channel since renamed, or from another source of
   that name, is judged by that name; a recording that names no channel -
   one recorded by address - is shown to every device that may watch.
+- **Going on after a drop.** A session's read says where in its stream it
+  begins (`X-Stream-Offset`) and `?from=` goes on from a byte the device had
+  (services/server_sessions.py): a whole number of at most 2^53, anything
+  else a 422; only that session's own positions, through the device's own
+  token or the session's key as any read - a position names a byte of
+  what that session itself was sent, nothing of another's, and one it
+  never reached or the buffer no longer holds goes on from live. Two reads
+  of one session at once only for a moment (the older ends once the newer
+  has sent for 5 s), one viewer and one connection: a second read opens no
+  second connection to the provider. What the session keeps of where its
+  bytes came from is bounded (`MARKS_MAX`) and goes with the session.
 - **What the server's own window plays, and changing it** ("take over the
   server", services/server_host.py). Every device that may `watch` can ask
   what the window plays (`GET /api/v1/host`) and follow it on the event

@@ -1183,3 +1183,25 @@ Reviewed by the round's author, against the rules it touches (4, 5, 7, 11, 12).
   (`PATCH /api/v1/devices/<id>`, `dopeiptvctl devices control`). The
   pairing route accepts one household scope with `control` beside it, no
   duplicates. The page draws it as text only. Its words in every language.
+
+## December 2026 - a session's stream going on where it left off
+
+Reviewed by the round's author, against the rules it touches (5, 12).
+
+- **`?from=` is read as from outside.** A whole number of at most 2^53
+  (16 digits), anything else a 422 naming the field; the route still needs
+  the device's token or the session's own key, and only that session's
+  positions mean anything: a position maps to a byte of what that session
+  was sent, never another's. A position it never reached, older than the
+  buffer, of a buffer since replaced, or more than `LAG_MAX` behind live
+  goes on from live and says so. Tested: exact mid packet, by key, live,
+  each malformed value.
+- **No second connection.** A newer read no longer ends the one before at
+  once - the older ends once the newer has sent for 5 s, one older than
+  that at once - and both read the session's one viewer: one connection to
+  the provider. Tested: both send for a moment, the older ends, one
+  connection and one viewer throughout.
+- **Bounded.** The marks of where a session's bytes came from are at most
+  `MARKS_MAX` per session and go with it; a buffer segment held for a
+  resumed read is let go as the read moves past it, ends, or never begins
+  (tested: the segment's file is gone once let go).
