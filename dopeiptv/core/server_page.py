@@ -232,6 +232,7 @@ h2{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;c
 .row{display:flex;align-items:center;gap:12px;padding:12px 14px;flex-wrap:wrap}
 .row+.row{box-shadow:inset 0 1px 0 var(--border)}
 .row.col{flex-direction:column;align-items:stretch}
+.row.col .what{flex:none}
 .row.end{justify-content:flex-end}
 .what{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:2px}
 small{color:var(--muted);font-size:13px}
