@@ -1,0 +1,243 @@
+# Remote access: the home server from away - a design
+
+Status: **a proposal for the maintainer's yes; nothing of it is built.**
+License: CC0, as `docs/design/server-api.md`.
+
+The home server (`docs/design/server-api.md`) answers the home network
+alone today: security rule 7, and `core/home_gate.py` refuses every public
+address. This design opens one door to the internet - the API's port, for
+devices paired at home - and keeps every other door shut. It builds on the
+maintainer's decisions of 7 December 2026 and on what the Apple apps
+session asked for (both quoted where they decide something).
+
+## 1. What a person sees
+
+- **Nobody types an address.** A device paired at home learns the server's
+  key and how to find it. Away, it finds the server itself: its last home
+  address and mDNS first (about a second), then the tunnel's address if
+  there is one, then the meeting point (section 5). It says in plain words
+  how it is connected - *At home*, *Through your VPN*, *Away from home* -
+  or why it is not: "Your provider shares one internet address among many
+  homes (CGNAT), so your server cannot be reached from outside. IPv6, a
+  public address from your provider or a VPN would fix it." A Nerd may
+  still see and set the addresses.
+- **Off until turned on.** Settings > Home server gets a section *Reach
+  from away*: one switch, its words saying what it means ("Your paired
+  devices can watch through your server from anywhere. The server answers
+  on the internet, only to them"), and a check that tells how it stands
+  (section 6). Never for a kids profile, never from a backup or sync unasked
+  (`backup.RISKY_*`, held back as server mode is).
+- **The one connection** is the same as at home: a device away shares the
+  server's connection to the provider as a device at home does (step 4),
+  the desktop's own viewing and recordings first, asked first when the
+  account's limit is full or unknown.
+
+## 2. Three ways in - built in this order
+
+| | Way | What it needs | Built |
+|---|-----|---------------|-------|
+| A | **Directly**: the API (HTTPS, 3676) reachable over IPv6, or over a public IPv4 with the port forwarded | IPv6 at home, or a public IPv4 and a forward (by hand, or PCP / NAT-PMP / UPnP with the person's yes) | First |
+| B | **A VPN of one's own**: WireGuard on the router, Tailscale, Headscale, NetBird | Nothing in the server: its network counted as home (Nerd's other networks, `--other-networks`) - works today | A guide now; WireGuard in the server later (section 8) |
+| C | **Hole punching**: both ends introduced by the meeting point, then straight to each other | UDP on both ends: QUIC in the server and the apps | Later, its own decision (section 9) |
+
+A first: it is what the Apple session named its primary path, it needs no
+new transport, and it reaches most homes with IPv6 or a public IPv4. Video
+never goes through dopeiptv.org in any of them - no relay, ever (the
+maintainer and the Apple session alike); a relay is only the person's own
+VPN or VPS.
+
+## 3. What is reachable from outside
+
+Only the API's TLS port, and on it only what a paired device needs:
+
+- **Reachable:** a paired device's requests with its token (256 bits),
+  every route a `watch` device has at home - channels, the guide, logos,
+  sessions and their streams, recordings by its scope - and `admin`'s by
+  its scope.
+- **Never from outside:** pairing (code or request: home only - a device is
+  paired where the person can see both screens), the server's page, the
+  tuner, the playlist, the guide's XMLTV and the Xtream output on 3675 -
+  plain http, which no device may use across the internet - and `/metrics`.
+  3675 stays bound as it is and keeps refusing public addresses.
+- **Silent to a scanner.** The API asks for a server name in TLS (SNI) that
+  only paired devices know: `<16 hex>.dopeiptv.invalid`, from the device's
+  find secret (5.2). A handshake without it is closed before the server's
+  certificate is sent (`ssl.SSLContext.sni_callback` returning an alert), so
+  a scan of the internet sees a port that closes and nothing that says
+  dopeIPTV. At home the name is not needed (devices paired before this keep
+  working), so nothing changes there.
+- **Budgets:** public addresses get a budget of their own, lower than the
+  home's, per address and for all of them together, a lock-out after wrong
+  tokens (`home_gate.RateLimiter`), and a cap on sessions per device as
+  today. A revoked device or a replaced token ends its sessions at once
+  (step 5).
+- **Same key at home and away.** The device pins the server's SPKI, so a
+  connection to an IP literal is checked the same way everywhere. A new key
+  is announced signed by the old one (the Apple session's ask), so devices
+  follow it without pairing again.
+- **Reverse proxies** stay refused (decision 13).
+
+Rule 7 changes with it: *servers bind only where they must; one server - the
+home server's API - may answer the internet, only with TLS, a paired
+device's token and the hidden name, and only while the person turned it
+on*. `tests/test_security_rules.py` gets the test that holds it: nothing
+else answers a public address.
+
+## 4. How the server knows its outside addresses
+
+- **IPv6:** its own global addresses (`home_net`'s interfaces), never a
+  temporary privacy address for a server - the stable one.
+- **IPv4:** what the meeting point sees it come from (5.3, `whoami`), and
+  the port forwarded: the person's own number, or one the router gave by
+  PCP / NAT-PMP / UPnP. Asking the router to open a port is done only after
+  the person said yes in the check (section 6), renewed while the switch is
+  on, removed when it is turned off; never on a router the person did not
+  choose.
+- **CGNAT:** the outside IPv4 the meeting point sees is not one the router
+  holds (PCP / UPnP answer with the router's own, or no router answers and
+  the address is in 100.64.0.0/10 on the router's side), and no global
+  IPv6: said plainly, with what fixes it.
+- The list - home addresses, tunnel address, outside IPv6, outside IPv4 and
+  port, each marked - is **signed by the server's key** (the Apple session's
+  agreed form) and handed to a device at pairing and by `/info`, and to the
+  meeting point sealed (section 5).
+
+## 5. The meeting point on dopeiptv.org
+
+It introduces; it never carries a stream and never learns who anyone is.
+
+### 5.1 What it is
+
+A small service beside sync on dopeiptv.org (dopeiptv-server work; the
+maintainer deploys): `PUT`, `GET` and `DELETE` of a sealed blob of at most
+2 KiB in a slot, a slot kept 14 days after its last write and refreshed by
+the server every 6 hours or on a change; `whoami` (the address a request
+came from, over IPv4 and over IPv6 - two host names, which the maintainer
+sets up); and the reachability check (section 6). It keeps nothing else and
+logs nothing (the privacy policy's line, and Audit us').
+
+### 5.2 One slot per device
+
+At pairing every device gets a **find secret** of 256 bits from `secrets`
+over the pinned TLS (a device paired before gets it from `/info` at home).
+From it, by HKDF-SHA256 (as `core/sync.py`):
+
+- the **slot**: what the meeting point files the blob under;
+- the **seal key**: the blob is ChaCha20-Poly1305 (`core/chacha20poly1305.py`)
+  under it, the slot as associated data;
+- the **hidden name** for SNI (section 3).
+
+The server alone writes a slot: the first write binds it to a write
+credential the server keeps (its hash at the meeting point, as sync's
+`auth_of`); a device can only read. One slot per device, so revoking a
+device deletes its slot and its secret opens nothing more; at most 64
+slots per server. The blob inside the seal is the signed address list
+(section 4), so a meeting point that hands back an old or another blob is
+caught by the signature and the time in it.
+
+### 5.3 What dopeiptv.org learns, honestly
+
+The server's IP address when it writes, and a device's when it reads: a
+connection has to have one. It does not log them and cannot tie a slot to a
+household, a name or another slot (slots look random; a server writes
+several, one per device, which the meeting point could see come from one
+address - written down). Rule 2 holds: `build_check.secure`, no redirect,
+never from a modified build, nothing that says who asks. Home never depends
+on it: with it down, a device away tries the addresses it last had.
+
+## 6. The check, and setting it up
+
+Settings > Home server > *Reach from away* shows one line at a time:
+
+1. **IPv6:** "Your server has an IPv6 address - devices with IPv6 reach it
+   directly." (A firewall on the router may still block it: the check says
+   so if the meeting point cannot reach it.)
+2. **IPv4:** public, or CGNAT (section 4), or unknown.
+3. **The port:** forwarded by hand (a number), or *Open it on my router
+   (UPnP / PCP)* - a button, asked once, the router's answer said.
+4. **Reachable:** *Check now* asks the meeting point to connect back to the
+   address the request came from, at the port named, with a hidden name the
+   server registered for 60 seconds - only to that address, never another,
+   so it can be no one's scanner; it answers *reached* or *not reached* and
+   nothing about the network.
+
+What is not reachable says why and what to do (IPv6, ask the provider for a
+public IPv4, a VPN - section 2's B, with a guide written for it,
+`docs/REMOTE.md`, beside `docs/DOCKER.md`). `dopeiptv --server --remote` and `dopeiptvctl remote
+check` do the same without a window (Docker: the forward on the host).
+
+## 7. The devices' side
+
+What the Apple session asked, which the server keeps to:
+
+- a session continues from a new client address within its idle time
+  (Wi-Fi to mobile) - sessions are the token's today, not the address's;
+- relative paths in every answer, never an absolute stream address;
+- the signed address list in `/info`, the tunnel's address marked in it;
+- later, a lower picture quality for mobile data (with transcoding).
+
+The desktop app paired with a server uses the same order (home, tunnel,
+meeting point) and the same words.
+
+## 8. WireGuard in the server (way B, built in) - a decision first
+
+The maintainer decided on 7 December that the server also offers WireGuard
+of its own (no root, one silent UDP port, a QR for the official WireGuard
+app). What it costs, honestly: without root there is no tunnel device, so
+the server would need a user-space network stack behind WireGuard, and
+plain Python is too slow for video through ChaCha20 (`core/chacha20poly1305.py`
+serves sync, not streams). The ways:
+
+1. a pinned **wireguard-go** with its user-space stack, built from source in
+   release.yml for every platform as the media libraries are - a new
+   native component (rule 10);
+2. **leave it to what exists** - the router's WireGuard, Tailscale,
+   Headscale, NetBird - with the guide and Nerd's other networks (works
+   today);
+3. later, when A and C are done.
+
+The recommendation: **2 now, 1 decided again after A**. Whichever: inside a
+tunnel the device counts as at home, and 3675's plain-http parts are
+reachable there as at home (the tunnel encrypts them) - the person's
+choice in the check, off by default.
+
+## 9. Hole punching (way C) - later, its own decision
+
+Hole punching works for UDP; the API is TCP, and TCP's simultaneous open
+fails behind most routers. So C needs **QUIC** (HTTP/3) on both ends:
+Network.framework has it on Apple's devices; the server would need a
+QUIC stack - in Python `aioquic`, a new dependency on top of `cryptography`.
+The meeting point then also passes each end's outside UDP address to the
+other (a small UDP reflector beside it, so the server learns its own), and
+both send at once. It does not get through every NAT (two strict ones, or
+CGNAT that changes the port per destination), and there is no relay to fall
+back on: such a case is said plainly. Decided again after A.
+
+## 10. What is checked before anything ships
+
+- A test per rule: nothing but the API answers a public address; pairing,
+  the page, 3675 and `/metrics` refuse one; no handshake without the
+  hidden name from outside; the budgets; a revoked device's slot gone.
+- The meeting point's answers read as from outside (size, JSON depth,
+  the signature, the time), fuzzed (`tests/test_fuzz_*.py`).
+- The threat model in `docs/SECURITY.md` grows a row per new door
+  (an internet scanner, a stolen phone, a hostile meeting point, a
+  router that lies), the transparency page names the meeting point and
+  what it sees, the privacy policy says it keeps nothing.
+- A security round of its own before release (rule 13's kit, its record in
+  `docs/SECURITY_REVIEWS.md`).
+
+## 11. Questions for the maintainer
+
+1. **Order:** A first (directly: IPv6, a public IPv4 and a forward), then
+   decide B-in-the-server and C again - or another?
+2. **Opening the router's port** (UPnP / PCP) from the check, with the
+   person's yes - or only by hand?
+3. **The hidden name** (silent to scanners): yes? Devices paired before it
+   need one visit home, or `/info` over the home network, to learn it.
+4. **The meeting point's host names** for IPv4 and IPv6 (`whoami`): which,
+   and dopeiptv-server builds them - the maintainer deploys.
+5. **WireGuard in the server** (section 8): way 2 now and 1 decided again
+   after A - or wireguard-go now?
+6. **Inside a tunnel**, 3675's plain-http parts as at home: offered as a
+   choice, off by default?
