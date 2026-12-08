@@ -65,6 +65,22 @@ def _libmpv_licenses():
     return out
 
 
+WG_NAMES = ("dopeiptv-wg.exe",)
+
+def _find_wireguard():
+    """dopeiptv-wg beside the app (core/wireguard.py looks for it there):
+    DOPEIPTV_WG_BIN, the one release.yml's wireguard job built from
+    packaging/wireguard/. A build that names one and has none stops; a local
+    build without it ships none, and WireGuard is then not offered."""
+    named = os.environ.get("DOPEIPTV_WG_BIN")
+    if not named:
+        print("NOTE: no dopeiptv-wg; WireGuard will not be offered.")
+        return []
+    if not os.path.isfile(named) or os.path.basename(named) not in WG_NAMES:
+        raise SystemExit(f"DOPEIPTV_WG_BIN={named}: no dopeiptv-wg there")
+    return [(named, ".")]
+
+
 def _find_ffmpeg_win():
     """ffmpeg.exe beside the app: DOPEIPTV_FFMPEG, the one packaging/
     build-inputs.json names (release.yml fetches it by its SHA-256) - it
@@ -83,7 +99,7 @@ def _find_ffmpeg_win():
     return []
 
 
-binaries = _find_libmpv_win() + _find_ffmpeg_win()
+binaries = _find_libmpv_win() + _find_ffmpeg_win() + _find_wireguard()
 datas = _libmpv_licenses()
 # Our own package data: the add-on locale JSONs (i18n loads them at import).
 datas += collect_data_files('dopeiptv')

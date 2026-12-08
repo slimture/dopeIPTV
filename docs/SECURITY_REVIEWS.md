@@ -1506,3 +1506,38 @@ of docs/design/remote-access.md).
   router is not asked to forward its UDP port; 3675 inside the tunnel is
   not offered. SECURITY.md's honest limits name the open port and the QR
   that is a key.
+
+## December 2026 - dopeiptv-wg in the packages
+
+`dopeiptv-wg` (WireGuard in the server) built by release.yml and put in the
+AppImage, the .deb and so the Docker image, the Mac app and the Windows
+packages. No independent assistant this round (rule 13 is optional between
+releases); what was checked:
+
+- **What builds it** (rule 10): a job of its own on one runner, read-only
+  token, the checkout without credentials. Go is Ubuntu 24.04's
+  `golang-1.26-go` from its signed archive - nothing fetched by address -,
+  held to that toolchain (`GOTOOLCHAIN=local`: go.mod's `go` line never
+  fetches another), the modules go.sum names (`-mod=readonly`,
+  `go mod verify`), `go vet` and `go test` before it builds; pure Go with
+  CGO off, six programs cross-compiled, their SHA-256 in the log. Not yet
+  the toolchain pinned by its own SHA-256 in `packaging/build-inputs.json`
+  (go.dev could not be reached from this round), written down in
+  SECURITY.md and docs/MAINTAINING.md.
+- **govulncheck, as the last round said it must be before a package**:
+  v1.10.0 (its module checked against Go's checksum database by
+  `go install`), for Linux, macOS and Windows; a known vulnerability the
+  program calls in a module go.sum pins fails the job
+  (`tools/vuln_gate.py`, tested). One in Go's own standard library is a
+  warning: Ubuntu's Go takes security fixes into the version it names, so
+  the version govulncheck reads says nothing of them.
+- **A failure never stops a package**: the package jobs run whatever became
+  of the wireguard job; without its program a package ships none and says
+  so in the log, and the app then offers no WireGuard
+  (core/wireguard.program()). A package job that names a program and finds
+  none stops (the specs' `_find_wireguard`).
+- **Where it goes**: beside ffmpeg, where `program()` looks; on macOS signed
+  with the rest of the app's Mach-O files (Developer ID, hardened runtime).
+  Like ffmpeg it is outside the build manifest, which lists the package's
+  own files; the release's signed checksums cover it. Not in the Flatpak
+  yet (its build has no Go).

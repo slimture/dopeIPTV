@@ -393,6 +393,16 @@ Nothing a build runs or ships is "whatever is newest that day":
   now and then; our releases stay). The same file names the commit each
   source tree cloned by tag must be (`verify-git`: the Vulkan loader, mpv
   for the Intel Mac build).
+- **dopeiptv-wg** (WireGuard in the server, `packaging/wireguard/`) is
+  built by release.yml's `wireguard` job from source every time: Ubuntu
+  24.04's `golang-1.26-go` from its signed archive (the 1.26 series; a pin
+  by SHA-256 here is still to come), `GOTOOLCHAIN=local` so go.mod's line
+  never fetches another toolchain, the modules `go.sum` names
+  (`-mod=readonly`, `go mod verify`), `go vet` and `go test` first, then
+  six cross-compiled programs the package jobs put beside ffmpeg.
+  *To take newer modules:* `go get` them on a Go of the series the job
+  installs and commit `go.mod` and `go.sum` (gVisor after 2026-10-08 needs
+  Go 1.27, so it waits for Ubuntu's `golang-1.27-go`).
 - **The Linux packages' mpv and FFmpeg** are built in the release job by
   `packaging/linux-media/build.sh`, from source every time (never a cache):
   FFmpeg and dav1d from tarballs `build-inputs.json` names by SHA-256,

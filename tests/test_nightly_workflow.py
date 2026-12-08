@@ -31,10 +31,11 @@ def test_the_release_workflow_can_be_called_with_a_nightly_version():
              "      - name: Nightly version\n"
              "        if: ${{ inputs.nightly_version }}\n")
     assert RELEASE.count(stamp) == 5
-    # The other five checkouts are the publish job's, the checksums job's,
-    # the ytdlp-pin job's, the audit's and the Docker image's, which builds
-    # from the .deb another job made.
-    assert RELEASE.count("uses: actions/checkout@") == len(checkouts) == 10
+    # The other six checkouts are the publish job's, the checksums job's,
+    # the ytdlp-pin job's, the wireguard job's (Go's own build, no version
+    # in it), the audit's and the Docker image's, which builds from the .deb
+    # another job made.
+    assert RELEASE.count("uses: actions/checkout@") == len(checkouts) == 11
 
 
 def test_a_release_still_attaches_only_on_a_tag():
@@ -115,7 +116,11 @@ def test_a_macos_rebuild_replaces_only_the_dmg_of_the_same_app():
     # version replaces the one on the release.
     assert RELEASE.count("replace_macos_dmg:") == 2
     skip = "    if: ${{ (inputs.replace_macos_dmg || '') == '' }}\n"
-    assert RELEASE.count(skip) == 5   # with the Docker image's
+    # The Linux and Windows packages also run whatever became of the
+    # wireguard job (built without WireGuard when it failed).
+    after_wg = ("    if: ${{ !cancelled() && needs.ytdlp-pin.result == 'success' && "
+                "(inputs.replace_macos_dmg || '') == '' }}\n")
+    assert RELEASE.count(skip) == 3 and RELEASE.count(after_wg) == 2   # with the Docker image's
     assert 'git diff --quiet "$TAG" HEAD -- dopeiptv requirements.txt' in RELEASE
     # The .dmg checked in its own job, put on the release by the publish
     # job alone once the macOS job passed, and the checksum list signed

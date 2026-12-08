@@ -23,6 +23,22 @@ BUNDLE_ID = "io.github.slimture.dopeIPTV"
 VERSION = os.environ.get("DOPEIPTV_VERSION", "0.0.0")
 
 
+WG_NAMES = ("dopeiptv-wg",)
+
+def _find_wireguard():
+    """dopeiptv-wg beside the app (core/wireguard.py looks for it there):
+    DOPEIPTV_WG_BIN, the one release.yml's wireguard job built from
+    packaging/wireguard/. A build that names one and has none stops; a local
+    build without it ships none, and WireGuard is then not offered."""
+    named = os.environ.get("DOPEIPTV_WG_BIN")
+    if not named:
+        print("NOTE: no dopeiptv-wg; WireGuard will not be offered.")
+        return []
+    if not os.path.isfile(named) or os.path.basename(named) not in WG_NAMES:
+        raise SystemExit(f"DOPEIPTV_WG_BIN={named}: no dopeiptv-wg there")
+    return [(named, ".")]
+
+
 def _find_ffmpeg():
     # DOPEIPTV_FFMPEG: the build's ffmpeg from conda-forge, which is not on
     # PATH (see release.yml).
@@ -86,7 +102,7 @@ def _find_libmpv():
     return [(staged, ".")]
 
 
-binaries = _find_libmpv() + _find_ffmpeg()
+binaries = _find_libmpv() + _find_ffmpeg() + _find_wireguard()
 datas = []
 # Our own package data: the add-on locale JSONs (i18n loads them at import).
 datas += collect_data_files('dopeiptv')

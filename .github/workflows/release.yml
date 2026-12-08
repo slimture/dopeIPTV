@@ -75,6 +75,80 @@ jobs:
           path: dopeiptv/core/ytdlp_pin.py
           retention-days: 7
 
+  # ------------------------------------------------------------- WireGuard ---
+  # dopeiptv-wg (packaging/wireguard/, docs/design/remote-access.md 8.1):
+  # wireguard-go in user space, built from source for every platform the
+  # packages are made for, then put beside ffmpeg in each (the specs'
+  # _find_wireguard). Go itself is Ubuntu's golang-1.26 from its signed
+  # archive - nothing downloaded by address -, kept to that toolchain
+  # (GOTOOLCHAIN=local: go.mod's line never fetches another); the modules are
+  # the ones go.sum names, checked by go itself (-mod=readonly, go mod
+  # verify). Pure Go, CGO off: one runner builds all six. A known
+  # vulnerability the program reaches fails the job (govulncheck), and a
+  # failure here never stops a package: each is then built without it.
+  wireguard:
+    name: dopeiptv-wg, every platform
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read       # hands its files on to the package jobs
+    env:
+      GOTOOLCHAIN: local
+      GOFLAGS: -mod=readonly -trimpath -buildvcs=false
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Go from Ubuntu's signed archive
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends golang-1.26-go
+          echo /usr/lib/go-1.26/bin >> "$GITHUB_PATH"
+          /usr/lib/go-1.26/bin/go version
+      - name: Its modules as go.sum names them, its own tests
+        working-directory: packaging/wireguard
+        run: |
+          go mod verify
+          go vet ./...
+          go test ./...
+      - name: govulncheck on what it is built of
+        # The vulnerability database's known flaws (vuln.go.dev) in what the
+        # program calls, for each system it is built for: one in a module
+        # go.sum pins fails the job; one in Go itself is a warning, since
+        # Ubuntu's Go takes fixes into the version it names
+        # (tools/vuln_gate.py). govulncheck at a version of its own, its
+        # module checked against Go's checksum database by go install.
+        working-directory: packaging/wireguard
+        env:
+          GOBIN: ${{ runner.temp }}/gobin
+        run: |
+          set -euo pipefail
+          GOFLAGS= go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          for os in linux darwin windows; do
+            echo "== $os"
+            GOOS=$os "$GOBIN/govulncheck" -format json ./... > "$RUNNER_TEMP/vuln-$os.json"
+            python3 ../../tools/vuln_gate.py < "$RUNNER_TEMP/vuln-$os.json"
+          done
+      - name: Build it for each platform
+        working-directory: packaging/wireguard
+        run: |
+          set -euo pipefail
+          OUT="$GITHUB_WORKSPACE/wg"
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            os=${t%/*}; arch=${t#*/}; ext=""
+            if [ "$os" = windows ]; then ext=".exe"; fi
+            mkdir -p "$OUT/$os-$arch"
+            GOOS=$os GOARCH=$arch go build -ldflags "-s -w -buildid=" \
+              -o "$OUT/$os-$arch/dopeiptv-wg$ext" .
+          done
+          ( cd "$OUT" && sha256sum */dopeiptv-wg* )
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: dopeiptv-wg
+          path: wg/
+          if-no-files-found: error
+          retention-days: 3
+
   # ---------------------------------------------------------------- Python ---
   python-dist:
     needs: ytdlp-pin
@@ -214,11 +288,12 @@ jobs:
 
   # ------------------------------------------------ AppImage + Debian pkg ---
   linux-bundle:
-    needs: ytdlp-pin
+    needs: [ytdlp-pin, wireguard]
     name: AppImage + .deb (${{ matrix.arch }})
     permissions:
       contents: read       # hands its files on; the publish job attaches them
-    if: ${{ (inputs.replace_macos_dmg || '') == '' }}
+    # Whatever became of the wireguard job: without it, no WireGuard.
+    if: ${{ !cancelled() && needs.ytdlp-pin.result == 'success' && (inputs.replace_macos_dmg || '') == '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -408,8 +483,30 @@ jobs:
           python -m pip install --require-hashes -r packaging/requirements-pip.txt
           python -m pip install -c packaging/requirements-release.txt pyinstaller
           python -m pip install -c packaging/requirements-release.txt -r requirements.txt
+      - name: dopeiptv-wg, built by the wireguard job
+        if: needs.wireguard.result == 'success'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: dopeiptv-wg
+          path: wg
+      - name: dopeiptv-wg for this platform
+        run: |
+          # An artifact keeps no file modes: executable again here.
+          WG="$GITHUB_WORKSPACE/wg/linux-${{ matrix.arch == 'x86_64' && 'amd64' || 'arm64' }}/dopeiptv-wg"
+          if [ ! -f "$WG" ]; then
+            echo "::warning::no dopeiptv-wg from the wireguard job: this package offers no WireGuard"
+            exit 0
+          fi
+          chmod +x "$WG"
+          echo "DOPEIPTV_WG_BIN=$WG" >> "$GITHUB_ENV"
       - name: PyInstaller bundle
         run: pyinstaller --noconfirm dopeiptv.spec   # -> dist/dopeiptv/
+      - name: dopeiptv-wg is in the bundle
+        run: |
+          # core/wireguard.program() looks beside the package's own files.
+          find dist/dopeiptv -name dopeiptv-wg -type f -perm -u+x | grep . \
+            || echo "::warning::dopeiptv-wg is not in the bundle: WireGuard will not be offered"
       - name: Build manifest - the bundle's own files, signed
         # How the app tells an official build (dopeiptv/core/build_check.py):
         # the bundle's files and modules as it reads them itself, and the
@@ -870,7 +967,9 @@ jobs:
   # (docs/MAINTAINING.md, "macOS signing"): only this job, and only on
   # main, testing and v* tags, can read them - no other job or branch.
   macos-dmg:
-    needs: ytdlp-pin
+    needs: [ytdlp-pin, wireguard]
+    # Whatever became of the wireguard job: without it, no WireGuard.
+    if: ${{ !cancelled() && needs.ytdlp-pin.result == 'success' }}
     name: macOS .dmg (${{ matrix.arch }})
     environment: macos-signing
     permissions:
@@ -1142,12 +1241,33 @@ jobs:
         run: |
           QT_QPA_PLATFORM=offscreen python packaging/gen_iconset.py build
           iconutil -c icns build/dopeiptv.iconset -o build/dopeiptv.icns
+      - name: dopeiptv-wg, built by the wireguard job
+        if: needs.wireguard.result == 'success'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: dopeiptv-wg
+          path: wg
+      - name: dopeiptv-wg for this platform
+        run: |
+          # An artifact keeps no file modes: executable again here.
+          WG="$GITHUB_WORKSPACE/wg/darwin-${{ matrix.arch == 'x86_64' && 'amd64' || 'arm64' }}/dopeiptv-wg"
+          if [ ! -f "$WG" ]; then
+            echo "::warning::no dopeiptv-wg from the wireguard job: this package offers no WireGuard"
+            exit 0
+          fi
+          chmod +x "$WG"
+          echo "DOPEIPTV_WG_BIN=$WG" >> "$GITHUB_ENV"
       - name: PyInstaller bundle (.app)
         env:
           DOPEIPTV_VERSION: ${{ steps.v.outputs.version }}
           DOPEIPTV_ICNS: ${{ github.workspace }}/build/dopeiptv.icns
           DOPEIPTV_MACOS_MIN: ${{ matrix.macos_min }}
         run: pyinstaller --noconfirm dopeiptv-mac.spec   # -> dist/dopeIPTV.app
+      - name: dopeiptv-wg is in the bundle
+        run: |
+          find dist/dopeIPTV.app -name dopeiptv-wg -type f -perm -u+x | grep . \
+            || echo "::warning::dopeiptv-wg is not in the app: WireGuard will not be offered"
       - name: Make libmpv and ffmpeg self-contained
         if: matrix.deps == 'conda'
         # conda-forge's libraries find each other through @rpath; this copies
@@ -1544,11 +1664,12 @@ jobs:
   # v1.2.0 did); the Linux/macOS jobs run independently and still attach their
   # own assets, so a Windows hiccup never removes those.
   windows-zip:
-    needs: ytdlp-pin
+    needs: [ytdlp-pin, wireguard]
     name: Windows (${{ matrix.arch }})
     permissions:
       contents: read       # hands its files on; the publish job attaches them
-    if: ${{ (inputs.replace_macos_dmg || '') == '' }}
+    # Whatever became of the wireguard job: without it, no WireGuard.
+    if: ${{ !cancelled() && needs.ytdlp-pin.result == 'success' && (inputs.replace_macos_dmg || '') == '' }}
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
     strategy:
@@ -1750,11 +1871,34 @@ jobs:
           mkdir -p ffmpeg-win
           python tools/build_inputs.py fetch ffmpeg-windows ffmpeg-win/ffmpeg.exe
           echo "DOPEIPTV_FFMPEG=${GITHUB_WORKSPACE}/ffmpeg-win/ffmpeg.exe" >> "$GITHUB_ENV"
+      - name: dopeiptv-wg, built by the wireguard job
+        if: needs.wireguard.result == 'success'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: dopeiptv-wg
+          path: wg
+      - name: dopeiptv-wg for this platform
+        shell: bash
+        run: |
+          # An artifact keeps no file modes: executable again here.
+          WG="$GITHUB_WORKSPACE/wg/windows-${{ matrix.arch == 'x64' && 'amd64' || 'arm64' }}/dopeiptv-wg.exe"
+          if [ ! -f "$WG" ]; then
+            echo "::warning::no dopeiptv-wg from the wireguard job: this package offers no WireGuard"
+            exit 0
+          fi
+          chmod +x "$WG"
+          echo "DOPEIPTV_WG_BIN=$WG" >> "$GITHUB_ENV"
       - name: PyInstaller bundle
         shell: bash
         env:
           LIBMPV_DIR: ${{ github.workspace }}/libmpv
         run: pyinstaller --noconfirm dopeiptv-win.spec   # -> dist/dopeiptv/
+      - name: dopeiptv-wg is in the bundle
+        shell: bash
+        run: |
+          find dist/dopeiptv -name dopeiptv-wg.exe -type f | grep . \
+            || echo "::warning::dopeiptv-wg.exe is not in the bundle: WireGuard will not be offered"
       - name: Build manifest - the bundle's own files, signed
         # As on Linux (dopeiptv/core/build_check.py): before the installer
         # and the zip are made of dist/dopeiptv.

@@ -203,10 +203,11 @@ ChaCha20, so the tunnel is a small program of the app's own.
 - **What it is:** a Go program in `packaging/wireguard/` on
   **wireguard-go** and its user-space network stack (`tun/netstack`, gVisor's)
   - no tunnel device, no root, no system setting changed. Its modules pinned
-  by `go.sum` (Go's checksum database), the Go toolchain by
-  `packaging/build-inputs.json`; built from source in release.yml for each
-  platform as the media libraries are, bundled beside ffmpeg and signed in
-  the build manifest (rule 10). Linux first, then macOS and Windows.
+  by `go.sum` (Go's checksum database), the Go toolchain Ubuntu's 1.26
+  from its signed archive (a pin by SHA-256 in `packaging/build-inputs.json`
+  to come); built from source in release.yml for each platform, bundled
+  beside ffmpeg, covered as ffmpeg is by the release's signed checksums and
+  the macOS app's signature (rule 10).
 - **How the app drives it:** started as an argument list, never a shell;
   everything secret - its private key, the peers - goes in on its standard
   input as JSON lines, never in its arguments (rule 8); its status comes
@@ -487,8 +488,19 @@ later; 3675 inside a tunnel.
   configuration is shown once as a QR for the WireGuard app, or saved as a
   file for a computer (this user's alone), and forgotten as the window
   closes.
-- Not yet: `dopeiptv-wg` built in release.yml and bundled (with the Go
-  toolchain's pin in `packaging/build-inputs.json` and the build manifest),
-  so only a checkout with `DOPEIPTV_WG` offers it today; the router asked
-  to forward the UDP port (providers/port_map.py is TCP alone); 3675 inside
-  the tunnel (`nerd_server_wg_plain`); the transparency page.
+- Built in release.yml (`wireguard` job) and bundled: tested (`go vet`,
+  `go test`, `go mod verify`) and cross-compiled for the six platforms on
+  one runner, pure Go, with Ubuntu's `golang-1.26-go` from its signed
+  archive - nothing downloaded by address, and `GOTOOLCHAIN=local` so
+  go.mod's line never fetches another toolchain -, the modules go.sum names
+  (`-mod=readonly`); each package job puts its platform's beside ffmpeg
+  (the specs' `_find_wireguard`, `DOPEIPTV_WG_BIN`), the .deb and so the
+  Docker image too. Like ffmpeg it is outside the build manifest, which
+  lists the package's own files: the release's signed checksums and, on
+  macOS, the app's signature cover it. Not in the Flatpak yet (its build
+  has no Go).
+- Not yet: the Go toolchain pinned by its SHA-256 in
+  `packaging/build-inputs.json` (Ubuntu's 1.26 series meanwhile); the
+  router asked to forward the UDP port (providers/port_map.py is TCP
+  alone); 3675 inside the tunnel (`nerd_server_wg_plain`); the
+  transparency page.

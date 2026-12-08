@@ -29,6 +29,22 @@ HOST_VA = ("libva.so", "libva-drm.so", "libva-x11.so", "libva-wayland.so",
 VA_FALLBACK_DIR = "libva-fallback"
 
 
+WG_NAMES = ("dopeiptv-wg",)
+
+def _find_wireguard():
+    """dopeiptv-wg beside the app (core/wireguard.py looks for it there):
+    DOPEIPTV_WG_BIN, the one release.yml's wireguard job built from
+    packaging/wireguard/. A build that names one and has none stops; a local
+    build without it ships none, and WireGuard is then not offered."""
+    named = os.environ.get("DOPEIPTV_WG_BIN")
+    if not named:
+        print("NOTE: no dopeiptv-wg; WireGuard will not be offered.")
+        return []
+    if not os.path.isfile(named) or os.path.basename(named) not in WG_NAMES:
+        raise SystemExit(f"DOPEIPTV_WG_BIN={named}: no dopeiptv-wg there")
+    return [(named, ".")]
+
+
 def _find_ffmpeg():
     """Bundle the ffmpeg binary so recording works without a system install.
     DOPEIPTV_FFMPEG names the one to take: the Linux packages' own build
@@ -194,7 +210,7 @@ def _libmpv_dep_binaries(libmpv_path):
     return deps
 
 
-binaries = _find_libmpv() + _find_ffmpeg()
+binaries = _find_libmpv() + _find_ffmpeg() + _find_wireguard()
 datas = []
 # Our own package data: the add-on locale JSONs (i18n loads them at import).
 datas += collect_data_files('dopeiptv')

@@ -268,3 +268,33 @@ def test_a_port_picked_just_now_that_is_taken_gives_way_and_a_kept_one_stays(ser
     finally:
         keeper.stop()
         held.close()
+
+
+def test_every_package_ships_the_program_the_release_builds():
+    """release.yml's wireguard job builds dopeiptv-wg from packaging/
+    wireguard for each platform with Ubuntu's Go - never a toolchain fetched
+    by go.mod's line, the modules go.sum names - and each package job puts
+    its own beside ffmpeg, where program() looks."""
+    root = Path(__file__).resolve().parent.parent
+    flow = (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    job = flow[flow.index("\n  wireguard:\n"):flow.index("\n  python-dist:\n")]
+    for want in ("golang-1.26-go", "GOTOOLCHAIN: local", "-mod=readonly",
+                 "go mod verify", "go test ./...", "CGO_ENABLED: \"0\"",
+                 "govulncheck@v1.", "tools/vuln_gate.py", "name: dopeiptv-wg"):
+        assert want in job, want
+    # A failed wireguard job never stops a package: it is built without it.
+    assert flow.count("this package offers no WireGuard") == 3
+    for t in ("linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64",
+              "windows/amd64", "windows/arm64"):
+        assert t in job, t
+    for name in ("linux-bundle", "macos-dmg", "windows-zip"):
+        start = flow.index(f"\n  {name}:\n")
+        part = flow[start:flow.index("\n  # ---", start + 5)]
+        assert "needs: [ytdlp-pin, wireguard]" in part, name
+        assert "name: dopeiptv-wg" in part and "DOPEIPTV_WG_BIN=" in part, name
+    for spec, exe in (("dopeiptv.spec", "dopeiptv-wg"), ("dopeiptv-mac.spec", "dopeiptv-wg"),
+                      ("dopeiptv-win.spec", "dopeiptv-wg.exe")):
+        text = (root / spec).read_text(encoding="utf-8")
+        assert "_find_wireguard()" in text.split("binaries =", 1)[1].splitlines()[0], spec
+        assert f'"{exe}"' in text and "DOPEIPTV_WG_BIN" in text, spec
+    assert wg.NAME == "dopeiptv-wg"

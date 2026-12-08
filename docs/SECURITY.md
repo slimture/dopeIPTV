@@ -1193,8 +1193,14 @@ While *WireGuard* is on (docs/design/remote-access.md, section 8):
   there - which fail, since the server's key is pinned in the device's
   configuration - and an IPv4 address that changes leaves a device without
   a way in until a new QR.
-- **Not in the packages yet.** Only a checkout with `DOPEIPTV_WG` runs it;
-  once bundled it is signed in the build manifest as the rest (rule 10).
+- **Built with Ubuntu's Go, not one pinned by its hash yet.** release.yml
+  builds `dopeiptv-wg` from source with Ubuntu's `golang-1.26-go` from its
+  signed archive (never a toolchain go.mod's line would fetch) and the
+  modules go.sum names; a pin of the toolchain by SHA-256, as the media
+  libraries have, is still to come. Beside ffmpeg in each package, it is -
+  like ffmpeg - outside the build manifest, which lists the package's own
+  files: the release's signed checksums and, on macOS, the app's signature
+  cover it. Not in the Flatpak yet.
 
 ### The tuner without its token, when the person lets a device in
 
