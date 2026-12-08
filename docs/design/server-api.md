@@ -719,11 +719,16 @@ comes after the code.
 4. A web page's request (`home_gate.cross_site`): `403 cross_site` - before
    anything is counted. (The web player's own page, same-origin, passes.)
 5. Shut out, or over budget (per address, and every address together):
-   `429` with `Retry-After`.
+   `429` with `Retry-After`. A logo (`/api/v1/logos/<id>`) draws on a
+   budget of its own - 50 a second and 400 at once per address - so an
+   app that opens a list of a few hundred channels gets every logo; it is
+   kept a day with a strong ETag, so the next start asks with
+   `If-None-Match`. From the internet (remote-access.md) every budget is
+   the internet's own, lower.
 6. The token: none or unknown, `401` with `WWW-Authenticate: Bearer`, the
    wrong try counted (never this computer's); a scope the device lacks,
    `403 scope`.
-7. A device's own budget: 20 requests a second, 120 at once.
+7. A device's own budget: 20 requests a second, 120 at once - logos not counted.
 
 ### 8.3 Errors
 
@@ -858,7 +863,7 @@ looked at. (`logo` is `null` when there is none.)
 | `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?, "external"?, "if_room"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one of its kind and source - its own player's, or with `"external": true` an external player's beside it (a device paired as the desktop app alone, else `422`); `409 too_many_sessions` past the device's sessions and holds, or the server's - a hold replacing the device's own of its kind and source is no new hold for either. With `"if_room": true` it is held only if the account and the server's tuners have room for it, counted under the same lock that counts every connection - the hold it replaces counted as its own, not one more: else `409 connection_limit` with the holders, as a session's (9.2), and nothing held; `503 unavailable` with `Retry-After` while the connections cannot be counted. Without it, never refused for want of room (the device asked its person first) |
 | `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | the sessions (another device's with its `device`) |
 | `GET /api/v1/sessions/<id>` | the session's device / `admin` | the session, with `shared` - whether another device watches its channel too; renews a direct hold |
-| `GET /api/v1/sessions/<id>/stream.ts` | the session's device, or `?key=` while that device is paired | `video/mp2t` |
+| `GET /api/v1/sessions/<id>/stream.ts` | the session's device, or `?key=` while that device is paired | `video/mp2t` - plain, no `Content-Length`, `Connection: close`, read until the server closes; `Range` not taken (live); a wrong key for a session there 401 (a wrong try), a session gone 404 (never counted) |
 | `DELETE /api/v1/sessions/<id>` `?at_once=1`? | the session's device / `admin` | `204`; with `at_once` from the session's own device its channel is let go now, not after the grace, when nobody else watches it |
 
 **What a client takes in its stride** - none of it an error to give up on:

@@ -280,6 +280,19 @@ later; 3675 inside a tunnel.
   `whoami`.
 - The keys (`core/remote_find.py`): the switch, the find master, a device's
   find secret and hidden name - never synced, never in a backup.
+- `dopeiptv --server --test-away` (the Apple session's ask): devices away
+  let in, and every device at home but this computer taken for one away -
+  its hidden name needed, pairing refused, the internet's budgets -, so a
+  device away is tested over the home's Wi-Fi. Stricter only, for the run
+  alone, said in the log as it starts.
+- Logos on a budget of their own (`LOGO_*`, `OUTSIDE_LOGO_*`): an app that
+  opens a list asks for every logo at once.
+- A session gone answers 404 by its key, never 401: a device away stops at
+  a 401 until it pairs again, so a 401 means only a token or key that opens
+  nothing now - never a passing reason.
+- Later, perhaps: the hidden name rotated by an epoch in its derivation (the
+  server taking this one and the last), so a name seen in clear text goes
+  stale; not now - it only gates the handshake, the token holds behind it.
 
 Next: the meeting point (its service on dopeiptv.org and the two host
 names), `whoami` and the outside IPv4, the check (section 6) with UPnP /

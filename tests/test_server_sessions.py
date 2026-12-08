@@ -1843,3 +1843,25 @@ def test_a_kids_desktop_s_hold_counts_on_any_source_the_server_serves(watching, 
     kid_tv, _ = _pair(api, "watch", kids=True, name="Kid's TV")
     st3, _h, _e = _open(api, kid_tv, {"source": "p2", "direct": True})
     assert st3 == 404
+
+
+def test_a_session_gone_is_404_by_its_key_never_a_wrong_try(watching, monkeypatch):
+    """A device that opens again a session that ended - idle, deleted, its
+    channel gone - is told it is gone (404), never 401: a device away stops
+    at a 401 until it pairs again. A wrong key for a session there is still
+    a 401 counted as a wrong try."""
+    from dopeiptv.core import home_gate
+    home, api, _host, _prov = watching
+    token, _did = _pair(api, "watch", name="Phone")
+    s = _open(api, token, {"source": "p1", "stream": "1"})[2]
+    path = f"/api/v1/sessions/{s['session']}/stream.ts"
+    tries: list[str] = []
+    real = home_gate.wrong_token
+    monkeypatch.setattr(home_gate, "wrong_token",
+                        lambda *a, **k: (tries.append(a[1]), real(*a, **k))[1])
+    assert _read(api, f"{path}?key={'B' * 22}")[0] == 401
+    assert len(tries) == 1, "a wrong key for a session there is counted"
+    assert Client(api, token).call("DELETE", f"/api/v1/sessions/{s['session']}?at_once=1")[0] == 204
+    assert _read(api, f"{path}?key={s['stream_key']}")[0] == 404
+    assert _read(api, f"/api/v1/sessions/s_{'0' * 20}/stream.ts?key={'C' * 22}")[0] == 404
+    assert len(tries) == 1, "a session gone is no guess"

@@ -712,6 +712,15 @@ class Sessions:
                 entry["recording"] = plain(row.get("title"), 200)
 
     # -- the stream --------------------------------------------------------------------------
+    def live(self, sid: str) -> bool:
+        """Whether *sid* names a session with a stream now - one that ended
+        is gone, and a read of it with its key is no guess."""
+        if not _ID.fullmatch(sid or ""):
+            return False
+        with self._lock:
+            s = self._by_id.get(sid)
+        return s is not None and not s.direct and not s.ended
+
     def by_key(self, sid: str, key: str) -> Session | None:
         """The session *sid* opened by its own *key*, or None."""
         if not _ID.fullmatch(sid or "") or not _KEY.fullmatch(key or ""):
@@ -834,7 +843,11 @@ def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -
 def by_key(h: Any, route: str, method: str, q: dict[str, str]) -> bool:
     """``GET sessions/<id>/stream.ts?key=``: a session's stream opened by its
     own key alone (a player that cannot send a header). Whether it was
-    answered; a wrong key is a 401 counted as a wrong token."""
+    answered; a wrong key for a session there is is a 401 counted as a wrong
+    token; a session that is gone - ended, idle, its channel ended, its
+    device revoked - a 404, never counted: guessing a key needs a session
+    there (its id 80 bits from ``secrets``), and a device that reconnects
+    to one that ended must not read it as its token refused."""
     if not route.startswith("sessions/") or not route.endswith("/stream.ts") \
             or "key" not in q:
         return False
@@ -842,6 +855,8 @@ def by_key(h: Any, route: str, method: str, q: dict[str, str]) -> bool:
     api = h.api
     sid = route[len("sessions/"):-len("/stream.ts")]
     s = sessions_of(api).by_key(sid, q.get("key") or "")
+    if s is None and not sessions_of(api).live(sid):
+        raise _api_error(404, "not_found", "no such session")
     if s is None:
         who = str(h.client_address[0])
         outside = bool(getattr(h, "_outside", False))

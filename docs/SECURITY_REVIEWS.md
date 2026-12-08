@@ -1083,3 +1083,30 @@ AGENTS.md in the same round.
 Not in this round, and nothing contacted yet: the meeting point, `whoami`,
 the reachability check, UPnP / PCP.
 
+## December 2026 - Reach from away: a test flag, and the logos' budget
+
+Two asks of the Apple session, reviewed by the round's author.
+
+- **`--test-away`** (`dopeiptv --server`, for the run alone, never stored):
+  every device at home but this computer is taken for one away - the
+  hidden name needed, pairing refused, the internet's budgets and
+  connection share. It only narrows: `where` answers "outside" for an
+  address it would have let in as "home", never the reverse, and this
+  computer stays home (dopeiptvctl, the page on localhost). Said in the log
+  as a warning. Tested end to end.
+- **Logos' budget.** An app opening a list of a few hundred channels asks
+  for every logo at once and ran into 10 a second from the internet (15 at
+  home). A logo now draws on a bucket of its own through `home_gate.front`'s
+  existing *bucket* - 50 a second, 400 at once per address; 200 a second for
+  every address at home, 100 from the internet - and not on a device's own
+  budget. Still before it: who asks, the Host, a web page's request and the
+  lock-out (`limiter.blocked`); a wrong token on a logo is counted where the
+  lock-out is. The bucket is chosen from the same parse of the path the
+  route takes (no normalisation, so a crafted path cannot draw on it for
+  another route). Tested: the bucket used, the device's not counted, a wrong
+  token counted.- **A session gone, by its key: 404, not a counted 401** (found answering
+  the Apple session: a device away stops at a 401 until it pairs again).
+  Guessing a key needs a session there - its id 80 bits from `secrets` - so
+  a key for a session that is gone is no guess; a wrong key for a session
+  there is still a 401 counted. Tested.
+

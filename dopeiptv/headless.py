@@ -28,7 +28,10 @@ besides this computer's own, in place of Nerd's, this run alone and never
 stored (core/home_net.set_run_networks: a container has no window to type
 them in); ``--api-port N`` puts the API on N this run alone; ``--remote``
 lets paired devices reach the API from away this run alone (core/
-remote_find.py, docs/design/remote-access.md - never a standby server).
+remote_find.py, docs/design/remote-access.md - never a standby server);
+``--test-away`` does too and takes every device at home but this computer
+for one away - its hidden name needed, no pairing - to test a device away
+without leaving home (stricter only).
 Its API for paired devices (services/server_api.py: https on port 3676,
 ``nerd_server_api_port``) starts beside the tuner unless ``--no-api`` says
 not to, or it is a ``--standby`` on this computer alone; dopeiptvctl on this
@@ -656,10 +659,14 @@ def main(argv: list[str] | None = None) -> int:
         # Its API for paired devices, beside the tuner (services/server_api.py).
         from .services.server_api import start_api
         server.api = start_api(server, settings, host._lock, discovery=not no_udp, port=api_at,
-                               remote=True if "--remote" in argv else None)
+                               remote=True if "--remote" in argv else None,
+                               test_away="--test-away" in argv)
         if server.api is not None and server.api.remote:
             log.info("server: paired devices may reach its API from away - on the internet it "
                      "answers only under a paired device's hidden name")
+        if server.api is not None and server.api.test_away:
+            log.warning("server: --test-away - every device at home but this computer is taken "
+                        "for one away: its hidden name is needed and no device can pair (a test)")
     if sys.stdout.isatty():
         sys.stdout.write(f"dopeIPTV server: {base}/ - a browser there is allowed with: "
                          f"{ctl_command('page')}\n")

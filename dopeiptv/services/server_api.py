@@ -142,6 +142,17 @@ HELLO_S = 5.0
 #: holding connections open never take the home's room.
 OUTSIDE_CONNECTIONS = 64
 OUTSIDE_PER_ADDRESS = 16
+#: Logos draw on a budget of their own, not on the requests' nor a device's:
+#: an app opening a list of a few hundred channels asks for each one's logo
+#: at once (kept a day with its ETag, so the next start asks with
+#: If-None-Match). Per address, and for every address together - the
+#: internet's smaller. A wrong token still counts towards the lock-out.
+LOGO_RATE = 50.0
+LOGO_BURST = 400.0
+LOGO_TOTAL_RATE = 200.0
+LOGO_TOTAL_BURST = 1600.0
+OUTSIDE_LOGO_TOTAL_RATE = 100.0
+OUTSIDE_LOGO_TOTAL_BURST = 800.0
 #: A list's page.
 PAGE_DEFAULT = 100
 PAGE_MAX = 500
@@ -356,6 +367,13 @@ class ApiServer:
                                              total_burst=home_gate.SERVER_BURST,
                                              spare=home_gate.this_computer)
         self.devices_rate = home_gate.RateLimiter(rate=DEVICE_RATE, burst=DEVICE_BURST)
+        self.logo_limiter = home_gate.RateLimiter(rate=LOGO_RATE, burst=LOGO_BURST,
+                                                  total_rate=LOGO_TOTAL_RATE,
+                                                  total_burst=LOGO_TOTAL_BURST,
+                                                  spare=home_gate.this_computer)
+        self.outside_logo_limiter = home_gate.RateLimiter(
+            rate=LOGO_RATE, burst=LOGO_BURST, total_rate=OUTSIDE_LOGO_TOTAL_RATE,
+            total_burst=OUTSIDE_LOGO_TOTAL_BURST)
         self.outside_limiter = home_gate.RateLimiter(
             rate=OUTSIDE_RATE, burst=OUTSIDE_BURST, fails=OUTSIDE_FAILS, lockout=OUTSIDE_LOCKOUT,
             total_rate=OUTSIDE_TOTAL_RATE, total_burst=OUTSIDE_TOTAL_BURST,
@@ -365,6 +383,9 @@ class ApiServer:
         #: (core/remote_find.py): the host's to set (``set_remote``), read on
         #: no connection's thread.
         self.remote = False
+        #: ``dopeiptv --server --test-away``: every device at home but this
+        #: computer taken for one away - stricter only, for a test.
+        self.test_away = False
         self.outside_port = port
         self._master = b""
         self._names: tuple[str, tuple[str, ...]] = ("", ())
@@ -489,6 +510,8 @@ class ApiServer:
         """Where a connection from *who* comes from: "home", "outside" - a
         public address while devices away are let in -, or None (closed)."""
         if home_gate.at_home(who, own):
+            if self.test_away and self.remote and not home_gate.this_computer(who):
+                return "outside"            # --test-away: away without leaving home
             return "home"
         if self.remote and remote_find.outside_address(who):
             return "outside"
@@ -1364,7 +1387,13 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         foreign = home_gate.cross_site(self.headers, None)
         outside = bool(getattr(self.connection, "dpt_outside", False))
         self._outside = outside
+        try:
+            logo = urlsplit(self.path).path.startswith(PREFIX + "logos/")
+        except ValueError:
+            logo = False
+        bucket = (api.outside_logo_limiter if outside else api.logo_limiter) if logo else None
         said = home_gate.front(who, home_gate.own_address(self), host, self._limiter(),
+                               bucket=bucket,
                                admits=(lambda _w, _o: True) if outside else home_gate.at_home,
                                foreign=foreign)
         if said == home_gate.AWAY:
@@ -1415,7 +1444,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         if dev is None:
             raise ApiError(401, "unauthorized", "a paired device's token is needed",
                            {"WWW-Authenticate": 'Bearer realm="dopeIPTV"'})
-        if not api.devices_rate.allow(dev.id):
+        if not route.startswith("logos/") and not api.devices_rate.allow(dev.id):
             raise ApiError(429, "too_many", "this device asks too often", {"Retry-After": "2"})
         if not dev.local:
             api.store.saw(dev.id)
@@ -1641,7 +1670,7 @@ def api_port(settings: Any) -> int:
 
 def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = None,
               folder: str | None = None, discovery: bool | None = None,
-              remote: bool | None = None) -> ApiServer | None:
+              remote: bool | None = None, test_away: bool = False) -> ApiServer | None:
     """The API of *home* started on its host's *settings* (read and written
     under *lock*), bound where *home* binds. None - said in the log, the
     tuner and the rest going on - when it cannot: no cryptography package,
@@ -1652,7 +1681,9 @@ def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = Non
     (its HDHomeRun answer: none when its port is 0). *remote*: whether
     devices away are let in (``dopeiptv --server --remote``, for the run
     alone); None follows the settings' switch (core/remote_find.py) - never
-    for an API on loopback alone (a standby server's)."""
+    for an API on loopback alone (a standby server's). *test_away*
+    (``--test-away``): devices away let in, and every device at home but
+    this computer taken for one - the hidden name needed, no pairing."""
     lock = lock if lock is not None else threading.RLock()
     try:
         with lock:
@@ -1666,7 +1697,9 @@ def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = Non
             secret = remote_find.master(settings)
             on = remote_find.remote_on(settings) if remote is None else remote
             out_port = remote_find.outside_port(settings, api.port)
-        api.set_remote(on and not home_gate.this_computer(api.bind), secret, out_port)
+        api.test_away = bool(test_away)
+        api.set_remote((on or api.test_away) and not home_gate.this_computer(api.bind), secret,
+                       out_port)
         if discovery is None:
             discovery = bool(getattr(home, "discovery_port", 0))
         api.finder = start_finder(api) if discovery else None

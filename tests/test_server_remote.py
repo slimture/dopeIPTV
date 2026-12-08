@@ -253,3 +253,68 @@ def test_the_ipv6_door_answers_as_the_api_does(served):  # noqa: F811
     finally:
         v6.shutdown()
         v6.server_close()
+
+
+def test_test_away_takes_a_device_at_home_for_one_away(served, monkeypatch):  # noqa: F811
+    """``--test-away``: a device at home needs its hidden name and cannot
+    pair - only stricter; this computer stays home."""
+    _home, api, _host, settings = served
+    token, did = _pair(api)
+    master = remote_find.master(settings)
+    api.set_remote(False, master)
+    status, info = _away(api, token, server_identity.server_name(api.sid))
+    name = info["remote"]["name"]
+    api.test_away = True
+    api.set_remote(True, master)
+    # Loopback is this computer: still home, so dopeiptvctl and the page work.
+    assert api.where("127.0.0.1", "127.0.0.1") == "home"
+    assert api.where("192.168.1.20", "192.168.1.10") == "outside"
+    assert api.where("8.8.8.8", "192.168.1.10") == "outside"
+    # A device at home taken for one away, end to end.
+    monkeypatch.setattr(home_gate, "this_computer", lambda who: False)
+    assert _closed_before_certificate(api, None)
+    assert _closed_before_certificate(api, server_identity.server_name(api.sid))
+    status, info = _away(api, token, name)
+    assert status == 200 and info["device"]["id"] == did
+    assert _away(api, token, name, "/api/v1/pair", "POST")[0] == 403
+    # Off again: home as before.
+    api.test_away = False
+    assert api.where("192.168.1.20", "192.168.1.10") == "home"
+
+
+def test_logos_have_a_budget_of_their_own(served, monkeypatch):  # noqa: F811
+    """An app opening a few hundred channels asks for every logo at once:
+    logos draw on their own budget, never the requests' nor the device's -
+    and a wrong token still counts towards the lock-out."""
+    from dopeiptv.services import server_api as sa
+    _home, api, _host, settings = served
+    token, _did = _pair(api)
+    api.set_remote(True, remote_find.master(settings))
+    seen = {"bucket": [], "device": 0}
+    real_front = home_gate.front
+
+    def front(*a, **k):
+        seen["bucket"].append(k.get("bucket"))
+        return real_front(*a, **k)
+    monkeypatch.setattr(home_gate, "front", front)
+    real_allow = api.devices_rate.allow
+
+    def allow(key):
+        seen["device"] += 1
+        return real_allow(key)
+    monkeypatch.setattr(api.devices_rate, "allow", allow)
+    name = server_identity.server_name(api.sid)
+    assert _away(api, token, name, "/api/v1/logos/" + "0" * 32)[0] in (404, 200)
+    assert seen["bucket"][-1] is api.logo_limiter and seen["device"] == 0
+    assert _away(api, token, name, "/api/v1/channels")[0] == 200
+    assert seen["bucket"][-1] is None and seen["device"] == 1
+    # From outside the internet's logo budget.
+    status, info = _away(api, token, name)
+    _from_outside(monkeypatch)
+    _away(api, token, info["remote"]["name"], "/api/v1/logos/" + "0" * 32)
+    assert seen["bucket"][-1] is api.outside_logo_limiter
+    assert api.outside_logo_limiter.total_rate < api.logo_limiter.total_rate
+    assert sa.LOGO_BURST >= 400, "a list of a few hundred channels' logos at once"
+    # A wrong token on a logo: counted where the lock-out is.
+    _away(api, "dpt1_" + "y" * 43, info["remote"]["name"], "/api/v1/logos/" + "0" * 32)
+    assert api.outside_limiter._failures
