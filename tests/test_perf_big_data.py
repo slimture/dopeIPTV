@@ -36,11 +36,12 @@ ROWS = 50_000
 #: docs/PERFORMANCE.md. Measured, the most of two runs: the parse 0.48 (the
 #: week 3.5 - 10.8 before its times were read without strptime), the index
 #: written 0.045 and read 0.016, the guide loaded from disk by its index
-#: 0.016.
+#: 0.016. CI's runners, four parts at once, read and loaded it in 0.055 and
+#: 0.065 (December 2026): those two budgets are about twice CI's.
 PARSE_S = 1.5 * DAYS
 INDEX_WRITE_S = 0.15 * DAYS
-INDEX_READ_S = 0.05 * DAYS
-LOAD_S = 0.05 * DAYS
+INDEX_READ_S = 0.1 * DAYS
+LOAD_S = 0.1 * DAYS
 #: Python's peak while 200 channels' day is parsed (4 800 programmes), and
 #: what the whole guide takes in memory once loaded, in MB. Measured 2.8,
 #: and 2.9 for the day (12 for the week).
@@ -49,8 +50,9 @@ GUIDE_MB = 36.0 if perf.LONG else 9.0
 #: The search across sources, the palette's index: seconds. Measured: the
 #: catalogue folded 0.2, a day's programmes as a GuideTable 0.13 (the
 #: week's 250 000 airings 1.1), a search at most 0.033, the palette's
-#: index of 100 000 names 0.17 and a query 0.018.
-CATALOGUE_S = 0.6
+#: index of 100 000 names 0.17 and a query 0.018. CI folded the catalogue
+#: in 0.62 (December 2026), so its budget is half as much again.
+CATALOGUE_S = 0.9
 GUIDE_TABLE_S = 0.4 * DAYS
 SEARCH_S = 0.1
 PALETTE_INDEX_S = 0.5
@@ -85,8 +87,8 @@ def _xmltv(channels: int, days: int) -> bytes:
     return "".join(out).encode()
 
 
-def _best(fn, tries: int = 2, clock=time.process_time):
-    """(the quicker of *tries* runs in seconds, what the last gave). The
+def _best(fn, tries: int = 3, clock=time.process_time):
+    """(the quickest of *tries* runs in seconds, what the last gave). The
     process's own processor time by default: these steps are Python on one
     thread, and CI runs four parts of the suite at once on four processors -
     a part beside a busy one read twice its time on the wall clock (4.2 s

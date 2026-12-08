@@ -624,6 +624,11 @@ def visit(dlg):
         # server stores the open door as it starts, and the card shows it.
         s.setValue(hs.K_ON, "true")
         w._server_apply()
+        # Waited for, not timed: Python 3.14 on a busy runner took longer
+        # than half a second to start it.
+        end = time.time() + 20
+        while time.time() < end and getattr(getattr(w, "_home", None), "config", None) is None:
+            spin(0.1)
         spin(0.5)
     seen["after"] = box.currentData()
     seen["cfg"] = getattr(getattr(w._home, "config", None), "open", None)

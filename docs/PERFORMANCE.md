@@ -112,15 +112,17 @@ long run (336 000, 58 MB). 50 000 channels, 50 000 films and 10 000 series.
 The steps that are Python on one thread are timed by the process's own
 processor time - CI runs four parts of the suite at once, and the wall
 clock beside a busy part read twice the work; the guide loaded from disk
-and the window's list keep the wall clock.
+and the window's list keep the wall clock. Each the quickest of three.
+Where a step so short that a busy runner reads it near three times this
+computer's measure went over on CI, its budget is about twice CI's own.
 
 | | A day | The week | Budget (a day; the week's seven times) |
 |--|------|----------|--------|
 | `epg.parse_xmltv` | 0.48 s | 3.5 s (10.8 s before) | 1.5 s |
-| The index written / read / the guide loaded by it | 0.045 / 0.016 / 0.016 s | 0.19 / 0.054 / 0.055 s | 0.15 / 0.05 / 0.05 s |
+| The index written / read / the guide loaded by it | 0.045 / 0.016 / 0.016 s | 0.19 / 0.054 / 0.055 s | 0.15 / 0.1 / 0.1 s (CI: read 0.055, loaded 0.065) |
 | The guide in memory, loaded | 2.9 MB | 12 MB | 9 MB (36 the week) |
 | Python's peak while 200 channels' day is parsed | 2.8 MB | | 8.5 MB |
-| `search_all.Catalogue` of the 110 000 rows | 0.2 s | | 0.6 s |
+| `search_all.Catalogue` of the 110 000 rows | 0.2 s | | 0.9 s (CI: 0.62) |
 | `search_all.GuideTable` of the guide | 0.13 s | 1.1 s (250 000 airings, its cap) | 0.4 s |
 | `search_all.search`, three queries | at most 0.033 s | 0.039 s | 0.1 s |
 | `palette_match.Index` of 100 000 names / a query | 0.17 / 0.018 s | | 0.5 / 0.06 s |
