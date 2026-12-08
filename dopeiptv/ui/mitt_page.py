@@ -2062,6 +2062,12 @@ class MittPage(QWidget):
         for name, view in picks:
             view.current_item_changed.connect(
                 lambda it, n=name, v=view: self._picked(n, v, it))
+            # Its current title picked again after another list's - a click
+            # on it, Tab into its list (eventFilter) - follows too.
+            view.clicked.connect(
+                lambda idx, n=name, v=view: self._picked(n, v, v.model_.item_at(idx.row())))
+            view.installEventFilter(self)
+        self._picks = picks
         self._chain()
         self.restyle()
         self.retranslate()
@@ -2371,17 +2377,40 @@ class MittPage(QWidget):
         self._pick = (name, view, item)
         self.picked.emit(name, item)
 
+    def hideEvent(self, e) -> None:
+        super().hideEvent(e)
+        if not e.spontaneous():
+            self.forget_pick()          # left: no title stays picked for next time
+
+    def eventFilter(self, obj, e) -> bool:
+        if e.type() == QEvent.Type.FocusIn and e.reason() in (
+                Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason):
+            for name, view in self._picks:
+                if view is obj:
+                    self._picked(name, view, view.current_item())
+        return super().eventFilter(obj, e)
+
+    def forget_pick(self) -> None:
+        """No title picked (the page shown anew: the focus it gives a list
+        makes its first title current, which nobody picked)."""
+        self._pick = None
+
     def current_pick(self) -> tuple[str, Any] | None:
         """(section, item) picked last - a click, the arrows - while its
-        list still has it as its current one and shows; None else (the
-        list laid out anew since, or hidden)."""
+        list shows and still has it as its current one, or was laid out
+        anew since with none (what plays changed, a store) and still holds
+        that title; None else."""
         got = self._pick
         if got is None:
             return None
         name, view, item = got
-        if sip.isdeleted(view) or not view.isVisible() or view.current_item() is not item:
+        if sip.isdeleted(view) or not view.isVisible():
             return None
-        return name, item
+        current = view.current_item()
+        if current is item:
+            return name, item
+        row = view.row_of(item.key) if current is None and item.key else -1
+        return (name, view.item_at(row)) if row >= 0 else None
 
     def set_click_plays(self, fn: Callable[[], bool]) -> None:
         """One click plays only when *fn* says so (Settings > Playback's

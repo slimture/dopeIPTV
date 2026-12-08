@@ -626,6 +626,7 @@ class _MittMixin:
         view = page.first_view() if back and self._mitt_data is not None else None
         (view or page.field).setFocus()
         self._mitt_sync_left()
+        page.forget_pick()
         self._mitt_detail_soon()
         return True
 

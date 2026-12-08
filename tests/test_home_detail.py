@@ -19,7 +19,8 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _CHILD = r"""
 import json, os, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PyQt6.QtCore import QPoint, QSettings
+from PyQt6.QtCore import QPoint, QSettings, Qt
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
 _tmp = tempfile.mkdtemp()
@@ -50,12 +51,13 @@ w.client.short_epg = lambda sid, n=0: asked.append(("epg", sid)) or []
 w.client.epg_table = lambda sid: asked.append(("table", sid)) or []
 
 def settle(cond, secs=10, what=""):
+    # Back as soon as it holds: one more turn of the loop could change it
+    # again (Home's tick each second).
     end = time.time() + secs
-    while not cond() and time.time() < end:
+    while not cond():
+        assert time.time() < end, "timed out: " + what
         app.processEvents()
         time.sleep(0.01)
-    app.processEvents()
-    assert cond(), "timed out: " + what
 
 def idle(secs):
     end = time.time() + secs
@@ -112,11 +114,19 @@ def view_of(name):
     return page.rows[name].strip if name in page.rows else \
         {"live": page.tiles, "queue": page.queue, "history": page.timeline}[name]
 
+def followed(item):
+    # Once the arrows rest (the column follows after DETAIL_MS), however
+    # slow the machine.
+    settle(lambda: not w._mitt_detail_timer.isActive()
+           and (w._mitt_detail_shown or (None, None, None))[2] == item.data.key,
+           what="the column followed")
+    idle(0.1)
+
 def pick(name, item):
     v = view_of(name)
     v.setFocus()
-    v.setCurrentIndex(v.model_.index(v.model_.items().index(item), 0))
-    idle(0.45)
+    v.setCurrentIndex(v.model_.index(v.row_of(item.key), 0))   # laid out anew or not
+    followed(item)
 
 # Autoplay on: a click plays, as on Home today - the arrows still only pick.
 w.settings.setValue("autoplay_preview", "true")
@@ -180,17 +190,34 @@ pick("live", find("live", lambda e: e.kind == "radio"))
 assert w._detail_mode == "plain" and "Radio Klassisk" in w.media_plot.text()
 assert len(plays) == before
 
+# -- a list's own current title picked again: a click on it, Tab into its list ---------
+w.settings.setValue("autoplay_preview", "false")     # the click below only picks
+fav, cont = view_of("favorites"), view_of("continue")
+pb_film = find("favorites", lambda e: e.kind == "film" and e.source == "pb")
+episode = find("continue", lambda e: e.kind == "episode")
+# Each still its list's current title from its pick above; the station since.
+assert fav.current_item() is pb_film and w._mitt_detail_shown[2] != pb_film.data.key
+QTest.mouseClick(fav.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                 fav.visualRect(fav.currentIndex()).center())
+followed(pb_film)
+assert w._md_item.get("stream_id") is None and w._md_kind == "vod"
+assert cont.current_item() is episode
+cont.setFocus(Qt.FocusReason.TabFocusReason)
+followed(episode)
+assert w._md_kind == "episode"
+assert len(plays) == before
+w.settings.setValue("autoplay_preview", "true")
+
 # -- the poster's button and the form's primary play what the column shows -------------
 pick("favorites", find("favorites", lambda e: e.kind == "film" and e.ident == "41"))
 w._play_overlay_clicked()
-idle(0.2)
-assert w._last_playback["kind"] == "movie" and str(w._last_playback["key"]) == "41", \
-    w._last_playback
+settle(lambda: (w._last_playback or {}).get("kind") == "movie"
+       and str(w._last_playback["key"]) == "41", what="the film the column shows played")
 pick("live", chan)
 w._play_overlay_clicked()
-idle(0.2)
-assert w._last_playback["kind"] == "live" \
-    and str(w._last_playback["key"]) == str(chans[1]["stream_id"])
+settle(lambda: (w._last_playback or {}).get("kind") == "live"
+       and str(w._last_playback["key"]) == str(chans[1]["stream_id"]),
+       what="the channel the column shows played")
 # More: Home's own menu for it.
 menus = []
 real_menu = w._mitt_menu
@@ -200,29 +227,46 @@ w._md_more(QPoint(0, 0))
 assert menus and menus[-1][0] == "favorites" and menus[-1][1].data.ident == "40", menus
 w._mitt_menu = real_menu
 
+# -- Home read again under the pick (something else started, a store): it stays shown,
+# not what plays from Home since (the channel above) ------------------------------------
+film40 = find("favorites", lambda e: e.kind == "film" and e.ident == "40")
+if fav.current_item() is not film40:
+    pick("favorites", film40)          # Home read again since its pick (the channel played)
+assert fav.current_item() is film40 and w._mitt_detail_shown[2] == film40.data.key
+w._mitt_render()
+assert fav.current_item() is not film40, "laid out anew"
+w._mitt_detail_soon()                                # as Home's tick does then
+settle(lambda: not w._mitt_detail_timer.isActive(), what="the column looked again")
+idle(0.1)
+assert w._mitt_detail_shown[2] == film40.data.key and w._md_kind == "vod", w._mitt_detail_shown
+
 # -- what plays from Home, with nothing picked there: the column shows it --------------
+w.settings.setValue("autoplay_preview", "false")     # TV's pick below previews nothing
 w._show_place("tv")
 settle(lambda: w.list_model.rowCount() > 0, what="TV again")
 w.listw.setCurrentIndex(w.list_model.index(2, 0))
 app.processEvents()
 assert w._mitt_show() is True
-idle(0.5)
-assert str(w._current_key) == str(chans[1]["stream_id"]), w._current_key
+settle(lambda: str(w._current_key) == str(chans[1]["stream_id"]), what="what plays shown")
 
 # -- what plays privately asks the provider nothing ------------------------------------
 privacy.set_private(True)
 try:
     del asked[:]
     w._info_cache.pop(("vod", 40), None)
-    page.activated.emit("favorites", find("favorites", lambda e: e.kind == "film"
-                                          and e.ident == "40" and e.source == "pa"))
-    idle(0.5)
+    film = find("favorites", lambda e: e.kind == "film" and e.ident == "40" and e.source == "pa")
+    page.activated.emit("favorites", film)
+    settle(lambda: not w._mitt_detail_timer.isActive()
+           and (w._mitt_detail_shown or (None, None, None))[2] == film.data.key,
+           what="the private film shown")
+    idle(0.2)
     assert w._last_playback["kind"] == "movie" and str(w._last_playback["key"]) == "40"
     assert w._detail_mode == "media" and w._md_item.get("stream_id") == 40
     assert ("vod", 40) not in asked, asked
     page.activated.emit("live", chan)
-    idle(0.5)
-    assert w._detail_mode == "channel"
+    settle(lambda: not w._mitt_detail_timer.isActive() and w._detail_mode == "channel",
+           what="the private channel shown")
+    idle(0.2)
     assert not any(a[0] in ("epg", "table") for a in asked), asked
 finally:
     privacy.set_private(False)
