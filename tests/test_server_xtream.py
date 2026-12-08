@@ -433,8 +433,10 @@ def test_the_api_makes_logins_and_tokens_for_admin_alone(xt):
     assert not any("token_sha256" in d for d in devs)
 
 
-def test_the_server_s_page_lists_makes_and_revokes_logins(xt):
+def test_the_server_s_page_lists_makes_and_revokes_logins(xt, monkeypatch):
     home, api, _s, _p, _t = xt
+    import dopeiptv.services.home_server as hs_mod
+    monkeypatch.setattr(hs_mod, "lan_addresses", lambda: ["192.168.1.20"])
     head = {"X-Dopeiptv-Token": ADMIN, "Content-Type": "application/json"}
 
     def page(body=None):
@@ -447,7 +449,10 @@ def test_the_server_s_page_lists_makes_and_revokes_logins(xt):
     got = page({"kind": "xtream", "name": "Bedroom TV"})
     made = got["made"]
     assert sd.login_form(made["username"], made["password"])
-    assert got["logins"][0]["name"] == "Bedroom TV" and got["base"].startswith("http://")
+    assert got["logins"][0]["name"] == "Bedroom TV"
+    # The page opened on this computer by loopback: the player is told this
+    # computer's address on the home network - 127.0.0.1 is the player itself.
+    assert got["base"] == f"http://192.168.1.20:{home.port}"
     got = page({"kind": "metrics", "name": "Grafana"})
     assert sd.token_form(got["made"]["token"]) and len(got["logins"]) == 2
     assert "made" not in page(), "a secret only in the answer that made it"

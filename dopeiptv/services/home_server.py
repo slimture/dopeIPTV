@@ -1382,6 +1382,16 @@ class HomeServer:
         ip = hdhr.address_towards(client) if client else (lan_addresses() or ["127.0.0.1"])[0]
         return f"http://{ip}:{self.port}"
 
+    def for_others(self, base: str) -> str:
+        """*base* as another device is given it: the page opened on this
+        computer by loopback names this computer's address on the home
+        network instead - a player told 127.0.0.1 looks on itself."""
+        if (urlsplit(base).hostname or "").lower() in ("localhost", "127.0.0.1", "::1"):
+            lan = lan_addresses()
+            if lan:
+                return f"http://{lan[0]}:{self.port}"
+        return base
+
     def _asked_note(self, who: str) -> None:
         log.info("server: a browser at %s asks to open the page - allowed in dopeIPTV's window, "
                  "or with: %s", who, ctl_command("page"))
@@ -1535,12 +1545,7 @@ class HomeServer:
         for ch in st["channels"]:
             ch["source_name"] = names.get(ch["source"], "")
         self._on_now(st["channels"])
-        # The page opened on this computer by loopback: the addresses another
-        # device is given are this computer's on the home network.
-        if (urlsplit(base).hostname or "").lower() in ("localhost", "127.0.0.1", "::1"):
-            lan = lan_addresses()
-            if lan:
-                base = f"http://{lan[0]}:{self.port}"
+        base = self.for_others(base)
         st["addresses"] = self.addresses(base)
         # What a media server is given to type by hand (Plex's "enter its
         # network address"): the tuner's host and port, no scheme.
@@ -2186,7 +2191,8 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                                      "profiles": [{"id": p.id, "name": p.name}
                                                   for p in api.kids_profiles()],
                                      "xtream": server.config.xtream,
-                                     "metrics": server.config.metrics, "base": self._base()}
+                                     "metrics": server.config.metrics,
+                                     "base": server.for_others(self._base())}
             if made is not None:
                 state["made"] = made
             self._json(200, state)
