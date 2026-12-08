@@ -995,3 +995,26 @@ their fixes. What came of it:
 | Home (#75) | Found by the joint review: Series' ★ folder followed Series' recently-updated default while Home showed the same folder in the person's own order; an order chosen in 1.7.3 for a ★ row was lost | low | A ★ folder never takes that default; 1.7.3's choice carried over once to the folder's one order |
 | Home (#75) | Found by the joint review: with a page opened over Home, the poster's button played the list's row under Home rather than what the column showed | low | It plays what the column shows |
 | Honest limit | A guide or NFO declaring UTF-16 together with an escape codec is not checked for the codec; no DTD gets through either way | info | Left for the next security round (docs/MAINTAINING.md) |
+
+## December 2026 - running the server from the app, and its switch out of Nerd
+
+A paired admin app changes the server's settings over its API (port,
+tuners, sources and categories, the tuner's door, devices and their
+tokens), the desktop joins the household's sync through the server, and
+server mode's switch moved from Nerd to Settings > Home server. Reviewed
+in two rounds before it went in, the switch's move once more after it:
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| The tuner's door | A device opening the door to the home over the API also marked the old open tuner as told, so the desktop never said it was open; narrowing it left a card naming the open door up | medium | Only a widening clears the mark; a narrowing takes the card down; the card names who opened it now (`K_OPEN_BY`), a backup's door as the backup's, never marked told unanswered |
+| Admin app | A wider door, channels for adults, the Xtream output or `/metrics` turned on from a device went through unasked | medium | The desktop's admin cards ask first (`message_box.confirm`, danger, No the default); the server warns back in plain words (`server_settings.warnings`) |
+| Devices | A device revoked, or one that asked for a new token, kept the stream and the event stream its old token opened | medium | Both end within seconds; the old token opens nothing |
+| Port | A port a device set could be the API's own, another of the app's servers', or one in use - stored before it bound | medium | Refused with 409 before anything is stored (the page binds first, as the API's PATCH does); a move on its way never starts a stopped server again |
+| Settings window | An open Settings window wrote back, on Close, the door, port, tuners or sources an admin had changed over the API meanwhile | medium | A page writes a key only once its control changed there; what changed behind it is followed |
+| Join through the server | The join round's lock was kept after a failure before its thread started; sync turned on meanwhile was not looked at again | low | Let go on any failure; checked again under the lock |
+| Backup and sync | Who opened the door, and the told mark, could travel to another computer | low | Out of every backup and sync, by name |
+| The switch's move | Moving server mode out of Nerd could have started a server that never ran - a switch left on while Nerd was off - and a first switch-on with no door stored would read as a server from before 1.6.9, open to every device | high | Settled once at the start (`home_server.settle_switch`): one on while Nerd was off turned off, one on with Nerd on kept; a page only looked at writes nothing; the first switch-on stores the door shut (`OPEN_OFF`); a backup carries the settled mark with the switch |
+| Kids profiles | Server mode could be turned on or off from a kids profile through Settings or a backup put back | medium | No card for a kids profile, Settings' commit refuses the key, a backup restored there leaves server mode as it is (`backup.without_server`) |
+| The API's query | Every value was cut to 128 characters: a guide asked for about twenty channels lost the last ones, or read "29" as "2" and answered a channel never asked for | medium | `streams` read whole (`server_api.WHOLE_FIELDS`), the whole query still at most `QUERY_MAX`; a test fails without it |
+| With Nerd off | Server mode now runs while Nerd is off: a setting read through Nerd would read as off | info | Checked: every server setting is read directly; only Nerd's other networks go through Nerd, and off they leave the server's own networks as home - narrower |
+| Honest limit | In Docker the other networks and the API port arrive only through a backup put back with `--restore`; logos are cached a day with no ETag | info | Said in docs/DOCKER.md and docs/design/server-api.md |
