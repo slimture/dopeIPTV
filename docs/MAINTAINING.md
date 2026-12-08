@@ -967,12 +967,13 @@ and the loopback only):
   (services/server_recorder.py); the Docker image is docs/DOCKER.md's.
 - **Later, for watching through the server**: the desktop decides from
   the server's counts and a word on who else watches, so a device that
-  joins within two seconds of that word can go unseen. One ask on the
-  server that holds a connection only if there is room - under the locks
-  it already takes - would close that window and let the desktop drop its
-  freshness rules. Assessed in December 2026 (about 50 lines on the
-  server, 150-250 changed on the desktop, every question that decides at
-  once made to wait for an answer); not built yet.
+  joins within two seconds of that word can go unseen. The server's side
+  is built (December 2026): a direct hold with `"if_room": true` is held
+  only if there is room, decided under the lock that counts every
+  connection (docs/design/server-api.md 9.3); a phone or a TV can ask
+  it so. Left: the desktop asking it before it plays directly, in
+  place of its counts and freshness rules (150-250 lines changed there,
+  every question that decides at once made to wait for an answer).
   Two smaller gaps that ask closes as well, found by the check after the
   ninth round: when the player's core fails, or after the person agreed to
   go over the limit and then stopped the player, an external player's

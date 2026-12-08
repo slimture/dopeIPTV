@@ -855,7 +855,7 @@ looked at. (`logo` is `null` when there is none.)
 | Request | Scope | Answer |
 |---|---|---|
 | `POST /api/v1/sessions` `{"source", "stream", "private": false, "replaces"?}` | `watch` | `201` a session; `200` the session `replaces` names when it plays that very channel already (no `stream_key`); or `409 connection_limit`, `409 busy_tuner`, `409 private_unavailable`, `409 too_many_sessions`, `503 no_data` (with `ended`, the session it was to replace, when that could not be opened again), `503 unavailable` (the server stopping, its VPN guard) |
-| `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?, "external"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one of its kind and source - its own player's, or with `"external": true` an external player's beside it (a device paired as the desktop app alone, else `422`); `409 too_many_sessions` past the device's sessions and holds, or the server's - a hold replacing the device's own of its kind and source is no new hold for either |
+| `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?, "external"?, "if_room"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one of its kind and source - its own player's, or with `"external": true` an external player's beside it (a device paired as the desktop app alone, else `422`); `409 too_many_sessions` past the device's sessions and holds, or the server's - a hold replacing the device's own of its kind and source is no new hold for either. With `"if_room": true` it is held only if the account and the server's tuners have room for it, counted under the same lock that counts every connection - the hold it replaces counted as its own, not one more: else `409 connection_limit` with the holders, as a session's (9.2), and nothing held; `503 unavailable` with `Retry-After` while the connections cannot be counted. Without it, never refused for want of room (the device asked its person first) |
 | `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | the sessions (another device's with its `device`) |
 | `GET /api/v1/sessions/<id>` | the session's device / `admin` | the session, with `shared` - whether another device watches its channel too; renews a direct hold |
 | `GET /api/v1/sessions/<id>/stream.ts` | the session's device, or `?key=` while that device is paired | `video/mp2t` |
@@ -1045,7 +1045,15 @@ A paired desktop, for a source the server serves:
    so other devices are told who holds the connection - one hold for its
    own player and, with `"external": true`, one for an external player
    beside it, each the connection it is, per source: a hold for one source
-   never replaces the desktop's hold for another. The external hold is the desktop
+   never replaces the desktop's hold for another. With `"if_room": true`
+   the hold is the question itself: held only with room, decided by the
+   server under the lock that counts every connection, so a device that
+   opens a channel between the desktop's counts and its hold is never
+   unseen (`409 connection_limit` with the holders: ask the person, as a
+   full account is asked about). A phone or a TV that plays something
+   directly can ask it the same way. The desktop app does not ask it yet - it
+   decides from the counts and the word on who else watches (below, and
+   step 4's honest limit in 17); moving it to this ask is the next step. The external hold is the desktop
    app's alone: a TV or a phone plays everything in its own player, so a
    second hold of theirs could only count one connection twice - and would
    give a flood of holds a way round the per-device cap. **A device that is

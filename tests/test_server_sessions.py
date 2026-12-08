@@ -366,6 +366,61 @@ def test_a_direct_hold_is_counted_renewed_replaced_and_never_refused(watching, m
     assert Client(api, mac).call("GET", f"/api/v1/sessions/{d2['session']}")[0] == 404
 
 
+def test_a_direct_hold_if_room_is_held_only_with_room_and_never_counts_twice(watching):
+    """``"if_room": true``: the room counted and the hold made under the one
+    lock - a full account is 409 connection_limit with its holders and
+    nothing held; the device's own hold it replaces is no connection more."""
+    home, api, host, prov = watching
+    mac, _ = _pair(api, "admin", name="MacBook", kind="desktop")
+    tv, _ = _pair(api, "watch", name="Living room TV")
+    status, _h, d = _open(api, mac, {"source": "p1", "direct": True, "if_room": True,
+                                     "title": "Film A"})
+    assert status == 201 and home.restream.in_use() == 1, d
+    # Replacing its own: the same one connection, so there is room.
+    status, _h, d2 = _open(api, mac, {"source": "p1", "direct": True, "if_room": True,
+                                      "title": "Film B"})
+    assert status == 201 and d2["replaced"] == d["session"] and home.restream.in_use() == 1
+    assert Client(api, mac).call("DELETE", f"/api/v1/sessions/{d2['session']}")[0] == 204
+    assert home.restream.in_use() == 0
+    # Another device took the account's one connection: refused, nothing held.
+    s = _open(api, tv, {"source": "p1", "stream": "1"})[2]
+    _read(api, f"/api/v1/sessions/{s['session']}/stream.ts", tv)
+    status, _h, err = _open(api, mac, {"source": "p1", "direct": True, "if_room": True})
+    assert status == 409 and err["error"]["code"] == "connection_limit", err
+    [h] = err["error"]["holders"]
+    assert h["device"] == "Living room TV"
+    assert home.restream.in_use() == 1 and not [x for x in api.sessions.all() if x.direct]
+    # Without if_room it is held all the same - the person was asked first.
+    status, _h, d3 = _open(api, mac, {"source": "p1", "direct": True})
+    assert status == 201 and home.restream.in_use() == 2
+    for bad in ({"source": "p1", "direct": True, "if_room": "yes"},
+                {"source": "p1", "stream": "1", "if_room": True}):
+        status, _h, err = _open(api, mac, bad)
+        assert status == 422 and err["error"]["field"] == "if_room", err
+
+
+def test_two_devices_asking_if_room_at_once_get_one_connection(watching):
+    """The race the desktop's counts left open: two asks at the same moment
+    for the account's last connection - one is held, the other refused."""
+    import threading
+    home, api, host, _prov = watching
+    a, _ = _pair(api, "watch", name="Phone")
+    b, _ = _pair(api, "watch", name="Tablet")
+    got: list = []
+    go = threading.Barrier(2)
+
+    def ask(token):
+        go.wait()
+        got.append(_open(api, token, {"source": "p1", "direct": True, "if_room": True})[0])
+    ts = [threading.Thread(target=ask, args=(t,)) for t in (a, b)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(30)
+    assert sorted(got) == [201, 409], got
+    assert home.restream.in_use() == 1
+
+
 def test_an_external_player_s_hold_is_kept_beside_the_device_s_own(watching, monkeypatch):
     # F5: one hold per device and kind - a film played in the app never
     # replaces the external player's, nor the reverse; each is counted (on

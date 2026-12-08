@@ -33,7 +33,10 @@ device) is a hold without a stream: the device plays something of a served
 source without the server (a film, catch-up, an external player) and says
 so, so the count is right and other devices are told the connection is
 taken. Never refused for the account - it plays anyway, its person asked
-first -, one per device and kind - and for the desktop app per source too
+first - unless it asks ``"if_room": true``: then held only with room, the
+count and the hold under the restream's one lock (``Restreamer.hold_direct``;
+409 connection_limit with the holders otherwise, nothing held) -, one per
+device and kind - and for the desktop app per source too
 (a new one replaces the older, so it is no new hold for the caps; one ask
 of a kind at a time, those asked meanwhile waiting for it and the same ask
 taking its answer): the device's own player's, and with ``"external":
@@ -180,6 +183,7 @@ class Asked:
     title: str = ""
     replaces: str = ""
     external: bool = False
+    if_room: bool = False
 
 
 def read_ask(body: Any) -> Asked:
@@ -205,15 +209,22 @@ def read_ask(body: Any) -> Asked:
     external = body.get("external", False)
     if not isinstance(external, bool):
         raise _api_error(422, "invalid", "external is true or false", field="external")
+    if_room = body.get("if_room", False)
+    if not isinstance(if_room, bool):
+        raise _api_error(422, "invalid", "if_room is true or false", field="if_room")
     if direct:
         if replaces is not None:
             raise _api_error(422, "invalid", "a direct hold replaces the device's own by itself",
                              field="replaces")
         return Asked(source, private=private, direct=True, title=plain(title),
-                     external=external)
+                     external=external, if_room=if_room)
     if external:
         raise _api_error(422, "invalid", "external goes with a direct hold alone",
                          field="external")
+    if if_room:
+        # A session on a channel is held only with room already (409).
+        raise _api_error(422, "invalid", "if_room goes with a direct hold alone",
+                         field="if_room")
     stream = body.get("stream")
     if isinstance(stream, int) and not isinstance(stream, bool) and 0 <= stream < 10 ** 12:
         stream = str(stream)
@@ -496,11 +507,19 @@ class Sessions:
                                  "its account allows")
             self._asking[dev.id] = asking + 1
             ask = self._asking_hold[kind] = _HoldAsked(asked.private, title, asked.source)
+            # Its own hold of the kind, replaced by this one: with if_room
+            # its connection is the new one's, not one more.
+            prev = [x.held for x in self._by_id.values()
+                    if self._same_hold(x, kind) and x.held is not None]
         try:
             try:
-                h = r.hold_direct(asked.source, who, dev.name, dev.id, asked.private)
+                h = r.hold_direct(asked.source, who, dev.name, dev.id, asked.private,
+                                  if_room=asked.if_room, replacing=prev[-1] if prev else None)
             except Busy as b:
-                raise _api_error(503, "unavailable", b.detail) from b
+                if asked.if_room and b.account:
+                    raise self._refusal(dev, asked.source, b) from b
+                raise _api_error(503, "unavailable", b.detail,
+                                 headers={"Retry-After": "10"} if asked.if_room else None) from b
             now = self._clock()
             s = Session("s_" + secrets.token_hex(10), dev.id, dev.name, asked.source,
                         private=asked.private, direct=True, title=title,

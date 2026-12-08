@@ -892,13 +892,17 @@ class Restreamer:
         self._tell("channel.started", new)
         self._tell("tuners.changed")
 
-    def _room_for(self, source: str, others: int) -> bool:
+    def _room_for(self, source: str, others: int, replacing: Held | None = None) -> bool:
         """Room for one more connection to *source*: within its limit next
         to everything else on it, and within the server's tuners. Channels
-        nobody watches give way first."""
+        nobody watches give way first. *replacing*: a hold the new one
+        takes the place of - its connection is the new one's, not one more."""
+        mine = int(replacing is not None and self._held.get(replacing.id) is replacing)
+        same = mine if replacing is not None and replacing.source == source else 0
+
         def fits() -> bool:
-            return (others + self._count(source) + 1 <= max(0, self._limit(source))
-                    and self._count() + 1 <= max(0, self._total()))
+            return (others + self._count(source) + 1 - same <= max(0, self._limit(source))
+                    and self._count() + 1 - mine <= max(0, self._total()))
         if fits():
             return True
         idle = sorted((ch for ch in self._own() if not ch.viewers),
@@ -936,25 +940,42 @@ class Restreamer:
         raise Busy(TUNERS, "all tuners in use")
 
     def hold_direct(self, source: str, client: str, device: str, device_id: str,
-                    private: bool = False) -> Held:
+                    private: bool = False, if_room: bool = False,
+                    replacing: Held | None = None) -> Held:
         """A paired device plays something of *source* without the server
         (a film, catch-up, an external player - section 9.3): counted as a
-        connection a device watches, never refused - it plays anyway, the
-        device asked its person first - and never let go here. Channels
-        nobody watches give way to it, as to any."""
-        others = self._others(source)
-        with self._lock:
-            if self._closed:
-                raise Busy(STOPPING, "the server is stopping")
-            self._epoch += 1
-            self._room_for(source, others)
-            h = Held(next(self._ids), source, "", client, self._clock(), lambda: None,
-                     direct=True, device=device, device_id=device_id, private=private)
-            self._held[h.id] = h
-            log.info("restream: a device plays something without the server - %d of %d "
-                     "tuner(s) in use", self._count(), self._total())
-            self._tell("tuners.changed")
-            return h
+        connection a device watches and never let go here. Channels nobody
+        watches give way to it, as to any. Without *if_room* never refused -
+        it plays anyway, the device asked its person first; with it, held
+        only if there is room, decided under the one lock that counts every
+        connection (``Busy`` as a full account otherwise: nothing held), so
+        no device's open between a count and a hold goes unseen. *replacing*:
+        the device's own hold this one takes the place of."""
+        for _attempt in range(3):
+            with self._lock:
+                if self._closed:
+                    raise Busy(STOPPING, "the server is stopping")
+                epoch = self._epoch
+            others = self._others(source)
+            with self._lock:
+                if self._closed:
+                    raise Busy(STOPPING, "the server is stopping")
+                if if_room and self._epoch != epoch:
+                    continue            # a connection was taken meanwhile: counted again
+                room = self._room_for(source, others, replacing)
+                if if_room and not room:
+                    whole = self._count() + 1 > max(0, self._total())
+                    raise Busy(TUNERS, "all tuners in use", account=True, whole=whole)
+                self._epoch += 1
+                h = Held(next(self._ids), source, "", client, self._clock(), lambda: None,
+                         direct=True, device=device, device_id=device_id, private=private)
+                self._held[h.id] = h
+                log.info("restream: a device plays something without the server - %d of %d "
+                         "tuner(s) in use", self._count(), self._total())
+                self._tell("tuners.changed")
+                return h
+        # Three tries, none counted: never said as a full account.
+        raise Busy(TUNERS, "its connections could not be counted")
 
     def let_go_of(self, h: Held) -> None:
         """*h* read to its end, or its device gone."""
