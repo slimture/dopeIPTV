@@ -648,6 +648,11 @@ def test_the_window_lines_name_a_web_play_by_its_host(monkeypatch, caplog):
         def _from_outside(self, url):
             return False
 
+        def _hsw_external(self, *a, **k):
+            # The home server's door for an external player (mw_home_watch):
+            # nothing to ask here.
+            return True
+
         def __getattr__(self, name):
             return lambda *a, **k: None
 
