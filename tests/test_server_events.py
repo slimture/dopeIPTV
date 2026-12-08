@@ -273,19 +273,17 @@ class Stream:
             pass
 
 
-def test_the_stream_needs_record_and_says_what_each_may_see(served):  # noqa: F811
+def test_the_stream_says_what_each_may_see_and_watch_hears_the_window_alone(served):  # noqa: F811
     _home, api, _host, _s = served
     watch, _w = _pair(api, "watch")
     record, _r = _pair(api, "record", kind="desktop")
     admin, _a = _pair(api, "admin", kind="desktop")
-    s = Stream(api, watch)
-    assert s.r.status == 403 and json.loads(s.r.read())["error"]["code"] == "scope"
-    s.close()
-    r, a = Stream(api, record), Stream(api, admin)
+    w, r, a = Stream(api, watch), Stream(api, record), Stream(api, admin)
     try:
+        assert w.r.status == 200, "a device that may watch follows what the window plays"
         assert r.r.status == 200 and r.r.getheader("Content-Type").startswith("text/event-stream")
         assert r.r.getheader("Cache-Control") == "no-store"
-        assert wait_until(lambda: api.events.streams() == 2, 5)
+        assert wait_until(lambda: api.events.streams() == 3, 5)
         first = api.events._next
         api.events.from_restream("channel.started", {
             "source": "p1", "stream": "1", "name": "One", "viewers": 1, "private": False,
@@ -310,7 +308,13 @@ def test_the_stream_needs_record_and_says_what_each_may_see(served):  # noqa: F8
         kind, data = r.next()
         assert kind == "channel.started" and "Secret" not in json.dumps(data), \
             "no viewer event and nothing named for a record device"
+        # A watch device hears none of that: the window's change alone.
+        api.events.publish("host.changed", {"version": 9, "window": False, "playing": None})
+        kind, data = w.next()
+        assert kind == "host.changed" and data == {"version": 9, "window": False,
+                                                   "playing": None}
     finally:
+        w.close()
         r.close()
         a.close()
 

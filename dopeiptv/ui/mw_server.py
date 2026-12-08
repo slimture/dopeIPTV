@@ -93,6 +93,30 @@ class _WindowHost:
         ``holders``): its stream id and whether it is private - [] else."""
         return self.bridge.call("app_playing", {"pid": pid})
 
+    # -- the window from a paired app (services/server_host.py) ----------------------------
+    def host_now(self) -> dict:
+        """What the window's player plays (server_host.clean reads it)."""
+        return self.bridge.call("host_now", {})
+
+    def host_play(self, source: str, stream: str, answers: Any) -> dict:
+        """(the API's thread) Channel *stream* of *source* played in the
+        window as the phone remote plays one: only a channel of the source
+        its lists show; the lists read here, off the window's thread."""
+        if self.bridge.call("host_source", {}) != source:
+            return {"other_source": True}
+        client = self.bridge.call("host_client", {})
+        kids = self.bridge.call("host_kids", {})
+        if kids is not None:
+            kids.ready()                # a kids profile's categories, read here
+        rows = [r for r in ((client.live_streams(None) or []) if client is not None else [])
+                if str(r.get("stream_id")) == stream]
+        if not rows:
+            return {"ok": False, "note": "the window's lists have no such channel"}
+        return self.bridge.call("host_play", {"row": rows[0], "answers": answers})
+
+    def host_stop(self) -> None:
+        self.bridge.call("host_stop", {})
+
     def catalogue_filters(self, pid: str, mode: str) -> tuple[set[str], set[str]]:
         return self.bridge.call("catalogue_filters", {"pid": pid, "mode": mode})
 
@@ -106,6 +130,21 @@ class _WindowHost:
         return self.bridge.call("strm_titles_path", {})
 
     def app_session(self, pid: str, sid: str) -> Any:
+        dvr = self.own_session(pid, sid)
+        if dvr is None:
+            w = self.win
+            try:
+                item = getattr(w, "_playing_item", None) or {}
+                if str(item.get("stream_id")) == sid and w._conn_player_source() == pid:
+                    p = getattr(w, "player", None)
+                    self._unshared(pid, sid, getattr(p, "_dvr", None) if p is not None else None)
+            except Exception:
+                return None
+        return dvr
+
+    def own_session(self, pid: str, sid: str) -> Any:
+        """The player's rewind buffer session of channel *sid* of *pid* when
+        it streams that very channel - what a device joins - else None."""
         w = self.win
         p = getattr(w, "player", None)
         dvr = getattr(p, "_dvr", None) if p is not None else None
@@ -120,8 +159,6 @@ class _WindowHost:
                     and getattr(dvr, "key", None) in own
                     and w._conn_player_source() == pid):
                 return dvr
-            if str(item.get("stream_id")) == sid and w._conn_player_source() == pid:
-                self._unshared(pid, sid, dvr)
         except Exception:
             return None
         return None
@@ -265,6 +302,7 @@ class _ServerMixin:
         self._home, self._home_error, self._home_taken = srv, "", 0
         srv.page_keys.on_ask = self._server_page_heard
         srv.on_tuner_ask = self._server_tuner_heard
+        self._server_host_listen()
         self._server_api_start(srv)
         if p is not None and callable(shared):
             self._server_hook_sync(p, True)
@@ -543,6 +581,48 @@ class _ServerMixin:
         open_url(f"http://127.0.0.1:{srv.port}/")
         return True
 
+    def _server_host_now(self) -> dict:
+        """What the docked player plays, for a paired app (services/
+        server_host.py reads it as from outside): a live channel's source
+        and stream, whether it is private, paused, and whether a device
+        joins the player's own connection; anything else "other"."""
+        from ..core import privacy
+        p = getattr(self, "player", None)
+        if p is None or getattr(p, "current_url", None) is None:
+            return {"window": True, "playing": None}
+        last = getattr(self, "_last_playback", None) or {}
+        item = last.get("item") or {}
+        private = bool(privacy.playing_private() or last.get("private"))
+        paused = bool(getattr(p, "_paused", False))
+        if last.get("kind") != "live" or item.get("stream_id") is None:
+            return {"window": True, "playing": {"kind": "other", "private": private,
+                                                "paused": paused}}
+        pid, sid = self._conn_player_source(), str(item.get("stream_id"))
+        srv = getattr(self, "_home", None)
+        own = getattr(getattr(srv, "host", None), "own_session", None)
+        return {"window": True, "playing": {
+            "kind": "live", "source": pid, "stream": sid, "private": private,
+            "paused": paused, "shared": bool(callable(own) and own(pid, sid) is not None)}}
+
+    def _server_host_poke(self, *_a: Any) -> None:
+        """The player started, stopped, paused or played on: a paired app
+        following the window hears it now (server_host.HostWatch)."""
+        api = getattr(getattr(self, "_home", None), "api", None)
+        watch = getattr(api, "host_watch", None)
+        if watch is not None:
+            watch.poke()
+
+    def _server_host_listen(self) -> None:
+        """The player's own signals tell the server's watcher - once."""
+        p = getattr(self, "player", None)
+        if p is None or self.__dict__.get("_server_host_heard"):
+            return
+        self._server_host_heard = True
+        for name in ("first_frame", "stopped", "paused_changed", "finished"):
+            sig = getattr(p, name, None)
+            if sig is not None:
+                sig.connect(self._server_host_poke)
+
     def _server_tuner_heard(self, address: str, player: str) -> None:
         """(the server's thread) A home device - Plex, say - asked for the
         tuner without its token and was turned down: said in the log, and a
@@ -792,6 +872,25 @@ class _ServerMixin:
         if action == "catalogue_filters":
             from ..services.share import catalogue_filters
             return catalogue_filters(self.settings, pid, str(params.get("mode") or ""))
+        if action == "host_now":
+            return self._server_host_now()
+        if action == "host_source":
+            return self._conn_source()
+        if action == "host_client":
+            return getattr(self, "client", None)
+        if action == "host_kids":
+            return getattr(self, "_kids_keep", lambda _m: None)("live")
+        if action == "host_play":
+            # The phone remote's own way: the lists' filters, the kids
+            # profile's door, the connections - its questions the app's.
+            try:
+                return self._phone_do("_play", {"row": params.get("row") or {},
+                                                "answers": params.get("answers")})
+            except ValueError as e:
+                return {"ok": False, "note": str(e)}
+        if action == "host_stop":
+            self._remote_media("stop")
+            return True
         if action == "app_playing":
             from ..core import privacy
             p = getattr(self, "player", None)

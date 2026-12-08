@@ -4061,5 +4061,8 @@
   "srv_let_in_title": "Dopustiti mu da koristi tuner?",
   "srv_let_in_ask": "Dopustiti da {player} na {address} koristi tuner bez tokena? Ulazi samo ta adresa; možeš to ukloniti pod Nerd › Upravljanje i automatika.",
   "srv_let_in_done": "{address} sada može koristiti tuner.",
-  "srv_advanced": "Napredno"
+  "srv_advanced": "Napredno",
+  "srv_pair_control": "Smije mijenjati kanal ovog računala",
+  "srv_pair_control_hint": "Aplikacija može mijenjati kanal koji ovo računalo reproducira. Pitanje koje bi ovo računalo postavilo postavlja se u aplikaciji. Nikad uređaj djeteta.",
+  "srv_pair_control_gives": "Smije mijenjati kanal ovog računala."
 }

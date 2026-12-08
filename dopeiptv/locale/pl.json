@@ -4061,5 +4061,8 @@
   "srv_let_in_title": "Pozwolić mu używać tunera?",
   "srv_let_in_ask": "Pozwolić {player} pod {address} używać tunera bez tokenu? Wejdzie tylko ten adres; możesz to cofnąć w Nerd › Pilot i automatyzacja.",
   "srv_let_in_done": "{address} może teraz używać tunera.",
-  "srv_advanced": "Zaawansowane"
+  "srv_advanced": "Zaawansowane",
+  "srv_pair_control": "Może zmieniać kanał tego komputera",
+  "srv_pair_control_hint": "Aplikacja może zmieniać kanał odtwarzany na tym komputerze. Pytanie, które zadałby ten komputer, pojawi się w aplikacji. Nigdy urządzenie dziecka.",
+  "srv_pair_control_gives": "Może zmieniać kanał tego komputera."
 }

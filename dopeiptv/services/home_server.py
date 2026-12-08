@@ -1283,6 +1283,30 @@ class HomeServer:
                 out.append({"stream": sid, "private": e.get("private") is not False})
         return out[:4]
 
+    # -- the window, from a paired app (services/server_host.py) ------------------------------
+    def host_now(self) -> Any:
+        """What the window plays, as its host says (``host_now``): None for
+        a host without one (``--server``)."""
+        fn = getattr(self.host, "host_now", None)
+        return fn() if callable(fn) else None
+
+    def host_play(self, source: str, stream: str, answers: Any) -> Any:
+        """Channel *stream* of *source* played in the window through its own
+        path, with the app's *answers* to its questions: what the window
+        said ({"ok", "ask"?, "note"?}, {"other_source": True}); None for a
+        host without a window."""
+        fn = getattr(self.host, "host_play", None)
+        return fn(source, stream, answers) if callable(fn) else None
+
+    def host_stop(self) -> bool:
+        """What the window plays stopped, as its Stop does: False for a host
+        without a window."""
+        fn = getattr(self.host, "host_stop", None)
+        if not callable(fn):
+            return False
+        fn()
+        return True
+
     def _ingest_for(self, pid: str) -> Any:
         """Each channel opened with its own source's options (user agent,
         headers, proxy, route) - not the window's active source's."""
@@ -2082,13 +2106,17 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     scope = body.get("scope")
                     if scope not in ("watch", "record", "admin") \
                             or not isinstance(body.get("kids", False), bool) \
-                            or not isinstance(body.get("away", False), bool):
-                        raise ValueError('"scope" is watch, record or admin; "kids" and "away" '
-                                         'true or false')
+                            or not isinstance(body.get("away", False), bool) \
+                            or not isinstance(body.get("control", False), bool):
+                        raise ValueError('"scope" is watch, record or admin; "kids", "away" '
+                                         'and "control" true or false')
                     profile = body.get("profile", "")
                     # "Also from away": asked here, on the server's own
                     # computer alone; in force once the device has paired.
-                    api.new_pairing((scope,), bool(body.get("kids")), by="the server's page",
+                    # "May change this computer's channel" (services/
+                    # server_host.py): never a child's device.
+                    scopes = (scope, "control") if body.get("control") is True else (scope,)
+                    api.new_pairing(scopes, bool(body.get("kids")), by="the server's page",
                                     profile=profile if isinstance(profile, str) else "",
                                     away=bool(body.get("away")))
             state: dict[str, Any] = {"running": api is not None, "here": here,
@@ -2097,7 +2125,7 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
             if offer is not None:
                 state.update(code=offer.code, left=offer.left(time.time()),
                              scope=offer.scopes[0] if offer.scopes else "", kids=offer.kids,
-                             away=offer.away)
+                             away=offer.away, control="control" in offer.scopes)
                 # Its QR beside it (7.3), to the same page alone: it holds the code.
                 qr = api.pair_qr(offer)
                 if qr:

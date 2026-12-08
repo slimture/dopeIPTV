@@ -4061,5 +4061,8 @@
   "srv_let_in_title": "Dozvoliti mu da koristi tjuner?",
   "srv_let_in_ask": "Dozvoliti da {player} na {address} koristi tjuner bez tokena? Ulazi samo ta adresa; možeš to ukloniti pod Nerd › Upravljanje i automatika.",
   "srv_let_in_done": "{address} sada može da koristi tjuner.",
-  "srv_advanced": "Napredno"
+  "srv_advanced": "Napredno",
+  "srv_pair_control": "Sme da menja kanal ovog računara",
+  "srv_pair_control_hint": "Aplikacija može da menja kanal koji ovaj računar pušta. Pitanje koje bi ovaj računar postavio postavlja se u aplikaciji. Nikad uređaj deteta.",
+  "srv_pair_control_gives": "Sme da menja kanal ovog računara."
 }

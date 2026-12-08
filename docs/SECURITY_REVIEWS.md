@@ -1149,3 +1149,37 @@ Reviewed by the round's author, against the rules it touches (5, 7, 11, 12).
   constant path data built with createElementNS, no new source in its CSP;
   addresses for another device are never a loopback one (the home address
   when the page is opened on localhost). Its words in every language.
+
+## December 2026 - take over the server: what its window plays, seen, followed and changed from a paired app
+
+Reviewed by the round's author, against the rules it touches (4, 5, 7, 11, 12).
+
+- **Seeing what the window plays.** `GET /api/v1/host` and the event
+  stream's `host.changed` give every device that may `watch` the window's
+  live channel - name, number, a logo only through the server's logo
+  cache, now and next from the guide's copy on disk - only where that
+  device's own lineup holds the channel: a kids device hears only of its
+  own lineup's. A private playback is named to nobody (`playing` null, as
+  the holders have it), and the window's answer is read as from outside: a
+  stream id of a fixed shape, a missing private flag read as private. A
+  device without `record` is sent this one event on the stream and nothing
+  else; a change that tells a device nothing new (a private zap, a channel
+  outside its lineup) is not sent to it, so the stream does not leak that
+  something changed. Tested: lineup, kids, private, the dedupe, the scope.
+- **Changing it.** `host/play` and `host/stop` need the new `control`
+  scope: only beside watch, record or admin, never on a kids device
+  (dropped as a pairing's scopes are shaped, refused by `set_control`),
+  never this computer's own login; admin holds it. The channel must be in
+  the device's lineup (404) and of the source the window's lists show (409
+  other_source); it plays through the phone remote's own path - hidden and
+  locked categories, a kids profile's door, the account's connections - and
+  a question the window would ask comes back as `409 question`, answered by
+  sending the request again: nothing starts without it and nothing is left
+  on the computer's screen. Which channel is never logged. Tested: scope,
+  lineup, the question round trip, stop, a kids device, `PATCH devices`.
+- **Pairing.** "May change this computer's channel" is ticked by default
+  on the page and in `dopeiptvctl pair new` (`--no-control` leaves it
+  out), hidden for a child's code, held for admin; an admin changes it later
+  (`PATCH /api/v1/devices/<id>`, `dopeiptvctl devices control`). The
+  pairing route accepts one household scope with `control` beside it, no
+  duplicates. The page draws it as text only. Its words in every language.

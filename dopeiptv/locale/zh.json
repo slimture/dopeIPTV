@@ -4061,5 +4061,8 @@
   "srv_let_in_title": "允许它使用调谐器？",
   "srv_let_in_ask": "允许 {address} 上的 {player} 不带令牌使用调谐器？只有这个地址能进来；你可以在 Nerd › 远程与自动化 中取消。",
   "srv_let_in_done": "{address} 现在可以使用调谐器了。",
-  "srv_advanced": "高级"
+  "srv_advanced": "高级",
+  "srv_pair_control": "可以切换这台电脑的频道",
+  "srv_pair_control_hint": "应用可以切换这台电脑正在播放的频道。这台电脑本会提出的问题会改在应用中提出。儿童的设备永远不行。",
+  "srv_pair_control_gives": "它可以切换这台电脑的频道。"
 }

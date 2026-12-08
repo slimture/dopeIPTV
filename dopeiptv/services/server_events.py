@@ -56,7 +56,10 @@ from ..core.log import log
 EVENTS = ("channel.started", "channel.stopped", "viewer.joined", "viewer.left",
           "tuners.changed", "recording.started", "recording.ended", "recording.failed",
           "job.added", "job.changed", "job.removed", "disk.low", "device.paired",
-          "device.revoked", "settings.changed")
+          "device.revoked", "settings.changed", "host.changed")
+#: What a device that may only watch hears (services/server_host.py): what
+#: the server's window plays, as that device may see it.
+WATCH_EVENTS = ("host.changed",)
 #: Told to an ``admin`` device alone.
 ADMIN_ONLY = ("viewer.joined", "viewer.left", "device.paired", "device.revoked")
 #: What another device is told of a channel: that a connection was taken or freed.
@@ -105,6 +108,11 @@ class Subscriber:
     admin: bool
     queue: deque[Event] = field(default_factory=deque)
     ended: str = ""
+    #: Whether its device may record - else it hears WATCH_EVENTS alone -,
+    #: and the last ``host.changed`` it was told (one telling it nothing
+    #: new is not sent).
+    record: bool = True
+    told_host: Any = None
 
 
 def _text(value: Any) -> str:
@@ -311,7 +319,7 @@ class EventHub:
 
     # -- streams -------------------------------------------------------------------------------
     def subscribe(self, did: str, admin: bool,
-                  last: tuple[str, int] | None = None) -> Subscriber:
+                  last: tuple[str, int] | None = None, record: bool = True) -> Subscriber:
         """A stream for device *did*: the events since *last* (``Last-Event-ID``,
         ``last_id``'s) waiting in it when it is this run's, the ring still
         holds them all and they are at most QUEUE_MAX - a stream is never
@@ -325,7 +333,7 @@ class EventHub:
                 raise Full(f"at most {STREAMS_MAX} event streams at once")
             if sum(1 for s in live if s.did == did) >= PER_DEVICE:
                 raise Full(f"at most {PER_DEVICE} event streams per device")
-            sub = Subscriber(did, admin)
+            sub = Subscriber(did, admin, record=record)
             if last is not None:
                 run, n = last
                 newest = self._next - 1
@@ -431,12 +439,15 @@ class EventHub:
 # -- the stream, on the API's connection -----------------------------------------------------
 
 def serve(handler: Any, sub: Subscriber, hub: EventHub, still: Callable[[], bool],
-          mark: str, headers: dict[str, str]) -> None:
+          mark: str, headers: dict[str, str],
+          personal: Callable[[dict[str, Any]], dict[str, Any] | None] | None = None) -> None:
     """``GET /api/v1/events`` once its gate passed and *sub* is open: the
     answer's head, then each event as *sub*'s device may see it, a comment
     every KEEPALIVE_S, until the device's token no longer opens it
     (*still*), the stream ended (revoked, too slow, the server stopping) or
-    the client went away. The connection is closed after."""
+    the client went away. The connection is closed after. *personal* says
+    what this device is told of a ``host.changed`` (its own lineup's:
+    services/server_host.event_view) - without it none is told."""
     handler.close_connection = True
     try:
         handler.send_response(200)
@@ -455,7 +466,20 @@ def serve(handler: Any, sub: Subscriber, hub: EventHub, still: Callable[[], bool
                 return
             out = []
             for ev in got:
-                data = {} if ev.kind == "reset" else view(ev, sub.admin)
+                if ev.kind == "reset":
+                    data: dict[str, Any] | None = {}
+                elif not sub.record and ev.kind not in WATCH_EVENTS:
+                    data = None
+                elif ev.kind == "host.changed":
+                    data = personal(ev.data) if personal is not None else None
+                    seen = None if data is None else {k: v for k, v in data.items()
+                                                      if k != "version"}
+                    if data is not None and seen == sub.told_host:
+                        data = None             # nothing new for this device
+                    elif data is not None:
+                        sub.told_host = seen
+                else:
+                    data = view(ev, sub.admin)
                 if data is not None:
                     out.append(frame(ev, data, hub.run))
             if out:

@@ -4061,5 +4061,8 @@
   "srv_let_in_title": "Alıcıyı kullanmasına izin verilsin mi?",
   "srv_let_in_ask": "{address} adresindeki {player} alıcıyı belirteci olmadan kullansın mı? Yalnızca o adres girer; bunu Nerd › Kumanda ve otomasyon altından kaldırabilirsin.",
   "srv_let_in_done": "{address} artık alıcıyı kullanabilir.",
-  "srv_advanced": "Gelişmiş"
+  "srv_advanced": "Gelişmiş",
+  "srv_pair_control": "Bu bilgisayarın kanalını değiştirebilir",
+  "srv_pair_control_hint": "Uygulama bu bilgisayarın oynattığı kanalı değiştirebilir. Bu bilgisayarın soracağı bir soru bunun yerine uygulamada sorulur. Asla bir çocuğun cihazı değil.",
+  "srv_pair_control_gives": "Bu bilgisayarın kanalını değiştirebilir."
 }

@@ -20,9 +20,11 @@ hashed and compared with every device's hash with ``hmac.compare_digest``
 (``DeviceStore.by_token``) - a stolen device list opens nothing.
 
 Scopes (``allows``): ``watch`` within ``record`` within ``admin``;
-``metrics`` and ``xtream`` open nothing else. A kids device is never more
-than ``watch`` - or, an Xtream login's, ``xtream`` alone (``parse_one``) -,
-whatever its record says.
+``metrics`` and ``xtream`` open nothing else. ``control`` - "May change
+this computer's channel" (services/server_host.py) - only beside one of
+the ladder's, and ``admin`` holds it anyway (``shaped``). A kids device is
+never more than ``watch`` - or, an Xtream login's, ``xtream`` alone
+(``parse_one``) -, whatever its record says: never ``control``.
 
 Two kinds are made by the admin rather than paired (section 11.3 and 12.1):
 a **metrics token** (kind ``metrics``, scope ``metrics``: a token as above,
@@ -60,8 +62,10 @@ from . import num, safe_json
 
 K_DEVICES = "nerd_server_devices"
 #: Every scope there is, and the ladder of the first three.
-SCOPES = ("watch", "record", "admin", "metrics", "xtream")
+SCOPES = ("watch", "record", "admin", "metrics", "xtream", "control")
 LADDER = ("watch", "record", "admin")
+#: Changing the server's own window's channel (services/server_host.py).
+CONTROL = "control"
 KINDS = ("desktop", "phone", "tablet", "apple-tv", "android-tv", "web", "cli", "xtream",
          "metrics", "other")
 TOKEN_PREFIX = "dpt1_"
@@ -166,10 +170,21 @@ def clean_scopes(value: Any) -> tuple[str, ...]:
     return tuple(s for s in SCOPES if s in given)
 
 
+def shaped(scopes: tuple[str, ...]) -> tuple[str, ...]:
+    """*scopes* as a device may hold them: ``control`` only beside one of
+    the ladder's (alone it opens nothing it could use)."""
+    if CONTROL in scopes and not any(s in LADDER for s in scopes):
+        return tuple(s for s in scopes if s != CONTROL)
+    return scopes
+
+
 def allows(scopes: Any, need: str) -> bool:
     """Whether *scopes* open *need*: ``watch`` within ``record`` within
-    ``admin``; ``metrics`` and ``xtream`` only themselves."""
-    have = clean_scopes(scopes)
+    ``admin``; ``control`` itself or ``admin``; ``metrics`` and ``xtream``
+    only themselves."""
+    have = shaped(clean_scopes(scopes))
+    if need == CONTROL:
+        return CONTROL in have or "admin" in have
     if need in LADDER:
         ranks = [LADDER.index(s) for s in have if s in LADDER]
         return bool(ranks) and max(ranks) >= LADDER.index(need)
@@ -232,7 +247,7 @@ def parse_one(obj: Any) -> Device | None:
         return None
     name = clean_name(obj.get("name"))
     kids = obj.get("kids") is True
-    scopes = clean_scopes(obj.get("scopes"))
+    scopes = shaped(clean_scopes(obj.get("scopes")))
     if kids:
         scopes = _kids_scopes(scopes)
     if not scopes:
@@ -368,7 +383,7 @@ class DeviceStore:
 
     def _put(self, name: Any, kind: Any, scopes: Any, kids: bool, profile: str,
              digest: str) -> Device:
-        sc = clean_scopes(scopes)
+        sc = shaped(clean_scopes(scopes))
         if kids:
             sc = _kids_scopes(sc)
             if not (isinstance(profile, str) and _PROFILE.fullmatch(profile)):
@@ -397,6 +412,24 @@ class DeviceStore:
             if gone is not None:
                 self._write([d for d in have if d.id != did])
             return gone
+
+    def set_control(self, did: str, on: bool) -> Device | None:
+        """Whether the device may change the server's window's channel
+        (``control``), as the admin chose after pairing: its record now, or
+        None for no such device. ValueError for one that cannot hold it - a
+        kids device, a metrics token or an Xtream login."""
+        with self.lock:
+            have = self.devices()
+            for i, d in enumerate(have):
+                if d.id != did:
+                    continue
+                if d.kids or not any(s in LADDER for s in d.scopes):
+                    raise ValueError("only a device that watches, and is no child's, may")
+                rest = tuple(s for s in d.scopes if s != CONTROL)
+                have[i] = replace(d, scopes=clean_scopes([*rest, CONTROL]) if on else rest)
+                self._write(have)
+                return have[i]
+        return None
 
     def new_token_for(self, did: str) -> str | None:
         """A new token for the device - the old one stops at once."""

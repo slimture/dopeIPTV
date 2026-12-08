@@ -2211,6 +2211,9 @@ _STRINGS: dict[str, dict[str, str]] = {
     "srv_pair_away_hint": {"en": "The device can watch over the internet too. It turns on when the device pairs: then the server answers paired devices on the internet - its encrypted API alone."},
     "srv_pair_away_on": {"en": "On already: paired devices reach the server from away."},
     "srv_pair_away_gives": {"en": "Reach from away turns on when it pairs."},
+    "srv_pair_control": {"en": "May change this computer's channel"},
+    "srv_pair_control_hint": {"en": "The app can change the channel this computer plays. A question this computer would ask is asked in the app instead. Never a child's device."},
+    "srv_pair_control_gives": {"en": "It may change this computer's channel."},
     "srv_pair_done": {"en": "Paired - the device is ready."},
     # The page's Connect a player (core/server_page.py).
     "srv_connect": {"en": "Connect a player"},

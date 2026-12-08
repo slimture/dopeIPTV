@@ -4061,5 +4061,8 @@
   "srv_let_in_title": "Cho phép dùng bộ thu?",
   "srv_let_in_ask": "Cho {player} tại {address} dùng bộ thu mà không cần token? Chỉ địa chỉ đó được vào; bạn có thể gỡ trong Nerd › Điều khiển & tự động hóa.",
   "srv_let_in_done": "{address} giờ có thể dùng bộ thu.",
-  "srv_advanced": "Nâng cao"
+  "srv_advanced": "Nâng cao",
+  "srv_pair_control": "Được đổi kênh của máy tính này",
+  "srv_pair_control_hint": "Ứng dụng có thể đổi kênh mà máy tính này đang phát. Câu hỏi máy tính này sẽ hỏi được hỏi trong ứng dụng. Không bao giờ cho thiết bị của trẻ em.",
+  "srv_pair_control_gives": "Nó được đổi kênh của máy tính này."
 }

@@ -4061,5 +4061,8 @@
   "srv_let_in_title": "Izinkan memakai tuner?",
   "srv_let_in_ask": "Izinkan {player} di {address} memakai tuner tanpa tokennya? Hanya alamat itu yang masuk; Anda bisa mencabutnya di Nerd › Kendali & otomatisasi.",
   "srv_let_in_done": "{address} sekarang bisa memakai tuner.",
-  "srv_advanced": "Lanjutan"
+  "srv_advanced": "Lanjutan",
+  "srv_pair_control": "Boleh mengganti saluran komputer ini",
+  "srv_pair_control_hint": "Aplikasi bisa mengganti saluran yang diputar komputer ini. Pertanyaan yang akan diajukan komputer ini diajukan di aplikasi. Tidak pernah perangkat anak.",
+  "srv_pair_control_gives": "Ia boleh mengganti saluran komputer ini."
 }

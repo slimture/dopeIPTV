@@ -4061,5 +4061,8 @@
   "srv_let_in_title": "Deixar usar o sintonizador?",
   "srv_let_in_ask": "Deixar {player} em {address} usar o sintonizador sem o seu token? Só esse endereço entra; você pode retirá-lo em Nerd › Controle e automação.",
   "srv_let_in_done": "{address} já pode usar o sintonizador.",
-  "srv_advanced": "Avançado"
+  "srv_advanced": "Avançado",
+  "srv_pair_control": "Pode mudar o canal deste computador",
+  "srv_pair_control_hint": "O app pode mudar o canal que este computador reproduz. Uma pergunta que este computador faria é feita no app. Nunca o dispositivo de uma criança.",
+  "srv_pair_control_gives": "Ele pode mudar o canal deste computador."
 }

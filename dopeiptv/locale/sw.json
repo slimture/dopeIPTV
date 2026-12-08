@@ -4061,5 +4061,8 @@
   "srv_let_in_title": "Iruhusiwe kutumia kipokezi?",
   "srv_let_in_ask": "Kuruhusu {player} kwenye {address} itumie kipokezi bila tokeni yake? Anwani hiyo pekee ndiyo huingia; unaweza kuiondoa chini ya Nerd › Udhibiti na otomatiki.",
   "srv_let_in_done": "{address} sasa inaweza kutumia kipokezi.",
-  "srv_advanced": "Kina"
+  "srv_advanced": "Kina",
+  "srv_pair_control": "Kinaweza kubadilisha chaneli ya kompyuta hii",
+  "srv_pair_control_hint": "Programu inaweza kubadilisha chaneli ambayo kompyuta hii inacheza. Swali ambalo kompyuta hii ingeuliza huulizwa kwenye programu badala yake. Kamwe si kifaa cha mtoto.",
+  "srv_pair_control_gives": "Kinaweza kubadilisha chaneli ya kompyuta hii."
 }

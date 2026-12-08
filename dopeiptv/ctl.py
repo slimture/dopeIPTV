@@ -308,6 +308,9 @@ def show_pairing(made: Any, cred: Credential, out: IO[str], profile: str = "") -
     if kids and profile:
         kids += f", the kids profile {_plain(profile)}'s"
     out.write(f"It may: {_plain(scopes)}{kids}\n")
+    if "control" in given:
+        out.write("It may change the channel this computer's window plays (--no-control "
+                  "leaves that out; dopeiptvctl devices control <ID> off takes it away).\n")
     if made.get("away") is True:
         out.write("Reach from away turns on when the device pairs: the server then answers "
                   "paired devices on the internet.\n")
@@ -371,9 +374,12 @@ def _parser() -> argparse.ArgumentParser:
                    help="a demo server's folder (dopeiptv --server --demo says it)")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("status", help="tuners, what is watched, recordings, the disk")
-    dev = sub.add_parser("devices", help="the paired devices; revoke one")
-    dev.add_argument("action", nargs="?", choices=("list", "revoke"), default="list")
-    dev.add_argument("id", nargs="?", help="the device to revoke")
+    dev = sub.add_parser("devices", help="the paired devices; revoke one, or say whether it "
+                                         "may change this computer's channel")
+    dev.add_argument("action", nargs="?", choices=("list", "revoke", "control"), default="list")
+    dev.add_argument("id", nargs="?", help="the device to revoke, or to set control for")
+    dev.add_argument("onoff", nargs="?", choices=("on", "off"),
+                     help="control: whether it may change this computer's channel")
     pair = sub.add_parser("pair", help="a code to pair a device with")
     pair.add_argument("action", choices=("new",))
     pair.add_argument("--scope", choices=("watch", "record", "admin"), default="watch")
@@ -383,6 +389,9 @@ def _parser() -> argparse.ArgumentParser:
                       help="the kids profile a child's device belongs to (its name)")
     pair.add_argument("--away", action="store_true",
                       help="also from away: reach from away turns on once the device pairs")
+    pair.add_argument("--no-control", action="store_true",
+                      help="the device may not change the channel this computer's window "
+                           "plays (a child's device never may)")
     sub.add_parser("page", help="allow a browser that asks to open the server's page")
     xt = sub.add_parser("xtream", help="logins for Xtream players (TiviMate, IPTV Smarters...)")
     xt.add_argument("action", nargs="?", choices=("list", "new", "revoke"), default="list")
@@ -427,6 +436,17 @@ def run(args: argparse.Namespace, cred: Credential, out: IO[str],
             out.write(json.dumps(st, indent=2) + "\n")
         else:
             show_status(st, out)
+    elif args.command == "devices" and args.action == "control":
+        if not args.id or not re.fullmatch(r"d_[0-9a-f]{16}", args.id) or not args.onoff:
+            raise CtlError("Name the device by its ID and say on or off: "
+                           "dopeiptvctl devices control <ID> on")
+        on = args.onoff == "on"
+        got = _ok(*call(cred, "PATCH", f"/api/v1/devices/{args.id}", {"control": on}), 200)
+        if args.json:
+            out.write(json.dumps(got, indent=2) + "\n")
+        else:
+            out.write(f"{args.id} {'may' if on else 'may not'} change this computer's channel "
+                      "now.\n")
     elif args.command == "devices" and args.action == "revoke":
         if not args.id or not re.fullmatch(r"d_[0-9a-f]{16}", args.id):
             raise CtlError("Name the device to revoke by its ID (dopeiptvctl devices).")
@@ -451,7 +471,10 @@ def run(args: argparse.Namespace, cred: Credential, out: IO[str],
             show_devices(doc, out)
     elif args.command == "pair":
         kids = bool(args.kids or args.profile)
-        body: dict[str, Any] = {"scopes": ["watch" if kids else args.scope], "kids": kids}
+        scopes = ["watch" if kids else args.scope]
+        if not kids and not args.no_control:
+            scopes.append("control")    # ticked by default, as on the server's page
+        body: dict[str, Any] = {"scopes": scopes, "kids": kids}
         if args.away:
             body["away"] = True
         name = ""

@@ -4061,5 +4061,8 @@
   "srv_let_in_title": "Le laisser utiliser le tuner ?",
   "srv_let_in_ask": "Laisser {player} à {address} utiliser le tuner sans son jeton ? Seule cette adresse entre ; vous pouvez le retirer dans Nerd › Pilotage & automatismes.",
   "srv_let_in_done": "{address} peut utiliser le tuner maintenant.",
-  "srv_advanced": "Avancé"
+  "srv_advanced": "Avancé",
+  "srv_pair_control": "Peut changer la chaîne de cet ordinateur",
+  "srv_pair_control_hint": "L'appli peut changer la chaîne que lit cet ordinateur. Une question que cet ordinateur poserait est posée dans l'appli à la place. Jamais l'appareil d'un enfant.",
+  "srv_pair_control_gives": "Il peut changer la chaîne de cet ordinateur."
 }

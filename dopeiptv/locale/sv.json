@@ -4061,5 +4061,8 @@
   "srv_let_in_title": "Låta den använda tunern?",
   "srv_let_in_ask": "Låta {player} på {address} använda tunern utan dess token? Bara den adressen kommer in; du kan ta bort den under Nerd › Fjärr och automation.",
   "srv_let_in_done": "{address} kan använda tunern nu.",
-  "srv_advanced": "Avancerat"
+  "srv_advanced": "Avancerat",
+  "srv_pair_control": "Får byta datorns kanal",
+  "srv_pair_control_hint": "Appen kan byta kanalen som den här datorn spelar. En fråga datorn skulle ställa ställs i appen i stället. Aldrig ett barns enhet.",
+  "srv_pair_control_gives": "Den får byta datorns kanal."
 }

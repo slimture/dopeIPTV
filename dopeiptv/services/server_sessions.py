@@ -636,34 +636,13 @@ class Sessions:
         guide's copy on disk (never a download) - nothing for a channel not
         in that device's lineup."""
         from .server_api import device_lineup
-        from .server_lineup import logos_of
-        from .server_xtream import Programmes
         api = self.api
         try:
             ch = next((c for c in device_lineup(api.home, api.store, dev)
                        if c.source == s.source and c.stream == s.stream), None)
         except Exception:  # noqa: BLE001 - the session stands without its name
             return {}
-        if ch is None:
-            return {}
-        out: dict[str, Any] = {"channel": {"name": ch.name, "number": ch.number,
-                                           "logo": logos_of(api).address(ch)}}
-        progs = getattr(api, "_programmes", None)
-        if not isinstance(progs, Programmes):
-            progs = Programmes(getattr(api.home, "_guide_path", None))
-            api._programmes = progs
-        now = time.time()                   # the guide's clock, not the sessions'
-        try:
-            _state, rows = progs.read(s.source, ch, now, 2)
-        except Exception:  # noqa: BLE001
-            rows = []
-        on = [r for r in rows if r[0] <= now][:1]
-        later = [r for r in rows if r[0] > now][:1]
-        for name, got in (("now", on), ("next", later)):
-            if got:
-                a, b, title, _desc = got[0]
-                out[name] = {"start": a, "stop": b, "title": title}
-        return out
+        return channel_view(api, ch) if ch is not None else {}
 
     # -- the full account --------------------------------------------------------------------
     def _refusal(self, dev: sd.Device, source: str, b: Busy) -> Exception:
@@ -870,6 +849,34 @@ def sessions_of(api: Any) -> Sessions:
     made = Sessions(api)
     api.sessions = made
     return made
+
+
+def channel_view(api: Any, ch: Any) -> dict[str, Any]:
+    """Lineup channel *ch* as a device is told of it: ``channel`` (name,
+    number, logo - the API's own logo address, or None) and ``now`` and
+    ``next`` (start, stop, title) from the guide's copy on disk, never a
+    download - each left out while the guide has none. A session's answer
+    and the server's window's (services/server_host.py) alike."""
+    from .server_lineup import logos_of
+    from .server_xtream import Programmes
+    out: dict[str, Any] = {"channel": {"name": ch.name, "number": ch.number,
+                                       "logo": logos_of(api).address(ch)}}
+    progs = getattr(api, "_programmes", None)
+    if not isinstance(progs, Programmes):
+        progs = Programmes(getattr(api.home, "_guide_path", None))
+        api._programmes = progs
+    now = time.time()                   # the guide's clock, not the sessions'
+    try:
+        _state, rows = progs.read(ch.source, ch, now, 2)
+    except Exception:  # noqa: BLE001
+        rows = []
+    on = [r for r in rows if r[0] <= now][:1]
+    later = [r for r in rows if r[0] > now][:1]
+    for name, got in (("now", on), ("next", later)):
+        if got:
+            a, b, title, _desc = got[0]
+            out[name] = {"start": a, "stop": b, "title": title}
+    return out
 
 
 def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -> bool:

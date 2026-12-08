@@ -63,6 +63,7 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "srv_pair_admin", "srv_pair_kids", "srv_pair_new", "srv_pair_end", "srv_pair_left",
          "srv_pair_elsewhere", "srv_pair_profile", "srv_pair_no_kids", "srv_pair_qr",
          "srv_pair_gives", "srv_pair_gives_kids", "srv_pair_away", "srv_pair_away_hint",
+         "srv_pair_control", "srv_pair_control_hint", "srv_pair_control_gives",
          "srv_pair_away_on", "srv_pair_away_gives", "srv_pair_done", "srv_connect", "srv_app",
          "srv_app_sub", "srv_recommended", "srv_app_hint", "srv_plex_sub", "srv_plex_steps",
          "srv_plex_then", "srv_jellyfin_sub", "srv_jellyfin_hint", "srv_tvapp", "srv_tvapp_sub",
@@ -169,9 +170,11 @@ _HTML = """<!doctype html>
             <label class="check"><input type="checkbox" id="pairKids"></label></div>
           <div class="row" id="pairProfileRow" hidden><div class="what"><b id="lPairProfile"></b></div>
             <select id="pairProfile"></select></div>
+          <div class="row" id="pairControlRow"><div class="what"><b id="lPairControl"></b><small id="lPairControlHint"></small></div>
+            <label class="check"><input type="checkbox" id="pairControl" checked autocomplete="off"></label></div>
           <div class="row" id="pairAwayRow" hidden><div class="what"><b id="lPairAway"></b><small id="lPairAwayHint"></small></div>
             <label class="check"><input type="checkbox" id="pairAway"></label></div>
-          <div class="row" id="pairCodeRow" hidden><div class="what"><code class="code" id="pairCode" dir="ltr"></code><small id="pairLeft"></small><small id="pairGives"></small></div>
+          <div class="row" id="pairCodeRow" hidden><div class="what"><code class="code" id="pairCode" dir="ltr"></code><small id="pairLeft"></small><small id="pairGives" class="lines"></small></div>
             <button class="btn" id="pairEnd"></button></div>
           <div class="row" id="pairQrRow" hidden><img class="qr" id="pairQr" alt=""><small id="lPairQr"></small></div>
           <div class="row" id="pairDoneRow" hidden><span class="done" id="pairDone" role="status"></span></div>
@@ -273,6 +276,7 @@ h2{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;c
 .row.end{justify-content:flex-end}
 .what{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:2px}
 small{color:var(--muted);font-size:13px}
+.lines{white-space:pre-line}
 code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--input);color:var(--text2);
   border-radius:8px;padding:7px 10px;word-break:break-all;flex:1 1 260px;min-width:0;user-select:all}
 code.block{white-space:pre-wrap;flex:none}
@@ -593,7 +597,9 @@ function segmented(select, holder) {
   for (const o of select.options) {
     const b = el("button", "", o.textContent);
     b.type = "button"; b.setAttribute("role", "radio"); b.dataset.value = o.value;
-    b.addEventListener("click", () => { select.value = o.value; segSync(select, holder); });
+    b.addEventListener("click", () => {
+      select.value = o.value; segSync(select, holder); select.dispatchEvent(new Event("change"));
+    });
     holder.appendChild(b);
   }
   segSync(select, holder);
@@ -790,7 +796,7 @@ function showPair(p) {
   }
   pair = p.code ? {code: p.code, until: Date.now() + p.left * 1000,
                    scope: ["watch", "record", "admin"].indexOf(p.scope) >= 0 ? p.scope : "",
-                   kids: p.kids === true, away: p.away === true,
+                   kids: p.kids === true, away: p.away === true, control: p.control === true,
                    qr: typeof p.qr_image === "string" && p.qr_image.indexOf("data:image/svg+xml;base64,") === 0
                      ? p.qr_image : ""} : null;
   drawPair();
@@ -814,8 +820,13 @@ function drawPair() {
   // What a device that pairs with it may - said with the code, whatever the
   // choice above says now.
   const may = {watch: W.srv_pair_watch, record: W.srv_pair_record, admin: W.srv_pair_admin}[pair.scope];
-  $("pairGives").textContent = may ? fill(pair.kids ? W.srv_pair_gives_kids : W.srv_pair_gives, {scope: may})
-    + (pair.away ? " " + W.srv_pair_away_gives : "") : "";
+  // Each further thing it may on a line of its own: the sentences end
+  // differently in every language.
+  const more = [];
+  if (pair.control && pair.scope !== "admin") more.push(W.srv_pair_control_gives);
+  if (pair.away) more.push(W.srv_pair_away_gives);
+  $("pairGives").textContent = may ? [fill(pair.kids ? W.srv_pair_gives_kids : W.srv_pair_gives,
+                                           {scope: may}), ...more].join("\n") : "";
   $("pairLeft").textContent = fill(W.srv_pair_left,
     {time: Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")});
   if (!pairTimer) pairTimer = setInterval(drawPair, 1000);
@@ -826,12 +837,19 @@ function kidsChanged() {
   if (kids) $("pairScope").value = "watch";
   segSync($("pairScope"), $("pairSeg"));
   $("pairProfileRow").hidden = !kids;
+  // Changing this computer's channel: ticked for any device but a child's,
+  // which never may; a device that may run the server may anyway.
+  const admin = $("pairScope").value === "admin";
+  $("pairControlRow").hidden = kids;
+  $("pairControl").disabled = admin;
+  if (admin) $("pairControl").checked = true;
 }
 async function pairNew() {
   $("pairDoneRow").hidden = true;
   const kids = $("pairKids").checked;
   const body = {scope: kids ? "watch" : $("pairScope").value, kids: kids};
   if (kids) body.profile = $("pairProfile").value;
+  body.control = !kids && $("pairControl").checked;
   if (!$("pairAwayRow").hidden && !$("pairAway").disabled && $("pairAway").checked) body.away = true;
   try { showPair(await api("api/pair", body)); }
   catch (e) { banner(W.srv_offline); }
@@ -959,6 +977,8 @@ function init() {
   $("lPairQr").textContent = W.srv_pair_qr; $("pairQr").alt = W.srv_pair_qr;
   $("lPairProfile").textContent = W.srv_pair_profile; $("lPairNoKids").textContent = W.srv_pair_no_kids;
   $("lPairAway").textContent = W.srv_pair_away;
+  $("lPairControl").textContent = W.srv_pair_control;
+  $("lPairControlHint").textContent = W.srv_pair_control_hint;
   segmented($("pairScope"), $("pairSeg"));
   $("pairSeg").setAttribute("aria-label", W.srv_pair_scope);
   $("hAddr").textContent = W.srv_connect;
@@ -977,6 +997,7 @@ function init() {
   $("xtGo").addEventListener("click", xtGo);
   setInterval(tick, 1000);
   $("pairKids").addEventListener("change", kidsChanged);
+  $("pairScope").addEventListener("change", kidsChanged);
   $("pairNew").addEventListener("click", pairNew);
   $("pairEnd").addEventListener("click", pairEnd);
   $("save").addEventListener("click", save);

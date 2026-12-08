@@ -4061,5 +4061,8 @@
   "srv_let_in_title": "Den Tuner benutzen lassen?",
   "srv_let_in_ask": "{player} unter {address} den Tuner ohne Token benutzen lassen? Nur diese Adresse kommt herein; du kannst es unter Nerd › Steuerung & Automatik wieder wegnehmen.",
   "srv_let_in_done": "{address} kann den Tuner jetzt benutzen.",
-  "srv_advanced": "Erweitert"
+  "srv_advanced": "Erweitert",
+  "srv_pair_control": "Darf den Sender dieses Computers wechseln",
+  "srv_pair_control_hint": "Die App kann den Sender wechseln, den dieser Computer spielt. Eine Frage, die dieser Computer stellen würde, wird stattdessen in der App gestellt. Nie das Gerät eines Kindes.",
+  "srv_pair_control_gives": "Es darf den Sender dieses Computers wechseln."
 }

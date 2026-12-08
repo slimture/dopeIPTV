@@ -4061,5 +4061,8 @@
   "srv_let_in_title": "チューナーを使わせますか?",
   "srv_let_in_ask": "{address} の {player} にトークンなしでチューナーを使わせますか? そのアドレスだけが入れます。Nerd › リモートと自動化 で取り消せます。",
   "srv_let_in_done": "{address} がチューナーを使えるようになりました。",
-  "srv_advanced": "詳細設定"
+  "srv_advanced": "詳細設定",
+  "srv_pair_control": "このコンピューターのチャンネルを変更できる",
+  "srv_pair_control_hint": "アプリからこのコンピューターで再生中のチャンネルを変更できます。このコンピューターが尋ねる質問は代わりにアプリで尋ねられます。子どものデバイスには不可。",
+  "srv_pair_control_gives": "このコンピューターのチャンネルを変更できます。"
 }

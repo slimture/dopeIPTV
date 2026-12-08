@@ -4061,5 +4061,8 @@
   "srv_let_in_title": "튜너를 쓰게 할까요?",
   "srv_let_in_ask": "{address}의 {player}이(가) 토큰 없이 튜너를 쓰게 할까요? 그 주소만 들어옵니다. Nerd › 원격 제어 및 자동화에서 취소할 수 있습니다.",
   "srv_let_in_done": "{address}이(가) 이제 튜너를 쓸 수 있습니다.",
-  "srv_advanced": "고급"
+  "srv_advanced": "고급",
+  "srv_pair_control": "이 컴퓨터의 채널을 바꿀 수 있음",
+  "srv_pair_control_hint": "앱에서 이 컴퓨터가 재생하는 채널을 바꿀 수 있습니다. 이 컴퓨터가 물을 질문은 대신 앱에서 묻습니다. 어린이 기기는 절대 안 됩니다.",
+  "srv_pair_control_gives": "이 컴퓨터의 채널을 바꿀 수 있습니다."
 }

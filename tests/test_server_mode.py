@@ -2108,9 +2108,15 @@ def test_headless_stops_as_asked_when_its_terminal_closes(tmp_path):
     """SIGHUP - the terminal or the ssh session it was started from closes -
     ended it at once, as the system does by default: no recording ended
     with what it held, no buffer wiped. It stops as SIGTERM stops it."""
-    proc = subprocess.Popen([sys.executable, str(ROOT / "dopeiptv.py"), "--server", "--port", "0",
-                             "--no-discovery"], cwd=str(tmp_path), env=_env(tmp_path),
-                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    # Started as from a terminal, whoever runs the suite: under nohup the
+    # server inherits SIGHUP ignored and rightly leaves it so (stop_signals).
+    was = signal.signal(signal.SIGHUP, signal.SIG_DFL)
+    try:
+        proc = subprocess.Popen([sys.executable, str(ROOT / "dopeiptv.py"), "--server", "--port",
+                                 "0", "--no-discovery"], cwd=str(tmp_path), env=_env(tmp_path),
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    finally:
+        signal.signal(signal.SIGHUP, was)
     lines: list[str] = []
     try:
         end = time.monotonic() + 30

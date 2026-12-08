@@ -55,7 +55,7 @@ def test_pair_new_makes_a_code_a_device_pairs_with(served):  # noqa: F811
     assert code == 0, err
     shown = out.splitlines()[0].split(": ", 1)[1]
     offer = api.pairing.live()
-    assert offer is not None and offer.code == shown and offer.scopes == ("record",)
+    assert offer is not None and offer.code == shown and offer.scopes == ("record", "control")
     assert "within 10 minutes" in out and api.identity.pin_text in out
     code, _o, err = _run(api, "pair", "new", "--kids")
     assert code == 2 and "--profile" in err and "Lisa" in err
@@ -291,3 +291,21 @@ def test_the_app_s_own_command_runs_it_without_a_window(tmp_path):
     if sys.platform != "win32":
         with pytest.raises(SystemExit):
             ctl.main(["--token", "x", "status"], folder=str(tmp_path))
+
+
+def test_pair_new_gives_control_unless_told_not_and_devices_control_changes_it(served):  # noqa: F811
+    _home, api, _host, _s = served
+    code, out, err = _run(api, "pair", "new")
+    assert code == 0, err
+    assert api.pairing.live().scopes == ("watch", "control")
+    assert "It may change the channel this computer's window plays" in out
+    code, out, _e = _run(api, "pair", "new", "--no-control")
+    assert code == 0 and api.pairing.live().scopes == ("watch",) and "change the channel" not in out
+    dev, _t = api.store.add("TV", "apple-tv", ["watch"])
+    code, out, err = _run(api, "devices", "control", dev.id, "on")
+    assert code == 0 and "may change this computer's channel" in out, err
+    assert api.store.get(dev.id).scopes == ("watch", "control")
+    code, out, _e = _run(api, "devices", "control", dev.id, "off")
+    assert code == 0 and api.store.get(dev.id).scopes == ("watch",) and "may not" in out
+    code, _o, err = _run(api, "devices", "control", dev.id)
+    assert code != 0 and "on or off" in err

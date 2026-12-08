@@ -1,0 +1,349 @@
+"""Taking over the server (services/server_host.py, docs/design/server-api.md
+9.4): what the server's own window plays, seen by every device of the
+household as its own lineup names it - nothing of a private playback, a
+kids device only its own lineup's -, followed live on the event stream, and
+changed only by a device that may (``control``: "May change this
+computer's channel", never a child's)."""
+from __future__ import annotations
+
+import json
+import time
+
+import pytest
+
+from dopeiptv.core import server_devices as sd
+from dopeiptv.core.dvr_ingest import wait_until
+from dopeiptv.services import server_host as sh
+from tests.test_server_api import KIDS_ID, Client, _pair, served  # noqa: F401 - the fixture
+from tests.test_server_events import Stream
+
+
+def _live(stream="1", private=False, paused=False, shared=True, source="p1"):
+    return {"window": True, "playing": {"kind": "live", "source": source, "stream": stream,
+                                        "private": private, "paused": paused,
+                                        "shared": shared}}
+
+
+def _window(host, state):
+    """The fake host given a window that plays *state* (a dict, changed in place)."""
+    box = {"state": state, "played": [], "stopped": 0, "answer": {"ok": True}}
+    host.host_now = lambda: box["state"]
+
+    def play(source, stream, answers):
+        box["played"].append((source, stream, answers))
+        got = box["answer"]
+        if got.get("ok"):
+            box["state"] = _live(stream)
+        return got
+
+    def stop():
+        box["stopped"] += 1
+        box["state"] = {"window": True, "playing": None}
+    host.host_play, host.host_stop = play, stop
+    return box
+
+
+def _device(api, scopes, kids=False):
+    dev, token = api.store.add("Phone", "phone", list(scopes), kids,
+                               KIDS_ID if kids else "")
+    return token, dev
+
+
+# -- the scope ---------------------------------------------------------------------------------
+
+def test_control_is_its_own_scope_beside_watching_never_a_child_s():
+    assert sd.allows(["watch", "control"], "control")
+    assert sd.allows(["admin"], "control"), "a device that runs the server may anyway"
+    assert not sd.allows(["watch"], "control") and not sd.allows(["record"], "control")
+    assert not sd.allows(["control"], "control"), "alone it opens nothing"
+    assert not sd.allows(["control"], "watch")
+    assert sd.shaped(("control", "metrics")) == ("metrics",)
+    one = sd.parse_one({"id": "d_" + "a" * 16, "token_sha256": "b" * 64, "name": "x",
+                        "kind": "phone", "scopes": ["watch", "control"], "kids": True,
+                        "profile": "kids1", "created": 1})
+    assert one is not None and one.scopes == ("watch",), "a kids record never holds it"
+
+
+def test_control_is_set_after_pairing_for_a_device_that_watches_alone(served):  # noqa: F811
+    _home, api, _host, _s = served
+    _t, dev = _device(api, ["watch"])
+    assert api.store.set_control(dev.id, True).scopes == ("watch", "control")
+    assert api.store.set_control(dev.id, False).scopes == ("watch",)
+    _k, kid = _device(api, ["watch"], kids=True)
+    with pytest.raises(ValueError):
+        api.store.set_control(kid.id, True)
+    metrics, _m = api.store.add_metrics("Prometheus")
+    with pytest.raises(ValueError):
+        api.store.set_control(metrics.id, True)
+    assert api.store.set_control("d_" + "0" * 16, True) is None
+
+
+def test_only_the_admin_changes_control_through_the_api(served):  # noqa: F811
+    _home, api, _host, _s = served
+    admin, _a = _pair(api, "admin", kind="desktop")
+    watch, did = _pair(api, "watch")
+    kids, kid = _pair(api, "watch", kids=True)
+    status, _h, got = Client(api, watch).call("PATCH", f"/api/v1/devices/{did}", {"control": True})
+    assert status == 403
+    c = Client(api, admin)
+    status, _h, got = c.call("PATCH", f"/api/v1/devices/{did}", {"control": True})
+    assert status == 200 and got["scopes"] == ["watch", "control"]
+    assert c.call("PATCH", f"/api/v1/devices/{did}", {"control": "yes"})[0] == 422
+    assert c.call("PATCH", f"/api/v1/devices/{did}", {"control": True, "x": 1})[0] == 422
+    assert c.call("PATCH", f"/api/v1/devices/{kid}", {"control": True})[0] == 422
+    assert c.call("PATCH", "/api/v1/devices/d_0000000000000000", {"control": True})[0] == 404
+    assert c.call("PATCH", f"/api/v1/devices/{did}", {"control": False})[2]["scopes"] == ["watch"]
+    assert kids
+
+
+def test_a_pairing_code_can_give_control_and_a_child_s_never_gets_it(served):  # noqa: F811
+    _home, api, _host, _s = served
+    admin, _a = _pair(api, "admin", kind="desktop")
+    c = Client(api, admin)
+    status, _h, got = c.call("POST", "/api/v1/pairings", {"scopes": ["control", "watch"]})
+    assert status == 201 and got["scopes"] == ["watch", "control"]
+    for bad in (["control"], ["watch", "record"], ["watch", "control", "control"], ["watch", "x"]):
+        assert c.call("POST", "/api/v1/pairings", {"scopes": bad})[0] == 422, bad
+    got = c.call("POST", "/api/v1/pairings", {"scopes": ["watch", "control"], "kids": True,
+                                              "profile": KIDS_ID})[2]
+    assert got["scopes"] == ["watch"], "a child's device never may"
+
+
+# -- what the window plays -----------------------------------------------------------------------
+
+def test_without_a_window_there_is_nothing_to_see_or_change(served):  # noqa: F811
+    _home, api, _host, _s = served
+    token, _d = _device(api, ["watch", "control"])
+    c = Client(api, token)
+    status, _h, got = c.call("GET", "/api/v1/host")
+    assert status == 200 and got["window"] is False and got["playing"] is None
+    status, _h, got = c.call("POST", "/api/v1/host/play", {"source": "p1", "stream": "1"})
+    assert status == 409 and got["error"]["code"] == "no_window"
+    assert c.call("POST", "/api/v1/host/stop")[2]["error"]["code"] == "no_window"
+
+
+def test_every_device_sees_the_window_s_channel_as_its_lineup_names_it(served):  # noqa: F811
+    home, api, host, _s = served
+    box = _window(host, _live("1", paused=True, shared=True))
+    token, _d = _device(api, ["watch"])
+    status, _h, got = Client(api, token).call("GET", "/api/v1/host")
+    assert status == 200 and got["window"] is True and isinstance(got["version"], int)
+    p = got["playing"]
+    assert (p["source"], p["stream"], p["paused"], p["shared"]) == ("p1", "1", True, True)
+    assert p["channel"]["name"] == "One" and p["channel"]["number"]
+    assert "now" not in p, "no guide on disk: nothing said of what is on"
+    # Private: nothing, as holders have it. A film: nothing. Not in the lineup: nothing.
+    for state in (_live("1", private=True), {"window": True, "playing": {"kind": "other"}},
+                  _live("4"), _live("1", source="nope"),
+                  {"window": True, "playing": {"kind": "live", "source": "p1", "stream": "1"}}):
+        box["state"] = state
+        assert Client(api, token).call("GET", "/api/v1/host")[2]["playing"] is None, state
+    assert home
+
+
+def test_a_kids_device_hears_only_of_its_own_lineup_s_channel(served):  # noqa: F811
+    home, api, host, _s = served
+    home.config.adult = True
+    home.refresh()
+    box = _window(host, _live("5"))             # "Night", of an adult category
+    grown, _g = _device(api, ["watch"])
+    kids, _k = _device(api, ["watch"], kids=True)
+    assert Client(api, grown).call("GET", "/api/v1/host")[2]["playing"]["channel"]["name"] == "Night"
+    assert Client(api, kids).call("GET", "/api/v1/host")[2]["playing"] is None
+    box["state"] = _live("1")
+    assert Client(api, kids).call("GET", "/api/v1/host")[2]["playing"]["channel"]["name"] == "One"
+
+
+def test_what_the_window_says_is_read_as_from_outside():
+    assert sh.clean(None) == {"window": False, "playing": None}
+    assert sh.clean({"window": "yes"}) == {"window": False, "playing": None}
+    got = sh.clean({"window": True, "playing": {"kind": "live", "source": "p1",
+                                                "stream": "1; rm -rf", "private": False}})
+    assert got["playing"]["kind"] == "other" and got["playing"]["stream"] == ""
+    got = sh.clean({"window": True, "playing": {"kind": "live", "source": "p1", "stream": "1"}})
+    assert got["playing"]["private"] is True, "a missing private flag is private"
+
+
+# -- changing it -----------------------------------------------------------------------------------
+
+def test_only_a_device_that_may_changes_the_window_s_channel(served):  # noqa: F811
+    _home, api, host, _s = served
+    box = _window(host, _live("1"))
+    watch, _w = _device(api, ["watch"])
+    status, _h, got = Client(api, watch).call("POST", "/api/v1/host/play",
+                                              {"source": "p1", "stream": "2"})
+    assert status == 403 and got["error"]["code"] == "scope" and box["played"] == []
+    token, _d = _device(api, ["watch", "control"])
+    c = Client(api, token)
+    status, _h, got = c.call("POST", "/api/v1/host/play", {"source": "p1", "stream": "2"})
+    assert status == 200 and got["playing"]["channel"]["name"] == "Two"
+    assert box["played"] == [("p1", "2", None)]
+    # A channel not in its lineup, or not one at all: never asked of the window.
+    assert c.call("POST", "/api/v1/host/play", {"source": "p1", "stream": "4"})[0] == 404
+    assert c.call("POST", "/api/v1/host/play", {"source": "p1", "stream": 2})[0] == 422
+    assert c.call("POST", "/api/v1/host/play", {"source": "p1"})[0] == 422
+    assert len(box["played"]) == 1
+    status, _h, got = c.call("POST", "/api/v1/host/stop")
+    assert status == 200 and box["stopped"] == 1 and got["playing"] is None
+
+
+def test_the_window_s_question_comes_back_to_the_app(served):  # noqa: F811
+    _home, api, host, _s = served
+    box = _window(host, _live("1"))
+    token, _d = _device(api, ["record", "control"])
+    c = Client(api, token)
+    ask = {"q": "0123456789abcdef", "title": "Stop the recording?", "text": "…",
+           "choices": [{"label": "Keep recording", "kind": "primary"},
+                       {"label": "Stop", "kind": "danger"}], "dont": False, "answers": []}
+    box["answer"] = {"ok": False, "ask": ask}
+    status, _h, got = c.call("POST", "/api/v1/host/play", {"source": "p1", "stream": "2"})
+    assert status == 409 and got["error"]["code"] == "question" and got["error"]["question"] == ask
+    box["answer"] = {"ok": True}
+    answers = [{"q": "0123456789abcdef", "i": 1}]
+    status, _h, got = c.call("POST", "/api/v1/host/play",
+                             {"source": "p1", "stream": "2", "answers": answers})
+    assert status == 200 and box["played"][-1] == ("p1", "2", answers)
+    box["answer"] = {"other_source": True}
+    assert c.call("POST", "/api/v1/host/play",
+                  {"source": "p1", "stream": "3"})[2]["error"]["code"] == "other_source"
+    box["answer"] = {"ok": False, "note": "The VPN is off."}
+    status, _h, got = c.call("POST", "/api/v1/host/play", {"source": "p1", "stream": "3"})
+    assert status == 409 and got["error"] == {"code": "refused", "message": "The VPN is off."}
+
+
+# -- followed live -------------------------------------------------------------------------------
+
+def test_a_change_is_told_on_the_stream_as_each_device_may_see_it(served):  # noqa: F811
+    home, api, host, _s = served
+    home.config.adult = True
+    home.refresh()
+    box = _window(host, _live("1", private=True))
+    watch_ = sh.watch_of(api)
+    watch_.now()
+    grown, _g = _device(api, ["watch"])
+    kids, _k = _device(api, ["watch"], kids=True)
+    g, k = Stream(api, grown), Stream(api, kids)
+    try:
+        assert wait_until(lambda: api.events.streams() == 2, 5)
+        box["state"] = _live("2", private=True)     # a private zap: nothing new for anyone
+        watch_.now()
+        box["state"] = _live("5")                   # "Night": the grown-up's alone
+        watch_.now()
+        box["state"] = _live("1", paused=True)
+        watch_.now()
+        kind, data = g.next()
+        assert kind == "host.changed" and data["playing"]["channel"]["name"] == "Night"
+        kind, data = g.next()
+        assert kind == "host.changed" and data["playing"]["paused"] is True
+        kind, data = k.next()
+        assert kind == "host.changed" and data["playing"]["channel"]["name"] == "One", \
+            "neither the private zap nor the adult channel told to the kids device"
+    finally:
+        g.close()
+        k.close()
+
+
+def test_the_window_s_own_signals_make_the_look_at_once(served):  # noqa: F811
+    _home, api, host, _s = served
+    box = _window(host, _live("1"))
+    w = sh.HostWatch(api, look_s=60, quiet_s=60)
+    api.host_watch = w
+    w.start()
+    try:
+        w.now()
+        seen = []
+        api.events.publish = lambda kind, data=None: seen.append((kind, data))
+        box["state"] = _live("2")
+        t0 = time.monotonic()
+        w.poke()
+        assert wait_until(lambda: seen, 5) and time.monotonic() - t0 < 2
+        assert seen[0][0] == "host.changed" and seen[0][1]["playing"]["stream"] == "2"
+        assert json.dumps(seen)
+    finally:
+        w.stop()
+
+
+# -- the window's side ---------------------------------------------------------------------------
+
+def _window_mixin():
+    pytest.importorskip("PyQt6.QtWidgets")
+    from dopeiptv.ui.mw_server import _ServerMixin
+
+    class Player:
+        current_url = "http://x/1.ts"
+        _paused = True
+
+    class W(_ServerMixin):
+        def __init__(self):
+            self.player = Player()
+            self._last_playback = {"kind": "live", "item": {"stream_id": 7}}
+            self.sessions = {("p1", "7")}
+            self.played, self.stopped = [], 0
+            own = self.sessions
+            self._home = type("Srv", (), {"host": type("H", (), {
+                "own_session": staticmethod(lambda pid, sid: object()
+                                            if (pid, sid) in own else None)})()})()
+
+        def _conn_player_source(self):
+            return "p1"
+
+        def _conn_source(self):
+            return "p1"
+
+        def _phone_do(self, action, params):
+            self.played.append((action, params))
+            if params["row"].get("stream_id") == 99:
+                raise ValueError("no such channel")
+            return {"ok": True}
+
+        def _remote_media(self, name):
+            assert name == "stop"
+            self.stopped += 1
+    return W()
+
+
+def test_the_window_says_what_its_player_plays_and_whether_it_is_private(monkeypatch):
+    from dopeiptv.core import privacy
+    w = _window_mixin()
+    got = sh.clean(w._server_do("host_now", {}))
+    assert got["playing"] == {"kind": "live", "source": "p1", "stream": "7", "private": False,
+                              "paused": True, "shared": True}
+    w.sessions.clear()
+    assert w._server_do("host_now", {})["playing"]["shared"] is False
+    monkeypatch.setattr(privacy, "playing_private", lambda: True)
+    assert w._server_do("host_now", {})["playing"]["private"] is True
+    w._last_playback = {"kind": "movie", "item": {"stream_id": 3}}
+    assert w._server_do("host_now", {})["playing"]["kind"] == "other"
+    w.player.current_url = None
+    assert w._server_do("host_now", {}) == {"window": True, "playing": None}
+
+
+def test_the_window_plays_the_app_s_channel_the_phone_remote_s_way():
+    w = _window_mixin()
+    row = {"stream_id": 7, "name": "Seven"}
+    got = w._server_do("host_play", {"row": row, "answers": [{"q": "a", "i": 0}]})
+    assert got == {"ok": True}
+    assert w.played == [("_play", {"row": row, "answers": [{"q": "a", "i": 0}]})], \
+        "the lists' filters, the kids door and the questions as the phone remote has them"
+    assert w._server_do("host_play", {"row": {"stream_id": 99}}) == {
+        "ok": False, "note": "no such channel"}
+    assert w._server_do("host_stop", {}) is True and w.stopped == 1
+
+
+def test_another_source_s_channel_is_not_played_in_the_window():
+    pytest.importorskip("PyQt6.QtWidgets")
+    from dopeiptv.ui.mw_server import _WindowHost
+
+    class Bridge:
+        def __init__(self):
+            self.asked = []
+
+        def call(self, action, params):
+            self.asked.append(action)
+            return {"host_source": "p1", "host_client": None, "host_kids": None}.get(action)
+    b = Bridge()
+    host = _WindowHost(object(), b)
+    assert host.host_play("p2", "1", None) == {"other_source": True}
+    assert b.asked == ["host_source"], "nothing else asked of the window"
+    assert host.host_play("p1", "1", None)["ok"] is False, "no client: no such channel"
+    assert "host_play" not in b.asked

@@ -1,0 +1,269 @@
+"""The server's own window seen from a paired app, and its channel changed
+from there - "take over the server" (docs/design/server-api.md 9.4). No Qt.
+
+**What the window plays** (``GET /api/v1/host``, scope ``watch``): its
+live channel as the asking device's own lineup names it - ``channel``
+(name, number, logo), ``source``, ``stream``, ``now`` and ``next`` from the
+guide's copy on disk, whether it is ``paused``, and whether a device that
+joins it shares the window's connection (``shared``: the player's rewind
+buffer streams it, so the restream joins it - core/restream's
+``app_session``) or needs one of its own. ``playing`` is null - nothing
+said - when nothing plays, when what plays is not a live channel, when it
+plays privately (core/privacy: as ``holders`` have it, named to nobody),
+and for a channel not in that device's lineup (a kids device hears only of
+its own lineup's). ``window`` false: no window runs (``dopeiptv
+--server``), nothing to see or change.
+
+**Followed live** on the event stream: ``host.changed`` (services/
+server_events.py) whenever what the window plays changes - another
+channel, stopped, paused or played on - with the same answer as ``GET
+host``, as that device may see it; one that would tell a device nothing
+new (a private zap, a channel it may not see) is not sent to it. The
+window says when it changes (its player's first picture, stop, pause:
+``poke``), and while a stream is open it is also looked at every
+``LOOK_S`` (``HostWatch``); while none is open it is looked at only when
+asked.
+
+**Changed from the app** (``POST /api/v1/host/play``, ``host/stop``; scope
+``control``, "May change this computer's channel" - core/server_devices):
+a channel of the device's own lineup, and of the source the window's lists
+show (``other_source`` else), played through the window's own path as the
+phone remote plays one (ui/mw_server.py): the lists' filters, a kids
+profile's door, the account's connections - and any question the window
+would ask comes back to the app (409 ``question``, sent again with the
+answer), never left on a screen nobody may be at. Nothing is logged of
+which channel.
+"""
+from __future__ import annotations
+
+import re
+import threading
+from typing import Any
+
+from ..core import server_devices as sd
+from ..core.log import log
+
+#: How often the window is looked at while an event stream is open; how
+#: long the watcher sleeps between looks at whether one is.
+LOOK_S = 2.0
+QUIET_S = 30.0
+#: A source's or stream's id as the window may name them.
+_ID = re.compile(r"[0-9A-Za-z_.:-]{1,64}")
+_KINDS = ("live", "other")
+
+
+def clean(raw: Any) -> dict[str, Any]:
+    """The window's answer (its host's ``host_now``) read as from outside:
+    ``{"window": bool, "playing": None | {"kind", "source", "stream",
+    "private", "paused", "shared"}}`` - anything else is nothing playing,
+    a missing private flag private."""
+    if not isinstance(raw, dict) or raw.get("window") is not True:
+        return {"window": False, "playing": None}
+    p = raw.get("playing")
+    if not isinstance(p, dict):
+        return {"window": True, "playing": None}
+    kind = p.get("kind") if p.get("kind") in _KINDS else "other"
+    source, stream = str(p.get("source") or ""), str(p.get("stream") or "")
+    if kind == "live" and not (_ID.fullmatch(source) and _ID.fullmatch(stream)):
+        kind, source, stream = "other", "", ""
+    return {"window": True, "playing": {
+        "kind": kind, "source": source, "stream": stream,
+        "private": p.get("private") is not False, "paused": p.get("paused") is True,
+        "shared": p.get("shared") is True}}
+
+
+def view(api: Any, dev: sd.Device, state: dict[str, Any], version: int) -> dict[str, Any]:
+    """What device *dev* is told of *state* (``clean``'s)."""
+    from .server_api import device_lineup
+    from .server_sessions import channel_view
+    out: dict[str, Any] = {"version": version, "window": bool(state.get("window")),
+                           "playing": None}
+    p = state.get("playing")
+    if not isinstance(p, dict) or p.get("kind") != "live" or p.get("private"):
+        return out
+    try:
+        ch = next((c for c in device_lineup(api.home, api.store, dev)
+                   if c.source == p["source"] and c.stream == p["stream"]), None)
+    except Exception:  # noqa: BLE001 - said as nothing, never half
+        return out
+    if ch is None:
+        return out
+    out["playing"] = {"source": ch.source, "stream": ch.stream, **channel_view(api, ch),
+                      "paused": bool(p.get("paused")), "shared": bool(p.get("shared"))}
+    return out
+
+
+class HostWatch:
+    """What the server's window plays, as last looked at, and a version that
+    grows with each change - told on the event stream as ``host.changed``.
+    *api* is services/server_api.ApiServer (its ``home`` and ``events``)."""
+
+    def __init__(self, api: Any, look_s: float = LOOK_S, quiet_s: float = QUIET_S) -> None:
+        self.api = api
+        self.look_s, self.quiet_s = look_s, quiet_s
+        self.version = 1
+        self._state: dict[str, Any] | None = None
+        self._lock = threading.Lock()           # one look at the window at a time
+        self._poked = threading.Event()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def now(self) -> tuple[dict[str, Any], int]:
+        """The window asked now: (its state, the version) - a change told."""
+        with self._lock:
+            try:
+                state = clean(self.api.home.host_now())
+            except Exception as e:  # noqa: BLE001 - a window that does not answer: nothing
+                log.debug("server: the window's playing could not be read: %s", type(e).__name__)
+                state = {"window": False, "playing": None}
+            if self._state is not None and state != self._state:
+                self.version += 1
+                changed = True
+            else:
+                changed = False
+            self._state = state
+            version = self.version
+        if changed:
+            events = getattr(self.api, "events", None)
+            if events is not None:
+                events.publish("host.changed", {"version": version, **state})
+        return state, version
+
+    def cached(self) -> tuple[dict[str, Any], int] | None:
+        """The state as last looked at, and its version - no look; None
+        before the first."""
+        with self._lock:
+            return (self._state, self.version) if self._state is not None else None
+
+    def poke(self) -> None:
+        """The window says what it plays changed (its thread: never waits)."""
+        self._poked.set()
+
+    def start(self) -> None:
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._run, name="server-host", daemon=True)
+            self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._poked.set()
+
+    def _streams(self) -> int:
+        events = getattr(self.api, "events", None)
+        try:
+            return int(events.streams()) if events is not None else 0
+        except Exception:  # noqa: BLE001
+            return 0
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            poked = self._poked.wait(self.look_s if self._streams() else self.quiet_s)
+            self._poked.clear()
+            if self._stop.is_set():
+                return
+            if poked or self._streams():
+                self.now()
+
+
+def watch_of(api: Any) -> HostWatch:
+    """*api*'s HostWatch, made and started the first time it is needed."""
+    w = getattr(api, "host_watch", None)
+    if not isinstance(w, HostWatch):
+        w = HostWatch(api)
+        api.host_watch = w
+        w.start()
+    return w
+
+
+def told_now(api: Any, dev: sd.Device) -> dict[str, Any] | None:
+    """What device *dev* knows of the window as its stream opens - the last
+    look as it may see it, without its version -, so the first change told
+    is one that tells it something new; None before any look."""
+    got = watch_of(api).cached()
+    if got is None:
+        return None
+    seen = view(api, dev, *got)
+    seen.pop("version", None)
+    return seen
+
+
+def event_view(api: Any, dev: sd.Device, data: dict[str, Any]) -> dict[str, Any] | None:
+    """A ``host.changed`` event's data as device *dev* is told it; None for
+    a device that may not watch."""
+    if not dev.may("watch"):
+        return None
+    got = data.get("version")
+    version = got if isinstance(got, int) else 0
+    return view(api, dev, clean({"window": data.get("window"), "playing": data.get("playing")}),
+                version)
+
+
+def _api_error(status: int, code: str, message: str, **more: Any) -> Exception:
+    from .server_api import ApiError
+    return ApiError(status, code, message, **more)
+
+
+def answer(h: Any, route: str, method: str, dev: sd.Device, q: dict[str, str]) -> bool:
+    """The routes of the server's window for handler *h*: whether *route*
+    was one of them (answered, or an ApiError raised)."""
+    first, _, rest = route.partition("/")
+    if first != "host":
+        return False
+    api = h.api
+    watch = watch_of(api)
+    if not rest:
+        h._only(method, "GET")
+        h._need(dev, "watch")
+        state, version = watch.now()
+        h._send(200, view(api, dev, state, version))
+        return True
+    h._only(method, "POST")
+    if dev.local or not dev.may(sd.CONTROL):
+        raise _api_error(403, "scope", "this device may not change this computer's channel "
+                         "(control is needed)")
+    if rest == "stop":
+        if not api.home.host_stop():
+            raise _api_error(409, "no_window", "no window of dopeIPTV runs on the server")
+        log.info("server: a device stopped what the window plays")
+    elif rest == "play":
+        body = h._read_body()
+        if not isinstance(body, dict):
+            raise _api_error(400, "bad_request", "the body is a JSON object")
+        source, stream = body.get("source"), body.get("stream")
+        if not (isinstance(source, str) and _ID.fullmatch(source)
+                and isinstance(stream, str) and _ID.fullmatch(stream)):
+            raise _api_error(422, "invalid", "source and stream are a channel's ids",
+                             field="stream")
+        from .server_api import device_lineup
+        if not any(c.source == source and c.stream == stream
+                   for c in device_lineup(api.home, api.store, dev)):
+            raise _api_error(404, "not_found", "no such channel")
+        _played(api.home.host_play(source, stream, body.get("answers")))
+        log.info("server: a device changed the window's channel")
+    else:
+        raise _api_error(404, "not_found", "no such thing")
+    # The play ran on the window's thread before this answer: read it now.
+    state, version = watch.now()
+    h._send(200, view(api, dev, state, version))
+    return True
+
+
+def _played(got: Any) -> None:
+    """What the window said of a play, raised as the app's answer: a
+    question to ask (409 ``question``), a refusal in the window's words
+    (409 ``refused``), no window (409 ``no_window``), another source's
+    channel (409 ``other_source``)."""
+    if got is None:
+        raise _api_error(409, "no_window", "no window of dopeIPTV runs on the server")
+    if not isinstance(got, dict):
+        raise _api_error(409, "refused", "the window did not play it")
+    if got.get("other_source"):
+        raise _api_error(409, "other_source", "the window's lists show another source: a "
+                         "channel of that one alone")
+    ask = got.get("ask")
+    if isinstance(ask, dict):
+        raise _api_error(409, "question", "the window asks first - send it again with the "
+                         "answer", question=ask)
+    if got.get("ok") is not True:
+        note = str(got.get("note") or got.get("why") or "the window did not play it")
+        raise _api_error(409, "refused", note[:300])

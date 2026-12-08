@@ -327,8 +327,10 @@ synced: sync denies `nerd_`; never in a backup):
 | `admin` | `record`, and the server's settings, devices and pairing codes, everyone's sessions (and stopping one), the full status with the devices' names |
 | `metrics` | `/metrics` alone |
 | `xtream` | the Xtream output alone (section 12) |
+| `control` | beside one of the first three: changing the channel the server's own window plays (9.4) - "May change this computer's channel", ticked by default where a code is made, never a child's device |
 
-`watch` ⊂ `record` ⊂ `admin`; `metrics` and `xtream` open nothing else.
+`watch` ⊂ `record` ⊂ `admin`; `admin` holds `control` too; `metrics` and
+`xtream` open nothing else.
 A device marked **kids** gets what a TV in a child's room gets today and
 less: never an adult or locked category, whatever `nerd_server_adult` says;
 no recordings unless the admin allows them (open question 3).
@@ -783,7 +785,7 @@ Each with the least scope it needs.
 
 | Request | Scope | Answer |
 |---|---|---|
-| `POST /api/v1/pairings` `{"scopes": ["watch"], "kids": false, "away"?: false}` | `admin` | `201 {"code": "K7PQM-2XDH9", "expires": 1767226200, "away": false, "qr": "dopeiptv-server:…"}`; `"away": true` (only from `dopeiptvctl` on the server's computer, else `422`) turns reaching from away on once the device pairs |
+| `POST /api/v1/pairings` `{"scopes": ["watch", "control"?], "kids": false, "away"?: false}` | `admin` | `201 {"code": "K7PQM-2XDH9", "expires": 1767226200, "away": false, "qr": "dopeiptv-server:…"}`; one of watch, record, admin, and `control` beside it to change this computer's channel (9.4; never a kids device's); `"away": true` (only from `dopeiptvctl` on the server's computer, else `422`) turns reaching from away on once the device pairs |
 | `DELETE /api/v1/pairings` | `admin` | `204`: the live code ended |
 | `POST /api/v1/pair` | none (the proof) | 7.2 |
 | `POST /api/v1/pair/requests`, `…/<id>/reveal`, `GET …/<id>` | none | 7.4 |
@@ -792,6 +794,7 @@ Each with the least scope it needs.
 | `GET /api/v1/devices` | `admin` | a page of devices (6.1, without `token_sha256`) |
 | `PATCH /api/v1/devices/<id>` `{"name"?, "scopes"?, "kids"?}` | `admin` | the device |
 | `DELETE /api/v1/devices/<id>` | `admin` (or the device itself) | `204`: revoked |
+| `PATCH /api/v1/devices/<id>` `{"control": true}` | `admin` | `200` the device: whether it may change this computer's channel (9.4); `422` for a kids device or a login |
 | `GET /api/v1/devices/self` | any | this device |
 | `POST /api/v1/devices/self/token` | any | `{"token": "dpt1_…"}`: the old one stops |
 
@@ -863,6 +866,9 @@ looked at. (`logo` is `null` when there is none.)
 | `POST /api/v1/sessions` `{"source", "direct": true, "private"?, "title"?, "external"?, "if_room"?}` | `watch` | `201` a direct hold (9.3), replacing the device's older one of its kind and source - its own player's, or with `"external": true` an external player's beside it (a device paired as the desktop app alone, else `422`); `409 too_many_sessions` past the device's sessions and holds, or the server's - a hold replacing the device's own of its kind and source is no new hold for either. With `"if_room": true` it is held only if the account and the server's tuners have room for it, counted under the same lock that counts every connection - the hold it replaces counted as its own, not one more: else `409 connection_limit` with the holders, as a session's (9.2), and nothing held; `503 unavailable` with `Retry-After` while the connections cannot be counted. Without it, never refused for want of room (the device asked its person first) |
 | `GET /api/v1/sessions` | `watch` (its own) / `admin` (all) | the sessions (another device's with its `device`) |
 | `GET /api/v1/sessions/<id>` | the session's device / `admin` | the session, with `shared` - whether another device watches its channel too - and what it plays: `channel` (`name`, `number`, `logo` - none for a logo the server cannot serve), `now` and `next` (`title`, `start`, `stop`; from the guide's copy on disk, absent while it has none), and `host` - whether the hosting window plays that channel too; renews a direct hold |
+| `GET /api/v1/host` | `watch` | what the server's own window plays, as the device's lineup names it (9.4) |
+| `POST /api/v1/host/play` `{"source", "stream", "answers"?}` | `control` | `200` as `GET host`; `409 question` (send again with the answer), `409 refused`, `409 other_source`, `409 no_window`; `404` for a channel not in the device's lineup |
+| `POST /api/v1/host/stop` | `control` | `200` as `GET host`; `409 no_window` |
 | `GET /api/v1/sessions/<id>/stream.ts` | the session's device, or `?key=` while that device is paired | `video/mp2t` - plain, no `Content-Length`, `Connection: close`, read until the server closes; `Range` not taken (live); a wrong key for a session there 401 (a wrong try), a session gone 404 (never counted) |
 | `DELETE /api/v1/sessions/<id>` `?at_once=1`? | the session's device / `admin` | `204`; with `at_once` from the session's own device its channel is let go now, not after the grace, when nobody else watches it |
 
@@ -1085,6 +1091,65 @@ A paired desktop, for a source the server serves:
    That is intended (the account's connections are the household's); the
    switch's hint says it in so many words.
 
+### 9.4 The server's own window: seen, followed, taken over
+
+Where dopeIPTV's window runs the server, every device of the household can
+see what that window plays and join it, and a device with `control` can
+change its channel - "take over the server". `dopeiptv --server` has no
+window: `window` is false and nothing can be changed.
+
+- `GET /api/v1/host` (`watch`):
+
+  ```json
+  {"version": 7, "window": true,
+   "playing": {"source": "a1b2c3d4", "stream": "12345",
+               "channel": {"name": "SVT1 HD", "number": "1", "logo": "/api/v1/logos/…"},
+               "now": {"title": "Rapport", "start": 1767225000, "stop": 1767226800},
+               "next": {"title": "Sportnytt", "start": 1767226800, "stop": 1767227400},
+               "paused": false, "shared": true}}
+  ```
+
+  `playing` is null when nothing plays, when it is not a live channel,
+  when it plays privately (named to nobody, as the holders in 9.2), and
+  for a channel not in the asking device's own lineup - a kids device
+  hears only of its own lineup's. `shared`: a device that opens a session
+  on that channel joins the window's own connection (its rewind buffer
+  streams it); false, it needs one of its own. `now` and `next` come from
+  the guide's copy on disk, absent while there is none. `version` grows
+  with every change the server saw.
+- `host.changed` on the event stream (11.2), with the same body as
+  `GET host` as that device may see it, whenever the window changes
+  channel, stops, pauses or plays on. A device that may only `watch` may
+  follow the stream for this event alone. A change that tells a device
+  nothing new - a private zap, a channel it may not see - is not sent to
+  it. The window tells the server at once (its player's first picture,
+  stop, pause); while a stream is open it is also looked at every 2 s.
+- `POST /api/v1/host/play` `{"source", "stream", "answers"?}` (`control`):
+  the window plays that channel through its own path, as the phone remote
+  plays one - the lists' hidden and locked categories, a kids profile's
+  door, the account's connections. Only a channel of the device's own
+  lineup (`404` else) and of the source the window's lists show (`409
+  other_source`). A question the window would ask (stop a recording, one
+  connection too many) comes back as `409 question` with `question`
+  (`q`, `title`, `text`, `choices` with `label` and `kind`, `dont`,
+  `answers` - those given so far): send the same request again with
+  `"answers"` the question's `answers` and `{"q": "…", "i": 1, "dont":
+  false}` after them (`dont` true only where the question offers "Don't
+  show this again" and it was ticked); a second question may follow the
+  same way. Nothing starts without the answer, and nothing is left
+  waiting on the computer's screen. `409 refused` with the window's words
+  when it did not play it (the profile waits for its PIN, a channel its
+  lists hide); `409 no_window`. `200`: `GET host`'s answer.
+- `POST /api/v1/host/stop` (`control`): the window stops what it plays,
+  as its Stop does. `200`: `GET host`'s answer.
+- `PATCH /api/v1/devices/<id>` `{"control": true|false}` (`admin`):
+  whether a device may, changed after pairing (`dopeiptvctl devices
+  control <ID> on|off`); `422` for a kids device or a login.
+
+Nothing is logged of which channel. The app shows it as "The computer is
+playing SVT1 HD · Rapport", with Watch here too (a session on that
+channel) and, with `control`, Change channel.
+
 ## 10. Recordings and series rules
 
 *Proposed.*
@@ -1186,7 +1251,8 @@ As a device with `admin` hears it:
 
 ### 11.2 Events (Server-Sent Events)
 
-`GET /api/v1/events` (`Accept: text/event-stream`), scope `record`:
+`GET /api/v1/events` (`Accept: text/event-stream`), scope `record` - or
+`watch` for `host.changed` alone (9.4):
 
 ```
 id: 1842
@@ -1200,7 +1266,7 @@ data: {"job": "a1b2c3d4e5", "title": "News at Nine", "channel": "Channel One HD"
   `viewer.left`, `tuners.changed`, `recording.started`, `recording.ended`,
   `recording.failed`, `job.added`, `job.changed`, `job.removed`,
   `disk.low`, `device.paired`, `device.revoked` (`admin` only),
-  `settings.changed`.
+  `settings.changed`, `host.changed` (9.4).
 - `id` grows through the server's run; a reconnect with `Last-Event-ID`
   gets what it missed of the last 256 events, else
   `event: reset`.

@@ -456,6 +456,9 @@ class ApiServer:
         if announcer is not None:
             announcer.stop()            # its goodbye: every record with a TTL of 0
         self.pairing.end()
+        watch = getattr(self, "host_watch", None)
+        if watch is not None:
+            watch.stop()
         self.events.close()
         sessions = self.sessions
         if sessions is not None:
@@ -1037,6 +1040,20 @@ class ApiServer:
         server_sessions.sessions_of(self).end_device(did, "its device was revoked")
         self.events.publish("device.revoked", {"device": _device_brief(gone)})
 
+    def set_control(self, did: str, on: bool, by: sd.Device) -> sd.Device:
+        """Whether device *did* may change the server's window's channel,
+        as the admin *by* chose: its record now. 404 for no such device,
+        422 for one that cannot hold it (a kids device, a login)."""
+        try:
+            got = self.store.set_control(did, on)
+        except ValueError as e:
+            raise ApiError(422, "invalid", str(e), field="control") from e
+        if got is None:
+            raise ApiError(404, "not_found", "no such device")
+        log.info("server: %s may %schange this computer's channel now (by %s)", got.name,
+                 "" if on else "not ", by.name)
+        return got
+
     # -- logins made, not paired (sections 11.3 and 12.1) ------------------------------------
     def new_credential(self, kind: Any, name: Any, kids: Any = False, profile: Any = "",
                        by: str = "") -> dict[str, Any]:
@@ -1481,7 +1498,9 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             api.store.saw(dev.id)
         if route == "events":
             self._only(method, "GET")
-            self._need(dev, "record")
+            # ``watch`` hears what the server's window plays alone
+            # (``host.changed``); ``record`` everything as before.
+            self._need(dev, "watch")
             self._events(dev, token, who)
             return
         self._answer(route, method, dev, q)
@@ -1492,14 +1511,18 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         api = self.api
         try:
             sub = api.events.subscribe(dev.id, dev.may("admin"),
-                                       server_events.last_id(self.headers.get("Last-Event-ID")))
+                                       server_events.last_id(self.headers.get("Last-Event-ID")),
+                                       record=dev.may("record"))
         except server_events.Full as e:
             raise ApiError(429, "too_many", str(e), {"Retry-After": "30"}) from e
         self._body_done = True
+        from . import server_host
+        sub.told_host = server_host.told_now(api, dev)  # and looks while a stream is open
         server_events.serve(self, sub, api.events,
                             lambda: api.running and api.holds(dev, token, who),
                             api.home.mark, {k: v for k, v in SAFE_HEADERS.items()
-                                            if k != "Content-Security-Policy"})
+                                            if k != "Content-Security-Policy"},
+                            personal=lambda data: server_host.event_view(api, dev, data))
 
     def _metrics(self, method: str, token: str, who: str) -> None:
         """``GET /metrics``: Prometheus' text, with a metrics token alone -
@@ -1604,10 +1627,12 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             kids = body.get("kids", False)
             if not isinstance(kids, bool):
                 raise ApiError(422, "invalid", "kids is true or false", field="kids")
-            if not isinstance(scopes, list) or len(scopes) != 1 \
-                    or scopes[0] not in sd.LADDER:
-                raise ApiError(422, "invalid", "scopes is one of watch, record, admin",
-                               field="scopes")
+            ladder = [s for s in scopes if s in sd.LADDER] if isinstance(scopes, list) else []
+            if not isinstance(scopes, list) or len(ladder) != 1 \
+                    or any(s not in (*sd.LADDER, sd.CONTROL) for s in scopes) \
+                    or len(scopes) != len(set(scopes)):
+                raise ApiError(422, "invalid", "scopes is one of watch, record, admin - and "
+                               "control, to change this computer's channel", field="scopes")
             profile = body.get("profile", "")
             if kids and (not isinstance(profile, str) or api.kids_profile(profile) is None):
                 raise ApiError(422, "invalid", "a kids device names one of the household's kids "
@@ -1620,7 +1645,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
                 # computer - dopeiptvctl or its page -, never by a device.
                 raise ApiError(422, "invalid", "away is chosen on the server's own computer",
                                field="away")
-            offer = api.new_pairing((scopes[0],), kids, by=dev.name,
+            offer = api.new_pairing(tuple(sd.clean_scopes(scopes)), kids, by=dev.name,
                                     profile=profile if kids else "", away=away)
             self._send(201, {"code": offer.code, "expires": int(offer.expires),
                              "scopes": list(offer.scopes), "kids": offer.kids,
@@ -1683,7 +1708,16 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             self._send(200, {"token": token})
         elif route.startswith("devices/"):
             did = route[len("devices/"):]
-            self._only(method, "DELETE")
+            self._only(method, "DELETE", "PATCH")
+            if method == "PATCH":
+                # "May change this computer's channel", changed after pairing
+                # by the admin (never a device on its own behalf).
+                self._need(dev, "admin")
+                body = self._read_body() or {}
+                if not isinstance(body.get("control"), bool) or set(body) != {"control"}:
+                    raise ApiError(422, "invalid", "control is true or false", field="control")
+                self._send(200, _device_view(api.set_control(did, body["control"], dev)))
+                return
             if did != dev.id:
                 self._need(dev, "admin")
             api.revoke(did, dev)
@@ -1692,8 +1726,9 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             # Sessions (step 4), the logos and the guide, recordings, jobs
             # and series rules (steps 2 and 3), the settings and joining
             # sync (step 5).
-            from . import server_lineup, server_rec, server_settings
+            from . import server_host, server_lineup, server_rec, server_settings
             if not (server_sessions.answer(self, route, method, dev, q)
+                    or server_host.answer(self, route, method, dev, q)
                     or server_lineup.answer(self, route, method, dev, q)
                     or server_rec.answer(self, route, method, dev, q)
                     or server_settings.answer(self, route, method, dev, q)):
