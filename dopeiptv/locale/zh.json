@@ -3863,7 +3863,7 @@
   "srv_login_revoke": "撤销",
   "srv_login_revoke_ask": "撤销 {name}？此后它将无法打开任何内容。",
   "hs_title": "家庭服务器",
-  "hs_page_sub": "家中的 dopeIPTV 服务器：在这里看它的录像，并在它上面录制。",
+  "hs_page_sub": "家中的 dopeIPTV 服务器：在这里看它的录像，并在它上面录制——或者把这台电脑作为服务器。",
   "hs_card_server": "家中的服务器",
   "hs_intro": "连接到在家中作为服务器运行的 dopeIPTV —— NAS 或 Docker 上的 dopeiptv --server，或开启服务器模式的 dopeIPTV —— 在这里播放它的录像并在它上面录制。",
   "hs_find_row": "在我的网络中查找",

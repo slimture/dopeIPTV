@@ -3863,7 +3863,7 @@
   "srv_login_revoke": "Thu hồi",
   "srv_login_revoke_ask": "Thu hồi {name}? Từ đó trở đi nó không mở được gì.",
   "hs_title": "Máy chủ tại nhà",
-  "hs_page_sub": "Một máy chủ dopeIPTV ở nhà: các bản ghi của nó ở đây, và ghi trên nó.",
+  "hs_page_sub": "Một máy chủ dopeIPTV ở nhà: các bản ghi của nó ở đây, và ghi trên nó - hoặc máy tính này làm máy chủ.",
   "hs_card_server": "Máy chủ ở nhà",
   "hs_intro": "Kết nối với dopeIPTV đang chạy làm máy chủ ở nhà - dopeiptv --server trên NAS hoặc trong Docker, hoặc dopeIPTV bật chế độ máy chủ - để phát các bản ghi của nó ở đây và ghi trên nó.",
   "hs_find_row": "Tìm trong mạng của tôi",

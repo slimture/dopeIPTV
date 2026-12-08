@@ -3863,7 +3863,7 @@
   "srv_login_revoke": "ביטול",
   "srv_login_revoke_ask": "לבטל את {name}? מאז הוא לא פותח דבר.",
   "hs_title": "שרת ביתי",
-  "hs_page_sub": "שרת dopeIPTV בבית: ההקלטות שלו כאן, והקלטה עליו.",
+  "hs_page_sub": "שרת dopeIPTV בבית: ההקלטות שלו כאן, והקלטה עליו - או המחשב הזה כשרת.",
   "hs_card_server": "שרת בבית",
   "hs_intro": "התחברו ל-dopeIPTV שפועל כשרת בבית - dopeiptv --server על NAS או ב-Docker, או dopeIPTV עם מצב שרת פעיל - כדי לנגן כאן את ההקלטות שלו ולהקליט עליו.",
   "hs_find_row": "חיפוש ברשת שלי",

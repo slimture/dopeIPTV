@@ -3863,7 +3863,7 @@
   "srv_login_revoke": "Intrekken",
   "srv_login_revoke_ask": "{name} intrekken? Daarna opent hij niets meer.",
   "hs_title": "Thuisserver",
-  "hs_page_sub": "Een dopeIPTV-server thuis: zijn opnames hier, en erop opnemen.",
+  "hs_page_sub": "Een dopeIPTV-server thuis: zijn opnames hier, en erop opnemen – of deze computer als server.",
   "hs_card_server": "Server thuis",
   "hs_intro": "Verbind met dopeIPTV dat thuis als server draait - dopeiptv --server op een NAS of in Docker, of dopeIPTV met servermodus aan - om zijn opnames hier af te spelen en erop op te nemen.",
   "hs_find_row": "Zoeken op mijn netwerk",

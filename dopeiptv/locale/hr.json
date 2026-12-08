@@ -3863,7 +3863,7 @@
   "srv_login_revoke": "Opozovi",
   "srv_login_revoke_ask": "Opozvati {name}? Nakon toga ništa ne otvara.",
   "hs_title": "Kućni poslužitelj",
-  "hs_page_sub": "dopeIPTV poslužitelj kod kuće: njegove snimke ovdje i snimanje na njemu.",
+  "hs_page_sub": "dopeIPTV poslužitelj kod kuće: njegove snimke ovdje i snimanje na njemu – ili ovo računalo kao poslužitelj.",
   "hs_card_server": "Poslužitelj kod kuće",
   "hs_intro": "Poveži se s dopeIPTV-om koji radi kao poslužitelj kod kuće - dopeiptv --server na NAS-u ili u Dockeru, ili dopeIPTV s uključenim načinom poslužitelja - da puštaš njegove snimke ovdje i snimaš na njemu.",
   "hs_find_row": "Pronađi u mojoj mreži",

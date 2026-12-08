@@ -3863,7 +3863,7 @@
   "srv_login_revoke": "Återkalla",
   "srv_login_revoke_ask": "Återkalla {name}? Den öppnar inget efter det.",
   "hs_title": "Hemserver",
-  "hs_page_sub": "En dopeIPTV-server hemma: dess inspelningar här, och att spela in på den.",
+  "hs_page_sub": "En dopeIPTV-server hemma: dess inspelningar här, och att spela in på den – eller den här datorn som server.",
   "hs_card_server": "Server hemma",
   "hs_intro": "Anslut till dopeIPTV som körs som server hemma - dopeiptv --server på en NAS eller i Docker, eller dopeIPTV med serverläget på - för att spela upp dess inspelningar här och spela in på den.",
   "hs_find_row": "Sök i mitt nätverk",

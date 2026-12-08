@@ -3863,7 +3863,7 @@
   "srv_login_revoke": "Révoquer",
   "srv_login_revoke_ask": "Révoquer {name} ? Il n'ouvre plus rien ensuite.",
   "hs_title": "Serveur domestique",
-  "hs_page_sub": "Un serveur dopeIPTV à la maison : ses enregistrements ici, et enregistrer dessus.",
+  "hs_page_sub": "Un serveur dopeIPTV à la maison : ses enregistrements ici, et enregistrer dessus – ou cet ordinateur comme serveur.",
   "hs_card_server": "Serveur à la maison",
   "hs_intro": "Connectez-vous à dopeIPTV fonctionnant comme serveur à la maison - dopeiptv --server sur un NAS ou dans Docker, ou dopeIPTV avec le mode serveur activé - pour lire ses enregistrements ici et enregistrer dessus.",
   "hs_find_row": "Chercher sur mon réseau",

@@ -3863,7 +3863,7 @@
   "srv_login_revoke": "İptal et",
   "srv_login_revoke_ask": "{name} iptal edilsin mi? Bundan sonra hiçbir şey açmaz.",
   "hs_title": "Ev sunucusu",
-  "hs_page_sub": "Evde bir dopeIPTV sunucusu: kayıtları burada ve üzerinde kayıt.",
+  "hs_page_sub": "Evde bir dopeIPTV sunucusu: kayıtları burada ve üzerinde kayıt - ya da bu bilgisayar sunucu olarak.",
   "hs_card_server": "Evdeki sunucu",
   "hs_intro": "Evde sunucu olarak çalışan dopeIPTV'ye bağlanın - bir NAS'ta ya da Docker'da dopeiptv --server veya sunucu modu açık dopeIPTV - kayıtlarını burada oynatmak ve üzerinde kayıt yapmak için.",
   "hs_find_row": "Ağımda bul",

@@ -3863,7 +3863,7 @@
   "srv_login_revoke": "取り消す",
   "srv_login_revoke_ask": "{name} を取り消しますか？以後は何も開けなくなります。",
   "hs_title": "ホームサーバー",
-  "hs_page_sub": "自宅の dopeIPTV サーバー：その録画をここで、そしてそこで録画。",
+  "hs_page_sub": "自宅の dopeIPTV サーバー：その録画をここで、そしてそこで録画。またはこのコンピューターをサーバーに。",
   "hs_card_server": "自宅のサーバー",
   "hs_intro": "自宅でサーバーとして動く dopeIPTV に接続します - NAS や Docker の dopeiptv --server、またはサーバーモードを有効にした dopeIPTV - その録画をここで再生し、そこで録画できます。",
   "hs_find_row": "ネットワークで探す",

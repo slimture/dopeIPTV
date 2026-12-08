@@ -4127,7 +4127,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "podcast_country_tip": {"en": "Country for the podcast search: {name}"},
     # The home server's remote (ui/mw_home_server.py).
     "hs_title": {"en": "Home server"},
-    "hs_page_sub": {"en": "A dopeIPTV server at home: its recordings here, and recording on it."},
+    "hs_page_sub": {"en": "A dopeIPTV server at home: its recordings here, and recording on it - or this computer as the server."},
     "hs_card_server": {"en": "Server at home"},
     "hs_intro": {"en": "Connect to dopeIPTV running as a server at home - dopeiptv --server on a NAS or in Docker, or dopeIPTV with server mode on - to play its recordings here and record on it."},
     "hs_find_row": {"en": "Find on my network"},

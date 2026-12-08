@@ -1035,7 +1035,14 @@ every start (`headless.open_note`). Server mode turned on for the first
 time stores the door with the switch, as the card shows it - nobody unless
 another choice was made there: up to 1.7.3 only the switch was stored, and
 the server's first start took it for one from before 1.6.9 and opened the
-tuner to every device while the card said nobody (`ui/nerd_settings.py`).
+tuner to every device while the card said nobody (`ui/set_home_run.py`,
+`ui/nerd_settings.py`). The switch is Settings > Home server's since 1.7.4,
+no longer behind Nerd, and the move starts nothing: a switch left on while
+Nerd was off - a server that never ran - is turned off once as the window
+or `--server` starts (`home_server.settle_switch`), and one read before
+that counts only with Nerd on (`switch_on`); a backup from before put back
+settles by its own Nerd state. Never for a kids profile: no card, and
+Settings' commit and a backup put back from one never turn it on.
 The open tuner's card goes, unanswered, once a door is chosen in Settings,
 and its "Close it" does nothing unless the tuner is still open to every
 device (`_server_open_card_settle`): up to 1.7.3 a card left up after

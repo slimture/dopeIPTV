@@ -3863,7 +3863,7 @@
   "srv_login_revoke": "Batilisha",
   "srv_login_revoke_ask": "Batilisha {name}? Baada ya hapo hakifungui chochote.",
   "hs_title": "Seva ya nyumbani",
-  "hs_page_sub": "Seva ya dopeIPTV nyumbani: rekodi zake hapa, na kurekodi juu yake.",
+  "hs_page_sub": "Seva ya dopeIPTV nyumbani: rekodi zake hapa, na kurekodi juu yake - au kompyuta hii kama seva.",
   "hs_card_server": "Seva nyumbani",
   "hs_intro": "Unganisha na dopeIPTV inayoendesha kama seva nyumbani - dopeiptv --server kwenye NAS au ndani ya Docker, au dopeIPTV ikiwa na hali ya seva imewashwa - ili kucheza rekodi zake hapa na kurekodi juu yake.",
   "hs_find_row": "Tafuta kwenye mtandao wangu",

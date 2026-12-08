@@ -3863,7 +3863,7 @@
   "srv_login_revoke": "Cabut",
   "srv_login_revoke_ask": "Cabut {name}? Setelah itu tidak membuka apa pun.",
   "hs_title": "Server rumah",
-  "hs_page_sub": "Server dopeIPTV di rumah: rekamannya di sini, dan merekam di sana.",
+  "hs_page_sub": "Server dopeIPTV di rumah: rekamannya di sini, dan merekam di sana - atau komputer ini sebagai server.",
   "hs_card_server": "Server di rumah",
   "hs_intro": "Hubungkan ke dopeIPTV yang berjalan sebagai server di rumah - dopeiptv --server di NAS atau Docker, atau dopeIPTV dengan mode server aktif - untuk memutar rekamannya di sini dan merekam di sana.",
   "hs_find_row": "Cari di jaringan saya",
