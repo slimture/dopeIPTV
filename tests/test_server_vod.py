@@ -403,6 +403,11 @@ def test_a_newer_read_closes_the_one_before_first(served, monkeypatch):
     assert status == 206 and data == BODY[500000:]
     t.join(10)
     assert most[0] == 1, "one read from the provider at a time"
+    # The server closes the provider's answer once its last byte is written,
+    # which the client may have read a moment before.
+    end = time.monotonic() + 5
+    while live and time.monotonic() < end:
+        time.sleep(0.02)
     assert not live, "every answer closed"
     assert got["first"][0] != 200 or len(got["first"][2]) < len(BODY), "the read before ended"
 
