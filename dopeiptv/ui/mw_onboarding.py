@@ -657,7 +657,8 @@ class _OnboardingMixin:
                 ov.restore_failed(why)
             return
         store = getattr(self, "playlist_store", None)
-        if self._welcome_kids():
+        kids = getattr(self, "_profile_kids", None)
+        if callable(kids) and kids():
             b = backup.without_server(b)    # server mode never from a kids profile
         dlg = RestoreBackupDialog(self, b, backup.summary(b),
                                   len(backup.missing_paths(b)), backup.risky(b),
