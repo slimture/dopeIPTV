@@ -145,6 +145,11 @@ from .mw_build import _BuildMixin
 from ..core.workers import (
     LogoLoader, default_image_cache_dir, run_async)
 
+#: The size the lists' pictures are decoded at, at most: the largest logo
+#: drawn (TV's grid at Extra large, ChannelDelegate.GRID: 200 px) on a
+#: screen of twice the pixels. A smaller picture keeps its own size.
+PICTURE_PX = 400
+
 
 class _CloseClock:
     """How long the window's close took, and in which part: said in the
@@ -240,9 +245,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         except Exception as e:
             log.warning("EPG cache prune failed: %s", e)
         self.pool = QThreadPool.globalInstance()
-        # 320 px covers the biggest cell we render (xlarge grid uses a 200 px
-        # logo, and a HiDPI screen doubles the pixel budget), so channel
-        # logos stay crisp even when the user picks large/xlarge grid. The
+        # PICTURE_PX covers the biggest logo we render (the xlarge grid uses
+        # a 200 px logo, and a HiDPI screen doubles the pixel budget), so
+        # channel logos stay crisp even when the user picks large/xlarge
+        # grid - 320 fell short of it and was blown up again (#75). The
         # default 96 was fine when only compact/medium existed but blurred
         # noticeably on 4K displays.
         # Dedicated thread pools per image kind so scrolling through a
@@ -263,7 +269,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         shared_image_dir = default_image_cache_dir("images")
         self._logo_pool = QThreadPool()
         self._logo_pool.setMaxThreadCount(4)
-        self.logos = LogoLoader(self._logo_pool, max_size=320,
+        self.logos = LogoLoader(self._logo_pool, max_size=PICTURE_PX,
                                 cache_dir=shared_image_dir,
                                 max_bytes=48 * 1024 * 1024)
         # A poster plus up to 8 cast photos is up to 9 concurrent
@@ -276,7 +282,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # is still hundreds of posters and evicted ones reload from disk in a
         # few ms.
         self.poster_art = LogoLoader(
-            self._art_pool, max_size=320,
+            self._art_pool, max_size=PICTURE_PX,
             cache_dir=shared_image_dir,
             max_bytes=64 * 1024 * 1024)
         # A URL that fails on one loader may succeed on the other (or
@@ -321,6 +327,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.channel_ov = ChannelOverrides(
             settings, f"channel_overrides_{pid}" if pid else "channel_overrides")
         self.parental = ParentalControl(settings)
+        self.parental.on_change = self._lock_changed
         # Chromecasts, DLNA TVs and Kodis alike, behind one object
         # (casting.py); a Kodi added by hand is remembered in the settings.
         self.cast = CastHub(kodi=KodiManager(settings), settings=settings)
@@ -928,7 +935,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return
         state = self._overlay_state()
         if state == "play":
-            if not self._detail_play():
+            # What the column shows from a series' page or from Home plays
+            # as that page plays it; else the list's row.
+            if not (self._detail_play() or self._mitt_detail_play()):
                 self.play("mpv")
         elif state == "stop":
             if self.player:

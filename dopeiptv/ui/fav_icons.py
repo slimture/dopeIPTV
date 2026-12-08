@@ -166,8 +166,22 @@ def mark_icon(name: str, ink: str, size: int = 16, dpr: float = 1.0) -> QIcon:
     return QIcon(_mark_pixmap(name, ink, int(size), float(dpr)))
 
 
-#: ★ Favorites' star: gold, made to read on the sidebar at least this well.
+#: ★ Favorites' star: gold, made to read on the sidebar at least this well -
+#: and a favourite's mark in the lists, in its folder's colour, on its row.
 STAR_CONTRAST = 3.0
+
+
+def readable(ink: str, ground: str, toward: str = "", need: float = STAR_CONTRAST) -> str:
+    """*ink* (#rrggbb) as a mark painted on *ground*: itself while it reads
+    at *need*:1 there, else moved toward *toward* - the theme's text colour
+    unless given - and on to black or white until it does (theme.tinted's
+    way): gold or mint on a light theme still a mark that reads."""
+    return _readable(ink, ground, toward or theme.P.get("text", "#E8E8EE"), float(need))
+
+
+@lru_cache(maxsize=512)
+def _readable(ink: str, ground: str, toward: str, need: float) -> str:
+    return theme.tinted(ink, ground, 0.0, toward, need=need)[1]
 
 
 def mark_ink(name: str) -> str:
@@ -176,8 +190,7 @@ def mark_ink(name: str) -> str:
     text colour on a light theme until it reads (``STAR_CONTRAST``)."""
     P = theme.P
     if name == "star":
-        return theme.tinted(theme.ACCENTS["gold"][1], P.get("side", "#16161C"), 0.0,
-                            P.get("text", "#E8E8EE"), need=STAR_CONTRAST)[1]
+        return readable(theme.ACCENTS["gold"][1], P.get("side", "#16161C"))
     return P.get("text2", "#C9C9D2")
 
 

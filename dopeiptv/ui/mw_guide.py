@@ -296,9 +296,8 @@ class _GuideMixin:
         # channels are the lineup the user actually curated - guide those
         # when any exist; the full lineup stays the fallback.
         try:
-            exclude = (() if self.parental.session_unlocked
-                       else self.favs.locked_groups())
-            favs = kids(self.favs.items(None, exclude_groups=exclude))
+            # None of a folder locked in any store while the lock is shut.
+            favs = kids(self.favs.items(None, exclude_groups=self._fav_shut()))
         except Exception:
             favs = []
         if favs:

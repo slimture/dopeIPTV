@@ -3141,6 +3141,8 @@
   "mitt_move_up_menu": "Flytta upp",
   "mitt_move_down_menu": "Flytta ned",
   "mitt_folders_note": "Dina egna mappar finns kvar för den som vill ordna själv.",
+  "sort_own": "Egen ordning",
+  "mitt_sort_no_drag": "Titlarna går bara att dra till en ny ordning i ”Egen ordning”.",
   "mitt_new_folder": "Ny mapp",
   "mitt_folder_empty": "Inget i den här mappen ännu – dra favoriter hit.",
   "mitt_out_of_folder": "Ta bort från den här mappen",

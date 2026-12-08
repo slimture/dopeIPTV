@@ -43,11 +43,11 @@ from ..core import view_size
 from ..core.guide_rows import section_heading
 from ..i18n import tr
 from .media_cards import (
-    BOLD, CH_PAD_X, CHANNEL_DENSITY, LINE_PX, SMALL_PX, STRIP_CARD_W, STRIP_GAP, TITLE_PX, Card, CardRow,
-    NowNext, PageHeader, Pictures, _aligned, begin_paint, card_pills, channel_parts, clock, header_filter,
-    colour, initials_of, mirror_filter, paint_bar, paint_picture, paint_pills, paint_ring, pill_height,
-    pill_metrics, pills_width, playing_fill, playing_ink, px_font, size_options, surface,
-    then_text,
+    BOLD, CH_PAD_X, CHANNEL_DENSITY, LINE_PX, SMALL_PX, STAR, STRIP_CARD_W, STRIP_GAP, TITLE_PX, Card,
+    CardRow, NowNext, PageHeader, Pictures, _aligned, begin_paint, card_pills, channel_parts, clock,
+    colour, fav_icon_side, fav_mark_width, flat, header_filter, initials_of, mirror_filter, paint_bar,
+    paint_fav_mark, paint_picture, paint_pills, paint_ring, pill_height, pill_metrics, pills_width,
+    playing_fill, playing_ink, px_font, size_options, surface, then_text,
 )
 from .theme import P, corner_radius
 
@@ -198,11 +198,12 @@ def _veil(tint_hex: str) -> QColor:
 
 
 def paint_row_ground(p: QPainter, rect: QRect, row: int, count: int, rtl: bool,
-                     playing: bool, hover: bool, selected: bool, tint_bg: str = "") -> None:
+                     playing: bool, hover: bool, selected: bool, tint_bg: str = "") -> str:
     """The rows as one surface: rounded at the first row's top and the last
     row's foot, a hairline between rows, a row's own colour kept (veiled on
     hover), the chosen row in the selection's colour, the one playing on
-    the accent's wash with its bar at the start of the line."""
+    the accent's wash with its bar at the start of the line. The row's
+    colour (#rrggbb), for the marks painted on it."""
     radius = corner_radius(12)
     top, bottom = row == 0, row == count - 1
     r = QRectF(rect)
@@ -224,18 +225,23 @@ def paint_row_ground(p: QPainter, rect: QRect, row: int, count: int, rtl: bool,
         # A shade past hover: the row a zap or an arrow lands on reads at
         # a glance on the rows' own surface (the theme's "sel" all but
         # vanished on it).
-        p.fillPath(path, surface(SELECTED_LEVEL))
+        fill = surface(SELECTED_LEVEL)
+        p.fillPath(path, fill)
     elif playing:
-        p.fillPath(path, playing_fill())
+        fill = playing_fill()
+        p.fillPath(path, fill)
     else:
         if hover:
             if tint_bg:
                 p.fillPath(path, QColor(tint_bg))
                 p.fillPath(path, _veil(tint_bg))
+                fill = QColor(flat(_veil(tint_bg), tint_bg))
             else:
-                p.fillPath(path, surface(2.0))
+                fill = surface(2.0)
+                p.fillPath(path, fill)
         else:
-            p.fillPath(path, QColor(tint_bg) if tint_bg else surface(1.0))
+            fill = QColor(tint_bg) if tint_bg else surface(1.0)
+            p.fillPath(path, fill)
     if not top and not playing and not selected and not tint_bg:
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(colour("bg", 0.9))
@@ -246,13 +252,15 @@ def paint_row_ground(p: QPainter, rect: QRect, row: int, count: int, rtl: bool,
         p.setBrush(colour("accent"))
         p.drawRoundedRect(bar, 1.5, 1.5)
     p.restore()
+    return fill.name()
 
 
 #: Below this row width the name and what is on share one column.
 NARROW_FROM = 440
 
-#: The marks after a name: the favourite's star, catch-up's rewind.
-STAR, ARCHIVE = "★", "◀◀"
+#: The marks after a name: the favourite's star (media_cards' ``STAR``, or
+#: its folder's icon), catch-up's rewind.
+ARCHIVE = "◀◀"
 #: Pixels kept free after a name before it is cut with "…": a scaled
 #: screen draws text a little wider than it measures.
 NAME_SLACK = 3
@@ -293,39 +301,30 @@ def _marks_after(r: TvRow) -> list[str]:
     return [m for m, on in ((STAR, r.favourite), (ARCHIVE, r.archive)) if on]
 
 
-def _icon_side(mfm: QFontMetrics) -> int:
-    """A folder's icon in the star's place: about the marks' height."""
-    return max(8, round(mfm.height() * 0.8))
+#: A folder's icon in the star's place: about the marks' height (the
+#: cards' rule, media_cards.fav_icon_side).
+_icon_side = fav_icon_side
 
 
 def _mark_w(mfm: QFontMetrics, m: str, look: Any = None) -> int:
     """The width mark *m* takes after a name - the star's place as wide as
-    a folder's icon needs when its look has one."""
-    w = mfm.horizontalAdvance(m)
-    if m == STAR and look is not None and getattr(look, "icon", ""):
-        return max(w, _icon_side(mfm))
-    return w
+    a folder's icon needs when its look has one (media_cards.fav_mark_width,
+    the cards' rule too)."""
+    return fav_mark_width(mfm, look) if m == STAR else mfm.horizontalAdvance(m)
 
 
 def _paint_mark(p: QPainter, box: QRect, m: str, look: Any, font: QFont,
-                mfm: QFontMetrics) -> None:
-    """Mark *m* in *box*: the favourite's folder icon in its colour where
-    its look has one, else the star - in the folder's colour, else the warm
-    one - and catch-up's rewind as ever."""
-    from . import fav_icons
-    hexv = fav_icons.accent_hex(look) if (m == STAR and look is not None) else ""
-    ink = QColor(hexv) if hexv else colour("warn")
-    if m == STAR and look is not None and getattr(look, "icon", ""):
-        side = _icon_side(mfm)
-        r = QRectF(box.x() + (box.width() - 1 - side) / 2,
-                   box.y() + (box.height() - side) / 2, side, side)
-        p.save()
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        fav_icons.paint_icon(p, r, look, ink)
-        p.restore()
-        return
+                mfm: QFontMetrics, ground: str = "") -> None:
+    """Mark *m* in *box*: the favourite's as the cards paint it
+    (media_cards.paint_fav_mark: its folder's icon in its colour where its
+    look has one, else the star - in the folder's colour, else the warm
+    one - made to read on *ground*, the row's colour) and catch-up's rewind
+    in the warm ink as ever."""
     p.setFont(font)
-    p.setPen(ink)
+    if m == STAR:
+        paint_fav_mark(p, box, look, mfm, ground)
+        return
+    p.setPen(colour("warn"))
     p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), m)
 
 
@@ -363,8 +362,8 @@ def paint_tv_row(p: QPainter, rect: QRect, row: int, count: int, r: TvRow, densi
     pictures = pictures if pictures is not None else Pictures()
     begin_paint(p)
     try:
-        paint_row_ground(p, rect, row, count, rtl, r.playing, hover, selected,
-                         "" if selected else r.tint_bg)
+        ground = paint_row_ground(p, rect, row, count, rtl, r.playing, hover, selected,
+                                  "" if selected else r.tint_bg)
         if r.heading:
             _paint_heading(p, rect, r.heading, rtl, r.strong)
             return {"heading": rect}
@@ -395,7 +394,7 @@ def paint_tv_row(p: QPainter, rect: QRect, row: int, count: int, r: TvRow, densi
             parts["name"] = QRect(text.x(), y, text.width(), name_h)
             parts["now"] = QRect(text.x(), y + name_h + gap, text.width(), max(1, now_h))
             parts["name_text"] = _paint_name(p, parts["name"], r, rtl, selected,
-                                             beside=True)
+                                             beside=True, ground=ground)
         else:
             if not _now_block(nn, r, airy)[3] and not then_text(nn):
                 # Nothing on the guide for it: the name has the row, not
@@ -404,7 +403,7 @@ def paint_tv_row(p: QPainter, rect: QRect, row: int, count: int, r: TvRow, densi
                 parts["name"] = parts["name"].united(parts["now"])
                 if parts["next"].isValid():
                     parts["name"] = parts["name"].united(parts["next"])
-            parts["name_text"] = _paint_name(p, parts["name"], r, rtl, selected)
+            parts["name_text"] = _paint_name(p, parts["name"], r, rtl, selected, ground=ground)
         _paint_now(p, parts["now"], nn, r, rtl, airy)
         nxt = parts["next"]
         if nxt.isValid() and nn is not None:
@@ -440,9 +439,10 @@ def _paint_heading(p: QPainter, rect: QRect, text: str, rtl: bool,
 
 
 def _paint_name(p: QPainter, name_r: QRect, r: TvRow, rtl: bool, selected: bool,
-                beside: bool = False) -> QRect:
-    """The name with its marks, and Playing under it - or *beside* it, last
-    on its line, the name cut to leave it room; where the name went."""
+                beside: bool = False, ground: str = "") -> QRect:
+    """The name with its marks (made to read on *ground*, the row's colour),
+    and Playing under it - or *beside* it, last on its line, the name cut to
+    leave it room; where the name went."""
     name_f = _font(TITLE_PX, BOLD)
     nfm = QFontMetrics(name_f)
     pills = card_pills(Card(), r.playing)
@@ -510,7 +510,7 @@ def _paint_name(p: QPainter, name_r: QRect, r: TvRow, rtl: bool, selected: bool,
         for m in marks:
             mw = _mark_w(mfm, m, r.fav_look)
             box = QRect(mx - mw if rtl else mx, line.y(), mw + 1, line.height())
-            _paint_mark(p, box, m, r.fav_look, mark_f, mfm)
+            _paint_mark(p, box, m, r.fav_look, mark_f, mfm, ground)
             mx += -(mw + MARK_GAP) if rtl else mw + MARK_GAP
     if lock_w:
         before = sum(_mark_w(mfm, m, r.fav_look) + MARK_GAP for m in marks)

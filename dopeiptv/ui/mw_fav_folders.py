@@ -25,7 +25,7 @@ from typing import Any, Sequence
 from ..core import fav_look, mitt
 from ..core.fav_look import Look
 from ..core.log import log
-from ..core.stores import FAV_DEFAULT_GROUP
+from ..core.stores import FAV_DEFAULT_GROUP, FavoriteStore
 from ..i18n import tr
 
 
@@ -155,7 +155,8 @@ class _FavFoldersMixin:
         look of its first folder (in the person's order) that has an icon -
         else of its first folder, for its colour -, a plain one for a
         favourite in no folder of its own, None for a title that is no
-        favourite. A folder locked while the lock is shut never shows."""
+        favourite. A folder locked while the lock is shut never shows - one
+        locked in any store is locked everywhere (``_fav_locks``)."""
         if not item or not self.is_favorite_item(item, kind):
             return None
         if item.get("_xs"):
@@ -171,7 +172,7 @@ class _FavFoldersMixin:
         if not names:
             return Look()
         if not getattr(self.parental, "session_unlocked", False):
-            shut = store.locked_groups()
+            shut = self._fav_locks()
             names = [n for n in names if n not in shut]
         looks = [store.group_look(n) for n in names]
         for look in looks:
@@ -417,13 +418,55 @@ class _FavFoldersMixin:
     def _fav_locks(self) -> set[str]:
         """Every folder locked, whether the lock is shut or not: a folder of
         a name is locked when any store that holds it keeps it so, as Home's
-        folders read it (``_mitt_lock_union``)."""
+        folders read it (``_mitt_lock_union``) - read again once any store
+        changed or the lock, the profile or the sources did."""
+        key = (FavoriteStore.edits, self._mitt_made_for())
+        kept = getattr(self, "_fav_locks_kept", None)
+        if kept is not None and kept[0] == key:
+            return set(kept[1])
         try:
-            return set(self._mitt_lock_union())
+            got = set(self._mitt_lock_union())
+            self._fav_locks_kept = (key, frozenset(got))
+            return got
         except Exception:
             log.exception("favourites: the folders' locks could not be read")
             favs = getattr(self, "favs", None)
             return favs.locked_groups() if favs is not None else set()
+
+    def _fav_shut(self) -> tuple[str, ...]:
+        """The folders whose favourites the lists leave out now: every one
+        locked in any store (``_fav_locks``) while the lock is shut, none
+        once it is open."""
+        if getattr(self.parental, "session_unlocked", False):
+            return ()
+        return tuple(self._fav_locks())
+
+    def _lock_changed(self) -> None:
+        """ParentalControl.on_change: the lock shut or opened, whatever did
+        it (Lock now, a PIN given, a profile switched, the PIN set or
+        cleared) - followed once that is done (``_lock_followed``)."""
+        from PyQt6.QtCore import QTimer
+        t = getattr(self, "_lock_timer", None)
+        if t is None:
+            t = self._lock_timer = QTimer(self)
+            t.setSingleShot(True)
+            t.setInterval(0)
+            t.timeout.connect(self._lock_followed)
+        t.start()
+
+    def _lock_followed(self) -> None:
+        """What holds favourites outside the category column, which its own
+        path reads again, follows the lock: Home read again - a folder its
+        page shows that is locked now left for Favorites - and Home
+        Assistant's list sent again."""
+        try:
+            from .mw_mitt import LOOSE
+            if self._mitt_folder != LOOSE and self._mitt_locked(self._mitt_folder):
+                self._mitt_folder = LOOSE
+            self._mitt_refresh()
+            self._events_favorites()
+        except Exception:
+            log.exception("favourites: the lock not followed")
 
     def _fav_cat_locked(self, data: Any) -> bool:
         """Whether the ★ folder *data* is locked (in any store, as Home's
@@ -461,15 +504,28 @@ class _FavFoldersMixin:
 
     def _fav_after_change(self) -> None:
         """What lists favourites shown again: the ★ rows, the Favourites
-        rows over TV, Movies and Series."""
+        rows over TV, Movies and Series, a favourite's mark where the lists
+        draw one (``_fav_marks_redraw``)."""
         for name in ("_fav_cat_refresh", "_place_tv_favs", "_pf_rows_refresh",
-                     "_ps_rows_refresh"):
+                     "_ps_rows_refresh", "_fav_marks_redraw"):
             fn = getattr(self, name, None)
             if callable(fn):
                 try:
                     fn()
                 except Exception:
                     log.exception("favourites: %s did not follow", name)
+
+    def _fav_marks_redraw(self) -> None:
+        """A favourite's mark drawn again where the lists draw one - the
+        channel list, the Movies and Series places' cards: a folder's look
+        changed (Edit folder…) shows on every card, not only those a window
+        lay over."""
+        from PyQt6 import sip
+        place = getattr(self, "_place_series", None)
+        for view in (getattr(self, "listw", None), getattr(self, "_pf_view", None),
+                     getattr(place, "grid", None)):
+            if view is not None and hasattr(view, "viewport") and not sip.isdeleted(view):
+                view.viewport().update()
 
     def _fav_cat_refresh(self, reload: bool = True) -> None:
         """The ★ rows of the category column made again in place - the row

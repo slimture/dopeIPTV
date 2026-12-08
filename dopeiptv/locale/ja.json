@@ -3141,6 +3141,8 @@
   "mitt_move_up_menu": "上へ移動",
   "mitt_move_down_menu": "下へ移動",
   "mitt_folders_note": "自分で整理したい人のために、自分のフォルダーもそのまま残っています。",
+  "sort_own": "自分の並び順",
+  "mitt_sort_no_drag": "タイトルをドラッグして並べ替えられるのは「自分の並び順」のときだけです。",
   "mitt_new_folder": "新しいフォルダー",
   "mitt_folder_empty": "このフォルダーにはまだ何もありません。お気に入りをここへドラッグしてください。",
   "mitt_out_of_folder": "このフォルダーから外す",

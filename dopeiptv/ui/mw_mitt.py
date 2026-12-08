@@ -76,6 +76,7 @@ from ..media.players import launch_player
 from .media_cards import Card, ChannelRow, NowNext
 from .mitt_page import FolderItemsView, FolderTileView, Heading, MittPage
 from .mw_pane_follow import from_pane
+from .mw_sort import CHOICES, folder_choice, folder_sort_key, order_words
 from .qt_i18n import app_locale, format_month, format_when
 
 #: The favorites' sections: (section, the window's store, its id key, the
@@ -92,6 +93,13 @@ _KIND_WORD = {mitt.CHANNEL: "mitt_kind_channel", mitt.FILM: "mitt_kind_film",
 LOOSE = "__loose__"
 #: How often the page looks at what plays while it is on screen.
 TICK_MS = 1000
+#: How long a title stays picked before the column under the video follows
+#: it (the arrows run through titles faster than that) - a series page's.
+DETAIL_MS = 250
+#: The kind a title is shown as in the column under the video: History's
+#: rows' own words (mw_detail._show_detail's *as_mode*).
+_DETAIL_KIND = {mitt.CHANNEL: "live", mitt.EPISODE: "episode", mitt.LOCAL: "local",
+                mitt.RADIO: "radio", mitt.WEB: "web"}
 #: Home's favourite folders as tiles and posters ("grid") or rows ("list").
 FOLDERS_VIEW_KEY = "mitt_folders_view"
 #: A change on the page drawn again after this long (a few at once: once).
@@ -404,7 +412,7 @@ def _build(snap: _Snap) -> _Data:
                 parsed.get((pid, section))
             if groups is None and not src.active:
                 groups = FavoriteStore(raw, f"{section}_favorites_{pid}", id_key).groups
-            for row in mitt.fav_rows(groups or {}, id_key):
+            for row in mitt.fav_rows(groups or {}, id_key, locked):
                 if not lock_ok(pid, mitt.SECTION_MODE[section], row):
                     continue
                 favs.append(mitt.Entry(kind, str(row.get(id_key)),
@@ -503,6 +511,14 @@ class _MittMixin:
     _mitt_left_cat: Any = None
     #: The page putting the sidebar's row right: its list is no pick of the person's.
     _mitt_left_syncing = False
+    #: The column under the video: once a title rests picked (_mitt_detail).
+    _mitt_detail_timer: QTimer | None = None
+    #: (section, item) last played from the page - the column shows it while
+    #: nothing there is picked and it plays.
+    _mitt_played: tuple | None = None
+    #: (section, item, its key on the page, the column's key) the column
+    #: under the video shows from the page.
+    _mitt_detail_shown: tuple | None = None
 
     # -- where it is ------------------------------------------------------------------
 
@@ -520,6 +536,7 @@ class _MittMixin:
             page = MittPage(self.logos, self.poster_art)
             page.retranslate()
             page.activated.connect(self._mitt_activate)
+            page.picked.connect(self._mitt_detail_soon)
             page.menu_requested.connect(self._mitt_menu)
             page.history_remove.connect(self._mitt_forget_history_cards)
             page.set_click_plays(self._autoplay_preview)
@@ -544,6 +561,7 @@ class _MittMixin:
             page.folder_size_changed.connect(self._poster_size_pick)
             page.set_folder_layout(self._mitt_folder_layout())
             page.set_folder_size(view_size.poster_size(self.settings))
+            page.folder_sort_changed.connect(self._mitt_folder_sort_picked)
             page.tiles.guide = self._mitt_guide
             page.tiles.line_for = self._mitt_tile_line
             page.timeline.words_for = self._mitt_row_words
@@ -608,6 +626,8 @@ class _MittMixin:
         view = page.first_view() if back and self._mitt_data is not None else None
         (view or page.field).setFocus()
         self._mitt_sync_left()
+        page.forget_pick()
+        self._mitt_detail_soon()
         return True
 
     def _close_mitt_page(self) -> None:
@@ -873,7 +893,9 @@ class _MittMixin:
         own = self._own(self.settings)
         resume_s = self._own(getattr(self, "_resume_settings", None) or self.settings)
         follow_s = self._own(getattr(self, "_follow_settings", None) or self.settings)
-        locked = set() if unlocked else set(self.favs.locked_groups())
+        # A folder locked in any store is locked everywhere, as the folders
+        # tab reads it (``_fav_locks``): none of its titles in any section.
+        locked = set() if unlocked else set(self._fav_locks())
         try:
             cont = list(self._continue_rows())
         except Exception:
@@ -909,11 +931,10 @@ class _MittMixin:
                 sources.append(_Source(pid, names.get(pid, ""), False,
                                        resume_raw=str(resume_s.value(
                                            f"resume_positions_{pid}", "") or ""),
+                                       locked=set(locked),
                                        raw=raw, shut=self._mitt_shut(pid, unlocked)))
-        radio_locked = set() if unlocked else set(self.radio_favs.locked_groups())
-        web_locked = set() if unlocked else set(self.web_favs.locked_groups())
-        radio = mitt.fav_rows(self.radio_favs.groups, "stationuuid", radio_locked)
-        web = mitt.fav_rows(self.web_favs.groups, "url", web_locked)
+        radio = mitt.fav_rows(self.radio_favs.groups, "stationuuid", locked)
+        web = mitt.fav_rows(self.web_favs.groups, "url", locked)
         wl = self.watchlist
         try:
             log_titles = list(self._stats_store().titles.items())
@@ -1477,6 +1498,7 @@ class _MittMixin:
         self._mitt_mark()
         if keys - before:
             self._mitt_refresh_soon()
+            self._mitt_detail_soon()
 
     # -- what an item does ------------------------------------------------------------
 
@@ -1488,6 +1510,9 @@ class _MittMixin:
         return not e.source or e.source == self._mitt_active() or e.kind in mitt.SOURCELESS
 
     def _mitt_activate(self, section: str, item: Any) -> None:
+        if self._mitt_entry(item) is not None:
+            self._mitt_played = (section, item)
+            self._mitt_detail_soon()
         if section == "folder":
             self._mitt_folder_play(item)
             return
@@ -1524,6 +1549,190 @@ class _MittMixin:
             self._mitt_elsewhere(e, partial(self._mitt_title_here, e.row, e.kind, how, e.pos))
             return
         self._mitt_title_here(e.row, e.kind, how, e.pos)
+
+    # -- the column under the video ------------------------------------------------
+
+    def _mitt_detail_soon(self, *_picked: Any) -> None:
+        """A title picked or played on the page, or the page shown: the
+        column under the video follows once the arrows rest."""
+        t = self._mitt_detail_timer
+        if t is None:
+            t = QTimer(self if isinstance(self, QObject) else None)
+            t.setSingleShot(True)
+            t.setInterval(DETAIL_MS)
+            t.timeout.connect(self._mitt_detail)
+            self._mitt_detail_timer = t
+        t.start()
+
+    def _mitt_detail(self) -> None:
+        """The column under the video follows the page: the title picked or
+        rested on there, else what plays that was played from the page.
+        Never anything played for it; drawn again only for another title."""
+        page = self._mitt_page
+        if page is None or sip.isdeleted(page) or not self._mitt_page_visible():
+            return
+        pick = page.current_pick()
+        if pick is None and self._mitt_played is not None:
+            played = self._mitt_entry(self._mitt_played[1])
+            if played is not None and played.key in self._mitt_keys():
+                pick = self._mitt_played
+        if pick is None:
+            return
+        section, item = pick
+        e = self._mitt_entry(item)
+        if e is None:
+            return
+        shown = self._mitt_detail_shown
+        if shown is not None and shown[2] == e.key and shown[3] == self._current_key:
+            return                      # it shows already: not asked again
+        # What plays privately - or is about to, played from here while
+        # private viewing is on - asks the provider nothing.
+        played = self._mitt_played is not None and self._mitt_played[1] is item
+        quiet = ((e.key in self._mitt_keys() and privacy.playing_private())
+                 or (played and privacy.private()))
+        try:
+            self._mitt_detail_entry(e, quiet)
+        except Exception:
+            log.exception("home: the column under the video was not drawn")
+            return
+        self._mitt_detail_shown = (section, item, e.key, self._current_key)
+        self._apply_play_icon()
+
+    def _mitt_detail_entry(self, e: mitt.Entry, quiet: bool = False) -> None:
+        """*e* in the column through the lists' own ways: a film or a series
+        as a cast member's page shows one (mw_detail._show_detail_elsewhere),
+        the rest as History's rows (``_show_detail``'s *as_mode*) - a channel
+        of the source in use with its programmes as TV's list shows them,
+        another source's from its own guide at its own offset as Every
+        source does (``_xs_listings``). *quiet* (what plays privately) asks
+        the provider nothing; another source's title carries no id of the
+        source in use's, so nothing is asked of it or kept for it there."""
+        here = self._mitt_is_active(e)
+        row = self._mitt_plain(e.row) if e.kind in (mitt.FILM, mitt.SERIES, mitt.CHANNEL) \
+            else dict(e.row)
+        if e.kind in (mitt.FILM, mitt.SERIES):
+            kind = "vod" if e.kind == mitt.FILM else "series"
+            id_key = "stream_id" if kind == "vod" else "series_id"
+            if not here:
+                row = self._mitt_foreign(row, e.key)
+            elif row.get(id_key) is None and row.get("_key") is not None:
+                row[id_key] = row["_key"]           # History keeps the id as its key
+            self._show_detail_elsewhere(row, kind, ask=not quiet)
+            return
+        row["_kind"] = _DETAIL_KIND[e.kind]
+        row.setdefault("_key", e.ident)
+        if e.kind == mitt.LOCAL:
+            row.setdefault("_path", str(row.get("_url") or e.ident))
+        elif e.kind == mitt.EPISODE:
+            if not here:
+                row = self._mitt_foreign(row, e.key)
+                ctx = row.get("_series_ctx")
+                if isinstance(ctx, dict):
+                    row["_series_ctx"] = {k: v for k, v in ctx.items() if k != "series_id"}
+            elif quiet:
+                row["_info_later"] = True           # its series' details as kept
+        elif e.kind == mitt.CHANNEL and not here:
+            from ..core import every_source, search_all
+            src = search_all.Source(e.source, self._mitt_names().get(e.source, ""))
+            row = {**every_source.wrap(src, row, e.title), "_kind": "live"}
+            self._mitt_xs_guide(e.source, quiet)
+        self._current_key = self._item_key(row)
+        self._show_detail(row, as_mode="history", ask=not quiet)
+
+    @staticmethod
+    def _mitt_foreign(row: dict, key: str) -> dict:
+        """Another source's title as the column shows it: no id of the
+        source in use's - none of its details, favourites, downloads or
+        resume points taken for it - keyed by the page's own key."""
+        out = {k: v for k, v in row.items() if k not in ("stream_id", "series_id", "id")}
+        out["_key"] = key
+        return out
+
+    def _mitt_xs_guide(self, pid: str, quiet: bool) -> None:
+        """Another source's guide around now for its channel shown from the
+        page, kept where Every source keeps it (``_xs_tables``): as the
+        Search page or Every source read it, else - unless it plays
+        privately - read once as Every source reads it (its channels, then
+        its guide's copy on disk: never a download), the column drawn again
+        if it still shows one of that source's channels."""
+        if pid in (self._xs_tables or {}):
+            return
+        plan = next((p for p in self._xs_plans() if p.source.id == pid), None)
+        if plan is None:
+            return
+        store = self._sa_store()
+        table = store.now_in(plan)
+        if table is not None:
+            table.delay_minutes = self._xs_delay(plan.playlist)
+            if self._xs_tables is None:
+                self._xs_tables = {}
+            self._xs_tables[pid] = table
+            return
+        behind = max(0, self._xs_delay(plan.playlist)) * 60.0
+        if quiet or store.now_looked_for(plan, behind=behind):
+            return
+        reading = self.__dict__.setdefault("_mitt_xs_reading", set())
+        if pid in reading:
+            return
+        reading.add(pid)
+        run_async(self._sa_pool(0), partial(_read_guide_now, store, plan, behind),
+                  partial(self._mitt_xs_guide_in, pid),
+                  partial(self._mitt_xs_guide_in, pid))
+
+    def _mitt_xs_guide_in(self, pid: str, _got: Any = None) -> None:
+        self.__dict__.setdefault("_mitt_xs_reading", set()).discard(pid)
+        plan = next((p for p in self._xs_plans() if p.source.id == pid), None)
+        table = self._sa_store().now_in(plan) if plan is not None else None
+        if table is None:
+            return
+        table.delay_minutes = self._xs_delay(plan.playlist if plan else None)
+        if self._xs_tables is None:
+            self._xs_tables = {}
+        self._xs_tables[pid] = table
+        it = self._dc_item
+        if (self._mitt_page_visible() and isinstance(it, dict) and it.get("_xs") == pid
+                and str(self._current_key) == str(self._item_key(it))):
+            self._xs_listings(it)
+
+    def _mitt_shows(self) -> tuple | None:
+        """(section, item) the column under the video shows from the page,
+        while the column still shows it - Home on screen or not: a page
+        opened over it (the Guide, Search) leaves the column as it was, and
+        its buttons play what it shows, never the list's row under Home."""
+        shown = self._mitt_detail_shown
+        if shown is None or shown[3] != self._current_key:
+            return None
+        return shown[0], shown[1]
+
+    def _mitt_detail_play(self, resume: bool = False) -> bool:
+        """The poster's button or the form's primary on "play" while the
+        column shows a title from the page: played as the page plays it
+        (Enter on it) - a film under way from where it got to (*resume*:
+        the form says Continue). False: the column shows nothing of the
+        page's, the list's row plays as ever."""
+        shown = self._mitt_shows()
+        if shown is None:
+            return False
+        section, item = shown
+        e = self._mitt_entry(item)
+        if e is None:
+            return False
+        if resume and e.kind == mitt.FILM:
+            self._mitt_played = (section, item)
+            self._mitt_play(mitt.Entry(e.kind, e.ident, e.title, self._mitt_plain(e.row),
+                                       e.source, e.when, e.pos, e.dur), mitt.CONTINUE)
+        else:
+            self._mitt_activate(section, item)
+        return True
+
+    def _mitt_detail_menu(self, at: QPoint) -> bool:
+        """The form's More while the column shows a title from the page:
+        the page's own menu for it (as its right click opens it)."""
+        shown = self._mitt_shows()
+        if shown is None:
+            return False
+        self._mitt_menu(shown[0], shown[1], at)
+        return True
 
     def _mitt_elsewhere(self, e: mitt.Entry, then) -> None:
         """*then* once *e*'s source is in use (switched to, the page kept)."""
@@ -2182,6 +2391,41 @@ class _MittMixin:
         if getattr(self, "_demo_kept", None) is None:   # the demo keeps nothing
             self.settings.setValue(FOLDERS_VIEW_KEY, "list" if kind == "list" else "grid")
 
+    def _mitt_folder_sort_key(self) -> str:
+        """The folder shown's order: the one TV's, Movies' and Series' ★
+        folder of that name keep too (mw_sort.folder_sort_key) - one order
+        for a folder wherever it is listed."""
+        return folder_sort_key("" if self._mitt_folder == LOOSE else self._mitt_folder)
+
+    def _mitt_folder_sort(self) -> tuple[str, str]:
+        """(its own choice, the order that is): the lists' rule (mw_sort)."""
+        raw = folder_choice(self.settings,
+                            "" if self._mitt_folder == LOOSE else self._mitt_folder)
+        return raw, (self._global_sort_order() if raw == "global" else raw)
+
+    def _mitt_folder_sort_picked(self, key: str) -> None:
+        if key in CHOICES:
+            self.settings.setValue(self._mitt_folder_sort_key(), key)
+        self._mitt_folders_fill()
+
+    def _mitt_sorted(self, cards: list[Card], order: str) -> list[Card]:
+        """A folder's cards in *order* as the lists sort (mw_sort._sorted, by
+        the name each card shows), within each kind's band - the bands stay
+        where they were."""
+        if order == "default":
+            return cards
+        bands: dict[str, list[dict]] = {}
+        for c in cards:
+            row = dict(c.data.row) if isinstance(c.data, mitt.Entry) else {}
+            row["_mitt_card"] = c
+            bands.setdefault(mitt.section_of(c.data) if isinstance(c.data, mitt.Entry) else "",
+                             []).append(row)
+        out: list[Card] = []
+        for rows in bands.values():
+            out += [r["_mitt_card"] for r in
+                    self._sorted(rows, order, lambda r: r["_mitt_card"].title)]
+        return out
+
     def _mitt_folder_names(self) -> list[str]:
         """The folders' names across every source - for a kids profile none
         that is locked."""
@@ -2234,8 +2478,14 @@ class _MittMixin:
         title = tr("nav_favorites") if loose else self._mitt_folder
         empty = "" if cards else (tr("mitt_nothing") if (terms or chip != mitt.ALL)
                                   else tr("mitt_folder_empty"))
-        page.set_folder_items(title, self._mitt_counts(folder), cards, empty, True,
-                              [mitt.section_of(c.data) for c in cards])
+        # By name, each kind's band kept and nothing dragged into a new
+        # order (it would be the sorted one); the person's own as it is.
+        raw, order = self._mitt_folder_sort()
+        cards = self._mitt_sorted(cards, order)
+        page.set_folder_sort(self._sort_options(own=True), raw, order_words(order, own=True),
+                             order == "default")
+        page.set_folder_items(title, self._mitt_counts(folder), cards, empty,
+                              order == "default", [mitt.section_of(c.data) for c in cards])
         page.set_folder_edit(not loose and self._mitt_folder in names)
         self._mitt_mark()
         self._mitt_sync_left()
@@ -2266,7 +2516,13 @@ class _MittMixin:
         if many and e.source:
             source = (names if names is not None else self._mitt_names()).get(e.source, "?")
         line = self._mitt_join(tr(_KIND_WORD[e.kind]), source)
-        return Card(key=e.key, title=e.title, line=line, image=image or "",
+        title = e.title
+        if e.kind == mitt.CHANNEL and e.source == self._mitt_active():
+            try:                        # a channel renamed: its new name, as its tile's
+                title = self.channel_display_name(row) or title
+            except Exception:
+                pass
+        return Card(key=e.key, title=title, line=line, image=image or "",
                     rank=FolderItemsView.LOGO if logo else 0, data=e)
 
     def _mitt_swatch(self, card: Card) -> tuple[QColor, QColor] | None:
@@ -2531,10 +2787,11 @@ class _MittMixin:
         order (one it keeps that is not shown keeps its place); how they go
         between the other sources' is the folder's order, kept
         (core/mitt.FOLDER_ORDER_KEY). A drop among another kind's - the
-        page offers none - changes nothing."""
+        page offers none - changes nothing, as does one while the titles are
+        sorted by name (the page offers none either)."""
         page = self._mitt_page
         folders = self._mitt_folders()
-        if page is None or folders is None:
+        if page is None or folders is None or self._mitt_folder_sort()[1] != "default":
             return
         folder = folders.loose if self._mitt_folder == LOOSE \
             else folders.named.get(self._mitt_folder)
@@ -2790,3 +3047,10 @@ def _reordered(group: str, ids: list, store: Any) -> None:
 def _out_of(ident: Any, group: str | None, store: Any) -> None:
     if ident is not None:
         store.remove(ident, group)
+
+
+def _read_guide_now(store: Any, plan: Any, behind: float) -> str:
+    """(a worker) Another source's channels, then its guide around now from
+    its copy on disk - Every source's two reads (mw_every_source)."""
+    store.now_table(plan, store.channels(plan), behind=behind)
+    return plan.source.id

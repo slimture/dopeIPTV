@@ -281,9 +281,21 @@ class FavoriteStore:
     #: Told after every change (the window passes the list on to Home
     #: Assistant); never allowed to break the save.
     on_change: Any = None
-    #: One more with every change and every folder locked or opened (the
-    #: phone remote's stamp is worked out again only then).
-    version = 0
+    #: One more with every change of any store, whichever store it was
+    #: (the window's copy of every folder's lock is read again only then).
+    edits = 0
+    _version = 0
+
+    @property
+    def version(self) -> int:
+        """One more with every change and every folder locked or opened (the
+        phone remote's stamp is worked out again only then)."""
+        return self._version
+
+    @version.setter
+    def version(self, value: int) -> None:
+        self._version = value
+        FavoriteStore.edits += 1
 
     def _save(self) -> None:
         self.settings.setValue(self.key, json.dumps(self.groups))
@@ -674,7 +686,21 @@ class ParentalControl:
 
     def __init__(self, settings: QSettings) -> None:
         self.settings = settings
-        self.session_unlocked: bool = False
+        self._unlocked = False
+        #: Told whenever the lock is shut or opened, whatever did it (the
+        #: window's lists outside the category column follow it).
+        self.on_change: Callable[[], None] | None = None
+
+    @property
+    def session_unlocked(self) -> bool:
+        return self._unlocked
+
+    @session_unlocked.setter
+    def session_unlocked(self, value: bool) -> None:
+        changed = bool(value) != self._unlocked
+        self._unlocked = bool(value)
+        if changed and self.on_change is not None:
+            self.on_change()
 
     def has_pin(self) -> bool:
         return bool(self.settings.value("parental_pin_hash", ""))
