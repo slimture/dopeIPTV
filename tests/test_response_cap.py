@@ -32,7 +32,8 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             for _ in range(20000):                # 1.3 GB if anyone read it all
                 self.wfile.write(CHUNK)
-                self.server.sent += len(CHUNK)
+                with self.server.count:           # two answers at once lost counts
+                    self.server.sent += len(CHUNK)
         except OSError:
             pass
 
@@ -92,6 +93,7 @@ def server(monkeypatch):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     srv.daemon_threads = True
     srv.endless = srv.sent = 0
+    srv.count = threading.Lock()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     srv.url = f"http://127.0.0.1:{srv.server_address[1]}"
     yield srv
