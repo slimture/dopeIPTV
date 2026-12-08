@@ -1245,3 +1245,14 @@ Reviewed by the round's author, against the rules it touches (1, 3, 5, 6,
 - **Written down.** A title hidden after its session opened plays on
   until the session ends; a paused film keeps its connection counted until
   its session ends.
+
+## December 2026 - a provider's own no said as such (HTTP 512, 458)
+
+Reviewed by the round's author. Words only: a 4xx or 5xx status HTTP does
+not name (`diagnostics.turned_away`) is said in the connect step as the
+provider turning the app away, with what to do, and on a stream as the
+provider blocking it - the 458 a stream already said so. Nothing new is
+sent, asked or kept; the reconnect's codes that end it at once are as
+before, so playback goes on as it did. A CDN's 520-530 stays a server in
+trouble. Tested: the codes either way, the connect step's words through a
+real server.

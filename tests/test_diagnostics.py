@@ -8,6 +8,7 @@ import time
 import pytest
 
 from dopeiptv import i18n
+from dopeiptv.i18n import tr
 from dopeiptv.providers import diagnostics as diag
 
 
@@ -108,6 +109,37 @@ def test_reason_for_code_and_definitive():
     assert "403" in diag.reason_for_code(403)
     assert 407 in diag.DEFINITIVE_CODES and 403 in diag.DEFINITIVE_CODES
     assert 200 not in diag.DEFINITIVE_CODES
+
+
+def test_a_provider_s_own_no_is_told_from_a_server_in_trouble():
+    # 512, 458 and the like are codes HTTP does not name: a panel turning
+    # the app, a VPN or a network away. A CDN's 52x is the server behind it
+    # down, and every code HTTP names keeps its own meaning.
+    for code in (418, 456, 458, 461, 499, 509, 512, 513, 551, 599):
+        assert diag.turned_away(code), code
+        assert diag.reason_for_code(code) == tr("diag_blocked", code=code)
+    for code in (200, 302, 400, 401, 403, 404, 407, 429, 451, 500, 502, 503,
+                 504, 511, 520, 521, 522, 524, 526, 530, 600, 399, -1):
+        assert not diag.turned_away(code), code
+    for odd in (None, "512", 512.0, True):
+        assert not diag.turned_away(odd)
+    assert diag.reason_for_code(500) == tr("diag_http_error", code=500)
+
+
+def test_the_connect_step_says_a_provider_s_own_no_in_plain_words():
+    from dopeiptv.providers.connect_check import reason
+
+    def said(code):
+        r = diag.requests.Response()
+        r.status_code = code
+        return reason(diag.requests.exceptions.HTTPError(response=r), "xtream")
+    for code in (512, 458):
+        assert said(code) == tr("onb_err_turned_away", code=code)
+        assert "try again later" not in said(code)
+    assert said(500) == tr("onb_err_http", code=500)
+    assert said(522) == tr("onb_err_http", code=522)
+    assert said(403) == tr("onb_err_refused", code=403)
+    assert said(404) == tr("onb_err_404")
 
 
 def test_stream_status_returns_code(monkeypatch):

@@ -3470,6 +3470,7 @@
   "onb_err_404": "Der Server hat geantwortet, aber unter dieser Adresse gibt es nichts (HTTP 404). Prüfe die Adresse.",
   "onb_err_refused": "Der Server hat die Anfrage abgelehnt (HTTP {code}). Der Link ist vielleicht abgelaufen oder braucht eine Anmeldung – frag deinen Anbieter.",
   "onb_err_http": "Der Server hat mit einem Fehler geantwortet (HTTP {code}). Prüfe die Adresse oder versuche es später erneut.",
+  "onb_err_turned_away": "Der Server des Anbieters hat diese App abgewiesen (HTTP {code}). Anbieter tun das bei Apps, die sie nicht zulassen, und bei VPNs, Netzen oder Ländern, die sie sperren. Schalte ein VPN aus und frag deinen Anbieter, ob dein Konto mit dopeIPTV genutzt werden darf.",
   "onb_err_certificate_do": "Prüfe die Adresse oder frag deinen Anbieter danach.",
   "onb_err_too_large": "Die Antwort ist viel größer als jede Playlist – prüfe die Adresse.",
   "onb_err_redirect": "Der Server hat die Anfrage an eine Adresse weitergeleitet, der die App nicht folgt.",

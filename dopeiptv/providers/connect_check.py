@@ -144,6 +144,10 @@ def reason(e: BaseException, kind: str = "") -> str:
             return tr("onb_err_refused", code=code)
         if code == 404:
             return tr("onb_err_404")
+        from .diagnostics import turned_away
+        if turned_away(code):
+            # 512, 458...: a code of the provider's own, never "try later".
+            return tr("onb_err_turned_away", code=code)
         return tr("onb_err_http", code=code)
     if isinstance(e, getattr(requests, "ResponseTooLarge", ())):
         return tr("onb_err_too_large")

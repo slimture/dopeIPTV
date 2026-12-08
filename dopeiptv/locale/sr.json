@@ -3470,6 +3470,7 @@
   "onb_err_404": "Server je odgovorio, ali na ovoj adresi nema ničega (HTTP 404). Proveri adresu.",
   "onb_err_refused": "Server je odbio zahtev (HTTP {code}). Link je možda istekao ili traži prijavu – pitaj provajdera.",
   "onb_err_http": "Server je odgovorio greškom (HTTP {code}). Proveri adresu ili pokušaj kasnije.",
+  "onb_err_turned_away": "Server provajdera je odbio ovu aplikaciju (HTTP {code}). Provajderi to rade aplikacijama koje ne dozvoljavaju i VPN-ovima, mrežama ili zemljama koje blokiraju. Isključi VPN, ako ga imaš, i pitaj provajdera da li sme da se tvoj nalog koristi sa dopeIPTV-om.",
   "onb_err_certificate_do": "Proveri adresu ili pitaj provajdera o tome.",
   "onb_err_too_large": "Odgovor je mnogo veći od bilo koje plejliste – proveri adresu.",
   "onb_err_redirect": "Server je preusmerio zahtev na adresu koju aplikacija ne prati.",

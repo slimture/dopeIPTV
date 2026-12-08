@@ -3470,6 +3470,7 @@
   "onb_err_404": "Il server ha risposto, ma a questo indirizzo non c'è nulla (HTTP 404). Controlla l'indirizzo.",
   "onb_err_refused": "Il server ha rifiutato la richiesta (HTTP {code}). Il link potrebbe essere scaduto o richiedere un accesso: chiedi al tuo fornitore.",
   "onb_err_http": "Il server ha risposto con un errore (HTTP {code}). Controlla l'indirizzo o riprova più tardi.",
+  "onb_err_turned_away": "Il server del fornitore ha respinto questa app (HTTP {code}). I fornitori lo fanno con le app che non consentono e con VPN, reti o paesi che bloccano. Disattiva eventuali VPN e chiedi al tuo fornitore se il tuo account può essere usato con dopeIPTV.",
   "onb_err_certificate_do": "Controlla l'indirizzo, oppure chiedi al tuo fornitore.",
   "onb_err_too_large": "La risposta è molto più grande di qualsiasi playlist: controlla l'indirizzo.",
   "onb_err_redirect": "Il server ha inoltrato la richiesta a un indirizzo che l'app non segue.",

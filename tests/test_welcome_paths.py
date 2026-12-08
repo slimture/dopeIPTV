@@ -522,6 +522,9 @@ def test_a_playlist_file_on_this_computer(app, tmp_path, how):
     (b"not found", 404, "onb_err_404"),
     (b"no", 403, "onb_err_refused"),
     (b"oops", 500, "onb_err_http"),
+    (b"no", 512, "onb_err_turned_away"),
+    (b"no", 458, "onb_err_turned_away"),
+    (b"down", 522, "onb_err_http"),
 ])
 def test_a_playlist_that_is_none_is_said_so(app, tmp_path, serve, body, status, words):
     s = serve({"/list.m3u": (status, {}, body)})

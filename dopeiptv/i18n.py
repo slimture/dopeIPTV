@@ -319,6 +319,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "onb_err_404": {"en": "The server answered, but there is nothing at this address (HTTP 404). Check the address."},
     "onb_err_refused": {"en": "The server refused the request (HTTP {code}). The link may have run out or need a login - ask your provider."},
     "onb_err_http": {"en": "The server answered with an error (HTTP {code}). Check the address, or try again later."},
+    "onb_err_turned_away": {"en": "The provider's server turned this app away (HTTP {code}). Providers do this to apps they do not allow, and to VPNs, networks or countries they block. Turn off any VPN, and ask your provider whether your account may be used with dopeIPTV."},
     "onb_err_certificate_do": {"en": "Check the address, or ask your provider about it."},
     "onb_err_too_large": {"en": "The answer is far larger than any playlist - check the address."},
     "onb_err_redirect": {"en": "The server sent the request on to an address the app does not follow."},

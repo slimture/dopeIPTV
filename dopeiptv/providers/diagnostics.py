@@ -77,6 +77,32 @@ def _account_reason(client) -> str | None:
 # silent-reconnect loop early and surface the reason immediately.
 DEFINITIVE_CODES = (401, 403, 404, 407, 458)
 
+#: What HTTP itself names - every status a server may answer with by the
+#: book (RFC 9110 and its registry: 418 the one joke kept out). A provider
+#: that says something else made it up to say no.
+_NAMED = frozenset({
+    100, 101, 102, 103,
+    200, 201, 202, 203, 204, 205, 206, 207, 208, 226,
+    300, 301, 302, 303, 304, 305, 307, 308,
+    400, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413,
+    414, 415, 416, 417, 421, 422, 423, 424, 425, 426, 428, 429, 431, 451,
+    500, 501, 502, 503, 504, 505, 506, 507, 508, 510, 511})
+
+#: The statuses a CDN in front of the server says itself (Cloudflare's
+#: 520-530): the server behind it is down or slow, nobody turned anyone
+#: away.
+_CDN = range(520, 531)
+
+
+def turned_away(code: object) -> bool:
+    """Whether *code* is a provider's own way of saying no: a 4xx or 5xx
+    status HTTP does not name (458, 512, 456...) and no CDN's - what Xtream
+    panels answer an app, a VPN, a network or a country they block with,
+    or an account they will not serve now."""
+    if type(code) is not int or not 400 <= code <= 599:
+        return False
+    return code not in _NAMED and code not in _CDN
+
 
 def reason_for_code(code: int) -> str:
     """Map an HTTP status from the stream probe to a human sentence."""
@@ -91,10 +117,10 @@ def reason_for_code(code: int) -> str:
     # "not started" rather than the meaningless "HTTP 407".
     if code == 407:
         return tr("diag_not_started")
-    # 458 (and friends) are non-standard codes Xtream panels return to say the
-    # stream is *blocked* - anti-VPN/re-stream, a connection limit, a region or
-    # device block, or a player User-Agent that isn't on their allow-list.
-    if code == 458:
+    # 458, 512 and friends are non-standard codes Xtream panels return to say
+    # the stream is *blocked* - anti-VPN/re-stream, a connection limit, a
+    # region or device block, or a player User-Agent not on their allow-list.
+    if turned_away(code):
         return tr("diag_blocked", code=code)
     return tr("diag_http_error", code=code)
 
