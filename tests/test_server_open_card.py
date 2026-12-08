@@ -613,7 +613,12 @@ def visit(dlg):
         sw = next(t for t in dlg.findChildren(ToggleSwitch)
                   if t.accessibleName() == tr("nerd_server"))
         sw.setChecked(True)
-        spin(2.5)
+        # Settings stores it a moment later and the server starts after;
+        # waited for, not timed - a busy machine took longer than 2.5 s.
+        end = time.time() + 20
+        while time.time() < end and getattr(getattr(w, "_home", None), "config", None) is None:
+            spin(0.1)
+        spin(0.3)
     else:
         # A file from before 1.6.9 whose switch came on behind the card: the
         # server stores the open door as it starts, and the card shows it.
