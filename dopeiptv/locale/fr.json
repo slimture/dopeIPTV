@@ -3849,7 +3849,7 @@
   "rec_wake_timers_battery": "Sur batterie, Windows a « Autoriser les minuteurs de sortie de veille » désactivé : l'ordinateur ne se réveille que branché. dopeIPTV ne fait que lire ce réglage.",
   "rec_wake_failed": "Le dernier réveil n'a pas pu être programmé - le journal dit pourquoi.",
   "srv_xtream": "Sortie Xtream",
-  "srv_xtream_hint": "TiviMate, IPTV Smarters et d'autres lecteurs se connectent à ce serveur comme à un fournisseur Xtream, chacun avec son propre identifiant – chaînes en direct uniquement, telles que le tuner les sert. Les identifiants se créent sur la page du serveur ou avec dopeiptvctl xtream new.",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters et d'autres lecteurs se connectent à ce serveur comme à un fournisseur Xtream, chacun avec son propre identifiant – les chaînes telles que le tuner les sert, et les films et séries des sources. Les identifiants se créent sur la page du serveur ou avec dopeiptvctl xtream new.",
   "srv_metrics": "Métriques Prometheus",
   "srv_metrics_hint": "/metrics pour Prometheus, avec son propre jeton créé sur la page du serveur ou avec dopeiptvctl metrics new : des comptes seulement – jamais un titre, une chaîne ou un appareil.",
   "srv_logins_title": "Identifiants pour lecteurs et Prometheus",

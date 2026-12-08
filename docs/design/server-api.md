@@ -1530,6 +1530,11 @@ was too much; such a login is still taken.)
 | `GET /get.php?username=&password=&type=m3u_plus` | the lineup as an M3U |
 | `GET /xmltv.php?username=&password=` | the guide (`/xmltv.xml`'s) |
 | `GET /live/<user>/<password>/<stream_id>.ts` | the stream, through the restream (2.3) |
+| `…&action=get_vod_categories`, `get_series_categories` | the categories with a title the login may see (9.5's lists; a source's name before each when more than one source has them; Uncategorized a category of its own) |
+| `…&action=get_vod_streams[&category_id=]`, `get_series[&category_id=]` | the films and series: a number of the server's own each, `name`, `year`, `rating`, `added`, `category_id`, `container_extension`, the poster as the server's own `/images/` address |
+| `…&action=get_vod_info&vod_id=`, `get_series_info&series_id=` | a film's details (`info`, `movie_data`); a series' details, `seasons` and `episodes` by season, each episode's `id` its number |
+| `GET /movie/<user>/<password>/<id>.<ext>`, `/series/<user>/<password>/<id>.<ext>` | the film or the episode through a file session of the login's device (9.5): one counted connection, ranges passed on; one title per login - the next takes its connection; `503` on a full account |
+| `GET /images/<user>/<password>/<f\|fb\|s\|sb\|e>/<id>.jpg` | a film's poster or backdrop, a series' cover or backdrop, an episode's still - from the server's own copy, on a budget of its own |
 
 ```json
 {"user_info": {"username": "tv7k2m9q", "password": "…", "auth": 1, "status": "Active",
@@ -1543,9 +1548,15 @@ was too much; such a login is still taken.)
   through the restream - one connection, counted), a hidden, locked or
   adult category, the server's settings, other devices, anything that
   changes something.
-- **Films, series and the server's recordings** as Xtream's VOD are a later
-  step. Through the API itself films and series are 9.5: each one played a
-  provider connection the server proxies and counts.
+- **Films and series** are 9.5's, as the API's devices list and play them
+  (`services/server_xtream_vod.py`): each one played a provider connection
+  the server proxies and counts. Players read an id as a 32-bit number: a
+  film's is a number of the server's own over every served source's list,
+  a series' one of at most 2^17 - 1, and an episode's packs its series,
+  its season (0 to 30, 31 for one without) and its place in that season,
+  so an episode a player kept plays after a restart with nothing kept; one
+  outside that shape is numbered in memory while it was listed. The
+  server's recordings are a later step.
 - **What is left:** on plain http the login is readable on the home network,
   and a player keeps it in its own history and sometimes its cloud backup.
   It watches and nothing more, only from home, and is revoked alone.

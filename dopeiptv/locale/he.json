@@ -3849,7 +3849,7 @@
   "rec_wake_timers_battery": "על סוללה, ב-Windows האפשרות \"אפשר טיימרי השכמה\" כבויה: המחשב מתעורר רק כשהוא מחובר לחשמל. dopeIPTV רק קורא את ההגדרה.",
   "rec_wake_failed": "לא ניתן היה לקבוע את ההשכמה האחרונה - היומן מסביר למה.",
   "srv_xtream": "פלט Xtream",
-  "srv_xtream_hint": "TiviMate, IPTV Smarters ונגנים אחרים מתחברים לשרת הזה כמו לספק Xtream, כל אחד עם כניסה משלו - רק ערוצים חיים, כפי שהטיונר מגיש אותם. הכניסות נוצרות בדף של השרת או בפקודה dopeiptvctl xtream new.",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters ונגנים אחרים מתחברים לשרת הזה כמו לספק Xtream, כל אחד עם כניסה משלו - הערוצים כפי שהטיונר מגיש אותם, והסרטים והסדרות של המקורות. הכניסות נוצרות בדף של השרת או בפקודה dopeiptvctl xtream new.",
   "srv_metrics": "מדדי Prometheus",
   "srv_metrics_hint": "/metrics עבור Prometheus, עם טוקן משלו שנוצר בדף של השרת או בפקודה dopeiptvctl metrics new: ספירות בלבד - אף פעם לא כותר, ערוץ או מכשיר.",
   "srv_logins_title": "כניסות לנגנים ול-Prometheus",

@@ -3849,7 +3849,7 @@
   "rec_wake_timers_battery": "Im Akkubetrieb ist bei Windows „Zeitgeber zur Aktivierung zulassen“ aus: Der Computer wacht nur am Netz auf. dopeIPTV liest diese Einstellung nur.",
   "rec_wake_failed": "Das letzte Aufwecken konnte nicht gestellt werden - das Protokoll sagt, warum.",
   "srv_xtream": "Xtream-Ausgabe",
-  "srv_xtream_hint": "TiviMate, IPTV Smarters und andere Player melden sich bei diesem Server wie bei einem Xtream-Anbieter an, jeder mit einem eigenen Login – nur Live-Kanäle, so wie der Tuner sie ausgibt. Die Logins werden auf der Seite des Servers oder mit dopeiptvctl xtream new erstellt.",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters und andere Player melden sich bei diesem Server wie bei einem Xtream-Anbieter an, jeder mit einem eigenen Login – die Kanäle, so wie der Tuner sie ausgibt, und die Filme und Serien der Quellen. Die Logins werden auf der Seite des Servers oder mit dopeiptvctl xtream new erstellt.",
   "srv_metrics": "Prometheus-Metriken",
   "srv_metrics_hint": "/metrics für Prometheus, mit einem eigenen Token, erstellt auf der Seite des Servers oder mit dopeiptvctl metrics new: nur Zahlen – nie ein Titel, ein Kanal oder ein Gerät.",
   "srv_logins_title": "Logins für Player und Prometheus",

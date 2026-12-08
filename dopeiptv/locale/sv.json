@@ -3849,7 +3849,7 @@
   "rec_wake_timers_battery": "På batteri har Windows ”Tillåt aktiveringstimers” avstängt: datorn vaknar bara när den är ansluten. dopeIPTV läser bara den inställningen.",
   "rec_wake_failed": "Den senaste väckningen kunde inte ställas in - loggen säger varför.",
   "srv_xtream": "Xtream-utgång",
-  "srv_xtream_hint": "TiviMate, IPTV Smarters och andra spelare loggar in på den här servern som hos en Xtream-leverantör, var och en med en egen inloggning – bara livekanaler, så som tunern delar ut dem. Inloggningarna skapas på serverns sida eller med dopeiptvctl xtream new.",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters och andra spelare loggar in på den här servern som hos en Xtream-leverantör, var och en med en egen inloggning – kanalerna så som tunern delar ut dem, och källornas filmer och serier. Inloggningarna skapas på serverns sida eller med dopeiptvctl xtream new.",
   "srv_metrics": "Prometheus-mätvärden",
   "srv_metrics_hint": "/metrics för Prometheus, med en egen token som skapas på serverns sida eller med dopeiptvctl metrics new: bara antal – aldrig en titel, en kanal eller en enhet.",
   "srv_logins_title": "Inloggningar för spelare och Prometheus",

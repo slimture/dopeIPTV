@@ -3849,7 +3849,7 @@
   "rec_wake_timers_battery": "Ikitumia betri, Windows imezima \"Ruhusu vipima muda vya kuamsha\": kompyuta huamka tu ikiwa imechomekwa. dopeIPTV inasoma mpangilio huo tu.",
   "rec_wake_failed": "Kuamsha kwa mwisho hakukuweza kuwekwa - kumbukumbu inaeleza sababu.",
   "srv_xtream": "Utoaji wa Xtream",
-  "srv_xtream_hint": "TiviMate, IPTV Smarters na vichezaji vingine huingia kwenye seva hii kama kwa mtoa huduma wa Xtream, kila kimoja kwa kuingia kwake - chaneli za moja kwa moja tu, kama tuna inavyozitoa. Kuingia huundwa kwenye ukurasa wa seva au kwa dopeiptvctl xtream new.",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters na vichezaji vingine huingia kwenye seva hii kama kwa mtoa huduma wa Xtream, kila kimoja kwa kuingia kwake - chaneli kama tuna inavyozitoa, na filamu na mfululizo wa vyanzo. Kuingia huundwa kwenye ukurasa wa seva au kwa dopeiptvctl xtream new.",
   "srv_metrics": "Vipimo vya Prometheus",
   "srv_metrics_hint": "/metrics kwa Prometheus, kwa tokeni yake inayoundwa kwenye ukurasa wa seva au kwa dopeiptvctl metrics new: hesabu tu - kamwe si kichwa, chaneli au kifaa.",
   "srv_logins_title": "Kuingia kwa vichezaji na Prometheus",

@@ -485,6 +485,17 @@ def _ext(value: Any) -> str:
     return got if _EXT.fullmatch(got) else "mp4"
 
 
+def ext_of(row: dict) -> str:
+    """A film's or an episode's file extension as its source names it, else
+    "mp4" (the Xtream output's ``container_extension``)."""
+    return _ext(row.get("container_extension"))
+
+
+#: What the Xtream output reads of a title (services/server_xtream_vod.py).
+details_of = _details
+episodes_of = _episodes
+
+
 def playable(api: Any, dev: Any, pid: str, film_id: str = "", series_id: str = "",
              episode_id: str = "") -> Title:
     """The film or the episode a file session would play, as *dev* may

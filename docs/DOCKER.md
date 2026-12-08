@@ -289,8 +289,9 @@ docker exec dopeiptv dopeiptvctl events                              # follow th
 
 - **The Xtream output**: a player such as TiviMate or IPTV Smarters logs in
   at `http://<the machine's address>:3675` with the user name and password
-  printed - live channels only, through the server's restream;
-  `player_api.php`, `get.php`, `xmltv.php` and `/live/...`.
+  printed - the channels through the server's restream, and the sources'
+  films and series; `player_api.php`, `get.php`, `xmltv.php`, `/live/...`,
+  `/movie/...`, `/series/...` and `/images/...`.
 - **`/metrics`** for Prometheus, with the token printed as
   `Authorization: Bearer` (in its scrape config `authorization:
   credentials: <token>`) - counts alone. It answers on 3676 too, under the

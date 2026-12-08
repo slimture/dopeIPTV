@@ -3849,7 +3849,7 @@
   "rec_wake_timers_battery": "Na baterii Windows ma wyłączone „Zezwalaj na czasomierze wznawiania”: komputer budzi się tylko podłączony do prądu. dopeIPTV tylko odczytuje to ustawienie.",
   "rec_wake_failed": "Nie udało się ustawić ostatniego wybudzenia - dziennik mówi dlaczego.",
   "srv_xtream": "Wyjście Xtream",
-  "srv_xtream_hint": "TiviMate, IPTV Smarters i inne odtwarzacze logują się do tego serwera jak do dostawcy Xtream, każdy własnym loginem – tylko kanały na żywo, tak jak udostępnia je tuner. Loginy tworzy się na stronie serwera albo poleceniem dopeiptvctl xtream new.",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters i inne odtwarzacze logują się do tego serwera jak do dostawcy Xtream, każdy własnym loginem – kanały tak, jak udostępnia je tuner, oraz filmy i seriale źródeł. Loginy tworzy się na stronie serwera albo poleceniem dopeiptvctl xtream new.",
   "srv_metrics": "Metryki Prometheus",
   "srv_metrics_hint": "/metrics dla Prometheusa, z własnym tokenem utworzonym na stronie serwera albo poleceniem dopeiptvctl metrics new: tylko liczby – nigdy tytuł, kanał ani urządzenie.",
   "srv_logins_title": "Loginy dla odtwarzaczy i Prometheusa",

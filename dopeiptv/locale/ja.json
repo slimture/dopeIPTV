@@ -3849,7 +3849,7 @@
   "rec_wake_timers_battery": "バッテリー駆動時は Windows の「スリープ解除タイマーの許可」がオフです。電源接続中だけ復帰します。dopeIPTV はこの設定を読むだけです。",
   "rec_wake_failed": "前回のスリープ解除を設定できませんでした。理由はログにあります。",
   "srv_xtream": "Xtream 出力",
-  "srv_xtream_hint": "TiviMate や IPTV Smarters などのプレーヤーは、Xtream プロバイダーと同じようにこのサーバーにログインします。それぞれ専用のログインで、ライブチャンネルのみ（チューナーが配信するとおり）。ログインはサーバーのページか dopeiptvctl xtream new で作成します。",
+  "srv_xtream_hint": "TiviMate や IPTV Smarters などのプレーヤーは、Xtream プロバイダーと同じようにこのサーバーにログインします。それぞれ専用のログインで、チャンネル（チューナーが配信するとおり）とソースの映画・シリーズ。ログインはサーバーのページか dopeiptvctl xtream new で作成します。",
   "srv_metrics": "Prometheus メトリクス",
   "srv_metrics_hint": "Prometheus 用の /metrics。サーバーのページか dopeiptvctl metrics new で作成した専用のトークンで読みます。数値のみで、タイトル、チャンネル、デバイスは決して含みません。",
   "srv_logins_title": "プレーヤーと Prometheus 用のログイン",

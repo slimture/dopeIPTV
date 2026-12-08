@@ -3849,7 +3849,7 @@
   "rec_wake_timers_battery": "使用电池时，Windows 的“允许使用唤醒定时器”已关闭：电脑仅在接通电源时唤醒。dopeIPTV 只读取该设置。",
   "rec_wake_failed": "上次唤醒未能设置——原因见日志。",
   "srv_xtream": "Xtream 输出",
-  "srv_xtream_hint": "TiviMate、IPTV Smarters 等播放器像登录 Xtream 提供商一样登录此服务器，各自使用自己的登录信息 - 仅限直播频道，与调谐器提供的一致。登录信息在服务器页面上或用 dopeiptvctl xtream new 创建。",
+  "srv_xtream_hint": "TiviMate、IPTV Smarters 等播放器像登录 Xtream 提供商一样登录此服务器，各自使用自己的登录信息 - 频道与调谐器提供的一致，以及来源的电影和剧集。登录信息在服务器页面上或用 dopeiptvctl xtream new 创建。",
   "srv_metrics": "Prometheus 指标",
   "srv_metrics_hint": "供 Prometheus 使用的 /metrics，使用在服务器页面上或用 dopeiptvctl metrics new 创建的专用令牌：只有计数 - 绝不包含标题、频道或设备。",
   "srv_logins_title": "播放器和 Prometheus 的登录信息",

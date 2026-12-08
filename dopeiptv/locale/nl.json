@@ -3849,7 +3849,7 @@
   "rec_wake_timers_battery": "Op de accu heeft Windows ‘Wektimers toestaan’ uitgeschakeld: de computer ontwaakt alleen met de stekker erin. dopeIPTV leest die instelling alleen.",
   "rec_wake_failed": "De laatste wektijd kon niet worden ingesteld - het logboek zegt waarom.",
   "srv_xtream": "Xtream-uitvoer",
-  "srv_xtream_hint": "TiviMate, IPTV Smarters en andere spelers loggen op deze server in als bij een Xtream-aanbieder, elk met een eigen login – alleen live kanalen, zoals de tuner ze levert. De logins maak je op de pagina van de server of met dopeiptvctl xtream new.",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters en andere spelers loggen op deze server in als bij een Xtream-aanbieder, elk met een eigen login – de kanalen zoals de tuner ze levert, en de films en series van de bronnen. De logins maak je op de pagina van de server of met dopeiptvctl xtream new.",
   "srv_metrics": "Prometheus-metrieken",
   "srv_metrics_hint": "/metrics voor Prometheus, met een eigen token gemaakt op de pagina van de server of met dopeiptvctl metrics new: alleen aantallen – nooit een titel, een kanaal of een apparaat.",
   "srv_logins_title": "Logins voor spelers en Prometheus",

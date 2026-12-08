@@ -3849,7 +3849,7 @@
   "rec_wake_timers_battery": "Pilde Windows'ta \"Uyandırma zamanlayıcılarına izin ver\" kapalı: bilgisayar yalnızca prize takılıyken uyanır. dopeIPTV bu ayarı yalnızca okur.",
   "rec_wake_failed": "Son uyandırma ayarlanamadı - nedeni günlükte.",
   "srv_xtream": "Xtream çıkışı",
-  "srv_xtream_hint": "TiviMate, IPTV Smarters ve diğer oynatıcılar bu sunucuya bir Xtream sağlayıcısına girer gibi giriş yapar, her biri kendi girişiyle - yalnızca canlı kanallar, tunerın sunduğu gibi. Girişler sunucunun sayfasında veya dopeiptvctl xtream new ile oluşturulur.",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters ve diğer oynatıcılar bu sunucuya bir Xtream sağlayıcısına girer gibi giriş yapar, her biri kendi girişiyle - kanallar, tunerın sunduğu gibi, ve kaynakların filmleri ve dizileri. Girişler sunucunun sayfasında veya dopeiptvctl xtream new ile oluşturulur.",
   "srv_metrics": "Prometheus ölçümleri",
   "srv_metrics_hint": "Prometheus için /metrics, sunucunun sayfasında veya dopeiptvctl metrics new ile oluşturulan kendi belirteciyle: yalnızca sayılar - asla bir başlık, kanal ya da cihaz değil.",
   "srv_logins_title": "Oynatıcılar ve Prometheus için girişler",

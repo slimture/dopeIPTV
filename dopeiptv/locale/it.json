@@ -3849,7 +3849,7 @@
   "rec_wake_timers_battery": "A batteria, Windows ha «Consenti timer di riattivazione» disattivato: il computer si riattiva solo collegato alla corrente. dopeIPTV legge solo quell'impostazione.",
   "rec_wake_failed": "Non è stato possibile impostare l'ultimo risveglio: il registro dice perché.",
   "srv_xtream": "Uscita Xtream",
-  "srv_xtream_hint": "TiviMate, IPTV Smarters e altri player accedono a questo server come a un provider Xtream, ciascuno con un proprio accesso: solo canali in diretta, così come li serve il sintonizzatore. Gli accessi si creano nella pagina del server o con dopeiptvctl xtream new.",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters e altri player accedono a questo server come a un provider Xtream, ciascuno con un proprio accesso: i canali così come li serve il sintonizzatore, e i film e le serie delle fonti. Gli accessi si creano nella pagina del server o con dopeiptvctl xtream new.",
   "srv_metrics": "Metriche Prometheus",
   "srv_metrics_hint": "/metrics per Prometheus, con un proprio token creato nella pagina del server o con dopeiptvctl metrics new: solo conteggi, mai un titolo, un canale o un dispositivo.",
   "srv_logins_title": "Accessi per player e Prometheus",

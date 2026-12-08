@@ -3849,7 +3849,7 @@
   "rec_wake_timers_battery": "बैटरी पर Windows में \"वेक टाइमर की अनुमति दें\" बंद है: कंप्यूटर सिर्फ़ प्लग इन होने पर जागता है। dopeIPTV यह सेटिंग सिर्फ़ पढ़ता है।",
   "rec_wake_failed": "पिछली बार जगाने का समय सेट नहीं हो सका - लॉग में कारण है।",
   "srv_xtream": "Xtream आउटपुट",
-  "srv_xtream_hint": "TiviMate, IPTV Smarters और दूसरे प्लेयर इस सर्वर में किसी Xtream प्रदाता की तरह लॉग इन करते हैं, हर एक अपने लॉगिन से - केवल लाइव चैनल, जैसे ट्यूनर उन्हें देता है। लॉगिन सर्वर के पेज पर या dopeiptvctl xtream new से बनाए जाते हैं।",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters और दूसरे प्लेयर इस सर्वर में किसी Xtream प्रदाता की तरह लॉग इन करते हैं, हर एक अपने लॉगिन से - चैनल, जैसे ट्यूनर उन्हें देता है, और स्रोतों की फ़िल्में और सीरीज़। लॉगिन सर्वर के पेज पर या dopeiptvctl xtream new से बनाए जाते हैं।",
   "srv_metrics": "Prometheus मेट्रिक्स",
   "srv_metrics_hint": "Prometheus के लिए /metrics, उसके अपने टोकन के साथ जो सर्वर के पेज पर या dopeiptvctl metrics new से बनता है: केवल गिनती - कभी कोई शीर्षक, चैनल या डिवाइस नहीं।",
   "srv_logins_title": "प्लेयर और Prometheus के लिए लॉगिन",

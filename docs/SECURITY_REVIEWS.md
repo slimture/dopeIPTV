@@ -1577,3 +1577,37 @@ releases); what was checked:
   JPEG and kept 0600 in the app's cache; never in a kids profile.
 - **Not yet, and written down:** subtitles are not carried into HLS; a play
   is not limited per device beyond one at a time.
+
+## December 2026 - films and series in the Xtream output
+
+A player with an Xtream login now lists and plays the sources' films and
+series (services/server_xtream_vod.py; docs/design/server-api.md 12.2). No
+independent assistant this round (rule 13 is optional between releases);
+what was checked:
+
+- **What a login may see** (rule 5, the API's own rule): the lists are the
+  API's (`server_vod.Catalogues.shown`) - no hidden, locked or adult
+  category, nothing hidden by hand, a kids login its kids profile's rules,
+  no Stalker portal, no kind a source turns off. A title a login may not
+  see answers `{}` in its details and 404 as a file or a picture (tested).
+- **No provider address or login reaches a player** (rules 3 and 5): a
+  title's poster, backdrop and stills are the server's own `/images/`
+  addresses, fetched by the server as a logo is - never a picture whose
+  address holds a login (tested), never this computer -; `direct_source`
+  empty; every word plain text and cut.
+- **One connection, counted** (the one-connection rule): every film and
+  episode through a file session of the login's device - the account's
+  limit holds, a full account is a 503, and the next title takes the one
+  before's connection; a seek keeps its session. HEAD holds nothing and asks
+  the provider nothing (tested).
+- **The gate**: the output's own - home addresses, no web page, a Host of
+  the home, a login per request (a wrong one counted towards the lock-out),
+  the pictures on a budget of their own so a grid of posters is not a
+  lock-out. The paths are read bounded, fuzzed (tests/test_fuzz_server_xtream.py).
+- **Nothing kept**: an episode's number packs its series, season and place,
+  so a player's saved episode plays after a restart without the server
+  writing anything; one outside that shape is numbered in memory alone,
+  at most 50 000.
+- **Not yet, and written down:** the server's recordings are not offered;
+  an episode outside the packed shape needs its series opened again after
+  a restart.

@@ -1,4 +1,4 @@
-"""The home server's Xtream-compatible output, live channels: a third-party
+"""The home server's Xtream-compatible output: a third-party
 player (TiviMate, IPTV Smarters...) logs in to server mode as to an Xtream
 provider (docs/design/server-api.md, section 12; step 7 of its section 17).
 Off unless ``nerd_server_xtream`` is on (the server's page, or Nerd >
@@ -27,8 +27,9 @@ server, ``get_live_categories``, ``get_live_streams`` (``category_id``),
 ``get_short_epg`` and ``get_simple_data_table`` (``stream_id``,
 ``limit``: from the guide's texts on disk beside its copy, providers/
 epg_texts.py - written once per copy on a thread of their own, nothing
-answered until then, ``Programmes``), the films' and series' lists empty
-(a later step); ``get.php`` the lineup as an M3U; ``xmltv.php`` the guide
+answered until then, ``Programmes``), the films and series - their lists,
+details, files and pictures - by services/server_xtream_vod.py (``/movie/``,
+``/series/``, ``/images/``); ``get.php`` the lineup as an M3U; ``xmltv.php`` the guide
 under the lineup's numbers (``/xmltv.xml``'s); ``/live/<user>/<password>/
 <stream id>.ts`` the stream, through the restream (core/restream.py: one
 provider connection per channel, the app's own use first, never more than
@@ -121,10 +122,13 @@ TEXTS_LISTINGS = 60
 TEXT_MAX = 2000
 #: Sources whose texts are kept in memory (their tables).
 TEXTS_HELD = 2
-#: What the films' and series' actions answer (a later step).
-EMPTY_ACTIONS = ("get_vod_categories", "get_vod_streams", "get_series_categories",
-                 "get_series")
-INFO_ACTIONS = ("get_vod_info", "get_series_info")
+#: The pictures' budget, of their own: a grid of posters comes at once.
+PICTURE_RATE = 40.0
+PICTURE_BURST = 400.0
+PICTURE_TOTAL_RATE = 120.0
+PICTURE_TOTAL_BURST = 1200.0
+#: Where a film, an episode and a picture are (services/server_xtream_vod.py).
+MOVIE_PREFIX, SERIES_PREFIX, IMAGES_PREFIX = "/movie/", "/series/", "/images/"
 
 
 class Refused(Exception):
@@ -137,7 +141,8 @@ class Refused(Exception):
 
 def is_xtream(path: str) -> bool:
     """Whether *path* is one of the Xtream output's."""
-    return path in PATHS or path.startswith(LIVE_PREFIX)
+    return path in PATHS or path.startswith((LIVE_PREFIX, MOVIE_PREFIX, SERIES_PREFIX,
+                                             IMAGES_PREFIX))
 
 
 def read_query(text: str) -> dict[str, str]:
@@ -494,6 +499,10 @@ class Output:
                                           total_burst=XTREAM_TOTAL_BURST,
                                           spare=home_gate.this_computer)
         self.guesses = Guesses()
+        self.pictures = home_gate.RateLimiter(rate=PICTURE_RATE, burst=PICTURE_BURST,
+                                              total_rate=PICTURE_TOTAL_RATE,
+                                              total_burst=PICTURE_TOTAL_BURST,
+                                              spare=home_gate.this_computer)
         self.programmes = Programmes.shared(server, getattr(server, "_guide_path", None))
         self._lock = threading.Lock()
         self._numbers: Numbers | None = None
@@ -610,8 +619,26 @@ def _serve(handler: Any, server: Any, path: str, method: str, raw_query: str, wh
         server.refused_name(handler.headers.get("Host"))
         raise Refused(403, "ask the server by this computer's address")
     out = output_of(server)
-    if not out.rate.allow(who):
+    budget = out.pictures if path.startswith(IMAGES_PREFIX) else out.rate
+    if not budget.allow(who):
         raise Refused(429, "asked too often - try again in a moment", {"Retry-After": "5"})
+    if path.startswith((MOVIE_PREFIX, SERIES_PREFIX, IMAGES_PREFIX)):
+        from . import server_xtream_vod as xv
+        if path.startswith(IMAGES_PREFIX):
+            image = xv.read_image(path)
+            if image is None:
+                raise Refused(404, "no such picture")
+            login = _login(handler, server, image[0], image[1], who, player_api=False)
+            if login is not None:
+                xv.picture(handler, server, out, login, image[2], image[3], method)
+            return
+        title = xv.read_play(path)
+        if title is None:
+            raise Refused(404, "no such title")
+        login = _login(handler, server, title[1], title[2], who, player_api=False)
+        if login is not None:
+            xv.play(handler, server, out, login, title[0], title[3], method, who)
+        return
     if path.startswith(LIVE_PREFIX):
         live = read_live(path)
         if live is None:
@@ -676,12 +703,15 @@ def _player_api(handler: Any, server: Any, out: Output, login: _Login,
         handler._json(200, rows)
     elif action in ("get_short_epg", "get_simple_data_table"):
         handler._json(200, _short_epg(server, out, login, q, action))
-    elif action in EMPTY_ACTIONS:
-        handler._json(200, [])
-    elif action in INFO_ACTIONS:
-        handler._json(200, {})
+    elif action in _VOD_ACTIONS:
+        from . import server_xtream_vod as xv
+        handler._json(200, xv.answer(server, out, login, handler._base(), action, q))
     else:
         handler._json(200, [])
+
+
+_VOD_ACTIONS = ("get_vod_categories", "get_vod_streams", "get_vod_info",
+                "get_series_categories", "get_series", "get_series_info")
 
 
 def _account(handler: Any, server: Any, login: _Login) -> dict[str, Any]:

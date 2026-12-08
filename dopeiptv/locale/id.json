@@ -3849,7 +3849,7 @@
   "rec_wake_timers_battery": "Saat memakai baterai, Windows mematikan \"Izinkan timer bangun\": komputer hanya bangun saat dicolokkan. dopeIPTV hanya membaca pengaturan itu.",
   "rec_wake_failed": "Waktu bangun terakhir tidak bisa diatur - log menjelaskan alasannya.",
   "srv_xtream": "Keluaran Xtream",
-  "srv_xtream_hint": "TiviMate, IPTV Smarters, dan pemutar lain masuk ke server ini seperti ke penyedia Xtream, masing-masing dengan login sendiri - hanya saluran langsung, seperti yang disajikan tuner. Login dibuat di halaman server atau dengan dopeiptvctl xtream new.",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters, dan pemutar lain masuk ke server ini seperti ke penyedia Xtream, masing-masing dengan login sendiri - saluran seperti yang disajikan tuner, serta film dan serial dari sumber. Login dibuat di halaman server atau dengan dopeiptvctl xtream new.",
   "srv_metrics": "Metrik Prometheus",
   "srv_metrics_hint": "/metrics untuk Prometheus, dengan token sendiri yang dibuat di halaman server atau dengan dopeiptvctl metrics new: hanya hitungan - tidak pernah judul, saluran, atau perangkat.",
   "srv_logins_title": "Login untuk pemutar dan Prometheus",

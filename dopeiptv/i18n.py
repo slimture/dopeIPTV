@@ -2376,7 +2376,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     # services/server_metrics.py): their switches, and the server's page's
     # logins for players and Prometheus.
     "srv_xtream": {"en": "Xtream output"},
-    "srv_xtream_hint": {"en": "TiviMate, IPTV Smarters and other players log in to this server as to an Xtream provider, each with a login of its own - live channels only, as the tuner serves them. The logins are made on the server's page or with dopeiptvctl xtream new."},
+    "srv_xtream_hint": {"en": "TiviMate, IPTV Smarters and other players log in to this server as to an Xtream provider, each with a login of its own - the channels as the tuner serves them, and the sources' films and series. The logins are made on the server's page or with dopeiptvctl xtream new."},
     "srv_metrics": {"en": "Prometheus metrics"},
     "srv_metrics_hint": {"en": "/metrics for Prometheus, with a token of its own made on the server's page or with dopeiptvctl metrics new: counts alone - never a title, a channel or a device."},
     "srv_logins_title": {"en": "Logins for players and Prometheus"},

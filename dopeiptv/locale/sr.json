@@ -3849,7 +3849,7 @@
   "rec_wake_timers_battery": "Na bateriji Windows ima isključeno „Dozvoli tajmere za buđenje”: računar se budi samo kad je priključen. dopeIPTV to podešavanje samo čita.",
   "rec_wake_failed": "Poslednje buđenje nije moglo da se podesi - dnevnik kaže zašto.",
   "srv_xtream": "Xtream izlaz",
-  "srv_xtream_hint": "TiviMate, IPTV Smarters i drugi plejeri se prijavljuju na ovaj server kao kod Xtream provajdera, svaki svojom prijavom – samo kanali uživo, kako ih tjuner služi. Prijave se prave na stranici servera ili komandom dopeiptvctl xtream new.",
+  "srv_xtream_hint": "TiviMate, IPTV Smarters i drugi plejeri se prijavljuju na ovaj server kao kod Xtream provajdera, svaki svojom prijavom – kanali kako ih tjuner služi i filmovi i serije izvora. Prijave se prave na stranici servera ili komandom dopeiptvctl xtream new.",
   "srv_metrics": "Prometheus metrike",
   "srv_metrics_hint": "/metrics za Prometheus, sa sopstvenim tokenom napravljenim na stranici servera ili komandom dopeiptvctl metrics new: samo brojevi – nikad naslov, kanal ili uređaj.",
   "srv_logins_title": "Prijave za plejere i Prometheus",

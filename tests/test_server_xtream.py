@@ -1,4 +1,4 @@
-"""The home server's Xtream-compatible output, live channels (services/
+"""The home server's Xtream-compatible output's live channels (services/
 server_xtream.py, step 7 of docs/design/server-api.md, section 12): off
 until turned on; a login per player - its name and 8 characters, kept as its hash and
 looked up as one; wrong ones counted towards the lock-out; server mode's
@@ -292,13 +292,13 @@ def test_a_kids_login_gets_the_kids_rules(xt, monkeypatch):
     assert _api(home, login, action="get_live_streams") == [], "its profile gone: nothing"
 
 
-def test_films_series_and_unknown_actions_are_empty(xt):
+def test_unknown_actions_are_empty(xt):
+    """Films and series are services/server_xtream_vod.py's
+    (tests/test_server_xtream_vod.py); an action not known answers []."""
     home, api, _s, _p, _t = xt
     login = _login(api)[:2]
-    for action in sx.EMPTY_ACTIONS + ("nothing", "get_live_categories\x00"):
+    for action in ("nothing", "get_live_categories\x00"):
         assert _api(home, login, action=action) == [], action
-    for action in sx.INFO_ACTIONS:
-        assert _api(home, login, action=action, vod_id=1) == {}
 
 
 def test_get_php_is_the_lineup_as_an_m3u_through_this_server(xt, provider):  # noqa: F811

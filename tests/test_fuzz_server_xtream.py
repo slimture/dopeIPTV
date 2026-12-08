@@ -17,12 +17,15 @@ from dopeiptv import ctl
 from dopeiptv.core import server_devices as sd
 from dopeiptv.services import server_metrics as sm
 from dopeiptv.services import server_xtream as sx
+from dopeiptv.services import server_xtream_vod as xv
 from tests import fuzz_util as fz
 from tests.test_server_api import FakeSettings
 
 USER, PASSWORD = "K7PQM2XD", "H9ABCDEFGHJKMNPQRSTU"
 QUERY = f"username={USER}&password={PASSWORD}&action=get_live_streams&category_id=12&limit=4"
 LIVE = f"/live/{USER}/{PASSWORD}/1234567.ts"
+MOVIE = f"/movie/{USER}/{PASSWORD}/1234567.mkv"
+IMAGE = f"/images/{USER}/{PASSWORD}/sb/1234567.jpg"
 
 
 def test_fuzz_an_xtream_query():
@@ -44,7 +47,8 @@ def test_fuzz_an_xtream_stream_path():
             user, password, n = got
             assert all(re.fullmatch(r"[A-Za-z0-9-]{1,64}", part) for part in (user, password))
             assert 1 <= n <= sx.NUMBER_MAX
-        assert sx.is_xtream(text) is (text in sx.PATHS or text.startswith(sx.LIVE_PREFIX))
+        assert sx.is_xtream(text) is (text in sx.PATHS or text.startswith(
+            (sx.LIVE_PREFIX, sx.MOVIE_PREFIX, sx.SERIES_PREFIX, sx.IMAGES_PREFIX)))
         return got
     fz.fuzz("xtream-live-path", target,
             lambda rng: fz.mutate_text(rng, LIVE, tokens=("/", ".ts", "..", "%2f", "0", "9" * 12)),
@@ -184,3 +188,56 @@ def test_fuzz_a_login_a_body_asks_for(tmp_path):
     fz.fuzz("server-new-credential", target, lambda rng: fz.json_body(rng, LOGIN_BODY),
             allowed=(ValueError,), seeds=[json.dumps(LOGIN_BODY).encode(),
                                           json.dumps({"kind": "metrics"}).encode()])
+
+
+def test_fuzz_a_film_s_episode_s_and_picture_s_path():
+    def target(text: str) -> object:
+        got = xv.read_play(text)
+        if got is not None:
+            kind, user, password, n = got
+            assert kind in ("movie", "series")
+            assert all(re.fullmatch(r"[A-Za-z0-9-]{1,64}", part) for part in (user, password))
+            assert len(user) <= 64 and len(password) <= 64 and 1 <= n <= sx.NUMBER_MAX
+        pic = xv.read_image(text)
+        if pic is not None:
+            user, password, which, n = pic
+            assert which in ("f", "fb", "s", "sb", "e") and 1 <= n <= sx.NUMBER_MAX
+            assert all(re.fullmatch(r"[A-Za-z0-9-]{1,64}", part) for part in (user, password))
+        return got, pic
+    fz.fuzz("xtream-vod-path", target,
+            lambda rng: fz.mutate_text(rng, rng.choice((MOVIE, IMAGE)),
+                                       tokens=("/", ".jpg", ".mkv", "..", "%2f", "0", "9" * 12,
+                                               "series", "e", "\x00")),
+            seeds=[MOVIE, IMAGE, "/movie/", "/series/a/b/0.mp4", "/images/a/b/x/1.jpg",
+                   f"/movie/{USER}/{PASSWORD}/99999999999.mkv",
+                   "/series/living-room-tv/K7MP-4RXT/12.mkv",
+                   "/images/living-room-tv/K7MP-4RXT/e/12.jpg"])
+
+
+def test_fuzz_an_episode_s_number():
+    def target(n: int) -> object:
+        got = xv.unpack(n)
+        if got is not None:
+            series, season, place = got
+            assert 1 <= series <= xv.SERIES_MAX and 0 <= season <= xv.SEASON_NONE
+            assert 0 <= place <= xv.PLACE_MAX and xv.pack(series, season, place) == n
+        return got
+    fz.fuzz("xtream-episode-number", target,
+            lambda rng: rng.choice((rng.randrange(-5, 2 ** 32), xv.EPISODE_MARK + rng.randrange(
+                0, xv.EPISODE_MARK), rng.randrange(0, 2 ** 64))),
+            seeds=[0, 1, xv.EPISODE_MARK, 2 ** 31 - 1, 2 ** 31, -1])
+
+
+def test_fuzz_numbers_within_a_most():
+    def target(job: tuple[list[str], int]) -> object:
+        keys, most = job
+        got = xv.numbered_in(keys, most)
+        assert len(got) == min(len(set(keys)), most)
+        assert len(set(got.values())) == len(got)
+        assert all(1 <= n <= most for n in got.values())
+        return got
+
+    def make(rng: random.Random) -> tuple[list[str], int]:
+        return ([fz.mutate_text(rng, "p1\x1f123") for _ in range(rng.randrange(0, 60))],
+                rng.randrange(1, 50))
+    fz.fuzz("xtream-numbered-in", target, make, seeds=[([], 1), (["a"] * 5, 1)])

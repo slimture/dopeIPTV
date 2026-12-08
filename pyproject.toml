@@ -329,6 +329,7 @@ files = [
     "dopeiptv/services/server_mdns.py",
     "dopeiptv/services/server_metrics.py",
     "dopeiptv/services/server_xtream.py",
+    "dopeiptv/services/server_xtream_vod.py",
     "dopeiptv/services/server_rec.py",
     "dopeiptv/services/server_sessions.py",
     "dopeiptv/services/server_host.py",

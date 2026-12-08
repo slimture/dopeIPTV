@@ -572,8 +572,9 @@ def show_login(made: Any, kind: str, out: IO[str], profile: str = "") -> None:
         out.write(f"  Password:  {_plain(password)}\n")
         if profile:
             out.write(f"A child's player - the kids profile {_plain(profile)}'s.\n")
-        out.write("Shown this once - type it into the player now. It watches live channels and "
-                  "nothing more, from the home network alone; it crosses the network as plain "
+        out.write("Shown this once - type it into the player now. It watches the channels, "
+                  "films and series the server serves and nothing more, from the home network "
+                  "alone; it crosses the network as plain "
                   "http, readable by whoever reads your home network's traffic.\n")
         if made.get("on") is not True:
             out.write("The Xtream output is off: turn it on on the server's page (Settings), or "

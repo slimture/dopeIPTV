@@ -3849,7 +3849,7 @@
   "rec_wake_timers_battery": "عند العمل بالبطارية يكون خيار «السماح بمؤقتات التنبيه» معطّلًا في Windows: يستيقظ الحاسوب فقط وهو موصول بالكهرباء. يقرأ dopeIPTV هذا الإعداد فقط.",
   "rec_wake_failed": "تعذّر ضبط آخر إيقاظ - يذكر السجل السبب.",
   "srv_xtream": "مخرج Xtream",
-  "srv_xtream_hint": "تسجّل مشغّلات مثل TiviMate وIPTV Smarters الدخول إلى هذا الخادم كما إلى مزوّد Xtream، لكلٍّ منها بيانات دخول خاصة - القنوات المباشرة فقط، كما يقدّمها الموالف. تُنشأ بيانات الدخول في صفحة الخادم أو بالأمر dopeiptvctl xtream new.",
+  "srv_xtream_hint": "تسجّل مشغّلات مثل TiviMate وIPTV Smarters الدخول إلى هذا الخادم كما إلى مزوّد Xtream، لكلٍّ منها بيانات دخول خاصة - القنوات كما يقدّمها الموالف، وأفلام المصادر ومسلسلاتها. تُنشأ بيانات الدخول في صفحة الخادم أو بالأمر dopeiptvctl xtream new.",
   "srv_metrics": "مقاييس Prometheus",
   "srv_metrics_hint": "/metrics لـ Prometheus، برمز خاص يُنشأ في صفحة الخادم أو بالأمر dopeiptvctl metrics new: أعداد فقط - لا عنوان ولا قناة ولا جهاز أبدًا.",
   "srv_logins_title": "بيانات دخول للمشغّلات وPrometheus",
