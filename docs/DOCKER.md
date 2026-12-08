@@ -163,6 +163,58 @@ own - on Docker's bridge network a device cannot reach them, so type the
 host's address and the code there. `--no-discovery` turns off the Bonjour
 answer and the broadcast's (and the HDHomeRun discovery).
 
+## Running it from the app
+
+A computer paired with the server as `admin` (`docker exec dopeiptv
+dopeiptvctl pair new --scope admin`, the code typed in the app under
+Settings > Home server) runs the server from there: the same page shows the
+server's settings, its devices and - while that computer syncs and the
+server does not yet - Send the sync code…. All of it goes over the pinned
+connection to port 3676 (docs/design/server-api.md, 8.5), and what opens
+the server to more is asked about first, No the default.
+
+**What is changed from the app is the server's own.** It is written at once
+to the server's settings in `/config` - its volume - and kept through a
+restart and a new image, as a change on the server's page is. It stays
+there: none of these settings go through sync, so the household's sync
+never brings them to the server nor takes them to your other computers, and
+the computer that changed them keeps no copy - it reads them from the
+server each time the page is shown. A backup put back with `--restore`
+replaces them with the backup's own, as it replaces everything (asking
+first where it opens the server to more).
+
+What the app can change:
+
+| | |
+|---|---|
+| Tuners | 0-64; 0 is the account's own limit |
+| The sources served | each on or off; the categories each is served with stay as the server's page set them |
+| Channels for adults | off unless turned on |
+| A programme recorded from the guide | its padding: 0-30 minutes before, 0-120 after |
+| Devices let in without the tuner's token | nobody (the default), the devices listed - at most 32, home addresses -, or every device of the server's networks |
+| The Xtream output and `/metrics` | on or off (their logins and tokens are still made with `dopeiptvctl` here) |
+| The tuner's port | 1024-65535, never the API's own or one in use; on the bridge network, publish the new one too |
+| The server's devices | revoked - never the app's own computer, which leaves with Forget |
+| Sync | the household's sync code sent once, read from that computer's settings - never typed, never shown - and the server joins as with `--pair`; a copy saved over a month ago is asked about first |
+
+What it cannot, and why:
+
+- **Server mode itself** - in a container the server is the container: it
+  runs while the container runs. (On a desktop, the switch is that
+  computer's own: Settings > Home server > This computer as the server.)
+- **The server's name** - `dopeIPTV`, the name its HDHomeRun discovery
+  gives every device already, never the machine's own.
+- **The API's port** (3676) - a device changing it would cut its own way
+  in; it stays 3676 in a container.
+- **The other networks counted as home** (a VPN's, Tailscale's) - a device
+  could widen who the server lets in. They come in a backup put back with
+  `--restore`, which names them and asks first.
+- **Tokens and logins** - the page's own token, the playlist's, each
+  device's, the Xtream logins, the metrics tokens: never set from a device;
+  `dopeiptvctl` here makes and revokes them.
+- **A source itself** - its address and login come by sync or a backup,
+  never over the API.
+
 ## A demo, without an account
 
 `--demo` starts a throwaway server of the app's demo channels - free, legal
@@ -223,7 +275,8 @@ No new port; on the bridge network the two ports above are all.
 
 Never forward the server's port from the internet. To watch away from home,
 reach the home network over a VPN - WireGuard on the router or Tailscale -
-and list its addresses under the server's other networks.
+and list its addresses under the server's other networks (in a container
+they come in a backup: "Running it from the app" above).
 
 ## Updates and versions
 
