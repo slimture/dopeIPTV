@@ -1018,3 +1018,21 @@ in two rounds before it went in, the switch's move once more after it:
 | The API's query | Every value was cut to 128 characters: a guide asked for about twenty channels lost the last ones, or read "29" as "2" and answered a channel never asked for | medium | `streams` read whole (`server_api.WHOLE_FIELDS`), the whole query still at most `QUERY_MAX`; a test fails without it |
 | With Nerd off | Server mode now runs while Nerd is off: a setting read through Nerd would read as off | info | Checked: every server setting is read directly; only Nerd's other networks go through Nerd, and off they leave the server's own networks as home - narrower |
 | Honest limit | In Docker the other networks and the API port arrive only through a backup put back with `--restore`; logos are cached a day with no ETag | info | Said in docs/DOCKER.md and docs/design/server-api.md |
+
+## December 2026 - small open items: logos' ETag, the server's run flags, a hold only with room, Home's bands, no test on the internet
+
+Five items left open, and two the owner found while testing (the port's
+words, a gap on the server's page). Each reviewed before it went in, then
+together once more. What came of it:
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| Tests | A test run asked dopeiptv.org, GitHub, Trakt, Simkl and radio-browser.info for real: a window starting in a test checked for updates and filled its places, and Simkl's sign-out test revoked a token at the real Simkl | medium | No test reaches the internet (`tests/no_internet.py`): a global address refused at once in the test process and in every program a test starts (a sitecustomize first on their PYTHONPATH), the machine's proxy left out of the run; Simkl's test revokes at its fake |
+| Server's port | The tuner's port stored as the phone remote's read "in use by another program" | low | A port of the app's other servers as set (`home_server.app_ports`) that no dopeIPTV server answers on is said as theirs (`HOLDER_APP`); nothing more asked of the port than before (its `discover.json` on loopback) |
+| Server's port | The first draft took every port never offered for the tuner - the defaults too - as the app's own, so a default port another program held would have been named the app's | low | Only the ports the app's servers use as set |
+| Hold only with room | Two devices asking for the last connection at once could both be told there was room | medium | `hold_direct`'s *if_room* decides and holds under one lock; a hold it replaces is counted once; three tries at most when the count moves, then refused |
+| Run flags | `--other-networks` taken in part would have counted a public or too wide network as home | medium | All or nothing, home ranges only, a /22 at most each, as Nerd's list; never stored; `--api-port` 1024-65535 and never the tuner's |
+| Logos | An ETag lets a device ask whether a logo changed | info | Checked: a strong tag of the picture's own bytes, sent and compared only after the device's token and a kids device's lineup; at most 16 tags read from If-None-Match |
+| Server's page | A stacked setting's words stood 220 px tall | info | CSS alone; its hash in the page's CSP made from the page as served; a test measures it in Chromium |
+| Home (#75) | A drop in one of the folder's bands had to land at the same place in the folder's own list, whatever kind is around it | low | `_band_reordered`: after the card before it of the dragged kind, else before the card there; a test for each kind |
+| Honest limit | The test guard sees Python's sockets: what libmpv or Qt opens by itself in a test is not refused | info | Written down in AGENTS.md and `tests/no_internet.py` |
