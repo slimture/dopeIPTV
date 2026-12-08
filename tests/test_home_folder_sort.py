@@ -59,6 +59,36 @@ def test_a_folder_has_one_order_for_every_list_that_shows_it(tmp_path):
     assert set(CHOICES) == {"global", "default", "alpha_asc", "alpha_desc", "recent"}
 
 
+def test_series_star_folder_and_home_share_one_order_out_of_the_box(tmp_path):
+    """Series recently updated first while "Sort lists by" was never set -
+    but never a ★ folder, whose one order Home shows too: the person's own."""
+    from dopeiptv.ui.mw_sort import folder_choice
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    assert _Lists(s, "series", "12")._global_sort_order() == "recent"
+    for mode in ("live", "vod", "series"):
+        lst = _Lists(s, mode, "__fav__:Kids")
+        assert lst._current_sort_order() == "default", mode
+    home = _Lists(s, "mitt", None)
+    assert folder_choice(s, "Kids") == "global" and home._global_sort_order() == "default"
+
+
+def test_a_folder_order_chosen_in_1_7_3_is_carried_over_once(tmp_path):
+    """1.7.3 kept a ★ row's order under the list's own key; the folder's one
+    order takes it the first time, for TV, Movies, Series and Home alike."""
+    from dopeiptv.ui.mw_sort import folder_choice
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    s.setValue("sort::live::'__fav__'", "alpha_asc")
+    s.setValue("sort::vod::'__fav__:Kids'", "alpha_desc")
+    assert _Lists(s, "series", "__fav__")._current_sort_raw() == "alpha_asc"
+    assert s.value(folder_sort_key("")) == "alpha_asc"
+    assert folder_choice(s, "Kids") == "alpha_desc"
+    assert _Lists(s, "live", "__fav__:Kids")._current_sort_raw() == "alpha_desc"
+    # Chosen since: the folder's own wins, the old one never again.
+    s.setValue(folder_sort_key("Kids"), "global")
+    assert folder_choice(s, "Kids") == "global"
+    assert folder_choice(s, "Other") == "global"
+
+
 def test_a_favourites_list_names_its_order_the_persons_own(tmp_path):
     s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
     fav = dict(_Lists(s, "live", "__fav__:Sport")._sort_options())

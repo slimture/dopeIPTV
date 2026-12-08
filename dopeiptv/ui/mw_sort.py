@@ -11,7 +11,7 @@ from typing import Callable
 
 from ..core import category_order
 from ..i18n import tr
-from .mw_fav_folders import fav_cat_group
+from .mw_fav_folders import FAV_CAT, FAV_CAT_PREFIX, fav_cat_group
 
 #: The orders a list can be in, as their words name them (the sort button
 #: and its menu, every place alike).
@@ -47,6 +47,22 @@ def folder_sort_key(group: str) -> str:
     return f"sort::folder::{group!r}"
 
 
+def folder_choice(settings, group: str) -> str:
+    """A favourites folder's own choice (`folder_sort_key`) - one kept for
+    TV's, Movies' or Series' ★ row of it by 1.7.3 (``sort::<mode>::<its
+    row>``) carried over the first time, so it is neither lost nor left to
+    one list alone."""
+    key = folder_sort_key(group)
+    if not settings.contains(key):
+        row = FAV_CAT if group == "" else FAV_CAT_PREFIX + group
+        for mode in ("live", "vod", "series"):
+            old = kept_choice(settings, f"sort::{mode}::{row!r}")
+            if old != "global":
+                settings.setValue(key, old)
+                return old
+    return kept_choice(settings, key)
+
+
 class _SortMixin:
     """MainWindow mixin: per-category and global list sort order."""
     @staticmethod
@@ -72,6 +88,9 @@ class _SortMixin:
     def _current_sort_raw(self) -> str:
         """The current category's own choice: 'global' (follow the app-wide
         default) unless it has been overridden."""
+        group = _SortMixin._fav_sort_group(self)
+        if group is not None:
+            return folder_choice(self.settings, group)
         return kept_choice(self.settings, self._sort_setting_key())
 
     def _sort_options(self, own: bool | None = None) -> list[tuple[str, str]]:
@@ -106,9 +125,11 @@ class _SortMixin:
     def _global_sort_order(self) -> str:
         """The order a category that has none of its own is in: Settings'
         - the Series place recently updated first while none was chosen
-        (where the source says when - rows that say nothing keep theirs)."""
+        (where the source says when - rows that say nothing keep theirs);
+        never a ★ folder, whose one order Home shares (the person's own)."""
         if (getattr(self, "mode", "") == "series" and not getattr(self, "series_ctx", None)
-                and not self.settings.contains("sort_order")):
+                and not self.settings.contains("sort_order")
+                and _SortMixin._fav_sort_group(self) is None):
             return "recent"
         order = str(self.settings.value("sort_order", "default") or "default")
         return order if order in ORDER_WORDS else "default"

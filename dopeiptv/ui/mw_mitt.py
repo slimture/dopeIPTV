@@ -76,7 +76,7 @@ from ..media.players import launch_player
 from .media_cards import Card, ChannelRow, NowNext
 from .mitt_page import FolderItemsView, FolderTileView, Heading, MittPage
 from .mw_pane_follow import from_pane
-from .mw_sort import CHOICES, folder_sort_key, kept_choice, order_words
+from .mw_sort import CHOICES, folder_choice, folder_sort_key, order_words
 from .qt_i18n import app_locale, format_month, format_when
 
 #: The favorites' sections: (section, the window's store, its id key, the
@@ -1696,9 +1696,11 @@ class _MittMixin:
 
     def _mitt_shows(self) -> tuple | None:
         """(section, item) the column under the video shows from the page,
-        while the page shows and the column still shows it."""
+        while the column still shows it - Home on screen or not: a page
+        opened over it (the Guide, Search) leaves the column as it was, and
+        its buttons play what it shows, never the list's row under Home."""
         shown = self._mitt_detail_shown
-        if shown is None or not self._mitt_showing() or shown[3] != self._current_key:
+        if shown is None or shown[3] != self._current_key:
             return None
         return shown[0], shown[1]
 
@@ -2395,7 +2397,8 @@ class _MittMixin:
 
     def _mitt_folder_sort(self) -> tuple[str, str]:
         """(its own choice, the order that is): the lists' rule (mw_sort)."""
-        raw = kept_choice(self.settings, self._mitt_folder_sort_key())
+        raw = folder_choice(self.settings,
+                            "" if self._mitt_folder == LOOSE else self._mitt_folder)
         return raw, (self._global_sort_order() if raw == "global" else raw)
 
     def _mitt_folder_sort_picked(self, key: str) -> None:

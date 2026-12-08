@@ -226,6 +226,20 @@ pick("favorites", find("favorites", lambda e: e.kind == "film" and e.ident == "4
 w._md_more(QPoint(0, 0))
 assert menus and menus[-1][0] == "favorites" and menus[-1][1].data.ident == "40", menus
 w._mitt_menu = real_menu
+# A page opened over Home (the Guide) leaves the column as it was: its
+# poster's button plays what it shows, never the list's row under Home.
+w._show_place("guide")
+settle(lambda: w._place == "guide", what="the Guide over Home")
+assert w._mitt_detail_shown[2] == find("favorites", lambda e: e.ident == "40").data.key
+w._play_overlay_clicked()
+settle(lambda: (w._last_playback or {}).get("kind") == "movie"
+       and str(w._last_playback["key"]) == "40", what="the film the column shows, from the Guide")
+w._show_place("mitt")
+settle(lambda: w._mitt_showing(), what="Home again")
+w._mitt_activate("live", chan)         # the channel plays from Home again, as below
+settle(lambda: (w._last_playback or {}).get("kind") == "live", what="the channel again")
+pick("favorites", find("favorites", lambda e: e.kind == "film" and e.ident == "41"))
+pick("favorites", find("favorites", lambda e: e.kind == "film" and e.ident == "40"))
 
 # -- Home read again under the pick (something else started, a store): it stays shown,
 # not what plays from Home since (the channel above) ------------------------------------
