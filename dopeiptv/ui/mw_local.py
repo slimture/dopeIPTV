@@ -23,6 +23,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QListWidgetItem
 
 from ..core.audiotags import display_name, read_tags
+from ..core import local_art
 from ..core import local_listing as local_order
 from ..core.log import log
 from ..core.workers import run_async
@@ -31,6 +32,7 @@ from ..i18n import tr
 # importable from here.
 from .mw_local_library import (  # noqa: F401
     _TAG, _LocalLibraryMixin, clean_title, episode_info, episode_words)
+from .mw_local_nfo import nfo_beside
 
 
 def _file_row(p: str, audio_exts: tuple, size: int = 0,
@@ -240,11 +242,13 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             self._local_scan_done = done
             self._local_shelf_art = {}     # a cover put in since is found
             log.info("local files: rescan of the library %s", root)
+            self._nfo_recheck(root)
             self._load_local_library(root, show_cache=False)
             return
         key = self._local_current_key()
         log.info("local files: rescan of a folder")
         self._art_recheck(root)
+        self._nfo_recheck(root)
         self._load_local_items(root)
         self._local_select_key(key)
 
@@ -290,6 +294,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         except OSError:
             pass
         self._art_cache_clear()          # the pictures found beside them too
+        self._nfo_cache_clear()          # and what their NFO files said
         self._local_scan_done = {}
         self._local_series_index = {}
         self._local_collection_index = {}
@@ -297,6 +302,9 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         self._local_shelf_art = {}
 
     def _local_clear_poster_cache(self) -> None:
+        # A batch still asking writes nothing over the cleared cache
+        # (_local_resolve_posters).
+        self._local_poster_cleared = getattr(self, "_local_poster_cleared", 0) + 1
         self.settings.remove(self.POSTER_KEY)
         self.settings.remove("local_tmdb_posters_v2")
         self.settings.remove("music_art_v1")
@@ -381,6 +389,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
     def _local_list_step(self, listing, token: int, state: dict,
                          budget: float) -> None:
         aexts = self.AUDIO_EXTS
+        vexts = self.VIDEO_EXTS
 
         def job():
             finished = listing.step(budget)
@@ -389,6 +398,16 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             rows = [_dir_row(i.path) if i.is_dir
                     else _file_row(i.path, aexts, i.size, i.mtime)
                     for i in listing.take()]
+            # Each video's NFO by the folder's names, read once already
+            # (ui/mw_local_nfo.py): nothing more asked of the disk.
+            here = state.get("here")
+            if here is None:
+                names = listing.names()
+                if names is not None:
+                    here = state["here"] = local_art.Names(names)
+            if here is not None:
+                for r in rows:
+                    nfo_beside(r, here, vexts)
             names = None if state["named"] else listing.media_names()
             return finished, rows, names, listing.told
 
@@ -715,11 +734,16 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         the disk - the walk read what a row shows, and what costs a file
         read more (tags, art) is fetched on the pool."""
         new = []
+        self._local_hit_dirs = dict(search.siblings)
+        self._local_hit_nfos = dict(getattr(search, "nfos", None) or {})
+        heres: dict[str, local_art.Names] = {}
         for h in search.hits:
             if h.path not in rows:
-                rows[h.path] = self._local_hit_row(h)
+                rows[h.path] = self._local_hit_row(h, heres)
                 new.append(rows[h.path])
-        self._local_hit_dirs = dict(search.siblings)
+        # What their NFO files said as kept, before the order is worked out
+        # (the title shown is what it is sorted by); the rest read below.
+        self._nfo_apply_known(new)
         shown = [rows[h.path] for h in search.hits]
         said = self._local_search_note(search, len(shown))
         self._local_search_said = said
@@ -740,13 +764,26 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             if state is not None:
                 state["shown"] = self.all_items
         if new:
+            self._local_find_nfo(new)
             self._local_enrich(new)
             self._local_fetch_album_art(
                 [r for r in new if r.get("_kind") != "localdir"])
 
-    def _local_hit_row(self, h) -> dict:
+    def _local_hit_row(self, h, heres: dict | None = None) -> dict:
+        """A match's row, its NFO (``_nfo``) found by name among what the
+        walk listed in its folder (core/local_search ``siblings``, ``nfos``)
+        - nothing more asked of the disk."""
         row = _dir_row(h.path) if h.is_dir else _file_row(
             h.path, self.AUDIO_EXTS, h.size, h.mtime)
+        if not h.is_dir:
+            d = os.path.dirname(h.path)
+            heres = {} if heres is None else heres
+            here = heres.get(d)
+            if here is None:
+                names = list((getattr(self, "_local_hit_dirs", None) or {}).get(d) or ())
+                names += (getattr(self, "_local_hit_nfos", None) or {}).get(d) or ()
+                here = heres[d] = local_art.Names(names)
+            nfo_beside(row, here, self.VIDEO_EXTS)
         # Where it is, muted under its name: the subfolder relative to the
         # folder searched (nothing for that folder itself).
         row["_sub"] = h.folder

@@ -4328,8 +4328,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if walk is not None:
             walk.cancel()
         getattr(self, "_lw_shutdown", lambda: None)()
-        # What Local files found beside the videos, kept for the next start.
-        getattr(self, "_art_cache_save", lambda now=False: None)(now=True)
+        # What Local files found beside the videos, kept for the next start -
+        # nothing a cache does may stop the window closing.
+        getattr(self, "_local_close_caches", lambda: None)()
         # A guide parser is the app's own program: one still parsing held
         # dopeiptv.exe after the window had gone, and the Windows installer
         # could not replace it. Ended here; the worker waiting on it returns.

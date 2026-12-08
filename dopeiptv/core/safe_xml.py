@@ -12,7 +12,8 @@ the root element, however long a comment before it is:
 
 ``refuse_dtd``  ValueError for a DOCTYPE with an internal subset or an
                 entity declared, and for a declared encoding no codec here
-                reads (expat's LookupError, which no caller expected); a
+                reads (expat's LookupError, which no caller expected) or
+                that is no character set (``declared_encoding_ok``); a
                 document that is no XML is left to the parse to refuse. A DOCTYPE that only names an external DTD
                 (<!DOCTYPE tv SYSTEM "xmltv.dtd">) has no subset and
                 parses: neither expat nor ElementTree fetches one.
@@ -57,7 +58,9 @@ _DECLARED = re.compile(rb'\A(?:\xef\xbb\xbf)?\s{0,64}<\?xml\b[^>]{0,256}?\bencod
 def declared_encoding_ok(head: bytes) -> bool:
     """Whether the encoding *head*'s XML declaration names (if it names one)
     is a text encoding a codec here reads - "rot13", "hex", "zlib" or one
-    nobody has are none. Judged here rather than left to expat, whose
+    nobody has are none, nor Python's own escapes ("unicode_escape",
+    "raw_unicode_escape") and "undefined", which are no character set a
+    document is written in. Judged here rather than left to expat, whose
     answer changed between its versions (a LookupError, or the declaration
     "not well-formed" before it got to the name)."""
     m = _DECLARED.match(head[:512])
@@ -68,7 +71,10 @@ def declared_encoding_ok(head: bytes) -> bool:
         info = codecs.lookup(name)
     except LookupError:
         return False
-    return bool(getattr(info, "_is_text_encoding", True))
+    if not getattr(info, "_is_text_encoding", True):
+        return False
+    norm = info.name.replace("-", "_")
+    return not (norm.endswith("_escape") or norm == "undefined")
 
 
 class _Root(Exception):

@@ -21,10 +21,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections import OrderedDict
 from dataclasses import dataclass
 
 from . import safe_json
+
+#: A lone surrogate: a file name that is not UTF-8, which UTF-8 cannot write.
+_SURROGATE = re.compile("[\ud800-\udfff]")
 
 #: The file's form; another is not read.
 VERSION = 1
@@ -190,7 +194,8 @@ class Cache:
 
 def dumps(entries: list[tuple[str, Found]]) -> str:
     """*entries* as the file keeps them: a picture elsewhere than in or
-    beside its folder left out."""
+    beside its folder left out; a path that is not UTF-8 (an old share's
+    "Am\\udce9lie") written as its escape, so it reads back as it was."""
     rows = []
     for k, found in entries[-MAX_ENTRIES:]:
         parts = _split(k)
@@ -202,8 +207,9 @@ def dumps(entries: list[tuple[str, Found]]) -> str:
             if not rel:
                 continue             # kept for this run alone
         rows.append([k, rel, int(found.show) | int(found.video) << 1])
-    return json.dumps({"v": VERSION, "found": rows}, ensure_ascii=False,
+    text = json.dumps({"v": VERSION, "found": rows}, ensure_ascii=False,
                       separators=(",", ":"))
+    return _SURROGATE.sub(lambda m: "\\u%04x" % ord(m.group()), text)
 
 
 def parse(text: str | bytes) -> dict[str, Found]:

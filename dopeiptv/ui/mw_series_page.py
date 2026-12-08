@@ -381,6 +381,16 @@ class _SeriesPageMixin:
         self._sp_ctx = {"name": title, "_local": True,
                         "stream_icon": (row or {}).get("stream_icon") or "",
                         "_series_title": title}
+        # What its tvshow.nfo says (ui/mw_local_nfo.py), as kept: the plot
+        # and the year over TMDB's.
+        show_nfo = (getattr(self, "_local_show_nfo", None) or {}).get(title)
+        nfo_cache = self._nfo_cache()
+        self._sp_show_nfo(show_nfo)
+        if show_nfo and not self._nfo_ready():
+            # The kept ones still on their way from their file: the header
+            # once they came, the page still this show's.
+            gen = self._sp_gen
+            self._nfo_later(lambda: gen == self._sp_gen and self._sp_show_nfo(show_nfo, True))
         self._sp_focus = ""
         self._sp_next = None
         self._sp_head = None
@@ -391,6 +401,10 @@ class _SeriesPageMixin:
         # Each episode's own picture where the walk found one beside it -
         # Sonarr's and Kodi's "-thumb.jpg" (#67) - before a frame.
         file_art = getattr(self, "_local_file_art", None) or {}
+        # Each episode's NFO as kept, its title and plot over the file
+        # name's; one never read yet read now and put on its card as it comes.
+        file_nfo = getattr(self, "_local_file_nfo", None) or {}
+        unread: dict[str, str] = {}
         for s_no, e_no, p, stem in sorted(eps):
             r = self._local_file_row(p, stem, stat=False)
             if not r:
@@ -407,12 +421,34 @@ class _SeriesPageMixin:
             r["_clean_title"] = ""
             if r.get("stream_icon"):
                 r["_sp_still"] = r["stream_icon"]
+            at = file_nfo.get(p)
+            if at:
+                r["_nfo"] = at
+                if nfo_cache.knows(at):
+                    self._sp_episode_nfo(r, nfo_cache.get(at))
+                if nfo_cache.due(at, time.monotonic()) and at not in self._nfo_in_flight():
+                    unread[at] = "episode"
             rows.append(r)
         lp = getattr(self, "_last_playback", None) or {}
         if lp.get("kind") == "local":
             self._sp_focus = str(lp.get("key") or "")
         self._sp_put_episodes(rows, {})
         page.view.setFocus()
+        if unread:
+            self._nfo_read(unread)
+
+    def _sp_show_nfo(self, show_nfo: str | None, again: bool = False) -> None:
+        """A local show's tvshow.nfo as kept: its plot and year over TMDB's
+        (*again*: the header drawn again with them)."""
+        said = self._nfo_cache().get(show_nfo) if show_nfo else None
+        if said is None or self._sp_ctx is None:
+            return
+        if said.plot:
+            self._sp_ctx["plot"] = said.plot
+        if said.year is not None:
+            self._sp_ctx["year"] = str(said.year)
+        if again and getattr(self, "_series_page", None) is not None:
+            self._sp_fill_header()
 
     # -- the header ----------------------------------------------------------------
 

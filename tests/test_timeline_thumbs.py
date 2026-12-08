@@ -3,7 +3,9 @@ pictures described by what loading the title brings anyway, read as from
 outside; each tile, the BIF, fetched once per title and bounded, only the
 thumbnail wanted decoded; nothing fetched for a private playback, a live
 channel or once it failed; a recording's frames by ffmpeg, kept beside
-Local files' frames; the seek bar's tip draws the picture over its time.
+Local files' frames, and one of the person's own videos' the same way -
+never music, never a private playback, nothing of its file looked at on the
+window's thread; the seek bar's tip draws the picture over its time.
 """
 from __future__ import annotations
 
@@ -120,6 +122,113 @@ def test_the_window_gives_none_for_live_or_a_private_playback(monkeypatch):
     assert _PlayExtrasMixin._timeline_thumbs("http://x/1.ts", 5, "live", {}, client) is None
     monkeypatch.setattr(privacy, "playback_private", lambda kind, key: True)
     assert _PlayExtrasMixin._timeline_thumbs("http://x/1.mkv", 5, "movie", {}, client) is None
+
+
+def test_a_local_video_gets_its_files_frames_never_music_or_a_private_one(monkeypatch, tmp_path):
+    from dopeiptv.core import privacy
+    from dopeiptv.media import thumbs
+    from dopeiptv.providers import cast_bridge
+    from dopeiptv.ui.mw_play_extras import _PlayExtrasMixin
+    monkeypatch.setattr(cast_bridge, "ffmpeg_path", lambda: "ffmpeg")
+    looked = []
+    real_isfile = os.path.isfile
+    monkeypatch.setattr(os.path, "isfile", lambda p: looked.append(p) or real_isfile(p))
+    film = str(tmp_path / "Heat (1995).mkv")             # on a share, or gone: not looked at here
+    made = _PlayExtrasMixin._timeline_thumbs(film, film, "local", {}, None, video=True)
+    assert isinstance(made, thumbs.FileThumbs) and made.path == film
+    assert film not in looked
+    # Frames beside Local files' frames, in the app's cache.
+    assert os.path.basename(made.thumbs_dir) == "thumbs"
+    # Music - a local file that is no video by its name - has none.
+    assert _PlayExtrasMixin._timeline_thumbs("/m/a.flac", "/m/a.flac", "local", {}, None) is None
+    assert _PlayExtrasMixin._timeline_thumbs("/m/a.flac", "/m/a.flac", "local", {}, None,
+                                             video=False) is None
+    # No ffmpeg here: none.
+    monkeypatch.setattr(cast_bridge, "ffmpeg_path", lambda: None)
+    assert _PlayExtrasMixin._timeline_thumbs(film, film, "local", {}, None, video=True) is None
+    monkeypatch.setattr(cast_bridge, "ffmpeg_path", lambda: "ffmpeg")
+    # A private playback: none at all - and asked again before each fetch.
+    private = {"on": False}
+    monkeypatch.setattr(privacy, "playback_private",
+                        lambda kind, key: private["on"] or (kind, key) == ("local", "/p.mkv"))
+    assert _PlayExtrasMixin._timeline_thumbs("/p.mkv", "/p.mkv", "local", {}, None, video=True) is None
+    made = _PlayExtrasMixin._timeline_thumbs(film, film, "local", {}, None, video=True)
+    assert made.allowed()
+    private["on"] = True
+    assert not made.allowed()
+
+
+def test_the_window_hands_a_local_video_its_pictures_and_music_none(monkeypatch, tmp_path):
+    from dopeiptv.media import thumbs
+    from dopeiptv.providers import cast_bridge
+    from dopeiptv.ui import mw_play_extras as mpe
+    monkeypatch.setattr(cast_bridge, "ffmpeg_path", lambda: "ffmpeg")
+    monkeypatch.setattr(mpe, "run_async", lambda *a, **k: None)
+    got = []
+    w = SimpleNamespace(player=SimpleNamespace(set_thumbs=got.append, set_skip_marks=lambda m: None),
+                        client=None, rec=None, pool=None,
+                        _is_video=lambda u: u.lower().endswith((".mkv", ".mp4")))
+    w._timeline_thumbs = mpe._PlayExtrasMixin._timeline_thumbs
+    run = mpe._PlayExtrasMixin._player_extras.__get__(w)
+    run("/v/Heat (1995).mkv", "/v/Heat (1995).mkv", "local", {"_kind": "local"})
+    assert len(got) == 1 and isinstance(got[0], thumbs.FileThumbs)
+    run("/m/Song.mp3", "/m/Song.mp3", "local", {"_kind": "local"})
+    assert len(got) == 1
+
+
+def test_a_file_that_gives_no_frame_is_given_up_and_one_gone_at_once(monkeypatch, tmp_path):
+    from dopeiptv.media import thumbs
+    asked = []
+
+    def thumb_at(ff, tdir, path, secs, run=None):
+        asked.append(secs)
+        return ""
+    monkeypatch.setattr(rec_view, "thumb_at", thumb_at)
+    film = tmp_path / "a.mkv"
+    film.write_bytes(b"x")
+    # Three in a row, each through the worker, and nothing more is asked.
+    src = thumbs.FileThumbs(str(film), "ffmpeg", str(tmp_path / "thumbs"))
+    for i, at in enumerate((5, 15, 25, 35, 45)):
+        src.want(at)
+        _until(lambda n=min(i + 1, 3): len(asked) >= n)
+    assert _until(lambda: src._given_up)
+    assert asked == [0.0, 10.0, 20.0] and len(asked) == thumbs.FILE_FAILS_MAX
+    src.close()
+    # A file not there (a share away): found out on the worker, asked no more.
+    gone = thumbs.FileThumbs(str(tmp_path / "gone.mkv"), "ffmpeg", str(tmp_path / "thumbs"))
+    asked.clear()
+    assert gone.fetch(0) is None and gone._given_up and asked == []
+    gone.want(10)
+    assert gone._thread is None
+
+
+def test_a_frame_made_between_failures_starts_the_count_again(monkeypatch, tmp_path):
+    from dopeiptv.media import thumbs
+    answers = iter([b"", b"", b"pic", b"", b"", b"pic", b"", b"", b""])
+    calls = []
+    src = thumbs.FileThumbs(str(tmp_path / "a.mkv"), "ffmpeg", str(tmp_path))
+    src.fetch = lambda key: calls.append(key) or next(answers)
+    src.cut = lambda blob, thumb: SimpleNamespace(isNull=lambda: False)
+    for n in range(9):
+        src.want(n * 10)
+        assert _until(lambda n=n: len(calls) > n)
+        if n < 8:
+            import time as _time
+            _time.sleep(0.05)
+            assert not src._given_up, n
+    assert _until(lambda: src._given_up)
+    src.close()
+
+
+def _until(cond, s: float = 5.0) -> bool:
+    """*cond* came true within *s* seconds (the worker is a thread)."""
+    import time as _time
+    deadline = _time.monotonic() + s
+    while _time.monotonic() < deadline:
+        if cond():
+            return True
+        _time.sleep(0.01)
+    return bool(cond())
 
 
 def test_a_recordings_frame_at_a_moment_is_kept_beside_local_files_frames(tmp_path):
@@ -344,6 +453,17 @@ assert p._thumb_at(p.seek, 0.5) is img
 p.set_seek_mode("live")
 assert p._thumb_at(p.seek, 0.5) is None
 p.set_seek_mode("vod")
+# Never for sound alone, nor a bar with no length: nothing asked.
+src.wanted.clear()
+p._thumbs_timer.stop()
+p._thumbs_at = None
+p._ao_now = True
+assert p.audio_only() and p._thumb_at(p.seek, 0.7) is None
+p._ao_now = False
+p.seek.setRange(0, 0)
+assert p._thumb_at(p.seek, 0.7) is None
+assert not p._thumbs_timer.isActive() and p._thumbs_at is None and src.wanted == []
+p.seek.setRange(0, 1000)
 # A new title or Stop: the last one's let go.
 p.stop()
 assert src.closed and p._thumbs is None and p._thumb_at(p.seek, 0.5) is None
