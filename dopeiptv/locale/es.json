@@ -4100,7 +4100,7 @@
   "srv_wg": "WireGuard",
   "srv_wg_hint": "Un túnel privado para tus propios teléfonos y ordenadores, con la app WireGuard.",
   "srv_wg_what": "Un túnel privado a este servidor para tus propios teléfonos y ordenadores fuera de casa, con la app WireGuard. Por él solo se llega al servidor – a nada más de casa.",
-  "srv_wg_ask": "WireGuard escucha en un puerto UDP propio, elegido al azar, que tu router debe dejar entrar – salvo que un dispositivo llegue a este ordenador por IPv6. Solo entran los dispositivos que añadas: cada uno tiene su propia clave, que se muestra una sola vez como código.\n\n¿Activar WireGuard?",
+  "srv_wg_ask": "WireGuard escucha en un puerto UDP propio, elegido al azar. dopeIPTV pide a tu router, con UPnP o PCP, que lo deje entrar, y lo retira cuando desactivas WireGuard. Solo entran los dispositivos que añadas: cada uno tiene su propia clave, que se muestra una sola vez como código.\n\n¿Activar WireGuard?",
   "srv_wg_starting": "WireGuard se está iniciando…",
   "srv_wg_running": "Activado, en el puerto UDP {port}. A los dispositivos se les dice que lo alcancen en {address}.",
   "srv_wg_no_address": "Activado, en el puerto UDP {port}. Aún no se conoce ninguna dirección en internet: da al servidor un nombre propio abajo, o deja que el router abra el puerto.",
@@ -4154,5 +4154,7 @@
   "srv_run_q": "¿Compartir tus canales en la red doméstica?",
   "srv_reach_unknown": "Aún no comprobado desde Internet",
   "srv_reach_ok": "Accesible desde Internet",
-  "srv_reach_no": "No accesible desde Internet"
+  "srv_reach_no": "No accesible desde Internet",
+  "srv_wg_connected": "conectado ahora",
+  "srv_wg_inside": "Con WireGuard activo, cualquier reproductor de estos dispositivos llega al servidor en {address}: escríbelo donde el reproductor pida el servidor."
 }

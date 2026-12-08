@@ -298,3 +298,133 @@ def test_every_package_ships_the_program_the_release_builds():
         assert "_find_wireguard()" in text.split("binaries =", 1)[1].splitlines()[0], spec
         assert f'"{exe}"' in text and "DOPEIPTV_WG_BIN" in text, spec
     assert wg.NAME == "dopeiptv-wg"
+
+
+# -- the home server inside, the router outside (without the program) ---------------------------
+
+class _FakeWg:
+    """dopeiptv-wg as the keeper speaks to it: what it was asked, kept."""
+
+    def __init__(self, *_a):
+        self.asked: list[dict] = []
+        self.up = True
+
+    def ask(self, msg):
+        self.asked.append(msg)
+        op = msg["op"]
+        if op == "genkey":
+            return {"private": KEY, "public": KEY2}
+        if op == "public":
+            return {"public": KEY2}
+        if op == "stats":
+            return {"peers": [{"public": KEY2, "handshake": int(time.time()) - 5}]}
+        return {}
+
+    def alive(self):
+        return self.up
+
+    def close(self):
+        self.up = False
+
+
+class _FakeRouter:
+    made: list["_FakeRouter"] = []
+
+    def __init__(self, internal, external, kept, on_change, *, v6=None, protocol="tcp", **_k):
+        self.internal, self.external, self.protocol = internal, external, protocol
+        self.kept, self.on_change, self.started, self.stopped = kept, on_change, False, False
+        _FakeRouter.made.append(self)
+
+    def start(self):
+        self.started = True
+        self.on_change({"v4": {"way": "pcp"}, "v6": None}, self.external)
+
+    def stop(self, wait=0):
+        self.stopped = True
+
+    def state(self):
+        return {"busy": False, "v4": {"way": "pcp", "port": self.external,
+                                      "outside": "81.2.69.160"},
+                "v6": None, "why4": "", "why6": "", "kind": "public"}
+
+
+def test_the_home_servers_port_inside_and_the_routers_udp_port_outside(served, monkeypatch):
+    """Any player on a phone away reaches 3675 through the tunnel (the
+    playlist, the tuner, the Xtream output) as a device at home, and the
+    router is asked to let WireGuard's UDP port in - turning it on is the
+    yes; the QR then names the outside IPv4 the router opened."""
+    from dopeiptv.providers import port_map
+    home, api, _host, settings = served
+    made: list[_FakeWg] = []
+    monkeypatch.setattr(wg, "program", lambda: "/usr/bin/dopeiptv-wg")
+    monkeypatch.setattr(wg, "Wg", lambda *a: made.append(_FakeWg()) or made[-1])
+    monkeypatch.setattr(wg, "pick_network", lambda own=None: NET)
+    monkeypatch.setattr(port_map, "RouterPort", _FakeRouter)
+    monkeypatch.setattr("dopeiptv.core.remote_find.global_ipv6", lambda: [])
+    _FakeRouter.made.clear()
+    keeper = wg_keeper.WgKeeper(api)
+    api.wg = keeper
+    try:
+        assert keeper._tick()
+        up = next(m for m in made[-1].asked if m["op"] == "up")
+        ports = {f["port"] for f in up["forwards"]}
+        assert ports == {api.port, home.port}, "the API and the home server's port inside"
+        assert keeper.home_port == home.port and keeper.home_door is not None
+        # Through the home server's door: the device, under the tunnel's address.
+        door = keeper.home_door
+        s = socket.create_connection(door.server_address, timeout=5)
+        s.sendall(wg.door_line(up["secret"], "10.77.5.2"))
+        s.sendall(f"GET /t/{base.TOKEN}/discover.json HTTP/1.0\r\n"
+                  f"Host: 10.77.5.1:{home.port}\r\n\r\n".encode())
+        answer = b""
+        while chunk := s.recv(65536):
+            answer += chunk
+        s.close()
+        assert answer.startswith(b"HTTP/1.0 200"), answer[:120]
+        assert f"http://10.77.5.1:{home.port}".encode() in answer, \
+            "addresses made for the tunnel, as the player asked"
+        s = socket.create_connection(door.server_address, timeout=5)
+        s.sendall(wg.door_line(wg.new_secret(), "10.77.5.2"))
+        s.settimeout(5)
+        assert s.recv(10) == b"", "a wrong line: closed, nothing sent"
+        s.close()
+        # The router: WireGuard's UDP port, kept for the next run.
+        router = _FakeRouter.made[-1]
+        assert router.started and router.protocol == "udp"
+        assert router.internal == router.external == keeper.port
+        assert json.loads(settings.values[wg.K_ROUTER_KEPT])["v4"] == {"way": "pcp"}
+        state = api.wg_state()
+        assert state["router"]["v4"]["outside"] == "81.2.69.160"
+        assert state["endpoint"] == "81.2.69.160" and state["endpoint_kind"] == "ipv4"
+        assert state["home_port"] == home.port and state["server_ip"] == "10.77.5.1"
+        # The home server moved: the program started again, the new port inside.
+        old = made[-1]
+        keeper.home_port = home.port + 1
+        assert keeper._tick()
+        assert not old.up and made[-1] is not old
+        assert keeper.home_port == home.port
+    finally:
+        keeper.stop()
+        api.wg = None
+    assert _FakeRouter.made[-1].stopped, "taken away as WireGuard stops"
+    assert keeper.home_door is None and keeper.door is None
+
+
+def test_the_endpoint_follows_what_the_router_opened():
+    opened = {"v4": {"outside": "81.2.69.160"}, "v6": {"address": "2001:db8::2"},
+              "kind": "public"}
+    assert wg.pick_endpoint("", ["2001:db8::9"], "81.2.69.1", opened) == ("81.2.69.160", "ipv4")
+    assert wg.pick_endpoint("", ["2001:db8::9"], None, {**opened, "kind": "cgnat"}) == \
+        ("2001:db8::2", "ipv6"), "behind a shared address: the hole for IPv6"
+    assert wg.pick_endpoint("home.example.org", [], None, opened) == ("home.example.org", "name")
+    assert wg.pick_endpoint("", ["2001:db8::9"], "81.2.69.1", None) == ("2001:db8::9", "ipv6")
+    assert wg.pick_endpoint("", [], "81.2.69.1", {"v4": None, "v6": None}) == \
+        ("81.2.69.1", "ipv4")
+    now = 1_800_000_000
+    assert wg.connected(now - 30, now) and not wg.connected(now - 600, now)
+    assert not wg.connected(0, now) and not wg.connected(True, now)
+    assert not wg.connected("5", now)
+    s = _S({wg.K_ROUTER_KEPT: '{"v4": {"way": "pcp"}}'})
+    assert wg.router_kept(s) == {"v4": {"way": "pcp"}}
+    for raw in ("[" * 5000, "x", "[1]", "x" * (wg.ROUTER_KEPT_MAX + 1), 5):
+        assert wg.router_kept(_S({wg.K_ROUTER_KEPT: raw})) == {}, raw

@@ -4100,7 +4100,7 @@
   "srv_wg": "WireGuard",
   "srv_wg_hint": "Một đường hầm riêng cho điện thoại và máy tính của bạn, qua ứng dụng WireGuard.",
   "srv_wg_what": "Một đường hầm riêng tới máy chủ này cho điện thoại và máy tính của chính bạn khi ở xa nhà, qua ứng dụng WireGuard. Qua nó chỉ tới được máy chủ – không gì khác trong nhà.",
-  "srv_wg_ask": "WireGuard lắng nghe trên một cổng UDP riêng, chọn ngẫu nhiên, mà bộ định tuyến của bạn phải cho đi vào – trừ khi thiết bị tới máy tính này qua IPv6. Chỉ những thiết bị bạn thêm mới vào được: mỗi thiết bị có khóa riêng, hiển thị một lần dưới dạng mã.\n\nBật WireGuard?",
+  "srv_wg_ask": "WireGuard lắng nghe trên một cổng UDP riêng, chọn ngẫu nhiên. dopeIPTV nhờ bộ định tuyến của bạn, qua UPnP hoặc PCP, cho cổng này đi vào, và gỡ bỏ khi bạn tắt WireGuard. Chỉ những thiết bị bạn thêm mới vào được: mỗi thiết bị có khóa riêng, hiển thị một lần dưới dạng mã.\n\nBật WireGuard?",
   "srv_wg_starting": "WireGuard đang khởi động…",
   "srv_wg_running": "Đang bật, ở cổng UDP {port}. Thiết bị được báo tới nó tại {address}.",
   "srv_wg_no_address": "Đang bật, ở cổng UDP {port}. Chưa biết địa chỉ nào trên internet: đặt cho máy chủ một tên riêng bên dưới, hoặc để bộ định tuyến mở cổng.",
@@ -4154,5 +4154,7 @@
   "srv_run_q": "Chia sẻ kênh của bạn trong mạng gia đình?",
   "srv_reach_unknown": "Chưa kiểm tra từ Internet",
   "srv_reach_ok": "Truy cập được từ Internet",
-  "srv_reach_no": "Không truy cập được từ Internet"
+  "srv_reach_no": "Không truy cập được từ Internet",
+  "srv_wg_connected": "đang kết nối",
+  "srv_wg_inside": "Khi bật WireGuard, mọi trình phát trên các thiết bị này tới được máy chủ tại {address}: nhập địa chỉ đó vào chỗ trình phát hỏi máy chủ."
 }

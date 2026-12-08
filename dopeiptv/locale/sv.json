@@ -4100,7 +4100,7 @@
   "srv_wg": "WireGuard",
   "srv_wg_hint": "En privat tunnel för dina egna telefoner och datorer, genom WireGuard-appen.",
   "srv_wg_what": "En privat tunnel till den här servern för dina egna telefoner och datorer borta hemifrån, genom WireGuard-appen. Bara servern nås genom den – inget annat hemma.",
-  "srv_wg_ask": "WireGuard lyssnar på en egen UDP-port, vald slumpvis, som din router måste släppa in – om inte en enhet når den här datorn över IPv6. Bara enheterna du lägger till kommer in: var och en har en egen nyckel, som visas en gång som en kod.\n\nSlå på WireGuard?",
+  "srv_wg_ask": "WireGuard lyssnar på en egen UDP-port, vald slumpvis. dopeIPTV ber din router, med UPnP eller PCP, att släppa in den, och tar bort det igen när du stänger av WireGuard. Bara enheterna du lägger till kommer in: var och en har en egen nyckel, som visas en gång som en kod.\n\nSlå på WireGuard?",
   "srv_wg_starting": "WireGuard startar…",
   "srv_wg_running": "Igång på UDP-port {port}. Enheterna får veta att nå den på {address}.",
   "srv_wg_no_address": "Igång på UDP-port {port}. Ingen adress på internet är känd än: ge servern ett eget namn nedan, eller låt routern öppna porten.",
@@ -4154,5 +4154,7 @@
   "srv_run_q": "Dela dina kanaler med hemnätverket?",
   "srv_reach_unknown": "Inte kontrollerat från internet än",
   "srv_reach_ok": "Nås från internet",
-  "srv_reach_no": "Nås inte från internet"
+  "srv_reach_no": "Nås inte från internet",
+  "srv_wg_connected": "ansluten nu",
+  "srv_wg_inside": "Med WireGuard på når alla spelare på de här enheterna servern på {address}: skriv in det där spelaren frågar efter servern."
 }

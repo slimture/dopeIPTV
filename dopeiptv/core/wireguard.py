@@ -17,8 +17,15 @@ WireGuard app made.
   (``K_NET``: a /24 in 10.0.0.0/8, random, none of this computer's own),
   the devices (``K_PEERS``: each one's name, public key, address in the
   tunnel and when it was added - never its private key), the person's own
-  name for this network (``K_HOST``) and whether 3675 answers inside the
-  tunnel (``K_PLAIN``, off). Each read as from outside.
+  name for this network (``K_HOST``) and what the router opened for its
+  UDP port (``K_ROUTER_KEPT``: providers/port_map.py's mappings, to renew
+  or take away after a restart). Each read as from outside.
+* **Inside the tunnel** a device reaches the API and 3675 - the playlist,
+  the tuner, the Xtream output - as a device at home does: any player on a
+  phone away, with WireGuard on, needs no dopeIPTV (services/wg_keeper.py).
+* **The router** is asked to let the UDP port in - over IPv4 a forward,
+  over IPv6 a hole for this computer - while WireGuard runs: turning it on
+  is the yes (ui/set_wireguard.py says so before).
 * **A device** (``new_device``): its key pair made by the program, its
   address the next free one, the configuration text the official app reads
   (``config_text``: its private key, its address, the server's public key,
@@ -50,9 +57,14 @@ K_PORT = "nerd_server_wg_port"
 K_NET = "nerd_server_wg_net"
 K_PEERS = "nerd_server_wg_peers"
 K_HOST = "nerd_server_wg_host"
-K_PLAIN = "nerd_server_wg_plain"
+K_ROUTER_KEPT = "nerd_server_wg_router_kept"
 #: Every key of it - this computer's alone (core/sync.py, core/backup.py).
-KEYS = (K_ON, K_KEY, K_PORT, K_NET, K_PEERS, K_HOST, K_PLAIN)
+KEYS = (K_ON, K_KEY, K_PORT, K_NET, K_PEERS, K_HOST, K_ROUTER_KEPT)
+#: The longest K_ROUTER_KEPT read.
+ROUTER_KEPT_MAX = 8 * 1024
+#: A device's last handshake within so many seconds: connected now
+#: (WireGuard's own: a handshake every two minutes while it sends).
+CONNECTED_S = 180
 ENV = "DOPEIPTV_WG"
 NAME = "dopeiptv-wg"
 #: The port picked at first start, from the dynamic range.
@@ -225,10 +237,28 @@ def is_on(settings: Any) -> bool:
     return str(_setting(settings, K_ON, "false")).lower() == "true"
 
 
-def plain_inside(settings: Any) -> bool:
-    """Whether 3675 (the playlist, the tuner, the Xtream output) answers
-    inside the tunnel - off unless the person turned it on."""
-    return str(_setting(settings, K_PLAIN, "false")).lower() == "true"
+def router_kept(settings: Any) -> dict[str, Any]:
+    """What the router opened for the UDP port in a run before - read as
+    from outside ({} for nothing usable); each mapping is checked again by
+    providers/port_map.Mapping.from_dict."""
+    from .safe_json import loads
+    raw = _setting(settings, K_ROUTER_KEPT, "")
+    if not isinstance(raw, str) or not raw or len(raw) > ROUTER_KEPT_MAX:
+        return {}
+    try:
+        got = loads(raw)
+    except ValueError:
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def connected(handshake: Any, now: float | None = None) -> bool:
+    """Whether a device's last handshake (seconds since 1970) is recent
+    enough to call it connected now."""
+    if not isinstance(handshake, int) or isinstance(handshake, bool) or handshake <= 0:
+        return False
+    now = time.time() if now is None else now
+    return now - CONNECTED_S <= handshake <= now + 60
 
 
 def network_of(settings: Any) -> ipaddress.IPv4Network | None:
@@ -378,12 +408,23 @@ def config_text(private: str, address: str, server_public: str, server_ip: str,
             f"PersistentKeepalive = {KEEPALIVE_S}\n")
 
 
-def pick_endpoint(name: str, v6: list[str], v4: str | None) -> tuple[str, str]:
+def pick_endpoint(name: str, v6: list[str], v4: str | None,
+                  router: dict[str, Any] | None = None) -> tuple[str, str]:
     """(the host a device's QR names, how it was chosen): the person's own
-    name, else this computer's global IPv6 address, else the outside IPv4
-    address; ("", "none") when there is none."""
+    name; else the way the router opened for the UDP port (*router*:
+    providers/port_map.RouterPort.state) - its outside IPv4 when that is on
+    the internet, then this computer's IPv6 address it let in; else this
+    computer's global IPv6 address, else the outside IPv4 address;
+    ("", "none") when there is none. IPv4 first where both are open: a
+    phone on a mobile network without IPv6 reaches it too."""
     if name:
         return name, "name"
+    if router:
+        m4, m6 = router.get("v4"), router.get("v6")
+        if isinstance(m4, dict) and router.get("kind") == "public" and m4.get("outside"):
+            return str(m4["outside"]), "ipv4"
+        if isinstance(m6, dict) and m6.get("address"):
+            return str(m6["address"]), "ipv6"
     if v6:
         return v6[0], "ipv6"
     if v4:

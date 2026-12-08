@@ -4100,7 +4100,7 @@
   "srv_wg": "WireGuard",
   "srv_wg_hint": "通过 WireGuard 应用，为你自己的手机和电脑提供的私有隧道。",
   "srv_wg_what": "通过 WireGuard 应用，为你自己在外的手机和电脑建一条通往这台服务器的私密隧道。通过它只能到达服务器，家里的其他东西都到不了。",
-  "srv_wg_ask": "WireGuard 在一个随机选定的专用 UDP 端口上监听，你的路由器必须放行该端口——除非设备通过 IPv6 访问这台电脑。只有你添加的设备才能进入：每台都有自己的密钥，以二维码形式只显示一次。\n\n要开启 WireGuard 吗？",
+  "srv_wg_ask": "WireGuard 在一个随机选定的专用 UDP 端口上监听。dopeIPTV 会通过 UPnP 或 PCP 请求你的路由器放行该端口，关闭 WireGuard 时再撤销。只有你添加的设备才能进入：每台都有自己的密钥，以二维码形式只显示一次。\n\n要开启 WireGuard 吗？",
   "srv_wg_starting": "WireGuard 正在启动…",
   "srv_wg_running": "已开启，UDP 端口 {port}。设备会被告知通过 {address} 访问。",
   "srv_wg_no_address": "已开启，UDP 端口 {port}。尚不知道互联网上的地址：在下方给服务器起一个你自己的名称，或让路由器打开端口。",
@@ -4154,5 +4154,7 @@
   "srv_run_q": "在家庭网络上提供你的频道？",
   "srv_reach_unknown": "尚未从互联网检查",
   "srv_reach_ok": "可从互联网访问",
-  "srv_reach_no": "无法从互联网访问"
+  "srv_reach_no": "无法从互联网访问",
+  "srv_wg_connected": "已连接",
+  "srv_wg_inside": "开启 WireGuard 后，这些设备上的任何播放器都能通过 {address} 访问服务器：在播放器询问服务器的地方填入这个地址。"
 }

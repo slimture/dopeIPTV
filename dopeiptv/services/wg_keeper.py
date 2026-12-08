@@ -10,9 +10,18 @@ at a port of the run's, where each connection must begin with
 ``dopeiptv-wg``'s line, the run's 128-bit secret and the device's address in
 the tunnel (``_Door``). The connection then counts as that address: a
 device at home, never this computer; a line that is wrong closes it with
-nothing sent. A program that ends is started again (``RESTART_S``), the
-devices changed in the settings told to it (``LOOK_S``), and everything
-let go as the server stops or the switch goes off.
+nothing sent. The home server's port (3675: the playlist, the tuner, the
+Xtream output) is handed to a door of the home server's the same way, so
+any player on a phone away reaches it with WireGuard on - the program
+started again when that port moves (``home_port``). A program that ends is
+started again (``RESTART_S``), the devices changed in the settings told to
+it (``LOOK_S``), and everything let go as the server stops or the switch
+goes off.
+
+The router is asked to let the UDP port in (providers/port_map.RouterPort,
+over UDP: a forward over IPv4, a hole over IPv6) while it runs - turning
+WireGuard on is the yes; what it opened kept for the next run
+(core/wireguard.K_ROUTER_KEPT) and taken away as WireGuard stops.
 """
 from __future__ import annotations
 
@@ -101,6 +110,12 @@ class WgKeeper:
         #: Why the last start failed ("" once it runs): the program's own
         #: words - wg.PORT_IN_USE for a port another program holds.
         self.why = ""
+        #: The home server's door and the port handed to it (0: none).
+        self.home_door: Any = None
+        self.home_port = 0
+        #: The router asked for the UDP port (port_map.RouterPort), None
+        #: while it is not.
+        self.router: Any = None
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, name="wireguard", daemon=True)
@@ -109,6 +124,7 @@ class WgKeeper:
     def stop(self, wait: float = 3.0) -> None:
         self._stop.set()
         self._let_go()
+        self._router_stop()
         t = self._thread
         if t is not None and wait > 0:
             t.join(wait)
@@ -163,6 +179,7 @@ class WgKeeper:
                 self._let_go()
                 wait = RESTART_S
         self._let_go()
+        self._router_stop()
 
     def _tick(self) -> bool:
         """One look: the program started when it is not running, the devices
@@ -171,8 +188,14 @@ class WgKeeper:
         if self.proc is not None and not self.proc.alive():
             self._say_once("ended", "ended - started again")
             self._let_go()
+        if self.proc is not None and self._home_port() != self.home_port:
+            log.info("server: WireGuard started again for the home server's port")
+            self._let_go()
         if self.proc is None:
-            return self._up()
+            up = self._up()
+            self._router_apply()
+            return up
+        self._router_apply()
         key, _port, net, peers, raw = self._kept()
         if raw != self._peers_raw and net == self.network:
             self.proc.ask({"op": "peers", "peers": [{"public": p.public, "address": p.address}
@@ -210,14 +233,20 @@ class WgKeeper:
             public = wg.public_of(proc, key)
             door = self._open_door(net)
             server_ip = str(wg.server_address(net))
+            forwards = [{"port": int(self.api.port),
+                         "to": f"127.0.0.1:{door.server_address[1]}"}]
+            home_port = self._home_port()
+            home_door = self._open_home_door(net, door.secret) if home_port else None
+            if home_door is not None:
+                forwards.append({"port": home_port,
+                                 "to": f"127.0.0.1:{home_door.server_address[1]}"})
             for left in range(PORT_TRIES - 1, -1, -1):
                 try:
                     proc.ask({"op": "up", "private": key, "port": port,
                               "address": f"{server_ip}/24", "secret": door.secret,
                               "peers": [{"public": p.public, "address": p.address}
                                         for p in peers],
-                              "forwards": [{"port": int(self.api.port),
-                                            "to": f"127.0.0.1:{door.server_address[1]}"}]})
+                              "forwards": forwards})
                     break
                 except wg.WgError as e:
                     # A port picked just now that another program holds: another.
@@ -240,9 +269,83 @@ class WgKeeper:
             self.server_ip = server_ip
             self._peers_raw = "" if wg.K_PEERS in made else raw
             self.why = ""
-        log.info("server: WireGuard on UDP port %d, %d device%s", port, len(peers),
-                 "" if len(peers) == 1 else "s")
+            self.home_port = home_port if home_door is not None else 0
+        log.info("server: WireGuard on UDP port %d, %d device%s%s", port, len(peers),
+                 "" if len(peers) == 1 else "s",
+                 ", the home server's port inside" if self.home_port else "")
         return True
+
+    def _home_port(self) -> int:
+        """The home server's port while it runs (handed into the tunnel),
+        else 0."""
+        home = getattr(self.api, "home", None)
+        if home is None or not getattr(home, "running", False):
+            return 0
+        try:
+            port = int(getattr(home, "port", 0) or 0)
+        except (TypeError, ValueError):
+            return 0
+        return port if 1 <= port <= 65535 and port != int(self.api.port) else 0
+
+    def _open_home_door(self, net: Any, secret: str) -> Any:
+        """The home server's door: its own handler behind dopeiptv-wg's line,
+        a connection counted as the device - at home, never this computer.
+        None when it cannot be had (the API alone is handed in then)."""
+        from . import home_server
+        home = getattr(self.api, "home", None)
+        if home is None:
+            return None
+        try:
+            cls = door_class(home_server._Server)
+            door = cls(("127.0.0.1", 0), home_server._make_handler(home))
+        except Exception as e:  # noqa: BLE001 - the API's door is enough to go on
+            log.info("server: the home server not handed into WireGuard (%s)", type(e).__name__)
+            return None
+        door.secret = secret
+        door.network = net
+        threading.Thread(target=door.serve_forever, name="wireguard-home-door",
+                         daemon=True).start()
+        self.home_door = door
+        return door
+
+    # -- the router ------------------------------------------------------------------------
+    def _router_apply(self) -> None:
+        """The router asked to let the UDP port in while the program runs on
+        it; a keeper for another port taken away first."""
+        port = self.port if self.proc is not None else 0
+        keeper = self.router
+        if keeper is not None and keeper.internal == port:
+            return
+        self._router_stop()
+        if not port:
+            return
+        from ..core import remote_find
+        from ..providers import port_map
+        lock, settings = self._settings()
+        with lock:
+            kept = wg.router_kept(settings)
+        keeper = port_map.RouterPort(port, port, kept, self._router_changed,
+                                     v6=remote_find.global_ipv6, protocol="udp")
+        self.router = keeper
+        keeper.start()
+
+    def _router_stop(self) -> None:
+        keeper, self.router = self.router, None
+        if keeper is not None:
+            keeper.stop(wait=0)             # taken away on its own thread
+
+    def _router_changed(self, kept: dict[str, Any], _port: int) -> None:
+        """What the router opened, kept for the next run - from the keeper's
+        thread."""
+        import json
+        text = json.dumps(kept, separators=(",", ":")) if any(kept.values()) else ""
+        self._keep({wg.K_ROUTER_KEPT: text})
+
+    def router_state(self) -> dict[str, Any] | None:
+        """How the router stands for the UDP port (RouterPort.state), None
+        while it is not asked."""
+        keeper = self.router
+        return keeper.state() if keeper is not None else None
 
     def _open_door(self, net: Any) -> Any:
         from .server_api import _Handler, _Listener
@@ -256,10 +359,13 @@ class WgKeeper:
         return door
 
     def _close_door(self) -> None:
-        door, self.door = self.door, None
-        if door is not None:
-            door.shutdown()
-            door.server_close()
+        for name in ("door", "home_door"):
+            door = getattr(self, name)
+            setattr(self, name, None)
+            if door is not None:
+                door.shutdown()
+                door.server_close()
+        self.home_port = 0
 
     def _let_go(self) -> None:
         with self._lock:

@@ -4100,7 +4100,7 @@
   "srv_wg": "WireGuard",
   "srv_wg_hint": "Privatni tunel za vaše telefone i računare, kroz aplikaciju WireGuard.",
   "srv_wg_what": "Privatni tunel do ovog servera za tvoje telefone i računare van kuće, kroz aplikaciju WireGuard. Kroz njega je dostupan samo server – ništa drugo kod kuće.",
-  "srv_wg_ask": "WireGuard sluša na sopstvenom UDP portu, izabranom nasumično, koji tvoj ruter mora da propušta – osim ako uređaj do ovog računara stiže preko IPv6. Ulaze samo uređaji koje dodaš: svaki ima svoj ključ, prikazan jednom kao kod.\n\nUključiti WireGuard?",
+  "srv_wg_ask": "WireGuard sluša na sopstvenom UDP portu, izabranom nasumično. dopeIPTV traži od tvog rutera, preko UPnP-a ili PCP-a, da ga propušta, i to ponovo uklanja kad isključiš WireGuard. Ulaze samo uređaji koje dodaš: svaki ima svoj ključ, prikazan jednom kao kod.\n\nUključiti WireGuard?",
   "srv_wg_starting": "WireGuard se pokreće…",
   "srv_wg_running": "Uključeno, na UDP portu {port}. Uređajima se kaže da ga dosegnu na {address}.",
   "srv_wg_no_address": "Uključeno, na UDP portu {port}. Još nije poznata nijedna adresa na internetu: daj serveru sopstveno ime ispod ili pusti ruter da otvori port.",
@@ -4154,5 +4154,7 @@
   "srv_run_q": "Deliti vaše kanale u kućnoj mreži?",
   "srv_reach_unknown": "Još nije provereno sa interneta",
   "srv_reach_ok": "Dostupan sa interneta",
-  "srv_reach_no": "Nedostupan sa interneta"
+  "srv_reach_no": "Nedostupan sa interneta",
+  "srv_wg_connected": "sada povezan",
+  "srv_wg_inside": "Sa uključenim WireGuard-om svaki plejer na ovim uređajima stiže do servera na {address}: upiši to tamo gde plejer traži server."
 }

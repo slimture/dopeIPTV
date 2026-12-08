@@ -320,9 +320,10 @@ one way in before pairing - the maintainer's decision 6)
   as a QR code or saved as a file, never kept; take one out, asked first).
   The server's key, port and tunnel network and the devices' public keys
   are `nerd_server_wg_key`, `nerd_server_wg_port`, `nerd_server_wg_net`,
-  `nerd_server_wg_peers`, no row; `nerd_server_wg_plain` (3675 inside the
-  tunnel) has no row yet. Every one this computer's alone: never synced,
-  never in a backup
+  `nerd_server_wg_peers`, no row; what the router opened for its UDP
+  port `nerd_server_wg_router_kept`, no row (3675 answers inside the
+  tunnel always - `nerd_server_wg_plain` of before is read by nothing).
+  Every one this computer's alone: never synced, never in a backup
 - This computer as the server (ui/set_home_run.py; never for a kids profile:
   not built, and Settings' commit refuses the key from one): `nerd_server`
   (server mode - this computer serves its channels to the home network:

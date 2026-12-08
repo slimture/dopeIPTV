@@ -4100,7 +4100,7 @@
   "srv_wg": "WireGuard",
   "srv_wg_hint": "WireGuard 앱을 통한 내 휴대폰과 컴퓨터용 비공개 터널.",
   "srv_wg_what": "집 밖에 있는 내 휴대폰과 컴퓨터를 위해 WireGuard 앱으로 이 서버에 연결하는 개인 터널입니다. 이 터널로는 서버에만 닿을 수 있고 집의 다른 것에는 닿지 않습니다.",
-  "srv_wg_ask": "WireGuard는 무작위로 고른 자체 UDP 포트에서 대기하며, 기기가 IPv6로 이 컴퓨터에 닿는 경우가 아니라면 라우터가 이 포트를 들여보내야 합니다. 추가한 기기만 들어올 수 있습니다. 기기마다 고유한 키가 있으며, 코드로 한 번만 표시됩니다.\n\nWireGuard를 켤까요?",
+  "srv_wg_ask": "WireGuard는 무작위로 고른 자체 UDP 포트에서 대기합니다. dopeIPTV가 UPnP 또는 PCP로 라우터에 이 포트를 열어 달라고 요청하며, WireGuard를 끄면 다시 닫습니다. 추가한 기기만 들어올 수 있습니다. 기기마다 고유한 키가 있으며, 코드로 한 번만 표시됩니다.\n\nWireGuard를 켤까요?",
   "srv_wg_starting": "WireGuard를 시작하는 중…",
   "srv_wg_running": "켜짐, UDP 포트 {port}. 기기에는 {address}(으)로 접속하라고 알려 줍니다.",
   "srv_wg_no_address": "켜짐, UDP 포트 {port}. 아직 인터넷 주소를 모릅니다. 아래에서 서버에 고유한 이름을 붙이거나 라우터가 포트를 열도록 하세요.",
@@ -4154,5 +4154,7 @@
   "srv_run_q": "채널을 홈 네트워크에 제공할까요?",
   "srv_reach_unknown": "아직 인터넷에서 확인하지 않음",
   "srv_reach_ok": "인터넷에서 연결 가능",
-  "srv_reach_no": "인터넷에서 연결 불가"
+  "srv_reach_no": "인터넷에서 연결 불가",
+  "srv_wg_connected": "지금 연결됨",
+  "srv_wg_inside": "WireGuard를 켜면 이 기기들의 어떤 플레이어든 {address}에서 서버에 닿습니다. 플레이어가 서버를 묻는 곳에 이 주소를 입력하세요."
 }

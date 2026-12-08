@@ -4100,7 +4100,7 @@
   "srv_wg": "WireGuard",
   "srv_wg_hint": "Terowongan pribadi untuk ponsel dan komputer Anda sendiri, melalui aplikasi WireGuard.",
   "srv_wg_what": "Terowongan pribadi ke server ini untuk ponsel dan komputermu sendiri saat jauh dari rumah, lewat aplikasi WireGuard. Lewat terowongan ini hanya server yang bisa dijangkau – tidak ada yang lain di rumah.",
-  "srv_wg_ask": "WireGuard mendengarkan di port UDP miliknya sendiri, dipilih acak, yang harus diizinkan masuk oleh router-mu – kecuali perangkat menjangkau komputer ini lewat IPv6. Hanya perangkat yang kamu tambahkan yang bisa masuk: masing-masing punya kunci sendiri, ditampilkan sekali sebagai kode.\n\nNyalakan WireGuard?",
+  "srv_wg_ask": "WireGuard mendengarkan di port UDP miliknya sendiri, dipilih acak. dopeIPTV meminta router-mu, lewat UPnP atau PCP, untuk mengizinkannya masuk, dan mencabutnya lagi saat kamu mematikan WireGuard. Hanya perangkat yang kamu tambahkan yang bisa masuk: masing-masing punya kunci sendiri, ditampilkan sekali sebagai kode.\n\nNyalakan WireGuard?",
   "srv_wg_starting": "WireGuard sedang dimulai…",
   "srv_wg_running": "Menyala, di port UDP {port}. Perangkat diberi tahu untuk menjangkaunya di {address}.",
   "srv_wg_no_address": "Menyala, di port UDP {port}. Belum ada alamat di internet yang diketahui: beri server nama milikmu sendiri di bawah, atau biarkan router membuka port.",
@@ -4154,5 +4154,7 @@
   "srv_run_q": "Bagikan saluran Anda di jaringan rumah?",
   "srv_reach_unknown": "Belum diperiksa dari internet",
   "srv_reach_ok": "Dapat dijangkau dari internet",
-  "srv_reach_no": "Tidak dapat dijangkau dari internet"
+  "srv_reach_no": "Tidak dapat dijangkau dari internet",
+  "srv_wg_connected": "terhubung sekarang",
+  "srv_wg_inside": "Dengan WireGuard menyala, pemutar apa pun di perangkat ini menjangkau server di {address}: ketik itu di tempat pemutar meminta server."
 }

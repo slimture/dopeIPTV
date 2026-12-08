@@ -215,8 +215,9 @@ ChaCha20, so the tunnel is a small program of the app's own.
   peer - no address logged). It ends when its input closes, so it never
   outlives the server.
 - **What it does:** one UDP port. Inside the tunnel the server has one
-  address and listens there on the API's port - and on 3675 only when the
-  person turned that on -, nothing else: no routing, no other address, no
+  address and listens there on the API's port and on 3675 (changed 8
+  December 2026: always - the point of WireGuard is any player away
+  without dopeIPTV), nothing else: no routing, no other address, no
   way from the tunnel to the home network or the internet. Each connection
   made there is handed to the app over loopback, to a door of its own
   (8.3).
@@ -226,8 +227,11 @@ ChaCha20, so the tunnel is a small program of the app's own.
 1. **The program:** `dopeiptv-wg`, as 8.1.
 2. **One UDP port**, random at first start (49152-65535), this computer's
    alone. WireGuard answers nothing to a packet that is not a peer's - a
-   scan sees a closed port. The router may be asked to forward it with the
-   same yes as the API's port (providers/port_map.py, over UDP).
+   scan sees a closed port. The router is asked to let it in while
+   WireGuard runs (providers/port_map.py over UDP: a forward over IPv4, a
+   hole over IPv6) - turning WireGuard on is the yes, and its question says
+   so (changed 8 December 2026, the maintainer's decision: it opens by
+   itself).
 3. **One QR per device** for the official WireGuard app: the device's key
    pair is made on this computer, the QR shown once and never kept - the
    server keeps the device's public key, its name and its address in the
@@ -236,11 +240,17 @@ ChaCha20, so the tunnel is a small program of the app's own.
 4. **The endpoint in the QR:** the server's global IPv6 address when it
    has one, else its outside IPv4 (the router's, or dopeiptv.org's
    `whoami`), or the person's own name for it (DuckDNS, a domain of their
-   own) when they typed one. Without a name, an IPv4 address that changes
+   own) when they typed one. Where the router opened the UDP port, what it
+   opened decides: its outside IPv4 on the internet first - a phone on a
+   mobile network without IPv6 reaches that too -, then the IPv6 address
+   it let in. Without a name, an IPv4 address that changes
    means scanning a new QR - said plainly where the QR is shown.
 5. **Inside the tunnel** a device counts as at home - never as this
-   computer: the API always; 3675 (the playlist, the tuner, the Xtream
-   output) only when the person turned it on, off by default.
+   computer: the API and 3675 (the playlist, the tuner, the Xtream output)
+   - 3675 first decided "a choice, off by default", changed 8 December
+   2026 to always: only the devices the person added are in the tunnel,
+   WireGuard encrypts what crosses it, and 3675 still asks each its token
+   or its login.
 
 ### 8.3 The doors, and who a connection is
 
@@ -319,7 +329,8 @@ back on: such a case is said plainly. Decided again after A.
    one for IPv6; the maintainer sets up DNS, dopeiptv-server builds the
    service.
 5. **Inside a tunnel**, 3675's plain-http parts reachable as at home: a
-   choice, off by default (with WireGuard).
+   choice, off by default (with WireGuard) - changed 8 December 2026 to
+   always (8.2).
 
 The questions as they were asked: way A first; the router's port from the
 check; the hidden name; the meeting point's host names; WireGuard now or
@@ -499,8 +510,12 @@ later; 3675 inside a tunnel.
   lists the package's own files: the release's signed checksums and, on
   macOS, the app's signature cover it. Not in the Flatpak yet (its build
   has no Go).
+- The router asked to let the UDP port in while WireGuard runs
+  (port_map's *protocol*, services/wg_keeper.py's `_router_apply`, kept in
+  `nerd_server_wg_router_kept`); 3675 inside the tunnel through a door of
+  the home server's (`_open_home_door`), the program started again when
+  the home server's port moves; the endpoint from what the router opened;
+  a device connected now by its last handshake.
 - Not yet: the Go toolchain pinned by its SHA-256 in
   `packaging/build-inputs.json` (Ubuntu's 1.26 series meanwhile); the
-  router asked to forward the UDP port (providers/port_map.py is TCP
-  alone); 3675 inside the tunnel (`nerd_server_wg_plain`); the
-  transparency page.
+  transparency page; the guide "Watch on your phone away from home".

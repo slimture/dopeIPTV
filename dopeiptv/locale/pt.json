@@ -4100,7 +4100,7 @@
   "srv_wg": "WireGuard",
   "srv_wg_hint": "Um túnel privado para seus próprios telefones e computadores, pelo app WireGuard.",
   "srv_wg_what": "Um túnel privado para este servidor para os teus próprios telemóveis e computadores fora de casa, através da app WireGuard. Por ele só se chega ao servidor – a nada mais de casa.",
-  "srv_wg_ask": "O WireGuard escuta numa porta UDP própria, escolhida ao acaso, que o teu router tem de deixar entrar – a não ser que um dispositivo chegue a este computador por IPv6. Só entram os dispositivos que adicionares: cada um tem a sua chave, mostrada uma única vez como código.\n\nLigar o WireGuard?",
+  "srv_wg_ask": "O WireGuard escuta numa porta UDP própria, escolhida ao acaso. O dopeIPTV pede ao teu router, por UPnP ou PCP, que a deixe entrar, e retira isso quando desligas o WireGuard. Só entram os dispositivos que adicionares: cada um tem a sua chave, mostrada uma única vez como código.\n\nLigar o WireGuard?",
   "srv_wg_starting": "O WireGuard está a iniciar…",
   "srv_wg_running": "Ligado, na porta UDP {port}. Os dispositivos são informados de que o alcançam em {address}.",
   "srv_wg_no_address": "Ligado, na porta UDP {port}. Ainda não se conhece nenhum endereço na internet: dá ao servidor um nome teu abaixo, ou deixa o router abrir a porta.",
@@ -4154,5 +4154,7 @@
   "srv_run_q": "Compartilhar seus canais na rede doméstica?",
   "srv_reach_unknown": "Ainda não verificado pela internet",
   "srv_reach_ok": "Acessível pela internet",
-  "srv_reach_no": "Não acessível pela internet"
+  "srv_reach_no": "Não acessível pela internet",
+  "srv_wg_connected": "ligado agora",
+  "srv_wg_inside": "Com o WireGuard ligado, qualquer leitor nestes dispositivos chega ao servidor em {address}: escreve isso onde o leitor pede o servidor."
 }

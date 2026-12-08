@@ -4100,7 +4100,7 @@
   "srv_wg": "WireGuard",
   "srv_wg_hint": "Un tunnel privato per i tuoi telefoni e computer, tramite l’app WireGuard.",
   "srv_wg_what": "Un tunnel privato verso questo server per i tuoi telefoni e computer fuori casa, tramite l'app WireGuard. Attraverso di esso si raggiunge solo il server – nient'altro di casa.",
-  "srv_wg_ask": "WireGuard ascolta su una porta UDP sua, scelta a caso, che il router deve lasciar entrare – a meno che un dispositivo raggiunga questo computer via IPv6. Entrano solo i dispositivi che aggiungi: ognuno ha una chiave sua, mostrata una sola volta come codice.\n\nAttivare WireGuard?",
+  "srv_wg_ask": "WireGuard ascolta su una porta UDP sua, scelta a caso. dopeIPTV chiede al router, con UPnP o PCP, di lasciarla entrare, e lo annulla quando spegni WireGuard. Entrano solo i dispositivi che aggiungi: ognuno ha una chiave sua, mostrata una sola volta come codice.\n\nAttivare WireGuard?",
   "srv_wg_starting": "WireGuard si sta avviando…",
   "srv_wg_running": "Attivo, sulla porta UDP {port}. Ai dispositivi viene detto di raggiungerlo a {address}.",
   "srv_wg_no_address": "Attivo, sulla porta UDP {port}. Nessun indirizzo su internet è ancora noto: dai al server un nome tuo qui sotto, o lascia che il router apra la porta.",
@@ -4154,5 +4154,7 @@
   "srv_run_q": "Condividere i tuoi canali sulla rete di casa?",
   "srv_reach_unknown": "Non ancora verificato da Internet",
   "srv_reach_ok": "Raggiungibile da Internet",
-  "srv_reach_no": "Non raggiungibile da Internet"
+  "srv_reach_no": "Non raggiungibile da Internet",
+  "srv_wg_connected": "connesso ora",
+  "srv_wg_inside": "Con WireGuard attivo, qualsiasi player su questi dispositivi raggiunge il server a {address}: scrivilo dove il player chiede il server."
 }

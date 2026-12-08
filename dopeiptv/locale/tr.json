@@ -4100,7 +4100,7 @@
   "srv_wg": "WireGuard",
   "srv_wg_hint": "Kendi telefonlarınız ve bilgisayarlarınız için WireGuard uygulamasıyla özel bir tünel.",
   "srv_wg_what": "Evden uzaktaki kendi telefonların ve bilgisayarların için bu sunucuya WireGuard uygulamasıyla özel bir tünel. Üzerinden yalnızca sunucuya ulaşılır – evdeki başka hiçbir şeye değil.",
-  "srv_wg_ask": "WireGuard rastgele seçilmiş kendine ait bir UDP portunu dinler; yönlendiricin bu portu içeri almalıdır – bir cihaz bu bilgisayara IPv6 üzerinden ulaşmıyorsa. Yalnızca eklediğin cihazlar girer: her birinin kendi anahtarı vardır ve bir kez kod olarak gösterilir.\n\nWireGuard açılsın mı?",
+  "srv_wg_ask": "WireGuard rastgele seçilmiş kendine ait bir UDP portunu dinler. dopeIPTV, UPnP veya PCP ile yönlendiricinden bu portu içeri almasını ister ve WireGuard'ı kapattığında bunu geri alır. Yalnızca eklediğin cihazlar girer: her birinin kendi anahtarı vardır ve bir kez kod olarak gösterilir.\n\nWireGuard açılsın mı?",
   "srv_wg_starting": "WireGuard başlatılıyor…",
   "srv_wg_running": "Açık, UDP portu {port}. Cihazlara ona {address} adresinden ulaşmaları söylenir.",
   "srv_wg_no_address": "Açık, UDP portu {port}. Henüz internette bilinen bir adres yok: aşağıda sunucuya kendi adını ver ya da yönlendiricinin portu açmasına izin ver.",
@@ -4154,5 +4154,7 @@
   "srv_run_q": "Kanallarınız ev ağında paylaşılsın mı?",
   "srv_reach_unknown": "Henüz internetten denetlenmedi",
   "srv_reach_ok": "İnternetten ulaşılabiliyor",
-  "srv_reach_no": "İnternetten ulaşılamıyor"
+  "srv_reach_no": "İnternetten ulaşılamıyor",
+  "srv_wg_connected": "şu anda bağlı",
+  "srv_wg_inside": "WireGuard açıkken bu cihazlardaki her oynatıcı sunucuya {address} adresinden ulaşır: oynatıcının sunucuyu sorduğu yere bunu yaz."
 }

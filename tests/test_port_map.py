@@ -68,20 +68,20 @@ class FakeRouter:
                 self.maps[internal] = (external, lifetime)
             head = struct.pack("!BBBBII", 2, 0x81, 0, self.result,
                                min(lifetime, self.lifetime), 1234) + bytes(12)
-            return head + nonce + struct.pack("!B3xHH", 6, internal, external) + \
+            return head + nonce + struct.pack("!B3xHH", data[36], internal, external) + \
                 pm._ip16(self.outside)
         if not self.pmp:
             return b""
         if data == b"\0\0":
             return struct.pack("!BBHI", 0, 128, 0, 1) + socket.inet_aton(self.outside)
-        if len(data) == 12 and data[1] == 2:
+        if len(data) == 12 and data[1] in (1, 2):
             _v, _op, _r, internal, suggested, lifetime = struct.unpack("!BBHHHI", data)
             external = self.external or suggested
             if lifetime == 0:
                 self.maps.pop(internal, None)
             elif self.result == 0:
                 self.maps[internal] = (external, lifetime)
-            return struct.pack("!BBHIHHI", 0, 130, self.result, 1, internal,
+            return struct.pack("!BBHIHHI", 0, 128 + data[1], self.result, 1, internal,
                                0 if lifetime == 0 else external, min(lifetime, self.lifetime))
         return b""
 
@@ -119,6 +119,52 @@ def test_pcp_forwards_the_port_and_says_the_router_s_outside_address(router):
     assert r.heard[-1][24:36] == bytes.fromhex(m.nonce)
     pm.close(again, port=r.port)
     assert r.maps == {} and struct.unpack("!I", r.heard[-1][4:8])[0] == 0
+
+
+def test_wireguard_s_port_is_asked_for_over_udp_every_way(router, igd):
+    """PCP's protocol 17, NAT-PMP's opcode 1, UPnP's "UDP" and pinhole 17 -
+    renewed and taken away as UDP too, and kept as such."""
+    r = router()
+    m = pm.open_v4(51820, 51820, router="127.0.0.1", port=r.port, ways=("pcp",),
+                   protocol="udp")
+    assert m.protocol == "udp" and r.heard[0][36] == 17, "PCP: UDP's number"
+    assert pm.renew(m, port=r.port).protocol == "udp" and r.heard[-1][36] == 17
+    pm.close(m, port=r.port)
+    assert r.heard[-1][36] == 17 and r.maps == {}
+    assert pm.Mapping.from_dict(m.to_dict()) == m
+    r = router(pcp=False)
+    m = pm.open_v4(51820, 51820, router="127.0.0.1", port=r.port, ways=("pcp", "natpmp"),
+                   protocol="udp")
+    assert (m.way, m.protocol) == ("natpmp", "udp")
+    assert any(len(h) == 12 and h[1] == 1 for h in r.heard), "NAT-PMP: the UDP opcode"
+    pm.close(m, port=r.port)
+    assert r.heard[-1][1] == 1 and r.maps == {}
+    g = igd()
+    found = pm.describe_igd(g.location)
+    m = pm.open_v4(51820, 51820, router="", ways=("upnp",), igd=lambda _r: found,
+                   protocol="udp")
+    assert m.protocol == "udp" and "<NewProtocol>UDP<" in dict(g.calls)["AddPortMapping"]
+    pm.close(m)
+    assert "<NewProtocol>UDP<" in g.calls[-1][1]
+    hole = pm.open_v6(51820, "2001:db8::2", router="", ways=("upnp",), igd=lambda _r: found,
+                      protocol="udp")
+    assert hole.protocol == "udp" and "<Protocol>17<" in dict(g.calls)["AddPinhole"]
+    # What a run before kept: TCP's when it says nothing, never another word.
+    d = {k: v for k, v in m.to_dict().items() if k != "protocol"}
+    assert pm.Mapping.from_dict(d).protocol == "tcp"
+    assert pm.Mapping.from_dict({**d, "protocol": "sctp"}) is None
+    # A keeper of UDP takes no TCP mapping a run before kept for the API.
+    tcp = pm.Mapping("pcp", 4, 51820, 51820, "81.2.69.160", 7200, "192.168.1.1",
+                     nonce="ab" * 12)
+    asked: list[dict] = []
+    keeper = pm.RouterPort(51820, 51820, {"v4": tcp.to_dict()}, None, v6=lambda: [],
+                           opener=lambda *a, **k: asked.append(k) or m, protocol="udp")
+    keeper.start()
+    until = time.monotonic() + 3
+    while time.monotonic() < until and not asked:
+        time.sleep(0.02)
+    keeper.stop()
+    assert asked and asked[0]["protocol"] == "udp" and asked[0]["nonce"] == ""
 
 
 def test_a_router_that_hears_nat_pmp_alone_is_asked_so(router):

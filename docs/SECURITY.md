@@ -1217,6 +1217,18 @@ While *WireGuard* is on (docs/design/remote-access.md, section 8):
   there - which fail, since the server's key is pinned in the device's
   configuration - and an IPv4 address that changes leaves a device without
   a way in until a new QR.
+- **The router lets the port in by itself.** Turning WireGuard on is the
+  yes to asking the router - over UPnP, PCP or NAT-PMP, the home's own
+  router alone - to forward the UDP port over IPv4 and let it in to this
+  computer over IPv6 (providers/port_map.py); its question says so, and it
+  is taken away again as WireGuard stops. A router that takes such
+  requests from any program at home is the router's own exposure.
+- **3675 inside the tunnel.** A device in the tunnel reaches the playlist,
+  the tuner and the Xtream output as a device at home does - through a
+  door of the home server's, each connection counted as its address in
+  the tunnel, never this computer -, and still with its token or its
+  login. What crosses the tunnel is WireGuard's to keep private; at home
+  the plain http stays as before.
 - **Built with Ubuntu's Go, not one pinned by its hash yet.** release.yml
   builds `dopeiptv-wg` from source with Ubuntu's `golang-1.26-go` from its
   signed archive (never a toolchain go.mod's line would fetch) and the

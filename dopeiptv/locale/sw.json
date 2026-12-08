@@ -4100,7 +4100,7 @@
   "srv_wg": "WireGuard",
   "srv_wg_hint": "Handaki la faragha kwa simu na kompyuta zako mwenyewe, kupitia programu ya WireGuard.",
   "srv_wg_what": "Handaki la faragha kwenda seva hii kwa simu na kompyuta zako mwenyewe ukiwa mbali na nyumbani, kupitia programu ya WireGuard. Kupitia hilo ni seva pekee inayofikiwa – hakuna kingine nyumbani.",
-  "srv_wg_ask": "WireGuard husikiliza kwenye mlango wake wa UDP, uliochaguliwa kwa nasibu, ambao ruta yako lazima iuruhusu kuingia – isipokuwa kifaa kifikie kompyuta hii kupitia IPv6. Ni vifaa unavyoongeza tu vinavyoingia: kila kimoja kina ufunguo wake, unaoonyeshwa mara moja kama msimbo.\n\nWasha WireGuard?",
+  "srv_wg_ask": "WireGuard husikiliza kwenye mlango wake wa UDP, uliochaguliwa kwa nasibu. dopeIPTV huiomba ruta yako, kwa UPnP au PCP, iuruhusu kuingia, na huondoa ruhusa hiyo unapozima WireGuard. Ni vifaa unavyoongeza tu vinavyoingia: kila kimoja kina ufunguo wake, unaoonyeshwa mara moja kama msimbo.\n\nWasha WireGuard?",
   "srv_wg_starting": "WireGuard inaanza…",
   "srv_wg_running": "Imewashwa, kwenye mlango wa UDP {port}. Vifaa vinaambiwa viifikie kwa {address}.",
   "srv_wg_no_address": "Imewashwa, kwenye mlango wa UDP {port}. Bado hakuna anwani inayojulikana kwenye intaneti: ipe seva jina lako mwenyewe hapa chini, au acha ruta ifungue mlango.",
@@ -4154,5 +4154,7 @@
   "srv_run_q": "Toa chaneli zako kwenye mtandao wa nyumbani?",
   "srv_reach_unknown": "Bado haijakaguliwa kutoka intaneti",
   "srv_reach_ok": "Inafikiwa kutoka intaneti",
-  "srv_reach_no": "Haifikiwi kutoka intaneti"
+  "srv_reach_no": "Haifikiwi kutoka intaneti",
+  "srv_wg_connected": "kimeunganishwa sasa",
+  "srv_wg_inside": "WireGuard ikiwa imewashwa, kicheza chochote kwenye vifaa hivi hufikia seva kwenye {address}: andika hiyo pale kicheza kinapouliza seva."
 }

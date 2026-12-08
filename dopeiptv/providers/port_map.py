@@ -1,5 +1,6 @@
 """The router asked to let the home server's API in from away
-(docs/design/remote-access.md, sections 4 and 6; decision 2). No Qt.
+(docs/design/remote-access.md, sections 4 and 6; decision 2) - over TCP -
+and WireGuard's port (section 8.2) over UDP (``protocol``). No Qt.
 
 Only after the person said yes in Settings > Home server > Reach from away;
 renewed while devices away are let in, taken away when that is turned off
@@ -72,6 +73,12 @@ _TELLING = {FAILED: 0, NONE: 1, REFUSED: 2, TAKEN: 3}
 _PCP_VERSION = 2
 _OP_MAP = 1
 _TCP = 6
+#: The protocols a port is opened for, and their numbers (IANA's: PCP's
+#: protocol field, UPnP's pinhole).
+PROTOCOLS = ("tcp", "udp")
+_NUMBER = {"tcp": _TCP, "udp": 17}
+#: NAT-PMP's mapping opcodes (RFC 6886 section 3.3).
+_PMP_OP = {"udp": 1, "tcp": 2}
 #: PCP's results, as the person is told them.
 _PCP_WHY = {2: REFUSED, 7: FAILED, 8: TAKEN, 10: REFUSED, 11: TAKEN, 12: FAILED}
 #: NAT-PMP's.
@@ -125,6 +132,7 @@ class Mapping:
     client: str = ""
     pinhole: str = ""
     scope: int = 0
+    protocol: str = "tcp"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -137,6 +145,9 @@ class Mapping:
             return None
         way, family = d.get("way"), d.get("family")
         if way not in WAYS or family not in (4, 6) or (way == "natpmp" and family == 6):
+            return None
+        protocol = d.get("protocol", "tcp")        # kept before UDP: TCP's
+        if protocol not in PROTOCOLS:
             return None
         ports = [num.whole(d.get(k), 0, lo=0, hi=65535) for k in ("internal", "external")]
         if not all(1 <= p <= 65535 for p in ports):
@@ -159,7 +170,7 @@ class Mapping:
                    _address(texts["outside"]), num.whole(d.get("lifetime"), 0, lo=0, hi=2**32 - 1),
                    texts["router"], texts["service"], texts["nonce"],
                    _address(texts["client"]), texts["pinhole"],
-                   num.whole(d.get("scope"), 0, lo=0, hi=2**32 - 1))
+                   num.whole(d.get("scope"), 0, lo=0, hi=2**32 - 1), str(protocol))
 
 
 def _address(text: str) -> str:
@@ -351,12 +362,12 @@ def _from16(raw: bytes) -> str:
 
 
 def pcp_request(lifetime: int, client: str, nonce: bytes, internal: int, external: int,
-                family: int = 4) -> bytes:
-    """A PCP MAP request for TCP (RFC 6887 sections 7.1 and 11.1): 60 bytes,
-    no option, any outside address."""
+                family: int = 4, protocol: str = "tcp") -> bytes:
+    """A PCP MAP request for TCP or UDP (RFC 6887 sections 7.1 and 11.1): 60
+    bytes, no option, any outside address."""
     head = struct.pack("!BBHI", _PCP_VERSION, _OP_MAP, 0, lifetime) + _ip16(client)
     anywhere = _ip16("0.0.0.0" if family == 4 else "::")
-    return head + nonce + struct.pack("!B3xHH", _TCP, internal, external) + anywhere
+    return head + nonce + struct.pack("!B3xHH", _NUMBER[protocol], internal, external) + anywhere
 
 
 @dataclass(frozen=True)
@@ -391,15 +402,16 @@ def parse_pcp(data: bytes) -> PcpAnswer | str | None:
                      _from16(bytes(data[44:60])))
 
 
-def pmp_request(internal: int, external: int, lifetime: int) -> bytes:
-    """A NAT-PMP mapping request for TCP (RFC 6886 section 3.3): 12 bytes."""
-    return struct.pack("!BBHHHI", 0, 2, 0, internal, external, lifetime)
+def pmp_request(internal: int, external: int, lifetime: int, protocol: str = "tcp") -> bytes:
+    """A NAT-PMP mapping request for TCP or UDP (RFC 6886 section 3.3): 12
+    bytes."""
+    return struct.pack("!BBHHHI", 0, _PMP_OP[protocol], 0, internal, external, lifetime)
 
 
-def parse_pmp(data: bytes) -> tuple[int, int, int, int] | None:
-    """A NAT-PMP TCP mapping answer: (result, internal, external, lifetime);
-    None for anything else."""
-    if len(data) != 16 or data[0] != 0 or data[1] != 130:
+def parse_pmp(data: bytes, protocol: str = "tcp") -> tuple[int, int, int, int] | None:
+    """A NAT-PMP mapping answer for *protocol*: (result, internal, external,
+    lifetime); None for anything else."""
+    if len(data) != 16 or data[0] != 0 or data[1] != 128 + _PMP_OP[protocol]:
         return None
     _v, _op, result, _epoch, internal, external, lifetime = struct.unpack("!BBHIHHI", data)
     return result, internal, external, lifetime
@@ -454,8 +466,8 @@ def _socket(router: str, port: int, scope: int = 0, bind: str = "") -> socket.so
 
 def pcp_map(router: str, internal: int, external: int, lifetime: int = LIFETIME, *,
             nonce: str = "", port: int = PCP_PORT, scope: int = 0, bind: str = "",
-            tries: int = TRIES, wait: float = WAIT_S) -> Mapping:
-    """A PCP MAP of TCP *internal* (to *external* where it can) asked of
+            tries: int = TRIES, wait: float = WAIT_S, protocol: str = "tcp") -> Mapping:
+    """A PCP MAP of *protocol* *internal* (to *external* where it can) asked of
     *router*; lifetime 0 takes it away. IPv6 (*router* an IPv6 address,
     *bind* this computer's stable one): a hole in the firewall for it.
     PortMapError NONE for no answer, OLDER's fall-back as ``failed`` with
@@ -468,11 +480,12 @@ def pcp_map(router: str, internal: int, external: int, lifetime: int = LIFETIME,
         raise PortMapError(NONE, type(e).__name__) from e
     with sock:
         client = sock.getsockname()[0].split("%", 1)[0]
-        request = pcp_request(lifetime, client, raw, internal, external, family)
+        request = pcp_request(lifetime, client, raw, internal, external, family, protocol)
 
         def read(data: bytes) -> PcpAnswer | str | None:
             got = parse_pcp(data)
-            if isinstance(got, PcpAnswer) and (got.nonce != raw or got.protocol != _TCP
+            if isinstance(got, PcpAnswer) and (got.nonce != raw
+                                               or got.protocol != _NUMBER[protocol]
                                                or got.internal != internal):
                 return None
             return got
@@ -489,12 +502,13 @@ def pcp_map(router: str, internal: int, external: int, lifetime: int = LIFETIME,
     outside = _address(got.address)
     return Mapping("pcp", family, internal, got.external or external,
                    outside if family == 4 else client, got.lifetime, router,
-                   nonce=raw.hex(), client=client, scope=scope)
+                   nonce=raw.hex(), client=client, scope=scope, protocol=protocol)
 
 
 def pmp_map(router: str, internal: int, external: int, lifetime: int = LIFETIME, *,
-            port: int = PCP_PORT, tries: int = TRIES, wait: float = WAIT_S) -> Mapping:
-    """A NAT-PMP mapping of TCP *internal* asked of *router*, and the
+            port: int = PCP_PORT, tries: int = TRIES, wait: float = WAIT_S,
+            protocol: str = "tcp") -> Mapping:
+    """A NAT-PMP mapping of *protocol* *internal* asked of *router*, and the
     router's outside address; lifetime 0 takes it away."""
     try:
         sock = _socket(router, port)
@@ -502,9 +516,10 @@ def pmp_map(router: str, internal: int, external: int, lifetime: int = LIFETIME,
         raise PortMapError(NONE, type(e).__name__) from e
     with sock:
         def read(data: bytes) -> tuple[int, int, int, int] | None:
-            got = parse_pmp(data)
+            got = parse_pmp(data, protocol)
             return got if got is not None and got[1] == internal else None
-        got = _exchange(sock, pmp_request(internal, external, lifetime), read, tries, wait)
+        got = _exchange(sock, pmp_request(internal, external, lifetime, protocol), read,
+                        tries, wait)
         if got is None:
             raise PortMapError(NONE)
         result, _internal, mapped, granted = got
@@ -516,7 +531,7 @@ def pmp_map(router: str, internal: int, external: int, lifetime: int = LIFETIME,
     if lifetime and not 1 <= mapped <= 65535:
         raise PortMapError(FAILED, "NAT-PMP port 0")
     return Mapping("natpmp", 4, internal, mapped or external, outside, granted, router,
-                   client=client_toward(router))
+                   client=client_toward(router), protocol=protocol)
 
 
 def client_toward(router: str, scope: int = 0) -> str:
@@ -619,8 +634,8 @@ def _soap(url: str, service: str, action: str, args: list[tuple[str, Any]]) -> d
 
 
 def upnp_map(igd: Igd, internal: int, external: int, lifetime: int = LIFETIME,
-             client: str = "") -> Mapping:
-    """IGD's AddPortMapping of TCP *external* to *internal* on this
+             client: str = "", protocol: str = "tcp") -> Mapping:
+    """IGD's AddPortMapping of *protocol* *external* to *internal* on this
     computer, and its outside address. A router that keeps only permanent
     forwards (725) is asked for one, taken away again when it is no longer
     wanted; one that wants the same port inside and out (724) is asked so."""
@@ -634,7 +649,8 @@ def upnp_map(igd: Igd, internal: int, external: int, lifetime: int = LIFETIME,
     for _ in range(3):
         try:
             _soap(igd.wan_url, igd.wan_type, "AddPortMapping", [
-                ("NewRemoteHost", ""), ("NewExternalPort", external), ("NewProtocol", "TCP"),
+                ("NewRemoteHost", ""), ("NewExternalPort", external),
+                ("NewProtocol", protocol.upper()),
                 ("NewInternalPort", internal), ("NewInternalClient", client),
                 ("NewEnabled", 1), ("NewPortMappingDescription", DESCRIPTION),
                 ("NewLeaseDuration", lease)])
@@ -654,23 +670,24 @@ def upnp_map(igd: Igd, internal: int, external: int, lifetime: int = LIFETIME,
     except PortMapError:
         pass
     return Mapping("upnp", 4, internal, external, outside, lease, igd.wan_url,
-                   service=igd.wan_type, client=client)
+                   service=igd.wan_type, client=client, protocol=protocol)
 
 
-def upnp_pinhole(igd: Igd, internal: int, address: str, lifetime: int = LIFETIME) -> Mapping:
-    """WANIPv6FirewallControl's AddPinhole: TCP *internal* on this
+def upnp_pinhole(igd: Igd, internal: int, address: str, lifetime: int = LIFETIME,
+                 protocol: str = "tcp") -> Mapping:
+    """WANIPv6FirewallControl's AddPinhole: *protocol* *internal* on this
     computer's stable IPv6 *address* let in from anywhere."""
     if not igd.fw_url:
         raise PortMapError(FAILED, "no IPv6 firewall service")
     lease = max(1, min(lifetime, 86400))
     got = _soap(igd.fw_url, igd.fw_type, "AddPinhole", [
         ("RemoteHost", ""), ("RemotePort", 0), ("InternalClient", address),
-        ("InternalPort", internal), ("Protocol", _TCP), ("LeaseTime", lease)])
+        ("InternalPort", internal), ("Protocol", _NUMBER[protocol]), ("LeaseTime", lease)])
     hole = (got.get("UniqueID") or "").strip()
     if not _PINHOLE.fullmatch(hole):
         raise PortMapError(FAILED, "UPnP no UniqueID")
     return Mapping("upnp", 6, internal, internal, address, lease, igd.fw_url,
-                   service=igd.fw_type, client=address, pinhole=hole)
+                   service=igd.fw_type, client=address, pinhole=hole, protocol=protocol)
 
 
 # -- open, renew, take away -------------------------------------------------------------------------
@@ -681,22 +698,24 @@ def _worst(misses: list[PortMapError]) -> PortMapError:
 
 def open_v4(internal: int, external: int, *, router: str | None = None, nonce: str = "",
             lifetime: int = LIFETIME, ways: tuple[str, ...] = WAYS, port: int = PCP_PORT,
-            igd: Callable[[str], Igd | None] | None = None) -> Mapping:
-    """TCP *external* on the router forwarded to *internal* here: PCP,
-    NAT-PMP, UPnP in turn; PortMapError with the most telling miss."""
+            igd: Callable[[str], Igd | None] | None = None, protocol: str = "tcp") -> Mapping:
+    """*protocol* (TCP or UDP) *external* on the router forwarded to
+    *internal* here: PCP, NAT-PMP, UPnP in turn; PortMapError with the most
+    telling miss."""
     router = gateway4() if router is None else router
     misses: list[PortMapError] = []
     older = False
     if router and "pcp" in ways:
         try:
-            return pcp_map(router, internal, external, lifetime, nonce=nonce, port=port)
+            return pcp_map(router, internal, external, lifetime, nonce=nonce, port=port,
+                           protocol=protocol)
         except PortMapError as e:
             older = e.detail == OLDER
             if not older:
                 misses.append(e)
     if router and "natpmp" in ways and (older or "pcp" not in ways):
         try:
-            return pmp_map(router, internal, external, lifetime, port=port)
+            return pmp_map(router, internal, external, lifetime, port=port, protocol=protocol)
         except PortMapError as e:
             misses.append(e)
     if "upnp" in ways:
@@ -705,7 +724,7 @@ def open_v4(internal: int, external: int, *, router: str | None = None, nonce: s
             misses.append(PortMapError(NONE, "no IGD"))
         else:
             try:
-                return upnp_map(found, internal, external, lifetime)
+                return upnp_map(found, internal, external, lifetime, protocol=protocol)
             except PortMapError as e:
                 misses.append(e)
     raise _worst(misses)
@@ -714,16 +733,17 @@ def open_v4(internal: int, external: int, *, router: str | None = None, nonce: s
 def open_v6(internal: int, address: str, *, router: str | None = None, scope: int = 0,
             nonce: str = "", lifetime: int = LIFETIME, ways: tuple[str, ...] = WAYS,
             port: int = PCP_PORT, igd: Callable[[str], Igd | None] | None = None,
-            igd_router: str = "") -> Mapping:
-    """A hole in the router's firewall for TCP *internal* on this computer's
-    stable IPv6 *address*: PCP from that address, else UPnP's pinhole."""
+            igd_router: str = "", protocol: str = "tcp") -> Mapping:
+    """A hole in the router's firewall for *protocol* *internal* on this
+    computer's stable IPv6 *address*: PCP from that address, else UPnP's
+    pinhole."""
     if router is None:
         router, scope = gateway6()
     misses: list[PortMapError] = []
     if router and "pcp" in ways:
         try:
             return pcp_map(router, internal, internal, lifetime, nonce=nonce, port=port,
-                           scope=scope, bind=address)
+                           scope=scope, bind=address, protocol=protocol)
         except PortMapError as e:
             if e.detail != OLDER:
                 misses.append(e)
@@ -733,7 +753,7 @@ def open_v6(internal: int, address: str, *, router: str | None = None, scope: in
             misses.append(PortMapError(NONE, "no IPv6 firewall service"))
         else:
             try:
-                return upnp_pinhole(found, internal, address, lifetime)
+                return upnp_pinhole(found, internal, address, lifetime, protocol)
             except PortMapError as e:
                 misses.append(e)
     raise _worst(misses)
@@ -743,10 +763,12 @@ def renew(m: Mapping, lifetime: int = LIFETIME, port: int = PCP_PORT) -> Mapping
     """*m* asked for again, the same way and - for PCP - with its nonce."""
     if m.way == "pcp":
         got = pcp_map(m.router, m.internal, m.external, lifetime, nonce=m.nonce, port=port,
-                      scope=m.scope, bind=m.client if m.family == 6 else "")
+                      scope=m.scope, bind=m.client if m.family == 6 else "",
+                      protocol=m.protocol)
         return got if m.family == 6 or got.outside else replace(got, outside=m.outside)
     if m.way == "natpmp":
-        got = pmp_map(m.router, m.internal, m.external, lifetime, port=port)
+        got = pmp_map(m.router, m.internal, m.external, lifetime, port=port,
+                      protocol=m.protocol)
         return got if got.outside else replace(got, outside=m.outside)
     igd = Igd("", m.router, m.service) if m.family == 4 else Igd("", fw_url=m.router,
                                                                    fw_type=m.service)
@@ -756,7 +778,7 @@ def renew(m: Mapping, lifetime: int = LIFETIME, port: int = PCP_PORT) -> Mapping
         return m
     if m.lifetime == 0:
         return m                        # kept until taken away
-    return upnp_map(igd, m.internal, m.external, lifetime, m.client)
+    return upnp_map(igd, m.internal, m.external, lifetime, m.client, m.protocol)
 
 
 def close(m: Mapping, port: int = PCP_PORT) -> None:
@@ -765,14 +787,15 @@ def close(m: Mapping, port: int = PCP_PORT) -> None:
     try:
         if m.way == "pcp":
             pcp_map(m.router, m.internal, 0, 0, nonce=m.nonce, port=port, scope=m.scope,
-                    bind=m.client if m.family == 6 else "", tries=2)
+                    bind=m.client if m.family == 6 else "", tries=2, protocol=m.protocol)
         elif m.way == "natpmp":
-            pmp_map(m.router, m.internal, 0, 0, port=port, tries=2)
+            pmp_map(m.router, m.internal, 0, 0, port=port, tries=2, protocol=m.protocol)
         elif m.family == 6:
             _soap(m.router, m.service, "DeletePinhole", [("UniqueID", m.pinhole)])
         else:
             _soap(m.router, m.service, "DeletePortMapping", [
-                ("NewRemoteHost", ""), ("NewExternalPort", m.external), ("NewProtocol", "TCP")])
+                ("NewRemoteHost", ""), ("NewExternalPort", m.external),
+                ("NewProtocol", m.protocol.upper())])
     except PortMapError as e:
         log.info("router: a forward not taken away (%s)", e)
     except Exception as e:  # noqa: BLE001 - never in the way of stopping
@@ -791,11 +814,12 @@ def renew_in(m: Mapping) -> float:
 
 
 class RouterPort:
-    """The router's port kept open for the API while devices away are let
-    in: opened on a thread of its own, renewed, opened again after a miss a
-    minute later, taken away by ``stop``. ``state`` says how it stands for
-    Settings; *on_change* is told the mappings to keep (``to_dict``s) and
-    the outside port devices ask at, from the keeper's thread."""
+    """The router's port kept open - the API's while devices away are let
+    in, WireGuard's (*protocol* "udp") while it runs: opened on a thread of
+    its own, renewed, opened again after a miss a minute later, taken away
+    by ``stop``. ``state`` says how it stands for Settings; *on_change* is
+    told the mappings to keep (``to_dict``s) and the outside port devices
+    ask at, from the keeper's thread."""
 
     def __init__(self, internal: int, external: int, kept: dict | None = None,
                  on_change: Callable[[dict[str, Any], int], None] | None = None, *,
@@ -803,12 +827,18 @@ class RouterPort:
                  opener: Callable[..., Mapping] = open_v4,
                  opener6: Callable[..., Mapping] = open_v6,
                  renewer: Callable[[Mapping], Mapping] = renew,
-                 closer: Callable[[Mapping], None] = close) -> None:
+                 closer: Callable[[Mapping], None] = close, protocol: str = "tcp") -> None:
         self.internal = int(internal)
         self.external = int(external) or self.internal
+        self.protocol = protocol if protocol in PROTOCOLS else "tcp"
         kept = kept if isinstance(kept, dict) else {}
+        # What a run before kept, of this protocol alone.
         self._m4 = Mapping.from_dict(kept.get("v4"))
         self._m6 = Mapping.from_dict(kept.get("v6"))
+        if self._m4 is not None and self._m4.protocol != self.protocol:
+            self._m4 = None
+        if self._m6 is not None and self._m6.protocol != self.protocol:
+            self._m6 = None
         self._on_change = on_change
         self._v6 = v6
         self._open4, self._open6, self._renew, self._close = opener, opener6, renewer, closer
@@ -850,6 +880,10 @@ class RouterPort:
         if t is not None and wait > 0:
             t.join(wait)
 
+    def _udp(self) -> dict[str, str]:
+        """The opener's *protocol* - only for UDP: TCP is every opener's own."""
+        return {"protocol": self.protocol} if self.protocol != "tcp" else {}
+
     def _tell(self) -> None:
         if self._on_change is None:
             return
@@ -873,8 +907,10 @@ class RouterPort:
                 got = self._renew(m)
             else:
                 got = self._open4(self.internal, self.external,
-                                  nonce=m.nonce if m is not None and m.way == "pcp" else "")
-                log.info("router: port %s forwarded to the API by %s", got.external, got.way)
+                                  nonce=m.nonce if m is not None and m.way == "pcp" else "",
+                                  **self._udp())
+                log.info("router: %s port %s forwarded by %s", self.protocol.upper(),
+                         got.external, got.way)
             with self._lock:
                 self._m4, self._why4 = got, ""
             return renew_in(got)
@@ -883,7 +919,8 @@ class RouterPort:
                 first = self._why4 != e.why
                 self._why4 = e.why
             if first:
-                log.info("router: the API's port not forwarded (%s)", e)
+                log.info("router: %s port %d not forwarded (%s)", self.protocol.upper(),
+                         self.internal, e)
             return float(RENEW_LEAST)
 
     def _step6(self) -> float:
@@ -902,8 +939,10 @@ class RouterPort:
                 got = self._renew(m)
             else:
                 got = self._open6(self.internal, addresses[0],
-                                  nonce=m.nonce if m is not None and m.way == "pcp" else "")
-                log.info("router: the API let in over IPv6 by %s", got.way)
+                                  nonce=m.nonce if m is not None and m.way == "pcp" else "",
+                                  **self._udp())
+                log.info("router: %s port %d let in over IPv6 by %s", self.protocol.upper(),
+                         self.internal, got.way)
             with self._lock:
                 self._m6, self._why6 = got, ""
             return renew_in(got)
@@ -912,7 +951,8 @@ class RouterPort:
                 first = self._why6 != e.why
                 self._why6 = e.why
             if first:
-                log.info("router: the API not let in over IPv6 (%s)", e)
+                log.info("router: %s port %d not let in over IPv6 (%s)",
+                         self.protocol.upper(), self.internal, e)
             return float(RENEW_LEAST)
 
     def _run(self) -> None:

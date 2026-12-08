@@ -641,22 +641,31 @@ class ApiServer:
             kept_port = wireguard.port_of(settings) or 0
         host, how = self._wg_endpoint(name)
         stats = keeper.stats if keeper is not None else {}
+        now = time.time()
+        devices = []
+        for p in peers:
+            shake = (stats.get(p.public) or {}).get("handshake", 0)
+            devices.append({"name": p.name, "address": p.address, "added": p.added,
+                            "public": p.public, "handshake": shake,
+                            "connected": wireguard.connected(shake, now)})
         return {"available": wireguard.program() is not None,
                 "running": bool(keeper is not None and keeper.running()),
                 "port": keeper.port if keeper is not None and keeper.port else kept_port,
                 "why": keeper.why if keeper is not None else "",
                 "endpoint": host, "endpoint_kind": how,
-                "devices": [{"name": p.name, "address": p.address, "added": p.added,
-                             "public": p.public,
-                             "handshake": (stats.get(p.public) or {}).get("handshake", 0)}
-                            for p in peers]}
+                "server_ip": keeper.server_ip if keeper is not None else "",
+                "home_port": keeper.home_port if keeper is not None else 0,
+                "router": keeper.router_state() if keeper is not None else None,
+                "devices": devices}
 
     def _wg_endpoint(self, name: str) -> tuple[str, str]:
         from ..core import wireguard
         st = self.router_state()
         v4 = st.get("v4") if st else None
         outside = v4["outside"] if v4 and st and st.get("kind") == "public" else self.outside_v4
-        return wireguard.pick_endpoint(name, remote_find.global_ipv6(), outside)
+        keeper = self.wg
+        opened = keeper.router_state() if keeper is not None else None
+        return wireguard.pick_endpoint(name, remote_find.global_ipv6(), outside, opened)
 
     def wg_add(self, name: str) -> tuple[str, str]:
         """A device let into WireGuard: (the configuration its QR holds -

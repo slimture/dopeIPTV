@@ -4100,7 +4100,7 @@
   "srv_wg": "WireGuard",
   "srv_wg_hint": "Een privétunnel voor je eigen telefoons en computers, via de WireGuard-app.",
   "srv_wg_what": "Een privétunnel naar deze server voor je eigen telefoons en computers onderweg, via de WireGuard-app. Erdoor is alleen de server bereikbaar – verder niets thuis.",
-  "srv_wg_ask": "WireGuard luistert op een eigen UDP-poort, willekeurig gekozen, die je router moet binnenlaten – tenzij een apparaat deze computer via IPv6 bereikt. Alleen de apparaten die je toevoegt komen binnen: elk heeft een eigen sleutel, die één keer als code wordt getoond.\n\nWireGuard inschakelen?",
+  "srv_wg_ask": "WireGuard luistert op een eigen UDP-poort, willekeurig gekozen. dopeIPTV vraagt je router via UPnP of PCP om die binnen te laten, en draait dat terug als je WireGuard uitschakelt. Alleen de apparaten die je toevoegt komen binnen: elk heeft een eigen sleutel, die één keer als code wordt getoond.\n\nWireGuard inschakelen?",
   "srv_wg_starting": "WireGuard start…",
   "srv_wg_running": "Aan, op UDP-poort {port}. Apparaten horen dat ze hem bereiken op {address}.",
   "srv_wg_no_address": "Aan, op UDP-poort {port}. Er is nog geen adres op internet bekend: geef de server hieronder een eigen naam, of laat de router de poort openen.",
@@ -4154,5 +4154,7 @@
   "srv_run_q": "Je kanalen delen op het thuisnetwerk?",
   "srv_reach_unknown": "Nog niet gecontroleerd vanaf internet",
   "srv_reach_ok": "Bereikbaar vanaf internet",
-  "srv_reach_no": "Niet bereikbaar vanaf internet"
+  "srv_reach_no": "Niet bereikbaar vanaf internet",
+  "srv_wg_connected": "nu verbonden",
+  "srv_wg_inside": "Met WireGuard aan bereikt elke speler op deze apparaten de server op {address}: typ dat waar de speler om de server vraagt."
 }

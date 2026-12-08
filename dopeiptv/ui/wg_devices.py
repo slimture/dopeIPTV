@@ -33,9 +33,13 @@ _NAME = Qt.ItemDataRole.UserRole + 1
 
 
 def seen_text(handshake: int, now: int | None = None) -> str:
-    """When a device last reached the server: a time today, else a date."""
+    """When a device last reached the server: connected now, a time today,
+    else a date."""
+    from ..core import wireguard as wg
     if handshake <= 0:
         return tr("srv_wg_never")
+    if wg.connected(int(handshake), now):
+        return tr("srv_wg_connected")
     at = QDateTime.fromSecsSinceEpoch(int(handshake))
     today = QDateTime.fromSecsSinceEpoch(int(now)) if now else QDateTime.currentDateTime()
     loc = QLocale()
@@ -152,6 +156,11 @@ class WgDevicesDialog(QDialog):
         col.addWidget(_plain(QLabel(tr("srv_wg_devices")), 16, P["text"], bold=True))
         self.state = _plain(QLabel(""), 13, P["text2"])
         col.addWidget(self.state)
+        # Where a player on these devices finds the server (3675 inside).
+        self.inside = _plain(QLabel(""), 13, P["text2"])
+        self.inside.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.inside.setVisible(False)
+        col.addWidget(self.inside)
         self.list = QListWidget()
         self.list.setAccessibleName(tr("srv_wg_devices"))
         self.list.itemSelectionChanged.connect(self._sync)
@@ -227,6 +236,13 @@ class WgDevicesDialog(QDialog):
         if self.state.text() != words:
             self.state.setText(words)
         self.state.setVisible(bool(words))
+        port = int((st or {}).get("home_port") or 0)
+        where = str((st or {}).get("server_ip") or "")
+        inside = (tr("srv_wg_inside", address=f"http://{where}:{port}")
+                  if running and port and where else "")
+        if self.inside.text() != inside:
+            self.inside.setText(inside)
+        self.inside.setVisible(bool(inside))
         self.list.setVisible(bool(rows))
         self.add_btn.setEnabled(running and not self._busy)
         self._sync()

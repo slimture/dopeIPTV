@@ -34,9 +34,12 @@ def state_text(st: dict[str, Any] | None) -> str:
     port = int(st.get("port") or 0)
     if st.get("running"):
         address = str(st.get("endpoint") or "")
-        if address:
-            return tr("srv_wg_running", port=port, address=address)
-        return tr("srv_wg_no_address", port=port)
+        words = (tr("srv_wg_running", port=port, address=address) if address
+                 else tr("srv_wg_no_address", port=port))
+        if st.get("router") is not None:
+            from .set_home_run import router_text
+            words += " " + router_text(st["router"], port)
+        return words
     why = str(st.get("why") or "")
     if why == wg.PORT_IN_USE:
         return tr("srv_wg_port_taken", port=port)

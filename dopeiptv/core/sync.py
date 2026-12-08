@@ -458,6 +458,7 @@ SETTINGS_DENY = frozenset({
     "nerd_server_wg_peers",
     "nerd_server_wg_host",
     "nerd_server_wg_plain",
+    "nerd_server_wg_router_kept",
     # The library: whether this computer shares its folders and which
     # (services/server_library.KEYS) - its own paths, its own yes.
     "nerd_server_library",
