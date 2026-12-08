@@ -176,7 +176,10 @@ def test_tv_modes_remote_fills_the_room_left_and_stays_on_the_screen():
     assert "@container (max-aspect-ratio: 6/5)" in style                # tall: the rockers under it
     assert "width:var(--P);height:var(--P)" in rule(".pad")
     # ...never under 44 px a key, the home bar kept clear, side by side when on its side.
-    assert "--pad-min:150px" in style and "min-height:44px" in rule(".rock button")
+    # The d-pad's least: 150 px, a little less on the shortest screens where
+    # long words make the keys under it taller (OK stays 44 px: the layout's test).
+    assert "--pad-min:min(150px,calc(var(--svh)*25.6))" in style
+    assert "min-height:44px" in rule(".rock button")
     assert "env(safe-area-inset-bottom" in style and "var(--safe-b)" in rule(".tvr")
     assert "@media (orientation: landscape) and (min-width: 540px)" in style
     assert '"stage side"' in style

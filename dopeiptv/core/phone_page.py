@@ -404,7 +404,7 @@ _CSS = """
   --gut-l:max(clamp(12px,4vw,16px),env(safe-area-inset-left,0px));
   --gut-r:max(clamp(12px,4vw,16px),env(safe-area-inset-right,0px));
   --key-h:clamp(46px,calc(var(--svh)*6.6),62px);--tg:clamp(6px,calc(var(--svh)*1.5),14px);--kg:clamp(6px,2vw,10px);
-  --rw:clamp(46px,13vmin,68px);--rg:clamp(8px,3vmin,16px);--pad-min:150px;
+  --rw:clamp(46px,13vmin,68px);--rg:clamp(8px,3vmin,16px);--pad-min:min(150px,calc(var(--svh)*25.6));
   --pad:clamp(150px,min(52vw,calc(var(--svh)*30)),272px)}
 @supports (height:1dvh){:root{--vh:1dvh}}
 @supports (height:1svh){:root{--svh:1svh}}
@@ -745,6 +745,11 @@ body.tv #app>.tvr{flex:1 0 auto}
 .fold[aria-pressed=true]{background:var(--sel);color:var(--accent)}
 .fold.live{flex:0 1 auto;min-width:64px;padding-inline:12px;font-variant-numeric:tabular-nums}
 .fold.rec{color:var(--rec)}
+@supports (container-type:inline-size){
+  .ck,.fold{container-type:inline-size}
+  .ck span{font-size:clamp(10px,min(3.3vw,19cqw),11.5px)}
+  .fold span{font-size:clamp(10px,min(3.5vw,13cqw),12.5px)}
+}
 .digits{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--kg)}
 .digits button{height:var(--key-h);border-radius:var(--radius);background:var(--btn);font-size:22px;font-weight:600;
   font-variant-numeric:tabular-nums}
