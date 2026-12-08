@@ -55,7 +55,7 @@ compile every module).
 | The window built (`MainWindow(...)`) | 0.07-0.10 s | 0.3 s |
 | From `show()` to its first frame | 0.013-0.02 s | 0.25 s (a collection or a slow paint on a shared runner is a few hundredths) |
 | From the start of the process to the first frame | 0.44-0.60 s | 1.8 s |
-| Modules imported by the first frame | 491, 279 of them the app's | 600 and 340 |
+| Modules imported by the first frame | 491, 279 of them the app's (December 2026: 597 on Python 3.13, 605 on 3.14, 609 on 3.15, 376 of them the app's) | 615 and 385 |
 
 Never imported by the first frame: requests, urllib3, charset_normalizer,
 chardet, certifi, idna, PIL, numpy, pychromecast, zeroconf, ifaddr,

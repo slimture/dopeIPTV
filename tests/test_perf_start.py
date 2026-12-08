@@ -54,8 +54,9 @@ TOTAL_S = 1.8
 #: through the home server, the favourite folders' marks and NFO files came
 #: (ui/mw_home_watch, ui/fav_icons, ui/mw_local_nfo with core/nfo and
 #: core/cache_file), so a little room over that; the whole count above is
-#: what keeps a library chain out.
-MODULES = 600
+#: what keeps a library chain out - 615, as Python 3.14 and 3.15 import more
+#: of their own than 3.12 and 3.13 (605 and 609 in all with those 376).
+MODULES = 615
 OWN_MODULES = 385
 
 _CHILD = r"""
