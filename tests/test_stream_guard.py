@@ -721,7 +721,11 @@ def test_a_recording_goes_through_nerds_proxy_as_the_player_does(tmp_path, monke
             rm._spawn(job)
             bridge = job["_alias"][0]
             assert (bridge._up is not None) == through, proxy
-            assert not any("pw" in a or "10.0.0.1" in a for a in job["proc"].args)
+            # The login as written and as HTTP Basic sends it - never "pw"
+            # alone: pytest's own temporary folder, in the output file's
+            # path, was named "p2-yrpw8d7y" once.
+            assert not any("me:pw" in a or "bWU6cHc" in a or "10.0.0.1" in a
+                           for a in job["proc"].args)
             rm._let_go(job)
     finally:
         nerd.install(S(nerd_enabled="false"))
