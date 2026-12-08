@@ -174,6 +174,45 @@ def test_a_plain_socket_on_the_port_is_another_program():
         mute.close()
 
 
+def test_a_port_of_the_app_s_other_servers_is_said_as_theirs():
+    # A tuner's port stored as the phone remote's: the phone remote holds it,
+    # never "another program" - and the next free port still offered.
+    b = Blocker("127.0.0.1")
+    try:
+        taken = hs.look_at_port(b.port, {b.port}, bind="127.0.0.1", apps={b.port})
+        assert taken.holder == hs.HOLDER_APP and not taken.ours
+        assert taken.key == "nerd_ck_server_app_port"
+        words = i18n.tr(taken.key, port=b.port)
+        assert "dopeIPTV's own" in words and "phone remote" in words
+        assert "another program" not in words
+        assert taken.free is not None and taken.free > b.port
+        # Avoided but no server of the app's on it as set: another program's.
+        assert hs.look_at_port(b.port, {b.port}, bind="127.0.0.1").holder == hs.HOLDER_OTHER
+    finally:
+        b.close()
+
+
+def test_the_app_s_ports_are_its_other_servers_as_set():
+    from dopeiptv.core import phone_remote, remote_api
+
+    class Settings:
+        def __init__(self, values):
+            self.values = values
+
+        def value(self, key, default=None):
+            return self.values.get(key, default)
+    from dopeiptv.services.server_api import api_port
+    plain = Settings({})
+    assert hs.app_ports(plain) == {remote_api.DEFAULT_PORT, phone_remote.DEFAULT_PORT,
+                                   api_port(plain)}
+    moved = Settings({phone_remote.PORT_KEY: "4100", remote_api.PORT_KEY: 4200})
+    got = hs.app_ports(moved)
+    assert {4100, 4200} <= got and phone_remote.DEFAULT_PORT not in got
+    assert remote_api.DEFAULT_PORT not in got
+    # What is never offered for the tuner keeps the defaults all the same.
+    assert phone_remote.DEFAULT_PORT in hs.avoided_ports(moved)
+
+
 def _headless_host(tmp_path):
     from dopeiptv.headless import HeadlessHost
     return HeadlessHost(QSettings(str(tmp_path / "headless.ini"), QSettings.Format.IniFormat))
@@ -422,6 +461,10 @@ def test_the_headless_log_names_the_holder_and_the_next_port():
     assert "another program" in note and "--port 3676" in note
     note = taken_note(hs.Taken(3675, hs.HOLDER_HEADLESS, None))
     assert "another `dopeiptv --server`" in note and "--port" not in note
+    note = taken_note(hs.Taken(3674, hs.HOLDER_APP, 3677))
+    assert "phone remote" in note and "another program" not in note and "--port 3677" in note
+    note = taken_note(hs.Taken(3675, hs.HOLDER_WINDOW, 3676))
+    assert "Settings > Home server" in note and "Nerd" not in note
 
 
 def _env(tmp_path: Path) -> dict[str, str]:

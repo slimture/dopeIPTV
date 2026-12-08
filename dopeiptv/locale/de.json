@@ -2961,6 +2961,7 @@
   "nerd_ck_server_ours": "Der Server von dopeIPTV läuft schon auf diesem Computer (aus einem Terminal oder bei der Anmeldung gestartet) – auf Port {port}. Beende ihn oder wähle einen anderen Port.",
   "nerd_ck_server_ours_app": "Ein anderes dopeIPTV-Fenster auf diesem Computer stellt schon auf Port {port} bereit. Schalte dort den Server aus oder wähle einen anderen Port.",
   "nerd_ck_server_taken": "Port {port} wird von einem anderen Programm verwendet.",
+  "nerd_ck_server_app_port": "Port {port} gehört dopeIPTV selbst - die Handy-Fernbedienung, die Fernsteuerungs-API oder die API des Servers nutzt ihn. Der Server braucht einen eigenen Port.",
   "nerd_server_use_port": "Port {port} verwenden",
   "set_about_version": "Version {version}",
   "epg_no_guide_any": "Kein Programmführer für diese Kanäle.",

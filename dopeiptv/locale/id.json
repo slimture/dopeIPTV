@@ -2961,6 +2961,7 @@
   "nerd_ck_server_ours": "Server dopeIPTV sudah berjalan di komputer ini (dijalankan dari terminal atau saat login) – di port {port}. Hentikan, atau pilih port lain.",
   "nerd_ck_server_ours_app": "Jendela dopeIPTV lain di komputer ini sudah melayani di port {port}. Matikan servernya di sana, atau pilih port lain.",
   "nerd_ck_server_taken": "Port {port} sedang dipakai program lain.",
+  "nerd_ck_server_app_port": "Port {port} milik dopeIPTV sendiri - dipakai oleh remote ponsel, API jarak jauh, atau API server. Server memerlukan port sendiri.",
   "nerd_server_use_port": "Pakai port {port}",
   "set_about_version": "Versi {version}",
   "epg_no_guide_any": "Tidak ada panduan program untuk saluran-saluran ini.",

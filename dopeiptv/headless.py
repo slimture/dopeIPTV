@@ -286,7 +286,9 @@ def taken_note(taken: Any) -> str:
     is, and the port free next - nothing is changed."""
     from .services import home_server as hs
     who = {hs.HOLDER_WINDOW: "dopeIPTV's own server has it - the app's window, with server "
-                             "mode on (Nerd > Remote and automation)",
+                             "mode on (Settings > Home server)",
+           hs.HOLDER_APP: "another of dopeIPTV's own servers has it - the phone remote, the "
+                          "remote API or the server's API",
            hs.HOLDER_HEADLESS: "dopeIPTV's own server has it - another `dopeiptv --server`",
            hs.HOLDER_OURS: "dopeIPTV's own server has it - the app's window or another "
                            "`dopeiptv --server`"}.get(taken.holder, "another program uses it")
@@ -570,7 +572,7 @@ def main(argv: list[str] | None = None) -> int:
     if demo is not None:
         demo_seed(settings)
     from .services.home_server import (
-        HomeServer, avoided_ports, ctl_command, look_at_port, port_taken, read_config,
+        HomeServer, app_ports, avoided_ports, ctl_command, look_at_port, port_taken, read_config,
     )
     host = HeadlessHost(settings)
     host.demo = demo is not None
@@ -636,7 +638,8 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as e:
         server.stop()                   # its restream's thread, started with it
         if port_taken(e):
-            taken = look_at_port(cfg.port, avoided_ports(settings), server.bind)
+            taken = look_at_port(cfg.port, avoided_ports(settings), server.bind,
+                                 apps=app_ports(settings))
             log.error("server: cannot listen on port %d (%s) - %s", cfg.port, e, taken_note(taken))
         else:
             log.error("server: cannot listen on port %d (%s)", cfg.port, e)

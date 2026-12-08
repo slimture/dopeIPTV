@@ -169,6 +169,10 @@ HOLDER_WINDOW = "window"
 HOLDER_HEADLESS = "headless"
 HOLDER_OURS = "dopeiptv"
 HOLDER_OTHER = "other"
+#: One of the app's own other servers - the phone remote's, the remote
+#: API's or this server's API's port (``avoided_ports``): a port stored for
+#: the tuner before those were refused for it.
+HOLDER_APP = "app"
 #: Windows' WSAEADDRINUSE, whichever errno a Python there gives with it.
 _WSAEADDRINUSE = 10048
 #: The server's page holds no secret and opens with none in its address. A
@@ -2107,6 +2111,20 @@ def avoided_ports(settings: Any) -> set[int]:
     return out
 
 
+def app_ports(settings: Any) -> set[int]:
+    """The ports the app's other servers listen on as set - the remote
+    API's and the phone remote's (theirs as stored, else their default) and
+    this server's own API's: such a port that no dopeIPTV server answers on
+    is said as the app's own (``HOLDER_APP``), never another program's."""
+    from ..core import phone_remote, remote_api
+    from .server_api import api_port
+    out = {api_port(settings)}
+    for key, default in ((remote_api.PORT_KEY, remote_api.DEFAULT_PORT),
+                         (phone_remote.PORT_KEY, phone_remote.DEFAULT_PORT)):
+        out.add(_int(settings.value(key, 0), 0, 1, 65535) or default)
+    return out
+
+
 def refused_ports(server: HomeServer) -> set[int]:
     """What the page may not move a running *server* to: avoided_ports as
     its settings were last read (``Config.avoid``) and its API's port as it
@@ -2194,21 +2212,28 @@ class Taken:
 
     @property
     def ours(self) -> bool:
-        return self.holder != HOLDER_OTHER
+        """dopeIPTV's own server holds it (a window's or a ``--server``)."""
+        return self.holder not in (HOLDER_OTHER, HOLDER_APP)
 
     @property
     def key(self) -> str:
         """What the window says of it."""
         if self.holder == HOLDER_WINDOW:
             return "nerd_ck_server_ours_app"
+        if self.holder == HOLDER_APP:
+            return "nerd_ck_server_app_port"
         return "nerd_ck_server_ours" if self.ours else "nerd_ck_server_taken"
 
 
 def look_at_port(port: int, avoid: Iterable[int] = (), bind: str = "0.0.0.0",
-                 timeout: float = HOLDER_TIMEOUT) -> Taken:
+                 timeout: float = HOLDER_TIMEOUT, apps: Iterable[int] = ()) -> Taken:
     """(off the window's thread) *port*, found in use: who holds it, and the
-    next port free."""
-    return Taken(port, port_holder(port, timeout=timeout), next_free_port(port, avoid, bind))
+    next port free past *avoid*. A port of *apps* (``app_ports``) that no
+    dopeIPTV server answers on is the app's other servers'."""
+    holder = port_holder(port, timeout=timeout)
+    if holder == HOLDER_OTHER and port in set(apps):
+        holder = HOLDER_APP
+    return Taken(port, holder, next_free_port(port, avoid, bind))
 
 
 # -- the Nerd page's line ------------------------------------------------------------------

@@ -2147,6 +2147,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "nerd_ck_server_ours": {"en": "dopeIPTV's server is already running on this computer (started from a terminal or at login) - on port {port}. Stop it, or pick another port."},
     "nerd_ck_server_ours_app": {"en": "Another dopeIPTV window on this computer is already serving on port {port}. Turn its server off, or pick another port."},
     "nerd_ck_server_taken": {"en": "Port {port} is in use by another program."},
+    "nerd_ck_server_app_port": {"en": "Port {port} is one of dopeIPTV's own - the phone remote, the remote API or the server's API uses it. The server needs a port of its own."},
     "nerd_server_use_port": {"en": "Use port {port}"},
     "inuse_server": {"en": "dopeIPTV's server: {n} of {total} tuners for other devices"},
     "srv_page_title": {"en": "dopeIPTV server"},

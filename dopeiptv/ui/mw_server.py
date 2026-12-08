@@ -612,16 +612,16 @@ class _ServerMixin:
     def _server_ask_holder(self, port: int) -> None:
         """Whose *port* is, asked off the window's thread (on loopback, a
         moment); the note says it then, with the next port free."""
-        from ..services.home_server import avoided_ports
-        avoid = avoided_ports(self.settings)
-        threading.Thread(target=self._server_holder_job, args=(port, avoid),
+        from ..services.home_server import app_ports, avoided_ports
+        avoid, apps = avoided_ports(self.settings), app_ports(self.settings)
+        threading.Thread(target=self._server_holder_job, args=(port, avoid, apps),
                          name="home-server-port", daemon=True).start()
 
-    def _server_holder_job(self, port: int, avoid: set[int]) -> None:
+    def _server_holder_job(self, port: int, avoid: set[int], apps: set[int] = frozenset()) -> None:
         from ..core.workers import on_gui_thread
         from ..services.home_server import look_at_port
         try:
-            taken = look_at_port(port, avoid)
+            taken = look_at_port(port, avoid, apps=apps)
         except Exception as e:          # never in the way: the note stays unsaid
             log.debug("server: whose port %d is not found out: %s", port, e)
             return
