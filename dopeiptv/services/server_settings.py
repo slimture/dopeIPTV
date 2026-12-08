@@ -363,9 +363,13 @@ def listening(api: Any, now: Now) -> int:
 
 
 def _networks(api: Any) -> list[str]:
-    """Nerd's other networks as the server reads them (while Nerd is on):
-    what it takes as home besides its own."""
+    """Nerd's other networks as the server reads them (while Nerd is on),
+    or the run's own (``--other-networks``): what it takes as home besides
+    its own."""
     from ..core import home_net, nerd
+    run = home_net.run_networks()
+    if run is not None:
+        return [e.text for e in home_net.read(run)[0]][:64]
     settings, lock = _settings_of(api)
     with lock:
         n = nerd.Nerd(settings)

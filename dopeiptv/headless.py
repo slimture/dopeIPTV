@@ -22,6 +22,11 @@ viewer is let go, every provider connection closed, the buffers wiped.
 leaves UDP 65001 alone (another tuner emulator on the computer has it) and
 UDP 3676 too - the API's answer to a search of the home network
 (core/server_find.py; services/server_api.start_api's *discovery*).
+``--other-networks LIST`` takes LIST - networks, ranges or addresses at
+home, as Nerd's other networks are typed - as the networks counted as home
+besides this computer's own, in place of Nerd's, this run alone and never
+stored (core/home_net.set_run_networks: a container has no window to type
+them in); ``--api-port N`` puts the API on N this run alone.
 Its API for paired devices (services/server_api.py: https on port 3676,
 ``nerd_server_api_port``) starts beside the tuner unless ``--no-api`` says
 not to, or it is a ``--standby`` on this computer alone; dopeiptvctl on this
@@ -591,6 +596,26 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     if standby and port is None:
         cfg.port = 0                    # any free one: the window's own server's may be in use
+    if "--other-networks" in argv and not standby:
+        from .core import home_net
+        bad = home_net.set_run_networks(_arg(argv, "--other-networks") or "")
+        if home_net.run_networks() is None:
+            why = "; ".join(f"{b.text[:60]} - {b.reason}" for b in bad[:4]) or "none named"
+            log.error("server: --other-networks takes networks, ranges or addresses at home "
+                      "(a /22 at most each): %s", why)
+            return 2
+        log.info("server: counted as home this run besides this computer's own networks: %s",
+                 home_net.run_networks())
+    api_at: int | None = None
+    if "--api-port" in argv and not standby:
+        try:
+            api_at = int(_arg(argv, "--api-port") or "")
+        except ValueError:
+            api_at = -1
+        if not 1024 <= api_at < 65536 or api_at == cfg.port:
+            log.error("server: --api-port takes a number from 1024 to 65535, "
+                      "not the tuner's own port")
+            return 2
     no_udp = "--no-discovery" in argv or standby
     server = HomeServer(host, cfg, bind="127.0.0.1" if standby else "0.0.0.0",
                         discovery_port=0 if no_udp else 65001,
@@ -625,7 +650,7 @@ def main(argv: list[str] | None = None) -> int:
     if "--no-api" not in argv and not standby:
         # Its API for paired devices, beside the tuner (services/server_api.py).
         from .services.server_api import start_api
-        server.api = start_api(server, settings, host._lock, discovery=not no_udp)
+        server.api = start_api(server, settings, host._lock, discovery=not no_udp, port=api_at)
     if sys.stdout.isatty():
         sys.stdout.write(f"dopeIPTV server: {base}/ - a browser there is allowed with: "
                          f"{ctl_command('page')}\n")

@@ -133,6 +133,23 @@ On Docker's bridge network, publish the ports (`-p 3675:3675 -p 3676:3676`)
 and type the tuner's address into Plex or Jellyfin by hand; devices are then
 let in by their token alone.
 
+Two settings that have no window here are given to the server's command
+instead, after the image's name (Compose: `command:`), for that run alone -
+never stored, and a backup put back does not change them:
+
+- `--other-networks LIST` - networks, ranges or addresses at home counted as
+  home besides the machine's own (a VLAN's, a VPN's or Tailscale's -
+  `192.168.20.0/24, 100.64.1.0/24`), written as Nerd's other networks are:
+  a /22 at most each, never a public address. It stands in place of the
+  other networks the settings hold, Nerd on or off; one it cannot take
+  stops the server with a line saying which and why.
+- `--api-port N` - the API on N (1024-65535, not the tuner's) in place of
+  3676; publish that one on the bridge network.
+
+```yaml
+    command: ["--other-networks", "192.168.20.0/24, 100.64.1.0/24", "--api-port", "3686"]
+```
+
 ## Paired devices: the API on port 3676
 
 Beside the tuner the server runs its API for the apps that pair with it
@@ -205,10 +222,11 @@ What it cannot, and why:
 - **The server's name** - `dopeIPTV`, the name its HDHomeRun discovery
   gives every device already, never the machine's own.
 - **The API's port** (3676) - a device changing it would cut its own way
-  in; it stays 3676 in a container.
+  in; in a container `--api-port` sets it ("The network" above).
 - **The other networks counted as home** (a VPN's, Tailscale's) - a device
-  could widen who the server lets in. They come in a backup put back with
-  `--restore`, which names them and asks first.
+  could widen who the server lets in. In a container `--other-networks`
+  sets them ("The network" above); a backup put back with `--restore`
+  brings the settings' own, which names them and asks first.
 - **Tokens and logins** - the page's own token, the playlist's, each
   device's, the Xtream logins, the metrics tokens: never set from a device;
   `dopeiptvctl` here makes and revokes them.
@@ -276,7 +294,7 @@ No new port; on the bridge network the two ports above are all.
 Never forward the server's port from the internet. To watch away from home,
 reach the home network over a VPN - WireGuard on the router or Tailscale -
 and list its addresses under the server's other networks (in a container
-they come in a backup: "Running it from the app" above).
+with `--other-networks`: "The network" above).
 
 ## Updates and versions
 

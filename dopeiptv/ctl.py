@@ -105,8 +105,8 @@ def read_credential(folder: str) -> Credential:
         raise CtlError(f"The server's credential cannot be read: {e}") from None
     if raw is None or cert is None:
         raise CtlError("The server's API does not run on this computer for this user: start "
-                       "dopeiptv --server, or turn server mode on in the app (Settings > Nerd > "
-                       "Remote and automation).")
+                       "dopeiptv --server, or turn server mode on in the app (Settings > Home "
+                       "server).")
     try:
         doc = safe_json.loads(raw.decode("utf-8"))
         pem = cert.decode("ascii")

@@ -231,11 +231,37 @@ def addresses(value: Any, skip: Any = ()) -> list[str]:
     return out
 
 
+#: ``dopeiptv --server --other-networks``: the list this run takes as its
+#: other networks in place of Nerd's - Nerd on or off -, set by headless.py
+#: before anything listens and never stored (a container has no window to
+#: type them in). None: Nerd's, as before.
+_RUN: str | None = None
+
+
+def set_run_networks(value: str) -> list[Problem]:
+    """``--other-networks`` for this run: kept when every entry can be
+    searched; else nothing kept and what was refused."""
+    global _RUN
+    entries, bad = read(value)
+    if bad or not entries:
+        return bad
+    _RUN = ", ".join(e.text for e in entries)
+    return []
+
+
+def run_networks() -> str | None:
+    """The run's own list (``set_run_networks``), else None."""
+    return _RUN
+
+
 def configured(settings_or_nerd: Any = None) -> list[str]:
     """The addresses to search besides this computer's own network: only
-    while Nerd is on. *settings_or_nerd*: a core.nerd.Nerd, or settings;
-    the profile in use when None."""
+    while Nerd is on - or the run's own list, ``--other-networks``.
+    *settings_or_nerd*: a core.nerd.Nerd, or settings; the profile in use
+    when None."""
     from . import nerd
+    if _RUN is not None:
+        return addresses(_RUN)
     n = settings_or_nerd
     if n is None:
         n = nerd.current()
