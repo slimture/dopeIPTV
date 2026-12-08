@@ -685,13 +685,16 @@ comes after the code.
   wants its `304`s sends `from` and `to` itself, rounded (to the half hour,
   say).
 - **A logo** (`GET /api/v1/logos/<id>`, or `HEAD` for its head alone) is
-  `image/png` with `Cache-Control: private, max-age=86400` and no `ETag`:
-  its address names its picture - the id is 20 hex digits of an HMAC of
-  the source, the channel and the provider's logo address, keyed from the
-  server's own key, so a new logo address is a new id and a server made
-  again has new ids. A client keeps a logo a day and asks again after that
-  (a whole answer; conditional requests are not answered `304`); the server
-  fetches its own copy again once it is seven days old.
+  `image/png` with `Cache-Control: private, max-age=86400` and a strong
+  `ETag` of its bytes by the rule above (the first 32 hex digits of their
+  SHA-256, quoted); `If-None-Match` holding it answers `304` with the same
+  headers and no body. Its address names its picture - the id is 20 hex
+  digits of an HMAC of the source, the channel and the provider's logo
+  address, keyed from the server's own key, so a new logo address is a new
+  id and a server made again has new ids. A client keeps a logo a day and
+  asks again after that with its tag - the picture unchanged, a `304`; the
+  server fetches its own copy again once it is seven days old, and a
+  provider's new picture at the same address is a new tag.
 - **Connections.** HTTP/1.1, kept alive between requests unless either
   side says `Connection: close`. A connection is **idle** while it waits
   for the next request: after `IDLE_S` (30 s) of that the server closes it

@@ -128,7 +128,8 @@ def test_the_numbers_a_client_builds_on_are_the_code_s():
     assert sl.FRESH_S == 7 * 86400 and "seven days old" in text
     assert se.WRITE_S == ss.WRITE_S == 30 and "does not take for 30 s" in text
     src = Path(sl.__file__).read_text(encoding="utf-8")
-    assert '"Cache-Control": "private, max-age=86400"' in src
+    assert '"Cache-Control": "private, max-age=86400", "ETag": tag' in src
+    assert "a strong\n  `ETag` of its bytes" in _doc() and "no `ETag`" not in _doc()
     api_src = Path(sa.__file__).read_text(encoding="utf-8")
     assert "hashlib.sha256(body).hexdigest()[:32]" in api_src
     assert 'asked.split(",")[:16]' in api_src and "among at most 16" in text

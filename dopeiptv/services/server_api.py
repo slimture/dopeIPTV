@@ -1002,6 +1002,19 @@ class _Listener(ConnectionLimitMixin, ExclusiveBindMixin, ThreadingHTTPServer):
         log.info("server API: a request failed (%s)", type(exc).__name__)
 
 
+def etag_of(body: bytes) -> str:
+    """A strong ETag: the first 32 hex digits of SHA-256 of the body exactly
+    as sent, quoted."""
+    return '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+
+
+def tag_asked(headers: Any, tag: str) -> bool:
+    """Whether If-None-Match holds *tag* - among at most 16, comma-separated,
+    each compared exactly (no ``W/`` form, no ``*``)."""
+    asked = str(headers.get("If-None-Match") or "")
+    return tag in [t.strip() for t in asked.split(",")[:16]]
+
+
 class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
     server_version = "dopeIPTV"
     sys_version = ""
@@ -1022,10 +1035,9 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         body = b"" if obj is None else json.dumps(obj, ensure_ascii=False).encode("utf-8")
         extra = dict(headers or {})
         if status == 200 and self.command == "GET" and obj is not None:
-            tag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+            tag = etag_of(body)
             extra["ETag"] = tag
-            asked = str(self.headers.get("If-None-Match") or "")
-            if tag in [t.strip() for t in asked.split(",")[:16]]:
+            if tag_asked(self.headers, tag):
                 status, body = 304, b""
         self.send_response(status)
         if body:

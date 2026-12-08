@@ -837,6 +837,29 @@ def test_logos_are_the_server_s_own_addresses_and_png(watching, monkeypatch):
     status, _h, _d = _read(api, logo, token, n=10 ** 6)
     assert status == 200 and len(fetched) == 1, "served from the server's cache"
     assert _read(api, "/api/v1/logos/" + "0" * 20, token)[0] == 404
+    # Asked again a day later with its tag: the same picture is a 304, no body.
+    import hashlib
+    tag = h["ETag"]
+    assert tag == '"' + hashlib.sha256(data).hexdigest()[:32] + '"'
+    assert h["Cache-Control"] == "private, max-age=86400"
+    status, h2, body = _read_with(api, logo, token, {"If-None-Match": f'"{"0" * 32}", {tag}'})
+    assert status == 304 and body == b"" and h2["ETag"] == tag
+    assert h2["Cache-Control"] == "private, max-age=86400" and "Content-Type" not in h2
+    assert _read_with(api, logo, token, {"If-None-Match": "W/" + tag})[0] == 200, "exact only"
+    assert _read_with(api, logo, token, {"If-None-Match": "*"})[0] == 200
+    assert len(fetched) == 1
+
+
+def _read_with(api, path, token, extra):
+    """(status, headers, the whole body) of a GET with *extra* headers."""
+    c = Client(api)
+    conn = _Conn(api.port, c.ctx, c.name)
+    try:
+        conn.request("GET", path, headers={"Authorization": f"Bearer {token}", **extra})
+        r = conn.getresponse()
+        return r.status, dict(r.getheaders()), r.read()
+    finally:
+        conn.close()
 
 
 def test_a_kids_device_gets_only_its_own_lineup_s_logos(watching, monkeypatch):
