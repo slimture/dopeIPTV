@@ -599,7 +599,7 @@ def test_the_tuner_names_nothing_watched_privately_and_never_the_app(server, cap
     privacy.playback_started("live", 1)
     since = len(caplog.records)
     try:
-        s.ingest.stop()
+        s.ingest.stop(wait=10.0)             # its thread ended, so it says nothing after
         s.ingest.state = "failed"            # its connection gave up, the player too
         a.close()
         b = _watch(srv, f"/stream/p1/1?token={TOKEN}")
