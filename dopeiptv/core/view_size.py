@@ -43,6 +43,8 @@ TWO_LINE = frozenset({"airy", "xlarge"})
 _CARD_MIN = {
     "poster": {"small": 105, "medium": 150, "large": 215, "xlarge": 340},
     "wide": {"small": 150, "medium": 220, "large": 310, "xlarge": 460},
+    # A channel's square tile: TV's grid's tile width at each step (#75).
+    "square": {"small": 100, "medium": 130, "large": 170, "xlarge": 240},
 }
 #: A list row's picture and height, times Medium's.
 _LIST_SCALE = {"small": 0.8, "medium": 1.0, "large": 1.35, "xlarge": 1.7}

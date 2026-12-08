@@ -1405,21 +1405,27 @@ class FolderPosterDelegate(mc.CardDelegate):
     """A folder's title as a poster card; a channel's logo as TV's grid
     draws it (#75): its square tile at the grid's logo size for the size
     picked, the same painter, in the middle of the card's box - never
-    blown up to the poster's box, never cut by it."""
+    blown up to the poster's box, never cut by it. In the channels' own
+    band (``layout_kind`` "square") on the page itself, as TV's grid has
+    it; among posters on a plate the poster's shape."""
 
     def picture_fits(self, card: Card, pm) -> bool:
         return card.rank == FolderItemsView.LOGO
+
+    def centres_text(self, card: Card) -> bool:
+        return getattr(self._view, "layout_kind", "") == "square"
 
     def paint_card_picture(self, p, pic, pm, own, card, radius) -> None:
         if card.rank != FolderItemsView.LOGO:
             super().paint_card_picture(p, pic, pm, own, card, radius)
             return
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(pic), radius, radius)
-        p.save()
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillPath(path, mc.colour("btn"))
-        p.restore()
+        if getattr(self._view, "layout_kind", "") != "square":
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(pic), radius, radius)
+            p.save()
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.fillPath(path, mc.colour("btn"))
+            p.restore()
         side = min(grid_logo_px(view_size.tv_grid_level(self._view.size)),
                    pic.width(), pic.height())
         tile = QRect(pic.x() + (pic.width() - side) // 2, pic.y() + (pic.height() - side) // 2,
@@ -1428,23 +1434,25 @@ class FolderPosterDelegate(mc.CardDelegate):
 
 
 class FolderPosterView(mc.CardView):
-    """A folder's titles as posters, at the size picked (the same as the
-    list's rows in every other way): dragged to another place among their
-    own kind's titles - whatever source they are of - (``reordered(cards,
-    index)``), or onto a folder's tile (the page's ``drag_cards``)."""
+    """A folder's titles as posters - or, *layout* "square", its channels,
+    stations and web streams as TV's grid's square tiles (#75) - at the size
+    picked (the same as the list's rows in every other way): dragged to
+    another place among their own kind's titles - whatever source they are
+    of - (``reordered(cards, index)``, the index this view's own), or onto a
+    folder's tile (the page's ``drag_cards``)."""
 
     OBJECT_NAME = "MittFolderPosters"
     reordered = pyqtSignal(list, int)
     drag_started = pyqtSignal(list)
 
-    def __init__(self, loader=None, parent=None) -> None:
+    def __init__(self, loader=None, parent=None, layout: str = "poster") -> None:
         self.drop_at: int | None = None
         self.can_reorder = True
         self.groups: list[Any] = []
         self._dragging: list[Card] = []
         self._span: tuple[int, int] | None = None
         self._press: tuple[int, QPoint] | None = None
-        super().__init__(loader, "poster", parent)
+        super().__init__(loader, layout, parent)
         self.setItemDelegate(FolderPosterDelegate(self))
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setAcceptDrops(True)
@@ -2006,6 +2014,12 @@ class MittPage(QWidget):
         self.folder_items = FolderItemsView(posters)
         self.folder_items.setAccessibleName(tr("mitt_tab_folders"))
         fl.addWidget(self.folder_items)
+        # A folder in its grid as bands of its kinds (#75): its channels,
+        # stations and web streams first as TV's grid's square tiles, then
+        # its films and series as posters - each band a view of its own.
+        self.folder_logos = FolderPosterView(posters, layout="square")
+        self.folder_logos.setAccessibleName(tr("mitt_tab_folders"))
+        fl.addWidget(self.folder_logos)
         self.folder_posters = FolderPosterView(posters)
         self.folder_posters.setAccessibleName(tr("mitt_tab_folders"))
         fl.addWidget(self.folder_posters)
@@ -2038,6 +2052,7 @@ class MittPage(QWidget):
         self.queue.removed.connect(self.queue_removed)
         self._fit(self.folder_tiles)
         self._fit(self.folder_items)
+        self._fit(self.folder_logos)
         self._fit(self.folder_posters)
         self.folder_tiles.activated.connect(self._folder_activated)
         self.folder_tiles.menu.connect(self._folder_menu)
@@ -2045,12 +2060,15 @@ class MittPage(QWidget):
         self.folder_tiles.dropped_on.connect(self._dropped_on)
         self.folder_tiles.folders_moved.connect(self.folders_moved)
         self.folder_tiles.folder_step.connect(self.folder_step)
-        for view in (self.folder_items, self.folder_posters):
+        for view in (self.folder_items, self.folder_logos, self.folder_posters):
             view.activated.connect(lambda it: self.activated.emit("folder", it))
             view.menu.connect(lambda it, pos: self.menu_requested.emit("folder", it, pos))
             view.back.connect(self.back)
             view.drag_started.connect(self._drag_started)
-            view.reordered.connect(self.folder_reorder)
+        self.folder_items.reordered.connect(self.folder_reorder)
+        for band in (self.folder_logos, self.folder_posters):
+            band.reordered.connect(lambda cards, at, b=band: self._band_reordered(b, cards, at))
+        self.folder_logos.hide()
         self.folder_posters.hide()
         # The title picked or rested on, wherever it is: the column under the
         # video follows it (mw_mitt) - nothing plays for it.
@@ -2058,7 +2076,8 @@ class MittPage(QWidget):
         picks: list[tuple[str, mc._PaintedView]] = [
             (name, self.rows[name].strip) for name in ("continue", "favorites", "new")]
         picks += [("live", self.tiles), ("queue", self.queue), ("history", self.timeline),
-                  ("folder", self.folder_items), ("folder", self.folder_posters)]
+                  ("folder", self.folder_items), ("folder", self.folder_logos),
+                  ("folder", self.folder_posters)]
         for name, view in picks:
             view.current_item_changed.connect(
                 lambda it, n=name, v=view: self._picked(n, v, it))
@@ -2084,7 +2103,7 @@ class MittPage(QWidget):
         order += [self.rows["continue"].strip, self.tiles, self.heads["live"].button,
                   self.rows["favorites"].strip, self.queue, self.rows["new"].strip,
                   self.timeline, self.history_more, self.folder_tiles, self.folder_items,
-                  self.folder_posters]
+                  self.folder_logos, self.folder_posters]
         for a, b in zip(order, order[1:], strict=False):
             QWidget.setTabOrder(a, b)
 
@@ -2110,7 +2129,7 @@ class MittPage(QWidget):
         for row in self.rows.values():
             row.restyle()
         for v in (self.tiles, self.queue, self.timeline, self.folder_tiles, self.folder_items,
-                  self.folder_posters):
+                  self.folder_logos, self.folder_posters):
             v.restyle()
         self.layout_switch.restyle()
         self._set_layout_icons()
@@ -2185,6 +2204,7 @@ class MittPage(QWidget):
     def set_folder_size(self, size: str) -> None:
         """The posters' size (core/view_size: Movies' and Series' too)."""
         self.folder_size = size
+        self.folder_logos.set_size(size)
         self.folder_posters.set_size(size)
         self._show_folder_controls()
 
@@ -2244,7 +2264,8 @@ class MittPage(QWidget):
         grid = self.folder_layout == "grid"
         cards = self.folder_items.model_.rowCount() > 0
         self.folder_items.setVisible(cards and not grid)
-        self.folder_posters.setVisible(cards and grid)
+        self.folder_logos.setVisible(grid and self.folder_logos.model_.rowCount() > 0)
+        self.folder_posters.setVisible(grid and self.folder_posters.model_.rowCount() > 0)
 
     # -- what the window puts in -------------------------------------------------------
 
@@ -2279,7 +2300,8 @@ class MittPage(QWidget):
     def set_playing(self, keys: set[str]) -> None:
         """What plays, marked wherever it is on the page."""
         views = [r.strip for r in self.rows.values()]
-        views += [self.tiles, self.queue, self.timeline, self.folder_items, self.folder_posters]
+        views += [self.tiles, self.queue, self.timeline, self.folder_items, self.folder_logos,
+                  self.folder_posters]
         for v in views:
             key = next((k for k in keys if v.row_of(k) >= 0), "")
             v.set_playing(key)
@@ -2301,10 +2323,18 @@ class MittPage(QWidget):
         self.folder_items.setAccessibleName(title or tr("mitt_tab_folders"))
         self.folder_head.set_note(note)
         self.folder_head.setVisible(bool(title))
+        cards = list(cards)
         kinds = list(groups) if len(groups) == len(cards) else []
-        for view in (self.folder_items, self.folder_posters):
-            view.set_items(cards)
-            view.groups = kinds
+        self.folder_items.set_items(cards)
+        self.folder_items.groups = kinds
+        # The grid's bands: logos (channels, stations, web streams) and the
+        # rest, each in the folder's order, each card's kind with it.
+        logo = [c.rank == FolderItemsView.LOGO for c in cards]
+        for band, mine in ((self.folder_logos, True), (self.folder_posters, False)):
+            band.set_items([c for c, lg in zip(cards, logo, strict=True) if lg == mine])
+            band.groups = [k for k, lg in zip(kinds, logo, strict=True) if lg == mine] \
+                if kinds else []
+        for view in (self.folder_items, self.folder_logos, self.folder_posters):
             view.can_reorder = reorder
             view.setAccessibleName(title or tr("mitt_tab_folders"))
         self._show_folder_view()
@@ -2412,11 +2442,29 @@ class MittPage(QWidget):
         row = view.row_of(item.key) if current is None and item.key else -1
         return (name, view.item_at(row)) if row >= 0 else None
 
+    def _band_reordered(self, band: FolderPosterView, cards: list, at: int) -> None:
+        """A band's drop said as a place in the folder's own list (the
+        window's ``folder_reorder``): after the band's card before it when
+        that is of the dragged titles' kind, else before the band's card
+        there - a band's kinds are each in one run of the folder's list."""
+        full = [c.key for c in self.folder_items.items()]
+        mine = band.items()
+        kinds = band.groups
+        dragged = {kinds[band.row_of(c.key)] for c in cards
+                   if kinds and 0 <= band.row_of(c.key) < len(kinds)}
+        index = len(full)
+        if at > 0 and (not kinds or kinds[at - 1] in dragged) and mine[at - 1].key in full:
+            index = full.index(mine[at - 1].key) + 1
+        elif at < len(mine) and mine[at].key in full:
+            index = full.index(mine[at].key)
+        self.folder_reorder.emit(cards, index)
+
     def set_click_plays(self, fn: Callable[[], bool]) -> None:
         """One click plays only when *fn* says so (Settings > Playback's
         autoplay): every list here that plays, as the app's other lists -
         else a click picks and a double click or Enter plays."""
-        views = [self.tiles, self.queue, self.timeline, self.folder_items, self.folder_posters]
+        views = [self.tiles, self.queue, self.timeline, self.folder_items, self.folder_logos,
+                 self.folder_posters]
         views += [row.strip for row in self.rows.values()]
         for v in views:
             v.click_plays = fn

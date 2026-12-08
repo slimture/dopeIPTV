@@ -499,11 +499,16 @@ def marks_words(marks: Sequence[Any]) -> list[str]:
 
 
 def _title_with_marks(p: QPainter, r: QRect, title: str, marks: Sequence[Any],
-                      fm: QFontMetrics, align: int, rtl: bool, ground: str = "") -> str:
+                      fm: QFontMetrics, align: int, rtl: bool, ground: str = "",
+                      centre: bool = False) -> str:
     """A card's title cut to leave room for its marks, the marks after it
-    (made to read on *ground*, what they are painted on); the words drawn."""
+    (made to read on *ground*, what they are painted on) - with *centre*
+    the two together in the middle of *r*; the words drawn."""
     room = max(10, r.width() - marks_width(fm, marks))
     text = fm.elidedText(title, Qt.TextElideMode.ElideRight, room)
+    if centre:
+        side = max(0, (r.width() - fm.horizontalAdvance(text) - marks_width(fm, marks)) // 2)
+        r = r.adjusted(side, 0, -side, 0)
     p.drawText(r, align, text)
     if marks:
         used = fm.horizontalAdvance(text)
@@ -806,10 +811,10 @@ def _mirror(rect: QRect, outer: QRect, rtl: bool) -> QRect:
 # -- the grid's measures (pure) -----------------------------------------------------
 
 #: Poster and wide cards: the picture's height per unit of width.
-ASPECT = {"poster": 1.5, "wide": 9 / 16}
+ASPECT = {"poster": 1.5, "wide": 9 / 16, "square": 1.0}
 #: The narrowest a card may be, per layout: the grid takes as many columns
 #: as fit at this width and widens them to fill the row.
-MIN_CARD = {"poster": 150, "wide": 220}
+MIN_CARD = {"poster": 150, "wide": 220, "square": 130}
 GRID_GAP = 18
 #: Room round a card's picture inside its tile (hover and focus show it).
 CARD_PAD = 6
@@ -1594,6 +1599,11 @@ class CardDelegate(CutTitles, QStyledItemDelegate):
         fit a folder's glyph or a square cover instead."""
         return False
 
+    def centres_text(self, card: Card) -> bool:
+        """Whether a grid card's words stand in the middle under its picture
+        (TV's grid's tiles) rather than at the start of the line."""
+        return False
+
     def paint_card_picture(self, p: QPainter, pic: QRect, pm: QPixmap | None, own: bool,
                            card: Card, radius: float) -> None:
         """A grid card's picture in its box *pic* - a page's own delegate
@@ -1639,17 +1649,20 @@ class CardDelegate(CutTitles, QStyledItemDelegate):
             paint_ring(p, QRectF(pic), radius, 2.0)
         elif focus:
             paint_ring(p, QRectF(box), tile_r, 2.0)
+        centre = self.centres_text(card)
         align = _aligned(rtl)
         tf, lf = v.fonts()
         p.setFont(tf)
         p.setPen(colour("text"))
         self._shown = _title_with_marks(p, parts["title"], card.title, card.marks,
-                                        QFontMetrics(tf), int(align), rtl, ground)
+                                        QFontMetrics(tf), int(align), rtl, ground, centre)
         if card.line:
             lr = parts["line"]
             p.setFont(lf)
             p.setPen(colour("muted"))
-            p.drawText(lr, int(align), QFontMetrics(lf).elidedText(
+            line_align = (Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter
+                          if centre else align)
+            p.drawText(lr, int(line_align), QFontMetrics(lf).elidedText(
                 card.line, Qt.TextElideMode.ElideRight, lr.width()))
 
     def _paint_row(self, p, rect, row, card, rtl, playing, hover, selected) -> None:
@@ -1770,11 +1783,12 @@ class CardView(_PaintedView):
         self.set_layout(layout)
 
     def set_layout(self, layout: str, list_picture: str | None = None) -> None:
-        """"poster" or "wide" (a grid) or "list"; a list's small pictures
-        are posters or stills (*list_picture*, else the grid's kind)."""
-        if layout not in ("poster", "wide", "list"):
+        """"poster", "wide" or "square" (a grid - square a channel's tile)
+        or "list"; a list's small pictures are posters or stills
+        (*list_picture*, else the grid's kind)."""
+        if layout not in ("poster", "wide", "square", "list"):
             layout = "poster"
-        if layout != "list":
+        if layout in ("poster", "wide"):
             self.list_picture = layout
         if list_picture in ("poster", "wide"):
             self.list_picture = list_picture
