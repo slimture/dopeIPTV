@@ -69,6 +69,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import gzip
 import hashlib
 import hmac
 import ipaddress
@@ -166,7 +167,7 @@ LOCAL_ID = "local"
 #: Headers that say a request was forwarded (decision 13): the gate's.
 FORWARDED = home_gate.FORWARDED
 #: What the server can do, for ``info`` with a token (grows with the steps).
-CAPABILITIES = ("watch", "sessions", "logos", "guide")
+CAPABILITIES = ("watch", "sessions", "logos", "guide", "guide_now", "gzip")
 SAFE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
                 "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"}
@@ -1487,6 +1488,31 @@ def etag_of(body: bytes) -> str:
     return '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
 
 
+#: A JSON answer smaller than this is sent as it is, gzip or not.
+GZIP_LEAST = 1024
+GZIP_LEVEL = 6
+
+
+def gzip_taken(headers: Any) -> bool:
+    """Whether the request's Accept-Encoding takes gzip (``gzip`` or
+    ``x-gzip`` as a coding of its own, not refused with ``q=0``)."""
+    raw = str(headers.get("Accept-Encoding") or "")[:256]
+    for part in raw.split(",")[:16]:
+        name, _, params = part.strip().partition(";")
+        if name.strip().lower() not in ("gzip", "x-gzip"):
+            continue
+        weight = 1.0
+        for param in params.split(";")[:4]:
+            key, _, value = param.strip().partition("=")
+            if key.strip().lower() == "q":
+                try:
+                    weight = float(value.strip()[:8])
+                except ValueError:
+                    weight = 0.0
+        return weight > 0
+    return False
+
+
 def tag_asked(headers: Any, tag: str) -> bool:
     """Whether If-None-Match holds *tag* - among at most 16, comma-separated,
     each compared exactly (no ``W/`` form, no ``*``)."""
@@ -1509,15 +1535,28 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         return self.server.api
 
     # -- answers -----------------------------------------------------------------------------
-    def _send(self, status: int, obj: Any, headers: dict[str, str] | None = None) -> None:
+    def _send(self, status: int, obj: Any, headers: dict[str, str] | None = None,
+              compress: bool = False) -> str | None:
+        """*obj* as JSON, its ETag on a GET's 200 (returned) and a 304 when
+        it was asked with that tag. *compress*: gzip when the request takes
+        it and the body is GZIP_LEAST or more - only for answers that hold
+        nothing secret (a list, the guide), so a body's size never tells
+        anything of a secret beside text a request put in it; the tag is the
+        uncompressed body's either way."""
         self._idle_limit(ANSWER_S)
         body = b"" if obj is None else json.dumps(obj, ensure_ascii=False).encode("utf-8")
         extra = dict(headers or {})
+        tag = None
         if status == 200 and self.command == "GET" and obj is not None:
             tag = etag_of(body)
             extra["ETag"] = tag
+            if compress:
+                extra["Vary"] = "Accept-Encoding"
             if tag_asked(self.headers, tag):
                 status, body = 304, b""
+        if compress and status == 200 and len(body) >= GZIP_LEAST and gzip_taken(self.headers):
+            body = gzip.compress(body, GZIP_LEVEL, mtime=0)
+            extra["Content-Encoding"] = "gzip"
         self.send_response(status)
         if body:
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -1530,6 +1569,19 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         self.end_headers()
         if body and self.command != "HEAD":
             self.wfile.write(body)
+        return tag
+
+    def _send_unchanged(self, tag: str, headers: dict[str, str] | None = None) -> None:
+        """A 304 for *tag* without its body ever made (the guide's, when what
+        it is made of has not changed since that tag)."""
+        self._idle_limit(ANSWER_S)
+        self.send_response(304)
+        for k, v in {**SAFE_HEADERS, "X-dopeIPTV-Server": self.api.home.mark,
+                     "ETag": tag, "Vary": "Accept-Encoding", **(headers or {})}.items():
+            self.send_header(k, v)
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        self.end_headers()
 
     def _error(self, e: ApiError) -> None:
         self._send(e.status, e.body(), e.headers)
@@ -1831,11 +1883,11 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             source = q.get("source")
             if not source:
                 raise ApiError(422, "invalid", "source is needed", field="source")
-            self._send(200, {"items": api.categories(dev, source)})
+            self._send(200, {"items": api.categories(dev, source)}, compress=True)
         elif route == "channels":
             self._only(method, "GET")
             self._need(dev, "watch")
-            self._send(200, api.channels(dev, q))
+            self._send(200, api.channels(dev, q), compress=True)
         elif route == "pairings":
             self._only(method, "POST", "DELETE")
             self._need(dev, "admin")

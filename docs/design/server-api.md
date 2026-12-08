@@ -685,7 +685,16 @@ comes after the code.
   answer that names the time changes with it: the guide asked without
   `from` takes `from` as now and has a new tag every second - a client that
   wants its `304`s sends `from` and `to` itself, rounded (to the half hour,
-  say).
+  say). The same `/guide` question with both gives the same bytes until the
+  guide's copy on disk, its texts or the lineup change, and its `304` is
+  decided from those before the body is made (not for a kids device).
+- **gzip.** A list's or the guide's answer of 1 KB or more is sent with
+  `Content-Encoding: gzip` when the request's `Accept-Encoding` takes it,
+  on both listeners, with `Vary: Accept-Encoding`; the tag is the
+  uncompressed body's either way. Only answers that hold no secret are
+  compressed - categories, channels, the guide, films' and series' lists -
+  never `info`, a pairing or a session, so the size of a compressed answer
+  can never tell anything of a secret beside text a request put in it.
 - **A logo** (`GET /api/v1/logos/<id>`, or `HEAD` for its head alone) is
   `image/png` with `Cache-Control: private, max-age=86400` and a strong
   `ETag` of its bytes by the rule above (the first 32 hex digits of their
@@ -805,7 +814,8 @@ Each with the least scope it needs.
 | `GET /api/v1/sources` | `watch` | the served sources: `id`, `name`, `kind`, `limit`, `in_use`, whether their `films` and `series` are listed (9.5) - never an address, a login or an option |
 | `GET /api/v1/categories?source=` | `watch` | `{"items": [{"id", "name"}]}` |
 | `GET /api/v1/channels?source=&category=` | `watch` | a page of channels (below) |
-| `GET /api/v1/guide?source=&streams=&from=&to=&limit=&cursor=` | `watch` | programmes, at most 100 channels and 24 hours a request (`streams=` below) |
+| `GET /api/v1/guide?source=&streams=&from=&to=&limit=&cursor=&desc=` | `watch` | programmes, at most 100 channels and 24 hours a request (`streams=` below); `desc=0` leaves the descriptions out |
+| `GET /api/v1/guide/now?source=&limit=&cursor=` | `watch` | each channel's programme on now and the next - `title`, `start`, `stop`, null for none - up to 500 channels a page, in the lineup's order |
 | `GET /api/v1/logos/<id>` (`HEAD` too) | `watch` | a channel's logo from the server's picture cache, `image/png` kept a day (8.1); `503` with `Retry-After` while the server's fetches are all busy |
 | `GET /api/v1/films…`, `GET /api/v1/series…`, `GET /api/v1/posters/…` | `watch` | films and series, their details and pictures (9.5) |
 | `GET /api/v1/viewers`, `PUT /api/v1/viewer`, `DELETE /api/v1/viewer` | `watch` | who the device watches as: the household's profiles, and the one it chose (9.6) |
@@ -842,7 +852,22 @@ after `from` and at most 24 hours on. A channel's programmes are those that
 end after `from` and begin before `to`, at most 200 each. `"pending":
 true` - on a channel, and on the answer when any is - the server is still
 writing down its guide's texts from its copy on disk: asked again in a few
-seconds. (No copy of the guide at all: no programmes, not pending.)
+seconds - such an answer says when in `Retry-After` (5). (No copy of the guide at
+all: no programmes, not pending.) The server keeps its guide's texts for
+the real time - from the half day (UTC) before the one now to 84 hours
+on, written again half a day later (`services/server_xtream.texts_window`)
+-, so every half day from the one before now to the one that holds now +
+48 hours is answered (never less than 60 hours on), whatever moment is
+asked; one
+past it answers what there is, often nothing, and is never `pending` for
+ever. After a cold start the texts are written from the copy once: a
+second for a guide of 20 MB, up to a minute for a large one on a NAS.
+
+**`GET /api/v1/guide/now`** answers each channel's programme on now and the
+next from the same texts, `{"items": [{"source", "stream", "pending",
+"now": {"title", "start", "stop"} | null, "next": … | null}], "next",
+"total", "pending"}` - a page of `limit` channels (1-500, 100 when not
+given, `cursor` for the next); its tag changes as a programme ends.
 
 The lineup is the one the tuner serves (2.2): the same rules for hidden,
 locked and adult categories, the person's own channel numbers first. A

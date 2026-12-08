@@ -2258,11 +2258,10 @@ def test_the_page_s_cards_name_what_is_on_and_never_a_private_one(server):
                              (int(now) + 600, int(now) + 1200, "Later", "")]
 
     class Api:
-        _programmes = Guide(None)
-
         def stop(self):
             pass
     srv.api = Api()
+    srv._programmes = Guide(None)                         # the server's one reader
     lc = srv.lineup()[0]
     chans = [{"source": lc.source, "stream": lc.stream},
              {"source": lc.source, "stream": lc.stream, "private": True},

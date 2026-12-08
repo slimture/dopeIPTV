@@ -1922,3 +1922,176 @@ def test_a_session_gone_is_404_by_its_key_never_a_wrong_try(watching, monkeypatc
     assert _read(api, f"{path}?key={s['stream_key']}")[0] == 404
     assert _read(api, f"/api/v1/sessions/s_{'0' * 20}/stream.ts?key={'C' * 22}")[0] == 404
     assert len(tries) == 1, "a session gone is no guess"
+
+
+# -- the guide as the Apple apps ask it: half days, gzip, now and next ------------------------
+
+def _guide_file(path, now, hours_before=30, hours_after=100):
+    """A guide whose channel one.tv has a programme every hour around *now*."""
+    def stamp(t):
+        return time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(t))
+    start = now - now % 3600 - hours_before * 3600
+    rows = []
+    for k in range(hours_before + hours_after):
+        t = start + k * 3600
+        rows.append(f'<programme channel="one.tv" start="{stamp(t)}" stop="{stamp(t + 3600)}">'
+                    f'<title>Show {t}</title><desc>{"What happens in it. " * 8}</desc>'
+                    '</programme>')
+    path.write_text('<?xml version="1.0"?><tv><channel id="one.tv"><display-name>One'
+                    '</display-name></channel>' + "".join(rows) + "</tv>", encoding="utf-8")
+
+
+def _ready(client, path, wait=15.0):
+    status, headers, got = client.call("GET", path)
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline and got.get("pending"):
+        assert headers.get("Retry-After") == str(sl.PENDING_RETRY_S), "a pending guide says when"
+        time.sleep(0.2)
+        status, headers, got = client.call("GET", path)
+    assert status == 200 and got["pending"] is False, got
+    return headers, got
+
+
+def test_any_half_day_is_answered_and_none_stays_pending(watching, tmp_path):
+    """The Apple apps ask fixed half days (00:00 and 12:00 UTC): one earlier
+    today, tomorrow's and the day after's are answered from the texts the
+    server keeps for the real time - one past them answers nothing, never
+    "pending" for ever (it did: the texts held an hour back and a day on,
+    and a part outside them was asked again until the next download)."""
+    _home, api, _host, _provider = watching
+    token, _ = _pair(api, "watch")
+    c = Client(api, token)
+    now = int(time.time())
+    _guide_file(tmp_path / "epg_p1.xml", now)
+    half = 43_200
+    here = now - now % half
+    for frm in (here - half, here, here + half, here + 4 * half):
+        _h, got = _ready(c, f"/api/v1/guide?source=p1&streams=1&from={frm}&to={frm + half}")
+        progs = got["items"][0]["programmes"]
+        assert progs, frm - here
+        assert all(p["stop"] > frm and p["start"] < frm + half for p in progs)
+    far = here + 10 * half
+    _h, got = _ready(c, f"/api/v1/guide?source=p1&streams=1&from={far}&to={far + half}")
+    assert got["items"][0]["programmes"] == [], "past what is kept: nothing, and not pending"
+
+
+def test_descriptions_left_out_and_now_and_next_on_their_own(watching, tmp_path):
+    _home, api, _host, _provider = watching
+    token, _ = _pair(api, "watch")
+    c = Client(api, token)
+    now = int(time.time())
+    _guide_file(tmp_path / "epg_p1.xml", now)
+    frm = now - now % 3600
+    _h, got = _ready(c, f"/api/v1/guide?source=p1&streams=1&from={frm}&to={frm + 7200}&desc=0")
+    assert got["items"][0]["programmes"]
+    assert all(set(p) == {"start", "stop", "title"} for p in got["items"][0]["programmes"])
+    _h, got = _ready(c, f"/api/v1/guide?source=p1&streams=1&from={frm}&to={frm + 7200}")
+    assert all(p["desc"] for p in got["items"][0]["programmes"])
+    assert c.call("GET", "/api/v1/guide?source=p1&desc=yes")[0] == 422
+    _h, got = _ready(c, "/api/v1/guide/now?source=p1&limit=500")
+    one = next(i for i in got["items"] if i["stream"] == "1")
+    assert one["now"] == {"title": f"Show {frm}", "start": frm, "stop": frm + 3600}
+    assert one["next"] == {"title": f"Show {frm + 3600}", "start": frm + 3600,
+                           "stop": frm + 7200}
+    two = next(i for i in got["items"] if i["stream"] == "2")
+    assert two["now"] is None and two["next"] is None, "a channel the guide does not know"
+    assert got["total"] == len(got["items"]) and got["next"] is None
+    assert c.call("GET", "/api/v1/guide/now?source=p1&limit=501")[0] == 422
+    assert c.call("GET", "/api/v1/guide/now")[0] == 422
+    info = c.call("GET", "/api/v1/info")[2]
+    assert {"guide_now", "gzip"} <= set(info["capabilities"])
+
+
+def _raw(api, token, path, headers):
+    import gzip as gz
+    cl = Client(api)
+    conn = _Conn(api.port, cl.ctx, cl.name)
+    try:
+        conn.request("GET", path, headers={"Authorization": f"Bearer {token}", **headers})
+        r = conn.getresponse()
+        data = r.read()
+        h = {k.lower(): v for k, v in r.getheaders()}
+        if h.get("content-encoding") == "gzip":
+            data = gz.decompress(data)
+        return r.status, h, data
+    finally:
+        conn.close()
+
+
+def test_gzip_when_taken_and_one_tag_either_way_and_never_for_info(watching, tmp_path):
+    _home, api, _host, _provider = watching
+    token, _ = _pair(api, "watch")
+    c = Client(api, token)
+    now = int(time.time())
+    _guide_file(tmp_path / "epg_p1.xml", now)
+    frm = now - now % 43_200
+    path = f"/api/v1/guide?source=p1&streams=1&from={frm}&to={frm + 43_200}"
+    _ready(c, path)
+    plain = _raw(api, token, path, {})
+    packed = _raw(api, token, path, {"Accept-Encoding": "br;q=1, gzip;q=0.8"})
+    assert "content-encoding" not in plain[1] and packed[1]["content-encoding"] == "gzip"
+    assert int(packed[1]["content-length"]) < len(plain[2]) // 2
+    assert packed[2] == plain[2], "the same bytes, unpacked"
+    assert packed[1]["etag"] == plain[1]["etag"] == sa.etag_of(plain[2])
+    assert packed[1]["vary"] == "Accept-Encoding"
+    refused = _raw(api, token, path, {"Accept-Encoding": "gzip;q=0"})
+    assert "content-encoding" not in refused[1]
+    info = _raw(api, token, "/api/v1/info", {"Accept-Encoding": "gzip"})
+    assert "content-encoding" not in info[1], "what holds a secret is never compressed"
+    small = _raw(api, token, "/api/v1/categories?source=p1", {"Accept-Encoding": "gzip"})
+    assert small[0] == 200 and "content-encoding" not in small[1], "under 1 KB: as it is"
+
+
+def test_an_unchanged_guide_answers_304_without_its_body_made(watching, tmp_path, monkeypatch):
+    _home, api, _host, _provider = watching
+    token, _ = _pair(api, "watch")
+    c = Client(api, token)
+    now = int(time.time())
+    _guide_file(tmp_path / "epg_p1.xml", now)
+    frm = now - now % 43_200
+    path = f"/api/v1/guide?source=p1&streams=1&from={frm}&to={frm + 43_200}"
+    headers, _got = _ready(c, path)
+    tag = headers["ETag"]
+    assert c.call("GET", path)[1]["ETag"] == tag, "the same question, the same bytes"
+    made = []
+    real = sl.guide
+    monkeypatch.setattr(sl, "guide", lambda *a, **k: made.append(1) or real(*a, **k))
+    status, h, _ = c.call("GET", path, headers={"If-None-Match": tag})
+    assert status == 304 and h["ETag"] == tag and not made, "decided before the body"
+    status, _h, _ = c.call("GET", path + "&desc=0", headers={"If-None-Match": tag})
+    assert status == 200 and made, "another question is made"
+    made.clear()
+    _guide_file(tmp_path / "epg_p1.xml", now + 3600)       # a new copy downloaded
+    os = __import__("os")
+    st = os.stat(tmp_path / "epg_p1.xml")
+    os.utime(tmp_path / "epg_p1.xml", ns=(st.st_atime_ns, st.st_mtime_ns + 10 ** 9))
+    status, _h, got = c.call("GET", path, headers={"If-None-Match": tag})
+    assert made, "a new copy: made again, never a 304 from the old one"
+
+
+def test_the_texts_follow_the_real_time_and_one_writer_serves_the_server(tmp_path):
+    from dopeiptv.services import server_xtream as sx
+    clock = [float(int(time.time()))]
+    now = int(clock[0])
+    _guide_file(tmp_path / "epg_p1.xml", now, hours_after=200)
+    progs = sx.Programmes(lambda pid: str(tmp_path / f"epg_{pid}.xml"), clock=lambda: clock[0])
+    ch = type("Ch", (), {"epg_id": "one.tv", "name": "One"})()
+
+    def settled(at, until=None):
+        deadline = time.monotonic() + 15
+        state, rows = progs.read("p1", ch, at, 5, until)
+        while state == sx.PENDING and time.monotonic() < deadline:
+            time.sleep(0.1)
+            state, rows = progs.read("p1", ch, at, 5, until)
+        return state, rows
+    state, rows = settled(clock[0])
+    assert state == sx.READY and rows
+    first = progs.held("p1")
+    assert first.until >= now + sx.TEXTS_AHEAD - 5
+    clock[0] += 3 * 86_400                                  # three days on, no new copy
+    state, rows = settled(clock[0])
+    assert state == sx.READY and rows and rows[0][1] > clock[0], "written again for now"
+    assert progs.held("p1") is not first and progs.held("p1").since > first.since
+    holder = type("Home", (), {})()
+    one = sx.Programmes.shared(holder, None)
+    assert sx.Programmes.shared(holder, None) is one, "one writer per server"

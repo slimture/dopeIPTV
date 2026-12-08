@@ -1427,3 +1427,31 @@ Reviewed by the round's author, against the rules it touches (1, 2, 5, 6,
   device's as it reads, and could see one address write several slots;
   `whoami` answers over IPv4 alone until the site has IPv6 of its own.
 
+
+## December 2026 - the guide over the API, as the Apple apps ask it
+
+Reviewed by the round's author (rules 5 and 12; the server's answers).
+
+- **gzip and what it could tell.** A compressed answer's size depends on
+  everything in it, so an answer holding a secret beside text a request
+  chose could leak that secret byte by byte through its size (BREACH).
+  Only answers that hold no secret are compressed - categories, channels,
+  the guide, films' and series' lists -, never `info` (the device's find
+  secret and hidden name), a pairing, a session or an error; tested. The
+  ETag is the uncompressed body's, so nothing about the answer changes
+  but its encoding; `gzip`'s own header carries no time (`mtime=0`).
+- **The 304 decided early** compares the very objects the answer is made
+  of - the lineup the server holds, the guide's copy by size and time, the
+  texts read from it - and is never used for a kids device, whose profile
+  can change what it is served without the lineup changing, nor for a
+  guide still being written. A device's tag is kept by its id: one device
+  never learns another's.
+- **One writer.** Every reader of the guide's texts on the server - the
+  API, the sessions, the page's cards, the Xtream output - now shares one
+  `Programmes`, so two never write the same file at once (they could
+  before, and a spoiled file was read as none). The texts follow the real
+  time, written at most once a half day per copy from the copy on disk -
+  never a download, whatever a device asks.
+- **Bounded.** `guide/now` pages at most 500 channels, reading two
+  programmes each from the texts; `desc` takes 0 or 1 alone; the tags kept
+  are at most 512, forgotten together when full.

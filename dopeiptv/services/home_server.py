@@ -1509,10 +1509,7 @@ class HomeServer:
         if api is None or not chans:
             return
         from .server_xtream import Programmes
-        progs = getattr(api, "_programmes", None)
-        if not isinstance(progs, Programmes):
-            progs = Programmes(self._guide_path)
-            api._programmes = progs
+        progs = Programmes.shared(self, self._guide_path)
         try:
             by = {(c.source, c.stream): c for c in self.lineup()}
         except Exception:  # noqa: BLE001 - the cards stand without it

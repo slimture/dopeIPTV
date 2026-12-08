@@ -577,15 +577,28 @@ def _whole(raw: str | None, field: str, lo: int, hi: int) -> int | None:
     return n
 
 
-def guide(api: Any, dev: Any, q: dict[str, str], now: float | None = None) -> dict[str, Any]:
-    """``GET /api/v1/guide``'s answer for *dev*."""
-    from .server_api import device_lineup, paged
-    from .server_xtream import PENDING, Programmes
+def _source_of(api: Any, q: dict[str, str]) -> str:
     source = q.get("source")
     if not source:
         raise _api_error(422, "invalid", "source is needed", field="source")
     if api.home.source(source) is None:
         raise _api_error(404, "not_found", "no such source")
+    return source
+
+
+def _with_desc(q: dict[str, str]) -> bool:
+    raw = q.get("desc")
+    if raw not in (None, "0", "1"):
+        raise _api_error(422, "invalid", "desc is 0 or 1", field="desc")
+    return raw != "0"
+
+
+def guide(api: Any, dev: Any, q: dict[str, str], now: float | None = None) -> dict[str, Any]:
+    """``GET /api/v1/guide``'s answer for *dev*: ``desc=0`` leaves the
+    descriptions out."""
+    from .server_api import device_lineup, paged
+    from .server_xtream import PENDING, Programmes
+    source = _source_of(api, q)
     now = time.time() if now is None else now
     frm = _whole(q.get("from"), "from", 0, 10 ** 11)
     to = _whole(q.get("to"), "to", 0, 10 ** 11)
@@ -595,6 +608,7 @@ def guide(api: Any, dev: Any, q: dict[str, str], now: float | None = None) -> di
         raise _api_error(422, "invalid", f"to is after from, at most {GUIDE_SPAN_S // 3600} "
                          "hours", field="to")
     limit = _whole(q.get("limit"), "limit", 1, GUIDE_CHANNELS)
+    desc = _with_desc(q)
     chans = [c for c in device_lineup(api.home, api.store, dev) if c.source == source]
     wanted = q.get("streams")
     if wanted is not None:
@@ -603,10 +617,7 @@ def guide(api: Any, dev: Any, q: dict[str, str], now: float | None = None) -> di
                              "ids, with commas", field="streams")
         keep = set(wanted.split(","))
         chans = [c for c in chans if c.stream in keep]
-    progs = getattr(api, "_programmes", None)
-    if not isinstance(progs, Programmes):
-        progs = Programmes(getattr(api.home, "_guide_path", None))
-        api._programmes = progs
+    progs = Programmes.shared(api.home, getattr(api.home, "_guide_path", None))
     page = paged(chans, [f"{c.source}\t{c.stream}" for c in chans],
                  {**q, "limit": str(limit or GUIDE_CHANNELS)})
     items = []
@@ -615,9 +626,91 @@ def guide(api: Any, dev: Any, q: dict[str, str], now: float | None = None) -> di
         state, rows = progs.read(source, c, frm, GUIDE_PROGRAMMES, until=to)
         pending = pending or state == PENDING
         items.append({"source": c.source, "stream": c.stream, "pending": state == PENDING,
-                      "programmes": [{"start": a, "stop": b, "title": t, "desc": d}
+                      "programmes": [{"start": a, "stop": b, "title": t, "desc": d} if desc
+                                     else {"start": a, "stop": b, "title": t}
                                      for a, b, t, d in rows]})
     return {"items": items, "next": page["next"], "total": page["total"], "pending": pending}
+
+
+def guide_now(api: Any, dev: Any, q: dict[str, str], now: float | None = None) -> dict[str, Any]:
+    """``GET /api/v1/guide/now``'s answer for *dev*: each channel's programme
+    on now and the next (``title``, ``start``, ``stop``; null for none), a
+    page of up to server_api.PAGE_MAX channels at a time, in the lineup's
+    order."""
+    from .server_api import device_lineup, paged
+    from .server_xtream import PENDING, Programmes
+    source = _source_of(api, q)
+    now = time.time() if now is None else now
+    chans = [c for c in device_lineup(api.home, api.store, dev) if c.source == source]
+    progs = Programmes.shared(api.home, getattr(api.home, "_guide_path", None))
+    page = paged(chans, [f"{c.source}\t{c.stream}" for c in chans], q)
+    items = []
+    pending = False
+    for c in page["items"]:
+        state, rows = progs.read(source, c, now, 2)
+        pending = pending or state == PENDING
+        shown = [{"title": t, "start": a, "stop": b} for a, b, t, _d in rows]
+        playing = bool(rows) and rows[0][0] <= now
+        after = shown[1:2] if playing else shown[:1]
+        items.append({"source": c.source, "stream": c.stream, "pending": state == PENDING,
+                      "now": shown[0] if playing else None, "next": after[0] if after else None})
+    return {"items": items, "next": page["next"], "total": page["total"], "pending": pending}
+
+
+#: How long a device is asked to wait before it asks for a guide the server
+#: is still writing down.
+PENDING_RETRY_S = 5
+
+
+class GuideTags:
+    """The ETag a ``/guide`` answer had, by its question and the device, with
+    what it was made of - the lineup the server held, the guide's copy on
+    disk and the texts read from it: asked again with that tag while none of
+    them changed, a 304 without the body made. Never for a kids device (its
+    profile's choices change its lineup), a guide still being written, or a
+    question whose time is not its own (no ``from`` and ``to``)."""
+
+    MOST = 512
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._tags: dict[tuple, tuple[tuple, str]] = {}
+
+    @staticmethod
+    def key(dev: Any, q: dict[str, str]) -> tuple | None:
+        if dev.kids or q.get("from") is None or q.get("to") is None:
+            return None
+        return (dev.id,) + tuple(q.get(k) for k in ("source", "streams", "from", "to", "limit",
+                                                     "cursor", "desc"))
+
+    @staticmethod
+    def made_of(api: Any, source: str | None) -> tuple:
+        from .server_xtream import Programmes
+        progs = Programmes.shared(api.home, getattr(api.home, "_guide_path", None))
+        return (api.home.lineup(), progs.stamp(str(source)), progs.held(str(source)))
+
+    def tag(self, key: tuple, made: tuple) -> str | None:
+        with self._lock:
+            got = self._tags.get(key)
+        if got is None:
+            return None
+        was = got[0]
+        same = was[0] is made[0] and was[1] == made[1] and was[2] is made[2] \
+            and made[2] is not None
+        return got[1] if same else None
+
+    def keep(self, key: tuple, made: tuple, tag: str) -> None:
+        with self._lock:
+            if len(self._tags) >= self.MOST:
+                self._tags.clear()
+            self._tags[key] = (made, tag)
+
+
+def guide_tags(api: Any) -> GuideTags:
+    have = getattr(api, "_guide_tags", None)
+    if not isinstance(have, GuideTags):
+        have = api._guide_tags = GuideTags()
+    return have
 
 
 def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool:
@@ -625,7 +718,27 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
     if route == "guide":
         h._only(method, "GET")
         h._need(dev, "watch")
-        h._send(200, guide(h.api, dev, q))
+        tags = guide_tags(h.api)
+        key = tags.key(dev, q)
+        made = tags.made_of(h.api, q.get("source")) if key is not None else None
+        if key is not None and made is not None:
+            from .server_api import tag_asked
+            known = tags.tag(key, made)
+            if known is not None and tag_asked(h.headers, known):
+                h._send_unchanged(known)
+                return True
+        got = guide(h.api, dev, q)
+        wait = {"Retry-After": str(PENDING_RETRY_S)} if got["pending"] else None
+        tag = h._send(200, got, wait, compress=True)
+        if key is not None and made is not None and tag and not got["pending"]:
+            tags.keep(key, made, tag)
+        return True
+    if route == "guide/now":
+        h._only(method, "GET")
+        h._need(dev, "watch")
+        got = guide_now(h.api, dev, q)
+        wait = {"Retry-After": str(PENDING_RETRY_S)} if got["pending"] else None
+        h._send(200, got, wait, compress=True)
         return True
     if not route.startswith("logos/"):
         return False

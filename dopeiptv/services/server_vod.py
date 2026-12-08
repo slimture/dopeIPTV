@@ -752,9 +752,9 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
     h._only(method, "GET")
     kind = FILM if first == "films" else SERIES
     if not rest:
-        h._send(200, listing(api, dev, kind, q))
+        h._send(200, listing(api, dev, kind, q), compress=True)
     elif rest == "categories":
-        h._send(200, categories(api, dev, kind, q))
+        h._send(200, categories(api, dev, kind, q), compress=True)
     else:
         pid, _, ident = rest.partition("/")
         if not ident or "/" in ident:

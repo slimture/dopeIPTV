@@ -1240,10 +1240,7 @@ def channel_view(api: Any, ch: Any) -> dict[str, Any]:
     from .server_xtream import Programmes
     out: dict[str, Any] = {"channel": {"name": ch.name, "number": ch.number,
                                        "logo": logos_of(api).address(ch)}}
-    progs = getattr(api, "_programmes", None)
-    if not isinstance(progs, Programmes):
-        progs = Programmes(getattr(api.home, "_guide_path", None))
-        api._programmes = progs
+    progs = Programmes.shared(api.home, getattr(api.home, "_guide_path", None))
     now = time.time()                   # the guide's clock, not the sessions'
     try:
         _state, rows = progs.read(ch.source, ch, now, 2)

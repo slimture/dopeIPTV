@@ -92,9 +92,15 @@ NUMBER_MAX = 2 ** 31 - 1
 #: The short guide: programmes at most, from now on.
 SHORT_DEFAULT = 4
 SHORT_MAX = 50
-#: The guide's texts kept from a moment: an hour before, a day after.
-TEXTS_BEFORE = 3600
-TEXTS_AHEAD = 86_400
+#: The guide's texts kept for players and the API's devices
+#: (``texts_window``): from the half day (UTC) before the one now to
+#: TEXTS_AHEAD after now - written again half a day later (at most once a
+#: half day per copy), and never less than TEXTS_AHEAD_MIN answered from.
+HALF_DAY = 43_200
+TEXTS_AHEAD = 84 * 3600
+#: What a device asks at most: the half day that holds now and 48 h on
+#: ends 60 h after now (the Apple apps' half days, 00:00 and 12:00 UTC).
+TEXTS_AHEAD_MIN = 60 * 3600
 TEXTS_LISTINGS = 60
 TEXT_MAX = 2000
 #: Sources whose texts are kept in memory (their tables).
@@ -193,19 +199,46 @@ class Numbers:
 NONE, PENDING, READY = "none", "pending", "ready"
 
 
-class Programmes:
-    """``get_short_epg``'s programmes: from a source's guide texts beside its
-    copy on disk (providers/epg_texts.py: a seek and a few KB for one
-    channel), written once per copy on a thread of their own - one at a
-    time, the guide read from disk alone, never downloaded - and nothing
-    answered until they are. *guide_path* names a source's copy."""
+def texts_window(real: float) -> tuple[int, int]:
+    """The moments the guide's texts written at *real* hold: from the start
+    of the half day (UTC) before the one *real* is in, to TEXTS_AHEAD on."""
+    r = int(real)
+    return r - r % HALF_DAY - HALF_DAY, r + TEXTS_AHEAD
 
-    def __init__(self, guide_path: Any) -> None:
+
+class Programmes:
+    """A channel's programmes for players (``get_short_epg``) and the API's
+    devices (``/guide``, a session's now and next): from a source's guide
+    texts beside its copy on disk (providers/epg_texts.py: a seek and a few
+    KB for one channel), written on a thread of their own - one at a time,
+    the guide read from disk alone, never downloaded - for ``texts_window``
+    of the real time, whatever moment is asked; written again as that runs
+    short (at most once a half day per copy). Nothing is answered for a
+    moment the texts should hold until they do. One per server
+    (``shared``): two writing one file at once would spoil it. *guide_path*
+    names a source's copy."""
+
+    def __init__(self, guide_path: Any, clock: Any = time.time) -> None:
         self._guide_path = guide_path
+        self._clock = clock
         self._lock = threading.Lock()
         self._held: OrderedDict[str, Any] = OrderedDict()
-        self._writing = False
-        self._tried: set[tuple[str, int, int]] = set()
+        self._writing: tuple[str, int, int, int] | None = None
+        self._tried: set[tuple[str, int, int, int]] = set()
+
+    @classmethod
+    def shared(cls, holder: Any, guide_path: Any) -> Programmes:
+        """*holder*'s one Programmes (the API, or its home server), made on
+        first use."""
+        have = getattr(holder, "_programmes", None)
+        if isinstance(have, cls):
+            return have
+        with _SHARED_LOCK:
+            have = getattr(holder, "_programmes", None)
+            if not isinstance(have, cls):
+                have = cls(guide_path)
+                holder._programmes = have
+            return have
 
     def _path(self, pid: str) -> str:
         if self._guide_path is None:
@@ -221,11 +254,29 @@ class Programmes:
         started)."""
         return self.read(pid, ch, now, limit, until)[1]
 
+    def held(self, pid: str) -> Any:
+        """The texts read for *pid* and kept, None for none - the very object
+        until they are written again."""
+        with self._lock:
+            got = self._held.get(pid)
+        return got[1] if got is not None else None
+
+    def stamp(self, pid: str) -> tuple[int, int] | None:
+        """The guide's copy on disk as its size and modification time (ns),
+        None for none - what its texts, and so a ``/guide`` answer, are of."""
+        try:
+            st = os.stat(self._path(pid))
+        except OSError:
+            return None
+        return st.st_size, st.st_mtime_ns
+
     def read(self, pid: str, ch: Any, now: float, limit: int,
              until: float | None = None) -> tuple[str, list[tuple[int, int, str, str]]]:
         """``listings`` with what they are: NONE (no copy of the guide on
-        disk), PENDING (its texts are being written down - nothing yet) or
-        READY."""
+        disk, or texts that could not be written from it), PENDING (the
+        moments asked, as far as the texts should hold them, are being
+        written down - nothing yet) or READY (what there is; a moment the
+        texts do not reach answers nothing, never PENDING for ever)."""
         from ..providers import epg_texts
         path = self._path(pid)
         try:
@@ -233,21 +284,42 @@ class Programmes:
         except OSError:
             return NONE, []
         stamp = (st.st_size, st.st_mtime_ns)
+        real = float(self._clock())
+        since, ahead = texts_window(real)
+        key = (pid, stamp[0], stamp[1], int(real) // HALF_DAY)
         with self._lock:
             got = self._held.get(pid)
-        if got is None or got[0] != stamp or not got[1].covers(now):
+        if got is None or got[0] != stamp:
             texts = epg_texts.read(epg_texts.path_for(path), stamp)
-            if texts is None or not texts.covers(now):
-                self._write_soon(pid, path, stamp, now)
-                return PENDING, []
-            with self._lock:
-                self._held[pid] = (stamp, texts)
-                self._held.move_to_end(pid)
-                while len(self._held) > TEXTS_HELD:
-                    self._held.popitem(last=False)
             got = (stamp, texts)
+            if texts is not None:
+                with self._lock:
+                    self._held[pid] = got
+                    self._held.move_to_end(pid)
+                    while len(self._held) > TEXTS_HELD:
+                        self._held.popitem(last=False)
+        texts = got[1]
+        # Written again half a day into its window: what is promised
+        # (TEXTS_AHEAD_MIN on) is still there while it is.
+        started = False
+        if texts is None or texts.since > since or texts.until < real + TEXTS_AHEAD - HALF_DAY:
+            started = self._write_soon(pid, path, stamp, key)
+        # What the texts should hold of the moments asked: they must, before
+        # anything is answered for them.
+        lo = max(float(now), since)
+        hi = min(float("inf") if until is None else float(until), real + TEXTS_AHEAD_MIN)
+        holds = texts is not None and texts.since <= lo and (hi <= lo or texts.until >= hi)
+        if not holds:
+            with self._lock:
+                waiting = started or key not in self._tried or self._writing == key
+            if lo < hi and waiting:
+                return PENDING, []
+            if texts is None:
+                return (PENDING if waiting else NONE), []
+        if texts is None:
+            return NONE, []
         try:
-            sched = got[1].schedule({"epg_channel_id": ch.epg_id, "name": ch.name})
+            sched = texts.schedule({"epg_channel_id": ch.epg_id, "name": ch.name})
         except (ValueError, OSError):
             with self._lock:
                 self._held.pop(pid, None)
@@ -264,34 +336,44 @@ class Programmes:
                     break
         return READY, out
 
-    def _write_soon(self, pid: str, path: str, stamp: tuple[int, int], now: float) -> None:
-        key = (pid, stamp[0], stamp[1])
+    def _write_soon(self, pid: str, path: str, stamp: tuple[int, int],
+                    key: tuple[str, int, int, int]) -> bool:
+        """A writer started for *key* (True), or none: one runs, or this
+        copy's texts were tried this half day already."""
         with self._lock:
-            if self._writing or key in self._tried:
-                return
-            self._writing = True
+            if self._writing is not None or key in self._tried:
+                return False
+            self._writing = key
             self._tried.add(key)
             if len(self._tried) > 256:
                 self._tried = {key}
-        threading.Thread(target=self._write, args=(path, stamp, int(now)),
+        threading.Thread(target=self._write, args=(pid, path, stamp, float(self._clock())),
                          name="server-xtream-guide", daemon=True).start()
+        return True
 
-    def _write(self, path: str, stamp: tuple[int, int], now: int) -> None:
+    def _write(self, pid: str, path: str, stamp: tuple[int, int], real: float) -> None:
         from ..providers import epg_texts
         from ..providers.epg import XmltvGuide
         try:
             no_client: Any = None       # read from disk only: no client asked
             guide = XmltvGuide(no_client, None, cache_path=path)
             if guide.load_cached():
-                epg_texts.write(guide, epg_texts.path_for(path), stamp, now - TEXTS_BEFORE,
-                                now + TEXTS_AHEAD, TEXTS_LISTINGS, TEXT_MAX)
+                since, ahead = texts_window(real)
+                texts = epg_texts.write(guide, epg_texts.path_for(path), stamp, since, ahead,
+                                        TEXTS_LISTINGS, TEXT_MAX)
+                if texts is not None:
+                    with self._lock:
+                        self._held.pop(pid, None)   # read again: the new one
             del guide
         except Exception as e:  # noqa: BLE001 - its programmes are left out, nothing else
-            log.info("server: a guide's programmes not written down for Xtream players (%s)",
-                     type(e).__name__)
+            log.info("server: a guide's programmes not written down for players and devices "
+                     "(%s)", type(e).__name__)
         finally:
             with self._lock:
-                self._writing = False
+                self._writing = None
+
+
+_SHARED_LOCK = threading.Lock()
 
 
 # -- the output -------------------------------------------------------------------------------
@@ -305,7 +387,7 @@ class Output:
                                           total_rate=XTREAM_TOTAL_RATE,
                                           total_burst=XTREAM_TOTAL_BURST,
                                           spare=home_gate.this_computer)
-        self.programmes = Programmes(getattr(server, "_guide_path", None))
+        self.programmes = Programmes.shared(server, getattr(server, "_guide_path", None))
         self._lock = threading.Lock()
         self._numbers: Numbers | None = None
 
